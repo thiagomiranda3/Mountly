@@ -4,7 +4,7 @@
 
 Volumes remotos no Finder, controlados por um único ícone na barra de menus. Feito para macOS 27 em Swift 6, SwiftUI e AppKit. Código aberto sob [licença MIT](LICENSE).
 
-**Prévia de desenvolvimento · 0.7.0** — a gravação é experimental. Mantenha dados importantes em somente leitura. Consulte as [medições e os testes](docs/STATUS.md).
+**Prévia de desenvolvimento · 0.7.0** — a gravação é experimental. Mantenha dados importantes em somente leitura. Consulte as [medições e os testes](docs/STATUS.md) e o [backlog até a 1.0](docs/BACKLOG.md).
 
 <p><img src="docs/images/panel.png" alt="Painel com dois volumes de demonstração montados" width="368"> &nbsp; <img src="docs/images/empty.png" alt="Primeiro acesso" width="368"></p>
 
