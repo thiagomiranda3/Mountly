@@ -18,15 +18,15 @@ extension Manager {
     if history.count > 30 { history.removeLast() }
   }
   func choosePath(_ id: UUID) throws -> String? {
-    guard let base = mounts[id] else { throw Failure("Monte o volume primeiro.") }
+    guard let base = mounts[id] else { throw Failure(L("Monte o volume primeiro.")) }
     let picker = NSOpenPanel()
     picker.directoryURL = base
-    picker.message = "Escolha um arquivo neste volume."
+    picker.message = L("Escolha um arquivo neste volume.")
     guard picker.runModal() == .OK, let url = picker.url else { return nil }
     let prefix = base.resolvingSymlinksInPath().standardizedFileURL.pathComponents
     let all = url.resolvingSymlinksInPath().standardizedFileURL.pathComponents
     guard all.starts(with: prefix), all.count > prefix.count else {
-      throw Failure("Escolha um arquivo do volume selecionado.")
+      throw Failure(L("Escolha um arquivo do volume selecionado."))
     }
     return all.dropFirst(prefix.count).joined(separator: "/")
   }
@@ -35,23 +35,26 @@ extension Manager {
     do {
       guard summary.kind == .s3, let path = try choosePath(id), working[id] == nil else { return }
       let dialog = NSAlert()
-      dialog.messageText = "Copiar link temporário do S3?"
+      dialog.messageText = L("Copiar link temporário do S3?")
       dialog.informativeText =
-        "Quem tiver o link poderá baixar o arquivo por até 15 minutos. O link ficará na área de transferência. Requer AWS CLI."
-      dialog.addButton(withTitle: "Copiar link")
-      dialog.addButton(withTitle: "Cancelar")
+        L(
+          "Quem tiver o link poderá baixar o arquivo por até 15 minutos. O link ficará na área de transferência. Requer AWS CLI."
+        )
+      dialog.addButton(withTitle: L("Copiar link"))
+      dialog.addButton(withTitle: L("Cancelar"))
       guard dialog.runModal() == .alertFirstButtonReturn, working[id] == nil else { return }
       let account = try account(for: summary)
-      working[id] = "Gerando link…"
+      working[id] = L("Gerando link…")
       Task {
         defer { working[id] = nil }
         do {
-          let link = try await account.link(path)
+          let source = try bridges[id]?.storage ?? Storage(account)
+          let link = try await account.link(source.filePath(path))
           NSPasteboard.general.clearContents()
           guard NSPasteboard.general.setString(link.absoluteString, forType: .string) else {
-            throw Failure("Não foi possível copiar o link.")
+            throw Failure(L("Não foi possível copiar o link."))
           }
-          remember("Link temporário copiado")
+          remember(L("Link temporário copiado"))
         } catch { alert = error.localizedDescription }
       }
     } catch { alert = error.localizedDescription }
@@ -62,13 +65,13 @@ extension Manager {
       else { return }
       let save = NSSavePanel()
       save.directoryURL = URL.downloadsDirectory
-      save.nameFieldStringValue = String(path.split(separator: "/").last ?? "Arquivo")
-      save.message = "Salve uma cópia independente em uma pasta local. Escolha um nome novo."
+      save.nameFieldStringValue = String(path.split(separator: "/").last ?? Substring(L("Arquivo")))
+      save.message = L("Salve uma cópia independente em uma pasta local. Escolha um nome novo.")
       guard save.runModal() == .OK, let dest = save.url else { return }
       guard
         try dest.deletingLastPathComponent().resourceValues(forKeys: [.volumeIsLocalKey])
           .volumeIsLocal == true
-      else { throw Failure("Escolha um disco local para a cópia.") }
+      else { throw Failure(L("Escolha um disco local para a cópia.")) }
       guard bridges[id]?.storage === storage, working[id] == nil, copies[id] == nil else { return }
       startCopy(storage, path: path, dest: dest)
     } catch { alert = error.localizedDescription }
@@ -83,11 +86,12 @@ extension Manager {
         try await storage.download(path, to: dest, control: control) { [weak self] done, total in
           await self?.updateCopy(id, done, total)
         }
-        remember("Cópia salva · " + dest.lastPathComponent)
-      } catch is CancellationError { remember("Cópia cancelada · " + dest.lastPathComponent) } catch
-      {
+        remember(L("Cópia salva · ") + dest.lastPathComponent)
+      } catch is CancellationError {
+        remember(L("Cópia cancelada · ") + dest.lastPathComponent)
+      } catch {
         alert = error.localizedDescription
-        remember("Falha na cópia · " + dest.lastPathComponent)
+        remember(L("Falha na cópia · ") + dest.lastPathComponent)
       }
     }
   }
@@ -100,28 +104,30 @@ extension Manager {
       transfers[id] == nil, working[id] == nil, record.canRecover
     else { return }
     let dialog = NSAlert()
-    dialog.messageText = "Enviar como uma nova cópia?"
+    dialog.messageText = L("Enviar como uma nova cópia?")
     dialog.informativeText =
-      "A versão original e a pendência serão preservadas. Confira o novo arquivo antes de remover a pendência."
-    dialog.addButton(withTitle: "Enviar cópia")
-    dialog.addButton(withTitle: "Cancelar")
+      L(
+        "A versão original e a pendência serão preservadas. Confira o novo arquivo antes de remover a pendência."
+      )
+    dialog.addButton(withTitle: L("Enviar cópia"))
+    dialog.addButton(withTitle: L("Cancelar"))
     guard dialog.runModal() == .alertFirstButtonReturn, transfers[id] == nil, working[id] == nil
     else { return }
-    working[id] = "Recuperando…"
+    working[id] = L("Recuperando…")
     Task {
       defer { working[id] = nil }
       do {
         let path = try await record.recover(using: storage)
-        remember("Recuperado · " + path)
+        remember(L("Recuperado · ") + path)
       } catch { alert = error.localizedDescription }
     }
   }
   func discard(_ record: PendingUpload, id: UUID) {
     let dialog = NSAlert()
-    dialog.messageText = "Mover esta pendência para o Lixo?"
-    dialog.informativeText = "Verifique se você já salvou o conteúdo de " + record.path + "."
-    dialog.addButton(withTitle: "Cancelar")
-    dialog.addButton(withTitle: "Mover para o Lixo")
+    dialog.messageText = L("Mover esta pendência para o Lixo?")
+    dialog.informativeText = L("Verifique se você já salvou o conteúdo de ") + record.path + "."
+    dialog.addButton(withTitle: L("Cancelar"))
+    dialog.addButton(withTitle: L("Mover para o Lixo"))
     guard dialog.runModal() == .alertSecondButtonReturn, transfers[id] == nil, working[id] == nil,
       Journal.pending(id).contains(record.id)
     else { return }
@@ -141,13 +147,13 @@ struct CopyProgress: View {
         Text(job.path).lineLimit(1).truncationMode(.middle)
         Spacer()
         if job.stopping {
-          Text("Cancelando…")
+          Text(L("Cancelando…"))
         } else {
-          icon(job.paused ? "play.fill" : "pause.fill", job.paused ? "Continuar" : "Pausar") {
+          icon(job.paused ? "play.fill" : "pause.fill", job.paused ? L("Continuar") : L("Pausar")) {
             if job.paused { job.control.resume() } else { job.control.pause() }
             model.copies[job.id]?.paused.toggle()
           }
-          icon("xmark.circle", "Cancelar cópia") {
+          icon("xmark.circle", L("Cancelar cópia")) {
             model.copies[job.id]?.stopping = true
             job.control.cancel()
           }

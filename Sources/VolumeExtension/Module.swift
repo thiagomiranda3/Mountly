@@ -1,3 +1,4 @@
+import CryptoKit
 @preconcurrency import FSKit
 import Foundation
 import MountCore
@@ -11,8 +12,10 @@ final class MountlyFS: FSUnaryFileSystem, FSUnaryFileSystemOperations {
       let host = url.host, let id = UUID(uuidString: host)
     else { throw POSIXError(.EINVAL) }
     if url.path == "/demo" {
+      guard let name = url.query(percentEncoded: false), validComponent(name), !name.contains(":")
+      else { throw POSIXError(.EINVAL) }
       var p = Profile()
-      p.name = "Mountly Demo"
+      p.name = name
       p.id = id
       p.kind = .demo
       return Account(p)
@@ -24,7 +27,12 @@ final class MountlyFS: FSUnaryFileSystem, FSUnaryFileSystemOperations {
     return .usable(name: p.name, containerID: FSContainerIdentifier(uuid: p.id))
   }
   func loadResource(resource: FSResource, options: FSTaskOptions) async throws -> FSVolume {
-    let store = try Storage(account(resource))
+    let account = try account(resource)
+    guard account.profile.readOnly, !account.profile.kind.native, !account.profile.kind.cloud,
+      account.profile.kind != .sftp
+    else { throw POSIXError(.ENOTSUP) }
+    let store = try Storage(account)
+    _ = try await store.list("")
     containerStatus = .ready
     return Volume(store)
   }
@@ -32,9 +40,9 @@ final class MountlyFS: FSUnaryFileSystem, FSUnaryFileSystemOperations {
 }
 private func identifier(_ path: String) -> FSItem.Identifier {
   if path.isEmpty { return .rootDirectory }
-  var hash = Hasher()
-  hash.combine(path)
-  return FSItem.Identifier(UInt64(bitPattern: Int64(hash.finalize())) | 1 << 62)
+  let digest = SHA256.hash(data: Data(path.precomposedStringWithCanonicalMapping.utf8))
+  let number = digest.prefix(8).reduce(UInt64(0)) { ($0 << 8) | UInt64($1) }
+  return FSItem.Identifier((number & 0x3fff_ffff_ffff_ffff) | 1 << 62)
 }
 final class Node: FSItem, @unchecked Sendable {
   let path: String
@@ -127,12 +135,9 @@ final class Volume: FSVolume, FSVolume.Handler, FSVolume.ReadWriteHandler, FSVol
     attributes: FSItem.GetAttributesRequest?, packer: FSDirectoryEntryPacker, context: FSContext
   ) async throws -> FSEnumerateDirectoryResult {
     let folder = try node(dir)
-    let items = try await backend.list(folder.path)
+    let (items, version) = try await backend.snapshot(folder.path)
     let dots = attributes == nil ? 2 : 0
-    var hash = Hasher()
-    hash.combine(dots)
-    for item in items { hash.combine(item.name) }
-    let current = FSDirectoryVerifier(rawValue: UInt64(bitPattern: Int64(hash.finalize())) | 1)
+    let current = FSDirectoryVerifier(rawValue: version ^ UInt64(dots))
     guard cookie.rawValue <= items.count + dots, verifier == .initial || verifier == current else {
       throw POSIXError(.EINVAL)
     }

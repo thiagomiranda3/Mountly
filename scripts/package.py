@@ -21,7 +21,7 @@ licenses = contents / "Resources/Licenses"
 for folder in [libs, licenses]:
     folder.mkdir(parents=True, exist_ok=True)
 shutil.copy("LICENSE", licenses / "Mountly.txt")
-shutil.copy(".build/Mountly.icns",contents/"Resources"/"Mountly.icns")
+shutil.copy(".build/Mountly.icns", contents / "Resources" / "Mountly.icns")
 
 
 def bundle(binary, ext=False, origin=None):
@@ -78,13 +78,14 @@ def create(target, executable, ext):
     bundle(exe, ext)
     ident = base + (".FileSystem" if ext else "")
     info = dict(
+        CFBundleDevelopmentRegion="pt-BR",
         CFBundleDisplayName="Mountly",
         CFBundleName=executable,
         CFBundleIdentifier=ident,
         CFBundleExecutable=executable,
-        CFBundleShortVersionString="0.1.0",
+        CFBundleShortVersionString="0.2.0",
         CFBundleInfoDictionaryVersion="6.0",
-        CFBundleVersion="1",
+        CFBundleVersion="2",
         LSMinimumSystemVersion="27.0",
         CFBundlePackageType="XPC!" if ext else "APPL",
         CFBundleSupportedPlatforms=["MacOSX"],
@@ -102,10 +103,14 @@ def create(target, executable, ext):
     else:
         info.update(
             LSUIElement=True,
+            NSLocationUsageDescription="Identificar a rede Wi-Fi para montar seus volumes automaticamente.",
+            NSLocationWhenInUseUsageDescription="Identificar a rede Wi-Fi para montar seus volumes automaticamente.",
             CFBundleIconFile="Mountly.icns",
             NSHighResolutionCapable=True,
             NSPrincipalClass="NSApplication",
         )
+    for locale in Path("Resources").glob("*.lproj"):
+        shutil.copytree(locale, folder / "Resources" / locale.name, dirs_exist_ok=True)
     ent = None
     if fskit:
         group = team + "." + base

@@ -52,7 +52,9 @@ func providers() async throws {
       #expect(try await storage.metrics().0 == 1)
       #expect(try await storage.read(file.name, entry: file, at: 5, count: 4) == Data("5678".utf8))
       if kind == .s3 && env["MOUNTLY_LINK_TEST"] == "1" {
-        let url = try await Account(p, secret: "test-only").link(file.name)
+        let canonical = try await storage.filePath(file.name.decomposedStringWithCanonicalMapping)
+        #expect(canonical.utf8.elementsEqual(file.name.utf8))
+        let url = try await Account(p, secret: "test-only").link(canonical)
         let (data, response) = try await URLSession.shared.data(from: url)
         #expect((response as? HTTPURLResponse)?.statusCode == 200)
         #expect(data.count == 16)
@@ -73,6 +75,17 @@ func providers() async throws {
         #expect(
           try await storage.read("rollback.txt", entry: oldVersion, at: 0, count: 8)
             == Data("original".utf8))
+        let interrupted =
+          Data("fixture-interrupt-upload".utf8) + Data(repeating: 88, count: 1024 * 1024)
+        try interrupted.write(to: attempted)
+        await #expect(throws: Failure.self) {
+          try await storage.apply(.put(attempted, file), to: file.name)
+        }
+        #expect(try await storage.metrics().1 == false)
+        #expect(
+          try await storage.read(file.name, entry: file, at: 0, count: 16)
+            == Data("0123456789abcdef".utf8))
+        #expect(try Data(contentsOf: attempted) == interrupted)
         #expect(try await storage.list("files").count == 1000)
         let before = try await storage.metrics().0
         var times = [Double]()

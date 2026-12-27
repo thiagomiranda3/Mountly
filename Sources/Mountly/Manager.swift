@@ -8,7 +8,9 @@ import UserNotifications
 
 struct Summary: Identifiable, Codable, Equatable {
   let id: UUID, name: String, kind: Provider, auto: Bool, readOnly: Bool
+  let conditional: Bool?
   init(_ p: Profile) {
+    conditional = p.wifiRequired
     id = p.id
     name = p.name
     kind = p.kind
@@ -29,6 +31,7 @@ struct Summary: Identifiable, Codable, Equatable {
   @Published var history: [ActivityItem] = []
   private var uploads: [UUID: [UUID: String]] = [:]
   private(set) var bridges: [UUID: Bridge] = [:]
+  var wifi: WiFiMonitor?
   private var observer: AnyCancellable?
   private(set) var settings: NSWindow?
   static var signedExtension: Bool {
@@ -49,7 +52,7 @@ struct Summary: Identifiable, Codable, Equatable {
     ])
     if let data = Self.defaults.data(forKey: "profiles") {
       do { profiles = try JSONDecoder().decode([Summary].self, from: data) } catch {
-        alert = "Não foi possível abrir os perfis salvos."
+        alert = L("Não foi possível abrir os perfis salvos.")
       }
     }
     observer = NSWorkspace.shared.notificationCenter.publisher(
@@ -62,7 +65,8 @@ struct Summary: Identifiable, Codable, Equatable {
     }
     configureCache(Self.defaults.integer(forKey: "diskMiB"))
     refreshPending()
-    for p in profiles where p.auto { mount(p, interactive: false) }
+    configureWiFi()
+    for p in profiles where p.auto && p.conditional != true { mount(p, interactive: false) }
   }
   func refreshPending() {
     pending = Dictionary(
@@ -72,13 +76,13 @@ struct Summary: Identifiable, Codable, Equatable {
     let p = account.profile
     try p.validate()
     guard mounts[p.id] == nil && working[p.id] == nil else {
-      throw Failure("Ejete o volume antes de editar.")
+      throw Failure(L("Ejete o volume antes de editar."))
     }
     guard
       !profiles.contains(where: {
         $0.id != p.id && $0.name.localizedCaseInsensitiveCompare(p.name) == .orderedSame
       })
-    else { throw Failure("Este nome já está em uso.") }
+    else { throw Failure(L("Este nome já está em uso.")) }
     if p.kind != .demo {
       try account.save()
     } else {
@@ -92,10 +96,11 @@ struct Summary: Identifiable, Codable, Equatable {
     }
     issues[p.id] = nil
     try persist()
+    configureWiFi()
   }
   func remove(_ id: UUID) throws {
     guard mounts[id] == nil, working[id] == nil, Journal.pending(id).isEmpty else {
-      throw Failure("Ejete e resolva as pendências antes de excluir.")
+      throw Failure(L("Ejete e resolva as pendências antes de excluir."))
     }
     if profiles.first(where: { $0.id == id })?.kind == .demo {
       Self.defaults.removeObject(forKey: id.uuidString)
@@ -104,6 +109,7 @@ struct Summary: Identifiable, Codable, Equatable {
     }
     profiles.removeAll { $0.id == id }
     try persist()
+    configureWiFi()
   }
   func persist() throws {
     Self.defaults.set(try JSONEncoder().encode(profiles), forKey: "profiles")
@@ -118,7 +124,7 @@ struct Summary: Identifiable, Codable, Equatable {
   func mount(_ summary: Summary, interactive: Bool = true) {
     let id = summary.id
     guard mounts[id] == nil, working[id] == nil else { return }
-    working[id] = "Montando…"
+    working[id] = L("Montando…")
     issues[id] = nil
     Task { [self] in
       defer { working[id] = nil }
@@ -134,7 +140,9 @@ struct Summary: Identifiable, Codable, Equatable {
           && summary.kind != .sftp
         {
           let resource = FSGenericURLResource(
-            url: URL(string: "mountly://" + id.uuidString + (summary.kind == .demo ? "/demo" : ""))!
+            url: URL(
+              string: "mountly://" + id.uuidString
+                + (summary.kind == .demo ? "/demo?" + escape(summary.name) : ""))!
           )
           mounts[id] = try await FSClient.shared.mountSingleVolume(
             resource: resource, bundleID: "io.github.thiagomiranda3.Mountly.FileSystem", options: []
@@ -157,30 +165,30 @@ struct Summary: Identifiable, Codable, Equatable {
         mounts[id] = url
       } catch {
         issues[id] = error.localizedDescription
-        notify(summary.name, "Não foi possível montar o volume.")
+        notify(summary.name, L("Não foi possível montar o volume."))
       }
     }
   }
   func changed(_ id: UUID, _ event: UploadEvent) {
     let name = String(event.path.split(separator: "/").last ?? "")
     switch event.stage {
-    case .receiving: uploads[id, default: [:]][event.id] = "Recebendo…"
+    case .receiving: uploads[id, default: [:]][event.id] = L("Recebendo…")
     case .sending(let done, let size):
       uploads[id, default: [:]][event.id] =
-        size > 0 ? "Enviando \(Int(100*Double(done)/Double(size)))%" : "Enviando…"
+        size > 0 ? L("Enviando ") + "\(Int(100*Double(done)/Double(size)))%" : L("Enviando…")
     case .confirmed:
       uploads[id]?[event.id] = nil
-      remember("Enviado · " + name)
+      remember(L("Enviado · ") + name)
       refreshPending()
     case .failed(let error):
       uploads[id]?[event.id] = nil
-      issues[id] = "Falha ao salvar. " + error
-      remember("Falha ao enviar · " + name)
-      notify("Mountly", "Um envio falhou. Consulte as pendências.")
+      issues[id] = L("Falha ao salvar. ") + error
+      remember(L("Falha ao enviar · ") + name)
+      notify("Mountly", L("Um envio falhou. Consulte as pendências."))
       refreshPending()
     }
     let states = uploads[id] ?? [:]
-    transfers[id] = states.count > 1 ? "\(states.count) envios" : states.values.first
+    transfers[id] = states.count > 1 ? String(states.count) + L(" envios") : states.values.first
   }
   func notify(_ title: String, _ message: String) {
     guard Self.defaults.bool(forKey: "notifications") else { return }
@@ -192,7 +200,8 @@ struct Summary: Identifiable, Codable, Equatable {
   }
   func export(_ record: PendingUpload) {
     let panel = NSSavePanel()
-    panel.nameFieldStringValue = String(record.path.split(separator: "/").last ?? "Recuperado")
+    panel.nameFieldStringValue = String(
+      record.path.split(separator: "/").last ?? Substring(L("Recuperado")))
     if record.state == "receiving" { panel.nameFieldStringValue += ".partial" }
     guard panel.runModal() == .OK, let url = panel.url else { return }
     Task {
@@ -207,18 +216,18 @@ struct Summary: Identifiable, Codable, Equatable {
   func eject(_ id: UUID) async {
     guard let url = mounts[id], working[id] == nil else { return }
     if transfers[id] != nil || copies[id] != nil {
-      alert = "Conclua a transferência antes de ejetar."
+      alert = L("Conclua a transferência antes de ejetar.")
       return
     }
     if !Journal.pending(id).isEmpty {
       let dialog = NSAlert()
-      dialog.messageText = "Há arquivos locais pendentes."
-      dialog.informativeText = "Ejetar preserva as cópias pendentes neste Mac."
-      dialog.addButton(withTitle: "Cancelar")
-      dialog.addButton(withTitle: "Ejetar")
+      dialog.messageText = L("Há arquivos locais pendentes.")
+      dialog.informativeText = L("Ejetar preserva as cópias pendentes neste Mac.")
+      dialog.addButton(withTitle: L("Cancelar"))
+      dialog.addButton(withTitle: L("Ejetar"))
       guard dialog.runModal() == .alertSecondButtonReturn else { return }
     }
-    working[id] = "Ejetando…"
+    working[id] = L("Ejetando…")
     defer { working[id] = nil }
     do {
       try await Mount.detach(url)
@@ -248,7 +257,7 @@ struct Summary: Identifiable, Codable, Equatable {
   func clear() { for bridge in bridges.values { bridge.storage.refresh() } }
   func quit() {
     guard !busy else {
-      alert = "Aguarde a operação atual terminar."
+      alert = L("Aguarde a operação atual terminar.")
       return
     }
     Task {
@@ -256,7 +265,7 @@ struct Summary: Identifiable, Codable, Equatable {
       if mounts.isEmpty {
         NSApp.terminate(nil)
       } else {
-        alert = "Há volumes montados. Feche os arquivos em uso e tente ejetar novamente."
+        alert = L("Há volumes montados. Feche os arquivos em uso e tente ejetar novamente.")
       }
     }
   }
@@ -264,7 +273,7 @@ struct Summary: Identifiable, Codable, Equatable {
     if settings == nil {
       let window = NSWindow(
         contentViewController: NSHostingController(rootView: Preferences(model: self)))
-      window.title = "Ajustes do Mountly"
+      window.title = L("Ajustes do Mountly")
       window.styleMask = [.titled, .closable, .miniaturizable]
       window.isReleasedWhenClosed = false
       window.center()

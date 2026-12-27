@@ -9,28 +9,39 @@ enum Helper {
       let path = root + name
       if FileManager.default.isExecutableFile(atPath: path) { return URL(filePath: path) }
     }
-    throw Failure("Instale \(name) para usar este recurso.")
+    throw Failure(String(format: L("Instale %@ para usar este recurso."), name))
   }
 
   static func run(
     _ tool: URL, _ arguments: [String], env: [String: String] = [:], limit: Int, timeout: Int = 90
   ) throws -> Data {
-    let environment=env.merging([
+    let environment = env.merging([
       "PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "HOME": NSHomeDirectory(), "LANG": "en_US.UTF-8",
     ]) { given, _ in given }
-    let args=[tool.path]+arguments
-    let vars=environment.map{$0.key+"="+$0.value}
-    let failure=Failure("Falha no \(tool.lastPathComponent). Verifique a configuração local e o acesso ao arquivo.",502)
-    guard (args+vars).allSatisfy({!$0.utf8.contains(0)}),limit>0,limit<=32<<20 else {throw failure}
-    let argv=args.map{strdup($0)}+[nil]
-    let envp=vars.map{strdup($0)}+[nil]
-    var ptr:UnsafeMutablePointer<UInt8>?
-    var count=0
-    defer{argv.forEach{free($0)};envp.forEach{free($0)};free(ptr)}
-    guard !argv.dropLast().contains(nil),!envp.dropLast().contains(nil),
-          helper_run(argv,envp,limit,Int32(timeout),&ptr,&count)==0 else {throw failure}
-    guard let ptr else{return Data()}
-    return Data(bytes:ptr,count:count)
+    let args = [tool.path] + arguments
+    let vars = environment.map { $0.key + "=" + $0.value }
+    let failure = Failure(
+      String(
+        format: L("Falha no %@. Verifique a configuração local e o acesso ao arquivo."),
+        tool.lastPathComponent),
+      502)
+    guard (args + vars).allSatisfy({ !$0.utf8.contains(0) }), limit > 0, limit <= 32 << 20 else {
+      throw failure
+    }
+    let argv = args.map { strdup($0) } + [nil]
+    let envp = vars.map { strdup($0) } + [nil]
+    var ptr: UnsafeMutablePointer<UInt8>?
+    var count = 0
+    defer {
+      argv.forEach { free($0) }
+      envp.forEach { free($0) }
+      free(ptr)
+    }
+    guard !argv.dropLast().contains(nil), !envp.dropLast().contains(nil),
+      helper_run(argv, envp, limit, Int32(timeout), &ptr, &count) == 0
+    else { throw failure }
+    guard let ptr else { return Data() }
+    return Data(bytes: ptr, count: count)
   }
 }
 
@@ -42,7 +53,7 @@ struct Rclone {
   private struct Item: Decodable { let Name: String, IsDir: Bool, Size: Int64, ModTime: String? }
   init(profile: Profile, binary: URL? = nil, config: URL? = nil) throws {
     try profile.validate()
-    guard profile.kind.cloud else { throw Failure("Protocolo incompatível.") }
+    guard profile.kind.cloud else { throw Failure(L("Protocolo incompatível.")) }
     self.binary = try binary ?? Helper.installed("rclone")
     self.config = config
     self.profile = profile
@@ -53,7 +64,7 @@ struct Rclone {
       ["listremotes", "--json", "--exact", "--name", profile.host], limit: 1 << 20)
     let matches = try JSONDecoder().decode([Config].self, from: result)
     guard matches.contains(where: { $0.name == profile.host && $0.type == expected }) else {
-      throw Failure("Remoto ausente ou de outro tipo no rclone.")
+      throw Failure(L("Remoto ausente ou de outro tipo no rclone."))
     }
   }
   private func invoke(_ command: [String], limit: Int) throws -> Data {
@@ -84,7 +95,7 @@ struct Rclone {
     let target = try profile.host + ":" + profile.path(path)
     let data = try invoke(
       ["cat", "--offset", String(at), "--count", String(count), target], limit: count)
-    guard data.count == count else { throw Failure("Leitura incompleta.", 502) }
+    guard data.count == count else { throw Failure(L("Leitura incompleta."), 502) }
     return data
   }
 }
@@ -93,7 +104,7 @@ extension Account {
   @concurrent package func link(_ path: String) async throws -> URL {
     try profile.validate()
     guard profile.kind == .s3, !secret.isEmpty, !path.isEmpty else {
-      throw Failure("Informe uma conta S3 e um arquivo.")
+      throw Failure(L("Informe uma conta S3 e um arquivo."))
     }
     let fm = FileManager.default
     let dir = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -112,7 +123,7 @@ extension Account {
     let key = try profile.path(path)
     let base = try profile.url(path)
     guard let url = URL(string: base), let scheme = url.scheme, let host = url.host else {
-      throw Failure("Endereço inválido.")
+      throw Failure(L("Endereço inválido."))
     }
     let endpoint = scheme + "://" + host + (url.port.map { ":\($0)" } ?? "")
     let result = try Helper.run(
@@ -127,7 +138,7 @@ extension Account {
           in: .whitespacesAndNewlines)),
       signed.host == host, signed.scheme == scheme, signed.port == url.port,
       signed.path.utf8.elementsEqual(url.path.utf8), signed.query != nil
-    else { throw Failure("O link gerado não corresponde ao arquivo.") }
+    else { throw Failure(L("O link gerado não corresponde ao arquivo.")) }
     return signed
   }
 }

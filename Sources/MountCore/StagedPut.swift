@@ -14,7 +14,7 @@ extension Remote {
     let backup = folder.appendingRemote("Mountly-backup-" + transaction)
     let bytes = try FileManager.default.attributesOfItem(atPath: source.path)[.size] as? Int64
     guard let bytes, let name = path.split(separator: "/").last else {
-      throw Failure("Arquivo inválido.")
+      throw Failure(L("Arquivo inválido."))
     }
     let staged = Entry(name: temp, size: bytes)
     if p.kind == .sftp { _ = try sshArgument(path) }
@@ -22,13 +22,13 @@ extension Remote {
     do {
       let listing = try list(folder)
       let actual = listing.first { $0.name == String(name) }
-      guard actual == previous else { throw Failure("O destino mudou durante o envio.", 412) }
+      guard actual == previous else { throw Failure(L("O destino mudou durante o envio."), 412) }
       guard
         listing.contains(where: {
           $0.name == "Mountly-upload-" + transaction + ".partial" && $0.size == bytes
         })
       else {
-        throw Failure("Não foi possível validar o tamanho do envio.", 502)
+        throw Failure(L("Não foi possível validar o tamanho do envio."), 502)
       }
     } catch {
       try? delete(temp, entry: staged)
@@ -48,7 +48,7 @@ extension Remote {
         try? move(backup, path, entry: previous)
       }
       throw Failure(
-        "Publicação sem confirmação. Confira a pasta e a cópia " + transaction + ".", 502)
+        L("Publicação sem confirmação. Confira a pasta e a cópia ") + transaction + ".", 502)
     }
     if let previous {
       // macOS creates a zero-byte placeholder before the actual upload.

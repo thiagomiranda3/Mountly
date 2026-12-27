@@ -5,7 +5,7 @@ import Network
 final class HTTP {
   let conn: NWConnection
   var buffer = Data(), sent = false, method = ""
-  let bad = Failure("Requisição inválida.", 400)
+  let bad = Failure(L("Requisição inválida."), 400)
   init(_ conn: NWConnection) { self.conn = conn }
   func send(_ data: Data) async throws {
     try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in

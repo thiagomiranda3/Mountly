@@ -17,11 +17,11 @@ package struct Journal: Sendable {
         try folder.resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity
         ?? 0
       guard free > 64 << 20, (size ?? 0) < Int64(free) - (64 << 20) else {
-        throw Failure("Espaço insuficiente no Mac.", 507)
+        throw Failure(L("Espaço insuficiente no Mac."), 507)
       }
       try record("receiving", path: path, version: version)
       guard fm.createFile(atPath: file.path, contents: nil, attributes: [.posixPermissions: 0o600])
-      else { throw Failure("Falha ao reservar espaço.", 507) }
+      else { throw Failure(L("Falha ao reservar espaço."), 507) }
     } catch {
       try? fm.removeItem(at: folder)
       throw error
@@ -34,7 +34,7 @@ package struct Journal: Sendable {
       sqlite3_finalize(statement)
       sqlite3_close(db)
     }
-    let failure = Failure("Não foi possível atualizar o diário de recuperação.", 507)
+    let failure = Failure(L("Não foi possível atualizar o diário de recuperação."), 507)
     guard sqlite3_open(folder.appendingPathComponent("journal.sqlite").path, &db) == SQLITE_OK,
       sqlite3_exec(
         db,
@@ -72,10 +72,10 @@ package struct PendingUpload: Sendable, Identifiable {
   package var file: URL { id.appendingPathComponent("upload.data") }
   package var description: String {
     switch state {
-    case "receiving": "Parcial · envio interrompido"
-    case "conflict": "Conflito com a versão remota"
-    case "confirmed": "Confirmado · limpeza pendente"
-    default: "Sem confirmação do servidor"
+    case "receiving": L("Parcial · envio interrompido")
+    case "conflict": L("Conflito com a versão remota")
+    case "confirmed": L("Confirmado · limpeza pendente")
+    default: L("Sem confirmação do servidor")
     }
   }
   package init(folder: URL) throws {
@@ -94,14 +94,14 @@ package struct PendingUpload: Sendable, Identifiable {
         == SQLITE_OK,
       sqlite3_step(stmt) == SQLITE_ROW, let p = sqlite3_column_text(stmt, 0),
       let s = sqlite3_column_text(stmt, 1), let v = sqlite3_column_text(stmt, 2)
-    else { throw Failure("Registro incompleto.") }
+    else { throw Failure(L("Registro incompleto.")) }
     path = String(cString: p)
     state = String(cString: s)
     version = String(cString: v)
   }
   package func export(to url: URL) throws {
     guard !FileManager.default.fileExists(atPath: url.path) else {
-      throw Failure("Escolha um nome novo para a cópia.")
+      throw Failure(L("Escolha um nome novo para a cópia."))
     }
     try FileManager.default.copyItem(at: file, to: url)
   }
@@ -115,7 +115,7 @@ extension PendingUpload {
       try file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]).isRegularFile
         == true,
       try file.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink == false
-    else { throw Failure("Pendência incompatível.") }
+    else { throw Failure(L("Pendência incompatível.")) }
     let ext = (path as NSString).pathExtension
     let copy = parent(path).appendingRemote(
       "Mountly-recovered-" + UUID().uuidString

@@ -48,21 +48,21 @@ extension Storage {
     let fm = FileManager.default
     let dir = dest.deletingLastPathComponent()
     guard dest.isFileURL, !fm.fileExists(atPath: dest.path) else {
-      throw Failure("Escolha um nome novo para a cópia.")
+      throw Failure(L("Escolha um nome novo para a cópia."))
     }
     try await control.checkpoint()
     refresh()
     let entry = try await stat(path)
-    guard !entry.directory else { throw Failure("Selecione um arquivo.") }
+    guard !entry.directory else { throw Failure(L("Selecione um arquivo.")) }
     if let free = try dir.resourceValues(forKeys: [.volumeAvailableCapacityKey])
       .volumeAvailableCapacity,
       entry.size > Int64(free)
     {
-      throw Failure("Espaço insuficiente no Mac.", 507)
+      throw Failure(L("Espaço insuficiente no Mac."), 507)
     }
     let temp = dir.appendingPathComponent(".Mountly-\(UUID().uuidString).partial")
     let fd = Darwin.open(temp.path, O_WRONLY | O_CREAT | O_EXCL, 0o600)
-    guard fd >= 0 else { throw Failure("Não foi possível criar a cópia local.") }
+    guard fd >= 0 else { throw Failure(L("Não foi possível criar a cópia local.")) }
     let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
     defer {
       try? file.close()
@@ -74,7 +74,7 @@ extension Storage {
     while pos < entry.size {
       try await control.checkpoint()
       let bytes = try await read(path, entry: entry, at: pos, count: 1 << 20)
-      guard !bytes.isEmpty else { throw Failure("Leitura incompleta.") }
+      guard !bytes.isEmpty else { throw Failure(L("Leitura incompleta.")) }
       try file.write(contentsOf: bytes)
       pos += Int64(bytes.count)
       if last.duration(to: .now) >= .milliseconds(200) || pos == entry.size {
@@ -87,7 +87,7 @@ extension Storage {
     try file.close()
     refresh()
     guard try await stat(path) == entry else {
-      throw Failure("Arquivo modificado durante a cópia.", 412)
+      throw Failure(L("Arquivo modificado durante a cópia."), 412)
     }
     try await control.checkpoint()
     try fm.moveItem(at: temp, to: dest)

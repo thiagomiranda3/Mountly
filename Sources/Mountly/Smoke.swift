@@ -89,6 +89,17 @@
         throw Failure("Could not mount both demos \(model.issues)")
       }
       try capture(Panel(model: model), "panel")
+      try capture(Panel(model: model).transfers, "transfers")
+      let tempCopy = FileManager.default.temporaryDirectory.appendingPathComponent(
+        UUID().uuidString)
+      defer { try? FileManager.default.removeItem(at: tempCopy) }
+      guard let source = model.bridges[ids[0]]?.storage else { throw Failure("Missing source") }
+      model.startCopy(source, path: "Leia-me.txt", dest: tempCopy)
+      for _ in 0..<100 where model.busy { try await Task.sleep(for: .milliseconds(50)) }
+      guard FileManager.default.fileExists(atPath: tempCopy.path), !model.history.isEmpty else {
+        throw Failure("Offline copy failed")
+      }
+      try FileManager.default.removeItem(at: tempCopy)
       if let idle = ProcessInfo.processInfo.environment["MOUNTLY_IDLE"].flatMap(Int.init) {
         print("Ready for measurements")
         try await Task.sleep(for: .seconds(idle))

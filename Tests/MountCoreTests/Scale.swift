@@ -29,11 +29,53 @@ func scaleSFTP() async throws {
     }
     print("Mountly SFTP 128MiB", size, Date().timeIntervalSince(start), "seconds")
   }
+  if env["MOUNTLY_SCALE_MOUNT"] == "1" {
+    var mounted = p
+    mounted.root = "streaming"
+    let storage = try Storage(Account(mounted))
+    let bridge = try Bridge(storage)
+    let mount = try await Mount.attach(bridge)
+    do {
+      let start = Date()
+      let file = try FileHandle(forReadingFrom: mount.appendingPathComponent("stream"))
+      try file.seek(toOffset: 64 << 20)
+      let bytes = try file.read(upToCount: 4096)
+      try file.close()
+      #expect(bytes?.count == 4096)
+      let elapsed = Date().timeIntervalSince(start)
+      try await Task.sleep(for: .seconds(2))
+      print(
+        "Finder client 4KiB at 64MiB", elapsed, "seconds, upstream bytes",
+        try await storage.transferred())
+    } catch { Issue.record(error) }
+    try await Mount.detach(mount)
+    bridge.stop()
+    rmdir(mount.path)
+    if env["MOUNTLY_MANY_MOUNT"] == "1" {
+      mounted.root = "many"
+      let directoryBridge = try Bridge(Storage(Account(mounted)))
+      let directoryMount = try await Mount.attach(directoryBridge)
+      do {
+        let start = Date()
+        let names = try FileManager.default.contentsOfDirectory(atPath: directoryMount.path)
+        print("Mounted 100k directory", names.count, Date().timeIntervalSince(start), "seconds")
+        #expect(names.count == 100000)
+      } catch { Issue.record(error) }
+      try await Mount.detach(directoryMount)
+      directoryBridge.stop()
+      rmdir(directoryMount.path)
+    }
+  }
   let start = Date()
   let many = try await client.list("many")
   #expect(many.count == 100000)
   print("Mountly SFTP 100k", Date().timeIntervalSince(start), "seconds")
   let prior = try await client.metrics().0
+  let initial = try await client.snapshot("many").1
+  for _ in 0..<100 {
+    let next = try await client.snapshot("many").1
+    #expect(next == initial)
+  }
   let cached = Date()
   for _ in 0..<100 { _ = try await client.list("many") }
   #expect(try await client.metrics().0 == prior)

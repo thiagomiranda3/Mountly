@@ -41,19 +41,19 @@ struct Panel: View {
     }.frame(width: 368).fixedSize(horizontal: false, vertical: true)
       .onAppear { model.refreshPending() }
       .alert(
-        "Ejetar para editar?",
+        L("Ejetar para editar?"),
         isPresented: Binding(get: { remount != nil }, set: { if !$0 { remount = nil } }),
         presenting: remount
       ) { p in
-        Button("Cancelar", role: .cancel) {}
-        Button("Ejetar e editar") {
+        Button(L("Cancelar"), role: .cancel) {}
+        Button(L("Ejetar e editar")) {
           Task {
             await model.eject(p.id)
             if model.mounts[p.id] == nil { edit(p) }
           }
         }
       } message: { _ in
-        Text("Feche os arquivos em uso. Depois de salvar, monte o volume novamente.")
+        Text(L("Feche os arquivos em uso. Depois de salvar, monte o volume novamente."))
       }
   }
   var home: some View {
@@ -63,18 +63,20 @@ struct Panel: View {
           .teal)
         Text("Mountly").font(.title3.bold())
         Spacer()
-        icon("square.and.arrow.down", "Importar modelo de conexão", loadTemplate)
-        icon("arrow.up.arrow.down", "Transferências") { activity = true }
-        icon("gearshape", "Ajustes…") { model.preferences() }
+        icon("square.and.arrow.down", L("Importar modelo de conexão"), loadTemplate)
+        icon("arrow.up.arrow.down", L("Transferências")) { activity = true }
+        icon("gearshape", L("Ajustes…")) { model.preferences() }
       }.padding(16)
       Divider()
       if model.profiles.isEmpty {
         VStack(spacing: 9) {
           Image(systemName: "externaldrive.badge.plus").font(.system(size: 36, weight: .light))
             .foregroundStyle(.secondary)
-          Text("Seu primeiro volume").font(.headline)
-          Text("Conecte um servidor ou bucket para abrir seus arquivos no Finder.").font(.callout)
-            .foregroundStyle(.secondary).multilineTextAlignment(.center)
+          Text(L("Seu primeiro volume")).font(.headline)
+          Text(L("Conecte um servidor ou bucket para abrir seus arquivos no Finder.")).font(
+            .callout
+          )
+          .foregroundStyle(.secondary).multilineTextAlignment(.center)
         }.frame(maxWidth: .infinity).padding(24)
       } else {
         ScrollView {
@@ -88,11 +90,11 @@ struct Panel: View {
         Button {
           editing = Account(Profile())
         } label: {
-          Label("Adicionar conexão", systemImage: "plus").frame(maxWidth: .infinity)
+          Label(L("Adicionar conexão"), systemImage: "plus").frame(maxWidth: .infinity)
         }
         .buttonStyle(.borderedProminent).controlSize(.large)
         if model.profiles.isEmpty {
-          Button("Experimentar um volume de demonstração") {
+          Button(L("Experimentar um volume de demonstração")) {
             var p = Profile()
             p.name = "Mountly Demo"
             p.kind = .demo
@@ -106,7 +108,7 @@ struct Panel: View {
           HStack {
             Text(msg).font(.caption)
             Spacer()
-            icon("xmark", "Dispensar") { model.alert = nil }
+            icon("xmark", L("Dispensar")) { model.alert = nil }
           }
         }
       }.padding(.horizontal, 14).padding(.bottom, 14)
@@ -114,20 +116,20 @@ struct Panel: View {
       HStack {
         Text(
           model.mounts.isEmpty
-            ? "Nenhum volume montado"
+            ? L("Nenhum volume montado")
             : model.mounts.count == 1
-              ? "1 volume montado" : "\(model.mounts.count) volumes montados"
+              ? L("1 volume montado") : String(model.mounts.count) + L(" volumes montados")
         )
         .font(.caption).foregroundStyle(.secondary)
         Spacer()
-        Button("Sair") { model.quit() }.buttonStyle(.plain).disabled(model.busy)
+        Button(L("Sair")) { model.quit() }.buttonStyle(.plain).disabled(model.busy)
       }.padding(.horizontal, 16).padding(.vertical, 11)
     }
   }
   func loadTemplate() {
     let panel = NSOpenPanel()
     panel.allowedContentTypes = [.json]
-    panel.message = "Revise o servidor antes de inserir suas credenciais."
+    panel.message = L("Revise o servidor antes de inserir suas credenciais.")
     guard panel.runModal() == .OK, let url = panel.url else { return }
     do {
       let file = try FileHandle(forReadingFrom: url)
@@ -152,27 +154,28 @@ struct Panel: View {
             VStack(alignment: .leading, spacing: 3) {
               Text(p.name).lineLimit(1).font(.headline)
               Text(
-                p.kind.rawValue + " · "
+                p.kind.label + " · "
                   + (model.working[id] ?? model.transfers[id]
-                    ?? (mounted ? "Montado" : "Desmontado"))
+                    ?? (mounted ? L("Montado") : L("Desmontado")))
               ).font(.caption).foregroundStyle(.secondary)
             }
           }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-        }.buttonStyle(.plain).help(mounted ? "Abrir no Finder" : "Montar")
+        }.buttonStyle(.plain).help(mounted ? L("Abrir no Finder") : L("Montar"))
         if p.readOnly {
           Image(systemName: "lock").font(.caption).foregroundStyle(.secondary).help(
-            "Somente leitura")
+            L("Somente leitura"))
         }
-        icon("pencil", "Editar " + p.name) { if mounted { remount = p } else { edit(p) } }
+        icon("pencil", L("Editar ") + p.name) { if mounted { remount = p } else { edit(p) } }
         if mounted {
-          icon("eject", "Ejetar " + p.name) { Task { await model.eject(id) } }
+          icon("eject", L("Ejetar ") + p.name) { Task { await model.eject(id) } }
         } else {
-          Button("Montar") { model.mount(p) }.controlSize(.small)
+          Button(L("Montar")) { model.mount(p) }.controlSize(.small)
         }
       }.disabled(model.working[id] != nil)
       if let message = model.issues[id] { Text(message).font(.caption).foregroundStyle(.orange) }
       if let pending = model.pending[id], pending > 0 {
-        Button("Ver pendências (\(pending))") { activity = true }.buttonStyle(.link).font(.caption)
+        Button(L("Ver pendências") + " (\(pending))") { activity = true }.buttonStyle(.link).font(
+          .caption)
       }
     }.padding(8)
   }
@@ -180,20 +183,20 @@ struct Panel: View {
     ScrollView {
       VStack(alignment: .leading, spacing: 14) {
         HStack {
-          icon("chevron.backward", "Voltar") { activity = false }
-          Text("Transferências").font(.headline)
+          icon("chevron.backward", L("Voltar")) { activity = false }
+          Text(L("Transferências")).font(.headline)
         }
         Divider()
         if let message = model.alert {
           HStack {
             Text(message).font(.caption).foregroundStyle(.orange)
             Spacer()
-            icon("xmark", "Dispensar") { model.alert = nil }
+            icon("xmark", L("Dispensar")) { model.alert = nil }
           }
         }
-        if !model.bridges.isEmpty {
+        Group {
           if model.profiles.contains(where: { $0.kind == .s3 && model.mounts[$0.id] != nil }) {
-            Menu("Copiar link S3 por 15 minutos…") {
+            Menu(L("Copiar link S3 por 15 minutos…")) {
               ForEach(model.profiles) { p in
                 if p.kind == .s3 && model.mounts[p.id] != nil {
                   Button(p.name) { model.presign(p) }.disabled(model.working[p.id] != nil)
@@ -201,7 +204,9 @@ struct Panel: View {
               }
             }
           }
-          Menu("Salvar cópia offline…") {
+        }
+        if !model.bridges.isEmpty {
+          Menu(L("Salvar cópia offline…")) {
             ForEach(model.profiles) { p in
               if model.bridges[p.id] != nil {
                 Button(p.name) { model.copyOffline(p.id) }.disabled(
@@ -214,7 +219,7 @@ struct Panel: View {
           if let job = model.copies[p.id] { CopyProgress(model: model, job: job) }
         }
         if model.transfers.isEmpty && model.copies.isEmpty {
-          Text("Nenhuma transferência em andamento.").foregroundStyle(.secondary)
+          Text(L("Nenhuma transferência em andamento.")).foregroundStyle(.secondary)
         }
         ForEach(model.profiles) { p in
           if let status = model.transfers[p.id] { Text(p.name + " · " + status) }
@@ -228,25 +233,25 @@ struct Panel: View {
                     Text(record.description).font(.caption).foregroundStyle(.secondary)
                   }
                   Spacer()
-                  Menu("Ações") {
-                    Button("Salvar cópia") { model.export(record) }
+                  Menu(L("Ações")) {
+                    Button(L("Salvar cópia")) { model.export(record) }
                     if record.canRecover && !p.readOnly && model.bridges[p.id] != nil {
-                      Button("Enviar com novo nome…") { model.recover(record, id: p.id) }
+                      Button(L("Enviar com novo nome…")) { model.recover(record, id: p.id) }
                     }
-                    Button("Mover para o Lixo…") { model.discard(record, id: p.id) }
+                    Button(L("Mover para o Lixo…")) { model.discard(record, id: p.id) }
                   }.fixedSize().disabled(model.working[p.id] != nil)
                 }
               }
             }
-            Button("Abrir pasta de recuperação") { model.pendingFolder(p.id) }
+            Button(L("Abrir pasta de recuperação")) { model.pendingFolder(p.id) }
           }
         }
         if !model.history.isEmpty {
           Divider()
           HStack {
-            Text("Nesta sessão").font(.headline)
+            Text(L("Nesta sessão")).font(.headline)
             Spacer()
-            Button("Limpar") { model.history = [] }.buttonStyle(.link)
+            Button(L("Limpar")) { model.history = [] }.buttonStyle(.link)
           }
           ForEach(model.history) { item in
             HStack {
@@ -283,18 +288,18 @@ struct Editor: View {
     let kind = account.profile.kind
     VStack(spacing: 12) {
       HStack {
-        icon("chevron.backward", "Voltar", close)
-        Text(editing ? "Editar conexão" : "Nova conexão").font(.headline)
+        icon("chevron.backward", L("Voltar"), close)
+        Text(editing ? L("Editar conexão") : L("Nova conexão")).font(.headline)
         Spacer()
-        icon("square.and.arrow.up", "Exportar modelo de conexão", saveTemplate).disabled(testing)
-        if editing { icon("trash", "Remover conexão") { confirm = true } }
+        icon("square.and.arrow.up", L("Exportar modelo de conexão"), saveTemplate).disabled(testing)
+        if editing { icon("trash", L("Remover conexão")) { confirm = true } }
       }
       Divider()
       ScrollView {
         VStack(alignment: .leading, spacing: 10) {
-          TextField("Nome no Finder", text: $account.profile.name)
-          Picker("Protocolo", selection: $account.profile.kind) {
-            ForEach(Provider.allCases) { Text($0.rawValue).tag($0) }
+          TextField(L("Nome no Finder"), text: $account.profile.name)
+          Picker(L("Protocolo"), selection: $account.profile.kind) {
+            ForEach(Provider.allCases) { Text($0.label).tag($0) }
           }.disabled(editing).onChange(of: kind) { _, new in
             let id = account.profile.id
             let name = account.profile.name
@@ -306,76 +311,110 @@ struct Editor: View {
             status = nil
           }
           if kind.native {
-            TextField("Servidor", text: $account.profile.host)
-            TextField("Porta", value: $account.profile.port, format: .number.grouping(.never))
+            TextField(L("Servidor"), text: $account.profile.host)
+            TextField(L("Porta"), value: $account.profile.port, format: .number.grouping(.never))
             TextField(
-              kind == .smb ? "Compartilhamento" : "Caminho exportado", text: $account.profile.root)
-            Toggle("Somente leitura", isOn: $account.profile.readOnly)
+              kind == .smb ? L("Compartilhamento") : L("Caminho exportado"),
+              text: $account.profile.root)
+            Toggle(L("Somente leitura"), isOn: $account.profile.readOnly)
             Text(
-              "O macOS cuida da autenticação, da montagem e do nome no Finder. Alterações são enviadas diretamente ao servidor."
+              L(
+                "O macOS cuida da autenticação, da montagem e do nome no Finder. Alterações são enviadas diretamente ao servidor."
+              )
             ).font(.caption).foregroundStyle(.secondary)
           } else if kind.cloud {
-            TextField("Nome do remoto no rclone", text: $account.profile.host)
-            TextField("Pasta remota (opcional)", text: $account.profile.root)
-            Text("Requer rclone configurado no Mac. Acesso somente para leitura, sob demanda.")
+            TextField(L("Nome do remoto no rclone"), text: $account.profile.host)
+            TextField(L("Pasta remota (opcional)"), text: $account.profile.root)
+            Text(L("Requer rclone configurado no Mac. Acesso somente para leitura, sob demanda."))
               .font(.caption).foregroundStyle(.secondary)
           } else if kind != .demo {
             HStack {
               TextField(
-                kind == .s3 ? "Endpoint (vazio para AWS)" : "Servidor", text: $account.profile.host)
-              TextField("Porta", value: $account.profile.port, format: .number.grouping(.never))
+                kind == .s3 ? L("Endpoint (vazio para AWS)") : L("Servidor"),
+                text: $account.profile.host)
+              TextField(L("Porta"), value: $account.profile.port, format: .number.grouping(.never))
                 .frame(width: 66)
             }
             if kind == .s3 {
-              TextField("Região", text: $account.profile.region)
+              TextField(L("Região"), text: $account.profile.region)
               TextField("Bucket", text: $account.profile.bucket)
             }
             TextField(
-              kind == .s3 ? "Prefixo (opcional)" : "Pasta remota (opcional)",
+              kind == .s3 ? L("Prefixo (opcional)") : L("Pasta remota (opcional)"),
               text: $account.profile.root)
-            TextField(kind == .s3 ? "Access key ID" : "Usuário", text: $account.profile.user)
+            TextField(kind == .s3 ? "Access key ID" : L("Usuário"), text: $account.profile.user)
             SecureField(
-              kind == .s3 ? "Secret access key" : "Senha ou frase da chave", text: $account.secret)
-            if kind == .s3 { SecureField("Token de sessão (opcional)", text: $account.token) }
+              kind == .s3 ? "Secret access key" : L("Senha ou frase da chave"),
+              text: $account.secret)
+            if kind == .s3 { SecureField(L("Token de sessão (opcional)"), text: $account.token) }
             if kind == .sftp {
-              TextField("Caminho da chave privada (opcional)", text: $account.profile.key)
-              TextField("known_hosts (padrão ~/.ssh/known_hosts)", text: $account.profile.known)
+              pathField(L("Caminho da chave privada (opcional)"), $account.profile.key)
+              pathField(L("known_hosts (padrão ~/.ssh/known_hosts)"), $account.profile.known)
             }
             if kind == .ftp {
               Toggle(
-                "Aceito enviar dados e senha sem criptografia", isOn: $account.profile.allowPlain
+                L("Aceito enviar dados e senha sem criptografia"), isOn: $account.profile.allowPlain
               ).foregroundStyle(.orange)
             }
             if kind.writable {
-              Toggle("Somente leitura", isOn: $account.profile.readOnly)
+              Toggle(L("Somente leitura"), isOn: $account.profile.readOnly)
               if !account.profile.readOnly {
                 Text(
                   kind.usesRename
-                    ? "Escrita experimental. Ao substituir, o Mountly guarda o original não vazio como Mountly-backup no servidor. Evite edições simultâneas."
-                    : "Escrita experimental. Use uma pasta de teste. Substituições e edição simultânea têm restrições."
+                    ? L(
+                      "Escrita experimental. Ao substituir, o Mountly guarda o original não vazio como Mountly-backup no servidor. Evite edições simultâneas."
+                    )
+                    : L(
+                      "Escrita experimental. Use uma pasta de teste. Substituições e edição simultânea têm restrições."
+                    )
                 ).font(.caption).foregroundStyle(.orange)
               }
             }
-            DisclosureGroup("Limites desta conexão", isExpanded: $advanced) {
+            DisclosureGroup(L("Limites desta conexão"), isExpanded: $advanced) {
               VStack {
-                limit("Cache de pastas (s)", $account.profile.ttl)
-                limit("Transferência (KiB/s)", $account.profile.bandwidth)
-                Text("Zero usa os ajustes gerais.").font(.caption).foregroundStyle(.secondary)
+                limit(L("Cache de pastas (s)"), $account.profile.ttl)
+                limit(L("Transferência (KiB/s)"), $account.profile.bandwidth)
+                Text(L("Zero usa os ajustes gerais.")).font(.caption).foregroundStyle(.secondary)
               }
             }
           }
-          Toggle("Montar ao abrir o Mountly", isOn: $account.profile.auto)
+          Toggle(L("Montar automaticamente"), isOn: $account.profile.auto)
+          if account.profile.auto {
+            TextField(
+              L("Somente nesta rede Wi-Fi (opcional)"),
+              text: Binding(
+                get: { account.profile.wifi ?? "" },
+                set: { account.profile.wifi = $0.isEmpty ? nil : $0 }))
+            if account.profile.wifiRequired {
+              Text(
+                L(
+                  "Ao abrir o app ou entrar nesta rede. A saída da rede mantém os arquivos montados. O nome da rede não comprova a identidade do servidor."
+                )
+              ).font(.caption).foregroundStyle(.secondary)
+              Button(L("Permitir identificação da rede…")) {
+                do { try model.authorizeWiFi() } catch {
+                  success = false
+                  status = error.localizedDescription
+                }
+              }
+            } else {
+              Text(L("Ao abrir o Mountly em qualquer rede.")).font(.caption).foregroundStyle(
+                .secondary)
+            }
+          }
         }.textFieldStyle(.roundedBorder).disabled(testing)
       }.frame(maxHeight: 460).scrollBounceBehavior(.basedOnSize).fixedSize(
         horizontal: false, vertical: true)
       if let status { Text(status).foregroundStyle(success ? Color.green : .orange).font(.callout) }
       HStack {
-        Button(testing ? "Testando…" : (kind.native ? "Validar endereço" : "Testar conexão")) {
+        Button(
+          testing ? L("Testando…") : (kind.native ? L("Validar endereço") : L("Testar conexão"))
+        ) {
           test()
         }
         Spacer()
-        Button("Cancelar", action: close).keyboardShortcut(.cancelAction)
-        Button("Salvar") {
+        Button(L("Cancelar"), action: close).keyboardShortcut(.cancelAction)
+        Button(L("Salvar")) {
           do {
             try model.save(account)
             close()
@@ -396,9 +435,9 @@ struct Editor: View {
         }
       }.onChange(of: account.secret) { status = nil }.onChange(of: account.token) { status = nil }
       .confirmationDialog(
-        "Remover este perfil e suas credenciais?", isPresented: $confirm
+        L("Remover este perfil e suas credenciais?"), isPresented: $confirm
       ) {
-        Button("Remover perfil", role: .destructive) {
+        Button(L("Remover perfil"), role: .destructive) {
           do {
             try model.remove(account.profile.id)
             close()
@@ -409,19 +448,34 @@ struct Editor: View {
         }
       }
   }
+  func pathField(_ label: String, _ path: Binding<String>) -> some View {
+    HStack {
+      TextField(label, text: path)
+      icon("folder", label) {
+        let picker = NSOpenPanel()
+        picker.message = label
+        picker.showsHiddenFiles = true
+        picker.directoryURL = FileManager.default.homeDirectoryForCurrentUser
+          .appendingPathComponent(".ssh")
+        if picker.runModal() == .OK, let url = picker.url { path.wrappedValue = url.path }
+      }
+    }
+  }
   func saveTemplate() {
     let panel = NSSavePanel()
     panel.allowedContentTypes = [.json]
     panel.nameFieldStringValue = "Mountly.json"
     panel.message =
-      "Inclui nome, servidor, porta, pasta, bucket, região e limites. Credenciais e chaves ficam de fora."
+      L(
+        "Inclui nome, servidor, porta, pasta, bucket, região e limites. Credenciais e chaves ficam de fora."
+      )
     guard panel.runModal() == .OK, let url = panel.url else { return }
     do {
       let data = try ConnectionTemplate(account.profile).encoded()
       _ = try ConnectionTemplate.read(data)
       try data.write(to: url, options: .atomic)
       success = true
-      status = "Modelo exportado."
+      status = L("Modelo exportado.")
     } catch {
       success = false
       status = error.localizedDescription
@@ -443,12 +497,12 @@ struct Editor: View {
         if account.profile.kind.native {
           _ = try account.profile.shareURL()
           success = true
-          status = "Endereço válido. Monte o volume para testar a conexão."
+          status = L("Endereço válido. Monte o volume para testar a conexão.")
           return
         }
         _ = try await Storage(account).list("")
         success = true
-        status = "Conexão verificada."
+        status = L("Conexão verificada.")
       } catch {
         success = false
         status = error.localizedDescription

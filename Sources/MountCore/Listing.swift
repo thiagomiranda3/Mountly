@@ -5,7 +5,7 @@ enum Listing {
     var names = Set<String>()
     for e in entries {
       guard validComponent(e.name), e.size >= 0, names.insert(e.name).inserted else {
-        throw Failure("Nomes incompatíveis ou duplicados nesta pasta.", 409)
+        throw Failure(L("Nomes incompatíveis ou duplicados nesta pasta."), 409)
       }
     }
     return entries
@@ -27,7 +27,7 @@ enum Listing {
     var times = [Substring: Date]()
     for line in text.split(whereSeparator: \.isNewline) {
       if line.hasPrefix("total ") || line.first == "l" { continue }
-      let bad = Failure("Formato de listagem incompatível.")
+      let bad = Failure(L("Formato de listagem incompatível."))
       guard line.first == "d" || line.first == "-" else { throw bad }
       // Some SFTP v3 servers omit the hard-link count. Consume one delimiter
       // after the time and preserve all whitespace belonging to the filename.
@@ -58,7 +58,7 @@ enum Listing {
   }
   static func document(_ data: Data) throws -> XMLDocument {
     guard let text = String(data: data, encoding: .utf8), !text.contains("<!DOCTYPE") else {
-      throw Failure("XML inválido.")
+      throw Failure(L("XML inválido."))
     }
     return try XMLDocument(data: data, options: .nodeLoadExternalEntitiesNever)
   }
@@ -71,7 +71,7 @@ enum Listing {
   static func s3(_ data: Data, prefix: String) throws -> ([Entry], String) {
     let xml = try document(data)
     guard let top = xml.rootElement(), top.localName == "ListBucketResult" else {
-      throw Failure("Resposta S3 inválida.")
+      throw Failure(L("Resposta S3 inválida."))
     }
     var entries = [Entry]()
     let basic = ISO8601DateFormatter()
@@ -80,7 +80,7 @@ enum Listing {
     for n in children(top, "Contents") + children(top, "CommonPrefixes") {
       let dir = n.localName == "CommonPrefixes"
       let key = value(n, dir ? "Prefix" : "Key")
-      guard key.hasPrefix(prefix) else { throw Failure("Prefixo inesperado.") }
+      guard key.hasPrefix(prefix) else { throw Failure(L("Prefixo inesperado.")) }
       if key == prefix { continue }
       var name = String(key.dropFirst(prefix.count))
       if dir && name.hasSuffix("/") { name.removeLast() }
@@ -92,13 +92,15 @@ enum Listing {
           etag: value(n, "ETag")))
     }
     let next = value(top, "NextContinuationToken")
-    if value(top, "IsTruncated") == "true" && next.isEmpty { throw Failure("Listagem incompleta.") }
+    if value(top, "IsTruncated") == "true" && next.isEmpty {
+      throw Failure(L("Listagem incompleta."))
+    }
     return (entries, next)
   }
   static func dav(_ data: Data, base: String) throws -> [Entry] {
     let xml = try document(data)
     guard let top = xml.rootElement(), top.localName == "multistatus" else {
-      throw Failure("Resposta WebDAV inválida.")
+      throw Failure(L("Resposta WebDAV inválida."))
     }
     let formatter = httpDateFormatter()
     let url = URL(string: base)!

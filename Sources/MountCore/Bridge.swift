@@ -21,9 +21,9 @@ package final class Bridge: @unchecked Sendable {
   func credentialFile() throws -> FileHandle {
     let path = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).path
     let fd = Darwin.open(path, O_RDWR | O_CREAT | O_EXCL, 0o600)
-    guard fd >= 0 else { throw Failure("Falha ao preparar a sessão local.") }
+    guard fd >= 0 else { throw Failure(L("Falha ao preparar a sessão local.")) }
     let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-    guard unlink(path) == 0 else { throw Failure("Falha ao proteger a sessão local.") }
+    guard unlink(path) == 0 else { throw Failure(L("Falha ao proteger a sessão local.")) }
     for value in ["mountly", password, "", "", ""] {
       try file.write(
         contentsOf: withUnsafeBytes(of: UInt32(value.utf8.count).bigEndian) { Data($0) })
@@ -77,15 +77,15 @@ package final class Bridge: @unchecked Sendable {
   package func stop() { listener.cancel() }
   private func parse(_ target: String) throws -> String {
     guard let components = URLComponents(string: target), components.query == nil else {
-      throw Failure("URL inválida.", 400)
+      throw Failure(L("URL inválida."), 400)
     }
     let raw = components.percentEncodedPath
     guard raw == route || raw.hasPrefix(route + "/") else {
-      throw Failure("Destino inválido.", 404)
+      throw Failure(L("Destino inválido."), 404)
     }
     return try raw.dropFirst(route.count).split(separator: "/").map {
       guard let name = String($0).removingPercentEncoding, validComponent(name) else {
-        throw Failure("Nome inválido.", 400)
+        throw Failure(L("Nome inválido."), 400)
       }
       return name
     }.joined(separator: "/")
@@ -100,7 +100,7 @@ package final class Bridge: @unchecked Sendable {
       let h = request.fields
       guard let port = listener.port, h["host"] == "127.0.0.1:\(port.rawValue)", h["origin"] == nil,
         h["sec-fetch-site"] == nil
-      else { throw Failure("Acesso recusado.", 403) }
+      else { throw Failure(L("Acesso recusado."), 403) }
       guard
         h["authorization"] == "Basic " + Data(("mountly:" + password).utf8).base64EncodedString()
       else {
@@ -153,7 +153,7 @@ package final class Bridge: @unchecked Sendable {
           "Last-Modified": httpDateFormatter().string(from: e.modified),
         ]
         if !e.etag.isEmpty { fields["ETag"] = e.etag }
-        if e.directory && request.method == "GET" { throw Failure("Pasta.", 405) }
+        if e.directory && request.method == "GET" { throw Failure(L("Pasta."), 405) }
         let range = try Self.range(h["range"], size: e.size)
         if h["range"] != nil {
           fields["Content-Range"] = "bytes \(range.lowerBound)-\(range.upperBound-1)/\(e.size)"
@@ -179,11 +179,11 @@ package final class Bridge: @unchecked Sendable {
           }
         }
       default:
-        guard write, !path.isEmpty else { throw Failure("Somente leitura.", 403) }
+        guard write, !path.isEmpty else { throw Failure(L("Somente leitura."), 403) }
         if [".DS_Store", ".Spotlight-V100", ".Trashes", ".fseventsd"].contains(where: {
           path.split(separator: "/").contains(Substring($0))
         }) {
-          throw Failure("Metadado reservado.", 403)
+          throw Failure(L("Metadado reservado."), 403)
         }
         switch request.method {
         case "LOCK":
@@ -201,13 +201,13 @@ package final class Bridge: @unchecked Sendable {
           do { prior = try await storage.stat(path) } catch let e as Failure where e.status == 404 {
             prior = nil
           }
-          if h["if-none-match"] == "*", prior != nil { throw Failure("Já existe.", 412) }
+          if h["if-none-match"] == "*", prior != nil { throw Failure(L("Já existe."), 412) }
           if let expected = h["if-match"], expected != prior?.etag {
-            throw Failure("Conflito.", 412)
+            throw Failure(L("Conflito."), 412)
           }
           guard h["content-range"] == nil,
             h["content-length"] != nil || h["transfer-encoding"] != nil
-          else { throw Failure("Tamanho obrigatório.", 411) }
+          else { throw Failure(L("Tamanho obrigatório."), 411) }
           let journal = try Journal(
             id: storage.profile.id, path: path, size: h["content-length"].flatMap(Int64.init),
             version: prior?.etag ?? "", base: journalRoot)
@@ -245,7 +245,7 @@ package final class Bridge: @unchecked Sendable {
           try await locks.check(dest, h["if"])
           try await storage.apply(.move(dest), to: path)
           try await io.respond(201)
-        default: throw Failure("Operação indisponível.", 405)
+        default: throw Failure(L("Operação indisponível."), 405)
         }
       }
     } catch {
@@ -259,7 +259,7 @@ package final class Bridge: @unchecked Sendable {
   }
   static func range(_ header: String?, size: Int64) throws -> Range<Int64> {
     guard let header else { return 0..<size }
-    let bad = Failure("Intervalo inválido.", 416)
+    let bad = Failure(L("Intervalo inválido."), 416)
     guard let m = header.wholeMatch(of: /bytes=(\d*)-(\d*)/), size > 0 else { throw bad }
     if m.1.isEmpty {
       guard let n = Int64(m.2), n > 0 else { throw bad }
@@ -291,7 +291,7 @@ private actor Locks {
   var items = [String: (String, Date)]()
   func check(_ path: String, _ header: String?) throws {
     if let (token, date) = items[path], date > Date(), header?.contains(token) != true {
-      throw Failure("Bloqueado.", 423)
+      throw Failure(L("Bloqueado."), 423)
     }
   }
   func acquire(_ path: String, _ header: String?) throws -> String {

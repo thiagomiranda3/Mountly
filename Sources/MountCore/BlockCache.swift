@@ -15,6 +15,7 @@ package final class BlockCache: @unchecked Sendable {
   private var maxBytes = 0, used = 0
   private var records = [String: Record]()
   private var loaded = false
+  private let maxEntries = 8192
   init(root: URL) { self.root = root }
   private static func digest(_ bytes: Data) -> String {
     SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
@@ -46,6 +47,7 @@ package final class BlockCache: @unchecked Sendable {
       else { continue }
       records[file.lastPathComponent] = Record(size: size, accessed: 0)
       used += size
+      if records.count > maxEntries * 2 { evict(to: maxBytes) }
     }
   }
   package func configure(bytes: Int) {
@@ -54,19 +56,24 @@ package final class BlockCache: @unchecked Sendable {
       if maxBytes > 0 {
         load()
         evict(to: maxBytes)
+      } else {
+        records.removeAll()
+        loaded = false
+        used = 0
       }
     }
   }
   package func purge() {
     lock.withLock {
       load()
-      evict(to: 0)
+      evict(to: 0, items: 0)
     }
   }
   package var byteCount: Int { lock.withLock { used } }
   var enabled: Bool { lock.withLock { maxBytes > 0 } }
-  private func evict(to limit: Int) {
-    if used <= limit { return }
+  private func evict(to limit: Int, items: Int? = nil) {
+    let cap = items ?? maxEntries
+    if used <= limit && records.count <= cap { return }
     for (key, record) in records.sorted(by: { $0.value.accessed < $1.value.accessed }) {
       let url = root.appendingPathComponent(key)
       do { try FileManager.default.removeItem(at: url) } catch {
@@ -74,14 +81,14 @@ package final class BlockCache: @unchecked Sendable {
       }
       records[key] = nil
       used -= record.size
-      if used <= limit { break }
+      if used <= limit && records.count <= cap { break }
     }
   }
   func get(_ key: String, count: Int) -> Data? {
     lock.withLock {
       guard maxBytes > 0, records[key]?.size == count + 32 else { return nil }
       let file = root.appendingPathComponent(key)
-      guard let encoded = try? Data(contentsOf: file, options: .mappedIfSafe),
+      guard let encoded = try? Data(contentsOf: file),
         encoded.count == count + 32
       else { return nil }
       let bytes = encoded.prefix(count)
@@ -94,8 +101,9 @@ package final class BlockCache: @unchecked Sendable {
     lock.withLock {
       let bytes = data.count + 32
       guard maxBytes >= bytes, bytes >= 4096 else { return }
+      if records.count >= maxEntries { evict(to: maxBytes, items: maxEntries * 7 / 8) }
       if used + bytes > maxBytes { evict(to: max(0, maxBytes - max(maxBytes / 8, bytes))) }
-      guard used + bytes <= maxBytes else { return }
+      guard records.count < maxEntries, used + bytes <= maxBytes else { return }
       let url = root.appendingPathComponent(key)
       var encoded = data
       encoded.append(contentsOf: SHA256.hash(data: data))

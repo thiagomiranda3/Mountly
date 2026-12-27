@@ -43,10 +43,10 @@ package func validComponent(_ name: String) -> Bool {
     && name.rangeOfCharacter(from: .controlCharacters) == nil && name.utf8.count <= 255
 }
 package func pathParts(_ path: String) throws -> [String] {
-  guard path.utf8.count <= 4096 else { throw Failure("Caminho muito longo.", 400) }
+  guard path.utf8.count <= 4096 else { throw Failure(L("Caminho muito longo."), 400) }
   let parts = path.split(separator: "/").map(String.init)
   guard parts.count <= 128, parts.allSatisfy(validComponent) else {
-    throw Failure("Caminho inválido.", 400)
+    throw Failure(L("Caminho inválido."), 400)
   }
   return parts
 }
@@ -62,6 +62,12 @@ package struct Profile: Identifiable, Codable, Sendable, Equatable {
   package var kind: Provider = .sftp
   package var port = 22
   package var auto = false, readOnly = true, allowPlain = false
+  package var wifi: String?
+  package var wifiRequired: Bool { auto && !(wifi ?? "").isEmpty }
+  package func matchesWiFi(_ current: String?) -> Bool {
+    guard wifiRequired, let wifi, let current else { return false }
+    return wifi.utf8.elementsEqual(current.utf8)
+  }
   package var bandwidth = 0, ttl = 0
   package init() {}
   package var knownFile: String {
@@ -75,44 +81,47 @@ package struct Profile: Identifiable, Codable, Sendable, Equatable {
   package func validate() throws {
     guard validComponent(name), !name.hasPrefix("."), !name.contains(":"),
       name == name.trimmingCharacters(in: .whitespacesAndNewlines), name.utf8.count <= 100
-    else { throw Failure("Informe um nome de volume válido.") }
+    else { throw Failure(L("Informe um nome de volume válido.")) }
+    if let wifi, wifi.utf8.count > 32 || wifi.rangeOfCharacter(from: .controlCharacters) != nil {
+      throw Failure(L("Revise o nome da rede Wi-Fi."))
+    }
     if kind == .demo { return }
     guard (0...86400).contains(ttl), (0...10_485_760).contains(bandwidth) else {
-      throw Failure("Revise os limites de cache e transferência.")
+      throw Failure(L("Revise os limites de cache e transferência."))
     }
     guard root.utf8.count <= 4096, !user.utf8.contains(0) else {
-      throw Failure("Revise o usuário e o caminho.")
+      throw Failure(L("Revise o usuário e o caminho."))
     }
     if kind.cloud {
       _ = try pathParts(root)
       guard host.wholeMatch(of: /[A-Za-z0-9][A-Za-z0-9._-]{0,127}/) != nil else {
-        throw Failure("Informe o nome do remoto do rclone, sem dois-pontos.")
+        throw Failure(L("Informe o nome do remoto do rclone, sem dois-pontos."))
       }
       return
     }
     guard (1...65535).contains(port),
       endpoint.wholeMatch(of: /[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*/) != nil
-    else { throw Failure("Informe o host sem protocolo e uma porta válida.") }
+    else { throw Failure(L("Informe o host sem protocolo e uma porta válida.")) }
     let parts = try pathParts(root)
     if kind.native {
       guard !parts.isEmpty, kind != .smb || parts.count == 1 else {
-        throw Failure("Informe o compartilhamento SMB ou o caminho exportado por NFS.")
+        throw Failure(L("Informe o compartilhamento SMB ou o caminho exportado por NFS."))
       }
       return
     }
     if kind == .s3 {
       guard bucket.wholeMatch(of: /[A-Za-z0-9][A-Za-z0-9.-]{1,61}[A-Za-z0-9]/) != nil,
         region.wholeMatch(of: /[a-zA-Z0-9-]{1,64}/) != nil
-      else { throw Failure("Revise o bucket e a região.") }
+      else { throw Failure(L("Revise o bucket e a região.")) }
     }
-    if kind == .ftp && !allowPlain { throw Failure("Confirme o uso de FTP sem criptografia.") }
-    if user.isEmpty && kind != .dav { throw Failure("Informe o usuário ou a chave de acesso.") }
+    if kind == .ftp && !allowPlain { throw Failure(L("Confirme o uso de FTP sem criptografia.")) }
+    if user.isEmpty && kind != .dav { throw Failure(L("Informe o usuário ou a chave de acesso.")) }
     if kind == .sftp {
       guard FileManager.default.isReadableFile(atPath: knownFile) else {
-        throw Failure("Informe um arquivo known_hosts com a identidade verificada do servidor.")
+        throw Failure(L("Informe um arquivo known_hosts com a identidade verificada do servidor."))
       }
       if !key.isEmpty && !FileManager.default.isReadableFile(atPath: key) {
-        throw Failure("Não foi possível ler a chave privada.")
+        throw Failure(L("Não foi possível ler a chave privada."))
       }
     }
   }
@@ -150,7 +159,9 @@ package enum Vault {
     return fields
   }
   static func check(_ code: OSStatus) throws {
-    if code != errSecSuccess { throw Failure("Acesso às Chaves do Mac recusado (\(code)).") }
+    if code != errSecSuccess {
+      throw Failure(String(format: L("Acesso às Chaves do Mac recusado (%d)."), code))
+    }
   }
   package static func save(_ data: Data, id: UUID) throws {
     var q = query(id)
@@ -169,7 +180,7 @@ package enum Vault {
     q[kSecReturnData as String] = true
     var item: CFTypeRef?
     try check(SecItemCopyMatching(q as CFDictionary, &item))
-    guard let data = item as? Data else { throw Failure("Credenciais indisponíveis.") }
+    guard let data = item as? Data else { throw Failure(L("Credenciais indisponíveis.")) }
     return data
   }
   package static func remove(_ id: UUID) throws {
@@ -198,4 +209,11 @@ package struct Entry: Sendable, Equatable {
   package var modified: Date = Date(timeIntervalSince1970: 0)
   package var etag: String = ""
   package static let root = Entry(name: "", directory: true)
+}
+
+package func L(_ key: String) -> String {
+  Bundle.main.localizedString(forKey: key, value: key, table: nil)
+}
+extension Provider {
+  package var label: String { self == .demo ? L("Demonstração") : rawValue }
 }

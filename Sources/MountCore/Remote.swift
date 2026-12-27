@@ -15,6 +15,7 @@ final class Remote {
     return client
   }
   var requests = 0
+  var readBytes: Int64 = 0
   var progress: (@Sendable (Int64) -> Void)?
   private var lastReport = ContinuousClock.now
   private var reported: Int64 = 0
@@ -44,7 +45,7 @@ final class Remote {
     start: Int64 = 0, count: Int = 0, upload: URL? = nil, partOffset: Int64 = 0, partSize: Int64 = 0
   ) throws -> Data {
     if handle == nil { handle = channel_create() }
-    guard let h = handle else { throw Failure("Falha ao iniciar o transporte.") }
+    guard let h = handle else { throw Failure(L("Falha ao iniciar o transporte.")) }
     let sftp = p.kind == .sftp
     let region = p.kind == .s3 ? p.region : ""
     channel_config(
@@ -57,7 +58,7 @@ final class Remote {
     }
     for header in all {
       guard header.rangeOfCharacter(from: .controlCharacters) == nil else {
-        throw Failure("Cabeçalho inválido.")
+        throw Failure(L("Cabeçalho inválido."))
       }
       channel_header(h, header)
     }
@@ -75,28 +76,30 @@ final class Remote {
           }
         }, Unmanaged.passUnretained(self).toOpaque())
     }
-    defer { channel_progress(h, nil, nil) }
     let rc = channel_run(
       h, method, upload?.path ?? "", start, Int64(count), partOffset, partSize,
       count > 0 ? max(count, 16384) : 32 * 1024 * 1024, &status, &ptr, &size)
-    defer { free(ptr) }
+    channel_progress(h, nil, nil)
+    let response = ptr.map { Data(bytesNoCopy: $0, count: size, deallocator: .free) } ?? Data()
     if rc != 0 {
-      if rc == 60 && sftp { throw Failure("Verifique a identidade SSH em known_hosts.", 403) }
+      // Retire broken sessions. The next user request may reconnect, but a
+      // failed publication is never automatically replayed.
+      disconnect()
+      if rc == 60 && sftp { throw Failure(L("Verifique a identidade SSH em known_hosts."), 403) }
       throw Failure(String(cString: channel_error(rc)), rc == 78 ? 404 : 502)
     }
     if p.kind.web {
       if status == 412 {
-        throw Failure("O destino foi alterado. A cópia local foi preservada.", 412)
+        throw Failure(L("O destino foi alterado. A cópia local foi preservada."), 412)
       }
       guard (200..<300).contains(status) else {
-        throw Failure("O servidor respondeu HTTP \(status).", status)
+        throw Failure(String(format: L("O servidor respondeu HTTP %d."), status), status)
       }
       if count > 0 && status != 206 && !(status == 200 && start == 0 && size == count) {
-        throw Failure("Servidor sem leitura parcial.", 502)
+        throw Failure(L("Servidor sem leitura parcial."), 502)
       }
     }
-    if let ptr { return Data(bytes: ptr, count: size) }
-    return Data()
+    return response
   }
 
   func list(_ path: String) throws -> [Entry] {
@@ -118,7 +121,7 @@ final class Remote {
         if !next.isEmpty { params.insert("continuation-token=" + escape(next), at: 0) }
         let data = try call(endpoint + "?" + params.joined(separator: "&"))
         let page = try Listing.s3(data, prefix: prefix)
-        guard next.isEmpty || next != page.1 else { throw Failure("Página repetida.") }
+        guard next.isEmpty || next != page.1 else { throw Failure(L("Página repetida.")) }
         entries += page.0
         next = page.1
         if entries.count > 150_000 { throw Failure("Pasta muito grande. Monte um prefixo menor.") }
@@ -138,13 +141,16 @@ final class Remote {
     if p.kind == .demo { return try Demo.read(path, at: at, count: count) }
     let headers = entry.etag.isEmpty ? [] : ["If-Match: " + entry.etag]
     let data = try call(p.url(path), headers: headers, start: at, count: count)
-    guard data.count == count else { throw Failure("Leitura incompleta. Atualize a pasta.", 502) }
+    guard data.count == count else {
+      throw Failure(L("Leitura incompleta. Atualize a pasta."), 502)
+    }
+    readBytes += Int64(data.count)
     return data
   }
   func sshArgument(_ path: String) throws -> String {
     let full = try p.path(path)
     guard !full.contains("'"), !full.contains("\\"), !full.contains("\"") else {
-      throw Failure("Nome incompatível com gravação SFTP.")
+      throw Failure(L("Nome incompatível com gravação SFTP."))
     }
     return "'/" + full + "'"
   }
@@ -157,7 +163,7 @@ final class Remote {
       try stagedPut(path, source: source, previous: previous)
     } else {
       if let previous, previous.etag.isEmpty || previous.etag.hasPrefix("W/") {
-        throw Failure("O servidor não oferece controle de versão seguro.", 409)
+        throw Failure(L("O servidor não oferece controle de versão seguro."), 409)
       }
       let match = previous.map { "If-Match: " + $0.etag } ?? "If-None-Match: *"
       let length =
@@ -179,7 +185,7 @@ final class Remote {
       try Data().write(to: empty)
       defer { try? FileManager.default.removeItem(at: empty) }
       try call(p.url(path, directory: true), headers: ["If-None-Match: *"], upload: empty)
-    default: throw Failure("Somente leitura.", 403)
+    default: throw Failure(L("Somente leitura."), 403)
     }
   }
   func delete(_ path: String, entry: Entry) throws {
@@ -191,7 +197,7 @@ final class Remote {
       try sshCommand((entry.directory ? "rmdir " : "rm ") + sshArgument(path))
       return
     }
-    if !entry.directory && entry.etag.isEmpty { throw Failure("Versão ausente.", 409) }
+    if !entry.directory && entry.etag.isEmpty { throw Failure(L("Versão ausente."), 409) }
     let headers = entry.etag.isEmpty ? [] : ["If-Match: " + entry.etag]
     try call(p.url(path, directory: entry.directory), method: "DELETE", headers: headers)
   }
@@ -204,7 +210,7 @@ final class Remote {
         p.url(source), method: "MOVE", headers: ["Destination: " + p.url(dest), "Overwrite: F"])
     case .s3:
       guard !entry.directory, !entry.etag.isEmpty else {
-        throw Failure("Mover pastas S3 está desativado.", 403)
+        throw Failure(L("Mover pastas S3 está desativado."), 403)
       }
       let src = try ("/" + p.bucket + "/" + p.path(source)).split(separator: "/").map {
         escape(String($0))
@@ -216,10 +222,10 @@ final class Remote {
           "x-amz-copy-source-if-match: " + entry.etag, "If-None-Match: *",
         ])
       guard try Listing.document(response).rootElement()?.localName == "CopyObjectResult" else {
-        throw Failure("Cópia não confirmada.")
+        throw Failure(L("Cópia não confirmada."))
       }
       try delete(source, entry: entry)
-    default: throw Failure("Somente leitura.", 403)
+    default: throw Failure(L("Somente leitura."), 403)
     }
   }
 }
@@ -265,7 +271,7 @@ enum Demo {
         Entry(name: "Montanha.pdf", size: Int64(pdf.count)),
         Entry(name: "100 GiB.bin", size: 100 << 30),
       ]
-    default: throw Failure("Pasta inexistente.", 404)
+    default: throw Failure(L("Pasta inexistente."), 404)
     }
   }
   static func read(_ path: String, at: Int64, count: Int) throws -> Data {
@@ -281,7 +287,7 @@ extension Remote {
     let initData = try call(dest + "?uploads=", method: "POST", headers: ["Content-Length: 0"])
     guard let top = try Listing.document(initData).rootElement(),
       !Listing.value(top, "UploadId").isEmpty
-    else { throw Failure("O servidor não iniciou o upload multipart.") }
+    else { throw Failure(L("O servidor não iniciou o upload multipart.")) }
     let query = "uploadId=" + escape(Listing.value(top, "UploadId"))
     var published = false
     defer { if !published { _ = try? call(dest + "?" + query, method: "DELETE") } }
@@ -294,10 +300,10 @@ extension Remote {
       try call(
         dest + "?partNumber=" + String(number) + "&" + query, upload: source, partOffset: offset,
         partSize: size)
-      guard let handle else { throw Failure("Sessão indisponível.") }
+      guard let handle else { throw Failure(L("Sessão indisponível.")) }
       let tag = String(cString: channel_etag(handle))
       guard !tag.isEmpty, !tag.contains("<"), !tag.contains("&") else {
-        throw Failure("ETag inválida.")
+        throw Failure(L("ETag inválida."))
       }
       xml += "<Part><PartNumber>\(number)</PartNumber><ETag>\(tag)</ETag></Part>"
       offset += size
@@ -311,7 +317,7 @@ extension Remote {
       dest + "?" + query, method: "POST", headers: [condition, "Content-Type: application/xml"],
       upload: manifest)
     guard try Listing.document(result).rootElement()?.localName == "CompleteMultipartUploadResult"
-    else { throw Failure("Publicação não confirmada.", 502) }
+    else { throw Failure(L("Publicação não confirmada."), 502) }
     published = true
   }
 }

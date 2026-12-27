@@ -71,3 +71,20 @@ import Testing
   #expect(!imported.profile.auto && imported.profile.readOnly && !imported.profile.allowPlain)
   #expect(throws: Failure.self) { try ConnectionTemplate.read(Data(count: 65537)) }
 }
+
+@Test func conditionalMounts() throws {
+  var p = Profile()
+  p.name = "Test"
+  p.kind = .smb
+  p.host = "server"
+  p.root = "share"
+  p.wifi = "Office"
+  #expect(!p.matchesWiFi("Office"))
+  p.auto = true
+  #expect(p.matchesWiFi("Office"))
+  #expect(!p.matchesWiFi(nil))
+  #expect(!p.matchesWiFi("office"))
+  #expect(try ConnectionTemplate.read(ConnectionTemplate(p).encoded()).profile.wifi == nil)
+  p.wifi = String(repeating: "a", count: 33)
+  #expect(throws: Failure.self) { try p.validate() }
+}

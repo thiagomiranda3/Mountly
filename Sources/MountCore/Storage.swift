@@ -6,7 +6,7 @@ package final class Storage: @unchecked Sendable {
   private let queue = DispatchQueue(label: "Mountly.volume", qos: .userInitiated)
   private let remote: Remote
   private let idle: DispatchSourceTimer
-  private var folders = [String: (ContinuousClock.Instant, [Entry], [String: Int])]()
+  private var folders = [String: (ContinuousClock.Instant, [Entry], [String: Int], UInt64?)]()
   private var block: (String, String, Int64, Data)?
   private var lastEnd: Int64 = -1
   private var lastPath = ""
@@ -17,7 +17,7 @@ package final class Storage: @unchecked Sendable {
     _ account: Account, idleSeconds: Int = 30, blockKiB: Int = 512, cache: BlockCache = .shared
   ) throws {
     try account.profile.validate()
-    guard !account.profile.kind.native else { throw Failure("Use a montagem nativa do macOS.") }
+    guard !account.profile.kind.native else { throw Failure(L("Use a montagem nativa do macOS.")) }
     idle = DispatchSource.makeTimerSource(queue: queue)
     self.profile = account.profile
     self.cache = cache
@@ -50,6 +50,7 @@ package final class Storage: @unchecked Sendable {
     lastEnd = -1
   }
   package func refresh() { queue.async { self.clear() } }
+  func transferred() async throws -> Int64 { try await run { $0.remote.readBytes } }
   package func metrics() async throws -> (Int, Bool) {
     try await run { ($0.remote.requests, $0.remote.handle != nil) }
   }
@@ -89,7 +90,7 @@ package final class Storage: @unchecked Sendable {
     }
     var index = [String: Int](minimumCapacity: values.count)
     for (offset, value) in values.enumerated() { index[value.name] = offset }
-    folders[path] = (.now, values, index)
+    folders[path] = (.now, values, index, nil)
     return (values, index)
   }
   private func lookup(_ path: String) throws -> Entry? {
@@ -103,15 +104,40 @@ package final class Storage: @unchecked Sendable {
   package func list(_ path: String) async throws -> [Entry] {
     try await run { try $0.listing(path).0 }
   }
+  // FSKit asks for one directory buffer at a time. Compute the directory
+  // verifier once per listing instead of hashing every name on every page.
+  package func snapshot(_ path: String) async throws -> ([Entry], UInt64) {
+    try await run { volume in
+      let values = try volume.listing(path).0
+      if let verifier = volume.folders[path]?.3 { return (values, verifier) }
+      var hash = Hasher()
+      for entry in values {
+        hash.combine(entry.name)
+        hash.combine(entry.directory)
+      }
+      let version = UInt64(bitPattern: Int64(hash.finalize())) | 1
+      volume.folders[path]?.3 = version
+      return (values, version)
+    }
+  }
+  package func filePath(_ path: String) async throws -> String {
+    try await run { store in
+      let resolved = try store.canonical(path)
+      guard let entry = try store.lookup(resolved), !entry.directory else {
+        throw Failure(L("Item não encontrado."), 404)
+      }
+      return resolved
+    }
+  }
   package func stat(_ path: String) async throws -> Entry {
     try await run { store in
-      guard let e = try store.lookup(path) else { throw Failure("Item não encontrado.", 404) }
+      guard let e = try store.lookup(path) else { throw Failure(L("Item não encontrado."), 404) }
       return e
     }
   }
   package func read(_ path: String, entry: Entry, at: Int64, count: Int) async throws -> Data {
     guard at >= 0, count >= 0, count <= 16 << 20, !entry.directory else {
-      throw Failure("Intervalo inválido.", 416)
+      throw Failure(L("Intervalo inválido."), 416)
     }
     if at >= entry.size || count == 0 { return Data() }
     let n = min(count, Int(entry.size - at))
@@ -152,7 +178,7 @@ package final class Storage: @unchecked Sendable {
     _ change: Change, to path: String, progress: (@Sendable (Int64) -> Void)? = nil
   ) async throws {
     guard profile.canWrite, !path.isEmpty, try pathParts(path).joined(separator: "/") == path else {
-      throw Failure("Somente leitura.", 403)
+      throw Failure(L("Somente leitura."), 403)
     }
     try await run { s in
       s.clear()
@@ -162,22 +188,22 @@ package final class Storage: @unchecked Sendable {
       switch change {
       case .put(let file, let previous):
         guard previous == current, current?.directory != true else {
-          throw Failure("Destino modificado.", 412)
+          throw Failure(L("Destino modificado."), 412)
         }
         s.remote.track(progress)
         defer { s.remote.track(nil) }
         try s.remote.put(path, source: file, previous: previous)
       case .mkdir:
-        guard current == nil else { throw Failure("Já existe.", 405) }
+        guard current == nil else { throw Failure(L("Já existe."), 405) }
         try s.remote.mkdir(path)
       case .delete:
-        guard let e = current else { throw Failure("Item inexistente.", 404) }
-        if e.directory, try !s.listing(path).0.isEmpty { throw Failure("Pasta não vazia.", 409) }
+        guard let e = current else { throw Failure(L("Item inexistente."), 404) }
+        if e.directory, try !s.listing(path).0.isEmpty { throw Failure(L("Pasta não vazia."), 409) }
         try s.remote.delete(path, entry: e)
       case .move(let dest):
         guard let e = current, !dest.isEmpty, try pathParts(dest).joined(separator: "/") == dest,
           try s.lookup(dest) == nil
-        else { throw Failure("Destino indisponível.", 412) }
+        else { throw Failure(L("Destino indisponível."), 412) }
         try s.remote.move(path, s.canonical(dest), entry: e)
       }
     }

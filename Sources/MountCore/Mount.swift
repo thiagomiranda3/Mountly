@@ -17,7 +17,10 @@ package enum Mount {
         } else {
           c.resume(
             throwing: Failure(
-              "macOS recusou a operação (\(process.terminationStatus)). Feche arquivos abertos e tente novamente."
+              String(
+                format: L(
+                  "macOS recusou a operação (%d). Feche arquivos abertos e tente novamente."),
+                process.terminationStatus)
             ))
         }
       }

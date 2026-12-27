@@ -28,6 +28,13 @@ class SSH(asyncssh.SSHServer):
 class FaultServer(asyncssh.SFTPServer):
     """Refuse the second rename so the client has to restore the backup."""
 
+    def write(self, file_obj, offset, data):
+        if offset == 0 and data.startswith(b"fixture-interrupt-upload"):
+            super().write(file_obj, offset, data[:32])
+            self.connection.abort()
+            raise asyncssh.SFTPFailure("Fixture connection interrupted")
+        return super().write(file_obj, offset, data)
+
     def rename(self, oldpath, newpath):
         if oldpath.endswith(b".partial") and newpath.endswith(b"rollback.txt"):
             raise asyncssh.SFTPFailure("Test failed rename")
