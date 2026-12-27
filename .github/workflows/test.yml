@@ -1,0 +1,27 @@
+name: macOS
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: xcode-27
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Install curl with SFTP
+        run: brew install curl
+      - name: Test and build
+        run: |
+          swift test
+          scripts/build.sh
+      - name: Local protocol fixtures
+        run: |
+          python3 -m venv .build-fixtures
+          .build-fixtures/bin/python -m pip install -r scripts/requirements.txt
+          .build-fixtures/bin/python scripts/fixtures.py
