@@ -10,7 +10,8 @@ package enum Provider: String, Codable, CaseIterable, Identifiable, Sendable {
   case demo = "Demonstração"
   package var id: Self { self }
   package var web: Bool { self == .s3 || self == .dav }
-  package var writable: Bool { self == .s3 || self == .sftp || self == .dav }
+  package var usesRename: Bool { self == .sftp || self == .ftp || self == .ftps }
+  package var writable: Bool { web || usesRename }
   package var port: Int {
     switch self {
     case .sftp: 22

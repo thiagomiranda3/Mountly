@@ -1,4 +1,5 @@
 import FSKit
+import MountCore
 import ServiceManagement
 import SwiftUI
 import UserNotifications
@@ -9,6 +10,7 @@ struct Preferences: View {
   @AppStorage("idle") var idle = 30
   @AppStorage("ttl") var ttl = 15
   @AppStorage("rate") var rate = 0
+  @AppStorage("diskMiB") var diskMiB = 0
   @AppStorage("cache") var cache = 512
   @AppStorage("fskit") var fskit = true
   @State var login = SMAppService.mainApp.status == .enabled
@@ -79,6 +81,13 @@ struct Preferences: View {
             }
           }
           Section("Cache") {
+            Picker("Cache no SSD", selection: $diskMiB) {
+              Text("Desativado").tag(0)
+              ForEach([128, 512, 1024, 4096, 8192], id: \.self) { Text("\($0) MiB").tag($0) }
+            }.onChange(of: diskMiB) { _, value in model.configureCache(value) }
+            Text("Blocos versionados de S3 e WebDAV ficam no Mac sem criptografia adicional.").font(
+              .caption
+            ).foregroundStyle(.secondary)
             Stepper("Revalidar pastas após \(ttl) s", value: $ttl, in: 5...300, step: 5)
             Picker("Leitura antecipada", selection: $cache) {
               ForEach([64, 256, 512, 1024, 2048, 4096], id: \.self) { Text("\($0) KiB").tag($0) }
@@ -90,9 +99,12 @@ struct Preferences: View {
       default:
         Form {
           Section("Dados locais") {
-            Button("Limpar cache em memória") {
+            Button("Limpar cache de leitura") {
               model.clear()
-              message = "Cache dos volumes compatíveis liberado."
+              Task {
+                await Task.detached { BlockCache.shared.purge() }.value
+                message = "Cache dos volumes compatíveis liberado."
+              }
             }
             Text("Os arquivos pendentes permanecem no Mac.").foregroundStyle(.secondary)
           }

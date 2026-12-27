@@ -112,31 +112,8 @@ final class Remote {
   }
   func put(_ path: String, source: URL, previous: Entry?) throws {
     let dest = try p.url(path)
-    if p.kind == .sftp {
-      guard previous == nil || previous?.size == 0 else {
-        throw Failure("A substituição por SFTP exige salvar com outro nome.", 409)
-      }
-      let temp = parent(path).appendingRemote(".mountly-" + UUID().uuidString)
-      let move = try "rename " + sshArgument(temp) + " " + sshArgument(path)
-      try call(p.url(temp), upload: source)
-      let backup = temp + "-old"
-      if previous != nil {
-        try sshCommand("rename " + sshArgument(path) + " " + sshArgument(backup))
-      }
-      do { try sshCommand(move) } catch {
-        if previous != nil {
-          try? sshCommand("rename " + sshArgument(backup) + " " + sshArgument(path))
-        }
-        try? sshCommand("rm " + sshArgument(temp))
-        throw error
-      }
-      if previous != nil, let listing = try? list(parent(path)),
-        listing.contains(where: {
-          $0.name == backup.split(separator: "/").last.map(String.init) && $0.size == 0
-        })
-      {
-        try? sshCommand("rm " + sshArgument(backup))
-      }
+    if p.kind.usesRename {
+      try stagedPut(path, source: source, previous: previous)
     } else {
       if let previous, previous.etag.isEmpty || previous.etag.hasPrefix("W/") {
         throw Failure("O servidor não oferece controle de versão seguro.", 409)
@@ -154,6 +131,7 @@ final class Remote {
   func mkdir(_ path: String) throws {
     switch p.kind {
     case .dav: try call(p.url(path, directory: true), method: "MKCOL")
+    case .ftp, .ftps: try ftpCommand(["MKD /" + p.path(path)])
     case .sftp: try sshCommand("mkdir " + sshArgument(path))
     case .s3:
       let empty = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -164,6 +142,10 @@ final class Remote {
     }
   }
   func delete(_ path: String, entry: Entry) throws {
+    if p.kind == .ftp || p.kind == .ftps {
+      try ftpCommand([(entry.directory ? "RMD /" : "DELE /") + p.path(path)])
+      return
+    }
     if p.kind == .sftp {
       try sshCommand((entry.directory ? "rmdir " : "rm ") + sshArgument(path))
       return
@@ -174,6 +156,7 @@ final class Remote {
   }
   func move(_ source: String, _ dest: String, entry: Entry) throws {
     switch p.kind {
+    case .ftp, .ftps: try ftpCommand(["RNFR /" + p.path(source), "RNTO /" + p.path(dest)])
     case .sftp: try sshCommand("rename " + sshArgument(source) + " " + sshArgument(dest))
     case .dav:
       try call(

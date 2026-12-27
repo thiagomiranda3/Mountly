@@ -57,6 +57,7 @@ struct Summary: Identifiable, Codable, Equatable {
       }
       Task { @MainActor in self?.unmounted(url) }
     }
+    configureCache(Self.defaults.integer(forKey: "diskMiB"))
     refreshPending()
     for p in profiles where p.auto { mount(p) }
   }
@@ -216,6 +217,11 @@ struct Summary: Identifiable, Codable, Equatable {
     mounts[id] = nil
     issues[id] = nil
     refreshPending()
+  }
+  private let cacheQueue = DispatchQueue(label: "Mountly.cache", qos: .utility)
+  func configureCache(_ mib: Int) {
+    let bytes = min(8192, max(0, mib)) * 1024 * 1024
+    cacheQueue.async { BlockCache.shared.configure(bytes: bytes) }
   }
   func clear() { for bridge in bridges.values { bridge.storage.refresh() } }
   func quit() {

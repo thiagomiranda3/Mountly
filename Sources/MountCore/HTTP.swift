@@ -79,6 +79,19 @@ final class HTTP {
       try await drain(count)
     }
   }
+  func startListing() async throws {
+    sent = true
+    try await send(
+      Data(
+        "HTTP/1.1 207 Multi-Status\r\nConnection: close\r\nTransfer-Encoding: chunked\r\nContent-Type: application/xml; charset=utf-8\r\n\r\n"
+          .utf8))
+  }
+  func chunk(_ xml: String) async throws {
+    var payload = Data((String(xml.utf8.count, radix: 16) + "\r\n").utf8)
+    payload.append(contentsOf: xml.utf8)
+    payload.append(contentsOf: [13, 10])
+    try await send(payload)
+  }
   func respond(
     _ code: Int, _ headers: [String: String] = [:], _ data: Data = Data(), length: Int? = nil
   ) async throws {

@@ -52,6 +52,21 @@ func providers() async throws {
       #expect(try await storage.metrics().0 == 1)
       #expect(try await storage.read(file.name, entry: file, at: 5, count: 4) == Data("5678".utf8))
       if kind == .sftp {
+        var keyProfile = p
+        keyProfile.key = try #require(env["MOUNTLY_TEST_KEY"])
+        let keyClient = try Storage(Account(keyProfile))
+        #expect(try await keyClient.stat("rollback.txt").size == 8)
+        let oldVersion = try await storage.stat("rollback.txt")
+        let attempted = FileManager.default.temporaryDirectory.appendingPathComponent(
+          UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: attempted) }
+        try Data("updated".utf8).write(to: attempted)
+        await #expect(throws: Failure.self) {
+          try await storage.apply(.put(attempted, oldVersion), to: "rollback.txt")
+        }
+        #expect(
+          try await storage.read("rollback.txt", entry: oldVersion, at: 0, count: 8)
+            == Data("original".utf8))
         #expect(try await storage.list("files").count == 1000)
         let before = try await storage.metrics().0
         var times = [Double]()
@@ -74,6 +89,20 @@ func providers() async throws {
         }
         let written = try await storage.stat("new.txt")
         #expect(written.size == 4)
+        if kind.usesRename {
+          try Data("updated".utf8).write(to: temp)
+          try await storage.apply(.put(temp, written), to: "new.txt")
+          let replacement = try await storage.stat("new.txt")
+          #expect(replacement.size == 7)
+          let backups = try await storage.list("").filter { $0.name.hasPrefix("Mountly-backup-") }
+          let old = try #require(backups.first)
+          #expect(
+            try await storage.read(old.name, entry: old, at: 0, count: 4) == Data("test".utf8))
+          try await storage.apply(.delete, to: old.name)
+          await #expect(throws: Failure.self) {
+            try await storage.apply(.put(temp, written), to: "new.txt")
+          }
+        }
         if kind == .s3 {
           let other = try Storage(Account(p, secret: "test-only"))
           try Data("replacement".utf8).write(to: temp)
@@ -96,6 +125,18 @@ func providers() async throws {
           #expect(try await storage.metrics().0 >= before + 6)
           let item = try await storage.stat("large.bin")
           #expect(item.size == large.count)
+          let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+          defer { try? FileManager.default.removeItem(at: dir) }
+          for pass in 0..<2 {
+            let disk = BlockCache(root: dir)
+            disk.configure(bytes: 1 << 20)
+            let session = try Storage(Account(p, secret: "test-only"), cache: disk)
+            let version = try await session.stat(item.name)
+            let prior = try await session.metrics().0
+            let result = try await session.read(item.name, entry: version, at: 0, count: 65536)
+            #expect(result == large.prefix(65536))
+            #expect(try await session.metrics().0 == prior + 1 - pass)
+          }
           #expect(
             try await storage.read(item.name, entry: item, at: (8 << 20) - 1, count: 2)
               == Data([65, 66]))
@@ -174,6 +215,11 @@ private func roundTrip(_ storage: Storage) async throws {
   do {
     let original = try Data(contentsOf: url.appendingPathComponent("Ação 1.txt"))
     #expect(original.count == 16)
+    if storage.profile.kind == .sftp {
+      let files = try FileManager.default.contentsOfDirectory(
+        atPath: url.appendingPathComponent("files").path)
+      #expect(files.count == 1000)
+    }
     if storage.profile.canWrite {
       let dest = url.appendingPathComponent("through-" + storage.profile.kind.rawValue + ".txt")
       let data = Data("Mountly test".utf8)

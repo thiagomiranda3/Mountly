@@ -114,14 +114,24 @@ package final class Bridge: @unchecked Sendable {
         let formatter = httpDateFormatter()
         var xml = "<?xml version=\"1.0\" encoding=\"utf-8\"?><D:multistatus xmlns:D=\"DAV:\">"
         xml += properties(path, e, formatter)
-        if e.directory && h["depth"] != "0" {
-          for child in try await storage.list(path) {
-            xml += properties(path.appendingRemote(child.name), child, formatter)
+        let children = e.directory && h["depth"] != "0" ? try await storage.list(path) : []
+        let stream = children.count > 512
+        if stream { try await io.startListing() }
+        for child in children {
+          xml += properties(path.appendingRemote(child.name), child, formatter)
+          if stream && xml.utf8.count >= 65536 {
+            try await io.chunk(xml)
+            xml.removeAll(keepingCapacity: true)
           }
         }
         xml += "</D:multistatus>"
-        try await io.respond(
-          207, ["Content-Type": "application/xml; charset=utf-8"], Data(xml.utf8))
+        if stream {
+          try await io.chunk(xml)
+          try await io.chunk("")
+        } else {
+          try await io.respond(
+            207, ["Content-Type": "application/xml; charset=utf-8"], Data(xml.utf8))
+        }
       case "GET", "HEAD":
         let e = try await storage.stat(path)
         var fields = [
@@ -148,7 +158,7 @@ package final class Bridge: @unchecked Sendable {
           }
           while pos < range.upperBound {
             let data = try await storage.read(
-              path, entry: e, at: pos, count: min(256 << 10, Int(range.upperBound - pos)))
+              path, entry: e, at: pos, count: min(1 << 20, Int(range.upperBound - pos)))
             guard !data.isEmpty else { break }
             try await io.send(data)
             pos += Int64(data.count)

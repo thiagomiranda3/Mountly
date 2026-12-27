@@ -8,14 +8,18 @@ package final class Storage: @unchecked Sendable {
   private let idle: DispatchSourceTimer
   private var folders = [String: (ContinuousClock.Instant, [Entry], [String: Int])]()
   private var block: (String, String, Int64, Data)?
-  private var placeholders = [String: Date]()
   private var lastEnd: Int64 = -1
+  private var lastPath = ""
+  private let cache: BlockCache
   private let idleSeconds: Int, maxBlock: Int
   private let pressure = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical])
-  package init(_ account: Account, idleSeconds: Int = 30, blockKiB: Int = 512) throws {
+  package init(
+    _ account: Account, idleSeconds: Int = 30, blockKiB: Int = 512, cache: BlockCache = .shared
+  ) throws {
     try account.profile.validate()
     idle = DispatchSource.makeTimerSource(queue: queue)
     self.profile = account.profile
+    self.cache = cache
     self.remote = Remote(account)
     self.idleSeconds = max(1, idleSeconds)
     maxBlock = max(64, min(blockKiB, 4096)) * 1024
@@ -52,23 +56,38 @@ package final class Storage: @unchecked Sendable {
   private func canonical(_ path: String) throws -> String {
     var result = ""
     for name in try pathParts(path) {
-      let (entries, index) = try listing(result)
+      let (entries, index) = try listCanonical(result)
       result = result.appendingRemote(
         index[name].map { entries[$0].name } ?? name.precomposedStringWithCanonicalMapping)
     }
     return result
   }
   private func listing(_ path: String) throws -> ([Entry], [String: Int]) {
+    if let hit = cached(path) { return hit }
+    return try listCanonical(canonical(path))
+  }
+  private func cached(_ path: String) -> ([Entry], [String: Int])? {
     let ttl = profile.ttl > 0 ? profile.ttl : 15
     if let cached = folders[path], cached.0.duration(to: .now) < .seconds(ttl) {
       return (cached.1, cached.2)
     }
-    let values = try remote.list(canonical(path))
-    if folders.count >= 64 || folders.values.reduce(values.count, { $0 + $1.1.count }) > 25000 {
-      folders.removeAll()
+    return nil
+  }
+  private func listCanonical(_ path: String) throws -> ([Entry], [String: Int]) {
+    if let hit = cached(path) { return hit }
+    let values = try remote.list(path)
+    // Keep one large directory and the smaller ancestors used to resolve it.
+    folders[path] = nil
+    if values.count > 25000 { folders = folders.filter { $0.value.1.count <= 25000 } }
+    var small = folders.values.reduce(0) { $0 + ($1.1.count <= 25000 ? $1.1.count : 0) }
+    if values.count <= 25000 { small += values.count }
+    for (key, old) in folders.sorted(by: { $0.value.0 < $1.value.0 }) {
+      if small <= 25000 && folders.count < 64 { break }
+      if old.1.count <= 25000 { small -= old.1.count }
+      folders[key] = nil
     }
-    let index = Dictionary(
-      uniqueKeysWithValues: values.enumerated().map { ($0.element.name, $0.offset) })
+    var index = [String: Int](minimumCapacity: values.count)
+    for (offset, value) in values.enumerated() { index[value.name] = offset }
     folders[path] = (.now, values, index)
     return (values, index)
   }
@@ -96,14 +115,28 @@ package final class Storage: @unchecked Sendable {
     if at >= entry.size || count == 0 { return Data() }
     let n = min(count, Int(entry.size - at))
     return try await run { s in
-      let reusable = !entry.etag.isEmpty || s.profile.kind == .demo
+      let reusable = entry.etag.hasPrefix("\"") || s.profile.kind == .demo
       if reusable, let (key, version, base, data) = s.block, key == path, version == entry.etag,
         at >= base, Int(at - base) <= data.count - n
       {
         return data.subdata(in: Int(at - base)..<Int(at - base) + n)
       }
-      let length = (reusable && s.lastEnd == at) ? min(Int(entry.size - at), max(s.maxBlock, n)) : n
-      let data = try s.remote.read(s.canonical(path), entry: entry, at: at, count: length)
+      let length =
+        (reusable && s.lastPath == path && s.lastEnd == at)
+        ? min(Int(entry.size - at), max(s.maxBlock, n)) : n
+      let canonical = try s.canonical(path)
+      let cacheKey =
+        s.cache.enabled
+        ? BlockCache.key(profile: s.profile, path: canonical, entry: entry, at: at, count: length)
+        : nil
+      let data: Data
+      if let cacheKey, let hit = s.cache.get(cacheKey, count: length) {
+        data = hit
+      } else {
+        data = try s.remote.read(canonical, entry: entry, at: at, count: length)
+        if let cacheKey { s.cache.put(data, for: cacheKey) }
+      }
+      s.lastPath = path
       s.lastEnd = at + Int64(length)
       if reusable && length <= s.maxBlock { s.block = (path, entry.etag, at, data) }
       return data.prefix(n)
@@ -128,19 +161,7 @@ package final class Storage: @unchecked Sendable {
         guard previous == current, current?.directory != true else {
           throw Failure("Destino modificado.", 412)
         }
-        if s.profile.kind == .sftp, previous != nil {
-          guard previous?.size == 0, let deadline = s.placeholders[path], deadline > Date() else {
-            throw Failure("Use um novo nome para salvar por SFTP.", 409)
-          }
-        }
         try s.remote.put(path, source: file, previous: previous)
-        s.placeholders = s.placeholders.filter { $0.value > Date() }
-        s.placeholders[path] = nil
-        if s.profile.kind == .sftp, previous == nil,
-          try file.resourceValues(forKeys: [.fileSizeKey]).fileSize == 0
-        {
-          s.placeholders[path] = Date().addingTimeInterval(120)
-        }
       case .mkdir:
         guard current == nil else { throw Failure("Já existe.", 405) }
         try s.remote.mkdir(path)

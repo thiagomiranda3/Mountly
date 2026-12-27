@@ -24,19 +24,35 @@ enum Listing {
     }
     let recent = dateParser("MMM d HH:mm")
     let older = dateParser("MMM d yyyy")
+    var times = [Substring: Date]()
     for line in text.split(whereSeparator: \.isNewline) {
       if line.hasPrefix("total ") || line.first == "l" { continue }
-      guard
-        let m = line.wholeMatch(of: /([d-])\S+\s+\d+\s+\S+\s+\S+\s+(\d+)\s+(\S+\s+\d+\s+\S+) (.+)/),
-        let size = Int64(m.2)
-      else { throw Failure("Formato de listagem incompatível.") }
-      let name = String(m.4)
+      let bad = Failure("Formato de listagem incompatível.")
+      guard line.first == "d" || line.first == "-" else { throw bad }
+      // Some SFTP v3 servers omit the hard-link count. Consume one delimiter
+      // after the time and preserve all whitespace belonging to the filename.
+      var fields = line.split(maxSplits: 8, whereSeparator: { $0 == " " || $0 == "\t" })
+      if fields.count >= 7 && Int64(fields[4]) == nil {
+        fields = line.split(maxSplits: 7, whereSeparator: { $0 == " " || $0 == "\t" })
+        guard fields.count == 8 else { throw bad }
+      } else {
+        guard fields.count == 9, Int(fields[1]) != nil else { throw bad }
+      }
+      let i = fields.count - 5
+      guard let size = Int64(fields[i]), Int(fields[i + 2]) != nil else { throw bad }
+      let stamp = line[fields[i + 1].startIndex..<fields[i + 3].endIndex]
+      let start = line.index(after: fields[i + 3].endIndex)
+      let name = String(line[start...])
       if name == "." || name == ".." { continue }
-      let formatter = m.3.contains(":") ? recent : older
+      let modified: Date
+      if let cached = times[stamp] {
+        modified = cached
+      } else {
+        modified = (stamp.contains(":") ? recent : older).date(from: String(stamp)) ?? .distantPast
+        if times.count < 4096 { times[stamp] = modified }
+      }
       entries.append(
-        Entry(
-          name: name, directory: m.1 == "d", size: size,
-          modified: formatter.date(from: String(m.3)) ?? .distantPast))
+        Entry(name: name, directory: line.first == "d", size: size, modified: modified))
     }
     return try checked(entries)
   }
@@ -58,6 +74,7 @@ enum Listing {
       throw Failure("Resposta S3 inválida.")
     }
     var entries = [Entry]()
+    let basic = ISO8601DateFormatter()
     let iso = ISO8601DateFormatter()
     iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
     for n in children(top, "Contents") + children(top, "CommonPrefixes") {
@@ -71,7 +88,7 @@ enum Listing {
       entries.append(
         Entry(
           name: name, directory: dir, size: Int64(value(n, "Size")) ?? 0,
-          modified: iso.date(from: date) ?? ISO8601DateFormatter().date(from: date) ?? .distantPast,
+          modified: iso.date(from: date) ?? basic.date(from: date) ?? .distantPast,
           etag: value(n, "ETag")))
     }
     let next = value(top, "NextContinuationToken")

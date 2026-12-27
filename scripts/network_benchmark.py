@@ -1,0 +1,50 @@
+"""Use an isolated loopback SFTP service and count requests during the idle test."""
+
+import asyncio, os, sys, tempfile, time
+from pathlib import Path
+import asyncssh
+
+
+class SSH(asyncssh.SSHServer):
+    def password_auth_supported(self):
+        return True
+
+    def validate_password(self, user, password):
+        return user == "fixture" and password == "fixture-only"
+
+
+class SFTP(asyncssh.SFTPServer):
+    def scandir(self, path):
+        print(time.strftime("%H:%M:%S"), "scandir", flush=True)
+        return super().scandir(path)
+
+
+async def main():
+    with tempfile.TemporaryDirectory() as folder:
+        base = Path(folder)
+        root = base / "root"
+        root.mkdir()
+        (root / "Hello.txt").write_text("Mountly network test")
+        key = asyncssh.generate_private_key("ssh-ed25519")
+        host = "127.0.0.1"
+        async with await asyncssh.create_server(
+            SSH,
+            host,
+            0,
+            server_host_keys=[key],
+            sftp_factory=lambda chan: SFTP(chan, chroot=str(root)),
+        ) as server:
+            port = server.get_port()
+            known = base / "known"
+            known.write_text(f"[{host}]:{port} " + key.export_public_key().decode())
+            env = dict(
+                os.environ, MOUNTLY_BENCH_SFTP=str(port), MOUNTLY_TEST_HOSTS=str(known)
+            )
+            env.setdefault("MOUNTLY_BENCH_COUNTS", "1")
+            proc = await asyncio.create_subprocess_exec(
+                "scripts/benchmark.sh", *sys.argv[1:], env=env
+            )
+            return await proc.wait()
+
+
+raise SystemExit(asyncio.run(main()))

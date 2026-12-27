@@ -1,5 +1,6 @@
 import MountCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 @main struct MountlyApp: App {
   @StateObject var manager: Manager
@@ -62,6 +63,7 @@ struct Panel: View {
           .teal)
         Text("Mountly").font(.title3.bold())
         Spacer()
+        icon("square.and.arrow.down", "Importar modelo de conexão", loadTemplate)
         icon("arrow.up.arrow.down", "Transferências") { activity = true }
         icon("gearshape", "Ajustes…") { model.preferences() }
       }.padding(16)
@@ -121,6 +123,17 @@ struct Panel: View {
         Button("Sair") { model.quit() }.buttonStyle(.plain).disabled(model.busy)
       }.padding(.horizontal, 16).padding(.vertical, 11)
     }
+  }
+  func loadTemplate() {
+    let panel = NSOpenPanel()
+    panel.allowedContentTypes = [.json]
+    panel.message = "Revise o servidor antes de inserir suas credenciais."
+    guard panel.runModal() == .OK, let url = panel.url else { return }
+    do {
+      let file = try FileHandle(forReadingFrom: url)
+      defer { try? file.close() }
+      editing = try ConnectionTemplate.read(file.read(upToCount: 65537) ?? Data())
+    } catch { model.alert = error.localizedDescription }
   }
   func edit(_ p: Summary) {
     do { editing = try model.account(for: p) } catch { model.alert = error.localizedDescription }
@@ -223,6 +236,7 @@ struct Editor: View {
         icon("chevron.backward", "Voltar", close)
         Text(editing ? "Editar conexão" : "Nova conexão").font(.headline)
         Spacer()
+        icon("square.and.arrow.up", "Exportar modelo de conexão", saveTemplate).disabled(testing)
         if editing { icon("trash", "Remover conexão") { confirm = true } }
       }
       Divider()
@@ -272,7 +286,9 @@ struct Editor: View {
               Toggle("Somente leitura", isOn: $account.profile.readOnly)
               if !account.profile.readOnly {
                 Text(
-                  "Escrita experimental. Use uma pasta de teste. Substituições e edição simultânea têm restrições."
+                  kind.usesRename
+                    ? "Escrita experimental. Ao substituir, o Mountly guarda o original não vazio como Mountly-backup no servidor. Evite edições simultâneas."
+                    : "Escrita experimental. Use uma pasta de teste. Substituições e edição simultânea têm restrições."
                 ).font(.caption).foregroundStyle(.orange)
               }
             }
@@ -303,18 +319,46 @@ struct Editor: View {
           }
         }.keyboardShortcut(.defaultAction)
       }.disabled(testing)
-    }.padding(16).confirmationDialog(
-      "Remover este perfil e suas credenciais?", isPresented: $confirm
-    ) {
-      Button("Remover perfil", role: .destructive) {
-        do {
-          try model.remove(account.profile.id)
-          close()
-        } catch {
-          success = false
-          status = error.localizedDescription
+    }.padding(16)
+      .onChange(of: account.profile) { old, new in
+        status = nil
+        if old.endpoint != new.endpoint || old.port != new.port {
+          account.secret = ""
+          account.token = ""
+          account.profile.key = ""
+          if new.kind == .s3 { account.profile.user = "" }
+        }
+      }.onChange(of: account.secret) { status = nil }.onChange(of: account.token) { status = nil }
+      .confirmationDialog(
+        "Remover este perfil e suas credenciais?", isPresented: $confirm
+      ) {
+        Button("Remover perfil", role: .destructive) {
+          do {
+            try model.remove(account.profile.id)
+            close()
+          } catch {
+            success = false
+            status = error.localizedDescription
+          }
         }
       }
+  }
+  func saveTemplate() {
+    let panel = NSSavePanel()
+    panel.allowedContentTypes = [.json]
+    panel.nameFieldStringValue = "Mountly.json"
+    panel.message =
+      "Inclui nome, servidor, porta, pasta, bucket, região e limites. Credenciais e chaves ficam de fora."
+    guard panel.runModal() == .OK, let url = panel.url else { return }
+    do {
+      let data = try ConnectionTemplate(account.profile).encoded()
+      _ = try ConnectionTemplate.read(data)
+      try data.write(to: url, options: .atomic)
+      success = true
+      status = "Modelo exportado."
+    } catch {
+      success = false
+      status = error.localizedDescription
     }
   }
   func limit(_ name: String, _ value: Binding<Int>) -> some View {

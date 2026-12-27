@@ -1,6 +1,6 @@
 """Run real protocol clients against disposable servers on loopback."""
 
-import asyncio, os, subprocess, tempfile, threading
+import asyncio, os, subprocess, tempfile, threading, socket, time, atexit
 from pathlib import Path
 import asyncssh, boto3
 from pyftpdlib.authorizers import DummyAuthorizer
@@ -12,11 +12,31 @@ from cheroot.wsgi import Server
 
 
 class SSH(asyncssh.SSHServer):
+    def public_key_auth_supported(self):
+        return True
+
+    def validate_public_key(self, username, key):
+        return username == "fixture" and key == self.testKey
+
     def password_auth_supported(self):
         return True
 
     def validate_password(self, username, password):
         return username == "fixture" and password == "test-only"
+
+
+class FaultServer(asyncssh.SFTPServer):
+    """Refuse the second rename so the client has to restore the backup."""
+
+    def rename(self, oldpath, newpath):
+        if oldpath.endswith(b".partial") and newpath.endswith(b"rollback.txt"):
+            raise asyncssh.SFTPFailure("Test failed rename")
+        return super().rename(oldpath, newpath)
+
+    def posix_rename(self, oldpath, newpath):
+        if oldpath.endswith(b".partial") and newpath.endswith(b"rollback.txt"):
+            raise asyncssh.SFTPFailure("Test failed rename")
+        return super().posix_rename(oldpath, newpath)
 
 
 def daemon(fn):
@@ -28,23 +48,29 @@ async def main():
         base = Path(tmp)
         root = base / "root"
         root.mkdir()
+        (root / "rollback.txt").write_bytes(b"original")
         filename = "Ação 1.txt"
         (root / filename).write_bytes(b"0123456789abcdef")
         host = "127.0.0.1"
         key = asyncssh.generate_private_key("ssh-ed25519")
+        client_key = asyncssh.generate_private_key("ssh-ed25519")
+        SSH.testKey = client_key.convert_to_public()
+        client_file = base / "fixture_key"
+        client_key.write_private_key(client_file)
+        client_file.chmod(0o600)
         ssh = await asyncssh.create_server(
             SSH,
             host,
             0,
             server_host_keys=[key],
-            sftp_factory=lambda chan: asyncssh.SFTPServer(chan, chroot=str(root)),
+            sftp_factory=lambda chan: FaultServer(chan, chroot=str(root)),
         )
         known = base / "known"
         known.write_text(
             f"[{host}]:{ssh.get_port()} " + key.export_public_key().decode()
         )
         auth = DummyAuthorizer()
-        auth.add_user("fixture", "test-only", str(root), perm="elr")
+        auth.add_user("fixture", "test-only", str(root), perm="elradfmw")
         FTPHandler.authorizer = auth
         ftp = FTPServer((host, 0), FTPHandler)
         cert = base / "cert.pem"
@@ -100,9 +126,42 @@ async def main():
         )
         dav.prepare()
         daemon(dav.serve)
-        moto = ThreadedMotoServer(ip_address=host, port=0, verbose=False)
-        moto.start()
-        sp = moto.get_host_and_port()[1]
+        moto = None
+        if binary := os.getenv("MOUNTLY_MINIO"):
+            with socket.socket() as sock:
+                sock.bind((host, 0))
+                sp = sock.getsockname()[1]
+            server = subprocess.Popen(
+                [binary, "server", str(base / "data"), "--address", f"{host}:{sp}"],
+                env=dict(
+                    PATH=os.environ["PATH"],
+                    HOME=str(base),
+                    MINIO_ROOT_USER="fixture",
+                    MINIO_ROOT_PASSWORD="test-only",
+                    MINIO_BROWSER="off",
+                    MINIO_UPDATE="off",
+                ),
+                stdout=subprocess.DEVNULL,
+            )
+
+            def cleanup():
+                if server.poll() is None:
+                    server.terminate()
+                    server.wait(timeout=10)
+
+            atexit.register(cleanup)
+            for _ in range(100):
+                if server.poll() is not None:
+                    raise RuntimeError("MinIO failed to start")
+                try:
+                    with socket.create_connection((host, sp), 0.2):
+                        break
+                except OSError:
+                    time.sleep(0.1)
+        else:
+            moto = ThreadedMotoServer(ip_address=host, port=0, verbose=False)
+            moto.start()
+            sp = moto.get_host_and_port()[1]
         s3 = boto3.client(
             "s3",
             endpoint_url=f"http://{host}:{sp}",
@@ -124,13 +183,17 @@ async def main():
             os.environ,
             MOUNTLY_TEST_PORTS=f"{ssh.get_port()},{ftp.socket.getsockname()[1]},{dav.bind_addr[1]},{sp},{ftps.socket.getsockname()[1]}",
             MOUNTLY_TEST_CA=str(cert),
+            MOUNTLY_TEST_KEY=str(client_file),
             MOUNTLY_TEST_HOSTS=str(known),
         )
         p = await asyncio.create_subprocess_exec("swift", "test", env=env)
         result = await p.wait()
         ssh.close()
         dav.stop()
-        moto.stop()
+        if moto:
+            moto.stop()
+        else:
+            cleanup()
         raise SystemExit(result)
 
 

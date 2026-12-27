@@ -22,13 +22,28 @@
       if let delay = ProcessInfo.processInfo.environment["MOUNTLY_BENCH_SECONDS"].flatMap(Int.init),
         delay >= 5
       {
-        for count in [1, 5, 10] {
+        let env = ProcessInfo.processInfo.environment
+        let counts =
+          env["MOUNTLY_BENCH_COUNTS"]?.split(separator: ",").compactMap { Int($0) } ?? [1, 5, 10]
+        guard !counts.isEmpty, counts.allSatisfy({ (1...10).contains($0) }) else {
+          throw Failure("Invalid benchmark size")
+        }
+        for count in counts {
           while ids.count < count {
             var p = Profile()
             p.kind = .demo
             p.name = "Bench " + String(p.id.uuidString.prefix(8))
+            if let port = env["MOUNTLY_BENCH_SFTP"].flatMap(Int.init),
+              let known = env["MOUNTLY_TEST_HOSTS"]
+            {
+              p.kind = .sftp
+              p.host = "127.0.0.1"
+              p.port = port
+              p.known = known
+              p.user = "fixture"
+            }
             ids.append(p.id)
-            try model.save(Account(p))
+            try model.save(Account(p, secret: "fixture-only"))
             model.mount(Summary(p))
           }
           for _ in 0..<150 where model.busy { try await Task.sleep(for: .milliseconds(100)) }
@@ -42,7 +57,10 @@
           // Keep the state stable until the sampler has read the final RSS/CPU values.
           try await Task.sleep(for: .seconds(3))
         }
-        for id in ids { await model.eject(id) }
+        for id in ids {
+          await model.eject(id)
+          try model.remove(id)
+        }
         guard model.mounts.isEmpty else { throw Failure("Volume busy") }
         exit(0)
       }
@@ -104,7 +122,10 @@
       )
       exit(0)
     } catch {
-      for id in ids { await model.eject(id) }
+      for id in ids {
+        await model.eject(id)
+        try? model.remove(id)
+      }
       print("FAIL", error)
       exit(1)
     }
