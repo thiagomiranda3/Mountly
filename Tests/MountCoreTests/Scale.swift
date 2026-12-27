@@ -19,15 +19,26 @@ func scaleSFTP() async throws {
   let ranged = try await client.read("large", entry: big, at: 50 << 30, count: 1 << 20)
   #expect(ranged.first == 88 && ranged.count == 1 << 20)
   let stream = try await client.stat("stream")
-  for size in [256 << 10, 1 << 20, 4 << 20] {
-    var pos: Int64 = 0
-    let start = Date()
-    while pos < stream.size {
-      let bytes = try await client.read("stream", entry: stream, at: pos, count: size)
-      guard bytes.count == size else { throw Failure("Short read") }
-      pos += Int64(bytes.count)
+  if env["MOUNTLY_FAST_TEST"] == nil {
+    for size in [256 << 10, 1 << 20, 4 << 20] {
+      var pos: Int64 = 0
+      let start = Date()
+      while pos < stream.size {
+        let bytes = try await client.read("stream", entry: stream, at: pos, count: size)
+        guard bytes.count == size else { throw Failure("Short read") }
+        pos += Int64(bytes.count)
+      }
+      print("Mountly SFTP 128MiB", size, Date().timeIntervalSince(start), "seconds")
     }
-    print("Mountly SFTP 128MiB", size, Date().timeIntervalSince(start), "seconds")
+    let copy = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: copy) }
+    let before = try await client.metrics().0
+    let copyStart = Date()
+    try await client.download("stream", to: copy, control: DownloadControl()) { _, _ in }
+    let seconds = Date().timeIntervalSince(copyStart)
+    let requests = try await client.metrics().0 - before
+    print("download 128MiB", seconds, "seconds", requests, "requests")
+    #expect(try copy.resourceValues(forKeys: [.fileSizeKey]).fileSize == 128 << 20)
   }
   if env["MOUNTLY_SCALE_MOUNT"] == "1" {
     var mounted = p
@@ -41,12 +52,32 @@ func scaleSFTP() async throws {
       try file.seek(toOffset: 64 << 20)
       let bytes = try file.read(upToCount: 4096)
       try file.close()
-      #expect(bytes?.count == 4096)
+      #expect(bytes?.count == 4096 && bytes?.first == 66)
       let elapsed = Date().timeIntervalSince(start)
       try await Task.sleep(for: .seconds(2))
       print(
         "Finder client 4KiB at 64MiB", elapsed, "seconds, upstream bytes",
         try await storage.transferred())
+      if env["MOUNTLY_FAST_TEST"] == nil {
+        let before = await storage.statistics()
+        let started = Date()
+        let sequential = try FileHandle(forReadingFrom: mount.appendingPathComponent("stream"))
+        defer { try? sequential.close() }
+        var offset = 0
+        let marks = [0: UInt8(65), 64 << 20: 66, (128 << 20) - 1: 67]
+        while let chunk = try sequential.read(upToCount: 1 << 20), !chunk.isEmpty {
+          for (position, mark) in marks where (offset..<(offset + chunk.count)).contains(position) {
+            try #require(chunk[position - offset] == mark)
+          }
+          offset += chunk.count
+        }
+        #expect(offset == 128 << 20)
+        let after = await storage.statistics()
+        print(
+          "Mounted sequential 128MiB", Date().timeIntervalSince(started), "seconds",
+          after.requests - before.requests, "requests", after.bytes - before.bytes, "upstream bytes"
+        )
+      }
     } catch { Issue.record(error) }
     try await Mount.detach(mount)
     bridge.stop()
@@ -61,6 +92,16 @@ func scaleSFTP() async throws {
         let names = try FileManager.default.contentsOfDirectory(atPath: directoryMount.path)
         print("Mounted 100k directory", names.count, Date().timeIntervalSince(start), "seconds")
         try #require(names.count == 50)
+        let searchStart = Date()
+        let result = try await directoryBridge.storage.search("", query: "FILE-099999")
+        #expect(result.entries.map(\.name) == ["file-099999.txt"])
+        let visible = try await directoryBridge.finderPath("file-099999.txt")
+        #expect(visible == names.sorted().last! + "/file-099999.txt")
+        print("100k search and resolve", Date().timeIntervalSince(searchStart), "seconds")
+        let page = try await directoryBridge.storage.search("", query: "")
+        #expect(page.entries.count == 60 && page.more)
+        let end = try await directoryBridge.storage.search("", query: "", skip: 99970)
+        #expect(end.entries.count == 30 && !end.more)
         for name in [names.sorted().first!, names.sorted().last!] {
           let children = try FileManager.default.contentsOfDirectory(
             atPath: directoryMount.appendingPathComponent(name).path)
@@ -79,6 +120,7 @@ func scaleSFTP() async throws {
       rmdir(directoryMount.path)
     }
   }
+  if env["MOUNTLY_FAST_TEST"] != nil { return }
   let start = Date()
   let many = try await client.list("many")
   #expect(many.count == 100000)

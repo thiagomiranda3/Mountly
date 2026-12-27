@@ -32,6 +32,7 @@ struct Summary: Identifiable, Codable, Equatable {
   private var uploads: [UUID: [UUID: String]] = [:]
   private(set) var bridges: [UUID: Bridge] = [:]
   var wifi: WiFiMonitor?
+  var sessionEvents: SessionEvents?
   private var observer: AnyCancellable?
   private(set) var settings: NSWindow?
   static var signedExtension: Bool {
@@ -162,11 +163,25 @@ struct Summary: Identifiable, Codable, Equatable {
         }
         let url = try await Mount.attach(bridge)
         bridges[id] = bridge
+        observeSessions()
         mounts[id] = url
       } catch {
         issues[id] = error.localizedDescription
         notify(summary.name, L("Não foi possível montar o volume."))
       }
+    }
+  }
+  func reconnect(_ id: UUID) async {
+    guard let bridge = bridges[id], working[id] == nil, transfers[id] == nil, copies[id] == nil
+    else { return }
+    working[id] = L("Reconectando…")
+    defer { working[id] = nil }
+    do {
+      bridge.storage.resetSession()
+      _ = try await bridge.storage.list("")
+      issues[id] = nil
+    } catch {
+      if bridges[id] === bridge { issues[id] = error.localizedDescription }
     }
   }
   func changed(_ id: UUID, _ event: UploadEvent) {
@@ -243,6 +258,7 @@ struct Summary: Identifiable, Codable, Equatable {
     copies[id]?.control.cancel()
     if let bridge = bridges.removeValue(forKey: id) {
       bridge.stop()
+      observeSessions()
       rmdir(url.path)
     }
     mounts[id] = nil

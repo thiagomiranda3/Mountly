@@ -28,11 +28,14 @@ struct Panel: View {
   @ObservedObject var model: Manager
   @State private var editing: Account?
   @State private var activity = false
+  @State private var detail: Summary?
   @State private var remount: Summary?
   var body: some View {
     Group {
       if let editing {
         Editor(model: model, account: editing) { self.editing = nil }
+      } else if let detail, model.mounts[detail.id] != nil {
+        VolumeDetails(model: model, summary: detail) { self.detail = nil }
       } else if activity {
         transfers
       } else {
@@ -40,6 +43,9 @@ struct Panel: View {
       }
     }.frame(width: 368).fixedSize(horizontal: false, vertical: true)
       .onAppear { model.refreshPending() }
+      .onChange(of: model.mounts) { _, values in
+        if let detail, values[detail.id] == nil { self.detail = nil }
+      }
       .alert(
         L("Ejetar para editar?"),
         isPresented: Binding(get: { remount != nil }, set: { if !$0 { remount = nil } }),
@@ -161,12 +167,33 @@ struct Panel: View {
             }
           }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
         }.buttonStyle(.plain).help(mounted ? L("Abrir no Finder") : L("Montar"))
+          .contextMenu {
+            if mounted {
+              Button(L("Abrir no Finder")) { model.reveal(id) }
+              Button(L("Detalhes do volume")) { detail = p }
+              Button(L("Copiar caminho local")) { model.copyLocation(id) }
+              if model.bridges[id] != nil {
+                Button(L("Salvar cópia offline…")) {
+                  activity = true
+                  model.copyOffline(id)
+                }.disabled(model.copies[id] != nil)
+                Button(L("Reconectar")) { Task { await model.reconnect(id) } }.disabled(
+                  model.transfers[id] != nil || model.copies[id] != nil)
+              }
+              Divider()
+              Button(L("Ejetar")) { Task { await model.eject(id) } }
+            } else {
+              Button(L("Montar")) { model.mount(p) }
+              Button(L("Editar conexão")) { edit(p) }
+            }
+          }
         if p.readOnly {
           Image(systemName: "lock").font(.caption).foregroundStyle(.secondary).help(
             L("Somente leitura"))
         }
         icon("pencil", L("Editar ") + p.name) { if mounted { remount = p } else { edit(p) } }
         if mounted {
+          icon("info.circle", L("Detalhes do volume")) { detail = p }
           icon("eject", L("Ejetar ") + p.name) { Task { await model.eject(id) } }
         } else {
           Button(L("Montar")) { model.mount(p) }.controlSize(.small)

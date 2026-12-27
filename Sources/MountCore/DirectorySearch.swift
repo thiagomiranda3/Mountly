@@ -1,0 +1,79 @@
+import Foundation
+
+// Most generated names are ASCII. Check these in place, without creating one
+// normalized string per item. Delegate every Unicode case to Foundation.
+struct NameFilter {
+  private let term: String
+  private let pattern: [UInt8]
+  init(_ term: String) {
+    self.term = term
+    pattern = term.utf8.allSatisfy { $0 < 128 } ? term.utf8.map(Self.fold) : []
+  }
+  private static func fold(_ byte: UInt8) -> UInt8 {
+    (65...90).contains(byte) ? byte + 32 : byte
+  }
+  func matches(_ name: String) -> Bool {
+    if term.isEmpty { return true }
+    if let last = pattern.last,
+      let result = name.utf8.withContiguousStorageIfAvailable({ bytes -> Bool? in
+        guard bytes.allSatisfy({ $0 < 128 }) else { return nil }
+        guard bytes.count >= pattern.count else { return false }
+        let end = pattern.count - 1
+        outer: for start in 0...(bytes.count - pattern.count)
+        where Self.fold(bytes[start + end]) == last {
+          for j in 0..<end where Self.fold(bytes[start + j]) != pattern[j] { continue outer }
+          return true
+        }
+        return false
+      }) ?? nil
+    {
+      return result
+    }
+    return name.range(of: term, options: [.caseInsensitive, .diacriticInsensitive]) != nil
+  }
+}
+
+/// A bounded slice of the current directory. Do not retain a large listing
+/// in a SwiftUI view, and never walk the server tree for a search.
+package struct SearchPage: Sendable {
+  package let entries: [Entry]
+  package let more: Bool
+  package let total: Int
+}
+extension Storage {
+  @concurrent package func search(_ directory: String, query: String, skip: Int = 0) async throws
+    -> SearchPage
+  {
+    let items = try await list(directory)
+    let limit = 60
+    var matches = [Entry]()
+    var offset = max(skip, 0)
+    let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    if needle.isEmpty {
+      let page = items.dropFirst(offset).prefix(limit)
+      return SearchPage(
+        entries: Array(page), more: page.endIndex < items.endIndex, total: items.count)
+    }
+    let filter = NameFilter(needle)
+    for (i, item) in items.enumerated() {
+      if i.isMultiple(of: 256) { try Task.checkCancellation() }
+      guard filter.matches(item.name) else { continue }
+      if offset > 0 {
+        offset -= 1
+        continue
+      }
+      if matches.count == limit {
+        return SearchPage(entries: matches, more: true, total: items.count)
+      }
+      matches.append(item)
+    }
+    return SearchPage(entries: matches, more: false, total: items.count)
+  }
+}
+extension Bridge {
+  /// Resolve the current page only when revealing an item. Paths stored in
+  /// search results and copy operations always refer to the real server.
+  @concurrent package func finderPath(_ path: String) async throws -> String {
+    try await storage.visiblePath(path, pages: pages)
+  }
+}

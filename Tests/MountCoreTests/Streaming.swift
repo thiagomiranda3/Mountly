@@ -1,0 +1,148 @@
+import Foundation
+import Testing
+
+@testable import MountCore
+
+func verifyStream(_ storage: Storage) async throws {
+  let entry = try await storage.stat("stream.bin")
+  let range: Int64 = 3 << 20
+  let before = await storage.statistics()
+  var total = 0
+  var blocks = 0
+  try await storage.consume(entry.name, entry: entry, range: 17..<(17 + range)) { block in
+    if blocks == 0 {
+      // The listing queue must stay responsive while the consumer is busy.
+      let active = await storage.statistics()
+      #expect(active.bytes >= before.bytes + Int64(block.count))
+      let same = try await storage.stat(entry.name)
+      #expect(same == entry)
+      try await Task.sleep(for: .milliseconds(40))
+    }
+    guard block.first == UInt8(truncatingIfNeeded: total + 17),
+      block.last == UInt8(truncatingIfNeeded: total + 16 + block.count),
+      block.count <= 256 << 10
+    else { throw Failure("Invalid stream boundary") }
+    total += block.count
+    blocks += 1
+  }
+  #expect(total == Int(range) && blocks > 4)
+  let after = await storage.statistics()
+  #expect(after.requests == before.requests + 1)
+  #expect(after.bytes == before.bytes + range)
+  if storage.profile.kind == .sftp {
+    await #expect(throws: CancellationError.self) {
+      try await storage.consume(entry.name, entry: entry, range: 0..<entry.size) { _ in
+        throw CancellationError()
+      }
+    }
+    #expect(try await storage.stat(entry.name) == entry)
+  }
+}
+
+@Test func abortWhenBackpressured() async throws {
+  let pipe = ReadPipe(expected: 10 << 20)
+  let feeder = Task.detached {
+    let bytes = Data(repeating: 87, count: 128 << 10)
+    for _ in 0..<80 {
+      if !bytes.withUnsafeBytes({
+        pipe.receive($0.bindMemory(to: UInt8.self).baseAddress, count: $0.count)
+      }) {
+        return false
+      }
+    }
+    return true
+  }
+  var iterator = pipe.stream.makeAsyncIterator()
+  let first = try await iterator.next()
+  #expect(first?.count == 128 << 10)
+  pipe.cancel()
+  #expect(await feeder.value == false)
+  #expect(pipe.received <= 3 * 128 << 10)
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_INTERRUPTED_PORT"] != nil))
+func resumeConditionally() async throws {
+  var profile = Profile()
+  profile.kind = .dav
+  profile.name = "Interrupted"
+  profile.host = "127.0.0.1"
+  profile.port = try #require(
+    ProcessInfo.processInfo.environment["MOUNTLY_INTERRUPTED_PORT"].flatMap(Int.init))
+  profile.allowPlain = true
+  let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+  defer { try? FileManager.default.removeItem(at: root) }
+  let client = try Storage(Account(profile))
+  for name in ["bad-first-range", "bad-first-tag"] {
+    let entry = try await client.stat(name)
+    await #expect(throws: Failure.self) {
+      try await client.read(name, entry: entry, at: 0, count: 4096)
+    }
+  }
+  for path in [
+    "resume", "bad-first-tag", "bad-first-range", "changed", "wrong-range", "missing-tag", "weak",
+    "drop-twice",
+  ] {
+    let file = root.appendingPathComponent(path)
+    let before = await client.statistics().requests
+    if path == "resume" {
+      try await client.download(path, to: file, control: DownloadControl()) { _, _ in }
+      let matches = try checkPayload(file)
+      #expect(matches)
+      #expect(await client.statistics().requests == before + 4)
+    } else {
+      await #expect(throws: Failure.self) {
+        try await client.download(path, to: file, control: DownloadControl()) { _, _ in }
+      }
+      #expect(!FileManager.default.fileExists(atPath: file.path))
+      let calls = await client.statistics().requests - before
+      #expect(calls == (path == "weak" || path.hasPrefix("bad-first") ? 2 : 3))
+    }
+  }
+  #expect(try FileManager.default.contentsOfDirectory(atPath: root.path) == ["resume"])
+  let control = DownloadControl()
+  let destination = root.appendingPathComponent("paused")
+  let paused = AsyncStream<Void>.makeStream()
+  let state = PauseOnce()
+  let job = Task {
+    defer { paused.continuation.finish() }
+    try await client.download("pause", to: destination, control: control) { done, total in
+      if done > 0 && done < total, await state.once() {
+        control.pause()
+        paused.continuation.yield(())
+      }
+    }
+  }
+  defer {
+    control.cancel()
+    job.cancel()
+  }
+  for await _ in paused.stream { break }
+  for _ in 0..<60 {
+    if !(await client.statistics().streaming) { break }
+    try await Task.sleep(for: .milliseconds(25))
+  }
+  #expect(await client.statistics().streaming == false)
+  #expect(!FileManager.default.fileExists(atPath: destination.path))
+  #expect(try await client.stat("resume").size == 4 << 20)
+  control.resume()
+  try await job.value
+  #expect(try checkPayload(destination))
+}
+
+private actor PauseOnce {
+  private var used = false
+  func once() -> Bool {
+    defer { used = true }
+    return !used
+  }
+}
+
+private func checkPayload(_ file: URL) throws -> Bool {
+  let data = try Data(contentsOf: file)
+  return data.count == 4 << 20
+    && data.withUnsafeBytes { bytes in
+      let buffer = bytes.bindMemory(to: UInt8.self)
+      return !buffer.indices.contains { buffer[$0] != UInt8(truncatingIfNeeded: $0) }
+    }
+}

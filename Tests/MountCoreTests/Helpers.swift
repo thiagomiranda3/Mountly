@@ -29,7 +29,7 @@ import Testing
   .enabled(
     if: ProcessInfo.processInfo.environment["MOUNTLY_RCLONE"] != nil
       && ProcessInfo.processInfo.environment["MOUNTLY_TEST_PORTS"] != nil))
-func rcloneFixture() throws {
+func rcloneFixture() async throws {
   let env = ProcessInfo.processInfo.environment
   let binary = URL(filePath: try #require(env["MOUNTLY_RCLONE"]))
   let ports = try #require(env["MOUNTLY_TEST_PORTS"]).split(separator: ",")
@@ -62,4 +62,19 @@ func rcloneFixture() throws {
   let file = try #require(try client.list("").first { $0.name == "Ação 1.txt" })
   #expect(file.size == 16)
   #expect(try client.read(file.name, at: 5, count: 4) == Data("5678".utf8))
+  let remote = try #require(try client.list("").first { $0.name == "stream.bin" })
+  let lane = BulkReader()
+  let pipe = try #require(
+    lane.start(
+      account: Account(p), path: remote.name, entry: remote, range: 37..<(remote.size - 19),
+      cloud: client))
+  defer { pipe.cancel() }
+  var pos = 37
+  for try await data in pipe.stream {
+    #expect(data.first == UInt8(truncatingIfNeeded: pos))
+    pos += data.count
+    pipe.acknowledge()
+  }
+  #expect(pos == remote.size - 19)
+  #expect(lane.totals.0 == 1)
 }

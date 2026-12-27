@@ -7,6 +7,13 @@ package final class DownloadControl: @unchecked Sendable {
   private var paused = false, cancelled = false
   private var waiter: CheckedContinuation<Void, Never>?
   package init() {}
+  fileprivate func checkReading() throws {
+    try Task.checkCancellation()
+    try lock.withLock {
+      if cancelled { throw CancellationError() }
+      if paused { throw Paused() }
+    }
+  }
   package func pause() { lock.withLock { paused = true } }
   package func resume() { wake(cancel: false) }
   package func cancel() { wake(cancel: true) }
@@ -39,6 +46,8 @@ package final class DownloadControl: @unchecked Sendable {
     try Task.checkCancellation()
   }
 }
+
+private struct Paused: Error {}
 
 extension Storage {
   @concurrent package func download(
@@ -73,13 +82,24 @@ extension Storage {
     await progress(0, entry.size)
     while pos < entry.size {
       try await control.checkpoint()
-      let bytes = try await read(path, entry: entry, at: pos, count: 1 << 20)
-      guard !bytes.isEmpty else { throw Failure(L("Leitura incompleta.")) }
-      try file.write(contentsOf: bytes)
-      pos += Int64(bytes.count)
-      if last.duration(to: .now) >= .milliseconds(200) || pos == entry.size {
-        await progress(pos, entry.size)
-        last = .now
+      do {
+        try await consume(path, entry: entry, range: pos..<entry.size) { bytes in
+          try control.checkReading()
+          try file.write(contentsOf: bytes)
+          pos += Int64(bytes.count)
+          if last.duration(to: .now) >= .milliseconds(200) || pos == entry.size {
+            await progress(pos, entry.size)
+            last = .now
+          }
+        }
+      } catch is Paused {
+        // Release the producer and connection for long pauses. Resume only
+        // if a fresh listing still matches the original source.
+        try await control.checkpoint()
+        refresh()
+        guard try await stat(path) == entry else {
+          throw Failure(L("Arquivo modificado durante a cópia."), 412)
+        }
       }
     }
     try await control.checkpoint()

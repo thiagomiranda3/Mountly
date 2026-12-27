@@ -4,7 +4,7 @@
 
 Volumes remotos no Finder, controlados por um único ícone na barra de menus. Feito para macOS 27 em Swift 6, SwiftUI e AppKit. Código aberto sob [licença MIT](LICENSE).
 
-**Prévia de desenvolvimento · 0.2.0** — use somente leitura com dados importantes. A gravação é experimental. O Mountly não foi notarizado pela Apple.
+**Prévia de desenvolvimento · 0.3.0** — a gravação é experimental. Mantenha dados importantes em somente leitura. Consulte as [medições e os testes](docs/STATUS.md).
 
 <p><img src="docs/images/panel.png" alt="Painel com dois volumes de demonstração montados" width="368"> &nbsp; <img src="docs/images/empty.png" alt="Primeiro acesso" width="368"></p>
 
@@ -46,13 +46,15 @@ O script de instalação copia o app para `~/Applications` e o abre. Também é 
 
 ## Recursos do painel
 
+- **Detalhes do volume** abre pelo botão ⓘ ou pelo clique secundário no nome. Em **Atividade**, consulte a sessão, os bytes lidos e o uso dos caches desde a montagem. A seta circular atualiza os valores em memória sem acessar o servidor. A lua descarta a listagem e o bloco em memória e fecha a sessão ociosa. O volume continua disponível. **Reconectar** testa uma nova sessão lendo a pasta raiz.
+- **Arquivos** busca na pasta atual, ignorando maiúsculas e acentos. O painel mostra 60 resultados por página. Clique em uma pasta para entrar ou em um arquivo para localizá-lo no Finder. O clique secundário permite copiar o caminho local ou o caminho relativo à raiz remota. Em pastas agrupadas, prefira o relativo para guardar referências. O menu também oferece cópia offline e, no S3, criação de link temporário.
 - **Transferências** mostra os envios e os últimos 30 eventos da sessão. Em **Salvar cópia offline**, selecione o volume, um arquivo e um destino local novo. É possível pausar, continuar e cancelar entre blocos. A cópia fica independente, sem sincronização posterior. Envios do Finder não podem ser pausados.
 - **Links S3** ficam em Transferências. Com a AWS CLI instalada, escolha um arquivo e confirme a cópia de um link de leitura válido por até 15 minutos. Quem tiver o link pode usá-lo. Ele permanece na área de transferência até ser substituído. Credenciais temporárias podem expirar antes.
 - **Modelos de conexão** usam os botões de importar no painel e exportar no editor. O JSON inclui nome, servidor, porta, caminho, bucket, região e limites. Não inclui segredos, usuários, caminho de chaves, remoto do rclone ou rede Wi-Fi. Ao importar, revise o destino e informe suas credenciais. O perfil vem em somente leitura e sem montagem automática.
 - **Montar automaticamente** pode ser limitado ao nome de uma rede Wi-Fi. A identificação da rede exige permissão de localização do macOS. A regra vale ao iniciar o app ou entrar na rede e não ejeta arquivos em uso ao sair. O nome da rede não autentica o servidor.
 - **Ajustes** permite definir o início de sessão, notificações, banda, validade das listagens, leitura antecipada e cache no SSD. A consulta de versões estáveis no GitHub é manual. A interface acompanha o idioma do macOS em português do Brasil ou inglês.
 
-<p><img src="docs/images/transfers.png" alt="Transferências e cópia offline" width="368"></p>
+<p><img src="docs/images/volume.png" alt="Atividade e controles de sessão por volume" width="368"> &nbsp; <img src="docs/images/transfers.png" alt="Transferências e cópia offline" width="368"></p>
 
 ## Como o volume funciona
 
@@ -63,6 +65,10 @@ A extensão [FSKit](https://developer.apple.com/documentation/fskit) de leitura 
 Em SMB e NFS, o painel solicita ao macOS a montagem e a ejeção diretamente. A ponte, o diário de gravação, as cópias offline pelo painel e os limites de banda do Mountly não se aplicam a esses volumes. Valide o acesso no seu servidor antes de habilitar gravação.
 
 **Pastas grandes** passam a exibir grupos virtuais de até 2.000 itens quando há mais de 5.000 entradas no modo de compatibilidade. O servidor não é alterado. Os grupos são somente leitura mesmo quando a escrita está habilitada. Seus caminhos são temporários e podem mudar ao remontar ou ao alterar a pasta. Não grave atalhos para esses grupos. A divisão evita enviar uma lista enorme de uma só vez ao cliente do sistema.
+
+**Leituras longas** usam um canal extra por volume, aberto sob demanda. A fila de consulta às pastas continua disponível. Quando o destino demora para consumir o conteúdo, o produtor aguarda com até dois blocos na fila e um em preparação. O canal fecha ao terminar. Uma cópia pausada libera a leitura e confere os metadados ao continuar. Em S3 e WebDAV sem cache de disco, uma interrupção parcial pode ser retomada uma vez se o servidor confirmar a versão forte e o intervalo exato. Gravações não são repetidas automaticamente.
+
+O Mountly descarta sessões ociosas após o intervalo configurado e invalida sessões ao dormir, acordar ou mudar de rede. O próximo acesso do Finder ou de outro app pode reabrir a conexão. O painel não faz sondagens periódicas.
 
 O cache opcional em disco aceita blocos de S3 e WebDAV com ETag forte. Fica desligado por padrão e tem limite em bytes e de 8.192 blocos por processo. O app confere a integridade de cada bloco ao ler. Desativar o cache interrompe o uso. Para remover o conteúdo, use **Ajustes → Avançado → Limpar cache de leitura**. O cache não garante acesso offline.
 

@@ -5,9 +5,11 @@ package final class Storage: @unchecked Sendable {
   package let profile: Profile
   private let queue = DispatchQueue(label: "Mountly.volume", qos: .userInitiated)
   private let remote: Remote
+  private let bulk = BulkReader()
   private let idle: DispatchSourceTimer
   private var folders = [String: (ContinuousClock.Instant, [Entry], [String: Int], UInt64?)]()
   private var block: (String, String, Int64, Data)?
+  private var memoryHits = 0, diskHits = 0, listingHits = 0
   private var lastEnd: Int64 = -1
   private var lastPath = ""
   private let cache: BlockCache
@@ -29,7 +31,7 @@ package final class Storage: @unchecked Sendable {
       self?.remote.disconnect()
     }
     idle.activate()
-    pressure.setEventHandler { [weak self] in self?.refresh() }
+    pressure.setEventHandler { [weak self] in self?.resetSession() }
     pressure.resume()
   }
   private func run<T: Sendable>(_ operation: @escaping @Sendable (Storage) throws -> T) async throws
@@ -50,9 +52,50 @@ package final class Storage: @unchecked Sendable {
     lastEnd = -1
   }
   package func refresh() { queue.async { self.clear() } }
-  func transferred() async throws -> Int64 { try await run { $0.remote.readBytes } }
+  func openStream(_ path: String, entry: Entry, range: Range<Int64>) async throws -> ReadPipe? {
+    guard profile.kind.cloud || profile.kind.usesRename || (profile.kind.web && !cache.enabled)
+    else { return nil }
+    return try await run { s in
+      let resolved = try s.canonical(path)
+      guard let current = try s.lookup(resolved), current == entry else {
+        throw Failure(L("Destino modificado."), 412)
+      }
+      let cloud = try s.profile.kind.cloud ? s.remote.cloud() : nil
+      return s.bulk.start(
+        account: s.remote.account, path: resolved, entry: entry, range: range, cloud: cloud)
+    }
+  }
+  func stopReading() { bulk.stop() }
+  package func resetSession() {
+    queue.async {
+      self.clear()
+      self.remote.disconnect()
+      self.idle.schedule(deadline: .distantFuture)
+    }
+  }
+
+  // A snapshot is observational. It never starts a session or extends its life.
+  package struct Statistics: Sendable {
+    package let requests: Int, bytes: Int64, connected: Bool, streaming: Bool
+    package let memoryHits: Int, diskHits: Int, listingHits: Int, entries: Int
+  }
+  package func statistics() async -> Statistics {
+    await withCheckedContinuation { continuation in
+      queue.async { [self] in
+        let totals = bulk.totals
+        continuation.resume(
+          returning: Statistics(
+            requests: remote.requests + totals.0, bytes: remote.readBytes + totals.1,
+            connected: remote.handle != nil || totals.2, streaming: totals.2,
+            memoryHits: memoryHits, diskHits: diskHits, listingHits: listingHits,
+            entries: folders.values.reduce(0) { $0 + $1.1.count }))
+      }
+    }
+  }
+  func transferred() async throws -> Int64 { await statistics().bytes }
   package func metrics() async throws -> (Int, Bool) {
-    try await run { ($0.remote.requests, $0.remote.handle != nil) }
+    let values = await statistics()
+    return (values.requests, values.connected)
   }
   // Darwin may return decomposed names. Resolve each component to the bytes supplied by the server.
   private func canonical(_ path: String) throws -> String {
@@ -71,6 +114,7 @@ package final class Storage: @unchecked Sendable {
   private func cached(_ path: String) -> ([Entry], [String: Int])? {
     let ttl = profile.ttl > 0 ? profile.ttl : 15
     if let cached = folders[path], cached.0.duration(to: .now) < .seconds(ttl) {
+      listingHits += 1
       return (cached.1, cached.2)
     }
     return nil
@@ -123,6 +167,22 @@ package final class Storage: @unchecked Sendable {
       return (values, version)
     }
   }
+  func visiblePath(_ path: String, pages: FolderPages) async throws -> String {
+    try await run { store in
+      var visible = ""
+      var real = ""
+      for name in try pathParts(path) {
+        let (items, index) = try store.listCanonical(real)
+        guard let i = index[name] else { throw Failure(L("Item não encontrado."), 404) }
+        if items.count > FolderPages.limit {
+          visible = visible.appendingRemote(pages.name(i - i % FolderPages.size, items.count))
+        }
+        real = real.appendingRemote(items[i].name)
+        visible = visible.appendingRemote(items[i].name)
+      }
+      return visible
+    }
+  }
   package func filePath(_ path: String) async throws -> String {
     try await run { store in
       let resolved = try store.canonical(path)
@@ -145,10 +205,11 @@ package final class Storage: @unchecked Sendable {
     if at >= entry.size || count == 0 { return Data() }
     let n = min(count, Int(entry.size - at))
     return try await run { s in
-      let reusable = entry.etag.hasPrefix("\"") || s.profile.kind == .demo
+      let reusable = entry.versioned || s.profile.kind == .demo
       if reusable, let (key, version, base, data) = s.block, key == path, version == entry.etag,
         at >= base, Int(at - base) <= data.count - n
       {
+        s.memoryHits += 1
         return data.subdata(in: Int(at - base)..<Int(at - base) + n)
       }
       let length =
@@ -161,6 +222,7 @@ package final class Storage: @unchecked Sendable {
         : nil
       let data: Data
       if let cacheKey, let hit = s.cache.get(cacheKey, count: length) {
+        s.diskHits += 1
         data = hit
       } else {
         data = try s.remote.read(canonical, entry: entry, at: at, count: length)

@@ -7,7 +7,7 @@ final class Remote {
   var p: Profile { account.profile }
   var handle: OpaquePointer?
   private var cloudClient: Rclone?
-  private func cloud() throws -> Rclone {
+  func cloud() throws -> Rclone {
     if let cloudClient { return cloudClient }
     let client = try Rclone(profile: p)
     try client.verify()
@@ -42,7 +42,8 @@ final class Remote {
   @discardableResult
   func call(
     _ url: String, method: String = "GET", headers: [String] = [], quote: [String] = [],
-    start: Int64 = 0, count: Int = 0, upload: URL? = nil, partOffset: Int64 = 0, partSize: Int64 = 0
+    start: Int64 = 0, count: Int = 0, upload: URL? = nil, partOffset: Int64 = 0,
+    partSize: Int64 = 0, fullSize: Int64 = -1, pipe: ReadPipe? = nil, version: String? = nil
   ) throws -> Data {
     if handle == nil { handle = channel_create() }
     guard let h = handle else { throw Failure(L("Falha ao iniciar o transporte.")) }
@@ -76,6 +77,16 @@ final class Remote {
           }
         }, Unmanaged.passUnretained(self).toOpaque())
     }
+    if p.kind.web, let expected = pipe?.version ?? version, !expected.isEmpty {
+      channel_expected_etag(h, expected, (pipe?.received ?? 0) > 0 ? 1 : 0)
+    }
+    if let pipe {
+      channel_reader(
+        h, ReadPipe.receiver, Unmanaged.passUnretained(pipe).toOpaque(), p.kind.web ? fullSize : -1)
+    } else if p.kind.web && count > 0 {
+      channel_reader(h, nil, nil, fullSize)
+    }
+    defer { withExtendedLifetime(pipe) {} }
     let rc = channel_run(
       h, method, upload?.path ?? "", start, Int64(count), partOffset, partSize,
       count > 0 ? max(count, 16384) : 32 * 1024 * 1024, &status, &ptr, &size)
@@ -86,7 +97,9 @@ final class Remote {
       // failed publication is never automatically replayed.
       disconnect()
       if rc == 60 && sftp { throw Failure(L("Verifique a identidade SSH em known_hosts."), 403) }
-      throw Failure(String(cString: channel_error(rc)), rc == 78 ? 404 : 502)
+      throw Failure(
+        String(cString: channel_error(rc)), rc == 78 ? 404 : 502,
+        interrupted: channel_interrupted(rc) != 0)
     }
     if p.kind.web {
       if status == 412 {
@@ -136,11 +149,15 @@ final class Remote {
   func read(_ path: String, entry: Entry, at: Int64, count: Int) throws -> Data {
     if p.kind.cloud {
       requests += 1
-      return try cloud().read(path, at: at, count: count)
+      let data = try cloud().read(path, at: at, count: count)
+      readBytes += Int64(data.count)
+      return data
     }
     if p.kind == .demo { return try Demo.read(path, at: at, count: count) }
-    let headers = entry.etag.isEmpty ? [] : ["If-Match: " + entry.etag]
-    let data = try call(p.url(path), headers: headers, start: at, count: count)
+    let headers = entry.versioned ? ["If-Match: " + entry.etag] : []
+    let data = try call(
+      p.url(path), headers: headers, start: at, count: count, fullSize: entry.size,
+      version: entry.versioned ? entry.etag : nil)
     guard data.count == count else {
       throw Failure(L("Leitura incompleta. Atualize a pasta."), 502)
     }

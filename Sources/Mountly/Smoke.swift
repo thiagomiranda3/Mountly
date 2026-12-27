@@ -94,6 +94,16 @@
         UUID().uuidString)
       defer { try? FileManager.default.removeItem(at: tempCopy) }
       guard let source = model.bridges[ids[0]]?.storage else { throw Failure("Missing source") }
+      let stats = await source.statistics()
+      try capture(
+        VolumeDetails(model: model, summary: model.profiles[0], back: {}, snapshot: stats), "volume"
+      )
+      model.invalidateSessions()
+      let cold = await source.statistics()
+      guard !cold.connected, cold.entries == 0 else { throw Failure("Session reset") }
+      await model.reconnect(ids[0])
+      let warm = await source.statistics()
+      guard warm.entries > 0, model.issues[ids[0]] == nil else { throw Failure("Reconnect") }
       model.startCopy(source, path: "Leia-me.txt", dest: tempCopy)
       for _ in 0..<100 where model.busy { try await Task.sleep(for: .milliseconds(50)) }
       guard FileManager.default.fileExists(atPath: tempCopy.path), !model.history.isEmpty else {

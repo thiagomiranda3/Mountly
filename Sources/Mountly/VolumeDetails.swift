@@ -1,0 +1,249 @@
+import MountCore
+import SwiftUI
+
+struct VolumeDetails: View {
+  @ObservedObject var model: Manager
+  let summary: Summary
+  let back: () -> Void
+  @State var snapshot: Storage.Statistics?
+  @State var files = false
+  var id: UUID { summary.id }
+  var body: some View {
+    VStack(alignment: .leading, spacing: 13) {
+      HStack {
+        icon("chevron.backward", L("Voltar"), back)
+        Text(summary.name).font(.headline).lineLimit(1)
+        Spacer()
+        Text(summary.kind.label).font(.caption).foregroundStyle(.secondary)
+        icon("folder", L("Abrir no Finder")) { model.reveal(id) }
+      }
+      if let bridge = model.bridges[id] {
+        Picker("", selection: $files) {
+          Text(L("Atividade")).tag(false)
+          Text(L("Arquivos")).tag(true)
+        }.pickerStyle(.segmented).labelsHidden()
+        if files {
+          DirectoryBrowser(model: model, id: id, bridge: bridge)
+        } else {
+          activity.task { snapshot = await bridge.storage.statistics() }
+        }
+      } else {
+        Divider()
+        Text(summary.kind.native ? L("Gerenciado pelo macOS") : "FSKit")
+        Button(L("Copiar caminho local")) { model.copyLocation(id) }
+      }
+      if let error = model.issues[id] { Text(error).font(.caption).foregroundStyle(.orange) }
+      if let job = model.copies[id] { CopyProgress(model: model, job: job) }
+      if let alert = model.alert {
+        HStack {
+          Text(alert).font(.caption)
+          Spacer()
+          icon("xmark", L("Dispensar")) { model.alert = nil }
+        }
+      }
+    }.padding(16).frame(width: 368)
+  }
+  private func metric(_ title: String, value: String) -> some View {
+    HStack {
+      Text(title).foregroundStyle(.secondary)
+      Spacer()
+      Text(value).fontWeight(.medium)
+    }
+  }
+  var activity: some View {
+    VStack(alignment: .leading, spacing: 11) {
+      if let s = snapshot {
+        HStack {
+          Circle().fill(s.connected ? Color.teal : Color.secondary).frame(width: 8, height: 8)
+          Text(
+            s.streaming ? L("Lendo arquivo") : s.connected ? L("Sessão aberta") : L("Sob demanda"))
+          Spacer()
+          icon("moon", L("Liberar memória e fechar sessão ociosa")) {
+            Task {
+              guard let storage = model.bridges[id]?.storage else { return }
+              storage.resetSession()
+              snapshot = await storage.statistics()
+            }
+          }.disabled(
+            s.streaming || model.working[id] != nil || model.transfers[id] != nil
+              || model.copies[id] != nil || (!s.connected && s.entries == 0))
+          icon("arrow.clockwise", L("Atualizar contadores")) {
+            Task { snapshot = await model.bridges[id]?.storage.statistics() }
+          }
+        }
+        Divider()
+        metric(
+          L("Dados lidos"),
+          value: ByteCountFormatter.string(fromByteCount: s.bytes, countStyle: .file))
+        metric(L("Requisições"), value: s.requests.formatted())
+        metric(L("Itens em memória"), value: s.entries.formatted())
+        metric(L("Listagens em cache usadas"), value: s.listingHits.formatted())
+        metric(L("Blocos reutilizados"), value: (s.memoryHits + s.diskHits).formatted())
+        Text(L("Desde a montagem. Atualize para ver os valores atuais.")).font(.caption)
+          .foregroundStyle(.secondary)
+        Divider()
+      }
+      HStack {
+        Button(L("Copiar caminho local")) { model.copyLocation(id) }
+        Spacer()
+        Button(L("Reconectar")) {
+          Task {
+            await model.reconnect(id)
+            snapshot = await model.bridges[id]?.storage.statistics()
+          }
+        }.disabled(
+          model.working[id] != nil || model.transfers[id] != nil || model.copies[id] != nil)
+      }
+    }.monospacedDigit()
+  }
+}
+
+private struct DirectoryBrowser: View {
+  @ObservedObject var model: Manager
+  let id: UUID
+  let bridge: Bridge
+  private struct Query: Equatable {
+    var path = [String]()
+    var term = ""
+    var offset = 0
+    var reload = 0
+  }
+  @State private var request = Query()
+  @State private var loaded: Query?
+  @State private var result: SearchPage?
+  @State private var error: String?
+  var directory: String { request.path.joined(separator: "/") }
+  var body: some View {
+    VStack(alignment: .leading, spacing: 9) {
+      HStack {
+        icon("arrow.up", L("Pasta superior")) {
+          request = Query(path: Array(request.path.dropLast()))
+        }.disabled(request.path.isEmpty)
+        Text(directory.isEmpty ? "/" : directory).lineLimit(1).truncationMode(.head)
+        Spacer()
+        if loaded == request, let count = result?.total {
+          Text(count.formatted()).foregroundStyle(.secondary)
+        }
+        icon("arrow.clockwise", L("Atualizar pasta")) {
+          bridge.storage.refresh()
+          request.reload += 1
+        }
+      }
+      TextField(
+        L("Buscar nesta pasta"),
+        text: Binding(
+          get: { request.term },
+          set: {
+            request.term = $0
+            request.offset = 0
+          })
+      )
+      .textFieldStyle(.roundedBorder)
+      if let error {
+        Text(error).foregroundStyle(.orange)
+      } else if loaded == request, let result {
+        if result.entries.isEmpty { Text(L("Nenhum item encontrado.")).foregroundStyle(.secondary) }
+        ScrollView {
+          LazyVStack(spacing: 2) {
+            ForEach(result.entries, id: \.name) { item in row(item) }
+          }
+        }.frame(height: 228).id("\(directory)/\(request.offset)")
+        if request.offset > 0 || result.more {
+          HStack {
+            Button(L("Anterior")) { request.offset = max(0, request.offset - 60) }.disabled(
+              request.offset == 0)
+            Spacer()
+            Text("\(request.offset+1)–\(request.offset+result.entries.count)").font(.caption)
+              .monospacedDigit()
+            Spacer()
+            Button(L("Próxima")) { request.offset += 60 }.disabled(!result.more)
+          }.controlSize(.small)
+        }
+      } else {
+        ProgressView().controlSize(.small).frame(maxWidth: .infinity).frame(height: 228)
+      }
+    }.task(id: request) { [request] in
+      error = nil
+      result = nil
+      do {
+        if !request.term.isEmpty { try await Task.sleep(for: .milliseconds(160)) }
+        let page = try await bridge.storage.search(
+          request.path.joined(separator: "/"), query: request.term, skip: request.offset)
+        try Task.checkCancellation()
+        if request.offset > 0 && page.entries.isEmpty {
+          self.request.offset = 0
+          return
+        }
+        guard self.request == request else { return }
+        loaded = request
+        result = page
+      } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+    }
+  }
+  func row(_ item: Entry) -> some View {
+    let path = (request.path + [item.name]).joined(separator: "/")
+    return HStack(spacing: 6) {
+      Button {
+        if item.directory {
+          request = Query(path: request.path + [item.name])
+        } else {
+          reveal(path)
+        }
+      } label: {
+        HStack {
+          Image(systemName: item.directory ? "folder.fill" : "doc").foregroundStyle(
+            item.directory ? Color.teal : .secondary
+          ).frame(width: 17)
+          Text(item.name).lineLimit(1).truncationMode(.middle)
+          Spacer()
+          if !item.directory {
+            Text(ByteCountFormatter.string(fromByteCount: item.size, countStyle: .file)).font(
+              .caption
+            ).foregroundStyle(.secondary)
+          }
+        }.contentShape(Rectangle())
+      }.buttonStyle(.plain).help(item.name)
+        .contextMenu {
+          Button(L("Mostrar no Finder")) { reveal(path) }
+          Button(L("Copiar caminho local")) { reveal(path, copy: true) }
+          Button(L("Copiar caminho relativo")) {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(path, forType: .string)
+          }
+          if !item.directory {
+            Divider()
+            Button(L("Salvar cópia offline…")) { model.copyOffline(id, source: path) }
+              .disabled(model.copies[id] != nil || model.working[id] != nil)
+            if bridge.storage.profile.kind == .s3 {
+              Button(L("Copiar link S3 por 15 minutos…")) {
+                model.presign(Summary(bridge.storage.profile), source: path)
+              }.disabled(model.working[id] != nil)
+            }
+          }
+        }
+      if !item.directory {
+        icon("arrow.down.circle", L("Salvar cópia offline…")) {
+          model.copyOffline(id, source: path)
+        }
+        .disabled(model.copies[id] != nil || model.working[id] != nil)
+      } else {
+        icon("folder", L("Mostrar no Finder")) { reveal(path) }
+      }
+    }.frame(height: 30)
+  }
+  func reveal(_ path: String, copy: Bool = false) {
+    Task {
+      do {
+        let relative = try await bridge.finderPath(path)
+        guard let root = model.mounts[id], model.bridges[id] === bridge else { return }
+        let url = root.appendingPathComponent(relative)
+        if copy {
+          NSPasteboard.general.clearContents()
+          NSPasteboard.general.setString(url.path, forType: .string)
+        } else {
+          NSWorkspace.shared.activateFileViewerSelecting([url])
+        }
+      } catch { model.alert = error.localizedDescription }
+    }
+  }
+}

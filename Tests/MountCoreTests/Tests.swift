@@ -51,6 +51,9 @@ func providers() async throws {
       _ = try await storage.list("")
       #expect(try await storage.metrics().0 == 1)
       #expect(try await storage.read(file.name, entry: file, at: 5, count: 4) == Data("5678".utf8))
+      try await verifyStream(storage)
+      let match = try await storage.search("", query: "ACAO")
+      #expect(match.entries.first?.name == file.name)
       if kind == .s3 && env["MOUNTLY_LINK_TEST"] == "1" {
         let canonical = try await storage.filePath(file.name.decomposedStringWithCanonicalMapping)
         #expect(canonical.utf8.elementsEqual(file.name.utf8))
@@ -181,9 +184,18 @@ func providers() async throws {
           try await storage.apply(.delete, to: item.name)
         }
       }
-      try await Task.sleep(for: .milliseconds(1150))
+      let measured = await storage.statistics()
+      try await Task.sleep(for: .milliseconds(600))
+      let middle = await storage.statistics()
+      #expect(measured.requests == middle.requests)
+      try await Task.sleep(for: .milliseconds(650))
       #expect(try await storage.metrics().1 == false)
+      let cold = await storage.statistics()
+      #expect(cold.entries == 0 && cold.requests == measured.requests)
       _ = try await storage.list("")
+      storage.resetSession()
+      #expect(await storage.statistics().connected == false)
+      #expect(try await storage.stat(file.name).size == 16)
     } catch { Issue.record("Falha \(kind): \(error)") }
   }
 }
@@ -263,6 +275,17 @@ private func roundTrip(_ storage: Storage) async throws {
       storage.refresh()
       let item = try await storage.stat(dest.lastPathComponent)
       #expect(try await storage.read(item.name, entry: item, at: 0, count: 12) == data)
+      // Foundation saves via a temporary sibling, rename and cleanup.
+      do {
+        let replacement = Data("Replacement via a temporary document".utf8)
+        try replacement.write(to: dest, options: .atomic)
+        storage.refresh()
+        let after = try await storage.stat(dest.lastPathComponent)
+        let contents = try await storage.read(
+          after.name, entry: after, at: 0, count: Int(after.size))
+        #expect(contents == replacement)
+        print("Saved through a temporary document", storage.profile.kind)
+      }
       try FileManager.default.removeItem(at: dest)
     } else {
       #expect(try url.resourceValues(forKeys: [.volumeIsReadOnlyKey]).volumeIsReadOnly == true)
@@ -347,4 +370,28 @@ private func roundTrip(_ storage: Storage) async throws {
   p.root = ""
   p.bandwidth = Int.max
   #expect(throws: Failure.self) { try p.validate() }
+}
+
+@Test func nameFilter() async throws {
+  for query in [
+    "a", "abc", "ação", "ACAO", "Í", "ß", "0", "001.txt", "A!", "_", "[", "@", "Z", "Zzz", "abAB",
+    "a very long query",
+  ] {
+    let filter = NameFilter(query)
+    for name in [
+      "", "a", "Ação", "Ac\u{0327}a\u{0303}o", "SS", "action", "AbC", "A!@Zz", "zZzZ", "aBaBaB",
+      "file-001.TXT", "[a_]", "🗃.txt", "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",
+    ] {
+      let reference =
+        name.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) != nil
+      #expect(filter.matches(name) == reference)
+    }
+  }
+  var profile = Profile()
+  profile.kind = .demo
+  profile.name = "Search"
+  let bridge = try Bridge(Storage(Account(profile)))
+  #expect(try await bridge.finderPath("Exemplos/Montanha.pdf") == "Exemplos/Montanha.pdf")
+  await #expect(throws: Failure.self) { try await bridge.finderPath("Exemplos/Missing") }
+  #expect(try await bridge.storage.search("", query: "", skip: Int.max).entries.isEmpty)
 }

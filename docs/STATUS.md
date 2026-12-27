@@ -1,8 +1,51 @@
-# Prévia 0.2.0
+# Mountly 0.3.0
+
+Testes de desenvolvimento em 27 de dezembro de 2026, Apple Silicon, macOS 27.2.1 e Xcode 27.3. O [guia de compilação](BUILD.md) contém os comandos para reproduzir os cenários.
+
+## Leitura e navegação
+
+O servidor SFTP AsyncSSH rodou no próprio Mac com um atraso de 15 ms por abertura de arquivo. Esse atraso não simula o tempo de ida e volta de cada pacote pela internet. A tabela compara uma execução anterior à mudança com a última execução em Release.
+
+| Operação | Antes | 0.3.0 |
+|---|---:|---:|
+| Cópia offline de 128 MiB, incluindo sincronização do arquivo local | 3,329 s | 0,509 s |
+| Operações do cliente remoto durante a cópia, incluindo metadados | 130 | 3 |
+| Ler 4 KiB na posição 64 MiB pelo volume montado | 149 ms | 80 ms |
+| Dados recebidos pelo núcleo até dois segundos depois de fechar o arquivo | 4.460.544 bytes | 339.632 bytes |
+
+Quatro execuções de desenvolvimento da cópia offline ficaram entre 0,504 e 0,509 s. O cliente do macOS ainda pode antecipar leituras. O contador do núcleo exclui os cabeçalhos, o tráfego de transporte e bytes descartados antes de chegar à aplicação.
+
+- **Leitura sequencial pelo volume** — a leitura de 128 MiB pelo caminho montado após a leitura aleatória levou 0,615 s. Foram conferidos o tamanho e três bytes marcadores. O núcleo recebeu 140.378.112 bytes em 13 operações.
+- **Pasta com 100 mil nomes** — abrir a raiz com 50 grupos levou 1,34 s. Encontrar o último arquivo pelo nome e calcular seu caminho no Finder com a lista em memória caiu de 183 ms para 4,0 ms após otimizar o filtro ASCII e reutilizar o índice da pasta. Essa medida exclui o intervalo de 160 ms para aguardar a digitação e a abertura da janela do Finder. Nomes não ASCII usam a busca do Foundation.
+- **Arquivo esparso** — leitura de 1 MiB na posição 50 GiB de um arquivo de 100 GiB pelo núcleo.
+
+## Repouso
+
+Processo do app em Release instrumentado. As amostras foram obtidas com ps e vmmap. O intervalo solicitado foi de 90 s por cenário e passaram cerca de 96 s entre as leituras de cada par. Os volumes permaneceram montados.
+
+| Volumes SFTP | Memória física inicial | Memória física final | CPU acumulada no intervalo |
+|---|---:|---:|---:|
+| 1 | 22,5 MiB | 22,2 MiB | 0,00 s na resolução da medição |
+| 5 | 23,7 MiB | 22,3 MiB | 0,01 s |
+
+Os números excluem o servidor, o Finder e auxiliares do sistema. Não houve novas listagens no servidor entre as marcas de início e fim de cada amostra. Abrir uma pasta ou outro aplicativo consultar o volume pode reativar a conexão.
+
+## Verificações
+
+- **Integração** — 20 testes executados e dois cenários separados de escala e recuperação. A rodada completa usou MinIO, AWS CLI, rclone com configuração de teste, Quick Look e volumes reais do macOS ligados a servidores locais. SFTP, FTP, FTPS, WebDAV e S3 passaram pelo salvamento com arquivo temporário do Foundation e pela conferência do conteúdo direto no servidor.
+- **Interrupções** — a resposta WebDAV foi cortada após 512 KiB e 73 bytes. O cliente completou o arquivo com uma nova requisição e conferiu todos os bytes. Versão alterada, intervalo incorreto, ausência de versão na retomada, versão fraca após interrupção e segunda queda não produziram arquivos finais. A pausa liberou a leitura e manteve as consultas disponíveis. A retomada manual também passou pela comparação byte a byte.
+- **Recuperação** — reabertura do diário em outro processo após encerramento abrupto em cinco fases de envio. A gravação continua experimental. Uma troca de nomes bem-sucedida não garante atomicidade remota.
+- **Painel** — testes em português e inglês com dois volumes de demonstração, redefinição de sessão, reconexão, cópia offline, ajustes em janela única, edição e ejeção externa. O app permaneceu sem ícone no Dock.
+
+## O que ainda exige testes de uso real
+
+A montagem local usa o cliente de rede do macOS. Falta validar a classificação do disco e a compatibilidade com aplicativos que exigem um volume local. Também faltam testes em contas comerciais, compartilhamentos SMB e NFS reais, mudanças entre redes e salvamentos concorrentes. Pacotes de arquivos, tags e atributos estendidos do macOS exigem validação própria.
+
+## Histórico da prévia 0.2.0
 
 Validação local em 27 de dezembro de 2026, Apple Silicon, macOS 27.2.1 e Xcode 27.3. As medidas são observações em uma máquina. O modo de compatibilidade aparece no Finder como volume **de rede**. Ainda falta validar a extensão FSKit em um Mac provisionado.
 
-## Evidências
+### Evidências
 
 | Área | Resultado |
 |---|---|
@@ -14,7 +57,7 @@ Validação local em 27 de dezembro de 2026, Apple Silicon, macOS 27.2.1 e Xcode
 | Cache e cópias | Verificação de integridade, limite, expulsão por uso, separação por versão, reaproveitamento em nova sessão, pausa, cancelamento, preservação de destino existente e recuperação com novo nome. |
 | Integrações parciais | Testes de construção das URLs SMB/NFS e regras de Wi-Fi. O rclone foi executado com configuração temporária de três tipos de provedor e leitura parcial de um servidor WebDAV local com nome acentuado. Nenhuma conta comercial foi acessada. |
 
-## Repouso com SFTP montado
+### Repouso com SFTP montado
 
 Medição de um volume conectado ao servidor AsyncSSH em loopback. Memória física do processo segundo vmmap e diferença do tempo de CPU segundo ps, com resolução de centésimos de segundo. Consultas de outros processos do sistema podem abrir sessões remotas.
 
@@ -26,7 +69,7 @@ Medição de um volume conectado ao servidor AsyncSSH em loopback. Memória fís
 
 A primeira amostra coincidiu com testes de outras montagens e registrou 18 novas listagens após a inicial. Na segunda, a leitura manual ocorreu antes da primeira nova listagem. O script foi modificado durante essa execução e falhou ao finalizar, depois da coleta. A terceira execução concluiu normalmente. Os números excluem o cliente WebDAV do macOS e outros serviços. Não sustentam uma promessa de consumo zero. Para comparar versões, repita o ensaio em uma sessão exclusiva.
 
-## Escala e tráfego
+### Escala e tráfego
 
 Servidor AsyncSSH local, cliente Release e rclone 1.76.1. A pasta simulada tinha 100 mil nomes e duas entradas com conteúdo real. O teste de leitura aleatória validou 1 MiB na posição 50 GiB de um arquivo esparso de 100 GiB, sem transferir o arquivo inteiro.
 
@@ -41,10 +84,3 @@ A comparação usa o cliente Swift já conectado e um processo novo do rclone po
 - **Cliente montado** — ao ler 4 KiB na posição 64 MiB de um arquivo de 128 MiB, o aplicativo recebeu os bytes em cerca de 68 ms. Dois segundos após fechar o arquivo, o núcleo havia recebido 5,25 MiB do SFTP nessa rodada e 4,25 MiB na anterior. O cliente do macOS antecipa leituras.
 - **Pastas grandes** — a tentativa inicial de entregar os 100 mil itens de uma vez foi interrompida após cerca de dois minutos. O processo webdavfs_agent passou de 940 MiB de RSS. A versão revisada abriu a raiz em 1,39 s com 50 grupos de 2 mil itens. Foram conferidos o primeiro e o último grupo, incluindo a leitura dos arquivos e a recusa de gravação pelo caminho virtual. A medição da raiz não inclui abrir cada grupo.
 - **Caminhos** — acima de 5 mil entradas, os grupos são uma representação temporária de leitura apenas na ponte. As entradas permanecem na pasta original no servidor. O núcleo ainda mantém o índice de um diretório grande em memória enquanto ele está ativo.
-
-## Antes de uma versão estável
-
-1. Provisionar a extensão e o grupo de Chaves com uma equipe Apple Developer. Verificar ativação, classificação do disco, suspensão, reconexão e ejeção em um Mac limpo. A extensão atual é de leitura.
-2. Validar SMB e NFS com servidores reais, a transição entre redes com permissão de localização, os três provedores de nuvem e diferentes serviços comerciais S3. Medir latência e consumo do conjunto de processos em redes reais.
-3. Ampliar os testes com editores que fazem substituição atômica, falha física de disco, concorrência, pacotes, tags, atributos estendidos e resource forks. A ponte não promete preservar todos os metadados do Mac. A cópia offline é independente e não há sincronização bidirecional.
-4. Validar instalação limpa pelo tap do Homebrew. Revisar as dependências, assinar com Developer ID e notarizar antes de divulgar binários.

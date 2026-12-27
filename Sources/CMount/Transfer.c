@@ -10,9 +10,14 @@ struct channel {
   struct curl_slist *headers, *quote;
   unsigned char *data;
   size_t size, cap, limit;
+  receive_fn reader;
+  void *reader_context;
+  int64_t full, first, length;
   progress_fn progress;
   void *context;
   int64_t upload_offset;
+  char *expected_etag;
+  int require_etag;
   int invalid;
 };
 static pthread_once_t once = PTHREAD_ONCE_INIT;
@@ -32,13 +37,93 @@ void channel_free(channel *c) {
   curl_easy_cleanup(c->easy);
   curl_slist_free_all(c->headers);
   curl_slist_free_all(c->quote);
+  free(c->expected_etag);
   free(c);
 }
+void channel_reader(channel *c, receive_fn reader, void *context,
+                    int64_t full) {
+  c->reader = reader;
+  c->reader_context = context;
+  c->full = full;
+}
+
+int channel_interrupted(int error) {
+  switch (error) {
+  case CURLE_PARTIAL_FILE:
+  case CURLE_RECV_ERROR:
+  case CURLE_GOT_NOTHING:
+  case CURLE_HTTP2_STREAM:
+  case CURLE_SEND_ERROR:
+    return 1;
+  default:
+    return 0;
+  }
+}
+void channel_expected_etag(channel *c, const char *tag, int required) {
+  c->require_etag = required;
+  free(c->expected_etag);
+  c->expected_etag = strdup(tag);
+  if (!c->expected_etag)
+    c->invalid = 1;
+}
+
+// Check the response *before* exposing a byte to Finder. An HTTP server
+// ignoring Range must not silently serve the beginning of the wrong extent.
+static int valid_extent(channel *c) {
+  if (c->full < 0 || c->length == 0)
+    return 1;
+  long status = 0;
+  if (curl_easy_getinfo(c->easy, CURLINFO_RESPONSE_CODE, &status) != CURLE_OK)
+    return 0;
+  if (status >= 200 && status < 300 && c->expected_etag) {
+    struct curl_header *etag = NULL;
+    CURLHcode result =
+        curl_easy_header(c->easy, "ETag", 0, CURLH_HEADER, -1, &etag);
+    // Some DAV servers omit the tag on an initial conditional GET. A retry
+    // after an interrupted response must supply positive evidence of identity.
+    if (result == CURLHE_OK) {
+      if (etag->amount != 1 || strcmp(etag->value, c->expected_etag) != 0)
+        return 0;
+    } else if (c->require_etag || result != CURLHE_MISSING) {
+      return 0;
+    }
+  }
+  if (status == 200)
+    return c->first == 0 && c->length == c->full;
+  if (status >= 300)
+    return -1;
+  struct curl_header *field = NULL;
+  if (status != 206 ||
+      curl_easy_header(c->easy, "Content-Range", 0, CURLH_HEADER, -1, &field) !=
+          CURLHE_OK ||
+      field->amount != 1)
+    return 0;
+  char range[100];
+  snprintf(range, sizeof(range), "bytes %lld-%lld/%lld", (long long)c->first,
+           (long long)(c->first + c->length - 1), (long long)c->full);
+  return strcasecmp(range, field->value) == 0;
+}
+
 static size_t collect(char *p, size_t n, size_t k, void *ctx) {
   channel *c = ctx;
   size_t len = n * k;
+  if (!len)
+    return 0;
+  if (!c->size) {
+    int valid = valid_extent(c);
+    if (valid < 0)
+      return len;
+    if (!valid)
+      return 0;
+  }
   if (len > c->limit - c->size)
     return 0;
+  if (c->reader) {
+    if (!c->reader(c->reader_context, (unsigned char *)p, len))
+      return 0;
+    c->size += len;
+    return len;
+  }
   if (c->size + len > c->cap) {
     size_t cap = (c->size + len) * 2;
     if (cap > c->limit)
@@ -62,6 +147,8 @@ static size_t collect(char *p, size_t n, size_t k, void *ctx) {
 static int report(void *ctx, curl_off_t total, curl_off_t received,
                   curl_off_t length, curl_off_t sent) {
   channel *c = ctx;
+  if (c->reader && !c->reader(c->reader_context, NULL, 0))
+    return 1;
   if (c->progress && sent > 0)
     c->progress(c->context, c->upload_offset + sent);
   return 0;
@@ -76,6 +163,7 @@ void channel_config(channel *c, const char *url, const char *user,
   curl_easy_reset(c->easy);
   c->size = c->cap = c->invalid = 0;
   c->data = NULL;
+  channel_reader(c, NULL, NULL, -1);
   SET(URL, url);
   SET(NOSIGNAL, 1L);
   SET(PROXY, "");
@@ -130,6 +218,15 @@ int channel_run(channel *c, const char *method, const char *upload,
                 int64_t upload_count, size_t limit, long *status,
                 unsigned char **output, size_t *size) {
   c->limit = limit;
+  c->first = offset;
+  c->length = count;
+  if (c->reader) {
+    SET(TIMEOUT, 0L);
+    SET(BUFFERSIZE, 128L * 1024);
+    SET(XFERINFODATA, c);
+    SET(XFERINFOFUNCTION, report);
+    SET(NOPROGRESS, 0L);
+  }
   SET(HTTPHEADER, c->headers);
   SET(QUOTE, c->quote);
   if (count > 0) {
@@ -173,6 +270,9 @@ int channel_run(channel *c, const char *method, const char *upload,
   c->headers = NULL;
   curl_slist_free_all(c->quote);
   c->quote = NULL;
+  channel_reader(c, NULL, NULL, -1);
+  free(c->expected_etag);
+  c->expected_etag = NULL;
   *output = c->data;
   *size = c->size;
   return rc;

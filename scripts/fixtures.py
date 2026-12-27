@@ -2,6 +2,8 @@
 
 import asyncio, os, subprocess, tempfile, threading, socket, time, atexit
 from pathlib import Path
+from http.server import ThreadingHTTPServer
+from interrupted_reads import InterruptedReads
 import asyncssh, boto3
 from pyftpdlib.authorizers import DummyAuthorizer
 from pyftpdlib.handlers import FTPHandler, TLS_FTPHandler
@@ -56,6 +58,8 @@ async def main():
         root = base / "root"
         root.mkdir()
         (root / "rollback.txt").write_bytes(b"original")
+        block = bytes(range(256)) * (16 * 1024)
+        (root / "stream.bin").write_bytes(block)
         filename = "Ação 1.txt"
         (root / filename).write_bytes(b"0123456789abcdef")
         host = "127.0.0.1"
@@ -182,12 +186,16 @@ async def main():
             Key="prefix/" + filename,
             Body=(root / filename).read_bytes(),
         )
+        s3.put_object(Bucket="mountly-test", Key="prefix/stream.bin", Body=block)
         batch = root / "files"
         batch.mkdir()
         for i in range(1000):
             (batch / str(i)).touch()
+        interrupted = ThreadingHTTPServer((host, 0), InterruptedReads)
+        daemon(interrupted.serve_forever)
         env = dict(
             os.environ,
+            MOUNTLY_INTERRUPTED_PORT=str(interrupted.server_port),
             MOUNTLY_TEST_PORTS=f"{ssh.get_port()},{ftp.socket.getsockname()[1]},{dav.bind_addr[1]},{sp},{ftps.socket.getsockname()[1]}",
             MOUNTLY_TEST_CA=str(cert),
             MOUNTLY_TEST_KEY=str(client_file),
@@ -197,6 +205,8 @@ async def main():
         result = await p.wait()
         ssh.close()
         dav.stop()
+        interrupted.shutdown()
+        interrupted.server_close()
         if moto:
             moto.stop()
         else:

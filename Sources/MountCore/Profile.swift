@@ -32,8 +32,10 @@ package enum Provider: String, Codable, CaseIterable, Identifiable, Sendable {
 package struct Failure: LocalizedError, Sendable {
   package let message: String
   package let status: Int
+  let interrupted: Bool
   package var errorDescription: String? { message }
-  package init(_ message: String, _ status: Int = 500) {
+  package init(_ message: String, _ status: Int = 500, interrupted: Bool = false) {
+    self.interrupted = interrupted
     self.message = message
     self.status = status
   }
@@ -208,6 +210,7 @@ package struct Entry: Sendable, Equatable {
   package var size: Int64 = 0
   package var modified: Date = Date(timeIntervalSince1970: 0)
   package var etag: String = ""
+  var versioned: Bool { etag.count >= 2 && etag.first == "\"" && etag.last == "\"" }
   package static let root = Entry(name: "", directory: true)
 }
 

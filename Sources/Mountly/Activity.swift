@@ -30,10 +30,12 @@ extension Manager {
     }
     return all.dropFirst(prefix.count).joined(separator: "/")
   }
-  func presign(_ summary: Summary) {
+  func presign(_ summary: Summary, source: String? = nil) {
     let id = summary.id
     do {
-      guard summary.kind == .s3, let path = try choosePath(id), working[id] == nil else { return }
+      guard summary.kind == .s3, let path = try source ?? choosePath(id), working[id] == nil else {
+        return
+      }
       let dialog = NSAlert()
       dialog.messageText = L("Copiar link temporário do S3?")
       dialog.informativeText =
@@ -60,9 +62,10 @@ extension Manager {
       }
     } catch { alert = error.localizedDescription }
   }
-  func copyOffline(_ id: UUID) {
+  func copyOffline(_ id: UUID, source: String? = nil) {
     do {
-      guard let storage = bridges[id]?.storage, copies[id] == nil, let path = try choosePath(id)
+      guard let storage = bridges[id]?.storage, copies[id] == nil,
+        let path = try source ?? choosePath(id)
       else { return }
       let save = NSSavePanel()
       save.directoryURL = URL.downloadsDirectory

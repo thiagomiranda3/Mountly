@@ -13,7 +13,8 @@ enum Helper {
   }
 
   static func run(
-    _ tool: URL, _ arguments: [String], env: [String: String] = [:], limit: Int, timeout: Int = 90
+    _ tool: URL, _ arguments: [String], env: [String: String] = [:], limit: Int, timeout: Int = 90,
+    pipe: ReadPipe? = nil
   ) throws -> Data {
     let environment = env.merging([
       "PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "HOME": NSHomeDirectory(), "LANG": "en_US.UTF-8",
@@ -25,7 +26,9 @@ enum Helper {
         format: L("Falha no %@. Verifique a configuração local e o acesso ao arquivo."),
         tool.lastPathComponent),
       502)
-    guard (args + vars).allSatisfy({ !$0.utf8.contains(0) }), limit > 0, limit <= 32 << 20 else {
+    guard (args + vars).allSatisfy({ !$0.utf8.contains(0) }), limit > 0,
+      pipe != nil || limit <= 32 << 20
+    else {
       throw failure
     }
     let argv = args.map { strdup($0) } + [nil]
@@ -37,8 +40,11 @@ enum Helper {
       envp.forEach { free($0) }
       free(ptr)
     }
+    let receiver: receive_fn? = pipe == nil ? nil : ReadPipe.receiver
+    let context = pipe.map { Unmanaged.passUnretained($0).toOpaque() }
+    defer { withExtendedLifetime(pipe) {} }
     guard !argv.dropLast().contains(nil), !envp.dropLast().contains(nil),
-      helper_run(argv, envp, limit, Int32(timeout), &ptr, &count) == 0
+      helper_run(argv, envp, limit, Int32(timeout), &ptr, &count, receiver, context) == 0
     else { throw failure }
     guard let ptr else { return Data() }
     return Data(bytes: ptr, count: count)
@@ -67,14 +73,14 @@ struct Rclone {
       throw Failure(L("Remoto ausente ou de outro tipo no rclone."))
     }
   }
-  private func invoke(_ command: [String], limit: Int) throws -> Data {
+  private func invoke(_ command: [String], limit: Int, pipe: ReadPipe? = nil) throws -> Data {
     var args = [
       "--ask-password=false", "--retries", "1", "--low-level-retries", "2", "--timeout", "25s",
       "--contimeout", "10s",
     ]
     if let config { args += ["--config", config.path] }
     if profile.bandwidth > 0 { args += ["--bwlimit", "\(profile.bandwidth)K"] }
-    return try Helper.run(binary, args + command, limit: limit)
+    return try Helper.run(binary, args + command, limit: limit, pipe: pipe)
   }
   func list(_ path: String) throws -> [Entry] {
     let target = try profile.host + ":" + profile.path(path)
@@ -90,6 +96,14 @@ struct Rclone {
           name: item.Name, directory: item.IsDir, size: item.IsDir ? 0 : item.Size,
           modified: precise.date(from: stamp) ?? basic.date(from: stamp) ?? .distantPast)
       })
+  }
+  func stream(_ path: String, range: Range<Int64>, to output: ReadPipe) throws {
+    let target = try profile.host + ":" + profile.path(path)
+    _ = try invoke(
+      [
+        "cat", "--offset", String(range.lowerBound), "--count", String(range.count),
+        "--buffer-size", "128K", target,
+      ], limit: range.count, pipe: output)
   }
   func read(_ path: String, at: Int64, count: Int) throws -> Data {
     let target = try profile.host + ":" + profile.path(path)

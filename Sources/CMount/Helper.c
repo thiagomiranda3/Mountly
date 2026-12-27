@@ -2,8 +2,8 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
-#include <spawn.h>
 #include <signal.h>
+#include <spawn.h>
 #include <stdlib.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -12,7 +12,8 @@
 // Foundation.Process normalizes arguments to decomposed filenames on macOS.
 // Remote object names are byte-sensitive, so pass UTF-8 directly to spawn.
 int helper_run(char *const argv[], char *const envp[], size_t limit,
-               int timeout, unsigned char **output, size_t *size) {
+               int timeout, unsigned char **output, size_t *size,
+               receive_fn reader, void *context) {
   posix_spawn_file_actions_t actions;
   posix_spawnattr_t attr;
   if (posix_spawn_file_actions_init(&actions))
@@ -60,11 +61,37 @@ int helper_run(char *const argv[], char *const envp[], size_t limit,
       continue;
     }
     struct pollfd file = {.fd = fds[0], .events = POLLIN};
-    int ready = poll(&file, 1, (int)(deadline - now));
+    int wait = (int)(deadline - now);
+    if (reader && wait > 1000)
+      wait = 1000;
+    int ready = poll(&file, 1, wait);
+    if (reader && !reader(context, NULL, 0))
+      break;
+    if (reader && ready == 0)
+      continue;
     if (ready < 0 && errno == EINTR)
       continue;
     if (ready <= 0)
       break;
+    if (reader) {
+      unsigned char buffer[65536];
+      ssize_t count = read(fds[0], buffer, sizeof(buffer));
+      if (count < 0 && errno == EINTR)
+        continue;
+      if (count < 0 || (size_t)count > limit - *size)
+        break;
+      if (!count) {
+        close(fds[0]);
+        fds[0] = -1;
+        continue;
+      }
+      if (!reader(context, buffer, (size_t)count))
+        break;
+      *size += (size_t)count;
+      deadline = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) / 1000000 +
+                 (uint64_t)timeout * 1000;
+      continue;
+    }
     if (*size == capacity) {
       size_t next = capacity ? capacity * 2 : 65536;
       if (next > limit + 1)

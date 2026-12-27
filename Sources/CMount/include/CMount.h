@@ -11,6 +11,10 @@ void channel_header(channel *, const char *);
 void channel_quote(channel *, const char *);
 typedef void (*progress_fn)(void *, int64_t);
 void channel_progress(channel *, progress_fn, void *);
+typedef int (*receive_fn)(void *, const unsigned char *, size_t);
+void channel_reader(channel *, receive_fn, void *, int64_t);
+int channel_interrupted(int);
+void channel_expected_etag(channel *, const char *, int required);
 int channel_run(channel *, const char *method, const char *upload,
                 int64_t offset, int64_t count, int64_t upload_offset,
                 int64_t upload_count, size_t limit, long *status,
@@ -18,4 +22,5 @@ int channel_run(channel *, const char *method, const char *upload,
 const char *channel_error(int);
 const char *channel_etag(channel *);
 int helper_run(char *const argv[], char *const envp[], size_t limit,
-               int timeout, unsigned char **output, size_t *size);
+               int timeout, unsigned char **output, size_t *size,
+               receive_fn reader, void *context);

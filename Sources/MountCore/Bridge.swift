@@ -44,7 +44,9 @@ package final class Bridge: @unchecked Sendable {
     self.storage = storage
     self.events = events
     self.journalRoot = journalRoot
-    let params = NWParameters.tcp
+    let tcp = NWProtocolTCP.Options()
+    tcp.noDelay = true
+    let params = NWParameters(tls: nil, tcp: tcp)
     params.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
     listener = try NWListener(using: params)
   }
@@ -75,7 +77,10 @@ package final class Bridge: @unchecked Sendable {
     }
   }
   deinit { stop() }
-  package func stop() { listener.cancel() }
+  package func stop() {
+    listener.cancel()
+    storage.stopReading()
+  }
   private func parse(_ target: String) throws -> String {
     guard let components = URLComponents(string: target), components.query == nil else {
       throw Failure(L("URL inválida."), 400)
@@ -173,25 +178,24 @@ package final class Bridge: @unchecked Sendable {
         if h["range"] != nil {
           fields["Content-Range"] = "bytes \(range.lowerBound)-\(range.upperBound-1)/\(e.size)"
         }
-        // Validate upstream before committing an HTTP success to the filesystem.
-        var pos = range.lowerBound
-        let initial =
-          request.method == "GET" && !range.isEmpty
-          ? try await storage.read(path, entry: e, at: pos, count: min(256 << 10, range.count))
-          : Data()
-        try await io.respond(h["range"] == nil ? 200 : 206, fields, length: range.count)
-        if request.method == "GET" {
-          if !initial.isEmpty {
+        let status = h["range"] == nil ? 200 : 206
+        if request.method == "GET" && !range.isEmpty {
+          // Commit success only after receiving the first validated bytes.
+          // The macOS client may open a full GET before sending the actual
+          // random seek. Serve the prefix on the warm connection first.
+          var start = range.lowerBound
+          if range.count >= 2 << 20 && start == 0 {
+            let initial = try await storage.read(path, entry: e, at: 0, count: 64 << 10)
+            try await io.respond(status, fields, length: range.count)
             try await io.send(initial)
-            pos += Int64(initial.count)
+            start = Int64(initial.count)
           }
-          while pos < range.upperBound {
-            let data = try await storage.read(
-              path, entry: e, at: pos, count: min(1 << 20, Int(range.upperBound - pos)))
-            guard !data.isEmpty else { break }
+          try await storage.consume(path, entry: e, range: start..<range.upperBound) { data in
+            if !io.sent { try await io.respond(status, fields, length: range.count) }
             try await io.send(data)
-            pos += Int64(data.count)
           }
+        } else {
+          try await io.respond(status, fields, length: range.count)
         }
       default:
         guard write, !path.isEmpty else { throw Failure(L("Somente leitura."), 403) }

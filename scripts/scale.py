@@ -13,12 +13,32 @@ class Server(asyncssh.SSHServer):
 
 
 class Dataset(asyncssh.SFTPServer):
+    def read(self, file_obj, offset, size):
+        if os.getenv("MOUNTLY_FAST_TEST") and "streaming" in str(file_obj.name):
+            if not hasattr(self, "reads"):
+                self.reads = {}
+            original = self.reads.get(file_obj, (offset, 0))
+            self.reads[file_obj] = (original[0], original[1] + size)
+        return super().read(file_obj, offset, size)
+
+    def close(self, file_obj):
+        entry = getattr(self, "reads", {}).pop(file_obj, None)
+        if entry:
+            print("server read", *entry, flush=True)
+        return super().close(file_obj)
+
     # Avoid 200,000 calls to system account lookup services.
     def format_user(self, uid):
         return "fixture"
 
     def format_group(self, gid):
         return "fixture"
+
+    async def open(self, path, pflags, attrs):
+        delay = int(os.environ.get("MOUNTLY_OPEN_MS", "0"))
+        if delay:
+            await asyncio.sleep(delay / 1000)
+        return super().open(path, pflags, attrs)
 
     async def scandir(self, path):
         if path.rstrip(b"/").endswith(b"many"):
@@ -53,6 +73,13 @@ async def main():
             f.write(b"X")
         with (root / "stream").open("wb") as f:
             f.truncate(128 << 20)
+            for offset, marker in [
+                (0, b"A"),
+                (64 << 20, b"B"),
+                ((128 << 20) - 1, b"C"),
+            ]:
+                f.seek(offset)
+                f.write(marker)
         (root / "streaming").mkdir()
         (root / "streaming" / "stream").hardlink_to(root / "stream")
         host = "127.0.0.1"
