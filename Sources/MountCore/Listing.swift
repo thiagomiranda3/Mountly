@@ -1,0 +1,79 @@
+import Foundation
+
+enum Listing {
+    static func checked(_ entries:[Entry]) throws -> [Entry] {
+        var names=Set<String>()
+        for e in entries {
+            guard validComponent(e.name),e.size>=0, names.insert(e.name).inserted else {
+                throw Failure("Nomes incompatíveis ou duplicados nesta pasta.",409)
+            }
+        }
+        return entries
+    }
+    static func unix(_ data:Data)throws->[Entry] {
+        guard let text=String(data:data,encoding:.utf8) else { throw Failure("Listagem sem UTF-8.") }
+        var entries=[Entry]()
+        for line in text.split(whereSeparator:\.isNewline) {
+            if line.hasPrefix("total ") || line.first=="l" {continue}
+            guard let m=line.wholeMatch(of:/([d-])\S+\s+\d+\s+\S+\s+\S+\s+(\d+)\s+(\S+\s+\d+\s+\S+) (.+)/), let size=Int64(m.2) else { throw Failure("Formato de listagem incompatível.") }
+            let name=String(m.4)
+            if name=="." || name==".." {continue}
+            let formatter=DateFormatter()
+            formatter.locale=Locale(identifier:"en_US_POSIX")
+            formatter.dateFormat=m.3.contains(":") ? "MMM d HH:mm" : "MMM d yyyy"
+            formatter.defaultDate=Calendar.current.startOfDay(for:Date())
+            entries.append(Entry(name:name,directory:m.1=="d",size:size,modified:formatter.date(from:String(m.3)) ?? .distantPast))
+        }
+        return try checked(entries)
+    }
+    static func document(_ data:Data)throws->XMLDocument {
+        guard let text=String(data:data,encoding:.utf8), !text.contains("<!DOCTYPE") else {throw Failure("XML inválido.")}
+        return try XMLDocument(data:data,options:.nodeLoadExternalEntitiesNever)
+    }
+    static func children(_ node:XMLNode,_ key:String)->[XMLNode] {
+        (node.children ?? []).filter{$0.localName==key}
+    }
+    static func value(_ node:XMLNode,_ key:String)->String {children(node,key).first?.stringValue ?? ""}
+    static func s3(_ data:Data,prefix:String)throws->([Entry],String) {
+        let xml=try document(data)
+        guard let top=xml.rootElement(),top.localName=="ListBucketResult" else {throw Failure("Resposta S3 inválida.")}
+        var entries=[Entry]()
+        let iso=ISO8601DateFormatter()
+        iso.formatOptions=[.withInternetDateTime,.withFractionalSeconds]
+        for n in children(top,"Contents")+children(top,"CommonPrefixes"){
+            let dir=n.localName=="CommonPrefixes"
+            let key=value(n,dir ? "Prefix":"Key")
+            guard key.hasPrefix(prefix) else {throw Failure("Prefixo inesperado.")}
+            if key==prefix {continue}
+            var name=String(key.dropFirst(prefix.count))
+            if dir && name.hasSuffix("/") {name.removeLast()}
+            let date=value(n,"LastModified")
+            entries.append(Entry(name:name,directory:dir,size:Int64(value(n,"Size")) ?? 0,modified:iso.date(from:date) ?? ISO8601DateFormatter().date(from:date) ?? .distantPast,etag:value(n,"ETag")))
+        }
+        let next=value(top,"NextContinuationToken")
+        if value(top,"IsTruncated")=="true" && next.isEmpty {throw Failure("Listagem incompleta.")}
+        return (entries,next)
+    }
+    static func dav(_ data:Data, base:String)throws->[Entry] {
+        let xml=try document(data)
+        guard let top=xml.rootElement(),top.localName=="multistatus" else {throw Failure("Resposta WebDAV inválida.")}
+        let formatter=httpDateFormatter()
+        let url=URL(string:base)!
+        var entries=[Entry]()
+        for n in children(top,"response") {
+            guard let item=URL(string:value(n,"href"),relativeTo:url)?.absoluteURL,
+                  item.pathComponents.dropLast().elementsEqual(url.pathComponents),
+                  let stat=children(n,"propstat").first(where:{value($0,"status").contains(" 200 ")}),
+                  let prop=children(stat,"prop").first else {continue}
+            let dir=children(prop,"resourcetype").contains{!children($0,"collection").isEmpty}
+            entries.append(Entry(name:item.lastPathComponent,directory:dir,size:Int64(value(prop,"getcontentlength")) ?? 0,modified:formatter.date(from:value(prop,"getlastmodified")) ?? .distantPast,etag:value(prop,"getetag")))
+        }
+        return try checked(entries)
+    }
+}
+func httpDateFormatter()->DateFormatter {
+    let f=DateFormatter()
+    f.locale=Locale(identifier:"en_US_POSIX");f.timeZone=TimeZone(secondsFromGMT:0)
+    f.dateFormat="EEE, dd MMM yyyy HH:mm:ss 'GMT'"
+    return f
+}

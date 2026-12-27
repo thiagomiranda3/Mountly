@@ -1,0 +1,93 @@
+"""Build a relocatable app. FSKit needs two provisioning profiles from the same team."""
+from pathlib import Path
+from subprocess import check_output, check_call
+import os, sys, shutil, plistlib
+
+root=Path("dist/Mountly.app")
+if root.exists(): shutil.rmtree(root)
+env=os.environ
+signer=env.get("SIGN_IDENTITY","-")
+team=env.get("TEAM_ID")
+fskit=bool(env.get("EXT_PROFILE"))
+if fskit and not (team and env.get("APP_PROFILE") and signer!="-"):
+    sys.exit("Set SIGN_IDENTITY, TEAM_ID, APP_PROFILE, EXT_PROFILE")
+base="io.github.thiagomiranda3.Mountly"
+bin=Path(sys.argv[1])
+contents=root/"Contents"
+libs=contents/"Frameworks"
+licenses=contents/"Resources/Licenses"
+for folder in [libs,licenses]:folder.mkdir(parents=True,exist_ok=True)
+shutil.copy("LICENSE",licenses/"Mountly.txt")
+
+def bundle(binary,ext=False,origin=None):
+    # Resolve absolute Homebrew install names and replace them with bundle-relative names.
+    deps=check_output(["otool","-L",binary],text=True).splitlines()[1:]
+    changes=[]
+    library=binary.suffix==".dylib"
+    if library:
+        changes+=["-id","@rpath/"+binary.name]
+        deps=deps[1:]
+    for line in deps:
+        src=Path(line.strip().split(" (compatibility")[0])
+        old=str(src)
+        if old.startswith("@rpath/") and origin:src=origin.parent/src.name
+        if not str(src).startswith(env["HOMEBREW_PREFIX"]+"/"):continue
+        dest=libs/src.name
+        if not dest.exists():
+            shutil.copy(src,dest)
+            dest.chmod(0o755)
+            folder=src.parent.parent
+            notices=[n for n in folder.iterdir() if n.name.upper().startswith(("LICENSE","COPYING","NOTICE")) and n.is_file()]
+            if not notices:sys.exit("Missing license for "+str(src))
+            for n in notices:shutil.copy(n,licenses/(folder.name+"-"+n.name))
+            bundle(dest,origin=src)
+        rel=os.path.relpath(dest,binary.parent)
+        changes+=["-change",old,"@loader_path/"+rel]
+    if changes:check_call(["install_name_tool",*changes,binary])
+
+def sign(path,entitlements=None):
+    args=["codesign","--force","--sign",signer]
+    if signer!="-":args+=["--timestamp","--options","runtime"]
+    if entitlements:args+=["--entitlements",entitlements]
+    check_call(args+[path])
+
+def create(target,executable,ext):
+    folder=target/"Contents"
+    exe=folder/"MacOS"/executable
+    exe.parent.mkdir(parents=True,exist_ok=True)
+    shutil.copy(bin/executable,exe)
+    bundle(exe,ext)
+    ident=base+(".FileSystem" if ext else "")
+    info=dict(CFBundleDisplayName="Mountly",CFBundleName=executable,
+        CFBundleIdentifier=ident,CFBundleExecutable=executable,CFBundleShortVersionString="0.1.0",
+        CFBundleInfoDictionaryVersion="6.0",CFBundleVersion="1",LSMinimumSystemVersion="27.0",
+        CFBundlePackageType="XPC!" if ext else "APPL",CFBundleSupportedPlatforms=["MacOSX"])
+    if ext:
+        info["EXAppExtensionAttributes"]=dict(EXExtensionPointIdentifier="com.apple.fskit.fsmodule",
+            FSShortName="mountly",FSSupportsBlockResources=False,FSSupportsServerURLs=True,
+            FSSupportedSchemes=["mountly"],FSVolumeAlwaysIgnoreOwnership=True,
+            FSPersonalities={"Mountly":{"FSName":"Mountly","FSMountArguments":""}})
+    else:
+        info.update(LSUIElement=True,NSHighResolutionCapable=True,NSPrincipalClass="NSApplication")
+    ent=None
+    if fskit:
+        group=team+"."+base
+        info["MountlyKeychainGroup"]=group
+        permissions={"com.apple.application-identifier":team+"."+ident,
+            "com.apple.developer.team-identifier":team,"keychain-access-groups":[group]}
+        if ext:permissions.update({"com.apple.security.app-sandbox":True,
+            "com.apple.security.network.client":True,"com.apple.developer.fskit.fsmodule":True})
+        else:permissions["com.apple.developer.fskit.mount"]=True
+        ent=Path("dist")/(executable+".entitlements")
+        ent.write_bytes(plistlib.dumps(permissions))
+        shutil.copy(env["EXT_PROFILE" if ext else "APP_PROFILE"],folder/"embedded.provisionprofile")
+    (folder/"Info.plist").write_bytes(plistlib.dumps(info))
+    return ent
+
+main_ent=create(root,"Mountly",False)
+if fskit:
+    ext=contents/"Extensions/MountlyFS.appex"
+    ext_ent=create(ext,"VolumeExtension",True)
+for lib in libs.iterdir():sign(lib)
+if fskit:sign(ext,ext_ent)
+sign(root,main_ent)

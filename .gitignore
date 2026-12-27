@@ -10,3 +10,4 @@ dist/
 *.pem
 xcuserdata/
 __pycache__/
+.build-fixtures/

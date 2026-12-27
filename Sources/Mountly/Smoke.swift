@@ -1,0 +1,66 @@
+#if DEBUG
+import SwiftUI
+import MountCore
+
+@MainActor private func capture(_ view:some View,_ name:String)throws {
+    guard let folder=ProcessInfo.processInfo.environment["MOUNTLY_RENDER"] else {return}
+    let host=NSHostingView(rootView:view.background(Color(nsColor:.windowBackgroundColor)))
+    host.frame.size=host.fittingSize
+    host.layoutSubtreeIfNeeded()
+    guard let rep=host.bitmapImageRepForCachingDisplay(in:host.bounds) else {throw Failure("Invalid view size")}
+    host.cacheDisplay(in:host.bounds,to:rep)
+    try rep.representation(using:.png,properties:[:])?.write(to:URL(filePath:folder).appendingPathComponent(name+".png"))
+}
+@MainActor func smokeTest(_ model:Manager)async {
+    var ids=[UUID]()
+    do {
+        try await Task.sleep(for:.milliseconds(200))
+        guard NSApp.activationPolicy() == .accessory else {throw Failure("Dock icon enabled")}
+        var stub=Profile()
+        stub.name="Mountly smoke test";stub.host="localhost";stub.user="test";stub.kind = .dav
+        let fake=Account(stub,secret:UUID().uuidString)
+        try model.save(fake)
+        let restored=try model.account(for:Summary(stub))
+        try model.remove(stub.id)
+        guard restored.secret==fake.secret else {throw Failure("Keychain roundtrip")}
+        try capture(Panel(model:model),"empty")
+        try capture(Editor(model:model,account:Account(Profile()),close:{}),"edit")
+        for _ in 0..<2 {
+            var p=Profile();p.kind = .demo;p.name="Mountly "+String(p.id.uuidString.prefix(5))
+            ids.append(p.id)
+            try model.save(Account(p));model.mount(Summary(p))
+        }
+        for _ in 0..<100 where model.busy {try await Task.sleep(for:.milliseconds(100))}
+        guard model.mounts.count==2 else {throw Failure("Could not mount both demos \(model.issues)")}
+        try capture(Panel(model:model),"panel")
+        if let idle=ProcessInfo.processInfo.environment["MOUNTLY_IDLE"].flatMap(Int.init){
+            print("Ready for measurements")
+            try await Task.sleep(for:.seconds(idle))
+        }
+        model.preferences()
+        let first=model.settings
+        model.preferences()
+        guard let first,first===model.settings else {throw Failure("Duplicate settings")}
+        try capture(Preferences(model:model),"preferences")
+        first.close()
+        guard NSApp.activationPolicy() == .accessory else {throw Failure("Dock icon enabled after opening settings")}
+        let url=model.mounts[ids[0]]!
+        try await Mount.detach(url)
+        for _ in 0..<50 where model.mounts[ids[0]] != nil {try await Task.sleep(for:.milliseconds(100))}
+        guard model.mounts[ids[0]]==nil,model.mounts[ids[1]] != nil else {throw Failure("External eject failed")}
+        guard let demo=model.profiles.first else {throw Failure("Missing profile")}
+        var updated=try model.account(for:demo)
+        updated.profile.name+=" Edit"
+        try model.save(updated)
+        try model.remove(ids[0])
+        await model.eject(ids[1])
+        try model.remove(ids[1])
+        print("PASS • no Dock icon, two mounts, one settings window, external eject, edit, eject and remove")
+        exit(0)
+    }catch{
+        for id in ids {await model.eject(id)}
+        print("FAIL",error)
+        exit(1)
+    }
+}
+#endif

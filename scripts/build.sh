@@ -1,0 +1,11 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export HOMEBREW_PREFIX="$(brew --prefix)"
+test -x "$HOMEBREW_PREFIX/opt/curl/bin/curl" || { echo "Run brew install curl"; exit 1; }
+swift build -c release
+BIN="$(swift build -c release --show-bin-path)"
+python3 scripts/package.py "$BIN"
+codesign --verify --deep --strict dist/Mountly.app
+ditto -c -k --keepParent dist/Mountly.app dist/Mountly.zip
+echo "Built dist/Mountly.app and dist/Mountly.zip"

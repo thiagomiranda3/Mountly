@@ -1,0 +1,153 @@
+import Foundation
+import SwiftUI
+import AppKit
+import Combine
+import FSKit
+import MountCore
+import UserNotifications
+
+struct Summary:Identifiable,Codable,Equatable {
+    let id:UUID,name:String,kind:Provider,auto:Bool,readOnly:Bool
+    init(_ p:Profile){id=p.id;name=p.name;kind=p.kind;auto=p.auto;readOnly = !p.canWrite}
+}
+
+@MainActor final class Manager:ObservableObject {
+    @Published private(set) var profiles:[Summary]=[]
+    @Published private(set) var mounts:[UUID:URL]=[:]
+    @Published private(set) var working:[UUID:String]=[:]
+    @Published private(set) var issues:[UUID:String]=[:]
+    @Published private(set) var transfers:[UUID:String]=[:]
+    @Published var alert:String?
+    @Published var pending:[UUID:Int]=[:]
+    private var bridges:[UUID:Bridge]=[:]
+    private var observer:AnyCancellable?
+    private(set) var settings:NSWindow?
+    static var signedExtension:Bool {Bundle.main.object(forInfoDictionaryKey:"MountlyKeychainGroup") != nil}
+    static let defaults:UserDefaults = {
+        #if DEBUG
+        if CommandLine.arguments.contains("--smoke-test"){return UserDefaults(suiteName:"Mountly.Test."+UUID().uuidString)!}
+        #endif
+        return .standard
+    }()
+    var busy:Bool {!working.isEmpty || !transfers.isEmpty}
+    init(){
+        Self.defaults.register(defaults:["idle":30,"cache":512,"ttl":15,"rate":0,"fskit":true])
+        if let data=Self.defaults.data(forKey:"profiles"){
+            do {profiles=try JSONDecoder().decode([Summary].self,from:data)}
+            catch {alert="Não foi possível abrir os perfis salvos."}
+        }
+        observer=NSWorkspace.shared.notificationCenter.publisher(for:NSWorkspace.didUnmountNotification).sink{[weak self] notification in
+            guard let url=notification.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL else{return}
+            Task{@MainActor in self?.unmounted(url)}
+        }
+        refreshPending()
+        for p in profiles where p.auto {mount(p)}
+    }
+    func refreshPending(){
+        pending=Dictionary(uniqueKeysWithValues:profiles.map{($0.id,Journal.pending($0.id).count)})
+    }
+    func save(_ account:Account)throws {
+        let p=account.profile
+        try p.validate()
+        guard mounts[p.id]==nil && working[p.id]==nil else {throw Failure("Ejete o volume antes de editar.")}
+        guard !profiles.contains(where:{$0.id != p.id && $0.name.localizedCaseInsensitiveCompare(p.name) == .orderedSame}) else {throw Failure("Este nome já está em uso.")}
+        if p.kind != .demo {try account.save()} else {Self.defaults.set(try JSONEncoder().encode(p),forKey:p.id.uuidString)}
+        let s=Summary(p)
+        if let i=profiles.firstIndex(where:{$0.id==p.id}) {profiles[i]=s}
+        else {profiles.append(s)}
+        issues[p.id]=nil
+        try persist()
+    }
+    func remove(_ id:UUID)throws{
+        guard mounts[id]==nil, working[id]==nil, Journal.pending(id).isEmpty else {throw Failure("Ejete e resolva as pendências antes de excluir.")}
+        if profiles.first(where:{$0.id==id})?.kind == .demo {Self.defaults.removeObject(forKey:id.uuidString)}
+        else {try Vault.remove(id)}
+        profiles.removeAll{$0.id==id}
+        try persist()
+    }
+    func persist()throws{Self.defaults.set(try JSONEncoder().encode(profiles),forKey:"profiles")}
+    func reveal(_ id:UUID){if let url=mounts[id]{NSWorkspace.shared.open(url)}}
+    func account(for summary:Summary)throws->Account {
+        if summary.kind == .demo,let data=Self.defaults.data(forKey:summary.id.uuidString) {
+            return Account(try JSONDecoder().decode(Profile.self,from:data))
+        }
+        return try Account.load(summary.id)
+    }
+    func mount(_ summary:Summary){
+        let id=summary.id
+        guard mounts[id]==nil,working[id]==nil else{return}
+        working[id]="Montando…";issues[id]=nil
+        Task { [self] in
+            defer{working[id]=nil}
+            do{
+                var account=try account(for:summary)
+                let defaults=Self.defaults
+                if Self.signedExtension && defaults.bool(forKey:"fskit") && summary.readOnly && summary.kind != .sftp {
+                    let resource=FSGenericURLResource(url:URL(string:"mountly://"+id.uuidString+(summary.kind == .demo ? "/demo":""))!)
+                    mounts[id]=try await FSClient.shared.mountSingleVolume(resource:resource,bundleID:"io.github.thiagomiranda3.Mountly.FileSystem",options:[])
+                    return
+                }
+                if account.profile.ttl==0 {account.profile.ttl=defaults.integer(forKey:"ttl")}
+                if account.profile.bandwidth==0 {account.profile.bandwidth=defaults.integer(forKey:"rate")}
+                let storage=try Storage(account,idleSeconds:defaults.integer(forKey:"idle"),blockKiB:defaults.integer(forKey:"cache"))
+                _=try await storage.list("")
+                let bridge=try Bridge(storage){[weak self] event in
+                    Task{@MainActor in self?.changed(id,event)}
+                }
+                let url=try await Mount.attach(bridge)
+                bridges[id]=bridge;mounts[id]=url
+            }catch{issues[id]=error.localizedDescription;notify(summary.name,"Não foi possível montar o volume.")}
+        }
+    }
+    func changed(_ id:UUID,_ event:String){
+        transfers[id]=event.hasSuffix("…") ? event:nil
+        if event.hasPrefix("Falha") {issues[id]=event;notify("Mountly","Um envio falhou. Consulte as pendências.")}
+        refreshPending()
+    }
+    func notify(_ title:String,_ message:String){
+        guard Self.defaults.bool(forKey:"notifications") else{return}
+        let content=UNMutableNotificationContent()
+        content.title=title;content.body=message
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier:UUID().uuidString,content:content,trigger:nil))
+    }
+    func pendingFolder(_ id:UUID){NSWorkspace.shared.open(Journal.root.appendingPathComponent(id.uuidString))}
+    func eject(_ id:UUID)async{
+        guard let url=mounts[id],working[id]==nil else{return}
+        if transfers[id] != nil {alert="Aguarde o envio terminar antes de ejetar.";return}
+        if !Journal.pending(id).isEmpty {
+            let dialog=NSAlert()
+            dialog.messageText="Há arquivos locais pendentes."
+            dialog.informativeText="Ejetar preserva as cópias pendentes neste Mac."
+            dialog.addButton(withTitle:"Cancelar");dialog.addButton(withTitle:"Ejetar")
+            guard dialog.runModal() == .alertSecondButtonReturn else{return}
+        }
+        working[id]="Ejetando…";defer{working[id]=nil}
+        do {try await Mount.detach(url);unmounted(url)}
+        catch {if mounts[id] != nil {issues[id]=error.localizedDescription}}
+    }
+    private func unmounted(_ url:URL){
+        guard let id=mounts.first(where:{$0.value.standardizedFileURL.path==url.standardizedFileURL.path})?.key else{return}
+        if let bridge=bridges.removeValue(forKey:id){bridge.stop();rmdir(url.path)}
+        mounts[id]=nil;issues[id]=nil
+        refreshPending()
+    }
+    func clear(){for bridge in bridges.values{bridge.storage.refresh()}}
+    func quit() {
+        guard !busy else {alert="Aguarde a operação atual terminar.";return}
+        Task {
+            for id in Array(mounts.keys){await eject(id)}
+            if mounts.isEmpty {NSApp.terminate(nil)}
+            else {alert="Há volumes montados. Feche os arquivos em uso e tente ejetar novamente."}
+        }
+    }
+    func preferences(){
+        if settings==nil {
+            let window=NSWindow(contentViewController:NSHostingController(rootView:Preferences(model:self)))
+            window.title="Ajustes do Mountly";window.styleMask=[.titled,.closable,.miniaturizable]
+            window.isReleasedWhenClosed=false;window.center()
+            settings=window
+        }
+        NSApp.activate(ignoringOtherApps:true)
+        settings?.makeKeyAndOrderFront(nil)
+    }
+}
