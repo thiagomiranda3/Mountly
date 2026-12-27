@@ -77,7 +77,10 @@ package final class Storage: @unchecked Sendable {
   }
   private func listCanonical(_ path: String) throws -> ([Entry], [String: Int]) {
     if let hit = cached(path) { return hit }
-    let values = try remote.list(path)
+    var values = try remote.list(path)
+    if values.count > FolderPages.limit {
+      values.sort { $0.name.utf8.lexicographicallyPrecedes($1.name.utf8) }
+    }
     // Keep one large directory and the smaller ancestors used to resolve it.
     folders[path] = nil
     if values.count > 25000 { folders = folders.filter { $0.value.1.count <= 25000 } }

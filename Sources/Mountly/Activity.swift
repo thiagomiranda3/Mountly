@@ -49,7 +49,8 @@ extension Manager {
         defer { working[id] = nil }
         do {
           let source = try bridges[id]?.storage ?? Storage(account)
-          let link = try await account.link(source.filePath(path))
+          let realPath = try await bridges[id]?.remotePath(path) ?? path
+          let link = try await account.link(source.filePath(realPath))
           NSPasteboard.general.clearContents()
           guard NSPasteboard.general.setString(link.absoluteString, forType: .string) else {
             throw Failure(L("Não foi possível copiar o link."))
@@ -83,7 +84,9 @@ extension Manager {
     Task {
       defer { copies[id] = nil }
       do {
-        try await storage.download(path, to: dest, control: control) { [weak self] done, total in
+        let realPath = try await bridges[id]?.remotePath(path) ?? path
+        try await storage.download(realPath, to: dest, control: control) {
+          [weak self] done, total in
           await self?.updateCopy(id, done, total)
         }
         remember(L("Cópia salva · ") + dest.lastPathComponent)

@@ -45,6 +45,8 @@ async def main():
         root = base / "root"
         root.mkdir()
         (root / "many").mkdir()
+        for name in ["file-000000.txt", "file-099999.txt"]:
+            (root / "many" / name).write_bytes(b"x" * 42)
         with (root / "large").open("wb") as f:
             f.truncate(100 << 30)
             f.seek(50 << 30)

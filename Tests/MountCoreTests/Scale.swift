@@ -53,13 +53,26 @@ func scaleSFTP() async throws {
     rmdir(mount.path)
     if env["MOUNTLY_MANY_MOUNT"] == "1" {
       mounted.root = "many"
+      mounted.readOnly = false
       let directoryBridge = try Bridge(Storage(Account(mounted)))
       let directoryMount = try await Mount.attach(directoryBridge)
       do {
         let start = Date()
         let names = try FileManager.default.contentsOfDirectory(atPath: directoryMount.path)
         print("Mounted 100k directory", names.count, Date().timeIntervalSince(start), "seconds")
-        #expect(names.count == 100000)
+        try #require(names.count == 50)
+        for name in [names.sorted().first!, names.sorted().last!] {
+          let children = try FileManager.default.contentsOfDirectory(
+            atPath: directoryMount.appendingPathComponent(name).path)
+          #expect(children.count == 2000)
+          let sample = try #require(children.first)
+          let resolved = try await directoryBridge.remotePath(name + "/" + sample)
+          #expect(resolved == sample)
+          let fileURL = directoryMount.appendingPathComponent(name).appendingPathComponent(
+            children.sorted()[name == names.sorted().first! ? 0 : 1999])
+          #expect(try Data(contentsOf: fileURL) == Data(repeating: 120, count: 42))
+          #expect(throws: (any Error).self) { try Data("changed".utf8).write(to: fileURL) }
+        }
       } catch { Issue.record(error) }
       try await Mount.detach(directoryMount)
       directoryBridge.stop()

@@ -16,6 +16,7 @@ package struct UploadEvent: Sendable {
 /// User-session compatibility transport for the native macOS WebDAV client.
 package final class Bridge: @unchecked Sendable {
   package let storage: Storage
+  let pages = FolderPages()
   private let listener: NWListener
   private let password = UUID().uuidString + UUID().uuidString
   func credentialFile() throws -> FileHandle {
@@ -117,22 +118,35 @@ package final class Bridge: @unchecked Sendable {
         try await io.respond(200, dav)
         return
       }
-      let path = try parse(request.target)
+      let visible = try parse(request.target)
+      if !["PROPFIND", "GET", "HEAD"].contains(request.method), pages.contains(visible) {
+        throw Failure(L("Somente leitura."), 403)
+      }
+      let result = try await resolve(visible)
+      let path = result.path
       if h["expect"]?.lowercased() == "100-continue" {
         try await io.send(Data("HTTP/1.1 100 Continue\r\n\r\n".utf8))
       }
       if request.method != "PUT" { try await io.consume(h, to: nil) }
       switch request.method {
       case "PROPFIND":
-        let e = try await storage.stat(path)
+        let e: Entry
+        if let page = result.page { e = page } else { e = try await storage.stat(path) }
         let formatter = httpDateFormatter()
         var xml = "<?xml version=\"1.0\" encoding=\"utf-8\"?><D:multistatus xmlns:D=\"DAV:\">"
-        xml += properties(path, e, formatter)
-        let children = e.directory && h["depth"] != "0" ? try await storage.list(path) : []
+        xml += properties(visible, e, formatter)
+        var children = [Entry]()
+        if e.directory && h["depth"] != "0" {
+          if let slice = result.items {
+            children = Array(slice)
+          } else {
+            children = pages.entries(try await storage.list(path))
+          }
+        }
         let stream = children.count > 512
         if stream { try await io.startListing() }
         for child in children {
-          xml += properties(path.appendingRemote(child.name), child, formatter)
+          xml += properties(visible.appendingRemote(child.name), child, formatter)
           if stream && xml.utf8.count >= 65536 {
             try await io.chunk(xml)
             xml.removeAll(keepingCapacity: true)
@@ -147,7 +161,8 @@ package final class Bridge: @unchecked Sendable {
             207, ["Content-Type": "application/xml; charset=utf-8"], Data(xml.utf8))
         }
       case "GET", "HEAD":
-        let e = try await storage.stat(path)
+        let e: Entry
+        if let page = result.page { e = page } else { e = try await storage.stat(path) }
         var fields = [
           "Accept-Ranges": "bytes", "Content-Type": "application/octet-stream",
           "Last-Modified": httpDateFormatter().string(from: e.modified),
@@ -242,6 +257,7 @@ package final class Bridge: @unchecked Sendable {
         case "MOVE":
           try await locks.check(path, h["if"])
           let dest = try parse(h["destination"] ?? "")
+          guard !pages.contains(dest) else { throw Failure(L("Somente leitura."), 403) }
           try await locks.check(dest, h["if"])
           try await storage.apply(.move(dest), to: path)
           try await io.respond(201)

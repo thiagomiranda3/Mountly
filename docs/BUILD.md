@@ -20,6 +20,38 @@ MOUNTLY_MOUNT_TEST=1 MOUNTLY_QUICKLOOK_TEST=1 .build-fixtures/bin/python scripts
 - `scripts/benchmark.sh 1800` usa uma compilação otimizada instrumentada para medir repouso de 1, 5 e 10 volumes sintéticos durante 30 minutos por cenário. Aguarde a conclusão para a ejeção automática. O primeiro argumento é o tempo de cada amostra em segundos.
 - O Xcode pode abrir o pacote diretamente. Para conferir o comportamento de LSUIElement, use o bundle gerado com o script de build.
 
+## Escala, falhas e pacotes
+
+Para testar o S3 com MinIO em vez de Moto, indique o binário local na variável MOUNTLY_MINIO. Os caminhos abaixo são exemplos. Defina MOUNTLY_LINK_TEST apenas se a AWS CLI estiver instalada em um dos caminhos suportados. O teste usa o endpoint e as credenciais temporárias do MinIO.
+
+```sh
+scripts/smoke.sh pt-BR
+scripts/smoke.sh en
+scripts/recovery.sh
+MOUNTLY_MINIO="$(command -v minio)" MOUNTLY_RCLONE="$(command -v rclone)" \
+  MOUNTLY_LINK_TEST=1 MOUNTLY_MOUNT_TEST=1 MOUNTLY_QUICKLOOK_TEST=1 \
+  .build-fixtures/bin/python scripts/fixtures.py
+MOUNTLY_SCALE_MOUNT=1 MOUNTLY_MANY_MOUNT=1 \
+  .build-fixtures/bin/python scripts/scale.py "$(command -v rclone)"
+.build-fixtures/bin/python scripts/network_benchmark.py 1800
+scripts/dmg.sh
+```
+
+- A recuperação termina deliberadamente um processo de teste em cada fase e relê o diário em outro processo. Os arquivos ficam em um diretório temporário.
+- O teste de escala usa um arquivo esparso de 100 GiB, outro de 128 MiB e uma listagem sintética de 100 mil nomes. O teste montado confere os grupos de pastas, as leituras e o bloqueio de escritas pelo caminho virtual. Sem as variáveis de montagem, mede somente o núcleo. Sem o argumento de caminho do rclone, não executa a comparação.
+- O teste de repouso mantém uma montagem SFTP em loopback. Os eventos de listagem do servidor são registrados. Evite criar outras montagens durante a amostra para reduzir o efeito das sondagens do sistema. A variável MOUNTLY_BENCH_COUNTS aceita uma lista crescente de tamanhos, como 1,5,10.
+- O DMG usa a versão e a arquitetura da compilação local. O script verifica a imagem e grava um SHA-256 em dist. A verificação da imagem não substitui a notarização.
+
+## Homebrew experimental
+
+A fórmula em `Formula/mountly.rb` compila o branch main em um Mac com macOS 27 e Xcode 27. A instalação pelo tap ainda precisa de validação em uma máquina limpa. Não há cask publicado no catálogo oficial. Evite abrir duas instalações do Mountly na mesma sessão.
+
+```sh
+brew tap thiagomiranda3/mountly https://github.com/thiagomiranda3/Mountly.git
+brew install --HEAD thiagomiranda3/mountly/mountly
+mountly
+```
+
 ## Assinatura e FSKit
 
 Por padrão, a assinatura ad hoc permite executar localmente o modo de compatibilidade. A extensão de leitura é compilada e só entra no bundle quando há perfis configurados. A API [mountSingleVolume](https://developer.apple.com/documentation/fskit/fsclient/mountsinglevolume%28resource%3Abundleid%3Aoptions%3Acompletionhandler%3A%29) requer a capacidade de montagem. O módulo precisa da capacidade de sistema de arquivos, sandbox e acesso de saída à rede.

@@ -1,0 +1,64 @@
+import Foundation
+
+/// Keep WebDAV enumerations bounded. A single large response can tie up
+/// webdavfs_agent and other volume operations even when streamed in chunks.
+/// These names exist only in the bridge namespace, never on the server.
+struct FolderPages: Sendable {
+  let prefix = "Mountly-" + UUID().uuidString.prefix(8) + " "
+  static let limit = 5000
+  static let size = 2000
+  func name(_ start: Int, _ count: Int) -> String {
+    prefix + String(format: "%06d-%06d", start + 1, min(count, start + Self.size))
+  }
+  func entries(_ remote: [Entry]) -> [Entry] {
+    guard remote.count > Self.limit else { return remote }
+    return stride(from: 0, to: remote.count, by: Self.size).map {
+      Entry(name: name($0, remote.count), directory: true)
+    }
+  }
+  func page(_ component: String, items: [Entry]) throws -> ArraySlice<Entry> {
+    guard items.count > Self.limit, component.hasPrefix(prefix),
+      let first = Int(component.dropFirst(prefix.count).prefix(6)), first >= 1,
+      first <= items.count,
+      (first - 1) % Self.size == 0, name(first - 1, items.count) == component
+    else { throw Failure(L("Item não encontrado."), 404) }
+    return items[(first - 1)..<min(items.count, first - 1 + Self.size)]
+  }
+  func contains(_ path: String) -> Bool {
+    path.contains(prefix) && path.split(separator: "/").contains { $0.hasPrefix(prefix) }
+  }
+}
+
+extension Bridge {
+  struct Resolution {
+    var path: String
+    var page: Entry?
+    var items: ArraySlice<Entry>?
+  }
+  func resolve(_ visible: String) async throws -> Resolution {
+    guard pages.contains(visible) else { return Resolution(path: visible) }
+    var result = Resolution(path: "")
+    for part in try pathParts(visible) {
+      if let slice = result.items {
+        guard slice.contains(where: { $0.name == part }) else {
+          throw Failure(L("Item não encontrado."), 404)
+        }
+        result.page = nil
+        result.items = nil
+        result.path = result.path.appendingRemote(part)
+      } else if part.hasPrefix(pages.prefix) {
+        let directory = try await storage.list(result.path)
+        result.items = try pages.page(part, items: directory)
+        result.page = Entry(name: part, directory: true)
+      } else {
+        result.path = result.path.appendingRemote(part)
+      }
+    }
+    return result
+  }
+  package func remotePath(_ visible: String) async throws -> String {
+    let result = try await resolve(visible)
+    guard result.page == nil else { throw Failure(L("Selecione um arquivo.")) }
+    return result.path
+  }
+}
