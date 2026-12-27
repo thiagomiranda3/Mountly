@@ -11,11 +11,11 @@ scripts/build.sh
 scripts/smoke.sh
 python3 -m venv .build-fixtures
 .build-fixtures/bin/python -m pip install -r scripts/requirements.txt
-MOUNTLY_MOUNT_TEST=1 .build-fixtures/bin/python scripts/fixtures.py
+MOUNTLY_MOUNT_TEST=1 MOUNTLY_QUICKLOOK_TEST=1 .build-fixtures/bin/python scripts/fixtures.py
 ```
 
 - O teste simples não exige rede nem montagem. A suíte de integração abre servidores efêmeros em loopback, usa dados de teste, gera as chaves temporárias e executa os clientes SFTP, FTP, FTPS, WebDAV e S3. O certificado da fixture FTPS só é aceito pelo cliente em Debug para loopback.
-- A variável `MOUNTLY_MOUNT_TEST` habilita montagens reais pelo cliente WebDAV do sistema. Execute em uma sessão gráfica do macOS. A suíte desmonta os volumes ao terminar.
+- A variável `MOUNTLY_MOUNT_TEST` habilita montagens reais pelo cliente WebDAV do sistema. Execute em uma sessão gráfica do macOS. Com MOUNTLY_QUICKLOOK_TEST, o qlmanage também gera uma miniatura do PDF de demonstração. A suíte desmonta os volumes ao terminar.
 - O script de interface compila uma cópia de depuração com preferências isoladas, testa credenciais descartáveis nas Chaves, monta dois perfis de demonstração e confere edição, ejeção e a janela de ajustes. As renderizações das views ficam em `.build/views`. O teste não automatiza cliques na barra do sistema.
 - `scripts/benchmark.sh 1800` usa uma compilação otimizada instrumentada para medir repouso de 1, 5 e 10 volumes sintéticos durante 30 minutos por cenário. Aguarde a conclusão para a ejeção automática. O primeiro argumento é o tempo de cada amostra em segundos.
 - O Xcode pode abrir o pacote diretamente. Para conferir o comportamento de LSUIElement, use o bundle gerado com o script de build.

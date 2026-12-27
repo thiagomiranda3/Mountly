@@ -140,6 +140,26 @@ func mountedVolume() async throws {
     #expect(content == Demo.hello)
     let pdf = try Data(contentsOf: url.appendingPathComponent("Exemplos/Montanha.pdf"))
     #expect(pdf == Demo.pdf)
+    let pdfURL = url.appendingPathComponent("Exemplos/Montanha.pdf")
+    let capabilities = try url.resourceValues(forKeys: [
+      .volumeIsBrowsableKey, .volumeSupportsCaseSensitiveNamesKey, .volumeSupportsSymbolicLinksKey,
+      .volumeSupportsExtendedSecurityKey,
+    ])
+    print(
+      "Browsable", capabilities.volumeIsBrowsable as Any, "case sensitive",
+      capabilities.volumeSupportsCaseSensitiveNames as Any, "links",
+      capabilities.volumeSupportsSymbolicLinks as Any, "extended security",
+      capabilities.volumeSupportsExtendedSecurity as Any)
+    if ProcessInfo.processInfo.environment["MOUNTLY_QUICKLOOK_TEST"] == "1" {
+      let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+      defer { try? FileManager.default.removeItem(at: folder) }
+      try await Mount.launch(
+        "/usr/bin/qlmanage", ["-t", "-s", "320", "-o", folder.path, pdfURL.path])
+      let thumbnails = try FileManager.default.contentsOfDirectory(
+        at: folder, includingPropertiesForKeys: nil)
+      #expect(thumbnails.contains(where: { $0.pathExtension == "png" }))
+    }
   } catch { Issue.record(error) }
   try await Mount.detach(url)
   bridge.stop()
