@@ -39,6 +39,8 @@
           try await Task.sleep(for: .seconds(delay))
           print("END", count)
           fflush(nil)
+          // Keep the state stable until the sampler has read the final RSS/CPU values.
+          try await Task.sleep(for: .seconds(3))
         }
         for id in ids { await model.eject(id) }
         guard model.mounts.isEmpty else { throw Failure("Volume busy") }

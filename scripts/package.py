@@ -21,6 +21,7 @@ licenses = contents / "Resources/Licenses"
 for folder in [libs, licenses]:
     folder.mkdir(parents=True, exist_ok=True)
 shutil.copy("LICENSE", licenses / "Mountly.txt")
+shutil.copy(".build/Mountly.icns",contents/"Resources"/"Mountly.icns")
 
 
 def bundle(binary, ext=False, origin=None):
@@ -101,6 +102,7 @@ def create(target, executable, ext):
     else:
         info.update(
             LSUIElement=True,
+            CFBundleIconFile="Mountly.icns",
             NSHighResolutionCapable=True,
             NSPrincipalClass="NSApplication",
         )
