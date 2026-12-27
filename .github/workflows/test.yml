@@ -4,6 +4,11 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      gui:
+        description: 'Run the release suite in a Mac GUI login with minio and rclone installed'
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -14,9 +19,11 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
+          fetch-depth: 0
       - name: Install curl with SFTP
         run: brew install curl
       - name: Test and build
+        if: inputs.gui != true
         run: |
           swift test
           plutil -lint Resources/*/*.strings
@@ -27,4 +34,12 @@ jobs:
         run: |
           python3 -m venv .build-fixtures
           .build-fixtures/bin/python -m pip install -r scripts/requirements.txt
-          .build-fixtures/bin/python scripts/fixtures.py
+          if [[ "$RUN_GUI" != true ]]; then .build-fixtures/bin/python scripts/fixtures.py; fi
+        env:
+          RUN_GUI: ${{ inputs.gui }}
+      - name: Release checks with disk mounts
+        if: github.event_name == 'workflow_dispatch' && inputs.gui
+        run: |
+          export MOUNTLY_MINIO="$(command -v minio)"
+          export MOUNTLY_RCLONE="$(command -v rclone)"
+          scripts/verify-release.sh

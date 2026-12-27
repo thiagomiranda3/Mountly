@@ -4,11 +4,13 @@ import Foundation
 extension Bridge {
   /// Reopen the original sector layout before attaching its shadow. Rebuilding
   /// from today's listing could map a saved block to an entirely different file.
-  @concurrent static func editing(
-    _ storage: Storage, base: URL = EditSession.root, journals: URL = Journal.root
+  @concurrent package static func editing(
+    _ storage: Storage, base: URL = EditSession.root, journals: URL = Journal.root,
+    approve: @Sendable (EditSession.OfflinePlan, Bool) async -> Bool = { _, _ in true },
+    progress: @Sendable (Int64, Int64) async -> Void = { _, _ in }
   ) async throws -> Bridge {
     let session = try EditSession(storage: storage, base: base, journals: journals)
-    let image = try await session.open()
+    let image = try await session.open(approve: approve, progress: progress)
     return try Bridge(storage, image: image, edits: session, journalRoot: journals)
   }
 }
@@ -23,7 +25,7 @@ private func digest(_ data: Data) -> String {
   }
   return String(decoding: bytes, as: UTF8.self)
 }
-private func writeState<T: Encodable>(_ state: T, to url: URL) throws {
+func writeState<T: Encodable>(_ state: T, to url: URL) throws {
   let encoder = PropertyListEncoder()
   encoder.outputFormat = .binary
   try encoder.encode(state).write(to: url, options: .atomic)
@@ -49,11 +51,58 @@ package actor EditSession {
   package static func exists(_ id: UUID) -> Bool {
     FileManager.default.fileExists(atPath: directory(id).appendingPathComponent("base.plist").path)
   }
+  private struct MountPoint: Codable {
+    let path: String
+    let device: dev_t
+    let inode: ino_t
+  }
+  private static func priorPoint(in directory: URL) throws -> MountPoint? {
+    let url = directory.appendingPathComponent("mount-point.plist")
+    guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+    let point = try PropertyListDecoder().decode(MountPoint.self, from: Data(contentsOf: url))
+    var s = stat()
+    if lstat(point.path, &s) == 0 && point.device != s.st_dev {
+      throw Failure(
+        L("A montagem anterior continua ativa. Ejete o disco no Finder e tente novamente."))
+    }
+    return point
+  }
+
+  // Recover only our own empty mount point left after a process exit.
+  // A replacement directory or a symlink must never be reused.
+  func reserveMount(_ point: URL) throws {
+    let path = point.standardizedFileURL.path
+    var s = stat()
+    if mkdir(path, 0o700) != 0 {
+      guard errno == EEXIST, let old = try Self.priorPoint(in: directory),
+        old.path == path, lstat(path, &s) == 0, s.st_dev == old.device, s.st_ino == old.inode,
+        s.st_mode & S_IFMT == S_IFDIR, s.st_uid == geteuid(),
+        try FileManager.default.contentsOfDirectory(atPath: path).isEmpty
+      else {
+        throw Failure(L("Já existe."), 409)
+      }
+    }
+    guard lstat(path, &s) == 0, s.st_mode & S_IFMT == S_IFDIR else { throw invalid }
+    try writeState(
+      MountPoint(path: path, device: s.st_dev, inode: s.st_ino),
+      to: directory.appendingPathComponent("mount-point.plist"))
+  }
+
+  package static func trash(_ id: UUID) throws {
+    let folder = directory(id)
+    let fd = Darwin.open(
+      folder.appendingPathComponent("session.lock").path,
+      O_RDWR | O_EXLOCK | O_NONBLOCK | O_NOFOLLOW)
+    guard fd >= 0 else { throw Failure(L("Disco de edição em uso ou indisponível.")) }
+    defer { close(fd) }
+    _ = try priorPoint(in: folder)
+    try FileManager.default.trashItem(at: folder, resultingItemURL: nil)
+  }
   private struct Base: Codable {
     let target: String
     let image: LocalImage
   }
-  private struct Revision: Codable, Sendable {
+  struct Revision: Codable, Sendable {
     let local: Stamp
     let remote: Entry
     let content: Data
@@ -71,30 +120,32 @@ package actor EditSession {
     package let isNew: Bool
     package var id: String { path }
     package var bytes: Int64 { stamp.bytes }
-    fileprivate let stamp: Stamp
-    fileprivate let previous: Entry?
-    fileprivate let inode: ino_t
-    fileprivate let session: UUID
-    fileprivate var reviewedContent: Data?
+    let stamp: Stamp
+    let previous: Entry?
+    let inode: ino_t
+    let session: UUID
+    var reviewedContent: Data?
   }
-  private let identity = UUID()
-  private let storage: Storage, journals: URL, directory: URL
+  package nonisolated let drafts: DraftQueue
+  let identity = UUID()
+  let storage: Storage, journals: URL, directory: URL
   private let lock: FileHandle
   private var mount: URL?
   private var device: dev_t?
-  private var originalEntries = [String: Entry]()
-  private var revisions = [String: Revision]()
-  private var publishing = false
-  private var preparing = false
-  private var container: String?
+  var originalEntries = [String: Entry]()
+  var revisions = [String: Revision]()
+  var publishing = false
+  var preparing = false
+  var comparing = false
+  var container: String?
   nonisolated var shadow: URL { directory.appendingPathComponent("writes.shadow") }
-  private var ledger: URL { directory.appendingPathComponent("versions.plist") }
+  var ledger: URL { directory.appendingPathComponent("versions.plist") }
   private var staging: URL { directory.appendingPathComponent("OfflineStaging") }
-  private var archive: URL { directory.appendingPathComponent("Originals") }
-  private var changed: Failure {
+  var archive: URL { directory.appendingPathComponent("Originals") }
+  var changed: Failure {
     Failure(L("O arquivo mudou. Revise as alterações novamente."), 412)
   }
-  private var invalid: Failure { Failure(L("O disco de edição não está disponível.")) }
+  var invalid: Failure { Failure(L("O disco de edição não está disponível.")) }
   private var target: String {
     let p = storage.profile
     return digest(
@@ -115,18 +166,26 @@ package actor EditSession {
       O_RDWR | O_CREAT | O_EXLOCK | O_NONBLOCK | O_NOFOLLOW, 0o600)
     guard fd >= 0 else { throw Failure(L("Disco de edição em uso ou indisponível.")) }
     lock = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+    drafts = try DraftQueue(directory)
   }
-  func open() async throws -> LocalImage {
+  fileprivate func open(
+    approve: @Sendable (OfflinePlan, Bool) async -> Bool,
+    progress: @Sendable (Int64, Int64) async -> Void
+  ) async throws -> LocalImage {
+    _ = try Self.priorPoint(in: directory)
     let fm = FileManager.default
     try fm.createDirectory(
       at: archive, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
     // The session lock excludes another writer. This folder can only contain
     // unfinished downloads, never the shadow, journals or committed originals.
-    if fm.fileExists(atPath: staging.path) { try fm.removeItem(at: staging) }
+    for unfinished in [staging, directory.appendingPathComponent("RecoveryStaging")] {
+      if fm.fileExists(atPath: unfinished.path) { try fm.removeItem(at: unfinished) }
+    }
     let url = directory.appendingPathComponent("base.plist")
     let image: LocalImage
     let decoder = PropertyListDecoder()
-    if fm.fileExists(atPath: url.path) {
+    let previous = fm.fileExists(atPath: url.path)
+    if previous {
       let saved = try decoder.decode(Base.self, from: Data(contentsOf: url))
       guard saved.target == target else {
         throw Failure(L("Este disco pertence a outro destino. Restaure a conexão original."))
@@ -141,7 +200,6 @@ package actor EditSession {
         throw invalid
       }
       image = try await LocalImage.build(storage)
-      try writeState(Base(target: target, image: image), to: url)
     }
     originalEntries = image.originals
     for path in revisions.keys {
@@ -154,6 +212,21 @@ package actor EditSession {
           attrs.fileSize.map(Int64.init) == entry.size
         else { throw invalid }
       }
+    }
+    // Do not bind an unmounted profile to a new snapshot until the user
+    // has approved its cost. Keep approved batches resumable after failure.
+    let paths = try missingOriginals().filter { originalEntries[$0]?.versioned == false }
+    if !paths.isEmpty {
+      let estimate = try plan(for: paths)
+      guard estimate.fits else { throw Failure(L("Espaço insuficiente no Mac."), 507) }
+      guard await approve(estimate, fm.fileExists(atPath: shadow.path)) else {
+        throw CancellationError()
+      }
+    }
+    try Task.checkCancellation()
+    if !previous { try writeState(Base(target: target, image: image), to: url) }
+    if !paths.isEmpty {
+      try await materialize(paths, control: DownloadControl(), progress: progress)
     }
     container = image.container
     await image.useOriginals(in: archive)
@@ -171,7 +244,7 @@ package actor EditSession {
     }
   }
 
-  private static func savedFile(_ folder: URL, _ path: String) -> URL {
+  static func savedFile(_ folder: URL, _ path: String) -> URL {
     folder.appendingPathComponent(digest(Data(path.precomposedStringWithCanonicalMapping.utf8)))
   }
   /// A partial overwrite in the shadow can still depend on unchanged sectors
@@ -186,24 +259,24 @@ package actor EditSession {
     try file.seek(toOffset: UInt64(offset))
     return try file.read(upToCount: count) ?? Data()
   }
-  private func info(_ url: URL) throws -> stat {
+  func info(_ url: URL) throws -> stat {
     var s = stat()
     guard lstat(url.path, &s) == 0, s.st_dev == device else { throw invalid }
     return s
   }
-  private func rootURL() throws -> URL {
+  func rootURL() throws -> URL {
     guard let mount else { throw invalid }
     _ = try info(mount)
     if let container { return mount.appendingPathComponent(container, isDirectory: true) }
     return mount
   }
-  private func file(_ path: String) throws -> URL {
+  func file(_ path: String) throws -> URL {
     var url = try rootURL()
     guard try pathParts(path).joined(separator: "/") == path, !path.isEmpty else { throw invalid }
     for name in try pathParts(path) { url = url.appendingPathComponent(name) }
     return url
   }
-  private func candidate(_ path: String, _ s: stat, force: Bool) throws -> Change? {
+  func candidate(_ path: String, _ s: stat, force: Bool) throws -> Change? {
     guard (s.st_mode & S_IFMT) == S_IFREG else { throw invalid }
     let stamp = Stamp(s)
     let old = revisions[path]?.remote ?? originalEntries[path]
@@ -219,7 +292,7 @@ package actor EditSession {
       path: path, isNew: old == nil, stamp: stamp, previous: old, inode: s.st_ino, session: identity
     )
   }
-  private func excluded(_ name: String) -> Bool {
+  func excluded(_ name: String) -> Bool {
     [
       ".DS_Store", ".Trashes", ".fseventsd", ".Spotlight-V100", ".TemporaryItems",
       ".DocumentRevisions-V100", ".Trash", ".metadata_never_index", ".VolumeIcon.icns",
@@ -230,7 +303,7 @@ package actor EditSession {
   // disk or publish old drafts in response to a missing or ambiguous event.
   package func automaticChange(_ visible: String) throws -> Change? {
     guard storage.profile.autoUpload == true, DiskEvents.eligible(visible) else { return nil }
-    guard !preparing, !publishing else { throw invalid }
+    guard !preparing, !publishing, !comparing else { throw invalid }
     var path = visible
     if let container {
       guard visible.hasPrefix(container + "/") else { return nil }
@@ -264,7 +337,7 @@ package actor EditSession {
   }
 
   package func review(only path: String? = nil, compareContent: Bool = false) throws -> [Change] {
-    guard !publishing else { throw invalid }
+    guard !publishing, !comparing else { throw invalid }
     if compareContent {
       guard try offlinePlan().ready else {
         throw Failure(L("Prepare o disco para uso offline primeiro."))
@@ -286,6 +359,7 @@ package actor EditSession {
       throw Failure(
         L("Mova os arquivos da raiz para a pasta virtual de arquivos e revise novamente."))
     }
+    let hints = drafts.paths
     var pending = [("", root)]
     var result = [Change]()
     while let (parent, folder) = pending.popLast() {
@@ -297,7 +371,9 @@ package actor EditSession {
         let s = try info(url)
         if (s.st_mode & S_IFMT) == S_IFDIR {
           pending.append((path, url))
-        } else if var change = try candidate(path, s, force: compareContent) {
+        } else if var change = try candidate(
+          path, s, force: compareContent || hints[visiblePath(path)] != nil)
+        {
           try Task.checkCancellation()
           if compareContent {
             var before: Data?
@@ -325,8 +401,8 @@ package actor EditSession {
 }
 
 extension EditSession {
-  private func stage(_ change: Change, url: URL, journal: Journal) throws -> SHA256.Digest {
-    let fd = Darwin.open(url.path, O_RDONLY | O_NOFOLLOW)
+  func stage(_ change: Change, url: URL, journal: Journal) throws -> SHA256.Digest {
+    let fd = Darwin.open(url.path, O_RDONLY | O_NOFOLLOW | O_SHLOCK | O_NONBLOCK)
     guard fd >= 0 else { throw invalid }
     let input = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
     defer { try? input.close() }
@@ -397,11 +473,18 @@ extension EditSession {
   /// Explicit, individually confirmed publications. A rename creates a new
   /// remote path. No local deletion generates a remote delete.
   package func publish(_ change: Change) async throws {
-    guard !publishing, !preparing, change.session == identity,
+    guard !publishing, !preparing, !comparing, change.session == identity,
       change.previous == (revisions[change.path]?.remote ?? originalEntries[change.path])
     else { throw changed }
     publishing = true
     defer { publishing = false }
+    try await commit(change, replacing: nil)
+  }
+  func visiblePath(_ path: String) -> String { container.map { $0.appendingRemote(path) } ?? path }
+
+  func commit(_ change: Change, replacing reviewed: Proposal?) async throws {
+    let visible = visiblePath(change.path)
+    let event = drafts.paths[visible]
     let url = try file(change.path)
     guard Stamp(try info(url)) == change.stamp else { throw changed }
     let journal = try Journal(
@@ -411,7 +494,11 @@ extension EditSession {
     try journal.record("uploading")
     do {
       if let reviewed = change.reviewedContent, reviewed != Data(expected) { throw changed }
-      try await prepare(change)
+      if let reviewed, reviewed.remote != nil {
+        try await verifyRemote(reviewed)
+      } else {
+        try await prepare(change)
+      }
       let check = try info(url)
       guard check.st_ino == change.inode, Stamp(check) == change.stamp else { throw changed }
       try await storage.apply(.put(journal.file, change.previous), to: change.path)
@@ -434,10 +521,11 @@ extension EditSession {
       throw error
     }
     try journal.confirmed()
+    try drafts.confirmed(visible, event: event)
   }
 }
 
-private func fileDigest(_ url: URL) throws -> Data {
+func fileDigest(_ url: URL) throws -> Data {
   let fd = Darwin.open(url.path, O_RDONLY | O_NOFOLLOW)
   guard fd >= 0 else { throw Failure(L("Leitura incompleta.")) }
   let input = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
@@ -456,7 +544,9 @@ extension EditSession {
     package let bytes: Int64
     package let available: Int64?
     package var ready: Bool { count == 0 }
-    package var fits: Bool { available.map { bytes <= $0 } ?? true }
+    package var fits: Bool {
+      ready || (try? EditSession.requireFreeSpace(available, incoming: bytes, backup: 0)) != nil
+    }
   }
 
   // Every non-empty extent needs its original bytes, even when the Finder
@@ -495,12 +585,19 @@ extension EditSession {
     control: DownloadControl,
     progress: @Sendable (Int64, Int64) async -> Void
   ) async throws {
-    guard !preparing, !publishing else { throw invalid }
+    _ = try rootURL()
+    try await materialize(try missingOriginals(), control: control, progress: progress)
+  }
+
+  private func materialize(
+    _ missing: [String], control: DownloadControl,
+    progress: @Sendable (Int64, Int64) async -> Void
+  ) async throws {
+    guard !preparing, !publishing, !comparing else { throw invalid }
     preparing = true
     defer { preparing = false }
     try await control.checkpoint()
-    _ = try rootURL()
-    let paths = try missingOriginals().sorted()
+    let paths = missing.sorted()
     let estimate = try plan(for: paths)
     guard estimate.fits else { throw Failure(L("Espaço insuficiente no Mac."), 507) }
     guard !estimate.ready else { return }
@@ -515,7 +612,7 @@ extension EditSession {
     var start = 0
     while start < paths.count {
       try await control.checkpoint()
-      _ = try rootURL()
+      if mount != nil { _ = try rootURL() }
       // Bound the retry cost, amortize directory listings on small files,
       // and keep the volume queue available to Finder between transfers.
       let folder = parent(paths[start])
@@ -548,15 +645,24 @@ extension EditSession {
         done += entry.size
       }
       try await control.checkpoint()
-      _ = try rootURL()
+      if mount != nil { _ = try rootURL() }
       storage.refresh()
       for path in batch {
-        guard try await storage.stat(path) == originalEntries[path] else {
+        guard let entry = originalEntries[path], try await storage.stat(path) == entry else {
           throw Failure(L("Arquivo modificado durante a cópia.") + " " + path, 412)
         }
       }
+      for path in batch {
+        try await control.checkpoint()
+        if let entry = originalEntries[path], !entry.versioned {
+          guard
+            try await Data(storage.verifyUpload(path, entry: entry))
+              == fileDigest(Self.savedFile(staging, path))
+          else { throw changed }
+        }
+      }
       try await control.checkpoint()
-      _ = try rootURL()
+      if mount != nil { _ = try rootURL() }
       for path in batch {
         try fm.moveItem(at: Self.savedFile(staging, path), to: Self.savedFile(archive, path))
       }

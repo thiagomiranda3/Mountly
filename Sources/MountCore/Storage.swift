@@ -241,19 +241,22 @@ package final class Storage: @unchecked Sendable {
     }
   }
   func verifyUpload(_ path: String, entry: Entry) async throws -> SHA256.Digest {
-    try await run { s in
-      let source = try s.canonical(path)
-      var hash = SHA256()
-      var offset: Int64 = 0
-      while offset < entry.size {
-        let n = min(4 << 20, Int(entry.size - offset))
-        let data = try s.remote.read(source, entry: entry, at: offset, count: n)
-        guard data.count == n else { throw Failure(L("Leitura incompleta.")) }
-        hash.update(data: data)
-        offset += Int64(n)
+    var hash = SHA256()
+    var offset: Int64 = 0
+    while offset < entry.size {
+      let start = offset
+      let n = min(4 << 20, Int(entry.size - offset))
+      // Release the volume queue after each chunk. Finder reads and
+      // cancellation can then run during a long verification.
+      let data = try await run { s in
+        try s.remote.read(s.canonical(path), entry: entry, at: start, count: n)
       }
-      return hash.finalize()
+      guard data.count == n else { throw Failure(L("Leitura incompleta.")) }
+      try Task.checkCancellation()
+      hash.update(data: data)
+      offset += Int64(n)
     }
+    return hash.finalize()
   }
   package enum Change: Sendable {
     case put(URL, Entry?)

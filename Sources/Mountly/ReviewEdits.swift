@@ -18,7 +18,7 @@ extension Manager {
     guard dialog.runModal() == .alertSecondButtonReturn, mounts[id] == nil, working[id] == nil
     else { return }
     do {
-      try FileManager.default.trashItem(at: EditSession.directory(id), resultingItemURL: nil)
+      try EditSession.trash(id)
     } catch { alert = error.localizedDescription }
   }
 
@@ -53,7 +53,8 @@ struct ReviewEdits: View {
   let id: UUID
   let session: EditSession
   @State var changes = [EditSession.Change]()
-  @State var offline = false
+  @State var page = 0
+  @State private var draftList = false
   @State private var comparison: Task<Void, Never>?
   @State private var selection = Set<String>()
   @State private var status: String?
@@ -82,13 +83,16 @@ struct ReviewEdits: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 10) {
       AutomaticControls(model: model, id: id).font(.caption).controlSize(.small).disabled(busy)
-      Picker("", selection: $offline) {
-        Text(L("Alterações")).tag(false)
-        Text(L("Uso offline")).tag(true)
-      }.pickerStyle(.segmented).labelsHidden()
-      if offline {
+      Picker("", selection: $page) {
+        Text(L("Alterações")).tag(0)
+        Text(L("Servidor")).tag(1)
+        Text(L("Uso offline")).tag(2)
+      }.pickerStyle(.segmented).labelsHidden().disabled(scanning)
+      if page == 1 {
+        ServerReview(model: model, id: id, session: session)
+      } else if page == 2 {
         OfflinePane(model: model, id: id, session: session) {
-          offline = false
+          page = 0
           comparison = Task {
             await refresh(exact: true)
             comparison = nil
@@ -98,11 +102,34 @@ struct ReviewEdits: View {
         review
       }
     }
-    .task { if !offline && changes.isEmpty { await refresh() } }
+    .task { if page == 0 && changes.isEmpty { await refresh() } }
+    .onChange(of: page) { previous, current in
+      if previous == 1 && current == 0 { Task { await refresh() } }
+    }
     .onDisappear { comparison?.cancel() }
   }
   private var review: some View {
     VStack(alignment: .leading, spacing: 10) {
+      let events = session.drafts.paths
+      if !events.isEmpty || session.drafts.needsReview {
+        DisclosureGroup(
+          L("Fila para revisão") + " · " + String(events.count), isExpanded: $draftList
+        ) {
+          ScrollView {
+            VStack(alignment: .leading) {
+              ForEach(events.keys.sorted(), id: \.self) { path in Text(path).lineLimit(1).help(path)
+              }
+            }.frame(maxWidth: .infinity, alignment: .leading)
+          }.frame(maxHeight: 70)
+          Button(L("Marcar avisos como vistos")) {
+            do {
+              try session.drafts.clearReviewed(events)
+              draftList = false
+              model.objectWillChange.send()
+            } catch { model.alert = error.localizedDescription }
+          }.disabled(busy)
+        }.font(.caption)
+      }
       Text(
         model.automaticStatus[id] != nil
           ? L(

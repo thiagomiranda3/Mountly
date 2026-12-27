@@ -129,12 +129,15 @@ final class Remote {
       let endpoint = try base.url("", directory: true)
       var entries = [Entry]()
       var next = ""
+      var tokens = Set<String>()
       repeat {
         var params = ["delimiter=%2F", "list-type=2", "prefix=" + escape(prefix)]
         if !next.isEmpty { params.insert("continuation-token=" + escape(next), at: 0) }
         let data = try call(endpoint + "?" + params.joined(separator: "&"))
         let page = try Listing.s3(data, prefix: prefix)
-        guard next.isEmpty || next != page.1 else { throw Failure(L("Página repetida.")) }
+        guard page.1.isEmpty || tokens.insert(page.1).inserted else {
+          throw Failure(L("Página repetida."))
+        }
         entries += page.0
         next = page.1
         if entries.count > 150_000 { throw Failure("Pasta muito grande. Monte um prefixo menor.") }
@@ -179,10 +182,8 @@ final class Remote {
     if p.kind.usesRename {
       try stagedPut(path, source: source, previous: previous)
     } else {
-      if let previous, previous.etag.isEmpty || previous.etag.hasPrefix("W/") {
-        throw Failure(L("O servidor não oferece controle de versão seguro."), 409)
-      }
-      let match = previous.map { "If-Match: " + $0.etag } ?? "If-None-Match: *"
+      let match =
+        try previous.map { "If-Match: " + (try $0.writeValidator(p.kind)) } ?? "If-None-Match: *"
       let length =
         try FileManager.default.attributesOfItem(atPath: source.path)[.size] as? Int64 ?? 0
       if p.kind == .s3 && length >= 16 << 20 {

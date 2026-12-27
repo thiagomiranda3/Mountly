@@ -79,6 +79,115 @@
       guard NSApp.activationPolicy() == .accessory else { throw Failure("Dock icon enabled") }
       #if DEBUG
         let env = ProcessInfo.processInfo.environment
+        if env["MOUNTLY_MANAGER_TEST"] == "1", let values = env["MOUNTLY_TEST_PORTS"],
+          let hosts = env["MOUNTLY_TEST_HOSTS"]
+        {
+          let ports = values.split(separator: ",").compactMap { Int($0) }
+          guard ports.count == 5 else { throw Failure("Invalid fixture ports") }
+          let kinds: [Provider] = [.sftp, .ftp, .dav, .s3, .ftps]
+          for (kind, port) in zip(kinds, ports) {
+            var p = Profile()
+            p.kind = kind
+            p.name = "SyncUI-" + String(p.id.uuidString.prefix(8))
+            p.host = "127.0.0.1"
+            p.port = port
+            p.known = hosts
+            p.allowPlain = true
+            p.root = "Panel-" + kind.rawValue
+            if kind == .s3 {
+              p.root = "prefix/" + p.root
+              p.bucket = "mountly-test"
+            }
+            p.user = "fixture"
+            p.readOnly = false
+            p.localEdits = true
+            p.autoUpload = true
+            let id = p.id
+            ids.append(id)
+            let account = Account(p, secret: "test-only")
+            let remote = try Storage(account)
+            try model.save(account)
+            model.mount(Summary(p))
+            for _ in 0..<300 where model.busy { try await Task.sleep(for: .milliseconds(100)) }
+            guard let point = model.mounts[id], let session = model.bridges[id]?.edits,
+              let uploads = model.automatic[id], model.automaticStatus[id] == .watching(0)
+            else { throw Failure("Automatic connection unavailable \(kind) \(model.issues)") }
+            try await session.prepareOffline(control: DownloadControl()) { _, _ in }
+            try Data("from Finder".utf8).write(
+              to: point.appendingPathComponent("Local.txt"), options: .atomic)
+            for _ in 0..<150 {
+              if model.history.first?.text == L("Envio automático") + " · Local.txt" && !model.busy
+              {
+                break
+              }
+              try await Task.sleep(for: .milliseconds(100))
+            }
+            remote.refresh()
+            guard try await remote.stat("Local.txt").size == 11 else { throw Failure("No upload") }
+            uploads.pause()
+            let update = EditSession.root.appendingPathComponent("external-\(id)")
+            try Data("server".utf8).write(to: update)
+            for path in ["Planejamento.txt", "Relatório.txt", "Novo.txt"] {
+              let old = path == "Novo.txt" ? nil : try await remote.stat(path)
+              try await remote.apply(.put(update, old), to: path)
+            }
+            try Data("changed locally".utf8).write(
+              to: point.appendingPathComponent("Relatório.txt"), options: .atomic)
+            try Data("local only".utf8).write(to: point.appendingPathComponent("Anotações.txt"))
+            if kind == .sftp, let marker = env["MOUNTLY_TEST_EXPIRY"] {
+              // Local notifications only. This never sleeps the user's machine.
+              let center = NSWorkspace.shared.notificationCenter
+              center.post(name: NSWorkspace.willSleepNotification, object: nil)
+              let flag = URL(fileURLWithPath: marker)
+              try Data().write(to: flag)
+              center.post(name: NSWorkspace.didWakeNotification, object: nil)
+              await Task.yield()
+              await model.reconnect(id)
+              guard let issue = model.issues[id], !issue.contains("test-only"),
+                !model.history.contains(where: { $0.text.contains("test-only") }),
+                model.mounts[id] == point, model.reports[id] == nil,
+                try Data(contentsOf: point.appendingPathComponent("Relatório.txt"))
+                  == Data("changed locally".utf8)
+              else { throw Failure("Failed to preserve work during failed login") }
+              try FileManager.default.removeItem(at: flag)
+              print("PASS • sleep notifications and expired SFTP password")
+            }
+            // Invalidate connections as on an NWPath change, and recover
+            // with comparison enabled on explicit reconnect.
+            model.invalidateSessions()
+            let preference = "compare-" + id.uuidString
+            Manager.defaults.set(true, forKey: preference)
+            defer { Manager.defaults.removeObject(forKey: preference) }
+            await model.reconnect(id)
+            for _ in 0..<100 where model.reports[id] == nil && !model.busy {
+              try await Task.sleep(for: .milliseconds(20))
+            }
+            for _ in 0..<200 where model.busy { try await Task.sleep(for: .milliseconds(100)) }
+            guard model.issues[id] == nil, let report = model.reports[id], report.conflicts == 1,
+              let conflict = report.entries.first(where: { $0.difference == .conflict })
+            else { throw Failure("Missing conflict \(kind) \(String(describing:model.alert))") }
+            try capture(
+              ReviewEdits(model: model, id: id, session: session, page: 1).padding(16).frame(
+                width: 368), "server")
+            model.applyServer(id, item: conflict, action: .both)
+            for _ in 0..<200 where model.busy { try await Task.sleep(for: .milliseconds(100)) }
+            guard
+              try Data(contentsOf: point.appendingPathComponent(conflict.path))
+                == Data("server".utf8),
+              model.reports[id]?.conflicts == 0, model.alert == nil
+            else {
+              throw Failure("Conflict resolution failed \(kind) \(String(describing:model.alert))")
+            }
+            await model.eject(id)
+            guard model.mounts[id] == nil else { throw Failure("Still mounted") }
+            try FileManager.default.removeItem(at: EditSession.directory(id))
+            try model.remove(id)
+            try FileManager.default.removeItem(at: update)
+            model.history.removeAll()
+            print("PASS • automatic upload and bidirectional review", kind)
+          }
+          exit(0)
+        }
         if env["MOUNTLY_EDIT_SMOKE"] == "1", let port = env["MOUNTLY_BENCH_SFTP"].flatMap(Int.init),
           let known = env["MOUNTLY_TEST_HOSTS"]
         {
@@ -101,7 +210,7 @@
               throw Failure("Editable mount failed: \(model.issues)")
             }
             let initialPlan = try await session.offlinePlan()
-            guard initialPlan.count == 2 else { throw Failure("Missing items in offline plan") }
+            guard initialPlan.ready else { throw Failure("Missing items in offline plan") }
             try capture(
               OfflinePane(model: model, id: p.id, session: session, plan: initialPlan, compare: {})
                 .padding(16).frame(width: 368), "offline")
@@ -246,7 +355,8 @@
           }
           print("START", count)
           fflush(nil)
-          try await Task.sleep(for: .seconds(delay))
+          let lastDelay = env["MOUNTLY_BENCH_LAST_SECONDS"].flatMap(Int.init) ?? delay
+          try await Task.sleep(for: .seconds(count == counts.last ? max(delay, lastDelay) : delay))
           print("END", count)
           fflush(nil)
           // Keep the state stable until the sampler has read the final RSS/CPU values.

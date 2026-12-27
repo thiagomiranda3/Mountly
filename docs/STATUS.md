@@ -1,3 +1,79 @@
+# Mountly 1.0.0-rc.1
+
+Rodada de 27 de dezembro de 2026 em um Mac Apple Silicon, macOS 27.2.1 e Xcode 27.3. Os serviços e os dados usados na validação são descartáveis e locais. A versão permanece candidata até a validação em dois Macs, com rede e suspensão reais. Veja o [roteiro de validação](BUILD.md), o [backlog](BACKLOG.md) e o [guia de recuperação](RECOVERY.md).
+
+## Matriz do disco de edição
+
+| Destino | Proteção na leitura | Publicação | Cobertura desta rodada |
+|---|---|---|---|
+| SFTP | Originais guardados e conferidos antes de editar | Temporário e renomeação | Senha, chave, interrupção, resposta perdida após gravação, reconexão e conflito |
+| FTP | Originais guardados e conferidos antes de editar | Temporário e renomeação | Servidor local sem TLS e comparação por conteúdo |
+| FTPS | Mesma proteção do FTP | Temporário e renomeação | TLS explícito com certificado da suíte local |
+| WebDAV | ETag forte ou originais guardados | Condição HTTP. O servidor deve aceitar um identificador de versão | WsgiDAV com identificador sem aspas no PROPFIND. A escrita usa a forma entre aspas. Listagens parciais e respostas 403 foram recusadas nos testes de análise |
+| S3 | Leituras condicionais por ETag | Condição HTTP na escrita | MinIO, rclone serve s3 e Moto. O fluxo do painel e o link temporário usaram MinIO |
+
+A comparação e a resolução são explícitas. O envio automático é opcional. A aplicação de uma decisão pausa o envio. Novas gravações depois da retomada podem voltar a ser enviadas. FTP, FTPS e SFTP não fornecem uma operação atômica de comparação e troca. Ainda pode ocorrer uma alteração externa no intervalo entre a conferência e a gravação. O suporte S3 foi exercitado com implementações locais, sem conta de um provedor comercial.
+
+SMB e NFS continuam com a montagem de rede do macOS. Os remotos acessados pelo cliente rclone permanecem em leitura. O uso de `rclone serve s3` como servidor de testes exercita o adaptador S3 do Mountly.
+
+## Cenários de validação
+
+| Ensaio | Evidência |
+|---|---|
+| M01 e M03 | Um disco criado pelo código da 0.7.0 manteve o documento confirmado, um rascunho e uma pendência sem confirmação. A nova versão recebeu outro documento. Um processo terminou com o disco ativo, o segundo acesso foi recusado e a reabertura recuperou o arquivo sincronizado em disco e o aviso da fila. O retorno usou uma cópia preservada anterior à migração |
+| M02 | Alteração de sete bytes atravessando o limite de 2 MiB em 4 MiB. Depois da troca externa, o disco preparado conservou os demais bytes ao remontar. Em S3 com ETag e sem a preparação, a rotina de leitura de um setor ainda ausente recusou o original alterado. Em SFTP, FTP e FTPS, recusar a preparação impediu a primeira montagem e deixou o perfil livre |
+| M04 a M06 | Em cada protocolo, a prévia preservou os nomes locais e a listagem remota. O teste recebeu uma versão de tamanho diferente, conferiu igualdade, enviou uma edição e exerceu as três escolhas de conflito. Uma falha de gravação no registro de versões depois da instalação dos dados preservou o backup local e o envio sem confirmação. A comparação reconheceu os dois conteúdos já entregues sem retransmitir. Mudanças após a prévia e bloqueio compartilhado por outro processo impediram a substituição. A exportação recusou uma cópia de segurança alterada sem mudança de tamanho |
+| M07 a M09 | A revisão mostrou renomeação provável, pasta vazia, arquivo vazio, oito arquivos movidos em lote e nomes acentuados. O pacote de documento foi excluído da comparação. O modelo do painel recebeu eventos, enviou, pausou, reconectou e preservou ambas as versões. Eliminações não foram propagadas |
+| M10 | Dois discos simultâneos com perfis, identificadores e sessões independentes editaram o mesmo documento. A publicação da revisão antiga foi recusada nos cinco protocolos. O SFTP interrompeu um envio e, em outro, encerrou a conexão depois de aceitar a gravação. O diário manteve a cópia, e a igualdade foi conferida sem retransmitir |
+| M11 | A suíte reabriu as cinco fases do diário. Uma imagem de 48 MiB provocou a recusa de reserva com pouco espaço. O servidor SFTP passou a rejeitar a senha com o disco montado. O rascunho permaneceu legível, a falha e o histórico não expuseram a senha do teste, e a reconexão voltou a funcionar. As notificações de suspensão e retorno foram locais ao processo |
+| M13 | Compilação de produção, verificação de assinatura, DMG e SHA-256, instalação em diretório vazio e ZIP extraído com assinatura válida e executável idêntico ao original. Testes em português e inglês de menu sem Dock, duas montagens, ejeção e janela de ajustes. Os segredos sintéticos usados nas duas suítes não apareceram no log consolidado |
+
+A integração principal executou 29 dos 33 testes cadastrados. Os quatro condicionais foram executados separadamente nos ensaios de espaço, migração, interrupção e escala. Os testes do painel usam o modelo SwiftUI e capturas das views. Não simulam cada interação física com a barra do macOS.
+
+## M12 · Desempenho
+
+Medianas de três execuções alternadas por versão, em Release, em loopback SFTP com atraso adicional de 15 ms por abertura. Mesma máquina, instrumentação de memória e dados sintéticos. Os testes de escala usam volumes de leitura. A montagem de um disco editável sem identificadores fortes tem um custo inicial adicional proporcional ao volume de originais, com download e releitura para conferência.
+
+| Ensaio | 0.7.0 | 1.0.0-rc.1 |
+|---|---:|---:|
+| Montagem do disco local com o arquivo esparso de 100 GiB | 484 ms | 476 ms |
+| Leitura de 4 KiB a 50 GiB | 20,28 ms | 20,25 ms |
+| Leitura sequencial de 128 MiB pelo disco local | 46,54 MiB/s | 46,55 MiB/s |
+| Montagem local com 100 mil entradas | 2,101 s | 2,138 s |
+| Enumeração das 100 mil entradas no disco | 0,963 s | 0,956 s |
+| Pico RSS do processo de testes incluindo a enumeração | 248,7 MiB | 251,0 MiB |
+| Listagem de 100 mil entradas no cliente SFTP | 1,346 s | 1,337 s |
+| Leitura sequencial de 128 MiB pelo volume de rede | 229,61 MiB/s | 220,52 MiB/s |
+
+A montagem com 100 mil entradas levou de 2,066 a 2,308 s na candidata. Para o acesso aleatório de 4 KiB, o servidor transferiu 16 KiB em uma requisição. O pico RSS inclui o cliente de teste, os nomes enumerados e alocações anteriores no processo. Não representa o tamanho de uma conexão ociosa.
+
+Na leitura do volume de rede, a primeira série mostrou uma queda de cerca de 4% em vazão. As seis execuções fizeram 13 requisições e transferiram os mesmos 140.378.112 bytes por leitura. O resultado inclui o cliente WebDAV do sistema e a ponte local.
+
+Para investigar a diferença na vazão, repetimos só a montagem de rede, o acesso aleatório e a leitura sequencial cinco vezes por versão, invertendo a ordem das versões. As medianas foram 213,12 MiB/s na 0.7.0 e 218,51 MiB/s na candidata. As faixas se sobrepuseram e a queda não se repetiu. Parte das execuções coincidiu com a suíte de integração. Os valores descrevem este Mac e não permitem concluir que há ganho ou perda sustentada em redes externas.
+
+### Repouso com discos de edição
+
+Discos SFTP com original pequeno guardado no Mac, envio automático ativo e filas vazias. Os valores usam o tempo de CPU acumulado de `ps` com resolução de 0,01 s e a memória física de `vmmap`. As janelas começam após a montagem e a preparação. O sistema e os servidores de teste ficam fora da conta. A amostra prolongada usou uma compilação instrumentada do ciclo 1.0 com a fila persistente e os originais protegidos, anterior aos ajustes finais de interface e recuperação. Outras montagens de teste ocorreram no mesmo Mac durante a coleta.
+
+| Versão | Discos | Espera programada | CPU no intervalo | Memória física inicial → final | Leituras e listagens SFTP |
+|---|---:|---:|---:|---:|---:|
+| 0.7.0 | 1 | 43 s | 0,00 s | 23,7 → 23,6 MiB | 0 |
+| 0.7.0 | 5 | 43 s | 0,01 s | 25,5 → 25,4 MiB | 0 |
+| 0.7.0 | 10 | 43 s | 0,00 s | 28,4 → 27,7 MiB | 0 |
+| 1.0 | 1 | 43 s | 0,01 s | 23,8 → 23,8 MiB | 0 |
+| 1.0 | 5 | 43 s | 0,01 s | 25,7 → 25,5 MiB | 0 |
+| 1.0 | 10 | 30 min | 0,66 s | 25,2 → 24,4 MiB | 0 |
+
+Com dez discos, as amostras do processo ficaram separadas por 31 min e 1 s. O consumo médio correspondeu a aproximadamente 0,035% de um núcleo. A instrumentação verificou chamadas de leitura de arquivos e listagem no servidor SFTP. A medição não exclui outros eventos do sistema ou acessos de aplicativos ao volume. Os intervalos curtos da 0.7.0 permitem comparar o tamanho do processo, com duração insuficiente para comparar autonomia de bateria.
+
+### Distribuição e limites de validação
+
+O DMG também foi montado em leitura e o executável foi comparado com o app compilado. A instalação local substituiu a 0.7.0 depois da ejeção dos volumes de teste. A cópia instalada iniciou com política de app acessório e a verificação de assinatura passou. A análise estrita de estilo do Swift encontrou os mesmos oito apontamentos de nomes e laços presentes na 0.7.0. As 415 chaves de localização coincidem nos dois idiomas.
+
+As medições e validações acima são locais. Continuam pendentes as etapas físicas de M10 e M11. O ensaio com pouco espaço usou uma imagem pequena, sem esgotar o SSD do Mac. A interrupção do transporte depois da aceitação pelo servidor foi induzida no SFTP. A falha de registro local depois da entrega foi induzida nos cinco protocolos. Para arquivos importantes, mantenha uma cópia independente.
+
+---
+
 # Mountly 0.7.0
 
 ## Envio automático opcional

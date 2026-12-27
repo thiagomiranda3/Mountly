@@ -47,7 +47,8 @@ package final class DiskEvents {
       else { return false }
       return parts.allSatisfy {
         let name = $0.lowercased()
-        return !name.hasPrefix(".") && !name.hasPrefix("~") && !name.hasSuffix("~")
+        return !DiskEvents.packageName(name) && !name.hasPrefix(".") && !name.hasPrefix("~")
+          && !name.hasSuffix("~")
           && !name.hasPrefix("mountly-backup-") && !name.hasPrefix("mountly-upload-")
           && ![
             ".tmp", ".temp", ".part", ".partial", ".crdownload", ".download", ".swp", ".lock",
@@ -58,6 +59,15 @@ package final class DiskEvents {
     }
   }
 
+  // Packages are multi-file documents. Sending a single component can
+  // leave an unusable document on the server.
+  static func packageName(_ name: String) -> Bool {
+    let lower = name.lowercased()
+    return [
+      ".app", ".pages", ".numbers", ".key", ".rtfd", ".photoslibrary", ".bundle",
+      ".playground", ".xcodeproj", ".sparsebundle", ".vmwarevm",
+    ].contains(where: lower.hasSuffix)
+  }
   package static func eligible(_ path: String) -> Bool { Sink.eligible(path) }
   private let stream: FSEventStreamRef
   package init(_ url: URL, receive: @escaping @Sendable (Set<String>?) -> Void) throws {

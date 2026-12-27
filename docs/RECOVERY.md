@@ -1,0 +1,42 @@
+# Recuperar trabalho no Mountly
+
+O disco de edição, o diário de envios e o servidor podem conter versões diferentes. Antes de tentar corrigir uma delas, pause o envio automático e feche os documentos. Salve o que ainda estiver aberto em outra pasta do Mac. Escolha sempre um destino novo fora do volume montado.
+
+## O disco está disponível
+
+1. Copie os documentos importantes pelo Finder. Em uma raiz grande, entre em **Arquivos**.
+2. Em **Revisar e enviar… → Alterações**, confira a **Fila para revisão**. A lista contém avisos recebidos pelo observador. Um encerramento pode ocorrer antes da entrega de um evento. Depois de uma falha, faça também a comparação completa em **Uso offline → Comparar conteúdo**.
+3. Em **Transferências**, examine cada envio pendente. Use **Salvar cópia**. Uma interrupção durante a preparação pode deixar apenas parte do arquivo. Se a resposta se perdeu depois da gravação, o servidor pode já ter recebido tudo. Confira a cópia remota antes de tentar publicar de novo.
+4. Com a conexão restabelecida, escolha **Servidor → Verificar servidor**. Se houver conflito, **Manter ambas no Mac** preserva a edição local ao lado da recebida. A cópia local ganha o prefixo `Local-`. O envio automático fica pausado ao aplicar uma decisão. Volte a verificar os caminhos antes de retomá-lo.
+5. Em **Servidor → Cópias de recuperação**, confira a origem, data e tamanho. **Salvar cópia…** verifica a integridade do arquivo ao exportar. O botão de pasta abre o catálogo no Finder. A lixeira remove apenas a cópia selecionada depois da confirmação.
+
+**Sem conexão** — um disco já preparado pode ser reaberto sem o servidor. Se um original com ETag forte nunca foi baixado e mudou no servidor, a leitura pode falhar. Restaure a versão original por meio do histórico do provedor ou de um backup independente. Não substitua o índice nem edite o arquivo de blocos.
+
+**Arquivo ocupado** — feche os editores e o Quick Look e refaça a verificação. Aplicativos que ignoram os bloqueios de arquivo ainda podem escrever enquanto o Mountly trabalha.
+
+## O app terminou e o volume continua no Finder
+
+Feche os documentos do volume e tente ejetá-lo normalmente pelo Finder. O Mountly impede a reutilização de um ponto de montagem ativo. Se o disco continuar ocupado, localize o aplicativo que o mantém aberto antes de tentar a ejeção novamente. Evite forçar a desmontagem. Reabra o Mountly e monte o mesmo perfil. Um diretório vazio deixado pelo próprio app pode ser reaproveitado.
+
+Se a abertura falhar, use **Mostrar dados do disco** no menu de contexto da conexão. Preserve uma cópia da pasta inteira e das pendências com o volume ejetado e o app fechado. As cópias em `Recovery` guardam `info.plist` e o documento anterior, chamado `local` ou `server`. Copie o documento para fora dessa pasta antes de abri-lo e recupere sua extensão pelo caminho indicado no plist.
+
+## O Mac está sem espaço
+
+| Local | O que fazer |
+|---|---|
+| Ajustes → Avançado → Limpar cache de leitura | Descarta blocos que podem ser baixados de novo |
+| Servidor → Cópias de recuperação | Exporte uma cópia conferida e mova somente o backup dispensável para o Lixo |
+| Transferências | Preserve as edições e compare com o servidor antes de descartar uma pendência |
+| Servidor SFTP, FTP ou FTPS | Examine manualmente os arquivos `.partial` e `Mountly-backup-…`. Pode haver uma versão anterior útil |
+| Dados do disco de edição | Mantenha juntos os originais, o índice, o histórico e `writes.shadow`. Os originais podem ser necessários mesmo depois de um arquivo mudar de nome |
+
+A preparação, os envios e as substituições podem exigir cópias completas e espaço adicional. O espaço mostrado pelo Finder no volume virtual não mede o espaço disponível no SSD. O Mountly descarta os temporários de preparação incompleta ao reabrir a sessão. Em caso de interrupção durante uma substituição, preserve também qualquer pasta oculta `.Mountly-…` ao lado do documento até conferir o original e o catálogo.
+
+## Atualização da 0.7.0 e retorno
+
+1. Antes de atualizar, ejete os discos e encerre o app. Guarde o app antigo e uma cópia de `~/Library/Application Support/Mountly/`, incluindo `Disks` e `Pending`. Não remova as credenciais das Chaves.
+2. Abra a nova versão e monte a conexão original. O Mountly reutiliza o índice inicial e a camada de alterações. Em discos antigos com originais ausentes e sem identificador forte, prossiga com a preparação apenas se puder confirmar que os originais continuam iguais. A versão antiga pode não ter guardado informação suficiente para detectar mudanças de tamanho e data idênticos.
+3. Para retornar, exporte primeiro o trabalho posterior à atualização. Ejete os volumes, saia e guarde os dados novos em outra pasta. Restaure a cópia anterior no caminho original junto com o app anterior. Abra uma única instalação por vez.
+4. Compare as versões remotas antes de qualquer envio. Voltar ao aplicativo anterior não desfaz gravações no servidor.
+
+O ensaio automatizado usa uma cópia preservada de um disco de teste da 0.7.0. Não há garantia de que a versão antiga consiga interpretar dados produzidos pela nova.

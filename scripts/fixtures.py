@@ -24,7 +24,11 @@ class SSH(asyncssh.SSHServer):
         return True
 
     def validate_password(self, username, password):
-        return username == "fixture" and password == "test-only"
+        return (
+            not self.expired.exists()
+            and username == "fixture"
+            and password == "test-only"
+        )
 
 
 class FaultServer(asyncssh.SFTPServer):
@@ -40,12 +44,18 @@ class FaultServer(asyncssh.SFTPServer):
     def rename(self, oldpath, newpath):
         if oldpath.endswith(b".partial") and newpath.endswith(b"rollback.txt"):
             raise asyncssh.SFTPFailure("Test failed rename")
-        return super().rename(oldpath, newpath)
+        result = super().rename(oldpath, newpath)
+        if oldpath.endswith(b".partial") and newpath.endswith(b"lost-reply.txt"):
+            self.connection.abort()
+        return result
 
     def posix_rename(self, oldpath, newpath):
         if oldpath.endswith(b".partial") and newpath.endswith(b"rollback.txt"):
             raise asyncssh.SFTPFailure("Test failed rename")
-        return super().posix_rename(oldpath, newpath)
+        result = super().posix_rename(oldpath, newpath)
+        if oldpath.endswith(b".partial") and newpath.endswith(b"lost-reply.txt"):
+            self.connection.abort()
+        return result
 
 
 def daemon(fn):
@@ -66,6 +76,7 @@ async def main():
         key = asyncssh.generate_private_key("ssh-ed25519")
         client_key = asyncssh.generate_private_key("ssh-ed25519")
         SSH.testKey = client_key.convert_to_public()
+        SSH.expired = base / "expired"
         client_file = base / "fixture_key"
         client_key.write_private_key(client_file)
         client_file.chmod(0o600)
@@ -138,12 +149,32 @@ async def main():
         dav.prepare()
         daemon(dav.serve)
         moto = None
-        if binary := os.getenv("MOUNTLY_MINIO"):
+        binary = os.getenv("MOUNTLY_MINIO")
+        alternate = os.getenv("MOUNTLY_S3_SERVER")
+        if binary or alternate:
             with socket.socket() as sock:
                 sock.bind((host, 0))
                 sp = sock.getsockname()[1]
+            data = base / "data"
+            data.mkdir()
+            args = (
+                [
+                    alternate,
+                    "serve",
+                    "s3",
+                    str(data),
+                    "--config",
+                    os.devnull,
+                    "--addr",
+                    f"{host}:{sp}",
+                    "--auth-key",
+                    "fixture,test-only",
+                ]
+                if alternate
+                else [binary, "server", str(data), "--address", f"{host}:{sp}"]
+            )
             server = subprocess.Popen(
-                [binary, "server", str(base / "data"), "--address", f"{host}:{sp}"],
+                args,
                 env=dict(
                     PATH=os.environ["PATH"],
                     HOME=str(base),
@@ -163,7 +194,7 @@ async def main():
             atexit.register(cleanup)
             for _ in range(100):
                 if server.poll() is not None:
-                    raise RuntimeError("MinIO failed to start")
+                    raise RuntimeError("S3 fixture failed to start")
                 try:
                     with socket.create_connection((host, sp), 0.2):
                         break
@@ -189,6 +220,46 @@ async def main():
         s3.put_object(Bucket="mountly-test", Key="prefix/stream.bin", Body=block)
         if os.environ.get("MOUNTLY_WRITE_DISK_TEST"):
             for kind in ["SFTP", "FTP", "FTPS", "WebDAV", "S3"]:
+                race = root / ("Clients-" + kind)
+                race.mkdir()
+                (race / "shared.txt").write_bytes(b"original")
+                if kind == "S3":
+                    s3.put_object(
+                        Bucket="mountly-test",
+                        Key="prefix/Clients-S3/shared.txt",
+                        Body=b"original",
+                    )
+                panel = root / ("Panel-" + kind)
+                panel.mkdir()
+                for name in ["Planejamento.txt", "Relatório.txt"]:
+                    (panel / name).write_bytes(b"original")
+                    if kind == "S3":
+                        s3.put_object(
+                            Bucket="mountly-test",
+                            Key=f"prefix/Panel-S3/{name}",
+                            Body=b"original",
+                        )
+                folder = root / ("Sync-" + kind)
+                folder.mkdir()
+                for name in [
+                    "pull.txt",
+                    "apply.txt",
+                    "push.txt",
+                    "dual.txt",
+                    "same.txt",
+                    "keep.txt",
+                    "deleted.txt",
+                    "removed.txt",
+                    "sectors.bin",
+                ]:
+                    payload = b"A" * (4 << 20) if name.endswith(".bin") else b"original"
+                    (folder / name).write_bytes(payload)
+                    if kind == "S3":
+                        s3.put_object(
+                            Bucket="mountly-test",
+                            Key=f"prefix/Sync-S3/{name}",
+                            Body=payload,
+                        )
                 workspace = root / ("Workspace-" + kind)
                 workspace.mkdir()
                 for name, body in [
@@ -216,10 +287,16 @@ async def main():
             MOUNTLY_INTERRUPTED_PORT=str(interrupted.server_port),
             MOUNTLY_TEST_PORTS=f"{ssh.get_port()},{ftp.socket.getsockname()[1]},{dav.bind_addr[1]},{sp},{ftps.socket.getsockname()[1]}",
             MOUNTLY_TEST_CA=str(cert),
+            MOUNTLY_TEST_EXPIRY=str(SSH.expired),
             MOUNTLY_TEST_KEY=str(client_file),
             MOUNTLY_TEST_HOSTS=str(known),
         )
-        p = await asyncio.create_subprocess_exec("swift", "test", env=env)
+        command = (
+            ["scripts/smoke.sh", os.getenv("MOUNTLY_LANG", "pt-BR")]
+            if os.getenv("MOUNTLY_MANAGER_TEST")
+            else ["swift", "test"]
+        )
+        p = await asyncio.create_subprocess_exec(*command, env=env)
         result = await p.wait()
         ssh.close()
         dav.stop()

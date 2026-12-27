@@ -217,7 +217,20 @@ package struct Entry: Sendable, Equatable, Codable {
   package var size: Int64 = 0
   package var modified: Date = Date(timeIntervalSince1970: 0)
   package var etag: String = ""
-  var versioned: Bool { etag.count >= 2 && etag.first == "\"" && etag.last == "\"" }
+  var versioned: Bool {
+    etag.utf8.count >= 2 && etag.first == "\"" && etag.last == "\""
+      && etag.utf8.dropFirst().dropLast().allSatisfy { $0 >= 33 && $0 != 34 && $0 != 127 }
+  }
+
+  // Some WebDAV servers return a bare token in PROPFIND and a quoted
+  // validator in HTTP. Keep pinning the original for these servers.
+  func writeValidator(_ kind: Provider) throws -> String {
+    if versioned { return etag }
+    if kind == .dav, etag.wholeMatch(of: /[a-zA-Z0-9_.:-]+/) != nil {
+      return "\"" + etag + "\""
+    }
+    throw Failure(L("O servidor não oferece controle de versão seguro."), 409)
+  }
   package static let root = Entry(name: "", directory: true)
 }
 

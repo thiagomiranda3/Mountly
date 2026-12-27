@@ -18,19 +18,29 @@ import SwiftUI
 
   func start() {
     guard let model, model.automatic[id] === self, !active, !running,
-      let point = model.mounts[id], model.bridges[id]?.edits != nil
+      let point = model.mounts[id], let drafts = model.bridges[id]?.edits?.drafts
     else { return }
     guard Journal.pending(id).isEmpty else {
       pause(L("Resolva as pendências antes de retomar."))
+      return
+    }
+    guard !drafts.needsReview else {
+      pause(L("Eventos incompletos. Revise as alterações manualmente."))
       return
     }
     let token = UUID()
     generation = token
     do {
       stream = try DiskEvents(point) { [weak self] paths in
+        // Persist on the FSEvents queue before starting the debounce timer.
+        let batch: Set<String>?
+        do {
+          try drafts.register(paths)
+          batch = drafts.needsReview ? nil : paths
+        } catch { batch = nil }
         Task { @MainActor in
           guard let self, self.generation == token else { return }
-          self.receive(paths)
+          self.receive(batch)
         }
       }
       update()
@@ -112,9 +122,15 @@ import SwiftUI
       }
     }
     do {
-      guard let change = try await session.automaticChange(path), token == generation,
-        due[path] == nil, model.bridges[id]?.edits === session
-      else { return }
+      let event = session.drafts.paths[path]
+      let result = try await session.automaticChange(path)
+      guard token == generation, due[path] == nil, model.bridges[id]?.edits === session else {
+        return
+      }
+      guard let change = result else {
+        try session.drafts.confirmed(path, event: event)
+        return
+      }
       model.working[id] = L("Enviando…")
       try await session.publish(change)
       model.remember(L("Envio automático") + " · " + change.path)

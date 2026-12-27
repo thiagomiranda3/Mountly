@@ -124,7 +124,7 @@ struct Preferences: View {
             Button(L("Copiar diagnóstico sem nomes nem endereços")) {
               NSPasteboard.general.clearContents()
               NSPasteboard.general.setString(
-                "Mountly \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")\n\(ProcessInfo.processInfo.operatingSystemVersionString)\nMounted: \(model.mounts.count)\nPending: \(model.pending.values.reduce(0,+))",
+                "Mountly \(Versions.label)\n\(ProcessInfo.processInfo.operatingSystemVersionString)\nMounted: \(model.mounts.count)\nPending: \(model.pending.values.reduce(0,+))",
                 forType: .string)
             }
             Link(

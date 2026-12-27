@@ -1,0 +1,54 @@
+#!/bin/bash
+# Run from a macOS GUI login. All network fixtures are on loopback.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+umask 077
+python=.build-fixtures/bin/python
+export MOUNTLY_RCLONE="${MOUNTLY_RCLONE:-$PWD/.build/tools/rclone}"
+minio="${MOUNTLY_MINIO:-$PWD/.build/tools/minio}"
+for tool in "$python" "$minio" "$MOUNTLY_RCLONE"; do
+    [[ -x "$tool" ]] || { echo "Missing executable $tool"; exit 2; }
+done
+git cat-file -e 'd33cda4^{commit}'
+unset MOUNTLY_MINIO MOUNTLY_S3_SERVER MOUNTLY_SYNC_ONLY MOUNTLY_MANAGER_TEST
+unset MOUNTLY_EDIT_SMOKE MOUNTLY_AUTO_SMOKE MOUNTLY_WRITE_DISK_TEST
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+echo "Unit and recovery"
+swift test
+scripts/recovery.sh
+scripts/capacity.sh
+"$python" scripts/lifecycle.py
+echo "Release build"
+scripts/build.sh
+scripts/dmg.sh
+info=dist/Mountly.app/Contents/Info.plist
+version=$(plutil -extract CFBundleShortVersionString raw "$info")
+channel=$(plutil -extract MountlyChannel raw "$info" 2>/dev/null || true)
+if [[ -n "$channel" ]]; then version="$version-$channel"; fi
+shasum -a 256 -c "dist/Mountly-$version-$(uname -m).dmg.sha256"
+[[ "$(plutil -extract LSUIElement raw "$info")" == true ]]
+codesign --verify --deep --strict dist/Mountly.app
+MOUNTLY_INSTALL_DIRECTORY="$scratch/Applications" MOUNTLY_NO_OPEN=1 scripts/install.sh
+cmp "$scratch/Applications/Mountly.app/Contents/MacOS/Mountly" dist/Mountly.app/Contents/MacOS/Mountly
+unzip -tq dist/Mountly.zip
+ditto -x -k dist/Mountly.zip "$scratch/unzip"
+codesign --verify --deep --strict "$scratch/unzip/Mountly.app"
+cmp "$scratch/unzip/Mountly.app/Contents/MacOS/Mountly" dist/Mountly.app/Contents/MacOS/Mountly
+echo "PASS clean install and archive"
+echo "Protocols, disk images, Finder and Quick Look"
+export MOUNTLY_WRITE_DISK_TEST=1
+MOUNTLY_MINIO="$minio" MOUNTLY_VERIFY_IMAGE=1 MOUNTLY_LOCAL_TEST=1 \
+    MOUNTLY_QUICKLOOK_TEST=1 MOUNTLY_MOUNT_TEST=1 "$python" scripts/fixtures.py
+echo "Alternative S3 servers"
+MOUNTLY_SYNC_ONLY=1 MOUNTLY_S3_SERVER="$MOUNTLY_RCLONE" "$python" scripts/fixtures.py
+MOUNTLY_SYNC_ONLY=1 "$python" scripts/fixtures.py
+for lang in pt-BR en; do
+    echo "Interface $lang"
+    scripts/smoke.sh "$lang"
+    MOUNTLY_MINIO="$minio" MOUNTLY_LANG="$lang" MOUNTLY_MANAGER_TEST=1 "$python" scripts/fixtures.py
+    MOUNTLY_EDIT_SMOKE=1 "$python" scripts/network_benchmark.py "$lang"
+    cp ".build/views/$lang/review.png" ".build/views/$lang/manual.png"
+    MOUNTLY_EDIT_SMOKE=1 MOUNTLY_AUTO_SMOKE=1 "$python" scripts/network_benchmark.py "$lang"
+done
+echo "PASS release checks"

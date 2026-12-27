@@ -21,6 +21,38 @@ MOUNTLY_MOUNT_TEST=1 MOUNTLY_QUICKLOOK_TEST=1 .build-fixtures/bin/python scripts
 - `scripts/benchmark.sh 1800` usa uma compilação otimizada instrumentada para medir repouso de 1, 5 e 10 volumes sintéticos durante 30 minutos por cenário. Aguarde a conclusão para a ejeção automática. O primeiro argumento é o tempo de cada amostra em segundos.
 - O Xcode pode abrir o pacote diretamente. Para conferir o comportamento de LSUIElement, use o bundle gerado com o script de build.
 
+## Validar uma candidata a lançamento
+
+Use uma sessão gráfica de macOS 27, o ambiente Python acima, o histórico Git completo da 0.7.0 e dois executáveis locais, MinIO e rclone. A bateria monta e ejeta volumes descartáveis, grava arquivos de teste, usa as Chaves com identidades efêmeras e exige acesso ao Finder e ao Quick Look. Os servidores escutam apenas em loopback. Não rode a suíte em paralelo com outra cópia que utilize os mesmos artefatos de compilação.
+
+```sh
+MOUNTLY_MINIO="$PWD/.build/tools/minio" MOUNTLY_RCLONE="$PWD/.build/tools/rclone" \
+  scripts/verify-release.sh
+```
+
+Para validar também os links temporários, acrescente `MOUNTLY_LINK_TEST=1` com a AWS CLI instalada. O MinIO usa conta e dados descartáveis. Os testes de escala e o repouso prolongado são separados da bateria principal.
+
+| Comando | Cobertura |
+|---|---|
+| `scripts/capacity.sh` | Imagem HFS+ de 48 MiB. O diário e a preparação recusam gravações sem a reserva mínima. O SSD do usuário não é preenchido |
+| `.build-fixtures/bin/python scripts/lifecycle.py` | Compila o código de `d33cda4` em uma pasta temporária. Migra uma edição e uma pendência, simula saída abrupta com volume ativo, reabre a sessão e usa a cópia preservada na versão anterior |
+| `scripts/recovery.sh` | Reabre o diário de cada uma das cinco fases após a interrupção de outro processo |
+| `MOUNTLY_WRITE_DISK_TEST=1 MOUNTLY_SYNC_ONLY=1 .build-fixtures/bin/python scripts/fixtures.py` | Concilia duas montagens independentes de cada protocolo. O S3 usa Moto por padrão. Use `MOUNTLY_MINIO` ou `MOUNTLY_S3_SERVER` com o executável do rclone para os outros serviços |
+| `MOUNTLY_MANAGER_TEST=1 MOUNTLY_LANG=en MOUNTLY_WRITE_DISK_TEST=1 .build-fixtures/bin/python scripts/fixtures.py` | Envio automático, reconexão, conflito e resolução pelo modelo do painel nos cinco protocolos. O SFTP rejeita temporariamente a senha durante o ensaio. Também aceita `pt-BR` |
+| `scripts/verify-release.sh` | Inclui os testes acima, montagem local e de rede, imagens, interface nos dois idiomas, instalação temporária sem abrir outra instância, comparação dos executáveis, verificação da assinatura, ZIP, DMG e SHA-256 |
+
+A mensagem de falha do processo interrompido no ensaio de migração é esperada somente se o script confirmar a gravação da marca e a reabertura. O resultado final esperado é `PASS release checks`. Os testes de sessão emitem notificações dentro do processo e invalidam conexões. Não colocam o Mac para dormir nem alteram a rede do usuário.
+
+O workflow macOS oferece a opção manual **gui** em um runner `xcode-27` com sessão gráfica, MinIO e rclone no PATH. Os eventos de push e pull request mantêm a bateria sem as montagens opcionais. O resultado documentado nesta versão é o da execução local.
+
+### Verificação em dois Macs
+
+1. Crie em cada provedor um destino descartável com um documento, uma subpasta vazia e um arquivo de 4 MiB. Use um perfil separado por Mac. Desative o envio automático e prepare os dois discos offline.
+2. Edite o mesmo documento nos dois Macs, preservando o tamanho. Publique no primeiro e tente publicar a revisão antiga no segundo. O segundo deve proteger a edição e oferecer a resolução do conflito. Salve e confira o conteúdo de ambas as cópias.
+3. Com rascunhos privados no segundo Mac, suspenda e acorde o primeiro, mude de rede e reconecte. Verifique o disco pelo Finder. Em seguida, use credenciais de teste com validade curta. Confira o erro de autenticação, a legibilidade dos arquivos preparados e a recuperação depois de renovar o acesso.
+4. Interrompa o transporte durante a gravação e depois da aceitação pelo servidor. Confira o diário, os hashes das versões e a ausência de reenvio sem confirmação. Use um destino de teste isolado. Não force a ejeção com documentos abertos.
+5. Registre a versão do macOS, a configuração do servidor, o protocolo e os resultados, sem segredos nem caminhos pessoais. Verifique o guia de [recuperação](RECOVERY.md) antes da promoção.
+
 ## Escala, falhas e pacotes
 
 Para testar o S3 com MinIO em vez de Moto, indique o binário local na variável MOUNTLY_MINIO. Os caminhos abaixo são exemplos. Defina MOUNTLY_LINK_TEST apenas se a AWS CLI estiver instalada em um dos caminhos suportados. O teste usa o endpoint e as credenciais temporárias do MinIO.
@@ -51,7 +83,8 @@ scripts/dmg.sh
 - O teste de escala usa um arquivo esparso de 100 GiB, outro de 128 MiB e uma listagem sintética de 100 mil nomes. O teste montado confere os grupos de pastas, as leituras e o bloqueio de escritas pelo caminho virtual. A opção `MOUNTLY_OPEN_MS` acrescenta um atraso a cada abertura de arquivo SFTP. Para medir sem atraso, omita a opção. A leitura sequencial montada verifica o tamanho e os marcadores no início, no meio e no fim do arquivo. Sem as variáveis de montagem, mede somente o núcleo. Sem o argumento de caminho do rclone, não executa a comparação.
 - Para medir o repouso após edições, use `MOUNTLY_BENCH_EDIT=1 MOUNTLY_BENCH_LOCAL=1 MOUNTLY_BENCH_COUNTS=5 MOUNTLY_BENCH_TAG=Edit5 .build-fixtures/bin/python scripts/network_benchmark.py 40`. O app salva um rascunho local por disco antes da amostra. Acrescente `MOUNTLY_BENCH_OFFLINE=1` para baixar os originais antes de medir.
 - Para medir cinco observadores em repouso sem rascunhos, use `MOUNTLY_BENCH_TAG=Auto7 MOUNTLY_BENCH_COUNTS=5 MOUNTLY_BENCH_EDIT=1 MOUNTLY_BENCH_OFFLINE=1 MOUNTLY_BENCH_AUTO=1 .build-fixtures/bin/python scripts/network_benchmark.py 43`.
-- O teste de repouso mantém uma montagem SFTP em loopback. Os eventos de listagem do servidor são registrados. Evite criar outras montagens durante a amostra para reduzir o efeito das sondagens do sistema. A variável MOUNTLY_BENCH_COUNTS aceita uma lista crescente de tamanhos, como 1,5,10.
+- O teste de repouso mantém uma ou mais montagens SFTP em loopback. Os eventos de listagem do servidor são registrados. Evite criar outras montagens durante a amostra para reduzir o efeito das sondagens do sistema. A variável MOUNTLY_BENCH_COUNTS aceita uma lista crescente de tamanhos, como 1,5,10.
+- Para medir 43 s com um disco, 43 s com cinco e 30 minutos com dez, use `MOUNTLY_BENCH_TAG=V1Idle MOUNTLY_BENCH_COUNTS=1,5,10 MOUNTLY_BENCH_EDIT=1 MOUNTLY_BENCH_OFFLINE=1 MOUNTLY_BENCH_AUTO=1 MOUNTLY_BENCH_LAST_SECONDS=1800 .build-fixtures/bin/python scripts/network_benchmark.py 43`. O servidor registra leituras e listagens. O tempo da amostra exclui preparação e ejeção.
 - O DMG usa a versão e a arquitetura da compilação local. O script verifica a imagem e grava um SHA-256 em dist. A verificação da imagem não substitui a notarização.
 
 ## Homebrew experimental

@@ -105,6 +105,10 @@ func scaleSFTP() async throws {
         print(
           "Local disk 100k", names.count, "mounted in", attached.timeIntervalSince(begin),
           "enumerated in", Date().timeIntervalSince(attached))
+        var usage = rusage()
+        if getrusage(RUSAGE_SELF, &usage) == 0 {
+          print("Scale test peak RSS including enumeration", usage.ru_maxrss, "bytes")
+        }
         #expect(names.count == 100000)
         for name in ["file-000000.txt", "file-099999.txt"] {
           let visible = try await disk.finderPath(name)

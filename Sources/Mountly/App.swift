@@ -247,7 +247,15 @@ struct Panel: View {
       if writable && mounted {
         AutomaticControls(model: model, id: id).font(.caption).controlSize(.small)
           .disabled(model.working[id] != nil)
-        Button(L("Revisar e enviar…")) { detail = p }.buttonStyle(.link).font(.caption)
+        HStack {
+          Button(L("Revisar e enviar…")) { detail = p }.buttonStyle(.link)
+          if let report = model.reports[id], report.conflicts > 0 {
+            Text(L("Conflitos") + " · " + String(report.conflicts)).foregroundStyle(.orange)
+          }
+          if model.serverJobs[id] != nil {
+            Button(L("Cancelar")) { model.serverJobs[id]?.cancel() }
+          }
+        }.font(.caption)
       }
       if model.indexing.contains(id) {
         Button(L("Cancelar")) { model.cancelIndexing(id) }.controlSize(.small)

@@ -7,7 +7,8 @@ import Testing
   for path in [
     "", ".hidden", ".Trashes/file", "a/.git/config", "a/.DS_Store", "a/../b", "a//b", "x.tmp",
     "Partial.CRDOWNLOAD", "a/~$draft.docx", "draft.txt~", "Mountly-backup-1", "file.sb-AB",
-    "download.part", "folder.download/part", "/root", "temp.lock",
+    "download.part", "folder.download/part", "/root", "temp.lock", "Deck.key/index.zip",
+    "Paper.PAGES/Data/media.jpeg", "Photos.photoslibrary/Private/item",
   ] {
     #expect(!DiskEvents.eligible(path))
   }
@@ -84,9 +85,7 @@ func verifyEditing(_ account: Account) async throws {
         }
         print("Disk events", paths)
         #expect(paths.contains("original.txt") && paths.contains("Nested/ação.txt"))
-        if settings.profile.kind.usesRename {
-          await #expect(throws: Failure.self) { try await session.automaticChange("original.txt") }
-        }
+        #expect(try await session.automaticChange("original.txt") != nil)
         let automatic = try await session.automaticChange("Nested/ação.txt")
         #expect(automatic?.isNew == true)
         let changes = try await session.review()
@@ -114,15 +113,17 @@ func verifyEditing(_ account: Account) async throws {
         let synced = try await session.review()
         #expect(synced.isEmpty)
         let estimate = try await session.offlinePlan()
-        #expect(estimate.count == 3 && estimate.bytes == (4 << 20) + 14)
-        await #expect(throws: Failure.self) { try await session.review(compareContent: true) }
-        let stop = DownloadControl()
-        await #expect(throws: CancellationError.self) {
-          try await session.prepareOffline(control: stop) { value, _ in
-            if value == 14 { stop.cancel() }
+        if !estimate.ready {
+          #expect(estimate.count == 3 && estimate.bytes == (4 << 20) + 14)
+          await #expect(throws: Failure.self) { try await session.review(compareContent: true) }
+          let stop = DownloadControl()
+          await #expect(throws: CancellationError.self) {
+            try await session.prepareOffline(control: stop) { value, _ in
+              if value == 14 { stop.cancel() }
+            }
           }
+          #expect(try await session.offlinePlan().count == 1)
         }
-        #expect(try await session.offlinePlan().count == 1)
         try await session.prepareOffline(control: DownloadControl()) { _, _ in }
         #expect(try await session.offlinePlan().ready)
         try local.write(to: conflict, options: .atomic)

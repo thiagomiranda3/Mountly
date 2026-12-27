@@ -54,6 +54,9 @@ actor DiskReads {
         {
           data = local
         } else {
+          guard originals == nil || first.entry.versioned else {
+            throw Failure(L("Cópia local incompleta."))
+          }
           data = try await storage.read(
             first.path, entry: first.entry, at: Int64(start), count: end - start, checkVersion: true
           )

@@ -12,12 +12,14 @@ struct Versions: View {
   }
   @State private var checking = false
   @State private var result = ""
-  private let installed =
+  private static let installed =
     Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
+  private static let channel = Bundle.main.infoDictionary?["MountlyChannel"] as? String ?? ""
+  static var label: String { installed + (channel.isEmpty ? "" : "-" + channel) }
   var body: some View {
     Section(L("Atualizações")) {
       HStack {
-        Text("Mountly " + installed)
+        Text("Mountly " + Self.label)
         Spacer()
         Button(checking ? L("Consultando…") : L("Verificar atualizações")) { check() }.disabled(
           checking)
@@ -51,7 +53,8 @@ struct Versions: View {
         }
         if let available {
           result =
-            available.compare(installed, options: .numeric) == .orderedDescending
+            available.compare(Self.installed, options: .numeric) == .orderedDescending
+              || (available == Self.installed && !Self.channel.isEmpty)
             ? L("Nova versão disponível · ") + available : L("Nenhuma versão estável mais recente.")
         } else {
           result = L("Nenhuma versão estável publicada.")

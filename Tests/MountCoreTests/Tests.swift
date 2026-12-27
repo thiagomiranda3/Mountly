@@ -45,6 +45,13 @@ func providers() async throws {
         p.bucket = "mountly-test"
         p.root = "prefix"
       }
+      if env["MOUNTLY_WRITE_DISK_TEST"] == "1" {
+        var sync = p
+        sync.localEdits = true
+        try await verifyReconciliation(Account(sync, secret: "test-only"))
+        try await verifyTwoDisks(Account(sync, secret: "test-only"))
+        if env["MOUNTLY_SYNC_ONLY"] == "1" { continue }
+      }
       let storage = try Storage(Account(p, secret: "test-only"), idleSeconds: 1)
       let file = try await storage.stat("Ação 1.txt")
       #expect(file.size == 16)

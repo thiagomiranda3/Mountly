@@ -84,6 +84,7 @@ enum Listing {
       if key == prefix { continue }
       var name = String(key.dropFirst(prefix.count))
       if dir && name.hasSuffix("/") { name.removeLast() }
+      guard dir || Int64(value(n, "Size")) != nil else { throw Failure(L("Listagem incompleta.")) }
       let date = value(n, "LastModified")
       entries.append(
         Entry(
@@ -105,13 +106,23 @@ enum Listing {
     let formatter = httpDateFormatter()
     let url = URL(string: base)!
     var entries = [Entry]()
-    for n in children(top, "response") {
-      guard let item = URL(string: value(n, "href"), relativeTo: url)?.absoluteURL,
-        item.pathComponents.dropLast().elementsEqual(url.pathComponents),
-        let stat = children(n, "propstat").first(where: { value($0, "status").contains(" 200 ") }),
+    let responses = children(top, "response")
+    guard !responses.isEmpty else { throw Failure(L("Listagem incompleta.")) }
+    for n in responses {
+      let href = value(n, "href")
+      guard !href.isEmpty, let item = URL(string: href, relativeTo: url)?.absoluteURL,
+        let stat = children(n, "propstat").first(where: {
+          value($0, "status").split(separator: " ").dropFirst().first == "200"
+        }),
         let prop = children(stat, "prop").first
-      else { continue }
+      else { throw Failure(L("Listagem incompleta.")) }
+      if item.pathComponents == url.pathComponents { continue }
+      guard item.pathComponents.dropLast().elementsEqual(url.pathComponents)
+      else { throw Failure(L("Listagem incompleta ou ambígua.")) }
       let dir = children(prop, "resourcetype").contains { !children($0, "collection").isEmpty }
+      guard dir || Int64(value(prop, "getcontentlength")) != nil else {
+        throw Failure(L("Listagem incompleta."))
+      }
       entries.append(
         Entry(
           name: item.lastPathComponent, directory: dir,

@@ -4,6 +4,8 @@ cd "$(dirname "$0")/.."
 app=dist/Mountly.app
 codesign --verify --deep --strict "$app"
 version=$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")
+channel=$(plutil -extract MountlyChannel raw "$app/Contents/Info.plist" 2>/dev/null || true)
+if [[ -n "$channel" ]]; then version="$version-$channel"; fi
 out="dist/Mountly-$version-$(uname -m).dmg"
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT

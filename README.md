@@ -4,7 +4,7 @@
 
 Volumes remotos no Finder, controlados por um único ícone na barra de menus. Feito para macOS 27 em Swift 6, SwiftUI e AppKit. Código aberto sob [licença MIT](LICENSE).
 
-**Prévia de desenvolvimento · 0.7.0** — a gravação é experimental. Mantenha dados importantes em somente leitura. Consulte as [medições e os testes](docs/STATUS.md) e o [backlog até a 1.0](docs/BACKLOG.md).
+**1.0.0-rc.1 · candidata a lançamento** — O disco de edição compara versões e recebe alterações do servidor com sua confirmação. Use dados de teste antes de habilitar a escrita. Consulte os [resultados](docs/STATUS.md), o [guia de recuperação](docs/RECOVERY.md) e os [critérios da 1.0](docs/BACKLOG.md).
 
 <p><img src="docs/images/panel.png" alt="Painel com dois volumes de demonstração montados" width="368"> &nbsp; <img src="docs/images/empty.png" alt="Primeiro acesso" width="368"></p>
 
@@ -32,32 +32,51 @@ O script de instalação copia o app para `~/Applications` e o abre. Também é 
 
 ## Editar no disco local
 
-1. Abra o editor de uma conexão SFTP, FTP, FTPS, WebDAV ou S3. Desmarque **Somente leitura** e marque **Disco local com edição**. Salve e monte.
+1. Abra o editor de uma conexão SFTP, FTP, FTPS, WebDAV ou S3. Desmarque **Somente leitura** e marque **Disco local com edição**. Salve e monte. Em SFTP, FTP, FTPS e servidores sem ETag forte, o app pede autorização para baixar e verificar os originais antes da primeira montagem. Para coleções grandes, escolha uma subpasta ou um prefixo.
 2. Crie ou edite arquivos pelo Finder. O Mac mantém as alterações ao ejetar. Em pastas grandes, trabalhe dentro de **Arquivos** quando essa pasta virtual aparecer.
-3. Feche os documentos e abra **Revisar e enviar…**. Marque os itens desejados e confirme **Enviar selecionados…**. A revisão compara tamanho e data. Para uma edição com tamanho e data preservados, use **Escolher arquivo…**.
+3. Feche os documentos e abra **Revisar e enviar… → Alterações**. Marque os itens desejados e confirme **Enviar selecionados…**. A revisão rápida usa tamanho, data e avisos de gravação. Para uma edição com tamanho e data preservados, use **Escolher arquivo…** ou **Uso offline → Comparar conteúdo**.
 4. Aguarde a confirmação. Se o servidor recusar a gravação, consulte **Transferências** para salvar a cópia de recuperação ou enviá-la com outro nome. Ao reconectar, revise o estado do servidor antes de tentar novamente.
 
 <img src="docs/images/review.png" alt="Revisão de arquivos novos e substituições antes do envio" width="368">
 
-Por padrão, a publicação é manual, do Mac para o servidor. Cada arquivo recebe uma confirmação separada. Se um deles falhar, os envios seguintes param e os já confirmados permanecem publicados. O Mountly cria as pastas necessárias para os arquivos selecionados. Não publica pastas vazias, itens internos do macOS ou exclusões. Renomear ou mover para um caminho novo mantém o original remoto. Ejetar, sair ou abrir o disco novamente preserva o trabalho sem publicar nada.
+O envio é manual por padrão. O Mountly confirma cada arquivo antes de passar ao seguinte. Se um envio falhar, os anteriores permanecem publicados. A aba **Alterações** cria as pastas necessárias para os arquivos selecionados. Para uma pasta vazia, use a aba **Servidor**. Renomear ou mover um arquivo para um caminho novo preserva o original remoto. A ejeção e a remontagem conservam as edições no Mac.
 
-O disco reabre o índice inicial e os blocos modificados no Mac. Ele não incorpora novos arquivos do servidor automaticamente. Partes ainda não gravadas localmente podem depender da rede e da versão original. Mantenha uma cópia independente dos documentos importantes. O modo de rede continua disponível para trabalhar diretamente sobre o servidor.
+O disco reabre o índice inicial e os blocos modificados no Mac. Os servidores com ETag forte permitem ler intervalos sob demanda. Se a versão mudar, uma leitura de um bloco ainda ausente poderá falhar. Para trabalhar sem essa dependência, prepare o disco offline antes de editar. Mantenha uma cópia independente dos documentos importantes.
 
 A pasta `~/Library/Application Support/Mountly/Disks/<id>` guarda o índice, as versões confirmadas, os originais necessários para ler os blocos antigos e o arquivo `writes.shadow`. O espaço de escrita virtual de aproximadamente 32 GiB depende do espaço físico disponível no Mac. Antes de substituir um arquivo, o Mountly pode precisar de espaço para o original e para uma cópia completa da edição. Os dados locais não têm criptografia adicional do app. Não modifique arquivos internos do disco.
 
 A opção **Mover disco de edição para o Lixo…** fica no clique secundário da conexão desmontada. Use-a somente depois de guardar todas as edições. A montagem seguinte cria outro disco com o índice atual do servidor. As pendências do diário e os arquivos do servidor permanecem separados.
 
+## Receber alterações do servidor
+
+1. Abra **Revisar e enviar… → Uso offline**. Conclua a preparação se houver originais faltando.
+2. Escolha **Servidor → Verificar servidor**. A comparação lê a última referência comum, o disco e o servidor. Pode reler todos os arquivos remotos. A verificação não envia nem substitui documentos.
+3. Filtre pelo nome e escolha **Revisar** ao lado de um arquivo. Confira o caminho, a origem da alteração e os tamanhos antes de confirmar. O Mountly confere novamente as versões e pausa o envio automático ao aplicar a escolha.
+4. Verifique novamente ao terminar. A prévia é uma fotografia daquela consulta. Se quiser, ative **Verificar ao montar e reconectar**. A opção vale para a montagem e o comando **Reconectar**. Não há varredura periódica.
+
+<img src="docs/images/server.png" alt="Conflito em Relatório.txt e dois novos arquivos com origens diferentes" width="368">
+
+| O que aconteceu | Como decidir |
+|---|---|
+| Um lado mudou | Receba a versão do servidor ou envie a do Mac, conforme a origem |
+| Ambos mudaram | **Manter ambas no Mac** guarda a local com prefixo `Local-` e coloca a remota no caminho original. Também é possível escolher uma versão |
+| Conteúdos iguais | **Confirmar versão comum** atualiza a referência sem reenviar |
+| Caminho ausente ou possível movimentação | Confira os dois caminhos. O app permite repor a cópia ausente e criar pastas. Exclusões nunca são propagadas automaticamente pelo disco de edição |
+| Falha de acesso, versão alterada ou nomes incompatíveis | Resolva a causa e refaça a verificação. Confira as [cópias de recuperação](docs/RECOVERY.md) |
+
+A comparação exclui nomes ocultos, temporários comuns, backups do Mountly e formatos reconhecidos de pacotes como `.pages`, `.app` e `.photoslibrary`. Um pacote pode conter muitos arquivos interdependentes. Para transportá-lo, feche o aplicativo e compacte o documento antes do envio. Confira a seleção manual, que pode listar componentes individuais.
+
 ## Enviar automaticamente ao salvar
 
 1. Ejete o disco e abra o lápis da conexão. Com **Disco local com edição** ativo, marque **Envio automático**, salve e monte. Perfis antigos e modelos importados continuam com envio manual.
-2. Em SFTP, FTP e FTPS, use **Revisar e enviar… → Uso offline → Baixar para uso offline** antes de editar arquivos que já estavam no servidor. Isso guarda uma referência para detectar mudanças mesmo quando a data e o tamanho coincidem. Também é possível enviar a primeira alteração manualmente. Arquivos novos dispensam essa etapa. O Mountly aceita uma ETag forte como referência quando o servidor fornece uma.
+2. Quando o Mac pedir autorização para guardar os originais, confira o tamanho e selecione **Baixar e verificar**. O app pode transferir o conteúdo duas vezes nessa etapa para conferir os bytes de servidores sem versão forte. Em discos anteriores, confirme apenas se o servidor ainda tiver os mesmos originais.
 3. Edite pelo Finder. O número ao lado de **Envio automático** mostra quantos caminhos aguardam verificação. O Mountly espera três segundos sem novos eventos daquele arquivo, confere o conteúdo e envia uma versão por vez. **Uma pausa na digitação pode publicar um documento ainda aberto.** Para arquivos sensíveis ou programas que salvam por etapas, prefira o envio manual.
 4. Use **Pausar** antes de fazer edições privadas. A pausa vale até retomar ou remontar. **Retomar** acompanha gravações futuras. Edições feitas na pausa e itens ainda na fila ao pausar ou ejetar ficam disponíveis para revisão manual. Para desativar permanentemente, desmarque a opção no perfil.
 5. Se o indicador mostrar uma falha, confira **Transferências** e **Revisar e enviar…**. Resolva as pendências antes de retomar. Não há repetição automática de um envio sem confirmação.
 
 <img src="docs/images/automatic.png" alt="Envio automático pausado com duas alterações para revisão" width="368">
 
-O envio é unidirecional. A observação usa eventos de arquivos do macOS, sem consultar o servidor em intervalos regulares. Ela ignora exclusões, arquivos vazios, nomes iniciados por ponto ou til, temporários comuns e cópias de segurança do Mountly. Mover uma pasta inteira pode gerar apenas um evento de diretório. Confira a revisão manual após movimentações em lote. Se o sistema indicar perda de eventos ou a fila ultrapassar 512 caminhos, o envio pausa. Não há propagação de exclusões para o servidor.
+O envio automático acompanha gravações locais por eventos do macOS. Ignora exclusões, arquivos vazios e os filtros de segurança da comparação. Mover uma pasta inteira pode gerar apenas um evento de diretório. Confira a revisão depois de movimentações em lote. O envio pausa quando o sistema relata eventos perdidos ou a fila ultrapassa 512 caminhos. A **Fila para revisão** guarda avisos recebidos antes de uma pausa ou interrupção. Use **Comparar conteúdo** para procurar outras mudanças. **Marcar avisos como vistos** limpa os avisos sem publicar as edições.
 
 ## Trabalhar sem internet
 
@@ -66,7 +85,7 @@ O envio é unidirecional. A observação usa eventos de arquivos do macOS, sem c
 3. Aguarde **Disponível offline** antes de desconectar. O disco pode ser ejetado e remontado sem internet. O primeiro índice continua sendo a referência. Se um original necessário mudou no servidor antes da preparação, a cópia pode falhar. Preserve suas edições antes de recriar o disco.
 4. Para localizar edições com tamanho e data preservados, clique em **Comparar conteúdo**. Essa revisão opcional lê os arquivos locais e pode demorar em discos grandes. Revise a seleção e reconecte-se para enviar. **Todos** seleciona a lista inteira, inclusive as substituições.
 
-O download é opcional. Os originais não expiram com o cache de leitura, pois as edições podem depender deles. A limpeza do cache não libera esse espaço. A quantidade indicada é a soma dos tamanhos dos arquivos que faltam. O uso real depende da alocação em disco, das edições e dos arquivos temporários.
+Com ETag forte, o download completo é opcional para editar e obrigatório para comparar o disco inteiro. Os originais não expiram com o cache de leitura, pois as edições podem depender deles. A limpeza do cache não libera esse espaço. A quantidade indicada é a soma dos tamanhos dos arquivos que faltam. O uso real depende da alocação em disco, das edições e dos arquivos temporários.
 
 ## Usar como disco local de leitura
 

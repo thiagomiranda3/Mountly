@@ -38,6 +38,8 @@ struct Summary: Identifiable, Codable, Equatable {
   @Published var copies: [UUID: CopyJob] = [:] {
     didSet { for id in oldValue.keys where copies[id] == nil { automatic[id]?.schedule() } }
   }
+  @Published var reports = [UUID: ServerReport]()
+  var serverJobs = [UUID: Task<Void, Never>]()
   @Published var history: [ActivityItem] = []
   @Published private(set) var indexing = Set<UUID>()
   private var mountJobs = [UUID: Task<Void, Never>]()
@@ -139,6 +141,8 @@ struct Summary: Identifiable, Codable, Equatable {
     } else {
       try Vault.remove(id)
     }
+    Self.defaults.removeObject(forKey: "compare-" + id.uuidString)
+    Self.defaults.removeObject(forKey: "checked-" + id.uuidString)
     profiles.removeAll { $0.id == id }
     try persist()
     configureWiFi()
@@ -201,7 +205,19 @@ struct Summary: Identifiable, Codable, Equatable {
         if useImage {
           indexing.insert(id)
           working[id] = L("Indexando…")
-          bridge = try await Bridge.local(storage)
+          if storage.profile.writableDisk {
+            bridge = try await Bridge.editing(
+              storage,
+              approve: { [weak self] plan, legacy in
+                await self?.approveOriginals(plan, legacy: legacy, interactive: interactive)
+                  ?? false
+              },
+              progress: { [weak self] done, total in
+                await self?.updatePreparation(id, done, total)
+              })
+          } else {
+            bridge = try await Bridge.local(storage)
+          }
           try Task.checkCancellation()
           indexing.remove(id)
           working[id] = L("Montando…")
@@ -220,11 +236,45 @@ struct Summary: Identifiable, Codable, Equatable {
           automatic[id] = uploads
           uploads.start()
         }
+        if bridge.edits != nil && Self.defaults.bool(forKey: "compare-" + id.uuidString) {
+          Task { @MainActor in self.verifyServer(id) }
+        }
       } catch is CancellationError { return } catch {
         issues[id] = error.localizedDescription
         notify(summary.name, L("Não foi possível montar o volume."))
       }
     }
+  }
+  private func updatePreparation(_ id: UUID, _ done: Int64, _ total: Int64) {
+    guard indexing.contains(id) else { return }
+    working[id] = L("Protegendo originais…") + " " + String(100 * done / max(total, 1)) + "%"
+  }
+  private func approveOriginals(_ plan: EditSession.OfflinePlan, legacy: Bool, interactive: Bool)
+    -> Bool
+  {
+    #if DEBUG || MOUNTLY_BENCH
+      if CommandLine.arguments.contains("--smoke-test") { return true }
+    #endif
+    guard interactive else {
+      alert = L("Monte manualmente para autorizar a cópia dos originais.")
+      return false
+    }
+    let dialog = NSAlert()
+    dialog.messageText = L("Guardar os originais antes de editar?")
+    let size = ByteCountFormatter.string(fromByteCount: plan.bytes, countStyle: .file)
+    dialog.informativeText =
+      "\(plan.count) · \(size)\n"
+      + L(
+        "Este servidor não identifica cada versão. O Mountly precisa baixar e verificar os originais no Mac. Para evitar a cópia, escolha somente leitura ou o modo de rede."
+      )
+      + (legacy
+        ? "\n"
+          + L(
+            "Disco anterior sem referência completa. Continue apenas se os originais ainda forem os mesmos."
+          ) : "")
+    dialog.addButton(withTitle: L("Cancelar"))
+    dialog.addButton(withTitle: L("Baixar e verificar"))
+    return dialog.runModal() == .alertSecondButtonReturn
   }
   func remountLocal(_ id: UUID) async {
     guard bridges[id]?.isLocal == true, bridges[id]?.edits == nil,
@@ -244,6 +294,9 @@ struct Summary: Identifiable, Codable, Equatable {
       bridge.storage.resetSession()
       _ = try await bridge.storage.list("")
       issues[id] = nil
+      if bridge.edits != nil && Self.defaults.bool(forKey: "compare-" + id.uuidString) {
+        Task { @MainActor in self.verifyServer(id) }
+      }
     } catch {
       if bridges[id] === bridge { issues[id] = error.localizedDescription }
     }
@@ -332,6 +385,8 @@ struct Summary: Identifiable, Codable, Equatable {
         $0.value.standardizedFileURL.path == url.standardizedFileURL.path
       })?.key
     else { return }
+    reports[id] = nil
+    serverJobs[id]?.cancel()
     automatic.removeValue(forKey: id)?.stop()
     automaticStatus[id] = nil
     copies[id]?.control.cancel()

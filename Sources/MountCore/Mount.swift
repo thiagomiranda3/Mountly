@@ -33,13 +33,17 @@ package enum Mount {
   ) async throws -> URL {
     let p = bridge.storage.profile
     let fm = FileManager.default
-    let url = try await bridge.start()
     try fm.createDirectory(
       at: base, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
     let point = base.appendingPathComponent(p.name, isDirectory: true)
-    try fm.createDirectory(
-      at: point, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+    if let session = bridge.edits {
+      try await session.reserveMount(point)
+    } else {
+      try fm.createDirectory(
+        at: point, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+    }
     do {
+      let url = try await bridge.start()
       if bridge.isLocal {
         var args = [
           "image", "attach", "--mountOptions", "noexec,nodev,nosuid", "--mountPoint", point.path,
