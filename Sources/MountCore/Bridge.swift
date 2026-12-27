@@ -18,9 +18,11 @@ package final class Bridge: @unchecked Sendable {
   package let storage: Storage
   let pages = FolderPages()
   let image: LocalImage?
+  package let edits: EditSession?
   package var isLocal: Bool { image != nil }
   package static func local(_ storage: Storage) async throws -> Bridge {
-    try await Bridge(storage, image: LocalImage.build(storage))
+    if storage.profile.writableDisk { return try await editing(storage) }
+    return try await Bridge(storage, image: LocalImage.build(storage))
   }
   private let listener: NWListener
   private let password = UUID().uuidString + UUID().uuidString
@@ -43,11 +45,13 @@ package final class Bridge: @unchecked Sendable {
   private let locks = Locks()
   private let journalRoot: URL
   package init(
-    _ storage: Storage, image: LocalImage? = nil, journalRoot: URL = Journal.root,
+    _ storage: Storage, image: LocalImage? = nil, edits: EditSession? = nil,
+    journalRoot: URL = Journal.root,
     events: @escaping @Sendable (UploadEvent) -> Void = { _ in }
   ) throws {
     self.storage = storage
     self.image = image
+    self.edits = edits
     self.events = events
     self.journalRoot = journalRoot
     let tcp = NWProtocolTCP.Options()

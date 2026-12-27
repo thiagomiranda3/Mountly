@@ -100,6 +100,12 @@ func providers() async throws {
         #expect(try await storage.metrics().0 == before)
         print("1000 files, cache p95 ms", times.sorted()[94])
       }
+      if env["MOUNTLY_WRITE_DISK_TEST"] == "1" {
+        var editable = p
+        editable.localEdits = true
+        editable.id = UUID()
+        try await verifyEditing(Account(editable, secret: "test-only"))
+      }
       if env["MOUNTLY_LOCAL_TEST"] == "1" {
         var local = p
         local.readOnly = true

@@ -19,6 +19,45 @@
     do {
       try await Task.sleep(for: .milliseconds(200))
       guard NSApp.activationPolicy() == .accessory else { throw Failure("Dock icon enabled") }
+      #if DEBUG
+        let env = ProcessInfo.processInfo.environment
+        if env["MOUNTLY_EDIT_SMOKE"] == "1", let port = env["MOUNTLY_BENCH_SFTP"].flatMap(Int.init),
+          let known = env["MOUNTLY_TEST_HOSTS"]
+        {
+          var p = Profile()
+          p.name = "Edit " + String(p.id.uuidString.prefix(6))
+          p.host = "127.0.0.1"
+          p.port = port
+          p.known = known
+          p.user = "fixture"
+          p.readOnly = false
+          p.localEdits = true
+          ids.append(p.id)
+          try model.save(Account(p, secret: "fixture-only"))
+          model.mount(Summary(p))
+          for _ in 0..<200 where model.busy { try await Task.sleep(for: .milliseconds(100)) }
+          guard let point = model.mounts[p.id], let session = model.bridges[p.id]?.edits else {
+            throw Failure("Editable mount failed: \(model.issues)")
+          }
+          try Data("updated locally".utf8).write(
+            to: point.appendingPathComponent("Hello.txt"), options: .atomic)
+          try Data("Draft".utf8).write(to: point.appendingPathComponent("Draft.txt"))
+          let changes = try await session.review()
+          guard changes.count == 2 else { throw Failure("Unexpected changes") }
+          try capture(
+            ReviewEdits(model: model, id: p.id, session: session, changes: changes).padding(16)
+              .frame(width: 368), "review")
+          let sent = await model.publish(session, id: p.id, changes: changes.filter { !$0.isNew })
+          guard sent == ["Hello.txt"], try await session.review().map(\.path) == ["Draft.txt"]
+          else { throw Failure("Selection failed") }
+          await model.eject(p.id)
+          guard model.mounts[p.id] == nil else { throw Failure("Ejection failed") }
+          try FileManager.default.removeItem(at: EditSession.directory(p.id))
+          try model.remove(p.id)
+          print("PASS • editable disk, selected upload, pending draft, ejection")
+          exit(0)
+        }
+      #endif
       if let delay = ProcessInfo.processInfo.environment["MOUNTLY_BENCH_SECONDS"].flatMap(Int.init),
         delay >= 5
       {
@@ -42,6 +81,10 @@
               p.port = port
               p.known = known
               p.user = "fixture"
+              if env["MOUNTLY_BENCH_EDIT"] == "1" {
+                p.localEdits = true
+                p.readOnly = false
+              }
             }
             ids.append(p.id)
             try model.save(Account(p, secret: "fixture-only"))
@@ -56,6 +99,18 @@
               else { throw Failure("Expected local volume") }
             }
           }
+          if env["MOUNTLY_BENCH_EDIT"] == "1" {
+            for id in ids {
+              guard model.bridges[id]?.edits != nil, let point = model.mounts[id] else {
+                throw Failure("Expected editable disk")
+              }
+              let draft = point.appendingPathComponent("Draft.txt")
+              if !FileManager.default.fileExists(atPath: draft.path) {
+                try Data("unpublished".utf8).write(to: draft)
+              }
+            }
+            try await Task.sleep(for: .seconds(2))
+          }
           print("START", count)
           fflush(nil)
           try await Task.sleep(for: .seconds(delay))
@@ -66,6 +121,9 @@
         }
         for id in ids {
           await model.eject(id)
+          if env["MOUNTLY_BENCH_EDIT"] == "1", model.mounts[id] == nil {
+            try FileManager.default.removeItem(at: EditSession.directory(id))
+          }
           try model.remove(id)
         }
         guard model.mounts.isEmpty else { throw Failure("Volume busy") }

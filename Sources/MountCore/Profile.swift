@@ -65,7 +65,11 @@ package struct Profile: Identifiable, Codable, Sendable, Equatable {
   package var port = 22
   package var auto = false, readOnly = true, allowPlain = false
   package var localDisk: Bool?
-  package var usesLocalDisk: Bool { localDisk == true && !kind.native && !canWrite }
+  package var localEdits: Bool?
+  package var writableDisk: Bool { canWrite && !kind.native && localEdits == true }
+  package var usesLocalDisk: Bool {
+    writableDisk || (localDisk == true && !kind.native && !canWrite)
+  }
   package var wifi: String?
   package var wifiRequired: Bool { auto && !(wifi ?? "").isEmpty }
   package func matchesWiFi(_ current: String?) -> Bool {
@@ -206,7 +210,7 @@ package struct Account: Codable, Sendable {
     try JSONDecoder().decode(Self.self, from: Vault.load(id))
   }
 }
-package struct Entry: Sendable, Equatable {
+package struct Entry: Sendable, Equatable, Codable {
   package let name: String
   package var directory: Bool = false
   package var size: Int64 = 0

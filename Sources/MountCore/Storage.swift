@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// All access to a remote handle and its caches is confined to this volume's queue.
@@ -237,6 +238,21 @@ package final class Storage: @unchecked Sendable {
       s.lastEnd = at + Int64(length)
       if reusable && length <= s.maxBlock { s.block = (path, entry.etag, at, data) }
       return data.prefix(n)
+    }
+  }
+  func verifyUpload(_ path: String, entry: Entry) async throws -> SHA256.Digest {
+    try await run { s in
+      let source = try s.canonical(path)
+      var hash = SHA256()
+      var offset: Int64 = 0
+      while offset < entry.size {
+        let n = min(4 << 20, Int(entry.size - offset))
+        let data = try s.remote.read(source, entry: entry, at: offset, count: n)
+        guard data.count == n else { throw Failure(L("Leitura incompleta.")) }
+        hash.update(data: data)
+        offset += Int64(n)
+      }
+      return hash.finalize()
     }
   }
   package enum Change: Sendable {

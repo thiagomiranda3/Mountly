@@ -1,4 +1,33 @@
-# Mountly 0.4.0
+# Mountly 0.5.0
+
+## Disco local com edição
+
+Testes locais em 27 de dezembro de 2026 no macOS 27.2.1, Apple Silicon, Xcode 27.3. O novo modo usa exFAT e a camada de gravação nativa de imagens do macOS. As gravações do Finder modificam o arquivo local `writes.shadow`. Apenas a publicação explícita envia os arquivos selecionados.
+
+| Cenário verificado | Resultado |
+|---|---|
+| Montagem em servidores de teste SFTP, FTP, FTPS, WebDAV e S3 com MinIO | Disco local, gravável e ejetável nos cinco protocolos |
+| Reabertura | Uma nova sessão reabriu o índice original e o disco e encontrou o rascunho não enviado |
+| Alterações | Edição parcial e criação de um arquivo de nome acentuado dentro de uma pasta nova, com conferência no servidor |
+| Edição entre blocos | Após alterar sete bytes no meio de um arquivo de 4 MiB e substituir a versão no servidor, a remontagem preservou o arquivo local byte a byte nos cinco protocolos |
+| Conflito | Uma alteração externa anterior ao envio foi preservada. O diário reteve a versão local completa |
+| Falha de transporte | Uma interrupção SFTP durante a publicação preservou a cópia de recuperação byte a byte |
+| Concorrência | Uma segunda abertura do mesmo disco falhou. A publicação de um arquivo alterado após a revisão foi recusada |
+| Exclusão local | O arquivo permaneceu disponível no servidor |
+| Interface | O teste do painel em português e inglês publicou um arquivo e deixou o rascunho desmarcado fora do servidor |
+| Encerramento abrupto | O diário foi reaberto em outro processo após interrupção em cinco fases. O teste cobre o diário de publicação. A reabertura do disco foi testada após ejeção normal |
+
+A bateria integrada executou 23 dos 25 testes disponíveis. O teste de recuperação em processo separado passou em uma execução independente. O teste de escala SFTP é opcional e ficou fora desta rodada.
+
+A verificação após o envio lê o conteúdo remoto novamente e compara SHA-256 com a cópia preparada para envio. Isso aumenta o tráfego. A primeira substituição de um arquivo do índice também pode exigir uma leitura completa da versão anterior. A preservação dessa versão permite reconstruir os setores que ficaram fora das edições locais.
+
+A revisão automática compara tamanho e data. Um editor que preserve os dois pode exigir **Escolher arquivo…**. A seleção explícita e a verificação de versões reduzem riscos, mas não oferecem bloqueio entre computadores. SFTP, FTP e FTPS podem apresentar a mesma data e o mesmo tamanho em versões diferentes. Uma substituição durante a publicação ainda pode causar um conflito. Não há propagação automática de exclusões nem atualização bidirecional do índice.
+
+## Repouso após gravações locais
+
+Cinco discos de edição SFTP ficaram montados com um rascunho novo em cada disco. Entre as duas amostras, passaram 43 segundos. A memória física do processo instrumentado passou de 26,8 para 25,9 MiB. O contador de CPU passou de 0,56 para 0,58 s. O servidor em loopback não registrou leituras nem listagens entre as amostras. O resultado exclui os processos do macOS e o servidor. Pastas grandes e o uso de outros aplicativos podem alterar as medições.
+
+## Histórico da versão 0.4.0
 
 ## Disco local em modo de leitura
 

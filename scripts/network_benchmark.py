@@ -45,10 +45,17 @@ async def main():
                 os.environ, MOUNTLY_BENCH_SFTP=str(port), MOUNTLY_TEST_HOSTS=str(known)
             )
             env.setdefault("MOUNTLY_BENCH_COUNTS", "1")
+            editing = os.environ.get("MOUNTLY_EDIT_SMOKE") == "1"
             proc = await asyncio.create_subprocess_exec(
-                "scripts/benchmark.sh", *sys.argv[1:], env=env
+                "scripts/smoke.sh" if editing else "scripts/benchmark.sh",
+                *sys.argv[1:],
+                env=env,
             )
-            return await proc.wait()
+            result = await proc.wait()
+            if editing and not result:
+                assert (root / "Hello.txt").read_bytes() == b"updated locally"
+                assert not (root / "Draft.txt").exists()
+            return result
 
 
 raise SystemExit(asyncio.run(main()))

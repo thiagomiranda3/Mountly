@@ -18,25 +18,30 @@ struct VolumeDetails: View {
         icon("folder", L("Abrir no Finder")) { model.reveal(id) }
       }
       if let bridge = model.bridges[id] {
-        Picker("", selection: $files) {
-          Text(L("Atividade")).tag(false)
-          Text(L("Arquivos")).tag(true)
-        }.pickerStyle(.segmented).labelsHidden()
-        if bridge.isLocal {
-          HStack {
-            Label(L("Disco local · só leitura"), systemImage: "externaldrive.fill").foregroundStyle(
-              .teal)
-            Spacer()
-            Button(L("Remontar")) { Task { await model.remountLocal(id) } }.disabled(
-              model.working[id] != nil || model.copies[id] != nil)
-          }
-          Text(L("Remonte para atualizar os arquivos e pastas.")).font(.caption).foregroundStyle(
-            .secondary)
-        }
-        if files {
-          DirectoryBrowser(model: model, id: id, bridge: bridge)
+        if let edits = bridge.edits {
+          ReviewEdits(model: model, id: id, session: edits)
         } else {
-          activity.task { snapshot = await bridge.storage.statistics() }
+          Picker("", selection: $files) {
+            Text(L("Atividade")).tag(false)
+            Text(L("Arquivos")).tag(true)
+          }.pickerStyle(.segmented).labelsHidden()
+          if bridge.isLocal {
+            HStack {
+              Label(L("Disco local · só leitura"), systemImage: "externaldrive.fill")
+                .foregroundStyle(
+                  .teal)
+              Spacer()
+              Button(L("Remontar")) { Task { await model.remountLocal(id) } }.disabled(
+                model.working[id] != nil || model.copies[id] != nil)
+            }
+            Text(L("Remonte para atualizar os arquivos e pastas.")).font(.caption).foregroundStyle(
+              .secondary)
+          }
+          if files {
+            DirectoryBrowser(model: model, id: id, bridge: bridge)
+          } else {
+            activity.task { snapshot = await bridge.storage.statistics() }
+          }
         }
       } else {
         Divider()

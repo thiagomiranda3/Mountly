@@ -1,0 +1,358 @@
+import CryptoKit
+import Foundation
+
+extension Bridge {
+  /// Reopen the original sector layout before attaching its shadow. Rebuilding
+  /// from today's listing could map a saved block to an entirely different file.
+  @concurrent static func editing(
+    _ storage: Storage, base: URL = EditSession.root, journals: URL = Journal.root
+  ) async throws -> Bridge {
+    let session = try EditSession(storage: storage, base: base, journals: journals)
+    let image = try await session.open()
+    return try Bridge(storage, image: image, edits: session, journalRoot: journals)
+  }
+}
+
+private func digest(_ data: Data) -> String {
+  SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+}
+private func writeState<T: Encodable>(_ state: T, to url: URL) throws {
+  let encoder = PropertyListEncoder()
+  encoder.outputFormat = .binary
+  try encoder.encode(state).write(to: url, options: .atomic)
+  let f = try FileHandle(forWritingTo: url)
+  defer { try? f.close() }
+  try f.synchronize()
+}
+
+package actor EditSession {
+  package static let root: URL = {
+    #if DEBUG || MOUNTLY_BENCH
+      if CommandLine.arguments.contains("--smoke-test") {
+        return FileManager.default.temporaryDirectory.appendingPathComponent(
+          "Mountly-" + UUID().uuidString)
+      }
+    #endif
+    return URL.applicationSupportDirectory.appendingPathComponent(
+      "Mountly/Disks", isDirectory: true)
+  }()
+  package static func directory(_ id: UUID) -> URL {
+    root.appendingPathComponent(id.uuidString, isDirectory: true)
+  }
+  package static func exists(_ id: UUID) -> Bool {
+    FileManager.default.fileExists(atPath: directory(id).appendingPathComponent("base.plist").path)
+  }
+  private struct Base: Codable {
+    let target: String
+    let image: LocalImage
+  }
+  private struct Revision: Codable, Sendable {
+    let local: Stamp
+    let remote: Entry
+    let content: Data
+  }
+  struct Stamp: Codable, Equatable, Sendable {
+    let bytes: Int64, seconds: Int, nanos: Int
+    init(_ s: stat) {
+      bytes = s.st_size
+      seconds = s.st_mtimespec.tv_sec
+      nanos = s.st_mtimespec.tv_nsec
+    }
+  }
+  package struct Change: Identifiable, Sendable {
+    package let path: String
+    package let isNew: Bool
+    package var id: String { path }
+    package var bytes: Int64 { stamp.bytes }
+    fileprivate let stamp: Stamp
+    fileprivate let previous: Entry?
+    fileprivate let inode: ino_t
+    fileprivate let session: UUID
+  }
+  private let identity = UUID()
+  private let storage: Storage, journals: URL, directory: URL
+  private let lock: FileHandle
+  private var mount: URL?
+  private var device: dev_t?
+  private var originalEntries = [String: Entry]()
+  private var revisions = [String: Revision]()
+  private var publishing = false
+  private var container: String?
+  nonisolated var shadow: URL { directory.appendingPathComponent("writes.shadow") }
+  private var ledger: URL { directory.appendingPathComponent("versions.plist") }
+  private var archive: URL { directory.appendingPathComponent("Originals") }
+  private var changed: Failure {
+    Failure(L("O arquivo mudou. Revise as alterações novamente."), 412)
+  }
+  private var invalid: Failure { Failure(L("O disco de edição não está disponível.")) }
+  private var target: String {
+    let p = storage.profile
+    return digest(
+      Data(
+        [p.kind.rawValue, p.endpoint, String(p.port), p.user, p.root, p.bucket, p.region].joined(
+          separator: "\0"
+        ).utf8))
+  }
+  init(storage: Storage, base: URL, journals: URL) throws {
+    guard storage.profile.writableDisk else { throw Failure(L("Somente leitura.")) }
+    self.storage = storage
+    self.journals = journals
+    directory = base.appendingPathComponent(storage.profile.id.uuidString, isDirectory: true)
+    try FileManager.default.createDirectory(
+      at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    let fd = Darwin.open(
+      directory.appendingPathComponent("session.lock").path,
+      O_RDWR | O_CREAT | O_EXLOCK | O_NONBLOCK | O_NOFOLLOW, 0o600)
+    guard fd >= 0 else { throw Failure(L("Disco de edição em uso ou indisponível.")) }
+    lock = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+  }
+  func open() async throws -> LocalImage {
+    let fm = FileManager.default
+    try fm.createDirectory(
+      at: archive, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    let url = directory.appendingPathComponent("base.plist")
+    let image: LocalImage
+    let decoder = PropertyListDecoder()
+    if fm.fileExists(atPath: url.path) {
+      let saved = try decoder.decode(Base.self, from: Data(contentsOf: url))
+      guard saved.target == target else {
+        throw Failure(L("Este disco pertence a outro destino. Restaure a conexão original."))
+      }
+      image = saved.image
+      if fm.fileExists(atPath: ledger.path) {
+        guard fm.fileExists(atPath: shadow.path) else { throw invalid }
+        revisions = try decoder.decode([String: Revision].self, from: Data(contentsOf: ledger))
+      }
+    } else {
+      guard !fm.fileExists(atPath: shadow.path), !fm.fileExists(atPath: ledger.path) else {
+        throw invalid
+      }
+      image = try await LocalImage.build(storage)
+      try writeState(Base(target: target, image: image), to: url)
+    }
+    originalEntries = image.originals
+    for path in revisions.keys {
+      if let entry = originalEntries[path] {
+        let url = Self.savedFile(archive, path)
+        let attrs = try url.resourceValues(forKeys: [
+          .isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey,
+        ])
+        guard attrs.isRegularFile == true, attrs.isSymbolicLink == false,
+          attrs.fileSize.map(Int64.init) == entry.size
+        else { throw invalid }
+      }
+    }
+    container = image.container
+    await image.useOriginals(in: archive)
+    return image
+  }
+  func attached(_ url: URL) throws {
+    var s = stat()
+    guard lstat(url.path, &s) == 0, Mount.isImage(url),
+      FileManager.default.fileExists(atPath: shadow.path)
+    else { throw invalid }
+    device = s.st_dev
+    mount = url
+    if !FileManager.default.fileExists(atPath: ledger.path) {
+      try writeState(revisions, to: ledger)
+    }
+  }
+
+  private static func savedFile(_ folder: URL, _ path: String) -> URL {
+    folder.appendingPathComponent(digest(Data(path.precomposedStringWithCanonicalMapping.utf8)))
+  }
+  /// A partial overwrite in the shadow can still depend on unchanged sectors
+  /// of the old server file. Keep the exact old bytes before replacing it.
+  static func original(in folder: URL, path: String, offset: Int, count: Int) throws -> Data? {
+    let url = savedFile(folder, path)
+    let fd = Darwin.open(url.path, O_RDONLY | O_NOFOLLOW)
+    if fd < 0 && errno == ENOENT { return nil }
+    guard fd >= 0 else { throw Failure(L("Leitura incompleta.")) }
+    let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+    defer { try? file.close() }
+    try file.seek(toOffset: UInt64(offset))
+    return try file.read(upToCount: count) ?? Data()
+  }
+  private func info(_ url: URL) throws -> stat {
+    var s = stat()
+    guard lstat(url.path, &s) == 0, s.st_dev == device else { throw invalid }
+    return s
+  }
+  private func rootURL() throws -> URL {
+    guard let mount else { throw invalid }
+    _ = try info(mount)
+    if let container { return mount.appendingPathComponent(container, isDirectory: true) }
+    return mount
+  }
+  private func file(_ path: String) throws -> URL {
+    var url = try rootURL()
+    guard try pathParts(path).joined(separator: "/") == path, !path.isEmpty else { throw invalid }
+    for name in try pathParts(path) { url = url.appendingPathComponent(name) }
+    return url
+  }
+  private func candidate(_ path: String, _ s: stat, force: Bool) throws -> Change? {
+    guard (s.st_mode & S_IFMT) == S_IFREG else { throw invalid }
+    let stamp = Stamp(s)
+    let old = revisions[path]?.remote ?? originalEntries[path]
+    guard old?.directory != true else { throw changed }
+    if !force, let previous = revisions[path] {
+      if previous.local == stamp { return nil }
+    } else if !force, let old {
+      // The synthetic exFAT directory timestamps use two-second UTC units.
+      let time = Int(max(315_532_800, min(4_354_819_199, old.modified.timeIntervalSince1970)))
+      if stamp.seconds == time / 2 * 2 && stamp.nanos == 0 && stamp.bytes == old.size { return nil }
+    }
+    return Change(
+      path: path, isNew: old == nil, stamp: stamp, previous: old, inode: s.st_ino, session: identity
+    )
+  }
+  private func excluded(_ name: String) -> Bool {
+    [
+      ".DS_Store", ".Trashes", ".fseventsd", ".Spotlight-V100", ".TemporaryItems",
+      ".DocumentRevisions-V100", ".Trash", ".metadata_never_index", ".VolumeIcon.icns",
+      ".com.apple.timemachine.donotpresent",
+    ].contains(name) || name.hasPrefix("._") || name.hasPrefix(".~lock.")
+  }
+  package func review(only path: String? = nil) throws -> [Change] {
+    guard !publishing else { throw invalid }
+    if let path {
+      guard !path.split(separator: "/").contains(where: { excluded(String($0)) }) else {
+        throw invalid
+      }
+      let url = try file(path)
+      return try candidate(path, info(url), force: true).map { [$0] } ?? []
+    }
+    let root = try rootURL()
+    if let container, let mount,
+      try FileManager.default.contentsOfDirectory(atPath: mount.path).contains(where: {
+        $0 != container && !excluded($0)
+      })
+    {
+      throw Failure(
+        L("Mova os arquivos da raiz para a pasta virtual de arquivos e revise novamente."))
+    }
+    var pending = [("", root)]
+    var result = [Change]()
+    while let (parent, folder) = pending.popLast() {
+      try Task.checkCancellation()
+      let names = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+      for name in names where !excluded(name) {
+        let path = parent.appendingRemote(name)
+        let url = folder.appendingPathComponent(name)
+        let s = try info(url)
+        if (s.st_mode & S_IFMT) == S_IFDIR {
+          pending.append((path, url))
+        } else if let change = try candidate(path, s, force: false) {
+          result.append(change)
+        }
+      }
+    }
+    return result.sorted { $0.path < $1.path }
+  }
+}
+
+extension EditSession {
+  private func stage(_ change: Change, url: URL, journal: Journal) throws -> SHA256.Digest {
+    let fd = Darwin.open(url.path, O_RDONLY | O_NOFOLLOW)
+    guard fd >= 0 else { throw invalid }
+    let input = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+    defer { try? input.close() }
+    var s = stat()
+    guard fstat(fd, &s) == 0, s.st_dev == device, (s.st_mode & S_IFMT) == S_IFREG,
+      s.st_ino == change.inode, Stamp(s) == change.stamp
+    else { throw changed }
+    let output = try FileHandle(forWritingTo: journal.file)
+    defer { try? output.close() }
+    var hash = SHA256()
+    var received: Int64 = 0
+    while let part = try input.read(upToCount: 1 << 20), !part.isEmpty {
+      try Task.checkCancellation()
+      received += Int64(part.count)
+      guard received <= change.bytes else { throw changed }
+      try output.write(contentsOf: part)
+      hash.update(data: part)
+    }
+    try output.synchronize()
+    let after = try info(url)
+    guard received == change.bytes, after.st_ino == s.st_ino, Stamp(after) == change.stamp else {
+      throw changed
+    }
+    return hash.finalize()
+  }
+  private func prepare(_ change: Change) async throws {
+    let path = change.path
+    storage.refresh()
+    if let old = change.previous {
+      guard try await storage.stat(path) == old else { throw changed }
+      if let confirmed = revisions[path], !old.versioned {
+        // List timestamps on FTP and SFTP can be rounded to the minute.
+        guard try await Data(storage.verifyUpload(path, entry: old)) == confirmed.content else {
+          throw changed
+        }
+      }
+      if originalEntries[path] != nil {
+        let saved = Self.savedFile(archive, path)
+        if !FileManager.default.fileExists(atPath: saved.path) {
+          guard originalEntries[path] == old else { throw changed }
+          let temporary = archive.appendingPathComponent(UUID().uuidString)
+          defer { try? FileManager.default.removeItem(at: temporary) }
+          try await storage.download(path, to: temporary, control: DownloadControl()) { _, _ in }
+          storage.refresh()
+          guard try await storage.stat(path) == old else { throw changed }
+          try FileManager.default.moveItem(at: temporary, to: saved)
+        }
+      }
+    } else {
+      var parent = ""
+      for name in try pathParts(path).dropLast() {
+        let next = parent.appendingRemote(name)
+        if let existing = try await storage.list(parent).first(where: { $0.name == name }) {
+          guard existing.directory else { throw changed }
+        } else {
+          try await storage.apply(.mkdir, to: next)
+        }
+        parent = next
+      }
+    }
+  }
+  /// Explicit, individually confirmed publications. A rename creates a new
+  /// remote path. No local deletion generates a remote delete.
+  package func publish(_ change: Change) async throws {
+    guard !publishing, change.session == identity,
+      change.previous == (revisions[change.path]?.remote ?? originalEntries[change.path])
+    else { throw changed }
+    publishing = true
+    defer { publishing = false }
+    let url = try file(change.path)
+    guard Stamp(try info(url)) == change.stamp else { throw changed }
+    let journal = try Journal(
+      id: storage.profile.id, path: change.path, size: change.bytes,
+      version: change.previous?.etag ?? "", base: journals)
+    let expected = try stage(change, url: url, journal: journal)
+    try journal.record("uploading")
+    do {
+      try await prepare(change)
+      let check = try info(url)
+      guard check.st_ino == change.inode, Stamp(check) == change.stamp else { throw changed }
+      try await storage.apply(.put(journal.file, change.previous), to: change.path)
+      storage.refresh()
+      let result = try await storage.stat(change.path)
+      guard result.size == change.bytes, !result.directory else { throw changed }
+      // Read from the provider, not the mounted disk or its local caches.
+      let hash = try await storage.verifyUpload(change.path, entry: result)
+      guard hash == expected else {
+        throw Failure(L("O conteúdo enviado não foi confirmado. A cópia local foi preservada."))
+      }
+      storage.refresh()
+      guard try await storage.stat(change.path) == result else { throw changed }
+      var updated = revisions
+      updated[change.path] = Revision(local: change.stamp, remote: result, content: Data(expected))
+      try writeState(updated, to: ledger)
+      revisions = updated
+    } catch {
+      try? journal.record((error as? Failure)?.status == 412 ? "conflict" : "unconfirmed")
+      throw error
+    }
+    try journal.confirmed()
+  }
+}

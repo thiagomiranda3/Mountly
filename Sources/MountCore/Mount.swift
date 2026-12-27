@@ -41,16 +41,17 @@ package enum Mount {
       at: point, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
     do {
       if bridge.isLocal {
-        try await launch(
-          "/usr/sbin/diskutil",
-          [
-            "image", "attach", "--readOnly", "--mountOptions", "noexec,nodev,nosuid",
-            "--mountPoint", point.path, url.appendingPathComponent("Mountly.dmg").absoluteString,
-          ])
+        var args = [
+          "image", "attach", "--mountOptions", "noexec,nodev,nosuid", "--mountPoint", point.path,
+        ]
+        if bridge.edits == nil { args.append("--readOnly") }
+        args.append(url.appendingPathComponent("Mountly.dmg").absoluteString)
+        if let session = bridge.edits { args += ["--shadow", session.shadow.path] }
+        try await launch("/usr/sbin/diskutil", args)
         let props = try? point.resourceValues(forKeys: [
           .volumeIsLocalKey, .volumeIsReadOnlyKey, .volumeIsEjectableKey, .volumeURLKey,
         ])
-        guard props?.volumeIsLocal == true, props?.volumeIsReadOnly == true,
+        guard props?.volumeIsLocal == true, props?.volumeIsReadOnly == (bridge.edits == nil),
           props?.volumeIsEjectable == true,
           props?.volume?.standardizedFileURL.path == point.standardizedFileURL.path
         else {
@@ -58,6 +59,12 @@ package enum Mount {
             try? await ejectImage(point)
           }
           throw Failure(L("O macOS não confirmou o disco local."))
+        }
+        if let session = bridge.edits {
+          do { try await session.attached(point) } catch {
+            try? await ejectImage(point)
+            throw error
+          }
         }
         return point
       }
@@ -76,13 +83,21 @@ package enum Mount {
       throw error
     }
   }
+  static func isImage(_ url: URL) -> Bool {
+    var info = statfs()
+    guard statfs(url.path, &info) == 0 else { return false }
+    let name = withUnsafeBytes(of: info.f_fstypename) {
+      String(decoding: $0.prefix(while: { $0 != 0 }), as: UTF8.self)
+    }
+    return name == "exfat"
+  }
   package static func ejectImage(_ url: URL) async throws {
     let point = URL(fileURLWithPath: url.path, isDirectory: true)
     let props = try point.resourceValues(forKeys: [
       .volumeIsLocalKey, .volumeIsEjectableKey, .volumeIsReadOnlyKey, .volumeURLKey,
     ])
     guard props.volumeIsLocal == true, props.volumeIsEjectable == true,
-      props.volumeIsReadOnly == true,
+      isImage(point),
       props.volume?.standardizedFileURL.path == point.standardizedFileURL.path
     else {
       throw Failure(L("O macOS não confirmou o disco local."))

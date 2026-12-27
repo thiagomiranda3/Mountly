@@ -10,9 +10,11 @@ struct Summary: Identifiable, Codable, Equatable {
   let id: UUID, name: String, kind: Provider, auto: Bool, readOnly: Bool
   let conditional: Bool?
   let localDisk: Bool?
+  let editingDisk: Bool?
   init(_ p: Profile) {
     conditional = p.wifiRequired
     localDisk = p.usesLocalDisk
+    editingDisk = p.writableDisk
     id = p.id
     name = p.name
     kind = p.kind
@@ -94,6 +96,15 @@ struct Summary: Identifiable, Codable, Equatable {
         $0.id != p.id && $0.name.localizedCaseInsensitiveCompare(p.name) == .orderedSame
       })
     else { throw Failure(L("Este nome já está em uso.")) }
+    if EditSession.exists(p.id), let old = profiles.first(where: { $0.id == p.id }) {
+      let current = try self.account(for: old).profile
+      guard current.kind == p.kind, current.endpoint == p.endpoint, current.port == p.port,
+        current.user == p.user, current.root == p.root, current.region == p.region,
+        current.bucket == p.bucket
+      else {
+        throw Failure(L("Há um disco de edição salvo. Crie outra conexão para mudar o destino."))
+      }
+    }
     if p.kind != .demo {
       try account.save()
     } else {
@@ -110,6 +121,10 @@ struct Summary: Identifiable, Codable, Equatable {
     configureWiFi()
   }
   func remove(_ id: UUID) throws {
+    guard !EditSession.exists(id) else {
+      throw Failure(
+        L("Há um disco de edição salvo. Preserve seus arquivos e remova o disco primeiro."))
+    }
     guard mounts[id] == nil, working[id] == nil, Journal.pending(id).isEmpty else {
       throw Failure(L("Ejete e resolva as pendências antes de excluir."))
     }
@@ -151,7 +166,9 @@ struct Summary: Identifiable, Codable, Equatable {
           return
         }
         let useImage = local ?? account.profile.usesLocalDisk
-        if useImage { account.profile.readOnly = true }
+        if useImage && (local == true || !account.profile.writableDisk) {
+          account.profile.readOnly = true
+        }
         if !useImage && !summary.kind.cloud && Self.signedExtension
           && defaults.bool(forKey: "fskit")
           && summary.readOnly
@@ -199,7 +216,9 @@ struct Summary: Identifiable, Codable, Equatable {
     }
   }
   func remountLocal(_ id: UUID) async {
-    guard bridges[id]?.isLocal == true, let profile = profiles.first(where: { $0.id == id }) else {
+    guard bridges[id]?.isLocal == true, bridges[id]?.edits == nil,
+      let profile = profiles.first(where: { $0.id == id })
+    else {
       return
     }
     await eject(id)

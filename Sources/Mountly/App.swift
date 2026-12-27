@@ -170,6 +170,7 @@ struct Panel: View {
     let id = p.id
     let mounted = model.mounts[id] != nil
     let local = mounted ? model.bridges[id]?.isLocal == true : p.localDisk == true
+    let writable = mounted ? model.bridges[id]?.edits != nil : p.editingDisk == true
     return VStack(alignment: .leading, spacing: 5) {
       HStack(spacing: 10) {
         Button {
@@ -183,7 +184,10 @@ struct Panel: View {
               Text(
                 p.kind.label + " · "
                   + (model.working[id] ?? model.transfers[id]
-                    ?? (mounted ? (local ? L("Disco local") : L("Montado")) : L("Desmontado")))
+                    ?? (mounted
+                      ? (writable
+                        ? L("Disco local · edição") : local ? L("Disco local") : L("Montado"))
+                      : L("Desmontado")))
               ).font(.caption).foregroundStyle(.secondary)
             }
           }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
@@ -193,7 +197,10 @@ struct Panel: View {
               Button(L("Abrir no Finder")) { model.reveal(id) }
               Button(L("Detalhes do volume")) { detail = p }
               Button(L("Copiar caminho local")) { model.copyLocation(id) }
-              if model.bridges[id] != nil {
+              if writable {
+                Button(L("Revisar e enviar…")) { detail = p }
+                Button(L("Mostrar dados do disco")) { model.showDisk(id) }
+              } else if model.bridges[id] != nil {
                 Button(L("Salvar cópia offline…")) {
                   activity = true
                   model.copyOffline(id)
@@ -214,10 +221,14 @@ struct Panel: View {
                   }
                 }
               }
+              if EditSession.exists(id) {
+                Button(L("Mostrar dados do disco")) { model.showDisk(id) }
+                Button(L("Mover disco de edição para o Lixo…")) { model.trashDisk(id) }
+              }
               Button(L("Editar conexão")) { edit(p) }
             }
           }
-        if p.readOnly || local {
+        if p.readOnly || (local && !writable) {
           Image(systemName: "lock").font(.caption).foregroundStyle(.secondary).help(
             L("Somente leitura"))
         }
@@ -229,6 +240,9 @@ struct Panel: View {
           Button(L("Montar")) { model.mount(p) }.controlSize(.small)
         }
       }.disabled(model.working[id] != nil)
+      if writable && mounted {
+        Button(L("Revisar e enviar…")) { detail = p }.buttonStyle(.link).font(.caption)
+      }
       if model.indexing.contains(id) {
         Button(L("Cancelar")) { model.cancelIndexing(id) }.controlSize(.small)
       }
@@ -255,20 +269,22 @@ struct Panel: View {
           }
         }
         Group {
-          if model.profiles.contains(where: { $0.kind == .s3 && model.mounts[$0.id] != nil }) {
+          if model.profiles.contains(where: {
+            $0.kind == .s3 && model.mounts[$0.id] != nil && model.bridges[$0.id]?.edits == nil
+          }) {
             Menu(L("Copiar link S3 por 15 minutos…")) {
               ForEach(model.profiles) { p in
-                if p.kind == .s3 && model.mounts[p.id] != nil {
+                if p.kind == .s3 && model.mounts[p.id] != nil && model.bridges[p.id]?.edits == nil {
                   Button(p.name) { model.presign(p) }.disabled(model.working[p.id] != nil)
                 }
               }
             }
           }
         }
-        if !model.bridges.isEmpty {
+        if model.bridges.values.contains(where: { $0.edits == nil }) {
           Menu(L("Salvar cópia offline…")) {
             ForEach(model.profiles) { p in
-              if model.bridges[p.id] != nil {
+              if let bridge = model.bridges[p.id], bridge.edits == nil {
                 Button(p.name) { model.copyOffline(p.id) }.disabled(
                   model.working[p.id] != nil || model.copies[p.id] != nil)
               }
@@ -436,6 +452,20 @@ struct Editor: View {
                 limit(L("Transferência (KiB/s)"), $account.profile.bandwidth)
                 Text(L("Zero usa os ajustes gerais.")).font(.caption).foregroundStyle(.secondary)
               }
+            }
+          }
+          if account.profile.canWrite && !kind.native {
+            Toggle(
+              L("Disco local com edição"),
+              isOn: Binding(
+                get: { account.profile.localEdits == true },
+                set: { account.profile.localEdits = $0 }))
+            if account.profile.writableDisk {
+              Text(
+                L(
+                  "Salva as alterações neste Mac. Use Revisar e enviar para publicá-las. Excluir no disco não apaga no servidor."
+                )
+              ).font(.caption).foregroundStyle(.secondary)
             }
           }
           if !kind.native && !account.profile.canWrite {

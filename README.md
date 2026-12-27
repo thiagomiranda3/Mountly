@@ -4,7 +4,7 @@
 
 Volumes remotos no Finder, controlados por um único ícone na barra de menus. Feito para macOS 27 em Swift 6, SwiftUI e AppKit. Código aberto sob [licença MIT](LICENSE).
 
-**Prévia de desenvolvimento · 0.4.0** — a gravação é experimental. Mantenha dados importantes em somente leitura. Consulte as [medições e os testes](docs/STATUS.md).
+**Prévia de desenvolvimento · 0.5.0** — a gravação é experimental. Mantenha dados importantes em somente leitura. Consulte as [medições e os testes](docs/STATUS.md).
 
 <p><img src="docs/images/panel.png" alt="Painel com dois volumes de demonstração montados" width="368"> &nbsp; <img src="docs/images/empty.png" alt="Primeiro acesso" width="368"></p>
 
@@ -30,18 +30,36 @@ O script de instalação copia o app para `~/Applications` e o abre. Também é 
 
 <p><img src="docs/images/edit.png" alt="Editor de conexão SFTP" width="304"> &nbsp; <img src="docs/images/preferences.png" alt="Ajustes gerais do Mountly" width="440"></p>
 
-## Usar como disco local
+## Editar no disco local
+
+1. Abra o editor de uma conexão SFTP, FTP, FTPS, WebDAV ou S3. Desmarque **Somente leitura** e marque **Disco local com edição**. Salve e monte.
+2. Crie ou edite arquivos pelo Finder. O Mac mantém as alterações ao ejetar. Em pastas grandes, trabalhe dentro de **Arquivos** quando essa pasta virtual aparecer.
+3. Feche os documentos e abra **Revisar e enviar…**. Marque os itens desejados e confirme **Enviar selecionados…**. A revisão compara tamanho e data. Para uma edição com tamanho e data preservados, use **Escolher arquivo…**.
+4. Aguarde a confirmação. Se o servidor recusar a gravação, consulte **Transferências** para salvar a cópia de recuperação ou enviá-la com outro nome. Ao reconectar, revise o estado do servidor antes de tentar novamente.
+
+<img src="docs/images/review.png" alt="Revisão de arquivos novos e substituições antes do envio" width="368">
+
+A publicação é manual, do Mac para o servidor. Cada arquivo recebe uma confirmação separada. Se um deles falhar, os envios seguintes param e os já confirmados permanecem publicados. O Mountly cria as pastas necessárias para os arquivos selecionados. Não publica pastas vazias, itens internos do macOS ou exclusões. Renomear ou mover para um caminho novo mantém o original remoto. Ejetar, sair ou abrir o disco novamente preserva o trabalho sem publicar nada.
+
+O disco reabre o índice inicial e os blocos modificados no Mac. Ele não incorpora novos arquivos do servidor automaticamente. Partes ainda não gravadas localmente podem depender da rede e da versão original. Mantenha uma cópia independente dos documentos importantes. O modo de rede continua disponível para trabalhar diretamente sobre o servidor.
+
+A pasta `~/Library/Application Support/Mountly/Disks/<id>` guarda o índice, as versões confirmadas, os originais necessários para ler os blocos antigos e o arquivo `writes.shadow`. O espaço de escrita virtual de aproximadamente 32 GiB depende do espaço físico disponível no Mac. Antes de substituir um arquivo, o Mountly pode precisar de espaço para o original e para uma cópia completa da edição. Os dados locais não têm criptografia adicional do app. Não modifique arquivos internos do disco.
+
+A opção **Mover disco de edição para o Lixo…** fica no clique secundário da conexão desmontada. Use-a somente depois de guardar todas as edições. A montagem seguinte cria outro disco com o índice atual do servidor. As pendências do diário e os arquivos do servidor permanecem separados.
+
+## Usar como disco local de leitura
 
 Em uma conexão de **somente leitura**, marque **Montar como disco local** no editor. Para experimentar uma vez, use o clique secundário em uma conexão desmontada e escolha **Montar como disco local (somente leitura)**. Essa ação preserva as preferências do perfil. A demonstração criada pelo botão de primeiro acesso já usa o modo local.
 
 | Modo | Como o Mac identifica | Quando usar |
 |---|---|---|
 | Disco local | Disco exFAT local, ejetável e somente leitura | Abrir arquivos em apps que verificam se o volume é local. A pasta é indexada durante a montagem. |
+| Disco local com edição | Disco exFAT local gravável | Editar no Finder e selecionar o que será publicado. |
 | Volume de rede | Compartilhamento de rede | Navegar sem indexação recursiva, acompanhar alterações externas ou ativar a escrita experimental. |
 
 O modo local atende SFTP, FTP, FTPS, S3, WebDAV e remotos do rclone. Usa os recursos de imagem de disco incluídos no macOS, sem instalar drivers, alterar a segurança do Mac ou exigir conta de desenvolvedor. Os perfis anteriores continuam com a configuração original. SMB e NFS usam o cliente nativo de rede.
 
-O ícone ⓘ abre **Remontar**. Feche os arquivos em uso antes de remontar para atualizar o índice. A lista de nomes e os tamanhos permanecem fixos enquanto o disco está montado. O conteúdo vem do servidor durante as leituras, portanto o acesso depende da conexão. O Mountly recusa alterações detectadas na versão ou nos metadados. Evite arquivos que mudam durante o uso, especialmente em protocolos sem uma versão forte.
+No disco de leitura, o ícone ⓘ abre **Remontar**. Feche os arquivos em uso antes de remontar para atualizar o índice. A lista de nomes e os tamanhos permanecem fixos enquanto o disco está montado. O conteúdo vem do servidor durante as leituras, portanto o acesso depende da conexão. O Mountly recusa alterações detectadas na versão ou nos metadados. Evite arquivos que mudam durante o uso, especialmente em protocolos sem uma versão forte.
 
 Quando os registros da raiz ultrapassam 256 KiB, o Finder mostra os itens dentro de uma pasta virtual **Arquivos**. Essa pasta evita que a verificação inicial do macOS expire. O navegador do painel usa os caminhos originais.
 
@@ -75,7 +93,7 @@ O índice ocupa memória enquanto o volume está montado. Para coleções grande
 
 ## Como o volume funciona
 
-**Disco local** cria uma imagem virtual durante a sessão. O Mountly envia apenas os setores solicitados pelo serviço de imagens do macOS através de HTTP em `127.0.0.1`. Uma URL aleatória é gerada a cada montagem. Trate essa URL como privada. O processo mantém a estrutura exFAT e o índice de intervalos, sem gravar uma imagem do tamanho dos arquivos. A montagem usa `diskutil image attach` em modo de leitura, com `noexec,nodev,nosuid`. A confirmação verifica o caminho, a classificação local, a capacidade de ejeção e a proteção de escrita. A disponibilidade do conteúdo depende do Mountly em execução.
+**Disco local** cria uma imagem virtual durante a sessão. O Mountly envia apenas os setores solicitados pelo serviço de imagens do macOS através de HTTP em `127.0.0.1`. Uma URL aleatória é gerada a cada montagem. Trate essa URL como privada. O processo mantém a estrutura exFAT e o índice de intervalos, sem gravar uma imagem do tamanho dos arquivos. A montagem usa `diskutil image attach` com `noexec,nodev,nosuid`. No modo de edição, o macOS grava as mudanças em uma camada local persistente com `--shadow`. A confirmação verifica o caminho, a classificação local, a capacidade de ejeção e a proteção de escrita. A disponibilidade do conteúdo depende do Mountly em execução.
 
 **Volume de rede** usa o cliente WebDAV do macOS com uma ponte Swift em `127.0.0.1`, autenticada por sessão. Cada volume tem sua própria fila, conexão e cache. Os volumes aparecem em `~/Volumes/<nome>` e o sistema os identifica como **volumes de rede**. Apps que exigem armazenamento local podem recusá-los. O cliente do sistema pode materializar arquivos inteiros em cache, mesmo quando o adaptador sabe ler por intervalo.
 

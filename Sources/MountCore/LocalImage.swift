@@ -1,19 +1,28 @@
 import Foundation
 
-/// A fixed, read-only layout for one mount. Only names, metadata and a sorted
+/// A fixed layout shared by read-only and shadow-backed mounts. Only names, metadata and a sorted
 /// extent index are retained. Neither the virtual capacity nor file contents
 /// are allocated on the Mac. Image reads can span gaps or several files.
-package struct LocalImage: Sendable {
-  private struct Directory: Sendable {
+package struct LocalImage: Sendable, Codable {
+  private enum CodingKeys: String, CodingKey { case directories, extents, size, container }
+  var originals: [String: Entry] {
+    var result = [String: Entry]()
+    for folder in directories where folder.path != "/" {
+      for e in folder.items { result[folder.path.appendingRemote(e.name)] = e }
+    }
+    return result
+  }
+  func useOriginals(in folder: URL) async { await reads.useOriginals(in: folder) }
+  private struct Directory: Sendable, Codable {
     let path: String
     let items: [Entry]
     let bytes: Int
   }
-  private enum Source: Sendable {
+  private enum Source: Sendable, Codable {
     case metadata(Data)
     case file(Int, Int)
   }
-  private struct Extent: Sendable {
+  private struct Extent: Sendable, Codable {
     let start: Int, end: Int
     let source: Source
   }
@@ -25,7 +34,9 @@ package struct LocalImage: Sendable {
   private static let limitError = Failure(
     L("Índice local muito grande. Escolha uma subpasta ou use o modo de rede."))
   @concurrent static func build(_ storage: Storage) async throws -> LocalImage {
-    guard !storage.profile.canWrite else { throw Failure(L("Somente leitura."), 403) }
+    guard !storage.profile.canWrite || storage.profile.writableDisk else {
+      throw Failure(L("Somente leitura."), 403)
+    }
     var pending = [""]
     var folders = [Directory]()
     var entries = 0
@@ -55,9 +66,11 @@ package struct LocalImage: Sendable {
       folders.append(Directory(path: path, items: items, bytes: max(32, bytes)))
     }
     return try LocalImage(
-      label: storage.profile.name, folders: folders, total: total, entries: entries)
+      label: storage.profile.name, folders: folders, total: total, entries: entries,
+      editing: storage.profile.writableDisk)
   }
-  private init(label: String, folders: [Directory], total: Int, entries: Int) throws {
+  private init(label: String, folders: [Directory], total: Int, entries: Int, editing: Bool) throws
+  {
     // The OS probes the root one sector per HTTP request. A large root
     // can exceed the attach timeout. Put it behind one contiguous directory.
     container = folders[0].bytes > 256 << 10 ? L("Arquivos") : nil
@@ -68,14 +81,15 @@ package struct LocalImage: Sendable {
         Directory(path: "/", items: [child], bytes: 96 + ExFAT.recordSize(child)), at: 0)
     }
     directories = layout
-    var block = 32 << 10
+    var block = editing ? 128 << 10 : 32 << 10
     while total / block > 262144 && block < 1 << 20 { block *= 2 }
     func blocks(_ bytes: Int) -> Int { (bytes + block - 1) / block }
     // Budget for alignment, the allocation bitmap and unused space on both
     // sides. The macOS image prober samples sectors near both ends.
     let count = max(
       blocks(64 << 20),
-      blocks(total) + entries + blocks(folders.reduce(0) { $0 + $1.bytes }) + blocks(16 << 20) + 64)
+      blocks(total) + entries + blocks(folders.reduce(0) { $0 + $1.bytes })
+        + blocks(editing ? 32 << 30 : 16 << 20) + 64)
     let fatSectors = (count + 2 + 127) / 128
     let heap = ((128 + fatSectors + 127) / 128) * 128
     let heapByte = heap * 512

@@ -187,6 +187,22 @@ async def main():
             Body=(root / filename).read_bytes(),
         )
         s3.put_object(Bucket="mountly-test", Key="prefix/stream.bin", Body=block)
+        if os.environ.get("MOUNTLY_WRITE_DISK_TEST"):
+            for kind in ["SFTP", "FTP", "FTPS", "WebDAV", "S3"]:
+                workspace = root / ("Workspace-" + kind)
+                workspace.mkdir()
+                for name, body in [
+                    ("original.txt", b"abcdefgh"),
+                    ("changed.txt", b"initial"),
+                    ("partial.bin", block),
+                ]:
+                    (workspace / name).write_bytes(body)
+                    if kind == "S3":
+                        s3.put_object(
+                            Bucket="mountly-test",
+                            Key=f"prefix/Workspace-S3/{name}",
+                            Body=body,
+                        )
         batch = root / "files"
         batch.mkdir()
         for i in range(1000):

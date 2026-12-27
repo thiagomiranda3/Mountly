@@ -13,6 +13,8 @@ actor DiskReads {
   }
   private var pending = [Read]()
   private var active = false
+  private var originals: URL?
+  func useOriginals(in folder: URL) { originals = folder }
   func get(_ storage: Storage, path: String, entry: Entry, offset: Int, count: Int) async throws
     -> Data
   {
@@ -45,8 +47,17 @@ actor DiskReads {
         group.append(next)
       }
       do {
-        let data = try await storage.read(
-          first.path, entry: first.entry, at: Int64(start), count: end - start, checkVersion: true)
+        let data: Data
+        if let originals,
+          let local = try EditSession.original(
+            in: originals, path: first.path, offset: start, count: end - start)
+        {
+          data = local
+        } else {
+          data = try await storage.read(
+            first.path, entry: first.entry, at: Int64(start), count: end - start, checkVersion: true
+          )
+        }
         guard data.count == end - start else { throw Failure(L("Leitura incompleta."), 502) }
         for r in group {
           r.continuation.resume(

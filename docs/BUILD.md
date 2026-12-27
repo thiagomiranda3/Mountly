@@ -27,11 +27,13 @@ Para testar o S3 com MinIO em vez de Moto, indique o binário local na variável
 
 ```sh
 MOUNTLY_VERIFY_IMAGE=1 swift test --filter verifyImage
+MOUNTLY_EDIT_SMOKE=1 .build-fixtures/bin/python scripts/network_benchmark.py pt-BR
+MOUNTLY_EDIT_SMOKE=1 .build-fixtures/bin/python scripts/network_benchmark.py en
 scripts/smoke.sh pt-BR
 scripts/smoke.sh en
 scripts/recovery.sh
 MOUNTLY_MINIO="$(command -v minio)" MOUNTLY_RCLONE="$(command -v rclone)" \
-  MOUNTLY_LINK_TEST=1 MOUNTLY_LOCAL_TEST=1 MOUNTLY_MOUNT_TEST=1 MOUNTLY_QUICKLOOK_TEST=1 \
+  MOUNTLY_WRITE_DISK_TEST=1 MOUNTLY_LINK_TEST=1 MOUNTLY_LOCAL_TEST=1 MOUNTLY_MOUNT_TEST=1 MOUNTLY_QUICKLOOK_TEST=1 \
   .build-fixtures/bin/python scripts/fixtures.py
 MOUNTLY_LOCAL_TEST=1 MOUNTLY_LOCAL_STREAM=1 MOUNTLY_SCALE_MOUNT=1 MOUNTLY_MANY_MOUNT=1 MOUNTLY_OPEN_MS=15 \
   .build-fixtures/bin/python scripts/scale.py "$(command -v rclone)"
@@ -41,8 +43,10 @@ scripts/dmg.sh
 ```
 
 - O teste de montagem salva por cima de um arquivo temporário em cada protocolo gravável e relê diretamente pelo cliente remoto. A suíte também simula um servidor WebDAV que corta a resposta, troca a versão ou anuncia um intervalo errado.
+- Com `MOUNTLY_WRITE_DISK_TEST=1`, a suíte abre discos de edição em diretórios temporários e compara os arquivos locais e remotos após duas montagens por protocolo. O ensaio de interface com `MOUNTLY_EDIT_SMOKE=1` usa um servidor SFTP isolado e confere que apenas o arquivo escolhido foi publicado.
 - A recuperação termina deliberadamente um processo de teste em cada fase e relê o diário em outro processo. Os arquivos ficam em um diretório temporário.
 - O teste de escala usa um arquivo esparso de 100 GiB, outro de 128 MiB e uma listagem sintética de 100 mil nomes. O teste montado confere os grupos de pastas, as leituras e o bloqueio de escritas pelo caminho virtual. A opção `MOUNTLY_OPEN_MS` acrescenta um atraso a cada abertura de arquivo SFTP. Para medir sem atraso, omita a opção. A leitura sequencial montada verifica o tamanho e os marcadores no início, no meio e no fim do arquivo. Sem as variáveis de montagem, mede somente o núcleo. Sem o argumento de caminho do rclone, não executa a comparação.
+- Para medir o repouso após edições, use `MOUNTLY_BENCH_EDIT=1 MOUNTLY_BENCH_LOCAL=1 MOUNTLY_BENCH_COUNTS=5 MOUNTLY_BENCH_TAG=Edit5 .build-fixtures/bin/python scripts/network_benchmark.py 40`. O app salva um rascunho local por disco antes da amostra.
 - O teste de repouso mantém uma montagem SFTP em loopback. Os eventos de listagem do servidor são registrados. Evite criar outras montagens durante a amostra para reduzir o efeito das sondagens do sistema. A variável MOUNTLY_BENCH_COUNTS aceita uma lista crescente de tamanhos, como 1,5,10.
 - O DMG usa a versão e a arquitetura da compilação local. O script verifica a imagem e grava um SHA-256 em dist. A verificação da imagem não substitui a notarização.
 
