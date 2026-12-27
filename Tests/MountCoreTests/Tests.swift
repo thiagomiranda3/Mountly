@@ -104,6 +104,22 @@ func providers() async throws {
           }
         }
         if kind == .s3 {
+          let recoveryRoot = FileManager.default.temporaryDirectory.appendingPathComponent(
+            UUID().uuidString)
+          defer { try? FileManager.default.removeItem(at: recoveryRoot) }
+          let journal = try Journal(
+            id: p.id, path: "new.txt", size: 4, version: "", base: recoveryRoot)
+          try Data("copy".utf8).write(to: journal.file)
+          let incomplete = try PendingUpload(folder: journal.folder)
+          await #expect(throws: Failure.self) { try await incomplete.recover(using: storage) }
+          try journal.record("unconfirmed")
+          let pending = try PendingUpload(folder: journal.folder)
+          let recovered = try await pending.recover(using: storage)
+          let copy = try await storage.stat(recovered)
+          #expect(
+            try await storage.read(recovered, entry: copy, at: 0, count: 4) == Data("copy".utf8))
+          #expect(try await storage.stat("new.txt") == written)
+          try await storage.apply(.delete, to: recovered)
           let other = try Storage(Account(p, secret: "test-only"))
           try Data("replacement".utf8).write(to: temp)
           try await other.apply(.put(temp, written), to: "new.txt")

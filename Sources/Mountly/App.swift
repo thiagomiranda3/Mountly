@@ -184,8 +184,28 @@ struct Panel: View {
           Text("Transferências").font(.headline)
         }
         Divider()
-        if model.transfers.isEmpty {
-          Text("Nenhum envio em andamento.").foregroundStyle(.secondary)
+        if let message = model.alert {
+          HStack {
+            Text(message).font(.caption).foregroundStyle(.orange)
+            Spacer()
+            icon("xmark", "Dispensar") { model.alert = nil }
+          }
+        }
+        if !model.bridges.isEmpty {
+          Menu("Salvar cópia offline…") {
+            ForEach(model.profiles) { p in
+              if model.bridges[p.id] != nil {
+                Button(p.name) { model.copyOffline(p.id) }.disabled(
+                  model.working[p.id] != nil || model.copies[p.id] != nil)
+              }
+            }
+          }
+        }
+        ForEach(model.profiles) { p in
+          if let job = model.copies[p.id] { CopyProgress(model: model, job: job) }
+        }
+        if model.transfers.isEmpty && model.copies.isEmpty {
+          Text("Nenhuma transferência em andamento.").foregroundStyle(.secondary)
         }
         ForEach(model.profiles) { p in
           if let status = model.transfers[p.id] { Text(p.name + " · " + status) }
@@ -199,11 +219,32 @@ struct Panel: View {
                     Text(record.description).font(.caption).foregroundStyle(.secondary)
                   }
                   Spacer()
-                  Button("Salvar cópia") { model.export(record) }
+                  Menu("Ações") {
+                    Button("Salvar cópia") { model.export(record) }
+                    if record.canRecover && !p.readOnly && model.bridges[p.id] != nil {
+                      Button("Enviar com novo nome…") { model.recover(record, id: p.id) }
+                    }
+                    Button("Mover para o Lixo…") { model.discard(record, id: p.id) }
+                  }.fixedSize().disabled(model.working[p.id] != nil)
                 }
               }
             }
             Button("Abrir pasta de recuperação") { model.pendingFolder(p.id) }
+          }
+        }
+        if !model.history.isEmpty {
+          Divider()
+          HStack {
+            Text("Nesta sessão").font(.headline)
+            Spacer()
+            Button("Limpar") { model.history = [] }.buttonStyle(.link)
+          }
+          ForEach(model.history) { item in
+            HStack {
+              Text(item.text).lineLimit(1).truncationMode(.middle)
+              Spacer()
+              Text(item.time, style: .time).foregroundStyle(.secondary)
+            }.font(.callout)
           }
         }
       }.frame(maxWidth: .infinity, alignment: .leading).padding(16)

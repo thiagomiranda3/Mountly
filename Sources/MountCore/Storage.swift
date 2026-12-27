@@ -147,7 +147,9 @@ package final class Storage: @unchecked Sendable {
     case mkdir, delete
     case move(String)
   }
-  package func apply(_ change: Change, to path: String) async throws {
+  package func apply(
+    _ change: Change, to path: String, progress: (@Sendable (Int64) -> Void)? = nil
+  ) async throws {
     guard profile.canWrite, !path.isEmpty, try pathParts(path).joined(separator: "/") == path else {
       throw Failure("Somente leitura.", 403)
     }
@@ -161,6 +163,8 @@ package final class Storage: @unchecked Sendable {
         guard previous == current, current?.directory != true else {
           throw Failure("Destino modificado.", 412)
         }
+        s.remote.track(progress)
+        defer { s.remote.track(nil) }
         try s.remote.put(path, source: file, previous: previous)
       case .mkdir:
         guard current == nil else { throw Failure("Já existe.", 405) }

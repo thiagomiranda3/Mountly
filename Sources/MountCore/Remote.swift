@@ -7,6 +7,21 @@ final class Remote {
   var p: Profile { account.profile }
   var handle: OpaquePointer?
   var requests = 0
+  var progress: (@Sendable (Int64) -> Void)?
+  private var lastReport = ContinuousClock.now
+  private var reported: Int64 = 0
+  private func report(_ bytes: Int64) {
+    if bytes > reported && lastReport.duration(to: .now) >= .milliseconds(200) {
+      reported = bytes
+      lastReport = .now
+      progress?(bytes)
+    }
+  }
+  func track(_ action: (@Sendable (Int64) -> Void)?) {
+    reported = 0
+    lastReport = .now
+    progress = action
+  }
   init(_ account: Account) { self.account = account }
   deinit { disconnect() }
   func disconnect() {
@@ -42,6 +57,16 @@ final class Remote {
     var size = 0
     var ptr: UnsafeMutablePointer<UInt8>?
     requests += 1
+    if upload != nil && method != "POST" && progress != nil {
+      channel_progress(
+        h,
+        { context, bytes in
+          if let context {
+            Unmanaged<Remote>.fromOpaque(context).takeUnretainedValue().report(bytes)
+          }
+        }, Unmanaged.passUnretained(self).toOpaque())
+    }
+    defer { channel_progress(h, nil, nil) }
     let rc = channel_run(
       h, method, upload?.path ?? "", start, Int64(count), partOffset, partSize,
       count > 0 ? max(count, 16384) : 32 * 1024 * 1024, &status, &ptr, &size)

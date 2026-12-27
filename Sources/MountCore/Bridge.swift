@@ -1,6 +1,18 @@
 import Foundation
 import Network
 
+package struct UploadEvent: Sendable {
+  package enum Stage: Sendable {
+    case receiving
+    case sending(Int64, Int64)
+    case confirmed
+    case failed(String)
+  }
+  package let id: UUID
+  package let path: String
+  package let stage: Stage
+}
+
 /// User-session compatibility transport for the native macOS WebDAV client.
 package final class Bridge: @unchecked Sendable {
   package let storage: Storage
@@ -21,12 +33,12 @@ package final class Bridge: @unchecked Sendable {
     return file
   }
   private let route = "/" + UUID().uuidString.lowercased()
-  private let events: @Sendable (String) -> Void
+  private let events: @Sendable (UploadEvent) -> Void
   private let locks = Locks()
   private let journalRoot: URL
   package init(
     _ storage: Storage, journalRoot: URL = Journal.root,
-    events: @escaping @Sendable (String) -> Void = { _ in }
+    events: @escaping @Sendable (UploadEvent) -> Void = { _ in }
   ) throws {
     self.storage = storage
     self.events = events
@@ -80,6 +92,8 @@ package final class Bridge: @unchecked Sendable {
   }
   private func serve(_ conn: NWConnection) async {
     let io = HTTP(conn)
+    let requestID = UUID()
+    var uploadPath = ""
     defer { conn.cancel() }
     do {
       let request = try await io.headers()
@@ -197,19 +211,26 @@ package final class Bridge: @unchecked Sendable {
           let journal = try Journal(
             id: storage.profile.id, path: path, size: h["content-length"].flatMap(Int64.init),
             version: prior?.etag ?? "", base: journalRoot)
-          events("Recebendo…")
+          uploadPath = path
+          events(UploadEvent(id: requestID, path: path, stage: .receiving))
           let file = try FileHandle(forWritingTo: journal.file)
           try await io.consume(h, to: file)
           try file.synchronize()
           try file.close()
           try journal.record("uploading")
-          events("Enviando…")
-          do { try await storage.apply(.put(journal.file, prior), to: path) } catch {
+          let size = Int64(try journal.file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0)
+          let report: @Sendable (Int64) -> Void = { [events] bytes in
+            events(UploadEvent(id: requestID, path: path, stage: .sending(bytes, size)))
+          }
+          report(0)
+          do {
+            try await storage.apply(.put(journal.file, prior), to: path, progress: report)
+          } catch {
             try? journal.record((error as? Failure)?.status == 412 ? "conflict" : "unconfirmed")
             throw error
           }
           try journal.confirmed()
-          events("")
+          events(UploadEvent(id: requestID, path: path, stage: .confirmed))
           try await io.respond(prior == nil ? 201 : 204)
         case "MKCOL":
           try await storage.apply(.mkdir, to: path)
@@ -229,7 +250,10 @@ package final class Bridge: @unchecked Sendable {
       }
     } catch {
       let status = (error as? Failure)?.status ?? 500
-      if io.method == "PUT" { events("Falha ao salvar. " + error.localizedDescription) }
+      if io.method == "PUT" {
+        events(
+          UploadEvent(id: requestID, path: uploadPath, stage: .failed(error.localizedDescription)))
+      }
       if !io.sent { try? await io.respond(status) }
     }
   }

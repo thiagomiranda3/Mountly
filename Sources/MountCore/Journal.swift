@@ -106,3 +106,21 @@ package struct PendingUpload: Sendable, Identifiable {
     try FileManager.default.copyItem(at: file, to: url)
   }
 }
+
+extension PendingUpload {
+  package var canRecover: Bool { ["conflict", "unconfirmed", "uploading"].contains(state) }
+  package func recover(using storage: Storage) async throws -> String {
+    guard canRecover,
+      id.deletingLastPathComponent().lastPathComponent == storage.profile.id.uuidString,
+      try file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]).isRegularFile
+        == true,
+      try file.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink == false
+    else { throw Failure("Pendência incompatível.") }
+    let ext = (path as NSString).pathExtension
+    let copy = parent(path).appendingRemote(
+      "Mountly-recovered-" + UUID().uuidString
+        + (ext.isEmpty || ext.utf8.count > 32 ? "" : "." + ext))
+    try await storage.apply(.put(file, nil), to: copy)
+    return copy
+  }
+}

@@ -9,6 +9,8 @@ void channel_config(channel *, const char *url, const char *user,
                     const char *region, int tls, int64_t rate);
 void channel_header(channel *, const char *);
 void channel_quote(channel *, const char *);
+typedef void (*progress_fn)(void *, int64_t);
+void channel_progress(channel *, progress_fn, void *);
 int channel_run(channel *, const char *method, const char *upload,
                 int64_t offset, int64_t count, int64_t upload_offset,
                 int64_t upload_count, size_t limit, long *status,

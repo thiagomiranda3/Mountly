@@ -10,6 +10,9 @@ struct channel {
   struct curl_slist *headers, *quote;
   unsigned char *data;
   size_t size, cap, limit;
+  progress_fn progress;
+  void *context;
+  int64_t upload_offset;
   int invalid;
 };
 static pthread_once_t once = PTHREAD_ONCE_INIT;
@@ -56,6 +59,17 @@ static size_t collect(char *p, size_t n, size_t k, void *ctx) {
     if (curl_easy_setopt(c->easy, CURLOPT_##option, value))                    \
       c->invalid = 1;                                                          \
   } while (0)
+static int report(void *ctx, curl_off_t total, curl_off_t received,
+                  curl_off_t length, curl_off_t sent) {
+  channel *c = ctx;
+  if (c->progress && sent > 0)
+    c->progress(c->context, c->upload_offset + sent);
+  return 0;
+}
+void channel_progress(channel *c, progress_fn fn, void *ctx) {
+  c->context = ctx;
+  c->progress = fn;
+}
 void channel_config(channel *c, const char *url, const char *user,
                     const char *password, const char *known, const char *key,
                     const char *region, int tls, int64_t rate) {
@@ -133,6 +147,12 @@ int channel_run(channel *c, const char *method, const char *upload,
     else {
       if (fseeko(f, upload_offset, SEEK_SET))
         c->invalid = 1;
+      if (c->progress) {
+        c->upload_offset = upload_offset;
+        SET(XFERINFODATA, c);
+        SET(XFERINFOFUNCTION, report);
+        SET(NOPROGRESS, 0L);
+      }
       SET(UPLOAD, 1L);
       SET(READDATA, f);
       SET(INFILESIZE_LARGE,

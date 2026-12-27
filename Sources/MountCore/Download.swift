@@ -1,0 +1,95 @@
+import Foundation
+
+/// One control per explicit download. Parking the continuation releases the
+/// volume queue, so a paused copy does not stall Finder or the idle timer.
+package final class DownloadControl: @unchecked Sendable {
+  private let lock = NSLock()
+  private var paused = false, cancelled = false
+  private var waiter: CheckedContinuation<Void, Never>?
+  package init() {}
+  package func pause() { lock.withLock { paused = true } }
+  package func resume() { wake(cancel: false) }
+  package func cancel() { wake(cancel: true) }
+  private func wake(cancel: Bool) {
+    let blocked = lock.withLock {
+      cancelled = cancelled || cancel
+      paused = false
+      defer { waiter = nil }
+      return waiter
+    }
+    blocked?.resume()
+  }
+  func checkpoint() async throws {
+    try Task.checkCancellation()
+    if lock.withLock({ paused && !cancelled }) {
+      await withTaskCancellationHandler {
+        await withCheckedContinuation { c in
+          let ready = lock.withLock {
+            if !paused || cancelled { return true }
+            waiter = c
+            return false
+          }
+          if ready { c.resume() }
+        }
+      } onCancel: {
+        self.cancel()
+      }
+    }
+    if lock.withLock({ cancelled }) { throw CancellationError() }
+    try Task.checkCancellation()
+  }
+}
+
+extension Storage {
+  @concurrent package func download(
+    _ path: String, to dest: URL, control: DownloadControl,
+    progress: @Sendable (Int64, Int64) async -> Void
+  ) async throws {
+    let fm = FileManager.default
+    let dir = dest.deletingLastPathComponent()
+    guard dest.isFileURL, !fm.fileExists(atPath: dest.path) else {
+      throw Failure("Escolha um nome novo para a cópia.")
+    }
+    try await control.checkpoint()
+    refresh()
+    let entry = try await stat(path)
+    guard !entry.directory else { throw Failure("Selecione um arquivo.") }
+    if let free = try dir.resourceValues(forKeys: [.volumeAvailableCapacityKey])
+      .volumeAvailableCapacity,
+      entry.size > Int64(free)
+    {
+      throw Failure("Espaço insuficiente no Mac.", 507)
+    }
+    let temp = dir.appendingPathComponent(".Mountly-\(UUID().uuidString).partial")
+    let fd = Darwin.open(temp.path, O_WRONLY | O_CREAT | O_EXCL, 0o600)
+    guard fd >= 0 else { throw Failure("Não foi possível criar a cópia local.") }
+    let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+    defer {
+      try? file.close()
+      try? fm.removeItem(at: temp)
+    }
+    var pos: Int64 = 0
+    var last = ContinuousClock.now
+    await progress(0, entry.size)
+    while pos < entry.size {
+      try await control.checkpoint()
+      let bytes = try await read(path, entry: entry, at: pos, count: 1 << 20)
+      guard !bytes.isEmpty else { throw Failure("Leitura incompleta.") }
+      try file.write(contentsOf: bytes)
+      pos += Int64(bytes.count)
+      if last.duration(to: .now) >= .milliseconds(200) || pos == entry.size {
+        await progress(pos, entry.size)
+        last = .now
+      }
+    }
+    try await control.checkpoint()
+    try file.synchronize()
+    try file.close()
+    refresh()
+    guard try await stat(path) == entry else {
+      throw Failure("Arquivo modificado durante a cópia.", 412)
+    }
+    try await control.checkpoint()
+    try fm.moveItem(at: temp, to: dest)
+  }
+}

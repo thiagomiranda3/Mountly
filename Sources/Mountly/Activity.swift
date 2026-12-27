@@ -1,0 +1,137 @@
+import MountCore
+import SwiftUI
+
+struct CopyJob: Identifiable {
+  let id: UUID, path: String, control: DownloadControl
+  var done: Int64 = 0, total: Int64 = 0
+  var paused = false, stopping = false
+}
+
+struct ActivityItem: Identifiable {
+  let id = UUID(), time = Date()
+  let text: String
+}
+
+extension Manager {
+  func remember(_ text: String) {
+    history.insert(ActivityItem(text: text), at: 0)
+    if history.count > 30 { history.removeLast() }
+  }
+  func choosePath(_ id: UUID) throws -> String? {
+    guard let base = mounts[id] else { throw Failure("Monte o volume primeiro.") }
+    let picker = NSOpenPanel()
+    picker.directoryURL = base
+    picker.message = "Escolha um arquivo neste volume."
+    guard picker.runModal() == .OK, let url = picker.url else { return nil }
+    let prefix = base.resolvingSymlinksInPath().standardizedFileURL.pathComponents
+    let all = url.resolvingSymlinksInPath().standardizedFileURL.pathComponents
+    guard all.starts(with: prefix), all.count > prefix.count else {
+      throw Failure("Escolha um arquivo do volume selecionado.")
+    }
+    return all.dropFirst(prefix.count).joined(separator: "/")
+  }
+  func copyOffline(_ id: UUID) {
+    do {
+      guard let storage = bridges[id]?.storage, copies[id] == nil, let path = try choosePath(id)
+      else { return }
+      let save = NSSavePanel()
+      save.directoryURL = URL.downloadsDirectory
+      save.nameFieldStringValue = String(path.split(separator: "/").last ?? "Arquivo")
+      save.message = "Salve uma cópia independente em uma pasta local. Escolha um nome novo."
+      guard save.runModal() == .OK, let dest = save.url else { return }
+      guard
+        try dest.deletingLastPathComponent().resourceValues(forKeys: [.volumeIsLocalKey])
+          .volumeIsLocal == true
+      else { throw Failure("Escolha um disco local para a cópia.") }
+      guard bridges[id]?.storage === storage, working[id] == nil, copies[id] == nil else { return }
+      startCopy(storage, path: path, dest: dest)
+    } catch { alert = error.localizedDescription }
+  }
+  func startCopy(_ storage: Storage, path: String, dest: URL) {
+    let id = storage.profile.id
+    let control = DownloadControl()
+    copies[id] = CopyJob(id: id, path: path, control: control)
+    Task {
+      defer { copies[id] = nil }
+      do {
+        try await storage.download(path, to: dest, control: control) { [weak self] done, total in
+          await self?.updateCopy(id, done, total)
+        }
+        remember("Cópia salva · " + dest.lastPathComponent)
+      } catch is CancellationError { remember("Cópia cancelada · " + dest.lastPathComponent) } catch
+      {
+        alert = error.localizedDescription
+        remember("Falha na cópia · " + dest.lastPathComponent)
+      }
+    }
+  }
+  private func updateCopy(_ id: UUID, _ done: Int64, _ total: Int64) {
+    copies[id]?.done = done
+    copies[id]?.total = total
+  }
+  func recover(_ record: PendingUpload, id: UUID) {
+    guard let storage = bridges[id]?.storage, storage.profile.canWrite,
+      transfers[id] == nil, working[id] == nil, record.canRecover
+    else { return }
+    let dialog = NSAlert()
+    dialog.messageText = "Enviar como uma nova cópia?"
+    dialog.informativeText =
+      "A versão original e a pendência serão preservadas. Confira o novo arquivo antes de remover a pendência."
+    dialog.addButton(withTitle: "Enviar cópia")
+    dialog.addButton(withTitle: "Cancelar")
+    guard dialog.runModal() == .alertFirstButtonReturn, transfers[id] == nil, working[id] == nil
+    else { return }
+    working[id] = "Recuperando…"
+    Task {
+      defer { working[id] = nil }
+      do {
+        let path = try await record.recover(using: storage)
+        remember("Recuperado · " + path)
+      } catch { alert = error.localizedDescription }
+    }
+  }
+  func discard(_ record: PendingUpload, id: UUID) {
+    let dialog = NSAlert()
+    dialog.messageText = "Mover esta pendência para o Lixo?"
+    dialog.informativeText = "Verifique se você já salvou o conteúdo de " + record.path + "."
+    dialog.addButton(withTitle: "Cancelar")
+    dialog.addButton(withTitle: "Mover para o Lixo")
+    guard dialog.runModal() == .alertSecondButtonReturn, transfers[id] == nil, working[id] == nil,
+      Journal.pending(id).contains(record.id)
+    else { return }
+    do {
+      try FileManager.default.trashItem(at: record.id, resultingItemURL: nil)
+      refreshPending()
+    } catch { alert = error.localizedDescription }
+  }
+}
+
+struct CopyProgress: View {
+  @ObservedObject var model: Manager
+  let job: CopyJob
+  var body: some View {
+    VStack(alignment: .leading, spacing: 5) {
+      HStack {
+        Text(job.path).lineLimit(1).truncationMode(.middle)
+        Spacer()
+        if job.stopping {
+          Text("Cancelando…")
+        } else {
+          icon(job.paused ? "play.fill" : "pause.fill", job.paused ? "Continuar" : "Pausar") {
+            if job.paused { job.control.resume() } else { job.control.pause() }
+            model.copies[job.id]?.paused.toggle()
+          }
+          icon("xmark.circle", "Cancelar cópia") {
+            model.copies[job.id]?.stopping = true
+            job.control.cancel()
+          }
+        }
+      }
+      ProgressView(value: Double(job.done), total: Double(max(1, job.total)))
+      Text(
+        ByteCountFormatter.string(fromByteCount: job.done, countStyle: .file) + " / "
+          + ByteCountFormatter.string(fromByteCount: job.total, countStyle: .file)
+      ).font(.caption).foregroundStyle(.secondary)
+    }
+  }
+}

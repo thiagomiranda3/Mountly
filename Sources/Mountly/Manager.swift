@@ -20,12 +20,15 @@ struct Summary: Identifiable, Codable, Equatable {
 @MainActor final class Manager: ObservableObject {
   @Published private(set) var profiles: [Summary] = []
   @Published private(set) var mounts: [UUID: URL] = [:]
-  @Published private(set) var working: [UUID: String] = [:]
+  @Published var working: [UUID: String] = [:]
   @Published private(set) var issues: [UUID: String] = [:]
   @Published private(set) var transfers: [UUID: String] = [:]
   @Published var alert: String?
   @Published var pending: [UUID: Int] = [:]
-  private var bridges: [UUID: Bridge] = [:]
+  @Published var copies: [UUID: CopyJob] = [:]
+  @Published var history: [ActivityItem] = []
+  private var uploads: [UUID: [UUID: String]] = [:]
+  private(set) var bridges: [UUID: Bridge] = [:]
   private var observer: AnyCancellable?
   private(set) var settings: NSWindow?
   static var signedExtension: Bool {
@@ -39,7 +42,7 @@ struct Summary: Identifiable, Codable, Equatable {
     #endif
     return .standard
   }()
-  var busy: Bool { !working.isEmpty || !transfers.isEmpty }
+  var busy: Bool { !working.isEmpty || !transfers.isEmpty || !copies.isEmpty }
   init() {
     Self.defaults.register(defaults: [
       "idle": 30, "cache": 512, "ttl": 15, "rate": 0, "fskit": true,
@@ -153,13 +156,26 @@ struct Summary: Identifiable, Codable, Equatable {
       }
     }
   }
-  func changed(_ id: UUID, _ event: String) {
-    transfers[id] = event.hasSuffix("…") ? event : nil
-    if event.hasPrefix("Falha") {
-      issues[id] = event
+  func changed(_ id: UUID, _ event: UploadEvent) {
+    let name = String(event.path.split(separator: "/").last ?? "")
+    switch event.stage {
+    case .receiving: uploads[id, default: [:]][event.id] = "Recebendo…"
+    case .sending(let done, let size):
+      uploads[id, default: [:]][event.id] =
+        size > 0 ? "Enviando \(Int(100*Double(done)/Double(size)))%" : "Enviando…"
+    case .confirmed:
+      uploads[id]?[event.id] = nil
+      remember("Enviado · " + name)
+      refreshPending()
+    case .failed(let error):
+      uploads[id]?[event.id] = nil
+      issues[id] = "Falha ao salvar. " + error
+      remember("Falha ao enviar · " + name)
       notify("Mountly", "Um envio falhou. Consulte as pendências.")
+      refreshPending()
     }
-    refreshPending()
+    let states = uploads[id] ?? [:]
+    transfers[id] = states.count > 1 ? "\(states.count) envios" : states.values.first
   }
   func notify(_ title: String, _ message: String) {
     guard Self.defaults.bool(forKey: "notifications") else { return }
@@ -185,8 +201,8 @@ struct Summary: Identifiable, Codable, Equatable {
   }
   func eject(_ id: UUID) async {
     guard let url = mounts[id], working[id] == nil else { return }
-    if transfers[id] != nil {
-      alert = "Aguarde o envio terminar antes de ejetar."
+    if transfers[id] != nil || copies[id] != nil {
+      alert = "Conclua a transferência antes de ejetar."
       return
     }
     if !Journal.pending(id).isEmpty {
@@ -210,6 +226,7 @@ struct Summary: Identifiable, Codable, Equatable {
         $0.value.standardizedFileURL.path == url.standardizedFileURL.path
       })?.key
     else { return }
+    copies[id]?.control.cancel()
     if let bridge = bridges.removeValue(forKey: id) {
       bridge.stop()
       rmdir(url.path)
