@@ -46,11 +46,22 @@ async def main():
             )
             env.setdefault("MOUNTLY_BENCH_COUNTS", "1")
             editing = os.environ.get("MOUNTLY_EDIT_SMOKE") == "1"
+            flag = base / "disconnect"
+            if editing:
+                (root / "Untouched.bin").write_bytes(bytes([42]) * (1 << 20))
+                env["MOUNTLY_STOP_TEST_SERVER"] = str(flag)
             proc = await asyncio.create_subprocess_exec(
                 "scripts/smoke.sh" if editing else "scripts/benchmark.sh",
                 *sys.argv[1:],
                 env=env,
             )
+            if editing:
+                while proc.returncode is None and not flag.exists():
+                    await asyncio.sleep(0.05)
+                if flag.exists():
+                    server.close()
+                    await server.wait_closed()
+                    flag.unlink()
             result = await proc.wait()
             if editing and not result:
                 assert (root / "Hello.txt").read_bytes() == b"updated locally"

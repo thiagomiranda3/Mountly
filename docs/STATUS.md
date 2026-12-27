@@ -1,4 +1,24 @@
-# Mountly 0.5.0
+# Mountly 0.6.0
+
+## Disco de edição offline
+
+Testes em 27 de dezembro de 2026 no macOS 27.2.1, Apple Silicon, Xcode 27.3. Os servidores rodaram no próprio Mac com dados de teste. A bateria de integração executou 23 dos 25 testes cadastrados. A recuperação do diário passou separadamente nas cinco fases. O teste opcional de escala SFTP ficou fora desta rodada.
+
+| Cenário | Resultado |
+|---|---|
+| SFTP, FTP, FTPS, WebDAV e S3 com MinIO | Na terceira montagem de cada disco, o cliente usou credenciais inválidas e registrou zero requisições e zero bytes de rede na leitura e na edição |
+| Cancelamento e retomada | A preparação descontou os originais já salvos por envios anteriores. Após cancelar, os dois arquivos do primeiro lote continuaram disponíveis e faltava apenas o de 4 MiB |
+| Versão do servidor substituída após a preparação | A leitura local de 4 MiB conferiu byte a byte com o original nos cinco protocolos |
+| Edição de sete bytes com tamanho e hora de modificação preservados | A revisão rápida ignorou a mudança. A comparação do conteúdo local identificou a edição. Uma nova mudança com a mesma data e tamanho depois da revisão bloqueou o envio antes de acessar o servidor |
+| Interface em português e inglês | Após o envio seletivo, o teste fechou o servidor SFTP, remontou o disco, leu 1 MiB e encontrou o rascunho local na revisão por conteúdo |
+
+A preparação é explícita e usa o índice fixo do disco de edição. Os lotes agrupam até 64 arquivos de uma pasta, até 2 MiB por lote, com arquivos maiores transferidos individualmente. A retomada após cancelamento considera os arquivos já incorporados ao disco. A verificação de disponibilidade confere presença, tipo e tamanho dos originais, sem reler todo o conteúdo. A comparação por SHA-256 é opcional, realizada sob demanda. O modo não acompanha mudanças externas automaticamente.
+
+### Repouso após a preparação
+
+Cinco discos SFTP preparados para uso offline, com um original pequeno e um rascunho local em cada. Em uma amostra com espera programada de 43 segundos, as leituras de `ps` ocorreram nos segundos 6 e 52 do processo. O tempo de CPU marcou 0,37 s nas duas leituras, com resolução de centésimos de segundo. A memória física indicada pelo `vmmap` passou de 26,2 para 26,0 MiB. Não houve novas leituras nem listagens no servidor nesse intervalo. Os valores medem apenas o processo instrumentado do Mountly. O uso durante a cópia ou a comparação depende dos arquivos e da rede.
+
+## Histórico da versão 0.5.0
 
 ## Disco local com edição
 

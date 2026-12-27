@@ -14,7 +14,14 @@ extension Bridge {
 }
 
 private func digest(_ data: Data) -> String {
-  SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+  let hex = Array("0123456789abcdef".utf8)
+  var bytes = [UInt8]()
+  bytes.reserveCapacity(64)
+  for byte in SHA256.hash(data: data) {
+    bytes.append(hex[Int(byte >> 4)])
+    bytes.append(hex[Int(byte & 15)])
+  }
+  return String(decoding: bytes, as: UTF8.self)
 }
 private func writeState<T: Encodable>(_ state: T, to url: URL) throws {
   let encoder = PropertyListEncoder()
@@ -68,6 +75,7 @@ package actor EditSession {
     fileprivate let previous: Entry?
     fileprivate let inode: ino_t
     fileprivate let session: UUID
+    fileprivate var reviewedContent: Data?
   }
   private let identity = UUID()
   private let storage: Storage, journals: URL, directory: URL
@@ -77,9 +85,11 @@ package actor EditSession {
   private var originalEntries = [String: Entry]()
   private var revisions = [String: Revision]()
   private var publishing = false
+  private var preparing = false
   private var container: String?
   nonisolated var shadow: URL { directory.appendingPathComponent("writes.shadow") }
   private var ledger: URL { directory.appendingPathComponent("versions.plist") }
+  private var staging: URL { directory.appendingPathComponent("OfflineStaging") }
   private var archive: URL { directory.appendingPathComponent("Originals") }
   private var changed: Failure {
     Failure(L("O arquivo mudou. Revise as alterações novamente."), 412)
@@ -110,6 +120,9 @@ package actor EditSession {
     let fm = FileManager.default
     try fm.createDirectory(
       at: archive, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    // The session lock excludes another writer. This folder can only contain
+    // unfinished downloads, never the shadow, journals or committed originals.
+    if fm.fileExists(atPath: staging.path) { try fm.removeItem(at: staging) }
     let url = directory.appendingPathComponent("base.plist")
     let image: LocalImage
     let decoder = PropertyListDecoder()
@@ -213,8 +226,13 @@ package actor EditSession {
       ".com.apple.timemachine.donotpresent",
     ].contains(name) || name.hasPrefix("._") || name.hasPrefix(".~lock.")
   }
-  package func review(only path: String? = nil) throws -> [Change] {
+  package func review(only path: String? = nil, compareContent: Bool = false) throws -> [Change] {
     guard !publishing else { throw invalid }
+    if compareContent {
+      guard try offlinePlan().ready else {
+        throw Failure(L("Prepare o disco para uso offline primeiro."))
+      }
+    }
     if let path {
       guard !path.split(separator: "/").contains(where: { excluded(String($0)) }) else {
         throw invalid
@@ -242,7 +260,25 @@ package actor EditSession {
         let s = try info(url)
         if (s.st_mode & S_IFMT) == S_IFDIR {
           pending.append((path, url))
-        } else if let change = try candidate(path, s, force: false) {
+        } else if var change = try candidate(path, s, force: compareContent) {
+          try Task.checkCancellation()
+          if compareContent {
+            var before: Data?
+            if let old = change.previous, old.size == s.st_size {
+              if let revision = revisions[path] {
+                before = revision.content
+              } else if old.size == 0 {
+                before = Data(SHA256.hash(data: Data()))
+              } else {
+                before = try fileDigest(Self.savedFile(archive, path))
+              }
+            }
+            let current = try fileDigest(url)
+            change.reviewedContent = current
+            let after = try info(url)
+            guard Stamp(after) == change.stamp, after.st_ino == change.inode else { throw changed }
+            if before == current { continue }
+          }
           result.append(change)
         }
       }
@@ -300,6 +336,12 @@ extension EditSession {
           storage.refresh()
           guard try await storage.stat(path) == old else { throw changed }
           try FileManager.default.moveItem(at: temporary, to: saved)
+        } else if revisions[path] == nil && !old.versioned {
+          // A pinned file gives us a stronger baseline than a rounded FTP
+          // timestamp. Also check the bytes before the first replacement.
+          guard try await Data(storage.verifyUpload(path, entry: old)) == fileDigest(saved) else {
+            throw changed
+          }
         }
       }
     } else {
@@ -318,7 +360,7 @@ extension EditSession {
   /// Explicit, individually confirmed publications. A rename creates a new
   /// remote path. No local deletion generates a remote delete.
   package func publish(_ change: Change) async throws {
-    guard !publishing, change.session == identity,
+    guard !publishing, !preparing, change.session == identity,
       change.previous == (revisions[change.path]?.remote ?? originalEntries[change.path])
     else { throw changed }
     publishing = true
@@ -331,6 +373,7 @@ extension EditSession {
     let expected = try stage(change, url: url, journal: journal)
     try journal.record("uploading")
     do {
+      if let reviewed = change.reviewedContent, reviewed != Data(expected) { throw changed }
       try await prepare(change)
       let check = try info(url)
       guard check.st_ino == change.inode, Stamp(check) == change.stamp else { throw changed }
@@ -354,5 +397,139 @@ extension EditSession {
       throw error
     }
     try journal.confirmed()
+  }
+}
+
+private func fileDigest(_ url: URL) throws -> Data {
+  let fd = Darwin.open(url.path, O_RDONLY | O_NOFOLLOW)
+  guard fd >= 0 else { throw Failure(L("Leitura incompleta.")) }
+  let input = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+  defer { try? input.close() }
+  var hash = SHA256()
+  while let chunk = try input.read(upToCount: 1 << 20), !chunk.isEmpty {
+    try Task.checkCancellation()
+    hash.update(data: chunk)
+  }
+  return Data(hash.finalize())
+}
+
+extension EditSession {
+  package struct OfflinePlan: Sendable {
+    package let count: Int
+    package let bytes: Int64
+    package let available: Int64?
+    package var ready: Bool { count == 0 }
+    package var fits: Bool { available.map { bytes <= $0 } ?? true }
+  }
+
+  // Every non-empty extent needs its original bytes, even when the Finder
+  // path has been moved or removed. Empty files already live in metadata.
+  private func missingOriginals() throws -> [String] {
+    var paths = [String]()
+    for (path, entry) in originalEntries where !entry.directory && entry.size > 0 {
+      try Task.checkCancellation()
+      var s = stat()
+      if lstat(Self.savedFile(archive, path).path, &s) != 0 {
+        guard errno == ENOENT, revisions[path] == nil else { throw invalid }
+        paths.append(path)
+      } else if (s.st_mode & S_IFMT) != S_IFREG || s.st_size != entry.size {
+        throw Failure(L("Cópia local incompleta.") + " " + path)
+      }
+    }
+    return paths
+  }
+
+  private func plan(for paths: [String]) throws -> OfflinePlan {
+    let capacity = try archive.resourceValues(forKeys: [.volumeAvailableCapacityKey])
+      .volumeAvailableCapacity
+    return OfflinePlan(
+      count: paths.count,
+      bytes: paths.reduce(0) {
+        $0 + (originalEntries[$1]?.size ?? 0)
+      }, available: capacity.map(Int64.init))
+  }
+
+  package func offlinePlan() throws -> OfflinePlan {
+    _ = try rootURL()
+    return try plan(for: missingOriginals())
+  }
+
+  package func prepareOffline(
+    control: DownloadControl,
+    progress: @Sendable (Int64, Int64) async -> Void
+  ) async throws {
+    guard !preparing, !publishing else { throw invalid }
+    preparing = true
+    defer { preparing = false }
+    try await control.checkpoint()
+    _ = try rootURL()
+    let paths = try missingOriginals().sorted()
+    let estimate = try plan(for: paths)
+    guard estimate.fits else { throw Failure(L("Espaço insuficiente no Mac."), 507) }
+    guard !estimate.ready else { return }
+    let fm = FileManager.default
+    try fm.createDirectory(
+      at: staging, withIntermediateDirectories: false,
+      attributes: [.posixPermissions: 0o700])
+    defer { try? fm.removeItem(at: staging) }
+    var done: Int64 = 0
+    var last = ContinuousClock.now
+    await progress(0, estimate.bytes)
+    var start = 0
+    while start < paths.count {
+      try await control.checkpoint()
+      _ = try rootURL()
+      // Bound the retry cost, amortize directory listings on small files,
+      // and keep the volume queue available to Finder between transfers.
+      let folder = parent(paths[start])
+      var end = start
+      var size: Int64 = 0
+      while end < paths.count && end - start < 64 && parent(paths[end]) == folder {
+        let n = originalEntries[paths[end]]!.size
+        if end > start && size + n > 2 << 20 { break }
+        size += n
+        end += 1
+      }
+      let batch = paths[start..<end]
+      storage.refresh()
+      for path in batch {
+        try await control.checkpoint()
+        let entry = originalEntries[path]!
+        let offset = done
+        do {
+          try await storage.download(
+            path, to: Self.savedFile(staging, path), control: control,
+            batchEntry: entry
+          ) { value, total in
+            if total > 1 << 20 && value > 0 && offset + value < estimate.bytes {
+              await progress(offset + value, estimate.bytes)
+            }
+          }
+        } catch is CancellationError { throw CancellationError() } catch {
+          throw Failure(path + " · " + error.localizedDescription)
+        }
+        done += entry.size
+      }
+      try await control.checkpoint()
+      _ = try rootURL()
+      storage.refresh()
+      for path in batch {
+        guard try await storage.stat(path) == originalEntries[path] else {
+          throw Failure(L("Arquivo modificado durante a cópia.") + " " + path, 412)
+        }
+      }
+      try await control.checkpoint()
+      _ = try rootURL()
+      for path in batch {
+        try fm.moveItem(at: Self.savedFile(staging, path), to: Self.savedFile(archive, path))
+      }
+      start = end
+      if start == batch.count || last.duration(to: .now) >= .milliseconds(200)
+        || start == paths.count
+      {
+        await progress(done, estimate.bytes)
+        last = .now
+      }
+    }
   }
 }

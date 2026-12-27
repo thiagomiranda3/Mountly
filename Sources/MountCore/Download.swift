@@ -54,14 +54,25 @@ extension Storage {
     _ path: String, to dest: URL, control: DownloadControl,
     progress: @Sendable (Int64, Int64) async -> Void
   ) async throws {
+    try await download(path, to: dest, control: control, batchEntry: nil, progress: progress)
+  }
+  // A batch writes to private staging. Its caller checks a fresh listing
+  // before and after the whole group, before exposing any staged file.
+  @concurrent func download(
+    _ path: String, to dest: URL, control: DownloadControl, batchEntry: Entry?,
+    progress: @Sendable (Int64, Int64) async -> Void
+  ) async throws {
     let fm = FileManager.default
     let dir = dest.deletingLastPathComponent()
     guard dest.isFileURL, !fm.fileExists(atPath: dest.path) else {
       throw Failure(L("Escolha um nome novo para a cópia."))
     }
     try await control.checkpoint()
-    refresh()
+    if batchEntry == nil { refresh() }
     let entry = try await stat(path)
+    if let batchEntry, entry != batchEntry {
+      throw Failure(L("Arquivo modificado durante a cópia."), 412)
+    }
     guard !entry.directory else { throw Failure(L("Selecione um arquivo.")) }
     if let free = try dir.resourceValues(forKeys: [.volumeAvailableCapacityKey])
       .volumeAvailableCapacity,
@@ -105,8 +116,8 @@ extension Storage {
     try await control.checkpoint()
     try file.synchronize()
     try file.close()
-    refresh()
-    guard try await stat(path) == entry else {
+    if batchEntry == nil { refresh() }
+    guard pos == entry.size, try await stat(path) == entry else {
       throw Failure(L("Arquivo modificado durante a cópia."), 412)
     }
     try await control.checkpoint()

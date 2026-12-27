@@ -101,6 +101,26 @@ extension Manager {
       }
     }
   }
+  func prepareOffline(_ session: EditSession, id: UUID) {
+    guard bridges[id]?.edits === session, working[id] == nil, copies[id] == nil else { return }
+    let control = DownloadControl()
+    let name = bridges[id]?.storage.profile.name ?? ""
+    copies[id] = CopyJob(id: id, path: L("Uso offline") + " · " + name, control: control)
+    Task {
+      defer { copies[id] = nil }
+      do {
+        try await session.prepareOffline(control: control) { [weak self] done, total in
+          await self?.updateCopy(id, done, total)
+        }
+        remember(L("Disponível offline") + " · " + name)
+      } catch is CancellationError {
+        remember(L("Cópia cancelada · ") + name)
+      } catch {
+        alert = error.localizedDescription
+        remember(L("Falha na cópia · ") + name)
+      }
+    }
+  }
   private func updateCopy(_ id: UUID, _ done: Int64, _ total: Int64) {
     copies[id]?.done = done
     copies[id]?.total = total

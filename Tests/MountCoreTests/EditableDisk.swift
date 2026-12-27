@@ -13,8 +13,10 @@ func verifyEditing(_ account: Account) async throws {
   let disks = root.appendingPathComponent("disks")
   let logs = root.appendingPathComponent("pending")
   let temp = root.appendingPathComponent("other")
-  for pass in 0...1 {
-    let client = try Storage(settings)
+  for pass in 0...2 {
+    var credentials = settings
+    if pass == 2 { credentials.secret = "invalid-offline-test" }
+    let client = try Storage(credentials)
     let bridge = try await Bridge.editing(client, base: disks, journals: logs)
     let session = try #require(bridge.edits)
     let point = try await Mount.attach(bridge)
@@ -29,6 +31,8 @@ func verifyEditing(_ account: Account) async throws {
       let marker = Data("Mountly".utf8)
       let offset = (2 << 20) - 3
       let original = point.appendingPathComponent("original.txt")
+      let untouched = point.appendingPathComponent("untouched.bin")
+      let offline = point.appendingPathComponent("offline.txt")
       let nested = point.appendingPathComponent("Nested/ação.txt")
       let conflict = point.appendingPathComponent("changed.txt")
       let retained = point.appendingPathComponent("later.txt")
@@ -71,6 +75,18 @@ func verifyEditing(_ account: Account) async throws {
         try await remote.apply(.put(temp, version), to: "partial.bin")
         let synced = try await session.review()
         #expect(synced.isEmpty)
+        let estimate = try await session.offlinePlan()
+        #expect(estimate.count == 3 && estimate.bytes == (4 << 20) + 14)
+        await #expect(throws: Failure.self) { try await session.review(compareContent: true) }
+        let stop = DownloadControl()
+        await #expect(throws: CancellationError.self) {
+          try await session.prepareOffline(control: stop) { value, _ in
+            if value == 14 { stop.cancel() }
+          }
+        }
+        #expect(try await session.offlinePlan().count == 1)
+        try await session.prepareOffline(control: DownloadControl()) { _, _ in }
+        #expect(try await session.offlinePlan().ready)
         try local.write(to: conflict, options: .atomic)
         let changed = try #require(try await session.review().first { $0.path == "changed.txt" })
         try external.write(to: temp)
@@ -101,7 +117,7 @@ func verifyEditing(_ account: Account) async throws {
           #expect(intact)
           try fm.removeItem(at: cut)
         }
-      } else {
+      } else if pass == 1 {
         let localLarge = try Data(contentsOf: largeURL)
         let preserved =
           localLarge.count == 4 << 20
@@ -128,6 +144,39 @@ func verifyEditing(_ account: Account) async throws {
         try fm.removeItem(at: retained)
         remote.refresh()
         #expect(try await remote.stat("later.txt").size == 7)
+        let oldUntouched = try await remote.stat("untouched.bin")
+        try external.write(to: temp)
+        try await remote.apply(.put(temp, oldUntouched), to: "untouched.bin")
+      } else {
+        #expect(try await session.offlinePlan().ready)
+        try await session.prepareOffline(control: DownloadControl()) { _, _ in
+          Issue.record("Already prepared disk started another download")
+        }
+        let contents = try Data(contentsOf: untouched)
+        let exact =
+          contents.count == 4 << 20
+          && contents.withUnsafeBytes { raw in
+            let b = raw.bindMemory(to: UInt8.self)
+            return b.indices.allSatisfy { b[$0] == UInt8(truncatingIfNeeded: $0) }
+          }
+        #expect(exact)
+        #expect(try Data(contentsOf: offline) == Data("abcdefg".utf8))
+        let stamp = try #require(
+          try fm.attributesOfItem(atPath: offline.path)[.modificationDate] as? Date)
+        try Data("offline".utf8).write(to: offline)
+        try fm.setAttributes([.modificationDate: stamp], ofItemAtPath: offline.path)
+        let fast = try await session.review()
+        #expect(!fast.contains { $0.path == "offline.txt" })
+        let exactChanges = try await session.review(compareContent: true)
+        #expect(Set(exactChanges.map(\.path)) == ["offline.txt", "changed.txt"])
+        #expect(try Data(contentsOf: offline) == Data("offline".utf8))
+        let reviewed = try #require(exactChanges.first { $0.path == "offline.txt" })
+        try Data("changed".utf8).write(to: offline)
+        try fm.setAttributes([.modificationDate: stamp], ofItemAtPath: offline.path)
+        await #expect(throws: Failure.self) { try await session.publish(reviewed) }
+        #expect(try Data(contentsOf: nested) == Data("Hello".utf8))
+        let stats = await client.statistics()
+        #expect(stats.requests == 0 && !stats.connected && stats.bytes == 0)
       }
       #expect(try Data(contentsOf: original) == Data("abXYefgh".utf8))
       remote.refresh()
@@ -139,6 +188,7 @@ func verifyEditing(_ account: Account) async throws {
         let data = try await remote.read(path, entry: e, at: 0, count: Int(e.size))
         #expect(data == Data(text.utf8))
       }
+      if pass == 2 { #expect(await client.statistics().requests == 0) }
       print("Editing test", settings.profile.kind, pass)
     } catch { Issue.record(error) }
     try await Mount.ejectImage(point)

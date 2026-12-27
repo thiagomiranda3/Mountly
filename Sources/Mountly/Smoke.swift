@@ -36,25 +36,58 @@
           try model.save(Account(p, secret: "fixture-only"))
           model.mount(Summary(p))
           for _ in 0..<200 where model.busy { try await Task.sleep(for: .milliseconds(100)) }
-          guard let point = model.mounts[p.id], let session = model.bridges[p.id]?.edits else {
-            throw Failure("Editable mount failed: \(model.issues)")
+          do {
+            guard let point = model.mounts[p.id], let session = model.bridges[p.id]?.edits else {
+              throw Failure("Editable mount failed: \(model.issues)")
+            }
+            let initialPlan = try await session.offlinePlan()
+            guard initialPlan.count == 2 else { throw Failure("Missing items in offline plan") }
+            try capture(
+              OfflinePane(model: model, id: p.id, session: session, plan: initialPlan, compare: {})
+                .padding(16).frame(width: 368), "offline")
+            model.prepareOffline(session, id: p.id)
+            for _ in 0..<200 where model.busy { try await Task.sleep(for: .milliseconds(100)) }
+            guard try await session.offlinePlan().ready else { throw Failure("Preparation failed") }
+            try Data("updated locally".utf8).write(
+              to: point.appendingPathComponent("Hello.txt"), options: .atomic)
+            try Data("Draft".utf8).write(to: point.appendingPathComponent("Draft.txt"))
+            let changes = try await session.review()
+            guard changes.count == 2 else { throw Failure("Unexpected changes") }
+            try capture(
+              ReviewEdits(model: model, id: p.id, session: session, changes: changes).padding(16)
+                .frame(width: 368), "review")
+            let sent = await model.publish(session, id: p.id, changes: changes.filter { !$0.isNew })
+            guard sent == ["Hello.txt"], try await session.review().map(\.path) == ["Draft.txt"]
+            else { throw Failure("Selection failed") }
+            await model.eject(p.id)
+            guard model.mounts[p.id] == nil else { throw Failure("Ejection failed") }
           }
-          try Data("updated locally".utf8).write(
-            to: point.appendingPathComponent("Hello.txt"), options: .atomic)
-          try Data("Draft".utf8).write(to: point.appendingPathComponent("Draft.txt"))
-          let changes = try await session.review()
-          guard changes.count == 2 else { throw Failure("Unexpected changes") }
-          try capture(
-            ReviewEdits(model: model, id: p.id, session: session, changes: changes).padding(16)
-              .frame(width: 368), "review")
-          let sent = await model.publish(session, id: p.id, changes: changes.filter { !$0.isNew })
-          guard sent == ["Hello.txt"], try await session.review().map(\.path) == ["Draft.txt"]
-          else { throw Failure("Selection failed") }
+          guard let signal = env["MOUNTLY_STOP_TEST_SERVER"] else {
+            throw Failure("Missing test harness")
+          }
+          let flag = URL(fileURLWithPath: signal)
+          try Data().write(to: flag)
+          for _ in 0..<100 where FileManager.default.fileExists(atPath: signal) {
+            try await Task.sleep(for: .milliseconds(50))
+          }
+          guard !FileManager.default.fileExists(atPath: signal) else {
+            throw Failure("Server still active")
+          }
+          model.mount(Summary(p))
+          for _ in 0..<200 where model.busy { try await Task.sleep(for: .milliseconds(100)) }
+          guard let reopened = model.mounts[p.id], let disk = model.bridges[p.id],
+            try Data(contentsOf: reopened.appendingPathComponent("Untouched.bin"))
+              == Data(repeating: 42, count: 1 << 20),
+            try await disk.edits?.review(compareContent: true).map(\.path) == ["Draft.txt"],
+            await disk.storage.statistics().requests == 0
+          else { throw Failure("Disconnected disk unavailable") }
           await model.eject(p.id)
-          guard model.mounts[p.id] == nil else { throw Failure("Ejection failed") }
+          guard model.mounts[p.id] == nil else { throw Failure("Offline ejection failed") }
           try FileManager.default.removeItem(at: EditSession.directory(p.id))
           try model.remove(p.id)
-          print("PASS • editable disk, selected upload, pending draft, ejection")
+          print(
+            "PASS • offline remount after server shutdown, content review, selected upload, pending draft, ejection"
+          )
           exit(0)
         }
       #endif
@@ -103,6 +136,12 @@
             for id in ids {
               guard model.bridges[id]?.edits != nil, let point = model.mounts[id] else {
                 throw Failure("Expected editable disk")
+              }
+              if env["MOUNTLY_BENCH_OFFLINE"] == "1", let session = model.bridges[id]?.edits {
+                try await session.prepareOffline(control: DownloadControl()) { _, _ in }
+                guard try await session.offlinePlan().ready else {
+                  throw Failure("Not available offline")
+                }
               }
               let draft = point.appendingPathComponent("Draft.txt")
               if !FileManager.default.fileExists(atPath: draft.path) {

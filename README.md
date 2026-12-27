@@ -4,7 +4,7 @@
 
 Volumes remotos no Finder, controlados por um único ícone na barra de menus. Feito para macOS 27 em Swift 6, SwiftUI e AppKit. Código aberto sob [licença MIT](LICENSE).
 
-**Prévia de desenvolvimento · 0.5.0** — a gravação é experimental. Mantenha dados importantes em somente leitura. Consulte as [medições e os testes](docs/STATUS.md).
+**Prévia de desenvolvimento · 0.6.0** — a gravação é experimental. Mantenha dados importantes em somente leitura. Consulte as [medições e os testes](docs/STATUS.md).
 
 <p><img src="docs/images/panel.png" alt="Painel com dois volumes de demonstração montados" width="368"> &nbsp; <img src="docs/images/empty.png" alt="Primeiro acesso" width="368"></p>
 
@@ -46,6 +46,15 @@ O disco reabre o índice inicial e os blocos modificados no Mac. Ele não incorp
 A pasta `~/Library/Application Support/Mountly/Disks/<id>` guarda o índice, as versões confirmadas, os originais necessários para ler os blocos antigos e o arquivo `writes.shadow`. O espaço de escrita virtual de aproximadamente 32 GiB depende do espaço físico disponível no Mac. Antes de substituir um arquivo, o Mountly pode precisar de espaço para o original e para uma cópia completa da edição. Os dados locais não têm criptografia adicional do app. Não modifique arquivos internos do disco.
 
 A opção **Mover disco de edição para o Lixo…** fica no clique secundário da conexão desmontada. Use-a somente depois de guardar todas as edições. A montagem seguinte cria outro disco com o índice atual do servidor. As pendências do diário e os arquivos do servidor permanecem separados.
+
+## Trabalhar sem internet
+
+1. Com **Disco local com edição** montado, abra **Revisar e enviar…** e selecione **Uso offline**. Confira o tamanho do download e o espaço livre. A preparação inclui os originais de **todo o disco**, inclusive os de itens movidos ou excluídos localmente. Para preparar só uma pasta, crie uma conexão com essa pasta como raiz.
+2. Clique em **Baixar para uso offline**. É possível pausar, continuar ou cancelar. Após um cancelamento ou uma interrupção, use o mesmo botão para baixar o que falta. Os lotes concluídos ficam no Mac. Um arquivo grande interrompido pode recomeçar do início.
+3. Aguarde **Disponível offline** antes de desconectar. O disco pode ser ejetado e remontado sem internet. O primeiro índice continua sendo a referência. Se um original necessário mudou no servidor antes da preparação, a cópia pode falhar. Preserve suas edições antes de recriar o disco.
+4. Para localizar edições com tamanho e data preservados, clique em **Comparar conteúdo**. Essa revisão opcional lê os arquivos locais e pode demorar em discos grandes. Revise a seleção e reconecte-se para enviar. **Todos** seleciona a lista inteira, inclusive as substituições.
+
+O download é opcional. Os originais não expiram com o cache de leitura, pois as edições podem depender deles. A limpeza do cache não libera esse espaço. A quantidade indicada é a soma dos tamanhos dos arquivos que faltam. O uso real depende da alocação em disco, das edições e dos arquivos temporários.
 
 ## Usar como disco local de leitura
 

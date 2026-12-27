@@ -195,6 +195,8 @@ async def main():
                     ("original.txt", b"abcdefgh"),
                     ("changed.txt", b"initial"),
                     ("partial.bin", block),
+                    ("untouched.bin", block),
+                    ("offline.txt", b"abcdefg"),
                 ]:
                     (workspace / name).write_bytes(body)
                     if kind == "S3":

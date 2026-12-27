@@ -53,19 +53,26 @@ struct ReviewEdits: View {
   let id: UUID
   let session: EditSession
   @State var changes = [EditSession.Change]()
+  @State var offline = false
+  @State private var comparison: Task<Void, Never>?
   @State private var selection = Set<String>()
   @State private var status: String?
   @State private var scanning = false
   @State private var confirm = false
   private var busy: Bool { scanning || model.working[id] != nil || model.copies[id] != nil }
-  private func refresh(_ selected: String? = nil) async {
+  private func refresh(_ selected: String? = nil, exact: Bool = false) async {
     guard !busy, model.bridges[id]?.edits === session else { return }
     scanning = true
     defer { scanning = false }
     do {
-      changes = try await session.review(only: selected)
+      changes = try await session.review(only: selected, compareContent: exact)
       selection.removeAll()
-      status = changes.isEmpty ? L("Nenhuma alteração detectada.") : nil
+      status =
+        changes.isEmpty ? L("Nenhuma alteração detectada.") : exact ? L("Conteúdo comparado.") : nil
+    } catch is CancellationError {
+      changes = []
+      selection.removeAll()
+      status = L("Comparação cancelada.")
     } catch {
       changes = []
       selection.removeAll()
@@ -74,7 +81,27 @@ struct ReviewEdits: View {
   }
   var body: some View {
     VStack(alignment: .leading, spacing: 10) {
-      Label(L("Disco local · edição"), systemImage: "externaldrive.fill").foregroundStyle(.teal)
+      Picker("", selection: $offline) {
+        Text(L("Alterações")).tag(false)
+        Text(L("Uso offline")).tag(true)
+      }.pickerStyle(.segmented).labelsHidden()
+      if offline {
+        OfflinePane(model: model, id: id, session: session) {
+          offline = false
+          comparison = Task {
+            await refresh(exact: true)
+            comparison = nil
+          }
+        }.disabled(scanning)
+      } else {
+        review
+      }
+    }
+    .task { if !offline && changes.isEmpty { await refresh() } }
+    .onDisappear { comparison?.cancel() }
+  }
+  private var review: some View {
+    VStack(alignment: .leading, spacing: 10) {
       Text(
         L(
           "As edições ficam neste Mac após ejetar. Selecione o que deseja enviar. Renomear cria uma nova cópia no servidor."
@@ -119,6 +146,9 @@ struct ReviewEdits: View {
           }
         }.frame(maxHeight: 176).fixedSize(horizontal: false, vertical: true).disabled(busy)
         HStack {
+          Button(selection.count == changes.count ? L("Desmarcar") : L("Todos")) {
+            selection = selection.count == changes.count ? [] : Set(changes.map(\.path))
+          }.controlSize(.small).disabled(busy)
           Text(String(selection.count) + " / " + String(changes.count)).font(.caption)
           Spacer()
           Button(L("Enviar selecionados…")) { confirm = true }.buttonStyle(.borderedProminent)
@@ -128,7 +158,14 @@ struct ReviewEdits: View {
       if let working = model.working[id] {
         Text(working)
       } else if scanning {
-        ProgressView().controlSize(.small)
+        HStack {
+          ProgressView().controlSize(.small)
+          if let comparison {
+            Text(L("Comparando conteúdo…"))
+            Spacer()
+            Button(L("Cancelar")) { comparison.cancel() }
+          }
+        }
       } else if let status {
         Text(status).font(.callout)
       }
@@ -142,7 +179,6 @@ struct ReviewEdits: View {
         Button(L("Dados do disco")) { model.showDisk(id) }
       }
     }
-    .task { if changes.isEmpty { await refresh() } }
     .confirmationDialog(L("Enviar os arquivos selecionados?"), isPresented: $confirm) {
       Button(L("Enviar")) {
         let publishing = changes.filter { selection.contains($0.path) }
@@ -162,6 +198,86 @@ struct ReviewEdits: View {
         L(
           "Feche os arquivos antes de enviar. Os itens marcados como Substituir serão atualizados no servidor. Exclusões ficam apenas no Mac."
         ))
+    }
+  }
+}
+
+struct OfflinePane: View {
+  @ObservedObject var model: Manager
+  let id: UUID
+  let session: EditSession
+  @State var plan: EditSession.OfflinePlan?
+  @State private var error: String?
+  let compare: () -> Void
+  private func size(_ bytes: Int64) -> String {
+    ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+  }
+  private var busy: Bool { model.working[id] != nil || model.copies[id] != nil }
+  var body: some View {
+    VStack(alignment: .leading, spacing: 12) {
+      if let error {
+        Text(error).foregroundStyle(.orange)
+      } else if model.copies[id] != nil {
+        Label(L("Preparando disco…"), systemImage: "arrow.down.circle")
+        Text(L("Ao cancelar, os lotes concluídos ficam no Mac.")).font(.callout)
+      } else if let plan {
+        if plan.ready {
+          Label(L("Disponível offline"), systemImage: "checkmark.circle.fill").foregroundStyle(
+            .teal)
+          Text(
+            L(
+              "Você pode ejetar e remontar este disco sem internet. Conecte-se para enviar as alterações."
+            ))
+          Divider()
+          Text(
+            L(
+              "A comparação lê os arquivos locais e detecta edições mesmo quando o tamanho e a data não mudam."
+            ))
+          Button(L("Comparar conteúdo")) { compare() }.disabled(busy)
+        } else {
+          Label(L("Preparar disco para uso offline"), systemImage: "internaldrive")
+            .font(.headline)
+          Text(
+            L(
+              "Guarde neste Mac os originais de todo o disco para trabalhar sem internet. A cópia ocupa espaço até você remover o disco de edição."
+            ))
+          Divider()
+          HStack {
+            Text(L("Arquivos para baixar"))
+            Spacer()
+            Text(plan.count.formatted()).monospacedDigit()
+          }
+          HStack {
+            Text(L("Dados para baixar"))
+            Spacer()
+            Text(size(plan.bytes)).fontWeight(.medium)
+          }
+          if let available = plan.available {
+            HStack {
+              Text(L("Espaço livre no Mac"))
+              Spacer()
+              Text(size(available))
+            }.foregroundStyle(.secondary)
+          }
+          if !plan.fits { Text(L("Espaço insuficiente no Mac.")).foregroundStyle(.orange) }
+          Button(L("Baixar para uso offline")) { model.prepareOffline(session, id: id) }
+            .buttonStyle(.borderedProminent).disabled(busy || !plan.fits)
+        }
+      } else {
+        ProgressView().controlSize(.small)
+      }
+    }
+    .fixedSize(horizontal: false, vertical: true)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .task(id: busy) {
+      guard !busy else {
+        plan = nil
+        return
+      }
+      error = nil
+      do { plan = try await session.offlinePlan() } catch is CancellationError { return } catch {
+        self.error = error.localizedDescription
+      }
     }
   }
 }
