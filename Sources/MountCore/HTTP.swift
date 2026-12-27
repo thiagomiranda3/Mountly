@@ -3,80 +3,96 @@ import Network
 
 /// A single request, then Connection: close. Never accumulate a file body in memory.
 final class HTTP {
-    let conn:NWConnection
-    var buffer=Data(),sent=false,method=""
-    let bad=Failure("Requisição inválida.",400)
-    init(_ conn:NWConnection){self.conn=conn}
-    func send(_ data:Data)async throws {
-        try await withCheckedThrowingContinuation{(c:CheckedContinuation<Void,Error>) in
-            conn.send(content:data,completion:.contentProcessed{e in
-                if let e {c.resume(throwing:e)}else {c.resume()}
-            })
-        }
+  let conn: NWConnection
+  var buffer = Data(), sent = false, method = ""
+  let bad = Failure("Requisição inválida.", 400)
+  init(_ conn: NWConnection) { self.conn = conn }
+  func send(_ data: Data) async throws {
+    try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
+      conn.send(
+        content: data,
+        completion: .contentProcessed { e in
+          if let e { c.resume(throwing: e) } else { c.resume() }
+        })
     }
-    func receive()async throws{
-        let data:Data=try await withCheckedThrowingContinuation{c in
-            conn.receive(minimumIncompleteLength:1,maximumLength:128<<10){data,_,_,error in
-                if let data,!data.isEmpty {c.resume(returning:data)}
-                else {c.resume(throwing:error ?? NWError.posix(.ECONNRESET))}
-            }
-        }
-        buffer.append(data)
-    }
-    func line()async throws->String{
-        while true {
-            if let r=buffer.range(of:Data([13,10])){
-                let value=String(decoding:buffer[..<r.lowerBound],as:UTF8.self)
-                buffer.removeSubrange(..<r.upperBound)
-                return value
-            }
-            guard buffer.count<16384 else {throw bad}
-            try await receive()
-        }
-    }
-    func headers()async throws->(method:String,target:String,fields:[String:String]){
-        let words=try await line().split(separator:" ")
-        guard words.count==3 else {throw bad}
-        method=String(words[0])
-        var fields=[String:String]()
-        for _ in 0..<128 {
-            let text=try await line()
-            if text.isEmpty {return (method,String(words[1]),fields)}
-            guard let i=text.firstIndex(of:":") else {throw bad}
-            let key=text[..<i].lowercased()
-            guard !["host","content-length","transfer-encoding"].contains(key) || fields[key]==nil else {throw bad}
-            fields[key]=text[text.index(after:i)...].trimmingCharacters(in:.whitespaces)
-        }
-        throw bad
-    }
-    func consume(_ fields:[String:String],to file:FileHandle?)async throws{
-        func drain(_ count:Int)async throws {
-            var remaining=count
-            while remaining>0 {
-                if buffer.isEmpty {try await receive()}
-                let n=min(buffer.count,remaining)
-                try file?.write(contentsOf:buffer.prefix(n))
-                buffer.removeFirst(n);remaining-=n
-            }
-        }
-        if let encoding=fields["transfer-encoding"] {
-            guard encoding.lowercased()=="chunked",fields["content-length"]==nil else {throw bad}
-            while true {
-                guard let n=Int(try await line(),radix:16),n>=0 else {throw bad}
-                try await drain(n)
-                guard try await line().isEmpty else {throw bad}
-                if n==0 {break}
-            }
+  }
+  func receive() async throws {
+    let data: Data = try await withCheckedThrowingContinuation { c in
+      conn.receive(minimumIncompleteLength: 1, maximumLength: 128 << 10) { data, _, _, error in
+        if let data, !data.isEmpty {
+          c.resume(returning: data)
         } else {
-            guard let count=Int(fields["content-length"] ?? "0"),count>=0 else {throw bad}
-            try await drain(count)
+          c.resume(throwing: error ?? NWError.posix(.ECONNRESET))
         }
+      }
     }
-    func respond(_ code:Int,_ headers:[String:String]=[:],_ data:Data=Data(),length:Int?=nil)async throws{
-        let reason=[200:"OK",201:"Created",204:"No Content",206:"Partial Content",207:"Multi-Status",404:"Not Found"][code] ?? "Error"
-        var head="HTTP/1.1 \(code) \(reason)\r\nConnection: close\r\nContent-Length: \(length ?? data.count)\r\n"
-        for (key,value) in headers where value.rangeOfCharacter(from:.controlCharacters)==nil {head+="\(key): \(value)\r\n"}
-        sent=true
-        try await send(Data((head+"\r\n").utf8)+data)
+    buffer.append(data)
+  }
+  func line() async throws -> String {
+    while true {
+      if let r = buffer.range(of: Data([13, 10])) {
+        let value = String(decoding: buffer[..<r.lowerBound], as: UTF8.self)
+        buffer.removeSubrange(..<r.upperBound)
+        return value
+      }
+      guard buffer.count < 16384 else { throw bad }
+      try await receive()
     }
+  }
+  func headers() async throws -> (method: String, target: String, fields: [String: String]) {
+    let words = try await line().split(separator: " ")
+    guard words.count == 3 else { throw bad }
+    method = String(words[0])
+    var fields = [String: String]()
+    for _ in 0..<128 {
+      let text = try await line()
+      if text.isEmpty { return (method, String(words[1]), fields) }
+      guard let i = text.firstIndex(of: ":") else { throw bad }
+      let key = text[..<i].lowercased()
+      guard !["host", "content-length", "transfer-encoding"].contains(key) || fields[key] == nil
+      else { throw bad }
+      fields[key] = text[text.index(after: i)...].trimmingCharacters(in: .whitespaces)
+    }
+    throw bad
+  }
+  func consume(_ fields: [String: String], to file: FileHandle?) async throws {
+    func drain(_ count: Int) async throws {
+      var remaining = count
+      while remaining > 0 {
+        if buffer.isEmpty { try await receive() }
+        let n = min(buffer.count, remaining)
+        try file?.write(contentsOf: buffer.prefix(n))
+        buffer.removeFirst(n)
+        remaining -= n
+      }
+    }
+    if let encoding = fields["transfer-encoding"] {
+      guard encoding.lowercased() == "chunked", fields["content-length"] == nil else { throw bad }
+      while true {
+        guard let n = Int(try await line(), radix: 16), n >= 0 else { throw bad }
+        try await drain(n)
+        guard try await line().isEmpty else { throw bad }
+        if n == 0 { break }
+      }
+    } else {
+      guard let count = Int(fields["content-length"] ?? "0"), count >= 0 else { throw bad }
+      try await drain(count)
+    }
+  }
+  func respond(
+    _ code: Int, _ headers: [String: String] = [:], _ data: Data = Data(), length: Int? = nil
+  ) async throws {
+    let reason =
+      [
+        200: "OK", 201: "Created", 204: "No Content", 206: "Partial Content", 207: "Multi-Status",
+        404: "Not Found",
+      ][code] ?? "Error"
+    var head =
+      "HTTP/1.1 \(code) \(reason)\r\nConnection: close\r\nContent-Length: \(length ?? data.count)\r\n"
+    for (key, value) in headers where value.rangeOfCharacter(from: .controlCharacters) == nil {
+      head += "\(key): \(value)\r\n"
+    }
+    sent = true
+    try await send(Data((head + "\r\n").utf8) + data)
+  }
 }

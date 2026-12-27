@@ -1,176 +1,293 @@
 import CMount
-import Foundation
 import CoreGraphics
+import Foundation
 
 final class Remote {
-    let account:Account
-    var p:Profile { account.profile }
-    var handle:OpaquePointer?
-    var requests=0
-    init(_ account:Account){self.account=account}
-    deinit {disconnect()}
-    func disconnect(){channel_free(handle);handle=nil}
+  let account: Account
+  var p: Profile { account.profile }
+  var handle: OpaquePointer?
+  var requests = 0
+  init(_ account: Account) { self.account = account }
+  deinit { disconnect() }
+  func disconnect() {
+    channel_free(handle)
+    handle = nil
+  }
 
-    @discardableResult
-    func call(_ url:String, method:String="GET", headers:[String]=[], quote:[String]=[], start:Int64=0, count:Int=0, upload:URL?=nil)throws->Data {
-        if handle == nil {handle=channel_create()}
-        guard let h=handle else {throw Failure("Falha ao iniciar o transporte.")}
-        let sftp=p.kind == .sftp
-        let region=p.kind == .s3 ? p.region:""
-        channel_config(h,url,p.user,account.secret,sftp ? p.knownFile:"",sftp ? p.key:"",region,p.kind == .ftps ? 1:0,Int64(p.bandwidth)*1024)
-        var all=headers
-        if p.kind == .s3 {
-            if !account.token.isEmpty {all.append("x-amz-security-token: "+account.token)}
-            if upload != nil {all.append("x-amz-content-sha256: UNSIGNED-PAYLOAD")}
-        }
-        for header in all {
-            guard header.rangeOfCharacter(from:.controlCharacters)==nil else {throw Failure("Cabeçalho inválido.")}
-            channel_header(h,header)
-        }
-        for command in quote {channel_quote(h,command)}
-        var status=0, size=0, ptr:UnsafeMutablePointer<UInt8>?
-        requests+=1
-        let rc=channel_run(h,method,upload?.path ?? "",start,Int64(count),count>0 ? max(count,16384):32*1024*1024,&status,&ptr,&size)
-        defer {free(ptr)}
-        if rc != 0 {
-            if rc == 60 && sftp {throw Failure("Verifique a identidade SSH em known_hosts.",403)}
-            throw Failure(String(cString:channel_error(rc)),rc == 78 ? 404:502)
-        }
-        if p.kind.web {
-            if status==412 {throw Failure("O destino foi alterado. A cópia local foi preservada.",412)}
-            guard (200..<300).contains(status) else {throw Failure("O servidor respondeu HTTP \(status).",status)}
-            if count>0 && status != 206 && !(status==200 && start==0 && size==count) {throw Failure("Servidor sem leitura parcial.",502)}
-        }
-        if let ptr {return Data(bytes:ptr,count:size)}
-        return Data()
+  @discardableResult
+  func call(
+    _ url: String, method: String = "GET", headers: [String] = [], quote: [String] = [],
+    start: Int64 = 0, count: Int = 0, upload: URL? = nil, partOffset: Int64 = 0, partSize: Int64 = 0
+  ) throws -> Data {
+    if handle == nil { handle = channel_create() }
+    guard let h = handle else { throw Failure("Falha ao iniciar o transporte.") }
+    let sftp = p.kind == .sftp
+    let region = p.kind == .s3 ? p.region : ""
+    channel_config(
+      h, url, p.user, account.secret, sftp ? p.knownFile : "", sftp ? p.key : "", region,
+      p.kind == .ftps ? 1 : 0, Int64(p.bandwidth) * 1024)
+    var all = headers
+    if p.kind == .s3 {
+      if !account.token.isEmpty { all.append("x-amz-security-token: " + account.token) }
+      if upload != nil { all.append("x-amz-content-sha256: UNSIGNED-PAYLOAD") }
     }
+    for header in all {
+      guard header.rangeOfCharacter(from: .controlCharacters) == nil else {
+        throw Failure("Cabeçalho inválido.")
+      }
+      channel_header(h, header)
+    }
+    for command in quote { channel_quote(h, command) }
+    var status = 0
+    var size = 0
+    var ptr: UnsafeMutablePointer<UInt8>?
+    requests += 1
+    let rc = channel_run(
+      h, method, upload?.path ?? "", start, Int64(count), partOffset, partSize,
+      count > 0 ? max(count, 16384) : 32 * 1024 * 1024, &status, &ptr, &size)
+    defer { free(ptr) }
+    if rc != 0 {
+      if rc == 60 && sftp { throw Failure("Verifique a identidade SSH em known_hosts.", 403) }
+      throw Failure(String(cString: channel_error(rc)), rc == 78 ? 404 : 502)
+    }
+    if p.kind.web {
+      if status == 412 {
+        throw Failure("O destino foi alterado. A cópia local foi preservada.", 412)
+      }
+      guard (200..<300).contains(status) else {
+        throw Failure("O servidor respondeu HTTP \(status).", status)
+      }
+      if count > 0 && status != 206 && !(status == 200 && start == 0 && size == count) {
+        throw Failure("Servidor sem leitura parcial.", 502)
+      }
+    }
+    if let ptr { return Data(bytes: ptr, count: size) }
+    return Data()
+  }
 
-    func list(_ path:String)throws->[Entry] {
-        switch p.kind {
-        case .demo: return try Demo.list(path)
-        case .s3:
-            let raw=try p.path(path)
-            let prefix=raw.isEmpty ? "" : raw+"/"
-            var base=p
-            base.root=""
-            let endpoint=try base.url("",directory:true)
-            var entries=[Entry](), next=""
-            repeat {
-                var params=["delimiter=%2F","list-type=2","prefix="+escape(prefix)]
-                if !next.isEmpty {params.insert("continuation-token="+escape(next),at:0)}
-                let data=try call(endpoint+"?"+params.joined(separator:"&"))
-                let page=try Listing.s3(data,prefix:prefix)
-                guard next.isEmpty || next != page.1 else {throw Failure("Página repetida.")}
-                entries+=page.0;next=page.1
-                if entries.count>150_000 {throw Failure("Pasta muito grande. Monte um prefixo menor.")}
-            } while !next.isEmpty
-            return try Listing.checked(entries)
-        case .dav:
-            let target=try p.url(path,directory:true)
-            return try Listing.dav(call(target,method:"PROPFIND",headers:["Depth: 1"]),base:target)
-        default: return try Listing.unix(call(p.url(path,directory:true)))
+  func list(_ path: String) throws -> [Entry] {
+    switch p.kind {
+    case .demo: return try Demo.list(path)
+    case .s3:
+      let raw = try p.path(path)
+      let prefix = raw.isEmpty ? "" : raw + "/"
+      var base = p
+      base.root = ""
+      let endpoint = try base.url("", directory: true)
+      var entries = [Entry]()
+      var next = ""
+      repeat {
+        var params = ["delimiter=%2F", "list-type=2", "prefix=" + escape(prefix)]
+        if !next.isEmpty { params.insert("continuation-token=" + escape(next), at: 0) }
+        let data = try call(endpoint + "?" + params.joined(separator: "&"))
+        let page = try Listing.s3(data, prefix: prefix)
+        guard next.isEmpty || next != page.1 else { throw Failure("Página repetida.") }
+        entries += page.0
+        next = page.1
+        if entries.count > 150_000 { throw Failure("Pasta muito grande. Monte um prefixo menor.") }
+      } while !next.isEmpty
+      return try Listing.checked(entries)
+    case .dav:
+      let target = try p.url(path, directory: true)
+      return try Listing.dav(call(target, method: "PROPFIND", headers: ["Depth: 1"]), base: target)
+    default: return try Listing.unix(call(p.url(path, directory: true)))
+    }
+  }
+  func read(_ path: String, entry: Entry, at: Int64, count: Int) throws -> Data {
+    if p.kind == .demo { return try Demo.read(path, at: at, count: count) }
+    let headers = entry.etag.isEmpty ? [] : ["If-Match: " + entry.etag]
+    let data = try call(p.url(path), headers: headers, start: at, count: count)
+    guard data.count == count else { throw Failure("Leitura incompleta. Atualize a pasta.", 502) }
+    return data
+  }
+  func sshArgument(_ path: String) throws -> String {
+    let full = try p.path(path)
+    guard !full.contains("'"), !full.contains("\\"), !full.contains("\"") else {
+      throw Failure("Nome incompatível com gravação SFTP.")
+    }
+    return "'/" + full + "'"
+  }
+  func sshCommand(_ command: String) throws {
+    try call(p.url("", directory: true), method: "HEAD", quote: [command])
+  }
+  func put(_ path: String, source: URL, previous: Entry?) throws {
+    let dest = try p.url(path)
+    if p.kind == .sftp {
+      guard previous == nil || previous?.size == 0 else {
+        throw Failure("A substituição por SFTP exige salvar com outro nome.", 409)
+      }
+      let temp = parent(path).appendingRemote(".mountly-" + UUID().uuidString)
+      let move = try "rename " + sshArgument(temp) + " " + sshArgument(path)
+      try call(p.url(temp), upload: source)
+      let backup = temp + "-old"
+      if previous != nil {
+        try sshCommand("rename " + sshArgument(path) + " " + sshArgument(backup))
+      }
+      do { try sshCommand(move) } catch {
+        if previous != nil {
+          try? sshCommand("rename " + sshArgument(backup) + " " + sshArgument(path))
         }
+        try? sshCommand("rm " + sshArgument(temp))
+        throw error
+      }
+      if previous != nil, let listing = try? list(parent(path)),
+        listing.contains(where: {
+          $0.name == backup.split(separator: "/").last.map(String.init) && $0.size == 0
+        })
+      {
+        try? sshCommand("rm " + sshArgument(backup))
+      }
+    } else {
+      if let previous, previous.etag.isEmpty || previous.etag.hasPrefix("W/") {
+        throw Failure("O servidor não oferece controle de versão seguro.", 409)
+      }
+      let match = previous.map { "If-Match: " + $0.etag } ?? "If-None-Match: *"
+      let length =
+        try FileManager.default.attributesOfItem(atPath: source.path)[.size] as? Int64 ?? 0
+      if p.kind == .s3 && length >= 16 << 20 {
+        try multipart(dest, source: source, length: length, condition: match)
+      } else {
+        try call(dest, headers: [match], upload: source)
+      }
     }
-    func read(_ path:String,entry:Entry,at:Int64,count:Int)throws->Data {
-        if p.kind == .demo {return try Demo.read(path,at:at,count:count)}
-        let headers=entry.etag.isEmpty ? []:["If-Match: "+entry.etag]
-        let data=try call(p.url(path),headers:headers,start:at,count:count)
-        guard data.count==count else { throw Failure("Leitura incompleta. Atualize a pasta.",502) }
-        return data
+  }
+  func mkdir(_ path: String) throws {
+    switch p.kind {
+    case .dav: try call(p.url(path, directory: true), method: "MKCOL")
+    case .sftp: try sshCommand("mkdir " + sshArgument(path))
+    case .s3:
+      let empty = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+      try Data().write(to: empty)
+      defer { try? FileManager.default.removeItem(at: empty) }
+      try call(p.url(path, directory: true), headers: ["If-None-Match: *"], upload: empty)
+    default: throw Failure("Somente leitura.", 403)
     }
-    func sshArgument(_ path:String)throws->String {
-        let full=try p.path(path)
-        guard !full.contains("'"), !full.contains("\\"), !full.contains("\"") else {throw Failure("Nome incompatível com gravação SFTP.")}
-        return "'/"+full+"'"
+  }
+  func delete(_ path: String, entry: Entry) throws {
+    if p.kind == .sftp {
+      try sshCommand((entry.directory ? "rmdir " : "rm ") + sshArgument(path))
+      return
     }
-    func sshCommand(_ command:String)throws {
-        try call(p.url("",directory:true),method:"HEAD",quote:[command])
+    if !entry.directory && entry.etag.isEmpty { throw Failure("Versão ausente.", 409) }
+    let headers = entry.etag.isEmpty ? [] : ["If-Match: " + entry.etag]
+    try call(p.url(path, directory: entry.directory), method: "DELETE", headers: headers)
+  }
+  func move(_ source: String, _ dest: String, entry: Entry) throws {
+    switch p.kind {
+    case .sftp: try sshCommand("rename " + sshArgument(source) + " " + sshArgument(dest))
+    case .dav:
+      try call(
+        p.url(source), method: "MOVE", headers: ["Destination: " + p.url(dest), "Overwrite: F"])
+    case .s3:
+      guard !entry.directory, !entry.etag.isEmpty else {
+        throw Failure("Mover pastas S3 está desativado.", 403)
+      }
+      let src = try ("/" + p.bucket + "/" + p.path(source)).split(separator: "/").map {
+        escape(String($0))
+      }.joined(separator: "/")
+      let response = try call(
+        p.url(dest), method: "PUT",
+        headers: [
+          "Content-Length: 0", "x-amz-copy-source: /" + src,
+          "x-amz-copy-source-if-match: " + entry.etag, "If-None-Match: *",
+        ])
+      guard try Listing.document(response).rootElement()?.localName == "CopyObjectResult" else {
+        throw Failure("Cópia não confirmada.")
+      }
+      try delete(source, entry: entry)
+    default: throw Failure("Somente leitura.", 403)
     }
-    func put(_ path:String,source:URL,previous:Entry?)throws {
-        let dest=try p.url(path)
-        if p.kind == .sftp {
-            guard previous==nil || previous?.size==0 else {throw Failure("A substituição por SFTP exige salvar com outro nome.",409)}
-            let temp=parent(path).appendingRemote(".mountly-"+UUID().uuidString)
-            let move=try "rename "+sshArgument(temp)+" "+sshArgument(path)
-            try call(p.url(temp),upload:source)
-            let backup=temp+"-old"
-            if previous != nil {try sshCommand("rename "+sshArgument(path)+" "+sshArgument(backup))}
-            do {try sshCommand(move)} catch {
-                if previous != nil {try? sshCommand("rename "+sshArgument(backup)+" "+sshArgument(path))}
-                try? sshCommand("rm "+sshArgument(temp))
-                throw error
-            }
-            if previous != nil,let listing=try? list(parent(path)),listing.contains(where:{$0.name==backup.split(separator:"/").last.map(String.init) && $0.size==0}) {
-                try? sshCommand("rm "+sshArgument(backup))
-            }
-        } else {
-            if let previous, previous.etag.isEmpty || previous.etag.hasPrefix("W/"){throw Failure("O servidor não oferece controle de versão seguro.",409)}
-            let match=previous.map{"If-Match: "+$0.etag} ?? "If-None-Match: *"
-            try call(dest,headers:[match],upload:source)
-        }
-    }
-    func mkdir(_ path:String)throws {
-        switch p.kind {
-        case .dav: try call(p.url(path,directory:true),method:"MKCOL")
-        case .sftp: try sshCommand("mkdir "+sshArgument(path))
-        case .s3:
-            let empty=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-            try Data().write(to:empty);defer{try? FileManager.default.removeItem(at:empty)}
-            try call(p.url(path,directory:true),headers:["If-None-Match: *"],upload:empty)
-        default:throw Failure("Somente leitura.",403)
-        }
-    }
-    func delete(_ path:String,entry:Entry)throws {
-        if p.kind == .sftp {try sshCommand((entry.directory ? "rmdir ":"rm ")+sshArgument(path));return}
-        if !entry.directory && entry.etag.isEmpty { throw Failure("Versão ausente.",409)}
-        let headers=entry.etag.isEmpty ? [] : ["If-Match: "+entry.etag]
-        try call(p.url(path,directory:entry.directory),method:"DELETE",headers:headers)
-    }
-    func move(_ source:String,_ dest:String,entry:Entry)throws {
-        switch p.kind {
-        case .sftp:try sshCommand("rename "+sshArgument(source)+" "+sshArgument(dest))
-        case .dav:try call(p.url(source),method:"MOVE",headers:["Destination: "+p.url(dest),"Overwrite: F"])
-        case .s3:
-            guard !entry.directory,!entry.etag.isEmpty else {throw Failure("Mover pastas S3 está desativado.",403)}
-            let src=try ("/"+p.bucket+"/"+p.path(source)).split(separator:"/").map{escape(String($0))}.joined(separator:"/")
-            let response=try call(p.url(dest),method:"PUT",headers:["Content-Length: 0","x-amz-copy-source: /"+src,"x-amz-copy-source-if-match: "+entry.etag,"If-None-Match: *"])
-            guard try Listing.document(response).rootElement()?.localName=="CopyObjectResult" else {throw Failure("Cópia não confirmada.")}
-            try delete(source,entry:entry)
-        default:throw Failure("Somente leitura.",403)
-        }
-    }
+  }
 }
 
-func parent(_ path:String)->String {path.split(separator:"/").dropLast().joined(separator:"/")}
-package extension String {
-    func appendingRemote(_ part:String)->String {isEmpty ? part:self+"/"+part}
+func parent(_ path: String) -> String {
+  path.split(separator: "/").dropLast().joined(separator: "/")
+}
+extension String {
+  package func appendingRemote(_ part: String) -> String { isEmpty ? part : self + "/" + part }
 }
 enum Demo {
-    static let hello=Data("Bem-vindo ao Mountly!\nEste volume de demonstração funciona sem internet.\n".utf8)
-    static let pdf:Data={
-        let data=NSMutableData()
-        var box=CGRect(x:0,y:0,width:480,height:320)
-        guard let consumer=CGDataConsumer(data:data),let context=CGContext(consumer:consumer,mediaBox:&box,nil) else {return Data()}
-        context.beginPDFPage(nil)
-        context.setFillColor(red:0.08,green:0.25,blue:0.52,alpha:1)
-        context.fill(box)
-        context.setFillColor(gray:1,alpha:1)
-        context.move(to:CGPoint(x:60,y:65));context.addLine(to:CGPoint(x:190,y:260))
-        context.addLine(to:CGPoint(x:265,y:155));context.addLine(to:CGPoint(x:325,y:220))
-        context.addLine(to:CGPoint(x:420,y:65));context.fillPath()
-        context.endPDFPage();context.closePDF()
-        return data as Data
-    }()
-    static func list(_ path:String)throws->[Entry] {
-        switch path {
-        case "":return [Entry(name:"Leia-me.txt",size:Int64(hello.count)),Entry(name:"Exemplos",directory:true)]
-        case "Exemplos":return [Entry(name:"Montanha.pdf",size:Int64(pdf.count)),Entry(name:"100 GiB.bin",size:100<<30)]
-        default:throw Failure("Pasta inexistente.",404)
-        }
+  static let hello = Data(
+    "Bem-vindo ao Mountly!\nEste volume de demonstração funciona sem internet.\n".utf8)
+  static let pdf: Data = {
+    let data = NSMutableData()
+    var box = CGRect(x: 0, y: 0, width: 480, height: 320)
+    guard let consumer = CGDataConsumer(data: data),
+      let context = CGContext(consumer: consumer, mediaBox: &box, nil)
+    else { return Data() }
+    context.beginPDFPage(nil)
+    context.setFillColor(red: 0.08, green: 0.25, blue: 0.52, alpha: 1)
+    context.fill(box)
+    context.setFillColor(gray: 1, alpha: 1)
+    context.move(to: CGPoint(x: 60, y: 65))
+    context.addLine(to: CGPoint(x: 190, y: 260))
+    context.addLine(to: CGPoint(x: 265, y: 155))
+    context.addLine(to: CGPoint(x: 325, y: 220))
+    context.addLine(to: CGPoint(x: 420, y: 65))
+    context.fillPath()
+    context.endPDFPage()
+    context.closePDF()
+    return data as Data
+  }()
+  static func list(_ path: String) throws -> [Entry] {
+    switch path {
+    case "":
+      return [
+        Entry(name: "Leia-me.txt", size: Int64(hello.count)),
+        Entry(name: "Exemplos", directory: true),
+      ]
+    case "Exemplos":
+      return [
+        Entry(name: "Montanha.pdf", size: Int64(pdf.count)),
+        Entry(name: "100 GiB.bin", size: 100 << 30),
+      ]
+    default: throw Failure("Pasta inexistente.", 404)
     }
-    static func read(_ path:String,at:Int64,count:Int)throws->Data {
-        if path=="Exemplos/100 GiB.bin" {return Data(repeating:0,count:count)}
-        let data=path=="Leia-me.txt" ? hello:pdf
-        return data.subdata(in:Int(at)..<Int(at)+count)
+  }
+  static func read(_ path: String, at: Int64, count: Int) throws -> Data {
+    if path == "Exemplos/100 GiB.bin" { return Data(repeating: 0, count: count) }
+    let data = path == "Leia-me.txt" ? hello : pdf
+    return data.subdata(in: Int(at)..<Int(at) + count)
+  }
+}
+
+extension Remote {
+  /// Part uploads stream from the original staged file. The final condition applies to publication.
+  func multipart(_ dest: String, source: URL, length: Int64, condition: String) throws {
+    let initData = try call(dest + "?uploads=", method: "POST", headers: ["Content-Length: 0"])
+    guard let top = try Listing.document(initData).rootElement(),
+      !Listing.value(top, "UploadId").isEmpty
+    else { throw Failure("O servidor não iniciou o upload multipart.") }
+    let query = "uploadId=" + escape(Listing.value(top, "UploadId"))
+    var published = false
+    defer { if !published { _ = try? call(dest + "?" + query, method: "DELETE") } }
+    let chunk = max(8 << 20, (length + 9999) / 10000)
+    var xml = "<CompleteMultipartUpload>"
+    var offset: Int64 = 0
+    var number = 1
+    while offset < length {
+      let size = min(chunk, length - offset)
+      try call(
+        dest + "?partNumber=" + String(number) + "&" + query, upload: source, partOffset: offset,
+        partSize: size)
+      guard let handle else { throw Failure("Sessão indisponível.") }
+      let tag = String(cString: channel_etag(handle))
+      guard !tag.isEmpty, !tag.contains("<"), !tag.contains("&") else {
+        throw Failure("ETag inválida.")
+      }
+      xml += "<Part><PartNumber>\(number)</PartNumber><ETag>\(tag)</ETag></Part>"
+      offset += size
+      number += 1
     }
+    xml += "</CompleteMultipartUpload>"
+    let manifest = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try Data(xml.utf8).write(to: manifest, options: .withoutOverwriting)
+    defer { try? FileManager.default.removeItem(at: manifest) }
+    let result = try call(
+      dest + "?" + query, method: "POST", headers: [condition, "Content-Type: application/xml"],
+      upload: manifest)
+    guard try Listing.document(result).rootElement()?.localName == "CompleteMultipartUploadResult"
+    else { throw Failure("Publicação não confirmada.", 502) }
+    published = true
+  }
 }

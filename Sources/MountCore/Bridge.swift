@@ -2,183 +2,272 @@ import Foundation
 import Network
 
 /// User-session compatibility transport for the native macOS WebDAV client.
-package final class Bridge:@unchecked Sendable {
-    package let storage:Storage
-    private let listener:NWListener
-    private let password=UUID().uuidString+UUID().uuidString
-    func credentialFile()throws->FileHandle {
-        let path=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).path
-        let fd=Darwin.open(path,O_RDWR|O_CREAT|O_EXCL,0o600)
-        guard fd>=0 else{throw Failure("Falha ao preparar a sessão local.")}
-        let file=FileHandle(fileDescriptor:fd,closeOnDealloc:true)
-        guard unlink(path)==0 else {throw Failure("Falha ao proteger a sessão local.")}
-        for value in ["mountly",password,"","",""] {
-            try file.write(contentsOf:withUnsafeBytes(of:UInt32(value.utf8.count).bigEndian){Data($0)})
-            try file.write(contentsOf:Data(value.utf8))
+package final class Bridge: @unchecked Sendable {
+  package let storage: Storage
+  private let listener: NWListener
+  private let password = UUID().uuidString + UUID().uuidString
+  func credentialFile() throws -> FileHandle {
+    let path = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).path
+    let fd = Darwin.open(path, O_RDWR | O_CREAT | O_EXCL, 0o600)
+    guard fd >= 0 else { throw Failure("Falha ao preparar a sessão local.") }
+    let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+    guard unlink(path) == 0 else { throw Failure("Falha ao proteger a sessão local.") }
+    for value in ["mountly", password, "", "", ""] {
+      try file.write(
+        contentsOf: withUnsafeBytes(of: UInt32(value.utf8.count).bigEndian) { Data($0) })
+      try file.write(contentsOf: Data(value.utf8))
+    }
+    try file.seek(toOffset: 0)
+    return file
+  }
+  private let route = "/" + UUID().uuidString.lowercased()
+  private let events: @Sendable (String) -> Void
+  private let locks = Locks()
+  private let journalRoot: URL
+  package init(
+    _ storage: Storage, journalRoot: URL = Journal.root,
+    events: @escaping @Sendable (String) -> Void = { _ in }
+  ) throws {
+    self.storage = storage
+    self.events = events
+    self.journalRoot = journalRoot
+    let params = NWParameters.tcp
+    params.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+    listener = try NWListener(using: params)
+  }
+  package func start() async throws -> URL {
+    listener.newConnectionHandler = { [weak self] conn in
+      guard let self else {
+        conn.cancel()
+        return
+      }
+      conn.start(queue: .global(qos: .userInitiated))
+      Task { await self.serve(conn) }
+    }
+    return try await withCheckedThrowingContinuation { continuation in
+      listener.stateUpdateHandler = { [weak self] state in
+        guard let self else { return }
+        switch state {
+        case .ready:
+          listener.stateUpdateHandler = nil
+          continuation.resume(
+            returning: URL(string: "http://127.0.0.1:\(listener.port! .rawValue)\(route)/")!)
+        case .failed(let error):
+          listener.stateUpdateHandler = nil
+          continuation.resume(throwing: error)
+        default: break
         }
-        try file.seek(toOffset:0)
-        return file
+      }
+      listener.start(queue: DispatchQueue(label: "Mountly.local"))
     }
-    private let route="/"+UUID().uuidString.lowercased()
-    private let events: @Sendable(String)->Void
-    private let locks=Locks()
-    package init(_ storage:Storage,events:@escaping @Sendable(String)->Void={_ in})throws {
-        self.storage=storage;self.events=events
-        let params=NWParameters.tcp
-        params.requiredLocalEndpoint = .hostPort(host:"127.0.0.1",port:.any)
-        listener=try NWListener(using:params)
+  }
+  deinit { stop() }
+  package func stop() { listener.cancel() }
+  private func parse(_ target: String) throws -> String {
+    guard let components = URLComponents(string: target), components.query == nil else {
+      throw Failure("URL inválida.", 400)
     }
-    package func start()async throws->URL {
-        listener.newConnectionHandler={ [weak self] conn in
-            guard let self else {conn.cancel();return}
-            conn.start(queue:.global(qos:.userInitiated))
-            Task{await self.serve(conn)}
+    let raw = components.percentEncodedPath
+    guard raw == route || raw.hasPrefix(route + "/") else {
+      throw Failure("Destino inválido.", 404)
+    }
+    return try raw.dropFirst(route.count).split(separator: "/").map {
+      guard let name = String($0).removingPercentEncoding, validComponent(name) else {
+        throw Failure("Nome inválido.", 400)
+      }
+      return name
+    }.joined(separator: "/")
+  }
+  private func serve(_ conn: NWConnection) async {
+    let io = HTTP(conn)
+    defer { conn.cancel() }
+    do {
+      let request = try await io.headers()
+      let h = request.fields
+      guard let port = listener.port, h["host"] == "127.0.0.1:\(port.rawValue)", h["origin"] == nil,
+        h["sec-fetch-site"] == nil
+      else { throw Failure("Acesso recusado.", 403) }
+      guard
+        h["authorization"] == "Basic " + Data(("mountly:" + password).utf8).base64EncodedString()
+      else {
+        try await io.respond(401, ["WWW-Authenticate": "Basic realm=\"Mountly\""])
+        return
+      }
+      let write = storage.profile.canWrite
+      let dav = [
+        "DAV": write ? "1, 2" : "1",
+        "Allow": "OPTIONS, GET, HEAD, PROPFIND"
+          + (write ? ", LOCK, UNLOCK, PUT, MKCOL, DELETE, MOVE" : ""),
+      ]
+      if request.method == "OPTIONS" {
+        try await io.respond(200, dav)
+        return
+      }
+      let path = try parse(request.target)
+      if h["expect"]?.lowercased() == "100-continue" {
+        try await io.send(Data("HTTP/1.1 100 Continue\r\n\r\n".utf8))
+      }
+      if request.method != "PUT" { try await io.consume(h, to: nil) }
+      switch request.method {
+      case "PROPFIND":
+        let e = try await storage.stat(path)
+        let formatter = httpDateFormatter()
+        var xml = "<?xml version=\"1.0\" encoding=\"utf-8\"?><D:multistatus xmlns:D=\"DAV:\">"
+        xml += properties(path, e, formatter)
+        if e.directory && h["depth"] != "0" {
+          for child in try await storage.list(path) {
+            xml += properties(path.appendingRemote(child.name), child, formatter)
+          }
         }
-        return try await withCheckedThrowingContinuation{ continuation in
-            listener.stateUpdateHandler={ [weak self] state in
-                guard let self else{return}
-                switch state {
-                case .ready:
-                    listener.stateUpdateHandler=nil
-                    continuation.resume(returning:URL(string:"http://127.0.0.1:\(listener.port! .rawValue)\(route)/")!)
-                case .failed(let error):
-                    listener.stateUpdateHandler=nil;continuation.resume(throwing:error)
-                default:break
-                }
-            }
-            listener.start(queue:DispatchQueue(label:"Mountly.local"))
+        xml += "</D:multistatus>"
+        try await io.respond(
+          207, ["Content-Type": "application/xml; charset=utf-8"], Data(xml.utf8))
+      case "GET", "HEAD":
+        let e = try await storage.stat(path)
+        var fields = [
+          "Accept-Ranges": "bytes", "Content-Type": "application/octet-stream",
+          "Last-Modified": httpDateFormatter().string(from: e.modified),
+        ]
+        if !e.etag.isEmpty { fields["ETag"] = e.etag }
+        if e.directory && request.method == "GET" { throw Failure("Pasta.", 405) }
+        let range = try Self.range(h["range"], size: e.size)
+        if h["range"] != nil {
+          fields["Content-Range"] = "bytes \(range.lowerBound)-\(range.upperBound-1)/\(e.size)"
         }
-    }
-    deinit {stop()}
-    package func stop(){listener.cancel()}
-    private func parse(_ target:String)throws->String {
-        guard let components=URLComponents(string:target),components.query==nil else {throw Failure("URL inválida.",400)}
-        let raw=components.percentEncodedPath
-        guard raw==route || raw.hasPrefix(route+"/") else {throw Failure("Destino inválido.",404)}
-        return try raw.dropFirst(route.count).split(separator:"/").map{
-            guard let name=String($0).removingPercentEncoding, validComponent(name) else {throw Failure("Nome inválido.",400)}
-            return name
-        }.joined(separator:"/")
-    }
-    private func serve(_ conn:NWConnection)async {
-        let io=HTTP(conn)
-        defer{conn.cancel()}
-        do {
-            let request=try await io.headers()
-            let h=request.fields
-            guard let port=listener.port,h["host"]=="127.0.0.1:\(port.rawValue)",h["origin"]==nil,h["sec-fetch-site"]==nil else {throw Failure("Acesso recusado.",403)}
-            guard h["authorization"]=="Basic "+Data(("mountly:"+password).utf8).base64EncodedString() else {
-                try await io.respond(401,["WWW-Authenticate":"Basic realm=\"Mountly\""])
-                return
-            }
-            let write=storage.profile.canWrite
-            let dav=["DAV":write ? "1, 2":"1","Allow":"OPTIONS, GET, HEAD, PROPFIND"+(write ? ", LOCK, UNLOCK, PUT, MKCOL, DELETE, MOVE":"")]
-            if request.method=="OPTIONS" {try await io.respond(200,dav);return}
-            let path=try parse(request.target)
-            if h["expect"]?.lowercased()=="100-continue" {try await io.send(Data("HTTP/1.1 100 Continue\r\n\r\n".utf8))}
-            if request.method != "PUT" {try await io.consume(h,to:nil)}
-            switch request.method {
-            case "PROPFIND":
-                let e=try await storage.stat(path)
-                let formatter=httpDateFormatter()
-                var xml="<?xml version=\"1.0\" encoding=\"utf-8\"?><D:multistatus xmlns:D=\"DAV:\">"
-                xml+=properties(path,e,formatter)
-                if e.directory && h["depth"] != "0" {
-                    for child in try await storage.list(path) {xml+=properties(path.appendingRemote(child.name),child,formatter)}
-                }
-                xml+="</D:multistatus>"
-                try await io.respond(207,["Content-Type":"application/xml; charset=utf-8"],Data(xml.utf8))
-            case "GET","HEAD":
-                let e=try await storage.stat(path)
-                var fields=["Accept-Ranges":"bytes","Content-Type":"application/octet-stream","Last-Modified":httpDateFormatter().string(from:e.modified)]
-                if !e.etag.isEmpty {fields["ETag"]=e.etag}
-                if e.directory && request.method=="GET" {throw Failure("Pasta.",405)}
-                let range=try Self.range(h["range"],size:e.size)
-                if h["range"] != nil {fields["Content-Range"]="bytes \(range.lowerBound)-\(range.upperBound-1)/\(e.size)"}
-                try await io.respond(h["range"]==nil ? 200:206,fields,length:range.count)
-                if request.method=="GET" {
-                    var pos=range.lowerBound
-                    while pos<range.upperBound {
-                        let data=try await storage.read(path,entry:e,at:pos,count:min(256<<10,Int(range.upperBound-pos)))
-                        guard !data.isEmpty else {break}
-                        try await io.send(data)
-                        pos+=Int64(data.count)
-                    }
-                }
-            default:
-                guard write,!path.isEmpty else { throw Failure("Somente leitura.",403) }
-                if [".DS_Store",".Spotlight-V100",".Trashes",".fseventsd"].contains(path.split(separator:"/").first.map(String.init) ?? "") {throw Failure("Metadado reservado.",403)}
-                switch request.method {
-                case "LOCK":
-                    let token=try await locks.acquire(path,h["if"])
-                    let body="<D:prop xmlns:D=\"DAV:\"><D:lockdiscovery><D:activelock><D:locktype><D:write/></D:locktype><D:lockscope><D:exclusive/></D:lockscope><D:depth>0</D:depth><D:timeout>Second-600</D:timeout><D:locktoken><D:href>\(token)</D:href></D:locktoken></D:activelock></D:lockdiscovery></D:prop>"
-                    try await io.respond(200,["Lock-Token":"<\(token)>","Content-Type":"application/xml"],Data(body.utf8))
-                case "UNLOCK":try await locks.release(path,h["lock-token"]);try await io.respond(204)
-                case "PUT":
-                    try await locks.check(path,h["if"])
-                    let prior:Entry?
-                    do {prior=try await storage.stat(path)}catch let e as Failure where e.status==404 {prior=nil}
-                    if h["if-none-match"]=="*",prior != nil {throw Failure("Já existe.",412)}
-                    if let expected=h["if-match"],expected != prior?.etag {throw Failure("Conflito.",412)}
-                    guard h["content-range"]==nil,h["content-length"] != nil || h["transfer-encoding"] != nil else {throw Failure("Tamanho obrigatório.",411)}
-                    let journal=try Journal(id:storage.profile.id,path:path,size:h["content-length"].flatMap(Int64.init),version:prior?.etag ?? "")
-                    events("Recebendo…")
-                    let file=try FileHandle(forWritingTo:journal.file)
-                    try await io.consume(h,to:file)
-                    try file.synchronize();try file.close()
-                    try journal.record("uploading")
-                    events("Enviando…")
-                    try await storage.apply(.put(journal.file,prior),to:path)
-                    try journal.confirmed()
-                    events("")
-                    try await io.respond(prior==nil ? 201:204)
-                case "MKCOL":try await storage.apply(.mkdir,to:path);try await io.respond(201)
-                case "DELETE":try await locks.check(path,h["if"]);try await storage.apply(.delete,to:path);try await io.respond(204)
-                case "MOVE":
-                    try await locks.check(path,h["if"])
-                    let dest=try parse(h["destination"] ?? "")
-                    try await locks.check(dest,h["if"])
-                    try await storage.apply(.move(dest),to:path);try await io.respond(201)
-                default:throw Failure("Operação indisponível.",405)
-                }
-            }
-        }catch{
-            let status=(error as? Failure)?.status ?? 500
-            if io.method=="PUT" {events("Falha ao salvar. "+error.localizedDescription)}
-            if !io.sent {try? await io.respond(status)}
+        // Validate upstream before committing an HTTP success to the filesystem.
+        var pos = range.lowerBound
+        let initial =
+          request.method == "GET" && !range.isEmpty
+          ? try await storage.read(path, entry: e, at: pos, count: min(256 << 10, range.count))
+          : Data()
+        try await io.respond(h["range"] == nil ? 200 : 206, fields, length: range.count)
+        if request.method == "GET" {
+          if !initial.isEmpty {
+            try await io.send(initial)
+            pos += Int64(initial.count)
+          }
+          while pos < range.upperBound {
+            let data = try await storage.read(
+              path, entry: e, at: pos, count: min(256 << 10, Int(range.upperBound - pos)))
+            guard !data.isEmpty else { break }
+            try await io.send(data)
+            pos += Int64(data.count)
+          }
         }
+      default:
+        guard write, !path.isEmpty else { throw Failure("Somente leitura.", 403) }
+        if [".DS_Store", ".Spotlight-V100", ".Trashes", ".fseventsd"].contains(where: {
+          path.split(separator: "/").contains(Substring($0))
+        }) {
+          throw Failure("Metadado reservado.", 403)
+        }
+        switch request.method {
+        case "LOCK":
+          let token = try await locks.acquire(path, h["if"])
+          let body =
+            "<D:prop xmlns:D=\"DAV:\"><D:lockdiscovery><D:activelock><D:locktype><D:write/></D:locktype><D:lockscope><D:exclusive/></D:lockscope><D:depth>0</D:depth><D:timeout>Second-600</D:timeout><D:locktoken><D:href>\(token)</D:href></D:locktoken></D:activelock></D:lockdiscovery></D:prop>"
+          try await io.respond(
+            200, ["Lock-Token": "<\(token)>", "Content-Type": "application/xml"], Data(body.utf8))
+        case "UNLOCK":
+          try await locks.release(path, h["lock-token"])
+          try await io.respond(204)
+        case "PUT":
+          try await locks.check(path, h["if"])
+          let prior: Entry?
+          do { prior = try await storage.stat(path) } catch let e as Failure where e.status == 404 {
+            prior = nil
+          }
+          if h["if-none-match"] == "*", prior != nil { throw Failure("Já existe.", 412) }
+          if let expected = h["if-match"], expected != prior?.etag {
+            throw Failure("Conflito.", 412)
+          }
+          guard h["content-range"] == nil,
+            h["content-length"] != nil || h["transfer-encoding"] != nil
+          else { throw Failure("Tamanho obrigatório.", 411) }
+          let journal = try Journal(
+            id: storage.profile.id, path: path, size: h["content-length"].flatMap(Int64.init),
+            version: prior?.etag ?? "", base: journalRoot)
+          events("Recebendo…")
+          let file = try FileHandle(forWritingTo: journal.file)
+          try await io.consume(h, to: file)
+          try file.synchronize()
+          try file.close()
+          try journal.record("uploading")
+          events("Enviando…")
+          do { try await storage.apply(.put(journal.file, prior), to: path) } catch {
+            try? journal.record((error as? Failure)?.status == 412 ? "conflict" : "unconfirmed")
+            throw error
+          }
+          try journal.confirmed()
+          events("")
+          try await io.respond(prior == nil ? 201 : 204)
+        case "MKCOL":
+          try await storage.apply(.mkdir, to: path)
+          try await io.respond(201)
+        case "DELETE":
+          try await locks.check(path, h["if"])
+          try await storage.apply(.delete, to: path)
+          try await io.respond(204)
+        case "MOVE":
+          try await locks.check(path, h["if"])
+          let dest = try parse(h["destination"] ?? "")
+          try await locks.check(dest, h["if"])
+          try await storage.apply(.move(dest), to: path)
+          try await io.respond(201)
+        default: throw Failure("Operação indisponível.", 405)
+        }
+      }
+    } catch {
+      let status = (error as? Failure)?.status ?? 500
+      if io.method == "PUT" { events("Falha ao salvar. " + error.localizedDescription) }
+      if !io.sent { try? await io.respond(status) }
     }
-    static func range(_ header:String?,size:Int64)throws->Range<Int64>{
-        guard let header else {return 0..<size}
-        let bad=Failure("Intervalo inválido.",416)
-        guard let m=header.wholeMatch(of:/bytes=(\d*)-(\d*)/),size>0 else {throw bad}
-        if m.1.isEmpty { guard let n=Int64(m.2),n>0 else {throw bad};return max(0,size-n)..<size }
-        guard let a=Int64(m.1),a<size else {throw bad}
-        let b=min(Int64(m.2) ?? (size-1),size-1)
-        guard b>=a else {throw bad}
-        return a..<(b+1)
+  }
+  static func range(_ header: String?, size: Int64) throws -> Range<Int64> {
+    guard let header else { return 0..<size }
+    let bad = Failure("Intervalo inválido.", 416)
+    guard let m = header.wholeMatch(of: /bytes=(\d*)-(\d*)/), size > 0 else { throw bad }
+    if m.1.isEmpty {
+      guard let n = Int64(m.2), n > 0 else { throw bad }
+      return max(0, size - n)..<size
     }
-    private func properties(_ path:String,_ e:Entry,_ date:DateFormatter)->String {
-        let href=route+"/"+path.split(separator:"/").map{escape(String($0))}.joined(separator:"/")+(e.directory && !path.isEmpty ? "/":"")
-        let type=e.directory ? "<D:collection/>":""
-        let size=e.directory ? "":"<D:getcontentlength>\(e.size)</D:getcontentlength>"
-        let tag=e.etag.isEmpty ? "":"<D:getetag>\(e.etag.xml)</D:getetag>"
-        return "<D:response><D:href>\(href)</D:href><D:propstat><D:prop><D:resourcetype>\(type)</D:resourcetype>\(size)\(tag)<D:getlastmodified>\(date.string(from:e.modified))</D:getlastmodified><D:displayname>\(e.name.xml)</D:displayname></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>"
-    }
+    guard let a = Int64(m.1), a < size else { throw bad }
+    let b = min(Int64(m.2) ?? (size - 1), size - 1)
+    guard b >= a else { throw bad }
+    return a..<(b + 1)
+  }
+  private func properties(_ path: String, _ e: Entry, _ date: DateFormatter) -> String {
+    let href =
+      route + "/" + path.split(separator: "/").map { escape(String($0)) }.joined(separator: "/")
+      + (e.directory && !path.isEmpty ? "/" : "")
+    let type = e.directory ? "<D:collection/>" : ""
+    let size = e.directory ? "" : "<D:getcontentlength>\(e.size)</D:getcontentlength>"
+    let tag = e.etag.isEmpty ? "" : "<D:getetag>\(e.etag.xml)</D:getetag>"
+    return
+      "<D:response><D:href>\(href)</D:href><D:propstat><D:prop><D:resourcetype>\(type)</D:resourcetype>\(size)\(tag)<D:getlastmodified>\(date.string(from:e.modified))</D:getlastmodified><D:displayname>\(e.name.xml)</D:displayname></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>"
+  }
 }
-private extension String {
-    var xml:String {replacingOccurrences(of:"&",with:"&amp;").replacingOccurrences(of:"<",with:"&lt;").replacingOccurrences(of:">",with:"&gt;")}
+extension String {
+  fileprivate var xml: String {
+    replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;")
+      .replacingOccurrences(of: ">", with: "&gt;")
+  }
 }
 private actor Locks {
-    var items=[String:(String,Date)]()
-    func check(_ path:String,_ header:String?)throws {
-        if let (token,date)=items[path], date>Date(), header?.contains(token) != true {throw Failure("Bloqueado.",423)}
+  var items = [String: (String, Date)]()
+  func check(_ path: String, _ header: String?) throws {
+    if let (token, date) = items[path], date > Date(), header?.contains(token) != true {
+      throw Failure("Bloqueado.", 423)
     }
-    func acquire(_ path:String,_ header:String?)throws->String{
-        try check(path,header)
-        let token=items[path]?.0 ?? "opaquelocktoken:"+UUID().uuidString
-        items[path]=(token,Date().addingTimeInterval(600))
-        return token
-    }
-    func release(_ path:String,_ header:String?)throws{try check(path,header);items[path]=nil}
+  }
+  func acquire(_ path: String, _ header: String?) throws -> String {
+    try check(path, header)
+    let token = items[path]?.0 ?? "opaquelocktoken:" + UUID().uuidString
+    items[path] = (token, Date().addingTimeInterval(600))
+    return token
+  }
+  func release(_ path: String, _ header: String?) throws {
+    try check(path, header)
+    items[path] = nil
+  }
 }

@@ -1,93 +1,228 @@
 import Foundation
 import Testing
+
 @testable import MountCore
 
-@Test func demo()async throws {
-    var p=Profile();p.kind = .demo;p.name="Teste"
-    let storage=try Storage(Account(p))
-    let file=try await storage.stat("Exemplos/100 GiB.bin")
-    let result=try await storage.read("Exemplos/100 GiB.bin",entry:file,at:50<<30,count:1<<20)
-    #expect(result.count == 1<<20)
-    #expect(try await storage.metrics().0==0)
-    await #expect(throws:Failure.self){try await storage.apply(.delete,to:"Leia-me.txt")}
+@Test func demo() async throws {
+  var p = Profile()
+  p.kind = .demo
+  p.name = "Teste"
+  let storage = try Storage(Account(p))
+  let file = try await storage.stat("Exemplos/100 GiB.bin")
+  let result = try await storage.read(
+    "Exemplos/100 GiB.bin", entry: file, at: 50 << 30, count: 1 << 20)
+  #expect(result.count == 1 << 20)
+  #expect(try await storage.metrics().0 == 0)
+  await #expect(throws: Failure.self) { try await storage.apply(.delete, to: "Leia-me.txt") }
 }
-@Test func invalidPaths()throws {
-    for path in ["../etc","a/./b","bad\nname","a/\0"] { #expect(throws:Failure.self){try pathParts(path)} }
-    #expect(throws:Failure.self){try Listing.checked([Entry(name:"x"),Entry(name:"x",directory:true)])}
+@Test func invalidPaths() throws {
+  for path in ["../etc", "a/./b", "bad\nname", "a/\0"] {
+    #expect(throws: Failure.self) { try pathParts(path) }
+  }
+  #expect(throws: Failure.self) {
+    try Listing.checked([Entry(name: "x"), Entry(name: "x", directory: true)])
+  }
 }
-@Test func providers()async throws {
-    let env=ProcessInfo.processInfo.environment
-    guard let ports=env["MOUNTLY_TEST_PORTS"]?.split(separator:",").compactMap({Int($0)}) else {return}
-    for (kind,port) in zip([Provider.sftp,.ftp,.dav,.s3],ports){
-        do {
-            var p=Profile();p.kind=kind;p.name="Teste";p.port=port;p.host="127.0.0.1"
-            p.user="fixture";p.known=env["MOUNTLY_TEST_HOSTS"]!;p.allowPlain=true;p.readOnly=false
-            if kind == .s3 {p.bucket="mountly-test";p.root="prefix"}
-            let storage=try Storage(Account(p,secret:"test-only"),idleSeconds:1)
-            let file=try await storage.stat("Ação 1.txt")
-            #expect(file.size==16)
-            _=try await storage.list("")
-            #expect(try await storage.metrics().0==1)
-            #expect(try await storage.read(file.name,entry:file,at:5,count:4)==Data("5678".utf8))
-            if p.canWrite {
-                if env["MOUNTLY_MOUNT_TEST"]=="1" {try await roundTrip(storage)}
-                let temp=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-                defer {try? FileManager.default.removeItem(at:temp)}
-                try Data("test".utf8).write(to:temp)
-                try await storage.apply(.put(temp,nil),to:"new.txt")
-                await #expect(throws:Failure.self){try await storage.apply(.put(temp,nil),to:"new.txt")}
-                let written=try await storage.stat("new.txt")
-                #expect(written.size==4)
-                try await storage.apply(.move("done.txt"),to:"new.txt")
-                try await storage.apply(.delete,to:"done.txt")
-                try await storage.apply(.mkdir,to:"Example")
-                try await storage.apply(.delete,to:"Example")
-            }
-            try await Task.sleep(for:.milliseconds(1150))
-            #expect(try await storage.metrics().1==false)
-            _=try await storage.list("")
-        } catch {Issue.record("Falha \(kind): \(error)")}
-    }
+@Test func providers() async throws {
+  let env = ProcessInfo.processInfo.environment
+  guard let ports = env["MOUNTLY_TEST_PORTS"]?.split(separator: ",").compactMap({ Int($0) }) else {
+    return
+  }
+  for (kind, port) in zip([Provider.sftp, .ftp, .dav, .s3, .ftps], ports) {
+    do {
+      var p = Profile()
+      p.kind = kind
+      p.name = "Mountly-" + String(p.id.uuidString.prefix(8))
+      p.port = port
+      p.host = "127.0.0.1"
+      p.user = "fixture"
+      p.known = env["MOUNTLY_TEST_HOSTS"]!
+      p.allowPlain = true
+      p.readOnly = false
+      if kind == .s3 {
+        p.bucket = "mountly-test"
+        p.root = "prefix"
+      }
+      let storage = try Storage(Account(p, secret: "test-only"), idleSeconds: 1)
+      let file = try await storage.stat("Ação 1.txt")
+      #expect(file.size == 16)
+      _ = try await storage.list("")
+      #expect(try await storage.metrics().0 == 1)
+      #expect(try await storage.read(file.name, entry: file, at: 5, count: 4) == Data("5678".utf8))
+      if kind == .sftp {
+        #expect(try await storage.list("files").count == 1000)
+        let before = try await storage.metrics().0
+        var times = [Double]()
+        for _ in 0..<100 {
+          let start = DispatchTime.now().uptimeNanoseconds
+          _ = try await storage.list("files")
+          times.append(Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6)
+        }
+        #expect(try await storage.metrics().0 == before)
+        print("1000 files, cache p95 ms", times.sorted()[94])
+      }
+      if p.canWrite {
+        if env["MOUNTLY_MOUNT_TEST"] == "1" { try await roundTrip(storage) }
+        let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: temp) }
+        try Data("test".utf8).write(to: temp)
+        try await storage.apply(.put(temp, nil), to: "new.txt")
+        await #expect(throws: Failure.self) {
+          try await storage.apply(.put(temp, nil), to: "new.txt")
+        }
+        let written = try await storage.stat("new.txt")
+        #expect(written.size == 4)
+        try await storage.apply(.move("done.txt"), to: "new.txt")
+        try await storage.apply(.delete, to: "done.txt")
+        try await storage.apply(.mkdir, to: "Example")
+        try await storage.apply(.delete, to: "Example")
+        if kind == .s3 {
+          let large =
+            Data(repeating: 65, count: 8 << 20) + Data(repeating: 66, count: 8 << 20) + Data([67])
+          try large.write(to: temp)
+          let before = try await storage.metrics().0
+          try await storage.apply(.put(temp, nil), to: "large.bin")
+          #expect(try await storage.metrics().0 >= before + 6)
+          let item = try await storage.stat("large.bin")
+          #expect(item.size == large.count)
+          #expect(
+            try await storage.read(item.name, entry: item, at: (8 << 20) - 1, count: 2)
+              == Data([65, 66]))
+          #expect(
+            try await storage.read(item.name, entry: item, at: (16 << 20) - 1, count: 2)
+              == Data([66, 67]))
+          try await storage.apply(.delete, to: item.name)
+        }
+      }
+      try await Task.sleep(for: .milliseconds(1150))
+      #expect(try await storage.metrics().1 == false)
+      _ = try await storage.list("")
+    } catch { Issue.record("Falha \(kind): \(error)") }
+  }
 }
 
-@Test(.enabled(if:ProcessInfo.processInfo.environment["MOUNTLY_MOUNT_TEST"]=="1"))
-func mountedVolume()async throws {
-    var p=Profile();p.kind = .demo;p.name="Mountly-"+UUID().uuidString.prefix(7)
-    let bridge=try Bridge(Storage(Account(p)))
-    let url=try await Mount.attach(bridge)
-    print("Mounted",url.path)
-    do {
-        let info=try url.resourceValues(forKeys:[.volumeIsLocalKey,.volumeIsReadOnlyKey,.volumeNameKey])
-        print("local",info.volumeIsLocal as Any,"readOnly",info.volumeIsReadOnly as Any,"name",info.volumeName as Any)
-        let names=try FileManager.default.contentsOfDirectory(atPath:url.path)
-        print(names)
-        #expect(names.contains("Exemplos"))
-        let content=try Data(contentsOf:url.appendingPathComponent("Leia-me.txt"))
-        #expect(content==Demo.hello)
-        let pdf=try Data(contentsOf:url.appendingPathComponent("Exemplos/Montanha.pdf"))
-        #expect(pdf==Demo.pdf)
-    } catch {Issue.record(error)}
-    try await Mount.detach(url)
-    bridge.stop()
-    rmdir(url.path)
+@Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_MOUNT_TEST"] == "1"))
+func mountedVolume() async throws {
+  var p = Profile()
+  p.kind = .demo
+  p.name = "Mountly-" + UUID().uuidString.prefix(7)
+  let bridge = try Bridge(Storage(Account(p)))
+  let url = try await Mount.attach(bridge)
+  print("Mounted", url.path)
+  do {
+    let info = try url.resourceValues(forKeys: [
+      .volumeIsLocalKey, .volumeIsReadOnlyKey, .volumeNameKey,
+    ])
+    print(
+      "local", info.volumeIsLocal as Any, "readOnly", info.volumeIsReadOnly as Any, "name",
+      info.volumeName as Any)
+    let names = try FileManager.default.contentsOfDirectory(atPath: url.path)
+    print(names)
+    #expect(names.contains("Exemplos"))
+    let content = try Data(contentsOf: url.appendingPathComponent("Leia-me.txt"))
+    #expect(content == Demo.hello)
+    let pdf = try Data(contentsOf: url.appendingPathComponent("Exemplos/Montanha.pdf"))
+    #expect(pdf == Demo.pdf)
+  } catch { Issue.record(error) }
+  try await Mount.detach(url)
+  bridge.stop()
+  rmdir(url.path)
 }
 
-private func roundTrip(_ storage:Storage)async throws {
-    let bridge=try Bridge(storage,events:{print("Transfer",$0)})
-    let url=try await Mount.attach(bridge)
-    do {
-        let original=try Data(contentsOf:url.appendingPathComponent("Ação 1.txt"))
-        #expect(original.count==16)
-        let dest=url.appendingPathComponent("through-"+storage.profile.kind.rawValue+".txt")
-        let data=Data("Mountly test".utf8)
-        try data.write(to:dest)
-        print("Written via",storage.profile.kind)
-        storage.refresh()
-        let item=try await storage.stat(dest.lastPathComponent)
-        #expect(try await storage.read(item.name,entry:item,at:0,count:12)==data)
-        try FileManager.default.removeItem(at:dest)
-    } catch {Issue.record(error)}
-    try await Mount.detach(url)
-    bridge.stop()
-    rmdir(url.path)
+private func roundTrip(_ storage: Storage) async throws {
+  let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: base) }
+  let bridge = try Bridge(storage, journalRoot: base, events: { print("Transfer", $0) })
+  let url = try await Mount.attach(bridge)
+  do {
+    let original = try Data(contentsOf: url.appendingPathComponent("Ação 1.txt"))
+    #expect(original.count == 16)
+    let dest = url.appendingPathComponent("through-" + storage.profile.kind.rawValue + ".txt")
+    let data = Data("Mountly test".utf8)
+    try data.write(to: dest)
+    print("Written via", storage.profile.kind)
+    storage.refresh()
+    let item = try await storage.stat(dest.lastPathComponent)
+    #expect(try await storage.read(item.name, entry: item, at: 0, count: 12) == data)
+    try FileManager.default.removeItem(at: dest)
+  } catch { Issue.record(error) }
+  try await Mount.detach(url)
+  bridge.stop()
+  rmdir(url.path)
+}
+
+@Test func afterInterruptedSave() throws {
+  let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: root) }
+  let journal = try Journal(
+    id: UUID(), path: "Pasta/Orçamento.txt", size: 12, version: "v1", base: root)
+  let content = Data("doze".utf8)
+  try content.write(to: journal.file)
+  #expect(try PendingUpload(folder: journal.folder).state == "receiving")
+  try journal.record("uploading")
+  try journal.record("conflict")
+  let recovered = try PendingUpload(folder: journal.folder)
+  #expect(recovered.version == "v1")
+  #expect(recovered.path == "Pasta/Orçamento.txt")
+  #expect(recovered.state == "conflict")
+  let copy = root.appendingPathComponent("copy")
+  try recovered.export(to: copy)
+  #expect(try Data(contentsOf: copy) == content)
+  #expect(throws: Failure.self) { try recovered.export(to: copy) }
+  try journal.confirmed()
+  #expect(!FileManager.default.fileExists(atPath: journal.folder.path))
+}
+
+@Test func httpRanges() throws {
+  #expect(try Bridge.range("bytes=5-10", size: 20) == 5..<11)
+  #expect(try Bridge.range("bytes=-5", size: 20) == 15..<20)
+  #expect(try Bridge.range("bytes=7-", size: 20) == 7..<20)
+  #expect(try Bridge.range("bytes=3-99", size: 20) == 3..<20)
+  for header in ["bytes=-", "bytes=30-", "bytes=-0", "bytes=3-2", "bytes=2-4,9-10"] {
+    #expect(throws: Failure.self) { try Bridge.range(header, size: 20) }
+  }
+}
+@Test func requestBoundaries() async throws {
+  var p = Profile()
+  p.kind = .demo
+  p.name = "Volume"
+  let server = try Bridge(Storage(Account(p)))
+  let url = try await server.start()
+  defer { server.stop() }
+  let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 3)
+  let (_, response) = try await URLSession.shared.data(for: request)
+  #expect((response as? HTTPURLResponse)?.statusCode == 401)
+}
+@Test func listingPagination() throws {
+  let page = Data(
+    """
+    <ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">
+      <IsTruncated>true</IsTruncated><NextContinuationToken>t+1</NextContinuationToken>
+      <Contents><Key>prefix/a &amp; b</Key><Size>12</Size><ETag>"1"</ETag></Contents>
+      <CommonPrefixes><Prefix>prefix/pasta/</Prefix></CommonPrefixes>
+    </ListBucketResult>
+    """.utf8)
+  let (entries, next) = try Listing.s3(page, prefix: "prefix/")
+  #expect(entries.map(\.name) == ["a & b", "pasta"])
+  #expect(next == "t+1")
+  #expect(entries.last?.directory == true)
+  #expect(throws: Failure.self) {
+    try Listing.checked([Entry(name: "é"), Entry(name: "e\u{0301}")])
+  }
+}
+
+@Test func validation() throws {
+  var p = Profile()
+  p.name = "My files"
+  p.kind = .ftp
+  p.user = "fixture"
+  p.host = "localhost"
+  #expect(throws: Failure.self) { try p.validate() }
+  p.allowPlain = true
+  try p.validate()
+  p.root = "../elsewhere"
+  #expect(throws: Failure.self) { try p.validate() }
+  p.root = ""
+  p.bandwidth = Int.max
+  #expect(throws: Failure.self) { try p.validate() }
 }

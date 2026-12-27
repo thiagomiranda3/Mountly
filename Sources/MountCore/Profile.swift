@@ -2,122 +2,177 @@ import Foundation
 import Security
 
 package enum Provider: String, Codable, CaseIterable, Identifiable, Sendable {
-    case sftp = "SFTP", s3 = "S3", ftps = "FTPS", ftp = "FTP", dav = "WebDAV", demo = "Demonstração"
-    package var id: Self { self }
-    package var web: Bool { self == .s3 || self == .dav }
-    package var writable: Bool { self == .s3 || self == .sftp || self == .dav }
-    package var port: Int {
-        switch self { case .sftp: 22; case .ftps,.ftp: 21; default: 443 }
+  case sftp = "SFTP"
+  case s3 = "S3"
+  case ftps = "FTPS"
+  case ftp = "FTP"
+  case dav = "WebDAV"
+  case demo = "Demonstração"
+  package var id: Self { self }
+  package var web: Bool { self == .s3 || self == .dav }
+  package var writable: Bool { self == .s3 || self == .sftp || self == .dav }
+  package var port: Int {
+    switch self {
+    case .sftp: 22
+    case .ftps, .ftp: 21
+    default: 443
     }
+  }
 }
 package struct Failure: LocalizedError, Sendable {
-    package let message: String
-    package let status: Int
-    package var errorDescription: String? { message }
-    package init(_ message:String, _ status:Int=500){self.message=message;self.status=status}
+  package let message: String
+  package let status: Int
+  package var errorDescription: String? { message }
+  package init(_ message: String, _ status: Int = 500) {
+    self.message = message
+    self.status = status
+  }
 }
-package func validComponent(_ name:String) -> Bool {
-    !name.isEmpty && name != "." && name != ".." && !name.contains("/") &&
-    name.rangeOfCharacter(from:.controlCharacters) == nil && name.utf8.count <= 255
+package func validComponent(_ name: String) -> Bool {
+  !name.isEmpty && name != "." && name != ".." && !name.contains("/")
+    && name.rangeOfCharacter(from: .controlCharacters) == nil && name.utf8.count <= 255
 }
-package func pathParts(_ path:String) throws -> [String] {
-    let parts = path.split(separator:"/").map(String.init)
-    guard parts.allSatisfy(validComponent) else { throw Failure("Caminho inválido.",400) }
-    return parts
+package func pathParts(_ path: String) throws -> [String] {
+  guard path.utf8.count <= 4096 else { throw Failure("Caminho muito longo.", 400) }
+  let parts = path.split(separator: "/").map(String.init)
+  guard parts.count <= 128, parts.allSatisfy(validComponent) else {
+    throw Failure("Caminho inválido.", 400)
+  }
+  return parts
 }
-package func escape(_ value:String) -> String {
-    value.addingPercentEncoding(withAllowedCharacters:CharacterSet(charactersIn:"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.~")) ?? ""
+package func escape(_ value: String) -> String {
+  value.addingPercentEncoding(
+    withAllowedCharacters: CharacterSet(
+      charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.~")) ?? ""
 }
 package struct Profile: Identifiable, Codable, Sendable, Equatable {
-    package var id=UUID()
-    package var name="", host="", root="", user="", region="us-east-1", bucket="", key="", known=""
-    package var kind:Provider = .sftp
-    package var port=22
-    package var auto=false, readOnly=true, allowPlain=false
-    package var bandwidth=0, ttl=0
-    package init(){}
-    package var knownFile:String {known.isEmpty ? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".ssh/known_hosts").path : known}
-    package var title:String { kind == .s3 ? "S3 · "+bucket : kind.rawValue }
-    package var canWrite:Bool {kind.writable && !readOnly}
-    package var endpoint:String {kind == .s3 && host.isEmpty ? "s3.\(region).amazonaws.com" : host}
-    package func validate() throws {
-        guard validComponent(name), !name.hasPrefix("."), !name.contains(":"), name == name.trimmingCharacters(in:.whitespacesAndNewlines), name.utf8.count<=100 else { throw Failure("Informe um nome de volume válido.") }
-        if kind == .demo {return}
-        guard (1...65535).contains(port), endpoint.wholeMatch(of:/[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*/) != nil else {throw Failure("Informe o host sem protocolo e uma porta válida.")}
-        _ = try pathParts(root)
-        if kind == .s3 {
-            guard bucket.wholeMatch(of:/[A-Za-z0-9][A-Za-z0-9.-]{1,61}[A-Za-z0-9]/) != nil, region.wholeMatch(of:/[a-zA-Z0-9-]{1,64}/) != nil else {throw Failure("Revise o bucket e a região.")}
-        }
-        if kind == .ftp && !allowPlain {throw Failure("Confirme o uso de FTP sem criptografia.")}
-        if user.isEmpty && kind != .dav {throw Failure("Informe o usuário ou a chave de acesso.")}
-        if kind == .sftp {
-            guard FileManager.default.isReadableFile(atPath:knownFile) else {throw Failure("Informe um arquivo known_hosts com a identidade verificada do servidor.")}
-            if !key.isEmpty && !FileManager.default.isReadableFile(atPath:key){throw Failure("Não foi possível ler a chave privada.")}
-        }
+  package var id = UUID()
+  package var name = "", host = "", root = "", user = "", region = "us-east-1", bucket = "",
+    key = "", known = ""
+  package var kind: Provider = .sftp
+  package var port = 22
+  package var auto = false, readOnly = true, allowPlain = false
+  package var bandwidth = 0, ttl = 0
+  package init() {}
+  package var knownFile: String {
+    known.isEmpty
+      ? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".ssh/known_hosts")
+        .path : known
+  }
+  package var title: String { kind == .s3 ? "S3 · " + bucket : kind.rawValue }
+  package var canWrite: Bool { kind.writable && !readOnly }
+  package var endpoint: String { kind == .s3 && host.isEmpty ? "s3.\(region).amazonaws.com" : host }
+  package func validate() throws {
+    guard validComponent(name), !name.hasPrefix("."), !name.contains(":"),
+      name == name.trimmingCharacters(in: .whitespacesAndNewlines), name.utf8.count <= 100
+    else { throw Failure("Informe um nome de volume válido.") }
+    if kind == .demo { return }
+    guard (0...86400).contains(ttl), (0...10_485_760).contains(bandwidth) else {
+      throw Failure("Revise os limites de cache e transferência.")
     }
-    func path(_ relative:String) throws -> String {
-        let parts = try pathParts(root) + pathParts(relative)
-        return parts.joined(separator:"/")
+    guard root.utf8.count <= 4096, !user.utf8.contains(0) else {
+      throw Failure("Revise o usuário e o caminho.")
     }
-    func url(_ relative:String, directory:Bool=false) throws -> String {
-        let scheme = kind.web ? ((allowPlain && ["127.0.0.1","localhost"].contains(endpoint)) ? "http" : "https") : (kind == .sftp ? "sftp" : "ftp")
-        var parts = try pathParts(path(relative))
-        if kind == .s3 {parts.insert(bucket,at:0)}
-        var url = "\(scheme)://\(endpoint)" + (port == kind.port && scheme != "http" ? "" : ":\(port)") + "/"
-        if scheme=="ftp" {url += "/"}
-        url += parts.map(escape).joined(separator:"/")
-        if directory && !url.hasSuffix("/") {url += "/"}
-        return url
+    guard (1...65535).contains(port),
+      endpoint.wholeMatch(of: /[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*/) != nil
+    else { throw Failure("Informe o host sem protocolo e uma porta válida.") }
+    _ = try pathParts(root)
+    if kind == .s3 {
+      guard bucket.wholeMatch(of: /[A-Za-z0-9][A-Za-z0-9.-]{1,61}[A-Za-z0-9]/) != nil,
+        region.wholeMatch(of: /[a-zA-Z0-9-]{1,64}/) != nil
+      else { throw Failure("Revise o bucket e a região.") }
     }
+    if kind == .ftp && !allowPlain { throw Failure("Confirme o uso de FTP sem criptografia.") }
+    if user.isEmpty && kind != .dav { throw Failure("Informe o usuário ou a chave de acesso.") }
+    if kind == .sftp {
+      guard FileManager.default.isReadableFile(atPath: knownFile) else {
+        throw Failure("Informe um arquivo known_hosts com a identidade verificada do servidor.")
+      }
+      if !key.isEmpty && !FileManager.default.isReadableFile(atPath: key) {
+        throw Failure("Não foi possível ler a chave privada.")
+      }
+    }
+  }
+  func path(_ relative: String) throws -> String {
+    let parts = try pathParts(root) + pathParts(relative)
+    return parts.joined(separator: "/")
+  }
+  func url(_ relative: String, directory: Bool = false) throws -> String {
+    let scheme =
+      kind.web
+      ? ((allowPlain && ["127.0.0.1", "localhost"].contains(endpoint)) ? "http" : "https")
+      : (kind == .sftp ? "sftp" : "ftp")
+    var parts = try pathParts(path(relative))
+    if kind == .s3 { parts.insert(bucket, at: 0) }
+    var url =
+      "\(scheme)://\(endpoint)" + (port == kind.port && scheme != "http" ? "" : ":\(port)") + "/"
+    if scheme == "ftp" { url += "/" }
+    url += parts.map(escape).joined(separator: "/")
+    if directory && !url.hasSuffix("/") { url += "/" }
+    return url
+  }
 }
 
 package enum Vault {
-    private static func query(_ id:UUID) -> [String:Any] {
-        var fields:[String:Any] = [kSecClass as String:kSecClassGenericPassword,kSecAttrService as String:"io.github.thiagomiranda3.mountly", kSecAttrAccount as String:id.uuidString]
-        if let group=Bundle.main.object(forInfoDictionaryKey:"MountlyKeychainGroup") as? String {
-            fields[kSecAttrAccessGroup as String]=group
-            fields[kSecUseDataProtectionKeychain as String]=true
-        }
-        return fields
+  private static func query(_ id: UUID) -> [String: Any] {
+    var fields: [String: Any] = [
+      kSecClass as String: kSecClassGenericPassword,
+      kSecAttrService as String: "io.github.thiagomiranda3.mountly",
+      kSecAttrAccount as String: id.uuidString,
+    ]
+    if let group = Bundle.main.object(forInfoDictionaryKey: "MountlyKeychainGroup") as? String {
+      fields[kSecAttrAccessGroup as String] = group
+      fields[kSecUseDataProtectionKeychain as String] = true
     }
-    static func check(_ code:OSStatus) throws {
-        if code != errSecSuccess {throw Failure("Acesso às Chaves do Mac recusado (\(code)).")}
+    return fields
+  }
+  static func check(_ code: OSStatus) throws {
+    if code != errSecSuccess { throw Failure("Acesso às Chaves do Mac recusado (\(code)).") }
+  }
+  package static func save(_ data: Data, id: UUID) throws {
+    var q = query(id)
+    let values = [kSecValueData as String: data]
+    let code = SecItemUpdate(q as CFDictionary, values as CFDictionary)
+    if code == errSecItemNotFound {
+      q[kSecValueData as String] = data
+      q[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+      try check(SecItemAdd(q as CFDictionary, nil))
+    } else {
+      try check(code)
     }
-    package static func save(_ data:Data, id:UUID) throws {
-        var q=query(id)
-        let values=[kSecValueData as String:data]
-        let code=SecItemUpdate(q as CFDictionary,values as CFDictionary)
-        if code == errSecItemNotFound {
-            q[kSecValueData as String]=data
-            q[kSecAttrAccessible as String]=kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-            try check(SecItemAdd(q as CFDictionary,nil))
-        } else {try check(code)}
-    }
-    package static func load(_ id:UUID) throws ->Data {
-        var q=query(id)
-        q[kSecReturnData as String]=true
-        var item:CFTypeRef?
-        try check(SecItemCopyMatching(q as CFDictionary,&item))
-        guard let data=item as? Data else {throw Failure("Credenciais indisponíveis.")};return data
-    }
-    package static func remove(_ id:UUID) throws {
-        let code=SecItemDelete(query(id) as CFDictionary)
-        if code != errSecItemNotFound {try check(code)}
-    }
+  }
+  package static func load(_ id: UUID) throws -> Data {
+    var q = query(id)
+    q[kSecReturnData as String] = true
+    var item: CFTypeRef?
+    try check(SecItemCopyMatching(q as CFDictionary, &item))
+    guard let data = item as? Data else { throw Failure("Credenciais indisponíveis.") }
+    return data
+  }
+  package static func remove(_ id: UUID) throws {
+    let code = SecItemDelete(query(id) as CFDictionary)
+    if code != errSecItemNotFound { try check(code) }
+  }
 }
-package struct Account:Codable,Sendable {
-    package var profile:Profile
-    package var secret:String
-    package var token:String
-    package init(_ profile:Profile,secret:String="",token:String=""){self.profile=profile;self.secret=secret;self.token=token}
-    package func save() throws {try Vault.save(JSONEncoder().encode(self),id:profile.id)}
-    package static func load(_ id:UUID)throws->Self {try JSONDecoder().decode(Self.self,from:Vault.load(id))}
+package struct Account: Codable, Sendable {
+  package var profile: Profile
+  package var secret: String
+  package var token: String
+  package init(_ profile: Profile, secret: String = "", token: String = "") {
+    self.profile = profile
+    self.secret = secret
+    self.token = token
+  }
+  package func save() throws { try Vault.save(JSONEncoder().encode(self), id: profile.id) }
+  package static func load(_ id: UUID) throws -> Self {
+    try JSONDecoder().decode(Self.self, from: Vault.load(id))
+  }
 }
-package struct Entry:Sendable,Equatable {
-    package let name:String
-    package var directory:Bool=false
-    package var size:Int64=0
-    package var modified:Date = Date(timeIntervalSince1970:0)
-    package var etag:String=""
-    package static let root=Entry(name:"",directory:true)
+package struct Entry: Sendable, Equatable {
+  package let name: String
+  package var directory: Bool = false
+  package var size: Int64 = 0
+  package var modified: Date = Date(timeIntervalSince1970: 0)
+  package var etag: String = ""
+  package static let root = Entry(name: "", directory: true)
 }
