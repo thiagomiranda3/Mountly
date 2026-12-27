@@ -40,6 +40,86 @@ func scaleSFTP() async throws {
     print("download 128MiB", seconds, "seconds", requests, "requests")
     #expect(try copy.resourceValues(forKeys: [.fileSizeKey]).fileSize == 128 << 20)
   }
+  if env["MOUNTLY_LOCAL_TEST"] == "1" {
+    var mounted = p
+    mounted.root = "streaming"
+    let storage = try Storage(Account(mounted))
+    let start = Date()
+    let bridge = try await Bridge.local(storage)
+    let url = try await Mount.attach(bridge)
+    do {
+      let values = try url.resourceValues(forKeys: [
+        .volumeIsLocalKey, .volumeIsEjectableKey, .volumeIsBrowsableKey,
+      ])
+      #expect(
+        values.volumeIsLocal == true && values.volumeIsEjectable == true
+          && values.volumeIsBrowsable == true)
+      let initial = await storage.statistics()
+      print(
+        "Mounted local SFTP", Date().timeIntervalSince(start), "seconds, upstream", initial.bytes)
+      #expect(initial.bytes == 0)
+      let file = try FileHandle(forReadingFrom: url.appendingPathComponent("large"))
+      try file.seek(toOffset: 50 << 30)
+      let then = Date()
+      let bytes = try file.read(upToCount: 4096)
+      try file.close()
+      let elapsed = Date().timeIntervalSince(then)
+      #expect(bytes?.first == 88 && bytes?.count == 4096)
+      try await Task.sleep(for: .seconds(1))
+      let final = await storage.statistics()
+      print(
+        "Local disk 4KiB at 50GiB", elapsed, "seconds, upstream", final.bytes, "requests",
+        final.requests - initial.requests)
+      #expect(final.bytes >= 4096 && final.bytes < 16 << 20)
+      if env["MOUNTLY_LOCAL_STREAM"] == "1" {
+        let started = Date()
+        let sequential = try FileHandle(forReadingFrom: url.appendingPathComponent("stream"))
+        defer { try? sequential.close() }
+        var offset = 0
+        while let part = try sequential.read(upToCount: 1 << 20), !part.isEmpty {
+          if offset == 0 { #expect(part.first == 65) }
+          if offset + part.count == 128 << 20 { #expect(part.last == 67) }
+          offset += part.count
+        }
+        let after = await storage.statistics()
+        #expect(offset == 128 << 20)
+        print(
+          "Local disk sequential 128MiB", Date().timeIntervalSince(started), "seconds, requests",
+          after.requests - final.requests)
+      }
+    } catch { Issue.record(error) }
+    try await Mount.ejectImage(url)
+    bridge.stop()
+    rmdir(url.path)
+    if env["MOUNTLY_MANY_MOUNT"] == "1" {
+      mounted.root = "many"
+      let begin = Date()
+      let disk = try await Bridge.local(Storage(Account(mounted)))
+      let point = try await Mount.attach(disk)
+      do {
+        let attached = Date()
+        let root = try FileManager.default.contentsOfDirectory(atPath: point.path)
+        try #require(root.count == 1)
+        let folder = point.appendingPathComponent(root[0])
+        let names = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+        print(
+          "Local disk 100k", names.count, "mounted in", attached.timeIntervalSince(begin),
+          "enumerated in", Date().timeIntervalSince(attached))
+        #expect(names.count == 100000)
+        for name in ["file-000000.txt", "file-099999.txt"] {
+          let visible = try await disk.finderPath(name)
+          #expect(visible == root[0] + "/" + name)
+          #expect(try await disk.remotePath(visible) == name)
+          #expect(
+            try Data(contentsOf: point.appendingPathComponent(visible))
+              == Data(repeating: 120, count: 42))
+        }
+      } catch { Issue.record(error) }
+      try await Mount.ejectImage(point)
+      disk.stop()
+      rmdir(point.path)
+    }
+  }
   if env["MOUNTLY_SCALE_MOUNT"] == "1" {
     var mounted = p
     mounted.root = "streaming"

@@ -44,7 +44,9 @@ extension Storage {
   @concurrent package func search(_ directory: String, query: String, skip: Int = 0) async throws
     -> SearchPage
   {
-    let items = try await list(directory)
+    try await Self.filtered(list(directory), query: query, skip: skip)
+  }
+  static func filtered(_ items: [Entry], query: String, skip: Int) throws -> SearchPage {
     let limit = 60
     var matches = [Entry]()
     var offset = max(skip, 0)
@@ -74,6 +76,18 @@ extension Bridge {
   /// Resolve the current page only when revealing an item. Paths stored in
   /// search results and copy operations always refer to the real server.
   @concurrent package func finderPath(_ path: String) async throws -> String {
-    try await storage.visiblePath(path, pages: pages)
+    if let image {
+      guard let name = try pathParts(path).last,
+        try image.list(parent(path)).contains(where: { $0.name == name })
+      else { throw Failure(L("Item não encontrado."), 404) }
+      return image.container?.appendingRemote(path) ?? path
+    }
+    return try await storage.visiblePath(path, pages: pages)
+  }
+  @concurrent package func search(_ directory: String, query: String, skip: Int = 0) async throws
+    -> SearchPage
+  {
+    if let image { return try Storage.filtered(image.list(directory), query: query, skip: skip) }
+    return try await storage.search(directory, query: query, skip: skip)
   }
 }

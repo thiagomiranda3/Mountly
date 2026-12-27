@@ -1,8 +1,41 @@
-# Mountly 0.3.0
+# Mountly 0.4.0
+
+## Disco local em modo de leitura
+
+Testes em 27 de dezembro de 2026 no macOS 27.2.1, Apple Silicon, Xcode 27.3. A imagem virtual exFAT foi reconhecida pelas APIs do macOS como local, ejetável, navegável e somente leitura. O comando `diskutil verifyVolume` aprovou a imagem de demonstração ligada como dispositivo somente leitura. O Mountly usa a implementação exFAT do próprio sistema.
+
+SFTP, FTP, FTPS, WebDAV e S3 com MinIO foram montados individualmente no modo local. Os testes conferiram o nome acentuado, o conteúdo completo de 4 MiB e a ejeção. Nas quatro montagens com a pasta de 1.000 arquivos vazios, também foram conferidos a contagem e um arquivo vazio. Os servidores usaram dados descartáveis no próprio Mac.
+
+## Medições no modo local
+
+Servidor AsyncSSH local, cliente Release e 15 ms extras por abertura de arquivo. Uma amostra de desenvolvimento por operação. O contador considera bytes recebidos pelo núcleo do app, excluindo cabeçalhos, buffers do transporte e dados descartados antes de chegar ao núcleo.
+
+| Operação | Resultado |
+|---|---|
+| Montagem SFTP com arquivo esparso de 100 GiB e arquivo de 128 MiB | 0,54 s e zero bytes de conteúdo recebidos na montagem |
+| Leitura de 4 KiB na posição 50 GiB | 21 ms, uma requisição e 16 KiB recebidos pelo núcleo |
+| Leitura sequencial de 128 MiB pelo volume | 2,61 s e 106 operações remotas. A ponte de rede da versão anterior foi mais rápida neste cenário. |
+| Montagem com 100 mil nomes, incluindo indexação | 2,15 s |
+| Listagem dos 100 mil nomes pelo caminho local | 0,96 s, com conferência de conteúdo posterior no primeiro e no último item |
+
+A primeira tentativa de montar os 100 mil nomes diretamente na raiz falhou durante a verificação inicial. O serviço de imagens solicitou milhares de setores de 512 bytes. Para raízes com mais de 256 KiB de registros, o Mountly passou a expor uma única pasta virtual no primeiro nível. O teste validou a conversão entre os caminhos locais e remotos.
+
+## Repouso com discos locais SFTP
+
+Amostras de aproximadamente 42 segundos com o processo instrumentado em Release e uma pasta com um arquivo pequeno por volume. Não houve listagem nem leitura de conteúdo no servidor entre as marcas de início e fim de cada amostra.
+
+| Discos | Memória física inicial | Memória física final | CPU acumulada |
+|---|---:|---:|---:|
+| 1 | 23,3 MiB | 23,0 MiB | 0,00 s na precisão do contador |
+| 5 | 25,6 MiB | 25,5 MiB | 0,01 s |
+
+A medição cobre o processo Mountly. Finder, serviço de imagens, exFAT e servidor estão fora da amostra. Índices maiores ocupam mais memória até a ejeção. Aplicativos que examinam discos locais podem iniciar acessos remotos. A classificação local também não garante compatibilidade com apps que exigem APFS, gravação ou recursos específicos do sistema de arquivos.
+
+## Histórico da versão 0.3.0
 
 Testes de desenvolvimento em 27 de dezembro de 2026, Apple Silicon, macOS 27.2.1 e Xcode 27.3. O [guia de compilação](BUILD.md) contém os comandos para reproduzir os cenários.
 
-## Leitura e navegação
+### Leitura e navegação
 
 O servidor SFTP AsyncSSH rodou no próprio Mac com um atraso de 15 ms por abertura de arquivo. Esse atraso não simula o tempo de ida e volta de cada pacote pela internet. A tabela compara uma execução anterior à mudança com a última execução em Release.
 
@@ -19,7 +52,7 @@ Quatro execuções de desenvolvimento da cópia offline ficaram entre 0,504 e 0,
 - **Pasta com 100 mil nomes** — abrir a raiz com 50 grupos levou 1,34 s. Encontrar o último arquivo pelo nome e calcular seu caminho no Finder com a lista em memória caiu de 183 ms para 4,0 ms após otimizar o filtro ASCII e reutilizar o índice da pasta. Essa medida exclui o intervalo de 160 ms para aguardar a digitação e a abertura da janela do Finder. Nomes não ASCII usam a busca do Foundation.
 - **Arquivo esparso** — leitura de 1 MiB na posição 50 GiB de um arquivo de 100 GiB pelo núcleo.
 
-## Repouso
+### Repouso
 
 Processo do app em Release instrumentado. As amostras foram obtidas com ps e vmmap. O intervalo solicitado foi de 90 s por cenário e passaram cerca de 96 s entre as leituras de cada par. Os volumes permaneceram montados.
 
@@ -30,14 +63,14 @@ Processo do app em Release instrumentado. As amostras foram obtidas com ps e vmm
 
 Os números excluem o servidor, o Finder e auxiliares do sistema. Não houve novas listagens no servidor entre as marcas de início e fim de cada amostra. Abrir uma pasta ou outro aplicativo consultar o volume pode reativar a conexão.
 
-## Verificações
+### Verificações
 
 - **Integração** — 20 testes executados e dois cenários separados de escala e recuperação. A rodada completa usou MinIO, AWS CLI, rclone com configuração de teste, Quick Look e volumes reais do macOS ligados a servidores locais. SFTP, FTP, FTPS, WebDAV e S3 passaram pelo salvamento com arquivo temporário do Foundation e pela conferência do conteúdo direto no servidor.
 - **Interrupções** — a resposta WebDAV foi cortada após 512 KiB e 73 bytes. O cliente completou o arquivo com uma nova requisição e conferiu todos os bytes. Versão alterada, intervalo incorreto, ausência de versão na retomada, versão fraca após interrupção e segunda queda não produziram arquivos finais. A pausa liberou a leitura e manteve as consultas disponíveis. A retomada manual também passou pela comparação byte a byte.
 - **Recuperação** — reabertura do diário em outro processo após encerramento abrupto em cinco fases de envio. A gravação continua experimental. Uma troca de nomes bem-sucedida não garante atomicidade remota.
 - **Painel** — testes em português e inglês com dois volumes de demonstração, redefinição de sessão, reconexão, cópia offline, ajustes em janela única, edição e ejeção externa. O app permaneceu sem ícone no Dock.
 
-## O que ainda exige testes de uso real
+### Pendências da versão 0.3.0
 
 A montagem local usa o cliente de rede do macOS. Falta validar a classificação do disco e a compatibilidade com aplicativos que exigem um volume local. Também faltam testes em contas comerciais, compartilhamentos SMB e NFS reais, mudanças entre redes e salvamentos concorrentes. Pacotes de arquivos, tags e atributos estendidos do macOS exigem validação própria.
 

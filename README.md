@@ -4,7 +4,7 @@
 
 Volumes remotos no Finder, controlados por um único ícone na barra de menus. Feito para macOS 27 em Swift 6, SwiftUI e AppKit. Código aberto sob [licença MIT](LICENSE).
 
-**Prévia de desenvolvimento · 0.3.0** — a gravação é experimental. Mantenha dados importantes em somente leitura. Consulte as [medições e os testes](docs/STATUS.md).
+**Prévia de desenvolvimento · 0.4.0** — a gravação é experimental. Mantenha dados importantes em somente leitura. Consulte as [medições e os testes](docs/STATUS.md).
 
 <p><img src="docs/images/panel.png" alt="Painel com dois volumes de demonstração montados" width="368"> &nbsp; <img src="docs/images/empty.png" alt="Primeiro acesso" width="368"></p>
 
@@ -29,6 +29,23 @@ O script de instalação copia o app para `~/Applications` e o abre. Também é 
 5. **Sair** tenta ejetar os volumes antes de encerrar o app. Não force a saída durante transferências.
 
 <p><img src="docs/images/edit.png" alt="Editor de conexão SFTP" width="304"> &nbsp; <img src="docs/images/preferences.png" alt="Ajustes gerais do Mountly" width="440"></p>
+
+## Usar como disco local
+
+Em uma conexão de **somente leitura**, marque **Montar como disco local** no editor. Para experimentar uma vez, use o clique secundário em uma conexão desmontada e escolha **Montar como disco local (somente leitura)**. Essa ação preserva as preferências do perfil. A demonstração criada pelo botão de primeiro acesso já usa o modo local.
+
+| Modo | Como o Mac identifica | Quando usar |
+|---|---|---|
+| Disco local | Disco exFAT local, ejetável e somente leitura | Abrir arquivos em apps que verificam se o volume é local. A pasta é indexada durante a montagem. |
+| Volume de rede | Compartilhamento de rede | Navegar sem indexação recursiva, acompanhar alterações externas ou ativar a escrita experimental. |
+
+O modo local atende SFTP, FTP, FTPS, S3, WebDAV e remotos do rclone. Usa os recursos de imagem de disco incluídos no macOS, sem instalar drivers, alterar a segurança do Mac ou exigir conta de desenvolvedor. Os perfis anteriores continuam com a configuração original. SMB e NFS usam o cliente nativo de rede.
+
+O ícone ⓘ abre **Remontar**. Feche os arquivos em uso antes de remontar para atualizar o índice. A lista de nomes e os tamanhos permanecem fixos enquanto o disco está montado. O conteúdo vem do servidor durante as leituras, portanto o acesso depende da conexão. O Mountly recusa alterações detectadas na versão ou nos metadados. Evite arquivos que mudam durante o uso, especialmente em protocolos sem uma versão forte.
+
+Quando os registros da raiz ultrapassam 256 KiB, o Finder mostra os itens dentro de uma pasta virtual **Arquivos**. Essa pasta evita que a verificação inicial do macOS expire. O navegador do painel usa os caminhos originais.
+
+O índice ocupa memória enquanto o volume está montado. Para coleções grandes, delimite a pasta ou o prefixo. Os limites são 200 mil entradas, 4.096 pastas incluindo a raiz, 48 MiB de registros de diretório e 16 TiB de conteúdo. Nomes incompatíveis com exFAT ou que diferem só por maiúsculas podem impedir a montagem. O rótulo exFAT comporta 11 unidades UTF-16. O caminho em `~/Volumes` mantém o nome do perfil. A capacidade e o espaço livre exibidos são virtuais.
 
 ## Conexões
 
@@ -58,15 +75,17 @@ O script de instalação copia o app para `~/Applications` e o abre. Também é 
 
 ## Como o volume funciona
 
-Para SFTP, S3, FTP, FTPS, WebDAV, demonstração e provedores via rclone, a compilação local usa o cliente WebDAV do macOS com uma ponte Swift em `127.0.0.1`, autenticada por sessão. Cada volume tem sua própria fila, conexão e cache. Os volumes aparecem em `~/Volumes/<nome>` e o sistema os identifica como **volumes de rede**. Apps que exigem armazenamento local podem recusá-los. O cliente do sistema pode materializar arquivos inteiros em cache, mesmo quando o adaptador sabe ler por intervalo.
+**Disco local** cria uma imagem virtual durante a sessão. O Mountly envia apenas os setores solicitados pelo serviço de imagens do macOS através de HTTP em `127.0.0.1`. Uma URL aleatória é gerada a cada montagem. Trate essa URL como privada. O processo mantém a estrutura exFAT e o índice de intervalos, sem gravar uma imagem do tamanho dos arquivos. A montagem usa `diskutil image attach` em modo de leitura, com `noexec,nodev,nosuid`. A confirmação verifica o caminho, a classificação local, a capacidade de ejeção e a proteção de escrita. A disponibilidade do conteúdo depende do Mountly em execução.
+
+**Volume de rede** usa o cliente WebDAV do macOS com uma ponte Swift em `127.0.0.1`, autenticada por sessão. Cada volume tem sua própria fila, conexão e cache. Os volumes aparecem em `~/Volumes/<nome>` e o sistema os identifica como **volumes de rede**. Apps que exigem armazenamento local podem recusá-los. O cliente do sistema pode materializar arquivos inteiros em cache, mesmo quando o adaptador sabe ler por intervalo.
 
 A extensão [FSKit](https://developer.apple.com/documentation/fskit) de leitura também compila. A versão com extensão requer assinatura, perfis de provisionamento, grupo de Chaves compartilhado e ativação da extensão. A montagem direta em `/Volumes` permanece experimental e sem validação em máquina provisionada. Veja [compilação e distribuição](docs/BUILD.md).
 
 Em SMB e NFS, o painel solicita ao macOS a montagem e a ejeção diretamente. A ponte, o diário de gravação, as cópias offline pelo painel e os limites de banda do Mountly não se aplicam a esses volumes. Valide o acesso no seu servidor antes de habilitar gravação.
 
-**Pastas grandes** passam a exibir grupos virtuais de até 2.000 itens quando há mais de 5.000 entradas no modo de compatibilidade. O servidor não é alterado. Os grupos são somente leitura mesmo quando a escrita está habilitada. Seus caminhos são temporários e podem mudar ao remontar ou ao alterar a pasta. Não grave atalhos para esses grupos. A divisão evita enviar uma lista enorme de uma só vez ao cliente do sistema.
+**Pastas grandes no modo de rede** passam a exibir grupos virtuais de até 2.000 itens quando há mais de 5.000 entradas no modo de compatibilidade. O servidor não é alterado. Os grupos são somente leitura mesmo quando a escrita está habilitada. Seus caminhos são temporários e podem mudar ao remontar ou ao alterar a pasta. Não grave atalhos para esses grupos. A divisão evita enviar uma lista enorme de uma só vez ao cliente do sistema.
 
-**Leituras longas** usam um canal extra por volume, aberto sob demanda. A fila de consulta às pastas continua disponível. Quando o destino demora para consumir o conteúdo, o produtor aguarda com até dois blocos na fila e um em preparação. O canal fecha ao terminar. Uma cópia pausada libera a leitura e confere os metadados ao continuar. Em S3 e WebDAV sem cache de disco, uma interrupção parcial pode ser retomada uma vez se o servidor confirmar a versão forte e o intervalo exato. Gravações não são repetidas automaticamente.
+**Leituras longas no modo de rede e cópias offline** usam um canal extra por volume, aberto sob demanda. A fila de consulta às pastas continua disponível. Quando o destino demora para consumir o conteúdo, o produtor aguarda com até dois blocos na fila e um em preparação. O canal fecha ao terminar. Uma cópia pausada libera a leitura e confere os metadados ao continuar. Em S3 e WebDAV sem cache de disco, uma interrupção parcial pode ser retomada uma vez se o servidor confirmar a versão forte e o intervalo exato. Gravações não são repetidas automaticamente.
 
 O Mountly descarta sessões ociosas após o intervalo configurado e invalida sessões ao dormir, acordar ou mudar de rede. O próximo acesso do Finder ou de outro app pode reabrir a conexão. O painel não faz sondagens periódicas.
 
@@ -79,7 +98,7 @@ O cache opcional em disco aceita blocos de S3 e WebDAV com ETag forte. Fica desl
 - SFTP, FTP e FTPS enviam primeiro um arquivo temporário e conferem seu tamanho. Ao substituir um arquivo não vazio, a versão anterior fica no servidor com nome `Mountly-backup-<id>`. Uma queda pode deixar arquivos `.partial` ou backups que ocupam espaço. Inspecione-os antes de excluir. A resolução dos horários das listagens pode impedir a detecção de uma alteração de mesmo tamanho.
 - O diário fica em `~/Library/Application Support/Mountly/Pending`. Limpar o cache de leitura não apaga dados pendentes. Cópias locais usam as permissões do usuário e não contam com criptografia adicional do app.
 - As credenciais fornecidas ao Mountly ficam nas Chaves do macOS. O rclone mantém as próprias credenciais. A lista de perfis guarda nome, protocolo, identificador e preferências de montagem. Não há conta Mountly, telemetria ou sincronização geral em segundo plano.
-- Alterações externas podem levar até a revalidação do diretório e a atualização do cache do Finder para aparecer. Os ajustes de cache, banda e ociosidade valem para a próxima montagem em modo de compatibilidade.
+- No modo de rede, alterações externas podem levar até a revalidação do diretório e a atualização do cache do Finder para aparecer. Os ajustes de cache, banda e ociosidade valem para a próxima montagem em modo de compatibilidade.
 
 ## Engenharia
 

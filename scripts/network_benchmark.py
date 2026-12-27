@@ -14,6 +14,10 @@ class SSH(asyncssh.SSHServer):
 
 
 class SFTP(asyncssh.SFTPServer):
+    def read(self, file_obj, offset, size):
+        print(time.strftime("%H:%M:%S"), "file read", offset, size, flush=True)
+        return super().read(file_obj, offset, size)
+
     def scandir(self, path):
         print(time.strftime("%H:%M:%S"), "scandir", flush=True)
         return super().scandir(path)

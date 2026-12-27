@@ -9,8 +9,10 @@ import UserNotifications
 struct Summary: Identifiable, Codable, Equatable {
   let id: UUID, name: String, kind: Provider, auto: Bool, readOnly: Bool
   let conditional: Bool?
+  let localDisk: Bool?
   init(_ p: Profile) {
     conditional = p.wifiRequired
+    localDisk = p.usesLocalDisk
     id = p.id
     name = p.name
     kind = p.kind
@@ -29,6 +31,14 @@ struct Summary: Identifiable, Codable, Equatable {
   @Published var pending: [UUID: Int] = [:]
   @Published var copies: [UUID: CopyJob] = [:]
   @Published var history: [ActivityItem] = []
+  @Published private(set) var indexing = Set<UUID>()
+  private var mountJobs = [UUID: Task<Void, Never>]()
+  func cancelIndexing(_ id: UUID) {
+    if indexing.contains(id) {
+      mountJobs[id]?.cancel()
+      working[id] = L("Cancelando…")
+    }
+  }
   private var uploads: [UUID: [UUID: String]] = [:]
   private(set) var bridges: [UUID: Bridge] = [:]
   var wifi: WiFiMonitor?
@@ -122,13 +132,17 @@ struct Summary: Identifiable, Codable, Equatable {
     }
     return try Account.load(summary.id)
   }
-  func mount(_ summary: Summary, interactive: Bool = true) {
+  func mount(_ summary: Summary, interactive: Bool = true, local: Bool? = nil) {
     let id = summary.id
     guard mounts[id] == nil, working[id] == nil else { return }
     working[id] = L("Montando…")
     issues[id] = nil
-    Task { [self] in
-      defer { working[id] = nil }
+    mountJobs[id] = Task { [self] in
+      defer {
+        working[id] = nil
+        mountJobs[id] = nil
+        indexing.remove(id)
+      }
       do {
         var account = try account(for: summary)
         let defaults = Self.defaults
@@ -136,7 +150,10 @@ struct Summary: Identifiable, Codable, Equatable {
           mounts[id] = try await Mount.attachShare(account.profile, interactive: interactive)
           return
         }
-        if !summary.kind.cloud && Self.signedExtension && defaults.bool(forKey: "fskit")
+        let useImage = local ?? account.profile.usesLocalDisk
+        if useImage { account.profile.readOnly = true }
+        if !useImage && !summary.kind.cloud && Self.signedExtension
+          && defaults.bool(forKey: "fskit")
           && summary.readOnly
           && summary.kind != .sftp
         {
@@ -157,19 +174,36 @@ struct Summary: Identifiable, Codable, Equatable {
         let storage = try Storage(
           account, idleSeconds: defaults.integer(forKey: "idle"),
           blockKiB: defaults.integer(forKey: "cache"))
-        _ = try await storage.list("")
-        let bridge = try Bridge(storage) { [weak self] event in
-          Task { @MainActor in self?.changed(id, event) }
+        let bridge: Bridge
+        if useImage {
+          indexing.insert(id)
+          working[id] = L("Indexando…")
+          bridge = try await Bridge.local(storage)
+          try Task.checkCancellation()
+          indexing.remove(id)
+          working[id] = L("Montando…")
+        } else {
+          _ = try await storage.list("")
+          bridge = try Bridge(storage) { [weak self] event in
+            Task { @MainActor in self?.changed(id, event) }
+          }
         }
         let url = try await Mount.attach(bridge)
         bridges[id] = bridge
         observeSessions()
         mounts[id] = url
-      } catch {
+      } catch is CancellationError { return } catch {
         issues[id] = error.localizedDescription
         notify(summary.name, L("Não foi possível montar o volume."))
       }
     }
+  }
+  func remountLocal(_ id: UUID) async {
+    guard bridges[id]?.isLocal == true, let profile = profiles.first(where: { $0.id == id }) else {
+      return
+    }
+    await eject(id)
+    if mounts[id] == nil { mount(profile, local: true) }
   }
   func reconnect(_ id: UUID) async {
     guard let bridge = bridges[id], working[id] == nil, transfers[id] == nil, copies[id] == nil
@@ -245,7 +279,11 @@ struct Summary: Identifiable, Codable, Equatable {
     working[id] = L("Ejetando…")
     defer { working[id] = nil }
     do {
-      try await Mount.detach(url)
+      if bridges[id]?.isLocal == true {
+        try await Mount.ejectImage(url)
+      } else {
+        try await Mount.detach(url)
+      }
       unmounted(url)
     } catch { if mounts[id] != nil { issues[id] = error.localizedDescription } }
   }

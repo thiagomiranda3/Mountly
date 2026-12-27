@@ -17,6 +17,11 @@ package struct UploadEvent: Sendable {
 package final class Bridge: @unchecked Sendable {
   package let storage: Storage
   let pages = FolderPages()
+  let image: LocalImage?
+  package var isLocal: Bool { image != nil }
+  package static func local(_ storage: Storage) async throws -> Bridge {
+    try await Bridge(storage, image: LocalImage.build(storage))
+  }
   private let listener: NWListener
   private let password = UUID().uuidString + UUID().uuidString
   func credentialFile() throws -> FileHandle {
@@ -38,10 +43,11 @@ package final class Bridge: @unchecked Sendable {
   private let locks = Locks()
   private let journalRoot: URL
   package init(
-    _ storage: Storage, journalRoot: URL = Journal.root,
+    _ storage: Storage, image: LocalImage? = nil, journalRoot: URL = Journal.root,
     events: @escaping @Sendable (UploadEvent) -> Void = { _ in }
   ) throws {
     self.storage = storage
+    self.image = image
     self.events = events
     self.journalRoot = journalRoot
     let tcp = NWProtocolTCP.Options()
@@ -107,6 +113,13 @@ package final class Bridge: @unchecked Sendable {
       guard let port = listener.port, h["host"] == "127.0.0.1:\(port.rawValue)", h["origin"] == nil,
         h["sec-fetch-site"] == nil
       else { throw Failure(L("Acesso recusado."), 403) }
+      if let image {
+        guard request.target == route + "/Mountly.dmg" else {
+          throw Failure(L("Acesso recusado."), 403)
+        }
+        try await image.serve(io, headers: h, storage: storage)
+        return
+      }
       guard
         h["authorization"] == "Basic " + Data(("mountly:" + password).utf8).base64EncodedString()
       else {

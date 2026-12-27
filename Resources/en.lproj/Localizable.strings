@@ -288,3 +288,16 @@
 "Mostrar no Finder" = "Show in Finder";
 "Copiar caminho relativo" = "Copy relative path";
 "Liberar memória e fechar sessão ociosa" = "Clear memory cache and close idle session";
+"Nomes incompatíveis com exFAT ou repetidos sem distinguir maiúsculas. Use o modo de rede." = "Names are incompatible with exFAT or differ only by case. Use network mode.";
+"Índice local muito grande. Escolha uma subpasta ou use o modo de rede." = "Local index too large. Choose a subfolder or use network mode.";
+"Arquivo modificado. Remonte o disco local." = "File changed. Remount the local disk.";
+"O macOS não confirmou o disco local." = "macOS could not verify the local disk.";
+"Disco local" = "Local disk";
+"Montar como disco local" = "Mount as a local disk";
+"Montar como disco local (somente leitura)" = "Mount as a local disk (read-only)";
+"Montar como volume de rede" = "Mount as a network volume";
+"Somente leitura. Indexa as subpastas ao montar e busca o conteúdo sob demanda. Remonte para ver mudanças." = "Read-only. Indexes subfolders when mounting and reads content on demand. Remount to see changes.";
+"Indexando…" = "Indexing…";
+"Disco local · só leitura" = "Local disk · read-only";
+"Remontar" = "Remount";
+"Remonte para atualizar os arquivos e pastas." = "Remount to refresh files and folders.";

@@ -57,6 +57,16 @@ extension Bridge {
     return result
   }
   package func remotePath(_ visible: String) async throws -> String {
+    if let image {
+      let parts = try pathParts(visible)
+      if let container = image.container {
+        guard parts.first == container, parts.count > 1 else {
+          throw Failure(L("Selecione um arquivo."))
+        }
+        return parts.dropFirst().joined(separator: "/")
+      }
+      return visible
+    }
     let result = try await resolve(visible)
     guard result.page == nil else { throw Failure(L("Selecione um arquivo.")) }
     return result.path

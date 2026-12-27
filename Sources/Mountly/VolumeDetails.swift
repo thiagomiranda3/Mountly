@@ -22,6 +22,17 @@ struct VolumeDetails: View {
           Text(L("Atividade")).tag(false)
           Text(L("Arquivos")).tag(true)
         }.pickerStyle(.segmented).labelsHidden()
+        if bridge.isLocal {
+          HStack {
+            Label(L("Disco local · só leitura"), systemImage: "externaldrive.fill").foregroundStyle(
+              .teal)
+            Spacer()
+            Button(L("Remontar")) { Task { await model.remountLocal(id) } }.disabled(
+              model.working[id] != nil || model.copies[id] != nil)
+          }
+          Text(L("Remonte para atualizar os arquivos e pastas.")).font(.caption).foregroundStyle(
+            .secondary)
+        }
         if files {
           DirectoryBrowser(model: model, id: id, bridge: bridge)
         } else {
@@ -124,9 +135,11 @@ private struct DirectoryBrowser: View {
         if loaded == request, let count = result?.total {
           Text(count.formatted()).foregroundStyle(.secondary)
         }
-        icon("arrow.clockwise", L("Atualizar pasta")) {
-          bridge.storage.refresh()
-          request.reload += 1
+        if !bridge.isLocal {
+          icon("arrow.clockwise", L("Atualizar pasta")) {
+            bridge.storage.refresh()
+            request.reload += 1
+          }
         }
       }
       TextField(
@@ -167,7 +180,7 @@ private struct DirectoryBrowser: View {
       result = nil
       do {
         if !request.term.isEmpty { try await Task.sleep(for: .milliseconds(160)) }
-        let page = try await bridge.storage.search(
+        let page = try await bridge.search(
           request.path.joined(separator: "/"), query: request.term, skip: request.offset)
         try Task.checkCancellation()
         if request.offset > 0 && page.entries.isEmpty {

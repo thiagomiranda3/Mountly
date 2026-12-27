@@ -1,0 +1,214 @@
+import Foundation
+
+/// A fixed, read-only layout for one mount. Only names, metadata and a sorted
+/// extent index are retained. Neither the virtual capacity nor file contents
+/// are allocated on the Mac. Image reads can span gaps or several files.
+package struct LocalImage: Sendable {
+  private struct Directory: Sendable {
+    let path: String
+    let items: [Entry]
+    let bytes: Int
+  }
+  private enum Source: Sendable {
+    case metadata(Data)
+    case file(Int, Int)
+  }
+  private struct Extent: Sendable {
+    let start: Int, end: Int
+    let source: Source
+  }
+  private let reads = DiskReads()
+  private let directories: [Directory]
+  private let extents: [Extent]
+  let size: Int
+  let container: String?
+  private static let limitError = Failure(
+    L("Índice local muito grande. Escolha uma subpasta ou use o modo de rede."))
+  @concurrent static func build(_ storage: Storage) async throws -> LocalImage {
+    guard !storage.profile.canWrite else { throw Failure(L("Somente leitura."), 403) }
+    var pending = [""]
+    var folders = [Directory]()
+    var entries = 0
+    var total = 0
+    var metadata = 0
+    while let path = pending.popLast() {
+      try Task.checkCancellation()
+      let items = try await storage.list(path)
+      entries += items.count
+      guard entries <= 200000 else { throw limitError }
+      try ExFAT.validate(items)
+      var bytes = path.isEmpty ? 96 : 0
+      for item in items {
+        bytes += ExFAT.recordSize(item)
+        if item.directory {
+          let next = path.appendingRemote(item.name)
+          _ = try pathParts(next)
+          guard folders.count + pending.count < 4095 else { throw limitError }
+          pending.append(next)
+        } else {
+          guard item.size <= (16 << 40) - total else { throw limitError }
+          total += Int(item.size)
+        }
+      }
+      metadata += bytes
+      guard metadata <= 48 << 20 else { throw limitError }
+      folders.append(Directory(path: path, items: items, bytes: max(32, bytes)))
+    }
+    return try LocalImage(
+      label: storage.profile.name, folders: folders, total: total, entries: entries)
+  }
+  private init(label: String, folders: [Directory], total: Int, entries: Int) throws {
+    // The OS probes the root one sector per HTTP request. A large root
+    // can exceed the attach timeout. Put it behind one contiguous directory.
+    container = folders[0].bytes > 256 << 10 ? L("Arquivos") : nil
+    var layout = folders
+    if let container {
+      let child = Entry(name: container, directory: true)
+      layout.insert(
+        Directory(path: "/", items: [child], bytes: 96 + ExFAT.recordSize(child)), at: 0)
+    }
+    directories = layout
+    var block = 32 << 10
+    while total / block > 262144 && block < 1 << 20 { block *= 2 }
+    func blocks(_ bytes: Int) -> Int { (bytes + block - 1) / block }
+    // Budget for alignment, the allocation bitmap and unused space on both
+    // sides. The macOS image prober samples sectors near both ends.
+    let count = max(
+      blocks(64 << 20),
+      blocks(total) + entries + blocks(folders.reduce(0) { $0 + $1.bytes }) + blocks(16 << 20) + 64)
+    let fatSectors = (count + 2 + 127) / 128
+    let heap = ((128 + fatSectors + 127) / 128) * 128
+    let heapByte = heap * 512
+    func position(_ cluster: Int) -> Int { heapByte + (cluster - 2) * block }
+    size = position(count + 2)
+    let bitmapBytes = (count + 7) / 8
+    let upcase = 2 + blocks(bitmapBytes)
+    let root = upcase + blocks(ExFAT.table.count)
+    var next = root
+    var starts = [String: (Int, Int)]()
+    for folder in layout {
+      let n = blocks(folder.bytes)
+      starts[folder.path] = (next, n * block)
+      next += n
+    }
+    let firstFile = max(next, 2 + blocks(4 << 20))
+    var dataCluster = firstFile
+    var meta = [Extent]()
+    var files = [Extent]()
+    func add(_ start: Int, _ data: Data) {
+      meta.append(Extent(start: start, end: start + data.count, source: .metadata(data)))
+    }
+    add(
+      0,
+      ExFAT.boot(
+        sectors: size / 512, fatSectors: fatSectors, heap: heap, clusters: count, root: root,
+        block: block))
+    add(65536, ExFAT.fat(root: root, end: root + blocks(layout[0].bytes), upcase: upcase))
+    add(position(upcase), ExFAT.table)
+    for (i, folder) in layout.enumerated() {
+      var data =
+        i == 0
+        ? ExFAT.header(label: label, bitmapBytes: bitmapBytes, upcase: upcase) : Data()
+      data.reserveCapacity(folder.bytes)
+      for (j, item) in folder.items.enumerated() {
+        if j.isMultiple(of: 512) { try Task.checkCancellation() }
+        if item.directory {
+          guard
+            let (first, length) = starts[
+              folder.path == "/" ? "" : folder.path.appendingRemote(item.name)]
+          else {
+            throw Self.limitError
+          }
+          ExFAT.append(item, first: first, bytes: length, to: &data)
+        } else {
+          let n = Int(item.size)
+          ExFAT.append(item, first: n == 0 ? 0 : dataCluster, bytes: n, to: &data)
+          if n > 0 {
+            let at = position(dataCluster)
+            files.append(Extent(start: at, end: at + n, source: .file(i, j)))
+            dataCluster += blocks(n)
+          }
+        }
+      }
+      if !data.isEmpty, let start = starts[folder.path]?.0 { add(position(start), data) }
+    }
+    guard dataCluster <= count + 2 - blocks(2 << 20) else { throw Self.limitError }
+    var bitmap = Data(count: bitmapBytes)
+    for range in [2..<next, firstFile..<dataCluster] {
+      for n in range { bitmap[(n - 2) / 8] |= 1 << ((n - 2) % 8) }
+    }
+    add(heapByte, bitmap)
+    extents = meta.sorted { $0.start < $1.start } + files
+  }
+  func list(_ path: String) throws -> [Entry] {
+    guard let items = directories.first(where: { $0.path == path })?.items else {
+      throw Failure(L("Item não encontrado."), 404)
+    }
+    return items
+  }
+  func read(_ range: Range<Int>, from storage: Storage) async throws -> Data {
+    guard range.lowerBound >= 0, range.upperBound <= size, range.count <= 4 << 20 else {
+      throw Failure(L("Intervalo inválido."), 416)
+    }
+    var low = 0
+    var high = extents.count
+    while low < high {
+      let mid = low + (high - low) / 2
+      if extents[mid].end <= range.lowerBound { low = mid + 1 } else { high = mid }
+    }
+    var result = Data()
+    var cursor = range.lowerBound
+    for extent in extents[low...] {
+      if extent.start >= range.upperBound { break }
+      if extent.start > cursor {
+        result.append(Data(count: extent.start - cursor))
+        cursor = extent.start
+      }
+      let end = min(extent.end, range.upperBound)
+      let offset = cursor - extent.start
+      let part: Data
+      switch extent.source {
+      case .metadata(let data):
+        part = data.subdata(in: offset..<(end - extent.start))
+      case .file(let folder, let index):
+        let directory = directories[folder]
+        let item = directory.items[index]
+        let path = directory.path.appendingRemote(item.name)
+        part = try await reads.get(
+          storage, path: path, entry: item, offset: offset, count: end - cursor)
+      }
+      guard part.count == end - cursor else { throw Failure(L("Leitura incompleta."), 502) }
+      if cursor == range.lowerBound && end == range.upperBound { return part }
+      result.append(part)
+      cursor = end
+    }
+    if cursor < range.upperBound { result.append(Data(count: range.upperBound - cursor)) }
+    return result
+  }
+}
+
+extension LocalImage {
+  func serve(_ io: HTTP, headers: [String: String], storage: Storage) async throws {
+    var fields = [
+      "Content-Type": "application/octet-stream", "Accept-Ranges": "bytes",
+      "Cache-Control": "private, no-store",
+    ]
+    if io.method == "HEAD" {
+      try await io.respond(200, fields, length: size)
+      return
+    }
+    guard io.method == "GET", let header = headers["range"] else {
+      throw Failure(L("Intervalo inválido."), 416)
+    }
+    let range = try Bridge.range(header, size: Int64(size))
+    fields["Content-Range"] = "bytes \(range.lowerBound)-\(range.upperBound-1)/\(size)"
+    var at = Int(range.lowerBound)
+    while at < Int(range.upperBound) {
+      let end = min(at + (1 << 20), Int(range.upperBound))
+      let part = try await read(at..<end, from: storage)
+      if !io.sent { try await io.respond(206, fields, length: range.count) }
+      try await io.send(part)
+      at = end
+    }
+  }
+}

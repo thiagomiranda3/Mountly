@@ -2,11 +2,30 @@ import MountCore
 import SwiftUI
 import UniformTypeIdentifiers
 
+@MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
+  static weak var manager: Manager?
+  func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+    guard let model = Self.manager else { return .terminateNow }
+    if model.busy {
+      model.alert = L("Aguarde a operação atual terminar.")
+      return .terminateCancel
+    }
+    if model.mounts.isEmpty { return .terminateNow }
+    Task {
+      for id in Array(model.mounts.keys) { await model.eject(id) }
+      sender.reply(toApplicationShouldTerminate: model.mounts.isEmpty && !model.busy)
+    }
+    return .terminateLater
+  }
+}
+
 @main struct MountlyApp: App {
+  @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
   @StateObject var manager: Manager
   init() {
     let model = Manager()
     _manager = StateObject(wrappedValue: model)
+    AppDelegate.manager = model
     #if DEBUG || MOUNTLY_BENCH
       if CommandLine.arguments.contains("--smoke-test") { Task { await smokeTest(model) } }
     #endif
@@ -102,7 +121,8 @@ struct Panel: View {
         if model.profiles.isEmpty {
           Button(L("Experimentar um volume de demonstração")) {
             var p = Profile()
-            p.name = "Mountly Demo"
+            p.name = "Mountly"
+            p.localDisk = true
             p.kind = .demo
             do {
               try model.save(Account(p))
@@ -149,6 +169,7 @@ struct Panel: View {
   func row(_ p: Summary) -> some View {
     let id = p.id
     let mounted = model.mounts[id] != nil
+    let local = mounted ? model.bridges[id]?.isLocal == true : p.localDisk == true
     return VStack(alignment: .leading, spacing: 5) {
       HStack(spacing: 10) {
         Button {
@@ -162,7 +183,7 @@ struct Panel: View {
               Text(
                 p.kind.label + " · "
                   + (model.working[id] ?? model.transfers[id]
-                    ?? (mounted ? L("Montado") : L("Desmontado")))
+                    ?? (mounted ? (local ? L("Disco local") : L("Montado")) : L("Desmontado")))
               ).font(.caption).foregroundStyle(.secondary)
             }
           }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
@@ -184,10 +205,19 @@ struct Panel: View {
               Button(L("Ejetar")) { Task { await model.eject(id) } }
             } else {
               Button(L("Montar")) { model.mount(p) }
+              if !p.kind.native {
+                if local {
+                  Button(L("Montar como volume de rede")) { model.mount(p, local: false) }
+                } else {
+                  Button(L("Montar como disco local (somente leitura)")) {
+                    model.mount(p, local: true)
+                  }
+                }
+              }
               Button(L("Editar conexão")) { edit(p) }
             }
           }
-        if p.readOnly {
+        if p.readOnly || local {
           Image(systemName: "lock").font(.caption).foregroundStyle(.secondary).help(
             L("Somente leitura"))
         }
@@ -199,6 +229,9 @@ struct Panel: View {
           Button(L("Montar")) { model.mount(p) }.controlSize(.small)
         }
       }.disabled(model.working[id] != nil)
+      if model.indexing.contains(id) {
+        Button(L("Cancelar")) { model.cancelIndexing(id) }.controlSize(.small)
+      }
       if let message = model.issues[id] { Text(message).font(.caption).foregroundStyle(.orange) }
       if let pending = model.pending[id], pending > 0 {
         Button(L("Ver pendências") + " (\(pending))") { activity = true }.buttonStyle(.link).font(
@@ -403,6 +436,20 @@ struct Editor: View {
                 limit(L("Transferência (KiB/s)"), $account.profile.bandwidth)
                 Text(L("Zero usa os ajustes gerais.")).font(.caption).foregroundStyle(.secondary)
               }
+            }
+          }
+          if !kind.native && !account.profile.canWrite {
+            Toggle(
+              L("Montar como disco local"),
+              isOn: Binding(
+                get: { account.profile.localDisk == true }, set: { account.profile.localDisk = $0 })
+            )
+            if account.profile.usesLocalDisk {
+              Text(
+                L(
+                  "Somente leitura. Indexa as subpastas ao montar e busca o conteúdo sob demanda. Remonte para ver mudanças."
+                )
+              ).font(.caption).foregroundStyle(.secondary)
             }
           }
           Toggle(L("Montar automaticamente"), isOn: $account.profile.auto)

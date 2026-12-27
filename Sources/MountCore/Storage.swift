@@ -198,13 +198,18 @@ package final class Storage: @unchecked Sendable {
       return e
     }
   }
-  package func read(_ path: String, entry: Entry, at: Int64, count: Int) async throws -> Data {
+  package func read(_ path: String, entry: Entry, at: Int64, count: Int, checkVersion: Bool = false)
+    async throws -> Data
+  {
     guard at >= 0, count >= 0, count <= 16 << 20, !entry.directory else {
       throw Failure(L("Intervalo inválido."), 416)
     }
     if at >= entry.size || count == 0 { return Data() }
     let n = min(count, Int(entry.size - at))
     return try await run { s in
+      if checkVersion, try s.lookup(path) != entry {
+        throw Failure(L("Arquivo modificado. Remonte o disco local."), 412)
+      }
       let reusable = entry.versioned || s.profile.kind == .demo
       if reusable, let (key, version, base, data) = s.block, key == path, version == entry.etag,
         at >= base, Int(at - base) <= data.count - n

@@ -50,9 +50,9 @@ extension Manager {
       Task {
         defer { working[id] = nil }
         do {
-          let source = try bridges[id]?.storage ?? Storage(account)
-          let realPath = try await bridges[id]?.remotePath(path) ?? path
-          let link = try await account.link(source.filePath(realPath))
+          let storage = try bridges[id]?.storage ?? Storage(account)
+          let realPath = source != nil ? path : try await bridges[id]?.remotePath(path) ?? path
+          let link = try await account.link(storage.filePath(realPath))
           NSPasteboard.general.clearContents()
           guard NSPasteboard.general.setString(link.absoluteString, forType: .string) else {
             throw Failure(L("Não foi possível copiar o link."))
@@ -77,17 +77,17 @@ extension Manager {
           .volumeIsLocal == true
       else { throw Failure(L("Escolha um disco local para a cópia.")) }
       guard bridges[id]?.storage === storage, working[id] == nil, copies[id] == nil else { return }
-      startCopy(storage, path: path, dest: dest)
+      startCopy(storage, path: path, dest: dest, fromPicker: source == nil)
     } catch { alert = error.localizedDescription }
   }
-  func startCopy(_ storage: Storage, path: String, dest: URL) {
+  func startCopy(_ storage: Storage, path: String, dest: URL, fromPicker: Bool = false) {
     let id = storage.profile.id
     let control = DownloadControl()
     copies[id] = CopyJob(id: id, path: path, control: control)
     Task {
       defer { copies[id] = nil }
       do {
-        let realPath = try await bridges[id]?.remotePath(path) ?? path
+        let realPath = fromPicker ? try await bridges[id]?.remotePath(path) ?? path : path
         try await storage.download(realPath, to: dest, control: control) {
           [weak self] done, total in
           await self?.updateCopy(id, done, total)

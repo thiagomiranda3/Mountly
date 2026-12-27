@@ -40,6 +40,27 @@ package enum Mount {
     try fm.createDirectory(
       at: point, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
     do {
+      if bridge.isLocal {
+        try await launch(
+          "/usr/sbin/diskutil",
+          [
+            "image", "attach", "--readOnly", "--mountOptions", "noexec,nodev,nosuid",
+            "--mountPoint", point.path, url.appendingPathComponent("Mountly.dmg").absoluteString,
+          ])
+        let props = try? point.resourceValues(forKeys: [
+          .volumeIsLocalKey, .volumeIsReadOnlyKey, .volumeIsEjectableKey, .volumeURLKey,
+        ])
+        guard props?.volumeIsLocal == true, props?.volumeIsReadOnly == true,
+          props?.volumeIsEjectable == true,
+          props?.volume?.standardizedFileURL.path == point.standardizedFileURL.path
+        else {
+          if props?.volume?.standardizedFileURL.path == point.standardizedFileURL.path {
+            try? await ejectImage(point)
+          }
+          throw Failure(L("O macOS não confirmou o disco local."))
+        }
+        return point
+      }
       var flags = "noexec,nosuid,nodev"
       if !p.canWrite { flags += ",rdonly" }
       // Supply ephemeral loopback credentials on a seekable, unlinked descriptor.
@@ -54,6 +75,19 @@ package enum Mount {
       rmdir(point.path)
       throw error
     }
+  }
+  package static func ejectImage(_ url: URL) async throws {
+    let point = URL(fileURLWithPath: url.path, isDirectory: true)
+    let props = try point.resourceValues(forKeys: [
+      .volumeIsLocalKey, .volumeIsEjectableKey, .volumeIsReadOnlyKey, .volumeURLKey,
+    ])
+    guard props.volumeIsLocal == true, props.volumeIsEjectable == true,
+      props.volumeIsReadOnly == true,
+      props.volume?.standardizedFileURL.path == point.standardizedFileURL.path
+    else {
+      throw Failure(L("O macOS não confirmou o disco local."))
+    }
+    try await launch("/usr/sbin/diskutil", ["eject", url.path])
   }
   package static func detach(_ url: URL) async throws {
     try await launch("/usr/sbin/diskutil", ["unmount", url.path])

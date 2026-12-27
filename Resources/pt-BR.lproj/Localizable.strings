@@ -288,3 +288,16 @@
 "Mostrar no Finder" = "Mostrar no Finder";
 "Copiar caminho relativo" = "Copiar caminho relativo";
 "Liberar memória e fechar sessão ociosa" = "Liberar memória e fechar sessão ociosa";
+"Nomes incompatíveis com exFAT ou repetidos sem distinguir maiúsculas. Use o modo de rede." = "Nomes incompatíveis com exFAT ou repetidos sem distinguir maiúsculas. Use o modo de rede.";
+"Índice local muito grande. Escolha uma subpasta ou use o modo de rede." = "Índice local muito grande. Escolha uma subpasta ou use o modo de rede.";
+"Arquivo modificado. Remonte o disco local." = "Arquivo modificado. Remonte o disco local.";
+"O macOS não confirmou o disco local." = "O macOS não confirmou o disco local.";
+"Disco local" = "Disco local";
+"Montar como disco local" = "Montar como disco local";
+"Montar como disco local (somente leitura)" = "Montar como disco local (somente leitura)";
+"Montar como volume de rede" = "Montar como volume de rede";
+"Somente leitura. Indexa as subpastas ao montar e busca o conteúdo sob demanda. Remonte para ver mudanças." = "Somente leitura. Indexa as subpastas ao montar e busca o conteúdo sob demanda. Remonte para ver mudanças.";
+"Indexando…" = "Indexando…";
+"Disco local · só leitura" = "Disco local · só leitura";
+"Remontar" = "Remontar";
+"Remonte para atualizar os arquivos e pastas." = "Remonte para atualizar os arquivos e pastas.";

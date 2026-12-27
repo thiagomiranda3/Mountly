@@ -15,6 +15,7 @@ MOUNTLY_MOUNT_TEST=1 MOUNTLY_QUICKLOOK_TEST=1 .build-fixtures/bin/python scripts
 ```
 
 - O teste simples não exige rede nem montagem. A suíte de integração abre servidores efêmeros em loopback, usa dados de teste, gera as chaves temporárias e executa os clientes SFTP, FTP, FTPS, WebDAV e S3. O certificado da fixture FTPS só é aceito pelo cliente em Debug para loopback.
+- `MOUNTLY_LOCAL_TEST=1` acrescenta a montagem por imagem exFAT. O teste valida a classificação local, a proteção de escrita, a leitura de arquivos do servidor e a ejeção do dispositivo. Em escala, use `MOUNTLY_LOCAL_STREAM=1` para incluir a leitura sequencial de 128 MiB. No teste de repouso, omita `MOUNTLY_BENCH_LOCAL` para comparar com o modo de rede.
 - A variável `MOUNTLY_MOUNT_TEST` habilita montagens reais pelo cliente WebDAV do sistema. Execute em uma sessão gráfica do macOS. Com MOUNTLY_QUICKLOOK_TEST, o qlmanage também gera uma miniatura do PDF de demonstração. A suíte desmonta os volumes ao terminar.
 - O script de interface compila uma cópia de depuração com preferências isoladas, testa credenciais descartáveis nas Chaves, monta dois perfis de demonstração e confere edição, ejeção e a janela de ajustes. As renderizações das views ficam em `.build/views`. O teste não automatiza cliques na barra do sistema.
 - `scripts/benchmark.sh 1800` usa uma compilação otimizada instrumentada para medir repouso de 1, 5 e 10 volumes sintéticos durante 30 minutos por cenário. Aguarde a conclusão para a ejeção automática. O primeiro argumento é o tempo de cada amostra em segundos.
@@ -25,16 +26,17 @@ MOUNTLY_MOUNT_TEST=1 MOUNTLY_QUICKLOOK_TEST=1 .build-fixtures/bin/python scripts
 Para testar o S3 com MinIO em vez de Moto, indique o binário local na variável MOUNTLY_MINIO. Os caminhos abaixo são exemplos. Defina MOUNTLY_LINK_TEST apenas se a AWS CLI estiver instalada em um dos caminhos suportados. O teste usa o endpoint e as credenciais temporárias do MinIO.
 
 ```sh
+MOUNTLY_VERIFY_IMAGE=1 swift test --filter verifyImage
 scripts/smoke.sh pt-BR
 scripts/smoke.sh en
 scripts/recovery.sh
 MOUNTLY_MINIO="$(command -v minio)" MOUNTLY_RCLONE="$(command -v rclone)" \
-  MOUNTLY_LINK_TEST=1 MOUNTLY_MOUNT_TEST=1 MOUNTLY_QUICKLOOK_TEST=1 \
+  MOUNTLY_LINK_TEST=1 MOUNTLY_LOCAL_TEST=1 MOUNTLY_MOUNT_TEST=1 MOUNTLY_QUICKLOOK_TEST=1 \
   .build-fixtures/bin/python scripts/fixtures.py
-MOUNTLY_SCALE_MOUNT=1 MOUNTLY_MANY_MOUNT=1 MOUNTLY_OPEN_MS=15 \
+MOUNTLY_LOCAL_TEST=1 MOUNTLY_LOCAL_STREAM=1 MOUNTLY_SCALE_MOUNT=1 MOUNTLY_MANY_MOUNT=1 MOUNTLY_OPEN_MS=15 \
   .build-fixtures/bin/python scripts/scale.py "$(command -v rclone)"
-MOUNTLY_BENCH_COUNTS=1,5 MOUNTLY_BENCH_TAG=V3 \
-  .build-fixtures/bin/python scripts/network_benchmark.py 90
+MOUNTLY_BENCH_LOCAL=1 MOUNTLY_BENCH_COUNTS=1,5 MOUNTLY_BENCH_TAG=Local4 \
+  .build-fixtures/bin/python scripts/network_benchmark.py 40
 scripts/dmg.sh
 ```
 

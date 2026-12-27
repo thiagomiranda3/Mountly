@@ -100,6 +100,12 @@ func providers() async throws {
         #expect(try await storage.metrics().0 == before)
         print("1000 files, cache p95 ms", times.sorted()[94])
       }
+      if env["MOUNTLY_LOCAL_TEST"] == "1" {
+        var local = p
+        local.readOnly = true
+        local.localDisk = true
+        try await verifyDisk(Account(local, secret: "test-only"))
+      }
       if env["MOUNTLY_MOUNT_TEST"] == "1" { try await roundTrip(storage) }
       if p.canWrite {
         let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

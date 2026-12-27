@@ -82,6 +82,7 @@ async def main():
                 f.write(marker)
         (root / "streaming").mkdir()
         (root / "streaming" / "stream").hardlink_to(root / "stream")
+        (root / "streaming" / "large").hardlink_to(root / "large")
         host = "127.0.0.1"
         server_key = asyncssh.generate_private_key("ssh-ed25519")
         client_key = asyncssh.generate_private_key("ssh-ed25519")

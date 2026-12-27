@@ -33,6 +33,7 @@
             var p = Profile()
             p.kind = .demo
             p.name = "Bench " + String(p.id.uuidString.prefix(8))
+            p.localDisk = env["MOUNTLY_BENCH_LOCAL"] == "1"
             if let port = env["MOUNTLY_BENCH_SFTP"].flatMap(Int.init),
               let known = env["MOUNTLY_TEST_HOSTS"]
             {
@@ -49,6 +50,12 @@
           for _ in 0..<150 where model.busy { try await Task.sleep(for: .milliseconds(100)) }
           guard model.mounts.count == count else { throw Failure("Mount failed") }
           try await Task.sleep(for: .seconds(2))
+          if env["MOUNTLY_BENCH_LOCAL"] == "1" {
+            for point in model.mounts.values {
+              guard try point.resourceValues(forKeys: [.volumeIsLocalKey]).volumeIsLocal == true
+              else { throw Failure("Expected local volume") }
+            }
+          }
           print("START", count)
           fflush(nil)
           try await Task.sleep(for: .seconds(delay))
@@ -80,6 +87,7 @@
         var p = Profile()
         p.kind = .demo
         p.name = "Mountly " + String(p.id.uuidString.prefix(5))
+        p.localDisk = ids.isEmpty
         ids.append(p.id)
         try model.save(Account(p))
         model.mount(Summary(p))
@@ -124,7 +132,10 @@
         throw Failure("Dock icon enabled after opening settings")
       }
       let url = model.mounts[ids[0]]!
-      try await Mount.detach(url)
+      guard model.bridges[ids[0]]?.isLocal == true,
+        try url.resourceValues(forKeys: [.volumeIsLocalKey]).volumeIsLocal == true
+      else { throw Failure("Expected a local disk") }
+      try await Mount.ejectImage(url)
       for _ in 0..<50 where model.mounts[ids[0]] != nil {
         try await Task.sleep(for: .milliseconds(100))
       }
@@ -137,9 +148,19 @@
       try model.save(updated)
       try model.remove(ids[0])
       await model.eject(ids[1])
+      guard let alternate = model.profiles.first else { throw Failure("Missing second profile") }
+      model.mount(alternate, local: true)
+      for _ in 0..<150 where model.busy { try await Task.sleep(for: .milliseconds(100)) }
+      guard model.bridges[ids[1]]?.isLocal == true else { throw Failure("Local override") }
+      await model.remountLocal(ids[1])
+      for _ in 0..<150 where model.busy { try await Task.sleep(for: .milliseconds(100)) }
+      guard model.bridges[ids[1]]?.isLocal == true, model.profiles.first?.localDisk != true else {
+        throw Failure("Remount changed the saved preference")
+      }
+      await model.eject(ids[1])
       try model.remove(ids[1])
       print(
-        "PASS • no Dock icon, two mounts, one settings window, external eject, edit, eject and remove"
+        "PASS • no Dock icon, two mounts, local disk, external eject, override, remount, settings, edit and remove"
       )
       exit(0)
     } catch {
