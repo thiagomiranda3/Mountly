@@ -15,12 +15,15 @@ package final class Storage: @unchecked Sendable {
   private var lastPath = ""
   private let cache: BlockCache
   private let idleSeconds: Int, maxBlock: Int
-  private let pressure = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical])
+  private let pressure: DispatchSourceMemoryPressure
   package init(
     _ account: Account, idleSeconds: Int = 30, blockKiB: Int = 512, cache: BlockCache = .shared
   ) throws {
     try account.profile.validate()
     guard !account.profile.kind.native else { throw Failure(L("Use a montagem nativa do macOS.")) }
+    // Dispatch sources must be activated before release. A throwing
+    // profile validation must not leave an inactive source to deallocate.
+    pressure = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical])
     idle = DispatchSource.makeTimerSource(queue: queue)
     self.profile = account.profile
     self.cache = cache
@@ -54,7 +57,9 @@ package final class Storage: @unchecked Sendable {
   }
   package func refresh() { queue.async { self.clear() } }
   func openStream(_ path: String, entry: Entry, range: Range<Int64>) async throws -> ReadPipe? {
-    guard profile.kind.cloud || profile.kind.usesRename || (profile.kind.web && !cache.enabled)
+    guard
+      profile.kind.cloud || profile.kind.usesRename
+        || (profile.kind.web && (!entry.versioned || !cache.enabled))
     else { return nil }
     return try await run { s in
       let resolved = try s.canonical(path)
@@ -242,6 +247,17 @@ package final class Storage: @unchecked Sendable {
   }
   func verifyUpload(_ path: String, entry: Entry) async throws -> SHA256.Digest {
     var hash = SHA256()
+    if !entry.versioned && entry.size >= 2 << 20 && profile.kind != .demo {
+      // Weak versions never use the block cache. One independent streaming
+      // pass avoids a new transport request (and version window) per chunk.
+      var received: Int64 = 0
+      try await consume(path, entry: entry, range: 0..<entry.size) { chunk in
+        hash.update(data: chunk)
+        received += Int64(chunk.count)
+      }
+      guard received == entry.size else { throw Failure(L("Leitura incompleta."), 502) }
+      return hash.finalize()
+    }
     var offset: Int64 = 0
     while offset < entry.size {
       let start = offset
@@ -263,25 +279,43 @@ package final class Storage: @unchecked Sendable {
     case mkdir, delete
     case move(String)
   }
+  @discardableResult
   package func apply(
-    _ change: Change, to path: String, progress: (@Sendable (Int64) -> Void)? = nil
-  ) async throws {
+    _ change: Change, to path: String, expected: Data? = nil, baseline: Data? = nil,
+    ifMatch: String? = nil, progress: (@Sendable (Int64) -> Void)? = nil
+  ) async throws -> Entry? {
     guard profile.canWrite, !path.isEmpty, try pathParts(path).joined(separator: "/") == path else {
       throw Failure(L("Somente leitura."), 403)
+    }
+    var paths = [path]
+    if case .move(let dest) = change { paths.append(dest) }
+    let ticket = try MutationGuard.shared.reserve(profile, paths)
+    defer { MutationGuard.shared.release(ticket) }
+    let content: Data?
+    if case .put(let file, _) = change {
+      content = try expected ?? fileDigest(file)
+    } else {
+      content = nil
     }
     try await run { s in
       s.clear()
       defer { s.clear() }
       let path = try s.canonical(path)
       let current = try s.lookup(path)
+      if let ifMatch {
+        guard let current, ifMatch == "*" || (current.versioned && current.etag == ifMatch) else {
+          throw Failure(L("Destino modificado."), 412)
+        }
+      }
       switch change {
       case .put(let file, let previous):
-        guard previous == current, current?.directory != true else {
+        guard let content, previous == current, current?.directory != true else {
           throw Failure(L("Destino modificado."), 412)
         }
         s.remote.track(progress)
         defer { s.remote.track(nil) }
-        try s.remote.put(path, source: file, previous: previous)
+        try s.remote.put(
+          path, source: file, previous: previous, content: content, baseline: baseline)
       case .mkdir:
         guard current == nil else { throw Failure(L("Já existe."), 405) }
         try s.remote.mkdir(path)
@@ -296,5 +330,16 @@ package final class Storage: @unchecked Sendable {
         try s.remote.move(path, s.canonical(dest), entry: e)
       }
     }
+    guard let content else { return nil }
+    // A success status alone does not authorize discarding a journal.
+    let uploaded = try await stat(path)
+    guard !uploaded.directory, try await Data(verifyUpload(path, entry: uploaded)) == content else {
+      throw Failure(L("O conteúdo enviado não foi confirmado. A cópia local foi preservada."), 502)
+    }
+    refresh()
+    guard try await stat(path) == uploaded else {
+      throw Failure(L("O destino mudou durante o envio."), 412)
+    }
+    return uploaded
   }
 }

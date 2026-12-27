@@ -78,7 +78,7 @@ final class Remote {
         }, Unmanaged.passUnretained(self).toOpaque())
     }
     if p.kind.web, let expected = pipe?.version ?? version, !expected.isEmpty {
-      channel_expected_etag(h, expected, (pipe?.received ?? 0) > 0 ? 1 : 0)
+      channel_expected_etag(h, expected, 1)
     }
     if let pipe {
       channel_reader(
@@ -104,6 +104,9 @@ final class Remote {
     if p.kind.web {
       if status == 412 {
         throw Failure(L("O destino foi alterado. A cópia local foi preservada."), 412)
+      }
+      if (status == 207 && method != "PROPFIND") || status == 202 {
+        throw Failure(L("Publicação não confirmada."), 502)
       }
       guard (200..<300).contains(status) else {
         throw Failure(String(format: L("O servidor respondeu HTTP %d."), status), status)
@@ -177,11 +180,16 @@ final class Remote {
   func sshCommand(_ command: String) throws {
     try call(p.url("", directory: true), method: "HEAD", quote: [command])
   }
-  func put(_ path: String, source: URL, previous: Entry?) throws {
+  func put(_ path: String, source: URL, previous: Entry?, content: Data, baseline: Data?) throws {
     let dest = try p.url(path)
     if p.kind.usesRename {
-      try stagedPut(path, source: source, previous: previous)
+      try stagedPut(path, source: source, previous: previous, content: content, baseline: baseline)
     } else {
+      if let previous, !previous.versioned, let baseline {
+        guard try digest(path, entry: previous) == baseline else {
+          throw Failure(L("O destino mudou durante o envio."), 412)
+        }
+      }
       let match =
         try previous.map { "If-Match: " + (try $0.writeValidator(p.kind)) } ?? "If-None-Match: *"
       let length =
@@ -215,8 +223,9 @@ final class Remote {
       try sshCommand((entry.directory ? "rmdir " : "rm ") + sshArgument(path))
       return
     }
-    if !entry.directory && entry.etag.isEmpty { throw Failure(L("Versão ausente."), 409) }
-    let headers = entry.etag.isEmpty ? [] : ["If-Match: " + entry.etag]
+    let headers =
+      entry.directory && entry.etag.isEmpty
+      ? [] : ["If-Match: " + (try entry.writeValidator(p.kind))]
     try call(p.url(path, directory: entry.directory), method: "DELETE", headers: headers)
   }
   func move(_ source: String, _ dest: String, entry: Entry) throws {
@@ -224,10 +233,11 @@ final class Remote {
     case .ftp, .ftps: try ftpCommand(["RNFR /" + p.path(source), "RNTO /" + p.path(dest)])
     case .sftp: try sshCommand("rename " + sshArgument(source) + " " + sshArgument(dest))
     case .dav:
-      try call(
-        p.url(source), method: "MOVE", headers: ["Destination: " + p.url(dest), "Overwrite: F"])
+      var headers = ["Destination: " + (try p.url(dest)), "Overwrite: F"]
+      if !entry.directory { headers.append("If-Match: " + (try entry.writeValidator(.dav))) }
+      try call(p.url(source), method: "MOVE", headers: headers)
     case .s3:
-      guard !entry.directory, !entry.etag.isEmpty else {
+      guard !entry.directory, entry.versioned else {
         throw Failure(L("Mover pastas S3 está desativado."), 403)
       }
       let src = try ("/" + p.bucket + "/" + p.path(source)).split(separator: "/").map {
@@ -239,7 +249,19 @@ final class Remote {
           "Content-Length: 0", "x-amz-copy-source: /" + src,
           "x-amz-copy-source-if-match: " + entry.etag, "If-None-Match: *",
         ])
-      guard try Listing.document(response).rootElement()?.localName == "CopyObjectResult" else {
+      // CopyObject can return an error inside a successful HTTP response.
+      // Never remove the source on an ambiguous response or a divergent copy.
+      func lookup(_ path: String) throws -> Entry? {
+        let name = path.split(separator: "/").last.map(String.init)
+        return try list(parent(path)).first { $0.name == name }
+      }
+      guard let top = try Listing.document(response).rootElement(),
+        top.localName == "CopyObjectResult",
+        let copy = try lookup(dest), !copy.directory, copy.versioned,
+        copy.etag == Listing.value(top, "ETag"), copy.size == entry.size,
+        try digest(source, entry: entry) == digest(dest, entry: copy),
+        try lookup(dest) == copy, try lookup(source) == entry
+      else {
         throw Failure(L("Cópia não confirmada."))
       }
       try delete(source, entry: entry)

@@ -35,7 +35,7 @@ extension EditSession {
     if base == server { return .send }
     return .conflict
   }
-  private func baseline(_ path: String) throws -> Data? {
+  func baseline(_ path: String) throws -> Data? {
     if let r = revisions[path] { return r.content }
     guard let entry = originalEntries[path], !entry.directory else { return nil }
     if entry.size == 0 { return Data(SHA256.hash(data: Data())) }

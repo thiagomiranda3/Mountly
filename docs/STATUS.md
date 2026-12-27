@@ -1,3 +1,53 @@
+# Mountly 1.0.0-rc.2
+
+## Integridade sob concorrência e falhas de rede
+
+Rodada de 27 de dezembro de 2026, macOS 27.2.1 em Apple Silicon e Xcode 27.3. Todos os destinos de escrita eram descartáveis e em loopback. Os testes de regressão estão em [Integrity.swift](../Tests/MountCoreTests/Integrity.swift) e nos dois servidores de teste [fixtures.py](../scripts/fixtures.py) e [interrupted_reads.py](../scripts/interrupted_reads.py). O [guia de compilação](BUILD.md) descreve como repetir a rodada.
+
+### Falhas reproduzidas e correções
+
+| Cenário | Resultado anterior | Proteção na RC2 |
+|---|---|---|
+| Oito clientes criando o mesmo arquivo | Uma rodada aceitou sete criações em FTP, sete em FTPS, quatro em WebDAV e uma em cada um de SFTP e S3. O conteúdo final podia divergir de uma gravação já aceita | A reserva do caminho considera servidor, porta, bucket, raiz e componentes do nome, inclusive diretórios sobrepostos e os dois lados de um movimento. A reserva cobre a releitura final |
+| Temporário com um byte alterado, preservando o tamanho | SFTP, FTP e FTPS publicaram a cópia divergente | O cliente confere o SHA-256 do temporário antes da renomeação. Uma divergência interrompe a publicação |
+| Outro escritor altera o destino sem mudar o tamanho ou a data | SFTP, FTP e FTPS substituíram o caminho que o outro escritor acabara de salvar. A versão anterior podia ficar no backup remoto | O cliente reconfere o conteúdo depois da transferência e verifica o backup antes da troca final. A alteração concorrente do teste permaneceu no caminho original |
+| Servidor WebDAV aceita um PUT sem alterar os bytes | A operação de escrita do modo de rede podia ser considerada concluída | A verificação agora é comum ao disco de edição, à ponte de rede e à publicação de uma cópia recuperada. Uma resposta positiva com conteúdo divergente mantém a operação sem confirmação |
+| Primeiro intervalo sem a ETag solicitada ou cópia com bytes mutáveis | Era possível concluir uma cópia sem comprovar a versão | A primeira resposta e as retomadas devem apresentar a ETag forte esperada. Uma cópia offline sem identificador forte exige a releitura do conteúdo antes de entregar o arquivo |
+| S3 confirma uma cópia de tamanho correto e conteúdo divergente | O movimento apagava a origem do teste | O cliente verifica a resposta, as versões e o conteúdo dos dois objetos antes de tentar a remoção condicional da origem. No teste de falha, a origem ficou disponível |
+| S3 com paginação inconsistente ou objeto não vazio com nome de pasta | A listagem podia omitir dados | O cliente rejeita respostas sem indicação de paginação válida, tokens contraditórios e marcadores de pasta que contenham dados |
+| Inicialização com perfil inválido ou protocolo nativo enviado ao adaptador incorreto | Encerramento do processo por libdispatch ao liberar um objeto inativo | O perfil é validado antes de criar as fontes de eventos. O aplicativo recebe um erro comum |
+
+### Limites
+
+A reserva de caminhos é local ao processo. Outro Mac, um cliente externo, dois endereços diferentes para o mesmo servidor ou um provedor que ignore condições de escrita podem escapar dessa coordenação. FTP, FTPS e SFTP não garantem comparação e troca atômicas. Pode haver mudanças entre a última verificação e a renomeação. Uma interrupção nesse intervalo pode exigir inspeção do backup e do temporário. Em S3, copiar e apagar continuam sendo duas operações.
+
+As releituras aumentam o tráfego durante gravações, substituições, movimentos S3 e cópias sem versão forte. Não há um novo temporizador em repouso. Um servidor que não devolva a ETag prometida pode passar a recusar leituras. Em um volume sem versão forte, uma segunda leitura grande concorrente pode ser recusada enquanto o canal de transferência está ocupado. Aplicativos que escrevem durante a cópia e leitores diretos do Finder ainda exigem atenção. Use um único escritor por arquivo e guarde uma cópia independente de dados importantes.
+
+### Medição de custo das proteções
+
+Em um ensaio SFTP de leitura em loopback, com 15 ms adicionais por abertura, a primeira implementação da releitura levou 1,94 s e 36 chamadas para copiar e verificar 128 MiB. A segunda passagem passou a usar um fluxo independente para arquivos grandes sem versão forte. O ensaio final levou 1,06 s e cinco chamadas. Uma leitura sem essa segunda verificação levava cerca de 0,5 s na RC1. A verificação do arquivo local reutiliza um buffer de 1 MiB. O pico RSS do processo de testes durante a bateria com 100 mil entradas passou de 342,2 para 250,2 MiB entre as duas implementações da RC2.
+
+| Ensaio no Mac de teste | Observação na RC2 |
+|---|---:|
+| Montar um disco de leitura com 100 mil entradas | 2,07 s |
+| Enumerar as 100 mil entradas | 0,98 s |
+| Ler 4 KiB a 50 GiB no disco local | 20,64 ms e 16 KiB transferidos |
+| Ler 128 MiB sequencialmente no disco local | 2,78 s |
+| Ler 128 MiB sequencialmente no volume de rede | 0,57 s |
+
+O cliente WebDAV do macOS pode iniciar uma leitura completa especulativa antes de um acesso aleatório. Evitar a junção de duas versões sem ETag elevou o tráfego de uma leitura de 4 KiB a 64 MiB para 9,57 MB no primeiro teste do volume de rede. A ponte agora dá ao cliente 20 ms para abandonar essa leitura depois do primeiro bloco, mantendo o mesmo fluxo se ele continuar. A medição caiu para 604 KB. Em três repetições específicas, foram 784 KB a 1,23 MB. Ainda há tráfego extra em relação ao acesso direto pelo disco local. Esses números são amostras com outras suítes ativas, sem medição de rede externa ou de bateria.
+
+### Cobertura da rodada
+
+- A bateria de lançamento passou com MinIO, rclone serve s3 e Moto. Os testes do painel em português e inglês cobriram os cinco protocolos, reconexão, senha SFTP expirada, ejeção e retomada offline. O executável do DMG montado em leitura e o instalado foram comparados com o app compilado. A verificação estrita de assinatura passou e o app iniciou sem Dock.
+- Na versão final dos testes de concorrência com Thread Sanitizer, dez rodadas independentes contra os cinco protocolos produziram 50 disputas e 400 tentativas. Em cada disputa uma criação foi confirmada, sete foram recusadas como conflito e a leitura posterior conferiu todos os 65.536 bytes do vencedor. O detector não emitiu alertas nos cenários executados.
+- Cada rodada também disputou confirmações e gravações de uma mesma fila persistente. A edição mais nova e os 64 itens independentes foram recuperados ao reabrir a fila.
+- O ensaio de integração com MinIO executou 35 de 39 testes. Os quatro condicionais de migração, espaço, reinício e escala foram executados em processos separados. O detector de corridas também foi usado em uma execução independente com os adaptadores reais e servidores locais.
+- No rclone, o ensaio conferiu a identificação dos três tipos de remoto, a recusa de gravação em Google Drive, Dropbox e OneDrive e a leitura de uma configuração WebDAV local pelo rclone, incluindo arquivo ausente e leitura curta. SMB e NFS foram exercitados na construção de URLs, separação dos adaptadores e validação dos perfis.
+- As contas de nuvem reais, o tráfego entre dois computadores, a suspensão física, a troca de Wi-Fi e servidores reais SMB e NFS permanecem no [backlog](BACKLOG.md). Não foram usados arquivos pessoais. Os testes não demonstram impossibilidade de corrupção sob todas as condições.
+
+---
+
 # Mountly 1.0.0-rc.1
 
 Rodada de 27 de dezembro de 2026 em um Mac Apple Silicon, macOS 27.2.1 e Xcode 27.3. Os serviços e os dados usados na validação são descartáveis e locais. A versão permanece candidata até a validação em dois Macs, com rede e suspensão reais. Veja o [roteiro de validação](BUILD.md), o [backlog](BACKLOG.md) e o [guia de recuperação](RECOVERY.md).

@@ -201,15 +201,19 @@ package final class Bridge: @unchecked Sendable {
           // The macOS client may open a full GET before sending the actual
           // random seek. Serve the prefix on the warm connection first.
           var start = range.lowerBound
-          if range.count >= 2 << 20 && start == 0 {
+          if e.versioned && range.count >= 2 << 20 && start == 0 {
             let initial = try await storage.read(path, entry: e, at: 0, count: 64 << 10)
             try await io.respond(status, fields, length: range.count)
             try await io.send(initial)
             start = Int64(initial.count)
           }
           try await storage.consume(path, entry: e, range: start..<range.upperBound) { data in
+            let probe = !io.sent && start == 0 && range.count >= 2 << 20 && !e.versioned
             if !io.sent { try await io.respond(status, fields, length: range.count) }
             try await io.send(data)
+            // macOS may abandon a speculative full GET on a random seek.
+            // Give it a chance to close without opening another remote stream.
+            if probe { try await Task.sleep(for: .milliseconds(20)) }
           }
         } else {
           try await io.respond(status, fields, length: range.count)
@@ -244,6 +248,12 @@ package final class Bridge: @unchecked Sendable {
           guard h["content-range"] == nil,
             h["content-length"] != nil || h["transfer-encoding"] != nil
           else { throw Failure(L("Tamanho obrigatório."), 411) }
+          let baseline: Data?
+          if let prior, !prior.versioned {
+            baseline = try await Data(storage.verifyUpload(path, entry: prior))
+          } else {
+            baseline = nil
+          }
           let journal = try Journal(
             id: storage.profile.id, path: path, size: h["content-length"].flatMap(Int64.init),
             version: prior?.etag ?? "", base: journalRoot)
@@ -260,7 +270,8 @@ package final class Bridge: @unchecked Sendable {
           }
           report(0)
           do {
-            try await storage.apply(.put(journal.file, prior), to: path, progress: report)
+            try await storage.apply(
+              .put(journal.file, prior), to: path, baseline: baseline, progress: report)
           } catch {
             try? journal.record((error as? Failure)?.status == 412 ? "conflict" : "unconfirmed")
             throw error
@@ -273,14 +284,14 @@ package final class Bridge: @unchecked Sendable {
           try await io.respond(201)
         case "DELETE":
           try await locks.check(path, h["if"])
-          try await storage.apply(.delete, to: path)
+          try await storage.apply(.delete, to: path, ifMatch: h["if-match"])
           try await io.respond(204)
         case "MOVE":
           try await locks.check(path, h["if"])
           let dest = try parse(h["destination"] ?? "")
           guard !pages.contains(dest) else { throw Failure(L("Somente leitura."), 403) }
           try await locks.check(dest, h["if"])
-          try await storage.apply(.move(dest), to: path)
+          try await storage.apply(.move(dest), to: path, ifMatch: h["if-match"])
           try await io.respond(201)
         default: throw Failure(L("Operação indisponível."), 405)
         }

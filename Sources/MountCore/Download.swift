@@ -120,6 +120,18 @@ extension Storage {
     guard pos == entry.size, try await stat(path) == entry else {
       throw Failure(L("Arquivo modificado durante a cópia."), 412)
     }
+    if batchEntry == nil && !entry.versioned && profile.kind != .demo {
+      // A timestamp and length cannot detect a splice across a pause or
+      // a reconnect. Batch downloads are verified by EditSession instead.
+      try await control.checkpoint()
+      guard try await Data(verifyUpload(path, entry: entry)) == fileDigest(temp) else {
+        throw Failure(L("Arquivo modificado durante a cópia."), 412)
+      }
+      refresh()
+      guard try await stat(path) == entry else {
+        throw Failure(L("Arquivo modificado durante a cópia."), 412)
+      }
+    }
     try await control.checkpoint()
     try fm.moveItem(at: temp, to: dest)
   }

@@ -31,8 +31,41 @@ class SSH(asyncssh.SSHServer):
         )
 
 
+def alter_staging(file):
+    path = Path(os.fsdecode(file))
+    if not path.name.endswith(".partial") or not path.parent.name.startswith(
+        "Integrity-"
+    ):
+        return
+    data = path.read_bytes()
+    if data == b"damage-in-transit":
+        path.write_bytes(b"D" + data[1:])
+    elif data == b"collision":
+        target = path.parent / "prior.txt"
+        stamp = target.stat()
+        target.write_bytes(b"writer-B!")
+        os.utime(target, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+
+
+class FixtureFTP(FTPHandler):
+    def on_file_received(self, file):
+        alter_staging(file)
+
+
+class FixtureFTPS(TLS_FTPHandler):
+    def on_file_received(self, file):
+        alter_staging(file)
+
+
 class FaultServer(asyncssh.SFTPServer):
     """Refuse the second rename so the client has to restore the backup."""
+
+    def close(self, file_obj):
+        name = file_obj.name if file_obj.writable() else None
+        result = super().close(file_obj)
+        if name is not None:
+            alter_staging(name)
+        return result
 
     def write(self, file_obj, offset, data):
         if offset == 0 and data.startswith(b"fixture-interrupt-upload"):
@@ -94,7 +127,7 @@ async def main():
         auth = DummyAuthorizer()
         auth.add_user("fixture", "test-only", str(root), perm="elradfmw")
         FTPHandler.authorizer = auth
-        ftp = FTPServer((host, 0), FTPHandler)
+        ftp = FTPServer((host, 0), FixtureFTP)
         cert = base / "cert.pem"
         private = base / "key.pem"
         ssl = (
@@ -133,7 +166,7 @@ async def main():
         TLS_FTPHandler.tls_control_required = True
         TLS_FTPHandler.tls_data_required = True
         TLS_FTPHandler.authorizer = auth
-        ftps = FTPServer((host, 0), TLS_FTPHandler)
+        ftps = FTPServer((host, 0), FixtureFTPS)
         daemon(ftp.serve_forever)
         dav = Server(
             (host, 0),
@@ -218,6 +251,15 @@ async def main():
             Body=(root / filename).read_bytes(),
         )
         s3.put_object(Bucket="mountly-test", Key="prefix/stream.bin", Body=block)
+        for kind in ["SFTP", "FTP", "FTPS", "WebDAV", "S3"]:
+            folder = root / ("Integrity-" + kind)
+            folder.mkdir()
+            (folder / "prior.txt").write_bytes(b"original!")
+        s3.put_object(
+            Bucket="mountly-test",
+            Key="prefix/Integrity-S3/prior.txt",
+            Body=b"original!",
+        )
         if os.environ.get("MOUNTLY_WRITE_DISK_TEST"):
             for kind in ["SFTP", "FTP", "FTPS", "WebDAV", "S3"]:
                 race = root / ("Clients-" + kind)
@@ -291,11 +333,13 @@ async def main():
             MOUNTLY_TEST_KEY=str(client_file),
             MOUNTLY_TEST_HOSTS=str(known),
         )
-        command = (
-            ["scripts/smoke.sh", os.getenv("MOUNTLY_LANG", "pt-BR")]
-            if os.getenv("MOUNTLY_MANAGER_TEST")
-            else ["swift", "test"]
-        )
+        command = ["swift", "test"]
+        if os.getenv("MOUNTLY_THREAD_SANITIZER") == "1":
+            command += ["--scratch-path", ".build/tsan-rc", "--sanitize=thread"]
+        if os.getenv("MOUNTLY_INTEGRITY_ONLY") == "1":
+            command += ["--filter", "integrity"]
+        if os.getenv("MOUNTLY_MANAGER_TEST"):
+            command = ["scripts/smoke.sh", os.getenv("MOUNTLY_LANG", "pt-BR")]
         p = await asyncio.create_subprocess_exec(*command, env=env)
         result = await p.wait()
         ssh.close()

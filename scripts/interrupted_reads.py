@@ -8,6 +8,9 @@ PAYLOAD = bytes(range(256)) * (16 * 1024)
 SPLIT = 512 * 1024 + 73
 FILES = (
     "resume",
+    "no-first-tag",
+    "mutating",
+    "false-success",
     "bad-first-tag",
     "bad-first-range",
     "changed",
@@ -26,7 +29,7 @@ class InterruptedReads(BaseHTTPRequestHandler):
     def do_PROPFIND(self):
         parts = []
         for name in FILES:
-            tag = 'W/"v1"' if name == "weak" else '"v1"'
+            tag = 'W/"v1"' if name in ("weak", "mutating") else '"v1"'
             parts.append(f"""<D:response><D:href>/{name}</D:href><D:propstat><D:prop>
               <D:resourcetype/><D:getcontentlength>{len(PAYLOAD)}</D:getcontentlength>
               <D:getetag>{tag}</D:getetag></D:prop>
@@ -40,7 +43,59 @@ class InterruptedReads(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def do_DELETE(self):
+        if self.path == "/mountly-test/source":
+            self.server.removed = True
+            self.send_response(204)
+            self.end_headers()
+            return
+        self.send_error(405)
+
+    def do_PUT(self):
+        if self.path == "/mountly-test/copy":
+            self.server.copied = True
+            body = b'<CopyObjectResult><ETag>"copy"</ETag></CopyObjectResult>'
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if self.path != "/false-success":
+            self.send_error(405)
+            return
+        self.rfile.read(int(self.headers["Content-Length"]))
+        self.send_response(204)
+        self.end_headers()
+
     def do_GET(self):
+        if self.path.startswith("/mountly-test/"):
+            objects = (
+                {}
+                if getattr(self.server, "removed", False)
+                else {"source": b"original"}
+            )
+            if getattr(self.server, "copied", False):
+                objects["copy"] = b"WRONG!!!"
+            name = self.path.split("/")[-1]
+            if "list-type=2" in name:
+                items = "".join(
+                    f'<Contents><Key>{k}</Key><Size>8</Size><ETag>"{k}"</ETag></Contents>'
+                    for k in objects
+                )
+                body = f"<ListBucketResult><IsTruncated>false</IsTruncated>{items}</ListBucketResult>".encode()
+                self.send_response(200)
+            elif name in objects:
+                body = objects[name]
+                self.send_response(206)
+                self.send_header("Content-Range", "bytes 0-7/8")
+                self.send_header("ETag", f'"{name}"')
+            else:
+                self.send_error(404)
+                return
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         name = self.path.lstrip("/")
         match = re.fullmatch(r"bytes=(\d+)-(\d+)", self.headers.get("Range", ""))
         if name not in FILES or not match:
@@ -54,7 +109,7 @@ class InterruptedReads(BaseHTTPRequestHandler):
             self.send_error(412)
             return
         self.send_response(206)
-        if not first or name != "missing-tag":
+        if name != "no-first-tag" and (not first or name != "missing-tag"):
             self.send_header(
                 "ETag",
                 (
@@ -75,6 +130,14 @@ class InterruptedReads(BaseHTTPRequestHandler):
         self.close_connection = True
         truncated = (not first or name == "drop-twice") and name != "pause"
         try:
+            if name in ("no-first-tag", "false-success", "mutating"):
+                source = PAYLOAD
+                if name == "mutating":
+                    if getattr(self.server, "sent_original", False):
+                        source = bytes([85]) * len(PAYLOAD)
+                    self.server.sent_original = True
+                self.wfile.write(source[first : last + 1])
+                return
             if name == "pause":
                 for position in range(first, last + 1, 128 * 1024):
                     self.wfile.write(

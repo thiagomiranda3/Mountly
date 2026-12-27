@@ -499,19 +499,21 @@ extension EditSession {
       } else {
         try await prepare(change)
       }
+      // A writer may preserve both timestamp and length while the snapshot
+      // is being staged. Reject a mixed snapshot even on coarse exFAT clocks.
+      guard try fileDigest(url) == Data(expected) else { throw changed }
       let check = try info(url)
       guard check.st_ino == change.inode, Stamp(check) == change.stamp else { throw changed }
-      try await storage.apply(.put(journal.file, change.previous), to: change.path)
-      storage.refresh()
-      let result = try await storage.stat(change.path)
-      guard result.size == change.bytes, !result.directory else { throw changed }
-      // Read from the provider, not the mounted disk or its local caches.
-      let hash = try await storage.verifyUpload(change.path, entry: result)
-      guard hash == expected else {
-        throw Failure(L("O conteúdo enviado não foi confirmado. A cópia local foi preservada."))
+      var prior: Data?
+      if let previous = change.previous, !previous.versioned {
+        prior = try reviewed?.remoteHash ?? baseline(change.path)
+        guard prior != nil else { throw changed }
       }
-      storage.refresh()
-      guard try await storage.stat(change.path) == result else { throw changed }
+      guard
+        let result = try await storage.apply(
+          .put(journal.file, change.previous), to: change.path,
+          expected: Data(expected), baseline: prior)
+      else { throw changed }
       var updated = revisions
       updated[change.path] = Revision(local: change.stamp, remote: result, content: Data(expected))
       try writeState(updated, to: ledger)
@@ -528,12 +530,18 @@ extension EditSession {
 func fileDigest(_ url: URL) throws -> Data {
   let fd = Darwin.open(url.path, O_RDONLY | O_NOFOLLOW)
   guard fd >= 0 else { throw Failure(L("Leitura incompleta.")) }
-  let input = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-  defer { try? input.close() }
+  defer { close(fd) }
   var hash = SHA256()
-  while let chunk = try input.read(upToCount: 1 << 20), !chunk.isEmpty {
+  // A single bounded buffer even on long synchronous scans outside a run loop.
+  let buffer = UnsafeMutableRawBufferPointer.allocate(byteCount: 1 << 20, alignment: 64)
+  defer { buffer.deallocate() }
+  while true {
     try Task.checkCancellation()
-    hash.update(data: chunk)
+    let n = Darwin.read(fd, buffer.baseAddress, buffer.count)
+    if n == 0 { break }
+    if n < 0 && errno == EINTR { continue }
+    guard n > 0 else { throw Failure(L("Leitura incompleta.")) }
+    hash.update(bufferPointer: UnsafeRawBufferPointer(rebasing: buffer[..<n]))
   }
   return Data(hash.finalize())
 }

@@ -10,6 +10,10 @@ O disco de edição, o diário de envios e o servidor podem conter versões dife
 4. Com a conexão restabelecida, escolha **Servidor → Verificar servidor**. Se houver conflito, **Manter ambas no Mac** preserva a edição local ao lado da recebida. A cópia local ganha o prefixo `Local-`. O envio automático fica pausado ao aplicar uma decisão. Volte a verificar os caminhos antes de retomá-lo.
 5. Em **Servidor → Cópias de recuperação**, confira a origem, data e tamanho. **Salvar cópia…** verifica a integridade do arquivo ao exportar. O botão de pasta abre o catálogo no Finder. A lixeira remove apenas a cópia selecionada depois da confirmação.
 
+**O servidor respondeu, mas o envio ficou sem confirmação** — a partir da RC2, o app relê o destino e confere os bytes antes de concluir o envio. Uma interrupção nessa releitura pode ocorrer depois de o servidor ter aceitado todos os dados. Salve a cópia do diário fora do volume e compare as versões. Quando forem iguais, confirme a versão comum e confira a pendência antes de descartá-la. Não repita automaticamente a operação.
+
+**Movimento S3 interrompido** — verifique origem e destino com uma listagem nova. Uma cópia pode existir mesmo que a origem não tenha sido removida. Se os conteúdos divergirem, preserve ambos separadamente e confira o histórico de versões do bucket, se disponível.
+
 **Sem conexão** — um disco já preparado pode ser reaberto sem o servidor. Se um original com ETag forte nunca foi baixado e mudou no servidor, a leitura pode falhar. Restaure a versão original por meio do histórico do provedor ou de um backup independente. Não substitua o índice nem edite o arquivo de blocos.
 
 **Arquivo ocupado** — feche os editores e o Quick Look e refaça a verificação. Aplicativos que ignoram os bloqueios de arquivo ainda podem escrever enquanto o Mountly trabalha.

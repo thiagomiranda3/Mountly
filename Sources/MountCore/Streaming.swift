@@ -156,6 +156,14 @@ extension Storage {
       } onCancel: {
         pipe.cancel()
       }
+    } else if !entry.versioned && profile.kind != .demo {
+      // Never concatenate independent GETs without a version validator.
+      // Longer competing streams must retry when the bulk lane is free.
+      guard range.count <= 16 << 20 else { throw Failure(L("Leitura incompleta."), 503) }
+      let data = try await read(
+        path, entry: entry, at: range.lowerBound, count: range.count, checkVersion: true)
+      guard data.count == range.count else { throw Failure(L("Leitura incompleta."), 502) }
+      try await body(data)
     } else {
       var offset = range.lowerBound
       while offset < range.upperBound {

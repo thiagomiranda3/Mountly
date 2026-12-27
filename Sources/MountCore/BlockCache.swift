@@ -21,8 +21,7 @@ package final class BlockCache: @unchecked Sendable {
     SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
   }
   static func key(profile: Profile, path: String, entry: Entry, at: Int64, count: Int) -> String? {
-    guard profile.kind == .s3 || profile.kind == .dav, entry.etag.hasPrefix("\""),
-      entry.etag.hasSuffix("\"")
+    guard profile.kind == .s3 || profile.kind == .dav, entry.versioned
     else { return nil }
     let components = [
       profile.id.uuidString, profile.kind.rawValue, profile.endpoint, String(profile.port),

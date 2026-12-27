@@ -81,7 +81,14 @@ enum Listing {
       let dir = n.localName == "CommonPrefixes"
       let key = value(n, dir ? "Prefix" : "Key")
       guard key.hasPrefix(prefix) else { throw Failure(L("Prefixo inesperado.")) }
-      if key == prefix { continue }
+      if key == prefix {
+        // Only an empty directory marker can be hidden. An object named
+        // like a folder may contain real bytes that DELETE would discard.
+        guard !prefix.isEmpty, !dir, value(n, "Size") == "0" else {
+          throw Failure(L("Listagem incompleta ou ambígua."))
+        }
+        continue
+      }
       var name = String(key.dropFirst(prefix.count))
       if dir && name.hasSuffix("/") { name.removeLast() }
       guard dir || Int64(value(n, "Size")) != nil else { throw Failure(L("Listagem incompleta.")) }
@@ -93,7 +100,11 @@ enum Listing {
           etag: value(n, "ETag")))
     }
     let next = value(top, "NextContinuationToken")
-    if value(top, "IsTruncated") == "true" && next.isEmpty {
+    let truncated = value(top, "IsTruncated")
+    guard children(top, "IsTruncated").count == 1,
+      children(top, "NextContinuationToken").count <= 1,
+      (truncated == "true" && !next.isEmpty) || (truncated == "false" && next.isEmpty)
+    else {
       throw Failure(L("Listagem incompleta."))
     }
     return (entries, next)

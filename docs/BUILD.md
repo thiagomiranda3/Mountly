@@ -45,6 +45,24 @@ A mensagem de falha do processo interrompido no ensaio de migração é esperada
 
 O workflow macOS oferece a opção manual **gui** em um runner `xcode-27` com sessão gráfica, MinIO e rclone no PATH. Os eventos de push e pull request mantêm a bateria sem as montagens opcionais. O resultado documentado nesta versão é o da execução local.
 
+### Concorrência e falhas de transporte
+
+O comando abaixo repete as falhas de integridade dez vezes com o Thread Sanitizer. Use uma sessão dedicada aos testes. A compilação instrumentada fica em uma pasta separada do app instalado.
+
+```sh
+MOUNTLY_THREAD_SANITIZER=1 MOUNTLY_MINIO="$PWD/.build/tools/minio" scripts/stress.sh 10
+```
+
+Para uma rodada curta com Moto, execute `scripts/stress.sh 1`. Para rodar os testes de integração com o detector de corridas, use o comando a seguir.
+
+```sh
+MOUNTLY_THREAD_SANITIZER=1 MOUNTLY_WRITE_DISK_TEST=1 \
+  MOUNTLY_RCLONE="$PWD/.build/tools/rclone" MOUNTLY_MINIO="$PWD/.build/tools/minio" \
+  .build-fixtures/bin/python scripts/fixtures.py
+```
+
+O teste de criação inicia oito clientes com perfis independentes para um caminho novo por protocolo. Exige exatamente um sucesso, sete conflitos e o arquivo completo do vencedor. A bateria inclui cópia S3 divergente, temporário alterado após transferência, edição externa com data e tamanho preservados, respostas HTTP ambíguas, uma cópia sem versão estável, reservas de pastas sobrepostas e atualizações concorrentes da fila persistente. O resultado de uma rodada com detector de corridas se aplica às operações efetivamente executadas.
+
 ### Verificação em dois Macs
 
 1. Crie em cada provedor um destino descartável com um documento, uma subpasta vazia e um arquivo de 4 MiB. Use um perfil separado por Mac. Desative o envio automático e prepare os dois discos offline.

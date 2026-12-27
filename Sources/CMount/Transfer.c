@@ -79,8 +79,7 @@ static int valid_extent(channel *c) {
     struct curl_header *etag = NULL;
     CURLHcode result =
         curl_easy_header(c->easy, "ETag", 0, CURLH_HEADER, -1, &etag);
-    // Some DAV servers omit the tag on an initial conditional GET. A retry
-    // after an interrupted response must supply positive evidence of identity.
+    // Require the same validator on the first range and after a retry.
     if (result == CURLHE_OK) {
       if (etag->amount != 1 || strcmp(etag->value, c->expected_etag) != 0)
         return 0;

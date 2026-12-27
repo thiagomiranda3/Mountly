@@ -19,6 +19,18 @@ import Testing
   #expect(try p.shareURL().absoluteString == "nfs://server.local/data/users")
   p.root = "../invalid"
   #expect(throws: Failure.self) { try p.shareURL() }
+  for kind in [Provider.smb, .nfs] {
+    p.kind = kind
+    p.port = 2049
+    p.root = "Ação 1 #%"
+    p.readOnly = true
+    #expect(try p.shareURL().path == "/Ação 1 #%")
+    #expect(try p.shareURL().user == nil)
+    #expect(throws: Failure.self) { try Storage(Account(p)) }
+    p.port = 0
+    #expect(throws: Failure.self) { try Storage(Account(p)) }
+    #expect(throws: Failure.self) { try p.shareURL() }
+  }
   p.kind = .drive
   p.root = ""
   p.host = ":local:"
@@ -54,6 +66,10 @@ func rcloneFixture() async throws {
   for (kind, remote) in [(Provider.drive, "cloud"), (.dropbox, "testbox"), (.onedrive, "testms")] {
     p.kind = kind
     p.host = remote
+    p.readOnly = false
+    #expect(!p.canWrite)
+    let storage = try Storage(Account(p))
+    await #expect(throws: Failure.self) { try await storage.apply(.delete, to: "unavailable.txt") }
     try Rclone(profile: p, binary: binary, config: config).verify()
   }
   p.host = "fixture"
@@ -62,6 +78,8 @@ func rcloneFixture() async throws {
   let file = try #require(try client.list("").first { $0.name == "Ação 1.txt" })
   #expect(file.size == 16)
   #expect(try client.read(file.name, at: 5, count: 4) == Data("5678".utf8))
+  #expect(throws: Failure.self) { try client.read(file.name, at: 15, count: 8) }
+  #expect(throws: Failure.self) { try client.read("absent-rclone.bin", at: 0, count: 1) }
   let remote = try #require(try client.list("").first { $0.name == "stream.bin" })
   let lane = BulkReader()
   let pipe = try #require(
