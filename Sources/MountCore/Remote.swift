@@ -6,6 +6,14 @@ final class Remote {
   let account: Account
   var p: Profile { account.profile }
   var handle: OpaquePointer?
+  private var cloudClient: Rclone?
+  private func cloud() throws -> Rclone {
+    if let cloudClient { return cloudClient }
+    let client = try Rclone(profile: p)
+    try client.verify()
+    cloudClient = client
+    return client
+  }
   var requests = 0
   var progress: (@Sendable (Int64) -> Void)?
   private var lastReport = ContinuousClock.now
@@ -25,6 +33,7 @@ final class Remote {
   init(_ account: Account) { self.account = account }
   deinit { disconnect() }
   func disconnect() {
+    cloudClient = nil
     channel_free(handle)
     handle = nil
   }
@@ -92,6 +101,9 @@ final class Remote {
 
   func list(_ path: String) throws -> [Entry] {
     switch p.kind {
+    case .drive, .dropbox, .onedrive:
+      requests += 1
+      return try cloud().list(path)
     case .demo: return try Demo.list(path)
     case .s3:
       let raw = try p.path(path)
@@ -119,6 +131,10 @@ final class Remote {
     }
   }
   func read(_ path: String, entry: Entry, at: Int64, count: Int) throws -> Data {
+    if p.kind.cloud {
+      requests += 1
+      return try cloud().read(path, at: at, count: count)
+    }
     if p.kind == .demo { return try Demo.read(path, at: at, count: count) }
     let headers = entry.etag.isEmpty ? [] : ["If-Match: " + entry.etag]
     let data = try call(p.url(path), headers: headers, start: at, count: count)

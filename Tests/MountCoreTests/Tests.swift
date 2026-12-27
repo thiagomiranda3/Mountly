@@ -51,6 +51,12 @@ func providers() async throws {
       _ = try await storage.list("")
       #expect(try await storage.metrics().0 == 1)
       #expect(try await storage.read(file.name, entry: file, at: 5, count: 4) == Data("5678".utf8))
+      if kind == .s3 && env["MOUNTLY_LINK_TEST"] == "1" {
+        let url = try await Account(p, secret: "test-only").link(file.name)
+        let (data, response) = try await URLSession.shared.data(from: url)
+        #expect((response as? HTTPURLResponse)?.statusCode == 200)
+        #expect(data.count == 16)
+      }
       if kind == .sftp {
         var keyProfile = p
         keyProfile.key = try #require(env["MOUNTLY_TEST_KEY"])

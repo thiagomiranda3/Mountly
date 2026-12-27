@@ -17,6 +17,7 @@ package final class Storage: @unchecked Sendable {
     _ account: Account, idleSeconds: Int = 30, blockKiB: Int = 512, cache: BlockCache = .shared
   ) throws {
     try account.profile.validate()
+    guard !account.profile.kind.native else { throw Failure("Use a montagem nativa do macOS.") }
     idle = DispatchSource.makeTimerSource(queue: queue)
     self.profile = account.profile
     self.cache = cache

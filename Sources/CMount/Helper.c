@@ -1,0 +1,105 @@
+#include "CMount.h"
+#include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <spawn.h>
+#include <signal.h>
+#include <stdlib.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+
+// Foundation.Process normalizes arguments to decomposed filenames on macOS.
+// Remote object names are byte-sensitive, so pass UTF-8 directly to spawn.
+int helper_run(char *const argv[], char *const envp[], size_t limit,
+               int timeout, unsigned char **output, size_t *size) {
+  posix_spawn_file_actions_t actions;
+  posix_spawnattr_t attr;
+  if (posix_spawn_file_actions_init(&actions))
+    return -1;
+  if (posix_spawnattr_init(&attr)) {
+    posix_spawn_file_actions_destroy(&actions);
+    return -1;
+  }
+  int fds[2] = {-1, -1};
+  int result = -1;
+  pid_t child = -1;
+  *output = NULL;
+  *size = 0;
+  if (pipe(fds) < 0 ||
+      posix_spawnattr_setflags(&attr, POSIX_SPAWN_CLOEXEC_DEFAULT) ||
+      posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0) ||
+      posix_spawn_file_actions_adddup2(&actions, fds[1], 1) ||
+      posix_spawn_file_actions_addopen(&actions, 2, "/dev/null", O_WRONLY, 0) ||
+      posix_spawn_file_actions_addchdir(&actions, "/") ||
+      posix_spawn(&child, argv[0], &actions, &attr, argv, envp))
+    goto cleanup;
+  close(fds[1]);
+  fds[1] = -1;
+  uint64_t deadline = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) / 1000000 +
+                      (uint64_t)timeout * 1000;
+  size_t capacity = 0;
+  int status = 0;
+  for (;;) {
+    uint64_t now = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) / 1000000;
+    if (now >= deadline)
+      break;
+    if (fds[0] == -1) {
+      pid_t done = waitpid(child, &status, WNOHANG);
+      if (done == child) {
+        child = -1;
+        if (WIFEXITED(status) && WEXITSTATUS(status) == 0)
+          result = 0;
+        break;
+      }
+      if (done < 0 && errno != EINTR) {
+        child = -1;
+        break;
+      }
+      usleep(5000);
+      continue;
+    }
+    struct pollfd file = {.fd = fds[0], .events = POLLIN};
+    int ready = poll(&file, 1, (int)(deadline - now));
+    if (ready < 0 && errno == EINTR)
+      continue;
+    if (ready <= 0)
+      break;
+    if (*size == capacity) {
+      size_t next = capacity ? capacity * 2 : 65536;
+      if (next > limit + 1)
+        next = limit + 1;
+      unsigned char *data = realloc(*output, next);
+      if (!data)
+        break;
+      *output = data;
+      capacity = next;
+    }
+    ssize_t count = read(fds[0], *output + *size, capacity - *size);
+    if (count < 0 && errno == EINTR)
+      continue;
+    if (count < 0)
+      break;
+    if (count == 0) {
+      close(fds[0]);
+      fds[0] = -1;
+      continue;
+    }
+    *size += (size_t)count;
+    if (*size > limit)
+      break;
+  }
+  if (child > 0) {
+    kill(child, SIGKILL);
+    while (waitpid(child, &status, 0) < 0 && errno == EINTR) {
+    }
+  }
+cleanup:
+  if (fds[0] >= 0)
+    close(fds[0]);
+  if (fds[1] >= 0)
+    close(fds[1]);
+  posix_spawn_file_actions_destroy(&actions);
+  posix_spawnattr_destroy(&attr);
+  return result;
+}

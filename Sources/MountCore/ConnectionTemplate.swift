@@ -12,7 +12,7 @@ package struct ConnectionTemplate: Codable, Sendable {
     format = 1
     name = p.name
     kind = p.kind
-    server = p.host
+    server = p.kind.cloud ? "" : p.host
     port = p.port
     root = p.root
     bucket = p.kind == .s3 ? p.bucket : ""
@@ -36,7 +36,7 @@ package struct ConnectionTemplate: Codable, Sendable {
     var p = Profile()
     p.name = t.name
     p.kind = t.kind
-    p.host = t.server
+    p.host = t.kind.cloud ? "" : t.server
     p.port = t.port
     p.root = t.root
     if t.kind == .s3 {

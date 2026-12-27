@@ -7,13 +7,22 @@ package enum Provider: String, Codable, CaseIterable, Identifiable, Sendable {
   case ftps = "FTPS"
   case ftp = "FTP"
   case dav = "WebDAV"
+  case smb = "SMB"
+  case nfs = "NFS"
+  case drive = "Google Drive"
+  case dropbox = "Dropbox"
+  case onedrive = "OneDrive"
   case demo = "Demonstração"
   package var id: Self { self }
+  package var native: Bool { self == .smb || self == .nfs }
+  package var cloud: Bool { self == .drive || self == .dropbox || self == .onedrive }
   package var web: Bool { self == .s3 || self == .dav }
   package var usesRename: Bool { self == .sftp || self == .ftp || self == .ftps }
-  package var writable: Bool { web || usesRename }
+  package var writable: Bool { web || usesRename || native }
   package var port: Int {
     switch self {
+    case .smb: 445
+    case .nfs: 2049
     case .sftp: 22
     case .ftps, .ftp: 21
     default: 443
@@ -74,10 +83,23 @@ package struct Profile: Identifiable, Codable, Sendable, Equatable {
     guard root.utf8.count <= 4096, !user.utf8.contains(0) else {
       throw Failure("Revise o usuário e o caminho.")
     }
+    if kind.cloud {
+      _ = try pathParts(root)
+      guard host.wholeMatch(of: /[A-Za-z0-9][A-Za-z0-9._-]{0,127}/) != nil else {
+        throw Failure("Informe o nome do remoto do rclone, sem dois-pontos.")
+      }
+      return
+    }
     guard (1...65535).contains(port),
       endpoint.wholeMatch(of: /[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*/) != nil
     else { throw Failure("Informe o host sem protocolo e uma porta válida.") }
-    _ = try pathParts(root)
+    let parts = try pathParts(root)
+    if kind.native {
+      guard !parts.isEmpty, kind != .smb || parts.count == 1 else {
+        throw Failure("Informe o compartilhamento SMB ou o caminho exportado por NFS.")
+      }
+      return
+    }
     if kind == .s3 {
       guard bucket.wholeMatch(of: /[A-Za-z0-9][A-Za-z0-9.-]{1,61}[A-Za-z0-9]/) != nil,
         region.wholeMatch(of: /[a-zA-Z0-9-]{1,64}/) != nil

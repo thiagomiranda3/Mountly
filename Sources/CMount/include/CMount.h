@@ -17,3 +17,5 @@ int channel_run(channel *, const char *method, const char *upload,
                 unsigned char **output, size_t *size);
 const char *channel_error(int);
 const char *channel_etag(channel *);
+int helper_run(char *const argv[], char *const envp[], size_t limit,
+               int timeout, unsigned char **output, size_t *size);

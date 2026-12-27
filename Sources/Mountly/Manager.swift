@@ -62,7 +62,7 @@ struct Summary: Identifiable, Codable, Equatable {
     }
     configureCache(Self.defaults.integer(forKey: "diskMiB"))
     refreshPending()
-    for p in profiles where p.auto { mount(p) }
+    for p in profiles where p.auto { mount(p, interactive: false) }
   }
   func refreshPending() {
     pending = Dictionary(
@@ -115,7 +115,7 @@ struct Summary: Identifiable, Codable, Equatable {
     }
     return try Account.load(summary.id)
   }
-  func mount(_ summary: Summary) {
+  func mount(_ summary: Summary, interactive: Bool = true) {
     let id = summary.id
     guard mounts[id] == nil, working[id] == nil else { return }
     working[id] = "Montando…"
@@ -125,7 +125,12 @@ struct Summary: Identifiable, Codable, Equatable {
       do {
         var account = try account(for: summary)
         let defaults = Self.defaults
-        if Self.signedExtension && defaults.bool(forKey: "fskit") && summary.readOnly
+        if summary.kind.native {
+          mounts[id] = try await Mount.attachShare(account.profile, interactive: interactive)
+          return
+        }
+        if !summary.kind.cloud && Self.signedExtension && defaults.bool(forKey: "fskit")
+          && summary.readOnly
           && summary.kind != .sftp
         {
           let resource = FSGenericURLResource(

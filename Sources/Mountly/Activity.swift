@@ -30,6 +30,32 @@ extension Manager {
     }
     return all.dropFirst(prefix.count).joined(separator: "/")
   }
+  func presign(_ summary: Summary) {
+    let id = summary.id
+    do {
+      guard summary.kind == .s3, let path = try choosePath(id), working[id] == nil else { return }
+      let dialog = NSAlert()
+      dialog.messageText = "Copiar link temporário do S3?"
+      dialog.informativeText =
+        "Quem tiver o link poderá baixar o arquivo por até 15 minutos. O link ficará na área de transferência. Requer AWS CLI."
+      dialog.addButton(withTitle: "Copiar link")
+      dialog.addButton(withTitle: "Cancelar")
+      guard dialog.runModal() == .alertFirstButtonReturn, working[id] == nil else { return }
+      let account = try account(for: summary)
+      working[id] = "Gerando link…"
+      Task {
+        defer { working[id] = nil }
+        do {
+          let link = try await account.link(path)
+          NSPasteboard.general.clearContents()
+          guard NSPasteboard.general.setString(link.absoluteString, forType: .string) else {
+            throw Failure("Não foi possível copiar o link.")
+          }
+          remember("Link temporário copiado")
+        } catch { alert = error.localizedDescription }
+      }
+    } catch { alert = error.localizedDescription }
+  }
   func copyOffline(_ id: UUID) {
     do {
       guard let storage = bridges[id]?.storage, copies[id] == nil, let path = try choosePath(id)

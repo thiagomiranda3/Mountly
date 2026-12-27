@@ -192,6 +192,15 @@ struct Panel: View {
           }
         }
         if !model.bridges.isEmpty {
+          if model.profiles.contains(where: { $0.kind == .s3 && model.mounts[$0.id] != nil }) {
+            Menu("Copiar link S3 por 15 minutos…") {
+              ForEach(model.profiles) { p in
+                if p.kind == .s3 && model.mounts[p.id] != nil {
+                  Button(p.name) { model.presign(p) }.disabled(model.working[p.id] != nil)
+                }
+              }
+            }
+          }
           Menu("Salvar cópia offline…") {
             ForEach(model.profiles) { p in
               if model.bridges[p.id] != nil {
@@ -296,7 +305,21 @@ struct Editor: View {
             account.profile.port = new.port
             status = nil
           }
-          if kind != .demo {
+          if kind.native {
+            TextField("Servidor", text: $account.profile.host)
+            TextField("Porta", value: $account.profile.port, format: .number.grouping(.never))
+            TextField(
+              kind == .smb ? "Compartilhamento" : "Caminho exportado", text: $account.profile.root)
+            Toggle("Somente leitura", isOn: $account.profile.readOnly)
+            Text(
+              "O macOS cuida da autenticação, da montagem e do nome no Finder. Alterações são enviadas diretamente ao servidor."
+            ).font(.caption).foregroundStyle(.secondary)
+          } else if kind.cloud {
+            TextField("Nome do remoto no rclone", text: $account.profile.host)
+            TextField("Pasta remota (opcional)", text: $account.profile.root)
+            Text("Requer rclone configurado no Mac. Acesso somente para leitura, sob demanda.")
+              .font(.caption).foregroundStyle(.secondary)
+          } else if kind != .demo {
             HStack {
               TextField(
                 kind == .s3 ? "Endpoint (vazio para AWS)" : "Servidor", text: $account.profile.host)
@@ -347,7 +370,9 @@ struct Editor: View {
         horizontal: false, vertical: true)
       if let status { Text(status).foregroundStyle(success ? Color.green : .orange).font(.callout) }
       HStack {
-        Button(testing ? "Testando…" : "Testar conexão") { test() }
+        Button(testing ? "Testando…" : (kind.native ? "Validar endereço" : "Testar conexão")) {
+          test()
+        }
         Spacer()
         Button("Cancelar", action: close).keyboardShortcut(.cancelAction)
         Button("Salvar") {
@@ -415,6 +440,12 @@ struct Editor: View {
     Task {
       defer { testing = false }
       do {
+        if account.profile.kind.native {
+          _ = try account.profile.shareURL()
+          success = true
+          status = "Endereço válido. Monte o volume para testar a conexão."
+          return
+        }
         _ = try await Storage(account).list("")
         success = true
         status = "Conexão verificada."

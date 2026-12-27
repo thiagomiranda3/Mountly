@@ -1,0 +1,133 @@
+import CMount
+import Foundation
+
+/// Short-lived subprocesses with bounded output and a deadline. Never pass an
+/// account password or token as an argument. Do not propagate tool diagnostics.
+enum Helper {
+  static func installed(_ name: String) throws -> URL {
+    for root in ["/opt/homebrew/bin/", "/usr/local/bin/"] {
+      let path = root + name
+      if FileManager.default.isExecutableFile(atPath: path) { return URL(filePath: path) }
+    }
+    throw Failure("Instale \(name) para usar este recurso.")
+  }
+
+  static func run(
+    _ tool: URL, _ arguments: [String], env: [String: String] = [:], limit: Int, timeout: Int = 90
+  ) throws -> Data {
+    let environment=env.merging([
+      "PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "HOME": NSHomeDirectory(), "LANG": "en_US.UTF-8",
+    ]) { given, _ in given }
+    let args=[tool.path]+arguments
+    let vars=environment.map{$0.key+"="+$0.value}
+    let failure=Failure("Falha no \(tool.lastPathComponent). Verifique a configuração local e o acesso ao arquivo.",502)
+    guard (args+vars).allSatisfy({!$0.utf8.contains(0)}),limit>0,limit<=32<<20 else {throw failure}
+    let argv=args.map{strdup($0)}+[nil]
+    let envp=vars.map{strdup($0)}+[nil]
+    var ptr:UnsafeMutablePointer<UInt8>?
+    var count=0
+    defer{argv.forEach{free($0)};envp.forEach{free($0)};free(ptr)}
+    guard !argv.dropLast().contains(nil),!envp.dropLast().contains(nil),
+          helper_run(argv,envp,limit,Int32(timeout),&ptr,&count)==0 else {throw failure}
+    guard let ptr else{return Data()}
+    return Data(bytes:ptr,count:count)
+  }
+}
+
+struct Rclone {
+  let binary: URL
+  let config: URL?
+  let profile: Profile
+  private struct Config: Decodable { let name: String, type: String }
+  private struct Item: Decodable { let Name: String, IsDir: Bool, Size: Int64, ModTime: String? }
+  init(profile: Profile, binary: URL? = nil, config: URL? = nil) throws {
+    try profile.validate()
+    guard profile.kind.cloud else { throw Failure("Protocolo incompatível.") }
+    self.binary = try binary ?? Helper.installed("rclone")
+    self.config = config
+    self.profile = profile
+  }
+  func verify() throws {
+    let expected = profile.kind == .drive ? "drive" : profile.kind.rawValue.lowercased()
+    let result = try invoke(
+      ["listremotes", "--json", "--exact", "--name", profile.host], limit: 1 << 20)
+    let matches = try JSONDecoder().decode([Config].self, from: result)
+    guard matches.contains(where: { $0.name == profile.host && $0.type == expected }) else {
+      throw Failure("Remoto ausente ou de outro tipo no rclone.")
+    }
+  }
+  private func invoke(_ command: [String], limit: Int) throws -> Data {
+    var args = [
+      "--ask-password=false", "--retries", "1", "--low-level-retries", "2", "--timeout", "25s",
+      "--contimeout", "10s",
+    ]
+    if let config { args += ["--config", config.path] }
+    if profile.bandwidth > 0 { args += ["--bwlimit", "\(profile.bandwidth)K"] }
+    return try Helper.run(binary, args + command, limit: limit)
+  }
+  func list(_ path: String) throws -> [Entry] {
+    let target = try profile.host + ":" + profile.path(path)
+    let response = try invoke(["lsjson", "--no-mimetype", target], limit: 32 << 20)
+    let entries = try JSONDecoder().decode([Item].self, from: response)
+    let precise = ISO8601DateFormatter()
+    let basic = ISO8601DateFormatter()
+    precise.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    return try Listing.checked(
+      entries.map { item in
+        let stamp = item.ModTime ?? ""
+        return Entry(
+          name: item.Name, directory: item.IsDir, size: item.IsDir ? 0 : item.Size,
+          modified: precise.date(from: stamp) ?? basic.date(from: stamp) ?? .distantPast)
+      })
+  }
+  func read(_ path: String, at: Int64, count: Int) throws -> Data {
+    let target = try profile.host + ":" + profile.path(path)
+    let data = try invoke(
+      ["cat", "--offset", String(at), "--count", String(count), target], limit: count)
+    guard data.count == count else { throw Failure("Leitura incompleta.", 502) }
+    return data
+  }
+}
+
+extension Account {
+  @concurrent package func link(_ path: String) async throws -> URL {
+    try profile.validate()
+    guard profile.kind == .s3, !secret.isEmpty, !path.isEmpty else {
+      throw Failure("Informe uma conta S3 e um arquivo.")
+    }
+    let fm = FileManager.default
+    let dir = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try fm.createDirectory(
+      at: dir, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+    defer { try? fm.removeItem(at: dir) }
+    let config = dir.appendingPathComponent("config")
+    try Data("[default]\ns3 =\n    signature_version = s3v4\n    addressing_style = path\n".utf8)
+      .write(to: config)
+    var env = [
+      "HOME": dir.path, "AWS_CONFIG_FILE": config.path, "AWS_SHARED_CREDENTIALS_FILE": "/dev/null",
+      "AWS_EC2_METADATA_DISABLED": "true", "AWS_ACCESS_KEY_ID": profile.user,
+      "AWS_SECRET_ACCESS_KEY": secret, "AWS_DEFAULT_REGION": profile.region, "AWS_PAGER": "",
+    ]
+    if !token.isEmpty { env["AWS_SESSION_TOKEN"] = token }
+    let key = try profile.path(path)
+    let base = try profile.url(path)
+    guard let url = URL(string: base), let scheme = url.scheme, let host = url.host else {
+      throw Failure("Endereço inválido.")
+    }
+    let endpoint = scheme + "://" + host + (url.port.map { ":\($0)" } ?? "")
+    let result = try Helper.run(
+      Helper.installed("aws"),
+      [
+        "s3", "presign", "s3://" + profile.bucket + "/" + key, "--expires-in", "900",
+        "--endpoint-url", endpoint, "--region", profile.region,
+      ], env: env, limit: 32768, timeout: 20)
+    guard
+      let signed = URL(
+        string: String(decoding: result, as: UTF8.self).trimmingCharacters(
+          in: .whitespacesAndNewlines)),
+      signed.host == host, signed.scheme == scheme, signed.port == url.port,
+      signed.path.utf8.elementsEqual(url.path.utf8), signed.query != nil
+    else { throw Failure("O link gerado não corresponde ao arquivo.") }
+    return signed
+  }
+}
