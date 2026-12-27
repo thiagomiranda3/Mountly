@@ -81,6 +81,7 @@ struct ReviewEdits: View {
   }
   var body: some View {
     VStack(alignment: .leading, spacing: 10) {
+      AutomaticControls(model: model, id: id).font(.caption).controlSize(.small).disabled(busy)
       Picker("", selection: $offline) {
         Text(L("Alterações")).tag(false)
         Text(L("Uso offline")).tag(true)
@@ -103,9 +104,13 @@ struct ReviewEdits: View {
   private var review: some View {
     VStack(alignment: .leading, spacing: 10) {
       Text(
-        L(
-          "As edições ficam neste Mac após ejetar. Selecione o que deseja enviar. Renomear cria uma nova cópia no servidor."
-        )
+        model.automaticStatus[id] != nil
+          ? L(
+            "O envio automático acompanha novas gravações. Pausar ou ejetar deixa a fila no Mac para revisão manual. Retomar acompanha apenas eventos futuros."
+          )
+          : L(
+            "As edições ficam neste Mac após ejetar. Selecione o que deseja enviar. Renomear cria uma nova cópia no servidor."
+          )
       ).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       HStack {
         Button(L("Revisar alterações")) { Task { await refresh() } }

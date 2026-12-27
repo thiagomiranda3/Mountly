@@ -352,3 +352,17 @@
 "Dados para baixar" = "Download size";
 "Espaço livre no Mac" = "Free space on this Mac";
 "Baixar para uso offline" = "Download for offline use";
+"Não foi possível observar o disco. Use o envio manual." = "Could not watch this disk. Upload manually.";
+"Sem original verificado. Revise o arquivo manualmente." = "No verified original. Review the file manually.";
+"Resolva as pendências antes de retomar." = "Resolve pending transfers before resuming.";
+"Envio automático pausado" = "Automatic uploads paused";
+"Eventos incompletos. Revise as alterações manualmente." = "Events were missed. Review changes manually.";
+"Muitas alterações. Revise os arquivos manualmente." = "Too many changes. Review files manually.";
+"Verificando edição…" = "Checking edit…";
+"Envio automático" = "Automatic uploads";
+"Envio automático pausado. Revise as alterações." = "Automatic uploads paused. Review changes.";
+"Retomar" = "Resume";
+"Há edições aguardando envio." = "Some edits are waiting to upload.";
+"Se ejetar agora, essas edições ficarão no Mac para revisão manual." = "If you eject now, these edits will stay on this Mac for manual review.";
+"Envia arquivos novos e substitui versões verificáveis após 3 s sem alterações. Pode enviar documentos ainda abertos. Exclusões ficam no Mac." = "Uploads new files and replaces verifiable versions after 3 s without changes. Open documents may be uploaded. Deletions stay on this Mac.";
+"O envio automático acompanha novas gravações. Pausar ou ejetar deixa a fila no Mac para revisão manual. Retomar acompanha apenas eventos futuros." = "Automatic uploads watch new writes. Pausing or ejecting leaves queued edits on this Mac for manual review. Resuming watches future events only.";

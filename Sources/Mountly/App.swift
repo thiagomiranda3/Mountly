@@ -36,6 +36,10 @@ import UniformTypeIdentifiers
     } label: {
       Image(
         systemName: manager.issues.isEmpty
+          && !manager.automaticStatus.values.contains(where: {
+            if case .paused(.some) = $0 { return true }
+            return false
+          })
           ? "externaldrive.connected.to.line.below" : "externaldrive.badge.exclamationmark"
       )
       .accessibilityLabel("Mountly")
@@ -241,6 +245,8 @@ struct Panel: View {
         }
       }.disabled(model.working[id] != nil)
       if writable && mounted {
+        AutomaticControls(model: model, id: id).font(.caption).controlSize(.small)
+          .disabled(model.working[id] != nil)
         Button(L("Revisar e enviar…")) { detail = p }.buttonStyle(.link).font(.caption)
       }
       if model.indexing.contains(id) {
@@ -434,6 +440,9 @@ struct Editor: View {
             }
             if kind.writable {
               Toggle(L("Somente leitura"), isOn: $account.profile.readOnly)
+                .onChange(of: account.profile.readOnly) { _, on in
+                  if on { account.profile.autoUpload = nil }
+                }
               if !account.profile.readOnly {
                 Text(
                   kind.usesRename
@@ -459,13 +468,26 @@ struct Editor: View {
               L("Disco local com edição"),
               isOn: Binding(
                 get: { account.profile.localEdits == true },
-                set: { account.profile.localEdits = $0 }))
+                set: {
+                  account.profile.localEdits = $0
+                  if !$0 { account.profile.autoUpload = nil }
+                }))
             if account.profile.writableDisk {
+              Toggle(
+                L("Envio automático"),
+                isOn: Binding(
+                  get: { account.profile.autoUpload == true },
+                  set: { account.profile.autoUpload = $0 }))
               Text(
-                L(
-                  "Salva as alterações neste Mac. Use Revisar e enviar para publicá-las. Excluir no disco não apaga no servidor."
-                )
-              ).font(.caption).foregroundStyle(.secondary)
+                account.profile.autoUpload == true
+                  ? L(
+                    "Envia arquivos novos e substitui versões verificáveis após 3 s sem alterações. Pode enviar documentos ainda abertos. Exclusões ficam no Mac."
+                  )
+                  : L(
+                    "Salva as alterações neste Mac. Use Revisar e enviar para publicá-las. Excluir no disco não apaga no servidor."
+                  )
+              ).font(.caption).foregroundStyle(.secondary).fixedSize(
+                horizontal: false, vertical: true)
             }
           }
           if !kind.native && !account.profile.canWrite {

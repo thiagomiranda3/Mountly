@@ -3,8 +3,14 @@ import Foundation
 
 /// One private folder per upload. A crash never makes the staged file disposable cache.
 package struct Journal: Sendable {
-  package static let root = URL.applicationSupportDirectory.appendingPathComponent(
-    "Mountly/Pending")
+  package static let root: URL = {
+    #if DEBUG || MOUNTLY_BENCH
+      if CommandLine.arguments.contains("--smoke-test") {
+        return EditSession.root.appendingPathComponent("TestPending")
+      }
+    #endif
+    return URL.applicationSupportDirectory.appendingPathComponent("Mountly/Pending")
+  }()
   package let folder: URL, file: URL
   package init(id: UUID, path: String, size: Int64?, version: String, base: URL = root) throws {
     let fm = FileManager.default

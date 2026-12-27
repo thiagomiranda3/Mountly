@@ -26,12 +26,18 @@ struct Summary: Identifiable, Codable, Equatable {
 @MainActor final class Manager: ObservableObject {
   @Published private(set) var profiles: [Summary] = []
   @Published private(set) var mounts: [UUID: URL] = [:]
-  @Published var working: [UUID: String] = [:]
+  @Published var automaticStatus = [UUID: UploadStatus]()
+  var automatic = [UUID: AutomaticUploads]()
+  @Published var working: [UUID: String] = [:] {
+    didSet { for id in oldValue.keys where working[id] == nil { automatic[id]?.schedule() } }
+  }
   @Published private(set) var issues: [UUID: String] = [:]
   @Published private(set) var transfers: [UUID: String] = [:]
   @Published var alert: String?
   @Published var pending: [UUID: Int] = [:]
-  @Published var copies: [UUID: CopyJob] = [:]
+  @Published var copies: [UUID: CopyJob] = [:] {
+    didSet { for id in oldValue.keys where copies[id] == nil { automatic[id]?.schedule() } }
+  }
   @Published var history: [ActivityItem] = []
   @Published private(set) var indexing = Set<UUID>()
   private var mountJobs = [UUID: Task<Void, Never>]()
@@ -209,6 +215,11 @@ struct Summary: Identifiable, Codable, Equatable {
         bridges[id] = bridge
         observeSessions()
         mounts[id] = url
+        if bridge.edits != nil && account.profile.autoUpload == true {
+          let uploads = AutomaticUploads(self, id: id)
+          automatic[id] = uploads
+          uploads.start()
+        }
       } catch is CancellationError { return } catch {
         issues[id] = error.localizedDescription
         notify(summary.name, L("Não foi possível montar o volume."))
@@ -287,6 +298,15 @@ struct Summary: Identifiable, Codable, Equatable {
       alert = L("Conclua a transferência antes de ejetar.")
       return
     }
+    if case .watching(let count) = automaticStatus[id], count > 0 {
+      let dialog = NSAlert()
+      dialog.messageText = L("Há edições aguardando envio.")
+      dialog.informativeText = L(
+        "Se ejetar agora, essas edições ficarão no Mac para revisão manual.")
+      dialog.addButton(withTitle: L("Cancelar"))
+      dialog.addButton(withTitle: L("Ejetar"))
+      guard dialog.runModal() == .alertSecondButtonReturn, working[id] == nil else { return }
+    }
     if !Journal.pending(id).isEmpty {
       let dialog = NSAlert()
       dialog.messageText = L("Há arquivos locais pendentes.")
@@ -312,6 +332,8 @@ struct Summary: Identifiable, Codable, Equatable {
         $0.value.standardizedFileURL.path == url.standardizedFileURL.path
       })?.key
     else { return }
+    automatic.removeValue(forKey: id)?.stop()
+    automaticStatus[id] = nil
     copies[id]?.control.cancel()
     if let bridge = bridges.removeValue(forKey: id) {
       bridge.stop()

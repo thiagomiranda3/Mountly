@@ -14,6 +14,64 @@
     try rep.representation(using: .png, properties: [:])?.write(
       to: URL(filePath: folder).appendingPathComponent(name + ".png"))
   }
+  #if DEBUG
+    @MainActor private func exerciseAutomatic(
+      _ model: Manager, _ id: UUID, _ point: URL, _ session: EditSession
+    ) async throws {
+      guard let uploads = model.automatic[id], model.automaticStatus[id] == .watching(0) else {
+        throw Failure("Observer did not start")
+      }
+      func save(_ name: String, _ value: String) throws {
+        try Data(value.utf8).write(to: point.appendingPathComponent(name), options: .atomic)
+      }
+      try save("Draft.txt", "Stay here")
+      for _ in 0..<30 where model.automaticStatus[id] == .watching(0) {
+        try await Task.sleep(for: .milliseconds(100))
+      }
+      guard model.automaticStatus[id] == .watching(1) else {
+        throw Failure("Expected queued draft")
+      }
+      uploads.pause()
+      try save("Paused.txt", "paused")
+      try await Task.sleep(for: .milliseconds(500))
+      uploads.start()
+      try save(".hidden", "hidden")
+      try save("temporary.tmp", "temp")
+      try save("empty.txt", "")
+      try save("Transient.txt", "deleted")
+      try FileManager.default.removeItem(at: point.appendingPathComponent("Transient.txt"))
+      try save("Hello.txt", "first")
+      try await Task.sleep(for: .milliseconds(700))
+      try save("Hello.txt", "second")
+      try await Task.sleep(for: .milliseconds(700))
+      try save("Hello.txt", "last version")
+      try save("New.txt", "new file")
+      model.working[id] = "Testing foreground operation"
+      try await Task.sleep(for: .seconds(4))
+      guard model.history.filter({ $0.text.hasPrefix(L("Envio automático") + " · ") }).isEmpty
+      else { throw Failure("Overlapped foreground work") }
+      model.working[id] = nil
+      for _ in 0..<120 {
+        if model.automaticStatus[id] == .watching(0) && !model.busy { break }
+        try await Task.sleep(for: .milliseconds(100))
+      }
+      let sent = model.history.filter { $0.text.hasPrefix(L("Envio automático") + " · ") }
+      guard sent.count == 2, model.automaticStatus[id] == .watching(0),
+        try await session.automaticChange("Hello.txt") == nil
+      else {
+        throw Failure(
+          "Unexpected automatic results: \(sent), \(String(describing: model.automaticStatus[id]))")
+      }
+      try capture(AutomaticControls(model: model, id: id).padding().frame(width: 368), "automatic")
+      uploads.pause()
+      for name in ["Paused.txt", ".hidden", "temporary.tmp", "empty.txt", "New.txt"] {
+        try FileManager.default.removeItem(at: point.appendingPathComponent(name))
+      }
+      print(
+        "PASS • coalescing, foreground work, pause, new file, replacement, temp and deletion filters"
+      )
+    }
+  #endif
   @MainActor func smokeTest(_ model: Manager) async {
     var ids = [UUID]()
     do {
@@ -32,6 +90,8 @@
           p.user = "fixture"
           p.readOnly = false
           p.localEdits = true
+          let automatic = env["MOUNTLY_AUTO_SMOKE"] == "1"
+          p.autoUpload = automatic
           ids.append(p.id)
           try model.save(Account(p, secret: "fixture-only"))
           model.mount(Summary(p))
@@ -48,6 +108,9 @@
             model.prepareOffline(session, id: p.id)
             for _ in 0..<200 where model.busy { try await Task.sleep(for: .milliseconds(100)) }
             guard try await session.offlinePlan().ready else { throw Failure("Preparation failed") }
+            if automatic {
+              try await exerciseAutomatic(model, p.id, point, session)
+            }
             try Data("updated locally".utf8).write(
               to: point.appendingPathComponent("Hello.txt"), options: .atomic)
             try Data("Draft".utf8).write(to: point.appendingPathComponent("Draft.txt"))
@@ -81,6 +144,30 @@
             try await disk.edits?.review(compareContent: true).map(\.path) == ["Draft.txt"],
             await disk.storage.statistics().requests == 0
           else { throw Failure("Disconnected disk unavailable") }
+          if automatic {
+            guard model.automaticStatus[p.id] == .watching(0) else {
+              throw Failure("Not watching after remount")
+            }
+            try Data("preserved draft".utf8).write(
+              to: reopened.appendingPathComponent("Disconnect.txt"))
+            for _ in 0..<150 {
+              if case .paused = model.automaticStatus[p.id] { break }
+              try await Task.sleep(for: .milliseconds(100))
+            }
+            let pending = Journal.pending(p.id)
+            guard case .paused = model.automaticStatus[p.id], pending.count == 1,
+              let record = pending.first,
+              try Data(contentsOf: PendingUpload(folder: record).file)
+                == Data("preserved draft".utf8)
+            else { throw Failure("Failure did not pause automatic uploads") }
+            model.automatic[p.id]?.start()
+            guard case .paused = model.automaticStatus[p.id] else {
+              throw Failure("Replayed an unresolved upload")
+            }
+            try FileManager.default.removeItem(at: record)
+            model.refreshPending()
+            print("PASS • offline upload paused, local recovery, no replay")
+          }
           await model.eject(p.id)
           guard model.mounts[p.id] == nil else { throw Failure("Offline ejection failed") }
           try FileManager.default.removeItem(at: EditSession.directory(p.id))
@@ -116,6 +203,7 @@
               p.user = "fixture"
               if env["MOUNTLY_BENCH_EDIT"] == "1" {
                 p.localEdits = true
+                p.autoUpload = env["MOUNTLY_BENCH_AUTO"] == "1"
                 p.readOnly = false
               }
             }
@@ -144,6 +232,12 @@
                 }
               }
               let draft = point.appendingPathComponent("Draft.txt")
+              if env["MOUNTLY_BENCH_AUTO"] == "1" {
+                guard model.automaticStatus[id] == .watching(0) else {
+                  throw Failure("Observer unavailable")
+                }
+                continue
+              }
               if !FileManager.default.fileExists(atPath: draft.path) {
                 try Data("unpublished".utf8).write(to: draft)
               }

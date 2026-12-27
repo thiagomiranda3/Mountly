@@ -1,4 +1,25 @@
-# Mountly 0.6.0
+# Mountly 0.7.0
+
+## Envio automático opcional
+
+Testes em 27 de dezembro de 2026 no macOS 27.2.1, Apple Silicon, Xcode 27.3, com servidores de teste no próprio Mac. A atualização mantém o envio manual nas conexões existentes. A bateria de integração executou 24 dos 26 testes cadastrados. A recuperação após interrupção passou nas cinco fases em uma execução separada. O teste opcional de escala SFTP ficou fora desta rodada.
+
+| Ensaio | Resultado |
+|---|---|
+| SFTP, FTP, FTPS, WebDAV e S3 com MinIO | O observador recebeu a gravação parcial de um arquivo e a criação por substituição dentro de uma subpasta com nome acentuado. A revisão de conteúdo identificou uma edição com tamanho e data preservados |
+| Controle de versões | A publicação de uma alteração indicada pelo observador foi recusada quando a versão no servidor mudou. A cópia de recuperação foi preservada |
+| Perfil anterior e modelo exportado | O perfil antigo permaneceu sem envio automático. O modelo não inclui a preferência de envio |
+| Ensaio completo pelo app com SFTP | O servidor recebeu um arquivo novo e apenas a última de três gravações rápidas de um documento. A operação em primeiro plano adiou os envios. O teste verificou os originais guardados no servidor |
+| Pausa e filtros | O item que aguardava envio ao pausar, a edição durante a pausa, o arquivo temporário, o nome oculto, o arquivo vazio e o item excluído antes do envio ficaram fora do servidor |
+| Queda de rede | Com o servidor SFTP desligado, o envio de um novo arquivo pausou a observação. O diário guardou o arquivo completo e impediu uma nova tentativa enquanto havia uma pendência |
+
+O teste de integração exercita o observador e a rotina de publicação nos cinco protocolos. O teste com a interface e a fila automática completa usa SFTP. O intervalo de três segundos agrupa mudanças de cada caminho. Ele não confirma que o editor fechou o arquivo. Eventos perdidos, pastas movidas e formatos que salvam vários arquivos podem exigir revisão manual.
+
+### Repouso com cinco observadores
+
+Cinco discos de edição SFTP foram preparados para uso offline com um arquivo pequeno em cada. Com todos os observadores ativos e as filas vazias, o servidor não registrou novas listagens nem leituras entre as amostras. A memória física do processo instrumentado passou de 26,5 para 26,3 MiB. O tempo acumulado de CPU passou de 0,41 para 0,42 s. O intervalo programado foi de 43 segundos, com registros do processo nos segundos 7 e 52. A medição não inclui serviços do macOS nem o servidor.
+
+## Histórico da versão 0.6.0
 
 ## Disco de edição offline
 

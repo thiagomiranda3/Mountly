@@ -66,6 +66,7 @@ package struct Profile: Identifiable, Codable, Sendable, Equatable {
   package var auto = false, readOnly = true, allowPlain = false
   package var localDisk: Bool?
   package var localEdits: Bool?
+  package var autoUpload: Bool?
   package var writableDisk: Bool { canWrite && !kind.native && localEdits == true }
   package var usesLocalDisk: Bool {
     writableDisk || (localDisk == true && !kind.native && !canWrite)

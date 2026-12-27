@@ -1,0 +1,163 @@
+import Foundation
+import MountCore
+import SwiftUI
+
+@MainActor final class AutomaticUploads {
+  private weak var model: Manager?
+  private let id: UUID
+  private var stream: DiskEvents?
+  private var generation = UUID()
+  private var due = [String: ContinuousClock.Instant]()
+  private var timer: Task<Void, Never>?
+  private var running = false
+  private var active: Bool { stream != nil }
+  init(_ model: Manager, id: UUID) {
+    self.model = model
+    self.id = id
+  }
+
+  func start() {
+    guard let model, model.automatic[id] === self, !active, !running,
+      let point = model.mounts[id], model.bridges[id]?.edits != nil
+    else { return }
+    guard Journal.pending(id).isEmpty else {
+      pause(L("Resolva as pendências antes de retomar."))
+      return
+    }
+    let token = UUID()
+    generation = token
+    do {
+      stream = try DiskEvents(point) { [weak self] paths in
+        Task { @MainActor in
+          guard let self, self.generation == token else { return }
+          self.receive(paths)
+        }
+      }
+      update()
+    } catch { pause(error.localizedDescription) }
+  }
+
+  func stop() {
+    generation = UUID()
+    timer?.cancel()
+    timer = nil
+    stream = nil
+    due.removeAll()
+  }
+  func pause(_ reason: String? = nil) {
+    stop()
+    model?.automaticStatus[id] = .paused(reason)
+    if let reason { model?.remember(L("Envio automático pausado") + " · " + reason) }
+  }
+  private func update() {
+    if active && model?.automaticStatus[id] != .watching(due.count) {
+      model?.automaticStatus[id] = .watching(due.count)
+    }
+  }
+  private func receive(_ paths: Set<String>?) {
+    guard active else { return }
+    guard let paths else {
+      pause(L("Eventos incompletos. Revise as alterações manualmente."))
+      return
+    }
+    let time = ContinuousClock.now + .seconds(3)
+    for path in paths { due[path] = time }
+    guard due.count <= 512 else {
+      pause(L("Muitas alterações. Revise os arquivos manualmente."))
+      return
+    }
+    update()
+    schedule()
+  }
+
+  // One wake-up for the earliest file, never a polling loop. Later writes
+  // postpone that path only. Jobs deferred by a foreground operation are
+  // resumed by Manager when that operation finishes.
+  func schedule() {
+    guard active, !running, timer == nil, !due.isEmpty, let model,
+      model.working[id] == nil, model.copies[id] == nil,
+      let next = due.values.min()
+    else { return }
+    timer = Task { [weak self] in
+      do { try await Task.sleep(until: next, clock: .continuous) } catch { return }
+      guard let self, !Task.isCancelled else { return }
+      self.timer = nil
+      await self.sendNext()
+    }
+  }
+
+  private func sendNext() async {
+    guard active, !running, let model, model.automatic[id] === self,
+      model.working[id] == nil, model.copies[id] == nil,
+      let session = model.bridges[id]?.edits
+    else { return }
+    guard let (path, time) = due.min(by: { $0.value < $1.value }), time <= .now else {
+      schedule()
+      return
+    }
+    guard Journal.pending(id).isEmpty else {
+      pause(L("Resolva as pendências antes de retomar."))
+      return
+    }
+    running = true
+    due[path] = nil
+    let token = generation
+    model.working[id] = L("Verificando edição…")
+    defer {
+      running = false
+      model.working[id] = nil
+      if model.automatic[id] === self {
+        update()
+        schedule()
+      }
+    }
+    do {
+      guard let change = try await session.automaticChange(path), token == generation,
+        due[path] == nil, model.bridges[id]?.edits === session
+      else { return }
+      model.working[id] = L("Enviando…")
+      try await session.publish(change)
+      model.remember(L("Envio automático") + " · " + change.path)
+    } catch {
+      model.refreshPending()
+      guard token == generation, model.automatic[id] === self else { return }
+      pause(error.localizedDescription)
+      model.notify("Mountly", L("Envio automático pausado. Revise as alterações."))
+    }
+  }
+}
+
+enum UploadStatus: Equatable {
+  case watching(Int)
+  case paused(String?)
+}
+
+struct AutomaticControls: View {
+  @ObservedObject var model: Manager
+  let id: UUID
+  var body: some View {
+    if let state = model.automaticStatus[id] {
+      switch state {
+      case .watching(let count):
+        HStack {
+          Label(
+            L("Envio automático") + (count == 0 ? "" : " (\(count))"),
+            systemImage: "arrow.triangle.2.circlepath"
+          ).foregroundStyle(.teal)
+          Spacer()
+          Button(L("Pausar")) { model.automatic[id]?.pause() }
+        }
+      case .paused(let reason):
+        VStack(alignment: .leading, spacing: 3) {
+          HStack {
+            Label(L("Envio automático pausado"), systemImage: "pause.circle").foregroundStyle(
+              .orange)
+            Spacer()
+            Button(L("Retomar")) { model.automatic[id]?.start() }
+          }
+          if let reason { Text(reason).fixedSize(horizontal: false, vertical: true) }
+        }
+      }
+    }
+  }
+}

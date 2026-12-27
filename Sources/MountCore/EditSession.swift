@@ -226,6 +226,43 @@ package actor EditSession {
       ".com.apple.timemachine.donotpresent",
     ].contains(name) || name.hasPrefix("._") || name.hasPrefix(".~lock.")
   }
+  // Only a direct file event can nominate an upload. Never enumerate the
+  // disk or publish old drafts in response to a missing or ambiguous event.
+  package func automaticChange(_ visible: String) throws -> Change? {
+    guard storage.profile.autoUpload == true, DiskEvents.eligible(visible) else { return nil }
+    guard !preparing, !publishing else { throw invalid }
+    var path = visible
+    if let container {
+      guard visible.hasPrefix(container + "/") else { return nil }
+      path = String(visible.dropFirst(container.count + 1))
+    }
+    let url = try file(path)
+    var s = stat()
+    if lstat(url.path, &s) != 0 {
+      if errno == ENOENT || errno == ENOTDIR { return nil }
+      throw invalid
+    }
+    guard s.st_dev == device else { throw invalid }
+    guard s.st_mode & S_IFMT == S_IFREG, s.st_size > 0,
+      var change = try candidate(path, s, force: true)
+    else { return nil }
+    var previous = revisions[path]?.content
+    if previous == nil, let old = change.previous {
+      let saved = Self.savedFile(archive, path)
+      if FileManager.default.fileExists(atPath: saved.path) {
+        if s.st_size == old.size { previous = try fileDigest(saved) }
+      } else if !old.versioned && old.size > 0 {
+        throw Failure(L("Sem original verificado. Revise o arquivo manualmente.") + " " + path)
+      }
+    }
+    let bytes = try fileDigest(url)
+    let after = try info(url)
+    guard Stamp(after) == change.stamp, after.st_ino == change.inode else { throw changed }
+    if bytes == previous { return nil }
+    change.reviewedContent = bytes
+    return change
+  }
+
   package func review(only path: String? = nil, compareContent: Bool = false) throws -> [Change] {
     guard !publishing else { throw invalid }
     if compareContent {

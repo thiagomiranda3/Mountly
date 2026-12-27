@@ -352,3 +352,17 @@
 "Dados para baixar" = "Dados para baixar";
 "Espaço livre no Mac" = "Espaço livre no Mac";
 "Baixar para uso offline" = "Baixar para uso offline";
+"Não foi possível observar o disco. Use o envio manual." = "Não foi possível observar o disco. Use o envio manual.";
+"Sem original verificado. Revise o arquivo manualmente." = "Sem original verificado. Revise o arquivo manualmente.";
+"Resolva as pendências antes de retomar." = "Resolva as pendências antes de retomar.";
+"Envio automático pausado" = "Envio automático pausado";
+"Eventos incompletos. Revise as alterações manualmente." = "Eventos incompletos. Revise as alterações manualmente.";
+"Muitas alterações. Revise os arquivos manualmente." = "Muitas alterações. Revise os arquivos manualmente.";
+"Verificando edição…" = "Verificando edição…";
+"Envio automático" = "Envio automático";
+"Envio automático pausado. Revise as alterações." = "Envio automático pausado. Revise as alterações.";
+"Retomar" = "Retomar";
+"Há edições aguardando envio." = "Há edições aguardando envio.";
+"Se ejetar agora, essas edições ficarão no Mac para revisão manual." = "Se ejetar agora, essas edições ficarão no Mac para revisão manual.";
+"Envia arquivos novos e substitui versões verificáveis após 3 s sem alterações. Pode enviar documentos ainda abertos. Exclusões ficam no Mac." = "Envia arquivos novos e substitui versões verificáveis após 3 s sem alterações. Pode enviar documentos ainda abertos. Exclusões ficam no Mac.";
+"O envio automático acompanha novas gravações. Pausar ou ejetar deixa a fila no Mac para revisão manual. Retomar acompanha apenas eventos futuros." = "O envio automático acompanha novas gravações. Pausar ou ejetar deixa a fila no Mac para revisão manual. Retomar acompanha apenas eventos futuros.";

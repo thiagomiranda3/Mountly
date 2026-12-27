@@ -3,8 +3,29 @@ import Testing
 
 @testable import MountCore
 
+@Test func automaticUploadPolicy() throws {
+  for path in [
+    "", ".hidden", ".Trashes/file", "a/.git/config", "a/.DS_Store", "a/../b", "a//b", "x.tmp",
+    "Partial.CRDOWNLOAD", "a/~$draft.docx", "draft.txt~", "Mountly-backup-1", "file.sb-AB",
+    "download.part", "folder.download/part", "/root", "temp.lock",
+  ] {
+    #expect(!DiskEvents.eligible(path))
+  }
+  #expect(DiskEvents.eligible("Pasta/ação final.txt"))
+  var old = Profile()
+  old.readOnly = false
+  old.localEdits = true
+  let encoded = try JSONEncoder().encode(old)
+  #expect(!String(decoding: encoded, as: UTF8.self).contains("autoUpload"))
+  #expect(try JSONDecoder().decode(Profile.self, from: encoded).autoUpload == nil)
+  old.autoUpload = true
+  let template = try ConnectionTemplate(old).encoded()
+  #expect(!String(decoding: template, as: UTF8.self).contains("autoUpload"))
+}
+
 func verifyEditing(_ account: Account) async throws {
   var settings = account
+  settings.profile.autoUpload = true
   settings.profile.root = settings.profile.root.appendingRemote(
     "Workspace-" + settings.profile.kind.rawValue)
   let remote = try Storage(settings)
@@ -45,6 +66,8 @@ func verifyEditing(_ account: Account) async throws {
         let initial = try await session.review()
         print("Disk changes initial", initial.map(\.path))
         #expect(initial.isEmpty)
+        let (events, sink) = AsyncStream<Set<String>?>.makeStream()
+        let watcher = try DiskEvents(point) { sink.yield($0) }
         try fm.createDirectory(
           at: nested.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data("Hello".utf8).write(to: nested, options: .atomic)
@@ -53,10 +76,25 @@ func verifyEditing(_ account: Account) async throws {
         try f.write(contentsOf: Data("XY".utf8))
         try f.synchronize()
         try f.close()
+        try await Task.sleep(for: .milliseconds(950))
+        withExtendedLifetime(watcher) { sink.finish() }
+        var paths = Set<String>()
+        for await batch in events {
+          if let batch { paths.formUnion(batch) } else { Issue.record("Event gap") }
+        }
+        print("Disk events", paths)
+        #expect(paths.contains("original.txt") && paths.contains("Nested/ação.txt"))
+        if settings.profile.kind.usesRename {
+          await #expect(throws: Failure.self) { try await session.automaticChange("original.txt") }
+        }
+        let automatic = try await session.automaticChange("Nested/ação.txt")
+        #expect(automatic?.isNew == true)
         let changes = try await session.review()
         print("Disk changes edited", changes.map(\.path))
         #expect(Set(changes.map(\.path)) == Set(["original.txt", "Nested/ação.txt"]))
         for change in changes { try await session.publish(change) }
+        #expect(try await session.automaticChange("Nested/ação.txt") == nil)
+        #expect(try await session.automaticChange("original.txt") == nil)
         let partial = try FileHandle(forUpdating: largeURL)
         try partial.seek(toOffset: UInt64(offset))
         try partial.write(contentsOf: marker)
@@ -88,7 +126,7 @@ func verifyEditing(_ account: Account) async throws {
         try await session.prepareOffline(control: DownloadControl()) { _, _ in }
         #expect(try await session.offlinePlan().ready)
         try local.write(to: conflict, options: .atomic)
-        let changed = try #require(try await session.review().first { $0.path == "changed.txt" })
+        let changed = try #require(try await session.automaticChange("changed.txt"))
         try external.write(to: temp)
         let old = try await remote.stat("changed.txt")
         try await remote.apply(.put(temp, old), to: "changed.txt")
@@ -167,6 +205,7 @@ func verifyEditing(_ account: Account) async throws {
         try fm.setAttributes([.modificationDate: stamp], ofItemAtPath: offline.path)
         let fast = try await session.review()
         #expect(!fast.contains { $0.path == "offline.txt" })
+        #expect(try await session.automaticChange("offline.txt")?.bytes == 7)
         let exactChanges = try await session.review(compareContent: true)
         #expect(Set(exactChanges.map(\.path)) == ["offline.txt", "changed.txt"])
         #expect(try Data(contentsOf: offline) == Data("offline".utf8))
