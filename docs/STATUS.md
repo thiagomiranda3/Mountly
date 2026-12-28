@@ -4,6 +4,8 @@
 
 ### Após a compilação 16
 
+**Leituras em concorrência.** O GitHub mediu uma releitura de 442.368 bytes num ensaio sequencial. Agora o orçamento compartilhado prioriza, por até dois segundos de inatividade, os bytes já antecipados e ainda em leitura. Pressão de memória continua liberando os blocos. Para aferir o padrão isolado, o ensaio usa um orçamento próprio de 4 MiB. Em outro teste de 4 MiB com cache compartilhado, varreduras e reservas paralelas competiram com a reprodução. A leitura sequencial fez 11 GETs sem bytes excedentes. O teste com SSD intacto não repetiu as leituras e o teste de corrupção baixou o trecho inválido.
+
 **Persistência do diário.** O modelo de perda de gravações em imagem descartável revelou que um diário SQLite com transação interrompida ainda podia apresentar uma versão legível. O Mountly passou a recusar transações residuais antes e depois da leitura. Depois da correção, oito recuperações produziram cópias idênticas aos dados restantes, quatro com confirmação independente da edição preparada. O ensaio conservou os arquivos de origem, inclusive o diário interrompido.
 
 **Falhas combinadas.** No MinIO com a semente 81173, dois processos completaram 2.000 operações. As 48 falhas incluíram oito pausas reais do processo de teste, 16 encerramentos com reabertura offline, oito recusas por espaço numa imagem pequena, oito cortes antes do envio e oito respostas perdidas após o PUT. O verificador externo encontrou 836 versões, 215 marcadores de exclusão, 16 arquivos ativos e 197 edições perdedoras preservadas. Nenhum PUT duplicado. Não houve troca de rede nem suspensão física do Mac.

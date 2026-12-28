@@ -310,7 +310,7 @@ func verifyRangeCache(
   defer { try? FileManager.default.removeItem(at: root) }
   let disk = BlockCache(root: root)
   disk.configure(bytes: 16 << 20)
-  let storage = try Storage(account, blockKiB: 64, cache: disk)
+  let storage = try Storage(account, blockKiB: 64, cache: disk, memory: ReadMemory(bytes: 4 << 20))
   let entry = try await storage.stat(path)
   let mib = 1 << 20
   // WsgiDAV may supply an unquoted token. The absence of a strong ETag

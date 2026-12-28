@@ -38,19 +38,26 @@ package final class Storage: @unchecked Sendable {
     let ceiling = custom ? min(base, readPolicy.budget) : base
     return memory.permitsParallelRead && !reducedPower ? ceiling : min(ceiling, 1 << 20)
   }
-  private let pressure: DispatchSourceMemoryPressure
-  package init(
+  private let pressure: DispatchSourceMemoryPressure?
+  package convenience init(
     _ account: Account, idleSeconds: Int = 30, blockKiB: Int = 512, cache: BlockCache = .shared
+  ) throws {
+    try self.init(account, idleSeconds: idleSeconds, blockKiB: blockKiB, cache: cache,
+                  memory: .shared, observePressure: true)
+  }
+  init(
+    _ account: Account, idleSeconds: Int = 30, blockKiB: Int = 512, cache: BlockCache = .shared,
+    memory: ReadMemory, observePressure: Bool = false
   ) throws {
     try account.profile.validate()
     guard !account.profile.kind.native else { throw Failure(L("Use a montagem nativa do macOS.")) }
     // Dispatch sources must be activated before release. A throwing
     // profile validation must not leave an inactive source to deallocate.
-    pressure = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical])
+    pressure = observePressure ? DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical]) : nil
     idle = DispatchSource.makeTimerSource(queue: queue)
     self.profile = account.profile
     self.fileHistory = FileHistory(account.profile)
-    self.memory = .shared
+    self.memory = memory
     self.cache = cache
     self.remote = Remote(account, health: health)
     self.idleSeconds = max(1, idleSeconds)
@@ -61,8 +68,8 @@ package final class Storage: @unchecked Sendable {
       self?.remote.disconnect()
     }
     idle.activate()
-    pressure.setEventHandler { [weak self] in self?.refresh() }
-    pressure.resume()
+    pressure?.setEventHandler { [weak self] in self?.refresh() }
+    pressure?.resume()
   }
   private func run<T: Sendable>(_ operation: @escaping @Sendable (Storage) throws -> T) async throws
     -> T
@@ -472,7 +479,7 @@ package final class Storage: @unchecked Sendable {
         && (!s.readPolicy.adaptive || length <= 512 << 10 || length > n)
       {
         s.memory.put(
-          s.cacheOwner, path: path, entry: entry, at: at, bytes: data, budget: s.readPolicy.budget)
+          s.cacheOwner, path: path, entry: entry, at: at, bytes: data, budget: s.readPolicy.budget, requested: n)
       }
       return data.prefix(n)
     }

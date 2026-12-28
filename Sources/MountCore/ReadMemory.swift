@@ -13,6 +13,11 @@ final class ReadMemory: @unchecked Sendable {
     let offset: Int64
     let bytes: Data
     var access: UInt64
+    // Only unfinished speculative windows have priority. No timer is scheduled.
+    var pendingUntil: ContinuousClock.Instant?
+    func pending(_ now: ContinuousClock.Instant) -> Bool {
+      pendingUntil.map { $0 > now } ?? false
+    }
   }
   private let lock = NSLock()
   private let normal: Int
@@ -50,10 +55,26 @@ final class ReadMemory: @unchecked Sendable {
     }
   }
   private func trim(to target: Int) {
-    while used > target, let oldest = blocks.min(by: { $0.value.access < $1.value.access }) {
+    guard used > target else { return }
+    let now = ContinuousClock.now
+    while used > target,
+      let oldest = blocks.min(by: {
+        let a = $0.value.pending(now)
+        let b = $1.value.pending(now)
+        return a == b ? $0.value.access < $1.value.access : !a
+      })
+    {
       used -= oldest.value.bytes.count
       blocks[oldest.key] = nil
     }
+  }
+  private func pendingBytes(except owner: UUID? = nil) -> Int {
+    let now = ContinuousClock.now
+    var total = 0
+    for (id, block) in blocks where id != owner && block.pending(now) {
+      total += block.bytes.count
+    }
+    return total
   }
   var snapshot: (bytes: Int, peak: Int, limit: Int) {
     lock.withLock { (used + reserved, peak, limit) }
@@ -61,10 +82,12 @@ final class ReadMemory: @unchecked Sendable {
   func capacity(_ owner: UUID, budget: Int) -> (bytes: Int, limit: Int, room: Int, pressure: Bool) {
     lock.withLock {
       let lent = reservations[owner] ?? 0
-      return (
-        (blocks[owner]?.bytes.count ?? 0) + lent, min(limit, budget),
-        max(0, min(limit - reserved, budget - lent)), limit < normal
-      )
+      let current = blocks[owner]?.bytes.count ?? 0
+      var room = min(limit - reserved, budget - lent)
+      if room > limit - reserved - used + current {
+        room = min(room, limit - reserved - pendingBytes(except: owner))
+      }
+      return (current + lent, min(limit, budget), max(0, room), limit < normal)
     }
   }
 
@@ -76,7 +99,13 @@ final class ReadMemory: @unchecked Sendable {
       guard reservations[owner] == nil, normal >= 4 << 20, limit == normal,
         size <= limit - reserved, size <= budget
       else { return false }
-      if (blocks[owner]?.bytes.count ?? 0) > budget - size {
+      // A speculative second request must not make Finder reread a
+      // previously fetched prefix. Let this download continue serially.
+      if used > limit - reserved - size, pendingBytes() > limit - reserved - size {
+        return false
+      }
+      if let existing = blocks[owner], existing.bytes.count > budget - size {
+        guard !existing.pending(.now) else { return false }
         used -= blocks.removeValue(forKey: owner)?.bytes.count ?? 0
       }
       trim(to: limit - reserved - size)
@@ -92,16 +121,24 @@ final class ReadMemory: @unchecked Sendable {
   func remove(_ owner: UUID) {
     lock.withLock { used -= blocks.removeValue(forKey: owner)?.bytes.count ?? 0 }
   }
-  func put(_ owner: UUID, path: String, entry: Entry, at: Int64, bytes: Data, budget: Int = .max) {
+  func put(
+    _ owner: UUID, path: String, entry: Entry, at: Int64, bytes: Data, budget: Int = .max,
+    requested: Int? = nil
+  ) {
     lock.withLock {
       guard !bytes.isEmpty, bytes.count <= limit - reserved,
         bytes.count <= budget - (reservations[owner] ?? 0)
       else { return }
+      let room = limit - reserved - bytes.count
+      if used - (blocks[owner]?.bytes.count ?? 0) > room, pendingBytes(except: owner) > room {
+        return
+      }
       used -= blocks.removeValue(forKey: owner)?.bytes.count ?? 0
-      trim(to: limit - reserved - bytes.count)
+      trim(to: room)
       tick &+= 1
       blocks[owner] = Block(
-        path: path, version: entry.etag, size: entry.size, offset: at, bytes: bytes, access: tick)
+        path: path, version: entry.etag, size: entry.size, offset: at, bytes: bytes, access: tick,
+        pendingUntil: (requested ?? bytes.count) < bytes.count ? .now + .seconds(2) : nil)
       used += bytes.count
       peak = max(peak, used + reserved)
     }
@@ -114,6 +151,10 @@ final class ReadMemory: @unchecked Sendable {
       else { return nil }
       tick &+= 1
       blocks[owner]?.access = tick
+      if block.pendingUntil != nil {
+        let complete = Int(at - block.offset) + count == block.bytes.count
+        blocks[owner]?.pendingUntil = complete ? nil : .now + .seconds(2)
+      }
       return block
     }
     guard let hit else { return nil }

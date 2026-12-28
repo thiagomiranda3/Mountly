@@ -3,7 +3,7 @@ import Testing
 
 @testable import MountCore
 
-private func reader() throws -> Storage {
+private func reader(memory: ReadMemory? = nil) throws -> Storage {
   var p = Profile()
   p.kind = .dav
   p.name = "Read tests"
@@ -11,6 +11,7 @@ private func reader() throws -> Storage {
   p.port = try #require(
     ProcessInfo.processInfo.environment["MOUNTLY_INTERRUPTED_PORT"].flatMap(Int.init))
   p.allowPlain = true
+  if let memory { return try Storage(Account(p), memory: memory) }
   return try Storage(Account(p))
 }
 
@@ -55,7 +56,8 @@ func interactiveWhileStreaming() async throws {
 
 @Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_INTERRUPTED_PORT"] != nil))
 func readAheadPatterns() async throws {
-  let storage = try reader()
+  // A deterministic transfer budget, independent of concurrent fixture tests.
+  let storage = try reader(memory: ReadMemory(bytes: 4 << 20))
   for mode in ["preview", "sequential", "random"] {
     storage.refresh()
     let entry = try await storage.stat("video")
@@ -111,8 +113,9 @@ func readAheadPatterns() async throws {
   let item = Entry(name: "data", size: Int64(100 * mib), etag: "\"v1\"")
   var predictor = ReadAhead()
   func plan(_ offset: Int, _ bytes: Int = 1 << 20) -> Int {
-    predictor.observe(path: "data", entry: item, at: Int64(offset), count: bytes,
-                      ceiling: 4 * mib, adaptive: true)
+    predictor.observe(
+      path: "data", entry: item, at: Int64(offset), count: bytes,
+      ceiling: 4 * mib, adaptive: true)
   }
   for n in 0..<5 { #expect(plan(n * mib) == mib) }
   #expect(plan(5 * mib) == 4 * mib)
@@ -121,4 +124,31 @@ func readAheadPatterns() async throws {
   for n in 93..<98 { #expect(plan(n * mib) == mib) }
   #expect(plan(98 * mib) == 2 * mib)
   #expect(plan(99 * mib) == mib)
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_INTERRUPTED_PORT"] != nil))
+func readAheadWithOtherVolumes() async throws {
+  let pool = ReadMemory(bytes: 4 << 20)
+  let streaming = try reader(memory: pool)
+  let entry = try await streaming.stat("video")
+  let other = UUID()
+  let slow = UUID()
+  let chunk = Data(repeating: 0, count: 2 << 20)
+  let start = await streaming.statistics()
+  for position in stride(from: 0, to: entry.size, by: 4096) {
+    let bytes = try await streaming.read(entry.name, entry: entry, at: position, count: 4096)
+    #expect(bytes.count == 4096 && bytes.first == 0 && bytes.last == 255)
+    if position % (32 << 10) == 8192 {
+      // Unrelated scans should never push out the next bytes of this stream.
+      pool.put(other, path: "scan", entry: entry, at: 0, bytes: chunk)
+      if pool.reservePair(slow, budget: 4 << 20) { pool.releasePair(slow) }
+    }
+  }
+  let end = await streaming.statistics()
+  #expect(end.bytes - start.bytes == entry.size)
+  #expect(end.requests - start.requests <= 12)
+  #expect(pool.snapshot.peak <= 4 << 20)
+  print(
+    "PASS 4 MiB concurrent pool, sequential GETs", end.requests - start.requests,
+    "excess bytes", end.bytes - start.bytes - entry.size)
 }

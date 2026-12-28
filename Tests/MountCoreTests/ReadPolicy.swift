@@ -109,3 +109,48 @@ import Testing
   }
   #expect(saved == nil)
 }
+
+@Test func protectUnconsumedWindowWithoutPinningOrExceedingBudget() {
+  let pool = ReadMemory(bytes: 4 << 20)
+  let video = UUID()
+  let scan = UUID()
+  let pair = UUID()
+  let data = Data(repeating: 92, count: 3 << 20)
+  let entry = Entry(name: "video", size: Int64(data.count), etag: "\"v1\"")
+  func prefetch() {
+    pool.put(video, path: entry.name, entry: entry, at: 0, bytes: data, requested: 4096)
+  }
+  prefetch()
+  pool.put(scan, path: "scan", entry: entry, at: 0, bytes: data)
+  #expect(pool.snapshot.bytes == data.count)
+  #expect(pool.capacity(scan, budget: 4 << 20).room == 1 << 20)
+  #expect(!pool.reservePair(pair, budget: 4 << 20))
+  #expect(
+    pool.get(video, path: entry.name, entry: entry, at: 4096, count: 4096) == data.prefix(4096))
+  #expect(!pool.reservePair(video, budget: 4 << 20))
+  #expect(
+    pool.get(video, path: entry.name, entry: entry, at: entry.size - 4096, count: 4096)
+      == data.suffix(4096))
+  #expect(pool.reservePair(pair, budget: 4 << 20))
+  pool.releasePair(pair)
+  prefetch()
+  pool.adjust(.warning)
+  #expect(pool.snapshot.bytes == 0)
+  pool.adjust(.normal)
+  prefetch()
+  pool.adjust(.critical)
+  #expect(pool.snapshot.bytes == 0 && pool.snapshot.peak <= 4 << 20)
+}
+
+@Test func pendingWindowExpiresWithoutTraffic() async throws {
+  let pool = ReadMemory(bytes: 4 << 20)
+  let data = Data(repeating: 92, count: 3 << 20)
+  let entry = Entry(name: "idle", size: Int64(data.count), etag: "\"v1\"")
+  pool.put(UUID(), path: entry.name, entry: entry, at: 0, bytes: data, requested: 4096)
+  let waiting = UUID()
+  #expect(!pool.reservePair(waiting, budget: 4 << 20))
+  try await Task.sleep(for: .milliseconds(2100))
+  #expect(pool.reservePair(waiting, budget: 4 << 20))
+  pool.releasePair(waiting)
+  #expect(pool.snapshot.bytes == 0)
+}
