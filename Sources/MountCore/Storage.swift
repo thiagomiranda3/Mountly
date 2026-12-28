@@ -9,6 +9,9 @@ package final class Storage: @unchecked Sendable {
   private let health = TransportHealth()
   let billingStart = Mutex<(Date, VolumeHealth)?>(nil)
   package var transportHealth: VolumeHealth { health.snapshot }
+  package var memoryPressure: Bool {
+    memory.capacity(cacheOwner, budget: readPolicy.budget).pressure
+  }
   package var activeReservations: Int { MutationGuard.shared.count(for: profile) }
   private let remote: Remote
   private let bulk = BulkReader()
@@ -423,7 +426,13 @@ package final class Storage: @unchecked Sendable {
       let data: Data
       if let cacheKey {
         s.recent.select(canonical, entry: entry)
-        if let hit = s.cache.get(cacheKey, count: length) {
+        func lookupBlock(_ key: String, _ size: Int) -> Data? {
+          let start = ContinuousClock.now
+          guard let hit = s.cache.get(key, count: size) else { return nil }
+          s.health.recordCacheHit(start.duration(to: .now))
+          return hit
+        }
+        if let hit = lookupBlock(cacheKey, length) {
           s.recent.record(at..<(at + Int64(length)))
           s.diskHits += 1
           data = hit
@@ -437,7 +446,7 @@ package final class Storage: @unchecked Sendable {
           let result = try s.recent.read(
             at: at, count: n, planned: length, lookupBudget: space.room
           ) { span in
-            key(span).flatMap { s.cache.get($0, count: span.count) }
+            key(span).flatMap { lookupBlock($0, span.count) }
           } fetch: { span in
             let bytes = try s.remote.read(
               canonical, entry: entry, at: span.lowerBound, count: span.count)

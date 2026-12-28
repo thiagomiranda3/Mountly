@@ -194,17 +194,27 @@ async def main():
         TLS_FTPHandler.authorizer = auth
         ftps = FTPServer((host, 0), FixtureFTPS)
         daemon(ftp.serve_forever)
-        dav = Server(
-            (host, 0),
-            WsgiDAVApp(
-                {
-                    "provider_mapping": {"/": str(root)},
-                    "simple_dc": {"user_mapping": {"*": True}},
-                    "http_authenticator": {"domain_controller": None},
-                    "verbose": 0,
-                }
-            ),
+        app = WsgiDAVApp(
+            {
+                "provider_mapping": {"/": str(root)},
+                "simple_dc": {"user_mapping": {"*": True}},
+                "http_authenticator": {"domain_controller": None},
+                "verbose": 0,
+            }
         )
+
+        def measured_delay(environ, respond):
+            if (
+                environ.get("PATH_INFO") == "/Measurement.bin"
+                and environ.get("REQUEST_METHOD") == "GET"
+            ):
+                import time
+
+                time.sleep(0.36)
+            return app(environ, respond)
+
+        (root / "Measurement.bin").write_bytes(block)
+        dav = Server((host, 0), measured_delay)
         dav.prepare()
         services.callback(dav.stop)
         daemon(dav.serve)

@@ -10,6 +10,7 @@ struct VolumeHealthView: View {
   @State private var free: Int64?
   @State private var copied = false
   @State private var pricing = false
+  @State private var pressure = false
 
   init(storage: Storage, pending: Int, showPending: @escaping () -> Void) {
     self.storage = storage
@@ -22,6 +23,7 @@ struct VolumeHealthView: View {
   private func refresh() {
     copied = false
     sample = storage.transportHealth
+    pressure = storage.memoryPressure
     reservations = storage.activeReservations
     let available = try? URL.applicationSupportDirectory.resourceValues(forKeys: [
       .volumeAvailableCapacityKey
@@ -52,6 +54,8 @@ struct VolumeHealthView: View {
         Spacer()
         icon("arrow.clockwise", L("Atualizar contadores"), refresh)
       }
+      PerformanceFindingsView(
+        sample: sample, free: free, pressure: pressure, bandwidth: storage.profile.bandwidth)
       metric(L("Último sucesso"), date(sample.lastSuccess))
       metric(
         L("Primeiro byte"),
@@ -83,7 +87,8 @@ struct VolumeHealthView: View {
               if let item = sample.writes[phase] {
                 metric(
                   phase.title,
-                  String(format: "%.1f  /  %.1f", Double(item.meanUS) / 1000,
+                  String(
+                    format: "%.1f  /  %.1f", Double(item.meanUS) / 1000,
                     Double(item.slowestUS) / 1000))
               }
             }
@@ -134,7 +139,7 @@ struct VolumeHealthView: View {
   }
 }
 
-private extension VolumeHealth.WritePhase {
+extension VolumeHealth.WritePhase {
   var title: String {
     switch self {
     case .staging: L("Conferência local")

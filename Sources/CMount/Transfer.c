@@ -291,7 +291,14 @@ channel_metrics channel_last_metrics(channel *c) {
   curl_easy_getinfo(c->easy, CURLINFO_STARTTRANSFER_TIME_T, &first);
   curl_easy_getinfo(c->easy, CURLINFO_SIZE_UPLOAD_T, &uploaded);
   curl_easy_getinfo(c->easy, CURLINFO_SIZE_DOWNLOAD_T, &downloaded);
-  return (channel_metrics){first, uploaded, downloaded};
+  curl_off_t lookup = 0, connect = 0, ready = 0;
+  long connections = 0;
+  curl_easy_getinfo(c->easy, CURLINFO_NAMELOOKUP_TIME_T, &lookup);
+  curl_easy_getinfo(c->easy, CURLINFO_CONNECT_TIME_T, &connect);
+  curl_easy_getinfo(c->easy, CURLINFO_PRETRANSFER_TIME_T, &ready);
+  curl_easy_getinfo(c->easy, CURLINFO_NUM_CONNECTS, &connections);
+  return (channel_metrics){first, uploaded, downloaded, lookup, connect,
+                           ready, connections};
 }
 
 int channel_visit_response_headers(channel *c, response_header_fn visit,

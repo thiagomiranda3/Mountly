@@ -32,6 +32,12 @@ package struct VolumeHealth: Sendable, Equatable {
     }
   }
   package fileprivate(set) var latency: [String: Latency] = [:]
+  package enum ReadPhase: String, CaseIterable, Sendable {
+    case lookup, connection, negotiation, response, cache
+  }
+  package fileprivate(set) var reads: [ReadPhase: Latency] = [:]
+  package fileprivate(set) var bodyBytes: Int64 = 0
+  package fileprivate(set) var bodyTime = Latency()
   package enum WritePhase: String, CaseIterable, Sendable {
     case staging, preflight, publication, verification
   }
@@ -42,6 +48,14 @@ package struct VolumeHealth: Sendable, Equatable {
 final class TransportHealth: Sendable {
   private let state = Mutex(VolumeHealth())
   var snapshot: VolumeHealth { state.withLock { $0 } }
+
+  struct Timing: Sendable {
+    let lookup: Int64, connected: Int64, ready: Int64, fresh: Bool
+  }
+
+  func recordCacheHit(_ elapsed: Duration) {
+    state.withLock { $0.reads[.cache, default: .init()].add(elapsed) }
+  }
 
   func recordPhase(_ phase: VolumeHealth.WritePhase, _ elapsed: Duration) {
     state.withLock { $0.writes[phase, default: .init()].add(elapsed) }
@@ -82,7 +96,7 @@ final class TransportHealth: Sendable {
 
   func record(
     _ operation: Operation, _ outcome: Outcome, firstByte: Int64 = 0,
-    received: Int64 = 0, sent: Int64 = 0, duration: Duration? = nil
+    received: Int64 = 0, sent: Int64 = 0, duration: Duration? = nil, timing: Timing? = nil
   ) {
     state.withLock { value in
       value.operations[operation.rawValue, default: 0] += 1
@@ -94,6 +108,28 @@ final class TransportHealth: Sendable {
         value.lastSuccess = Date()
         value.firstByteUS = firstByte > 0 ? firstByte : nil
         value.consecutiveFailures = 0
+        // Curl times are cumulative. Only compare successful reads with
+        // monotonic milestones. Response includes RTT, not server CPU alone.
+        if let timing, operation == .get || operation == .head || operation == .list,
+          timing.ready > 0, firstByte >= timing.ready
+        {
+          if timing.fresh, timing.lookup >= 0, timing.connected >= timing.lookup,
+            timing.ready >= timing.connected
+          {
+            value.reads[.lookup, default: .init()].add(.microseconds(timing.lookup))
+            value.reads[.connection, default: .init()].add(
+              .microseconds(timing.connected - timing.lookup))
+            value.reads[.negotiation, default: .init()].add(
+              .microseconds(timing.ready - timing.connected))
+          }
+          value.reads[.response, default: .init()].add(.microseconds(firstByte - timing.ready))
+          if operation == .get, received >= 256 << 10, let duration,
+            duration > .microseconds(firstByte), received <= Int64.max - value.bodyBytes
+          {
+            value.bodyTime.add(duration - .microseconds(firstByte))
+            value.bodyBytes += received
+          }
+        }
       case .failure:
         value.lastFailure = Date()
         value.failures += 1
@@ -125,6 +161,17 @@ extension VolumeHealth {
         lines.append("\(name)_mean_us=\(timing.meanUS)")
         lines.append("\(name)_max_us=\(timing.slowestUS)")
       }
+    }
+    for phase in ReadPhase.allCases {
+      guard let sample = reads[phase] else { continue }
+      let name = "read_" + phase.rawValue
+      lines.append("\(name)_count=\(sample.count)")
+      lines.append("\(name)_mean_us=\(sample.meanUS)")
+      lines.append("\(name)_max_us=\(sample.slowestUS)")
+    }
+    if bodyTime.count > 0 {
+      lines.append("large_read_bytes=\(bodyBytes)")
+      lines.append("large_read_us=\(bodyTime.totalUS)")
     }
     for phase in WritePhase.allCases {
       guard let sample = writes[phase] else { continue }

@@ -134,3 +134,92 @@ import Testing
     #expect(report.contains("write_" + stage.rawValue + "_max_us=4000"))
   }
 }
+
+@Test func findingsRequireEvidenceAndIgnoreCancelledTransfers() {
+  let sample = TransportHealth()
+  let fast = TransportHealth.Timing(lookup: 80, connected: 150, ready: 200, fresh: true)
+  func report() -> [VolumeHealth.Finding] {
+    sample.snapshot.findings(free: nil, pressure: false, bandwidth: 0)
+  }
+  for _ in 0..<8 {
+    sample.record(.get, .cancelled, firstByte: 900_000, timing: fast)
+  }
+  #expect(report() == [.insufficient])
+  sample.record(.get, .success, firstByte: 5_000_000, timing: fast)
+  for _ in 0..<2 { sample.record(.get, .success, firstByte: 800, timing: fast) }
+  #expect(report() == [.noPersistentDelay])
+  for _ in 0..<3 {
+    sample.recordCacheHit(.milliseconds(80))
+    sample.recordPhase(.staging, .milliseconds(800))
+  }
+  #expect(
+    report() == [
+      .write(.staging, samples: 3, meanUS: 800000),
+      .read(.cache, samples: 3, meanUS: 80000),
+    ])
+  #expect(sample.snapshot.operations == ["GET": 11])
+  #expect(
+    sample.snapshot.findings(free: 1024, pressure: true, bandwidth: 0).prefix(2) == [
+      .lowSpace(1024), .memoryPressure,
+    ])
+}
+
+@Test func findingsDistinguishSetupResponseAndData() throws {
+  let monitor = TransportHealth()
+  for _ in 0..<4 {
+    monitor.record(
+      .get, .success, firstByte: 1_000_000, received: 1 << 20, duration: .seconds(3),
+      timing: .init(lookup: 100_000, connected: 300_000, ready: 600_000, fresh: true))
+  }
+  let sample = monitor.snapshot
+  let findings = sample.findings(free: nil, pressure: false, bandwidth: 512)
+  #expect(
+    findings == [
+      .read(.response, samples: 4, meanUS: 400000),
+      .read(.negotiation, samples: 4, meanUS: 300000),
+      .read(.connection, samples: 4, meanUS: 200000),
+      .read(.lookup, samples: 4, meanUS: 100000),
+      .throughput(samples: 4, bytesPerSecond: 524288, limited: true),
+    ])
+  let report = sample.report(.s3, reservations: 0, pending: 0, freeBytes: nil)
+  #expect(report.contains("read_response_count=4"))
+  #expect(report.contains("read_connection_mean_us=200000"))
+  #expect(report.contains("large_read_bytes=4194304"))
+  monitor.record(.get, .failure)
+  monitor.record(.get, .failure)
+  #expect(monitor.snapshot.findings(free: nil, pressure: false, bandwidth: 0).first == .failures(2))
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_TEST_PORTS"] != nil))
+func measuredWebDAVDelay() async throws {
+  var profile = Profile()
+  profile.kind = .dav
+  profile.host = "127.0.0.1"
+  profile.name = "Health"
+  profile.allowPlain = true
+  profile.volumeMemory = .disabled
+  let ports = try #require(
+    ProcessInfo.processInfo.environment["MOUNTLY_TEST_PORTS"]?.split(separator: ","))
+  try #require(ports.count == 5)
+  profile.port = try #require(Int(ports[2]))
+  let storage = try Storage(Account(profile))
+  let path = "Measurement.bin"
+  let entry = try await storage.stat(path)
+  for n in 0..<6 {
+    let block = try await storage.read(path, entry: entry, at: Int64(n) << 19, count: 256 << 10)
+    #expect(block.count == 256 << 10)
+    #expect(block.first == 0 && block.last == 255)
+  }
+  let snapshot = storage.transportHealth
+  let hints = snapshot.findings(free: nil, pressure: false, bandwidth: 0)
+  #expect(
+    hints.contains { hint in
+      if case .read(.response, let count, let mean) = hint { return count >= 6 && mean >= 250_000 }
+      return false
+    })
+  #expect(!snapshot.report(.dav, reservations: 0, pending: 0, freeBytes: nil).contains(path))
+  #expect(storage.transportHealth == snapshot)
+  print(
+    "PASS WebDAV delay, actual response mean in us", snapshot.reads[.response]?.meanUS ?? 0,
+    "requests", snapshot.requests)
+}

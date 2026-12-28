@@ -10,6 +10,10 @@
 
 **Rascunhos.** Com SFTP local desligado e um volume preparado, dois salvamentos do mesmo tamanho geraram duas versões após a espera por eventos. A exportação após exclusão recuperou ambas e o original de outro arquivo de 1 MiB, com zero requisições. A exportação para destino ocupado foi recusada. O envio automático passou novamente pelos testes de agrupamento de eventos, pausa por alterações em massa e queda de conexão.
 
+**Cache, recursos e painel.** A preferência limitada por blocos já usados resistiu a 120 blocos sequenciais num cache com quatro entradas. Os testes cobriram sete limites de memória e a troca de política de energia simulada. Trinta combinações de idioma, tamanho e protocolo passaram no teste de expansão dos limites. O Thread Sanitizer terminou sem alerta na rodada com MinIO, metadados, cinco protocolos e discos de edição (120 testes descobertos, 21 condicionais fora da configuração).
+
+**Diagnóstico.** Seis leituras WebDAV com 360 ms adicionais e uma listagem normal tiveram espera média de 318.987 µs após preparar a conexão. O relatório apontou a resposta e não disparou nenhuma requisição adicional. A interpretação exige três medições por etapa. Após excluir a observação mais lenta, os limiares para cache, resolução de nome, abertura, negociação e resposta são 50, 100, 150, 250 e 250 ms. Para etapas de gravação o limiar é 500 ms. A indicação de vazão abaixo de 1 MiB/s requer ao menos três leituras de 256 KiB ou mais, 4 MiB acumulados e um segundo de recepção.
+
 ### Compilação 15
 
 **Instalação.** A versão local continua 1.0.0-rc.3. A compilação de produção substituiu a 14 sem backup do app. A assinatura, o ZIP, a igualdade dos executáveis e o registro do serviço do Finder foram conferidos após a geração do pacote. As quatro ações do Atalhos estão nos metadados. Falta montar um fluxo completo dentro do app Atalhos.

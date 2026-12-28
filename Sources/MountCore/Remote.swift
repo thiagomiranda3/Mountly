@@ -69,9 +69,12 @@ final class Remote {
         throw Failure(L("Destino modificado."), 412)
       }
       keys = try session.resolve(p)
-    } else { keys = nil }
+    } else {
+      keys = nil
+    }
     channel_config(
-      h, url, keys?.user ?? p.user, keys?.secret ?? account.secret, sftp ? p.knownFile : "", sftp ? p.key : "", region,
+      h, url, keys?.user ?? p.user, keys?.secret ?? account.secret, sftp ? p.knownFile : "",
+      sftp ? p.key : "", region,
       p.kind == .ftps ? 1 : 0, Int64(p.bandwidth) * 1024)
     var all = headers
     if p.kind == .s3 {
@@ -129,7 +132,10 @@ final class Remote {
     defer {
       health.record(
         operation, outcome, firstByte: metrics.first_byte_us, received: metrics.downloaded,
-        sent: metrics.uploaded, duration: duration)
+        sent: metrics.uploaded, duration: duration,
+        timing: .init(
+          lookup: metrics.lookup_us, connected: metrics.connect_us,
+          ready: metrics.ready_us, fresh: metrics.connections > 0))
     }
     channel_progress(h, nil, nil)
     let response = ptr.map { Data(bytesNoCopy: $0, count: size, deallocator: .free) } ?? Data()

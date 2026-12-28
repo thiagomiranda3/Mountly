@@ -26,6 +26,8 @@ int helper_run(char *const argv[], char *const envp[], size_t limit,
                receive_fn reader, void *context);
 typedef struct {
   int64_t first_byte_us, uploaded, downloaded;
+  int64_t lookup_us, connect_us, ready_us;
+  long connections;
 } channel_metrics;
 channel_metrics channel_last_metrics(channel *);
 typedef int (*response_header_fn)(void *, const char *, const char *);
