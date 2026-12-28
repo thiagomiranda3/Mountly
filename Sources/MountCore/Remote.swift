@@ -52,7 +52,7 @@ final class Remote {
     _ url: String, method: String = "GET", headers: [String] = [], quote: [String] = [],
     start: Int64 = 0, count: Int = 0, upload: URL? = nil, partOffset: Int64 = 0,
     partSize: Int64 = 0, fullSize: Int64 = -1, pipe: ReadPipe? = nil, version: String? = nil,
-    listing: Bool = false
+    listing: Bool = false, restoration: Bool = false
   ) throws -> Data {
     if handle == nil { handle = channel_create() }
     guard let h = handle else { throw Failure(L("Falha ao iniciar o transporte.")) }
@@ -124,7 +124,11 @@ final class Remote {
       if status == 412 {
         throw Failure(L("O destino foi alterado. A cópia local foi preservada."), 412)
       }
-      if (status == 207 && method != "PROPFIND") || status == 202 {
+      if restoration {
+        guard p.kind == .s3, method == "POST", url.contains("?restore=&versionId="),
+          status == 202 || status == 200
+        else { throw Failure(L("Publicação não confirmada."), 502) }
+      } else if (status == 207 && method != "PROPFIND") || status == 202 {
         throw Failure(L("Publicação não confirmada."), 502)
       }
       guard (200..<300).contains(status) else {

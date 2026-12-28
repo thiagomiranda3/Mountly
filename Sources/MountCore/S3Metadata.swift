@@ -52,8 +52,11 @@ struct S3Metadata: Equatable {
       let selfRef = Unmanaged<Response>.fromOpaque(context).takeUnretainedValue()
       guard
         S3Metadata.fields.contains(key) || key.hasPrefix("x-amz-meta-")
-          || ["etag", "x-amz-missing-meta", "x-amz-version-id", "x-amz-server-side-encryption"]
-            .contains(key)
+          || [
+            "etag", "x-amz-restore", "x-amz-archive-status", "x-amz-missing-meta",
+            "x-amz-version-id", "x-amz-server-side-encryption",
+          ]
+          .contains(key)
           || key.hasPrefix("x-amz-object-lock-")
       else { return 1 }
       guard key.wholeMatch(of: /[a-z0-9._-]+/) != nil, selfRef.fields[key] == nil,
@@ -116,16 +119,14 @@ struct S3Metadata: Equatable {
 }
 
 extension Remote {
-  func storageClass(_ path: String, entry: Entry) throws -> String {
+  func objectInfo(_ path: String, entry: Entry) throws -> S3ObjectInfo {
     guard p.kind == .s3, !entry.directory, entry.versioned, !path.isEmpty,
       try pathParts(path).joined(separator: "/") == path
     else { throw S3Metadata.unavailable }
     try call(p.url(path), method: "HEAD", headers: ["If-Match: " + entry.etag])
     guard let handle else { throw S3Metadata.unavailable }
     let fields = try S3Metadata.response(handle, expected: entry.etag, inspectOnly: true)
-    let value = fields["x-amz-storage-class"] ?? "STANDARD"
-    guard value.wholeMatch(of: /[A-Z0-9_]{1,64}/) != nil else { throw S3Metadata.unavailable }
-    return value
+    return try S3ObjectInfo(profile: p, path: path, entry: entry, fields: fields)
   }
 
   func s3Metadata(_ url: String, matching etag: String?) throws -> S3Metadata {

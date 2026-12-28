@@ -273,6 +273,15 @@ async def main():
             Body=(root / filename).read_bytes(),
         )
         s3.put_object(Bucket="mountly-test", Key="prefix/stream.bin", Body=block)
+        archive_test = os.getenv("MOUNTLY_ARCHIVE_TEST") == "1"
+        if archive_test:
+            archive_bucket = "mountly-archive"
+            s3.create_bucket(Bucket=archive_bucket)
+            s3.put_bucket_versioning(Bucket=archive_bucket, VersioningConfiguration={"Status":"Enabled"})
+            archived = {}
+            for name, kind in [("glacier", "GLACIER"), ("deep", "DEEP_ARCHIVE")]:
+                obj = s3.put_object(Bucket=archive_bucket, Key=name, Body=b"retained", StorageClass=kind)
+                archived[name] = obj["VersionId"]
         version_test = os.getenv("MOUNTLY_VERSIONS") == "1"
         if version_test:
             history = "mountly-history"
@@ -440,6 +449,14 @@ async def main():
                 for item in ("file", "zero", "nested/café"):
                     assert (root / "Batch" / item).read_bytes() == expected["copy/" + item]
                 print("PASS delivery bytes, original and racing writer", kind)
+        if hasattr(interrupted, "restores") and result == 0:
+            assert interrupted.restores == {"cold-active": 1, "cold-bulk": 1, "cold-lost": 1}
+            print("PASS only three requested restores, no retry after disconnect")
+        if archive_test and not result:
+            for name, version in archived.items():
+                info = s3.head_object(Bucket=archive_bucket, Key=name)
+                assert info["VersionId"] == version and info.get("Restore"), info.get("Restore")
+                print("PASS restore header and unchanged version", name)
         if version_test and result == 0:
             assert s3.get_object(**record)["Body"].read() == b"latest"
             print("PASS current bytes unchanged after historical download")

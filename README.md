@@ -96,6 +96,14 @@ Em uma conexão S3 com escrita habilitada, abra **Armazenamento no S3**. Para ar
 
 O menu de contexto de um arquivo na lista do volume tem **Armazenamento no S3**. A consulta usa [HeadObject](https://docs.aws.amazon.com/AmazonS3/latest/API/API_HeadObject.html) com a ETag da listagem, sem baixar o conteúdo. Há uma conferência adicional por envio com classe explícita. Uma recusa ou divergência interrompe a confirmação. Confira o servidor antes de reenviar. Em serviços compatíveis, a disponibilidade de classes varia. Verifique os [custos de leitura, monitoramento e permanência mínima por classe](https://docs.aws.amazon.com/AmazonS3/latest/userguide/storage-class-intro.html), inclusive para a releitura de conferência.
 
+## Restaurar do Glacier
+
+Em um volume de rede S3, abra **Arquivos** e use **Armazenamento no S3** no menu do arquivo. A consulta mostra a classe, a versão quando disponível, o estado e a validade da cópia temporária informada pelo servidor. Use **Atualizar** quando precisar. Não há sondagem periódica.
+
+Para pedir uma cópia temporária de um objeto `GLACIER` ou `DEEP_ARCHIVE`, use um perfil gravável e uma versão identificável. Escolha Standard ou Bulk e de 1 a 30 dias. Revise a versão e as possíveis cobranças antes de confirmar. Se o objeto mudar, atualize a listagem e confira de novo. O aceite não indica que o objeto está pronto. Em caso de resposta perdida, consulte o estado antes de repetir. Objetos sem versão imutável e camadas arquivadas de Intelligent-Tiering ficam apenas para consulta.
+
+Consulte a [operação de restauração](https://docs.aws.amazon.com/AmazonS3/latest/API/API_RestoreObject.html) e os [prazos típicos na AWS](https://docs.aws.amazon.com/AmazonS3/latest/userguide/restoring-objects-retrieval-options.html). Os prazos dependem do provedor e do tamanho do objeto.
+
 ## Metadados no S3
 
 Antes de substituir um objeto, o Mountly lê seus cabeçalhos e tags. O envio reaplica o tipo, idioma, codificação, disposição, controle de cache, validade, metadados personalizados e tags quando presentes e suportados. O Mountly confere os atributos após o envio. Ao mover, compara origem e cópia antes de remover a origem. Se não conseguir ler as tags ou interpretar os campos, interrompe a operação. Use um nome novo para preservar o objeto anterior.

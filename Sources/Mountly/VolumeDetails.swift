@@ -162,7 +162,8 @@ private struct DirectoryBrowser: View {
         comparing = false
       }
     } else if let object {
-      S3ClassDetails(storage: bridge.storage, path: object.path, entry: object.entry) {
+      S3ClassDetails(model: model, storage: bridge.storage, path: object.path, entry: object.entry)
+      {
         self.object = nil
       }
     } else if let historyPath {

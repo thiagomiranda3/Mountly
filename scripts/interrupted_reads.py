@@ -71,6 +71,21 @@ class InterruptedReads(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "text/plain")
         self.send_header("ETag", f'"{name}"')
         self.send_header("Content-Length", "8")
+        if name.startswith("cold-"):
+            self.send_header("x-amz-storage-class", "DEEP_ARCHIVE" if name == "cold-bulk" else "GLACIER")
+            if name != "cold-null":
+                key = "version/1+=="
+                if name == "cold-change":
+                    if getattr(self.server, "inspected", False):
+                        key = "version/2"
+                    self.server.inspected = True
+                self.send_header("x-amz-version-id", key)
+            if name == "cold-ready":
+                self.send_header("x-amz-restore", 'ongoing-request="false", expiry-date="Thu, 31 Dec 2026 00:00:00 GMT"')
+            if name == "cold-unknown":
+                self.send_header("x-amz-restore", "unexpected")
+            if getattr(self.server, "restores", {}).get(name):
+                self.send_header("x-amz-restore", 'ongoing-request="true"')
         if name == "source":
             self.send_header("x-amz-meta-field", "keep")
         self.end_headers()
@@ -92,7 +107,25 @@ class InterruptedReads(BaseHTTPRequestHandler):
 
     def do_POST(self):
         name, _, query = self.path.split("/")[-1].partition("?")
-        self.rfile.read(int(self.headers["Content-Length"]))
+        body = self.rfile.read(int(self.headers["Content-Length"]))
+        if name.startswith("cold-"):
+            from xml.etree import ElementTree
+            received = getattr(self.server, "restores", {})
+            received[name] = received.get(name, 0) + 1
+            self.server.restores = received
+            root = ElementTree.fromstring(body)
+            if (query != "restore=&versionId=version%2F1%2B%3D%3D" or
+                    root.findtext("{*}Days") != "3" or
+                    root.findtext("{*}GlacierJobParameters/{*}Tier") != ("Bulk" if name == "cold-bulk" else "Standard")):
+                self.send_error(400)
+                return
+            if name == "cold-lost":
+                self.close_connection = True
+                return
+            self.send_response(202)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         if query == "uploads=":
             self.xml("<InitiateMultipartUploadResult><UploadId>1</UploadId></InitiateMultipartUploadResult>")
             return

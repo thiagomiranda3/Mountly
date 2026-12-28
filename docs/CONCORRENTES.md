@@ -8,6 +8,8 @@ A pesquisa cobre dez aplicativos que dão acesso a arquivos remotos pelo Finder 
 
 ## Acompanhamento após a pesquisa
 
+- **[Glacier e Deep Archive](../README.md#restaurar-do-glacier)** com pedido para versão específica e consulta manual do estado.
+
 - **[Classe S3 por conexão](../README.md#classe-de-armazenamento-no-s3)** com política de substituição e consulta sob demanda.
 
 - **[Backup de configurações](../README.md#backup-de-configurações)** com restauração seletiva, revisão de conflitos e reautenticação. A transferência de credenciais e dados de trabalho fica de fora.

@@ -220,13 +220,23 @@ package final class Storage: @unchecked Sendable {
     }
   }
 
+  package func restore(_ info: S3ObjectInfo, days: Int, tier: RestoreTier) async throws {
+    let token = sessionGeneration
+    try Task.checkCancellation()
+    try await run { store in
+      try store.remote.restore(info, days: days, tier: tier) { try store.checkSession(token) }
+    }
+  }
   package func storageClass(_ path: String, entry: Entry) async throws -> String {
+    try await objectInfo(path, entry: entry).storageClass
+  }
+  package func objectInfo(_ path: String, entry: Entry) async throws -> S3ObjectInfo {
     let token = sessionGeneration
     let result = try await run { store in
-      try store.checkSession(token)
-      return try store.remote.storageClass(path, entry: entry)
+      try store.checkReadSession(token)
+      return try store.remote.objectInfo(path, entry: entry)
     }
-    try checkSession(token)
+    try checkReadSession(token)
     return result
   }
   package func history(_ path: String, after: S3Cursor? = nil, limit: Int = 40) async throws
