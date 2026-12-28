@@ -8,7 +8,7 @@ import random
 BUCKET = "mountly-version-lab"
 
 
-def plan(s3, base, count, seed):
+def plan(s3, base, count, seed, collisions=False):
     if not 1 <= count <= 50000:
         raise ValueError("MOUNTLY_LAB_STEPS must be between 1 and 50000")
     s3.create_bucket(Bucket=BUCKET)
@@ -26,12 +26,14 @@ def plan(s3, base, count, seed):
             choices.extend(["delete", "stale", "update"])
         if present and free:
             choices.extend(["copy", "move"])
+            if collisions:
+                choices.extend(["race-copy", "race-move", "race-delete"])
         if free:
             choices.extend(["create", "create"])
         op = rng.choice(choices)
-        source = rng.choice(present if op in ("copy", "delete", "move", "stale") else
+        source = rng.choice(present if op.startswith("race-") or op in ("copy", "delete", "move", "stale") else
                             free if op == "create" else names)
-        target = rng.choice(free) if op in ("move", "copy") else ""
+        target = rng.choice(free) if op in ("move", "copy", "race-copy", "race-move") else ""
         if op in ("create", "update", "duel"):
             active.add(source)
         if op in ("move", "delete"):
@@ -72,6 +74,13 @@ def verify(s3, base, steps):
             body = (step["text"] + str(writer)).encode()
             current[source] = body
             history[source].append(body)
+        if op.startswith("race-"):
+            # The independent writer wins after the first client inspected
+            # the source and before it can publish or remove anything.
+            key = source if op == "race-delete" else target
+            body = (step["text"] + str(1 - step["client"])).encode()
+            current[key] = body
+            history[key].append(body)
         if op in ("move", "copy"):
             current[target] = current[source]
             history[target].append(current[source])

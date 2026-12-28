@@ -455,7 +455,10 @@ async def main():
         lab = os.getenv("MOUNTLY_LAB_STEPS")
         if lab:
             import version_lab
-            path, steps = version_lab.plan(s3, base, int(lab), int(os.getenv("MOUNTLY_LAB_SEED", "271828")))
+            path, steps = version_lab.plan(
+                s3, base, int(lab), int(os.getenv("MOUNTLY_LAB_SEED", "271828")),
+                collisions=os.getenv("MOUNTLY_LAB_PAIR") == "1",
+            )
             env["MOUNTLY_LAB_PLAN"] = str(path)
             command += ["--filter", "versionLaboratory"]
         if os.getenv("MOUNTLY_THREAD_SANITIZER") == "1":

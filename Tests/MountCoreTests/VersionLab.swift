@@ -32,6 +32,41 @@ import Testing
       return try String(contentsOf: peer, encoding: .utf8)
     }
 
+    func collide(_ client: Storage, previous: Entry, action: LabStep) async throws {
+      let deleting = action.op == "race-delete"
+      let target = deleting ? action.source : action.target
+      guard previous.versioned, deleting || !target.isEmpty else {
+        throw Failure("Missing precondition")
+      }
+      try signal("reviewed", previous.etag)
+      guard try await wait("reviewed") == previous.etag else {
+        throw Failure("Peer reviewed another version")
+      }
+      if role != action.client {
+        let payload = path("replacement", role)
+        try Data((action.text + String(role)).utf8).write(to: payload)
+        try await client.apply(.put(payload, deleting ? previous : nil), to: target)
+        try signal("published")
+        _ = try await wait("refused")
+        return
+      }
+      _ = try await wait("published")
+      do {
+        switch action.op {
+        case "race-delete":
+          try await client.apply(.delete, to: action.source, ifMatch: previous.etag)
+        case "race-copy":
+          try await client.apply(.copyS3(target, previous), to: action.source)
+        case "race-move":
+          try await client.apply(.move(target), to: action.source, ifMatch: previous.etag)
+        default: throw Failure("Unknown race")
+        }
+        throw Failure("A stale operation replaced the other writer")
+      } catch let error as Failure where error.status == 412 {
+        try signal("refused")
+      }
+    }
+
     func duel(_ client: Storage, previous: Entry?, action: LabStep) async throws -> Int {
       let body = Data((action.text + String(role)).utf8)
       let journal = try Journal(
@@ -98,11 +133,12 @@ import Testing
     var winners = [String: Int]()
     for (index, step) in steps.enumerated() {
       let gate = role.map { PeerGate(root: folder, role: $0, step: index) }
-      if let gate, gate.role != step.client, step.op != "duel" {
+      let coordinated = step.op == "duel" || step.op.hasPrefix("race-")
+      if let gate, gate.role != step.client, !coordinated {
         _ = try await gate.wait("done")
         continue
       }
-      let actor = peers[step.op == "duel" ? (role ?? step.client) : step.client]
+      let actor = peers[coordinated ? (role ?? step.client) : step.client]
       let file = files[step.client]
       let name = step.source
       let note =
@@ -111,6 +147,10 @@ import Testing
       do {
         actor.refresh()
         let previous = try await actor.list("").first { $0.name == name }
+        if let gate, step.op.hasPrefix("race-") {
+          try await gate.collide(actor, previous: #require(previous), action: step)
+          continue
+        }
         if let gate, step.op == "duel" {
           winners[String(index)] = try await gate.duel(actor, previous: previous, action: step)
           continue
