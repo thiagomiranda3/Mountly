@@ -623,6 +623,12 @@
         guard !counts.isEmpty, counts.allSatisfy({ (1...32).contains($0) }) else {
           throw Failure("Invalid benchmark size")
         }
+        let sequence =
+          env["MOUNTLY_BENCH_PRESSURE"]?.split(separator: ",").map(String.init)
+          ?? Array(repeating: "system", count: counts.count)
+        guard sequence.count == counts.count,
+          sequence.allSatisfy({ ["normal", "warning", "critical", "system"].contains($0) })
+        else { throw Failure("Invalid pressure sequence") }
         func clearTrial() async throws {
           for id in ids {
             await model.eject(id)
@@ -699,13 +705,21 @@
             }
             try await Task.sleep(for: .seconds(2))
           }
+          let level = sequence[index]
+          let pool = Storage.benchmarkPressure(level)
+          if level == "warning" || level == "critical" {
+            for bridge in model.bridges.values { bridge.storage.refresh() }
+          }
           let warmup = env["MOUNTLY_BENCH_WARMUP"].flatMap(Int.init) ?? 0
           if warmup > 0 { try await Task.sleep(for: .seconds(warmup)) }
-          print("START", count, "automatic", model.automatic.count)
+          let lastDelay = env["MOUNTLY_BENCH_LAST_SECONDS"].flatMap(Int.init) ?? delay
+          let seconds = index == counts.count - 1 ? max(delay, lastDelay) : delay
+          print(
+            "START", count, "automatic", model.automatic.count, "cycle", index + 1,
+            "pressure", level, "pool", pool, "duration", seconds)
           let before = try await IdleSample(model)
           fflush(nil)
-          let lastDelay = env["MOUNTLY_BENCH_LAST_SECONDS"].flatMap(Int.init) ?? delay
-          try await Task.sleep(for: .seconds(count == counts.last ? max(delay, lastDelay) : delay))
+          try await Task.sleep(for: .seconds(seconds))
           let after = try await IdleSample(model)
           guard model.mounts.count == count, !model.busy else {
             throw Failure("Lost volume or unexpected activity")

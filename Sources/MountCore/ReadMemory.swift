@@ -163,3 +163,18 @@ final class ReadMemory: @unchecked Sendable {
     return hit.bytes.subdata(in: start..<(start + count))
   }
 }
+
+#if DEBUG || MOUNTLY_BENCH
+  extension Storage {
+    /// Test process only. Never ask macOS to change system pressure.
+    package static func benchmarkPressure(_ level: String) -> Int {
+      switch level {
+      case "normal": ReadMemory.shared.adjust(.normal)
+      case "warning": ReadMemory.shared.adjust(.warning)
+      case "critical": ReadMemory.shared.adjust(.critical)
+      default: break
+      }
+      return ReadMemory.shared.snapshot.limit
+    }
+  }
+#endif

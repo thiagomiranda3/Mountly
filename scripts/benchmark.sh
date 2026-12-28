@@ -32,11 +32,15 @@ if [[ "${MOUNTLY_BENCH_REQUIRE_QUIET:-0}" == 1 ]]; then
     # Check after the app has ejected the test volumes. A server read in the
     # warmup or a user-requested probe outside the interval is not idle traffic.
     awk -v threshold="$MOUNTLY_BENCH_SECONDS" '
-        /^START / {started++}
+        /^START / {
+            started++
+            planned=threshold
+            for (i=1;i<NF;i++) if ($i == "duration") planned=$(i+1)
+        }
         /^END / {finished++}
         /^IDLE / {
             samples++
-            if ($2 < threshold || $0 !~ /remote requests 0 remote bytes 0$/) bad=1
+            if ($2 < threshold || $2 < planned || $0 !~ /remote requests 0 remote bytes 0$/) bad=1
         }
         END {if (bad || !samples || started != samples || finished != samples) exit 1}
     ' "$log" || { echo "FAIL missing idle sample, short interval or remote traffic" >&2; exit 1; }
