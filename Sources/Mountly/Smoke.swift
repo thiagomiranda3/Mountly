@@ -443,6 +443,7 @@
           if testProgress { p.bandwidth = 768 }
           p.autoUpload = automatic
           p.keepDrafts = env["MOUNTLY_DRAFT_HISTORY_TEST"] == "1"
+          p.recordActivity = p.historyOnly
           ids.append(p.id)
           try model.save(Account(p, secret: "fixture-only"))
           model.mount(Summary(p))
@@ -568,6 +569,13 @@
             guard await disk.storage.statistics().requests == 0, Journal.pending(p.id).isEmpty,
               session.drafts.paths[name] != nil
             else { throw Failure("Local history contacted the server") }
+            let events = try await disk.storage.fileHistory.items()
+            guard events.filter({ $0.action == .draft && $0.result == .local }).count == 2,
+              events.filter({ $0.action == .export && $0.result == .local }).count == 3,
+              events.filter({ $0.action == .upload && $0.result == .confirmed }).count == 1,
+              events.allSatisfy({ $0.version != nil })
+            else { throw Failure("Wrong activity after remount") }
+            print("PASS searchable local and confirmed history survives remount")
             monitor.pause()
             try session.drafts.clearReviewed(session.drafts.review)
             print("PASS offline event history, deletion, two exports, no upload or network access")

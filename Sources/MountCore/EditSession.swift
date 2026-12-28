@@ -405,6 +405,8 @@ package actor EditSession {
     try checkShadow()
     if recentDrafts.count >= 512 { recentDrafts.removeAll(keepingCapacity: true) }
     recentDrafts[path] = (retained, before.digest, attrs)
+    storage.fileHistory.record(
+      .draft, .local, path: path, version: before.digest.base64EncodedString())
     return true
   }
 

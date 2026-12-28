@@ -34,6 +34,7 @@ extension Account {
     copy.profile.localEdits = nil
     copy.profile.autoUpload = nil
     copy.profile.keepDrafts = nil
+    copy.profile.recordActivity = nil
     if !validComponent(leaf) || leaf.hasPrefix(".") || leaf.contains(":") || leaf.utf8.count > 100 {
       copy.profile.name = ""
     }

@@ -57,10 +57,22 @@ extension Storage {
     version: S3Revision? = nil,
     progress: @Sendable (Int64, Int64) async -> Void
   ) async throws {
-    _ = try await download(
-      path, to: dest, control: control, batchEntry: nil,
-      verifiedCopy: verifiedCopy || version != nil, version: version,
-      progress: progress)
+    let verify = verifiedCopy || version != nil
+    do {
+      let digest = try await download(
+        path, to: dest, control: control, batchEntry: nil,
+        verifiedCopy: verify, captureOriginalHash: verify && fileHistory.enabled,
+        version: version, progress: progress)
+      if verify {
+        fileHistory.record(.download, .local, path: path, version: digest?.base64EncodedString())
+      }
+    } catch {
+      if verify {
+        fileHistory.record(
+          .download, error is CancellationError ? .cancelled : .needsReview, path: path)
+      }
+      throw error
+    }
   }
   // A batch writes to private staging. Its caller checks a fresh listing
   // before and after the whole group, before exposing any staged file.

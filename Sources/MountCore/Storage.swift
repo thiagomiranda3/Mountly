@@ -5,6 +5,7 @@ import Synchronization
 /// All access to a remote handle and its caches is confined to this volume's queue.
 package final class Storage: @unchecked Sendable {
   package let profile: Profile
+  package let fileHistory: FileHistory
   private let queue = DispatchQueue(label: "Mountly.volume", qos: .userInitiated)
   private let health = TransportHealth()
   let billingStart = Mutex<(Date, VolumeHealth)?>(nil)
@@ -48,6 +49,7 @@ package final class Storage: @unchecked Sendable {
     pressure = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical])
     idle = DispatchSource.makeTimerSource(queue: queue)
     self.profile = account.profile
+    self.fileHistory = FileHistory(account.profile)
     self.memory = .shared
     self.cache = cache
     self.remote = Remote(account, health: health)
@@ -540,6 +542,23 @@ package final class Storage: @unchecked Sendable {
       throw ClaimWitness.uncertain
     }
     let reservations = paths
+    var outcome = FileHistory.Result.needsReview
+    var verifiedVersion: String?
+    defer {
+      if fileHistory.enabled {
+        let action: FileHistory.Action =
+          switch change {
+          case .put: .upload
+          case .mkdir: .directory
+          case .move: .move
+          case .delete: .delete
+          case .copyS3: .copy
+          case .recycleS3: .trash
+          }
+        fileHistory.record(
+          action, outcome, path: path, to: reservations.dropFirst().first, version: verifiedVersion)
+      }
+    }
     let ticket = try MutationGuard.shared.reserve(profile, paths)
     defer { MutationGuard.shared.release(ticket) }
     let content: Data?
@@ -637,7 +656,10 @@ package final class Storage: @unchecked Sendable {
       }
     }
     try checkSession(token)
-    guard let content else { return nil }
+    guard let content else {
+      outcome = .acknowledged
+      return nil
+    }
     let verifying = ContinuousClock.now
     defer { health.recordPhase(.verification, verifying.duration(to: .now)) }
     #if DEBUG
@@ -659,6 +681,8 @@ package final class Storage: @unchecked Sendable {
       throw S3StorageClass.mismatch
     }
     try checkSession(token)
+    if fileHistory.enabled { verifiedVersion = content.base64EncodedString() }
+    outcome = .confirmed
     return uploaded
   }
 }

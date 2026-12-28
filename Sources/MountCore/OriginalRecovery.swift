@@ -55,5 +55,6 @@ extension EditSession {
     try durable(temp, expected)
     try Task.checkCancellation()
     try moveExclusive(temp, dest)
+    storage.fileHistory.record(.export, .local, path: path, version: expected.base64EncodedString())
   }
 }

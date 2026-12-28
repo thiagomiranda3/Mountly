@@ -156,6 +156,14 @@ Em uma conexão S3 de rede com escrita, abra **Arquivos** e clique com o botão 
 
 Só habilite escrita concorrente em serviços que respeitem as condições na publicação e na remoção. Não há transação única entre a cópia e a remoção da origem.
 
+## Consultar o histórico de um arquivo
+
+Em **Limites desta conexão**, ative **Registrar atividades por arquivo** antes de montar. O padrão é desligado. Em **Recuperação → Atividades por arquivo**, filtre pelo caminho, referência de conteúdo, operação, resultado e período. O registro distingue uma cópia local, um envio com conteúdo verificado no servidor e outras operações aceitas pelo protocolo. Uma operação sem confirmação pode ter chegado ao servidor. Revise as pendências antes de repetir.
+
+Os registros ficam em SQLite privado no Mac. Cada perfil retém no máximo 512 eventos. O app descarta os registros de mais de 30 dias ao consultar ou incluir um evento. Enquanto o app está ocioso, não há varredura. Desativar mantém o histórico anterior. **Limpar atividades** inclui destinos antigos desse perfil e preserva arquivos, diários e cópias de recuperação. Remover a conexão também limpa os registros.
+
+O relatório compartilhável exclui os caminhos. O histórico registra os caminhos relativos, data, operação e resultado, junto de uma referência curta derivada do conteúdo confirmado quando disponível. Não registra senhas, o identificador bruto do servidor nem o destino local de uma exportação. Não é uma trilha de auditoria completa. Leituras comuns do Finder, arquivos individuais de lotes e operações internas podem ficar de fora.
+
 ## Saúde do volume
 
 Nos detalhes, abra o estetoscópio para consultar a última comunicação, o tempo até o primeiro byte da última operação bem-sucedida, falhas e pendências. As reservas exibidas pertencem a operações do Mountly neste Mac. O espaço livre é o do armazenamento local. O botão de atualização consulta contadores em memória, sem abrir uma sessão de rede.

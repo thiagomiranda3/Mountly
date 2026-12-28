@@ -158,6 +158,7 @@ struct Summary: Identifiable, Codable, Equatable {
     guard mounts[id] == nil, working[id] == nil, Journal.pending(id).isEmpty else {
       throw Failure(L("Ejete e resolva as pendências antes de excluir."))
     }
+    try FileHistory.clear(profileID: id)
     if profiles.first(where: { $0.id == id })?.kind == .demo {
       Self.defaults.removeObject(forKey: id.uuidString)
     } else {

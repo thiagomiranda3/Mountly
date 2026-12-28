@@ -573,6 +573,14 @@ struct Editor: View {
                   }
                 }
                 Toggle(
+                  L("Registrar atividades por arquivo"),
+                  isOn: Binding(
+                    get: { account.profile.recordActivity == true },
+                    set: { account.profile.recordActivity = $0 }))
+                Text(L("Guarda caminhos e resultados neste Mac. Consulte ou limpe em Recuperação."))
+                  .font(.caption).foregroundStyle(.secondary).fixedSize(
+                    horizontal: false, vertical: true)
+                Toggle(
                   L("Economizar energia na bateria"),
                   isOn: Binding(
                     get: { account.profile.saveBattery == true },

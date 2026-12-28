@@ -106,6 +106,7 @@ package struct Profile: Identifiable, Codable, Sendable, Equatable {
   package var bandwidth = 0, ttl = 0
   package var volumeMemory: VolumeMemory?
   package var saveBattery: Bool?
+  package var recordActivity: Bool?
   package init() {}
   package var knownFile: String {
     known.isEmpty

@@ -80,6 +80,8 @@ extension EditSession {
       try checkCopy(item)
       try Task.checkCancellation()
       try moveExclusive(temp, dest)
+      storage.fileHistory.record(
+        .export, .local, path: item.path, version: item.digest.base64EncodedString())
     } catch {
       try? FileManager.default.removeItem(at: temp)
       throw error

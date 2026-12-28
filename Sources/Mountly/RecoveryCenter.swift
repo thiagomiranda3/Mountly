@@ -58,6 +58,7 @@ struct RecoveryCenter: View {
   let bridge: Bridge
   let back: () -> Void
   @State private var section = 0
+  @State private var activities = false
   @State private var path = ""
   @State private var history: String?
   private var id: UUID { bridge.storage.profile.id }
@@ -65,6 +66,8 @@ struct RecoveryCenter: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 10) {
+      Button(L("Atividades por arquivo")) { activities = true }
+        .sheet(isPresented: $activities) { FileHistoryView(log: bridge.storage.fileHistory) }
       Picker(L("Recuperação"), selection: $section) {
         Text(L("Pendências") + " (\(model.pending[id] ?? 0))").tag(0)
         if bridge.edits != nil { Text(L("No Mac")).tag(1) }
@@ -114,13 +117,16 @@ struct RecoveryCenter: View {
 extension Manager {
   func reviewClaim(_ record: PendingUpload, id: UUID) {
     guard let storage = bridges[id]?.storage, record.matches(storage.profile),
-      transfers[id] == nil, working[id] == nil, copies[id] == nil else { return }
+      transfers[id] == nil, working[id] == nil, copies[id] == nil
+    else { return }
     working[id] = L("Verificando reserva…")
     Task {
       defer { working[id] = nil }
       do {
         let review = try await storage.reviewClaim(record)
-        guard bridges[id]?.storage === storage, transfers[id] == nil, copies[id] == nil else { return }
+        guard bridges[id]?.storage === storage, transfers[id] == nil, copies[id] == nil else {
+          return
+        }
         let dialog = NSAlert()
         dialog.alertStyle = .warning
         dialog.messageText = L("Liberar a reserva vazia deste Mac?")
@@ -130,12 +136,16 @@ extension Manager {
           L("Destino") + " · " + status(review.hasOriginal),
           L("Cópia anterior") + " · " + status(review.hasBackup),
           L("Envio temporário") + " · " + status(review.hasTemporary),
-          "", L("Outro cliente poderá gravar neste caminho. O Mountly remove somente a pasta vazia da reserva. A pendência e as versões do arquivo ficam preservadas."),
+          "",
+          L(
+            "Outro cliente poderá gravar neste caminho. O Mountly remove somente a pasta vazia da reserva. A pendência e as versões do arquivo ficam preservadas."
+          ),
         ].joined(separator: "\n")
         dialog.addButton(withTitle: L("Cancelar"))
         dialog.addButton(withTitle: L("Liberar reserva"))
         guard dialog.runModal() == .alertSecondButtonReturn, bridges[id]?.storage === storage,
-          transfers[id] == nil, copies[id] == nil else { return }
+          transfers[id] == nil, copies[id] == nil
+        else { return }
         try await storage.releaseClaim(review)
         remember(L("Reserva liberada.") + " " + record.path)
         alert = L("Reserva liberada.")
