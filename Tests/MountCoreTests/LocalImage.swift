@@ -128,3 +128,23 @@ func verifyImage() async throws {
   } catch { Issue.record(error) }
   try await Mount.launch("/usr/sbin/diskutil", ["eject", disk])
 }
+
+@Test func offlineIndexSearch() async throws {
+  var p = Profile()
+  p.name = "Index"
+  p.kind = .demo
+  let storage = try Storage(Account(p))
+  let bridge = try await Bridge.local(storage)
+  storage.resetSession()
+  let cold = await storage.statistics()
+  let matches = try await bridge.searchIndex("exémplos/MONTANHA")
+  let hit = try #require(matches.rows(in: "elsewhere").first)
+  #expect(hit.id == "Exemplos/Montanha.pdf")
+  #expect(try await bridge.finderPath(hit.id) == hit.id)
+  #expect(try await bridge.searchIndex(" .BiN ").entries.first?.name == "100 GiB.bin")
+  #expect(try await bridge.searchIndex("Montanha", skip: 1).entries.isEmpty)
+  #expect(try await bridge.searchIndex("   ").entries.isEmpty)
+  let after = await storage.statistics()
+  #expect(after.requests == cold.requests && after.bytes == cold.bytes)
+  #expect(!after.connected)
+}

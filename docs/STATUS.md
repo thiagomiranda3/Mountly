@@ -2,6 +2,8 @@
 
 ## Após a RC3 · 28 de dezembro de 2026
 
+**Busca no índice local.** Uma execução Release de `scripts/scale.py` com `MOUNTLY_FAST_TEST=1 MOUNTLY_LOCAL_TEST=1 MOUNTLY_MANY_MOUNT=1` montou 100 mil arquivos SFTP em 2,08 s. Após encerrar a sessão, buscar `.TXT` e acessar a última página levou 4,4 ms no núcleo, sem novas requisições nem bytes recebidos. A medição exclui renderização e espera de digitação. A busca abrange o índice do disco de leitura. Faltam as alterações locais do disco editável.
+
 **M23–M25, cópia pelo painel.** No S3 em Moto uma cópia de 16 MiB mais um byte retomou de 3 MiB. O WebDAV de teste retomou uma cópia cancelada de 4 MiB. Em ambos, o segundo cliente recebeu apenas o restante e o conteúdo final coincidiu com a referência. `scripts/recovery.sh` encerrou outro processo após 17 MiB e recuperou os 16 MiB sincronizados. Também foram testados versão incompatível, segundo escritor local, byte divergente, truncamento, link simbólico e aparecimento tardio do destino. O teste não exercitou o caminho de ⌘C e ⌘V do Finder.
 
 **M42.** O ensaio de envio automático SFTP importou 40 arquivos em um disco exFAT de teste. A fila pausou, os 40 arquivos permaneceram íntegros no disco e nenhum apareceu no servidor. Retomar sem revisar falhou como esperado. Os testes de unidade abrangem eventos de remoção, a janela de dez segundos, gravações repetidas do mesmo arquivo, reabertura da fila e uma revisão desatualizada. Uma única notificação por pasta pode representar várias mudanças internas e escapar do limite.

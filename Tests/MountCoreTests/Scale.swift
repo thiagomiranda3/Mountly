@@ -110,6 +110,16 @@ func scaleSFTP() async throws {
           print("Scale test peak RSS including enumeration", usage.ru_maxrss, "bytes")
         }
         #expect(names.count == 100000)
+        disk.storage.resetSession()
+        let before = await disk.storage.statistics()
+        let started = ContinuousClock.now
+        let finalPage = try await disk.searchIndex(".TXT", skip: 99960)
+        let elapsed = ContinuousClock.now - started
+        let after = await disk.storage.statistics()
+        #expect(finalPage.total == 100000 && finalPage.entries.count == 40 && !finalPage.more)
+        #expect(finalPage.rows(in: "unrelated").last?.id == "file-099999.txt")
+        #expect(!after.connected && before.requests == after.requests && before.bytes == after.bytes)
+        print("Offline index search 100k", elapsed, "new requests", after.requests - before.requests)
         for name in ["file-000000.txt", "file-099999.txt"] {
           let visible = try await disk.finderPath(name)
           #expect(visible == root[0] + "/" + name)

@@ -6,6 +6,11 @@
 
 A pesquisa cobre dez aplicativos que dão acesso a arquivos remotos pelo Finder e três referências de colaboração ou transferência. Comparei as páginas e manuais oficiais com o código, os testes documentados e o backlog do Mountly. Os recursos abaixo são os relevantes para esse uso e podem variar por edição, provedor e modo. Não instalei nem medi os concorrentes. A ausência de uma função na documentação consultada fica em aberto.
 
+## Acompanhamento após a pesquisa
+
+- **Busca no índice** já disponível em discos locais de leitura. [Teste de 100 mil entradas](STATUS.md). A visão de edições ainda está em aberto.
+- **Transferências** já mostram velocidade e estimativa em operações com contagem de bytes. **Salvar cópia offline** verifica o arquivo e oferece retomada com versão forte em S3 e WebDAV. [Limites e recuperação](RECOVERY.md#retomar-uma-cópia-offline).
+
 ## O que o Mac enxerga
 
 A expressão comercial “disco local” é ambígua. Para um app que consulta as propriedades do volume, uma pasta em `~/Library/CloudStorage`, um compartilhamento NFS e uma imagem exFAT podem se comportar de formas diferentes.

@@ -33,12 +33,21 @@ struct NameFilter {
   }
 }
 
-/// A bounded slice of the current directory. Do not retain a large listing
-/// in a SwiftUI view, and never walk the server tree for a search.
+/// A bounded slice of a directory or the local index. Parent paths are
+/// retained only for the matching page when results span directories.
 package struct SearchPage: Sendable {
   package let entries: [Entry]
   package let more: Bool
   package let total: Int
+  var parents: [String]? = nil
+  package struct Hit: Identifiable {
+    package let parent: String
+    package let item: Entry
+    package var id: String { parent.appendingRemote(item.name) }
+  }
+  package func rows(in directory: String) -> [Hit] {
+    entries.indices.map { Hit(parent: parents?[$0] ?? directory, item: entries[$0]) }
+  }
 }
 extension Storage {
   @concurrent package func search(_ directory: String, query: String, skip: Int = 0) async throws
@@ -73,6 +82,11 @@ extension Storage {
   }
 }
 extension Bridge {
+  @concurrent package func searchIndex(_ query: String, skip: Int = 0) async throws -> SearchPage {
+    guard let image, edits == nil else { throw Failure(L("Operação indisponível."), 405) }
+    return try image.searchIndex(query, skip: skip)
+  }
+
   /// Resolve the current page only when revealing an item. Paths stored in
   /// search results and copy operations always refer to the real server.
   @concurrent package func finderPath(_ path: String) async throws -> String {

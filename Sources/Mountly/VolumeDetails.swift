@@ -123,6 +123,10 @@ private struct DirectoryBrowser: View {
     var term = ""
     var offset = 0
     var reload = 0
+    var entireDisk = false
+    var searchingIndex: Bool {
+      entireDisk && !term.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
   }
   @State private var request = Query()
   @State private var loaded: Query?
@@ -148,7 +152,7 @@ private struct DirectoryBrowser: View {
         }
       }
       TextField(
-        L("Buscar nesta pasta"),
+        request.entireDisk ? L("Buscar nome, extensão ou caminho") : L("Buscar nesta pasta"),
         text: Binding(
           get: { request.term },
           set: {
@@ -157,13 +161,24 @@ private struct DirectoryBrowser: View {
           })
       )
       .textFieldStyle(.roundedBorder)
+      if bridge.isLocal {
+        HStack {
+          Toggle(L("Todo o disco"), isOn: Binding(get: { request.entireDisk }, set: {
+            request.entireDisk = $0
+            request.offset = 0
+          }))
+          Spacer()
+          Text(L("Índice de ") + bridge.openedAt.formatted(date: .abbreviated, time: .shortened))
+            .font(.caption).foregroundStyle(.secondary)
+        }
+      }
       if let error {
         Text(error).foregroundStyle(.orange)
       } else if loaded == request, let result {
         if result.entries.isEmpty { Text(L("Nenhum item encontrado.")).foregroundStyle(.secondary) }
         ScrollView {
           LazyVStack(spacing: 2) {
-            ForEach(result.entries, id: \.name) { item in row(item) }
+            ForEach(result.rows(in: directory)) { hit in row(hit) }
           }
         }.frame(height: 228).id("\(directory)/\(request.offset)")
         if request.offset > 0 || result.more {
@@ -185,8 +200,13 @@ private struct DirectoryBrowser: View {
       result = nil
       do {
         if !request.term.isEmpty { try await Task.sleep(for: .milliseconds(160)) }
-        let page = try await bridge.search(
-          request.path.joined(separator: "/"), query: request.term, skip: request.offset)
+        let page: SearchPage
+        if request.searchingIndex {
+          page = try await bridge.searchIndex(request.term, skip: request.offset)
+        } else {
+          page = try await bridge.search(
+            request.path.joined(separator: "/"), query: request.term, skip: request.offset)
+        }
         try Task.checkCancellation()
         if request.offset > 0 && page.entries.isEmpty {
           self.request.offset = 0
@@ -198,12 +218,13 @@ private struct DirectoryBrowser: View {
       } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
     }
   }
-  func row(_ item: Entry) -> some View {
-    let path = (request.path + [item.name]).joined(separator: "/")
+  func row(_ hit: SearchPage.Hit) -> some View {
+    let item = hit.item
+    let path = hit.id
     return HStack(spacing: 6) {
       Button {
         if item.directory {
-          request = Query(path: request.path + [item.name])
+          request = Query(path: path.split(separator: "/").map(String.init))
         } else {
           reveal(path)
         }
@@ -212,7 +233,13 @@ private struct DirectoryBrowser: View {
           Image(systemName: item.directory ? "folder.fill" : "doc").foregroundStyle(
             item.directory ? Color.teal : .secondary
           ).frame(width: 17)
-          Text(item.name).lineLimit(1).truncationMode(.middle)
+          VStack(alignment: .leading, spacing: 0) {
+            Text(item.name).lineLimit(1).truncationMode(.middle)
+            if request.searchingIndex {
+              Text("/" + hit.parent).font(.caption2).foregroundStyle(.secondary)
+                .lineLimit(1).truncationMode(.middle)
+            }
+          }
           Spacer()
           if !item.directory {
             Text(ByteCountFormatter.string(fromByteCount: item.size, countStyle: .file)).font(
@@ -220,7 +247,7 @@ private struct DirectoryBrowser: View {
             ).foregroundStyle(.secondary)
           }
         }.contentShape(Rectangle())
-      }.buttonStyle(.plain).help(item.name)
+      }.buttonStyle(.plain).help(path)
         .contextMenu {
           Button(L("Mostrar no Finder")) { reveal(path) }
           Button(L("Copiar caminho local")) { reveal(path, copy: true) }

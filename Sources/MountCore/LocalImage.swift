@@ -154,6 +154,32 @@ package struct LocalImage: Sendable, Codable {
     add(heapByte, bitmap)
     extents = meta.sorted { $0.start < $1.start } + files
   }
+  // Read-only images already contain the complete tree. Avoid flattening it
+  // or listing any remote directory for search, including when offline.
+  func searchIndex(_ query: String, skip: Int) throws -> SearchPage {
+    let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !term.isEmpty else { return SearchPage(entries: [], more: false, total: 0) }
+    let includePath = term.contains("/")
+    let filter = NameFilter(term)
+    let offset = max(skip, 0)
+    var entries = [Entry]()
+    var parents = [String]()
+    var total = 0
+    for directory in directories where directory.path != "/" {
+      for (i, item) in directory.items.enumerated() {
+        if i.isMultiple(of: 256) { try Task.checkCancellation() }
+        let value = includePath ? "/" + directory.path.appendingRemote(item.name) : item.name
+        guard filter.matches(value) else { continue }
+        if total >= offset && entries.count < 60 {
+          entries.append(item)
+          parents.append(directory.path)
+        }
+        total += 1
+      }
+    }
+    return SearchPage(entries: entries, more: total - offset > entries.count, total: total,
+      parents: parents)
+  }
   func list(_ path: String) throws -> [Entry] {
     guard let items = directories.first(where: { $0.path == path })?.items else {
       throw Failure(L("Item não encontrado."), 404)

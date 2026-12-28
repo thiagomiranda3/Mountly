@@ -19,6 +19,7 @@ package final class Bridge: @unchecked Sendable {
   let pages = FolderPages()
   let image: LocalImage?
   package let edits: EditSession?
+  package let openedAt = Date()
   package var isLocal: Bool { image != nil }
   package static func local(_ storage: Storage) async throws -> Bridge {
     if storage.profile.writableDisk { return try await editing(storage) }

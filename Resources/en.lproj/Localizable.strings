@@ -427,3 +427,6 @@
 "Escolha um nome novo. Para retomar uma cópia interrompida, escolha a mesma pasta e o mesmo nome." = "Choose a new name. To resume an interrupted copy, choose the same folder and name.";
 "Conferindo os dados…" = "Verifying data…";
 "Aguardando confirmação…" = "Waiting for confirmation…";
+"Buscar nome, extensão ou caminho" = "Search name, extension or path";
+"Todo o disco" = "Entire disk";
+"Índice de " = "Indexed ";
