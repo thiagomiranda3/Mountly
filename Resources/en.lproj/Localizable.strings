@@ -680,3 +680,5 @@
 "Salvar arquivo do Mountly em Downloads" = "Save Mountly File to Downloads";
 "Caminho relativo do arquivo" = "Relative File Path";
 "Volume" = "Volume";
+"VPN do sistema conectada" = "System VPN connected";
+"Qualquer VPN reconhecida pelo macOS pode acionar a montagem. A regra não garante a rota do tráfego nem ejeta o volume ao desconectar." = "Any VPN recognized by macOS may trigger the mount. This rule does not enforce traffic routing or eject the volume on disconnect.";

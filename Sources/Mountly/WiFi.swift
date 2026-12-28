@@ -61,6 +61,9 @@ import MountCore
 extension Manager {
   func configureWiFi() {
     observeSessions()
+    if profiles.contains(where: { $0.auto && $0.vpnRequired == true }) {
+      if vpn == nil { vpn = VPNMonitor() }
+    } else { vpn = nil }
     scheduleNetworkRules()
     let enabled = profiles.contains { $0.auto && ($0.namedWiFi ?? $0.conditional) == true }
     if !enabled && wifi == nil { return }
@@ -78,7 +81,8 @@ extension Manager {
       }
     #endif
     let ssid = profile.wifiRequired ? wifi?.current : nil
-    return profile.allowsAutomaticMount(sessionEvents?.conditions(ssid: ssid))
+    let connected = profile.networkRule == .vpn && vpn?.connected == true
+    return profile.allowsAutomaticMount(sessionEvents?.conditions(ssid: ssid, vpn: connected))
   }
 
   func scheduleNetworkRules() {
@@ -126,6 +130,7 @@ extension MountNetwork {
     switch self {
     case .wireless: L("Somente Wi-Fi")
     case .ethernet: L("Somente Ethernet")
+    case .vpn: L("VPN do sistema conectada")
     case .standard: L("Sem restrição de dados")
     }
   }

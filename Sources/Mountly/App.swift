@@ -650,6 +650,10 @@ struct Editor: View {
                   rule == .ethernet && account.profile.wifiRequired)
               }
             }
+            if account.profile.networkRule == .vpn {
+              Text(L("Qualquer VPN reconhecida pelo macOS pode acionar a montagem. A regra não garante a rota do tráfego nem ejeta o volume ao desconectar."))
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
             if account.profile.networkRule != .ethernet || account.profile.wifiRequired {
               TextField(
                 L("Somente nesta rede Wi-Fi (opcional)"),

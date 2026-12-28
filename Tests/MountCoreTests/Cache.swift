@@ -219,6 +219,15 @@ import Testing
   #expect(!p.allowsAutomaticMount(ambiguous) && !p.allowsAutomaticMount(nil))
   p.networkRule = .ethernet
   #expect(p.allowsAutomaticMount(cable) && !p.allowsAutomaticMount(wifi))
+  p.networkRule = .vpn
+  let vpn = NetworkConditions(wireless: true, ethernet: false, standard: true, ssid: "Café", vpn: true)
+  #expect(!p.allowsAutomaticMount(nil) && !p.allowsAutomaticMount(wifi))
+  #expect(p.allowsAutomaticMount(vpn))
+  p.wifi = "Other"
+  #expect(!p.allowsAutomaticMount(vpn))
+  p.wifi = "Café"
+  #expect(p.allowsAutomaticMount(vpn))
+  p.wifi = nil
   p.networkRule = .standard
   #expect(!p.allowsAutomaticMount(metered))
   #expect(p.allowsAutomaticMount(wifi) && p.allowsAutomaticMount(cable))

@@ -211,6 +211,26 @@
           }
           await model.eject(p.id)
           try model.remove(p.id)
+          p.networkRule = .vpn
+          try model.save(Account(p))
+          let tunnel = NetworkConditions(
+            wireless: true, ethernet: false, standard: true, ssid: nil, vpn: true)
+          connect(tunnel)
+          connect(wireless)
+          try await settle()
+          guard model.mounts.isEmpty, model.wifi == nil, model.vpn != nil else {
+            throw Failure("VPN monitor or transient rule")
+          }
+          connect(tunnel)
+          try await settle()
+          guard let active = model.mounts[p.id] else { throw Failure("Missing VPN mount") }
+          connect(wireless)
+          try await settle()
+          guard model.mounts[p.id] == active else { throw Failure("VPN loss ejected volume") }
+          await model.eject(p.id)
+          try model.remove(p.id)
+          guard model.vpn == nil else { throw Failure("Unneeded VPN monitor") }
+          print("PASS VPN rule, transient change, disconnection and observer release")
           print(
             "PASS network rule flapping, no SSID request, manual eject, rearm and no forced eject")
           exit(0)
@@ -530,12 +550,25 @@
         guard !counts.isEmpty, counts.allSatisfy({ (1...32).contains($0) }) else {
           throw Failure("Invalid benchmark size")
         }
-        for count in counts {
+        func clearTrial() async throws {
+          for id in ids {
+            await model.eject(id)
+            guard model.mounts[id] == nil else { throw Failure("Volume busy") }
+            if env["MOUNTLY_BENCH_EDIT"] == "1" {
+              try FileManager.default.removeItem(at: EditSession.directory(id))
+            }
+            try model.remove(id)
+          }
+          ids.removeAll()
+          guard model.mounts.isEmpty else { throw Failure("Volume busy") }
+        }
+        for (index, count) in counts.enumerated() {
           while ids.count < count {
             var p = Profile()
             p.kind = .demo
             p.name = "Bench " + String(p.id.uuidString.prefix(8))
             p.localDisk = env["MOUNTLY_BENCH_LOCAL"] == "1"
+            p.hideLocalDisk = env["MOUNTLY_BENCH_HIDDEN"] == "1"
             if let port = env["MOUNTLY_BENCH_SFTP"].flatMap(Int.init),
               let known = env["MOUNTLY_TEST_HOSTS"]
             {
@@ -609,15 +642,16 @@
           fflush(nil)
           // Keep the state stable until the sampler has read the final RSS/CPU values.
           try await Task.sleep(for: .seconds(3))
-        }
-        for id in ids {
-          await model.eject(id)
-          if env["MOUNTLY_BENCH_EDIT"] == "1", model.mounts[id] == nil {
-            try FileManager.default.removeItem(at: EditSession.directory(id))
+          if env["MOUNTLY_BENCH_CYCLES"] == "1" {
+            try await clearTrial()
+            try await Task.sleep(for: .seconds(4))
+            let sample = try await IdleSample(model)
+            print("DETACHED", index + 1, "footprint", sample.footprint, "rss", sample.rss)
+            fflush(nil)
+            try await Task.sleep(for: .seconds(2))
           }
-          try model.remove(id)
         }
-        guard model.mounts.isEmpty else { throw Failure("Volume busy") }
+        try await clearTrial()
         exit(0)
       }
       var stub = Profile()

@@ -9,13 +9,13 @@ import Network
   private var observers = Set<AnyCancellable>()
   private let monitor = NWPathMonitor()
   private var lastPath: NWPath?
-  func conditions(ssid: String?) -> NetworkConditions? {
+  func conditions(ssid: String?, vpn: Bool) -> NetworkConditions? {
     let path = monitor.currentPath
     guard let lastPath, path == lastPath, path.status == .satisfied else { return nil }
     return NetworkConditions(
       wireless: path.usesInterfaceType(.wifi),
       ethernet: path.usesInterfaceType(.wiredEthernet),
-      standard: !path.isExpensive && !path.isConstrained, ssid: ssid)
+      standard: !path.isExpensive && !path.isConstrained, ssid: ssid, vpn: vpn)
   }
   init(
     reset: @escaping @MainActor @Sendable () -> Void,
@@ -23,7 +23,12 @@ import Network
   ) {
     for event in [NSWorkspace.willSleepNotification, NSWorkspace.didWakeNotification] {
       NSWorkspace.shared.notificationCenter.publisher(for: event)
-        .sink { _ in Task { @MainActor in reset() } }.store(in: &observers)
+        .sink { _ in
+          Task { @MainActor in
+            reset()
+            if event == NSWorkspace.didWakeNotification { changed() }
+          }
+        }.store(in: &observers)
     }
     monitor.pathUpdateHandler = { [weak self] path in
       Task { @MainActor in

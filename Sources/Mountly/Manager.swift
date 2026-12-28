@@ -10,11 +10,13 @@ struct Summary: Identifiable, Codable, Equatable {
   let id: UUID, name: String, kind: Provider, auto: Bool, readOnly: Bool
   let conditional: Bool?
   let namedWiFi: Bool?
+  let vpnRequired: Bool?
   let localDisk: Bool?
   let editingDisk: Bool?
   init(_ p: Profile) {
     conditional = p.conditionalMount
     namedWiFi = p.wifiRequired
+    vpnRequired = p.networkRule == .vpn
     localDisk = p.usesLocalDisk
     editingDisk = p.writableDisk
     id = p.id
@@ -55,6 +57,7 @@ struct Summary: Identifiable, Codable, Equatable {
   private(set) var uploads: [UUID: [UUID: UploadProgress]] = [:]
   private(set) var bridges: [UUID: Bridge] = [:]
   var wifi: WiFiMonitor?
+  var vpn: VPNMonitor?
   #if DEBUG
     var simulatedNetwork: NetworkConditions?
   #endif
