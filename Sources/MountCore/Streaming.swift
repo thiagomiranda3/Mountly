@@ -261,7 +261,7 @@ extension Storage {
 
   func consume(
     _ path: String, entry: Entry, range: Range<Int64>, prepared: StreamTicket? = nil,
-    body: (Data) async throws -> Void
+    allowCachedFallback: Bool = true, body: (Data) async throws -> Void
   ) async throws {
     guard !entry.directory, range.lowerBound >= 0, range.upperBound <= entry.size else {
       throw Failure(L("Intervalo inválido."), 416)
@@ -291,7 +291,7 @@ extension Storage {
         }
         guard offset == range.upperBound else { throw Failure(L("Leitura incompleta."), 502) }
       } catch is ReaderBehind {
-        guard entry.versioned, profile.kind.web else {
+        guard allowCachedFallback, entry.versioned, profile.kind.web else {
           throw Failure(L("Leitura incompleta."), 502)
         }
       } catch {

@@ -95,13 +95,13 @@ package final class Storage: @unchecked Sendable {
   package func refresh() { queue.async { self.clear() } }
   func openStream(
     _ path: String, entry: Entry, range: Range<Int64>, session: UInt64,
-    companion: CompanionStream? = nil
+    companion: CompanionStream? = nil, verification: Bool = false
   ) async throws
     -> StreamTicket?
   {
     guard
       profile.kind.cloud || profile.kind.usesRename
-        || (profile.kind.web && (companion != nil || !entry.versioned || !cache.enabled))
+        || (profile.kind.web && (verification || companion != nil || !entry.versioned || !cache.enabled))
     else { return nil }
     return try await run { s in
       let resolved = try s.canonical(path)
@@ -112,7 +112,10 @@ package final class Storage: @unchecked Sendable {
       let cloud = try s.profile.kind.cloud ? s.remote.cloud() : nil
       return s.bulk.start(
         account: s.remote.account, path: resolved, entry: entry, range: range, cloud: cloud,
-        health: s.health, owner: s.cacheOwner, generation: session, companion: companion)
+        // A verified upload needs an independent response after publication.
+        // No owner key means no subscription in either direction.
+        health: s.health, owner: verification ? nil : s.cacheOwner, generation: session,
+        companion: companion)
     }
   }
   func stopReading() { bulk.stop() }
@@ -479,14 +482,25 @@ package final class Storage: @unchecked Sendable {
   }
   func verifyUpload(_ path: String, entry: Entry) async throws -> SHA256.Digest {
     var hash = SHA256()
-    if !entry.versioned && entry.size >= 2 << 20 && profile.kind != .demo {
-      // Weak versions never use the block cache. One independent streaming
-      // pass avoids a new transport request (and version window) per chunk.
+    let token = sessionGeneration
+    let weak = !entry.versioned && entry.size >= 2 << 20 && profile.kind != .demo
+    var fresh: StreamTicket?
+    if entry.versioned && entry.size > 4 << 20 && profile.kind.web {
+      // If Finder owns the stream, use the independent ranged reads below.
+      // A warm block or another reader can never attest to the published bytes.
+      fresh = try await openStream(
+        path, entry: entry, range: 0..<entry.size, session: token, verification: true)
+    }
+    if weak || fresh != nil {
       var received: Int64 = 0
-      try await consume(path, entry: entry, range: 0..<entry.size) { chunk in
+      try await consume(
+        path, entry: entry, range: 0..<entry.size, prepared: fresh, allowCachedFallback: false
+      ) { chunk in
+        try checkSession(token)
         hash.update(data: chunk)
         received += Int64(chunk.count)
       }
+      try checkSession(token)
       guard received == entry.size else { throw Failure(L("Leitura incompleta."), 502) }
       return hash.finalize()
     }
@@ -497,13 +511,15 @@ package final class Storage: @unchecked Sendable {
       // Release the volume queue after each chunk. Finder reads and
       // cancellation can then run during a long verification.
       let data = try await run { s in
-        try s.remote.read(s.canonical(path), entry: entry, at: start, count: n)
+        try s.checkSession(token)
+        return try s.remote.read(s.canonical(path), entry: entry, at: start, count: n)
       }
       guard data.count == n else { throw Failure(L("Leitura incompleta.")) }
       try Task.checkCancellation()
       hash.update(data: data)
       offset += Int64(n)
     }
+    try checkSession(token)
     return hash.finalize()
   }
   package enum Change: Sendable {

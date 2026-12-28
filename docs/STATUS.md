@@ -6,6 +6,8 @@
 
 **Falhas combinadas.** No MinIO com a semente 81173, dois processos completaram 2.000 operações. As 48 falhas incluíram oito pausas reais do processo de teste, 16 encerramentos com reabertura offline, oito recusas por espaço numa imagem pequena, oito cortes antes do envio e oito respostas perdidas após o PUT. O verificador externo encontrou 836 versões, 215 marcadores de exclusão, 16 arquivos ativos e 197 edições perdedoras preservadas. Nenhum PUT duplicado. Não houve troca de rede nem suspensão física do Mac.
 
+**Conferência após gravação.** Para 12.583.043 bytes no MinIO local com cache em SSD habilitado, a releitura passou de quatro GETs a um. A publicação com as conferências caiu de oito para cinco operações. A verificação de arquivos acima de 4 MiB com versão forte usa um fluxo independente. Ao simular uma leitura lenta já ocupando esse fluxo, a verificação continuou por quatro intervalos separados. Uma substituição de mesmo tamanho foi recusada. A repetição do laboratório de 2.000 operações produziu os mesmos totais de versões e edições preservadas.
+
 ### Compilação 16
 
 **Gravações e reservas.** Nos cinco protocolos, uma troca de conteúdo com mesmo tamanho e data depois da revisão não foi publicada. As 66 interrupções de processo passaram novamente. Em SFTP, FTP e FTPS, pausar o processo manteve a reserva protegida. As 18 liberações autorizadas pelo diário de origem preservaram os bytes no servidor. O laboratório não simula a perda física da memória do computador.
