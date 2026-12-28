@@ -13,6 +13,25 @@ package struct VolumeHealth: Sendable, Equatable {
   package fileprivate(set) var downloaded: Int64 = 0
   package fileprivate(set) var uploaded: Int64 = 0
   package fileprivate(set) var operations: [String: Int] = [:]
+  package struct Latency: Sendable, Equatable {
+    package private(set) var count = 0
+    package private(set) var totalUS: Int64 = 0
+    package private(set) var slowestUS: Int64 = 0
+    package var meanUS: Int64 { count == 0 ? 0 : totalUS / Int64(count) }
+
+    fileprivate mutating func add(_ duration: Duration) {
+      guard duration >= .zero else { return }
+      let parts = duration.components
+      let fraction = parts.attoseconds / 1_000_000_000_000
+      guard parts.seconds <= (Int64.max - totalUS - fraction) / 1_000_000 else { return }
+      let elapsed = parts.seconds * 1_000_000 + fraction
+      guard elapsed <= Int64.max - totalUS else { return }
+      totalUS += elapsed
+      count += 1
+      slowestUS = max(slowestUS, elapsed)
+    }
+  }
+  package fileprivate(set) var latency: [String: Latency] = [:]
   package var requests: Int { operations.values.reduce(0, +) }
 }
 
@@ -29,9 +48,19 @@ final class TransportHealth: Sendable {
     case head = "HEAD"
     case delete = "DELETE"
     case copy = "COPY"
+    case rename = "MOVE"
+    case mkdir = "MKCOL"
     case other = "OTHER"
-    init(method: String, upload: Bool, listing: Bool, copy: Bool) {
-      if listing || method == "PROPFIND" {
+    init(method: String, upload: Bool, listing: Bool, copy: Bool, command: String? = nil) {
+      if let command {
+        // Never retain command arguments, which can include full paths.
+        switch command.prefix(while: { $0 != " " }).uppercased() {
+        case "RENAME", "RNFR": self = .rename
+        case "MKDIR", "MKD": self = .mkdir
+        case "RM", "RMDIR", "DELE", "RMD": self = .delete
+        default: self = .other
+        }
+      } else if listing || method == "PROPFIND" {
         self = .list
       } else if copy {
         self = .copy
@@ -45,10 +74,11 @@ final class TransportHealth: Sendable {
 
   func record(
     _ operation: Operation, _ outcome: Outcome, firstByte: Int64 = 0,
-    received: Int64 = 0, sent: Int64 = 0
+    received: Int64 = 0, sent: Int64 = 0, duration: Duration? = nil
   ) {
     state.withLock { value in
       value.operations[operation.rawValue, default: 0] += 1
+      if let duration { value.latency[operation.rawValue, default: .init()].add(duration) }
       value.downloaded += max(0, received)
       value.uploaded += max(0, sent)
       switch outcome {
@@ -83,6 +113,10 @@ extension VolumeHealth {
     ]
     for (name, count) in operations.sorted(by: { $0.key < $1.key }) {
       lines.append(name + "=" + String(count))
+      if let timing = latency[name] {
+        lines.append("\(name)_mean_us=\(timing.meanUS)")
+        lines.append("\(name)_max_us=\(timing.slowestUS)")
+      }
     }
     return lines.joined(separator: "\n")
   }

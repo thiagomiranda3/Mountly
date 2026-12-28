@@ -621,3 +621,14 @@
 "atributos estendidos" = "atributos estendidos";
 "O envio inclui apenas o conteúdo principal. Estes dados ficam no Mac" = "O envio inclui apenas o conteúdo principal. Estes dados ficam no Mac";
 "Use apenas um escritor por pasta. O FTP pode sobrescrever um arquivo criado por outro cliente entre a última consulta e a publicação. Para pastas compartilhadas, mantenha Somente leitura." = "Use apenas um escritor por pasta. O FTP pode sobrescrever um arquivo criado por outro cliente entre a última consulta e a publicação. Para pastas compartilhadas, mantenha Somente leitura.";
+"Duração por operação" = "Duração por operação";
+"Média e máxima em milissegundos" = "Média e máxima em milissegundos";
+"Remova o nome da rede Wi-Fi antes de selecionar Ethernet." = "Remova o nome da rede Wi-Fi antes de selecionar Ethernet.";
+"Tipo de rede" = "Tipo de rede";
+"Qualquer tipo" = "Qualquer tipo";
+"Somente Wi-Fi" = "Somente Wi-Fi";
+"Somente Ethernet" = "Somente Ethernet";
+"Sem restrição de dados" = "Sem restrição de dados";
+"Rede Wi-Fi configurada" = "Rede Wi-Fi configurada";
+"Regra de montagem" = "Regra de montagem";
+"Monta ao entrar em uma rede compatível. Mudar de rede mantém os volumes montados." = "Monta ao entrar em uma rede compatível. Mudar de rede mantém os volumes montados.";

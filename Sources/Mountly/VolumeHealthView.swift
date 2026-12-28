@@ -72,6 +72,22 @@ struct VolumeHealthView: View {
         )
         .font(.caption).foregroundStyle(.secondary)
       }
+      if !sample.latency.isEmpty {
+        DisclosureGroup(L("Duração por operação")) {
+          VStack(alignment: .leading, spacing: 3) {
+            Text(L("Média e máxima em milissegundos")).foregroundStyle(.secondary)
+            ForEach(sample.latency.keys.sorted(), id: \.self) { key in
+              if let item = sample.latency[key] {
+                metric(
+                  key,
+                  String(
+                    format: "%.1f  /  %.1f", Double(item.meanUS) / 1000,
+                    Double(item.slowestUS) / 1000))
+              }
+            }
+          }
+        }.font(.caption)
+      }
       metric(
         L("Recebido"),
         ByteCountFormatter.string(fromByteCount: sample.downloaded, countStyle: .file))

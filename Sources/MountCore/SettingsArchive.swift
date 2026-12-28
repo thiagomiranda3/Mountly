@@ -9,6 +9,7 @@ package struct SettingsArchive: Codable, Sendable {
     package let favorites: [String]
     package let automatic: Bool
     package let restricted: Bool
+    package let networkRule: MountNetwork?
     package let wifi: String?
     let local: Bool
     package var name: String { template.name }
@@ -22,6 +23,7 @@ package struct SettingsArchive: Codable, Sendable {
       self.favorites = favorites
       automatic = profile.auto
       restricted = profile.wifiRequired
+      networkRule = profile.networkRule
       wifi = includeNetworks && profile.wifiRequired ? profile.wifi : nil
       local = profile.usesLocalDisk
     }
@@ -41,6 +43,7 @@ package struct SettingsArchive: Codable, Sendable {
       // Settings that initiate network activity require a fresh opt-in.
       account.profile.auto = false
       account.profile.wifi = wifi
+      account.profile.networkRule = networkRule
       account.profile.localDisk = local && !p.kind.native
       return account
     }

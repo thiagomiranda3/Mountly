@@ -600,11 +600,20 @@ struct Editor: View {
           }
           Toggle(L("Montar automaticamente"), isOn: $account.profile.auto)
           if account.profile.auto {
-            TextField(
-              L("Somente nesta rede Wi-Fi (opcional)"),
-              text: Binding(
-                get: { account.profile.wifi ?? "" },
-                set: { account.profile.wifi = $0.isEmpty ? nil : $0 }))
+            Picker(L("Tipo de rede"), selection: $account.profile.networkRule) {
+              Text(L("Qualquer tipo")).tag(MountNetwork?.none)
+              ForEach(MountNetwork.allCases, id: \.self) { rule in
+                Text(rule.title).tag(Optional(rule)).disabled(
+                  rule == .ethernet && account.profile.wifiRequired)
+              }
+            }
+            if account.profile.networkRule != .ethernet || account.profile.wifiRequired {
+              TextField(
+                L("Somente nesta rede Wi-Fi (opcional)"),
+                text: Binding(
+                  get: { account.profile.wifi ?? "" },
+                  set: { account.profile.wifi = $0.isEmpty ? nil : $0 }))
+            }
             if account.profile.wifiRequired {
               Text(
                 L(
@@ -617,6 +626,13 @@ struct Editor: View {
                   status = error.localizedDescription
                 }
               }
+            } else if account.profile.networkRule != nil {
+              Text(
+                L(
+                  "Monta ao entrar em uma rede compatível. Mudar de rede mantém os volumes montados."
+                )
+              )
+              .font(.caption).foregroundStyle(.secondary)
             } else {
               Text(L("Ao abrir o Mountly em qualquer rede.")).font(.caption).foregroundStyle(
                 .secondary)

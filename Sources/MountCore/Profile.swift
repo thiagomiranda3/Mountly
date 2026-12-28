@@ -73,6 +73,7 @@ package struct Profile: Identifiable, Codable, Sendable, Equatable {
   package var usesLocalDisk: Bool {
     writableDisk || (localDisk == true && !kind.native && !canWrite)
   }
+  package var networkRule: MountNetwork?
   package var wifi: String?
   package var wifiRequired: Bool { auto && !(wifi ?? "").isEmpty }
   package func matchesWiFi(_ current: String?) -> Bool {
@@ -93,6 +94,9 @@ package struct Profile: Identifiable, Codable, Sendable, Equatable {
     guard validComponent(name), !name.hasPrefix("."), !name.contains(":"),
       name == name.trimmingCharacters(in: .whitespacesAndNewlines), name.utf8.count <= 100
     else { throw Failure(L("Informe um nome de volume válido.")) }
+    if networkRule == .ethernet && !(wifi ?? "").isEmpty {
+      throw Failure(L("Remova o nome da rede Wi-Fi antes de selecionar Ethernet."))
+    }
     if let wifi, wifi.utf8.count > 32 || wifi.rangeOfCharacter(from: .controlCharacters) != nil {
       throw Failure(L("Revise o nome da rede Wi-Fi."))
     }

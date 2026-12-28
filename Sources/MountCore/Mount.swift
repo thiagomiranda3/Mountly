@@ -48,6 +48,13 @@ package enum Mount {
         var args = [
           "image", "attach", "--mountOptions", "noexec,nodev,nosuid", "--mountPoint", point.path,
         ]
+        #if MOUNTLY_BENCH
+          if CommandLine.arguments.contains("--smoke-test"),
+            ProcessInfo.processInfo.environment["MOUNTLY_BENCH_HIDDEN"] == "1"
+          {
+            args[3] += ",nobrowse"
+          }
+        #endif
         if bridge.edits == nil { args.append("--readOnly") }
         args.append(url.appendingPathComponent("Mountly.dmg").absoluteString)
         if let session = bridge.edits { args += ["--shadow", session.shadow.path] }

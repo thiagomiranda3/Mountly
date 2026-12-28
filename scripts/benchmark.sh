@@ -5,12 +5,12 @@ tag="${MOUNTLY_BENCH_TAG:-}"
 [[ "$tag" =~ ^[a-zA-Z0-9_-]*$ ]] || exit 2
 app=".build/Bench$tag.app"
 log=".build/bench$tag.log"
-swift build -c release -Xswiftc -DMOUNTLY_BENCH --product Mountly
+swift build --scratch-path .build/idle-benchmark -c release -Xswiftc -DMOUNTLY_BENCH --product Mountly
 mkdir -p "$app"/Contents/MacOS
 cp dist/.build.noindex/Mountly.app/Contents/Info.plist "$app"/Contents/
 mkdir -p "$app/Contents/Resources"
 cp -R Resources/*.lproj "$app/Contents/Resources/"
-cp .build/release/Mountly "$app"/Contents/MacOS/
+cp .build/idle-benchmark/release/Mountly "$app"/Contents/MacOS/
 codesign --force --sign - "$app"
 export MOUNTLY_BENCH_SECONDS="${1:-1800}"
 "$app"/Contents/MacOS/Mountly --smoke-test >"$log" &

@@ -9,10 +9,12 @@ import UserNotifications
 struct Summary: Identifiable, Codable, Equatable {
   let id: UUID, name: String, kind: Provider, auto: Bool, readOnly: Bool
   let conditional: Bool?
+  let namedWiFi: Bool?
   let localDisk: Bool?
   let editingDisk: Bool?
   init(_ p: Profile) {
-    conditional = p.wifiRequired
+    conditional = p.conditionalMount
+    namedWiFi = p.wifiRequired
     localDisk = p.usesLocalDisk
     editingDisk = p.writableDisk
     id = p.id
@@ -53,6 +55,11 @@ struct Summary: Identifiable, Codable, Equatable {
   private(set) var uploads: [UUID: [UUID: UploadProgress]] = [:]
   private(set) var bridges: [UUID: Bridge] = [:]
   var wifi: WiFiMonitor?
+  #if DEBUG
+    var simulatedNetwork: NetworkConditions?
+  #endif
+  var ruleEvaluation: Task<Void, Never>?
+  var matchingNetworks = Set<UUID>()
   var sessionEvents: SessionEvents?
   private var observer: AnyCancellable?
   private(set) var settings: NSWindow?
@@ -186,6 +193,7 @@ struct Summary: Identifiable, Codable, Equatable {
       }
       do {
         var account = try account(for: summary)
+        guard interactive || permitsAutomaticMount(account.profile) else { return }
         favoriteKeys[id] = account.profile.favoritesKey
         let defaults = Self.defaults
         if summary.kind.native {
@@ -244,6 +252,8 @@ struct Summary: Identifiable, Codable, Equatable {
             Task { @MainActor in self?.changed(id, event) }
           }
         }
+        try Task.checkCancellation()
+        guard interactive || permitsAutomaticMount(account.profile) else { return }
         let url = try await Mount.attach(bridge)
         bridges[id] = bridge
         observeSessions()

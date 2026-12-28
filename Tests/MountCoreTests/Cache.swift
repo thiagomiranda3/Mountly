@@ -203,3 +203,30 @@ import Testing
   }
   #expect(memory.snapshot.bytes == 0 && memory.snapshot.peak <= 512 << 10)
 }
+
+@Test func automaticNetworkRules() throws {
+  var p = Profile()
+  let wifi = NetworkConditions(wireless: true, ethernet: false, standard: true, ssid: "Café")
+  let hidden = NetworkConditions(wireless: true, ethernet: false, standard: true, ssid: nil)
+  let metered = NetworkConditions(wireless: true, ethernet: false, standard: false, ssid: "Café")
+  let cable = NetworkConditions(wireless: false, ethernet: true, standard: true, ssid: nil)
+  let ambiguous = NetworkConditions(wireless: true, ethernet: true, standard: true, ssid: "Café")
+  #expect(!p.allowsAutomaticMount(wifi))
+  p.auto = true
+  #expect(p.allowsAutomaticMount(nil))
+  p.networkRule = .wireless
+  #expect(p.allowsAutomaticMount(hidden) && !p.allowsAutomaticMount(cable))
+  #expect(!p.allowsAutomaticMount(ambiguous) && !p.allowsAutomaticMount(nil))
+  p.networkRule = .ethernet
+  #expect(p.allowsAutomaticMount(cable) && !p.allowsAutomaticMount(wifi))
+  p.networkRule = .standard
+  #expect(!p.allowsAutomaticMount(metered))
+  #expect(p.allowsAutomaticMount(wifi) && p.allowsAutomaticMount(cable))
+  p.wifi = "Café"
+  #expect(!p.allowsAutomaticMount(cable) && !p.allowsAutomaticMount(hidden))
+  #expect(p.allowsAutomaticMount(wifi) && !p.allowsAutomaticMount(metered))
+  p.wifi = "Cafe\u{301}"
+  #expect(!p.allowsAutomaticMount(wifi))
+  let restored = try JSONDecoder().decode(Profile.self, from: JSONEncoder().encode(p))
+  #expect(restored.networkRule == .standard && restored.conditionalMount)
+}

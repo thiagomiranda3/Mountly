@@ -9,7 +9,18 @@ import Network
   private var observers = Set<AnyCancellable>()
   private let monitor = NWPathMonitor()
   private var lastPath: NWPath?
-  init(reset: @escaping @MainActor @Sendable () -> Void) {
+  func conditions(ssid: String?) -> NetworkConditions? {
+    let path = monitor.currentPath
+    guard let lastPath, path == lastPath, path.status == .satisfied else { return nil }
+    return NetworkConditions(
+      wireless: path.usesInterfaceType(.wifi),
+      ethernet: path.usesInterfaceType(.wiredEthernet),
+      standard: !path.isExpensive && !path.isConstrained, ssid: ssid)
+  }
+  init(
+    reset: @escaping @MainActor @Sendable () -> Void,
+    changed: @escaping @MainActor @Sendable () -> Void
+  ) {
     for event in [NSWorkspace.willSleepNotification, NSWorkspace.didWakeNotification] {
       NSWorkspace.shared.notificationCenter.publisher(for: event)
         .sink { _ in Task { @MainActor in reset() } }.store(in: &observers)
@@ -17,7 +28,11 @@ import Network
     monitor.pathUpdateHandler = { [weak self] path in
       Task { @MainActor in
         guard let self else { return }
-        defer { self.lastPath = path }
+        guard self.lastPath != path else { return }
+        defer {
+          self.lastPath = path
+          changed()
+        }
         if let previous = self.lastPath, previous != path { reset() }
       }
     }
@@ -28,9 +43,13 @@ import Network
 
 extension Manager {
   func observeSessions() {
-    let enabled = bridges.values.contains { $0.storage.profile.kind != .demo }
+    let enabled =
+      bridges.values.contains { $0.storage.profile.kind != .demo }
+      || profiles.contains { $0.auto && $0.conditional == true }
     if enabled && sessionEvents == nil {
-      sessionEvents = SessionEvents { [weak self] in self?.invalidateSessions() }
+      sessionEvents = SessionEvents(
+        reset: { [weak self] in self?.invalidateSessions() },
+        changed: { [weak self] in self?.scheduleNetworkRules() })
     } else if !enabled {
       sessionEvents = nil
     }

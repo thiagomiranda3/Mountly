@@ -2,6 +2,10 @@
 
 ## Após a RC3 · 28 de dezembro de 2026
 
+**M53 e M28.** 97 testes padrão. A interface em português alternou 40 rotas simuladas, respeitou a ejeção manual, voltou a montar ao restabelecer a condição e manteve o disco em uso na troca de rede. A regra Ethernet não iniciou o monitor de SSID. O backup preservou a condição com montagem automática desativada. As medições de duração das operações mantiveram os argumentos de comandos fora do diagnóstico.
+
+**Validação isolada.** A nona execução integral de `scripts/verify-release.sh` passou na revisão `172c8dd`. Inclui 66 interrupções, catálogo de um milhão, metadados, camada de edição e painel de progresso. As alterações posteriores de FTP e do laboratório de dois processos foram verificadas separadamente.
+
 **M10.** Um cliente de teste independente gravou depois da última consulta durante a criação e a substituição. Antes da correção, FTP e FTPS com pyftpdlib sobrescreveram a versão externa nos quatro casos. Com a nova conferência antes de renomear, todos os dez casos passaram. Também testamos trocar um backup por bytes diferentes de mesmo tamanho em quatro protocolos. A recuperação não restaurou a versão trocada. O ensaio com Thread Sanitizer e discos de edição passou nos 95 testes. Ainda existe uma janela entre a consulta FTP e a renomeação.
 
 **M17.** No MinIO, a semente 271828 gerou 2.000 ações em dois processos. Após a saída dos clientes, o Python conferiu as 187 edições perdedoras, as 842 versões, os 300 marcadores de exclusão e os 11 objetos atuais. Não houve multipart abandonado.

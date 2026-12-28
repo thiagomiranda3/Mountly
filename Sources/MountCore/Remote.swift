@@ -97,18 +97,21 @@ final class Remote {
       channel_reader(h, nil, nil, fullSize)
     }
     defer { withExtendedLifetime(pipe) {} }
+    let started = ContinuousClock.now
     let rc = channel_run(
       h, method, upload?.path ?? "", start, Int64(count), partOffset, partSize,
       count > 0 ? max(count, 16384) : 32 * 1024 * 1024, &status, &ptr, &size)
+    let duration = started.duration(to: .now)
     let metrics = channel_last_metrics(h)
     let operation = TransportHealth.Operation(
       method: method, upload: upload != nil, listing: listing,
-      copy: p.kind == .s3 && headers.contains { $0.hasPrefix("x-amz-copy-source:") })
+      copy: p.kind == .s3 && headers.contains { $0.hasPrefix("x-amz-copy-source:") },
+      command: quote.first)
     var outcome = pipe?.active == false ? TransportHealth.Outcome.cancelled : .failure
     defer {
       health.record(
         operation, outcome, firstByte: metrics.first_byte_us, received: metrics.downloaded,
-        sent: metrics.uploaded)
+        sent: metrics.uploaded, duration: duration)
     }
     channel_progress(h, nil, nil)
     let response = ptr.map { Data(bytesNoCopy: $0, count: size, deallocator: .free) } ?? Data()
@@ -171,12 +174,13 @@ final class Remote {
     switch p.kind {
     case .drive, .dropbox, .onedrive:
       requests += 1
+      let started = ContinuousClock.now
       do {
         let items = try cloud().list(path)
-        health.record(.list, .success)
+        health.record(.list, .success, duration: started.duration(to: .now))
         return items
       } catch {
-        health.record(.list, .failure)
+        health.record(.list, .failure, duration: started.duration(to: .now))
         throw error
       }
     case .demo: return try Demo.list(path)
@@ -217,13 +221,15 @@ final class Remote {
   func read(_ path: String, entry: Entry, at: Int64, count: Int) throws -> Data {
     if p.kind.cloud {
       requests += 1
+      let started = ContinuousClock.now
       do {
         let data = try cloud().read(path, at: at, count: count)
         readBytes += Int64(data.count)
-        health.record(.get, .success, received: Int64(data.count))
+        health.record(
+          .get, .success, received: Int64(data.count), duration: started.duration(to: .now))
         return data
       } catch {
-        health.record(.get, .failure)
+        health.record(.get, .failure, duration: started.duration(to: .now))
         throw error
       }
     }

@@ -95,3 +95,25 @@ import Testing
   profile.bucket = "different"
   #expect(key != profile.priceKey)
 }
+
+@Test func boundedOperationTiming() {
+  let monitor = TransportHealth()
+  for (command, name) in [
+    ("RNFR /private-name", "MOVE"), ("rename private-name", "MOVE"),
+    ("MKD /private-name", "MKCOL"), ("rm private-name", "DELETE"),
+    ("private-name", "OTHER"),
+  ] {
+    let operation = TransportHealth.Operation(
+      method: "HEAD", upload: false, listing: false, copy: false, command: command)
+    #expect(operation.rawValue == name)
+    monitor.record(operation, .success, duration: .microseconds(500))
+    monitor.record(operation, .failure, duration: .milliseconds(2))
+    #expect(monitor.snapshot.latency[name]?.meanUS == 1250)
+    #expect(monitor.snapshot.latency[name]?.slowestUS == 2000)
+  }
+  let report = monitor.snapshot.report(.ftp, reservations: 0, pending: 0, freeBytes: nil)
+  #expect(!report.contains("private-name"))
+  #expect(report.contains("MOVE_mean_us=1250"))
+  #expect(report.contains("MOVE_max_us=2000"))
+  #expect(monitor.snapshot.latency.count == 4)
+}

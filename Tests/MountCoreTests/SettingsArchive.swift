@@ -17,6 +17,7 @@ import Testing
     p.allowPlain = true
     p.auto = true
     p.wifi = "private-network"
+    p.networkRule = .standard
     p.localEdits = true
     p.autoUpload = true
     p.readOnly = false
@@ -26,6 +27,7 @@ import Testing
     let network = SettingsArchive.Connection(p, favorites: [], includeNetworks: true)
     let draft = try network.draft()
     #expect(draft.profile.wifi == p.wifi)
+    #expect(draft.profile.networkRule == .standard && !draft.profile.auto)
     #expect(!draft.profile.auto && draft.profile.id != p.id && draft.profile.readOnly)
     #expect(draft.profile.user.isEmpty && draft.secret.isEmpty && draft.token.isEmpty)
     #expect(draft.profile.key.isEmpty && draft.profile.known.isEmpty)

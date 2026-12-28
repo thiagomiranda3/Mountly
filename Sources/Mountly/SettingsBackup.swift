@@ -114,8 +114,13 @@ struct BackupReview: View {
               if item.automatic {
                 Text(
                   L("Regra anterior") + " · "
-                    + (item.wifi
-                      ?? (item.restricted ? L("Rede Wi-Fi omitida") : L("Montar automaticamente")))
+                    + [
+                      item.networkRule?.title,
+                      item.wifi ?? (item.restricted ? L("Rede Wi-Fi omitida") : nil),
+                      item.networkRule == nil && !item.restricted
+                        ? L("Montar automaticamente") : nil,
+                    ]
+                    .compactMap { $0 }.joined(separator: " · ")
                 ).font(
                   .caption
                 ).lineLimit(1)

@@ -9,7 +9,13 @@ import MountCore
   private let client = CWWiFiClient.shared()
   private var listening = false
   private var last: String?
-  var connected: ((String) -> Void)?
+  var changed: (() -> Void)?
+  var current: String? {
+    guard listening,
+      location.authorizationStatus == .authorizedAlways
+    else { return nil }
+    return client.interface()?.ssid()
+  }
   override init() {
     super.init()
     location.delegate = self
@@ -39,10 +45,10 @@ import MountCore
   }
   private func change() {
     guard listening else { return }
-    let name = client.interface()?.ssid()
-    guard name != last else { return }
+    let name = current
+    guard name?.data(using: .utf8) != last?.data(using: .utf8) else { return }
     last = name
-    if let name, !name.isEmpty { connected?(name) }
+    changed?()
   }
   nonisolated func ssidDidChangeForWiFiInterface(withName name: String) {
     Task { @MainActor in self.change() }
@@ -54,28 +60,73 @@ import MountCore
 
 extension Manager {
   func configureWiFi() {
-    let enabled = profiles.contains { $0.auto && $0.conditional == true }
+    observeSessions()
+    scheduleNetworkRules()
+    let enabled = profiles.contains { $0.auto && ($0.namedWiFi ?? $0.conditional) == true }
     if !enabled && wifi == nil { return }
     if wifi == nil {
       wifi = WiFiMonitor()
-      wifi?.connected = { [weak self] name in self?.join(name) }
+      wifi?.changed = { [weak self] in self?.scheduleNetworkRules() }
     }
     do { try wifi?.monitor(enabled) } catch { alert = error.localizedDescription }
   }
-  func join(_ name: String) {
-    for summary in profiles
-    where summary.auto && summary.conditional == true && mounts[summary.id] == nil {
-      do {
-        let account = try account(for: summary)
-        if account.profile.matchesWiFi(name) { mount(summary, interactive: false) }
-      } catch { alert = error.localizedDescription }
+  func permitsAutomaticMount(_ profile: Profile) -> Bool {
+    if !profile.conditionalMount { return profile.auto }
+    #if DEBUG
+      if profile.kind == .demo, let simulatedNetwork {
+        return profile.allowsAutomaticMount(simulatedNetwork)
+      }
+    #endif
+    let ssid = profile.wifiRequired ? wifi?.current : nil
+    return profile.allowsAutomaticMount(sessionEvents?.conditions(ssid: ssid))
+  }
+
+  func scheduleNetworkRules() {
+    ruleEvaluation?.cancel()
+    let candidates = profiles.filter { $0.auto && $0.conditional == true }
+    matchingNetworks.formIntersection(candidates.map(\.id))
+    guard !candidates.isEmpty else {
+      ruleEvaluation = nil
+      return
+    }
+    // Suppress intermediate path and SSID notifications during handover.
+    ruleEvaluation = Task { [weak self] in
+      do { try await Task.sleep(for: .seconds(1)) } catch { return }
+      guard let self, !Task.isCancelled else { return }
+      for summary in candidates {
+        do {
+          let profile = try self.account(for: summary).profile
+          guard self.permitsAutomaticMount(profile) else {
+            self.matchingNetworks.remove(summary.id)
+            continue
+          }
+          // Manual eject stays effective until the rule stops matching.
+          guard self.matchingNetworks.insert(summary.id).inserted,
+            self.mounts[summary.id] == nil, self.working[summary.id] == nil
+          else { continue }
+          self.remember(
+            L("Regra de montagem") + " · " + summary.name + " · "
+              + (profile.networkRule?.title ?? L("Rede Wi-Fi configurada")))
+          self.mount(summary, interactive: false)
+        } catch { self.alert = error.localizedDescription }
+      }
     }
   }
   func authorizeWiFi() throws {
     if wifi == nil {
       wifi = WiFiMonitor()
-      wifi?.connected = { [weak self] name in self?.join(name) }
+      wifi?.changed = { [weak self] in self?.scheduleNetworkRules() }
     }
     try wifi?.authorize()
+  }
+}
+
+extension MountNetwork {
+  var title: String {
+    switch self {
+    case .wireless: L("Somente Wi-Fi")
+    case .ethernet: L("Somente Ethernet")
+    case .standard: L("Sem restrição de dados")
+    }
   }
 }

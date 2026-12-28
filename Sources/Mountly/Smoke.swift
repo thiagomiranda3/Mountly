@@ -161,6 +161,60 @@
       guard NSApp.activationPolicy() == .accessory else { throw Failure("Dock icon enabled") }
       #if DEBUG
         let env = ProcessInfo.processInfo.environment
+        if env["MOUNTLY_RULES_TEST"] == "1" {
+          let wireless = NetworkConditions(
+            wireless: true, ethernet: false, standard: true, ssid: nil)
+          let wired = NetworkConditions(wireless: false, ethernet: true, standard: true, ssid: nil)
+          var p = Profile()
+          p.kind = .demo
+          p.localDisk = true
+          p.name = "Rule-" + String(p.id.uuidString.prefix(6))
+          p.auto = true
+          p.networkRule = .ethernet
+          ids.append(p.id)
+          model.simulatedNetwork = wireless
+          try model.save(Account(p))
+          try capture(
+            Editor(model: model, account: Account(p), close: {}).frame(width: 368), "network-rule")
+          func connect(_ state: NetworkConditions) {
+            model.simulatedNetwork = state
+            model.scheduleNetworkRules()
+          }
+          func settle() async throws {
+            try await Task.sleep(for: .milliseconds(1400))
+            for _ in 0..<200 where model.busy { try await Task.sleep(for: .milliseconds(100)) }
+          }
+          for _ in 0..<20 {
+            connect(wired)
+            connect(wireless)
+          }
+          try await settle()
+          guard model.mounts.isEmpty, model.wifi == nil else {
+            throw Failure("Transient route mounted")
+          }
+          connect(wired)
+          try await settle()
+          guard model.mounts[p.id] != nil else { throw Failure("Wired mount missing") }
+          await model.eject(p.id)
+          connect(wired)
+          try await settle()
+          guard model.mounts.isEmpty else { throw Failure("Eject was ignored") }
+          connect(wireless)
+          try await settle()
+          connect(wired)
+          try await settle()
+          guard let live = model.mounts[p.id] else { throw Failure("Rule did not rearm") }
+          connect(wireless)
+          try await settle()
+          guard model.mounts[p.id] == live else {
+            throw Failure("Network change ejected an open disk")
+          }
+          await model.eject(p.id)
+          try model.remove(p.id)
+          print(
+            "PASS network rule flapping, no SSID request, manual eject, rearm and no forced eject")
+          exit(0)
+        }
         if env["MOUNTLY_BACKUP_TEST"] == "1" {
           var profile = Profile()
           profile.kind = .demo
@@ -443,7 +497,7 @@
         let env = ProcessInfo.processInfo.environment
         let counts =
           env["MOUNTLY_BENCH_COUNTS"]?.split(separator: ",").compactMap { Int($0) } ?? [1, 5, 10]
-        guard !counts.isEmpty, counts.allSatisfy({ (1...10).contains($0) }) else {
+        guard !counts.isEmpty, counts.allSatisfy({ (1...32).contains($0) }) else {
           throw Failure("Invalid benchmark size")
         }
         for count in counts {
@@ -462,13 +516,19 @@
               p.user = "fixture"
               if env["MOUNTLY_BENCH_EDIT"] == "1" {
                 p.localEdits = true
-                p.autoUpload = env["MOUNTLY_BENCH_AUTO"] == "1"
+                p.autoUpload =
+                  env["MOUNTLY_BENCH_AUTO"] == "1"
+                  || (env["MOUNTLY_BENCH_AUTO"] == "mixed" && ids.count % 2 == 0)
                 p.readOnly = false
               }
             }
             ids.append(p.id)
             try model.save(Account(p, secret: "fixture-only"))
             model.mount(Summary(p))
+            if ids.count % 4 == 0 {
+              for _ in 0..<300 where model.busy { try await Task.sleep(for: .milliseconds(100)) }
+              guard model.mounts.count == ids.count else { throw Failure("Mount batch failed") }
+            }
           }
           for _ in 0..<150 where model.busy { try await Task.sleep(for: .milliseconds(100)) }
           guard model.mounts.count == count else { throw Failure("Mount failed") }
@@ -491,7 +551,7 @@
                 }
               }
               let draft = point.appendingPathComponent("Draft.txt")
-              if env["MOUNTLY_BENCH_AUTO"] == "1" {
+              if model.bridges[id]?.storage.profile.autoUpload == true {
                 guard model.automaticStatus[id] == .watching(0) else {
                   throw Failure("Observer unavailable")
                 }
@@ -503,10 +563,18 @@
             }
             try await Task.sleep(for: .seconds(2))
           }
-          print("START", count)
+          let warmup = env["MOUNTLY_BENCH_WARMUP"].flatMap(Int.init) ?? 0
+          if warmup > 0 { try await Task.sleep(for: .seconds(warmup)) }
+          print("START", count, "automatic", model.automatic.count)
+          let before = try await IdleSample(model)
           fflush(nil)
           let lastDelay = env["MOUNTLY_BENCH_LAST_SECONDS"].flatMap(Int.init) ?? delay
           try await Task.sleep(for: .seconds(count == counts.last ? max(delay, lastDelay) : delay))
+          let after = try await IdleSample(model)
+          guard model.mounts.count == count, !model.busy else {
+            throw Failure("Lost volume or unexpected activity")
+          }
+          after.report(since: before)
           print("END", count)
           fflush(nil)
           // Keep the state stable until the sampler has read the final RSS/CPU values.
