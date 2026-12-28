@@ -157,3 +157,18 @@ São propostas de priorização. Os critérios de lançamento de M10 e M11 perma
 ### Acompanhamento do consumo de memória
 
 - [ ] **M65 · Explicar a variação de memória em repouso.** Três ciclos de 24 discos sem tráfego em repouso mostraram queda da memória física após ejeção e pequena alta de RSS. Repetir M31 sem outras compilações no Mac e com pressão de memória controlada. Comparar as categorias agregadas do `vmmap`, RSS e memória física antes e depois, inclusive após a ejeção. Verificar se a memória continua crescendo em ciclos de montagem ou estabiliza. Manter o teste de zero tráfego por 30 minutos.
+
+## Recomendações adicionais · 28 de dezembro de 2026
+
+As oito propostas abaixo ampliam recursos que já existem em parte. Uma função que depende de um servidor ou de software externo deve informar os limites antes de alterar dados.
+
+- [ ] **M66 · Reter blocos acessados com frequência.** Dar preferência a leituras repetidas em vez de expulsar uma pasta de trabalho inteira durante uma cópia sequencial. Respeitar validade, orçamento, reserva local e pressão de memória. Testar arquivo quente, varredura, versão trocada, cache danificado e reinício. A política de cache não deve iniciar downloads em repouso.
+- [ ] **M67 · Transferir pelo servidor entre conexões.** M44 cobre a mesma conexão S3 e M56 já faz entrega ao S3 usando o Mac. Permitir copiar entre buckets compatíveis no mesmo serviço quando a identidade, as permissões e as condições de publicação forem verificáveis. Distinguir o tráfego de conferência. Bloquear conflito de destino, preservar a origem e recusar operações ambíguas.
+- [ ] **M68 · Compartilhar transferências idênticas.** M45 já compartilha leituras no mesmo volume e na mesma versão forte. Ampliar o reaproveitamento para cópias explícitas concorrentes com destinos distintos. Isolar contas, cancelamento, validação e publicação de cada destino. Testar troca de versão, leitor lento e pressão de memória.
+- [ ] **M69 · Economizar bateria.** Oferecer ajuste por eventos de energia do macOS para reduzir a antecipação de leitura e o paralelismo. Preservar tarefas em curso, retomada e escolhas manuais. Evitar sondagem periódica.
+- [ ] **M70 · Consultar o histórico por arquivo.** Complementar a central de recuperação M33 com busca por caminho, data, operação, resultado e versão quando confirmada. Separar eventos locais e confirmação remota. Limitar retenção, oferecer limpeza explícita, evitar credenciais e excluir os caminhos do relatório compartilhável.
+- [ ] **M71 · Identificar gargalos.** Usar a saúde do volume M36 e as etapas de M28 para apontar com evidências problemas de rede, servidor, cache ou disco. Informar quando a amostra for insuficiente. Não disparar tráfego para atualizar o painel.
+- [ ] **M72 · Limitar memória por volume.** Complementar o teto global de M26 com orçamentos individuais para blocos, leitura antecipada e paralelismo, inclusive sob pressão. Medir isolamento e liberar o orçamento ao ejetar. Distinguir memória administrada de RSS do processo.
+- [ ] **M73 · Criptografia transparente opcional.** Usar formato interoperável de uma ferramenta estabelecida, sem criptografia própria. Isolar chaves e conteúdo legível. Especificar o que acontece com cache, originais, temporários, prévias e recuperação. Medir leitura por intervalo e comprovar recuperação em cliente independente antes de habilitar o modo.
+
+Os testes físicos pendentes de M10 e M11 continuam como critérios para a versão estável. Não usar dados pessoais para simular falhas destrutivas.
