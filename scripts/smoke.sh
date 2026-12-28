@@ -10,4 +10,6 @@ cp -R Resources/*.lproj .build/Preview.app/Contents/Resources/
 codesign --force --sign - .build/Preview.app
 lang="${1:-pt-BR}"
 mkdir -p ".build/views/$lang"
-MOUNTLY_RENDER="$PWD/.build/views/$lang" .build/Preview.app/Contents/MacOS/Mountly --smoke-test -AppleLanguages "($lang)"
+set -- -AppleLanguages "($lang)"
+if [[ "${MOUNTLY_LIMIT_TEST:-0}" == "1" ]]; then set -- "$@" -AppleShowScrollBars Always; fi
+MOUNTLY_RENDER="$PWD/.build/views/$lang" .build/Preview.app/Contents/MacOS/Mountly --smoke-test "$@"

@@ -96,8 +96,8 @@ Na RC3, o Finder controla a gravação no destino de **⌘C → ⌘V**. O comand
 - [ ] **M35 · Reconectar após suspensão ou mudança de rede.** Interrupção por troca de sessão e retomada após indisponibilidade e HTTP 403 testadas em WebDAV local. Faltam suspensão física e expiração de uma credencial real. Reabrir a sessão sob demanda, validar a identidade do destino e a versão dos arquivos antes de continuar leituras. Manter gravações sem confirmação em revisão. Testar o retorno offline e com credenciais expiradas.
 - [x] **M36 · Diagnosticar a saúde de cada volume.** [Saúde do volume](../README.md#saúde-do-volume) mostra comunicação, falhas, primeiro byte, pendências, reservas locais e espaço no Mac nas conexões com transporte do Mountly. Inclui relatório sem identificação. SMB e NFS são gerenciados pelo macOS.
 
-- [ ] **M37 · Corrigir a oscilação da barra de rolagem ao expandir “Connection limits”.**
-  - **Implementação após a RC3** — Altura estável e transição sem animação. Conferidos os estados fechado e aberto em duas larguras e dois idiomas. Falta observar a transição no menu real com barras de rolagem sempre visíveis.
+- [x] **M37 · Corrigir a oscilação da barra de rolagem ao expandir “Connection limits”.**
+  - **Implementação após a RC3** — Altura estável e transição sem animação. A transição do formulário foi medida em um painel de teste com barras permanentes, três dimensões, cinco protocolos e dois idiomas. [Resultados e limites](STATUS.md).
   - **Como reproduzir** — No menu do Mountly, clique em **Adicionar conexão**. Na janela **Nova conexão**, clique em **Limites desta conexão** (*Connection limits*) e observe a barra de rolagem durante a animação de abertura.
   - **Comportamento relatado** — A barra de rolagem aparece e desaparece repetidamente enquanto as opções se expandem, fazendo o formulário piscar.
   - **Critério de aceite** — A seção deve expandir e recolher sem oscilações ou saltos no formulário. Quando o conteúdo ultrapassar a altura disponível, todas as opções devem ficar acessíveis por rolagem. Validar também com a janela perto do limite em que a rolagem passa a ser necessária.

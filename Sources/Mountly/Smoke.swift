@@ -105,6 +105,10 @@
       guard NSApp.activationPolicy() == .accessory else { throw Failure("Dock icon enabled") }
       #if DEBUG
         let env = ProcessInfo.processInfo.environment
+        if env["MOUNTLY_LIMIT_TEST"] == "1" {
+          try await ExpansionProbe.exercise(model)
+          exit(0)
+        }
         if env["MOUNTLY_MANAGER_TEST"] == "1", let values = env["MOUNTLY_TEST_PORTS"],
           let hosts = env["MOUNTLY_TEST_HOSTS"]
         {

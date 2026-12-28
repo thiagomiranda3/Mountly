@@ -2,6 +2,8 @@
 
 ## Após a RC3 · 28 de dezembro de 2026
 
+**M37.** O painel AppKit de teste usou o formulário SwiftUI do app e o estilo de rolagem permanente. Foram duas aberturas e dois fechamentos por combinação, em cinco protocolos, português e inglês e dimensões de 335 × 320, 335 × 460 e 368 × 460 pontos. Nas 120 transições, a altura se manteve e a barra mudou de visibilidade no máximo uma vez por transição. O teste rolou até o fim quando havia conteúdo excedente. No S3 com 460 pontos, a altura do conteúdo alternou entre 409,5 e 482. O teste aciona o estado da seção em um painel sem foco, sem simular cliques no menu instalado. Execute `MOUNTLY_LIMIT_TEST=1 scripts/smoke.sh pt-BR` ou troque para `en` após o build do app.
+
 **M41.** O laboratório WebDAV encerrou o processo Swift no item 8.000. Em execuções separadas, uma alteração remota e uma alteração local de mesmo tamanho impediram a retomada. Após repor os bytes de teste, truncamos a confirmação do último item. A retomada releu o item incerto e os 2.000 pendentes. O verificador Python conferiu os 10.000 arquivos e exatamente 10.001 GETs. Não reiniciamos o Mac. No SFTP, FTP, FTPS, WebDAV e MinIO, testamos cancelamento, troca de perfil, arquivo vazio, nome acentuado, subpasta e aparecimento de outro arquivo no destino. Os 75 testes passaram com Thread Sanitizer. Ampliamos a fila de conexão do servidor de teste de cinco para 64 após falhas esporádicas com seis clientes simultâneos. Dez repetições da bateria de seis leituras passaram.
 
 **Validação isolada.** A quarta execução completa de `scripts/verify-release.sh` passou na revisão `b48198b`, incluindo M26, M27, M35, M45, M46 e M59. M41 foi testado depois, em separado.

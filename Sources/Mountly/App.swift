@@ -426,6 +426,9 @@ struct Editor: View {
   @State private var testing = false
   @State private var confirm = false
   @State var advanced = false
+  #if DEBUG
+    var probe: ExpansionProbe?
+  #endif
   @State private var status: String?
   @State private var success = false
   @State private var browser: Storage?
@@ -446,7 +449,12 @@ struct Editor: View {
     let kind = account.profile.kind
     // Keep the scroll viewport independent of the disclosure's content height.
     // Otherwise the menu and scroller resize each other at the overflow boundary.
-    let viewport = min(460, max(180, (NSScreen.main?.visibleFrame.height ?? 680) - 220))
+    let available = min(460, max(180, (NSScreen.main?.visibleFrame.height ?? 680) - 220))
+    #if DEBUG
+      let viewport = probe?.viewport ?? available
+    #else
+      let viewport = available
+    #endif
     let hasLimits = kind.web || kind.usesRename
     VStack(spacing: 12) {
       HStack {
@@ -612,6 +620,9 @@ struct Editor: View {
       .frame(maxHeight: viewport)
       .scrollBounceBehavior(.basedOnSize)
       .fixedSize(horizontal: false, vertical: true)
+      #if DEBUG
+      .onAppear { probe?.expanded = $advanced }
+      #endif
       .transaction(value: advanced) {
         $0.animation = nil
         $0.disablesAnimations = true
