@@ -75,6 +75,18 @@ func incompleteComparison() async throws {
     try await FolderComparison.load(.remote(complete, ""), .remote(incomplete, ""))
   }
   #expect(await incomplete.statistics().entries == 0)
+  // A transient failure during a concurrent directory rename must never
+  // turn into an empty directory or a list of implied deletions.
+  p.root = "listing-error"
+  let failed = try Storage(Account(p))
+  do {
+    _ = try await FolderComparison.load(.remote(complete, ""), .remote(failed, ""))
+    Issue.record("A failing PROPFIND produced a comparison")
+  } catch let failure as Failure {
+    #expect(failure.status == 500)
+  }
+  #expect(await failed.statistics().entries == 0)
+  #expect(await failed.statistics().requests > 0)
   #expect(await complete.statistics().bytes == 0)
 }
 

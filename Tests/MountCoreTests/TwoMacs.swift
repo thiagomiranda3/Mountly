@@ -12,6 +12,9 @@
     func wait(_ name: String) async throws -> String {
       let deadline = ContinuousClock.now + .seconds(45)
       while ContinuousClock.now < deadline {
+        if FileManager.default.fileExists(atPath: signal(other + "-failed").path) {
+          throw Failure("Peer failed in " + kind.rawValue)
+        }
         if let result = try? String(contentsOf: signal(name), encoding: .utf8) { return result }
         try await Task.sleep(for: .milliseconds(30))
       }
@@ -185,6 +188,11 @@
           let won = try await wait(name + "-" + other) == "ok"
           #expect(ok != won, "\(kind) \(name) requires one winner")
           try await verify(name, version(name, ok ? role : other))
+          // Both readers must see the winner before the next independent
+          // race starts renaming entries in the directory being verified.
+          try "verified".write(
+            to: signal(name + "-verified-" + role), atomically: true, encoding: .utf8)
+          _ = try await wait(name + "-verified-" + other)
           print("Peer", kind, role, name, ok)
         }
         if role == "A" {
@@ -204,7 +212,10 @@
         } else {
           _ = try await wait("done")
         }
-      } catch { Issue.record(error, "\(role) \(kind)") }
+      } catch {
+        try? "failed".write(to: signal(role + "-failed"), atomically: true, encoding: .utf8)
+        Issue.record(error, "\(role) \(kind)")
+      }
       try await Mount.ejectImage(point)
       bridge.stop()
       rmdir(point.path)

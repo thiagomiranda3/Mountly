@@ -39,6 +39,9 @@ class InterruptedReads(BaseHTTPRequestHandler):
         pass
 
     def do_PROPFIND(self):
+        if self.path == "/listing-error/":
+            self.send_error(500)
+            return
         parts = []
         for name in FILES:
             tag = 'W/"v1"' if name in ("weak", "mutating") else '"v1"'
