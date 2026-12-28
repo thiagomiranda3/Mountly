@@ -1,50 +1,95 @@
 import Foundation
 
-/// DiskImages can request several consecutive sectors concurrently and in
-/// arbitrary order. While one fetch is in flight, combine adjacent queued
-/// reads for the same entry. Never fetch a gap or retain an idle read window.
+/// Coalesce adjacent requests without fetching gaps. While the transport is
+/// suspended, additional readers of a pinned version can join the same range.
 actor DiskReads {
+  typealias Fetch = @Sendable (Storage, String, Entry, Int, Int) async throws -> Data
+  private let fetch: Fetch
+  init(
+    fetch: @escaping Fetch = { storage, path, entry, offset, count in
+      try await storage.read(
+        path, entry: entry, at: Int64(offset), count: count, checkVersion: true)
+    }
+  ) { self.fetch = fetch }
+
   private struct Read {
+    let id: UInt64
+    let storage: Storage
+    let generation: UInt64
     let path: String
     let entry: Entry
     let offset: Int, count: Int
     let continuation: CheckedContinuation<Data, Error>
     var end: Int { offset + count }
+    func matches(_ other: Read) -> Bool {
+      storage === other.storage && generation == other.generation && entry == other.entry
+        && path.utf8.elementsEqual(other.path.utf8)
+        && entry.etag.utf8.elementsEqual(other.entry.etag.utf8)
+    }
   }
+
+  private var nextID: UInt64 = 0
   private var pending = [Read]()
-  private var active = false
+  private var readers = [Read]()
+  private var activeRange: Range<Int>?
+  private var draining = false
   private var originals: URL?
   func useOriginals(in folder: URL) { originals = folder }
+  var waiting: Int { pending.count + readers.count }
+  private func cancel(_ id: UInt64) {
+    if let index = pending.firstIndex(where: { $0.id == id }) {
+      pending.remove(at: index).continuation.resume(throwing: CancellationError())
+    } else if let index = readers.firstIndex(where: { $0.id == id }) {
+      readers.remove(at: index).continuation.resume(throwing: CancellationError())
+    }
+  }
+
   func get(_ storage: Storage, path: String, entry: Entry, offset: Int, count: Int) async throws
     -> Data
   {
     try Task.checkCancellation()
-    guard pending.count < 256 else { throw Failure(L("Leitura incompleta."), 503) }
-    return try await withCheckedThrowingContinuation { continuation in
-      pending.append(
-        Read(path: path, entry: entry, offset: offset, count: count, continuation: continuation))
-      if !active {
-        active = true
-        Task { await drain(storage) }
+    guard waiting < 256 else { throw Failure(L("Leitura incompleta."), 503) }
+    nextID &+= 1
+    let id = nextID
+    return try await withTaskCancellationHandler {
+      try await withCheckedThrowingContinuation { continuation in
+        let request = Read(
+          id: id, storage: storage, generation: storage.sessionGeneration,
+          path: path, entry: entry, offset: offset, count: count, continuation: continuation)
+        if entry.versioned, let activeRange, activeRange.lowerBound <= offset,
+          activeRange.upperBound >= request.end, readers.first?.matches(request) == true
+        {
+          readers.append(request)
+        } else {
+          pending.append(request)
+          if !draining {
+            draining = true
+            Task { await drain() }
+          }
+        }
       }
+    } onCancel: {
+      Task { await self.cancel(id) }
     }
   }
-  private func drain(_ storage: Storage) async {
-    defer { active = false }
-    let limit = storage.profile.bandwidth == 0 ? 8 << 20 : 1 << 20
+
+  private func drain() async {
+    defer { draining = false }
     while !pending.isEmpty {
       let first = pending.removeFirst()
+      let storage = first.storage
+      let limit = storage.profile.bandwidth == 0 ? 8 << 20 : 1 << 20
       var start = first.offset
       var end = first.end
-      var group = [first]
+      readers.append(first)
       while let i = pending.firstIndex(where: { r in
-        r.path == first.path && r.entry == first.entry && r.offset <= end && r.end >= start
+        r.matches(first) && r.offset <= end && r.end >= start
           && max(r.end, end) - min(r.offset, start) <= limit
       }) {
         let next = pending.remove(at: i)
         start = min(start, next.offset)
         end = max(end, next.end)
-        group.append(next)
+        readers.append(next)
       }
       do {
         let data: Data
@@ -57,17 +102,19 @@ actor DiskReads {
           guard originals == nil || first.entry.versioned else {
             throw Failure(L("Cópia local incompleta."))
           }
-          data = try await storage.read(
-            first.path, entry: first.entry, at: Int64(start), count: end - start, checkVersion: true
-          )
+          activeRange = start..<end
+          data = try await fetch(storage, first.path, first.entry, start, end - start)
         }
         guard data.count == end - start else { throw Failure(L("Leitura incompleta."), 502) }
-        for r in group {
+        for r in readers {
+          let base = data.startIndex + (r.offset - start)
           r.continuation.resume(
-            returning: group.count == 1
-              ? data : data.subdata(in: (r.offset - start)..<(r.end - start)))
+            returning: r.offset == start && r.end == end
+              ? data : data.subdata(in: base..<(base + r.count)))
         }
-      } catch { for r in group { r.continuation.resume(throwing: error) } }
+      } catch { for r in readers { r.continuation.resume(throwing: error) } }
+      activeRange = nil
+      readers.removeAll(keepingCapacity: true)
     }
   }
 }

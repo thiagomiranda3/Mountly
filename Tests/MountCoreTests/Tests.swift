@@ -62,6 +62,7 @@ func providers() async throws {
         #expect(await browser.statistics().bytes == 0)
         if kind == .s3 {
           var pick = source
+          try await verifySharedRanges(source)
           pick.profile.root = "conflict"
           let incompatible = try pick.browser()
           do {

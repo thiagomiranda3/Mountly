@@ -2,6 +2,8 @@
 
 ## Após a RC3 · 28 de dezembro de 2026
 
+**M45 no disco local.** `verifySharedRanges` segurou o primeiro pedido até a entrada dos outros três. Cancelar o primeiro liberou esse leitor e manteve dois pedidos de 1 MiB e um de 4 KiB contido no primeiro intervalo. Moto registrou um GET e 1 MiB recebido com cache frio. O teste chama a fila usada pelo disco diretamente. Em unidade, outra montagem, outra versão e uma sessão reiniciada exigiram leituras independentes.
+
 **M43.** O teste com Moto recusou um disco com `/Eventos/Foto` e `/Eventos/FOTO` antes de anexar a imagem. O erro apresentou os dois caminhos, com duas consultas de listagem, nenhum byte de arquivo e os dois objetos preservados. Casos de unidade cobrem nomes canonicamente equivalentes e quebras de linha.
 
 **Validação em cópia isolada.** `scripts/verify-release.sh` passou em `d4c1691`, antes de M14 e M43. Incluiu recuperação e migração, geração de DMG e ZIP, instalação temporária, Finder e Quick Look, dois processos com cinco protocolos, S3 em MinIO, Moto e rclone, e interface em português e inglês. Os processos simulam dois clientes no mesmo Mac. O ensaio de suspensão usa notificações e interrupções controladas.
