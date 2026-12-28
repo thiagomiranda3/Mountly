@@ -1,0 +1,85 @@
+import Foundation
+import Testing
+
+@testable import MountCore
+
+private func reader() throws -> Storage {
+  var p = Profile()
+  p.kind = .dav
+  p.name = "Read tests"
+  p.host = "127.0.0.1"
+  p.port = try #require(
+    ProcessInfo.processInfo.environment["MOUNTLY_INTERRUPTED_PORT"].flatMap(Int.init))
+  p.allowPlain = true
+  return try Storage(Account(p))
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_INTERRUPTED_PORT"] != nil))
+func interactiveWhileStreaming() async throws {
+  let storage = try reader()
+  let large = try await storage.stat("long")
+  try #require(large.size == 100_000_000_000)
+  let job = Task {
+    try await storage.consume(large.name, entry: large, range: 0..<large.size) { part in
+      #expect(!part.isEmpty)
+    }
+  }
+  defer { job.cancel() }
+  for _ in 0..<200 {
+    if await storage.statistics().bytes > 0 { break }
+    try await Task.sleep(for: .milliseconds(5))
+  }
+  let before = await storage.statistics()
+  try #require(before.streaming && before.bytes > 0)
+  var times = [Duration]()
+  for _ in 0..<20 {
+    storage.refresh()
+    let start = ContinuousClock.now
+    let items = try await storage.list("")
+    let small = try #require(items.first { $0.name == "small" })
+    let data = try await storage.networkRead(
+      small.name, entry: small, at: 0, count: Int(small.size))
+    times.append(.now - start)
+    #expect(data.count == 4096 && data.first == 0 && data.last == 255)
+    try await Task.sleep(for: .milliseconds(6))
+  }
+  let after = await storage.statistics()
+  let progress = after.bytes - before.bytes - Int64(times.count * 4096)
+  #expect(after.streaming && progress > 0)
+  #expect(after.requests - before.requests == times.count * 2)
+  print(
+    "PASS 100 GB request, interactive list+read p95", times.sorted()[18], "bulk advanced", progress)
+  job.cancel()
+  await #expect(throws: CancellationError.self) { try await job.value }
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_INTERRUPTED_PORT"] != nil))
+func readAheadPatterns() async throws {
+  let storage = try reader()
+  for mode in ["preview", "sequential", "random"] {
+    storage.refresh()
+    let entry = try await storage.stat("video")
+    let before = await storage.statistics()
+    var offsets = [Int]()
+    switch mode {
+    case "preview":
+      for section in 0..<4 {
+        offsets += [section << 20, (section << 20) + 4096]
+      }
+    case "sequential": offsets = Array(stride(from: 0, to: Int(entry.size), by: 4096))
+    default: offsets = (0..<16).map { (($0 * 137) % 1024) * 4096 }
+    }
+    let start = ContinuousClock.now
+    for pos in offsets {
+      let bytes = try await storage.read("video", entry: entry, at: Int64(pos), count: 4096)
+      #expect(bytes.count == 4096 && bytes.first == 0 && bytes.last == 255)
+    }
+    let elapsed = ContinuousClock.now - start
+    let after = await storage.statistics()
+    let used = Int64(offsets.count * 4096)
+    let over = after.bytes - before.bytes - used
+    let calls = after.requests - before.requests
+    print("MEASURE", mode, "time", elapsed, "requested", used, "extra", over, "calls", calls)
+    #expect(over >= 0)
+  }
+}

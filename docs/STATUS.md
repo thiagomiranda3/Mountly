@@ -2,6 +2,8 @@
 
 ## Após a RC3 · 28 de dezembro de 2026
 
+**M46.** Durante uma requisição de 100 GB ao WebDAV local, 20 pares de listagem sem cache e abertura de um arquivo de 4 KiB levaram 2,81 ms ou menos em 95% dos casos. A transferência longa avançou 4.980.736 bytes no intervalo. O teste interrompe a transferência depois das medições e limita a resposta sintética a 64 MiB. A medição é do núcleo e não inclui a interface do Finder nem o tempo para transferir 100 GB.
+
 **M45 na ponte.** Três consumidores concorrentes no WebDAV local, sem cache aquecido, pediram o mesmo intervalo, primeiro de 256 KiB e depois de 4 MiB. Em cada rodada cancelamos o primeiro e comparamos todos os bytes dos demais. Foram dois GETs no total e 4 MiB mais 256 KiB recebidos. No cenário de atraso de 700 ms, o consumidor lento retomou em intervalos condicionais e o total ficou abaixo de duas cópias completas. A bateria de 70 testes com MinIO e Thread Sanitizer passou. Os consumidores exercitam diretamente o caminho da ponte em Swift, sem abrir apps externos.
 
 **M35.** Uma leitura fracionada de 1 MiB entregou dois blocos e sinalizou sucesso mesmo com invalidação da sessão depois do primeiro. A regressão agora exige que o segundo bloco seja recusado. A troca de sessão também cancela o transporte de leitura contínua. No WebDAV local, interrompemos uma cópia verificada de 4 MiB e simulamos uma desconexão sem resposta e uma recusa HTTP 403 nas duas retomadas seguintes. Os bytes parciais ficaram intactos, sem arquivo final. Uma nova tentativa transferiu apenas os bytes restantes e conferiu todos os bytes do resultado. Isso exercita a invalidação usada pelo monitor de rede e pelos eventos de sono, sem suspender o Mac.

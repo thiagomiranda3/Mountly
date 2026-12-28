@@ -21,7 +21,11 @@ FILES = (
     "pause",
     "reconnect",
     "share",
+    "long",
+    "small",
+    "video",
 )
+SIZES = {"long": 100_000_000_000, "small": 4096}
 
 
 class InterruptedReads(BaseHTTPRequestHandler):
@@ -33,7 +37,7 @@ class InterruptedReads(BaseHTTPRequestHandler):
         for name in FILES:
             tag = 'W/"v1"' if name in ("weak", "mutating") else '"v1"'
             parts.append(f"""<D:response><D:href>/{name}</D:href><D:propstat><D:prop>
-              <D:resourcetype/><D:getcontentlength>{len(PAYLOAD)}</D:getcontentlength>
+              <D:resourcetype/><D:getcontentlength>{SIZES.get(name, len(PAYLOAD))}</D:getcontentlength>
               <D:getetag>{tag}</D:getetag></D:prop>
               <D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>""")
         body = (
@@ -160,7 +164,7 @@ class InterruptedReads(BaseHTTPRequestHandler):
                 return
         if first and (
             self.headers.get("If-Match") != '"v1"'
-            or (name not in ("pause", "reconnect", "share") and first != SPLIT)
+            or (name not in ("pause", "reconnect", "share", "video") and first != SPLIT)
         ):
             self.send_error(412)
             return
@@ -179,13 +183,24 @@ class InterruptedReads(BaseHTTPRequestHandler):
             if (first and name == "wrong-range") or name == "bad-first-range"
             else first
         )
-        self.send_header("Content-Range", f"bytes {advertised}-{last}/{len(PAYLOAD)}")
+        total = SIZES.get(name, len(PAYLOAD))
+        self.send_header("Content-Range", f"bytes {advertised}-{last}/{total}")
         self.send_header("Content-Length", str(last - first + 1))
         self.send_header("Connection", "close")
         self.end_headers()
         self.close_connection = True
         truncated = (not first or name == "drop-twice") and name != "pause"
         try:
+            if name == "long":
+                # Exercise a 100 GB request but cap the synthetic traffic even if
+                # the test fails to cancel its consumer.
+                for _ in range(512):
+                    self.wfile.write(PAYLOAD[:128 * 1024])
+                    time.sleep(0.004)
+                return
+            if name in ("small", "video"):
+                self.wfile.write(PAYLOAD[first : last + 1])
+                return
             if name in ("no-first-tag", "false-success", "mutating"):
                 source = PAYLOAD
                 if name == "mutating":
