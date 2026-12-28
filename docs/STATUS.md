@@ -2,6 +2,37 @@
 
 ## Após a RC3 · 28 de dezembro de 2026
 
+### Compilação 15
+
+**Instalação.** A versão local continua 1.0.0-rc.3. A compilação de produção substituiu a 14 sem backup do app. A assinatura, o ZIP, a igualdade dos executáveis e o registro do serviço do Finder foram conferidos após a geração do pacote. As quatro ações do Atalhos estão nos metadados. Falta montar um fluxo completo dentro do app Atalhos.
+
+**Pacotes da prévia.** O código de `dcec99d` compilou em um diretório limpo a partir de `git archive`. A imagem DMG, o ZIP e a atualização em pasta temporária passaram nas verificações. Os pacotes locais em `dist/Mountly-preview-dcec99d-arm64.*` têm uma lista de somas SHA-256 própria. A distribuição publicada da RC3 continua a mesma.
+
+**M10 e M11.** Em dois processos, os cinco protocolos passaram pela disputa, pela suspensão simulada e pela reabertura dos diários. Passaram também o teste de pouco espaço em uma imagem de 48 MiB e a migração de um disco sintético da versão 0.7, incluindo interrupção, reabertura e retorno à cópia anterior. A recuperação de download após saída abrupta retomou apenas o prefixo sincronizado.
+
+**M18.** Repetimos as 66 interrupções nos cinco protocolos. Após cada encerramento do processo, o laboratório conferiu o estado do diário offline e a localização das versões no servidor. Queda física de energia segue pendente.
+
+**M17.** Em MinIO com a semente 81173, dois processos Swift no mesmo Mac executaram 2.000 operações. O verificador independente conferiu 806 versões, 222 exclusões, 16 arquivos ativos e 188 edições locais preservadas após perderem a disputa. O cliente concorrente modificou o destino em 36 cópias e 46 movimentações e a origem em 35 exclusões após a checagem inicial. A simulação não cobre dois Macs físicos.
+
+**M20, M21 e M33.** O disco confere se o arquivo de alterações foi substituído ou encolheu durante o uso. O teste de envio automático recuperou versões offline após exclusão local em SFTP, FTP, FTPS, WebDAV e S3. O [painel](RECOVERY.md) agrupa versões e pendências por volume. A interface passou nos dois idiomas. O macOS emitiu avisos de permissão durante o teste com a área de transferência privada. A seleção foi resolvida, mas a execução completa pelo menu real do Finder ainda precisa de validação. O Thread Sanitizer terminou sem falhas, com 93 testes executados e 21 condicionais pulados.
+
+**M22 a M24.** Com uma origem S3 sintética local, o download verificado de 50.000.000.000 bytes retomou no byte de índice 33.554.555 após interrupção. Total de dois GETs, 65,05 s e RSS máximo do processo de 48,9 MiB. A cópia via `FileManager` no disco exFAT montado levou 127,51 s e 47.684 GETs, com RSS máximo de 116,5 MiB e teto de antecipação em 512 KiB. Em ambos os casos, o Python conferiu os 50 GB por inteiro. A segunda conferência ocorreu após ejetar o disco. Estes tempos excluem a conferência externa e não medem a área de transferência do Finder.
+
+**M27 e M30.** No [ensaio de janela adaptativa](BUILD.md#cópia-grande-e-janela-adaptativa) sem SSD e sem atraso, 1 GiB passou de 1.024 GETs para 260, com o mesmo total de bytes e pico de cache de 4 MiB. Em outro ensaio, o servidor atrasou cada GET em 80 ms e interrompeu a segunda página de uma pasta. O Mountly recusou a montagem incompleta. Depois, a montagem levou cerca de 5 s. Conferimos todos os nomes nas 24 pastas de 512 itens e os bytes de um arquivo adicional de 128 MiB.
+
+| Teto de antecipação | GETs de conteúdo | Tempo de cópia | RSS máximo do processo |
+|---|---:|---:|---:|
+| 512 KiB | 128 | 11,31 s | 62,2 MiB |
+| Adaptativo | 36 | 3,37 s | 73,5 MiB |
+
+Um ensaio por configuração, na mesma máquina. A antecipação maior usou mais memória. O atraso no servidor não simula perda de pacotes no enlace.
+
+**M28, M53 e M62.** A saúde do volume mede as etapas do envio nos cinco protocolos. As mudanças de estado da VPN e a CLI da AWS foram simuladas. Dezesseis pedidos simultâneos compartilharam a renovação. A troca de conta foi recusada. Falta validar em uma VPN real e durante a expiração de uma sessão em multipart na AWS.
+
+**M65.** Três ciclos de 24 discos SFTP ocultos de edição, 12 com envio automático. Após 35 s de aquecimento, as janelas de 15,7 a 16,0 s registraram zero requisições e bytes remotos, com CPU de 0,006% a 0,029%. Depois de ejetar, a memória física caiu de 32,8 para 31,3 e 30,6 MiB. O RSS subiu de 106,0 para 107,2 e 107,3 MiB. O resultado é curto demais para concluir estabilidade de longo prazo.
+
+### Compilação 14 e medições anteriores
+
 **Instalação local · compilação 14.** A versão continua 1.0.0-rc.3. A substituição sem backup passou pela verificação das assinaturas, pela comparação do executável com o pacote de produção e pela reabertura. O registro do serviço apontou para o app instalado. Em diretório temporário, o instalador recusou um link simbólico e uma pasta alheia, exigiu a opção explícita para atualizar e não deixou uma segunda cópia.
 
 **M22 e M27 · Cópia nativa no Finder.** Em [MinIO local](BUILD.md#cópia-nativa-pelo-finder), copiamos um arquivo S3 de 4 MiB com ⌘C e duas colagens em pastas diferentes por modo. O verificador externo comparou todos os bytes com a referência após a ejeção e releu o original no servidor. As seis cópias iniciais e as duas na repetição passaram.
