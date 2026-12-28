@@ -69,7 +69,8 @@ struct ReviewEdits: View {
     scanning = true
     defer { scanning = false }
     do {
-      changes = try await session.review(only: selected, compareContent: exact, metadataOnly: !exact)
+      changes = try await session.review(
+        only: selected, compareContent: exact, metadataOnly: !exact)
       selection.removeAll()
       status =
         changes.isEmpty ? L("Nenhuma alteração detectada.") : exact ? L("Conteúdo comparado.") : nil
@@ -89,7 +90,10 @@ struct ReviewEdits: View {
     scanning = true
     approved = []
     comparison = Task {
-      defer { scanning = false; comparison = nil }
+      defer {
+        scanning = false
+        comparison = nil
+      }
       do {
         let snapshot = try await session.bindForReview(chosen)
         try Task.checkCancellation()
@@ -163,7 +167,7 @@ struct ReviewEdits: View {
         }.font(.caption)
       }
       Text(
-        model.automaticStatus[id] != nil
+        model.automatic[id]?.historyOnly == false
           ? L(
             "O envio automático acompanha novas gravações. Pausar ou ejetar deixa a fila no Mac para revisão manual. Retomar acompanha apenas eventos futuros."
           )

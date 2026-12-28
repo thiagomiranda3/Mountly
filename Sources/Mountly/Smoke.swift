@@ -442,6 +442,7 @@
           let testProgress = env["MOUNTLY_PROGRESS_TEST"] == "1" && !automatic
           if testProgress { p.bandwidth = 768 }
           p.autoUpload = automatic
+          p.keepDrafts = env["MOUNTLY_DRAFT_HISTORY_TEST"] == "1"
           ids.append(p.id)
           try model.save(Account(p, secret: "fixture-only"))
           model.mount(Summary(p))
@@ -478,6 +479,7 @@
             model.prepareOffline(session, id: p.id)
             for _ in 0..<200 where model.busy { try await Task.sleep(for: .milliseconds(100)) }
             guard try await session.offlinePlan().ready else { throw Failure("Preparation failed") }
+            if p.historyOnly { model.automatic[p.id]?.pause() }
             if testProgress { try await exerciseProgress(model, p.id, point, session) }
             if automatic {
               try await exerciseAutomatic(model, p.id, point, session)
@@ -515,6 +517,43 @@
             try await disk.edits?.review(compareContent: true).map(\.path) == ["Draft.txt"],
             await disk.storage.statistics().requests == 0
           else { throw Failure("Disconnected disk unavailable") }
+          if p.historyOnly {
+            guard let session = disk.edits, let monitor = model.automatic[p.id],
+              monitor.historyOnly, model.automaticStatus[p.id] == .watching(0)
+            else { throw Failure("No offline history observer") }
+            let name = "Only-local.txt"
+            let source = reopened.appendingPathComponent(name)
+            let versions = [Data("earlier".utf8), Data("changed".utf8)]
+            var saved = [EditSession.RecoveryCopy]()
+            for (index, body) in versions.enumerated() {
+              try body.write(to: source, options: .atomic)
+              for _ in 0..<100 {
+                saved = try await session.recoveryCopies().filter { $0.path == name }
+                if saved.count == index + 1, !model.busy { break }
+                try await Task.sleep(for: .milliseconds(100))
+              }
+              guard saved.count == index + 1, try await !session.captureDraft(name),
+                try await session.automaticChange(name) == nil
+              else { throw Failure("Missing or duplicate local version") }
+            }
+            try FileManager.default.removeItem(at: source)
+            guard try await !session.captureDraft(name) else { throw Failure("Saved deletion") }
+            for (index, item) in saved.reversed().enumerated() {
+              let temp = FileManager.default.temporaryDirectory.appendingPathComponent(
+                UUID().uuidString)
+              try await session.exportCopy(item, to: temp)
+              defer { try? FileManager.default.removeItem(at: temp) }
+              guard try Data(contentsOf: temp) == versions[index] else {
+                throw Failure("Exported a different revision")
+              }
+            }
+            guard await disk.storage.statistics().requests == 0, Journal.pending(p.id).isEmpty,
+              session.drafts.paths[name] != nil
+            else { throw Failure("Local history contacted the server") }
+            monitor.pause()
+            try session.drafts.clearReviewed(session.drafts.review)
+            print("PASS offline event history, deletion, two exports, no upload or network access")
+          }
           if automatic {
             guard model.automaticStatus[p.id] == .watching(0) else {
               throw Failure("Not watching after remount")
@@ -872,11 +911,13 @@
       )
       exit(0)
     } catch {
+      // Smoke cases must leave no event observer waiting for a modal response.
+      print("FAIL", error)
       for id in ids {
+        model.automatic[id]?.pause()
         await model.eject(id)
         try? model.remove(id)
       }
-      print("FAIL", error)
       exit(1)
     }
   }

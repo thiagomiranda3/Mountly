@@ -33,6 +33,7 @@ extension Account {
     copy.profile.readOnly = true
     copy.profile.localEdits = nil
     copy.profile.autoUpload = nil
+    copy.profile.keepDrafts = nil
     if !validComponent(leaf) || leaf.hasPrefix(".") || leaf.contains(":") || leaf.utf8.count > 100 {
       copy.profile.name = ""
     }

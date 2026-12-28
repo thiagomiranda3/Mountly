@@ -379,6 +379,7 @@ struct RecoveryList: View {
         Task {
           defer { model.working[id] = nil }
           do {
+            try model.validateCopyDestination(keeping)
             try await session.trashCopy(selected, keeping: keeping)
             await refresh()
           } catch { model.alert = error.localizedDescription }
@@ -426,8 +427,10 @@ struct RecoverySheet: View, Identifiable {
         systemImage: result.identical ? "equal.circle" : "notequal"
       )
       .font(.headline)
-      Text(L("A comparação considera os bytes do arquivo. Os atributos do Mac ficam de fora."))
-        .font(.callout)
+      Text(
+        result.sameAttributes ? L("Atributos do Mac idênticos") : L("Atributos do Mac diferentes")
+      )
+      .font(.callout)
       HStack(alignment: .top, spacing: 14) {
         column(L("Backup") + " · " + source, result.backup)
         Divider()

@@ -5,6 +5,7 @@ import SwiftUI
 @MainActor final class AutomaticUploads {
   private weak var model: Manager?
   private let id: UUID
+  let historyOnly: Bool
   private var stream: DiskEvents?
   private var generation = UUID()
   private var due = [String: ContinuousClock.Instant]()
@@ -14,6 +15,7 @@ import SwiftUI
   init(_ model: Manager, id: UUID) {
     self.model = model
     self.id = id
+    historyOnly = model.bridges[id]?.storage.profile.historyOnly == true
   }
 
   private func reviewReason(_ drafts: DraftQueue) -> String {
@@ -26,7 +28,7 @@ import SwiftUI
     guard let model, model.automatic[id] === self, !active, !running,
       let point = model.mounts[id], let drafts = model.bridges[id]?.edits?.drafts
     else { return }
-    guard Journal.pending(id).isEmpty else {
+    guard historyOnly || Journal.pending(id).isEmpty else {
       pause(L("Resolva as pendências antes de retomar."))
       return
     }
@@ -37,7 +39,7 @@ import SwiftUI
     let token = UUID()
     generation = token
     do {
-      stream = try DiskEvents(point) { [weak self] paths in
+      stream = try DiskEvents(point, includeAttributes: historyOnly) { [weak self] paths in
         // Persist on the FSEvents queue before starting the debounce timer.
         let batch: Set<String>?
         do {
@@ -65,13 +67,17 @@ import SwiftUI
     due.removeAll()
   }
   func sessionChanged() {
-    guard active, running || !due.isEmpty else { return }
+    guard !historyOnly, active, running || !due.isEmpty else { return }
     pause(L("A sessão mudou. Confira o servidor antes de retomar o envio."))
   }
   func pause(_ reason: String? = nil) {
     stop()
     model?.automaticStatus[id] = .paused(reason)
-    if let reason { model?.remember(L("Envio automático pausado") + " · " + reason) }
+    if let reason {
+      model?.remember(
+        (historyOnly ? L("Histórico local pausado") : L("Envio automático pausado")) + " · "
+          + reason)
+    }
   }
   private func update() {
     if active && model?.automaticStatus[id] != .watching(due.count) {
@@ -119,7 +125,7 @@ import SwiftUI
       schedule()
       return
     }
-    guard Journal.pending(id).isEmpty else {
+    guard historyOnly || Journal.pending(id).isEmpty else {
       pause(L("Resolva as pendências antes de retomar."))
       return
     }
@@ -140,6 +146,14 @@ import SwiftUI
       }
     }
     do {
+      if historyOnly {
+        model.working[id] = L("Guardando versão local…")
+        if try await session.captureDraft(path) {
+          model.remember(L("Versão salva neste Mac") + " · " + path)
+        }
+        // Retain the event for manual publication, never escalate a local save to an upload.
+        return
+      }
       let event = session.drafts.paths[path]
       let result = try await session.automaticChange(path)
       guard token == generation, due[path] == nil, model.bridges[id]?.edits === session else {
@@ -162,7 +176,10 @@ import SwiftUI
       model.refreshPending()
       guard token == generation, model.automatic[id] === self else { return }
       pause(error.localizedDescription)
-      model.notify("Mountly", L("Envio automático pausado. Revise as alterações."))
+      model.notify(
+        "Mountly",
+        historyOnly
+          ? L("Histórico local pausado") : L("Envio automático pausado. Revise as alterações."))
     }
   }
 }
@@ -177,12 +194,14 @@ struct AutomaticControls: View {
   let id: UUID
   var body: some View {
     if let state = model.automaticStatus[id] {
+      let local = model.automatic[id]?.historyOnly == true
       switch state {
       case .watching(let count):
         HStack {
           Label(
-            L("Envio automático") + (count == 0 ? "" : " (\(count))"),
-            systemImage: "arrow.triangle.2.circlepath"
+            (local ? L("Histórico local") : L("Envio automático"))
+              + (count == 0 ? "" : " (\(count))"),
+            systemImage: local ? "clock.arrow.circlepath" : "arrow.triangle.2.circlepath"
           ).foregroundStyle(.teal)
           Spacer()
           Button(L("Pausar")) { model.automatic[id]?.pause() }
@@ -190,7 +209,10 @@ struct AutomaticControls: View {
       case .paused(let reason):
         VStack(alignment: .leading, spacing: 3) {
           HStack {
-            Label(L("Envio automático pausado"), systemImage: "pause.circle").foregroundStyle(
+            Label(
+              local ? L("Histórico local pausado") : L("Envio automático pausado"),
+              systemImage: "pause.circle"
+            ).foregroundStyle(
               .orange)
             Spacer()
             Button(L("Retomar")) { model.automatic[id]?.start() }

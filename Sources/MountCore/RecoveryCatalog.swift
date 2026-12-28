@@ -68,7 +68,8 @@ extension EditSession {
     }
     let attrs = try MacMetadata.signature(item.url)
     guard try fileDigest(item.url) == item.digest,
-      item.attributes == nil || item.attributes == attrs else { throw changed }
+      item.attributes == nil || item.attributes == attrs
+    else { throw changed }
     let temp = dest.deletingLastPathComponent().appendingPathComponent(
       ".Mountly-" + UUID().uuidString + ".partial")
     try FileManager.default.copyItem(at: item.url, to: temp)
@@ -89,11 +90,14 @@ extension EditSession {
     try checkCopy(item)
     let backup = try InspectedFile(item.url)
     guard backup.digest == item.digest else { throw changed }
-    if let attrs = item.attributes, try MacMetadata.signature(item.url) != attrs { throw changed }
+    let attrs = try MacMetadata.signature(item.url)
+    if let expected = item.attributes, attrs != expected { throw changed }
     let other = try InspectedFile(url)
+    let same = try attrs == MacMetadata.signature(url)
     try backup.recheck(item.url)
+    try other.recheck(url)
     try checkCopy(item)
-    return RecoveryComparison(backup: backup, other: other)
+    return RecoveryComparison(backup: backup, other: other, sameAttributes: same)
   }
 
   func requireIndependentCopy(_ item: RecoveryCopy, keeping url: URL) throws -> RecoveryComparison {
@@ -104,11 +108,11 @@ extension EditSession {
       toItemAt: url.resolvingSymlinksInPath())
     guard result.identical, result.backup.independent(of: result.other), relationship == .other,
       try url.resourceValues(forKeys: [.volumeIsLocalKey]).volumeIsLocal == true,
-      try MacMetadata.inspect(item.url).isEmpty
+      result.sameAttributes
     else {
       throw Failure(
         L(
-          "Preserve o backup. É necessária uma cópia local independente com os mesmos bytes e um backup sem atributos adicionais."
+          "Preserve o backup. É necessária uma cópia local independente com os mesmos bytes e atributos do Mac."
         ))
     }
     return result
@@ -161,7 +165,9 @@ extension EditSession {
           try fileDigest(prior) == revision.content
         else { throw changed }
         needPrior = false
-      } else if errno != ENOENT { throw changed }
+      } else if errno != ENOENT {
+        throw changed
+      }
     }
     try reserve(incoming: change.bytes, backup: needPrior ? change.previous?.size ?? 0 : 0)
     if needPrior, let previous = change.previous {

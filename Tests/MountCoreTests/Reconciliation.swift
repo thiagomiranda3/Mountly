@@ -266,6 +266,9 @@ func verifyReconciliation(_ account: Account) async throws {
         let recoveredTagged = root.appendingPathComponent("recovered-tagged")
         try await edits.exportCopy(macBackup, to: recoveredTagged)
         try AttributeFixture.verify(recoveredTagged)
+        let taggedProof = try await edits.requireIndependentCopy(
+          macBackup, keeping: recoveredTagged)
+        #expect(taggedProof.identical && taggedProof.sameAttributes)
         let exported = root.appendingPathComponent("exported")
         try await edits.exportCopy(serverBackup, to: exported)
         #expect(try Data(contentsOf: exported) == external)
@@ -287,6 +290,8 @@ func verifyReconciliation(_ account: Account) async throws {
         }
         let duplicate = root.appendingPathComponent("duplicate")
         try mine.write(to: duplicate)
+        let untagged = try await edits.compareCopy(macBackup, with: duplicate)
+        #expect(untagged.identical && !untagged.sameAttributes)
         await #expect(throws: Failure.self) {
           try await edits.requireIndependentCopy(serverBackup, keeping: duplicate)
         }

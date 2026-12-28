@@ -12,8 +12,10 @@ package final class DiskEvents {
   }
   private final class Sink: Sendable {
     let root: String
+    let includeAttributes: Bool
     let deliver: @Sendable (Batch?) -> Void
-    init(_ point: URL, _ callback: @escaping @Sendable (Batch?) -> Void) {
+    init(_ point: URL, includeAttributes: Bool, _ callback: @escaping @Sendable (Batch?) -> Void) {
+      self.includeAttributes = includeAttributes
       root = point.resolvingSymlinksInPath().standardizedFileURL.path + "/"
       deliver = callback
     }
@@ -27,7 +29,8 @@ package final class DiskEvents {
           | kFSEventStreamEventFlagKernelDropped | kFSEventStreamEventFlagRootChanged)
       let changes = UInt32(
         kFSEventStreamEventFlagItemCreated | kFSEventStreamEventFlagItemModified
-          | kFSEventStreamEventFlagItemRenamed | kFSEventStreamEventFlagItemCloned)
+          | kFSEventStreamEventFlagItemRenamed | kFSEventStreamEventFlagItemCloned
+          | (includeAttributes ? kFSEventStreamEventFlagItemXattrMod : 0))
       let removed = UInt32(kFSEventStreamEventFlagItemRemoved)
       let renamed = UInt32(kFSEventStreamEventFlagItemRenamed)
       var result = Batch()
@@ -83,8 +86,10 @@ package final class DiskEvents {
   }
   package static func eligible(_ path: String) -> Bool { Sink.eligible(path) }
   private let stream: FSEventStreamRef
-  package init(_ url: URL, receive: @escaping @Sendable (Batch?) -> Void) throws {
-    let sink = Sink(url, receive)
+  package init(
+    _ url: URL, includeAttributes: Bool = false, receive: @escaping @Sendable (Batch?) -> Void
+  ) throws {
+    let sink = Sink(url, includeAttributes: includeAttributes, receive)
     defer { withExtendedLifetime(sink) {} }
     var context = FSEventStreamContext(
       version: 0, info: Unmanaged.passUnretained(sink).toOpaque(),

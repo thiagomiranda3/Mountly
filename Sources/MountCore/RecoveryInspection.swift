@@ -61,6 +61,7 @@ extension EditSession {
   package struct RecoveryComparison: Sendable {
     package let backup: InspectedFile
     package let other: InspectedFile
+    package let sameAttributes: Bool
     package var identical: Bool { backup.digest == other.digest }
   }
 }

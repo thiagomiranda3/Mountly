@@ -125,7 +125,8 @@ struct Summary: Identifiable, Codable, Equatable {
     if EditSession.exists(p.id), let old = profiles.first(where: { $0.id == p.id }) {
       let current = try self.account(for: old).profile
       guard current.kind == p.kind, current.endpoint == p.endpoint, current.port == p.port,
-        current.user == p.user, current.awsProfile == p.awsProfile, current.root == p.root, current.region == p.region,
+        current.user == p.user, current.awsProfile == p.awsProfile, current.root == p.root,
+        current.region == p.region,
         current.bucket == p.bucket
       else {
         throw Failure(L("Há um disco de edição salvo. Crie outra conexão para mudar o destino."))
@@ -209,8 +210,9 @@ struct Summary: Identifiable, Codable, Equatable {
       }
       do {
         var account = try account(for: summary)
-        guard interactive || (shortcut && !account.profile.conditionalMount)
-          || permitsAutomaticMount(account.profile)
+        guard
+          interactive || (shortcut && !account.profile.conditionalMount)
+            || permitsAutomaticMount(account.profile)
         else {
           if shortcut { throw Failure(L("A rede atual não atende à regra de montagem.")) }
           return
@@ -274,8 +276,9 @@ struct Summary: Identifiable, Codable, Equatable {
           }
         }
         try Task.checkCancellation()
-        guard interactive || (shortcut && !account.profile.conditionalMount)
-          || permitsAutomaticMount(account.profile)
+        guard
+          interactive || (shortcut && !account.profile.conditionalMount)
+            || permitsAutomaticMount(account.profile)
         else {
           if shortcut { throw Failure(L("A rede atual não atende à regra de montagem.")) }
           return
@@ -284,7 +287,9 @@ struct Summary: Identifiable, Codable, Equatable {
         bridges[id] = bridge
         observeSessions()
         mounts[id] = url
-        if bridge.edits != nil && account.profile.autoUpload == true {
+        if bridge.edits != nil
+          && (account.profile.autoUpload == true || account.profile.historyOnly)
+        {
           let uploads = AutomaticUploads(self, id: id)
           automatic[id] = uploads
           uploads.start()
@@ -318,7 +323,7 @@ struct Summary: Identifiable, Codable, Equatable {
     dialog.informativeText =
       "\(plan.count) · \(size)\n"
       + L(
-        "Este servidor não identifica cada versão. O Mountly precisa baixar e verificar os originais no Mac. Para evitar a cópia, escolha somente leitura ou o modo de rede."
+        "Para este modo de edição, o Mountly precisa baixar e verificar os originais no Mac. Para evitar a cópia, escolha somente leitura ou o modo de rede."
       )
       + (legacy
         ? "\n"
@@ -441,7 +446,9 @@ struct Summary: Identifiable, Codable, Equatable {
     }
     if case .watching(let count) = automaticStatus[id], count > 0 {
       let dialog = NSAlert()
-      dialog.messageText = L("Há edições aguardando envio.")
+      dialog.messageText =
+        automatic[id]?.historyOnly == true
+        ? L("Há versões aguardando cópia local.") : L("Há edições aguardando envio.")
       dialog.informativeText = L(
         "Se ejetar agora, essas edições ficarão no Mac para revisão manual.")
       dialog.addButton(withTitle: L("Cancelar"))

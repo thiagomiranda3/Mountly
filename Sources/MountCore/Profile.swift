@@ -90,6 +90,8 @@ package struct Profile: Identifiable, Codable, Sendable, Equatable {
   package var localEdits: Bool?
   package var editCapacity: EditCapacity?
   package var autoUpload: Bool?
+  package var keepDrafts: Bool?
+  package var historyOnly: Bool { writableDisk && autoUpload != true && keepDrafts == true }
   package var writableDisk: Bool { canWrite && !kind.native && localEdits == true }
   package var usesLocalDisk: Bool {
     writableDisk || (localDisk == true && !kind.native && !canWrite)

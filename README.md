@@ -82,6 +82,12 @@ Abra os detalhes do volume e use o botão de histórico. **Pendências** reúne 
 
 A comparação exclui nomes ocultos, temporários comuns, backups do Mountly e formatos reconhecidos de pacotes como `.pages`, `.app` e `.photoslibrary`. Um pacote pode conter muitos arquivos interdependentes. Para transportá-lo, feche o aplicativo e compacte o documento antes do envio. Confira a seleção manual, que pode listar componentes individuais.
 
+## Guardar versões no Mac
+
+O disco de edição retém as versões preparadas em envios manuais e automáticos. Em **Recuperação → No Mac**, compare ou exporte uma versão mesmo após apagar o arquivo no Finder. Para liberar espaço, indique uma cópia independente fora dos volumes do Mountly. Os bytes e atributos do Mac devem coincidir.
+
+Se quiser proteger também os rascunhos, com o envio automático desligado, ative **Guardar versões dos rascunhos no Mac**. A primeira montagem pede autorização para baixar os originais que faltam. O app guarda uma versão depois de três segundos sem novos eventos naquele arquivo. Funciona sem rede. As versões usam espaço adicional até a remoção manual. A cópia pode não existir se você apagar o arquivo durante esse intervalo. Consulte as [exceções](docs/RECOVERY.md#recuperação-por-volume).
+
 ## Enviar automaticamente ao salvar
 
 1. Ejete o disco e abra o lápis da conexão. Com **Disco local com edição** ativo, marque **Envio automático**, salve e monte. Perfis antigos e modelos importados continuam com envio manual.

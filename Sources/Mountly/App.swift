@@ -461,27 +461,31 @@ struct Editor: View {
               .font(.caption).foregroundStyle(.secondary)
           } else if kind != .demo {
             if kind == .s3 {
-              Toggle(L("Usar perfil da AWS CLI"), isOn: Binding(
-                get: { account.profile.awsProfile != nil },
-                set: { enabled in
-                  account.profile.awsProfile = enabled ? "default" : nil
-                  account.profile.user = ""
-                  account.secret = ""
-                  account.token = ""
-                  if enabled {
-                    account.profile.host = ""
-                    account.profile.port = 443
-                    account.profile.allowPlain = false
-                  }
-                }))
+              Toggle(
+                L("Usar perfil da AWS CLI"),
+                isOn: Binding(
+                  get: { account.profile.awsProfile != nil },
+                  set: { enabled in
+                    account.profile.awsProfile = enabled ? "default" : nil
+                    account.profile.user = ""
+                    account.secret = ""
+                    account.token = ""
+                    if enabled {
+                      account.profile.host = ""
+                      account.profile.port = 443
+                      account.profile.allowPlain = false
+                    }
+                  }))
             }
             if account.profile.awsProfile == nil {
               HStack {
                 TextField(
                   kind == .s3 ? L("Endpoint (vazio para AWS)") : L("Servidor"),
                   text: $account.profile.host)
-                TextField(L("Porta"), value: $account.profile.port, format: .number.grouping(.never))
-                  .frame(width: 66)
+                TextField(
+                  L("Porta"), value: $account.profile.port, format: .number.grouping(.never)
+                )
+                .frame(width: 66)
               }
             }
             if kind == .s3 {
@@ -490,12 +494,19 @@ struct Editor: View {
             }
             folderField(kind)
             if account.profile.awsProfile != nil {
-              TextField(L("Perfil da AWS CLI"), text: Binding(
-                get: { account.profile.awsProfile ?? "" },
-                set: { account.profile.awsProfile = $0 }))
+              TextField(
+                L("Perfil da AWS CLI"),
+                text: Binding(
+                  get: { account.profile.awsProfile ?? "" },
+                  set: { account.profile.awsProfile = $0 }))
               TextField(L("Conta AWS (12 dígitos)"), text: $account.profile.user)
-              Text(L("Use uma conta que seja proprietária do bucket. Entre na AWS CLI antes de montar."))
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+              Text(
+                L(
+                  "Use uma conta que seja proprietária do bucket. Entre na AWS CLI antes de montar."
+                )
+              )
+              .font(.caption).foregroundStyle(.secondary).fixedSize(
+                horizontal: false, vertical: true)
             } else {
               TextField(kind == .s3 ? "Access key ID" : L("Usuário"), text: $account.profile.user)
               SecureField(
@@ -581,6 +592,22 @@ struct Editor: View {
                 isOn: Binding(
                   get: { account.profile.autoUpload == true },
                   set: { account.profile.autoUpload = $0 }))
+              if account.profile.autoUpload != true {
+                Toggle(
+                  L("Guardar versões dos rascunhos no Mac"),
+                  isOn: Binding(
+                    get: { account.profile.keepDrafts == true },
+                    set: { account.profile.keepDrafts = $0 }))
+                if account.profile.keepDrafts == true {
+                  Text(
+                    L(
+                      "Baixa os originais. Após 3 s sem alterações, guarda uma cópia local de cada arquivo compatível. Usa espaço até você remover as versões. Não envia ao servidor."
+                    )
+                  )
+                  .font(.caption).foregroundStyle(.secondary).fixedSize(
+                    horizontal: false, vertical: true)
+                }
+              }
               Text(
                 account.profile.autoUpload == true
                   ? L(
@@ -637,8 +664,13 @@ struct Editor: View {
               }
             }
             if account.profile.networkRule == .vpn {
-              Text(L("Qualquer VPN reconhecida pelo macOS pode acionar a montagem. A regra não garante a rota do tráfego nem ejeta o volume ao desconectar."))
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+              Text(
+                L(
+                  "Qualquer VPN reconhecida pelo macOS pode acionar a montagem. A regra não garante a rota do tráfego nem ejeta o volume ao desconectar."
+                )
+              )
+              .font(.caption).foregroundStyle(.secondary).fixedSize(
+                horizontal: false, vertical: true)
             }
             if account.profile.networkRule != .ethernet || account.profile.wifiRequired {
               TextField(

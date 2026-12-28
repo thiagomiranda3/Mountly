@@ -711,3 +711,14 @@
 "Outro cliente poderá gravar neste caminho. O Mountly remove somente a pasta vazia da reserva. A pendência e as versões do arquivo ficam preservadas." = "Another client can write to this path. Mountly removes only the empty reservation directory. The pending upload and file versions are preserved.";
 "Liberar reserva" = "Release reservation";
 "Reserva liberada." = "Reservation released.";
+"Para este modo de edição, o Mountly precisa baixar e verificar os originais no Mac. Para evitar a cópia, escolha somente leitura ou o modo de rede." = "For this editing mode, Mountly must download and verify the originals on this Mac. To avoid the copy, choose read-only or network mode.";
+"Há versões aguardando cópia local." = "Some versions are waiting for a local copy.";
+"Histórico local pausado" = "Local history paused";
+"Guardando versão local…" = "Saving local version…";
+"Versão salva neste Mac" = "Version saved on this Mac";
+"Histórico local" = "Local history";
+"Guardar versões dos rascunhos no Mac" = "Save draft versions on this Mac";
+"Baixa os originais. Após 3 s sem alterações, guarda uma cópia local de cada arquivo compatível. Usa espaço até você remover as versões. Não envia ao servidor." = "Downloads originals. After 3 s without changes, saves each supported file locally. Copies take up space until you remove them. Nothing is uploaded.";
+"Atributos do Mac idênticos" = "Identical Mac attributes";
+"Atributos do Mac diferentes" = "Different Mac attributes";
+"Preserve o backup. É necessária uma cópia local independente com os mesmos bytes e atributos do Mac." = "Keep the backup. An independent local copy with matching bytes and Mac attributes is required.";

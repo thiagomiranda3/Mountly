@@ -56,7 +56,9 @@ extension Manager {
       drafts?.paths.isEmpty != false
     else { throw Failure(L("Há arquivos locais pendentes.")) }
     if case .watching(let count) = automaticStatus[id], count > 0 {
-      throw Failure(L("Há edições aguardando envio."))
+      throw Failure(
+        automatic[id]?.historyOnly == true
+          ? L("Há versões aguardando cópia local.") : L("Há edições aguardando envio."))
     }
     await eject(id)
     guard mounts[id] == nil else { throw Failure(issues[id] ?? L("Volume ocupado.")) }

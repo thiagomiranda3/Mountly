@@ -166,6 +166,7 @@ package actor EditSession {
   var originalEntries = [String: Entry]()
   var revisions = [String: Revision]()
   var publishing = false
+  private var recentDrafts = [String: (UUID, Data, Data?)]()
   var preparing = false
   var comparing = false
   var container: String?
@@ -181,7 +182,10 @@ package actor EditSession {
     let p = storage.profile
     return digest(
       Data(
-        [p.kind.rawValue, p.endpoint, String(p.port), p.destinationUser, p.root, p.bucket, p.region].joined(
+        [
+          p.kind.rawValue, p.endpoint, String(p.port), p.destinationUser, p.root, p.bucket,
+          p.region,
+        ].joined(
           separator: "\0"
         ).utf8))
   }
@@ -251,7 +255,9 @@ package actor EditSession {
     }
     // Do not bind an unmounted profile to a new snapshot until the user
     // has approved its cost. Keep approved batches resumable after failure.
-    let paths = try missingOriginals().filter { originalEntries[$0]?.versioned == false }
+    let paths = try missingOriginals().filter {
+      storage.profile.historyOnly || originalEntries[$0]?.versioned == false
+    }
     if !previous, let capacity = storage.profile.editCapacity, capacity != .standard {
       let estimate = try plan(for: paths)
       try capacity.check(available: estimate.available, originals: estimate.bytes)
@@ -358,6 +364,50 @@ package actor EditSession {
       ".com.apple.timemachine.donotpresent",
     ].contains(name) || name.hasPrefix("._") || name.hasPrefix(".~lock.")
   }
+  /// This mode requires the complete offline base at mount time, so a
+  /// local save does not have to fetch missing original sectors to snapshot.
+  /// It never publishes a write, even if the profile changes afterwards.
+  @discardableResult package func captureDraft(_ visible: String) async throws -> Bool {
+    guard storage.profile.historyOnly, !preparing, !publishing, !comparing, !drafts.needsReview,
+      DiskEvents.eligible(visible)
+    else { throw invalid }
+    var path = visible
+    if let container {
+      guard visible.hasPrefix(container + "/") else { return false }
+      path = String(visible.dropFirst(container.count + 1))
+    }
+    let url = try file(path)
+    var info = stat()
+    if lstat(url.path, &info) != 0 {
+      if errno == ENOENT || errno == ENOTDIR { return false }
+      throw invalid
+    }
+    guard info.st_dev == device else { throw invalid }
+    guard info.st_mode & S_IFMT == S_IFREG else { return false }
+    publishing = true
+    defer { publishing = false }
+    let before = try InspectedFile(url)
+    let attrs = try MacMetadata.inspect(url).proof(url)
+    if let last = recentDrafts[path], last.1 == before.digest, last.2 == attrs {
+      let saved = recoveryFolder.appendingPathComponent(last.0.uuidString)
+        .appendingPathComponent("local")
+      if (try? fileDigest(saved)) == before.digest,
+        (try? MacMetadata.verifyCopy(from: url, to: saved)) != nil
+      {
+        try before.recheck(url)
+        return false
+      }
+    }
+    try reserve(incoming: before.bytes, backup: 0)
+    let retained = try await preserve(path, source: url, expected: before.digest)
+    try before.recheck(url)
+    guard try MacMetadata.inspect(url).proof(url) == attrs else { throw changed }
+    try checkShadow()
+    if recentDrafts.count >= 512 { recentDrafts.removeAll(keepingCapacity: true) }
+    recentDrafts[path] = (retained, before.digest, attrs)
+    return true
+  }
+
   // Only a direct file event can nominate an upload. Never enumerate the
   // disk or publish old drafts in response to a missing or ambiguous event.
   package func automaticChange(_ visible: String) throws -> Change? {
@@ -422,8 +472,9 @@ package actor EditSession {
       try observed.recheck(url)
       let after = try info(url)
       guard Stamp(after) == change.stamp, after.st_ino == change.inode,
-        change.reviewedContent == nil || (change.reviewedContent == observed.digest
-          && change.reviewedAttributes == attrs),
+        change.reviewedContent == nil
+          || (change.reviewedContent == observed.digest
+            && change.reviewedAttributes == attrs),
         try MacMetadata.inspect(url) == change.metadata,
         try change.metadata.proof(url) == attrs
       else { throw mismatch(change.path) }
@@ -435,7 +486,8 @@ package actor EditSession {
   }
 
   private func mismatch(_ path: String) -> Failure {
-    Failure(L("Os bytes mudaram após a revisão. Verifique o arquivo antes de enviar.") + " " + path, 412)
+    Failure(
+      L("Os bytes mudaram após a revisão. Verifique o arquivo antes de enviar.") + " " + path, 412)
   }
 
   package func review(
