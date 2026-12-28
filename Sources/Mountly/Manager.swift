@@ -180,7 +180,20 @@ struct Summary: Identifiable, Codable, Equatable {
     }
     return try Account.load(summary.id)
   }
-  func mount(_ summary: Summary, interactive: Bool = true, local: Bool? = nil) {
+  func mountFromShortcut(_ summary: Summary) async throws {
+    let id = summary.id
+    guard working[id] == nil else { throw Failure(L("Volume ocupado.")) }
+    if mounts[id] != nil { return }
+    mount(summary, interactive: false, shortcut: true)
+    await mountJobs[id]?.value
+    guard mounts[id] != nil else {
+      throw Failure(issues[id] ?? L("Monte manualmente para autorizar a cópia dos originais."))
+    }
+  }
+
+  func mount(
+    _ summary: Summary, interactive: Bool = true, local: Bool? = nil, shortcut: Bool = false
+  ) {
     let id = summary.id
     guard mounts[id] == nil, working[id] == nil else { return }
     working[id] = L("Montando…")
@@ -193,7 +206,12 @@ struct Summary: Identifiable, Codable, Equatable {
       }
       do {
         var account = try account(for: summary)
-        guard interactive || permitsAutomaticMount(account.profile) else { return }
+        guard interactive || (shortcut && !account.profile.conditionalMount)
+          || permitsAutomaticMount(account.profile)
+        else {
+          if shortcut { throw Failure(L("A rede atual não atende à regra de montagem.")) }
+          return
+        }
         favoriteKeys[id] = account.profile.favoritesKey
         let defaults = Self.defaults
         if summary.kind.native {
@@ -253,7 +271,12 @@ struct Summary: Identifiable, Codable, Equatable {
           }
         }
         try Task.checkCancellation()
-        guard interactive || permitsAutomaticMount(account.profile) else { return }
+        guard interactive || (shortcut && !account.profile.conditionalMount)
+          || permitsAutomaticMount(account.profile)
+        else {
+          if shortcut { throw Failure(L("A rede atual não atende à regra de montagem.")) }
+          return
+        }
         let url = try await Mount.attach(bridge)
         bridges[id] = bridge
         observeSessions()

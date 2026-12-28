@@ -667,3 +667,16 @@
 "Seleção do Finder" = "Seleção do Finder";
 "Selecione até 256 itens da mesma pasta em um volume do Mountly." = "Selecione até 256 itens da mesma pasta em um volume do Mountly.";
 "Compilação" = "Compilação";
+"Volume do Mountly" = "Volume do Mountly";
+"Volume ocupado." = "Volume ocupado.";
+"A rede atual não atende à regra de montagem." = "A rede atual não atende à regra de montagem.";
+"Conexão indisponível. Abra o Mountly e escolha o volume novamente." = "Conexão indisponível. Abra o Mountly e escolha o volume novamente.";
+"Transferência em andamento" = "Transferência em andamento";
+"Verifique o volume no Mountly." = "Verifique o volume no Mountly.";
+"Use um caminho relativo em um volume de leitura ou de rede montado." = "Use um caminho relativo em um volume de leitura ou de rede montado.";
+"Montar volume do Mountly" = "Montar volume do Mountly";
+"Consultar estado do volume do Mountly" = "Consultar estado do volume do Mountly";
+"Ejetar volume do Mountly" = "Ejetar volume do Mountly";
+"Salvar arquivo do Mountly em Downloads" = "Salvar arquivo do Mountly em Downloads";
+"Caminho relativo do arquivo" = "Caminho relativo do arquivo";
+"Volume" = "Volume";

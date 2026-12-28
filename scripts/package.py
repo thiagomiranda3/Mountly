@@ -85,7 +85,7 @@ def create(target, executable, ext):
         CFBundleExecutable=executable,
         CFBundleShortVersionString="1.0.0",
         CFBundleInfoDictionaryVersion="6.0",
-        CFBundleVersion="14",
+        CFBundleVersion="15",
         MountlyChannel="rc.3",
         LSMinimumSystemVersion="27.0",
         CFBundlePackageType="XPC!" if ext else "APPL",
@@ -150,6 +150,7 @@ def create(target, executable, ext):
 
 
 main_ent = create(root, "Mountly", False)
+check_call(["scripts/shortcuts.sh", str(bin.resolve()), str((contents / "Resources").resolve())])
 if fskit:
     ext = contents / "Extensions/MountlyFS.appex"
     ext_ent = create(ext, "VolumeExtension", True)

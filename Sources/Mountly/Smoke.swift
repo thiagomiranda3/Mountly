@@ -657,11 +657,42 @@
         p.localDisk = ids.isEmpty
         ids.append(p.id)
         try model.save(Account(p))
-        model.mount(Summary(p))
+        if p.localDisk == true {
+          try await model.mountFromShortcut(Summary(p))
+        } else {
+          model.mount(Summary(p))
+        }
       }
       for _ in 0..<100 where model.busy { try await Task.sleep(for: .milliseconds(100)) }
       guard model.mounts.count == 2 else {
         throw Failure("Could not mount both demos \(model.issues)")
+      }
+      do {
+        let selected = try await VolumeQuery().entities(for: [ids[0], UUID()])
+        guard selected.map(\.id) == [ids[0]],
+          model.shortcutStatus(ids[0]) == L("Montado")
+        else { throw Failure("Shortcut profile resolution failed") }
+        let folder = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let copied = try await model.shortcutCopy(ids[0], source: "Leia-me.txt", directory: folder)
+        let expected = try Data(contentsOf: copied)
+        guard !expected.isEmpty else { throw Failure("Empty shortcut copy") }
+        for name in ["Leia-me.txt", "../outside", "/Leia-me.txt"] {
+          do {
+            _ = try await model.shortcutCopy(ids[0], source: name, directory: folder)
+          } catch { continue }
+          throw Failure("Shortcut did not refuse path")
+        }
+        guard try Data(contentsOf: copied) == expected else { throw Failure("Overwritten copy") }
+        model.working[ids[0]] = "busy"
+        do {
+          try await model.shortcutEject(ids[0])
+        } catch { model.working[ids[0]] = nil }
+        guard model.working[ids[0]] == nil, model.mounts[ids[0]] != nil else {
+          throw Failure("Shortcut ignored busy disk")
+        }
+        print("PASS Shortcuts profile, mount, status, verified copy and busy disk")
       }
       do {
         let board = NSPasteboard.withUniqueName()
@@ -775,7 +806,8 @@
       updated.profile.name += " Edit"
       try model.save(updated)
       try model.remove(ids[0])
-      await model.eject(ids[1])
+      try await model.shortcutEject(ids[1])
+      guard model.mounts[ids[1]] == nil else { throw Failure("Shortcut failed to eject") }
       guard let alternate = model.profiles.first else { throw Failure("Missing second profile") }
       model.mount(alternate, local: true)
       for _ in 0..<150 where model.busy { try await Task.sleep(for: .milliseconds(100)) }

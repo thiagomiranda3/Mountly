@@ -667,3 +667,16 @@
 "Seleção do Finder" = "Finder selection";
 "Selecione até 256 itens da mesma pasta em um volume do Mountly." = "Select up to 256 items from the same folder on a Mountly volume.";
 "Compilação" = "Build";
+"Volume do Mountly" = "Mountly Volume";
+"Volume ocupado." = "Volume is busy.";
+"A rede atual não atende à regra de montagem." = "The current network does not match the mount rule.";
+"Conexão indisponível. Abra o Mountly e escolha o volume novamente." = "Connection unavailable. Open Mountly and select the volume again.";
+"Transferência em andamento" = "Transfer in progress";
+"Verifique o volume no Mountly." = "Check the volume in Mountly.";
+"Use um caminho relativo em um volume de leitura ou de rede montado." = "Use a relative path on a mounted read-only or network volume.";
+"Montar volume do Mountly" = "Mount Mountly Volume";
+"Consultar estado do volume do Mountly" = "Get Mountly Volume Status";
+"Ejetar volume do Mountly" = "Eject Mountly Volume";
+"Salvar arquivo do Mountly em Downloads" = "Save Mountly File to Downloads";
+"Caminho relativo do arquivo" = "Relative File Path";
+"Volume" = "Volume";

@@ -99,6 +99,18 @@ extension Manager {
       }
     } catch { alert = error.localizedDescription }
   }
+  func validateCopyDestination(_ dest: URL) throws {
+    let props = try dest.deletingLastPathComponent().resolvingSymlinksInPath()
+      .resourceValues(forKeys: [.volumeIsLocalKey, .volumeURLKey])
+    guard props.volumeIsLocal == true, let volume = props.volume else {
+      throw Failure(L("Escolha um disco local para a cópia."))
+    }
+    guard
+      !mounts.values.contains(where: {
+        $0.standardizedFileURL.path == volume.standardizedFileURL.path
+      })
+    else { throw Failure(L("Escolha uma pasta fora dos volumes do Mountly.")) }
+  }
   func copyOffline(
     _ id: UUID, source: String? = nil, version: S3Revision? = nil, folder: Bool = false,
     selection: [String: Bool]? = nil
@@ -129,16 +141,7 @@ extension Manager {
         )
       }
       guard save.runModal() == .OK, let dest = save.url else { return }
-      let props = try dest.deletingLastPathComponent().resolvingSymlinksInPath()
-        .resourceValues(forKeys: [.volumeIsLocalKey, .volumeURLKey])
-      guard props.volumeIsLocal == true, let volume = props.volume else {
-        throw Failure(L("Escolha um disco local para a cópia."))
-      }
-      guard
-        !mounts.values.contains(where: {
-          $0.standardizedFileURL.path == volume.standardizedFileURL.path
-        })
-      else { throw Failure(L("Escolha uma pasta fora dos volumes do Mountly.")) }
+      try validateCopyDestination(dest)
       guard bridges[id]?.storage === storage, working[id] == nil, copies[id] == nil else { return }
       startCopy(
         storage, path: path, dest: dest, fromPicker: source == nil, version: version,
