@@ -20,7 +20,7 @@ scripts/build.sh
 scripts/install.sh
 ```
 
-O script de instalação copia o app para `~/Applications` e o abre. Também é possível executar `open dist/.build.noindex/Mountly.app` sem instalar. A compilação local usa assinatura ad hoc e inclui libcurl com SFTP. O rclone e a AWS CLI são opcionais. As conexões diretas funcionam sem esses utilitários.
+O script de instalação copia o app para `~/Applications` e o abre. Para atualizar uma instalação local sem guardar uma cópia da versão anterior, encerre o Mountly, execute `scripts/build.sh` e depois `scripts/install.sh --replace`. O instalador confere os pacotes e troca somente o aplicativo. Configurações, edições e cópias de recuperação ficam fora dessa troca. Confira a compilação nos Ajustes. Também é possível executar `open dist/.build.noindex/Mountly.app` sem instalar. A compilação local usa assinatura ad hoc e inclui libcurl com SFTP. O rclone e a AWS CLI são opcionais. As conexões diretas funcionam sem esses utilitários.
 
 1. Clique no ícone de disco na barra de menus. Use **Experimentar um volume de demonstração** para testar sem credenciais.
 2. Em **Adicionar conexão**, defina o nome, o protocolo e o destino. Informe o host sem esquema nem caminho. A pasta ou o prefixo tem campo próprio.
@@ -178,13 +178,15 @@ Cada nível mostra nomes exclusivos de A ou B, tamanhos ou tipos divergentes e i
 
 ## Ações do Mountly no Finder
 
-Selecione um arquivo ou uma pasta do volume e abra **Serviços → Ações do Mountly…** no Finder. O serviço aceita um item por vez. Em volumes de leitura e na ponte de rede você pode salvar uma cópia local independente. No disco de edição, prepare os originais do índice para uso offline. Para arquivos, consulte os metadados remotos atuais. Essa consulta não compara o conteúdo da edição. Um arquivo S3 fora do disco de edição também oferece o link temporário com a AWS CLI disponível. A montagem nativa SMB/NFS fica fora desse serviço.
+Selecione até 256 arquivos ou pastas da mesma pasta do volume e abra **Serviços → Ações do Mountly…** no Finder. Em inglês, procure **Services → Mountly Actions…**. Para uma seleção múltipla, escolha um nome novo para a pasta de destino. Para retomar, repita a seleção e use o mesmo destino. O Mountly verifica os arquivos antes de mostrar a pasta. No disco de edição, a seleção múltipla prepara os originais para uso offline. Em volumes de leitura e na ponte de rede você pode salvar uma cópia local independente. No disco de edição, prepare os originais do índice para uso offline. Ao selecionar um único arquivo, consulte os metadados remotos atuais. Essa consulta não compara o conteúdo da edição. Um arquivo S3 fora do disco de edição também oferece o link temporário com a AWS CLI disponível. A montagem nativa SMB/NFS fica fora desse serviço.
 
 | Operação | Garantia verificável pelo Mountly |
 |---|---|
 | ⌘C e ⌘V pelo Finder | Acesso aos dados pedidos pelo macOS. O destino e a conclusão da cópia ficam sob controle do Finder. |
 | Salvar cópia offline | O Mountly confere os bytes do temporário antes de publicar em um nome novo. A retomada de arquivos exige ETag forte em S3 ou WebDAV. |
 | Preparar para uso offline | Os originais passam a integrar o disco de edição. Eles não constituem uma cópia independente das edições. |
+
+O Finder pode antecipar leituras durante a seleção, especialmente no modo de rede. O tráfego de uma leitura não prova que a cópia terminou. Para S3 e WebDAV com ETag forte e cache no SSD, o Mountly também reaproveita trechos já verificados quando os pedidos têm tamanhos diferentes. O índice em memória guarda até 64 intervalos do objeto recente, sem guardar outra cópia dos dados.
 
 O registro do [serviço do macOS](https://developer.apple.com/library/archive/documentation/Cocoa/Conceptual/SysServices/Articles/providing.html) acompanha o aplicativo. A disponibilidade no menu depende do registro pelo sistema. As ações equivalentes continuam no painel do Mountly.
 

@@ -2,6 +2,25 @@
 
 ## Após a RC3 · 28 de dezembro de 2026
 
+**Instalação local · compilação 14.** A versão continua 1.0.0-rc.3. A substituição sem backup passou pela verificação das assinaturas, pela comparação do executável com o pacote de produção e pela reabertura. O registro do serviço apontou para o app instalado. Em diretório temporário, o instalador recusou um link simbólico e uma pasta alheia, exigiu a opção explícita para atualizar e não deixou uma segunda cópia.
+
+**M22 e M27 · Cópia nativa no Finder.** Em [MinIO local](BUILD.md#cópia-nativa-pelo-finder), copiamos um arquivo S3 de 4 MiB com ⌘C e duas colagens em pastas diferentes por modo. O verificador externo comparou todos os bytes com a referência após a ejeção e releu o original no servidor. As seis cópias iniciais e as duas na repetição passaram.
+
+| Modo | Conteúdo recebido do S3 para as duas colagens |
+|---|---:|
+| Disco local somente leitura | 4.194.304 bytes |
+| Disco local de edição | 4.194.304 bytes |
+| Ponte de rede antes da mudança | 8.257.536 bytes |
+| Ponte de rede com reuso de intervalos | 4.194.304 bytes |
+
+O macOS iniciou leituras antes da primeira colagem na ponte de rede. A segunda colagem não aumentou o contador de conteúdo. O reaproveitamento de blocos verificados reduziu o tráfego de conteúdo em 49,2% neste ensaio com SSD habilitado. Não se mediu o tempo de transferência pela internet. Em testes separados com S3 e WebDAV, trechos desalinhados aproveitaram o cache, um bloco adulterado exigiu nova leitura e o servidor WebDAV sem ETag forte não usou o SSD.
+
+**M23 e M24 · Cópia verificada pelo Mountly.** No [laboratório de retomada](BUILD.md#retomada-de-um-arquivo-s3), cinco processos por servidor percorreram interrupção, mudança remota de mesmo tamanho, corrupção do prefixo, concorrência pelo destino e publicação final. Com MinIO, a tentativa que encontrou o destino ocupado reaproveitou 16.863.888 bytes e recebeu 4.107.755. Com Moto, reaproveitou 16.840.260 e recebeu 4.131.383. Nas duas execuções, após liberar o nome, a publicação não precisou receber mais bytes do objeto. A comparação externa confirmou os dois arquivos e o original remoto. A suspensão física e o reinício do Mac ficam pendentes.
+
+**M25 e M50 · Seleção múltipla.** O menu Serviços do Finder mostrou a ação instalada. Em área de transferência privada, a interface em português e inglês resolveu seleções em volumes de teste. O serviço limita o lote a 256 itens da mesma pasta. Em S3, WebDAV, FTP, FTPS e SFTP, os testes cobriram seleção restrita, cancelamento, retomada e alteração do conjunto. Falta acionar o serviço pelo menu do Finder com uma seleção de um volume gerenciado pela instalação pessoal.
+
+**Validação da compilação 14.** Dos 108 testes descobertos ao fim da rodada, a execução padrão passou em 70 e pulou 38 condicionais. Com Thread Sanitizer, MinIO, explorador, discos de edição e versões, passaram 88 e 20 ficaram desativados. Nenhum alerta do sanitizador nessa execução. Os ensaios interativos do Finder e os processos de retomada acima rodaram separadamente.
+
 **Prévia local `da50030`.** A compilação de produção em cópia limpa passou na conferência de assinatura do pacote, integridade do ZIP, verificação do DMG e comparação de SHA-256. A bateria com MinIO, montagens locais e de rede, edição, Quick Look, versões e metadados passou nos 103 testes. A repetição com Moto e os cenários de histórico e metadados também passou, inclusive a lixeira. Os testes com variáveis de ambiente usam cenários diferentes nas duas execuções. A última validação integral do roteiro de lançamento foi em `83f8fc7`. Os controles de limites de conexão passaram em 15 combinações de protocolo e tamanho da janela por idioma, em português e inglês.
 
 **M31 · Repouso com 24 discos.** Em uma compilação de medição anterior à prévia, montamos 24 discos SFTP locais de edição ocultos em loopback. Doze tinham envio automático e doze guardavam rascunhos locais. Após o aquecimento de 45 segundos, foram 1.859,75 s de observação, com 1,39 s de CPU do processo (0,0746% de um núcleo), 474 despertares por interrupção, zero despertares do pacote em repouso, zero requisições e zero bytes remotos. O servidor também não registrou acessos nesse intervalo. Os 24 discos foram ejetados. O RSS caiu de 107,7 para 94,5 MiB, enquanto o indicador de memória física do processo subiu de 33,3 para 60,8 MiB. Outras compilações e testes ocorreram no mesmo Mac. Duas amostras não determinam a causa do aumento. O resultado não inclui o custo do servidor nem dos processos auxiliares do macOS. O acesso explícito do sistema foi medido separadamente em M48.
@@ -20,7 +39,7 @@
 
 **M29.** Em loopback com atraso artificial, recuperar 12 MiB e 17 bytes em 13 GETs e um HEAD levou 0,742 s em série e 0,506 s com a janela adaptativa em uma execução. A conferência validou a ordem dos bytes mesmo com respostas invertidas. Uma versão incorreta na terceira resposta interrompeu a cópia sem arquivo final. O ganho depende do servidor e da rede.
 
-**M25 e M50.** Em dois volumes de demonstração montados pelo sistema, a seleção de teste em uma área de transferência privada aceitou arquivos e pastas, recusou seleções múltiplas, raiz e itens externos e não baixou conteúdo. O disco SFTP de edição ofereceu preparação e consulta. O registro pelo Finder instalado permanece pendente. O sistema registrou avisos de extensão de sandbox ao processar as URLs na área privada, sem falha na resolução.
+**M25 e M50 · Primeira versão, seleção única.** Em dois volumes de demonstração montados pelo sistema, a seleção de teste em uma área de transferência privada aceitou arquivos e pastas, recusou seleções múltiplas, raiz e itens externos e não baixou conteúdo. O disco SFTP de edição ofereceu preparação e consulta. Naquele ensaio, o registro no Finder ainda estava pendente. O sistema registrou avisos de extensão de sandbox ao processar as URLs na área privada, sem falha na resolução.
 
 **M53 e M28.** 97 testes padrão. A interface em português alternou 40 rotas simuladas, respeitou a ejeção manual, voltou a montar ao restabelecer a condição e manteve o disco em uso na troca de rede. A regra Ethernet não iniciou o monitor de SSID. O backup preservou a condição com montagem automática desativada. As medições de duração das operações mantiveram os argumentos de comandos fora do diagnóstico.
 

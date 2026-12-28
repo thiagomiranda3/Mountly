@@ -10,6 +10,8 @@ for tool in "$python" "$minio" "$MOUNTLY_RCLONE"; do
     [[ -x "$tool" ]] || { echo "Missing executable $tool"; exit 2; }
 done
 git cat-file -e 'd33cda4^{commit}'
+unset MOUNTLY_COPY_RESTART MOUNTLY_COPY_PHASE
+unset MOUNTLY_ACCESS_LAB MOUNTLY_FINDER_LAB MOUNTLY_FINDER_DIRECTORY MOUNTLY_EXTENDED_DISK
 unset MOUNTLY_MINIO MOUNTLY_S3_SERVER MOUNTLY_SYNC_ONLY MOUNTLY_MANAGER_TEST
 unset MOUNTLY_PARTS_TEST MOUNTLY_ARCHIVE_TEST MOUNTLY_CLASS_TEST MOUNTLY_CLASS_UNAVAILABLE MOUNTLY_PROGRESS_TEST MOUNTLY_BACKUP_TEST MOUNTLY_LIMIT_TEST MOUNTLY_VERSIONS MOUNTLY_LAB_STEPS MOUNTLY_LAB_PLAN MOUNTLY_METADATA MOUNTLY_EXPLORER MOUNTLY_INTEGRITY_ONLY
 unset MOUNTLY_RULES_TEST MOUNTLY_LAB_PAIR MOUNTLY_LAB_ROLE MOUNTLY_INDEX_TEST MOUNTLY_CRASH_WRITES MOUNTLY_CRASH_DIR MOUNTLY_REOPEN_STATE MOUNTLY_TWO_MACS MOUNTLY_PEER MOUNTLY_EDIT_SMOKE MOUNTLY_AUTO_SMOKE MOUNTLY_WRITE_DISK_TEST
@@ -36,6 +38,8 @@ for lang in pt-BR en; do
 done
 codesign --verify --deep --strict dist/.build.noindex/Mountly.app
 MOUNTLY_INSTALL_DIRECTORY="$scratch/Applications" MOUNTLY_NO_OPEN=1 scripts/install.sh
+MOUNTLY_INSTALL_DIRECTORY="$scratch/Applications" MOUNTLY_NO_OPEN=1 scripts/install.sh --replace
+[[ "$(ls -A "$scratch/Applications")" == Mountly.app ]]
 cmp "$scratch/Applications/Mountly.app/Contents/MacOS/Mountly" dist/.build.noindex/Mountly.app/Contents/MacOS/Mountly
 unzip -tq dist/Mountly.zip
 ditto -x -k dist/Mountly.zip "$scratch/unzip"
@@ -48,6 +52,8 @@ MOUNTLY_INDEX_TEST=1 MOUNTLY_MINIO="$minio" MOUNTLY_EXPLORER=1 MOUNTLY_METADATA=
     MOUNTLY_QUICKLOOK_TEST=1 MOUNTLY_MOUNT_TEST=1 "$python" scripts/fixtures.py
 echo "Two processes, suspended publications, interrupted uploads and recovery"
 MOUNTLY_MINIO="$minio" MOUNTLY_TWO_MACS=1 "$python" scripts/fixtures.py
+echo "Persistent verified download after process exit"
+MOUNTLY_MINIO="$minio" MOUNTLY_COPY_RESTART=1 "$python" scripts/fixtures.py
 echo "Process exits at journal, publication and verification boundaries"
 MOUNTLY_MINIO="$minio" MOUNTLY_CRASH_WRITES=1 "$python" scripts/fixtures.py
 echo "S3 storage classes"

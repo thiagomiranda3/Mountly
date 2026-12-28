@@ -1,0 +1,57 @@
+import Foundation
+import Testing
+
+@testable import MountCore
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_COPY_PHASE"] != nil))
+func verifiedCopyRestart() async throws {
+  let env = ProcessInfo.processInfo.environment
+  let phase = try #require(env["MOUNTLY_COPY_PHASE"])
+  let base = URL(filePath: try #require(env["MOUNTLY_COPY_ROOT"]), directoryHint: .isDirectory)
+  let dest = base.appendingPathComponent("result.bin")
+  let ports = env["MOUNTLY_TEST_PORTS"]?.split(separator: ",").compactMap { Int($0) } ?? []
+  try #require(ports.count == 5)
+  var p = Profile()
+  p.name = "Copy restart"
+  p.id = try #require(UUID(uuidString: env["MOUNTLY_COPY_ID"] ?? ""))
+  p.kind = .s3
+  p.host = "127.0.0.1"
+  p.port = ports[3]
+  p.allowPlain = true
+  p.user = "fixture"
+  p.bucket = "mountly-test"
+  p.root = "restart"
+  let storage = try Storage(Account(p, secret: "test-only"))
+  do {
+    try await storage.download(
+      "input.bin", to: dest, control: DownloadControl(), verifiedCopy: true
+    ) { done, total in
+      // Leave a complete but unpublished file, including bytes past the last
+      // synchronized checkpoint. Do not run cleanup or write a final receipt.
+      if phase == "stop", done == total, total > 16 << 20 {
+        print("STOP before verification")
+        fflush(nil)
+        Darwin._exit(71)
+      }
+      if phase == "race", done == total {
+        do {
+          try Data("other writer".utf8).write(to: dest, options: .withoutOverwriting)
+        } catch { Issue.record(error) }
+      }
+    }
+    try #require(phase == "resume")
+    let remaining = try #require(Int64(env["MOUNTLY_COPY_REMAINING"] ?? ""))
+    #expect(await storage.statistics().bytes == remaining)
+  } catch let error as Failure {
+    if phase == "race" {
+      let remaining = try #require(Int64(env["MOUNTLY_COPY_REMAINING"] ?? ""))
+      #expect(await storage.statistics().bytes == remaining)
+      #expect(try Data(contentsOf: dest) == Data("other writer".utf8))
+      return
+    }
+    try #require(phase == "reject")
+    #expect(error.status == 412)
+    #expect(await storage.statistics().bytes == 0)
+    #expect(!FileManager.default.fileExists(atPath: dest.path))
+  }
+}

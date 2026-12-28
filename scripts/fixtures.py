@@ -273,6 +273,13 @@ async def main():
             Body=(root / filename).read_bytes(),
         )
         s3.put_object(Bucket="mountly-test", Key="prefix/stream.bin", Body=block)
+        finder_lab = os.getenv("MOUNTLY_FINDER_LAB") in ("1", "network")
+        finder_modes = ["Network"] if os.getenv("MOUNTLY_FINDER_LAB") == "network" else ["Local", "Edit", "Network"]
+        if finder_lab:
+            for batch in ["Cold", "Warm"]:
+                (base / batch).mkdir()
+            for mode in finder_modes:
+                s3.put_object(Bucket="mountly-test",Key=f"probe/{mode}/{mode}.bin",Body=block)
         parts_test = os.getenv("MOUNTLY_PARTS_TEST") == "1"
         if parts_test:
             parts = dict(Bucket="mountly-test", Key="pending/café.txt")
@@ -439,6 +446,10 @@ async def main():
                     raise
                 env["MOUNTLY_CLASS_UNAVAILABLE"] = "1"
         command = ["swift", "test"]
+        if finder_lab:
+            env["MOUNTLY_FINDER_DIRECTORY"] = str(base)
+            print("FINDER LOG", base / "events", flush=True)
+            command += ["--filter", "finderCopyTrial"]
         if os.getenv("MOUNTLY_ACCESS_LAB") == "1":
             command += ["--filter", "accessProbe"]
         lab = os.getenv("MOUNTLY_LAB_STEPS")
@@ -466,6 +477,9 @@ async def main():
             command = ["scripts/smoke.sh", os.getenv("MOUNTLY_LANG", "pt-BR")]
         if lab and os.getenv("MOUNTLY_LAB_PAIR") == "1":
             result = await version_lab.pair(env)
+        elif os.getenv("MOUNTLY_COPY_RESTART") == "1":
+            import copy_restart
+            result = await copy_restart.run(base, s3, env)
         elif os.getenv("MOUNTLY_CRASH_WRITES") == "1":
             import crash_writes
             result = await crash_writes.run(root, s3, env)
@@ -484,6 +498,16 @@ async def main():
             if result == 0:
                 p = await asyncio.create_subprocess_exec(*command, env=env)
                 result = await p.wait()
+        if finder_lab and result == 0:
+            for mode in finder_modes:
+                key = f"probe/{mode}/{mode}.bin"
+                original = s3.get_object(Bucket="mountly-test",Key=key)["Body"].read()
+                if original != block:
+                    raise RuntimeError("Original changed " + mode)
+                for batch in ["Cold","Warm"]:
+                    if (base / batch / f"{mode}.bin").read_bytes() != block:
+                        raise RuntimeError("Mismatch after eject " + mode)
+                print("PASS independent bytes after eject", mode, len(block), flush=True)
         if (os.getenv("MOUNTLY_EXPLORER") == "1" and result == 0 and not lab
                 and not any(os.getenv(k) for k in ("MOUNTLY_MANAGER_TEST", "MOUNTLY_TWO_MACS", "MOUNTLY_SYNC_ONLY", "MOUNTLY_INTEGRITY_ONLY"))):
             for kind in ("SFTP", "FTP", "FTPS", "WebDAV"):

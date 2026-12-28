@@ -8,7 +8,7 @@ A pesquisa cobre dez aplicativos que dão acesso a arquivos remotos pelo Finder 
 
 ## Acompanhamento após a pesquisa
 
-- **[Ações no Finder](../README.md#ações-do-mountly-no-finder)** por meio de Serviços, com opções para a seleção. A confirmação no menu da instalação e os indicadores por arquivo seguem pendentes.
+- **[Ações no Finder](../README.md#ações-do-mountly-no-finder)** por meio de Serviços, com opções para a seleção. O menu apareceu na instalação. Até 256 itens da mesma pasta podem ser selecionados. Indicadores por arquivo seguem pendentes.
 - **[Recuperação local](RECOVERY.md)** com comparação de bytes, prévia de texto e verificação de outra cópia antes da limpeza. O envio automático pausa se a integridade da sessão anterior não puder ser confirmada.
 - **[Lixeira em buckets versionados](../README.md#lixeira-no-s3)** com retenção de uma cópia verificada no mesmo diretório e restauração sem substituir outro objeto. O comando é exclusivo do painel do Mountly.
 - **[Histórico no S3](../README.md#histórico-no-s3)** com recuperação de versões em blocos paralelos quando a latência e a memória permitirem.

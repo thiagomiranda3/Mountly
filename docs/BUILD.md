@@ -187,3 +187,24 @@ O gerador em Python monta um plano para dois clientes Swift sobre um bucket loca
 ## Retomada de pastas
 
 Execute `.build-fixtures/bin/python scripts/folder_lab.py`. O teste usa uma pasta temporária e WebDAV em loopback. O primeiro processo Swift termina de propósito no item 8.000. O script confere a interrupção, testa duas alterações, trunca o último comprovante e verifica os bytes e os GETs do lote retomado. O sucesso é indicado por `PASS 10000 files`. Para a rodada curta dos cinco protocolos, execute `MOUNTLY_EXPLORER=1 .build-fixtures/bin/python scripts/fixtures.py`.
+
+## Retomada de um arquivo S3
+
+```sh
+MOUNTLY_MINIO="$PWD/.build/tools/minio" MOUNTLY_COPY_RESTART=1 .build-fixtures/bin/python scripts/fixtures.py
+MOUNTLY_COPY_RESTART=1 .build-fixtures/bin/python scripts/fixtures.py
+```
+
+Execute separadamente para MinIO e Moto. O programa cria um objeto aleatório reproduzível de 20 MiB + 123 bytes. O primeiro processo termina abruptamente após receber os últimos bytes, antes da conferência final. O Python verifica o SHA-256 do trecho sincronizado e o conteúdo privado. Outros processos tentam retomar com a origem alterada, com o prefixo corrompido e com os bytes ainda sem confirmação danificados. Na última tentativa, outro gravador ocupa o destino antes da publicação. O laboratório preserva esse arquivo com outro nome e confirma que a retomada seguinte publica sem tráfego de conteúdo adicional. Ao final, confere os dois arquivos e o objeto remoto byte a byte. O teste cobre encerramento do processo, sem desligar o Mac.
+
+## Cópia nativa pelo Finder
+
+Com MinIO e o ambiente Python de testes, execute o comando abaixo. O laboratório cria apenas dados sintéticos. A cópia usa a área de transferência normal do Finder.
+
+```sh
+MOUNTLY_MINIO="$PWD/.build/tools/minio" MOUNTLY_FINDER_LAB=1 .build-fixtures/bin/python scripts/fixtures.py
+```
+
+Abra o arquivo indicado na linha `FINDER LOG` para consultar as origens e os destinos temporários. Para cada um dos volumes de leitura, edição e rede, selecione o arquivo indicado em `SOURCE`, pressione ⌘C, aguarde alguns segundos e cole com ⌘V nas pastas `Cold` e `Warm`. Use a mesma seleção para as duas colagens. Feche as abas de teste. Com `MOUNTLY_FINDER_LAB=network`, somente a ponte de rede participa.
+
+A amostra de 150 ms registra alterações dos contadores de tráfego e cache. O tamanho do arquivo no destino é apenas uma indicação de progresso. O laboratório aguarda mais 15 segundos após detectar todos os tamanhos e tenta ejetar sem forçar. O limite para completar o ensaio é de dez minutos. O Python lê os originais diretamente no servidor e compara todos os bytes das duas cópias após a ejeção. Os arquivos temporários são descartados. Não use essas pastas para documentos pessoais.
