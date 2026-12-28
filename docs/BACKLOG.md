@@ -86,7 +86,7 @@ Na RC3, o Finder controla a gravação no destino de **⌘C → ⌘V**. O comand
 - [ ] **M28 · Reduzir viagens de rede nas gravações.** O painel e o diagnóstico separam preparação local, pré-condições, publicação e verificação. Testes nos cinco protocolos. Para 12 MiB mais 131 bytes no MinIO, a releitura independente caiu de quatro GETs para um e as 2.000 operações de M17 passaram novamente. Comparar latências em campo e eliminar consultas redundantes sem perder as verificações de versão, conteúdo, backup e confirmação. Repetir M17 a cada otimização.
 - [ ] **M29 · Paralelizar downloads com limites adaptativos.** A [recuperação de versões S3](../README.md#histórico-no-s3) ajusta a concorrência por latência, limite de banda e memória sem aumentar o número de requisições. Falta medir o impacto sobre o Finder em enlaces reais antes de estender a outros fluxos.
 - [ ] **M30 · Ampliar os testes de escala e latência.** Um catálogo S3 sintético de um milhão de objetos interrompe a montagem após 151 páginas sem expor entradas parciais. A [simulação com 80 ms por GET](STATUS.md) recusou uma segunda página interrompida, remontou e conferiu 12.288 nomes em 24 pastas. FTP, WebDAV e SFTP também passaram com 100 mil nomes. Falta medir catálogos maiores e perda de pacotes em enlaces reais. Medir montagem, listagem, abertura, cópia e memória. Verificar recusa explícita ao exceder limites, sem apresentar listagens parciais como completas.
-- [x] **M31 · Manter CPU próxima de zero em repouso.** [Medição](STATUS.md) de 24 volumes SFTP em 1.859,75 s, metade com envio automático. CPU de 0,0746% de um núcleo e zero requisições remotas. Abertura explícita e prévias medidas à parte em M48. A variação de memória segue em M65.
+- [x] **M31 · Manter CPU próxima de zero em repouso.** [Medição](STATUS.md) de 24 volumes SFTP em 1.859,75 s, metade com envio automático. CPU de 0,0746% de um núcleo e zero requisições remotas. Abertura explícita e prévias medidas à parte em M48. A repetição de M65 separou o uso de memória por categoria.
 
 ### Experiência no Mac
 
@@ -156,7 +156,7 @@ São propostas de priorização. Os critérios de lançamento de M10 e M11 perma
 
 ### Acompanhamento do consumo de memória
 
-- [ ] **M65 · Explicar a variação de memória em repouso.** Três ciclos de 24 discos sem tráfego em repouso mostraram queda da memória física após ejeção e pequena alta de RSS. Repetir M31 sem outras compilações no Mac e com pressão de memória controlada. Comparar as categorias agregadas do `vmmap`, RSS e memória física antes e depois, inclusive após a ejeção. Verificar se a memória continua crescendo em ciclos de montagem ou estabiliza. Manter o teste de zero tráfego por 30 minutos.
+- [x] **M65 · Explicar a variação de memória em repouso.** Nos [seis ciclos de 24 volumes](STATUS.md) a pequena alta de RSS acompanhou as páginas residentes do heap. A alocação após ejetar ficou em 13,3 MiB. Na última meia hora houve zero requisições e zero bytes. [Reprodução](BUILD.md) com pressão simulada no cache e contadores de memória.
 
 ## Recomendações adicionais · 28 de dezembro de 2026
 

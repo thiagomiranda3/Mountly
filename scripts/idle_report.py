@@ -1,6 +1,7 @@
 """Read aggregate benchmark output. No process mappings, filenames or credentials."""
 import argparse
 import json
+import math
 from pathlib import Path
 import re
 
@@ -30,9 +31,22 @@ def parse(text):
             samples.append(values)
         elif not samples and tag in {"START", "END", "DETACHED"}:
             if tag == "START":
+                # Ignore the first copied line of the raw process log at the
+                # end. A genuine duplicate lacks matching IDLE samples.
+                if rows and "DETACHED" in rows[-1] and "cycle" in values and int(values[values.index("cycle") + 1]) == 1:
+                    stage = None
+                    continue
+                if "cycle" in values and int(values[values.index("cycle") + 1]) != len(rows) + 1:
+                    raise ValueError("Sampler lost or duplicated a cycle")
                 rows.append({"volumes": int(values[1]), "automatic": int(values[3]),
                              "condition": values[values.index("pressure") + 1] if "pressure" in values else "system",
                              "seconds_requested": int(values[-1]) if "duration" in values else 0})
+            if not rows or tag in rows[-1]:
+                raise ValueError("Unexpected sample " + tag)
+            if tag == "END" and int(values[1]) != rows[-1]["volumes"]:
+                raise ValueError("Number of mounted disks changed")
+            if tag == "DETACHED" and int(values[1]) != len(rows):
+                raise ValueError("Detached sample belongs to a different cycle")
             stage = rows[-1][tag] = {}
             heap = False
             if tag == "DETACHED":
@@ -56,9 +70,13 @@ def parse(text):
     for row, v in zip(rows, samples):
         row.update(seconds=float(v[1]), cpu_pct=float(v[5]), requests=int(v[-4]), bytes=int(v[-1]),
                    interrupt_wakeups=int(v[14]), package_wakeups=int(v[18]))
+        if any(not math.isfinite(row[k]) or row[k] < 0 for k in ("seconds", "cpu_pct")):
+            raise ValueError("Invalid duration or CPU time")
         if row["seconds"] < row["seconds_requested"] or row["requests"] or row["bytes"]:
             raise ValueError("Interval too short or remote traffic detected")
         for step, i in (("START", 0), ("END", 1)):
+            if step not in row:
+                raise ValueError("Missing " + step)
             row[step].update(footprint_bytes=int(v[7 + i]), rss_bytes=int(v[10 + i]))
         for step in ("START", "END", "DETACHED"):
             if "allocated" not in row.get(step, {}):
@@ -70,8 +88,20 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("log", type=Path)
     p.add_argument("--json", action="store_true")
+    p.add_argument("--cycles", type=int)
+    p.add_argument("--volumes", type=int)
+    p.add_argument("--automatic", type=int)
+    p.add_argument("--final-seconds", type=int)
     args = p.parse_args()
     rows = parse(args.log.read_text())
+    if args.cycles is not None and len(rows) != args.cycles:
+        p.error("Missing or unexpected cycles")
+    for field in ("volumes", "automatic"):
+        expected = getattr(args, field)
+        if expected is not None and any(row[field] != expected for row in rows):
+            p.error("Unexpected count for " + field)
+    if args.final_seconds is not None and rows[-1]["seconds"] < args.final_seconds:
+        p.error("Final measurement was too short")
     if args.json:
         print(json.dumps(rows, indent=2))
         return

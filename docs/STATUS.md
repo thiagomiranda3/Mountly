@@ -4,6 +4,19 @@
 
 ### Após a compilação 16
 
+**Repouso com 24 discos (M65).** Repetimos a medição em Release de `b5e66ee` com 12 dos 24 discos SFTP em envio automático, sem compilar em paralelo. Após aquecer cada ciclo por 35 s, todos ficaram sem requisições ou bytes no servidor. Os cinco primeiros intervalos duraram entre 15,3 e 16 s. Os sinais de pressão são injetados no cache do app. No sexto ciclo, sob controle do macOS, os 1.859,98 s de repouso consumiram 0,00019% de um núcleo, com 11 despertares por interrupção e zero do pacote do processador. A memória física caiu 32 KiB enquanto os discos estavam montados.
+
+| Ciclo | Pressão | RSS | Memória física | Heap residente | Heap alocado | Fragmentação | Arquivos mapeados residentes |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | normal | 105,22 | 31,44 | 28,6 | 13,3 | 12,1 | 13,3 |
+| 2 | aviso | 105,84 | 28,95 | 29,2 | 13,3 | 12,3 | 13,3 |
+| 3 | crítica | 106,11 | 28,11 | 29,5 | 13,3 | 11,9 | 13,3 |
+| 4 | normal | 106,22 | 27,89 | 29,6 | 13,3 | 12,2 | 13,3 |
+| 5 | normal | 106,28 | 27,67 | 29,6 | 13,3 | 12,3 | 13,3 |
+| 6 | sistema | 106,25 | 27,49 | 29,6 | 13,3 | 12,1 | 13,3 |
+
+Valores em MiB após ejetar. A variação de aproximadamente 1 MiB no RSS acompanha as páginas residentes do heap. O heap alocado e os mapeamentos ficaram constantes na precisão de `vmmap`. Nos três últimos ciclos o RSS variou menos de 0,07 MiB. As métricas se sobrepõem e não devem ser somadas. O ensaio indica estabilização neste cenário. [Como reproduzir](BUILD.md).
+
 **Leituras em concorrência.** O GitHub mediu uma releitura de 442.368 bytes num ensaio sequencial. Agora o orçamento compartilhado prioriza, por até dois segundos de inatividade, os bytes já antecipados e ainda em leitura. Pressão de memória continua liberando os blocos. Para aferir o padrão isolado, o ensaio usa um orçamento próprio de 4 MiB. Em outro teste de 4 MiB com cache compartilhado, varreduras e reservas paralelas competiram com a reprodução. A leitura sequencial fez 11 GETs sem bytes excedentes. O teste com SSD intacto não repetiu as leituras e o teste de corrupção baixou o trecho inválido.
 
 **Persistência do diário.** O modelo de perda de gravações em imagem descartável revelou que um diário SQLite com transação interrompida ainda podia apresentar uma versão legível. O Mountly passou a recusar transações residuais antes e depois da leitura. Depois da correção, oito recuperações produziram cópias idênticas aos dados restantes, quatro com confirmação independente da edição preparada. O ensaio conservou os arquivos de origem, inclusive o diário interrompido.

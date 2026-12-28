@@ -169,6 +169,25 @@ scripts/dmg.sh
 - Para medir 43 s com um disco, 43 s com cinco e 30 minutos com dez, use `MOUNTLY_BENCH_TAG=V1Idle MOUNTLY_BENCH_COUNTS=1,5,10 MOUNTLY_BENCH_EDIT=1 MOUNTLY_BENCH_OFFLINE=1 MOUNTLY_BENCH_AUTO=1 MOUNTLY_BENCH_LAST_SECONDS=1800 .build-fixtures/bin/python scripts/network_benchmark.py 43`. O servidor registra leituras e listagens. O tempo da amostra exclui preparação e ejeção.
 - O DMG usa a versão e a arquitetura da compilação local. O script verifica a imagem e grava um SHA-256 em dist. A verificação da imagem não substitui a notarização.
 
+### Repouso após montagens repetidas
+
+Use uma sessão gráfica sem outras compilações. O teste cria 24 discos SFTP ocultos de edição, 12 com envio automático, e os ejeta em cada ciclo. O último intervalo dura pelo menos meia hora. Reserve tempo para a compilação, as montagens e o aquecimento de 35 segundos de cada ciclo. Não abra os discos durante as amostras.
+
+```sh
+mkdir -p .build
+MOUNTLY_BENCH_TAG=Idle17 MOUNTLY_BENCH_REQUIRE_QUIET=1 \
+  MOUNTLY_BENCH_COUNTS=24,24,24,24,24,24 MOUNTLY_BENCH_CYCLES=1 \
+  MOUNTLY_BENCH_EDIT=1 MOUNTLY_BENCH_LOCAL=1 MOUNTLY_BENCH_AUTO=mixed \
+  MOUNTLY_BENCH_HIDDEN=1 MOUNTLY_BENCH_WARMUP=35 \
+  MOUNTLY_BENCH_PRESSURE=normal,warning,critical,normal,normal,system \
+  MOUNTLY_BENCH_LAST_SECONDS=1800 \
+  .build-fixtures/bin/python scripts/network_benchmark.py 15 >.build/idle17.log 2>&1
+python3 scripts/idle_report.py .build/idle17.log \
+  --cycles 6 --volumes 24 --automatic 12 --final-seconds 1800
+```
+
+Os níveis simulados atuam apenas no cache do processo de medição. O último ciclo deixa o controle com o sistema. O analisador exige amostras completas, zero requisições, zero bytes e as categorias agregadas de memória antes e depois da espera e após a ejeção. Use `--json` para ver os contadores de despertares, alocações e fragmentação. Passe o log completo do comando, pois o log interno do app não contém o resumo do `vmmap`.
+
 ## Homebrew experimental
 
 A fórmula em `Formula/mountly.rb` compila o branch main em um Mac com macOS 27 e Xcode 27. A instalação pelo tap ainda precisa de validação em uma máquina limpa. Não há cask publicado no catálogo oficial. Evite abrir duas instalações do Mountly na mesma sessão.
