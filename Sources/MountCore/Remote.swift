@@ -33,6 +33,7 @@ final class Remote {
     reported = 0
     lastReport = .now
     progress = action
+    action?(0)
   }
   let health: TransportHealth
   init(_ account: Account, health: TransportHealth = TransportHealth()) {
@@ -131,6 +132,16 @@ final class Remote {
       }
       if count > 0 && status != 206 && !(status == 200 && start == 0 && size == count) {
         throw Failure(L("Servidor sem leitura parcial."), 502)
+      }
+    }
+    // Flush the last sample even on a fast transfer. A completed body
+    // still needs server-side checks and the final content comparison.
+    if upload != nil, method != "POST", let progress {
+      let (sent, overflow) = partOffset.addingReportingOverflow(metrics.uploaded)
+      if !overflow && sent > reported {
+        reported = sent
+        lastReport = .now
+        progress(sent)
       }
     }
     outcome = .success

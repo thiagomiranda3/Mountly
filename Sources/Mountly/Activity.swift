@@ -31,6 +31,17 @@ struct UploadProgress {
   var done: Int64 = 0, total: Int64 = 0
   var rate = TransferRate()
   var status = L("Recebendo…")
+
+  mutating func observe(_ bytes: Int64, of size: Int64) {
+    guard bytes >= done, bytes <= size else { return }
+    done = bytes
+    total = size
+    rate.observe(bytes)
+    status =
+      bytes == size
+      ? L("Aguardando confirmação…")
+      : L("Enviando ") + "\(min(99, Int(100 * Double(bytes) / Double(size))))%"
+  }
 }
 
 struct ActivityItem: Identifiable {
@@ -270,6 +281,27 @@ struct CopyProgress: View {
           Text(estimate).font(.caption).monospacedDigit()
         }
       }
+    }
+  }
+}
+
+struct UploadDetails: View {
+  let job: UploadProgress
+  var body: some View {
+    VStack(alignment: .leading, spacing: 4) {
+      Text(job.path).lineLimit(1).truncationMode(.middle)
+      if job.total > 0 {
+        ProgressView(value: Double(job.done), total: Double(job.total))
+        Text(
+          ByteCountFormatter.string(fromByteCount: job.done, countStyle: .file) + " / "
+            + ByteCountFormatter.string(fromByteCount: job.total, countStyle: .file)
+        )
+        .font(.caption).foregroundStyle(.secondary)
+      }
+      Text(
+        [job.status, job.rate.estimate(remaining: job.total - job.done)]
+          .compactMap { $0 }.joined(separator: " · ")
+      ).font(.caption).monospacedDigit()
     }
   }
 }

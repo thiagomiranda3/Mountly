@@ -273,7 +273,6 @@ package final class Bridge: @unchecked Sendable {
           let report: @Sendable (Int64) -> Void = { [events] bytes in
             events(UploadEvent(id: requestID, path: path, stage: .sending(bytes, size)))
           }
-          report(0)
           do {
             try await storage.apply(
               .put(journal.file, prior), to: path, expected: expected, baseline: baseline,

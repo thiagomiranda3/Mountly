@@ -324,13 +324,7 @@ struct Summary: Identifiable, Codable, Equatable {
     case .receiving: uploads[id, default: [:]][event.id] = UploadProgress(path: event.path)
     case .sending(let done, let size):
       guard var job = uploads[id]?[event.id] else { return }
-      job.done = done
-      job.total = size
-      job.rate.observe(done)
-      job.status =
-        done >= size
-        ? L("Aguardando confirmação…")
-        : L("Enviando ") + "\(Int(100 * Double(done) / Double(size)))%"
+      job.observe(done, of: size)
       uploads[id]?[event.id] = job
     case .confirmed:
       uploads[id]?[event.id] = nil
@@ -343,6 +337,33 @@ struct Summary: Identifiable, Codable, Equatable {
       notify("Mountly", L("Um envio falhou. Consulte as pendências."))
       refreshPending()
     }
+    updateTransferSummary(id)
+  }
+
+  func sendingEdit(
+    _ id: UUID, path: String, size: Int64,
+    operation: (@escaping @Sendable (Int64) -> Void) async throws -> Void
+  ) async throws {
+    let key = UUID()
+    uploads[id, default: [:]][key] = UploadProgress(
+      path: path, total: size, status: L("Conferindo os dados…"))
+    updateTransferSummary(id)
+    defer {
+      uploads[id]?[key] = nil
+      updateTransferSummary(id)
+    }
+    try await operation { [weak self] bytes in
+      Task { @MainActor in
+        // Never reinsert a completed job, even if its final sample arrives late.
+        guard let self, var job = self.uploads[id]?[key] else { return }
+        job.observe(bytes, of: size)
+        self.uploads[id]?[key] = job
+        self.updateTransferSummary(id)
+      }
+    }
+  }
+
+  private func updateTransferSummary(_ id: UUID) {
     let states = uploads[id] ?? [:]
     transfers[id] =
       states.count > 1 ? String(states.count) + L(" envios") : states.values.first?.status

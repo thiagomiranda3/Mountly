@@ -11,7 +11,7 @@ for tool in "$python" "$minio" "$MOUNTLY_RCLONE"; do
 done
 git cat-file -e 'd33cda4^{commit}'
 unset MOUNTLY_MINIO MOUNTLY_S3_SERVER MOUNTLY_SYNC_ONLY MOUNTLY_MANAGER_TEST
-unset MOUNTLY_BACKUP_TEST MOUNTLY_LIMIT_TEST MOUNTLY_VERSIONS MOUNTLY_LAB_STEPS MOUNTLY_LAB_PLAN MOUNTLY_METADATA MOUNTLY_EXPLORER MOUNTLY_INTEGRITY_ONLY
+unset MOUNTLY_PROGRESS_TEST MOUNTLY_BACKUP_TEST MOUNTLY_LIMIT_TEST MOUNTLY_VERSIONS MOUNTLY_LAB_STEPS MOUNTLY_LAB_PLAN MOUNTLY_METADATA MOUNTLY_EXPLORER MOUNTLY_INTEGRITY_ONLY
 unset MOUNTLY_TWO_MACS MOUNTLY_PEER MOUNTLY_EDIT_SMOKE MOUNTLY_AUTO_SMOKE MOUNTLY_WRITE_DISK_TEST
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
@@ -52,7 +52,7 @@ for lang in pt-BR en; do
     MOUNTLY_LIMIT_TEST=1 scripts/smoke.sh "$lang"
     scripts/smoke.sh "$lang"
     MOUNTLY_MINIO="$minio" MOUNTLY_LANG="$lang" MOUNTLY_MANAGER_TEST=1 "$python" scripts/fixtures.py
-    MOUNTLY_EDIT_SMOKE=1 "$python" scripts/network_benchmark.py "$lang"
+    MOUNTLY_PROGRESS_TEST=1 MOUNTLY_EDIT_SMOKE=1 "$python" scripts/network_benchmark.py "$lang"
     cp ".build/views/$lang/review.png" ".build/views/$lang/manual.png"
     MOUNTLY_EDIT_SMOKE=1 MOUNTLY_AUTO_SMOKE=1 "$python" scripts/network_benchmark.py "$lang"
 done

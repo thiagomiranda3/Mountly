@@ -338,19 +338,7 @@ struct Panel: View {
             Text(p.name).font(.headline)
             ForEach(jobs.keys.sorted(by: { $0.uuidString < $1.uuidString }), id: \.self) { key in
               if let job = jobs[key] {
-                Text(job.path).lineLimit(1).truncationMode(.middle)
-                if job.total > 0 {
-                  ProgressView(value: Double(job.done), total: Double(job.total))
-                  Text(
-                    ByteCountFormatter.string(fromByteCount: job.done, countStyle: .file) + " / "
-                      + ByteCountFormatter.string(fromByteCount: job.total, countStyle: .file)
-                  )
-                  .font(.caption).foregroundStyle(.secondary)
-                }
-                Text(
-                  [job.status, job.rate.estimate(remaining: job.total - job.done)]
-                    .compactMap { $0 }.joined(separator: " · ")
-                ).font(.caption).monospacedDigit()
+                UploadDetails(job: job)
               }
             }
           }

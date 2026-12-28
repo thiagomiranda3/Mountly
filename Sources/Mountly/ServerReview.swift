@@ -46,7 +46,13 @@ extension Manager {
         refreshPending()
       }
       do {
-        try await session.resolve(item, as: action)
+        if action == .send, let size = item.localSize {
+          try await sendingEdit(id, path: item.path, size: size) { report in
+            try await session.resolve(item, as: action, progress: report)
+          }
+        } else {
+          try await session.resolve(item, as: action)
+        }
         reports[id]?.entries.removeAll { $0.id == item.id }
         remember(action.title + " · " + item.path)
       } catch {

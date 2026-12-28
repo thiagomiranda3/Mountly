@@ -66,6 +66,8 @@ async def main():
             if editing and not result:
                 assert (root / "Hello.txt").read_bytes() == b"updated locally"
                 assert not (root / "Draft.txt").exists()
+                if os.environ.get("MOUNTLY_PROGRESS_TEST") == "1" and not os.environ.get("MOUNTLY_AUTO_SMOKE"):
+                    assert (root / "Progress.bin").read_bytes() == bytes([74]) * (2 << 20)
                 if os.environ.get("MOUNTLY_AUTO_SMOKE"):
                     assert not list(root.glob("Batch-*.txt"))
                     assert (root / "New.txt").read_bytes() == b"new file"

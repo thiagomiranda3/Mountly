@@ -154,7 +154,9 @@ import SwiftUI
         return
       }
       model.working[id] = L("Enviando…")
-      try await session.publish(change)
+      try await model.sendingEdit(id, path: change.path, size: change.bytes) { report in
+        try await session.publish(change, progress: report)
+      }
       model.remember(L("Envio automático") + " · " + change.path)
     } catch {
       model.refreshPending()

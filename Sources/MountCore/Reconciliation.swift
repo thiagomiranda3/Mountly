@@ -367,7 +367,9 @@ extension EditSession {
     guard try fileDigest(url) == expected else { throw changed }
   }
 
-  package func resolve(_ plan: Proposal, as action: Resolution) async throws {
+  package func resolve(
+    _ plan: Proposal, as action: Resolution, progress: (@Sendable (Int64) -> Void)? = nil
+  ) async throws {
     guard plan.session == identity, !comparing, !publishing, !preparing else { throw invalid }
     comparing = true
     defer { comparing = false }
@@ -409,7 +411,7 @@ extension EditSession {
       let change = Change(
         path: plan.path, isNew: plan.remote == nil, stamp: local.stamp,
         previous: plan.remote, inode: local.inode, session: identity, reviewedContent: local.hash)
-      try await commit(change, replacing: plan)
+      try await commit(change, replacing: plan, progress: progress)
     case .acknowledge:
       guard plan.difference == .identical else { throw changed }
       try await verifyRemote(plan)

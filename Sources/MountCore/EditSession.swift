@@ -490,17 +490,20 @@ extension EditSession {
   }
   /// Explicit, individually confirmed publications. A rename creates a new
   /// remote path. No local deletion generates a remote delete.
-  package func publish(_ change: Change) async throws {
+  package func publish(_ change: Change, progress: (@Sendable (Int64) -> Void)? = nil) async throws
+  {
     guard !publishing, !preparing, !comparing, change.session == identity,
       change.previous == (revisions[change.path]?.remote ?? originalEntries[change.path])
     else { throw changed }
     publishing = true
     defer { publishing = false }
-    try await commit(change, replacing: nil)
+    try await commit(change, replacing: nil, progress: progress)
   }
   func visiblePath(_ path: String) -> String { container.map { $0.appendingRemote(path) } ?? path }
 
-  func commit(_ change: Change, replacing reviewed: Proposal?) async throws {
+  func commit(
+    _ change: Change, replacing reviewed: Proposal?, progress: (@Sendable (Int64) -> Void)?
+  ) async throws {
     let token = storage.sessionGeneration
     let visible = visiblePath(change.path)
     let event = drafts.paths[visible]
@@ -531,7 +534,7 @@ extension EditSession {
       guard
         let result = try await storage.apply(
           .put(journal.file, change.previous), to: change.path,
-          expected: Data(expected), baseline: prior, session: token)
+          expected: Data(expected), baseline: prior, session: token, progress: progress)
       else { throw changed }
       var updated = revisions
       updated[change.path] = Revision(local: change.stamp, remote: result, content: Data(expected))

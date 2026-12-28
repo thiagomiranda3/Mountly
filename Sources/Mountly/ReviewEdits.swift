@@ -34,7 +34,9 @@ extension Manager {
       for (i, change) in changes.enumerated() {
         guard bridges[id]?.edits === session else { break }
         working[id] = L("Enviando ") + "\(i+1)/\(changes.count)"
-        try await session.publish(change)
+        try await sendingEdit(id, path: change.path, size: change.bytes) { report in
+          try await session.publish(change, progress: report)
+        }
         sent.append(change.path)
         remember(L("Enviado · ") + change.path)
       }
@@ -88,6 +90,9 @@ struct ReviewEdits: View {
         Text(L("Servidor")).tag(1)
         Text(L("Uso offline")).tag(2)
       }.pickerStyle(.segmented).labelsHidden().disabled(scanning)
+      if let job = model.uploads[id]?.values.first {
+        UploadDetails(job: job)
+      }
       if page == 1 {
         ServerReview(model: model, id: id, session: session)
       } else if page == 2 {

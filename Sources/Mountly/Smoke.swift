@@ -15,6 +15,45 @@
       to: URL(filePath: folder).appendingPathComponent(name + ".png"))
   }
   #if DEBUG
+    @MainActor private func exerciseProgress(
+      _ model: Manager, _ id: UUID, _ point: URL, _ session: EditSession
+    ) async throws {
+      let size: Int64 = 2 << 20
+      let path = "Progress.bin"
+      try Data(repeating: 74, count: Int(size)).write(to: point.appendingPathComponent(path))
+      let changes = try await session.review(only: path)
+      guard changes.count == 1 else { throw Failure("Missing progress input") }
+      let task = Task { await model.publish(session, id: id, changes: changes) }
+      var last: Int64 = 0
+      var captured = false
+      var waiting = false
+      var invalid = false
+      for _ in 0..<600 {
+        try await Task.sleep(for: .milliseconds(40))
+        guard let job = model.uploads[id]?.values.first else { break }
+        if job.done < last || job.path != path || job.total != size || job.done > size {
+          invalid = true
+        }
+        last = job.done
+        if job.done == size && job.status == L("Aguardando confirmação…") { waiting = true }
+        if !captured, job.done > 0, job.done < size,
+          job.rate.estimate(remaining: size - job.done) != nil
+        {
+          try capture(UploadDetails(job: job).padding().frame(width: 330), "progress")
+          captured = true
+        }
+      }
+      let sent = await task.value
+      await Task.yield()
+      guard !invalid, captured, waiting, sent == [path], model.transfers[id] == nil,
+        model.uploads[id]?.isEmpty == true
+      else {
+        throw Failure(
+          "Progress invalid=\(invalid) sample=\(captured) waiting=\(waiting) done=\(last) sent=\(sent)"
+        )
+      }
+      print("PASS 2 MiB disk upload, monotone progress, speed, ETA, verification and cleanup")
+    }
     @MainActor private func exerciseAutomatic(
       _ model: Manager, _ id: UUID, _ point: URL, _ session: EditSession
     ) async throws {
@@ -281,6 +320,8 @@
           p.readOnly = false
           p.localEdits = true
           let automatic = env["MOUNTLY_AUTO_SMOKE"] == "1"
+          let testProgress = env["MOUNTLY_PROGRESS_TEST"] == "1" && !automatic
+          if testProgress { p.bandwidth = 768 }
           p.autoUpload = automatic
           ids.append(p.id)
           try model.save(Account(p, secret: "fixture-only"))
@@ -303,6 +344,7 @@
             model.prepareOffline(session, id: p.id)
             for _ in 0..<200 where model.busy { try await Task.sleep(for: .milliseconds(100)) }
             guard try await session.offlinePlan().ready else { throw Failure("Preparation failed") }
+            if testProgress { try await exerciseProgress(model, p.id, point, session) }
             if automatic {
               try await exerciseAutomatic(model, p.id, point, session)
             }
