@@ -18,8 +18,7 @@ package final class Storage: @unchecked Sendable {
   private let cacheOwner = UUID()
   private let memory: ReadMemory
   private var memoryHits = 0, diskHits = 0, listingHits = 0
-  private var lastEnd: Int64 = -1
-  private var lastPath = ""
+  private var ahead = ReadAhead()
   private let cache: BlockCache
   private let idleSeconds: Int, maxBlock: Int
   private let pressure: DispatchSourceMemoryPressure
@@ -67,8 +66,9 @@ package final class Storage: @unchecked Sendable {
   private func clear() {
     folders.removeAll()
     memory.remove(cacheOwner)
-    lastEnd = -1
+    ahead = ReadAhead()
   }
+  func endSequence() { queue.async { self.ahead = ReadAhead() } }
   package func refresh() { queue.async { self.clear() } }
   func openStream(_ path: String, entry: Entry, range: Range<Int64>, session: UInt64) async throws
     -> StreamTicket?
@@ -285,6 +285,7 @@ package final class Storage: @unchecked Sendable {
       throw Failure(L("Intervalo inválido."), 416)
     }
     if at >= entry.size || count == 0 { return Data() }
+    defer { if Task.isCancelled { endSequence() } }
     let n = min(count, Int(entry.size - at))
     let token = sessionGeneration
     let bytes: Data = try await run { s in
@@ -293,15 +294,18 @@ package final class Storage: @unchecked Sendable {
         throw Failure(L("Arquivo modificado. Remonte o disco local."), 412)
       }
       let reusable = entry.versioned || s.profile.kind == .demo
+      var prediction = s.ahead
+      s.ahead = ReadAhead()
+      let planned =
+        reusable
+        ? prediction.observe(path: path, entry: entry, at: at, count: n, ceiling: s.maxBlock) : n
       if reusable, let data = s.memory.get(s.cacheOwner, path: path, entry: entry, at: at, count: n)
       {
+        s.ahead = prediction
         s.memoryHits += 1
         return data
       }
-      let ahead =
-        reusable && s.lastPath == path && s.lastEnd == at
-        ? min(s.maxBlock, s.memory.snapshot.limit) : 0
-      let length = min(Int(entry.size - at), max(ahead, n))
+      let length = planned > n ? max(n, min(planned, s.memory.snapshot.limit)) : n
       let canonical = try s.canonical(path)
       let cacheKey =
         s.cache.enabled
@@ -315,13 +319,13 @@ package final class Storage: @unchecked Sendable {
         data = try s.remote.read(canonical, entry: entry, at: at, count: length)
         if let cacheKey { s.cache.put(data, for: cacheKey) }
       }
-      s.lastPath = path
-      s.lastEnd = at + Int64(length)
+      if reusable { s.ahead = prediction }
       if reusable && length <= s.maxBlock {
         s.memory.put(s.cacheOwner, path: path, entry: entry, at: at, bytes: data)
       }
       return data.prefix(n)
     }
+    try Task.checkCancellation()
     try checkReadSession(token)
     return bytes
   }

@@ -80,6 +80,28 @@ func readAheadPatterns() async throws {
     let over = after.bytes - before.bytes - used
     let calls = after.requests - before.requests
     print("MEASURE", mode, "time", elapsed, "requested", used, "extra", over, "calls", calls)
-    #expect(over >= 0)
+    #expect(over == 0)
+    if mode == "sequential" { #expect(calls <= 12) }
   }
+}
+
+@Test func sequenceResets() {
+  var ahead = ReadAhead()
+  func request(_ index: Int, _ tag: String = "v1", _ file: String = "file") -> Int {
+    let item = Entry(name: file, size: 8 << 20, etag: tag)
+    return ahead.observe(
+      path: file, entry: item, at: Int64(index * 4096), count: 4096, ceiling: 512 << 10)
+  }
+  #expect(request(0) == 4096)
+  #expect(request(1) == 4096)
+  #expect(request(2) == 128 << 10)
+  #expect(request(3) == 512 << 10)
+  #expect(request(100) == 4096)
+  #expect(request(101) == 4096)
+  #expect(request(102, "v2") == 4096)
+  #expect(request(103, "v2") == 4096)
+  #expect(request(104, "v2", "other") == 4096)
+  #expect(request(2045) == 4096)
+  #expect(request(2046) == 4096)
+  #expect(request(2047) == 4096)
 }

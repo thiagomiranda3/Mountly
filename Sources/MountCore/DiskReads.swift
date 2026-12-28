@@ -73,6 +73,7 @@ actor DiskReads {
         }
       }
     } onCancel: {
+      storage.endSequence()
       Task { await self.cancel(id) }
     }
   }
