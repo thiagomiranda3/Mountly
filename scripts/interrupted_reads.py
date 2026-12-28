@@ -22,6 +22,7 @@ FILES = (
     "pause",
     "reconnect",
     "share",
+    "group-small", "group-bulk", "group-slow",
     "long",
     "small",
     "video",
@@ -268,6 +269,15 @@ class InterruptedReads(BaseHTTPRequestHandler):
             self.send_error(400)
             return
         first, last = map(int, match.groups())
+        if name.startswith("group-") and first == 0:
+            # A slow CI host must never complete the response *before*
+            # the Swift test has attached and cancelled the chosen reader.
+            deadline = time.monotonic() + 12
+            while not (self.server.read_barrier / name).exists():
+                if time.monotonic() >= deadline:
+                    self.send_error(504)
+                    return
+                time.sleep(0.005)
         if name == "share" and first == 0:
             time.sleep(0.2)
         if name == "reconnect" and first:
@@ -281,7 +291,7 @@ class InterruptedReads(BaseHTTPRequestHandler):
                 return
         if first and (
             self.headers.get("If-Match") != '"v1"'
-            or (name not in ("pause", "reconnect", "share", "video") and first != SPLIT)
+            or (not name.startswith("group-") and name not in ("pause", "reconnect", "share", "video") and first != SPLIT)
         ):
             self.send_error(412)
             return
@@ -326,7 +336,7 @@ class InterruptedReads(BaseHTTPRequestHandler):
                     self.server.sent_original = True
                 self.wfile.write(source[first : last + 1])
                 return
-            if name in ("pause", "reconnect", "share"):
+            if name in ("pause", "reconnect", "share") or name.startswith("group-"):
                 for position in range(first, last + 1, 128 * 1024):
                     self.wfile.write(
                         PAYLOAD[position : min(position + 128 * 1024, last + 1)]

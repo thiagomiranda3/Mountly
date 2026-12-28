@@ -17,17 +17,28 @@ struct PairedSource: Sendable {
 actor PairGate {
   private var opening: Task<[StreamTicket?], Error>?
   private var finished = Set<Int>()
+  private var preparing: Task<Void, Never>?
 
   func claim(_ reader: PairedSource) async throws -> StreamTicket? {
     if opening == nil {
       guard finished.isEmpty else { return nil }
+      // A checkpoint can finish on one destination several scheduler
+      // turns before the other. Let the second reader release the first
+      // immediately. Bound this wait if the other is paused or on slow I/O.
+      // This wait holds neither the network transport nor a read buffer.
+      let ready = Task<Void, Never> { try? await Task.sleep(for: .milliseconds(150)) }
+      preparing = ready
       opening = Task {
+        await ready.value
         let companion = CompanionStream()
         let first = try await reader.owner.openStream(
           reader.path, entry: reader.entry, range: 0..<reader.entry.size,
           session: reader.session, companion: companion)
         return [first, companion.take()]
       }
+    } else {
+      preparing?.cancel()
+      preparing = nil
     }
     guard let opening else { return nil }
     let tickets = try await opening.value
@@ -37,6 +48,8 @@ actor PairGate {
 
   func finish(_ index: Int) async {
     finished.insert(index)
+    preparing?.cancel()
+    preparing = nil
     if let opening, let tickets = try? await opening.value { tickets[index]?.cancel() }
   }
 }

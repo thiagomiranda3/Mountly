@@ -450,12 +450,15 @@ async def main():
         for i in range(1000):
             (batch / str(i)).touch()
         interrupted = ReadServer((host, 0), InterruptedReads)
+        interrupted.read_barrier = base / "read-barrier"
+        interrupted.read_barrier.mkdir()
         daemon(interrupted.serve_forever)
         services.callback(interrupted.server_close)
         services.callback(interrupted.shutdown)
         env = dict(
             os.environ,
             MOUNTLY_INTERRUPTED_PORT=str(interrupted.server_port),
+            MOUNTLY_READER_BARRIER=str(interrupted.read_barrier),
             MOUNTLY_TEST_PORTS=f"{ssh.get_port()},{ftp.socket.getsockname()[1]},{dav.bind_addr[1]},{sp},{ftps.socket.getsockname()[1]}",
             MOUNTLY_TEST_CA=str(cert),
             MOUNTLY_TEST_EXPIRY=str(SSH.expired),

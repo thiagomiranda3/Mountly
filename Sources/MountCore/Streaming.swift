@@ -109,7 +109,7 @@ final class ReadPipe: @unchecked Sendable {
     // existing limit without growing the buffer. A genuinely slow reader
     // still detaches and resumes conditionally from its own exact offset.
     if paired && readers.values.contains(where: { $0.queued >= 4 }) {
-      let until = Date().addingTimeInterval(0.025)
+      let until = Date().addingTimeInterval(0.150)
       while !completed && !aborted && readers.values.contains(where: { $0.queued >= 4 }) {
         if !condition.wait(until: until) { break }
       }
@@ -308,6 +308,7 @@ extension Storage {
       let data = try await read(
         path, entry: entry, at: range.lowerBound, count: range.count, checkVersion: true)
       guard data.count == range.count else { throw Failure(L("Leitura incompleta."), 502) }
+      try Task.checkCancellation()
       try checkReadSession(token)
       try await body(data)
     } else {
@@ -317,11 +318,13 @@ extension Storage {
           offset == range.lowerBound ? 256 << 10 : 1 << 20, Int(range.upperBound - offset))
         let data = try await networkRead(path, entry: entry, at: offset, count: length)
         guard !data.isEmpty else { throw Failure(L("Leitura incompleta.")) }
+        try Task.checkCancellation()
         try checkReadSession(token)
         try await body(data)
         offset += Int64(data.count)
       }
     }
+    try Task.checkCancellation()
     try checkReadSession(token)
   }
 }

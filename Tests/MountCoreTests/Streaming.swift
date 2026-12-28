@@ -269,49 +269,92 @@ func concurrentNetworkReads() async throws {
   p.port = try #require(
     ProcessInfo.processInfo.environment["MOUNTLY_INTERRUPTED_PORT"].flatMap(Int.init))
   p.allowPlain = true
-  let storage = try Storage(Account(p), blockKiB: 64)
-  let entry = try await storage.stat("share")
+  let gates = URL(
+    fileURLWithPath: try #require(
+      ProcessInfo.processInfo.environment["MOUNTLY_READER_BARRIER"]), isDirectory: true)
+  let storage = try Storage(Account(p), blockKiB: 64, memory: ReadMemory(bytes: 4 << 20))
+  let small = try await storage.stat("group-small")
+  let bulk = try await storage.stat("group-bulk")
+  let lag = try await storage.stat("group-slow")
   let before = await storage.statistics()
   let contents = Data((0...255).map(UInt8.init))
   var expected = Data()
   for _ in 0..<(4 << 20) / 256 { expected.append(contents) }
-  func read(_ count: Int64, slow: Bool = false) -> Task<Data, Error> {
+  func release(_ entry: Entry) throws {
+    try Data().write(to: gates.appendingPathComponent(entry.name))
+  }
+  func ticket(_ entry: Entry) async throws -> StreamTicket {
+    try #require(
+      try await storage.openStream(
+        entry.name, entry: entry,
+        range: 0..<entry.size, session: storage.sessionGeneration))
+  }
+  func read(_ entry: Entry, _ prepared: StreamTicket? = nil, waiting: AsyncStream<Void>? = nil)
+    -> Task<Data, Error>
+  {
     Task {
       var result = Data()
-      try await storage.consume(entry.name, entry: entry, range: 0..<count) { part in
-        if result.isEmpty && slow { try await Task.sleep(for: .milliseconds(700)) }
+      let count = prepared == nil ? Int64(256 << 10) : entry.size
+      try await storage.consume(entry.name, entry: entry, range: 0..<count, prepared: prepared) {
+        part in
+        if result.isEmpty, let waiting { for await _ in waiting {} }
         result.append(part)
       }
       return result
     }
   }
-  for size in [Int64(256 << 10), entry.size] {
-    let first = read(size)
-    for _ in 0..<100 {
-      if size == entry.size {
-        if await storage.statistics().streaming { break }
-      } else if await storage.networkReads.waiting == 1 {
-        break
-      }
-      try await Task.sleep(for: .milliseconds(2))
-    }
-    let second = read(size)
-    let third = read(size)
-    try await Task.sleep(for: .milliseconds(60))
-    first.cancel()
-    await #expect(throws: CancellationError.self) { try await first.value }
-    #expect(try await second.value == expected.prefix(Int(size)))
-    #expect(try await third.value == expected.prefix(Int(size)))
+
+  // The HTTP fixture waits until the selected task returns CancellationError.
+  // Neither cancellation nor the number of coalesced GETs depends on CI speed.
+  let ranges = (0..<3).map { _ in read(small) }
+  let deadline = ContinuousClock.now.advanced(by: .seconds(8))
+  while await storage.networkReads.waiting != 3 && ContinuousClock.now < deadline {
+    try await Task.sleep(for: .milliseconds(2))
   }
+  try #require(await storage.networkReads.waiting == 3)
+  ranges[0].cancel()
+  await #expect(throws: CancellationError.self) { try await ranges[0].value }
+  try release(small)
+  for range in ranges.dropFirst() {
+    #expect(try await range.value == expected.prefix(256 << 10))
+  }
+  let one = try await ticket(bulk)
+  let two = try await ticket(bulk)
+  let three = try await ticket(bulk)
+  try #require(one.pipe === two.pipe && two.pipe === three.pipe)
+  let first = read(bulk, one)
+  let second = read(bulk, two)
+  let third = read(bulk, three)
+  first.cancel()
+  await #expect(throws: CancellationError.self) { try await first.value }
+  try release(bulk)
+  #expect(try await second.value == expected)
+  #expect(try await third.value == expected)
   let shared = await storage.statistics()
   #expect(shared.requests == before.requests + 2)
-  #expect(shared.bytes == before.bytes + (256 << 10) + entry.size)
+  #expect(shared.bytes == before.bytes + (256 << 10) + bulk.size)
 
-  let slow = read(entry.size, slow: true)
-  let fast = read(entry.size)
+  let a = try await ticket(lag)
+  let b = try await ticket(lag)
+  try #require(a.pipe === b.pipe)
+  let (wait, signal) = AsyncStream<Void>.makeStream()
+  defer { signal.finish() }
+  let slow = read(lag, a, waiting: wait)
+  let fast = read(lag, b)
+  try release(lag)
   #expect(try await fast.value == expected)
+  signal.finish()
   #expect(try await slow.value == expected)
   let end = await storage.statistics()
   #expect(end.requests > shared.requests + 1)
-  #expect(end.bytes < shared.bytes + 2 * entry.size)
+  #expect(end.bytes < shared.bytes + 2 * lag.size)
+
+  // Cancellation can land between the final small block and the consumer’s
+  // return. A checked copy must not treat that as successful completion.
+  let last = Task {
+    try await storage.consume(small.name, entry: small, range: 0..<(64 << 10)) { _ in
+      withUnsafeCurrentTask { $0?.cancel() }
+    }
+  }
+  await #expect(throws: CancellationError.self) { try await last.value }
 }

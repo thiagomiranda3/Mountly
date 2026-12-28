@@ -31,7 +31,9 @@ func twoExplicitDestinations() async throws {
       p.bucket = "mountly-test"
       p.root = "prefix"
     }
-    let storage = try Storage(Account(p, secret: "test-only"))
+    // The one-GET assertion measures two ready destinations with a known
+    // allowance. Pressure and the bounded serial fallback are checked below.
+    let storage = try Storage(Account(p, secret: "test-only"), memory: ReadMemory(bytes: 8 << 20))
     let path = kind == .s3 ? "stream.bin" : "share"
     let entry = try await storage.stat(path)
     try #require(entry.size == Int64(expected.count) && entry.versioned)
@@ -43,7 +45,10 @@ func twoExplicitDestinations() async throws {
     let before = storage.transportHealth.operations["GET", default: 0]
     let saved = try await storage.downloadPair(
       path, entry: entry, first: first, second: second
-    ) { _, _, _ in }
+    ) { index, count, _ in
+      // Model a slightly slower checkpoint on one of the volumes.
+      if index == 0 && count == 0 { try? await Task.sleep(for: .milliseconds(60)) }
+    }
     #expect(saved == [.saved, .saved])
     let readCount = storage.transportHealth.operations["GET", default: 0] - before
     #expect(readCount == 1)
