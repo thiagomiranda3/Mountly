@@ -588,3 +588,5 @@
 "Solicitar restauração" = "Request Restore";
 "Solicitando restauração…" = "Requesting restore…";
 "Pedido aceito. Atualize para consultar a disponibilidade." = "Request accepted. Refresh to check availability.";
+"O S3 informou proteção do objeto. A operação foi interrompida. Confira a retenção e as versões no servidor." = "S3 reported object protection. The operation stopped. Check retention and versions on the server.";
+"Proteção detectada. O Mountly bloqueia substituição, cópia interna, movimentação e exclusão." = "Protection detected. Mountly blocks replacement, internal copy, move and deletion.";

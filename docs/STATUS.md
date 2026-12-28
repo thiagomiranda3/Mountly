@@ -2,6 +2,10 @@
 
 ## Após a RC3 · 28 de dezembro de 2026
 
+**M64.** 85 testes na rodada com Moto. Os testes tentaram substituir, copiar, mover e excluir objetos com retenção GOVERNANCE e preservação legal. A leitura independente do histórico pelo boto3 confirmou duas versões originais, nenhuma versão nova e nenhum marcador de exclusão. O arquivo local foi preservado. O simulador de exclusão de pastas recusou marcador com sete bytes, proteção legal ou ETag alterada. O marcador vazio foi excluído com condição HTTP.
+
+**Validação isolada.** A sexta execução completa de `scripts/verify-release.sh` passou na revisão `f6d2881`, incluindo comparação de pastas, transferência para S3, backup, progresso de edição e os dois clientes suspensos. A instalação usou uma pasta temporária. As mudanças em classes de armazenamento, Glacier e Object Lock são posteriores a essa revisão.
+
 **M60.** 83 testes com Moto. Em objetos versionados de Glacier e Deep Archive, boto3 confirmou a versão inalterada e o cabeçalho de restauração. O simulador HTTP recebeu três pedidos, incluindo uma resposta perdida, sem repetição. Verificamos validade, pedido em curso, identificador com caracteres especiais, perfil somente leitura, versão ausente, versão trocada antes do pedido e resposta desconhecida. O Moto simula disponibilidade imediata. Não medimos prazos nem custos reais.
 
 **M61.** Em Moto, criamos e substituímos objetos de 43 bytes e 16 MiB + 5 bytes. O cliente manteve `STANDARD_IA` na primeira substituição, recusou a ETag antiga e só passou para `STANDARD` quando configurado. Um terceiro objeto usou `INTELLIGENT_TIERING`. O MinIO local respondeu `InvalidStorageClass` à sondagem independente do boto3 para `STANDARD_IA`. O cliente recusou o envio, não criou a chave e preservou o arquivo local. Os ensaios com `STANDARD` passaram nos dois tamanhos. O Python verificou os bytes finais. A bateria com MinIO, metadados e Thread Sanitizer passou com 81 testes. Sem cobranças nem uso de conta AWS.

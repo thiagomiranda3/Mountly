@@ -450,7 +450,7 @@ package final class Storage: @unchecked Sendable {
         guard let e = current else { throw Failure(L("Item inexistente."), 404) }
         if e.directory, try !s.listing(path).0.isEmpty { throw Failure(L("Pasta não vazia."), 409) }
         try s.checkSession(token)
-        try s.remote.delete(path, entry: e)
+        try s.remote.delete(path, entry: e) { try s.checkSession(token) }
       case .copyS3(let dest, let reviewed):
         guard s.profile.kind == .s3, !reviewed.directory, reviewed.versioned,
           current == reviewed, try s.lookup(parent(dest))?.directory == true,

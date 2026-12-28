@@ -104,6 +104,12 @@ Para pedir uma cópia temporária de um objeto `GLACIER` ou `DEEP_ARCHIVE`, use 
 
 Consulte a [operação de restauração](https://docs.aws.amazon.com/AmazonS3/latest/API/API_RestoreObject.html) e os [prazos típicos na AWS](https://docs.aws.amazon.com/AmazonS3/latest/userguide/restoring-objects-retrieval-options.html). Os prazos dependem do provedor e do tamanho do objeto.
 
+## Object Lock no S3
+
+Em **Armazenamento no S3**, confira os sinais de retenção e preservação legal que o servidor informou. Ao detectar proteção, o Mountly interrompe a substituição, a cópia interna, a movimentação ou a exclusão. Mesmo uma retenção com data passada continua bloqueada enquanto o servidor divulgar a restrição. O Mountly não tenta suspender proteções. Se uma cópia tiver sido criada antes de o servidor recusar a remoção da origem, confira ambos os caminhos.
+
+A visibilidade desses campos em [HeadObject](https://docs.aws.amazon.com/AmazonS3/latest/API/API_HeadObject.html) depende das permissões da conta. Não deduza que um objeto está livre de restrições pela ausência do aviso. O Mountly consulta o objeto antes de excluir e usa a ETag no pedido. Para pastas, exige um marcador vazio com ETag. Mudanças apenas de política ou outra versão com a mesma ETag ainda podem ocorrer entre consulta e exclusão. Mantenha versionamento, políticas e controles de acesso no servidor.
+
 ## Metadados no S3
 
 Antes de substituir um objeto, o Mountly lê seus cabeçalhos e tags. O envio reaplica o tipo, idioma, codificação, disposição, controle de cache, validade, metadados personalizados e tags quando presentes e suportados. O Mountly confere os atributos após o envio. Ao mover, compara origem e cópia antes de remover a origem. Se não conseguir ler as tags ou interpretar os campos, interrompe a operação. Use um nome novo para preservar o objeto anterior.

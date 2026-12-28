@@ -8,6 +8,8 @@ A pesquisa cobre dez aplicativos que dão acesso a arquivos remotos pelo Finder 
 
 ## Acompanhamento após a pesquisa
 
+- **[Object Lock](../README.md#object-lock-no-s3)** com indicação de retenção e proteção das operações quando o servidor informa a restrição.
+
 - **[Glacier e Deep Archive](../README.md#restaurar-do-glacier)** com pedido para versão específica e consulta manual do estado.
 
 - **[Classe S3 por conexão](../README.md#classe-de-armazenamento-no-s3)** com política de substituição e consulta sob demanda.

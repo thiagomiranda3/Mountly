@@ -53,7 +53,7 @@ struct S3Metadata: Equatable {
       guard
         S3Metadata.fields.contains(key) || key.hasPrefix("x-amz-meta-")
           || [
-            "etag", "x-amz-restore", "x-amz-archive-status", "x-amz-missing-meta",
+            "etag", "content-length", "x-amz-restore", "x-amz-archive-status", "x-amz-missing-meta",
             "x-amz-version-id", "x-amz-server-side-encryption",
           ]
           .contains(key)
@@ -68,6 +68,20 @@ struct S3Metadata: Equatable {
     }
   }
 
+  static func protected(_ fields: [String: String]) -> Bool {
+    fields.contains { key, value in
+      key.hasPrefix("x-amz-object-lock-")
+        && !(key == "x-amz-object-lock-legal-hold" && value == "OFF")
+    }
+  }
+
+  static var locked: Failure {
+    Failure(
+      L(
+        "O S3 informou proteção do objeto. A operação foi interrompida. Confira a retenção e as versões no servidor."
+      ), 423)
+  }
+
   static func response(_ handle: OpaquePointer, expected: String?, inspectOnly: Bool = false) throws
     -> [String: String]
   {
@@ -78,12 +92,12 @@ struct S3Metadata: Equatable {
         Unmanaged.passUnretained(bag).toOpaque()) == 1, let tag = bag.fields["etag"],
       inspectOnly
         || (bag.fields["content-type"] != nil && (bag.fields["x-amz-missing-meta"] ?? "0") == "0"
-          && !bag.fields.keys.contains(where: { $0.hasPrefix("x-amz-object-lock-") })
           && (bag.fields["x-amz-server-side-encryption"] ?? "AES256") == "AES256")
     else { throw unavailable }
     if let expected, !tag.utf8.elementsEqual(expected.utf8) {
       throw Failure(L("Destino modificado."), 412)
     }
+    if !inspectOnly && protected(bag.fields) { throw locked }
     return bag.fields
   }
 
@@ -119,6 +133,24 @@ struct S3Metadata: Equatable {
 }
 
 extension Remote {
+  // A CommonPrefix has no validator. Re-read the actual marker and only
+  // remove a zero-byte object, conditional on the exact ETag returned.
+  func deleteS3(_ path: String, entry: Entry, check: () throws -> Void) throws {
+    let url = try p.url(path, directory: entry.directory)
+    let previous = try entry.directory ? nil : entry.writeValidator(.s3)
+    try call(url, method: "HEAD", headers: previous.map { ["If-Match: " + $0] } ?? [])
+    guard let handle else { throw S3Metadata.unavailable }
+    let fields = try S3Metadata.response(handle, expected: previous, inspectOnly: true)
+    if S3Metadata.protected(fields) { throw S3Metadata.locked }
+    guard let tag = fields["etag"], Entry(name: path, etag: tag).versioned,
+      fields["content-length"] == String(entry.directory ? 0 : entry.size)
+    else {
+      throw Failure(L("Destino modificado."), 412)
+    }
+    try check()
+    try call(url, method: "DELETE", headers: ["If-Match: " + tag])
+  }
+
   func objectInfo(_ path: String, entry: Entry) throws -> S3ObjectInfo {
     guard p.kind == .s3, !entry.directory, entry.versioned, !path.isEmpty,
       try pathParts(path).joined(separator: "/") == path
@@ -140,7 +172,9 @@ extension Remote {
       }
       let tags = try call(url + query)
       return try S3Metadata(fields: fields, tags: tags)
-    } catch let error as Failure where error.status == 412 { throw error } catch {
+    } catch let error as Failure where error.status == 412 || error.status == 423 {
+      throw error
+    } catch {
       throw S3Metadata.unavailable
     }
   }

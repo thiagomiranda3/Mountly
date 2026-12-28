@@ -275,6 +275,12 @@ async def main():
         s3.put_object(Bucket="mountly-test", Key="prefix/stream.bin", Body=block)
         archive_test = os.getenv("MOUNTLY_ARCHIVE_TEST") == "1"
         if archive_test:
+            from datetime import datetime, timezone, timedelta
+            held_bucket = "mountly-retention"
+            s3.create_bucket(Bucket=held_bucket,ObjectLockEnabledForBucket=True)
+            s3.put_object(Bucket=held_bucket,Key="held",Body=b"keep",ObjectLockLegalHoldStatus="ON")
+            s3.put_object(Bucket=held_bucket,Key="retained",Body=b"keep",ObjectLockMode="GOVERNANCE",
+                          ObjectLockRetainUntilDate=datetime.now(timezone.utc) + timedelta(days=1))
             archive_bucket = "mountly-archive"
             s3.create_bucket(Bucket=archive_bucket)
             s3.put_bucket_versioning(Bucket=archive_bucket, VersioningConfiguration={"Status":"Enabled"})
@@ -453,6 +459,10 @@ async def main():
             assert interrupted.restores == {"cold-active": 1, "cold-bulk": 1, "cold-lost": 1}
             print("PASS only three requested restores, no retry after disconnect")
         if archive_test and not result:
+            versions = s3.list_object_versions(Bucket=held_bucket)
+            assert sorted(x["Key"] for x in versions["Versions"]) == ["held","retained"]
+            assert not versions.get("DeleteMarkers")
+            print("PASS two protected versions, no marker and no extra copies")
             for name, version in archived.items():
                 info = s3.head_object(Bucket=archive_bucket, Key=name)
                 assert info["VersionId"] == version and info.get("Restore"), info.get("Restore")

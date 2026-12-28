@@ -19,6 +19,7 @@ package struct S3ObjectInfo: Equatable, Sendable {
   package let version: String?
   package let state: State
   package let archiveTier: String?
+  package let protected: Bool
   package let retention: String?
   package let retainUntil: String?
   package let legalHold: String?
@@ -34,6 +35,7 @@ package struct S3ObjectInfo: Equatable, Sendable {
     let value = fields["x-amz-storage-class"] ?? "STANDARD"
     guard value.wholeMatch(of: /[A-Z0-9_]{1,64}/) != nil else { throw S3Metadata.unavailable }
     storageClass = value
+    protected = S3Metadata.protected(fields)
     retention = fields["x-amz-object-lock-mode"]
     retainUntil = fields["x-amz-object-lock-retain-until-date"]
     legalHold = fields["x-amz-object-lock-legal-hold"]

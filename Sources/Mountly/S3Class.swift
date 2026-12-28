@@ -66,6 +66,13 @@ struct S3ClassDetails: View {
         if let version = value.version {
           Text(L("Versão") + " · " + version).lineLimit(1).truncationMode(.middle).help(version)
         }
+        if value.protected {
+          Text(
+            L(
+              "Proteção detectada. O Mountly bloqueia substituição, cópia interna, movimentação e exclusão."
+            )
+          ).font(.caption).foregroundStyle(.orange)
+        }
         if let mode = value.retention {
           Text("Object Lock · " + mode + " " + (value.retainUntil ?? "")).foregroundStyle(.orange)
         }

@@ -66,6 +66,14 @@ class InterruptedReads(BaseHTTPRequestHandler):
         if not self.path.startswith("/mountly-test/"):
             self.send_error(405)
             return
+        if self.path.startswith("/mountly-test/marker-"):
+            self.send_response(200)
+            self.send_header("ETag", '"marker"')
+            self.send_header("Content-Length", "7" if "nonempty" in self.path else "0")
+            if "locked" in self.path:
+                self.send_header("x-amz-object-lock-legal-hold", "ON")
+            self.end_headers()
+            return
         name = self.path.split("/")[-1]
         self.send_response(200)
         self.send_header("Content-Type", "text/plain")
@@ -91,6 +99,15 @@ class InterruptedReads(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_DELETE(self):
+        if self.path.startswith("/mountly-test/marker-"):
+            if self.headers.get("If-Match") != '"marker"' or self.path not in (
+                "/mountly-test/marker-empty/", "/mountly-test/marker-stale/"
+            ):
+                self.send_error(400)
+                return
+            self.send_response(412 if "stale" in self.path else 204)
+            self.end_headers()
+            return
         if self.path == "/mountly-test/source":
             self.server.removed = True
             self.send_response(204)

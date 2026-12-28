@@ -290,7 +290,11 @@ final class Remote {
     default: throw Failure(L("Somente leitura."), 403)
     }
   }
-  func delete(_ path: String, entry: Entry) throws {
+  func delete(_ path: String, entry: Entry, check: () throws -> Void = {}) throws {
+    if p.kind == .s3 {
+      try deleteS3(path, entry: entry, check: check)
+      return
+    }
     if p.kind == .ftp || p.kind == .ftps {
       try ftpCommand([(entry.directory ? "RMD /" : "DELE /") + p.path(path)])
       return
@@ -318,7 +322,7 @@ final class Remote {
       }
       try copyS3(source, dest, entry: entry, check: check)
       try check()
-      try delete(source, entry: entry)
+      try delete(source, entry: entry, check: check)
     default: throw Failure(L("Somente leitura."), 403)
     }
   }
