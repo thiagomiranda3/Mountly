@@ -632,3 +632,9 @@
 "Rede Wi-Fi configurada" = "Configured Wi-Fi network";
 "Regra de montagem" = "Mount rule";
 "Monta ao entrar em uma rede compatível. Mudar de rede mantém os volumes montados." = "Mounts when joining a matching network. Changing networks keeps existing volumes mounted.";
+"Preparar para uso offline…" = "Prepare for Offline Use…";
+"Consultar versão no servidor" = "Check Server Version";
+"Selecione um arquivo ou uma pasta em um volume do Mountly." = "Select one file or folder on a Mountly volume.";
+"Originais" = "Originals";
+"Versão atual no servidor" = "Current Server Version";
+"Somente metadados. O conteúdo local não foi comparado." = "Metadata only. Local contents have not been compared.";

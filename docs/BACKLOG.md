@@ -77,7 +77,7 @@ Na RC3, o Finder controla a gravação no destino de **⌘C → ⌘V**. O comand
 - [ ] **M22 · Medir a cópia nativa.** Exercitar ⌘C no volume S3 e ⌘V em uma pasta local, nos modos de disco de leitura, disco de edição e volume de rede. Medir tráfego antes de colar, tempo até os primeiros bytes, memória, cache e espaço temporário com arquivos pequenos e de 50 GB. Verificar leitura progressiva, original remoto intacto e cópia local independente após ejetar. Incluir cache frio e quente.
 - [ ] **M23 · Retomar uma cópia interrompida.** Testar queda de rede, suspensão, troca de Wi-Fi e reinício do Mac. Persistir o progresso confirmado quando houver controle da transferência. Revalidar a versão do objeto e o intervalo exato antes de continuar. Se o objeto mudou ou a versão for incerta, impedir a junção de versões, preservar o parcial separadamente e oferecer reinício seguro.
 - [ ] **M24 · Verificar o destino antes de concluir.** Identificar quais sinais de erro, progresso e conclusão o Finder fornece ao Mountly e se é possível conferir o arquivo local inteiro. Testar cancelamento, SSD cheio, destino existente e alteração remota de mesmo tamanho. Conferir os bytes finais com uma referência independente. Não sinalizar sucesso com conteúdo parcial nem substituir uma cópia válida por uma incompleta.
-- [ ] **M25 · Oferecer uma alternativa quando o Finder limitar a recuperação.** Documentar por modo quais garantias são possíveis. Para as etapas que exigem controle do destino, ampliar **Salvar cópia offline** com retomada persistente, verificação integral e publicação por troca atômica. Avaliar um atalho no Finder para iniciar essa cópia e distinguir uma transferência verificável de uma leitura comum.
+- [ ] **M25 · Oferecer uma alternativa quando o Finder limitar a recuperação.** A [tabela de garantias](../README.md#ações-do-mountly-no-finder) distingue a cópia nativa da cópia conferida. A publicação local usa nome novo e a retomada exige uma versão forte. Falta verificar o acesso direto pelo menu Serviços após instalar (M50).
 
 ### Desempenho e repouso
 
@@ -134,7 +134,7 @@ São propostas de priorização. Os critérios de lançamento de M10 e M11 perma
 
 ### Integração com o Mac e gestão de volumes
 
-- [ ] **M50 · Oferecer ações rápidas no Finder.** Ampliar o atalho proposto em M25 com ações no menu de contexto para salvar offline, verificar a versão remota e copiar links S3. Exibir apenas operações válidas para a seleção, o protocolo e as permissões.
+- [ ] **M50 · Oferecer ações rápidas no Finder.** O [serviço do Finder](../README.md#ações-do-mountly-no-finder) resolve uma seleção e filtra ações locais, consulta de versão e link S3. Falta confirmar a ativação pelo menu da instalação e avaliar seleção múltipla. Exibir apenas operações válidas para a seleção, o protocolo e as permissões.
 - [ ] **M51 · Integrar com o app Atalhos.** Permitir montar, consultar o estado, copiar e ejetar por perfil. Retornar erros úteis quando houver arquivos ocupados ou pendências e manter as proteções de ejeção.
 - [x] **M52 · Salvar pastas favoritas.** Implementado após a RC3. Fixar pastas no menu por conexão, preservá-las após remontar e sinalizar quando o caminho mudar ou ficar indisponível.
 - [ ] **M53 · Ampliar as regras de montagem automática.** Regras para Wi-Fi, Ethernet e redes sem restrição disponíveis. Ainda faltam VPN e localização opcional. Explicar qual regra foi acionada. Testar mudanças rápidas e permissão negada, sem montar em destino incerto nem forçar ejeção durante uma gravação.

@@ -407,6 +407,14 @@
             guard let point = model.mounts[p.id], let session = model.bridges[p.id]?.edits else {
               throw Failure("Editable mount failed: \(model.issues)")
             }
+            guard let serviceBridge = model.bridges[p.id] else {
+              throw Failure("Missing service volume")
+            }
+            let serviceSelection = try await FinderSelection.resolve(
+              point.appendingPathComponent("Hello.txt"), root: point, bridge: serviceBridge)
+            guard serviceSelection.actions == [.prepare, .inspect] else {
+              throw Failure("Invalid service actions for an edit disk")
+            }
             let initialPlan = try await session.offlinePlan()
             guard initialPlan.ready else { throw Failure("Missing items in offline plan") }
             try capture(
@@ -632,6 +640,38 @@
       for _ in 0..<100 where model.busy { try await Task.sleep(for: .milliseconds(100)) }
       guard model.mounts.count == 2 else {
         throw Failure("Could not mount both demos \(model.issues)")
+      }
+      do {
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        for id in ids {
+          guard let root = model.mounts[id], let bridge = model.bridges[id] else {
+            throw Failure("No volume")
+          }
+          let file = root.appendingPathComponent("Leia-me.txt")
+          let folder = root.appendingPathComponent("Exemplos")
+          let initial = await bridge.storage.statistics()
+          for url in [file, folder] {
+            board.clearContents()
+            guard board.writeObjects([url as NSURL]) else { throw Failure("No test pasteboard") }
+            let selection = try FinderSelection.input(board)
+            let item = try await FinderSelection.resolve(selection, root: root, bridge: bridge)
+            guard item.directory == (url == folder), item.path == url.lastPathComponent,
+              item.id == id, item.actions == [.save]
+            else { throw Failure("Incorrect Finder selection") }
+          }
+          board.clearContents()
+          guard board.writeObjects([file as NSURL, folder as NSURL]),
+            (try? FinderSelection.input(board)) == nil,
+            (try? await FinderSelection.resolve(root, root: root, bridge: bridge)) == nil,
+            (try? await FinderSelection.resolve(URL.temporaryDirectory, root: root, bridge: bridge))
+              == nil,
+            await bridge.storage.statistics().bytes == initial.bytes
+          else { throw Failure("Invalid selection accepted or content downloaded") }
+          print(
+            "PASS Finder service selection, folder, file, multiple, root, outside and no download",
+            bridge.isLocal)
+        }
       }
       model.pin(ids[1], path: "Exemplos", enabled: true)
       guard model.favorites(ids[1]) == ["Exemplos"], model.favorites(ids[0]).isEmpty

@@ -29,6 +29,11 @@ channel=$(plutil -extract MountlyChannel raw "$info" 2>/dev/null || true)
 if [[ -n "$channel" ]]; then version="$version-$channel"; fi
 shasum -a 256 -c "dist/Mountly-$version-$(uname -m).dmg.sha256"
 [[ "$(plutil -extract LSUIElement raw "$info")" == true ]]
+[[ "$(plutil -extract NSServices.0.NSMessage raw "$info")" == mountlySelection ]]
+[[ "$(plutil -extract NSServices.0.NSRequiredContext.NSApplicationIdentifier raw "$info")" == com.apple.finder ]]
+for lang in pt-BR en; do
+    plutil -lint "dist/.build.noindex/Mountly.app/Contents/Resources/$lang.lproj/ServicesMenu.strings"
+done
 codesign --verify --deep --strict dist/.build.noindex/Mountly.app
 MOUNTLY_INSTALL_DIRECTORY="$scratch/Applications" MOUNTLY_NO_OPEN=1 scripts/install.sh
 cmp "$scratch/Applications/Mountly.app/Contents/MacOS/Mountly" dist/.build.noindex/Mountly.app/Contents/MacOS/Mountly

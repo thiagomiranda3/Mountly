@@ -1,0 +1,176 @@
+import AppKit
+import MountCore
+
+/// One Services entry. Its actions are chosen only after resolving a single
+/// local selection through the bridge which currently owns that mount point.
+struct FinderSelection: Sendable {
+  enum Action: Sendable, Equatable {
+    case save, prepare, inspect, link
+    var title: String {
+      switch self {
+      case .save: L("Salvar cópia offline…")
+      case .prepare: L("Preparar para uso offline…")
+      case .inspect: L("Consultar versão no servidor")
+      case .link: L("Copiar link S3 por 15 minutos…")
+      }
+    }
+  }
+
+  let id: UUID
+  let bridge: Bridge
+  let path: String
+  let directory: Bool
+
+  var actions: [Action] {
+    var result: [Action] = bridge.edits == nil ? [.save] : [.prepare]
+    if !directory && bridge.storage.profile.kind != .demo {
+      result.append(.inspect)
+      if bridge.edits == nil && bridge.storage.profile.kind == .s3 && Account.supportsLinks {
+        result.append(.link)
+      }
+    }
+    return result
+  }
+
+  static var invalid: Failure {
+    Failure(L("Selecione um arquivo ou uma pasta em um volume do Mountly."))
+  }
+
+  @MainActor static func input(_ pasteboard: NSPasteboard) throws -> URL {
+    guard let items = pasteboard.pasteboardItems, items.count == 1,
+      let value = items.first?.string(forType: .fileURL),
+      let file = URL(string: value), file.isFileURL, file.query == nil, file.fragment == nil,
+      file.host == nil || file.host == "" || file.host == "localhost"
+    else { throw invalid }
+    return file
+  }
+
+  @concurrent static func resolve(_ selection: URL, root: URL, bridge: Bridge) async throws -> Self
+  {
+    let prefix = root.pathComponents
+    let components = selection.pathComponents
+    guard root.isFileURL, selection.isFileURL, components.count > prefix.count,
+      components.starts(with: prefix)
+    else { throw invalid }
+    let relative = components.dropFirst(prefix.count).joined(separator: "/")
+    guard try pathParts(relative).joined(separator: "/") == relative else { throw invalid }
+    var info = stat()
+    var outside = stat()
+    guard lstat(root.path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR,
+      lstat(root.deletingLastPathComponent().path, &outside) == 0,
+      info.st_dev != outside.st_dev
+    else { throw invalid }
+    let device = info.st_dev
+    var current = root
+    for part in components.dropFirst(prefix.count) {
+      current.appendPathComponent(part)
+      guard lstat(current.path, &info) == 0, info.st_dev == device,
+        [S_IFDIR, S_IFREG].contains(info.st_mode & S_IFMT)
+      else { throw invalid }
+    }
+    let path = try await bridge.remotePath(relative)
+    guard !path.isEmpty else { throw invalid }
+    if bridge.edits != nil {
+      // A new edit or a local rename does not necessarily denote a remote item.
+      _ = try await bridge.finderPath(path)
+    }
+    return Self(
+      id: bridge.storage.profile.id, bridge: bridge, path: path,
+      directory: info.st_mode & S_IFMT == S_IFDIR)
+  }
+}
+
+extension AppDelegate {
+  @objc(mountlySelection:userData:error:)
+  func mountlySelection(
+    _ pasteboard: NSPasteboard, userData: String?,
+    error: AutoreleasingUnsafeMutablePointer<NSString?>?
+  ) {
+    do {
+      let url = try FinderSelection.input(pasteboard)
+      guard let model = Self.manager,
+        let (id, root) = model.mounts.first(where: {
+          url.pathComponents.starts(with: $0.value.pathComponents)
+        }), let bridge = model.bridges[id]
+      else { throw FinderSelection.invalid }
+      Task {
+        do {
+          let item = try await FinderSelection.resolve(url, root: root, bridge: bridge)
+          try await model.offerActions(item)
+        } catch {
+          NSApp.activate()
+          NSAlert(error: error).runModal()
+        }
+      }
+    } catch let failure { error?.pointee = failure.localizedDescription as NSString }
+  }
+}
+
+extension Manager {
+  private func checkSelection(_ item: FinderSelection) throws {
+    guard bridges[item.id] === item.bridge else { throw FinderSelection.invalid }
+    guard working[item.id] == nil, copies[item.id] == nil, transfers[item.id] == nil else {
+      throw Failure(L("Aguarde a operação atual terminar."))
+    }
+  }
+
+  func offerActions(_ item: FinderSelection) async throws {
+    try checkSelection(item)
+    let profile = item.bridge.storage.profile
+    let alert = NSAlert()
+    alert.messageText = profile.name
+    alert.informativeText = item.path
+    let offered = item.actions
+    for action in offered { alert.addButton(withTitle: action.title) }
+    alert.addButton(withTitle: L("Cancelar")).keyEquivalent = "\u{1b}"
+    NSApp.activate()
+    let index =
+      alert.runModal().rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
+    guard offered.indices.contains(index) else { return }
+    try checkSelection(item)
+    switch offered[index] {
+    case .save:
+      copyOffline(item.id, source: item.path, folder: item.directory)
+    case .link:
+      presign(Summary(profile), source: item.path)
+    case .prepare:
+      guard let edits = item.bridge.edits else { throw FinderSelection.invalid }
+      let selection: Set<String> = [item.path]
+      let plan = try await edits.offlinePlan(selection: selection)
+      try checkSelection(item)
+      let dialog = NSAlert()
+      dialog.messageText = plan.ready ? L("Disponível offline") : L("Preparar para uso offline…")
+      dialog.informativeText =
+        item.path + "\n" + L("Originais") + " · " + String(plan.count) + " · "
+        + ByteCountFormatter.string(fromByteCount: plan.bytes, countStyle: .file)
+      if !plan.fits { throw Failure(L("Espaço insuficiente no Mac.")) }
+      if plan.ready {
+        dialog.runModal()
+        return
+      }
+      dialog.addButton(withTitle: L("Baixar para uso offline"))
+      dialog.addButton(withTitle: L("Cancelar"))
+      guard dialog.runModal() == .alertFirstButtonReturn else { return }
+      try checkSelection(item)
+      prepareOffline(edits, id: item.id, selection: selection)
+    case .inspect:
+      let storage = item.bridge.storage
+      storage.refresh()
+      let current = try await storage.stat(item.path)
+      try checkSelection(item)
+      guard !current.directory else { throw FinderSelection.invalid }
+      let info = NSAlert()
+      info.messageText = L("Versão atual no servidor")
+      var lines = [
+        item.path, ByteCountFormatter.string(fromByteCount: current.size, countStyle: .file),
+      ]
+      if current.modified > Date(timeIntervalSince1970: 0) {
+        lines.append(current.modified.formatted())
+      }
+      if current.versioned { lines.append("ETag · " + String(current.etag.prefix(120))) }
+      lines.append(L("Somente metadados. O conteúdo local não foi comparado."))
+      info.informativeText = lines.joined(separator: "\n")
+      info.runModal()
+    }
+  }
+}

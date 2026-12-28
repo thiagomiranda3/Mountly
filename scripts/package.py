@@ -104,6 +104,14 @@ def create(target, executable, ext):
     else:
         info.update(
             LSUIElement=True,
+            NSServices=[dict(
+                NSMenuItem={"default": "Mountly Actions…"},
+                NSMessage="mountlySelection",
+                NSPortName=executable,
+                NSSendTypes=["public.file-url"],
+                NSSendFileTypes=["public.item"],
+                NSRequiredContext={"NSApplicationIdentifier": "com.apple.finder"},
+            )],
             NSLocationUsageDescription="Identificar a rede Wi-Fi para montar seus volumes automaticamente.",
             NSLocationWhenInUseUsageDescription="Identificar a rede Wi-Fi para montar seus volumes automaticamente.",
             CFBundleIconFile="Mountly.icns",

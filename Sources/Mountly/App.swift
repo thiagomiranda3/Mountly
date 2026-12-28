@@ -4,6 +4,12 @@ import UniformTypeIdentifiers
 
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
   static weak var manager: Manager?
+  func applicationDidFinishLaunching(_ notification: Notification) {
+    #if DEBUG || MOUNTLY_BENCH
+      if CommandLine.arguments.contains("--smoke-test") { return }
+    #endif
+    NSApp.servicesProvider = self
+  }
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
     guard let model = Self.manager else { return .terminateNow }
     if model.busy {

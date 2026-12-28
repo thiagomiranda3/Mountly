@@ -164,6 +164,18 @@ Em **Arquivos**, clique no ícone de dois painéis. A pasta aberta começa em A.
 
 Cada nível mostra nomes exclusivos de A ou B, tamanhos ou tipos divergentes e itens ainda sem confirmação. Uma falha de listagem interrompe a comparação. Abra uma subpasta comum para comparar o próximo nível. A lupa lê os dois arquivos por inteiro e compara os resumos SHA-256. Sem versão forte, o Mountly pode precisar ler o conteúdo remoto duas vezes. Links simbólicos locais e arquivos especiais ficam sem conferência. Os resultados descrevem os bytes lidos durante a consulta. Use **Atualizar** após alterações. A comparação não escreve nos arquivos.
 
+## Ações do Mountly no Finder
+
+Selecione um arquivo ou uma pasta do volume e abra **Serviços → Ações do Mountly…** no Finder. O serviço aceita um item por vez. Em volumes de leitura e na ponte de rede você pode salvar uma cópia local independente. No disco de edição, prepare os originais do índice para uso offline. Para arquivos, consulte os metadados remotos atuais. Essa consulta não compara o conteúdo da edição. Um arquivo S3 fora do disco de edição também oferece o link temporário com a AWS CLI disponível. A montagem nativa SMB/NFS fica fora desse serviço.
+
+| Operação | Garantia verificável pelo Mountly |
+|---|---|
+| ⌘C e ⌘V pelo Finder | Acesso aos dados pedidos pelo macOS. O destino e a conclusão da cópia ficam sob controle do Finder. |
+| Salvar cópia offline | O Mountly confere os bytes do temporário antes de publicar em um nome novo. A retomada de arquivos exige ETag forte em S3 ou WebDAV. |
+| Preparar para uso offline | Os originais passam a integrar o disco de edição. Eles não constituem uma cópia independente das edições. |
+
+O registro do [serviço do macOS](https://developer.apple.com/library/archive/documentation/Cocoa/Conceptual/SysServices/Articles/providing.html) acompanha o aplicativo. A disponibilidade no menu depende do registro pelo sistema. As ações equivalentes continuam no painel do Mountly.
+
 ## Salvar uma pasta offline
 
 Em **Arquivos**, clique com o botão secundário na pasta e escolha **Salvar pasta offline…**. Escolha um nome livre em disco local. A cópia inclui subpastas e os arquivos presentes nas listagens do servidor. A pasta aparece no destino depois da verificação final. É uma cópia independente, sem sincronização ou escrita remota.

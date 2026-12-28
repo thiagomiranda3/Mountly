@@ -115,6 +115,7 @@ struct Rclone {
 }
 
 extension Account {
+  package static var supportsLinks: Bool { (try? Helper.installed("aws")) != nil }
   @concurrent package func link(_ path: String) async throws -> URL {
     try profile.validate()
     guard profile.kind == .s3, !secret.isEmpty, !path.isEmpty else {
