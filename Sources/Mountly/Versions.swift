@@ -19,7 +19,12 @@ struct Versions: View {
   var body: some View {
     Section(L("Atualizações")) {
       HStack {
-        Text("Mountly " + Self.label)
+        VStack(alignment: .leading, spacing: 2) {
+          Text("Mountly " + Self.label)
+          if let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String {
+            Text(L("Compilação") + " " + build).font(.caption).foregroundStyle(.secondary)
+          }
+        }
         Spacer()
         Button(checking ? L("Consultando…") : L("Verificar atualizações")) { check() }.disabled(
           checking)
