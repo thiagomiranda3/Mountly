@@ -439,6 +439,8 @@ async def main():
                     raise
                 env["MOUNTLY_CLASS_UNAVAILABLE"] = "1"
         command = ["swift", "test"]
+        if os.getenv("MOUNTLY_ACCESS_LAB") == "1":
+            command += ["--filter", "accessProbe"]
         lab = os.getenv("MOUNTLY_LAB_STEPS")
         if lab:
             import version_lab

@@ -2,6 +2,8 @@
 
 ## Após a RC3 · 28 de dezembro de 2026
 
+**M48.** Em dois discos S3 temporários, com e sem `nobrowse`, após a construção do índice, não houve leitura remota ao montar, durante três segundos em repouso, na listagem pelo sistema de arquivos ou na consulta por `mdls`. Cada miniatura por `qlmanage` fez uma requisição de 7.286 bytes. A leitura explícita posterior conferiu o PDF sem tráfego adicional. Esse ensaio não mede a indexação em segundo plano do Spotlight.
+
 **M54.** Simulação no MinIO com versionamento, recuperação do nome original, segunda restauração recusada, corrida pela chave da cópia, mudança de sessão após a cópia e nova versão de mesmo ETag antes da última conferência. O teste verificou que as três falhas preservaram o original sem marcador de exclusão.
 
 **Validação isolada.** A décima execução integral de `scripts/verify-release.sh` passou na revisão `83f8fc7`, com o registro do serviço no pacote, interface em dois idiomas, regras de rede, falhas de gravação e nova conferência de FTP. A janela adaptativa do S3, as alterações de recuperação e os novos tamanhos são posteriores a essa revisão.

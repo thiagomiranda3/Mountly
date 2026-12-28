@@ -621,6 +621,23 @@ struct Editor: View {
               ).font(.caption).foregroundStyle(.secondary)
             }
           }
+          if account.profile.usesLocalDisk {
+            Toggle(
+              L("Ocultar o disco na barra lateral do Finder"),
+              isOn: Binding(
+                get: { account.profile.hideLocalDisk == true },
+                set: { account.profile.hideLocalDisk = $0 }
+              ))
+            if account.profile.hideLocalDisk == true {
+              Text(
+                L(
+                  "Abra o disco pelo menu do Mountly. O macOS ainda pode ler dados ao gerar prévias ou indexar arquivos."
+                )
+              )
+              .font(.caption).foregroundStyle(.secondary).fixedSize(
+                horizontal: false, vertical: true)
+            }
+          }
           if let restoring, !restoring.favorites.isEmpty, restoring.matches(account.profile) {
             Toggle(L("Restaurar favoritos nesta conta"), isOn: $restoreFavorites)
           }

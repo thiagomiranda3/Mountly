@@ -57,8 +57,9 @@ package enum Mount {
         var args = [
           "image", "attach", "--mountOptions", "noexec,nodev,nosuid", "--mountPoint", point.path,
         ]
+        if p.hideLocalDisk == true { args[3] += ",nobrowse" }
         #if MOUNTLY_BENCH
-          if CommandLine.arguments.contains("--smoke-test"),
+          if p.hideLocalDisk != true, CommandLine.arguments.contains("--smoke-test"),
             ProcessInfo.processInfo.environment["MOUNTLY_BENCH_HIDDEN"] == "1"
           {
             args[3] += ",nobrowse"

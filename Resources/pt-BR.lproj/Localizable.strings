@@ -662,3 +662,5 @@
 "Confira os dois caminhos antes de repetir a operação." = "Confira os dois caminhos antes de repetir a operação.";
 "Restaurar cópia no S3…" = "Restaurar cópia no S3…";
 "Mover para a lixeira do S3…" = "Mover para a lixeira do S3…";
+"Ocultar o disco na barra lateral do Finder" = "Ocultar o disco na barra lateral do Finder";
+"Abra o disco pelo menu do Mountly. O macOS ainda pode ler dados ao gerar prévias ou indexar arquivos." = "Abra o disco pelo menu do Mountly. O macOS ainda pode ler dados ao gerar prévias ou indexar arquivos.";
