@@ -98,3 +98,54 @@ Na RC3, o Finder controla a gravação no destino de **⌘C → ⌘V**. O comand
   - **Como reproduzir** — No menu do Mountly, clique em **Adicionar conexão**. Na janela **Nova conexão**, clique em **Limites desta conexão** (*Connection limits*) e observe a barra de rolagem durante a animação de abertura.
   - **Comportamento relatado** — A barra de rolagem aparece e desaparece repetidamente enquanto as opções se expandem, fazendo o formulário piscar.
   - **Critério de aceite** — A seção deve expandir e recolher sem oscilações ou saltos no formulário. Quando o conteúdo ultrapassar a altura disponível, todas as opções devem ficar acessíveis por rolagem. Validar também com a janela perto do limite em que a rolagem passa a ser necessária.
+
+## Melhorias adicionais para volumes e transferências
+
+**Cinco prioridades sugeridas antes da 1.0**, em conjunto com o laboratório de falhas de M17
+
+1. Recuperar pendências somente no destino original (M38).
+2. Preservar metadados do S3 e do macOS (M39 e M40).
+3. Retomar transferências em lote (M41).
+4. Conter alterações em massa (M42).
+5. Reduzir acessos desnecessários do macOS (M48).
+
+São propostas de priorização. Os critérios de lançamento de M10 e M11 permanecem válidos.
+
+### Integridade dos arquivos e do destino
+
+- [ ] **M38 · Vincular cada pendência ao destino original.** Hipótese a reproduzir no volume de rede sem disco de edição salvo. Interromper um envio para A, ejetar, reconfigurar o mesmo perfil para B e tentar recuperar a pendência. Confirmar que nenhum byte é enviado a B. Validar protocolo, servidor, porta, conta, região, bucket e pasta aplicáveis, inclusive após reiniciar. Se faltar identificação em um diário antigo, preservar a exportação local e bloquear o reenvio incerto.
+- [ ] **M39 · Preservar metadados do S3.** Testar substituição, cópia e envio multipart de objetos com `Content-Type`, `Cache-Control`, tags e metadados personalizados. Conferir os valores depois da operação. Se não for possível ler ou preservar algum atributo, avisar antes da substituição.
+- [ ] **M40 · Preservar metadados do macOS.** Testar ida e volta de etiquetas do Finder, atributos estendidos, datas e bifurcações de recursos (*resource forks*). Documentar por protocolo o que pode ser recuperado e alertar sobre perdas antes de gravar.
+- [ ] **M41 · Retomar transferências em lote.** Persistir o estado de cada item. Interromper uma cópia de 10 mil arquivos no item 8.000, reiniciar o Mac e distinguir concluídos, pendentes, incertos e alterados. Revalidar os incertos e retomar sem duplicar arquivos ou sobrescrever mudanças posteriores.
+- [ ] **M42 · Conter alterações em massa.** Detectar picos de substituições, renomeações ou exclusões. Pausar o envio automático antes de propagar o restante do lote, mostrar os caminhos afetados e permitir revisão. Testar também uma importação legítima. Manter as exclusões remotas automáticas desativadas.
+- [ ] **M43 · Verificar compatibilidade antes de montar.** Reaproveitar a listagem inicial para apontar nomes inválidos, colisões de maiúsculas ou normalização Unicode e limites do volume. Mostrar caminhos afetados e alternativas como restringir o prefixo ou usar o modo de rede, sem alterar os nomes remotos.
+
+### Desempenho, tráfego e capacidade
+
+- [ ] **M44 · Copiar diretamente no servidor.** Oferecer cópia entre pastas do mesmo S3 quando o serviço permitir. Validar a versão da origem, proteger um destino já existente e verificar a cópia. Medir os bytes que passam pelo Mac, incluindo a conferência de integridade. Avisar antes de recorrer à transferência pelo Mac.
+- [ ] **M45 · Compartilhar leituras simultâneas.** Quando Finder, Quick Look e outro app pedirem o mesmo intervalo da mesma versão e conta, reutilizar a transferência em andamento. Cancelar um leitor sem interromper os demais. Medir requisições evitadas com cache frio.
+- [ ] **M46 · Priorizar operações interativas.** Medir a abertura de um documento pequeno e a listagem de pastas durante uma transferência de 100 GB. Reservar capacidade para essas operações e confirmar que a transferência longa continua avançando.
+- [ ] **M47 · Estimar custos do S3.** Contabilizar por volume os bytes transferidos e as requisições por operação, incluindo releituras e tentativas adicionais. Permitir configurar tarifas e período. Identificar estimativas e custos desconhecidos.
+- [ ] **M48 · Controlar acessos do Spotlight, Finder e Quick Look.** Complementar M31 medindo leituras de indexação, prévias e miniaturas com o volume parado e ao abrir pastas. Avaliar controles por volume para reduzir downloads involuntários. Verificar que a abertura explícita de arquivos continua funcionando.
+- [ ] **M49 · Expandir o espaço virtual de edição.** Avaliar crescimento além dos atuais 32 GiB aproximados, considerando o espaço físico e a reserva para recuperação. Testar interrupção durante a expansão, falta de espaço e remontagem com edições pendentes, preservando o mapa de setores e os originais.
+
+### Integração com o Mac e gestão de volumes
+
+- [ ] **M50 · Oferecer ações rápidas no Finder.** Ampliar o atalho proposto em M25 com ações no menu de contexto para salvar offline, verificar a versão remota e copiar links S3. Exibir apenas operações válidas para a seleção, o protocolo e as permissões.
+- [ ] **M51 · Integrar com o app Atalhos.** Permitir montar, consultar o estado, copiar e ejetar por perfil. Retornar erros úteis quando houver arquivos ocupados ou pendências e manter as proteções de ejeção.
+- [ ] **M52 · Salvar pastas favoritas.** Fixar pastas no menu por conexão, preservá-las após remontar e sinalizar quando o caminho mudar ou ficar indisponível.
+- [ ] **M53 · Ampliar as regras de montagem automática.** Estender a regra de Wi-Fi existente para rede, VPN e localização opcional. Explicar qual regra foi acionada. Testar mudanças rápidas e permissão negada, sem montar em destino incerto nem forçar ejeção durante uma gravação.
+- [ ] **M54 · Oferecer lixeira remota.** Avaliar por protocolo a remoção reversível com retenção e restauração. Testar colisão de nomes e queda de conexão. Se a lixeira estiver indisponível, impedir que a ação se converta silenciosamente em exclusão definitiva.
+- [ ] **M55 · Comparar duas pastas visualmente.** Mostrar itens exclusivos, divergentes, idênticos e incertos entre duas pastas locais ou remotas. Permitir conferir conteúdo sob demanda. Uma listagem parcial deve impedir conclusões sobre itens ausentes.
+- [ ] **M56 · Transferir entre protocolos.** Começar por SFTP → S3. Aplicar os controles de lote de M41, limitar memória e espaço temporário, conferir o destino e preservar a origem. Testar interrupções de ambos os lados.
+- [ ] **M57 · Fazer backup e restaurar configurações.** Ampliar os modelos de conexão para incluir vários perfis, preferências, favoritos e regras. Excluir segredos e pedir nova autenticação quando necessário. Mostrar conflitos antes de importar e proteger discos e pendências existentes.
+- [ ] **M58 · Oferecer atualização automática opcional pelo GitHub.** Ampliar a verificação manual com adesão explícita, validação da origem e integridade do pacote e retorno à versão anterior em caso de falha. Adiar a troca do app quando houver gravações ou volumes em uso.
+
+### Recursos avançados do S3
+
+- [ ] **M59 · Navegar pelas versões nativas dos objetos.** Integrar a M21 a listagem paginada de versões e marcadores de exclusão. Permitir baixar uma versão específica ou restaurá-la com outro nome, preservando a atual.
+- [ ] **M60 · Acompanhar restaurações do Glacier.** Identificar objetos arquivados, explicar custos e prazos disponíveis e pedir confirmação antes de solicitar a restauração. Exibir estado e validade da cópia restaurada sem consultas contínuas em repouso.
+- [ ] **M61 · Configurar a classe de armazenamento.** Permitir selecionar a classe para novos envios e definir a política para substituições. Mostrar a classe resultante e avisar sobre incompatibilidades ou possíveis custos antes de aplicar.
+- [ ] **M62 · Usar perfis da AWS CLI e renovar credenciais temporárias.** Selecionar o perfil por conexão e testar expiração durante leituras e envios multipart. Revalidar conta e destino ao renovar. Preservar pendências se a renovação falhar e impedir repetição de uma publicação incerta.
+- [ ] **M63 · Gerenciar envios multipart abandonados.** Listar envios incompletos, partes, idade e espaço ocupado. Cruzar com o diário e distinguir envios ativos ou de origem desconhecida. Exigir confirmação individualizada antes de cancelar e testar concorrência com outro Mac.
+- [ ] **M64 · Respeitar o S3 Object Lock.** Identificar restrições de retenção e preservação legal quando disponíveis. Testar gravação de nova versão, cópia, movimentação e exclusão. Explicar recusas do servidor, preservar o trabalho local e evitar indicar como concluída uma operação parcial.
