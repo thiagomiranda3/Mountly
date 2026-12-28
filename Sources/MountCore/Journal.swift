@@ -25,6 +25,15 @@ package struct Journal: Sendable {
     return URL.applicationSupportDirectory.appendingPathComponent("Mountly/Pending")
   }()
   package let folder: URL, file: URL
+  fileprivate static func seal(
+    _ folder: URL, state: String, path: String, version: String, target: String, content: String
+  ) -> String {
+    let fields = [
+      folder.deletingLastPathComponent().lastPathComponent, folder.lastPathComponent,
+      state, path, version, target, content,
+    ]
+    return Data(SHA256.hash(data: Data(fields.joined(separator: "\0").utf8))).base64EncodedString()
+  }
   package init(profile: Profile, path: String, size: Int64?, version: String, base: URL = root)
     throws
   {
@@ -41,9 +50,12 @@ package struct Journal: Sendable {
       guard free > 64 << 20, (size ?? 0) < Int64(free) - (64 << 20) else {
         throw Failure(L("Espaço insuficiente no Mac."), 507)
       }
+      let target = profile.recoveryTarget(path)
+      let proof = Self.seal(
+        folder, state: "receiving", path: path, version: version, target: target, content: "")
       try update(
-        "INSERT INTO upload VALUES(1,?1,?2,?3,?4,NULL)",
-        ["receiving", path, version, profile.recoveryTarget(path)])
+        "INSERT INTO upload VALUES(1,?1,?2,?3,?4,NULL,?5)",
+        ["receiving", path, version, target, proof])
       guard fm.createFile(atPath: file.path, contents: nil, attributes: [.posixPermissions: 0o600])
       else { throw Failure(L("Falha ao reservar espaço."), 507) }
     } catch {
@@ -53,12 +65,31 @@ package struct Journal: Sendable {
   }
   // Keep "receiving" until the staged bytes and their digest are both durable.
   func beginUpload(_ digest: Data) throws {
-    try update(
-      "UPDATE upload SET state=?1, content=?2 WHERE id=1 AND state='receiving'",
-      ["uploading", digest.base64EncodedString()])
+    guard digest.count == 32 else { throw Failure(L("Registro incompleto.")) }
+    try transition("uploading", digest: digest)
   }
   package func record(_ state: String) throws {
-    try update("UPDATE upload SET state=?1 WHERE id=1", [state])
+    guard ["confirmed", "unconfirmed", "conflict"].contains(state) else {
+      throw Failure(L("Registro incompleto."))
+    }
+    try transition(state, digest: nil)
+  }
+
+  // Refuse to overwrite a damaged row or roll back a newer transition.
+  private func transition(_ state: String, digest: Data?) throws {
+    let prior = try PendingUpload(folder: folder)
+    guard let proof = prior.proof, let target = prior.target,
+      prior.state != "confirmed", digest == nil || prior.state == "receiving"
+    else {
+      throw Failure(L("Registro incompleto."))
+    }
+    let content = (digest ?? prior.content)?.base64EncodedString() ?? ""
+    let next = Self.seal(
+      folder, state: state, path: prior.path, version: prior.version,
+      target: target, content: content)
+    try update(
+      "UPDATE upload SET state=?1, content=NULLIF(?2,''), proof=?3 WHERE id=1 AND proof=?4",
+      [state, content, next, proof])
   }
 
   private func update(_ sql: String, _ values: [String]) throws {
@@ -72,7 +103,7 @@ package struct Journal: Sendable {
     guard sqlite3_open(folder.appendingPathComponent("journal.sqlite").path, &db) == SQLITE_OK,
       sqlite3_exec(
         db,
-        "PRAGMA synchronous=FULL; CREATE TABLE IF NOT EXISTS upload (id INTEGER PRIMARY KEY, state TEXT, path TEXT, version TEXT, target TEXT, content TEXT)",
+        "PRAGMA synchronous=FULL; CREATE TABLE IF NOT EXISTS upload (id INTEGER PRIMARY KEY, state TEXT, path TEXT, version TEXT, target TEXT, content TEXT, proof TEXT NOT NULL)",
         nil, nil, nil) == SQLITE_OK
     else { throw failure }
     guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else { throw failure }
@@ -86,6 +117,9 @@ package struct Journal: Sendable {
   }
   package func confirmed() throws {
     try record("confirmed")
+    guard try PendingUpload(folder: folder).state == "confirmed" else {
+      throw Failure(L("Registro incompleto."))
+    }
     try FileManager.default.removeItem(at: folder)
   }
   package static func pending(_ id: UUID) -> [URL] {
@@ -96,8 +130,9 @@ package struct Journal: Sendable {
 }
 
 package struct PendingUpload: Sendable, Identifiable, Equatable {
-  private let target: String?
-  private let content: Data?
+  fileprivate let target: String?
+  fileprivate let content: Data?
+  fileprivate let proof: String?
   package let id: URL
   package let path: String
   package let state: String
@@ -119,29 +154,64 @@ package struct PendingUpload: Sendable, Identifiable, Equatable {
       sqlite3_finalize(stmt)
       sqlite3_close(db)
     }
+    let incomplete = Failure(L("Registro incompleto."))
+    // SQLite NOFOLLOW checks every component. macOS can hand us a temporary
+    // directory under /var, which is a symlink to /private/var.
+    guard let parent = realpath(folder.path, nil) else { throw incomplete }
+    defer { free(parent) }
+    let database = String(cString: parent) + "/journal.sqlite"
     guard
       sqlite3_open_v2(
-        folder.appendingPathComponent("journal.sqlite").path, &db, SQLITE_OPEN_READONLY, nil)
+        database, &db,
+        SQLITE_OPEN_READONLY | SQLITE_OPEN_NOFOLLOW, nil)
         == SQLITE_OK,
-      sqlite3_prepare_v2(db, "SELECT * FROM upload WHERE id=1", -1, &stmt, nil)
-        == SQLITE_OK,
-      sqlite3_step(stmt) == SQLITE_ROW, let p = sqlite3_column_text(stmt, 2),
-      let s = sqlite3_column_text(stmt, 1), let v = sqlite3_column_text(stmt, 3)
-    else { throw Failure(L("Registro incompleto.")) }
-    path = String(cString: p)
-    state = String(cString: s)
-    version = String(cString: v)
-    // The four-column format predates destination binding. Keep local export
-    // available without retroactively trusting the current profile.
-    if sqlite3_column_count(stmt) == 6, let t = sqlite3_column_text(stmt, 4),
-      let c = sqlite3_column_text(stmt, 5)
-    {
-      target = String(cString: t)
-      content = Data(base64Encoded: String(cString: c))
+      sqlite3_prepare_v2(db, "PRAGMA quick_check(1)", -1, &stmt, nil) == SQLITE_OK,
+      sqlite3_step(stmt) == SQLITE_ROW, let result = sqlite3_column_text(stmt, 0),
+      String(cString: result) == "ok"
+    else { throw incomplete }
+    sqlite3_finalize(stmt)
+    stmt = nil
+    guard sqlite3_prepare_v2(db, "SELECT * FROM upload", -1, &stmt, nil) == SQLITE_OK,
+      sqlite3_step(stmt) == SQLITE_ROW, sqlite3_column_int64(stmt, 0) == 1
+    else { throw incomplete }
+    func text(_ index: Int32) throws -> String {
+      guard sqlite3_column_type(stmt, index) == SQLITE_TEXT,
+        let value = sqlite3_column_text(stmt, index),
+        let valid = String(
+          validating: UnsafeBufferPointer(
+            start: value, count: Int(sqlite3_column_bytes(stmt, index))), as: UTF8.self),
+        !valid.utf8.contains(0)
+      else { throw incomplete }
+      return valid
+    }
+    state = try text(1)
+    path = try text(2)
+    version = try text(3)
+    let columns = sqlite3_column_count(stmt)
+    guard [4, 6, 7].contains(columns) else { throw incomplete }
+    if columns >= 6 {
+      let destination = try text(4)
+      let encoded = sqlite3_column_type(stmt, 5) == SQLITE_NULL ? "" : try text(5)
+      target = destination
+      content = encoded.isEmpty ? nil : Data(base64Encoded: encoded)
+      if columns == 7 {
+        let signature = try text(6)
+        guard
+          signature
+            == Journal.seal(
+              folder, state: state, path: path, version: version,
+              target: destination, content: encoded)
+        else { throw incomplete }
+        proof = signature
+      } else {
+        proof = nil
+      }
     } else {
       target = nil
       content = nil
+      proof = nil
     }
+    guard sqlite3_step(stmt) == SQLITE_DONE else { throw incomplete }
   }
   package func export(to url: URL) throws {
     guard !FileManager.default.fileExists(atPath: url.path) else {
@@ -166,9 +236,7 @@ extension PendingUpload {
       try file.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink == false
     else { throw Failure(L("Pendência incompatível.")) }
     let token = storage.sessionGeneration
-    guard try fileDigest(file) == content else {
-      throw Failure(L("O conteúdo da pendência mudou. Use a exportação local para revisar."), 412)
-    }
+    // Storage.apply validates the staged bytes before its first remote operation.
     let ext = (path as NSString).pathExtension
     let copy = parent(path).appendingRemote(
       "Mountly-recovered-" + UUID().uuidString

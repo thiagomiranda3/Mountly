@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Network
 
@@ -55,13 +56,19 @@ final class HTTP {
     }
     throw bad
   }
-  func consume(_ fields: [String: String], to file: FileHandle?) async throws {
+  @discardableResult
+  func consume(_ fields: [String: String], to file: FileHandle?) async throws -> Data {
+    var hash = SHA256()
     func drain(_ count: Int) async throws {
       var remaining = count
       while remaining > 0 {
         if buffer.isEmpty { try await receive() }
         let n = min(buffer.count, remaining)
-        try file?.write(contentsOf: buffer.prefix(n))
+        if let file {
+          let bytes = buffer.prefix(n)
+          hash.update(data: bytes)
+          try file.write(contentsOf: bytes)
+        }
         buffer.removeFirst(n)
         remaining -= n
       }
@@ -78,6 +85,7 @@ final class HTTP {
       guard let count = Int(fields["content-length"] ?? "0"), count >= 0 else { throw bad }
       try await drain(count)
     }
+    return file == nil ? Data() : Data(hash.finalize())
   }
   func startListing() async throws {
     sent = true

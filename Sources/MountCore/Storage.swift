@@ -342,7 +342,13 @@ package final class Storage: @unchecked Sendable {
     defer { MutationGuard.shared.release(ticket) }
     let content: Data?
     if case .put(let file, _) = change {
-      content = try expected ?? fileDigest(file)
+      // The expected digest comes from the receiving stream or the user's
+      // reviewed snapshot. Validate the staged file before any remote mutation.
+      let staged = try fileDigest(file)
+      guard expected == nil || expected == staged else {
+        throw Failure(L("O conteúdo da pendência mudou. Use a exportação local para revisar."), 412)
+      }
+      content = staged
     } else {
       content = nil
     }

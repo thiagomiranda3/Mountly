@@ -86,9 +86,14 @@ func recoveryProcess() throws {
     #expect(!record.matches(other))
   }
   let storage = try Storage(Account(p, secret: "test-only"))
+  let originalDigest = try fileDigest(journal.file)
   for value in ["Copy", "cop", ""] {
     let bytes = Data(value.utf8)
     try bytes.write(to: journal.file)
+    await #expect(throws: Failure.self) {
+      try await storage.apply(.put(journal.file, nil), to: "new.txt", expected: originalDigest)
+    }
+    #expect(await storage.statistics().requests == 0)
     await #expect(throws: Failure.self) { try await record.recover(using: storage) }
     let destination = root.appendingPathComponent(UUID().uuidString)
     try record.export(to: destination)
@@ -120,4 +125,34 @@ func restartVerifiedCopy() throws {
   #expect(!FileManager.default.fileExists(atPath: dest.path))
   try copy.append(block)
   #expect(try Data(contentsOf: copy.temp) == Data(repeating: 81, count: 17 << 20))
+}
+
+@Test func journalRowIntegrity() throws {
+  let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: root) }
+  for truncate in [false, true] {
+    let journal = try Journal(
+      profile: Profile(), path: "Pasta/Arquivo.txt", size: 4, version: "prior-v1", base: root)
+    let contents = Data("safe".utf8)
+    try contents.write(to: journal.file)
+    try journal.beginUpload(fileDigest(journal.file))
+    let saved = try PendingUpload(folder: journal.folder)
+    let database = journal.folder.appendingPathComponent("journal.sqlite")
+    let file = try FileHandle(forUpdating: database)
+    let raw = try Data(contentsOf: database)
+    if truncate {
+      try file.truncate(atOffset: UInt64(raw.count / 2))
+    } else {
+      let range = try #require(raw.range(of: Data("prior-v1".utf8)))
+      try file.seek(toOffset: UInt64(range.upperBound - 1))
+      try file.write(contentsOf: Data("2".utf8))
+    }
+    try file.close()
+    #expect(throws: Failure.self) { try PendingUpload(folder: journal.folder) }
+    #expect(throws: Failure.self) { try journal.confirmed() }
+    #expect(try Data(contentsOf: journal.file) == contents)
+    let copy = root.appendingPathComponent(UUID().uuidString)
+    try saved.export(to: copy)
+    #expect(try Data(contentsOf: copy) == contents)
+  }
 }

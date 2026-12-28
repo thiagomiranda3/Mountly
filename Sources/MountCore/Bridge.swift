@@ -262,10 +262,9 @@ package final class Bridge: @unchecked Sendable {
           uploadPath = path
           events(UploadEvent(id: requestID, path: path, stage: .receiving))
           let file = try FileHandle(forWritingTo: journal.file)
-          try await io.consume(h, to: file)
+          let expected = try await io.consume(h, to: file)
           try file.synchronize()
           try file.close()
-          let expected = try fileDigest(journal.file)
           try journal.beginUpload(expected)
           let size = Int64(try journal.file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0)
           let report: @Sendable (Int64) -> Void = { [events] bytes in

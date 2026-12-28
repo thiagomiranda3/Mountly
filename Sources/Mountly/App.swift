@@ -378,6 +378,14 @@ struct Panel: View {
                     Button(L("Mover para o Lixo…")) { model.discard(record, id: p.id) }
                   }.fixedSize().disabled(model.working[p.id] != nil)
                 }
+              } else {
+                VStack(alignment: .leading) {
+                  Label(L("Diário ilegível. Preserve a cópia local."), systemImage: "exclamationmark.triangle")
+                    .font(.caption).foregroundStyle(.orange)
+                  Button(L("Mostrar no Finder")) {
+                    NSWorkspace.shared.activateFileViewerSelecting([folder])
+                  }.buttonStyle(.link)
+                }
               }
             }
             Button(L("Abrir pasta de recuperação")) { model.pendingFolder(p.id) }
