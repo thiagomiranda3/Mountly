@@ -276,5 +276,18 @@ func verifySelectiveOffline(_ source: Account) async throws {
     bridge.stop()
     rmdir(point.path)
   }
+  // Simulate an external copy that dropped extended attributes but retained
+  // every byte of the new disk index. Never treat it as a legacy disk.
+  let index = root.appendingPathComponent(profile.profile.id.uuidString).appendingPathComponent("base.plist")
+  let contents = try Data(contentsOf: index)
+  let stripped = root.appendingPathComponent("without-attributes")
+  try contents.write(to: stripped)
+  try #require(rename(stripped.path, index.path) == 0)
+  let storage = try Storage(profile)
+  await #expect(throws: Failure.self) {
+    try await Bridge.editing(storage, base: root, journals: root.appendingPathComponent("pending"))
+  }
+  #expect(try Data(contentsOf: index) == contents)
+  #expect(await storage.statistics().requests == 0)
   try FileManager.default.removeItem(at: root)
 }

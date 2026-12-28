@@ -101,6 +101,7 @@ package actor EditSession {
   private struct Base: Codable {
     let target: String
     let image: LocalImage
+    let sealed: Bool?
   }
   struct Revision: Codable, Sendable {
     let local: Stamp
@@ -132,6 +133,7 @@ package actor EditSession {
   private let lock: FileHandle
   private var mount: URL?
   private var device: dev_t?
+  private(set) var sealed = true
   var originalEntries = [String: Entry]()
   var revisions = [String: Revision]()
   var publishing = false
@@ -185,14 +187,15 @@ package actor EditSession {
     let image: LocalImage
     let previous = fm.fileExists(atPath: url.path)
     if previous {
-      let saved = try DiskState.read(Base.self, from: url)
+      let saved = try DiskState.read(Base.self, from: url) { $0.sealed == nil }
+      sealed = saved.sealed == true
       guard saved.target == target else {
         throw Failure(L("Este disco pertence a outro destino. Restaure a conexão original."))
       }
       image = saved.image
       if fm.fileExists(atPath: ledger.path) {
         guard fm.fileExists(atPath: shadow.path) else { throw invalid }
-        revisions = try DiskState.read([String: Revision].self, from: ledger)
+        revisions = try DiskState.read([String: Revision].self, from: ledger) { _ in !sealed }
       }
     } else {
       guard !fm.fileExists(atPath: shadow.path), !fm.fileExists(atPath: ledger.path) else {
@@ -223,12 +226,12 @@ package actor EditSession {
       }
     }
     try Task.checkCancellation()
-    if !previous { try DiskState.write(Base(target: target, image: image), to: url) }
+    if !previous { try DiskState.write(Base(target: target, image: image, sealed: true), to: url) }
     if !paths.isEmpty {
       try await materialize(paths, control: DownloadControl(), progress: progress)
     }
     container = image.container
-    await image.useOriginals(in: archive)
+    await image.useOriginals(in: archive, sealed: sealed)
     return image
   }
   func attached(_ url: URL) throws {
@@ -248,15 +251,23 @@ package actor EditSession {
   }
   /// A partial overwrite in the shadow can still depend on unchanged sectors
   /// of the old server file. Keep the exact old bytes before replacing it.
-  static func original(in folder: URL, path: String, offset: Int, count: Int) throws -> Data? {
+  static func original(
+    in folder: URL, path: String, size: Int64, offset: Int, count: Int, sealed: Bool
+  ) throws
+    -> Data?
+  {
     let url = savedFile(folder, path)
-    let fd = Darwin.open(url.path, O_RDONLY | O_NOFOLLOW)
+    let fd = Darwin.open(url.path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW)
     if fd < 0 && errno == ENOENT { return nil }
     guard fd >= 0 else { throw Failure(L("Leitura incompleta.")) }
     let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
     defer { try? file.close() }
-    try file.seek(toOffset: UInt64(offset))
-    return try file.read(upToCount: count) ?? Data()
+    do {
+      return try OriginalIntegrity.read(
+        file, url: url, size: size, offset: offset, count: count, sealed: sealed)
+    } catch let error as Failure {
+      throw Failure(error.message + " " + path)
+    }
   }
   func info(_ url: URL) throws -> stat {
     var s = stat()
@@ -322,7 +333,9 @@ package actor EditSession {
     if previous == nil, let old = change.previous {
       let saved = Self.savedFile(archive, path)
       if FileManager.default.fileExists(atPath: saved.path) {
-        if s.st_size == old.size { previous = try fileDigest(saved) }
+        if s.st_size == old.size {
+          previous = try OriginalIntegrity.digest(saved, size: old.size, sealed: sealed)
+        }
       } else if !old.versioned && old.size > 0 {
         throw Failure(L("Sem original verificado. Revise o arquivo manualmente.") + " " + path)
       }
@@ -382,7 +395,8 @@ package actor EditSession {
               } else if old.size == 0 {
                 before = Data(SHA256.hash(data: Data()))
               } else {
-                before = try fileDigest(Self.savedFile(archive, path))
+                before = try OriginalIntegrity.digest(
+                  Self.savedFile(archive, path), size: old.size, sealed: sealed)
               }
             }
             let current = try fileDigest(url)
@@ -444,15 +458,20 @@ extension EditSession {
           guard originalEntries[path] == old else { throw changed }
           let temporary = archive.appendingPathComponent(UUID().uuidString)
           defer { try? FileManager.default.removeItem(at: temporary) }
-          try await storage.download(path, to: temporary, control: DownloadControl()) { _, _ in }
+          guard
+            let hash = try await storage.download(
+              path, to: temporary, control: DownloadControl(), batchEntry: nil,
+              captureOriginalHash: true, progress: { _, _ in })
+          else { throw invalid }
           storage.refresh()
           guard try await storage.stat(path) == old else { throw changed }
-          try FileManager.default.moveItem(at: temporary, to: saved)
-        } else if revisions[path] == nil && !old.versioned {
-          // A pinned file gives us a stronger baseline than a rounded FTP
-          // timestamp. Also check the bytes before the first replacement.
-          guard try await Data(storage.verifyUpload(path, entry: old)) == fileDigest(saved) else {
-            throw changed
+          try OriginalIntegrity.install(temporary, as: saved, size: old.size, expected: hash)
+        } else if let initial = originalEntries[path] {
+          let original = try OriginalIntegrity.digest(saved, size: initial.size, sealed: sealed)
+          if revisions[path] == nil && !old.versioned {
+            guard try await Data(storage.verifyUpload(path, entry: old)) == original else {
+              throw changed
+            }
           }
         }
       }
@@ -604,7 +623,8 @@ extension EditSession {
     progress: @Sendable (Int64, Int64) async -> Void
   ) async throws {
     _ = try rootURL()
-    try await materialize(try missingOriginals(selection: selection), control: control, progress: progress)
+    try await materialize(
+      try missingOriginals(selection: selection), control: control, progress: progress)
   }
 
   private func materialize(
@@ -643,15 +663,16 @@ extension EditSession {
         end += 1
       }
       let batch = paths[start..<end]
+      var received = [String: Data]()
       storage.refresh()
       for path in batch {
         try await control.checkpoint()
         let entry = originalEntries[path]!
         let offset = done
         do {
-          try await storage.download(
+          received[path] = try await storage.download(
             path, to: Self.savedFile(staging, path), control: control,
-            batchEntry: entry
+            batchEntry: entry, captureOriginalHash: true
           ) { value, total in
             if total > 1 << 20 && value > 0 && offset + value < estimate.bytes {
               await progress(offset + value, estimate.bytes)
@@ -675,14 +696,17 @@ extension EditSession {
         if let entry = originalEntries[path], !entry.versioned {
           guard
             try await Data(storage.verifyUpload(path, entry: entry))
-              == fileDigest(Self.savedFile(staging, path))
+              == received[path]
           else { throw changed }
         }
       }
       try await control.checkpoint()
       if mount != nil { _ = try rootURL() }
       for path in batch {
-        try fm.moveItem(at: Self.savedFile(staging, path), to: Self.savedFile(archive, path))
+        guard let hash = received[path], let entry = originalEntries[path] else { throw invalid }
+        try OriginalIntegrity.install(
+          Self.savedFile(staging, path), as: Self.savedFile(archive, path),
+          size: entry.size, expected: hash)
       }
       start = end
       if start == batch.count || last.duration(to: .now) >= .milliseconds(200)

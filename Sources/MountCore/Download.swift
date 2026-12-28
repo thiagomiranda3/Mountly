@@ -55,16 +55,17 @@ extension Storage {
     _ path: String, to dest: URL, control: DownloadControl, verifiedCopy: Bool = false,
     progress: @Sendable (Int64, Int64) async -> Void
   ) async throws {
-    try await download(
+    _ = try await download(
       path, to: dest, control: control, batchEntry: nil, verifiedCopy: verifiedCopy,
       progress: progress)
   }
   // A batch writes to private staging. Its caller checks a fresh listing
   // before and after the whole group, before exposing any staged file.
-  @concurrent func download(
+  @discardableResult @concurrent func download(
     _ path: String, to dest: URL, control: DownloadControl, batchEntry: Entry?,
-    verifiedCopy: Bool = false, progress: @Sendable (Int64, Int64) async -> Void
-  ) async throws {
+    verifiedCopy: Bool = false, captureOriginalHash: Bool = false,
+    progress: @Sendable (Int64, Int64) async -> Void
+  ) async throws -> Data? {
     let fm = FileManager.default
     let dir = dest.deletingLastPathComponent()
     guard dest.isFileURL, !fm.fileExists(atPath: dest.path) else {
@@ -125,7 +126,7 @@ extension Storage {
             try checkpoint.append(bytes)
           } else {
             try file.write(contentsOf: bytes)
-            if verifiedCopy { hash.update(data: bytes) }
+            if verifiedCopy || captureOriginalHash { hash.update(data: bytes) }
           }
           pos += Int64(bytes.count)
           if last.duration(to: .now) >= .milliseconds(200) || pos == entry.size {
@@ -197,5 +198,6 @@ extension Storage {
       try fm.moveItem(at: temp, to: dest)
     }
     completed = true
+    return captureOriginalHash ? (verified ?? Data(hash.finalize())) : nil
   }
 }

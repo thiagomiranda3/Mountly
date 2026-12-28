@@ -330,7 +330,7 @@ private func verifyUnprepared(_ account: Account, root: URL, replace: () async t
     try file.close()
     try await replace()
     let reads = DiskReads()
-    await reads.useOriginals(in: session.archive)
+    await reads.useOriginals(in: session.archive, sealed: session.sealed)
     storage.refresh()
     await #expect(throws: Failure.self) {
       _ = try await reads.get(storage, path: path, entry: old, offset: 3 << 20, count: 4096)

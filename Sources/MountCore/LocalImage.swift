@@ -12,7 +12,9 @@ package struct LocalImage: Sendable, Codable {
     }
     return result
   }
-  func useOriginals(in folder: URL) async { await reads.useOriginals(in: folder) }
+  func useOriginals(in folder: URL, sealed: Bool) async {
+    await reads.useOriginals(in: folder, sealed: sealed)
+  }
   private struct Directory: Sendable, Codable {
     let path: String
     let items: [Entry]

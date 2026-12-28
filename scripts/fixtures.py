@@ -275,8 +275,12 @@ async def main():
         )
         s3.put_object(Bucket="mountly-test", Key="prefix/stream.bin", Body=block)
         if os.getenv("MOUNTLY_EXPLORER") == "1":
-            for name in ("Foto", "FOTO"):
+            # Default macOS APFS cannot store Foto and FOTO separately.
+            # Dotless i and capital I coexist there but collide in our exFAT upcase table.
+            for name in ("Item", "ıtem"):
                 s3.put_object(Bucket="mountly-test", Key="conflict/Eventos/" + name, Body=b"keep")
+            listed = s3.list_objects_v2(Bucket="mountly-test", Prefix="conflict/Eventos/")
+            assert {item["Key"] for item in listed["Contents"]} == {"conflict/Eventos/Item", "conflict/Eventos/ıtem"}
             for number in range(63):
                 s3.put_object(Bucket="mountly-test",
                               Key=f"pick/{number:03d}/child/file", Body=b"data")

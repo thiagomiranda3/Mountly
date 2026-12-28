@@ -39,7 +39,8 @@ extension EditSession {
     if let r = revisions[path] { return r.content }
     guard let entry = originalEntries[path], !entry.directory else { return nil }
     if entry.size == 0 { return Data(SHA256.hash(data: Data())) }
-    return try fileDigest(Self.savedFile(archive, path))
+    return try OriginalIntegrity.digest(
+      Self.savedFile(archive, path), size: entry.size, sealed: sealed)
   }
 
   private func localProof(_ path: String) throws -> LocalProof? {

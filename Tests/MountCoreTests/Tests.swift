@@ -69,8 +69,8 @@ func providers() async throws {
             _ = try await LocalImage.build(incompatible)
             Issue.record("Case collision was accepted")
           } catch let error as Failure {
-            #expect(error.message.contains("/Eventos/Foto"))
-            #expect(error.message.contains("/Eventos/FOTO"))
+            #expect(error.message.contains("/Eventos/Item"))
+            #expect(error.message.contains("/Eventos/ıtem"))
           }
           let stats = await incompatible.statistics()
           #expect(stats.requests == 2 && stats.bytes == 0)

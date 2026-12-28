@@ -21,7 +21,9 @@ enum DiskState {
         + " " + url.lastPathComponent)
   }
 
-  static func read<T: Decodable>(_ type: T.Type, from url: URL) throws -> T {
+  static func read<T: Decodable>(
+    _ type: T.Type, from url: URL, allowLegacy: (T) -> Bool = { _ in true }
+  ) throws -> T {
     let fd = Darwin.open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
     guard fd >= 0 else { throw damaged(url) }
     let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
@@ -40,7 +42,9 @@ enum DiskState {
       legacy || expected == checksum(data, url)
     else { throw damaged(url) }
     do {
-      return try PropertyListDecoder().decode(type, from: data)
+      let value = try PropertyListDecoder().decode(type, from: data)
+      guard !legacy || allowLegacy(value) else { throw damaged(url) }
+      return value
     } catch { throw damaged(url) }
   }
 

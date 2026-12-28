@@ -34,7 +34,11 @@ actor DiskReads {
   private var activeRange: Range<Int>?
   private var draining = false
   private var originals: URL?
-  func useOriginals(in folder: URL) { originals = folder }
+  private var sealed = true
+  func useOriginals(in folder: URL, sealed: Bool) {
+    originals = folder
+    self.sealed = sealed
+  }
   var waiting: Int { pending.count + readers.count }
   private func cancel(_ id: UInt64) {
     if let index = pending.firstIndex(where: { $0.id == id }) {
@@ -95,7 +99,8 @@ actor DiskReads {
         let data: Data
         if let originals,
           let local = try EditSession.original(
-            in: originals, path: first.path, offset: start, count: end - start)
+            in: originals, path: first.path, size: first.entry.size, offset: start,
+            count: end - start, sealed: sealed)
         {
           data = local
         } else {

@@ -2,7 +2,9 @@
 
 ## Após a RC3 · 28 de dezembro de 2026
 
-**M20 e arquivos de estado.** O teste `diskStateIntegrity` alterou um byte sem invalidar a sintaxe de cada plist, truncou o arquivo e trocou seu nome. O Mountly rejeitou as três variantes e preservou os dados. Os novos arquivos recebem uma soma SHA-256 em atributo estendido antes da troca atômica. A ausência do atributo é compatível com arquivos legados. Uma cópia que descarte atributos também perde essa proteção. `scripts/lifecycle.py` passou da criação na versão 0.7 até a migração, interrupção, reabertura e retorno à cópia da versão anterior.
+**M20 e originais.** O Mountly calcula o SHA-256 dos dados recebidos, relê o arquivo antes de incorporá-lo e confere cada intervalo servido em blocos de 256 KiB. Acima desse tamanho, a tabela auxiliar contém 32 bytes por bloco. `originalBlocks` cobre um byte divergente, truncamento, tabela ausente e leitura atravessando a borda de um bloco. `missingOriginalProof` distingue uma imagem nova de um arquivo legado. Isso não valida o conteúdo de `writes.shadow`.
+
+**M20 e arquivos de estado.** O teste `diskStateIntegrity` alterou um byte sem invalidar a sintaxe de cada plist, truncou o arquivo e trocou seu nome. O Mountly rejeitou as três variantes e preservou os dados. Os novos arquivos recebem uma soma SHA-256 em atributo estendido antes da troca atômica. O modo legado permite ler arquivos anteriores sem esse atributo. Nas novas imagens a marca no índice exige o atributo no próprio índice, no histórico de versões e nos originais. `scripts/lifecycle.py` passou da criação na versão 0.7 até a migração, interrupção, reabertura e retorno à cópia da versão anterior.
 
 **M45 no disco local.** `verifySharedRanges` segurou o primeiro pedido até a entrada dos outros três. Cancelar o primeiro liberou esse leitor e manteve dois pedidos de 1 MiB e um de 4 KiB contido no primeiro intervalo. Moto registrou um GET e 1 MiB recebido com cache frio. O teste chama a fila usada pelo disco diretamente. Em unidade, outra montagem, outra versão e uma sessão reiniciada exigiram leituras independentes.
 

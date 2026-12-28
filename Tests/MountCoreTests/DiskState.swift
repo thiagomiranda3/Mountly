@@ -39,3 +39,62 @@ import Testing
     #expect(throws: Failure.self) { try DiskState.read([String: String].self, from: target) }
   }
 }
+
+@Test func originalBlocks() throws {
+  let fm = FileManager.default
+  let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  try fm.createDirectory(at: root, withIntermediateDirectories: false)
+  defer { try? fm.removeItem(at: root) }
+  let chunk = OriginalIntegrity.blockSize
+  for length in [7, chunk, chunk + 1, 3 * chunk + 31] {
+    let path = "file-\(length)"
+    let temp = root.appendingPathComponent("temp")
+    let dest = EditSession.savedFile(root, path)
+    let content = Data(repeating: 42, count: length)
+    try content.write(to: temp)
+    let size = Int64(length)
+    let hash = try fileDigest(temp)
+    #expect(throws: Failure.self) {
+      try OriginalIntegrity.install(temp, as: dest, size: size, expected: Data(count: 32))
+    }
+    #expect(!fm.fileExists(atPath: dest.path))
+    try OriginalIntegrity.install(temp, as: dest, size: size, expected: hash)
+    func read(_ offset: Int, _ count: Int) throws -> Data? {
+      try EditSession.original(
+        in: root, path: path, size: size, offset: offset, count: count, sealed: true)
+    }
+    #expect(try read(1, length - 1) == content.dropFirst())
+    #expect(try OriginalIntegrity.digest(dest, size: size, sealed: true) == hash)
+    let file = try FileHandle(forUpdating: dest)
+    try file.seek(toOffset: UInt64(length - 1))
+    try file.write(contentsOf: Data([1]))
+    #expect(throws: Failure.self) { try read(length - 1, 1) }
+    #expect(throws: Failure.self) { try OriginalIntegrity.digest(dest, size: size, sealed: true) }
+    if length > chunk {
+      #expect(try read(0, 1) == Data([42]))
+      try fm.removeItem(at: dest.appendingPathExtension("blocks"))
+      #expect(throws: Failure.self) { try read(0, 1) }
+    }
+    try file.truncate(atOffset: UInt64(length - 1))
+    try file.close()
+    #expect(throws: Failure.self) { try read(0, 1) }
+  }
+}
+
+@Test func missingOriginalProof() throws {
+  let fm = FileManager.default
+  let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  try fm.createDirectory(at: root, withIntermediateDirectories: false)
+  defer { try? fm.removeItem(at: root) }
+  let url = EditSession.savedFile(root, "note")
+  let bytes = Data("legacy".utf8)
+  try bytes.write(to: url)
+  #expect(
+    try EditSession.original(in: root, path: "note", size: 6, offset: 1, count: 2, sealed: false)
+      == Data("eg".utf8))
+  #expect(throws: Failure.self) {
+    try EditSession.original(in: root, path: "note", size: 6, offset: 1, count: 2, sealed: true)
+  }
+  #expect(throws: Failure.self) { try OriginalIntegrity.digest(url, size: 6, sealed: true) }
+  #expect(try Data(contentsOf: url) == bytes)
+}

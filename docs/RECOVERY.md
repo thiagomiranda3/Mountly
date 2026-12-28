@@ -54,6 +54,8 @@ Se a abertura falhar, use **Mostrar dados do disco** no menu de contexto da cone
 | Servidor SFTP, FTP, FTPS ou WebDAV | Examine manualmente os arquivos `.partial` e `Mountly-backup-…`. Pode haver uma versão anterior útil |
 | Dados do disco de edição | Mantenha juntos os originais, o índice, o histórico e `writes.shadow`. Os originais podem ser necessários mesmo depois de um arquivo mudar de nome |
 
+**Falha de integridade.** Se o Mountly recusar uma leitura ou a abertura do disco, preserve a pasta inteira antes de tentar recuperar arquivos. Mantenha os atributos estendidos do macOS e os arquivos `.blocks` junto dos originais. Não recrie o índice a partir do servidor. Ele poderia apontar os blocos editados para arquivos diferentes. As novas imagens recusam o índice e histórico sem os atributos esperados, assim como leituras de originais sem as respectivas provas. Discos legados podem conter arquivos anteriores a essa verificação.
+
 A preparação, os envios e as substituições podem exigir cópias completas e espaço adicional. O espaço mostrado pelo Finder no volume virtual não mede o espaço disponível no SSD. O Mountly descarta os temporários de preparação incompleta ao reabrir a sessão. Em caso de interrupção durante uma substituição, preserve também qualquer pasta oculta `.Mountly-…` ao lado do documento até conferir o original e o catálogo.
 
 ## Atualização da 0.7.0 e retorno
