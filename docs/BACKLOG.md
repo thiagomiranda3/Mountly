@@ -130,7 +130,7 @@ São propostas de priorização. Os critérios de lançamento de M10 e M11 perma
 - [x] **M46 · Priorizar operações interativas.** Canal independente e teste com resposta sintética de 100 GB no WebDAV. [Medições](STATUS.md). Medir a abertura de um documento pequeno e a listagem de pastas durante uma transferência de 100 GB. Reservar capacidade para essas operações e confirmar que a transferência longa continua avançando.
 - [x] **M47 · Estimar custos do S3.** [Estimativa local](../README.md#saúde-do-volume) por volume e período dentro da montagem, com tarifas informadas pelo usuário, tentativas, releituras e indicação de custos desconhecidos.
 - [ ] **M48 · Controlar acessos do Spotlight, Finder e Quick Look.** Complementar M31 medindo leituras de indexação, prévias e miniaturas com o volume parado e ao abrir pastas. Avaliar controles por volume para reduzir downloads involuntários. Verificar que a abertura explícita de arquivos continua funcionando.
-- [ ] **M49 · Expandir o espaço virtual de edição.** Avaliar crescimento além dos atuais 32 GiB aproximados, considerando o espaço físico e a reserva para recuperação. Testar interrupção durante a expansão, falta de espaço e remontagem com edições pendentes, preservando o mapa de setores e os originais.
+- [ ] **M49 · Expandir o espaço virtual de edição.** Novos discos aceitam 32, 64 e 128 GiB. Os tamanhos maiores exigem espaço livre para recuperação. O mapa de setores existente permanece fixo. Falta migração de discos existentes. Testar interrupção durante a expansão, falta de espaço e remontagem com edições pendentes, preservando o mapa de setores e os originais.
 
 ### Integração com o Mac e gestão de volumes
 

@@ -2,7 +2,9 @@
 
 ## Após a RC3 · 28 de dezembro de 2026
 
-**M21 e M33.** 100 testes padrão e 100 com Thread Sanitizer e discos temporários nos cinco protocolos. Os testes rejeitaram cópia corrompida, conteúdo diferente de mesmo tamanho, link físico, link simbólico, arquivo do próprio catálogo e backup com atributos. A primeira rodada com 99 testes terminou com uma recusa do macOS durante o ensaio FTPS depois da segunda montagem. O erro não reapareceu na repetição. As falhas de montagem e ejeção agora indicam qual operação falhou sem revelar caminhos.
+**M49.** 101 testes com `MOUNTLY_EXTENDED_DISK=1 MOUNTLY_VERSIONS=1 MOUNTLY_WRITE_DISK_TEST=1` e MinIO. O sistema informou 68.737.302.528 bytes nas três montagens do disco de teste, mesmo trocando a preferência de 64 para 32 GiB e reabrindo offline. A conferência de saldo incluiu um byte a menos que o mínimo, capacidade indisponível e tamanhos inválidos. A montagem de 128 GiB ainda precisa de ensaio próprio.
+
+**M21 e M33.** A interface em português e inglês exibiu as versões local e remota de um conflito preservado nos cinco protocolos. 100 testes padrão e 100 com Thread Sanitizer e discos temporários nos cinco protocolos. Os testes rejeitaram cópia corrompida, conteúdo diferente de mesmo tamanho, link físico, link simbólico, arquivo do próprio catálogo e backup com atributos. A primeira rodada com 99 testes terminou com uma recusa do macOS durante o ensaio FTPS depois da segunda montagem. O erro não reapareceu na repetição. As falhas de montagem e ejeção agora indicam qual operação falhou sem revelar caminhos.
 
 **M29.** Em loopback com atraso artificial, recuperar 12 MiB e 17 bytes em 13 GETs e um HEAD levou 0,742 s em série e 0,506 s com a janela adaptativa em uma execução. A conferência validou a ordem dos bytes mesmo com respostas invertidas. Uma versão incorreta na terceira resposta interrompeu a cópia sem arquivo final. O ganho depende do servidor e da rede.
 

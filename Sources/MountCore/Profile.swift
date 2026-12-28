@@ -57,6 +57,24 @@ package func escape(_ value: String) -> String {
     withAllowedCharacters: CharacterSet(
       charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.~")) ?? ""
 }
+package enum EditCapacity: Int, Codable, CaseIterable, Sendable {
+  case standard = 32
+  case large = 64
+  case extraLarge = 128
+  var bytes: Int { rawValue << 30 }
+
+  // Extended disks require room for both new edits and a complete recovery copy.
+  // Only the initial layout uses this policy. Never resize a saved sector map.
+  func check(available: Int64?, originals: Int64) throws {
+    guard self != .standard else { return }
+    guard let available, originals >= 0, available >= originals else {
+      throw Failure(L("Espaço insuficiente no Mac."), 507)
+    }
+    try EditSession.requireFreeSpace(
+      available - originals, incoming: Int64(bytes), backup: Int64(bytes))
+  }
+}
+
 package struct Profile: Identifiable, Codable, Sendable, Equatable {
   package var id = UUID()
   package var name = "", host = "", root = "", user = "", region = "us-east-1", bucket = "",
@@ -68,6 +86,7 @@ package struct Profile: Identifiable, Codable, Sendable, Equatable {
   package var changeClassOnReplacement: Bool?
   package var localDisk: Bool?
   package var localEdits: Bool?
+  package var editCapacity: EditCapacity?
   package var autoUpload: Bool?
   package var writableDisk: Bool { canWrite && !kind.native && localEdits == true }
   package var usesLocalDisk: Bool {

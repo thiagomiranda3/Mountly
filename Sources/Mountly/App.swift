@@ -570,6 +570,26 @@ struct Editor: View {
                   if !$0 { account.profile.autoUpload = nil }
                 }))
             if account.profile.writableDisk {
+              if !EditSession.exists(account.profile.id) {
+                Picker(
+                  L("Espaço virtual para edições"),
+                  selection: Binding(
+                    get: { account.profile.editCapacity ?? .standard },
+                    set: { account.profile.editCapacity = $0 }
+                  )
+                ) {
+                  ForEach(EditCapacity.allCases, id: \.self) { capacity in
+                    Text(String(capacity.rawValue) + " GiB").tag(capacity)
+                  }
+                }
+                Text(
+                  L(
+                    "Definido na primeira montagem. Acima de 32 GiB, o Mac precisa de espaço para as edições, uma cópia de recuperação e os originais necessários."
+                  )
+                )
+                .font(.caption).foregroundStyle(.secondary).fixedSize(
+                  horizontal: false, vertical: true)
+              }
               Toggle(
                 L("Envio automático"),
                 isOn: Binding(

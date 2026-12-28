@@ -245,6 +245,10 @@ package actor EditSession {
     // Do not bind an unmounted profile to a new snapshot until the user
     // has approved its cost. Keep approved batches resumable after failure.
     let paths = try missingOriginals().filter { originalEntries[$0]?.versioned == false }
+    if !previous, let capacity = storage.profile.editCapacity, capacity != .standard {
+      let estimate = try plan(for: paths)
+      try capacity.check(available: estimate.available, originals: estimate.bytes)
+    }
     if !paths.isEmpty {
       let estimate = try plan(for: paths)
       guard estimate.fits else { throw Failure(L("Espaço insuficiente no Mac."), 507) }

@@ -648,3 +648,5 @@
 "Conteúdos diferentes" = "Conteúdos diferentes";
 "A comparação considera os bytes do arquivo. Os atributos do Mac ficam de fora." = "A comparação considera os bytes do arquivo. Os atributos do Mac ficam de fora.";
 "Backup" = "Backup";
+"Espaço virtual para edições" = "Espaço virtual para edições";
+"Definido na primeira montagem. Acima de 32 GiB, o Mac precisa de espaço para as edições, uma cópia de recuperação e os originais necessários." = "Definido na primeira montagem. Acima de 32 GiB, o Mac precisa de espaço para as edições, uma cópia de recuperação e os originais necessários.";

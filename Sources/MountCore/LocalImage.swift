@@ -78,10 +78,12 @@ package struct LocalImage: Sendable, Codable {
     }
     return try LocalImage(
       label: storage.profile.name, folders: folders, total: total, entries: entries,
-      editing: storage.profile.writableDisk)
+      editing: storage.profile.writableDisk, capacity: storage.profile.editCapacity ?? .standard)
   }
-  private init(label: String, folders: [Directory], total: Int, entries: Int, editing: Bool) throws
-  {
+  private init(
+    label: String, folders: [Directory], total: Int, entries: Int, editing: Bool,
+    capacity: EditCapacity
+  ) throws {
     // The OS probes the root one sector per HTTP request. A large root
     // can exceed the attach timeout. Put it behind one contiguous directory.
     container = folders[0].bytes > 256 << 10 ? L("Arquivos") : nil
@@ -100,7 +102,7 @@ package struct LocalImage: Sendable, Codable {
     let count = max(
       blocks(64 << 20),
       blocks(total) + entries + blocks(folders.reduce(0) { $0 + $1.bytes })
-        + blocks(editing ? 32 << 30 : 16 << 20) + 64)
+        + blocks(editing ? capacity.bytes : 16 << 20) + 64)
     let fatSectors = (count + 2 + 127) / 128
     let heap = ((128 + fatSectors + 127) / 128) * 128
     let heapByte = heap * 512

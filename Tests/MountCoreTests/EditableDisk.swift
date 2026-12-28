@@ -37,11 +37,23 @@ func verifyEditing(_ account: Account) async throws {
   let temp = root.appendingPathComponent("other")
   for pass in 0...2 {
     var credentials = settings
+    let expanded =
+      settings.profile.kind == .s3
+      && ProcessInfo.processInfo.environment["MOUNTLY_EXTENDED_DISK"] == "1"
+    if expanded {
+      credentials.profile.editCapacity = pass == 0 ? .large : .standard
+    }
     if pass == 2 { credentials.secret = "invalid-offline-test" }
     let client = try Storage(credentials)
     let bridge = try await Bridge.editing(client, base: disks, journals: logs)
     let session = try #require(bridge.edits)
     let point = try await Mount.attach(bridge)
+    if expanded {
+      let size = try #require(
+        try point.resourceValues(forKeys: [.volumeTotalCapacityKey]).volumeTotalCapacity)
+      #expect(size > 63 << 30 && size < 65 << 30)
+      print("PASS expanded disk", pass, size)
+    }
     do {
       let values = try point.resourceValues(forKeys: [
         .volumeIsLocalKey, .volumeIsReadOnlyKey, .volumeIsEjectableKey,
@@ -346,4 +358,19 @@ func verifySelectiveOffline(_ source: Account) async throws {
   #expect(try Data(contentsOf: index) == contents)
   #expect(await storage.statistics().requests == 0)
   try FileManager.default.removeItem(at: root)
+}
+
+@Test func extendedDiskBudget() throws {
+  try EditCapacity.standard.check(available: nil, originals: 0)
+  for capacity in [EditCapacity.large, .extraLarge] {
+    let required = Int64(capacity.bytes) * 2 + (64 << 20) + 123
+    try capacity.check(available: required, originals: 123)
+    for available in [nil, -1, 0, required - 1] as [Int64?] {
+      #expect(throws: Failure.self) { try capacity.check(available: available, originals: 123) }
+    }
+    #expect(throws: Failure.self) { try capacity.check(available: 1, originals: .max) }
+  }
+  #expect(throws: DecodingError.self) {
+    try JSONDecoder().decode(EditCapacity.self, from: Data("32768".utf8))
+  }
 }
