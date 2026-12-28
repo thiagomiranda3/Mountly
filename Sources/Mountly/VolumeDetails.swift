@@ -140,11 +140,21 @@ private struct DirectoryBrowser: View {
     }
   }
   @State private var request = Query()
+  @State private var historyPath: String?
   @State private var loaded: Query?
   @State private var result: SearchPage?
   @State private var error: String?
   var directory: String { request.path.joined(separator: "/") }
   var body: some View {
+    if let historyPath {
+      S3HistoryView(model: model, storage: bridge.storage, initialPath: historyPath) {
+        self.historyPath = nil
+      }
+    } else {
+      browser
+    }
+  }
+  private var browser: some View {
     VStack(alignment: .leading, spacing: 9) {
       HStack {
         icon("arrow.up", L("Pasta superior")) {
@@ -154,6 +164,22 @@ private struct DirectoryBrowser: View {
         Spacer()
         if loaded == request, let count = result?.total {
           Text(count.formatted()).foregroundStyle(.secondary)
+        }
+        if bridge.storage.profile.kind == .s3 {
+          icon("clock.arrow.circlepath", L("Ver versões de um caminho…")) {
+            let dialog = NSAlert()
+            dialog.messageText = L("Ver versões de um caminho…")
+            dialog.informativeText = L(
+              "Digite o caminho relativo completo, inclusive para arquivos já excluídos.")
+            let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 300, height: 24))
+            field.stringValue = directory.isEmpty ? request.term : directory + "/" + request.term
+            field.placeholderString = L("pasta/arquivo.ext")
+            dialog.accessoryView = field
+            dialog.window.initialFirstResponder = field
+            dialog.addButton(withTitle: L("Versões no S3"))
+            dialog.addButton(withTitle: L("Cancelar"))
+            if dialog.runModal() == .alertFirstButtonReturn { historyPath = field.stringValue }
+          }
         }
         if !bridge.isLocal {
           icon("arrow.clockwise", L("Atualizar pasta")) {
@@ -281,6 +307,7 @@ private struct DirectoryBrowser: View {
             Button(L("Salvar cópia offline…")) { model.copyOffline(id, source: path) }
               .disabled(model.copies[id] != nil || model.working[id] != nil)
             if bridge.storage.profile.kind == .s3 {
+              Button(L("Versões no S3")) { historyPath = path }
               if !bridge.isLocal && bridge.storage.profile.canWrite && item.versioned {
                 Button(L("Copiar no S3…")) {
                   model.copyOnServer(id, path: path, entry: item)

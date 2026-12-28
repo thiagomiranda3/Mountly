@@ -53,17 +53,19 @@ private struct Paused: Error {}
 extension Storage {
   @concurrent package func download(
     _ path: String, to dest: URL, control: DownloadControl, verifiedCopy: Bool = false,
+    version: S3Revision? = nil,
     progress: @Sendable (Int64, Int64) async -> Void
   ) async throws {
     _ = try await download(
-      path, to: dest, control: control, batchEntry: nil, verifiedCopy: verifiedCopy,
+      path, to: dest, control: control, batchEntry: nil,
+      verifiedCopy: verifiedCopy || version != nil, version: version,
       progress: progress)
   }
   // A batch writes to private staging. Its caller checks a fresh listing
   // before and after the whole group, before exposing any staged file.
   @discardableResult @concurrent func download(
     _ path: String, to dest: URL, control: DownloadControl, batchEntry: Entry?,
-    verifiedCopy: Bool = false, captureOriginalHash: Bool = false,
+    verifiedCopy: Bool = false, captureOriginalHash: Bool = false, version: S3Revision? = nil,
     progress: @Sendable (Int64, Int64) async -> Void
   ) async throws -> Data? {
     let fm = FileManager.default
@@ -72,8 +74,17 @@ extension Storage {
       throw Failure(L("Escolha um nome novo para a cópia."))
     }
     try await control.checkpoint()
-    if batchEntry == nil { refresh() }
-    let entry = try await stat(path)
+    let entry: Entry
+    if let version {
+      guard version.path.utf8.elementsEqual(path.utf8), version.downloadable else {
+        throw Failure(L("O servidor não confirmou a versão escolhida."))
+      }
+      entry = version.entry
+      _ = try await versionData(version, offset: 0, count: 0)
+    } else {
+      if batchEntry == nil { refresh() }
+      entry = try await stat(path)
+    }
     if let batchEntry, entry != batchEntry {
       throw Failure(L("Arquivo modificado durante a cópia."), 412)
     }
@@ -81,7 +92,7 @@ extension Storage {
     let checkpoint: CopyCheckpoint?
     let file: FileHandle
     let temp: URL
-    if verifiedCopy && profile.kind.web && entry.versioned {
+    if version == nil && verifiedCopy && profile.kind.web && entry.versioned {
       let saved = try await CopyCheckpoint(
         profile: profile, path: filePath(path), entry: entry,
         destination: dest)
@@ -119,6 +130,19 @@ extension Storage {
     await progress(pos, entry.size)
     while pos < entry.size {
       try await control.checkpoint()
+      if let version {
+        let bytes = try await versionData(
+          version, offset: pos, count: min(1 << 20, Int(entry.size - pos)))
+        try await control.checkpoint()
+        try file.write(contentsOf: bytes)
+        hash.update(data: bytes)
+        pos += Int64(bytes.count)
+        if last.duration(to: .now) >= .milliseconds(200) || pos == entry.size {
+          await progress(pos, entry.size)
+          last = .now
+        }
+        continue
+      }
       do {
         try await consume(path, entry: entry, range: pos..<entry.size) { bytes in
           try control.checkReading()
@@ -161,9 +185,12 @@ extension Storage {
     } else {
       verified = nil
     }
-    if batchEntry == nil { refresh() }
-    guard pos == entry.size, try await stat(path) == entry else {
-      throw Failure(L("Arquivo modificado durante a cópia."), 412)
+    guard pos == entry.size else { throw Failure(L("Leitura incompleta.")) }
+    if version == nil {
+      if batchEntry == nil { refresh() }
+      guard try await stat(path) == entry else {
+        throw Failure(L("Arquivo modificado durante a cópia."), 412)
+      }
     }
     if batchEntry == nil && !entry.versioned && profile.kind != .demo {
       // A timestamp and length cannot detect a splice across a pause or

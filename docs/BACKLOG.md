@@ -146,7 +146,7 @@ São propostas de priorização. Os critérios de lançamento de M10 e M11 perma
 
 ### Recursos avançados do S3
 
-- [ ] **M59 · Navegar pelas versões nativas dos objetos.** Integrar a M21 a listagem paginada de versões e marcadores de exclusão. Permitir baixar uma versão específica ou restaurá-la com outro nome, preservando a atual.
+- [x] **M59 · Navegar pelas versões nativas dos objetos.** Integrar a M21 a listagem paginada de versões e marcadores de exclusão. Permitir baixar uma versão específica ou restaurá-la com outro nome, preservando a atual.
 - [ ] **M60 · Acompanhar restaurações do Glacier.** Identificar objetos arquivados, explicar custos e prazos disponíveis e pedir confirmação antes de solicitar a restauração. Exibir estado e validade da cópia restaurada sem consultas contínuas em repouso.
 - [ ] **M61 · Configurar a classe de armazenamento.** Permitir selecionar a classe para novos envios e definir a política para substituições. Mostrar a classe resultante e avisar sobre incompatibilidades ou possíveis custos antes de aplicar.
 - [ ] **M62 · Usar perfis da AWS CLI e renovar credenciais temporárias.** Selecionar o perfil por conexão e testar expiração durante leituras e envios multipart. Revalidar conta e destino ao renovar. Preservar pendências se a renovação falhar e impedir repetição de uma publicação incerta.

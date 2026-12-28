@@ -87,7 +87,7 @@ extension Manager {
       }
     } catch { alert = error.localizedDescription }
   }
-  func copyOffline(_ id: UUID, source: String? = nil) {
+  func copyOffline(_ id: UUID, source: String? = nil, version: S3Revision? = nil) {
     do {
       guard let storage = bridges[id]?.storage, copies[id] == nil,
         let path = try source ?? choosePath(id)
@@ -96,7 +96,14 @@ extension Manager {
       save.directoryURL = URL.downloadsDirectory
       save.nameFieldStringValue = String(path.split(separator: "/").last ?? Substring(L("Arquivo")))
       save.message = L("Salve uma cópia independente em uma pasta local. Escolha um nome novo.")
-      if storage.profile.kind.web {
+      if let version {
+        let name = save.nameFieldStringValue as NSString
+        let ext = name.pathExtension
+        save.nameFieldStringValue =
+          name.deletingPathExtension + "-"
+          + String(Int(version.entry.modified.timeIntervalSince1970))
+          + (ext.isEmpty ? "" : "." + ext)
+      } else if storage.profile.kind.web {
         save.message = L(
           "Escolha um nome novo. Para retomar uma cópia interrompida, escolha a mesma pasta e o mesmo nome."
         )
@@ -113,10 +120,13 @@ extension Manager {
         })
       else { throw Failure(L("Escolha uma pasta fora dos volumes do Mountly.")) }
       guard bridges[id]?.storage === storage, working[id] == nil, copies[id] == nil else { return }
-      startCopy(storage, path: path, dest: dest, fromPicker: source == nil)
+      startCopy(storage, path: path, dest: dest, fromPicker: source == nil, version: version)
     } catch { alert = error.localizedDescription }
   }
-  func startCopy(_ storage: Storage, path: String, dest: URL, fromPicker: Bool = false) {
+  func startCopy(
+    _ storage: Storage, path: String, dest: URL, fromPicker: Bool = false,
+    version: S3Revision? = nil
+  ) {
     let id = storage.profile.id
     let control = DownloadControl()
     copies[id] = CopyJob(id: id, path: path, control: control)
@@ -124,7 +134,9 @@ extension Manager {
       defer { copies[id] = nil }
       do {
         let realPath = fromPicker ? try await bridges[id]?.remotePath(path) ?? path : path
-        try await storage.download(realPath, to: dest, control: control, verifiedCopy: true) {
+        try await storage.download(
+          realPath, to: dest, control: control, verifiedCopy: true, version: version
+        ) {
           [weak self] done, total in
           await self?.updateCopy(id, done, total)
         }
@@ -145,10 +157,13 @@ extension Manager {
     Task {
       defer { copies[id] = nil }
       do {
-        try await session.prepareOffline(selection: selection, control: control) { [weak self] done, total in
+        try await session.prepareOffline(selection: selection, control: control) {
+          [weak self] done, total in
           await self?.updateCopy(id, done, total)
         }
-        remember((selection == nil ? L("Disponível offline") : L("Originais selecionados no Mac")) + " · " + name)
+        remember(
+          (selection == nil ? L("Disponível offline") : L("Originais selecionados no Mac")) + " · "
+            + name)
       } catch is CancellationError {
         remember(L("Cópia cancelada · ") + name)
       } catch {

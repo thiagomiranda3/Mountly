@@ -274,6 +274,17 @@ async def main():
             Body=(root / filename).read_bytes(),
         )
         s3.put_object(Bucket="mountly-test", Key="prefix/stream.bin", Body=block)
+        version_test = os.getenv("MOUNTLY_VERSIONS") == "1"
+        if version_test:
+            history = "mountly-history"
+            s3.create_bucket(Bucket=history)
+            s3.put_bucket_versioning(Bucket=history, VersioningConfiguration={"Status": "Enabled"})
+            record = dict(Bucket=history, Key="history/test.bin")
+            s3.put_object(**record, Body=block)
+            s3.put_object(**record, Body=b"middle")
+            s3.delete_object(**record)
+            s3.put_object(**record, Body=b"latest")
+            s3.put_object(Bucket=history, Key="history/test.bin.extra", Body=b"sibling")
         metadata_test = os.getenv("MOUNTLY_METADATA") == "1"
         if metadata_test:
             attributes = dict(ContentType="text/plain; charset=UTF-8", CacheControl="max-age=31",
@@ -399,6 +410,9 @@ async def main():
         else:
             p = await asyncio.create_subprocess_exec(*command, env=env)
             result = await p.wait()
+        if version_test and result == 0:
+            assert s3.get_object(**record)["Body"].read() == b"latest"
+            print("PASS current bytes unchanged after historical download")
         if lab and result == 0:
             try:
                 version_lab.verify(s3, base, steps)

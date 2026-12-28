@@ -52,6 +52,13 @@ func providers() async throws {
         try await verifyTwoDisks(Account(sync, secret: "test-only"))
         if env["MOUNTLY_SYNC_ONLY"] == "1" { continue }
       }
+      if kind == .s3 && env["MOUNTLY_VERSIONS"] == "1" {
+        var history = p
+        history.root = "history"
+        history.bucket = "mountly-history"
+        history.readOnly = true
+        try await verifyHistory(Account(history,secret:"test-only"))
+      }
       if kind == .s3 && env["MOUNTLY_METADATA"] == "1" {
         var scoped = p
         scoped.root = "metadata"

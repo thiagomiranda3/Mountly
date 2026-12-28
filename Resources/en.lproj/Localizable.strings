@@ -507,3 +507,11 @@
 "Copiando e verificando no S3…" = "Copying and verifying on S3…";
 "Cópia confirmada" = "Copy verified";
 "Confira o destino antes de repetir a cópia." = "Check the destination before retrying the copy.";
+"Versões no S3" = "S3 versions";
+"O servidor não confirmou a versão escolhida." = "The server did not confirm the selected version.";
+"Baixe uma versão para um arquivo local novo. A versão atual é preservada." = "Download a version to a new local file. The current version is preserved.";
+"Nenhuma versão disponível para este caminho." = "No versions available for this path.";
+"Atual" = "Current";
+"Marcador de exclusão" = "Delete marker";
+"Ver versões de um caminho…" = "Show versions for a path…";
+"Digite o caminho relativo completo, inclusive para arquivos já excluídos." = "Enter the full relative path. This also works for deleted files.";

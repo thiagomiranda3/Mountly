@@ -200,6 +200,14 @@ package final class Storage: @unchecked Sendable {
     }
   }
 
+  package func history(_ path: String, after: S3Cursor? = nil, limit: Int = 40) async throws
+    -> S3History
+  {
+    try await run { try $0.remote.history(path, after: after, limit: limit) }
+  }
+  func versionData(_ version: S3Revision, offset: Int64, count: Int) async throws -> Data {
+    try await run { try $0.remote.versionData(version, offset: offset, count: count) }
+  }
   package func list(_ path: String) async throws -> [Entry] {
     try await run { try $0.listing(path).0 }
   }

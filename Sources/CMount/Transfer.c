@@ -303,3 +303,10 @@ int channel_visit_response_headers(channel *c, response_header_fn visit,
   }
   return 1;
 }
+
+int channel_has_version(channel *c, const char *version) {
+  struct curl_header *field = NULL;
+  return curl_easy_header(c->easy, "x-amz-version-id", 0, CURLH_HEADER, -1,
+                          &field) == CURLHE_OK &&
+         field->amount == 1 && !strcmp(field->value, version);
+}

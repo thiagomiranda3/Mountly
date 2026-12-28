@@ -84,6 +84,12 @@ A comparação exclui nomes ocultos, temporários comuns, backups do Mountly e f
 
 O envio automático acompanha gravações locais por eventos do macOS. Ignora exclusões, arquivos vazios e os filtros de segurança da comparação. Mover uma pasta inteira pode gerar apenas um evento de diretório. Confira a revisão depois de movimentações em lote. O envio pausa quando o sistema relata eventos perdidos, a fila ultrapassa 512 caminhos ou há alterações em 32 caminhos distintos em 10 segundos. Renomeações e remoções contam para esse limite. A proteção age sobre eventos recebidos, pode atingir importações legítimas e não desfaz um envio iniciado. Confira a **Fila para revisão** e faça uma comparação completa, pois a lista mostra até 512 caminhos e a observação para durante a pausa. Marque os avisos como vistos depois de revisar. Retomar acompanha apenas novos eventos. A **Fila para revisão** guarda avisos recebidos antes de uma pausa ou interrupção. Use **Comparar conteúdo** para procurar outras mudanças. **Marcar avisos como vistos** limpa os avisos sem publicar as edições.
 
+## Histórico no S3
+
+Em **Arquivos**, abra **Versões no S3** no menu do arquivo. Se ele já foi excluído, use **Ver versões de um caminho…** e informe o caminho relativo exato. A lista inclui marcadores de exclusão. O Mountly consulta o histórico sob demanda, em páginas de até 40 entradas. O provedor precisa aceitar [ListObjectVersions](https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListObjectVersions.html) e autorizar a [leitura da versão](https://docs.aws.amazon.com/AmazonS3/latest/API/API_GetObject.html).
+
+Escolha uma versão com identificador estável e salve em um nome local livre. O Mountly verifica os dados antes de publicar o arquivo e mantém a versão atual no servidor. Marcadores de exclusão e versões com identificador `null` não permitem download. Se cancelar uma cópia histórica, o próximo download começa do início.
+
 ## Metadados no S3
 
 Antes de substituir um objeto, o Mountly lê seus cabeçalhos e tags. O envio reaplica o tipo, idioma, codificação, disposição, controle de cache, validade, metadados personalizados e tags quando presentes e suportados. O Mountly confere os atributos após o envio. Ao mover, compara origem e cópia antes de remover a origem. Se não conseguir ler as tags ou interpretar os campos, interrompe a operação. Use um nome novo para preservar o objeto anterior.

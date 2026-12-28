@@ -8,6 +8,8 @@ A pesquisa cobre dez aplicativos que dão acesso a arquivos remotos pelo Finder 
 
 ## Acompanhamento após a pesquisa
 
+- **Histórico nativo do S3** com versões, exclusões e recuperação para um arquivo local novo. [Como usar](../README.md#histórico-no-s3).
+
 - **Cópia direta e metadados S3** no modo de rede gravável, com aviso do tráfego de verificação. [Detalhes](../README.md#metadados-no-s3).
 - **Saúde do volume** inclui contadores de transporte e estimativa de custos S3 com tarifas configuráveis por destino. [Limites](../README.md#saúde-do-volume).
 
