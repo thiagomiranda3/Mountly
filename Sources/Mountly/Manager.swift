@@ -146,7 +146,7 @@ struct Summary: Identifiable, Codable, Equatable {
     }
     issues[p.id] = nil
     try persist()
-    if restoreFavorites, let restoring, restoring.matches(p) {
+    if p.kind != .crypt, restoreFavorites, let restoring, restoring.matches(p) {
       Self.defaults.set(restoring.favorites, forKey: p.favoritesKey)
     }
     configureWiFi()
@@ -219,13 +219,13 @@ struct Summary: Identifiable, Codable, Equatable {
           if shortcut { throw Failure(L("A rede atual não atende à regra de montagem.")) }
           return
         }
-        favoriteKeys[id] = account.profile.favoritesKey
+        favoriteKeys[id] = account.profile.kind == .crypt ? nil : account.profile.favoritesKey
         let defaults = Self.defaults
         if summary.kind.native {
           mounts[id] = try await Mount.attachShare(account.profile, interactive: interactive)
           return
         }
-        let useImage = local ?? account.profile.usesLocalDisk
+        let useImage = account.profile.kind == .crypt || (local ?? account.profile.usesLocalDisk)
         if useImage && (local == true || !account.profile.writableDisk) {
           account.profile.readOnly = true
         }

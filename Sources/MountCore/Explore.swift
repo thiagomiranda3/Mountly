@@ -26,7 +26,7 @@ extension Account {
     copy.profile.root = try profile.path(path)
     _ = try pathParts(copy.profile.root)
     copy.profile.id = UUID()
-    copy.profile.name = leaf
+    copy.profile.name = profile.kind == .crypt ? "" : leaf
     copy.profile.auto = false
     copy.profile.wifi = nil
     copy.profile.localDisk = true

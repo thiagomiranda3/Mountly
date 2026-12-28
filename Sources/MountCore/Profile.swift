@@ -12,10 +12,11 @@ package enum Provider: String, Codable, CaseIterable, Identifiable, Sendable {
   case drive = "Google Drive"
   case dropbox = "Dropbox"
   case onedrive = "OneDrive"
+  case crypt = "rclone crypt"
   case demo = "Demonstração"
   package var id: Self { self }
   package var native: Bool { self == .smb || self == .nfs }
-  package var cloud: Bool { self == .drive || self == .dropbox || self == .onedrive }
+  package var cloud: Bool { self == .drive || self == .dropbox || self == .onedrive || self == .crypt }
   package var web: Bool { self == .s3 || self == .dav }
   package var usesRename: Bool { self == .sftp || self == .ftp || self == .ftps }
   package var writable: Bool { web || usesRename || native }
@@ -94,7 +95,7 @@ package struct Profile: Identifiable, Codable, Sendable, Equatable {
   package var historyOnly: Bool { writableDisk && autoUpload != true && keepDrafts == true }
   package var writableDisk: Bool { canWrite && !kind.native && localEdits == true }
   package var usesLocalDisk: Bool {
-    writableDisk || (localDisk == true && !kind.native && !canWrite)
+    kind == .crypt || writableDisk || (localDisk == true && !kind.native && !canWrite)
   }
   package var networkRule: MountNetwork?
   package var wifi: String?
@@ -133,6 +134,10 @@ package struct Profile: Identifiable, Codable, Sendable, Equatable {
     }
     guard root.utf8.count <= 4096, !user.utf8.contains(0) else {
       throw Failure(L("Revise o usuário e o caminho."))
+    }
+    if kind == .crypt {
+      guard readOnly, localEdits != true, autoUpload != true, keepDrafts != true,
+        recordActivity != true else { throw Failure(L("Somente leitura."), 403) }
     }
     if kind.cloud {
       _ = try pathParts(root)
@@ -235,6 +240,10 @@ package struct Account: Codable, Sendable {
   package var secret: String
   package var token: String
   var awsSession: AWSSession?
+  #if DEBUG
+    // Explicit injection keeps interoperability fixtures out of the user's rclone config.
+    var fixtureRemote: Rclone?
+  #endif
   private enum CodingKeys: String, CodingKey { case profile, secret, token }
   package init(_ profile: Profile, secret: String = "", token: String = "") {
     self.profile = profile

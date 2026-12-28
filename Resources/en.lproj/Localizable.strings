@@ -789,3 +789,5 @@
 "Conexões S3 incompatíveis." = "Incompatible S3 connections.";
 "Copiar entre buckets" = "Copy between buckets";
 "O serviço copia o objeto. O Mac lê os dois conteúdos para conferir. Use um nome novo e um serviço que respeite gravações condicionais." = "The service copies the object. Your Mac reads both files to verify them. Use a new name and a service that honors conditional writes.";
+"O rclone gerencia as chaves. Arquivos abertos, prévias e cópias ficam legíveis no Mac. Sem favoritos, histórico por arquivo ou cache em SSD do Mountly." = "rclone manages the keys. Open files, previews, and copies are readable on this Mac. Mountly disables favorites, file history, and the SSD cache.";
+"A cópia e os arquivos temporários no destino ficarão sem criptografia." = "The copy and temporary files at the destination will be unencrypted.";

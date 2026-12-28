@@ -2,7 +2,7 @@
 
 ## Após a RC3 · 28 de dezembro de 2026
 
-### Após a compilação 15
+### Compilação 16
 
 **Gravações e reservas.** Nos cinco protocolos, uma troca de conteúdo com mesmo tamanho e data depois da revisão não foi publicada. As 66 interrupções de processo passaram novamente. Em SFTP, FTP e FTPS, pausar o processo manteve a reserva protegida. As 18 liberações autorizadas pelo diário de origem preservaram os bytes no servidor. O laboratório não simula a perda física da memória do computador.
 
@@ -13,6 +13,14 @@
 **Cache, recursos e painel.** A preferência limitada por blocos já usados resistiu a 120 blocos sequenciais num cache com quatro entradas. Os testes cobriram sete limites de memória e a troca de política de energia simulada. Trinta combinações de idioma, tamanho e protocolo passaram no teste de expansão dos limites. O Thread Sanitizer terminou sem alerta na rodada com MinIO, metadados, cinco protocolos e discos de edição (120 testes descobertos, 21 condicionais fora da configuração).
 
 **Diagnóstico.** Seis leituras WebDAV com 360 ms adicionais e uma listagem normal tiveram espera média de 318.987 µs após preparar a conexão. O relatório apontou a resposta e não disparou nenhuma requisição adicional. A interpretação exige três medições por etapa. Após excluir a observação mais lenta, os limiares para cache, resolução de nome, abertura, negociação e resposta são 50, 100, 150, 250 e 250 ms. Para etapas de gravação o limiar é 500 ms. A indicação de vazão abaixo de 1 MiB/s requer ao menos três leituras de 256 KiB ou mais, 4 MiB acumulados e um segundo de recepção.
+
+**Histórico opcional.** O teste de concorrência encontrou uma disputa na criação do banco. Com a abertura coordenada, 16 repetições com oito escritores passaram. Uma sessão offline mostrou os eventos corretos ao reabrir. Os perfis começam com o registro desligado.
+
+**Duas cópias locais.** Com a mesma versão de 4 MiB, um GET alimentou dois destinos independentes no MinIO, Moto e WebDAV de teste. Os ensaios cobriram cancelamento, nome ocupado, leitor lento, mudança da origem, orçamento de memória reduzido e Thread Sanitizer.
+
+**Entre buckets.** No MinIO e Moto, o servidor copiou o objeto. A conferência separada na origem e no destino preservou os bytes e metadados. A origem permaneceu intacta e o nome ocupado foi recusado. Uma cópia feita pelo servidor ainda exige tráfego de conferência.
+
+**rclone 1.76.1.** O remoto crypt local levou 284 ms para cinco intervalos e 329 ms para ler 4.194.441 bytes no disco montado. Após a limpeza por ociosidade, dois segundos sem requisições novas e zero bytes nos caches de blocos do Mountly. A extração direta pelo rclone recuperou o mesmo conteúdo. No laboratório de escrita WebDAV, tanto `--ignore-existing` quanto `--immutable` retornaram sucesso e substituíram o arquivo publicado por outro cliente entre a verificação e o PUT. A escrita genérica continua indisponível.
 
 ### Compilação 15
 

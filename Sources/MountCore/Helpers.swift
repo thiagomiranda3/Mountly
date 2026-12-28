@@ -51,7 +51,7 @@ enum Helper {
   }
 }
 
-struct Rclone {
+struct Rclone: Sendable {
   let binary: URL
   let config: URL?
   let profile: Profile
@@ -65,7 +65,11 @@ struct Rclone {
     self.profile = profile
   }
   func verify() throws {
-    let expected = profile.kind == .drive ? "drive" : profile.kind.rawValue.lowercased()
+    let expected = switch profile.kind {
+    case .drive: "drive"
+    case .crypt: "crypt"
+    default: profile.kind.rawValue.lowercased()
+    }
     let result = try invoke(
       ["listremotes", "--json", "--exact", "--name", profile.host], limit: 1 << 20)
     let matches = try JSONDecoder().decode([Config].self, from: result)
@@ -108,7 +112,7 @@ struct Rclone {
   func read(_ path: String, at: Int64, count: Int) throws -> Data {
     let target = try profile.host + ":" + profile.path(path)
     let data = try invoke(
-      ["cat", "--offset", String(at), "--count", String(count), target], limit: count)
+      ["cat", "--offset", String(at), "--count", String(count), "--buffer-size", "128K", target], limit: count)
     guard data.count == count else { throw Failure(L("Leitura incompleta."), 502) }
     return data
   }

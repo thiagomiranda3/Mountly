@@ -50,6 +50,9 @@ package final class Bridge: @unchecked Sendable {
     journalRoot: URL = Journal.root,
     events: @escaping @Sendable (UploadEvent) -> Void = { _ in }
   ) throws {
+    if storage.profile.kind == .crypt && (image == nil || edits != nil) {
+      throw Failure(L("Protocolo incompatível."))
+    }
     self.storage = storage
     self.image = image
     self.edits = edits

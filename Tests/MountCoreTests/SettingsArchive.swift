@@ -12,6 +12,7 @@ import Testing
     p.name = kind.rawValue
     p.host = kind.cloud ? "private-remote" : "example.org"
     p.user = "private-user"
+    if kind == .crypt { p.root = "private-root" }
     p.known = "private-known"
     p.key = "private-key"
     p.allowPlain = true
@@ -44,7 +45,7 @@ import Testing
   #expect(restored.connections.count == Provider.allCases.count)
   #expect(
     restored.connections.allSatisfy {
-      $0.restricted && $0.wifi == nil && $0.favorites == ["Fotos/2026"]
+      $0.restricted && $0.wifi == nil && $0.favorites == ($0.kind == .crypt ? [] : ["Fotos/2026"])
     })
   #expect(throws: Failure.self) { try SettingsArchive.read(data.dropLast()) }
   let changed = String(decoding: data, as: UTF8.self).replacingOccurrences(

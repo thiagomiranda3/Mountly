@@ -2,6 +2,19 @@
 
 Abra o Package.swift com o Xcode 27 ou use o Swift Package Manager pelo Terminal. O target Mountly é o app e VolumeExtension é a extensão FSKit. O script de empacotamento monta os bundles com Info.plist, ícone, bibliotecas e assinaturas.
 
+## Remotos do rclone
+
+Com o rclone disponível em `.build/tools/rclone` ou em `MOUNTLY_RCLONE`, execute na raiz do projeto com o ambiente de testes instalado.
+
+```sh
+.build-fixtures/bin/python scripts/crypt_fixture.py --mount
+.build-fixtures/bin/python scripts/rclone_write_lab.py
+```
+
+O primeiro ensaio cria configuração privada, senha descartável e um armazenamento local em pasta temporária. A aplicação só lê o remoto. Verifica tipo incorreto, nomes Unicode, arquivo vazio, início, fim, quebras de bloco, leitura contínua e conteúdo do disco local. Confere os arquivos de origem antes e depois e recupera todos os bytes por uma invocação separada do rclone. Omita `--mount` para testar sem montar.
+
+O segundo ensaio usa um servidor WebDAV de loopback. Insere um arquivo diferente logo antes do pedido de publicação e observa se os [modos de cópia do rclone](https://rclone.org/docs/#immutable) preservam a versão recém-criada. O resultado descreve o binário e o adaptador medidos. Uma resposta bem-sucedida do comando, isoladamente, não prova que o outro arquivo foi preservado.
+
 ## Onde ficam os arquivos da compilação
 
 O script `scripts/build.sh` gera o aplicativo em `dist/.build.noindex/Mountly.app` para evitar um segundo resultado no Spotlight. O ZIP, o DMG e o arquivo de verificação continuam em `dist/`. Para uso diário, abra a cópia instalada por `scripts/install.sh` em `~/Applications/Mountly.app`.

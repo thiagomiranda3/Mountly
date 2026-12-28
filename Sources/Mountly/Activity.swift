@@ -141,6 +141,9 @@ extension Manager {
           "Escolha um nome novo. Para retomar uma cópia interrompida, escolha a mesma pasta e o mesmo nome."
         )
       }
+      if storage.profile.kind == .crypt {
+        save.message += " " + L("A cópia e os arquivos temporários no destino ficarão sem criptografia.")
+      }
       guard save.runModal() == .OK, let dest = save.url else { return }
       try validateCopyDestination(dest)
       guard bridges[id]?.storage === storage, working[id] == nil, copies[id] == nil else { return }
@@ -156,6 +159,7 @@ extension Manager {
   ) {
     let id = storage.profile.id
     let control = DownloadControl()
+    let receipt = storage.profile.kind == .crypt ? storage.profile.name : dest.lastPathComponent
     let display = selection.map { L("Seleção do Finder") + " · " + String($0.count) } ?? path
     copies[id] = CopyJob(id: id, path: display, control: control)
     Task {
@@ -173,12 +177,12 @@ extension Manager {
             realPath, to: dest, control: control, verifiedCopy: true, version: version,
             progress: report)
         }
-        remember(L("Cópia verificada e salva · ") + dest.lastPathComponent)
+        remember(L("Cópia verificada e salva · ") + receipt)
       } catch is CancellationError {
-        remember(L("Cópia cancelada · ") + dest.lastPathComponent)
+        remember(L("Cópia cancelada · ") + receipt)
       } catch {
         alert = error.localizedDescription
-        remember(L("Falha na cópia · ") + dest.lastPathComponent)
+        remember(L("Falha na cópia · ") + receipt)
       }
     }
   }

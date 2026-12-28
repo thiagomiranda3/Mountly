@@ -240,7 +240,7 @@ struct Panel: View {
                   }
                 }
               }
-              if !p.kind.native {
+              if !p.kind.native && p.kind != .crypt {
                 if local {
                   Button(L("Montar como volume de rede")) { model.mount(p, local: false) }
                 } else {
@@ -262,7 +262,7 @@ struct Panel: View {
         }
         icon("pencil", L("Editar ") + p.name) { if mounted { remount = p } else { edit(p) } }
         if mounted {
-          FavoritesMenu(model: model, id: id)
+          if p.kind != .crypt { FavoritesMenu(model: model, id: id) }
           icon("info.circle", L("Detalhes do volume")) { detail = p }
           icon("eject", L("Ejetar ") + p.name) { Task { await model.eject(id) } }
         } else {
@@ -459,6 +459,10 @@ struct Editor: View {
             folderField(kind)
             Text(L("Requer rclone configurado no Mac. Acesso somente para leitura, sob demanda."))
               .font(.caption).foregroundStyle(.secondary)
+            if kind == .crypt {
+              Text(L("O rclone gerencia as chaves. Arquivos abertos, prévias e cópias ficam legíveis no Mac. Sem favoritos, histórico por arquivo ou cache em SSD do Mountly."))
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
           } else if kind != .demo {
             if kind == .s3 {
               Toggle(
@@ -572,14 +576,16 @@ struct Editor: View {
                     }
                   }
                 }
-                Toggle(
-                  L("Registrar atividades por arquivo"),
-                  isOn: Binding(
-                    get: { account.profile.recordActivity == true },
-                    set: { account.profile.recordActivity = $0 }))
-                Text(L("Guarda caminhos e resultados neste Mac. Consulte ou limpe em Recuperação."))
-                  .font(.caption).foregroundStyle(.secondary).fixedSize(
-                    horizontal: false, vertical: true)
+                if kind != .crypt {
+                  Toggle(
+                    L("Registrar atividades por arquivo"),
+                    isOn: Binding(
+                      get: { account.profile.recordActivity == true },
+                      set: { account.profile.recordActivity = $0 }))
+                  Text(L("Guarda caminhos e resultados neste Mac. Consulte ou limpe em Recuperação."))
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(
+                      horizontal: false, vertical: true)
+                }
                 Toggle(
                   L("Economizar energia na bateria"),
                   isOn: Binding(
@@ -664,11 +670,13 @@ struct Editor: View {
             }
           }
           if !kind.native && !account.profile.canWrite {
-            Toggle(
-              L("Montar como disco local"),
-              isOn: Binding(
-                get: { account.profile.localDisk == true }, set: { account.profile.localDisk = $0 })
-            )
+            if kind != .crypt {
+              Toggle(
+                L("Montar como disco local"),
+                isOn: Binding(
+                  get: { account.profile.localDisk == true }, set: { account.profile.localDisk = $0 })
+              )
+            }
             if account.profile.usesLocalDisk {
               Text(
                 L(

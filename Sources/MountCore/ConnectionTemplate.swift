@@ -14,7 +14,7 @@ package struct ConnectionTemplate: Codable, Sendable {
     kind = p.kind
     server = p.kind.cloud ? "" : p.host
     port = p.port
-    root = p.root
+    root = p.kind == .crypt ? "" : p.root
     bucket = p.kind == .s3 ? p.bucket : ""
     region = p.kind == .s3 ? p.region : "us-east-1"
     ttl = p.ttl
@@ -27,7 +27,7 @@ package struct ConnectionTemplate: Codable, Sendable {
   }
   package static func read(_ data: Data) throws -> Account {
     guard data.count <= 65536, let t = try? JSONDecoder().decode(Self.self, from: data),
-      t.format == 1,
+      t.format == 1, t.kind != .crypt || (t.root.isEmpty && t.server.isEmpty),
       validComponent(t.name), t.server.utf8.count <= 253, t.root.utf8.count <= 4096,
       t.server.isEmpty || t.server.wholeMatch(of: /[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*/) != nil,
       (1...65535).contains(t.port) || (t.port == 0 && (t.kind.cloud || t.kind == .demo))

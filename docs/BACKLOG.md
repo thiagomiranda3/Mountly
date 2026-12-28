@@ -52,7 +52,7 @@ P0 cobre a segurança da escrita bidirecional. P1 bloqueia a versão estável. P
 
 - [x] **M14** — escolher arquivos e subpastas do índice original para [uso offline](../README.md#trabalhar-sem-internet) no disco editável com leitura sob demanda.
 - [ ] **M15** — a travessia usa os caminhos já listados e respeita o espaço restante do índice a cada página S3. Medir outros protocolos e avaliar a expansão dos limites atuais.
-- [ ] **M16** — avaliar escrita em remotos do rclone. Manter SMB e NFS com os clientes nativos enquanto isso.
+- [x] **M16 · Avaliar escrita pelo rclone.** Duas corridas de criação no [laboratório WebDAV](BUILD.md#remotos-do-rclone) perderam a versão do outro escritor com o rclone 1.76.1. Manter os remotos genéricos em leitura. Exigir proteção na publicação e teste por adaptador para mudar a decisão. SMB e NFS continuam nativos.
 
 Bancos de dados, máquinas virtuais, bibliotecas do Fotos e edição simultânea com bloqueio distribuído ficam fora do escopo proposto para a 1.0.
 
@@ -169,6 +169,6 @@ As oito propostas abaixo ampliam recursos que já existem em parte. Uma função
 - [x] **M70 · Consultar o histórico por arquivo.** [Histórico local opcional](../README.md#consultar-o-histórico-de-um-arquivo) com filtro por caminho, período, operação, resultado e referência de conteúdo. Testado com oito escritores, troca de destino, expiração, remoção, banco substituído, limite de 512 eventos e remontagem offline. Separado das pendências e do diagnóstico.
 - [x] **M71 · Identificar gargalos.** O painel exibe indícios com duração e contagem por etapa, inclusive rede, cache, disco e envio. Indica amostra insuficiente e não dispara requisições. Com atraso de 360 ms em seis GETs WebDAV, a análise mediu 319 ms em média incluindo a listagem e apontou a espera pela resposta.
 - [x] **M72 · Limitar memória por volume.** Orçamentos por sessão para os blocos, a antecipação e as leituras paralelas opcionais. O painel separa uso individual e coletivo. Testes de sete configurações com o volume de demonstração, três sessões em um orçamento de 4 MiB, pressão normal, alerta e crítica, liberação das reservas e limpeza do cache.
-- [ ] **M73 · Criptografia transparente opcional.** Usar formato interoperável de uma ferramenta estabelecida, sem criptografia própria. Isolar chaves e conteúdo legível. Especificar o que acontece com cache, originais, temporários, prévias e recuperação. Medir leitura por intervalo e comprovar recuperação em cliente independente antes de habilitar o modo.
+- [x] **M73 · Criptografia transparente opcional.** [rclone crypt](../README.md#volumes-rclone-crypt) em leitura, sem segredos do remoto no Mountly. Disco local real, cinco intervalos, transferência contínua, inatividade, exportação independente pelo rclone e recusa de escrita verificados. O guia descreve o que fica legível no Mac.
 
 Os testes físicos pendentes de M10 e M11 continuam como critérios para a versão estável. Não usar dados pessoais para simular falhas destrutivas.

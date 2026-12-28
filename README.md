@@ -281,8 +281,18 @@ O índice ocupa memória enquanto o volume está montado. Para coleções grande
 | FTP | Porta 21, habilitação explícita de tráfego sem criptografia. | Escrita opcional. Credenciais e dados trafegam em claro. Prefira FTPS ou SFTP. |
 | SMB | Servidor e nome do compartilhamento. Porta padrão 445. | Montagem nativa via NetFS. O macOS cuida da autenticação e escolhe o nome no Finder. |
 | NFS | Servidor e caminho exportado. Porta padrão 2049. | Usa o cliente NFS do macOS. Acesso sujeito às regras do servidor e do sistema. |
+| rclone crypt | Informe o nome do [remoto crypt](#volumes-rclone-crypt) já configurado. | Disco local somente leitura. Exibe dados descriptografados no Finder. |
 | Google Drive, Dropbox e OneDrive | Instale rclone e crie o remoto com `rclone config`. Selecione o provedor e escreva o nome do remoto, sem dois-pontos. | Somente leitura. Invoca rclone para listar ou ler. Cada processo termina ao concluir a operação. Requer configuração que dispense interação no terminal. |
 | Demonstração | Dispensa rede e conta. | Texto, PDF e arquivo virtual de 100 GiB. Evite copiar o arquivo inteiro para o disco. |
+
+### Volumes rclone crypt
+
+Use **Nova conexão → rclone crypt**. Configure primeiro o [remoto crypt](https://rclone.org/crypt/) no rclone e informe o nome sem dois-pontos. Use um nome neutro para o disco. A montagem verifica o tipo do remoto, indexa as pastas em memória e usa [leituras por intervalo](https://rclone.org/commands/rclone_cat/). Remonte após alterações externas. Evite editar o mesmo conteúdo por outro cliente durante uma leitura, pois esse transporte não fixa a revisão do arquivo.
+
+- O rclone faz a criptografia e gerencia as chaves. A configuração precisa funcionar sem perguntas no Terminal. Confira no rclone se a proteção de conteúdo e nomes está habilitada. Guarde separadamente uma cópia segura da configuração e das chaves. O backup do Mountly omite o nome do remoto, a subpasta e os favoritos. Não permite recuperar as chaves.
+- O disco abre somente para leitura. O Mountly usa memória para nomes e blocos, sem cache próprio em SSD, histórico por arquivo, favoritos, originais ou área de edição. O perfil nas Chaves pode conter o nome do remoto e a subpasta. O nome exibido no Finder também aparece nas preferências. O rclone recebe os caminhos em argumentos do processo.
+- O conteúdo fica legível no Mac enquanto o disco estiver montado. O macOS e outros aplicativos podem manter prévias, itens recentes, índices, memória virtual ou cópias depois da ejeção. **Salvar cópia offline**, Atalhos e cópias pelo Finder produzem arquivos legíveis. Os temporários e dados de retomada no destino também podem ficar legíveis. Escolha uma pasta protegida.
+- Para recuperar dados sem o Mountly, use o rclone com a configuração original em um ambiente confiável. Copie o arquivo do remoto para uma pasta nova e verifique os bytes antes de alterar a origem. Há um [teste reproduzível com dados descartáveis](docs/BUILD.md#remotos-do-rclone).
 
 ### Perfil da AWS CLI
 

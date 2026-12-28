@@ -9,7 +9,7 @@
     var viewport: CGFloat?
 
     static func exercise(_ model: Manager) async throws {
-      for kind in [Provider.sftp, .dav, .ftp, .ftps, .s3] {
+      for kind in Provider.allCases where kind.web || kind.usesRename || kind.cloud {
         for (width, height) in [(CGFloat(335), CGFloat(320)), (335, 460), (368, 460)] {
           var profile = Profile()
           profile.kind = kind

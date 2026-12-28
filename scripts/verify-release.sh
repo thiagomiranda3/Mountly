@@ -10,6 +10,7 @@ for tool in "$python" "$minio" "$MOUNTLY_RCLONE"; do
     [[ -x "$tool" ]] || { echo "Missing executable $tool"; exit 2; }
 done
 git cat-file -e 'd33cda4^{commit}'
+unset MOUNTLY_CRYPT_FIXTURE MOUNTLY_CRYPT_MOUNT
 unset MOUNTLY_COPY_RESTART MOUNTLY_COPY_PHASE
 unset MOUNTLY_LARGE_CATALOG MOUNTLY_LARGE_ROOT MOUNTLY_LARGE_PORT MOUNTLY_LARGE_MODE MOUNTLY_LARGE_AHEAD
 unset MOUNTLY_ACCESS_LAB MOUNTLY_FINDER_LAB MOUNTLY_FINDER_DIRECTORY MOUNTLY_EXTENDED_DISK
@@ -49,6 +50,9 @@ ditto -x -k dist/Mountly.zip "$scratch/unzip"
 codesign --verify --deep --strict "$scratch/unzip/Mountly.app"
 cmp "$scratch/unzip/Mountly.app/Contents/MacOS/Mountly" dist/.build.noindex/Mountly.app/Contents/MacOS/Mountly
 echo "PASS clean install and archive"
+echo "Read-only rclone crypt, mounted disk and independent export"
+"$python" scripts/crypt_fixture.py --mount
+"$python" scripts/rclone_write_lab.py
 echo "Protocols, disk images, Finder and Quick Look"
 export MOUNTLY_WRITE_DISK_TEST=1
 MOUNTLY_BUCKET_COPY_TEST=1 MOUNTLY_INDEX_TEST=1 MOUNTLY_MINIO="$minio" MOUNTLY_EXPLORER=1 MOUNTLY_METADATA=1 MOUNTLY_VERSIONS=1 MOUNTLY_VERIFY_IMAGE=1 MOUNTLY_LOCAL_TEST=1 \

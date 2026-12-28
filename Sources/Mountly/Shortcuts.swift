@@ -79,7 +79,8 @@ extension Manager {
     try await bridge.storage.download(path, to: dest, control: control, verifiedCopy: true) {
       [self] done, total in await self.updateCopy(id, done, total)
     }
-    remember(L("Cópia verificada e salva · ") + name)
+    let receipt = bridge.storage.profile.kind == .crypt ? bridge.storage.profile.name : name
+    remember(L("Cópia verificada e salva · ") + receipt)
     return dest
   }
 }

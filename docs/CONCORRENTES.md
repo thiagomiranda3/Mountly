@@ -8,6 +8,11 @@ A pesquisa cobre dez aplicativos que dão acesso a arquivos remotos pelo Finder 
 
 ## Acompanhamento após a pesquisa
 
+- **[Volumes criptografados](../README.md#volumes-rclone-crypt)** com remotos crypt já configurados no rclone. Leitura sob demanda e recuperação pelo cliente externo. Uma corrida de publicação no [WebDAV de teste](BUILD.md#remotos-do-rclone) impediu liberar a escrita genérica.
+- **[Dois destinos](../README.md#salvar-em-dois-destinos)** para uma mesma leitura verificada e **[cópia entre buckets](../README.md#copiar-entre-buckets)** no mesmo serviço S3. Cada destino recebe uma conferência independente.
+- **[Histórico opcional por arquivo](../README.md#consultar-o-histórico-de-um-arquivo)** com filtro por revisão. O disco de edição também pode reter rascunhos locais sem enviar nada ao servidor.
+- **[Uso de recursos](STATUS.md#compilação-16)** com limite de memória por volume, economia na bateria, preferência por blocos reutilizados no SSD e medição da espera no transporte.
+
 - **[Atalhos](../README.md#atalhos-do-macos)** para montar, consultar, copiar e ejetar por perfil. O pacote inclui as quatro ações. Falta validar o fluxo em um atalho criado no app da Apple.
 - **[Recuperação por volume](../README.md#recuperação-por-volume)** reúne as pendências, versões locais de edição e versões no S3. O envio automático passou a reter a versão anterior e a edição preparada.
 

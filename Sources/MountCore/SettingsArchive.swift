@@ -20,7 +20,7 @@ package struct SettingsArchive: Codable, Sendable {
     package var kind: Provider { template.kind }
     package init(_ profile: Profile, favorites: [String], includeNetworks: Bool) {
       template = ConnectionTemplate(profile)
-      self.favorites = favorites
+      self.favorites = profile.kind == .crypt ? [] : favorites
       automatic = profile.auto
       restricted = profile.wifiRequired
       networkRule = profile.networkRule
@@ -33,6 +33,7 @@ package struct SettingsArchive: Codable, Sendable {
       guard !p.name.hasPrefix("."), !p.name.contains(":"), p.name.utf8.count <= 100,
         (0...86400).contains(p.ttl), (0...10_485_760).contains(p.bandwidth),
         (wifi?.utf8.count ?? 0) <= 32, wifi?.rangeOfCharacter(from: .controlCharacters) == nil,
+        p.kind != .crypt || favorites.isEmpty,
         favorites.count <= 4096, Set(favorites).count == favorites.count
       else { throw SettingsArchive.invalid }
       for path in favorites {
@@ -50,7 +51,7 @@ package struct SettingsArchive: Codable, Sendable {
     package func matches(_ restored: Profile) -> Bool {
       let other = ConnectionTemplate(restored)
       return other.kind == template.kind && other.server.utf8.elementsEqual(template.server.utf8)
-        && other.port == template.port && other.root.utf8.elementsEqual(template.root.utf8)
+        && other.port == template.port && restored.root.utf8.elementsEqual(template.root.utf8)
         && other.region == template.region && other.bucket == template.bucket
     }
   }

@@ -46,7 +46,7 @@ package final class FileHistory: Sendable {
   private static var failure: Failure { Failure(L("Histórico de atividades indisponível.")) }
 
   init(_ profile: Profile, root: URL = root) {
-    enabled = profile.recordActivity == true
+    enabled = profile.kind != .crypt && profile.recordActivity == true
     scope = profile.recoveryTarget("")
     directory = root
     file = root.appendingPathComponent(profile.id.uuidString + ".sqlite")

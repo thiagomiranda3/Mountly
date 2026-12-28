@@ -13,7 +13,12 @@ final class Remote {
   private var cloudClient: Rclone?
   func cloud() throws -> Rclone {
     if let cloudClient { return cloudClient }
-    let client = try Rclone(profile: p)
+    #if DEBUG
+      let client = try account.fixtureRemote ?? Rclone(profile: p)
+      guard client.profile == p else { throw Failure(L("Protocolo incompatível.")) }
+    #else
+      let client = try Rclone(profile: p)
+    #endif
     try client.verify()
     cloudClient = client
     return client
@@ -197,7 +202,7 @@ final class Remote {
 
   func list(_ path: String, imageBudget: Int? = nil) throws -> [Entry] {
     switch p.kind {
-    case .drive, .dropbox, .onedrive:
+    case .drive, .dropbox, .onedrive, .crypt:
       requests += 1
       let started = ContinuousClock.now
       do {
