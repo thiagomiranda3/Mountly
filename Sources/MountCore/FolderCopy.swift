@@ -15,10 +15,19 @@ struct FolderSnapshot {
 
   static func capture(
     _ storage: Storage, source: String, destination: URL,
-    control: DownloadControl
+    control: DownloadControl, selection: [String: Bool]? = nil
   ) async throws -> Self {
+    // A restricted snapshot must never fall back to the entire parent.
+    // Validate the selected types too: a file replaced by a directory could
+    // otherwise cause an unexpected recursive download.
+    if let selection {
+      guard !selection.isEmpty, selection.keys.allSatisfy(validComponent) else {
+        throw FolderCopy.conflict(source)
+      }
+    }
     storage.refresh()
-    guard !source.isEmpty, try pathParts(source).joined(separator: "/") == source,
+    guard !source.isEmpty || selection != nil,
+      try pathParts(source).joined(separator: "/") == source,
       try await storage.stat(source).directory
     else { throw Failure(L("Pasta inexistente."), 404) }
     var plan = Self()
@@ -27,7 +36,7 @@ struct FolderSnapshot {
       hash.update(data: Data(value.utf8))
       hash.update(data: Data([0]))
     }
-    bind("Mountly-folder-1")
+    bind(selection == nil ? "Mountly-folder-1" : "Mountly-selection-1")
     bind(storage.profile.recoveryTarget(source))
     bind(destination.standardizedFileURL.path)
     var cursor = 0
@@ -36,7 +45,11 @@ struct FolderSnapshot {
       let folder = plan.directories[cursor]
       cursor += 1
       let remote = folder.isEmpty ? source : source.appendingRemote(folder)
-      let items = try await storage.list(remote)
+      var items = try await storage.list(remote)
+      if folder.isEmpty, let selection {
+        items = items.filter { selection[$0.name] == $0.directory }
+        guard items.count == selection.count else { throw FolderCopy.conflict(source) }
+      }
       guard items.count + plan.files.count + plan.directories.count <= 200_001 else {
         throw Failure(L("Escolha uma subpasta ou use o modo de rede."))
       }
@@ -190,6 +203,7 @@ final class FolderCopy {
 extension Storage {
   @concurrent package func downloadFolder(
     _ source: String, to destination: URL, control: DownloadControl,
+    selection: [String: Bool]? = nil,
     progress: @Sendable (Int64, Int64) async -> Void
   ) async throws {
     let session = sessionGeneration
@@ -197,7 +211,7 @@ extension Storage {
       throw Failure(L("Escolha um nome novo para a cópia."))
     }
     let plan = try await FolderSnapshot.capture(
-      self, source: source, destination: destination, control: control)
+      self, source: source, destination: destination, control: control, selection: selection)
     try checkReadSession(session)
     let batch = try FolderCopy(destination, plan: plan)
     var done: Int64 = 0
@@ -252,7 +266,7 @@ extension Storage {
       guard try batch.proof(index) == remote else { throw FolderCopy.conflict(file.relative) }
     }
     let latest = try await FolderSnapshot.capture(
-      self, source: source, destination: destination, control: control)
+      self, source: source, destination: destination, control: control, selection: selection)
     guard latest.identity == plan.identity else { throw FolderCopy.conflict(source) }
     var remaining = plan.files.count + plan.directories.count - 1
     for name in plan.directories {

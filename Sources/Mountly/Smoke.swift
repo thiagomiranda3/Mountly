@@ -430,6 +430,13 @@
             guard serviceSelection.actions == [.prepare, .inspect] else {
               throw Failure("Invalid service actions for an edit disk")
             }
+            let batch = try await FinderSelection.batch(
+              ["Hello.txt", "Untouched.bin"].map { point.appendingPathComponent($0) },
+              root: point, bridge: serviceBridge)
+            guard batch.actions == [.prepare], batch.paths.count == 2,
+              try await session.offlinePlan(selection: batch.paths).ready
+            else { throw Failure("Invalid offline selection") }
+            print("PASS Finder multiple edits prepare only")
             let initialPlan = try await session.offlinePlan()
             guard initialPlan.ready else { throw Failure("Missing items in offline plan") }
             try capture(
@@ -670,14 +677,23 @@
             board.clearContents()
             guard board.writeObjects([url as NSURL]) else { throw Failure("No test pasteboard") }
             let selection = try FinderSelection.input(board)
-            let item = try await FinderSelection.resolve(selection, root: root, bridge: bridge)
+            let item = try await FinderSelection.batch(selection, root: root, bridge: bridge).first
             guard item.directory == (url == folder), item.path == url.lastPathComponent,
               item.id == id, item.actions == [.save]
             else { throw Failure("Incorrect Finder selection") }
           }
           board.clearContents()
           guard board.writeObjects([file as NSURL, folder as NSURL]),
-            (try? FinderSelection.input(board)) == nil,
+            let batch = try? await FinderSelection.batch(
+              FinderSelection.input(board), root: root, bridge: bridge),
+            batch.names == ["Leia-me.txt": false, "Exemplos": true], batch.actions == [.save],
+            batch.paths == ["Leia-me.txt", "Exemplos"], batch.parent.isEmpty,
+            (try? await FinderSelection.batch([file, file], root: root, bridge: bridge)) == nil,
+            (try? await FinderSelection.batch(
+              [file, folder.appendingPathComponent("Montanha.pdf")], root: root, bridge: bridge))
+              == nil,
+            (try? await FinderSelection.batch(
+              Array(repeating: file, count: 257), root: root, bridge: bridge)) == nil,
             (try? await FinderSelection.resolve(root, root: root, bridge: bridge)) == nil,
             (try? await FinderSelection.resolve(URL.temporaryDirectory, root: root, bridge: bridge))
               == nil,

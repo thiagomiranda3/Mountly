@@ -100,7 +100,8 @@ extension Manager {
     } catch { alert = error.localizedDescription }
   }
   func copyOffline(
-    _ id: UUID, source: String? = nil, version: S3Revision? = nil, folder: Bool = false
+    _ id: UUID, source: String? = nil, version: S3Revision? = nil, folder: Bool = false,
+    selection: [String: Bool]? = nil
   ) {
     do {
       guard let storage = bridges[id]?.storage, copies[id] == nil,
@@ -118,6 +119,7 @@ extension Manager {
           + String(Int(version.entry.modified.timeIntervalSince1970))
           + (ext.isEmpty ? "" : "." + ext)
       } else if folder {
+        if selection != nil { save.nameFieldStringValue = L("Seleção do Finder") }
         save.message = L(
           "Escolha um nome novo para a pasta. Para retomar, use o mesmo nome e local. A pasta só aparecerá após a conferência de todos os arquivos."
         )
@@ -139,17 +141,19 @@ extension Manager {
       else { throw Failure(L("Escolha uma pasta fora dos volumes do Mountly.")) }
       guard bridges[id]?.storage === storage, working[id] == nil, copies[id] == nil else { return }
       startCopy(
-        storage, path: path, dest: dest, fromPicker: source == nil, version: version, folder: folder
+        storage, path: path, dest: dest, fromPicker: source == nil, version: version,
+        folder: folder, selection: selection
       )
     } catch { alert = error.localizedDescription }
   }
   func startCopy(
     _ storage: Storage, path: String, dest: URL, fromPicker: Bool = false,
-    version: S3Revision? = nil, folder: Bool = false
+    version: S3Revision? = nil, folder: Bool = false, selection: [String: Bool]? = nil
   ) {
     let id = storage.profile.id
     let control = DownloadControl()
-    copies[id] = CopyJob(id: id, path: path, control: control)
+    let display = selection.map { L("Seleção do Finder") + " · " + String($0.count) } ?? path
+    copies[id] = CopyJob(id: id, path: display, control: control)
     Task {
       defer { copies[id] = nil }
       do {
@@ -158,7 +162,8 @@ extension Manager {
           await self.updateCopy(id, done, total)
         }
         if folder {
-          try await storage.downloadFolder(realPath, to: dest, control: control, progress: report)
+          try await storage.downloadFolder(
+            realPath, to: dest, control: control, selection: selection, progress: report)
         } else {
           try await storage.download(
             realPath, to: dest, control: control, verifiedCopy: true, version: version,

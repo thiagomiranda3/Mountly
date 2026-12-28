@@ -1,7 +1,7 @@
 import AppKit
 import MountCore
 
-/// One Services entry. Its actions are chosen only after resolving a single
+/// One Services entry. Its actions are chosen only after resolving a
 /// local selection through the bridge which currently owns that mount point.
 struct FinderSelection: Sendable {
   enum Action: Sendable, Equatable {
@@ -33,16 +33,56 @@ struct FinderSelection: Sendable {
   }
 
   static var invalid: Failure {
-    Failure(L("Selecione um arquivo ou uma pasta em um volume do Mountly."))
+    Failure(L("Selecione até 256 itens da mesma pasta em um volume do Mountly."))
   }
 
-  @MainActor static func input(_ pasteboard: NSPasteboard) throws -> URL {
-    guard let items = pasteboard.pasteboardItems, items.count == 1,
-      let value = items.first?.string(forType: .fileURL),
-      let file = URL(string: value), file.isFileURL, file.query == nil, file.fragment == nil,
-      file.host == nil || file.host == "" || file.host == "localhost"
+  @MainActor static func input(_ pasteboard: NSPasteboard) throws -> [URL] {
+    guard let items = pasteboard.pasteboardItems, (1...256).contains(items.count) else {
+      throw invalid
+    }
+    return try items.map { item in
+      guard let value = item.string(forType: .fileURL),
+        let file = URL(string: value), file.isFileURL, file.query == nil, file.fragment == nil,
+        file.host == nil || file.host == "" || file.host == "localhost"
+      else { throw invalid }
+      return file
+    }
+  }
+
+  struct Batch: Sendable {
+    let first: FinderSelection
+    let parent: String
+    let names: [String: Bool]
+    var actions: [Action] {
+      if names.count == 1 { return first.actions }
+      return first.bridge.edits == nil ? [.save] : [.prepare]
+    }
+    var paths: Set<String> { Set(names.keys.map { parent.appendingRemote($0) }) }
+    var summary: String {
+      if names.count == 1 { return first.path }
+      return L("Seleção do Finder") + " · " + String(names.count) + "\n/" + parent
+    }
+  }
+
+  @concurrent static func batch(_ urls: [URL], root: URL, bridge: Bridge) async throws -> Batch {
+    guard (1...256).contains(urls.count), let initial = urls.first,
+      urls.allSatisfy({
+        $0.deletingLastPathComponent().pathComponents
+          == initial.deletingLastPathComponent().pathComponents
+      })
     else { throw invalid }
-    return file
+    let first = try await resolve(initial, root: root, bridge: bridge)
+    let parent = first.path.split(separator: "/").dropLast().joined(separator: "/")
+    var names = [String: Bool]()
+    for (index, url) in urls.enumerated() {
+      try Task.checkCancellation()
+      let item = index == 0 ? first : try await resolve(url, root: root, bridge: bridge)
+      guard let name = item.path.split(separator: "/").last.map(String.init),
+        parent.appendingRemote(name).utf8.elementsEqual(item.path.utf8),
+        names.updateValue(item.directory, forKey: name) == nil
+      else { throw invalid }
+    }
+    return Batch(first: first, parent: parent, names: names)
   }
 
   @concurrent static func resolve(_ selection: URL, root: URL, bridge: Bridge) async throws -> Self
@@ -87,16 +127,16 @@ extension AppDelegate {
     error: AutoreleasingUnsafeMutablePointer<NSString?>?
   ) {
     do {
-      let url = try FinderSelection.input(pasteboard)
-      guard let model = Self.manager,
+      let urls = try FinderSelection.input(pasteboard)
+      guard let model = Self.manager, let url = urls.first,
         let (id, root) = model.mounts.first(where: {
           url.pathComponents.starts(with: $0.value.pathComponents)
         }), let bridge = model.bridges[id]
       else { throw FinderSelection.invalid }
       Task {
         do {
-          let item = try await FinderSelection.resolve(url, root: root, bridge: bridge)
-          try await model.offerActions(item)
+          let selection = try await FinderSelection.batch(urls, root: root, bridge: bridge)
+          try await model.offerActions(selection)
         } catch {
           NSApp.activate()
           NSAlert(error: error).runModal()
@@ -114,13 +154,14 @@ extension Manager {
     }
   }
 
-  func offerActions(_ item: FinderSelection) async throws {
+  func offerActions(_ batch: FinderSelection.Batch) async throws {
+    let item = batch.first
     try checkSelection(item)
     let profile = item.bridge.storage.profile
     let alert = NSAlert()
     alert.messageText = profile.name
-    alert.informativeText = item.path
-    let offered = item.actions
+    alert.informativeText = batch.summary
+    let offered = batch.actions
     for action in offered { alert.addButton(withTitle: action.title) }
     alert.addButton(withTitle: L("Cancelar")).keyEquivalent = "\u{1b}"
     NSApp.activate()
@@ -130,18 +171,22 @@ extension Manager {
     try checkSelection(item)
     switch offered[index] {
     case .save:
-      copyOffline(item.id, source: item.path, folder: item.directory)
+      if batch.names.count == 1 {
+        copyOffline(item.id, source: item.path, folder: item.directory)
+      } else {
+        copyOffline(item.id, source: batch.parent, folder: true, selection: batch.names)
+      }
     case .link:
       presign(Summary(profile), source: item.path)
     case .prepare:
       guard let edits = item.bridge.edits else { throw FinderSelection.invalid }
-      let selection: Set<String> = [item.path]
+      let selection = batch.paths
       let plan = try await edits.offlinePlan(selection: selection)
       try checkSelection(item)
       let dialog = NSAlert()
       dialog.messageText = plan.ready ? L("Disponível offline") : L("Preparar para uso offline…")
       dialog.informativeText =
-        item.path + "\n" + L("Originais") + " · " + String(plan.count) + " · "
+        batch.summary + "\n" + L("Originais") + " · " + String(plan.count) + " · "
         + ByteCountFormatter.string(fromByteCount: plan.bytes, countStyle: .file)
       if !plan.fits { throw Failure(L("Espaço insuficiente no Mac.")) }
       if plan.ready {

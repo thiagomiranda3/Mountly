@@ -67,6 +67,35 @@ func verifyFolderCopy(_ account: Account) async throws {
   #expect(try fm.contentsOfDirectory(atPath: dir.path) == ["download"])
 
   try await verifyComparison(client, folder: dest)
+  let picked = dir.appendingPathComponent("selection")
+  let chosen = ["nested": true, "file": false]
+  let partial = DownloadControl()
+  await #expect(throws: CancellationError.self) {
+    try await client.downloadFolder("Batch", to: picked, control: partial, selection: chosen) {
+      done, total in
+      if done > 0 && done < total { partial.cancel() }
+    }
+  }
+  #expect(!fm.fileExists(atPath: picked.path))
+  for selection in [
+    ["file": false, "zero": false], ["file": false, "nested": false],
+    ["missing": true], ["../other": false], [:],
+  ] {
+    await #expect(throws: Failure.self) {
+      try await client.downloadFolder(
+        "Batch", to: picked, control: DownloadControl(), selection: selection
+      ) { _, _ in }
+    }
+    #expect(!fm.fileExists(atPath: picked.path))
+  }
+  try await Storage(account).downloadFolder(
+    "Batch", to: picked, control: DownloadControl(), selection: chosen
+  ) { _, _ in }
+  #expect(try Set(fm.contentsOfDirectory(atPath: picked.path)) == ["file", "nested"])
+  #expect(try Data(contentsOf: picked.appendingPathComponent("file")) == Data("first".utf8))
+  #expect(try Data(contentsOf: picked.appendingPathComponent("nested/café")) == Data("second".utf8))
+  print(
+    "PASS selected files and folders, cancellation, resume and changed set", account.profile.kind)
   let conflict = dir.appendingPathComponent("other")
   await #expect(throws: Failure.self) {
     try await client.downloadFolder("Batch", to: conflict, control: DownloadControl()) {
@@ -100,4 +129,22 @@ func verifyFolderCopy(_ account: Account) async throws {
   try fm.createSymbolicLink(at: FolderCopy.staging(second), withDestinationURL: old)
   #expect(throws: Failure.self) { try FolderCopy(second, plan: plan) }
   #expect(try fm.contentsOfDirectory(atPath: old.path) == ["nested"])
+}
+
+@Test func selectedRootItems() async throws {
+  var p = Profile()
+  p.kind = .demo
+  p.name = "Demo"
+  let storage = try Storage(Account(p))
+  let dest = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: dest) }
+  await #expect(throws: Failure.self) {
+    try await storage.downloadFolder("", to: dest, control: DownloadControl()) { _, _ in }
+  }
+  try await storage.downloadFolder(
+    "", to: dest, control: DownloadControl(),
+    selection: ["Leia-me.txt": false]
+  ) { _, _ in }
+  #expect(try FileManager.default.contentsOfDirectory(atPath: dest.path) == ["Leia-me.txt"])
+  #expect(try Data(contentsOf: dest.appendingPathComponent("Leia-me.txt")) == Demo.hello)
 }
