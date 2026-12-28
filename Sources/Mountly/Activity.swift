@@ -376,6 +376,7 @@ struct RecoveryLocations: View {
       line(L("Destino"), names.path)
       if let backup = names.backup { line(L("Cópia anterior"), backup) }
       line(L("Envio temporário"), names.temporary)
+      if let issuer = names.issuer { line(L("Código da conexão"), issuer) }
       if let reservation = names.reservation { line(L("Reserva"), reservation) }
       Text(
         L(

@@ -1,6 +1,7 @@
 """Run real protocol clients against disposable servers on loopback."""
 
-import asyncio, os, subprocess, tempfile, threading, socket, time, atexit
+import asyncio, os, subprocess, tempfile, threading, socket, time
+from contextlib import ExitStack
 from pathlib import Path
 from interrupted_reads import InterruptedReads, ReadServer
 from two_macs import interrupt, run_peers
@@ -118,7 +119,9 @@ def daemon(fn):
 
 
 async def main():
-    with tempfile.TemporaryDirectory() as tmp:
+    # Stop the servers before removing their backing files, including when
+    # an assertion or subprocess fails and a request thread is still alive.
+    with tempfile.TemporaryDirectory() as tmp, ExitStack() as services:
         base = Path(tmp)
         root = base / "root"
         root.mkdir()
@@ -142,6 +145,7 @@ async def main():
             server_host_keys=[key],
             sftp_factory=lambda chan: FaultServer(chan, chroot=str(root)),
         )
+        services.callback(ssh.close)
         known = base / "known"
         known.write_text(
             f"[{host}]:{ssh.get_port()} " + key.export_public_key().decode()
@@ -202,6 +206,7 @@ async def main():
             ),
         )
         dav.prepare()
+        services.callback(dav.stop)
         daemon(dav.serve)
         moto = None
         binary = os.getenv("MOUNTLY_MINIO")
@@ -246,7 +251,7 @@ async def main():
                     server.terminate()
                     server.wait(timeout=10)
 
-            atexit.register(cleanup)
+            services.callback(cleanup)
             for _ in range(100):
                 if server.poll() is not None:
                     raise RuntimeError("S3 fixture failed to start")
@@ -258,6 +263,7 @@ async def main():
         else:
             moto = ThreadedMotoServer(ip_address=host, port=0, verbose=False)
             moto.start()
+            services.callback(moto.stop)
             sp = moto.get_host_and_port()[1]
         s3 = boto3.client(
             "s3",
@@ -427,6 +433,8 @@ async def main():
             (batch / str(i)).touch()
         interrupted = ReadServer((host, 0), InterruptedReads)
         daemon(interrupted.serve_forever)
+        services.callback(interrupted.server_close)
+        services.callback(interrupted.shutdown)
         env = dict(
             os.environ,
             MOUNTLY_INTERRUPTED_PORT=str(interrupted.server_port),
@@ -575,14 +583,6 @@ async def main():
                     print("FAIL S3 metadata", key, {k:head.get(k) for k in attributes}, tags)
                 else:
                     print("PASS S3 metadata", key)
-        ssh.close()
-        dav.stop()
-        interrupted.shutdown()
-        interrupted.server_close()
-        if moto:
-            moto.stop()
-        else:
-            cleanup()
         raise SystemExit(result)
 
 

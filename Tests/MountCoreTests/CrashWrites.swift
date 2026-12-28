@@ -47,6 +47,19 @@
       try #require(record.state == state && record.path == path)
       #expect(record.matches(p) == (state == "uploading"))
       #expect(try record.hasVerifiedPayload() == (state == "uploading"))
+      if let action = env["MOUNTLY_CLAIM_CHECK"] {
+        let client = try Storage(Account(p, secret: "test-only"))
+        if action == "held" {
+          await #expect(throws: Failure.self) { try await client.reviewClaim(record) }
+          #expect(await client.statistics().requests == 0)
+        } else {
+          let review = try await client.reviewClaim(record)
+          try await client.releaseClaim(review)
+          #expect(try PendingUpload(folder: record.id) == record)
+          #expect(try record.hasVerifiedPayload())
+        }
+        return
+      }
       if kind != .s3 && !["receiving", "durable", "uploading"].contains(stop) {
         let names = try #require(record.locations)
         #expect(names.path == path)
@@ -67,6 +80,19 @@
     let checkpoint: @Sendable (String) -> Void = { stage in
       guard stage == stop else { return }
       do {
+        if let python = env["MOUNTLY_CLAIM_PYTHON"], let script = env["MOUNTLY_CLAIM_WATCH"] {
+          let child = Process()
+          child.executableURL = URL(fileURLWithPath: python)
+          child.arguments = [script, String(getpid()), folder.appendingPathComponent("stopped").path,
+                             folder.appendingPathComponent("resume").path]
+          child.environment = env.merging(["MOUNTLY_PEER": "A"]) { _, new in new }
+          let done = DispatchSemaphore(value: 0)
+          child.terminationHandler = { _ in done.signal() }
+          try child.run()
+          guard done.wait(timeout: .now() + 30) == .success, child.terminationStatus == 0 else {
+            _exit(75)
+          }
+        }
         try Data(stage.utf8).write(
           to: folder.appendingPathComponent("reached"), options: .withoutOverwriting)
         _exit(73)

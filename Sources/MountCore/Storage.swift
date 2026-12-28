@@ -478,6 +478,8 @@ package final class Storage: @unchecked Sendable {
       throw Failure(L("Somente leitura."), 403)
     }
     let token = session ?? sessionGeneration
+    // Keep the writer lease until final remote verification is done.
+    defer { withExtendedLifetime(journal) {} }
     try checkSession(token)
     var paths = [path]
     switch change {
@@ -487,6 +489,13 @@ package final class Storage: @unchecked Sendable {
       }
       paths.append(dest)
     default: break
+    }
+    // Even an empty marker belongs to an operation. Finder mutations
+    // must not sidestep the recovery checks by targeting its private name.
+    if profile.kind.usesRename && paths.contains(where: {
+      $0.split(separator: "/").contains { $0.lowercased().hasPrefix("mountly-lock-") }
+    }) {
+      throw ClaimWitness.uncertain
     }
     let reservations = paths
     let ticket = try MutationGuard.shared.reserve(profile, paths)
@@ -609,5 +618,73 @@ package final class Storage: @unchecked Sendable {
     }
     try checkSession(token)
     return uploaded
+  }
+}
+
+extension Storage {
+  /// Preview and release both take a nonblocking OS lock and read the
+  /// directory uncached. No operation replays a write or restores a name.
+  @concurrent package func reviewClaim(_ item: PendingUpload) async throws -> ClaimReview {
+    try await checkClaim(item, releasing: nil)
+  }
+  @concurrent package func releaseClaim(_ review: ClaimReview) async throws {
+    _ = try await checkClaim(review.item, releasing: review)
+  }
+
+  private func checkClaim(_ item: PendingUpload, releasing review: ClaimReview?) async throws
+    -> ClaimReview
+  {
+    guard item.matches(profile), profile.kind.usesRename,
+      let locations = item.locations, let claim = locations.reservation,
+      let witness = locations.witness, locations.issuer == profile.writerCode,
+      let claimID = locations.claim, item.path.utf8.elementsEqual(locations.path.utf8),
+      try pathParts(item.path).joined(separator: "/") == item.path,
+      !item.path.isEmpty else { throw ClaimWitness.uncertain }
+    let token = sessionGeneration
+    let ticket = try MutationGuard.shared.reserve(profile, [item.path, claim])
+    defer { MutationGuard.shared.release(ticket) }
+    let lock = try ClaimWitness(folder: item.id, create: false)
+    defer { withExtendedLifetime(lock) {} }
+    guard lock.identity == witness, try PendingUpload(folder: item.id) == item,
+      try item.hasVerifiedPayload() else { throw ClaimWitness.uncertain }
+    try Task.checkCancellation()
+    return try await run { s in
+      try s.checkSession(token)
+      s.clear()
+      defer { s.clear() }
+      guard try s.canonical(item.path).utf8.elementsEqual(item.path.utf8) else {
+        throw ClaimWitness.uncertain
+      }
+      let parentPath = parent(item.path)
+      let candidates = try s.remote.list(parentPath)
+      let prefix = WriteLocations.prefix(item.path)
+      let markers = candidates.filter { $0.name.hasPrefix(prefix) }
+      guard markers.count == 1, let owned = markers.first, owned.directory,
+        owned.name == WriteLocations.marker(item.path, claim: claimID, issuer: s.profile.writerCode),
+        try s.remote.list(claim).isEmpty
+      else { throw ClaimWitness.uncertain }
+      func lookup(_ name: String?) -> Entry? {
+        guard let name else { return nil }
+        return candidates.first { parentPath.appendingRemote($0.name).utf8.elementsEqual(name.utf8) }
+      }
+      let result = ClaimReview(
+        item: item, marker: claim, owner: s.profile.writerCode, directory: owned,
+        original: lookup(item.path), backup: lookup(locations.backup),
+        temporary: lookup(locations.temporary), generation: token)
+      try s.checkSession(token)
+      guard let review else { return result }
+      guard review == result, try PendingUpload(folder: item.id) == item,
+        item.locations?.reservation == claim, try lock.stillOwns(item.id)
+      else { throw ClaimWitness.uncertain }
+      // FTP RMD and SFTP rmdir are nonrecursive even if data appeared
+      // after the empty check. Never issue DELE, MOVE or a recursive DELETE.
+      try s.checkSession(token)
+      try s.remote.delete(claim, entry: owned)
+      try s.checkSession(token)
+      guard try !s.remote.list(parentPath).contains(where: { $0.name == owned.name }) else {
+        throw ClaimWitness.uncertain
+      }
+      return result
+    }
   }
 }

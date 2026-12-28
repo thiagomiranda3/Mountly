@@ -44,6 +44,7 @@ func integrityRaces() async throws {
         let held = try owner.list("").filter { $0.name.hasPrefix("Mountly-lock-") }
         #expect(held.map(\.name) == claims)
         owner.releaseNames(claims)
+        try await verifyClaimRecovery(p, client: client, root: root)
         try await client.apply(.put(file, nil), to: "busy.txt")
         try Data("damage-in-transit".utf8).write(to: file)
         await #expect(throws: Failure.self) {
@@ -375,3 +376,65 @@ func integrityS3Copy() async throws {
     }
   }
 #endif
+
+private func verifyClaimRecovery(_ p: Profile, client: Storage, root: URL) async throws {
+  let remote = Remote(Account(p, secret: "test-only"))
+  let path = "abandoned.txt"
+  let local = Data("unconfirmed".utf8)
+  let fm = FileManager.default
+  let base = root.appendingPathComponent("claims")
+  let item: PendingUpload
+  let claim: String
+  do {
+    let writer = try Journal(
+      profile: p, path: path, size: Int64(local.count), version: "", base: base)
+    try local.write(to: writer.file)
+    let content = try fileDigest(writer.file)
+    try writer.beginUpload(content)
+    let names = try writer.saveLocations(profile: p, path: path, replacing: false, content: content)
+    claim = try #require(names.reservation)
+    let markers = try remote.reserveNames([path], owner: names.claim)
+    #expect(markers == [claim])
+    #expect(Profile.writerCode(in: claim, prefix: WriteLocations.prefix(path)) == p.writerCode)
+    item = try PendingUpload(folder: writer.folder)
+    await #expect(throws: Failure.self) { try await client.reviewClaim(item) }
+    withExtendedLifetime(writer) {}
+  }
+  let duplicate = root.appendingPathComponent("copied", isDirectory: true)
+    .appendingPathComponent(p.id.uuidString).appendingPathComponent(item.id.lastPathComponent)
+  try fm.createDirectory(at: duplicate.deletingLastPathComponent(), withIntermediateDirectories: true)
+  try fm.copyItem(at: item.id, to: duplicate)
+  let copied = try PendingUpload(folder: duplicate)
+  await #expect(throws: Failure.self) { try await client.reviewClaim(copied) }
+  await #expect(throws: Failure.self) { try await client.apply(.delete, to: claim) }
+  let available = try await client.reviewClaim(item)
+  #expect(!available.hasOriginal && !available.hasBackup && !available.hasTemporary)
+  let child = claim.appendingRemote("owned")
+  try remote.mkdir(child)
+  await #expect(throws: Failure.self) { try await client.releaseClaim(available) }
+  #expect(try remote.list(claim).first?.name == "owned")
+  try remote.delete(child, entry: Entry(name: "owned", directory: true))
+  let reviewed = try await client.reviewClaim(item)
+  do {
+    let returned = try ClaimWitness(folder: item.id, create: false)
+    await #expect(throws: Failure.self) { try await client.releaseClaim(reviewed) }
+    withExtendedLifetime(returned) {}
+  }
+  let stranger = WriteLocations.marker(path, claim: UUID(), issuer: "000000000000")
+  try remote.mkdir(stranger)
+  await #expect(throws: Failure.self) { try await client.releaseClaim(reviewed) }
+  let disputed = try remote.list("").map(\.name)
+  #expect(disputed.contains(stranger) && disputed.contains(claim))
+  remote.releaseNames([stranger])
+  let old = try await client.reviewClaim(item)
+  try remote.call(p.url(path), upload: item.file)
+  await #expect(throws: Failure.self) { try await client.releaseClaim(old) }
+  let final = try await client.reviewClaim(item)
+  #expect(final.hasOriginal)
+  try await client.releaseClaim(final)
+  #expect(try !remote.list("").map(\.name).contains(claim))
+  #expect(try remote.digest(path, entry: Entry(name: path, size: Int64(local.count))) == fileDigest(item.file))
+  #expect(try PendingUpload(folder: item.id) == item && item.hasVerifiedPayload())
+  await #expect(throws: Failure.self) { try await client.releaseClaim(final) }
+  print("PASS stopped writer, copied journal, competing claims, busy and changed reservation", p.kind)
+}

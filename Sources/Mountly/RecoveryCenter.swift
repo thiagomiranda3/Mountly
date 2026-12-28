@@ -28,6 +28,9 @@ struct PendingRows: View {
           Menu(L("Ações")) {
             Button(L("Salvar cópia")) { model.export(record) }
             if canSend {
+              if record.locations?.issuer != nil {
+                Button(L("Inspecionar reserva…")) { model.reviewClaim(record, id: id) }
+              }
               Button(L("Enviar com novo nome…")) { model.recover(record, id: id) }
             }
             Button(L("Mover para o Lixo…")) { model.discard(record, id: id) }
@@ -105,5 +108,38 @@ struct RecoveryCenter: View {
       return
     }
     history = path
+  }
+}
+
+extension Manager {
+  func reviewClaim(_ record: PendingUpload, id: UUID) {
+    guard let storage = bridges[id]?.storage, record.matches(storage.profile),
+      transfers[id] == nil, working[id] == nil, copies[id] == nil else { return }
+    working[id] = L("Verificando reserva…")
+    Task {
+      defer { working[id] = nil }
+      do {
+        let review = try await storage.reviewClaim(record)
+        guard bridges[id]?.storage === storage, transfers[id] == nil, copies[id] == nil else { return }
+        let dialog = NSAlert()
+        dialog.alertStyle = .warning
+        dialog.messageText = L("Liberar a reserva vazia deste Mac?")
+        func status(_ exists: Bool) -> String { exists ? L("Presente") : L("Ausente") }
+        dialog.informativeText = [
+          record.path, L("Código da conexão") + " · " + review.owner,
+          L("Destino") + " · " + status(review.hasOriginal),
+          L("Cópia anterior") + " · " + status(review.hasBackup),
+          L("Envio temporário") + " · " + status(review.hasTemporary),
+          "", L("Outro cliente poderá gravar neste caminho. O Mountly remove somente a pasta vazia da reserva. A pendência e as versões do arquivo ficam preservadas."),
+        ].joined(separator: "\n")
+        dialog.addButton(withTitle: L("Cancelar"))
+        dialog.addButton(withTitle: L("Liberar reserva"))
+        guard dialog.runModal() == .alertSecondButtonReturn, bridges[id]?.storage === storage,
+          transfers[id] == nil, copies[id] == nil else { return }
+        try await storage.releaseClaim(review)
+        remember(L("Reserva liberada.") + " " + record.path)
+        alert = L("Reserva liberada.")
+      } catch { alert = error.localizedDescription }
+    }
   }
 }

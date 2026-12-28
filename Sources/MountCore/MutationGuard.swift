@@ -55,7 +55,7 @@ extension Remote {
       for path in paths {
         guard !path.isEmpty else { throw Failure(L("Arquivo inválido.")) }
         let prefix = WriteLocations.prefix(path)
-        let marker = prefix + (owner ?? UUID()).uuidString + ".lock"
+        let marker = WriteLocations.marker(path, claim: owner ?? UUID(), issuer: p.writerCode)
         let folder = parent(path)
         let claim = folder.appendingRemote(marker)
         try mkdir(claim)
@@ -63,6 +63,11 @@ extension Remote {
         let visible = try list(folder).filter { $0.name.hasPrefix(prefix) }
         guard visible.count == 1, visible.first?.name == marker, visible.first?.directory == true
         else {
+          if let other = visible.first(where: { $0.name != marker }),
+            let code = Profile.writerCode(in: other.name, prefix: prefix)
+          {
+            throw Failure(L("Reserva em uso. Confira o código da conexão de origem.") + " " + code, 412)
+          }
           throw Failure(L("Outra operação está alterando este caminho. Verifique o servidor."), 412)
         }
       }

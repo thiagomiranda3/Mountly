@@ -25,6 +25,8 @@ package struct Journal: Sendable {
     return URL.applicationSupportDirectory.appendingPathComponent("Mountly/Pending")
   }()
   package let folder: URL, file: URL
+  // A stopped or sleeping process still owns this advisory lock.
+  private let writer: ClaimWitness?
   fileprivate static func seal(
     _ folder: URL, state: String, path: String, version: String, target: String, content: String
   ) -> String {
@@ -50,6 +52,7 @@ package struct Journal: Sendable {
       guard free > 64 << 20, (size ?? 0) < Int64(free) - (64 << 20) else {
         throw Failure(L("Espaço insuficiente no Mac."), 507)
       }
+      writer = profile.kind.usesRename ? try ClaimWitness(folder: folder, create: true) : nil
       let target = profile.recoveryTarget(path)
       let proof = Self.seal(
         folder, state: "receiving", path: path, version: version, target: target, content: "")
@@ -271,14 +274,16 @@ extension PendingUpload {
   }
 }
 
-/// Diagnostic names only. A record never proves ownership of a remote item
-/// after a disconnect and must never authorize a delete, rename or unlock.
+/// Diagnostic names. A name alone never proves ownership. Only a new
+/// witnessed claim can be reviewed for release on the original Mac.
 package struct WriteLocations: Codable, Sendable {
   fileprivate let target: String
   package let path: String
   let transaction: UUID
   let claim: UUID?
   fileprivate let replacing: Bool
+  let witness: ClaimWitness.Identity?
+  package let issuer: String?
   package var backup: String? {
     replacing ? parent(path).appendingRemote("Mountly-backup-" + transaction.uuidString) : nil
   }
@@ -287,7 +292,10 @@ package struct WriteLocations: Codable, Sendable {
   }
   package var reservation: String? {
     guard let claim else { return nil }
-    return parent(path).appendingRemote(Self.prefix(path) + claim.uuidString + ".lock")
+    return parent(path).appendingRemote(Self.marker(path, claim: claim, issuer: issuer))
+  }
+  static func marker(_ path: String, claim: UUID, issuer: String?) -> String {
+    prefix(path) + (issuer.map { $0 + "-" } ?? "") + claim.uuidString + ".lock"
   }
   static func prefix(_ path: String) -> String {
     let name = String(path.split(separator: "/").last ?? "")
@@ -309,7 +317,8 @@ extension Journal {
     else { throw Failure(L("Pendência incompatível.")) }
     let names = WriteLocations(
       target: target, path: path, transaction: UUID(),
-      claim: profile.kind.usesRename ? UUID() : nil, replacing: replacing)
+      claim: profile.kind.usesRename ? UUID() : nil, replacing: replacing,
+      witness: writer?.identity, issuer: profile.kind.usesRename ? profile.writerCode : nil)
     try DiskState.write(names, to: url)
     return names
   }

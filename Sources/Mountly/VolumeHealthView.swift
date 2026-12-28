@@ -59,6 +59,9 @@ struct VolumeHealthView: View {
       metric(L("Última falha"), date(sample.lastFailure))
       metric(L("Falhas na sessão"), sample.failures.formatted())
       metric(L("Reservas locais ativas"), reservations.formatted())
+      if storage.profile.kind.usesRename {
+        metric(L("Código da conexão"), storage.profile.writerCode)
+      }
       metric(L("Pendências"), pending.formatted())
       metric(
         L("Livre no Mac"),

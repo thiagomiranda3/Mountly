@@ -700,3 +700,14 @@
 "Renove a sessão da AWS antes de criar o link." = "Refresh your AWS session before creating the link.";
 "Adaptativa" = "Adaptive";
 "Os bytes mudaram após a revisão. Verifique o arquivo antes de enviar." = "File contents changed after review. Check the file before uploading.";
+"Reserva em uso. Confira o código da conexão de origem." = "Reservation in use. Check the source connection code.";
+"Reserva ausente, ocupada ou de origem incerta. Preserve os arquivos e confira o servidor." = "Missing, busy or unknown reservation. Keep the files and check the server.";
+"Inspecionar reserva…" = "Inspect reservation…";
+"Verificando reserva…" = "Checking reservation…";
+"Liberar a reserva vazia deste Mac?" = "Release this Mac’s empty reservation?";
+"Presente" = "Present";
+"Ausente" = "Absent";
+"Código da conexão" = "Connection code";
+"Outro cliente poderá gravar neste caminho. O Mountly remove somente a pasta vazia da reserva. A pendência e as versões do arquivo ficam preservadas." = "Another client can write to this path. Mountly removes only the empty reservation directory. The pending upload and file versions are preserved.";
+"Liberar reserva" = "Release reservation";
+"Reserva liberada." = "Reservation released.";

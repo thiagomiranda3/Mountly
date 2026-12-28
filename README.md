@@ -59,6 +59,8 @@ A opção **Mover disco de edição para o Lixo…** fica no clique secundário 
 
 ## Recuperação por volume
 
+Na revisão manual, só os arquivos selecionados são lidos por inteiro antes de confirmar o envio. Se os bytes mudarem entre a revisão e a preparação, mesmo que o tamanho e a data sejam iguais, o envio para. Uma cópia parcial pode ser exportada para inspeção. Em SFTP, FTP e FTPS, a conexão original pode [inspecionar e liberar uma reserva abandonada](docs/RECOVERY.md#após-suspensão-queda-de-rede-ou-edição-em-outro-mac) quando a operação já terminou.
+
 Abra os detalhes do volume e use o botão de histórico. **Pendências** reúne os envios interrompidos. **No Mac** aparece no disco de edição e permite comparar e exportar versões locais. Em **Versões no S3**, informe o caminho relativo, inclusive de um objeto excluído. A listagem só começa ao solicitar a consulta. Recupere para um nome novo e confira os arquivos antes de substituir qualquer versão.
 
 ## Receber alterações do servidor
