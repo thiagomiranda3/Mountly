@@ -96,6 +96,12 @@ Execute em uma sessão gráfica. Cada comando cria servidores descartáveis em l
 
 A bateria exige uma única confirmação nas três disputas programadas por protocolo. Em outro ensaio, o servidor recebe parte do corpo, aguarda o sinal de suspensão do processo e interrompe a conexão antes da retomada. Os testes também invalidam sessões e perdem respostas em dois pontos da troca de nomes SFTP. Depois da ejeção, outros dois processos reabrem os discos, conferem os bytes dos arquivos e diários sem acesso remoto e exercitam **Manter ambas no Mac**. A bateria de lançamento inclui o caso MinIO. Os casos rclone e Moto podem ser repetidos separadamente com os dois últimos comandos.
 
+### Perda simulada de gravações locais
+
+`.build-fixtures/bin/python scripts/power_cut.py` cria uma imagem HFS+ descartável de 192 MiB e oito pendências. Encerra o gravador depois de preparar os bytes, ejeta e remonta o disco. Em outra montagem, simula o desaparecimento e a gravação incompleta do diário, alteração e truncamento dos dados, perda do comprovante, recebimento incompleto e uma transação SQLite interrompida. Um caso íntegro serve como controle.
+
+Na terceira montagem, outro processo exporta os oito arquivos e compara os dados preservados com os encontrados em disco. O teste exige que as duas edições divergentes sejam recusadas sem requisições e que os bytes de todos os diários, comprovantes e arquivos permaneçam intactos. O teste modela os efeitos de escritas perdidas. A ejeção é controlada e não mede o comportamento elétrico de um SSD ou controlador.
+
 ### Encerramento durante a gravação
 
 ```bash

@@ -86,6 +86,7 @@ package struct Journal: Sendable {
     else {
       throw Failure(L("Registro incompleto."))
     }
+    if let digest { try RecoveryPayload.seal(prior, digest: digest) }
     let content = (digest ?? prior.content)?.base64EncodedString() ?? ""
     let next = Self.seal(
       folder, state: state, path: prior.path, version: prior.version,
@@ -106,7 +107,7 @@ package struct Journal: Sendable {
     guard sqlite3_open(folder.appendingPathComponent("journal.sqlite").path, &db) == SQLITE_OK,
       sqlite3_exec(
         db,
-        "PRAGMA synchronous=FULL; CREATE TABLE IF NOT EXISTS upload (id INTEGER PRIMARY KEY, state TEXT, path TEXT, version TEXT, target TEXT, content TEXT, proof TEXT NOT NULL)",
+        "PRAGMA fullfsync=ON; PRAGMA synchronous=EXTRA; CREATE TABLE IF NOT EXISTS upload (id INTEGER PRIMARY KEY, state TEXT, path TEXT, version TEXT, target TEXT, content TEXT, proof TEXT NOT NULL)",
         nil, nil, nil) == SQLITE_OK
     else { throw failure }
     guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else { throw failure }
@@ -163,7 +164,18 @@ package struct PendingUpload: Sendable, Identifiable, Equatable {
     guard let parent = realpath(folder.path, nil) else { throw incomplete }
     defer { free(parent) }
     let database = String(cString: parent) + "/journal.sqlite"
-    guard
+    // A readable old row is not evidence of a completed transaction.
+    // Never replay or clean up when SQLite still has private recovery state.
+    func quiescent() -> Bool {
+      for suffix in ["-journal", "-wal"] {
+        var info = stat()
+        if lstat(database + suffix, &info) == 0 {
+          if info.st_mode & S_IFMT != S_IFREG || info.st_size != 0 { return false }
+        } else if errno != ENOENT { return false }
+      }
+      return true
+    }
+    guard quiescent(),
       sqlite3_open_v2(
         database, &db,
         SQLITE_OPEN_READONLY | SQLITE_OPEN_NOFOLLOW, nil)
@@ -214,12 +226,21 @@ package struct PendingUpload: Sendable, Identifiable, Equatable {
       content = nil
       proof = nil
     }
-    guard sqlite3_step(stmt) == SQLITE_DONE else { throw incomplete }
+    guard sqlite3_step(stmt) == SQLITE_DONE, quiescent() else { throw incomplete }
   }
   /// Even a damaged or partial upload can contain irreplaceable work. Copy it
   /// faithfully but report whether it matches a confirmed journal digest.
   @discardableResult package func export(to url: URL) throws -> Bool {
-    guard url.isFileURL, !FileManager.default.fileExists(atPath: url.path) else {
+    let initial = try Self.copyPayload(file, to: url)
+    return proof != nil && content == initial.digest && state != "receiving"
+      && (try? PendingUpload(folder: id)) == self
+  }
+
+  static func copyPayload(_ file: URL, to url: URL) throws -> EditSession.InspectedFile {
+    let parent = url.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL
+    let source = file.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL
+    guard parent.path != source.path, !parent.path.hasPrefix(source.path + "/"),
+      url.isFileURL, !FileManager.default.fileExists(atPath: url.path) else {
       throw Failure(L("Escolha um nome novo para a cópia."))
     }
     let initial = try EditSession.InspectedFile(file)
@@ -229,7 +250,7 @@ package struct PendingUpload: Sendable, Identifiable, Equatable {
     defer { unlink(temp.path) }
     let handle = try FileHandle(forWritingTo: temp)
     defer { try? handle.close() }
-    try handle.synchronize()
+    try RecoverySync.commit(handle.fileDescriptor)
     let stored = try EditSession.InspectedFile(temp)
     guard stored.digest == initial.digest else {
       throw Failure(L("Arquivo modificado durante a cópia."), 412)
@@ -240,8 +261,7 @@ package struct PendingUpload: Sendable, Identifiable, Equatable {
     guard renamex_np(temp.path, url.path, UInt32(RENAME_EXCL)) == 0 else {
       throw Failure(L("Não foi possível publicar a cópia sem substituir o destino."))
     }
-    return proof != nil && content == initial.digest && state != "receiving"
-      && (try? PendingUpload(folder: id)) == self
+    return initial
   }
 }
 
@@ -319,7 +339,7 @@ extension Journal {
       target: target, path: path, transaction: UUID(),
       claim: profile.kind.usesRename ? UUID() : nil, replacing: replacing,
       witness: writer?.identity, issuer: profile.kind.usesRename ? profile.writerCode : nil)
-    try DiskState.write(names, to: url)
+    try DiskState.write(names, to: url, durable: true)
     return names
   }
 }

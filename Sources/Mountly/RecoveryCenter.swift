@@ -43,6 +43,11 @@ struct PendingRows: View {
             systemImage: "exclamationmark.triangle"
           )
           .font(.caption).foregroundStyle(.orange)
+          if let payload = try? RecoveryPayload(folder: folder, profile: id) {
+            Text(payload.label).font(.caption).lineLimit(1).truncationMode(.middle)
+            Button(L("Salvar dados recuperáveis…")) { model.salvage(payload) }
+              .buttonStyle(.link).disabled(model.working[id] != nil || model.transfers[id] != nil)
+          }
           Button(L("Mostrar no Finder")) {
             NSWorkspace.shared.activateFileViewerSelecting([folder])
           }.buttonStyle(.link)

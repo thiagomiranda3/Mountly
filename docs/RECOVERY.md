@@ -14,6 +14,14 @@ Em **No Mac → Originais do disco**, busque pelo nome no índice inicial, inclu
 
 Em **Versões no S3**, informe o caminho relativo, mesmo para um arquivo já excluído. Só a consulta explícita busca o histórico remoto. A restauração local usa um nome novo.
 
+## Quando o diário está ilegível
+
+Em **Recuperação**, use **Salvar dados recuperáveis…** e escolha um local novo fora da pasta de recuperação. A extensão `.partial` serve como aviso. O Mountly copia os bytes restantes e confere o arquivo publicado. Se o comprovante independente `payload.plist` estiver íntegro, também informa se o conteúdo coincide com a edição preparada. Isso não confirma que o servidor recebeu o envio. Preserve o diretório original e confira a versão remota antes de decidir qual versão manter.
+
+Se os dados forem incompletos ou não houver comprovante, a cópia continua disponível para inspeção. Um diário com transação pendente, ilegível ou danificado não habilita reenvio, liberação de reserva ou exclusão pelo app. O comprovante não contém credenciais e não permite gravações remotas.
+
+O Mountly solicita [gravação persistente](https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/fcntl.2.html) antes de promover uma edição para envio e usa [sincronização reforçada do SQLite](https://www.sqlite.org/pragma.html#pragma_fullfsync). Se o sistema de arquivos não aceitar `F_FULLFSYNC`, ainda exige `fsync`. Falhas de sincronização interrompem a preparação. A persistência física também depende do armazenamento.
+
 ## Retomar uma cópia offline
 
 Em **Transferências → Salvar cópia offline**, escolha a mesma conexão, o mesmo arquivo e o mesmo nome de destino. Quando S3 ou WebDAV fornecem uma ETag forte, o Mountly conserva o progresso de cópias interrompidas ou canceladas em uma pasta oculta `.Mountly-….partial` no diretório de destino. Salva um ponto de retomada a cada 16 MiB ou mais e tenta registrar o restante ao interromper. Deixe espaço livre para os dados que faltam. A retomada exige reler o trecho já salvo e conferir a versão remota. Se a conferência falhar, escolha outro nome para começar do zero.

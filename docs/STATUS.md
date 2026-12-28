@@ -4,6 +4,8 @@
 
 ### Após a compilação 16
 
+**Persistência do diário.** O modelo de perda de gravações em imagem descartável revelou que um diário SQLite com transação interrompida ainda podia apresentar uma versão legível. O Mountly passou a recusar transações residuais antes e depois da leitura. Depois da correção, oito recuperações produziram cópias idênticas aos dados restantes, quatro com confirmação independente da edição preparada. O ensaio conservou os arquivos de origem, inclusive o diário interrompido.
+
 **Falhas combinadas.** No MinIO com a semente 81173, dois processos completaram 2.000 operações. As 48 falhas incluíram oito pausas reais do processo de teste, 16 encerramentos com reabertura offline, oito recusas por espaço numa imagem pequena, oito cortes antes do envio e oito respostas perdidas após o PUT. O verificador externo encontrou 836 versões, 215 marcadores de exclusão, 16 arquivos ativos e 197 edições perdedoras preservadas. Nenhum PUT duplicado. Não houve troca de rede nem suspensão física do Mac.
 
 **Conferência após gravação.** Para 12.583.043 bytes no MinIO local com cache em SSD habilitado, a releitura passou de quatro GETs a um. A publicação com as conferências caiu de oito para cinco operações. A verificação de arquivos acima de 4 MiB com versão forte usa um fluxo independente. Ao simular uma leitura lenta já ocupando esse fluxo, a verificação continuou por quatro intervalos separados. Uma substituição de mesmo tamanho foi recusada. A repetição do laboratório de 2.000 operações produziu os mesmos totais de versões e edições preservadas.

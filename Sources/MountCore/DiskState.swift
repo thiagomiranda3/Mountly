@@ -22,14 +22,17 @@ enum DiskState {
   }
 
   static func read<T: Decodable>(
-    _ type: T.Type, from url: URL, allowLegacy: (T) -> Bool = { _ in true }
+    _ type: T.Type, from url: URL, maximumBytes: Int = .max,
+    allowLegacy: (T) -> Bool = { _ in true }
   ) throws -> T {
     let fd = Darwin.open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
     guard fd >= 0 else { throw damaged(url) }
     let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
     defer { try? file.close() }
     var info = stat()
-    guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size > 0 else {
+    guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size > 0,
+      info.st_size <= maximumBytes
+    else {
       throw damaged(url)
     }
     var expected = Data(count: 32)
@@ -48,7 +51,7 @@ enum DiskState {
     } catch { throw damaged(url) }
   }
 
-  static func write<T: Encodable>(_ state: T, to url: URL) throws {
+  static func write<T: Encodable>(_ state: T, to url: URL, durable: Bool = false) throws {
     let encoder = PropertyListEncoder()
     encoder.outputFormat = .binary
     let data = try encoder.encode(state)
@@ -66,9 +69,10 @@ enum DiskState {
       fsetxattr(fd, attribute, $0.baseAddress, $0.count, 0, XATTR_CREATE)
     }
     guard result == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
-    try file.synchronize()
+    if durable { try RecoverySync.commit(fd) } else { try file.synchronize() }
     guard rename(tmp.path, url.path) == 0 else {
       throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
     }
+    if durable { try RecoverySync.directory(url.deletingLastPathComponent()) }
   }
 }

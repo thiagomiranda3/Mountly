@@ -437,6 +437,26 @@ struct Summary: Identifiable, Codable, Equatable {
       }
     }
   }
+  func salvage(_ payload: RecoveryPayload) {
+    let panel = NSSavePanel()
+    panel.nameFieldStringValue = (payload.name ?? L("Recuperado")) + ".partial"
+    panel.message = L("Salve em um local novo. Os dados podem estar incompletos. Nada será enviado ou removido.")
+    guard panel.runModal() == .OK, let destination = panel.url else { return }
+    do { try validateCopyDestination(destination) } catch {
+      alert = error.localizedDescription
+      return
+    }
+    Task {
+      do {
+        if try await payload.save(to: destination) {
+          alert = L("A cópia corresponde aos bytes preparados. Não foi possível confirmar o envio pelo diário.")
+        } else {
+          alert = L("Cópia salva para revisão. A pendência está incompleta ou diverge do registro.")
+        }
+      } catch { alert = error.localizedDescription }
+    }
+  }
+
   func pendingFolder(_ id: UUID) {
     NSWorkspace.shared.open(Journal.root.appendingPathComponent(id.uuidString))
   }
