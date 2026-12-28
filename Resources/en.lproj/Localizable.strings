@@ -607,3 +607,16 @@
 "Disco ejetado sem confirmação de integridade. Revise as edições na próxima montagem." = "Disk ejected without an integrity check. Review edits the next time you mount it.";
 "Não foi possível conferir as edições locais. Preserve a pasta do disco para recuperação e revise todos os arquivos alterados." = "Could not verify local edits. Keep the disk folder for recovery and review all changed files.";
 "%d transferências" = "%d transfers";
+"Destino" = "Destination";
+"Cópia anterior" = "Previous copy";
+"Envio temporário" = "Temporary upload";
+"Reserva" = "Reservation";
+"Localizar no servidor" = "Locate on server";
+"Esses nomes foram reservados para o envio e podem estar ausentes. Confira as versões no servidor. Não remova uma reserva enquanto outro Mac puder retomar a operação." = "These names were allocated for the upload and may be absent. Check the versions on the server. Keep the reservation while another Mac could still resume the operation.";
+"Não foi possível verificar os atributos do Mac. Preserve o arquivo local." = "Could not check Mac attributes. Keep the local file.";
+"Este arquivo tem atributos que ficam no Mac. Revise antes de enviar." = "This file contains Mac-only attributes. Review before uploading.";
+"Escolha Manter ambas no Mac para preservar os atributos locais." = "Choose Keep both on Mac to preserve local attributes.";
+"etiquetas do Finder" = "Finder tags";
+"bifurcação de recursos" = "resource fork";
+"atributos estendidos" = "extended attributes";
+"O envio inclui apenas o conteúdo principal. Estes dados ficam no Mac" = "Only the main file contents will be uploaded. This data stays on the Mac";

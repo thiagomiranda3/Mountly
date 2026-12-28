@@ -81,6 +81,17 @@ Execute em uma sessão gráfica. Cada comando cria servidores descartáveis em l
 
 A bateria exige uma única confirmação nas três disputas programadas por protocolo. Em outro ensaio, o servidor recebe parte do corpo, aguarda o sinal de suspensão do processo e interrompe a conexão antes da retomada. Os testes também invalidam sessões e perdem respostas em dois pontos da troca de nomes SFTP. Depois da ejeção, outros dois processos reabrem os discos, conferem os bytes dos arquivos e diários sem acesso remoto e exercitam **Manter ambas no Mac**. A bateria de lançamento inclui o caso MinIO. Os casos rclone e Moto podem ser repetidos separadamente com os dois últimos comandos.
 
+### Encerramento durante a gravação
+
+```bash
+MOUNTLY_MINIO="$PWD/.build/tools/minio" MOUNTLY_CRASH_WRITES=1 .build-fixtures/bin/python scripts/fixtures.py
+MOUNTLY_INDEX_TEST=1 .build-fixtures/bin/python scripts/fixtures.py
+```
+
+O primeiro comando encerra um cliente de teste em 14 pontos de cada substituição SFTP, FTP, FTPS e WebDAV e em dez pontos no S3. O processo de teste conduz as transições reais do diário e chama a publicação de `Storage`. Um segundo processo abre a pendência sem montar o volume. O Python confere os bytes exportados, original, backup, temporário, reserva e versões do MinIO conforme a etapa. As reservas de escritas interrompidas permanecem intocadas até descartar o servidor de teste. O caso anterior ao diário mantém o arquivo de entrada sob controle do teste. A interrupção de processo não simula a perda de energia do computador.
+
+O segundo comando simula um catálogo S3 de um milhão de chaves e testa a recusa de montagem antes de expor um índice parcial. Também é possível explorar páginas de 60 itens depois da recusa.
+
 ### Verificação em dois Macs
 
 1. Crie em cada provedor um destino descartável com um documento, uma subpasta vazia e um arquivo de 4 MiB. Use um perfil separado por Mac. Desative o envio automático e prepare os dois discos offline.

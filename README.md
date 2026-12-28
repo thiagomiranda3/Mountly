@@ -53,6 +53,8 @@ A pasta `~/Library/Application Support/Mountly/Disks/<id>` guarda o índice, as 
 
 Ao ejetar pelo Mountly, o app calcula o SHA-256 de `writes.shadow` depois que o macOS conclui a ejeção. Na próxima abertura, confere o tamanho e o conteúdo antes de consultar o servidor. Isso exige uma leitura sequencial do arquivo a cada etapa, com um buffer de 1 MiB e sem verificações periódicas. Se houver divergência, a montagem é interrompida. Preserve a pasta inteira do disco. Após uma interrupção, ejeção pelo Finder ou a primeira abertura de um disco antigo sem essa confirmação, revise as edições antes de retomar o envio automático.
 
+**Metadados do Mac.** No disco de edição sobre S3, WebDAV, SFTP, FTP ou FTPS, o envio publica apenas o conteúdo principal. Etiquetas do Finder, bifurcações de recursos e outros atributos estendidos permanecem locais. A detecção desses dados pausa o envio automático. Confira o aviso ao publicar manualmente. Se precisar receber outra versão, escolha **Manter ambas no Mac**. Guarde a cópia local completa. Uma mudança só de etiqueta pode não aparecer na comparação de conteúdo. O horário remoto depende do servidor.
+
 A opção **Mover disco de edição para o Lixo…** fica no clique secundário da conexão desmontada. Use-a somente depois de guardar todas as edições. A montagem seguinte cria outro disco com o índice atual do servidor. As pendências do diário e os arquivos do servidor permanecem separados.
 
 ## Receber alterações do servidor

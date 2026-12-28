@@ -156,3 +156,33 @@ func restartVerifiedCopy() throws {
     #expect(try Data(contentsOf: copy) == contents)
   }
 }
+
+@Test func pendingRemoteNames() throws {
+  let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: root) }
+  for kind in [Provider.sftp, .ftp, .ftps, .dav] {
+    var p = Profile()
+    p.kind = kind
+    p.readOnly = false
+    let path = "Folder/ação.txt"
+    let journal = try Journal(profile: p, path: path, size: 4, version: "v1", base: root)
+    try Data("copy".utf8).write(to: journal.file)
+    let hash = try fileDigest(journal.file)
+    try journal.beginUpload(hash)
+    let record = try PendingUpload(folder: journal.folder)
+    #expect(record.locations == nil)
+    let names = try journal.saveLocations(profile: p, path: path, replacing: true, content: hash)
+    try journal.record("unconfirmed")
+    let reopened = try PendingUpload(folder: journal.folder)
+    let found = try #require(reopened.locations)
+    #expect(found.path == path && found.transaction == names.transaction)
+    #expect(found.backup == "Folder/Mountly-backup-" + names.transaction.uuidString)
+    #expect(found.temporary == "Folder/Mountly-upload-" + names.transaction.uuidString + ".partial")
+    #expect((found.reservation != nil) == kind.usesRename)
+    let proof = journal.folder.appendingPathComponent("locations.plist")
+    try Data("corrupted".utf8).write(to: proof)
+    #expect(reopened.locations == nil)
+    #expect(try reopened.hasVerifiedPayload())
+    #expect(try PendingUpload(folder: journal.folder) == reopened)
+  }
+}

@@ -607,3 +607,16 @@
 "Disco ejetado sem confirmação de integridade. Revise as edições na próxima montagem." = "Disco ejetado sem confirmação de integridade. Revise as edições na próxima montagem.";
 "Não foi possível conferir as edições locais. Preserve a pasta do disco para recuperação e revise todos os arquivos alterados." = "Não foi possível conferir as edições locais. Preserve a pasta do disco para recuperação e revise todos os arquivos alterados.";
 "%d transferências" = "%d transferências";
+"Destino" = "Destino";
+"Cópia anterior" = "Cópia anterior";
+"Envio temporário" = "Envio temporário";
+"Reserva" = "Reserva";
+"Localizar no servidor" = "Localizar no servidor";
+"Esses nomes foram reservados para o envio e podem estar ausentes. Confira as versões no servidor. Não remova uma reserva enquanto outro Mac puder retomar a operação." = "Esses nomes foram reservados para o envio e podem estar ausentes. Confira as versões no servidor. Não remova uma reserva enquanto outro Mac puder retomar a operação.";
+"Não foi possível verificar os atributos do Mac. Preserve o arquivo local." = "Não foi possível verificar os atributos do Mac. Preserve o arquivo local.";
+"Este arquivo tem atributos que ficam no Mac. Revise antes de enviar." = "Este arquivo tem atributos que ficam no Mac. Revise antes de enviar.";
+"Escolha Manter ambas no Mac para preservar os atributos locais." = "Escolha Manter ambas no Mac para preservar os atributos locais.";
+"etiquetas do Finder" = "etiquetas do Finder";
+"bifurcação de recursos" = "bifurcação de recursos";
+"atributos estendidos" = "atributos estendidos";
+"O envio inclui apenas o conteúdo principal. Estes dados ficam no Mac" = "O envio inclui apenas o conteúdo principal. Estes dados ficam no Mac";

@@ -4,6 +4,7 @@ import Foundation
 
 final class Remote {
   #if DEBUG
+    var onWriteStage: (@Sendable (String) -> Void)?
     var beforePublish: (@Sendable (String) throws -> Void)?
   #endif
   let account: Account
@@ -166,7 +167,7 @@ final class Remote {
     return try Listing.s3(data, prefix: prefix)
   }
 
-  func list(_ path: String) throws -> [Entry] {
+  func list(_ path: String, imageBudget: Int? = nil) throws -> [Entry] {
     switch p.kind {
     case .drive, .dropbox, .onedrive:
       requests += 1
@@ -185,9 +186,18 @@ final class Remote {
       var tokens = Set<String>()
       repeat {
         try Task.checkCancellation()
-        let page = try bucketPage(path, token: next)
-        guard page.1.isEmpty || tokens.insert(page.1).inserted else {
+        // Ask for at most one item beyond capacity. A directory marker may
+        // consume a slot without adding a file, so follow its continuation.
+        let capacity = min(150_000, imageBudget ?? 150_000)
+        let probe = capacity - entries.count + 1
+        let page = try bucketPage(path, token: next, limit: probe < 1000 ? probe : nil)
+        guard page.1.utf8.count <= 8192,
+          page.1.isEmpty || (tokens.count <= 150_000 && tokens.insert(page.1).inserted)
+        else {
           throw Failure(L("Página repetida."))
+        }
+        if let imageBudget, imageBudget < 150_000, page.0.count > imageBudget - entries.count {
+          throw Compatibility.failure(L("Limite de 200.000 itens no disco."), at: path)
         }
         entries += page.0
         next = page.1
@@ -240,12 +250,14 @@ final class Remote {
   }
   func put(
     _ path: String, source: URL, previous: Entry?, content: Data, baseline: Data?,
+    transaction: UUID? = nil,
     check: () throws -> Void
   ) throws {
     let dest = try p.url(path)
     if p.kind.usesRename || p.kind == .dav {
       try stagedPut(
-        path, source: source, previous: previous, content: content, baseline: baseline, check: check
+        path, source: source, previous: previous, content: content, baseline: baseline,
+        transaction: transaction ?? UUID(), check: check
       )
     } else {
       try check()
@@ -270,6 +282,9 @@ final class Remote {
         #endif
         try check()
         try call(dest, headers: [match] + headers, upload: source)
+        #if DEBUG
+          onWriteStage?("published")
+        #endif
       }
       if let outgoing {
         try check()

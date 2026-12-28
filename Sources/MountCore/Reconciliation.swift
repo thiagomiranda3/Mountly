@@ -12,11 +12,13 @@ extension EditSession {
     let stamp: Stamp
     let inode: ino_t
     let hash: Data
+    let metadata: MacMetadata
   }
   package struct Proposal: Sendable, Identifiable {
     package var id: String { path }
     package let path: String
     package let difference: Difference
+    package var metadata: MacMetadata { local?.metadata ?? [] }
     package var localSize: Int64? { local?.stamp.bytes }
     package var remoteSize: Int64? { remote?.size }
     let session: UUID
@@ -55,7 +57,8 @@ extension EditSession {
     let value = try fileDigest(url)
     let after = try info(url)
     guard initial.st_ino == after.st_ino, Stamp(initial) == Stamp(after) else { throw changed }
-    return LocalProof(stamp: Stamp(after), inode: after.st_ino, hash: value)
+    return LocalProof(
+      stamp: Stamp(after), inode: after.st_ino, hash: value, metadata: try MacMetadata.inspect(url))
   }
 
   private func inventory(remote: Bool) async throws -> [String: Entry] {
@@ -286,6 +289,9 @@ extension EditSession {
     guard let entry = plan.remote, !entry.directory, let hash = plan.remoteHash else {
       throw changed
     }
+    guard both || plan.metadata.isEmpty else {
+      throw Failure(L("Escolha Manter ambas no Mac para preservar os atributos locais."))
+    }
     let fm = FileManager.default
     try reserve(incoming: entry.size, backup: plan.localSize ?? 0)
     let target = try file(plan.path)
@@ -344,7 +350,8 @@ extension EditSession {
       try moveExclusive(target, saved)
       prior = saved
       do {
-        guard try fileDigest(saved) == proof.hash else { throw changed }
+        guard try fileDigest(saved) == proof.hash, try MacMetadata.inspect(saved) == proof.metadata
+        else { throw changed }
       } catch {
         try? moveExclusive(saved, target)
         throw error
@@ -355,7 +362,9 @@ extension EditSession {
       throw error
     }
     try record(plan)
-    if !both, let prior, try fileDigest(prior) == plan.local?.hash {
+    if !both, let prior, try fileDigest(prior) == plan.local?.hash,
+      try MacMetadata.inspect(prior).isEmpty
+    {
       try fm.removeItem(at: prior)
     }
   }
@@ -410,7 +419,8 @@ extension EditSession {
       }
       let change = Change(
         path: plan.path, isNew: plan.remote == nil, stamp: local.stamp,
-        previous: plan.remote, inode: local.inode, session: identity, reviewedContent: local.hash)
+        previous: plan.remote, inode: local.inode, session: identity, metadata: local.metadata,
+        reviewedContent: local.hash)
       try await commit(change, replacing: plan, progress: progress)
     case .acknowledge:
       guard plan.difference == .identical else { throw changed }

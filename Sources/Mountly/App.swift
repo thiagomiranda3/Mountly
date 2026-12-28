@@ -350,6 +350,11 @@ struct Panel: View {
                   VStack(alignment: .leading) {
                     Text(record.path).lineLimit(1).truncationMode(.middle)
                     Text(record.description).font(.caption).foregroundStyle(.secondary)
+                    if let names = record.locations {
+                      DisclosureGroup(L("Localizar no servidor")) {
+                        RecoveryLocations(names: names)
+                      }
+                    }
                     if record.needsReview && (!record.canRecover || (remote != nil && !canSend)) {
                       Text(L("Reenvio indisponível. Salve uma cópia local para revisar."))
                         .font(.caption).foregroundStyle(.orange)

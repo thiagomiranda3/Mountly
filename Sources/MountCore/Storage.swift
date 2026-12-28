@@ -58,6 +58,9 @@ package final class Storage: @unchecked Sendable {
     }
   }
   #if DEBUG
+    func observeWriteStages(_ hook: @escaping @Sendable (String) -> Void) async throws {
+      try await run { $0.remote.onWriteStage = hook }
+    }
     func interceptPublication(_ hook: @escaping @Sendable (String) throws -> Void) async throws {
       try await run { $0.remote.beforePublish = hook }
     }
@@ -166,9 +169,11 @@ package final class Storage: @unchecked Sendable {
     }
     return nil
   }
-  private func listCanonical(_ path: String) throws -> ([Entry], [String: Int]) {
+  private func listCanonical(_ path: String, imageBudget: Int? = nil) throws -> (
+    [Entry], [String: Int]
+  ) {
     if let hit = cached(path) { return hit }
-    var values = try remote.list(path)
+    var values = try remote.list(path, imageBudget: imageBudget)
     if values.count > FolderPages.limit {
       values.sort { $0.name.utf8.lexicographicallyPrecedes($1.name.utf8) }
     }
@@ -266,6 +271,21 @@ package final class Storage: @unchecked Sendable {
   func versionData(_ version: S3Revision, offset: Int64, count: Int) async throws -> Data {
     try await run { try $0.remote.versionData(version, offset: offset, count: count) }
   }
+  /// Only for traversal from the root through names returned by the server.
+  /// Their exact spelling is already known, even after a parent cache eviction.
+  func imageEntries(_ path: String, remaining: Int) async throws -> [Entry] {
+    guard remaining >= 0 else {
+      throw Compatibility.failure(L("Limite de 200.000 itens no disco."), at: path)
+    }
+    return try await run { storage in
+      let entries = try storage.listCanonical(path, imageBudget: remaining).0
+      guard entries.count <= remaining else {
+        throw Compatibility.failure(L("Limite de 200.000 itens no disco."), at: path)
+      }
+      return entries
+    }
+  }
+
   package func list(_ path: String) async throws -> [Entry] {
     try await run { try $0.listing(path).0 }
   }
@@ -405,7 +425,8 @@ package final class Storage: @unchecked Sendable {
   @discardableResult
   package func apply(
     _ change: Change, to path: String, expected: Data? = nil, baseline: Data? = nil,
-    ifMatch: String? = nil, session: UInt64? = nil, progress: (@Sendable (Int64) -> Void)? = nil
+    ifMatch: String? = nil, session: UInt64? = nil, journal: Journal? = nil,
+    progress: (@Sendable (Int64) -> Void)? = nil
   ) async throws -> Entry? {
     guard profile.canWrite, !path.isEmpty, try pathParts(path).joined(separator: "/") == path else {
       throw Failure(L("Somente leitura."), 403)
@@ -441,7 +462,16 @@ package final class Storage: @unchecked Sendable {
       defer { s.clear() }
       try s.checkSession(token)
       let path = try s.canonical(path)
-      let claims = try s.remote.reserveNames(reservations.map { try s.canonical($0) })
+      var names: WriteLocations?
+      if let journal, let content, case .put(let file, let prior) = change,
+        s.profile.kind.usesRename || s.profile.kind == .dav
+      {
+        guard file == journal.file else { throw Failure(L("Pendência incompatível.")) }
+        names = try journal.saveLocations(
+          profile: s.profile, path: path, replacing: prior != nil, content: content)
+      }
+      let targets = reservations.count == 1 ? [path] : try reservations.map { try s.canonical($0) }
+      let claims = try s.remote.reserveNames(targets, owner: names?.claim)
       defer { s.remote.releaseNames(claims) }
       // The target could have changed while another client was releasing its claim.
       if !claims.isEmpty { s.clear() }
@@ -460,7 +490,8 @@ package final class Storage: @unchecked Sendable {
         s.remote.track(progress)
         defer { s.remote.track(nil) }
         try s.remote.put(
-          path, source: file, previous: previous, content: content, baseline: baseline
+          path, source: file, previous: previous, content: content, baseline: baseline,
+          transaction: names?.transaction
         ) { try s.checkSession(token) }
       case .mkdir:
         guard current == nil else { throw Failure(L("Já existe."), 405) }
@@ -487,6 +518,9 @@ package final class Storage: @unchecked Sendable {
     }
     try checkSession(token)
     guard let content else { return nil }
+    #if DEBUG
+      try await run { $0.remote.onWriteStage?("verifying") }
+    #endif
     // A success status alone does not authorize discarding a journal.
     let uploaded = try await stat(path)
     guard !uploaded.directory, try await Data(verifyUpload(path, entry: uploaded)) == content else {

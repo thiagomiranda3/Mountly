@@ -249,3 +249,58 @@ extension PendingUpload {
     return copy
   }
 }
+
+/// Diagnostic names only. A record never proves ownership of a remote item
+/// after a disconnect and must never authorize a delete, rename or unlock.
+package struct WriteLocations: Codable, Sendable {
+  fileprivate let target: String
+  package let path: String
+  let transaction: UUID
+  let claim: UUID?
+  fileprivate let replacing: Bool
+  package var backup: String? {
+    replacing ? parent(path).appendingRemote("Mountly-backup-" + transaction.uuidString) : nil
+  }
+  package var temporary: String {
+    parent(path).appendingRemote("Mountly-upload-" + transaction.uuidString + ".partial")
+  }
+  package var reservation: String? {
+    guard let claim else { return nil }
+    return parent(path).appendingRemote(Self.prefix(path) + claim.uuidString + ".lock")
+  }
+  static func prefix(_ path: String) -> String {
+    let name = String(path.split(separator: "/").last ?? "")
+    let folded = name.uppercased().precomposedStringWithCanonicalMapping
+    let hash = SHA256.hash(data: Data(folded.utf8)).map { String(format: "%02x", $0) }.joined()
+    return "Mountly-lock-" + hash + "-"
+  }
+}
+
+extension Journal {
+  func saveLocations(profile: Profile, path: String, replacing: Bool, content: Data) throws
+    -> WriteLocations
+  {
+    let record = try PendingUpload(folder: folder)
+    let url = folder.appendingPathComponent("locations.plist")
+    guard record.matches(profile), record.state == "uploading", record.content == content,
+      record.path == path, let target = record.target,
+      !FileManager.default.fileExists(atPath: url.path)
+    else { throw Failure(L("Pendência incompatível.")) }
+    let names = WriteLocations(
+      target: target, path: path, transaction: UUID(),
+      claim: profile.kind.usesRename ? UUID() : nil, replacing: replacing)
+    try DiskState.write(names, to: url)
+    return names
+  }
+}
+
+extension PendingUpload {
+  package var locations: WriteLocations? {
+    let url = id.appendingPathComponent("locations.plist")
+    guard let target, proof != nil,
+      let names = try? DiskState.read(WriteLocations.self, from: url, allowLegacy: { _ in false }),
+      names.target == target, names.path == path
+    else { return nil }
+    return names
+  }
+}

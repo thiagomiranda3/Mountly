@@ -1,0 +1,47 @@
+import Foundation
+import Testing
+
+@testable import MountCore
+
+enum AttributeFixture {
+  static var samples: [(String, Data)] {
+    get throws {
+      [
+        ("com.apple.metadata:_kMDItemUserTags", try PropertyListEncoder().encode(["Mountly\n4"])),
+        ("com.apple.ResourceFork", Data(repeating: 84, count: 70001)),
+        ("org.mountly.example", Data([7, 42, 5])),
+      ]
+    }
+  }
+
+  static func attach(_ url: URL) throws {
+    for (key, data) in try samples {
+      let result = data.withUnsafeBytes {
+        setxattr(url.path, key, $0.baseAddress, data.count, 0, XATTR_NOFOLLOW)
+      }
+      try #require(result == 0, "setxattr \(key) errno \(errno)")
+    }
+  }
+
+  static func verify(_ url: URL) throws {
+    let result = try MacMetadata.inspect(url)
+    #expect(result.contains([.tags, .resourceFork, .attributes]))
+    for (key, data) in try samples {
+      var read = Data(count: data.count)
+      let count = read.withUnsafeMutableBytes {
+        getxattr(url.path, key, $0.baseAddress, $0.count, 0, XATTR_NOFOLLOW)
+      }
+      try #require(count == data.count, "getxattr \(key) errno \(errno)")
+      #expect(read == data)
+    }
+  }
+}
+
+@Test func localMacMetadata() throws {
+  let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: file) }
+  try Data("bytes".utf8).write(to: file, options: .withoutOverwriting)
+  try AttributeFixture.attach(file)
+  try AttributeFixture.verify(file)
+  #expect(try Data(contentsOf: file) == Data("bytes".utf8))
+}

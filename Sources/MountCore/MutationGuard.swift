@@ -48,18 +48,14 @@ extension Remote {
   // empty directory. A successful MKD alone is insufficient on servers where
   // it is idempotent. Require an uncached listing showing only our claim.
   // Two contenders can both fail safely. Never steal a sleeping peer's claim.
-  func reserveNames(_ paths: [String]) throws -> [String] {
+  func reserveNames(_ paths: [String], owner: UUID? = nil) throws -> [String] {
     guard p.kind.usesRename else { return [] }
     var claims = [String]()
     do {
       for path in paths {
-        guard let name = path.split(separator: "/").last else {
-          throw Failure(L("Arquivo inválido."))
-        }
-        let folded = name.uppercased().precomposedStringWithCanonicalMapping
-        let hash = SHA256.hash(data: Data(folded.utf8)).map { String(format: "%02x", $0) }.joined()
-        let prefix = "Mountly-lock-" + hash + "-"
-        let marker = prefix + UUID().uuidString + ".lock"
+        guard !path.isEmpty else { throw Failure(L("Arquivo inválido.")) }
+        let prefix = WriteLocations.prefix(path)
+        let marker = prefix + (owner ?? UUID()).uuidString + ".lock"
         let folder = parent(path)
         let claim = folder.appendingRemote(marker)
         try mkdir(claim)

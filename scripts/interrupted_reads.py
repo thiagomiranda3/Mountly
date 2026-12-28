@@ -3,6 +3,7 @@
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import re
 import time
+from urllib.parse import parse_qs, urlsplit
 
 PAYLOAD = bytes(range(256)) * (16 * 1024)
 SPLIT = 512 * 1024 + 73
@@ -172,6 +173,26 @@ class InterruptedReads(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_GET(self):
+        if self.path.startswith("/mountly-million/"):
+            query = parse_qs(urlsplit(self.path).query)
+            offset = int(query.get("continuation-token", ["0"])[0])
+            count = int(query.get("max-keys", ["1000"])[0])
+            if not (0 <= offset < 1_000_000 and 0 < count <= 1000):
+                self.send_error(400)
+                return
+            end = min(offset + count, 1_000_000)
+            rows = "".join(
+                f'<Contents><Key>item-{n:07}.bin</Key><Size>1</Size><ETag>"{n}"</ETag></Contents>'
+                for n in range(offset, end)
+            )
+            more = "false" if end == 1_000_000 else "true"
+            token = f"<NextContinuationToken>{end}</NextContinuationToken>" if more == "true" else ""
+            body = f"<ListBucketResult><IsTruncated>{more}</IsTruncated>{rows}{token}</ListBucketResult>".encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if self.path.startswith("/mountly-test/"):
             objects = (
                 {}

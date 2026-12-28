@@ -27,12 +27,13 @@ extension Remote {
   /// another writer preserved the timestamp and length. Never replay a failed rename.
   func stagedPut(
     _ path: String, source: URL, previous: Entry?, content: Data, baseline: Data?,
+    transaction id: UUID,
     check: () throws -> Void
   )
     throws
   {
     let folder = parent(path)
-    let transaction = UUID().uuidString
+    let transaction = id.uuidString
     let temporaryName = "Mountly-upload-" + transaction + ".partial"
     let backupName = "Mountly-backup-" + transaction
     let temp = folder.appendingRemote(temporaryName)
@@ -51,7 +52,13 @@ extension Remote {
     // A DAV server may truncate a live file as soon as PUT begins. Only
     // send the body to a fresh name, even when the server accepts If-Match.
     try check()
+    #if DEBUG
+      onWriteStage?("staging")
+    #endif
     try call(p.url(temp), headers: p.kind == .dav ? ["If-None-Match: *"] : [], upload: source)
+    #if DEBUG
+      onWriteStage?("staged")
+    #endif
     let staged: Entry
     do {
       let probe =
@@ -82,7 +89,13 @@ extension Remote {
 
     do {
       if let previous {
+        #if DEBUG
+          onWriteStage?("moving")
+        #endif
         try move(path, backup, entry: previous)
+        #if DEBUG
+          onWriteStage?("moved")
+        #endif
         // A MOVE may change the DAV validator. Read using the backup's
         // actual version, never the old URL's tag.
         let backupEntry = try p.kind == .dav ? lookup(list(folder), backupName) : previous
@@ -99,6 +112,9 @@ extension Remote {
       #endif
       try check()
       try move(temp, path, entry: staged)
+      #if DEBUG
+        onWriteStage?("published")
+      #endif
     } catch {
       // A lost reply can mean publication succeeded. Inspect the directory
       // before restoring the old name, and never overwrite a visible replacement.

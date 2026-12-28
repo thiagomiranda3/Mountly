@@ -86,7 +86,7 @@ enum Listing {
     for n in children(top, "Contents") + children(top, "CommonPrefixes") {
       let dir = n.localName == "CommonPrefixes"
       let key = value(n, dir ? "Prefix" : "Key")
-      guard key.hasPrefix(prefix) else { throw Failure(L("Prefixo inesperado.")) }
+      guard key.utf8.starts(with: prefix.utf8) else { throw Failure(L("Prefixo inesperado.")) }
       if key == prefix {
         // Only an empty directory marker can be hidden. An object named
         // like a folder may contain real bytes that DELETE would discard.
@@ -95,7 +95,7 @@ enum Listing {
         }
         continue
       }
-      var name = String(key.dropFirst(prefix.count))
+      var name = String(decoding: key.utf8.dropFirst(prefix.utf8.count), as: UTF8.self)
       if dir && name.hasSuffix("/") { name.removeLast() }
       guard dir || Int64(value(n, "Size")) != nil else { throw Failure(L("Listagem incompleta.")) }
       let date = value(n, "LastModified")

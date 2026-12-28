@@ -2,6 +2,14 @@
 
 ## Após a RC3 · 28 de dezembro de 2026
 
+**M15 e M30.** Na rodada com 94 testes, um servidor HTTP em loopback simulou um milhão de objetos S3. O disco recusou a pasta ao exceder 150 mil itens em 1,83 s, com 151 requisições, zero entradas parciais no cache e nenhuma leitura de conteúdo. O teste reduzido também cobre os limites restantes de 0, 25, 1.000 e 1.001 entradas.
+
+**M40.** 92 testes com MinIO e discos de edição. Em SFTP, FTP, FTPS, WebDAV e S3, a substituição de uma cópia local com metadados foi bloqueada. Manter ambas preservou os bytes da etiqueta, do atributo adicional e da bifurcação de 70.001 bytes, inclusive após remontar. Uma alteração de atributos depois da revisão invalidou o envio.
+
+**M18 e M19.** Duas rodadas de 66 encerramentos controlados e reaberturas em processos distintos. Na segunda, conferimos também se os nomes registrados no diário coincidiam com os itens deixados nos servidores de teste. Nenhum reenvio automático. A referência do S3 foi o histórico independente do MinIO.
+
+**Validação isolada.** A oitava execução integral de `scripts/verify-release.sh` passou em `faa8f1b`, incluindo as correções de retomada e a gestão de multipart. Essa execução antecede as mudanças de integridade da camada de edição.
+
 **M20 e M34.** Passaram 89 testes padrão e 88 com Thread Sanitizer e MinIO (antes da inclusão do teste de velocidade agregada). Os discos de edição foram ejetados pelo aplicativo de teste e reabertos nos cinco protocolos. No disco S3, um byte alterado e um truncamento bloquearam a abertura sem tráfego e sem alteração dos dados nem da referência. Uma montagem interrompida exigiu revisão. No painel em português e inglês, combinamos o progresso de um envio real de 2 MiB por SFTP com uma amostra simulada de cópia. Conferimos a soma, o tempo restante, a ejeção e a reabertura sem rede.
 
 **Conferência anterior.** A revisão de código `8b95ec7` compilou em produção e passou nos 87 testes padrão. Repetimos a etapa de interface em português e inglês no ambiente isolado, incluindo os cinco protocolos, a pausa automática, o servidor desconectado e a remontagem offline. Os ensaios de partes incompletas em MinIO e Moto passaram em separado. A próxima validação integral deve começar em uma cópia limpa e incluir a nova etapa multipart de `scripts/verify-release.sh`.

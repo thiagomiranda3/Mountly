@@ -178,6 +178,10 @@ struct ReviewEdits: View {
               ) {
                 VStack(alignment: .leading, spacing: 3) {
                   Text(change.path).lineLimit(1).truncationMode(.middle).help(change.path)
+                  if !change.metadata.isEmpty {
+                    Text(change.metadata.uploadWarning).font(.caption).foregroundStyle(.orange)
+                      .fixedSize(horizontal: false, vertical: true)
+                  }
                   Text(
                     (change.isNew ? L("Novo") : L("Substituir")) + " · "
                       + ByteCountFormatter.string(fromByteCount: change.bytes, countStyle: .file)
@@ -236,10 +240,13 @@ struct ReviewEdits: View {
       }
       Button(L("Cancelar"), role: .cancel) {}
     } message: {
+      let metadata = changes.filter { selection.contains($0.path) }.reduce(MacMetadata()) {
+        $0.union($1.metadata)
+      }
       Text(
         L(
           "Feche os arquivos antes de enviar. Os itens marcados como Substituir serão atualizados no servidor. Exclusões ficam apenas no Mac."
-        ))
+        ) + (metadata.isEmpty ? "" : "\n" + metadata.uploadWarning))
     }
   }
 }
@@ -369,5 +376,22 @@ struct OfflinePane: View {
         self.error = error.localizedDescription
       }
     }
+  }
+}
+
+extension MacMetadata {
+  var localOnly: String {
+    var names = [String]()
+    if contains(.tags) { names.append(L("etiquetas do Finder")) }
+    if contains(.resourceFork) { names.append(L("bifurcação de recursos")) }
+    if contains(.attributes) { names.append(L("atributos estendidos")) }
+    return names.joined(separator: ", ")
+  }
+
+  var uploadWarning: String {
+    isEmpty
+      ? ""
+      : L("O envio inclui apenas o conteúdo principal. Estes dados ficam no Mac") + " · "
+        + localOnly
   }
 }

@@ -276,7 +276,7 @@ package final class Bridge: @unchecked Sendable {
           do {
             try await storage.apply(
               .put(journal.file, prior), to: path, expected: expected, baseline: baseline,
-              session: token,
+              session: token, journal: journal,
               progress: report)
           } catch {
             try? journal.record((error as? Failure)?.status == 412 ? "conflict" : "unconfirmed")

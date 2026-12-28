@@ -46,11 +46,8 @@ package struct LocalImage: Sendable, Codable {
     var metadata = 0
     while let path = pending.popLast() {
       try Task.checkCancellation()
-      let items = try await storage.list(path)
+      let items = try await storage.imageEntries(path, remaining: 200_000 - entries)
       entries += items.count
-      guard entries <= 200000 else {
-        throw Compatibility.failure(L("Limite de 200.000 itens no disco."), at: path)
-      }
       try ExFAT.validate(items, in: path)
       var bytes = path.isEmpty ? 96 : 0
       for item in items {

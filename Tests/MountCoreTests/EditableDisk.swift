@@ -64,6 +64,16 @@ func verifyEditing(_ account: Account) async throws {
         await #expect(throws: Failure.self) {
           try await Bridge.editing(client, base: disks, journals: logs)
         }
+        let tagged = point.appendingPathComponent("Tagged.txt")
+        try Data("Tagged".utf8).write(to: tagged)
+        let before = try #require(try await session.review(only: "Tagged.txt").first)
+        try AttributeFixture.attach(tagged)
+        await #expect(throws: Failure.self) { try await session.publish(before) }
+        await #expect(throws: Failure.self) { try await session.automaticChange("Tagged.txt") }
+        let marked = try #require(try await session.review(only: "Tagged.txt").first)
+        #expect(marked.metadata.contains([.tags, .resourceFork, .attributes]))
+        try AttributeFixture.verify(tagged)
+        try fm.removeItem(at: tagged)
         let initial = try await session.review()
         print("Disk changes initial", initial.map(\.path))
         #expect(initial.isEmpty)

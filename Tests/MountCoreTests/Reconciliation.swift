@@ -153,6 +153,8 @@ func verifyReconciliation(_ account: Account) async throws {
         for name in ["dual.txt", "keep.txt", "same.txt", "push.txt"] {
           try mine.write(to: url(name), options: .atomic)
         }
+        try AttributeFixture.attach(url("dual.txt"))
+        try AttributeFixture.verify(url("dual.txt"))
         try fm.moveItem(at: url("deleted.txt"), to: url("renamed.txt"))
         try fm.createDirectory(at: url("Vazia"), withIntermediateDirectories: false)
         try Data().write(to: url("zero.txt"))
@@ -248,6 +250,11 @@ func verifyReconciliation(_ account: Account) async throws {
         #expect(try Data(contentsOf: url("pull.txt")) == Data("original".utf8))
         print("PASS busy file", settings.profile.kind)
         try await edits.resolve(item("pull.txt"), as: .receive)
+        #expect(try item("dual.txt").metadata.contains([.tags, .resourceFork, .attributes]))
+        await #expect(throws: Failure.self) {
+          try await edits.resolve(item("dual.txt"), as: .receive)
+        }
+        try AttributeFixture.verify(url("dual.txt"))
         try await edits.resolve(item("dual.txt"), as: .both)
         try await edits.resolve(item("keep.txt"), as: .send)
         try await edits.resolve(item("deleted.txt"), as: .receive)
@@ -292,6 +299,8 @@ func verifyReconciliation(_ account: Account) async throws {
       let final = try await edits.compareServer()
       let copy = try #require(final.first { $0.path.hasPrefix("Local-") })
       #expect(try Data(contentsOf: url(copy.path)) == mine)
+      try AttributeFixture.verify(url(copy.path))
+      print("PASS Mac attributes, Finder tags and resource fork", settings.profile.kind, pass)
       #expect(final.count == 2)
       print("Sync test", settings.profile.kind, pass, final.map(\.path))
     } catch { Issue.record(error) }

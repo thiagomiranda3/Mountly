@@ -459,7 +459,10 @@ async def main():
             command += ["--filter", "integrity"]
         if os.getenv("MOUNTLY_MANAGER_TEST"):
             command = ["scripts/smoke.sh", os.getenv("MOUNTLY_LANG", "pt-BR")]
-        if os.getenv("MOUNTLY_TWO_MACS") == "1":
+        if os.getenv("MOUNTLY_CRASH_WRITES") == "1":
+            import crash_writes
+            result = await crash_writes.run(root, s3, env)
+        elif os.getenv("MOUNTLY_TWO_MACS") == "1":
             result = await run_peers(root, s3, env)
         else:
             result = 0

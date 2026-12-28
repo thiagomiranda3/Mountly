@@ -118,8 +118,10 @@ func scaleSFTP() async throws {
         let after = await disk.storage.statistics()
         #expect(finalPage.total == 100000 && finalPage.entries.count == 40 && !finalPage.more)
         #expect(finalPage.rows(in: "unrelated").last?.id == "file-099999.txt")
-        #expect(!after.connected && before.requests == after.requests && before.bytes == after.bytes)
-        print("Offline index search 100k", elapsed, "new requests", after.requests - before.requests)
+        #expect(
+          !after.connected && before.requests == after.requests && before.bytes == after.bytes)
+        print(
+          "Offline index search 100k", elapsed, "new requests", after.requests - before.requests)
         for name in ["file-000000.txt", "file-099999.txt"] {
           let visible = try await disk.finderPath(name)
           #expect(visible == root[0] + "/" + name)
@@ -229,4 +231,57 @@ func scaleSFTP() async throws {
   for _ in 0..<100 { _ = try await client.list("many") }
   #expect(try await client.metrics().0 == prior)
   print("100 cached listings", Date().timeIntervalSince(cached), "seconds")
+}
+
+@Test func s3PrefixUsesExactBytes() throws {
+  let key = "cafe\u{301}/file"
+  let xml = Data(
+    "<ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>\(key)</Key><Size>1</Size></Contents></ListBucketResult>"
+      .utf8)
+  #expect(throws: Failure.self) { try Listing.s3(xml, prefix: "café/") }
+  #expect(try Listing.s3(xml, prefix: "cafe\u{301}/").0.first?.name == "file")
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_INTERRUPTED_PORT"] != nil))
+func boundedCatalog() async throws {
+  let env = ProcessInfo.processInfo.environment
+  var p = Profile()
+  p.kind = .s3
+  p.bucket = "mountly-million"
+  p.name = "Scale"
+  p.host = "127.0.0.1"
+  p.port = try #require(env["MOUNTLY_INTERRUPTED_PORT"].flatMap(Int.init))
+  p.user = "fixture"
+  p.allowPlain = true
+  let client = try Storage(Account(p, secret: "test-only"))
+  for remaining in [0, 25, 1000, 1001] {
+    let before = await client.statistics()
+    do {
+      _ = try await client.imageEntries("", remaining: remaining)
+      Issue.record("Accepted a partial index")
+    } catch let failure as Failure {
+      #expect(failure.status == 409 && failure.message.contains("200"))
+    }
+    let after = await client.statistics()
+    #expect(after.requests - before.requests == remaining / 1000 + 1)
+    #expect(after.entries == 0 && after.bytes == 0)
+  }
+  if env["MOUNTLY_INDEX_TEST"] == "1" {
+    let before = await client.statistics()
+    let start = ContinuousClock.now
+    do {
+      _ = try await Bridge.local(client)
+      Issue.record("Accepted a truncated disk")
+    } catch let failure as Failure {
+      #expect(failure.status == 409 && failure.message.contains("150"))
+    }
+    let after = await client.statistics()
+    #expect(after.requests - before.requests == 151)
+    #expect(after.entries == 0 && after.bytes == 0)
+    print(
+      "PASS million-object catalog, 151 requests, 0 partial entries", ContinuousClock.now - start)
+  }
+  let visible = try await client.browse("")
+  #expect(await client.statistics().entries == 0)
+  #expect(visible.items.count == 60 && visible.next == "60")
 }

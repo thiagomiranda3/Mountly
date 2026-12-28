@@ -87,6 +87,17 @@ extension EditSession.Difference {
     }
   }
 }
+extension EditSession.Proposal {
+  fileprivate var choices: [EditSession.Resolution] {
+    if metadata.isEmpty { return difference.choices }
+    switch difference {
+    case .receive: return [.both]
+    case .conflict: return [.both, .send]
+    default: return difference.choices
+    }
+  }
+}
+
 extension EditSession.Resolution {
   fileprivate var title: String {
     switch self {
@@ -174,8 +185,8 @@ struct ServerReview: View {
                   }
                   Spacer()
                   Menu(L("Revisar")) {
-                    ForEach(item.difference.choices.indices, id: \.self) { index in
-                      let option = item.difference.choices[index]
+                    ForEach(item.choices.indices, id: \.self) { index in
+                      let option = item.choices[index]
                       Button(option.title) {
                         selection = item
                         action = option
@@ -235,7 +246,9 @@ struct ServerReview: View {
         (selection?.path ?? "") + "\n"
           + L(
             "Feche o documento antes de continuar. Uma substituição guarda uma cópia de recuperação no Mac. O envio automático ficará pausado."
-          ))
+          )
+          + (action == .send && selection?.metadata.isEmpty == false
+            ? "\n" + (selection?.metadata.uploadWarning ?? "") : ""))
     }
   }
 }

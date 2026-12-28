@@ -146,6 +146,7 @@ package actor EditSession {
     let previous: Entry?
     let inode: ino_t
     let session: UUID
+    package let metadata: MacMetadata
     var reviewedContent: Data?
   }
   package nonisolated let drafts: DraftQueue
@@ -312,7 +313,7 @@ package actor EditSession {
     for name in try pathParts(path) { url = url.appendingPathComponent(name) }
     return url
   }
-  func candidate(_ path: String, _ s: stat, force: Bool) throws -> Change? {
+  func candidate(_ path: String, _ s: stat, url: URL, force: Bool) throws -> Change? {
     guard (s.st_mode & S_IFMT) == S_IFREG else { throw invalid }
     let stamp = Stamp(s)
     let old = revisions[path]?.remote ?? originalEntries[path]
@@ -325,7 +326,8 @@ package actor EditSession {
       if stamp.seconds == time / 2 * 2 && stamp.nanos == 0 && stamp.bytes == old.size { return nil }
     }
     return Change(
-      path: path, isNew: old == nil, stamp: stamp, previous: old, inode: s.st_ino, session: identity
+      path: path, isNew: old == nil, stamp: stamp, previous: old, inode: s.st_ino,
+      session: identity, metadata: try MacMetadata.inspect(url)
     )
   }
   func excluded(_ name: String) -> Bool {
@@ -353,8 +355,12 @@ package actor EditSession {
     }
     guard s.st_dev == device else { throw invalid }
     guard s.st_mode & S_IFMT == S_IFREG, s.st_size > 0,
-      var change = try candidate(path, s, force: true)
+      var change = try candidate(path, s, url: url, force: true)
     else { return nil }
+    guard change.metadata.isEmpty else {
+      throw Failure(
+        L("Este arquivo tem atributos que ficam no Mac. Revise antes de enviar.") + " " + path)
+    }
     var previous = revisions[path]?.content
     if previous == nil, let old = change.previous {
       let saved = Self.savedFile(archive, path)
@@ -386,7 +392,7 @@ package actor EditSession {
         throw invalid
       }
       let url = try file(path)
-      return try candidate(path, info(url), force: true).map { [$0] } ?? []
+      return try candidate(path, info(url), url: url, force: true).map { [$0] } ?? []
     }
     let root = try rootURL()
     if let container, let mount,
@@ -410,7 +416,7 @@ package actor EditSession {
         if (s.st_mode & S_IFMT) == S_IFDIR {
           pending.append((path, url))
         } else if var change = try candidate(
-          path, s, force: compareContent || hints[visiblePath(path)] != nil)
+          path, s, url: url, force: compareContent || hints[visiblePath(path)] != nil)
         {
           try Task.checkCancellation()
           if compareContent {
@@ -534,7 +540,9 @@ extension EditSession {
     let visible = visiblePath(change.path)
     let event = drafts.paths[visible]
     let url = try file(change.path)
-    guard Stamp(try info(url)) == change.stamp else { throw changed }
+    guard Stamp(try info(url)) == change.stamp,
+      try MacMetadata.inspect(url) == change.metadata
+    else { throw changed }
     let journal = try Journal(
       profile: storage.profile, path: change.path, size: change.bytes,
       version: change.previous?.etag ?? "", base: journals)
@@ -551,7 +559,9 @@ extension EditSession {
       // is being staged. Reject a mixed snapshot even on coarse exFAT clocks.
       guard try fileDigest(url) == Data(expected) else { throw changed }
       let check = try info(url)
-      guard check.st_ino == change.inode, Stamp(check) == change.stamp else { throw changed }
+      guard check.st_ino == change.inode, Stamp(check) == change.stamp,
+        try MacMetadata.inspect(url) == change.metadata
+      else { throw changed }
       var prior: Data?
       if let previous = change.previous, !previous.versioned {
         prior = try reviewed?.remoteHash ?? baseline(change.path)
@@ -560,7 +570,8 @@ extension EditSession {
       guard
         let result = try await storage.apply(
           .put(journal.file, change.previous), to: change.path,
-          expected: Data(expected), baseline: prior, session: token, progress: progress)
+          expected: Data(expected), baseline: prior, session: token, journal: journal,
+          progress: progress)
       else { throw changed }
       var updated = revisions
       updated[change.path] = Revision(local: change.stamp, remote: result, content: Data(expected))

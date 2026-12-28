@@ -352,3 +352,29 @@ struct VolumeTransferSummary: View {
     }
   }
 }
+
+struct RecoveryLocations: View {
+  let names: WriteLocations
+  private func line(_ title: String, _ path: String) -> some View {
+    VStack(alignment: .leading, spacing: 2) {
+      Text(title).font(.caption).foregroundStyle(.secondary)
+      Text(verbatim: path).font(.callout.monospaced()).textSelection(.enabled)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+  }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 9) {
+      line(L("Destino"), names.path)
+      if let backup = names.backup { line(L("Cópia anterior"), backup) }
+      line(L("Envio temporário"), names.temporary)
+      if let reservation = names.reservation { line(L("Reserva"), reservation) }
+      Text(
+        L(
+          "Esses nomes foram reservados para o envio e podem estar ausentes. Confira as versões no servidor. Não remova uma reserva enquanto outro Mac puder retomar a operação."
+        )
+      )
+      .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    }
+  }
+}
