@@ -547,9 +547,13 @@ extension EditSession {
 }
 
 func fileDigest(_ url: URL) throws -> Data {
-  let fd = Darwin.open(url.path, O_RDONLY | O_NOFOLLOW)
+  let fd = Darwin.open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
   guard fd >= 0 else { throw Failure(L("Leitura incompleta.")) }
   defer { close(fd) }
+  var info = stat()
+  guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG else {
+    throw Failure(L("Leitura incompleta."))
+  }
   var hash = SHA256()
   // A single bounded buffer even on long synchronous scans outside a run loop.
   let buffer = UnsafeMutableRawBufferPointer.allocate(byteCount: 1 << 20, alignment: 64)

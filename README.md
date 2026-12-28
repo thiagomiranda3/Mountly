@@ -112,6 +112,12 @@ No S3, clique em **Estimativa S3** e informe suas tarifas em USD por mil requisi
 
 Se o Mountly detectar nomes incompatíveis, duplicados ou um limite do disco durante a listagem, a mensagem mostra o primeiro problema e caminhos relativos à conexão. Formas Unicode equivalentes aparecem com os códigos de caracteres que as diferenciam. Escolha uma subpasta que não inclua o problema. Para nomes que diferem apenas por maiúsculas, também é possível tentar o modo de rede. O Mountly preserva os nomes no servidor.
 
+## Comparar pastas
+
+Em **Arquivos**, clique no ícone de dois painéis. A pasta aberta começa em A. Escolha B no seletor do Mac. É possível trocar qualquer um dos lados por uma pasta local ou de outro volume montado. Para descartar dúvidas entre edições locais e dados publicados, o seletor recusa os discos de edição do Mountly. A comparação de um disco de leitura consulta o servidor novamente.
+
+Cada nível mostra nomes exclusivos de A ou B, tamanhos ou tipos divergentes e itens ainda sem confirmação. Uma falha de listagem interrompe a comparação. Abra uma subpasta comum para comparar o próximo nível. A lupa lê os dois arquivos por inteiro e compara os resumos SHA-256. Sem versão forte, o Mountly pode precisar ler o conteúdo remoto duas vezes. Links simbólicos locais e arquivos especiais ficam sem conferência. Os resultados descrevem os bytes lidos durante a consulta. Use **Atualizar** após alterações. A comparação não escreve nos arquivos.
+
 ## Salvar uma pasta offline
 
 Em **Arquivos**, clique com o botão secundário na pasta e escolha **Salvar pasta offline…**. Escolha um nome livre em disco local. A cópia inclui subpastas e os arquivos presentes nas listagens do servidor. A pasta aparece no destino depois da verificação final. É uma cópia independente, sem sincronização ou escrita remota.

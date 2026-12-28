@@ -8,6 +8,8 @@ A pesquisa cobre dez aplicativos que dão acesso a arquivos remotos pelo Finder 
 
 ## Acompanhamento após a pesquisa
 
+- **Comparação visual de pastas** disponível no painel, com verificação de conteúdo opcional. A sincronização entre destinos e a simulação de transferências seguem abertas. [Como usar](../README.md#comparar-pastas).
+
 - **Cópia recursiva retomável** para uma pasta local nova, com conferência por arquivo e retomada após encerramento. [Como usar](../README.md#salvar-uma-pasta-offline).
 
 - **Histórico nativo do S3** com versões, exclusões e recuperação para um arquivo local novo. [Como usar](../README.md#histórico-no-s3).

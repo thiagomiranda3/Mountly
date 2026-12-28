@@ -522,3 +522,16 @@
 "A cópia da pasta mudou ou está em uso. Preserve a cópia parcial e escolha outro nome." = "A cópia da pasta mudou ou está em uso. Preserve a cópia parcial e escolha outro nome.";
 "Escolha um nome novo para a pasta. Para retomar, use o mesmo nome e local. A pasta só aparecerá após a conferência de todos os arquivos." = "Escolha um nome novo para a pasta. Para retomar, use o mesmo nome e local. A pasta só aparecerá após a conferência de todos os arquivos.";
 "Salvar pasta offline…" = "Salvar pasta offline…";
+"Comparar pastas" = "Comparar pastas";
+"A pasta mudou. Atualize a comparação." = "A pasta mudou. Atualize a comparação.";
+"A lupa lê o conteúdo dos dois arquivos. Pode haver tráfego e custos de rede." = "A lupa lê o conteúdo dos dois arquivos. Pode haver tráfego e custos de rede.";
+"Comparar subpastas" = "Comparar subpastas";
+"Conferir conteúdo" = "Conferir conteúdo";
+"Escolha a segunda pasta" = "Escolha a segunda pasta";
+"Escolher…" = "Escolher…";
+"Escolha uma pasta fora do disco de edição." = "Escolha uma pasta fora do disco de edição.";
+"Só em A" = "Só em A";
+"Só em B" = "Só em B";
+"Diferentes" = "Diferentes";
+"Idênticos" = "Idênticos";
+"Não conferido" = "Não conferido";

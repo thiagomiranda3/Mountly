@@ -46,6 +46,10 @@ class InterruptedReads(BaseHTTPRequestHandler):
               <D:resourcetype/><D:getcontentlength>{SIZES.get(name, len(PAYLOAD))}</D:getcontentlength>
               <D:getetag>{tag}</D:getetag></D:prop>
               <D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>""")
+        if self.path == "/incomplete/":
+            parts = [parts[0].replace("/resume", "/incomplete/resume"),
+                     '<D:response><D:href>/incomplete/hidden</D:href>'
+                     '<D:status>HTTP/1.1 403 Forbidden</D:status></D:response>']
         body = (
             '<D:multistatus xmlns:D="DAV:">' + "".join(parts) + "</D:multistatus>"
         ).encode()

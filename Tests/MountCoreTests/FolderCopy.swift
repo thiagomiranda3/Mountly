@@ -66,6 +66,7 @@ func verifyFolderCopy(_ account: Account) async throws {
   #expect(try Data(contentsOf: dest.appendingPathComponent("nested/café")) == Data("second".utf8))
   #expect(try fm.contentsOfDirectory(atPath: dir.path) == ["download"])
 
+  try await verifyComparison(client, folder: dest)
   let conflict = dir.appendingPathComponent("other")
   await #expect(throws: Failure.self) {
     try await client.downloadFolder("Batch", to: conflict, control: DownloadControl()) {

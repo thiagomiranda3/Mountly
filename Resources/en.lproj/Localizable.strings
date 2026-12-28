@@ -522,3 +522,16 @@
 "A cópia da pasta mudou ou está em uso. Preserve a cópia parcial e escolha outro nome." = "The folder copy changed or is in use. Keep the partial copy and choose a different name.";
 "Escolha um nome novo para a pasta. Para retomar, use o mesmo nome e local. A pasta só aparecerá após a conferência de todos os arquivos." = "Choose a new folder name. To resume, use the same name and location. The folder will appear after all files have been verified.";
 "Salvar pasta offline…" = "Save Folder Offline…";
+"Comparar pastas" = "Compare Folders";
+"A pasta mudou. Atualize a comparação." = "The folder changed. Refresh the comparison.";
+"A lupa lê o conteúdo dos dois arquivos. Pode haver tráfego e custos de rede." = "The magnifier reads both files in full. Network charges may apply.";
+"Comparar subpastas" = "Compare Subfolders";
+"Conferir conteúdo" = "Verify Contents";
+"Escolha a segunda pasta" = "Choose the second folder";
+"Escolher…" = "Choose…";
+"Escolha uma pasta fora do disco de edição." = "Choose a folder outside the editing disk.";
+"Só em A" = "Only in A";
+"Só em B" = "Only in B";
+"Diferentes" = "Different";
+"Idênticos" = "Identical";
+"Não conferido" = "Unchecked";

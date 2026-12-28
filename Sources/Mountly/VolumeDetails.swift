@@ -150,12 +150,17 @@ private struct DirectoryBrowser: View {
   }
   @State private var request = Query()
   @State private var historyPath: String?
+  @State private var comparing = false
   @State private var loaded: Query?
   @State private var result: SearchPage?
   @State private var error: String?
   var directory: String { request.path.joined(separator: "/") }
   var body: some View {
-    if let historyPath {
+    if comparing {
+      FolderCompareView(model: model, left: .remote(bridge.storage, directory)) {
+        comparing = false
+      }
+    } else if let historyPath {
       S3HistoryView(model: model, storage: bridge.storage, initialPath: historyPath) {
         self.historyPath = nil
       }
@@ -174,6 +179,7 @@ private struct DirectoryBrowser: View {
         if loaded == request, let count = result?.total {
           Text(count.formatted()).foregroundStyle(.secondary)
         }
+        icon("rectangle.split.2x1", L("Comparar pastas")) { comparing = true }
         if bridge.storage.profile.kind == .s3 {
           icon("clock.arrow.circlepath", L("Ver versões de um caminho…")) {
             let dialog = NSAlert()
