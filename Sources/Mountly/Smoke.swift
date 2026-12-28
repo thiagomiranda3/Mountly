@@ -465,6 +465,12 @@
       guard let source = model.bridges[ids[0]]?.storage else { throw Failure("Missing source") }
       let stats = await source.statistics()
       try capture(
+        VolumeHealthView(storage:source,pending:1,showPending:{}).padding(16).frame(width:368),
+        "health")
+      guard await source.statistics().requests == stats.requests else {
+        throw Failure("Diagnostics opened a connection")
+      }
+      try capture(
         VolumeDetails(model: model, summary: model.profiles[0], back: {}, snapshot: stats), "volume"
       )
       model.invalidateSessions()

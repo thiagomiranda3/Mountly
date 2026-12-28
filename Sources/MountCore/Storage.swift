@@ -6,6 +6,9 @@ import Synchronization
 package final class Storage: @unchecked Sendable {
   package let profile: Profile
   private let queue = DispatchQueue(label: "Mountly.volume", qos: .userInitiated)
+  private let health = TransportHealth()
+  package var transportHealth: VolumeHealth { health.snapshot }
+  package var activeReservations: Int { MutationGuard.shared.count(for: profile) }
   private let remote: Remote
   private let bulk = BulkReader()
   private let idle: DispatchSourceTimer
@@ -28,7 +31,7 @@ package final class Storage: @unchecked Sendable {
     idle = DispatchSource.makeTimerSource(queue: queue)
     self.profile = account.profile
     self.cache = cache
-    self.remote = Remote(account)
+    self.remote = Remote(account, health: health)
     self.idleSeconds = max(1, idleSeconds)
     maxBlock = max(64, min(blockKiB, 4096)) * 1024
     idle.setEventHandler { [weak self] in
@@ -74,7 +77,8 @@ package final class Storage: @unchecked Sendable {
       }
       let cloud = try s.profile.kind.cloud ? s.remote.cloud() : nil
       return s.bulk.start(
-        account: s.remote.account, path: resolved, entry: entry, range: range, cloud: cloud)
+        account: s.remote.account, path: resolved, entry: entry, range: range, cloud: cloud,
+        health: s.health)
     }
   }
   func stopReading() { bulk.stop() }

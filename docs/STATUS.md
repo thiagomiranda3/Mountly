@@ -2,6 +2,8 @@
 
 ## Após a RC3 · 28 de dezembro de 2026
 
+**M36.** Em Moto, uma listagem e um GET registraram duas operações. Um GET com versão divergente incrementou as falhas, mantendo o horário da última resposta bem-sucedida. Depois de fechar a sessão, consultar os contadores e gerar o relatório manteve o total de três requisições. Os testes cobrem 2.000 atualizações concorrentes, cancelamento, uma reserva local e a ausência de identificadores no texto. O painel passou em português e inglês com o perfil de demonstração.
+
 **M20 e pendências.** A leitura do diário executa `quick_check` e verifica uma soma SHA-256 dos campos e da identidade da pasta em novas gravações. `journalRowIntegrity` mudou um byte do identificador de versão e truncou outro banco. O Mountly recusou a confirmação e preservou o arquivo em ambos. `pendingDestinationAndIntegrity` alterou os dados preparados antes da publicação. Não houve requisições. A ponte de rede calcula a soma durante a recepção e a compara com o arquivo gravado antes do envio.
 
 **M20 e originais.** O Mountly calcula o SHA-256 dos dados recebidos, relê o arquivo antes de incorporá-lo e confere cada intervalo servido em blocos de 256 KiB. Acima desse tamanho, a tabela auxiliar contém 32 bytes por bloco. `originalBlocks` cobre um byte divergente, truncamento, tabela ausente e leitura atravessando a borda de um bloco. `missingOriginalProof` distingue uma imagem nova de um arquivo legado. Isso não valida o conteúdo de `writes.shadow`.

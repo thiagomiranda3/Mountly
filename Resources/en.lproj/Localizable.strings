@@ -469,3 +469,16 @@
 "Não foi possível conferir o estado do disco. Preserve a pasta de edição para recuperação." = "Could not verify the disk state. Keep the editing folder for recovery.";
 "O original local está incompleto ou corrompido. Preserve a pasta de edição." = "The local original is incomplete or damaged. Keep the editing folder for recovery.";
 "Diário ilegível. Preserve a cópia local." = "Unreadable journal. Keep the local copy.";
+"Saúde do volume" = "Volume health";
+"Último sucesso" = "Last success";
+"Primeiro byte" = "First byte";
+"Última falha" = "Last failure";
+"Falhas na sessão" = "Session failures";
+"Reservas locais ativas" = "Active local reservations";
+"Pendências" = "Pending uploads";
+"Livre no Mac" = "Free on this Mac";
+"Recebido" = "Received";
+"Enviado" = "Sent";
+"Verifique a conexão antes de tentar novamente." = "Check the connection before trying again.";
+"Diagnóstico copiado" = "Diagnostics copied";
+"Copiar diagnóstico" = "Copy diagnostics";

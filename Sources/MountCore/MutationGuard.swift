@@ -36,6 +36,10 @@ final class MutationGuard: @unchecked Sendable {
       return id
     }
   }
+  func count(for profile: Profile) -> Int {
+    guard let root = try? Target(profile, "") else { return 0 }
+    return lock.withLock { active.values.count { $0.contains(where: root.overlaps) } }
+  }
   func release(_ id: UUID) { lock.withLock { active[id] = nil } }
 }
 

@@ -34,7 +34,11 @@ final class Remote {
     lastReport = .now
     progress = action
   }
-  init(_ account: Account) { self.account = account }
+  let health: TransportHealth
+  init(_ account: Account, health: TransportHealth = TransportHealth()) {
+    self.account = account
+    self.health = health
+  }
   deinit { disconnect() }
   func disconnect() {
     cloudClient = nil
@@ -46,7 +50,8 @@ final class Remote {
   func call(
     _ url: String, method: String = "GET", headers: [String] = [], quote: [String] = [],
     start: Int64 = 0, count: Int = 0, upload: URL? = nil, partOffset: Int64 = 0,
-    partSize: Int64 = 0, fullSize: Int64 = -1, pipe: ReadPipe? = nil, version: String? = nil
+    partSize: Int64 = 0, fullSize: Int64 = -1, pipe: ReadPipe? = nil, version: String? = nil,
+    listing: Bool = false
   ) throws -> Data {
     if handle == nil { handle = channel_create() }
     guard let h = handle else { throw Failure(L("Falha ao iniciar o transporte.")) }
@@ -93,6 +98,16 @@ final class Remote {
     let rc = channel_run(
       h, method, upload?.path ?? "", start, Int64(count), partOffset, partSize,
       count > 0 ? max(count, 16384) : 32 * 1024 * 1024, &status, &ptr, &size)
+    let metrics = channel_last_metrics(h)
+    let operation = TransportHealth.Operation(
+      method: method, upload: upload != nil, listing: listing,
+      copy: p.kind == .s3 && headers.contains { $0.hasPrefix("x-amz-copy-source:") })
+    var outcome = pipe?.active == false ? TransportHealth.Outcome.cancelled : .failure
+    defer {
+      health.record(
+        operation, outcome, firstByte: metrics.first_byte_us, received: metrics.downloaded,
+        sent: metrics.uploaded)
+    }
     channel_progress(h, nil, nil)
     let response = ptr.map { Data(bytesNoCopy: $0, count: size, deallocator: .free) } ?? Data()
     if rc != 0 {
@@ -118,6 +133,7 @@ final class Remote {
         throw Failure(L("Servidor sem leitura parcial."), 502)
       }
     }
+    outcome = .success
     return response
   }
 
@@ -131,7 +147,7 @@ final class Remote {
     if !token.isEmpty { params.insert("continuation-token=" + escape(token), at: 0) }
     if let limit { params.append("max-keys=" + String(limit)) }
     params.append("prefix=" + escape(prefix))
-    let data = try call(endpoint + "?" + params.joined(separator: "&"))
+    let data = try call(endpoint + "?" + params.joined(separator: "&"), listing: true)
     return try Listing.s3(data, prefix: prefix)
   }
 
@@ -139,7 +155,14 @@ final class Remote {
     switch p.kind {
     case .drive, .dropbox, .onedrive:
       requests += 1
-      return try cloud().list(path)
+      do {
+        let items = try cloud().list(path)
+        health.record(.list, .success)
+        return items
+      } catch {
+        health.record(.list, .failure)
+        throw error
+      }
     case .demo: return try Demo.list(path)
     case .s3:
       var entries = [Entry]()
@@ -163,15 +186,21 @@ final class Remote {
       let target = try p.url(path, directory: true)
       return try Listing.dav(
         call(target, method: "PROPFIND", headers: ["Depth: 1"]), base: target, in: path)
-    default: return try Listing.unix(call(p.url(path, directory: true)), in: path)
+    default: return try Listing.unix(call(p.url(path, directory: true), listing: true), in: path)
     }
   }
   func read(_ path: String, entry: Entry, at: Int64, count: Int) throws -> Data {
     if p.kind.cloud {
       requests += 1
-      let data = try cloud().read(path, at: at, count: count)
-      readBytes += Int64(data.count)
-      return data
+      do {
+        let data = try cloud().read(path, at: at, count: count)
+        readBytes += Int64(data.count)
+        health.record(.get, .success, received: Int64(data.count))
+        return data
+      } catch {
+        health.record(.get, .failure)
+        throw error
+      }
     }
     if p.kind == .demo { return try Demo.read(path, at: at, count: count) }
     let headers = entry.versioned ? ["If-Match: " + entry.etag] : []

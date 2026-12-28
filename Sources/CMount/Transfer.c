@@ -285,3 +285,11 @@ const char *channel_etag(channel *c) {
     return header->value;
   return "";
 }
+
+channel_metrics channel_last_metrics(channel *c) {
+  curl_off_t first = 0, uploaded = 0, downloaded = 0;
+  curl_easy_getinfo(c->easy, CURLINFO_STARTTRANSFER_TIME_T, &first);
+  curl_easy_getinfo(c->easy, CURLINFO_SIZE_UPLOAD_T, &uploaded);
+  curl_easy_getinfo(c->easy, CURLINFO_SIZE_DOWNLOAD_T, &downloaded);
+  return (channel_metrics){first, uploaded, downloaded};
+}

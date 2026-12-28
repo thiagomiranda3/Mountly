@@ -84,6 +84,12 @@ A comparação exclui nomes ocultos, temporários comuns, backups do Mountly e f
 
 O envio automático acompanha gravações locais por eventos do macOS. Ignora exclusões, arquivos vazios e os filtros de segurança da comparação. Mover uma pasta inteira pode gerar apenas um evento de diretório. Confira a revisão depois de movimentações em lote. O envio pausa quando o sistema relata eventos perdidos, a fila ultrapassa 512 caminhos ou há alterações em 32 caminhos distintos em 10 segundos. Renomeações e remoções contam para esse limite. A proteção age sobre eventos recebidos, pode atingir importações legítimas e não desfaz um envio iniciado. Confira a **Fila para revisão** e faça uma comparação completa, pois a lista mostra até 512 caminhos e a observação para durante a pausa. Marque os avisos como vistos depois de revisar. Retomar acompanha apenas novos eventos. A **Fila para revisão** guarda avisos recebidos antes de uma pausa ou interrupção. Use **Comparar conteúdo** para procurar outras mudanças. **Marcar avisos como vistos** limpa os avisos sem publicar as edições.
 
+## Saúde do volume
+
+Nos detalhes, abra o estetoscópio para consultar a última comunicação, o tempo até o primeiro byte da última operação bem-sucedida, falhas e pendências. As reservas exibidas pertencem a operações do Mountly neste Mac. O espaço livre é o do armazenamento local. O botão de atualização consulta contadores em memória, sem abrir uma sessão de rede.
+
+Os dados incluem transferências e respostas de listagens, inclusive tentativas repetidas. A medição começa ao montar e termina ao ejetar. O transporte por rclone registra as operações solicitadas ao auxiliar e os bytes dos arquivos recebidos. O macOS gerencia diretamente SMB e NFS. **Copiar diagnóstico** coloca no clipboard o protocolo, datas e métricas, sem endereços, nomes de arquivos, credenciais ou mensagens do servidor.
+
 ## Quando um disco não monta
 
 Se o Mountly detectar nomes incompatíveis, duplicados ou um limite do disco durante a listagem, a mensagem mostra o primeiro problema e caminhos relativos à conexão. Formas Unicode equivalentes aparecem com os códigos de caracteres que as diferenciam. Escolha uma subpasta que não inclua o problema. Para nomes que diferem apenas por maiúsculas, também é possível tentar o modo de rede. O Mountly preserva os nomes no servidor.

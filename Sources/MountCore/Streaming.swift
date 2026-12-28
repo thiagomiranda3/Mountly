@@ -90,7 +90,8 @@ final class BulkReader: @unchecked Sendable {
   }
   func stop() { lock.withLock { current }?.cancel() }
   func start(
-    account: Account, path: String, entry: Entry, range: Range<Int64>, cloud: Rclone? = nil
+    account: Account, path: String, entry: Entry, range: Range<Int64>, cloud: Rclone? = nil,
+    health: TransportHealth = TransportHealth()
   ) -> ReadPipe? {
     let pipe = ReadPipe(expected: range.count, version: entry.versioned ? entry.etag : "")
     let acquired = lock.withLock {
@@ -101,7 +102,7 @@ final class BulkReader: @unchecked Sendable {
     }
     if !acquired { return nil }
     DispatchQueue.global(qos: .userInitiated).async { [self] in
-      let transport = Remote(account)
+      let transport = Remote(account, health: health)
       var failure: Error?
       do {
         let headers = entry.versioned ? ["If-Match: " + entry.etag] : []
@@ -124,6 +125,11 @@ final class BulkReader: @unchecked Sendable {
           try fetch()
         }
       } catch { failure = error }
+      if cloud != nil {
+        health.record(
+          .get, !pipe.active ? .cancelled : failure == nil ? .success : .failure,
+          received: Int64(pipe.received))
+      }
       transport.disconnect()
       lock.withLock {
         bytes += Int64(pipe.received)

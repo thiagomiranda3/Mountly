@@ -24,3 +24,7 @@ const char *channel_etag(channel *);
 int helper_run(char *const argv[], char *const envp[], size_t limit,
                int timeout, unsigned char **output, size_t *size,
                receive_fn reader, void *context);
+typedef struct {
+  int64_t first_byte_us, uploaded, downloaded;
+} channel_metrics;
+channel_metrics channel_last_metrics(channel *);

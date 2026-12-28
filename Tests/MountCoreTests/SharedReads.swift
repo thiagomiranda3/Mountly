@@ -73,6 +73,26 @@ func verifySharedRanges(_ source: Account? = nil) async throws {
     let after = await storage.statistics()
     #expect(after.requests - baseline.requests == 1)
     #expect(after.bytes - baseline.bytes == Int64(count))
+    let sample = storage.transportHealth
+    #expect(sample.operations == ["GET": 1, "LIST": 1])
+    #expect(sample.lastSuccess != nil && sample.firstByteUS != nil)
+    #expect(sample.downloaded >= count && sample.failures == 0)
+    var changed = entry
+    changed.etag = "\"wrong-version\""
+    await #expect(throws: Failure.self) {
+      try await storage.read(entry.name, entry: changed, at: 1, count: 128)
+    }
+    let failed = storage.transportHealth
+    #expect(failed.failures == 1 && failed.lastFailure != nil)
+    #expect(failed.lastSuccess == sample.lastSuccess)
+    storage.resetSession()
+    #expect(await storage.statistics().connected == false)
+    let report = storage.transportHealth.report(.s3, reservations: 0, pending: 0, freeBytes: nil)
+    #expect(
+      !report.contains("stream.bin") && !report.contains("127.0.0.1") && !report.contains("fixture")
+    )
+    #expect(storage.transportHealth == failed)
+    #expect(await storage.statistics().requests == 3)
     print("PASS shared cold reads, one GET, one cancelled reader, three completed")
   }
 }

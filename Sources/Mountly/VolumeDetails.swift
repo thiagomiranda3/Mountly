@@ -7,6 +7,7 @@ struct VolumeDetails: View {
   let back: () -> Void
   @State var snapshot: Storage.Statistics?
   @State var files = false
+  @State var health = false
   var id: UUID { summary.id }
   var body: some View {
     VStack(alignment: .leading, spacing: 13) {
@@ -15,10 +16,19 @@ struct VolumeDetails: View {
         Text(summary.name).font(.headline).lineLimit(1)
         Spacer()
         Text(summary.kind.label).font(.caption).foregroundStyle(.secondary)
+        if model.bridges[id] != nil {
+          icon(health ? "xmark.circle" : "stethoscope", health ? L("Voltar") : L("Saúde do volume")) {
+            health.toggle()
+          }
+        }
         icon("folder", L("Abrir no Finder")) { model.reveal(id) }
       }
       if let bridge = model.bridges[id] {
-        if let edits = bridge.edits {
+        if health {
+          VolumeHealthView(storage: bridge.storage, pending: model.pending[id] ?? 0) {
+            model.pendingFolder(id)
+          }
+        } else if let edits = bridge.edits {
           ReviewEdits(model: model, id: id, session: edits)
         } else {
           Picker("", selection: $files) {
