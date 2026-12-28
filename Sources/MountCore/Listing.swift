@@ -16,7 +16,12 @@ enum Listing {
     }
     return entries
   }
-  static func unix(_ data: Data, in folder: String = "") throws -> [Entry] {
+  static func checkCapacity(_ count: Int, in folder: String, remaining: Int?) throws {
+    if let remaining, count >= remaining {
+      throw Compatibility.failure(L("Limite de 200.000 itens no disco."), at: folder)
+    }
+  }
+  static func unix(_ data: Data, in folder: String = "", remaining: Int? = nil) throws -> [Entry] {
     guard let text = String(data: data, encoding: .utf8) else {
       throw Failure("Listagem sem UTF-8.")
     }
@@ -31,7 +36,12 @@ enum Listing {
     let recent = dateParser("MMM d HH:mm")
     let older = dateParser("MMM d yyyy")
     var times = [Substring: Date]()
-    for line in text.split(whereSeparator: \.isNewline) {
+    var rest = text[...]
+    while !rest.isEmpty {
+      let end = rest.firstIndex(where: \.isNewline) ?? rest.endIndex
+      let line = rest[..<end]
+      rest = rest[end...].dropFirst()
+      if line.isEmpty { continue }
       if line.hasPrefix("total ") || line.first == "l" { continue }
       let bad = Failure(L("Formato de listagem incompatível."))
       guard line.first == "d" || line.first == "-" else { throw bad }
@@ -50,6 +60,7 @@ enum Listing {
       let start = line.index(after: fields[i + 3].endIndex)
       let name = String(line[start...])
       if name == "." || name == ".." { continue }
+      try checkCapacity(entries.count, in: folder, remaining: remaining)
       let modified: Date
       if let cached = times[stamp] {
         modified = cached
@@ -115,39 +126,11 @@ enum Listing {
     }
     return (entries, next)
   }
-  static func dav(_ data: Data, base: String, in folder: String = "") throws -> [Entry] {
-    let xml = try document(data)
-    guard let top = xml.rootElement(), top.localName == "multistatus" else {
-      throw Failure(L("Resposta WebDAV inválida."))
-    }
-    let formatter = httpDateFormatter()
-    let url = URL(string: base)!
-    var entries = [Entry]()
-    let responses = children(top, "response")
-    guard !responses.isEmpty else { throw Failure(L("Listagem incompleta.")) }
-    for n in responses {
-      let href = value(n, "href")
-      guard !href.isEmpty, let item = URL(string: href, relativeTo: url)?.absoluteURL,
-        let stat = children(n, "propstat").first(where: {
-          value($0, "status").split(separator: " ").dropFirst().first == "200"
-        }),
-        let prop = children(stat, "prop").first
-      else { throw Failure(L("Listagem incompleta.")) }
-      if item.pathComponents == url.pathComponents { continue }
-      guard item.pathComponents.dropLast().elementsEqual(url.pathComponents)
-      else { throw Failure(L("Listagem incompleta ou ambígua.")) }
-      let dir = children(prop, "resourcetype").contains { !children($0, "collection").isEmpty }
-      guard dir || Int64(value(prop, "getcontentlength")) != nil else {
-        throw Failure(L("Listagem incompleta."))
-      }
-      entries.append(
-        Entry(
-          name: item.lastPathComponent, directory: dir,
-          size: Int64(value(prop, "getcontentlength")) ?? 0,
-          modified: formatter.date(from: value(prop, "getlastmodified")) ?? .distantPast,
-          etag: value(prop, "getetag")))
-    }
-    return try checked(entries, in: folder)
+  static func dav(_ data: Data, base: String, in folder: String = "", remaining: Int? = nil) throws
+    -> [Entry]
+  {
+    guard let url = URL(string: base) else { throw Failure(L("Resposta WebDAV inválida.")) }
+    return try DAVListing(base: url, folder: folder, remaining: remaining).parse(data)
   }
 }
 func httpDateFormatter() -> DateFormatter {

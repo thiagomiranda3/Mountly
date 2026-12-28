@@ -206,7 +206,7 @@ final class Remote {
       requests += 1
       let started = ContinuousClock.now
       do {
-        let items = try cloud().list(path)
+        let items = try cloud().list(path, remaining: imageBudget)
         health.record(.list, .success, duration: started.duration(to: .now))
         return items
       } catch {
@@ -244,8 +244,8 @@ final class Remote {
     case .dav:
       let target = try p.url(path, directory: true)
       return try Listing.dav(
-        call(target, method: "PROPFIND", headers: ["Depth: 1"]), base: target, in: path)
-    default: return try Listing.unix(call(p.url(path, directory: true), listing: true), in: path)
+        call(target, method: "PROPFIND", headers: ["Depth: 1"]), base: target, in: path, remaining: imageBudget)
+    default: return try Listing.unix(call(p.url(path, directory: true), listing: true), in: path, remaining: imageBudget)
     }
   }
   func read(_ path: String, entry: Entry, at: Int64, count: Int) throws -> Data {

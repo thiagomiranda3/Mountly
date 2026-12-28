@@ -1,0 +1,71 @@
+import Foundation
+import Testing
+
+@testable import MountCore
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_CATALOG_KIND"] != nil))
+func protocolCatalog() async throws {
+  let env = ProcessInfo.processInfo.environment
+  var p = Profile()
+  p.name = "Catalog " + String(p.id.uuidString.prefix(6))
+  p.kind = try #require(env["MOUNTLY_CATALOG_KIND"].flatMap(Provider.init(rawValue:)))
+  p.host = "127.0.0.1"
+  p.port = try #require(env["MOUNTLY_CATALOG_PORT"].flatMap(Int.init))
+  p.allowPlain = true
+  p.user = "fixture"
+  p.hideLocalDisk = true
+  let count = try #require(env["MOUNTLY_CATALOG_COUNT"].flatMap(Int.init))
+  let storage = try Storage(Account(p, secret: "test-only"), idleSeconds: 45)
+  func peak() -> Int {
+    var usage = rusage()
+    return getrusage(RUSAGE_SELF, &usage) == 0 ? Int(usage.ru_maxrss) : -1
+  }
+  let base = peak()
+  let begin = ContinuousClock.now
+  if env["MOUNTLY_CATALOG_SHORT"] == "1" {
+    await #expect(throws: Failure.self) { _ = try await storage.imageEntries("", remaining: 4096) }
+    #expect(await storage.statistics().entries == 0)
+    print(
+      "PASS catalog short \(p.kind) peak=\(peak()) baseline=\(base) refused=\(begin.duration(to: .now))"
+    )
+    return
+  }
+  let listing = try await storage.list("")
+  let listed = ContinuousClock.now
+  try #require(listing.count == count)
+  #expect(listing.first?.name == "file-000000.txt")
+  let last = String(format: "file-%06d.txt", count - 1)
+  #expect(listing.last?.name == last)
+  let found = try await storage.stat(last)
+  #expect(found.size == 65536 && !found.directory)
+  let listPeak = peak()
+  let expected = Data(repeating: 88, count: 65536)
+  #expect(try await storage.read(last, entry: found, at: 0, count: 65536) == expected)
+  print(
+    "PASS catalog \(p.kind) items=\(count) baseline=\(base) peak=\(listPeak) list=\(begin.duration(to: listed)) open=\(listed.duration(to: .now))"
+  )
+  if env["MOUNTLY_CATALOG_MOUNT"] == "1" {
+    let start = ContinuousClock.now
+    let bridge = try await Bridge.local(storage)
+    defer { bridge.stop() }
+    let disk = try await Mount.attach(bridge)
+    let mounted = ContinuousClock.now
+    let fm = FileManager.default
+    let destination = fm.temporaryDirectory.appending(path: UUID().uuidString)
+    do {
+      let path = try await bridge.finderPath(last)
+      let file = disk.appending(path: path)
+      let items = try fm.contentsOfDirectory(atPath: file.deletingLastPathComponent().path)
+      #expect(items.count == count && items.contains(last))
+      let enumerated = ContinuousClock.now
+      try fm.copyItem(at: file, to: destination)
+      print(
+        "Catalog disk \(p.kind) warm mount=\(start.duration(to: mounted)) directory=\(mounted.duration(to: enumerated)) copy=\(enumerated.duration(to: .now)) peak=\(peak())"
+      )
+    } catch { Issue.record(error) }
+    try await Mount.ejectImage(disk)
+    rmdir(disk.path)
+    defer { try? fm.removeItem(at: destination) }
+    #expect(try Data(contentsOf: destination) == expected)
+  }
+}

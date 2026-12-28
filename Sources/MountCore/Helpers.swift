@@ -57,6 +57,45 @@ struct Rclone: Sendable {
   let profile: Profile
   private struct Config: Decodable { let name: String, type: String }
   private struct Item: Decodable { let Name: String, IsDir: Bool, Size: Int64, ModTime: String? }
+  private struct Catalog: DecodableWithConfiguration {
+    let entries: [Entry]
+    struct Options {
+      let path: String
+      let remaining: Int?
+    }
+
+    init(from decoder: any Decoder, configuration: Options) throws {
+      var rows = try decoder.unkeyedContainer()
+      if let count = rows.count, count > 0 {
+        try Listing.checkCapacity(
+          count - 1, in: configuration.path, remaining: configuration.remaining)
+      }
+      let precise = ISO8601DateFormatter()
+      let basic = ISO8601DateFormatter()
+      precise.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+      var dates = [String: Date]()
+      var values = [Entry]()
+      while !rows.isAtEnd {
+        try Listing.checkCapacity(
+          values.count, in: configuration.path, remaining: configuration.remaining)
+        let item = try rows.decode(Item.self)
+        let stamp = item.ModTime ?? ""
+        let modified: Date
+        if let date = dates[stamp] {
+          modified = date
+        } else {
+          modified = precise.date(from: stamp) ?? basic.date(from: stamp) ?? .distantPast
+          if dates.count < 4096 { dates[stamp] = modified }
+        }
+        values.append(
+          Entry(
+            name: item.Name, directory: item.IsDir,
+            size: item.IsDir ? 0 : item.Size, modified: modified))
+      }
+      entries = try Listing.checked(values, in: configuration.path)
+    }
+  }
+
   init(profile: Profile, binary: URL? = nil, config: URL? = nil) throws {
     try profile.validate()
     guard profile.kind.cloud else { throw Failure(L("Protocolo incompatível.")) }
@@ -65,11 +104,12 @@ struct Rclone: Sendable {
     self.profile = profile
   }
   func verify() throws {
-    let expected = switch profile.kind {
-    case .drive: "drive"
-    case .crypt: "crypt"
-    default: profile.kind.rawValue.lowercased()
-    }
+    let expected =
+      switch profile.kind {
+      case .drive: "drive"
+      case .crypt: "crypt"
+      default: profile.kind.rawValue.lowercased()
+      }
     let result = try invoke(
       ["listremotes", "--json", "--exact", "--name", profile.host], limit: 1 << 20)
     let matches = try JSONDecoder().decode([Config].self, from: result)
@@ -86,20 +126,12 @@ struct Rclone: Sendable {
     if profile.bandwidth > 0 { args += ["--bwlimit", "\(profile.bandwidth)K"] }
     return try Helper.run(binary, args + command, limit: limit, pipe: pipe)
   }
-  func list(_ path: String) throws -> [Entry] {
+  func list(_ path: String, remaining: Int? = nil) throws -> [Entry] {
     let target = try profile.host + ":" + profile.path(path)
     let response = try invoke(["lsjson", "--no-mimetype", target], limit: 32 << 20)
-    let entries = try JSONDecoder().decode([Item].self, from: response)
-    let precise = ISO8601DateFormatter()
-    let basic = ISO8601DateFormatter()
-    precise.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    return try Listing.checked(
-      entries.map { item in
-        let stamp = item.ModTime ?? ""
-        return Entry(
-          name: item.Name, directory: item.IsDir, size: item.IsDir ? 0 : item.Size,
-          modified: precise.date(from: stamp) ?? basic.date(from: stamp) ?? .distantPast)
-      }, in: path)
+    return try JSONDecoder().decode(
+      Catalog.self, from: response, configuration: Catalog.Options(path: path, remaining: remaining)
+    ).entries
   }
   func stream(_ path: String, range: Range<Int64>, to output: ReadPipe) throws {
     let target = try profile.host + ":" + profile.path(path)
@@ -112,7 +144,8 @@ struct Rclone: Sendable {
   func read(_ path: String, at: Int64, count: Int) throws -> Data {
     let target = try profile.host + ":" + profile.path(path)
     let data = try invoke(
-      ["cat", "--offset", String(at), "--count", String(count), "--buffer-size", "128K", target], limit: count)
+      ["cat", "--offset", String(at), "--count", String(count), "--buffer-size", "128K", target],
+      limit: count)
     guard data.count == count else { throw Failure(L("Leitura incompleta."), 502) }
     return data
   }
@@ -140,7 +173,8 @@ extension Account {
     var env = [
       "HOME": dir.path, "AWS_CONFIG_FILE": config.path, "AWS_SHARED_CREDENTIALS_FILE": "/dev/null",
       "AWS_EC2_METADATA_DISABLED": "true", "AWS_ACCESS_KEY_ID": keys?.user ?? profile.user,
-      "AWS_SECRET_ACCESS_KEY": keys?.secret ?? secret, "AWS_DEFAULT_REGION": profile.region, "AWS_PAGER": "",
+      "AWS_SECRET_ACCESS_KEY": keys?.secret ?? secret, "AWS_DEFAULT_REGION": profile.region,
+      "AWS_PAGER": "",
     ]
     let sessionToken = keys?.token ?? token
     if !sessionToken.isEmpty { env["AWS_SESSION_TOKEN"] = sessionToken }

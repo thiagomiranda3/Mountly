@@ -50,6 +50,7 @@ import Testing
     p.host = "vault"
     let client = try Rclone(profile: p, binary: binary, config: config)
     try client.verify()
+    #expect(throws: Failure.self) { try client.list("", remaining: 1) }
     let folder = try #require(try client.list("").first { $0.directory })
     let file = try #require(try client.list(folder.name).first { $0.size > 0 })
     let path = folder.name + "/" + file.name

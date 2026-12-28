@@ -8,6 +8,8 @@
 
 **Conferência após gravação.** Para 12.583.043 bytes no MinIO local com cache em SSD habilitado, a releitura passou de quatro GETs a um. A publicação com as conferências caiu de oito para cinco operações. A verificação de arquivos acima de 4 MiB com versão forte usa um fluxo independente. Ao simular uma leitura lenta já ocupando esse fluxo, a verificação continuou por quatro intervalos separados. Uma substituição de mesmo tamanho foi recusada. A repetição do laboratório de 2.000 operações produziu os mesmos totais de versões e edições preservadas.
 
+**Catálogos de 100 mil entradas.** Na mesma máquina, com 80 ms de atraso no laboratório, o processo Swift em Release passou de 369.197.056 para 107.708.416 bytes de pico RSS durante a listagem WebDAV. A duração caiu de 6,55 para 1,24 s. FTP passou de 83.279.872 para 79.069.184 bytes com cerca de 0,42 s. As duas cópias locais de 64 KiB foram conferidas após ejeção. Com orçamento para mais 4.096 itens, ambos recusaram sem guardar catálogo parcial. No SFTP, a montagem incluindo acesso ao servidor levou 2,12 s. A busca após desconexão levou 4,4 ms sem requisições. São amostras do [laboratório local](BUILD.md#catálogos-grandes), incluindo o processo de teste.
+
 ### Compilação 16
 
 **Gravações e reservas.** Nos cinco protocolos, uma troca de conteúdo com mesmo tamanho e data depois da revisão não foi publicada. As 66 interrupções de processo passaram novamente. Em SFTP, FTP e FTPS, pausar o processo manteve a reserva protegida. As 18 liberações autorizadas pelo diário de origem preservaram os bytes no servidor. O laboratório não simula a perda física da memória do computador.

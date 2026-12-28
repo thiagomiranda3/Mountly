@@ -117,6 +117,18 @@ O segundo comando simula um catálogo S3 de um milhão de chaves e testa a recus
 
 ## Escala, falhas e pacotes
 
+### Catálogos grandes
+
+Os comandos abaixo geram diretórios com 100 mil entradas. Os dois primeiros usam FTP e WebDAV em loopback. O modo `--short` simula espaço para somente mais 4.096 entradas no índice e verifica que o catálogo incompleto não ficou em cache.
+
+```sh
+.build-fixtures/bin/python scripts/catalog_lab.py --mount --delay-ms 80
+.build-fixtures/bin/python scripts/catalog_lab.py --short --delay-ms 80
+MOUNTLY_LOCAL_TEST=1 MOUNTLY_MANY_MOUNT=1 MOUNTLY_FAST_TEST=1 MOUNTLY_OPEN_MS=15 .build-fixtures/bin/python scripts/scale.py
+```
+
+Use `--kind FTP` ou `--kind WebDAV` para medir um transporte. Cada processo Swift em Release informa o pico RSS antes e depois da listagem. O atraso afeta a listagem FTP e as requisições WebDAV. O tempo de montagem no primeiro ensaio parte do catálogo em memória. A cópia de 64 KiB feita pelo FileManager é conferida após a ejeção. No terceiro ensaio, o tempo de montagem inclui a consulta SFTP. Não extrapole a vazão para um provedor comercial.
+
 Para testar o S3 com MinIO em vez de Moto, indique o binário local na variável MOUNTLY_MINIO. Os caminhos abaixo são exemplos. Defina MOUNTLY_LINK_TEST apenas se a AWS CLI estiver instalada em um dos caminhos suportados. O teste usa o endpoint e as credenciais temporárias do MinIO.
 
 ```sh

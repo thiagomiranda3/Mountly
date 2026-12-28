@@ -10,6 +10,7 @@ for tool in "$python" "$minio" "$MOUNTLY_RCLONE"; do
     [[ -x "$tool" ]] || { echo "Missing executable $tool"; exit 2; }
 done
 git cat-file -e 'd33cda4^{commit}'
+unset MOUNTLY_CATALOG_KIND MOUNTLY_CATALOG_PORT MOUNTLY_CATALOG_SHORT MOUNTLY_CATALOG_MOUNT MOUNTLY_CATALOG_COUNT
 unset MOUNTLY_CRYPT_FIXTURE MOUNTLY_CRYPT_MOUNT MOUNTLY_LAB_FAULTS
 unset MOUNTLY_COPY_RESTART MOUNTLY_COPY_PHASE
 unset MOUNTLY_LARGE_CATALOG MOUNTLY_LARGE_ROOT MOUNTLY_LARGE_PORT MOUNTLY_LARGE_MODE MOUNTLY_LARGE_AHEAD
@@ -26,6 +27,9 @@ scripts/recovery.sh
 "$python" scripts/large_copy.py --mounted --ahead 0 --catalog --delay-ms 10
 scripts/capacity.sh
 "$python" scripts/lifecycle.py
+echo "Optimized FTP and WebDAV catalogs with bounded local indexes"
+"$python" scripts/catalog_lab.py --mount --delay-ms 80
+"$python" scripts/catalog_lab.py --short --delay-ms 80 --skip-build
 echo "Release build"
 scripts/build.sh
 scripts/dmg.sh
