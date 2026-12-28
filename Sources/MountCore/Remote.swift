@@ -238,15 +238,23 @@ final class Remote {
         try previous.map { "If-Match: " + (try $0.writeValidator(p.kind)) } ?? "If-None-Match: *"
       let length =
         try FileManager.default.attributesOfItem(atPath: source.path)[.size] as? Int64 ?? 0
+      let metadata =
+        try p.kind == .s3 ? previous.map { try s3Metadata(dest, matching: $0.etag) } : nil
+      try check()
       if p.kind == .s3 && length >= 16 << 20 {
         try multipart(
-          dest, source: source, length: length, condition: match, path: path, check: check)
+          dest, source: source, length: length, condition: match, path: path, metadata: metadata,
+          previous: previous, check: check)
       } else {
         #if DEBUG
           try beforePublish?(path)
         #endif
         try check()
-        try call(dest, headers: [match], upload: source)
+        try call(dest, headers: [match] + (metadata?.headers ?? []), upload: source)
+      }
+      if let metadata {
+        try check()
+        try confirmMetadata(metadata, url: dest, etag: nil)
       }
     }
   }
@@ -292,6 +300,8 @@ final class Remote {
       let src = try ("/" + p.bucket + "/" + p.path(source)).split(separator: "/").map {
         escape(String($0))
       }.joined(separator: "/")
+      let metadata = try s3Metadata(p.url(source), matching: entry.etag)
+      try check()
       let response = try call(
         p.url(dest), method: "PUT",
         headers: [
@@ -313,6 +323,8 @@ final class Remote {
       else {
         throw Failure(L("Cópia não confirmada."))
       }
+      try confirmMetadata(metadata, url: p.url(dest), etag: copy.etag)
+      try confirmMetadata(metadata, url: p.url(source), etag: entry.etag)
       try check()
       try delete(source, entry: entry)
     default: throw Failure(L("Somente leitura."), 403)
@@ -375,9 +387,11 @@ extension Remote {
   /// Part uploads stream from the original staged file. The final condition applies to publication.
   func multipart(
     _ dest: String, source: URL, length: Int64, condition: String, path: String,
-    check: () throws -> Void
+    metadata: S3Metadata?, previous: Entry?, check: () throws -> Void
   ) throws {
-    let initData = try call(dest + "?uploads=", method: "POST", headers: ["Content-Length: 0"])
+    let initData = try call(
+      dest + "?uploads=", method: "POST", headers: ["Content-Length: 0"] + (metadata?.headers ?? [])
+    )
     guard let top = try Listing.document(initData).rootElement(),
       !Listing.value(top, "UploadId").isEmpty
     else { throw Failure(L("O servidor não iniciou o upload multipart.")) }
@@ -410,6 +424,8 @@ extension Remote {
     #if DEBUG
       try beforePublish?(path)
     #endif
+    try check()
+    if let metadata { try confirmMetadata(metadata, url: dest, etag: previous?.etag) }
     try check()
     let result = try call(
       dest + "?" + query, method: "POST", headers: [condition, "Content-Type: application/xml"],

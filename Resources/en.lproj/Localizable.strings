@@ -496,3 +496,5 @@
 "Tarifas salvas" = "Rates saved";
 "Salvar tarifas" = "Save rates";
 "Limite de 128 componentes no caminho." = "Limit of 128 path components.";
+"Não foi possível preservar os metadados ou as tags do S3. Salve com outro nome." = "Could not preserve S3 metadata or tags. Save under a new name.";
+"Os metadados do S3 mudaram. Confira as versões antes de continuar." = "S3 metadata changed. Review the versions before continuing.";

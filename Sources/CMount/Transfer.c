@@ -293,3 +293,13 @@ channel_metrics channel_last_metrics(channel *c) {
   curl_easy_getinfo(c->easy, CURLINFO_SIZE_DOWNLOAD_T, &downloaded);
   return (channel_metrics){first, uploaded, downloaded};
 }
+
+int channel_visit_response_headers(channel *c, response_header_fn visit,
+                                   void *context) {
+  struct curl_header *field = NULL;
+  while ((field = curl_easy_nextheader(c->easy, CURLH_HEADER, -1, field))) {
+    if (!visit(context, field->name, field->value))
+      return 0;
+  }
+  return 1;
+}

@@ -2,6 +2,10 @@
 
 ## Após a RC3 · 28 de dezembro de 2026
 
+**M39.** Antes da correção, o MinIO perdeu tipo de conteúdo, idioma, controle de cache, dois campos personalizados e duas tags em PUT e multipart. A cópia durante o movimento preservou os campos. Depois, o cliente independente boto3 confirmou os três caminhos em MinIO, Moto e rclone com `MOUNTLY_METADATA=1`. O objeto multipart tem 16 MiB mais um byte. No simulador HTTP local, negar a consulta de tags impediu o PUT. Uma cópia com os bytes certos e metadados incompletos preservou a origem. Falta validar em uma conta AWS de teste.
+
+**Validação isolada em `7f148f9`.** A segunda execução de `scripts/verify-release.sh` passou, incluindo as verificações de integridade, a seleção offline, o diagnóstico de nomes e as leituras compartilhadas. As medições de transporte e a preservação dos atributos S3 são posteriores.
+
 **M47.** Um cenário com tarifas sintéticas, tentativa interrompida, leituras e gravações resultou em USD 0,081 no período e USD 0,182 na sessão. Os testes cobrem entradas inválidas, vírgula ou ponto decimal, tarifa zero e subtotal incompleto. Em MinIO, a medição de uma operação isolou um GET com erro e voltou ao total de dois GET e uma listagem. O total inclui respostas HTTP e tentativas. O custo real depende do provedor.
 
 **M36.** Em Moto, uma listagem e um GET registraram duas operações. Um GET com versão divergente incrementou as falhas, mantendo o horário da última resposta bem-sucedida. Depois de fechar a sessão, consultar os contadores e gerar o relatório manteve o total de três requisições. Os testes cobrem 2.000 atualizações concorrentes, cancelamento, uma reserva local e a ausência de identificadores no texto. O painel passou em português e inglês com o perfil de demonstração.

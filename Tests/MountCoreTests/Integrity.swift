@@ -153,6 +153,18 @@ func integrityS3Copy() async throws {
   let items = try await client.list("")
   #expect(items.contains(original))
   #expect(items.contains { $0.name == "copy" })
+  await #expect(throws: Failure.self) { try await client.apply(.move("no-attributes"), to: "source") }
+  client.refresh()
+  let after = try await client.list("")
+  #expect(after.contains(original))
+  #expect(after.contains { $0.name == "no-attributes" })
+  let denied = try await client.stat("denied")
+  let staged = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: staged) }
+  try Data("new".utf8).write(to: staged)
+  await #expect(throws: Failure.self) { try await client.apply(.put(staged, denied), to: "denied") }
+  #expect(client.transportHealth.operations["PUT"] == nil)
+  #expect(client.transportHealth.operations["DELETE"] == nil)
 }
 
 @Test func integrityS3Pages() {
@@ -207,4 +219,27 @@ func integrityS3Copy() async throws {
   #expect(reloaded.paths.count == 65)
   #expect(reloaded.paths["draft"] != early)
   #expect(reloaded.paths == queue.paths)
+}
+
+@Test func s3AttributeValidation() throws {
+  let fields = [
+    "content-type":"text/plain", "cache-control":"private", "x-amz-meta-name":"custom",
+    "authorization":"omit", "x-amz-security-token":"omit", "set-cookie":"omit", "etag":"omit"
+  ]
+  func attributes(_ elements:String) throws -> S3Metadata {
+    try S3Metadata(fields:fields,tags:Data("<Tagging><TagSet>\(elements)</TagSet></Tagging>".utf8))
+  }
+  let item = "<Tag><Key>é</Key><Value>value + 2</Value></Tag>"
+  let other = "<Tag><Key>area</Key><Value></Value></Tag>"
+  let valid = try attributes(item + other)
+  #expect(try attributes(other + item) == valid)
+  #expect(valid.headers.count == 4)
+  #expect(!valid.headers.contains(where:{$0.contains("omit")}))
+  #expect(valid.headers.contains("x-amz-tagging: %C3%A9=value%20%2B%202&area="))
+  #expect(throws: Failure.self) { try attributes(item + item) }
+  #expect(throws: Failure.self) { try attributes("<Tag><Key>abc</Key></Tag>") }
+  #expect(throws: Failure.self) {
+    try S3Metadata(fields:["x-amz-meta-k":"bad\r\nvalue"], tags:Data("<Tagging><TagSet/></Tagging>".utf8))
+  }
+  #expect(throws: Failure.self) { try S3Metadata(fields:fields,tags: Data("<Error/>".utf8)) }
 }

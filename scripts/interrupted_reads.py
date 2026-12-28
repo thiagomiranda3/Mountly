@@ -43,6 +43,19 @@ class InterruptedReads(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def do_HEAD(self):
+        if not self.path.startswith("/mountly-test/"):
+            self.send_error(405)
+            return
+        name = self.path.split("/")[-1]
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain")
+        self.send_header("ETag", f'"{name}"')
+        self.send_header("Content-Length", "8")
+        if name == "source":
+            self.send_header("x-amz-meta-field", "keep")
+        self.end_headers()
+
     def do_DELETE(self):
         if self.path == "/mountly-test/source":
             self.server.removed = True
@@ -52,9 +65,13 @@ class InterruptedReads(BaseHTTPRequestHandler):
         self.send_error(405)
 
     def do_PUT(self):
-        if self.path == "/mountly-test/copy":
-            self.server.copied = True
-            body = b'<CopyObjectResult><ETag>"copy"</ETag></CopyObjectResult>'
+        if self.path in ("/mountly-test/copy", "/mountly-test/no-attributes"):
+            name = self.path.split("/")[-1]
+            if name == "copy":
+                self.server.copied = True
+            else:
+                self.server.stripped = True
+            body = f'<CopyObjectResult><ETag>"{name}"</ETag></CopyObjectResult>'.encode()
             self.send_response(200)
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
@@ -74,12 +91,20 @@ class InterruptedReads(BaseHTTPRequestHandler):
             objects = (
                 {}
                 if getattr(self.server, "removed", False)
-                else {"source": b"original"}
+                else {"source": b"original", "denied": b"original"}
             )
+            if getattr(self.server, "stripped", False):
+                objects["no-attributes"] = b"original"
             if getattr(self.server, "copied", False):
                 objects["copy"] = b"WRONG!!!"
             name = self.path.split("/")[-1]
-            if "list-type=2" in name:
+            if name == "denied?tagging=":
+                self.send_error(403)
+                return
+            if name.endswith("?tagging="):
+                body = b"<Tagging><TagSet/></Tagging>"
+                self.send_response(200)
+            elif "list-type=2" in name:
                 items = "".join(
                     f'<Contents><Key>{k}</Key><Size>8</Size><ETag>"{k}"</ETag></Contents>'
                     for k in objects

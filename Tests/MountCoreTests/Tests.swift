@@ -52,6 +52,19 @@ func providers() async throws {
         try await verifyTwoDisks(Account(sync, secret: "test-only"))
         if env["MOUNTLY_SYNC_ONLY"] == "1" { continue }
       }
+      if kind == .s3 && env["MOUNTLY_METADATA"] == "1" {
+        var scoped = p
+        scoped.root = "metadata"
+        let client = try Storage(Account(scoped, secret: "test-only"))
+        let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: temp) }
+        for (path, size) in [("simple", 5), ("large", (16 << 20) + 1)] {
+          try Data(repeating:42,count:size).write(to:temp)
+          let previous = try await client.stat(path)
+          try await client.apply(.put(temp, previous), to: path)
+        }
+        try await client.apply(.move("moved"), to:"move")
+      }
       let storage = try Storage(Account(p, secret: "test-only"), idleSeconds: 1)
       if env["MOUNTLY_EXPLORER"] == "1" {
         let source = Account(p, secret: "test-only")

@@ -28,3 +28,5 @@ typedef struct {
   int64_t first_byte_us, uploaded, downloaded;
 } channel_metrics;
 channel_metrics channel_last_metrics(channel *);
+typedef int (*response_header_fn)(void *, const char *, const char *);
+int channel_visit_response_headers(channel *, response_header_fn, void *);
