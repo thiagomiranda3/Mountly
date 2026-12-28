@@ -19,6 +19,7 @@ FILES = (
     "weak",
     "drop-twice",
     "pause",
+    "reconnect",
 )
 
 
@@ -145,9 +146,18 @@ class InterruptedReads(BaseHTTPRequestHandler):
             self.send_error(400)
             return
         first, last = map(int, match.groups())
+        if name == "reconnect" and first:
+            attempt = getattr(self.server, "reconnect_attempt", 0)
+            self.server.reconnect_attempt = attempt + 1
+            if attempt == 0:
+                self.close_connection = True
+                return
+            if attempt == 1:
+                self.send_error(403)
+                return
         if first and (
             self.headers.get("If-Match") != '"v1"'
-            or (name != "pause" and first != SPLIT)
+            or (name not in ("pause", "reconnect") and first != SPLIT)
         ):
             self.send_error(412)
             return
@@ -181,7 +191,7 @@ class InterruptedReads(BaseHTTPRequestHandler):
                     self.server.sent_original = True
                 self.wfile.write(source[first : last + 1])
                 return
-            if name == "pause":
+            if name in ("pause", "reconnect"):
                 for position in range(first, last + 1, 128 * 1024):
                     self.wfile.write(
                         PAYLOAD[position : min(position + 128 * 1024, last + 1)]

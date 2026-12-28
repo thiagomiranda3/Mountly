@@ -180,3 +180,81 @@ func persistentVerifiedCopy() async throws {
   #expect(await after.statistics().bytes == Int64((4 << 20) - offset))
   #expect(try FileManager.default.contentsOfDirectory(atPath: root.path) == ["verified"])
 }
+
+@Test func invalidateDuringRead() async throws {
+  var profile = Profile()
+  profile.kind = .demo
+  profile.name = "Session change"
+  let storage = try Storage(Account(profile))
+  let name = "Exemplos/100 GiB.bin"
+  let file = try await storage.stat(name)
+  var chunks = 0
+  do {
+    try await storage.consume(name, entry: file, range: 0..<(1 << 20)) { _ in
+      chunks += 1
+      if chunks == 1 { storage.resetSession() }
+    }
+    Issue.record("Read crossed a session reset")
+  } catch let error as Failure {
+    #expect(error.status == 502)
+  }
+  #expect(chunks == 1)
+  #expect(try await storage.read(name, entry: file, at: 0, count: 1) == Data([0]))
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_INTERRUPTED_PORT"] != nil))
+func reconnectVerifiedCopy() async throws {
+  var p = Profile()
+  p.kind = .dav
+  p.name = "Reconnect"
+  p.host = "127.0.0.1"
+  p.port = try #require(
+    ProcessInfo.processInfo.environment["MOUNTLY_INTERRUPTED_PORT"].flatMap(Int.init))
+  p.allowPlain = true
+  let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+  defer { try? FileManager.default.removeItem(at: root) }
+  let dest = root.appendingPathComponent("reconnected")
+  let storage = try Storage(Account(p))
+  do {
+    try await storage.download(
+      "reconnect", to: dest, control: DownloadControl(), verifiedCopy: true
+    ) {
+      done, total in
+      if done > 0 && done < total { storage.resetSession() }
+    }
+    Issue.record("Published an interrupted read")
+  } catch let failure as Failure {
+    #expect(failure.status == 502)
+  }
+  #expect(!FileManager.default.fileExists(atPath: dest.path))
+  let saved = CopyCheckpoint.folder(for: dest).appendingPathComponent("content")
+  let prefix = try Data(contentsOf: saved)
+  let offset = prefix.count
+  try #require(offset > 0 && offset < 4 << 20)
+  for _ in 0..<100 {
+    if !(await storage.statistics().streaming) { break }
+    try await Task.sleep(for: .milliseconds(10))
+  }
+  let cold = await storage.statistics()
+  #expect(!cold.streaming && !cold.connected && cold.entries == 0)
+  for status in [502, 403] {
+    do {
+      try await storage.download(
+        "reconnect", to: dest, control: DownloadControl(), verifiedCopy: true
+      ) { _, _ in }
+      Issue.record("Unexpected publication after disconnection or expired access")
+    } catch let error as Failure {
+      #expect(error.status == status)
+    }
+    #expect(!FileManager.default.fileExists(atPath: dest.path))
+    #expect(try Data(contentsOf: saved) == prefix)
+    storage.resetSession()
+  }
+  try await storage.download("reconnect", to: dest, control: DownloadControl(), verifiedCopy: true)
+  {
+    _, _ in
+  }
+  #expect(try checkPayload(dest))
+  #expect(await storage.statistics().bytes - cold.bytes == Int64((4 << 20) - offset))
+}

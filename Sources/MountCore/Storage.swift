@@ -95,12 +95,21 @@ package final class Storage: @unchecked Sendable {
       throw Failure(L("A sessão mudou. Confira o servidor antes de retomar o envio."), 502)
     }
   }
+  func checkReadSession(_ token: UInt64) throws {
+    guard token == sessionGeneration else {
+      throw Failure(L("A sessão mudou. Reinicie a leitura para conferir a versão do arquivo."), 502)
+    }
+  }
   package func resetSession() {
-    generation.withLock { $0 &+= 1 }
-    queue.async {
-      self.clear()
-      self.remote.disconnect()
-      self.idle.schedule(deadline: .distantFuture)
+    // Queue the eviction before any reader can observe the new generation.
+    generation.withLock {
+      $0 &+= 1
+      bulk.stop()
+      queue.async {
+        self.clear()
+        self.remote.disconnect()
+        self.idle.schedule(deadline: .distantFuture)
+      }
     }
   }
 
@@ -273,7 +282,9 @@ package final class Storage: @unchecked Sendable {
     }
     if at >= entry.size || count == 0 { return Data() }
     let n = min(count, Int(entry.size - at))
-    return try await run { s in
+    let token = sessionGeneration
+    let bytes: Data = try await run { s in
+      try s.checkReadSession(token)
       if checkVersion, try s.lookup(path) != entry {
         throw Failure(L("Arquivo modificado. Remonte o disco local."), 412)
       }
@@ -307,6 +318,8 @@ package final class Storage: @unchecked Sendable {
       }
       return data.prefix(n)
     }
+    try checkReadSession(token)
+    return bytes
   }
   func verifyUpload(_ path: String, entry: Entry) async throws -> SHA256.Digest {
     var hash = SHA256()

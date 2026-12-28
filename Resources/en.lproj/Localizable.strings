@@ -518,3 +518,4 @@
 "Marcador de exclusão" = "Delete marker";
 "Ver versões de um caminho…" = "Show versions for a path…";
 "Digite o caminho relativo completo, inclusive para arquivos já excluídos." = "Enter the full relative path. This also works for deleted files.";
+"A sessão mudou. Reinicie a leitura para conferir a versão do arquivo." = "The session changed. Restart the read to check the file version.";

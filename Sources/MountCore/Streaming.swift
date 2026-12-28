@@ -150,17 +150,25 @@ extension Storage {
       throw Failure(L("Intervalo inválido."), 416)
     }
     if range.isEmpty { return }
+    let token = sessionGeneration
     if range.count >= 2 << 20, let pipe = try await openStream(path, entry: entry, range: range) {
       defer { pipe.cancel() }
-      try await withTaskCancellationHandler {
-        for try await part in pipe.stream {
+      do {
+        try checkReadSession(token)
+        try await withTaskCancellationHandler {
+          for try await part in pipe.stream {
+            try checkReadSession(token)
+            try Task.checkCancellation()
+            try await body(part)
+            pipe.acknowledge()
+          }
           try Task.checkCancellation()
-          try await body(part)
-          pipe.acknowledge()
+        } onCancel: {
+          pipe.cancel()
         }
-        try Task.checkCancellation()
-      } onCancel: {
-        pipe.cancel()
+      } catch {
+        try checkReadSession(token)
+        throw error
       }
     } else if !entry.versioned && profile.kind != .demo {
       // Never concatenate independent GETs without a version validator.
@@ -169,17 +177,21 @@ extension Storage {
       let data = try await read(
         path, entry: entry, at: range.lowerBound, count: range.count, checkVersion: true)
       guard data.count == range.count else { throw Failure(L("Leitura incompleta."), 502) }
+      try checkReadSession(token)
       try await body(data)
     } else {
       var offset = range.lowerBound
       while offset < range.upperBound {
+        try checkReadSession(token)
         let length = min(
           offset == range.lowerBound ? 256 << 10 : 1 << 20, Int(range.upperBound - offset))
         let data = try await read(path, entry: entry, at: offset, count: length)
         guard !data.isEmpty else { throw Failure(L("Leitura incompleta.")) }
+        try checkReadSession(token)
         try await body(data)
         offset += Int64(data.count)
       }
     }
+    try checkReadSession(token)
   }
 }

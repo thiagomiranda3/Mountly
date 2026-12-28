@@ -184,6 +184,7 @@ package final class Bridge: @unchecked Sendable {
             207, ["Content-Type": "application/xml; charset=utf-8"], Data(xml.utf8))
         }
       case "GET", "HEAD":
+        let token = storage.sessionGeneration
         let e: Entry
         if let page = result.page { e = page } else { e = try await storage.stat(path) }
         var fields = [
@@ -204,11 +205,13 @@ package final class Bridge: @unchecked Sendable {
           var start = range.lowerBound
           if e.versioned && range.count >= 2 << 20 && start == 0 {
             let initial = try await storage.read(path, entry: e, at: 0, count: 64 << 10)
+            try storage.checkReadSession(token)
             try await io.respond(status, fields, length: range.count)
             try await io.send(initial)
             start = Int64(initial.count)
           }
           try await storage.consume(path, entry: e, range: start..<range.upperBound) { data in
+            try storage.checkReadSession(token)
             let probe = !io.sent && start == 0 && range.count >= 2 << 20 && !e.versioned
             if !io.sent { try await io.respond(status, fields, length: range.count) }
             try await io.send(data)
@@ -273,7 +276,8 @@ package final class Bridge: @unchecked Sendable {
           report(0)
           do {
             try await storage.apply(
-              .put(journal.file, prior), to: path, expected: expected, baseline: baseline, session: token,
+              .put(journal.file, prior), to: path, expected: expected, baseline: baseline,
+              session: token,
               progress: report)
           } catch {
             try? journal.record((error as? Failure)?.status == 412 ? "conflict" : "unconfirmed")

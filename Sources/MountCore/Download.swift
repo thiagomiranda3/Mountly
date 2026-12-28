@@ -74,6 +74,7 @@ extension Storage {
       throw Failure(L("Escolha um nome novo para a cópia."))
     }
     try await control.checkpoint()
+    let token = sessionGeneration
     let entry: Entry
     if let version {
       guard version.path.utf8.elementsEqual(path.utf8), version.downloadable else {
@@ -130,6 +131,7 @@ extension Storage {
     await progress(pos, entry.size)
     while pos < entry.size {
       try await control.checkpoint()
+      try checkReadSession(token)
       if let version {
         let bytes = try await versionData(
           version, offset: pos, count: min(1 << 20, Int(entry.size - pos)))
@@ -206,6 +208,7 @@ extension Storage {
       }
     }
     try await control.checkpoint()
+    try checkReadSession(token)
     if verifiedCopy {
       // Ensure the pathname still refers to the exact staged file and refuse
       // replacement even when the destination appeared during verification.

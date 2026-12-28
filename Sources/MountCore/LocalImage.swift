@@ -205,6 +205,7 @@ package struct LocalImage: Sendable, Codable {
     guard range.lowerBound >= 0, range.upperBound <= size, range.count <= 4 << 20 else {
       throw Failure(L("Intervalo inválido."), 416)
     }
+    let token = storage.sessionGeneration
     var low = 0
     var high = extents.count
     while low < high {
@@ -231,6 +232,7 @@ package struct LocalImage: Sendable, Codable {
         let path = directory.path.appendingRemote(item.name)
         part = try await reads.get(
           storage, path: path, entry: item, offset: offset, count: end - cursor)
+        try storage.checkReadSession(token)
       }
       guard part.count == end - cursor else { throw Failure(L("Leitura incompleta."), 502) }
       if cursor == range.lowerBound && end == range.upperBound { return part }
@@ -257,10 +259,12 @@ extension LocalImage {
     }
     let range = try Bridge.range(header, size: Int64(size))
     fields["Content-Range"] = "bytes \(range.lowerBound)-\(range.upperBound-1)/\(size)"
+    let token = storage.sessionGeneration
     var at = Int(range.lowerBound)
     while at < Int(range.upperBound) {
       let end = min(at + (1 << 20), Int(range.upperBound))
       let part = try await read(at..<end, from: storage)
+      try storage.checkReadSession(token)
       if !io.sent { try await io.respond(206, fields, length: range.count) }
       try await io.send(part)
       at = end
