@@ -98,3 +98,32 @@ import Testing
   #expect(throws: Failure.self) { try OriginalIntegrity.digest(url, size: 6, sealed: true) }
   #expect(try Data(contentsOf: url) == bytes)
 }
+
+@Test func shadowIntegrity() throws {
+  let fm = FileManager.default
+  let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  try fm.createDirectory(at: root, withIntermediateDirectories: false)
+  defer { try? fm.removeItem(at: root) }
+  let url = root.appendingPathComponent("writes.shadow")
+  #expect(try ShadowIntegrity.verify(url, against: nil) == nil)
+  var bytes = Data(repeating: 35, count: (2 << 20) + 31)
+  try bytes.write(to: url)
+  let id = try #require(try ShadowIntegrity.identity(url))
+  let proof = try ShadowIntegrity.capture(url, id)
+  #expect(try ShadowIntegrity.verify(url, against: proof) == id)
+  bytes[1 << 20] ^= 1
+  try bytes.write(to: url, options: .atomic)
+  #expect(throws: Failure.self) { try ShadowIntegrity.capture(url, id) }
+  #expect(throws: Failure.self) { try ShadowIntegrity.verify(url, against: proof) }
+  #expect(try Data(contentsOf: url) == bytes)
+  try bytes.dropLast().write(to: url)
+  #expect(throws: Failure.self) { try ShadowIntegrity.verify(url, against: proof) }
+  let other = root.appendingPathComponent("other")
+  try fm.moveItem(at: url, to: other)
+  #expect(throws: Failure.self) { try ShadowIntegrity.verify(url, against: proof) }
+  try fm.createSymbolicLink(at: url, withDestinationURL: other)
+  #expect(throws: Failure.self) { try ShadowIntegrity.verify(url, against: .writing) }
+  try fm.removeItem(at: url)
+  try fm.linkItem(at: other, to: url)
+  #expect(throws: Failure.self) { try ShadowIntegrity.verify(url, against: nil) }
+}

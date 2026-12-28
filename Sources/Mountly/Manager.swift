@@ -418,7 +418,18 @@ struct Summary: Identifiable, Codable, Equatable {
     defer { working[id] = nil }
     do {
       if bridges[id]?.isLocal == true {
+        // NSWorkspace may remove the bridge before diskutil exits. Keep
+        // the session lock through the final read and atomic state update.
+        let edits = bridges[id]?.edits
         try await Mount.ejectImage(url)
+        unmounted(url)
+        do { try await edits?.sealAfterEjection(url) } catch {
+          alert =
+            L(
+              "Disco ejetado sem confirmação de integridade. Revise as edições na próxima montagem."
+            ) + " " + error.localizedDescription
+        }
+        return
       } else {
         try await Mount.detach(url)
       }

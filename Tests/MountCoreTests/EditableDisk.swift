@@ -232,6 +232,7 @@ func verifyEditing(_ account: Account) async throws {
       print("Editing test", settings.profile.kind, pass)
     } catch { Issue.record(error) }
     try await Mount.ejectImage(point)
+    try await session.sealAfterEjection(point)
     bridge.stop()
     rmdir(point.path)
   }
@@ -247,7 +248,8 @@ func verifySelectiveOffline(_ source: Account) async throws {
   for pass in 0...1 {
     if pass == 1 { profile.secret = "test-offline" }
     let storage = try Storage(profile)
-    let bridge = try await Bridge.editing(storage, base: root, journals: root.appendingPathComponent("pending"))
+    let bridge = try await Bridge.editing(
+      storage, base: root, journals: root.appendingPathComponent("pending"))
     let session = try #require(bridge.edits)
     let point = try await Mount.attach(bridge)
     do {
@@ -258,27 +260,71 @@ func verifySelectiveOffline(_ source: Account) async throws {
         await #expect(throws: Failure.self) { try await session.offlinePlan(selection: []) }
         await #expect(throws: Failure.self) { try await session.offlinePlan(selection: ["absent"]) }
         #expect(await storage.statistics().requests == start.requests)
-        try await session.prepareOffline(selection: selection, control: DownloadControl()) { _, _ in }
+        try await session.prepareOffline(selection: selection, control: DownloadControl()) { _, _ in
+        }
       }
       #expect(try await session.offlinePlan(selection: selection).ready)
       #expect(try await session.offlinePlan().count == 1)
       #expect(try await session.offlinePlan(selection: ["Pasta2"]).bytes == 10)
       let before = await storage.statistics()
-      for (name, text) in [("Pasta/ação.txt", "saved"), ("Pasta/Itens/dados.bin", "nested"), ("nota.txt", "extra")] {
+      for (name, text) in [
+        ("Pasta/ação.txt", "saved"), ("Pasta/Itens/dados.bin", "nested"), ("nota.txt", "extra"),
+      ] {
         #expect(try Data(contentsOf: point.appendingPathComponent(name)) == Data(text.utf8))
       }
       let after = await storage.statistics()
       #expect(before.requests == after.requests)
       if pass == 1 { #expect(after.requests == 0) }
-      print("PASS selective offline", pass, "remaining files", try await session.offlinePlan().count)
+      print(
+        "PASS selective offline", pass, "remaining files", try await session.offlinePlan().count)
     } catch { Issue.record(error) }
     try await Mount.ejectImage(point)
+    try await session.sealAfterEjection(point)
     bridge.stop()
     rmdir(point.path)
   }
+  let disk = root.appendingPathComponent(profile.profile.id.uuidString)
+  let shadow = disk.appendingPathComponent("writes.shadow")
+  let proof = disk.appendingPathComponent("mount-point.plist")
+  let saved = try Data(contentsOf: proof)
+  let bytes = try Data(contentsOf: shadow)
+  try #require(!bytes.isEmpty)
+  for truncate in [false, true] {
+    var damaged = bytes
+    if truncate { damaged.removeLast() } else { damaged[bytes.count / 2] ^= 1 }
+    try damaged.write(to: shadow)
+    let local = try Storage(profile)
+    await #expect(throws: Failure.self) {
+      try await Bridge.editing(local, base: root, journals: root.appendingPathComponent("pending"))
+    }
+    #expect(try Data(contentsOf: shadow) == damaged)
+    #expect(try Data(contentsOf: proof) == saved)
+    #expect(await local.statistics().requests == 0)
+  }
+  try bytes.write(to: shadow)
+  do {
+    let local = try Storage(profile)
+    let restored = try await Bridge.editing(
+      local, base: root, journals: root.appendingPathComponent("pending"))
+    let session = try #require(restored.edits)
+    #expect(!session.drafts.needsReview)
+    // Interrupt between reserving the mount point and completing attachment.
+    let empty = root.appendingPathComponent("empty")
+    try await session.reserveMount(empty)
+    try FileManager.default.removeItem(at: empty)
+  }
+  do {
+    let local = try Storage(profile)
+    let reopened = try await Bridge.editing(
+      local, base: root, journals: root.appendingPathComponent("pending"))
+    #expect(reopened.edits?.drafts.needsReview == true)
+    #expect(await local.statistics().requests == 0)
+  }
+  print("PASS detached shadow corruption, truncation and interrupted attachment")
   // Simulate an external copy that dropped extended attributes but retained
   // every byte of the new disk index. Never treat it as a legacy disk.
-  let index = root.appendingPathComponent(profile.profile.id.uuidString).appendingPathComponent("base.plist")
+  let index = root.appendingPathComponent(profile.profile.id.uuidString).appendingPathComponent(
+    "base.plist")
   let contents = try Data(contentsOf: index)
   let stripped = root.appendingPathComponent("without-attributes")
   try contents.write(to: stripped)

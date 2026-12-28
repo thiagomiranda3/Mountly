@@ -152,3 +152,27 @@ private func exerciseCheckpoint() throws {
   rate.observe(0, at: start + .seconds(6))
   #expect(rate.remaining(100) == nil)
 }
+
+@Test func simultaneousVolumeProgress() {
+  let now = ContinuousClock.now
+  var first = TransferRate(), second = TransferRate()
+  first.observe(500, at: now - .seconds(1))
+  first.observe(1500, at: now)
+  second.observe(0, at: now - .seconds(1))
+  second.observe(100, at: now)
+  var volume = VolumeProgress()
+  volume.include(first, done: 1500, size: 2500, at: now)
+  volume.include(second, done: 100, size: 700, at: now)
+  #expect(volume.count == 2 && volume.completed == 1600 && volume.total == 3200)
+  #expect(volume.bytesPerSecond == 1100)
+  #expect(volume.remaining == .seconds(6))
+  volume.include(first, done: 1500, size: 2500, active: false, at: now)
+  #expect(volume.remaining == nil && volume.bytesPerSecond == 1100)
+  volume.include(second, done: 100, size: 700, at: now + .seconds(4))
+  volume.include(first, done: 1500, size: 1500, at: now)
+  #expect(volume.bytesPerSecond == 1100)
+  volume.include(first, done: 0, size: 0, at: now)
+  #expect(volume.total == nil)
+  volume.include(first, done: .max, size: .max, at: now)
+  #expect(volume.completed == nil)
+}

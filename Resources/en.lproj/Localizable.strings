@@ -604,3 +604,6 @@
 "Descartar partes" = "Discard Parts";
 "Envio cancelado. A pendência continua no Mac." = "Upload canceled. The recovery record remains on this Mac.";
 "Não foi possível conferir o envio multipart." = "Could not verify the multipart upload.";
+"Disco ejetado sem confirmação de integridade. Revise as edições na próxima montagem." = "Disk ejected without an integrity check. Review edits the next time you mount it.";
+"Não foi possível conferir as edições locais. Preserve a pasta do disco para recuperação e revise todos os arquivos alterados." = "Could not verify local edits. Keep the disk folder for recovery and review all changed files.";
+"%d transferências" = "%d transfers";

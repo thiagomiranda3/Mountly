@@ -305,3 +305,50 @@ struct UploadDetails: View {
     }
   }
 }
+
+struct VolumeTransferSummary: View {
+  let progress: VolumeProgress
+
+  init(copy: CopyJob?, uploads: [UUID: UploadProgress]) {
+    var result = VolumeProgress()
+    let now = ContinuousClock.now
+    if let copy {
+      result.include(
+        copy.rate, done: copy.done, size: copy.total,
+        active: !copy.paused && !copy.stopping, at: now)
+    }
+    for job in uploads.values {
+      result.include(job.rate, done: job.done, size: job.total, at: now)
+    }
+    progress = result
+  }
+
+  private var summary: String {
+    var fields = [String(format: L("%d transferências"), progress.count)]
+    if let done = progress.completed, let total = progress.total {
+      fields.append(
+        ByteCountFormatter.string(fromByteCount: done, countStyle: .file) + " / "
+          + ByteCountFormatter.string(fromByteCount: total, countStyle: .file))
+    }
+    if progress.bytesPerSecond > 0 {
+      fields.append(
+        ByteCountFormatter.string(
+          fromByteCount: Int64(min(1e18, progress.bytesPerSecond)), countStyle: .file) + "/s")
+    }
+    if let eta = progress.remaining {
+      fields.append(
+        "≈ "
+          + eta.formatted(
+            .units(allowed: [.hours, .minutes, .seconds], width: .abbreviated, maximumUnitCount: 2))
+      )
+    }
+    return fields.joined(separator: " · ")
+  }
+
+  var body: some View {
+    if progress.count > 1 {
+      Text(summary).font(.subheadline).monospacedDigit().fixedSize(
+        horizontal: false, vertical: true)
+    }
+  }
+}

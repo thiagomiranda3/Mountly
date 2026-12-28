@@ -55,11 +55,13 @@ package actor EditSession {
     let path: String
     let device: dev_t
     let inode: ino_t
+    let shadow: ShadowIntegrity?
   }
+  private var checkedShadow: ShadowIntegrity.Identity?
   private static func priorPoint(in directory: URL) throws -> MountPoint? {
     let url = directory.appendingPathComponent("mount-point.plist")
     guard FileManager.default.fileExists(atPath: url.path) else { return nil }
-    let point = try DiskState.read(MountPoint.self, from: url)
+    let point = try DiskState.read(MountPoint.self, from: url) { $0.shadow == nil }
     var s = stat()
     if lstat(point.path, &s) == 0 && point.device != s.st_dev {
       throw Failure(
@@ -73,6 +75,10 @@ package actor EditSession {
   func reserveMount(_ point: URL) throws {
     let path = point.standardizedFileURL.path
     var s = stat()
+    // Preparing originals can take a long time. Reject changes since open.
+    guard try ShadowIntegrity.identity(shadow) == checkedShadow else {
+      throw ShadowIntegrity.damaged
+    }
     if mkdir(path, 0o700) != 0 {
       guard errno == EEXIST, let old = try Self.priorPoint(in: directory),
         old.path == path, lstat(path, &s) == 0, s.st_dev == old.device, s.st_ino == old.inode,
@@ -84,7 +90,22 @@ package actor EditSession {
     }
     guard lstat(path, &s) == 0, s.st_mode & S_IFMT == S_IFDIR else { throw invalid }
     try DiskState.write(
-      MountPoint(path: path, device: s.st_dev, inode: s.st_ino),
+      MountPoint(path: path, device: s.st_dev, inode: s.st_ino, shadow: .writing),
+      to: directory.appendingPathComponent("mount-point.plist"))
+  }
+
+  /// Called only after diskutil confirmed ejection, never on a mere unmount notification.
+  package func sealAfterEjection(_ point: URL) throws {
+    guard let mount, mount.standardizedFileURL.path == point.standardizedFileURL.path,
+      let old = try Self.priorPoint(in: directory),
+      old.path == point.standardizedFileURL.path, old.shadow == .writing,
+      let identity = try ShadowIntegrity.identity(shadow)
+    else { throw invalid }
+    self.mount = nil
+    device = nil
+    let proof = try ShadowIntegrity.capture(shadow, identity)
+    try DiskState.write(
+      MountPoint(path: old.path, device: old.device, inode: old.inode, shadow: proof),
       to: directory.appendingPathComponent("mount-point.plist"))
   }
 
@@ -92,7 +113,7 @@ package actor EditSession {
     let folder = directory(id)
     let fd = Darwin.open(
       folder.appendingPathComponent("session.lock").path,
-      O_RDWR | O_EXLOCK | O_NONBLOCK | O_NOFOLLOW)
+      O_RDWR | O_EXLOCK | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC)
     guard fd >= 0 else { throw Failure(L("Disco de edição em uso ou indisponível.")) }
     defer { close(fd) }
     _ = try priorPoint(in: folder)
@@ -165,7 +186,7 @@ package actor EditSession {
       at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
     let fd = Darwin.open(
       directory.appendingPathComponent("session.lock").path,
-      O_RDWR | O_CREAT | O_EXLOCK | O_NONBLOCK | O_NOFOLLOW, 0o600)
+      O_RDWR | O_CREAT | O_EXLOCK | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC, 0o600)
     guard fd >= 0 else { throw Failure(L("Disco de edição em uso ou indisponível.")) }
     lock = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
     drafts = try DraftQueue(directory)
@@ -174,7 +195,12 @@ package actor EditSession {
     approve: @Sendable (OfflinePlan, Bool) async -> Bool,
     progress: @Sendable (Int64, Int64) async -> Void
   ) async throws -> LocalImage {
-    _ = try Self.priorPoint(in: directory)
+    let prior = try Self.priorPoint(in: directory)
+    checkedShadow = try ShadowIntegrity.verify(shadow, against: prior?.shadow)
+    if checkedShadow != nil, prior?.shadow == nil || prior?.shadow == .writing {
+      // Legacy disks, interrupted sessions and Finder ejections require review.
+      if !drafts.needsReview { try drafts.register(nil) }
+    }
     let fm = FileManager.default
     try fm.createDirectory(
       at: archive, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -550,7 +576,7 @@ extension EditSession {
 }
 
 func fileDigest(_ url: URL) throws -> Data {
-  let fd = Darwin.open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+  let fd = Darwin.open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
   guard fd >= 0 else { throw Failure(L("Leitura incompleta.")) }
   defer { close(fd) }
   var info = stat()

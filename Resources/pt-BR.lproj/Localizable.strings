@@ -604,3 +604,6 @@
 "Descartar partes" = "Descartar partes";
 "Envio cancelado. A pendência continua no Mac." = "Envio cancelado. A pendência continua no Mac.";
 "Não foi possível conferir o envio multipart." = "Não foi possível conferir o envio multipart.";
+"Disco ejetado sem confirmação de integridade. Revise as edições na próxima montagem." = "Disco ejetado sem confirmação de integridade. Revise as edições na próxima montagem.";
+"Não foi possível conferir as edições locais. Preserve a pasta do disco para recuperação e revise todos os arquivos alterados." = "Não foi possível conferir as edições locais. Preserve a pasta do disco para recuperação e revise todos os arquivos alterados.";
+"%d transferências" = "%d transferências";

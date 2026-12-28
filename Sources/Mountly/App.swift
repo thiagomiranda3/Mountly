@@ -324,18 +324,16 @@ struct Panel: View {
             }
           }
         }
-        ForEach(model.profiles) { p in
-          if let job = model.copies[p.id] {
-            Text(p.name).font(.headline)
-            CopyProgress(model: model, job: job)
-          }
-        }
         if model.transfers.isEmpty && model.copies.isEmpty {
           Text(L("Nenhuma transferência em andamento.")).foregroundStyle(.secondary)
         }
         ForEach(model.profiles) { p in
-          if let jobs = model.uploads[p.id], !jobs.isEmpty {
+          let jobs = model.uploads[p.id] ?? [:]
+          let copy = model.copies[p.id]
+          if copy != nil || !jobs.isEmpty {
             Text(p.name).font(.headline)
+            VolumeTransferSummary(copy: copy, uploads: jobs)
+            if let copy { CopyProgress(model: model, job: copy) }
             ForEach(jobs.keys.sorted(by: { $0.uuidString < $1.uuidString }), id: \.self) { key in
               if let job = jobs[key] {
                 UploadDetails(job: job)

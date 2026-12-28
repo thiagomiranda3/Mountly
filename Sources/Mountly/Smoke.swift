@@ -40,6 +40,23 @@
           job.rate.estimate(remaining: size - job.done) != nil
         {
           try capture(UploadDetails(job: job).padding().frame(width: 330), "progress")
+          // Combine the live upload with a deterministic local copy sample.
+          var copy = CopyJob(id: id, path: "Local.bin", control: DownloadControl())
+          copy.done = 1024 * 512
+          copy.total = size
+          copy.rate.observe(0, at: .now - .seconds(1))
+          copy.rate.observe(copy.done)
+          let aggregate = VolumeTransferSummary(copy: copy, uploads: [UUID(): job])
+          guard aggregate.progress.count == 2,
+            aggregate.progress.bytesPerSecond > (job.rate.bytesPerSecond ?? 0),
+            aggregate.progress.remaining != nil
+          else { throw Failure("Missing combined progress") }
+          try capture(
+            VStack(alignment: .leading, spacing: 12) {
+              aggregate
+              CopyProgress(model: model, job: copy)
+              UploadDetails(job: job)
+            }.padding().frame(width: 330), "volume-progress")
           captured = true
         }
       }
