@@ -104,3 +104,19 @@ private func storageBytes(_ entry: Entry) throws -> Data {
   #expect(try Data(contentsOf: dest) == Data("in use".utf8))
   #expect(try FileManager.default.contentsOfDirectory(atPath: root.path) == ["copy"])
 }
+
+@Test func progressExcludesPriorDownloads() throws {
+  let start = ContinuousClock.now
+  var rate = TransferRate()
+  rate.observe(10 << 20, at: start)
+  #expect(rate.bytesPerSecond == nil)
+  rate.observe(11 << 20, at: start + .seconds(1))
+  #expect(rate.bytesPerSecond == Double(1 << 20))
+  #expect(rate.remaining(2 << 20) == .seconds(2))
+  rate.observe(12 << 20, at: start + .seconds(2))
+  #expect(rate.remaining(0) == nil)
+  rate.observe(0, at: start + .seconds(3))
+  #expect(rate.bytesPerSecond == nil)
+  rate.observe(0, at: start + .seconds(6))
+  #expect(rate.remaining(100) == nil)
+}

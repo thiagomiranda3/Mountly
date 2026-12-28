@@ -306,13 +306,35 @@ struct Panel: View {
           }
         }
         ForEach(model.profiles) { p in
-          if let job = model.copies[p.id] { CopyProgress(model: model, job: job) }
+          if let job = model.copies[p.id] {
+            Text(p.name).font(.headline)
+            CopyProgress(model: model, job: job)
+          }
         }
         if model.transfers.isEmpty && model.copies.isEmpty {
           Text(L("Nenhuma transferência em andamento.")).foregroundStyle(.secondary)
         }
         ForEach(model.profiles) { p in
-          if let status = model.transfers[p.id] { Text(p.name + " · " + status) }
+          if let jobs = model.uploads[p.id], !jobs.isEmpty {
+            Text(p.name).font(.headline)
+            ForEach(jobs.keys.sorted(by: { $0.uuidString < $1.uuidString }), id: \.self) { key in
+              if let job = jobs[key] {
+                Text(job.path).lineLimit(1).truncationMode(.middle)
+                if job.total > 0 {
+                  ProgressView(value: Double(job.done), total: Double(job.total))
+                  Text(
+                    ByteCountFormatter.string(fromByteCount: job.done, countStyle: .file) + " / "
+                      + ByteCountFormatter.string(fromByteCount: job.total, countStyle: .file)
+                  )
+                  .font(.caption).foregroundStyle(.secondary)
+                }
+                Text(
+                  [job.status, job.rate.estimate(remaining: job.total - job.done)]
+                    .compactMap { $0 }.joined(separator: " · ")
+                ).font(.caption).monospacedDigit()
+              }
+            }
+          }
           if let n = model.pending[p.id], n > 0, model.transfers[p.id] == nil {
             Text(p.name).font(.headline)
             ForEach(Journal.pending(p.id), id: \.self) { folder in

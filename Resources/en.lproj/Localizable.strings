@@ -425,3 +425,5 @@
 "Cópia verificada e salva · " = "Copy verified and saved · ";
 "Escolha uma pasta fora dos volumes do Mountly." = "Choose a folder outside Mountly volumes.";
 "Escolha um nome novo. Para retomar uma cópia interrompida, escolha a mesma pasta e o mesmo nome." = "Choose a new name. To resume an interrupted copy, choose the same folder and name.";
+"Conferindo os dados…" = "Verifying data…";
+"Aguardando confirmação…" = "Waiting for confirmation…";

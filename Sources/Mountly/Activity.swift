@@ -5,6 +5,31 @@ struct CopyJob: Identifiable {
   let id: UUID, path: String, control: DownloadControl
   var done: Int64 = 0, total: Int64 = 0
   var paused = false, stopping = false
+  var rate = TransferRate()
+}
+
+extension TransferRate {
+  func estimate(remaining bytes: Int64) -> String? {
+    guard let speed = bytesPerSecond, bytes > 0 else { return nil }
+    var text =
+      ByteCountFormatter.string(fromByteCount: Int64(min(speed, 1e18)), countStyle: .file) + "/s"
+    if let duration = remaining(bytes) {
+      text +=
+        " · ≈ "
+        + duration.formatted(
+          .units(
+            allowed: [.hours, .minutes, .seconds],
+            width: .abbreviated, maximumUnitCount: 2))
+    }
+    return text
+  }
+}
+
+struct UploadProgress {
+  let path: String
+  var done: Int64 = 0, total: Int64 = 0
+  var rate = TransferRate()
+  var status = L("Recebendo…")
 }
 
 struct ActivityItem: Identifiable {
@@ -133,8 +158,11 @@ extension Manager {
     }
   }
   private func updateCopy(_ id: UUID, _ done: Int64, _ total: Int64) {
-    copies[id]?.done = done
-    copies[id]?.total = total
+    guard var job = copies[id] else { return }
+    job.done = done
+    job.total = total
+    if !job.paused { job.rate.observe(done) }
+    copies[id] = job
   }
   func recover(_ record: PendingUpload, id: UUID) {
     guard let storage = bridges[id]?.storage, storage.profile.canWrite,
@@ -188,6 +216,7 @@ struct CopyProgress: View {
         } else {
           icon(job.paused ? "play.fill" : "pause.fill", job.paused ? L("Continuar") : L("Pausar")) {
             if job.paused { job.control.resume() } else { job.control.pause() }
+            model.copies[job.id]?.rate = TransferRate()
             model.copies[job.id]?.paused.toggle()
           }
           icon("xmark.circle", L("Cancelar cópia")) {
@@ -201,6 +230,13 @@ struct CopyProgress: View {
         ByteCountFormatter.string(fromByteCount: job.done, countStyle: .file) + " / "
           + ByteCountFormatter.string(fromByteCount: job.total, countStyle: .file)
       ).font(.caption).foregroundStyle(.secondary)
+      if !job.paused && !job.stopping {
+        if job.done == job.total && job.total > 0 {
+          Text(L("Conferindo os dados…")).font(.caption)
+        } else if let estimate = job.rate.estimate(remaining: job.total - job.done) {
+          Text(estimate).font(.caption).monospacedDigit()
+        }
+      }
     }
   }
 }

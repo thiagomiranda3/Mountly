@@ -443,6 +443,14 @@
       }
       try capture(Panel(model: model), "panel")
       try capture(Panel(model: model).transfers, "transfers")
+      var sample = CopyJob(id: ids[0], path: "Backup.zip", control: DownloadControl())
+      sample.done = 5 << 20
+      sample.total = 32 << 20
+      sample.rate.observe(0, at: .now - .seconds(1))
+      sample.rate.observe(sample.done)
+      model.copies[ids[0]] = sample
+      try capture(Panel(model: model).transfers.frame(width: 368), "transfer-progress")
+      model.copies[ids[0]] = nil
       let tempCopy = FileManager.default.temporaryDirectory.appendingPathComponent(
         UUID().uuidString)
       defer { try? FileManager.default.removeItem(at: tempCopy) }

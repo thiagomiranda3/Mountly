@@ -92,7 +92,7 @@ Na RC3, o Finder controla a gravação no destino de **⌘C → ⌘V**. O comand
 
 - [ ] **M32 · Mostrar indicadores no Finder.** Avaliar como sinalizar arquivo disponível offline, envio pendente, transferência ativa, conflito e erro. Atualizar por eventos, sem varreduras contínuas.
 - [ ] **M33 · Reunir as opções de recuperação.** Integrar histórico, pendências e backups em uma central com comparação de versões, prévia, exportação, restauração e opção de manter ambas.
-- [ ] **M34 · Mostrar transferências e velocidade.** Exibir progresso, bytes, velocidade e tempo estimado por arquivo e volume. Oferecer pausa, retomada e cancelamento quando disponíveis. Diferenciar bytes lidos pelo Finder de uma cópia local concluída.
+- [ ] **M34 · Mostrar transferências e velocidade.** Já implementados no painel para cópias, preparação offline e envios pela ponte. Falta ampliar para a publicação do disco de edição e validar os limites da cópia pelo Finder. Exibir progresso, bytes, velocidade e tempo estimado por arquivo e volume. Oferecer pausa, retomada e cancelamento quando disponíveis. Diferenciar bytes lidos pelo Finder de uma cópia local concluída.
 - [ ] **M35 · Reconectar após suspensão ou mudança de rede.** Reabrir a sessão sob demanda, validar a identidade do destino e a versão dos arquivos antes de continuar leituras. Manter gravações sem confirmação em revisão. Testar o retorno offline e com credenciais expiradas.
 - [ ] **M36 · Diagnosticar a saúde de cada volume.** Mostrar última comunicação bem-sucedida, latência, falhas recentes, espaço disponível quando conhecido, reservas e pendências. Sugerir ações de recuperação e oferecer diagnóstico sob demanda sem expor credenciais.
 

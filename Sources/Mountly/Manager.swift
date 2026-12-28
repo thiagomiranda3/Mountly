@@ -49,7 +49,7 @@ struct Summary: Identifiable, Codable, Equatable {
       working[id] = L("Cancelando…")
     }
   }
-  private var uploads: [UUID: [UUID: String]] = [:]
+  private(set) var uploads: [UUID: [UUID: UploadProgress]] = [:]
   private(set) var bridges: [UUID: Bridge] = [:]
   var wifi: WiFiMonitor?
   var sessionEvents: SessionEvents?
@@ -304,10 +304,17 @@ struct Summary: Identifiable, Codable, Equatable {
   func changed(_ id: UUID, _ event: UploadEvent) {
     let name = String(event.path.split(separator: "/").last ?? "")
     switch event.stage {
-    case .receiving: uploads[id, default: [:]][event.id] = L("Recebendo…")
+    case .receiving: uploads[id, default: [:]][event.id] = UploadProgress(path: event.path)
     case .sending(let done, let size):
-      uploads[id, default: [:]][event.id] =
-        size > 0 ? L("Enviando ") + "\(Int(100*Double(done)/Double(size)))%" : L("Enviando…")
+      guard var job = uploads[id]?[event.id] else { return }
+      job.done = done
+      job.total = size
+      job.rate.observe(done)
+      job.status =
+        done >= size
+        ? L("Aguardando confirmação…")
+        : L("Enviando ") + "\(Int(100 * Double(done) / Double(size)))%"
+      uploads[id]?[event.id] = job
     case .confirmed:
       uploads[id]?[event.id] = nil
       remember(L("Enviado · ") + name)
@@ -320,7 +327,8 @@ struct Summary: Identifiable, Codable, Equatable {
       refreshPending()
     }
     let states = uploads[id] ?? [:]
-    transfers[id] = states.count > 1 ? String(states.count) + L(" envios") : states.values.first
+    transfers[id] =
+      states.count > 1 ? String(states.count) + L(" envios") : states.values.first?.status
   }
   func notify(_ title: String, _ message: String) {
     guard Self.defaults.bool(forKey: "notifications") else { return }
