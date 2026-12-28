@@ -137,3 +137,69 @@ import Testing
   cache.purge()
   #expect(try Data(contentsOf: userFile) == bytes)
 }
+
+@Test func adaptiveReadMemory() throws {
+  let memory = ReadMemory(bytes: 8 << 20)
+  let ids = (0..<32).map { _ in UUID() }
+  let block = 1 << 20
+  let entry = Entry(name: "a", size: Int64(block), etag: "\"v1\"")
+  let path = "café/a"
+  func get(_ i: Int, key: String = "café/a", item: Entry? = nil) -> Data? {
+    memory.get(ids[i], path: key, entry: item ?? entry, at: 19, count: 24)
+  }
+  func put(_ i: Int) {
+    memory.put(
+      ids[i], path: path, entry: entry, at: 0, bytes: Data(repeating: UInt8(i), count: block))
+  }
+  for i in ids.indices { put(i) }
+  #expect(memory.snapshot.bytes == 8 * block)
+  #expect(memory.snapshot.peak == 8 * block)
+  #expect(get(23) == nil)
+  #expect(get(24) == Data(repeating: 24, count: 24))
+  #expect(get(24, key: path.decomposedStringWithCanonicalMapping) == nil)
+  var changed = entry
+  changed.etag = "\"v2\""
+  #expect(get(24, item: changed) == nil)
+  changed = entry
+  changed.size += 1
+  #expect(get(24, item: changed) == nil)
+  memory.adjust(.warning)
+  #expect(memory.snapshot.bytes == 2 * block)
+  #expect(get(30) == nil)
+  #expect(get(31) != nil && get(24) != nil)
+  memory.adjust(.critical)
+  put(0)
+  #expect(memory.snapshot.bytes == 0)
+  #expect(get(0) == nil)
+  memory.adjust(.normal)
+  #expect(memory.snapshot.limit == 8 * block)
+  put(1)
+  put(1)
+  #expect(memory.snapshot.bytes == block)
+  memory.remove(ids[1])
+  #expect(memory.snapshot.bytes == 0)
+}
+
+@Test func concurrentMemoryPressure() async {
+  let memory = ReadMemory(bytes: 512 << 10)
+  let entry = Entry(name: "file", size: 65536, etag: "\"tag\"")
+  await withTaskGroup(of: Void.self) { group in
+    for client in 0..<32 {
+      group.addTask {
+        let owner = UUID()
+        defer { memory.remove(owner) }
+        let content = Data(repeating: UInt8(client), count: 65536)
+        for i in 0..<64 {
+          if client == 0 { memory.adjust([.warning, .critical, .normal][i % 3]) }
+          memory.put(owner, path: entry.name, entry: entry, at: 0, bytes: content)
+          if let data = memory.get(owner, path: entry.name, entry: entry, at: 1, count: 31) {
+            #expect(data == content.prefix(31))
+          }
+          let stats = memory.snapshot
+          #expect(stats.bytes >= 0 && stats.bytes <= stats.limit)
+        }
+      }
+    }
+  }
+  #expect(memory.snapshot.bytes == 0 && memory.snapshot.peak <= 512 << 10)
+}

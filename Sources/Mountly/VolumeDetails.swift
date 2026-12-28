@@ -105,9 +105,18 @@ struct VolumeDetails: View {
         metric(L("Requisições"), value: s.requests.formatted())
         metric(L("Itens em memória"), value: s.entries.formatted())
         metric(L("Listagens em cache usadas"), value: s.listingHits.formatted())
-        metric(L("Blocos reutilizados"), value: (s.memoryHits + s.diskHits).formatted())
+        metric(
+          L("Acertos em RAM / SSD"),
+          value: "\(s.memoryHits.formatted()) / \(s.diskHits.formatted())")
         Text(L("Desde a montagem. Atualize para ver os valores atuais.")).font(.caption)
           .foregroundStyle(.secondary)
+        Divider()
+        let bytes = { (n: Int) in
+          ByteCountFormatter.string(fromByteCount: Int64(n), countStyle: .memory)
+        }
+        Text(L("Blocos de leitura · todos os volumes")).font(.caption).foregroundStyle(.secondary)
+        metric(L("RAM em uso / limite"), value: "\(bytes(s.cachedBytes)) / \(bytes(s.budgetBytes))")
+        metric(L("Pico em RAM / SSD em uso"), value: "\(bytes(s.peakBytes)) / \(bytes(s.ssdBytes))")
         Divider()
       }
       HStack {

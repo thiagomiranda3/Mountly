@@ -277,7 +277,10 @@
 "Requisições" = "Requisições";
 "Itens em memória" = "Itens em memória";
 "Listagens em cache usadas" = "Listagens em cache usadas";
-"Blocos reutilizados" = "Blocos reutilizados";
+"Acertos em RAM / SSD" = "Acertos em RAM / SSD";
+"Blocos de leitura · todos os volumes" = "Blocos de leitura · todos os volumes";
+"RAM em uso / limite" = "RAM em uso / limite";
+"Pico em RAM / SSD em uso" = "Pico em RAM / SSD em uso";
 "Desde a montagem. Atualize para ver os valores atuais." = "Desde a montagem. Atualize para ver os valores atuais.";
 "Pasta superior" = "Pasta superior";
 "Atualizar pasta" = "Atualizar pasta";

@@ -14,7 +14,8 @@ package final class Storage: @unchecked Sendable {
   private let bulk = BulkReader()
   private let idle: DispatchSourceTimer
   private var folders = [String: (ContinuousClock.Instant, [Entry], [String: Int], UInt64?)]()
-  private var block: (String, String, Int64, Data)?
+  private let cacheOwner = UUID()
+  private let memory: ReadMemory
   private var memoryHits = 0, diskHits = 0, listingHits = 0
   private var lastEnd: Int64 = -1
   private var lastPath = ""
@@ -31,6 +32,7 @@ package final class Storage: @unchecked Sendable {
     pressure = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical])
     idle = DispatchSource.makeTimerSource(queue: queue)
     self.profile = account.profile
+    self.memory = .shared
     self.cache = cache
     self.remote = Remote(account, health: health)
     self.idleSeconds = max(1, idleSeconds)
@@ -40,7 +42,7 @@ package final class Storage: @unchecked Sendable {
       self?.remote.disconnect()
     }
     idle.activate()
-    pressure.setEventHandler { [weak self] in self?.resetSession() }
+    pressure.setEventHandler { [weak self] in self?.refresh() }
     pressure.resume()
   }
   private func run<T: Sendable>(_ operation: @escaping @Sendable (Storage) throws -> T) async throws
@@ -60,9 +62,10 @@ package final class Storage: @unchecked Sendable {
       try await run { $0.remote.beforePublish = hook }
     }
   #endif
+  deinit { memory.remove(cacheOwner) }
   private func clear() {
     folders.removeAll()
-    block = nil
+    memory.remove(cacheOwner)
     lastEnd = -1
   }
   package func refresh() { queue.async { self.clear() } }
@@ -104,16 +107,20 @@ package final class Storage: @unchecked Sendable {
   // A snapshot is observational. It never starts a session or extends its life.
   package struct Statistics: Sendable {
     package let requests: Int, bytes: Int64, connected: Bool, streaming: Bool
+    package let cachedBytes: Int, peakBytes: Int, budgetBytes: Int, ssdBytes: Int
     package let memoryHits: Int, diskHits: Int, listingHits: Int, entries: Int
   }
   package func statistics() async -> Statistics {
     await withCheckedContinuation { continuation in
       queue.async { [self] in
         let totals = bulk.totals
+        let pool = memory.snapshot
         continuation.resume(
           returning: Statistics(
             requests: remote.requests + totals.0, bytes: remote.readBytes + totals.1,
             connected: remote.handle != nil || totals.2, streaming: totals.2,
+            cachedBytes: pool.bytes, peakBytes: pool.peak, budgetBytes: pool.limit,
+            ssdBytes: cache.byteCount,
             memoryHits: memoryHits, diskHits: diskHits, listingHits: listingHits,
             entries: folders.values.reduce(0) { $0 + $1.1.count }))
       }
@@ -271,15 +278,15 @@ package final class Storage: @unchecked Sendable {
         throw Failure(L("Arquivo modificado. Remonte o disco local."), 412)
       }
       let reusable = entry.versioned || s.profile.kind == .demo
-      if reusable, let (key, version, base, data) = s.block, key == path, version == entry.etag,
-        at >= base, Int(at - base) <= data.count - n
+      if reusable, let data = s.memory.get(s.cacheOwner, path: path, entry: entry, at: at, count: n)
       {
         s.memoryHits += 1
-        return data.subdata(in: Int(at - base)..<Int(at - base) + n)
+        return data
       }
-      let length =
-        (reusable && s.lastPath == path && s.lastEnd == at)
-        ? min(Int(entry.size - at), max(s.maxBlock, n)) : n
+      let ahead =
+        reusable && s.lastPath == path && s.lastEnd == at
+        ? min(s.maxBlock, s.memory.snapshot.limit) : 0
+      let length = min(Int(entry.size - at), max(ahead, n))
       let canonical = try s.canonical(path)
       let cacheKey =
         s.cache.enabled
@@ -295,7 +302,9 @@ package final class Storage: @unchecked Sendable {
       }
       s.lastPath = path
       s.lastEnd = at + Int64(length)
-      if reusable && length <= s.maxBlock { s.block = (path, entry.etag, at, data) }
+      if reusable && length <= s.maxBlock {
+        s.memory.put(s.cacheOwner, path: path, entry: entry, at: at, bytes: data)
+      }
       return data.prefix(n)
     }
   }

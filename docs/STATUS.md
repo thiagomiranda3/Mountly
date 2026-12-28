@@ -2,6 +2,8 @@
 
 ## Após a RC3 · 28 de dezembro de 2026
 
+**M26.** Com 32 clientes e blocos de 1 MiB, o cache configurado em 8 MiB manteve esse pico, reduziu os dados a 2 MiB em alerta e zerou no nível crítico. A recuperação do limite não trouxe os blocos descartados de volta. Em outra prova, 32 tarefas acessaram o cache durante 2.048 ciclos de escrita e leitura sob mudanças de pressão. Os dois testes passaram com Thread Sanitizer. Os eventos foram injetados sem esgotar a memória do Mac. A medição cobre os bytes de conteúdo retidos pelo cache, sem estimar a memória residente total.
+
 **M59.** O MinIO acrescentou dados próprios ao marcador de paginação. Após devolver os marcadores intactos e filtrar a chave exata de cada entrada, o teste com páginas de duas entradas recuperou uma versão antiga de 4 MiB, distinguiu uma chave de prefixo semelhante e identificou a exclusão. O boto3 confirmou que o conteúdo atual continuou intacto. Cobertura adicional para perfil incompatível, marcador de exclusão e destino ocupado. O teste usa `MOUNTLY_VERSIONS=1`.
 
 **M17 com Thread Sanitizer.** A semente `81173` completou 10.000 operações em MinIO, com 956 disputas, 4.105 versões, 1.344 marcadores de exclusão e 15 arquivos atuais. A verificação independente passou sem divergências e o sanitizador não emitiu alertas. Os dois clientes rodam no mesmo processo.

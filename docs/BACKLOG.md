@@ -81,7 +81,7 @@ Na RC3, o Finder controla a gravação no destino de **⌘C → ⌘V**. O comand
 
 ### Desempenho e repouso
 
-- [ ] **M26 · Adaptar o cache à memória disponível.** Definir um orçamento global entre volumes, reduzir o consumo sob pressão e medir acertos, uso de SSD e pico de memória. Preservar originais necessários à edição e arquivos pendentes.
+- [x] **M26 · Adaptar o cache à memória disponível.** Os blocos de leitura compartilham um limite por processo. [Testes](STATUS.md) com 32 clientes e pressão simulada. Definir um orçamento global entre volumes, reduzir o consumo sob pressão e medir acertos, uso de SSD e pico de memória. Preservar originais necessários à edição e arquivos pendentes.
 - [ ] **M27 · Ajustar a leitura antecipada.** Ampliar a janela em leituras sequenciais e reduzi-la em saltos, cancelamento ou acesso aleatório. Medir vazão e bytes extras com vídeos, arquivos grandes e prévias do Finder.
 - [ ] **M28 · Reduzir viagens de rede nas gravações.** Medir requisições e latência por etapa e protocolo. Eliminar consultas redundantes, mantendo as verificações de versão, conteúdo, backup e confirmação. Repetir M17 a cada otimização.
 - [ ] **M29 · Paralelizar downloads com limites adaptativos.** Ajustar a concorrência por servidor e volume conforme latência, banda, memória e erros. Preservar a ordem dos blocos, a versão da origem e a capacidade de resposta do Finder.

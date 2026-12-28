@@ -182,6 +182,8 @@ Em SMB e NFS, o painel solicita ao macOS a montagem e a ejeção diretamente. A 
 
 O Mountly descarta sessões ociosas após o intervalo configurado e invalida sessões ao dormir, acordar ou mudar de rede. O próximo acesso do Finder ou de outro app pode reabrir a conexão. O painel não faz sondagens periódicas.
 
+**Cache de leitura em RAM.** Cada sessão guarda até um bloco. Os volumes do mesmo processo dividem 1/1.024 da RAM física, com mínimo de 4 MiB e máximo de 32 MiB. Os blocos usados há mais tempo saem primeiro. Sob alerta de memória o limite cai para um quarto. No nível crítico o cache é esvaziado e fica desativado até a pressão diminuir. Em **Atividade**, veja os acertos do volume e o uso, limite e pico dos blocos do processo. Os números excluem índices, transferências em curso, originais de edição e dados pendentes. O SSD mostra os blocos gerenciados enquanto o cache está habilitado.
+
 O cache opcional em disco aceita blocos de S3 e WebDAV com ETag forte. Fica desligado por padrão e tem limite em bytes e de 8.192 blocos por processo. O app confere os bytes de cada bloco junto com a identidade da origem, a versão e a posição. Em Ajustes, escolha a validade e a reserva de espaço livre para o cache. A validade é conferida quando um bloco é solicitado e a reserva antes de gravar. Não há varredura em repouso. A reserva limita apenas novas gravações de cache. Desativar o cache interrompe o uso. Para remover o conteúdo, use **Ajustes → Avançado → Limpar cache de leitura**. O cache não garante acesso offline.
 
 ## Segurança das alterações

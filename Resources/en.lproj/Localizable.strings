@@ -277,7 +277,10 @@
 "Requisições" = "Requests";
 "Itens em memória" = "Items in memory";
 "Listagens em cache usadas" = "Directory cache hits";
-"Blocos reutilizados" = "Reused blocks";
+"Acertos em RAM / SSD" = "RAM / SSD hits";
+"Blocos de leitura · todos os volumes" = "Read blocks · all volumes";
+"RAM em uso / limite" = "RAM used / limit";
+"Pico em RAM / SSD em uso" = "Peak RAM / SSD used";
 "Desde a montagem. Atualize para ver os valores atuais." = "Since mounting. Refresh to see current values.";
 "Pasta superior" = "Parent folder";
 "Atualizar pasta" = "Refresh folder";
