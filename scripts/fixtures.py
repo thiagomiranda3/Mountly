@@ -396,6 +396,15 @@ async def main():
             MOUNTLY_TEST_KEY=str(client_file),
             MOUNTLY_TEST_HOSTS=str(known),
         )
+        if os.getenv("MOUNTLY_CLASS_TEST") == "1":
+            from botocore.exceptions import ClientError
+            try:
+                s3.put_object(Bucket="mountly-test", Key="class-probe", Body=b"x", StorageClass="STANDARD_IA")
+            except ClientError as exc:
+                print("Class probe", exc.response["Error"]["Code"], flush=True)
+                if exc.response["ResponseMetadata"]["HTTPStatusCode"] != 400:
+                    raise
+                env["MOUNTLY_CLASS_UNAVAILABLE"] = "1"
         command = ["swift", "test"]
         lab = os.getenv("MOUNTLY_LAB_STEPS")
         if lab:
@@ -405,6 +414,8 @@ async def main():
             command += ["--filter", "versionLaboratory"]
         if os.getenv("MOUNTLY_THREAD_SANITIZER") == "1":
             command += ["--scratch-path", ".build/tsan-rc", "--sanitize=thread"]
+        if os.getenv("MOUNTLY_CLASS_TEST") == "1":
+            command += ["--filter", "storageClass"]
         if os.getenv("MOUNTLY_INTEGRITY_ONLY") == "1":
             command += ["--filter", "integrity"]
         if os.getenv("MOUNTLY_MANAGER_TEST"):
@@ -438,6 +449,15 @@ async def main():
             except Exception as error:
                 print("FAIL version lab", error)
                 result = 1
+        if os.getenv("MOUNTLY_CLASS_TEST") == "1" and result == 0:
+            if env.get("MOUNTLY_CLASS_UNAVAILABLE"):
+                assert not s3.list_objects_v2(Bucket="mountly-test",Prefix="classes/rejected").get("Contents")
+                print("PASS no fallback when storage class refused")
+            for name, size in [("small", 43), ("multipart", (16 << 20) + 5)]:
+                obj = s3.get_object(Bucket="mountly-test", Key="classes/" + name)
+                assert obj.get("StorageClass", "STANDARD") == "STANDARD"
+                assert obj["Body"].read() == bytes([67]) * size
+                print("PASS storage class and final bytes", name)
         if metadata_test and result == 0:
             for key, size in [("simple", 5), ("large", (16 << 20) + 1), ("moved", 6), ("Folder/copy", 5)]:
                 args = dict(Bucket="mountly-test", Key="metadata/" + key)

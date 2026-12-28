@@ -1,6 +1,25 @@
 import CMount
 import Foundation
 
+/// Limit publication to classes that allow immediate content verification.
+package enum S3StorageClass: String, Codable, CaseIterable, Sendable {
+  case standard = "STANDARD"
+  case standardIA = "STANDARD_IA"
+  case intelligent = "INTELLIGENT_TIERING"
+
+  var headers: [String] { ["x-amz-storage-class: " + rawValue] }
+  static var mismatch: Failure {
+    Failure(L("O S3 não confirmou a classe escolhida. Confira o objeto antes de reenviar."), 409)
+  }
+}
+
+extension Profile {
+  func uploadClass(replacing: Bool) -> S3StorageClass? {
+    guard kind == .s3, !replacing || changeClassOnReplacement == true else { return nil }
+    return s3Class
+  }
+}
+
 /// Only copy known object attributes. Request, routing, and credential
 /// headers must never be replayed from a response.
 struct S3Metadata: Equatable {
@@ -13,6 +32,17 @@ struct S3Metadata: Equatable {
       L("Não foi possível preservar os metadados ou as tags do S3. Salve com outro nome."), 409)
   }
   let headers: [String]
+  private(set) var storageClass: String
+  func selecting(_ selection: S3StorageClass?) -> Self {
+    var result = self
+    if let selection { result.storageClass = selection.rawValue }
+    return result
+  }
+  // HEAD omits STANDARD. Never let an existing Standard object silently
+  // pick up a different bucket default on replacement or copy.
+  var writeHeaders: [String] {
+    headers + ["x-amz-storage-class: " + storageClass]
+  }
   private final class Response {
     var fields = [String: String]()
     static let visit: response_header_fn = { context, name, value in
@@ -35,15 +65,18 @@ struct S3Metadata: Equatable {
     }
   }
 
-  static func response(_ handle: OpaquePointer, expected: String?) throws -> [String: String] {
+  static func response(_ handle: OpaquePointer, expected: String?, inspectOnly: Bool = false) throws
+    -> [String: String]
+  {
     let bag = Response()
     guard
       channel_visit_response_headers(
         handle, Response.visit,
         Unmanaged.passUnretained(bag).toOpaque()) == 1, let tag = bag.fields["etag"],
-      bag.fields["content-type"] != nil, (bag.fields["x-amz-missing-meta"] ?? "0") == "0",
-      !bag.fields.keys.contains(where: { $0.hasPrefix("x-amz-object-lock-") }),
-      (bag.fields["x-amz-server-side-encryption"] ?? "AES256") == "AES256"
+      inspectOnly
+        || (bag.fields["content-type"] != nil && (bag.fields["x-amz-missing-meta"] ?? "0") == "0"
+          && !bag.fields.keys.contains(where: { $0.hasPrefix("x-amz-object-lock-") })
+          && (bag.fields["x-amz-server-side-encryption"] ?? "AES256") == "AES256")
     else { throw unavailable }
     if let expected, !tag.utf8.elementsEqual(expected.utf8) {
       throw Failure(L("Destino modificado."), 412)
@@ -52,13 +85,15 @@ struct S3Metadata: Equatable {
   }
 
   init(fields: [String: String], tags: Data) throws {
+    storageClass = fields["x-amz-storage-class"] ?? "STANDARD"
+    guard storageClass.wholeMatch(of: /[A-Z0-9_]{1,64}/) != nil else { throw Self.unavailable }
     var headers = [String]()
     for (name, value) in fields.sorted(by: { $0.key < $1.key })
     where Self.fields.contains(name) || name.hasPrefix("x-amz-meta-") {
       guard name.wholeMatch(of: /[a-z0-9._-]+/) != nil, !value.isEmpty,
         value.utf8.allSatisfy({ (32...126).contains($0) })
       else { throw Self.unavailable }
-      headers.append(name + ": " + value)
+      if name != "x-amz-storage-class" { headers.append(name + ": " + value) }
     }
     guard let root = try Listing.document(tags).rootElement(), root.localName == "Tagging",
       Listing.children(root, "TagSet").count == 1, let set = Listing.children(root, "TagSet").first
@@ -81,6 +116,18 @@ struct S3Metadata: Equatable {
 }
 
 extension Remote {
+  func storageClass(_ path: String, entry: Entry) throws -> String {
+    guard p.kind == .s3, !entry.directory, entry.versioned, !path.isEmpty,
+      try pathParts(path).joined(separator: "/") == path
+    else { throw S3Metadata.unavailable }
+    try call(p.url(path), method: "HEAD", headers: ["If-Match: " + entry.etag])
+    guard let handle else { throw S3Metadata.unavailable }
+    let fields = try S3Metadata.response(handle, expected: entry.etag, inspectOnly: true)
+    let value = fields["x-amz-storage-class"] ?? "STANDARD"
+    guard value.wholeMatch(of: /[A-Z0-9_]{1,64}/) != nil else { throw S3Metadata.unavailable }
+    return value
+  }
+
   func s3Metadata(_ url: String, matching etag: String?) throws -> S3Metadata {
     do {
       try call(url, method: "HEAD", headers: etag.map { ["If-Match: " + $0] } ?? [])

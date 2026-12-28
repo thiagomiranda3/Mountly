@@ -563,3 +563,12 @@
 "Aplicar desempenho" = "Apply Performance Settings";
 "Fechar" = "Close";
 "Restaurar favoritos nesta conta" = "Restore favorites to this account";
+"Armazenamento no S3" = "S3 Storage";
+"Novos arquivos" = "New files";
+"Aplicar também nas substituições" = "Apply to replacements too";
+"Padrão do bucket" = "Bucket default";
+"Verifique os custos de leitura, monitoramento e permanência mínima. Uma classe incompatível pode interromper o envio. Não haverá nova tentativa automática." = "Check retrieval and monitoring fees and minimum storage duration. An unsupported class may stop the upload. Mountly won’t retry automatically.";
+"Por padrão, substituições mantêm a classe anterior. Cópias e renomeações dentro do S3 mantêm a classe da origem." = "Replacements keep the previous class by default. Copies and renames within S3 keep the source class.";
+"Atualizar" = "Refresh";
+"Classe atual" = "Current class";
+"O S3 não confirmou a classe escolhida. Confira o objeto antes de reenviar." = "S3 did not confirm the selected class. Check the object before uploading again.";

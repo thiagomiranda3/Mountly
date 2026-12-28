@@ -162,6 +162,11 @@
             throw Failure("Missing archive settings")
           }
           try capture(BackupReview(model: model, archive: archive), "backup")
+          var s3 = Profile()
+          s3.kind = .s3
+          s3.s3Class = .intelligent
+          try capture(
+            S3ClassPicker(profile: .constant(s3)).padding().frame(width: 333), "storage-class")
           var draft = try record.draft()
           do {
             try model.save(draft, restoring: record, restoreFavorites: true)

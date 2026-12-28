@@ -64,6 +64,8 @@ package struct Profile: Identifiable, Codable, Sendable, Equatable {
   package var kind: Provider = .sftp
   package var port = 22
   package var auto = false, readOnly = true, allowPlain = false
+  package var s3Class: S3StorageClass?
+  package var changeClassOnReplacement: Bool?
   package var localDisk: Bool?
   package var localEdits: Bool?
   package var autoUpload: Bool?

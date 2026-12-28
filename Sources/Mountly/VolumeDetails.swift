@@ -149,6 +149,7 @@ private struct DirectoryBrowser: View {
     }
   }
   @State private var request = Query()
+  @State private var object: (path: String, entry: Entry)?
   @State private var historyPath: String?
   @State private var comparing = false
   @State private var loaded: Query?
@@ -159,6 +160,10 @@ private struct DirectoryBrowser: View {
     if comparing {
       FolderCompareView(model: model, left: .remote(bridge.storage, directory)) {
         comparing = false
+      }
+    } else if let object {
+      S3ClassDetails(storage: bridge.storage, path: object.path, entry: object.entry) {
+        self.object = nil
       }
     } else if let historyPath {
       S3HistoryView(model: model, storage: bridge.storage, initialPath: historyPath) {
@@ -339,6 +344,7 @@ private struct DirectoryBrowser: View {
               .disabled(model.copies[id] != nil || model.working[id] != nil)
             if bridge.storage.profile.kind == .s3 {
               Button(L("Versões no S3")) { historyPath = path }
+              Button(L("Armazenamento no S3")) { object = (path, item) }.disabled(!item.versioned)
               if !bridge.isLocal && bridge.storage.profile.canWrite && item.versioned {
                 Button(L("Copiar no S3…")) {
                   model.copyOnServer(id, path: path, entry: item)

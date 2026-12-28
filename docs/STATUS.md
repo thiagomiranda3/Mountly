@@ -2,6 +2,8 @@
 
 ## Após a RC3 · 28 de dezembro de 2026
 
+**M61.** Em Moto, criamos e substituímos objetos de 43 bytes e 16 MiB + 5 bytes. O cliente manteve `STANDARD_IA` na primeira substituição, recusou a ETag antiga e só passou para `STANDARD` quando configurado. Um terceiro objeto usou `INTELLIGENT_TIERING`. O MinIO local respondeu `InvalidStorageClass` à sondagem independente do boto3 para `STANDARD_IA`. O cliente recusou o envio, não criou a chave e preservou o arquivo local. Os ensaios com `STANDARD` passaram nos dois tamanhos. O Python verificou os bytes finais. A bateria com MinIO, metadados e Thread Sanitizer passou com 81 testes. Sem cobranças nem uso de conta AWS.
+
 **M34.** Em uma publicação manual de 2 MiB no SFTP local com limite de 768 KiB/s, a interface mostrou progresso crescente, taxa, estimativa e espera pela confirmação. Após o envio, a fila voltou ao estado ocioso. O servidor Python conferiu todos os bytes. O teste também remontou o disco após desligar o servidor. Execute `MOUNTLY_PROGRESS_TEST=1 MOUNTLY_EDIT_SMOKE=1 .build-fixtures/bin/python scripts/network_benchmark.py pt-BR`.
 
 **M57.** O teste do arquivo cobriu os 11 tipos de perfil, credenciais fictícias omitidas, dados alterados ou truncados, limites inválidos e recusa de substituição. Em português e inglês, o app de teste usou perfis de demonstração para verificar nomes repetidos, novos identificadores, importação opcional de favoritos restrita ao destino e ausência de montagem automática. A revisão foi renderizada sem operar os seletores de arquivos do usuário.

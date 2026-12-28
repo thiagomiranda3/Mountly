@@ -90,6 +90,12 @@ Em **Arquivos**, abra **Versões no S3** no menu do arquivo. Se ele já foi excl
 
 Escolha uma versão com identificador estável e salve em um nome local livre. O Mountly verifica os dados antes de publicar o arquivo e mantém a versão atual no servidor. Marcadores de exclusão e versões com identificador `null` não permitem download. Se cancelar uma cópia histórica, o próximo download começa do início.
 
+## Classe de armazenamento no S3
+
+Em uma conexão S3 com escrita habilitada, abra **Armazenamento no S3**. Para arquivos novos, deixe o padrão do bucket ou escolha `STANDARD`, `STANDARD_IA` ou `INTELLIGENT_TIERING`. As substituições preservam a classe por padrão. Para alterá-la nos próximos envios, marque **Aplicar também nas substituições**. O ajuste não migra objetos existentes. Cópias e renomeações no mesmo S3 preservam a classe de origem. A seleção de classe fica fora dos modelos e backups para evitar ativar uma política de cobrança na importação.
+
+O menu de contexto de um arquivo na lista do volume tem **Armazenamento no S3**. A consulta usa [HeadObject](https://docs.aws.amazon.com/AmazonS3/latest/API/API_HeadObject.html) com a ETag da listagem, sem baixar o conteúdo. Há uma conferência adicional por envio com classe explícita. Uma recusa ou divergência interrompe a confirmação. Confira o servidor antes de reenviar. Em serviços compatíveis, a disponibilidade de classes varia. Verifique os [custos de leitura, monitoramento e permanência mínima por classe](https://docs.aws.amazon.com/AmazonS3/latest/userguide/storage-class-intro.html), inclusive para a releitura de conferência.
+
 ## Metadados no S3
 
 Antes de substituir um objeto, o Mountly lê seus cabeçalhos e tags. O envio reaplica o tipo, idioma, codificação, disposição, controle de cache, validade, metadados personalizados e tags quando presentes e suportados. O Mountly confere os atributos após o envio. Ao mover, compara origem e cópia antes de remover a origem. Se não conseguir ler as tags ou interpretar os campos, interrompe a operação. Use um nome novo para preservar o objeto anterior.

@@ -251,22 +251,25 @@ final class Remote {
         try FileManager.default.attributesOfItem(atPath: source.path)[.size] as? Int64 ?? 0
       let metadata =
         try p.kind == .s3 ? previous.map { try s3Metadata(dest, matching: $0.etag) } : nil
+      let selection = p.uploadClass(replacing: previous != nil)
+      let outgoing = metadata?.selecting(selection)
+      let headers = outgoing?.writeHeaders ?? selection?.headers ?? []
       try check()
       if p.kind == .s3 && length >= 16 << 20 {
         try multipart(
           dest, source: .file(source), length: length, condition: match, path: path,
-          metadata: metadata,
+          metadata: metadata, headers: headers,
           previous: previous, check: check)
       } else {
         #if DEBUG
           try beforePublish?(path)
         #endif
         try check()
-        try call(dest, headers: [match] + (metadata?.headers ?? []), upload: source)
+        try call(dest, headers: [match] + headers, upload: source)
       }
-      if let metadata {
+      if let outgoing {
         try check()
-        try confirmMetadata(metadata, url: dest, etag: nil)
+        try confirmMetadata(outgoing, url: dest, etag: nil)
       }
     }
   }
@@ -382,13 +385,14 @@ extension Remote {
       let empty = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
       try Data().write(to: empty, options: .withoutOverwriting)
       defer { try? FileManager.default.removeItem(at: empty) }
-      try call(p.url(dest), headers: ["If-None-Match: *"] + metadata.headers, upload: empty)
+      try call(p.url(dest), headers: ["If-None-Match: *"] + metadata.writeHeaders, upload: empty)
       guard let handle else { throw Failure(L("Sessão indisponível.")) }
       tag = String(cString: channel_etag(handle))
     } else {
       tag = try multipart(
         p.url(dest), source: .object(source, entry), length: entry.size,
-        condition: "If-None-Match: *", path: dest, metadata: metadata, previous: nil, check: check)
+        condition: "If-None-Match: *", path: dest, metadata: metadata,
+        headers: metadata.writeHeaders, previous: nil, check: check)
     }
     func lookup(_ path: String) throws -> Entry? {
       let name = path.split(separator: "/").last.map(String.init)
@@ -412,7 +416,7 @@ extension Remote {
 
   @discardableResult private func multipart(
     _ dest: String, source: MultipartSource, length: Int64, condition: String, path: String,
-    metadata: S3Metadata?, previous: Entry?, check: () throws -> Void
+    metadata: S3Metadata?, headers: [String], previous: Entry?, check: () throws -> Void
   ) throws -> String {
     let minimum: Int64
     switch source {
@@ -422,7 +426,7 @@ extension Remote {
     let chunk = max(minimum, (length - 1) / 10000 + 1)
     guard chunk <= 5 << 30 else { throw Failure(L("Arquivo inválido.")) }
     let initData = try call(
-      dest + "?uploads=", method: "POST", headers: ["Content-Length: 0"] + (metadata?.headers ?? [])
+      dest + "?uploads=", method: "POST", headers: ["Content-Length: 0"] + headers
     )
     guard let top = try Listing.document(initData).rootElement(),
       !Listing.value(top, "UploadId").isEmpty

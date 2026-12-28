@@ -220,6 +220,15 @@ package final class Storage: @unchecked Sendable {
     }
   }
 
+  package func storageClass(_ path: String, entry: Entry) async throws -> String {
+    let token = sessionGeneration
+    let result = try await run { store in
+      try store.checkSession(token)
+      return try store.remote.storageClass(path, entry: entry)
+    }
+    try checkSession(token)
+    return result
+  }
   package func history(_ path: String, after: S3Cursor? = nil, limit: Int = 40) async throws
     -> S3History
   {
@@ -457,6 +466,12 @@ package final class Storage: @unchecked Sendable {
     refresh()
     guard try await stat(path) == uploaded else {
       throw Failure(L("O destino mudou durante o envio."), 412)
+    }
+    if case .put(_, let previous) = change,
+      let selection = profile.uploadClass(replacing: previous != nil),
+      try await storageClass(path, entry: uploaded) != selection.rawValue
+    {
+      throw S3StorageClass.mismatch
     }
     try checkSession(token)
     return uploaded

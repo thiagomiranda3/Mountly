@@ -200,6 +200,11 @@ package struct S3Delivery: Sendable {
           remote.size == file.entry.size
         else { throw FolderCopy.conflict(dst) }
         try await confirm(destination, dst, remote, digest)
+        if let selected = destination.profile.s3Class,
+          try await destination.storageClass(dst, entry: remote) != selected.rawValue
+        {
+          throw S3StorageClass.mismatch
+        }
         confirmed.append(remote)
       } else {
         guard recorded == nil, try fileDigest(temp) == digest else {

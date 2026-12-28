@@ -542,6 +542,11 @@ struct Editor: View {
               }
             }
           }
+          if kind == .s3 && account.profile.canWrite {
+            DisclosureGroup(L("Armazenamento no S3")) {
+              S3ClassPicker(profile: $account.profile)
+            }
+          }
           if account.profile.canWrite && !kind.native {
             Toggle(
               L("Disco local com edição"),

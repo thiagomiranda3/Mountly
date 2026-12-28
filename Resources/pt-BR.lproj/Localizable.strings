@@ -563,3 +563,12 @@
 "Aplicar desempenho" = "Aplicar desempenho";
 "Fechar" = "Fechar";
 "Restaurar favoritos nesta conta" = "Restaurar favoritos nesta conta";
+"Armazenamento no S3" = "Armazenamento no S3";
+"Novos arquivos" = "Novos arquivos";
+"Aplicar também nas substituições" = "Aplicar também nas substituições";
+"Padrão do bucket" = "Padrão do bucket";
+"Verifique os custos de leitura, monitoramento e permanência mínima. Uma classe incompatível pode interromper o envio. Não haverá nova tentativa automática." = "Verifique os custos de leitura, monitoramento e permanência mínima. Uma classe incompatível pode interromper o envio. Não haverá nova tentativa automática.";
+"Por padrão, substituições mantêm a classe anterior. Cópias e renomeações dentro do S3 mantêm a classe da origem." = "Por padrão, substituições mantêm a classe anterior. Cópias e renomeações dentro do S3 mantêm a classe da origem.";
+"Atualizar" = "Atualizar";
+"Classe atual" = "Classe atual";
+"O S3 não confirmou a classe escolhida. Confira o objeto antes de reenviar." = "O S3 não confirmou a classe escolhida. Confira o objeto antes de reenviar.";
