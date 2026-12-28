@@ -8,6 +8,7 @@ A pesquisa cobre dez aplicativos que dão acesso a arquivos remotos pelo Finder 
 
 ## Acompanhamento após a pesquisa
 
+- **Uso offline seletivo** permite preparar originais de arquivos e pastas no disco de edição sob demanda. A seleção não sincroniza alterações futuras do servidor.
 - **Cache em SSD** tem validade e limite de espaço livre configuráveis. Ainda falta o suporte a outro disco físico.
 - **Pastas favoritas** já podem ser salvas e abertas pela estrela de cada montagem.
 - **Explorar sem montar** permite escolher a pasta no formulário ou preparar outro perfil a partir de uma pasta de uma conexão salva. O S3 pagina diretamente no serviço. [Uso e limites](../README.md#escolher-uma-pasta-sem-montar).

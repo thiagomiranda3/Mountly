@@ -240,6 +240,11 @@
             try capture(
               OfflinePane(model: model, id: p.id, session: session, plan: initialPlan, compare: {})
                 .padding(16).frame(width: 368), "offline")
+            if let disk = model.bridges[p.id] {
+              try capture(
+                OfflinePicker(bridge: disk, selected: [], cancel: {}, apply: { _ in })
+                  .padding(16).frame(width: 368), "offline-picker")
+            }
             model.prepareOffline(session, id: p.id)
             for _ in 0..<200 where model.busy { try await Task.sleep(for: .milliseconds(100)) }
             guard try await session.offlinePlan().ready else { throw Failure("Preparation failed") }

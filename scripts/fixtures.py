@@ -288,6 +288,13 @@ async def main():
             Body=b"original!",
         )
         if os.environ.get("MOUNTLY_WRITE_DISK_TEST"):
+            for relative, contents in [
+                ("Pasta/ação.txt", b"saved"),
+                ("Pasta/Itens/dados.bin", b"nested"),
+                ("Pasta2/file", b"unselected"),
+                ("nota.txt", b"extra"),
+            ]:
+                s3.put_object(Bucket="mountly-test", Key=f"prefix/Selective/{relative}", Body=contents)
             for kind in ["SFTP", "FTP", "FTPS", "WebDAV", "S3"]:
                 race = root / ("Clients-" + kind)
                 race.mkdir()

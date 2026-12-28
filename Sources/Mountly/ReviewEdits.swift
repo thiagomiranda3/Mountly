@@ -245,6 +245,12 @@ struct OfflinePane: View {
   let session: EditSession
   @State var plan: EditSession.OfflinePlan?
   @State private var error: String?
+  @State private var selection: Set<String>?
+  @State private var choosing = false
+  private struct PlanKey: Equatable {
+    let selection: Set<String>?
+    let busy: Bool
+  }
   let compare: () -> Void
   private func size(_ bytes: Int64) -> String {
     ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
@@ -252,13 +258,39 @@ struct OfflinePane: View {
   private var busy: Bool { model.working[id] != nil || model.copies[id] != nil }
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
-      if let error {
+      if choosing, let bridge = model.bridges[id] {
+        OfflinePicker(bridge: bridge, selected: selection ?? [], cancel: { choosing = false }) {
+          if selection != $0 { plan = nil }
+          selection = $0
+          choosing = false
+        }
+      } else if let error {
         Text(error).foregroundStyle(.orange)
       } else if model.copies[id] != nil {
         Label(L("Preparando disco…"), systemImage: "arrow.down.circle")
         Text(L("Ao cancelar, os lotes concluídos ficam no Mac.")).font(.callout)
       } else if let plan {
-        if plan.ready {
+        if selection != nil {
+          HStack {
+            Label(L("Seleção") + " · " + String(selection?.count ?? 0), systemImage: "checklist")
+            Spacer()
+            Button(L("Alterar")) { choosing = true }
+            Button(L("Todo o disco")) {
+              self.plan = nil
+              selection = nil
+            }
+          }.disabled(busy)
+        }
+        if plan.ready && selection != nil {
+          Label(L("Originais selecionados no Mac"), systemImage: "checkmark.circle.fill")
+            .foregroundStyle(.teal)
+          Text(
+            L(
+              "A seleção usa os caminhos do índice inicial. Se moveu arquivos no disco, prepare todo o disco antes de ficar offline."
+            )
+          )
+          .font(.caption)
+        } else if plan.ready {
           Label(L("Disponível offline"), systemImage: "checkmark.circle.fill").foregroundStyle(
             .teal)
           Text(
@@ -274,10 +306,20 @@ struct OfflinePane: View {
         } else {
           Label(L("Preparar disco para uso offline"), systemImage: "internaldrive")
             .font(.headline)
-          Text(
-            L(
-              "Guarde neste Mac os originais de todo o disco para trabalhar sem internet. A cópia ocupa espaço até você remover o disco de edição."
-            ))
+          if selection == nil {
+            Text(
+              L(
+                "Guarde neste Mac os originais de todo o disco para trabalhar sem internet. A cópia ocupa espaço até você remover o disco de edição."
+              ))
+            Button(L("Escolher arquivos e pastas…")) { choosing = true }.disabled(busy)
+          } else {
+            Text(
+              L(
+                "A seleção usa os caminhos do índice inicial. Se moveu arquivos no disco, prepare todo o disco antes de ficar offline."
+              )
+            )
+            .font(.caption)
+          }
           Divider()
           HStack {
             Text(L("Arquivos para baixar"))
@@ -297,8 +339,10 @@ struct OfflinePane: View {
             }.foregroundStyle(.secondary)
           }
           if !plan.fits { Text(L("Espaço insuficiente no Mac.")).foregroundStyle(.orange) }
-          Button(L("Baixar para uso offline")) { model.prepareOffline(session, id: id) }
-            .buttonStyle(.borderedProminent).disabled(busy || !plan.fits)
+          Button(L("Baixar para uso offline")) {
+            model.prepareOffline(session, id: id, selection: selection)
+          }
+          .buttonStyle(.borderedProminent).disabled(busy || !plan.fits)
         }
       } else {
         ProgressView().controlSize(.small)
@@ -306,13 +350,17 @@ struct OfflinePane: View {
     }
     .fixedSize(horizontal: false, vertical: true)
     .frame(maxWidth: .infinity, alignment: .leading)
-    .task(id: busy) {
+    .task(id: PlanKey(selection: selection, busy: busy)) { [selection] in
       guard !busy else {
         plan = nil
         return
       }
       error = nil
-      do { plan = try await session.offlinePlan() } catch is CancellationError { return } catch {
+      do {
+        let estimate = try await session.offlinePlan(selection: selection)
+        try Task.checkCancellation()
+        plan = estimate
+      } catch is CancellationError { return } catch {
         self.error = error.localizedDescription
       }
     }

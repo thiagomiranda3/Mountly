@@ -2,6 +2,8 @@
 
 ## Após a RC3 · 28 de dezembro de 2026
 
+**M14.** Em Moto, o teste `verifySelectiveOffline` selecionou uma pasta, um arquivo contido nela e um arquivo externo. O plano contabilizou três originais distintos (16 bytes). Após ejetar e remontar com credenciais inválidas, os bytes selecionados permaneceram legíveis sem requisições. Um original de 10 bytes na pasta de nome parecido permaneceu pendente. A seleção não acompanha mudanças de nome nem inclui novos arquivos remotos.
+
 **Cache em SSD.** O teste `swappedCacheBlocksFailClosed` trocou um bloco válido por outro de 4 KiB. A versão anterior aceitava os bytes incorretos, pois conferia somente o conteúdo. Agora a verificação inclui a chave do bloco e uma divergência causa nova leitura. A suíte também testa o prazo de validade, a reserva de espaço e a proteção de uma pasta que substituiu um arquivo de cache durante a limpeza.
 
 **M52.** O teste do painel salvou uma pasta no perfil de demonstração de rede, confirmou isolamento entre perfis, ejetou, montou como disco local e abriu novamente a referência após remontagem. Cobertura de unidade para pasta movida, link simbólico e mudança de destino. O teste não aciona o seletor gráfico nem usa servidores SMB ou NFS externos.

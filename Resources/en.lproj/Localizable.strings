@@ -443,3 +443,13 @@
 "Adicionar aos favoritos" = "Add to favorites";
 "Espaço livre mínimo" = "Minimum free space";
 "Validade dos blocos" = "Block lifetime";
+"Selecione arquivos ou pastas do índice original." = "Select files or folders in the original index.";
+"Originais selecionados no Mac" = "Selected originals stored on this Mac";
+"Alterar" = "Change";
+"Seleção" = "Selection";
+"A seleção usa os caminhos do índice inicial. Se moveu arquivos no disco, prepare todo o disco antes de ficar offline." = "Selection uses the original paths. If you moved files on the disk, prepare the entire disk before going offline.";
+"Escolher arquivos e pastas…" = "Choose files and folders…";
+"Originais do disco" = "Original disk contents";
+"Abrir pasta" = "Open folder";
+"Marcar uma pasta inclui todos os seus arquivos e subpastas." = "Checking a folder includes all its files and subfolders.";
+"Calcular espaço" = "Calculate size";

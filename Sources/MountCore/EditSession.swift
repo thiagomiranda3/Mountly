@@ -560,10 +560,20 @@ extension EditSession {
 
   // Every non-empty extent needs its original bytes, even when the Finder
   // path has been moved or removed. Empty files already live in metadata.
-  private func missingOriginals() throws -> [String] {
+  private func missingOriginals(selection: Set<String>? = nil) throws -> [String] {
+    if let selection {
+      guard !selection.isEmpty, selection.allSatisfy({ originalEntries[$0] != nil }) else {
+        throw Failure(L("Selecione arquivos ou pastas do índice original."))
+      }
+    }
     var paths = [String]()
     for (path, entry) in originalEntries where !entry.directory && entry.size > 0 {
       try Task.checkCancellation()
+      if let selection {
+        var ancestor = path
+        while !ancestor.isEmpty && !selection.contains(ancestor) { ancestor = parent(ancestor) }
+        if ancestor.isEmpty { continue }
+      }
       var s = stat()
       if lstat(Self.savedFile(archive, path).path, &s) != 0 {
         guard errno == ENOENT, revisions[path] == nil else { throw invalid }
@@ -585,17 +595,17 @@ extension EditSession {
       }, available: capacity.map(Int64.init))
   }
 
-  package func offlinePlan() throws -> OfflinePlan {
+  package func offlinePlan(selection: Set<String>? = nil) throws -> OfflinePlan {
     _ = try rootURL()
-    return try plan(for: missingOriginals())
+    return try plan(for: missingOriginals(selection: selection))
   }
 
   package func prepareOffline(
-    control: DownloadControl,
+    selection: Set<String>? = nil, control: DownloadControl,
     progress: @Sendable (Int64, Int64) async -> Void
   ) async throws {
     _ = try rootURL()
-    try await materialize(try missingOriginals(), control: control, progress: progress)
+    try await materialize(try missingOriginals(selection: selection), control: control, progress: progress)
   }
 
   private func materialize(

@@ -137,7 +137,7 @@ extension Manager {
       }
     }
   }
-  func prepareOffline(_ session: EditSession, id: UUID) {
+  func prepareOffline(_ session: EditSession, id: UUID, selection: Set<String>? = nil) {
     guard bridges[id]?.edits === session, working[id] == nil, copies[id] == nil else { return }
     let control = DownloadControl()
     let name = bridges[id]?.storage.profile.name ?? ""
@@ -145,10 +145,10 @@ extension Manager {
     Task {
       defer { copies[id] = nil }
       do {
-        try await session.prepareOffline(control: control) { [weak self] done, total in
+        try await session.prepareOffline(selection: selection, control: control) { [weak self] done, total in
           await self?.updateCopy(id, done, total)
         }
-        remember(L("Disponível offline") + " · " + name)
+        remember((selection == nil ? L("Disponível offline") : L("Originais selecionados no Mac")) + " · " + name)
       } catch is CancellationError {
         remember(L("Cópia cancelada · ") + name)
       } catch {

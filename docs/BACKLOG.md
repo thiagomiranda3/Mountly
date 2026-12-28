@@ -50,7 +50,7 @@ P0 cobre a segurança da escrita bidirecional. P1 bloqueia a versão estável. P
 
 ## Depois da 1.0 · P2
 
-- [ ] **M14** — escolher arquivos e subpastas offline sem baixar o volume inteiro.
+- [x] **M14** — escolher arquivos e subpastas do índice original para [uso offline](../README.md#trabalhar-sem-internet) no disco editável com leitura sob demanda.
 - [ ] **M15** — reduzir a indexação inicial em coleções grandes e avaliar a expansão dos limites atuais.
 - [ ] **M16** — avaliar escrita em remotos do rclone. Manter SMB e NFS com os clientes nativos enquanto isso.
 

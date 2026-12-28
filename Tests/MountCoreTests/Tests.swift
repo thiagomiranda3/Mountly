@@ -141,6 +141,7 @@ func providers() async throws {
         editable.localEdits = true
         editable.id = UUID()
         try await verifyEditing(Account(editable, secret: "test-only"))
+        if kind == .s3 { try await verifySelectiveOffline(Account(editable, secret: "test-only")) }
       }
       if env["MOUNTLY_LOCAL_TEST"] == "1" {
         var local = p

@@ -237,3 +237,44 @@ func verifyEditing(_ account: Account) async throws {
   }
   try fm.removeItem(at: root)
 }
+
+func verifySelectiveOffline(_ source: Account) async throws {
+  var profile = source
+  profile.profile.root = "prefix/Selective"
+  profile.profile.id = UUID()
+  let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  let selection: Set<String> = ["Pasta", "Pasta/Itens/dados.bin", "nota.txt"]
+  for pass in 0...1 {
+    if pass == 1 { profile.secret = "test-offline" }
+    let storage = try Storage(profile)
+    let bridge = try await Bridge.editing(storage, base: root, journals: root.appendingPathComponent("pending"))
+    let session = try #require(bridge.edits)
+    let point = try await Mount.attach(bridge)
+    do {
+      let start = await storage.statistics()
+      if pass == 0 {
+        let selected = try await session.offlinePlan(selection: selection)
+        #expect(selected.count == 3 && selected.bytes == 16)
+        await #expect(throws: Failure.self) { try await session.offlinePlan(selection: []) }
+        await #expect(throws: Failure.self) { try await session.offlinePlan(selection: ["absent"]) }
+        #expect(await storage.statistics().requests == start.requests)
+        try await session.prepareOffline(selection: selection, control: DownloadControl()) { _, _ in }
+      }
+      #expect(try await session.offlinePlan(selection: selection).ready)
+      #expect(try await session.offlinePlan().count == 1)
+      #expect(try await session.offlinePlan(selection: ["Pasta2"]).bytes == 10)
+      let before = await storage.statistics()
+      for (name, text) in [("Pasta/ação.txt", "saved"), ("Pasta/Itens/dados.bin", "nested"), ("nota.txt", "extra")] {
+        #expect(try Data(contentsOf: point.appendingPathComponent(name)) == Data(text.utf8))
+      }
+      let after = await storage.statistics()
+      #expect(before.requests == after.requests)
+      if pass == 1 { #expect(after.requests == 0) }
+      print("PASS selective offline", pass, "remaining files", try await session.offlinePlan().count)
+    } catch { Issue.record(error) }
+    try await Mount.ejectImage(point)
+    bridge.stop()
+    rmdir(point.path)
+  }
+  try FileManager.default.removeItem(at: root)
+}
