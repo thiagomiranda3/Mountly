@@ -41,6 +41,7 @@ func verifyStream(_ storage: Storage) async throws {
 
 @Test func abortWhenBackpressured() async throws {
   let pipe = ReadPipe(expected: 10 << 20)
+  let reader = try #require(pipe.subscribe())
   let feeder = Task.detached {
     let bytes = Data(repeating: 87, count: 128 << 10)
     for _ in 0..<80 {
@@ -52,7 +53,7 @@ func verifyStream(_ storage: Storage) async throws {
     }
     return true
   }
-  var iterator = pipe.stream.makeAsyncIterator()
+  var iterator = reader.stream.makeAsyncIterator()
   let first = try await iterator.next()
   #expect(first?.count == 128 << 10)
   pipe.cancel()
@@ -257,4 +258,60 @@ func reconnectVerifiedCopy() async throws {
   }
   #expect(try checkPayload(dest))
   #expect(await storage.statistics().bytes - cold.bytes == Int64((4 << 20) - offset))
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_INTERRUPTED_PORT"] != nil))
+func concurrentNetworkReads() async throws {
+  var p = Profile()
+  p.kind = .dav
+  p.name = "Shared"
+  p.host = "127.0.0.1"
+  p.port = try #require(
+    ProcessInfo.processInfo.environment["MOUNTLY_INTERRUPTED_PORT"].flatMap(Int.init))
+  p.allowPlain = true
+  let storage = try Storage(Account(p), blockKiB: 64)
+  let entry = try await storage.stat("share")
+  let before = await storage.statistics()
+  let contents = Data((0...255).map(UInt8.init))
+  var expected = Data()
+  for _ in 0..<(4 << 20) / 256 { expected.append(contents) }
+  func read(_ count: Int64, slow: Bool = false) -> Task<Data, Error> {
+    Task {
+      var result = Data()
+      try await storage.consume(entry.name, entry: entry, range: 0..<count) { part in
+        if result.isEmpty && slow { try await Task.sleep(for: .milliseconds(700)) }
+        result.append(part)
+      }
+      return result
+    }
+  }
+  for size in [Int64(256 << 10), entry.size] {
+    let first = read(size)
+    for _ in 0..<100 {
+      if size == entry.size {
+        if await storage.statistics().streaming { break }
+      } else if await storage.networkReads.waiting == 1 {
+        break
+      }
+      try await Task.sleep(for: .milliseconds(2))
+    }
+    let second = read(size)
+    let third = read(size)
+    try await Task.sleep(for: .milliseconds(60))
+    first.cancel()
+    await #expect(throws: CancellationError.self) { try await first.value }
+    #expect(try await second.value == expected.prefix(Int(size)))
+    #expect(try await third.value == expected.prefix(Int(size)))
+  }
+  let shared = await storage.statistics()
+  #expect(shared.requests == before.requests + 2)
+  #expect(shared.bytes == before.bytes + (256 << 10) + entry.size)
+
+  let slow = read(entry.size, slow: true)
+  let fast = read(entry.size)
+  #expect(try await fast.value == expected)
+  #expect(try await slow.value == expected)
+  let end = await storage.statistics()
+  #expect(end.requests > shared.requests + 1)
+  #expect(end.bytes < shared.bytes + 2 * entry.size)
 }

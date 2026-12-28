@@ -1,19 +1,35 @@
 import CMount
 import Foundation
 
-/// The producer lives on a dedicated GCD queue, never on a cooperative Swift
-/// executor. At most two outstanding chunks plus the producer's current chunk.
-/// A slow disk, Finder or a cancelled consumer cannot create an unbounded queue.
+/// Only a reader with a pinned version can fall behind and switch to
+/// independent conditional ranges. Never silently drop a chunk.
+private struct ReaderBehind: Error {}
+
+struct StreamTicket: Sendable {
+  let stream: AsyncThrowingStream<Data, Error>
+  let pipe: ReadPipe
+  let id: Int
+  func cancel() { pipe.detach(id) }
+  func acknowledge() { pipe.acknowledge(id) }
+}
+
+/// The GCD producer can queue two chunks ahead of the fastest reader.
+/// A slow reader can lag by two more before it switches to checked ranges.
 final class ReadPipe: @unchecked Sendable {
   static let receiver: receive_fn = { context, ptr, len in
     guard let context else { return 0 }
     return Unmanaged<ReadPipe>.fromOpaque(context).takeUnretainedValue().receive(ptr, count: len)
       ? 1 : 0
   }
-  let stream: AsyncThrowingStream<Data, Error>
-  private let output: AsyncThrowingStream<Data, Error>.Continuation
+  private typealias Output = AsyncThrowingStream<Data, Error>.Continuation
+  private struct Reader {
+    let output: Output
+    var queued = 0
+  }
   private let condition = NSCondition()
-  private var outstanding = 0, aborted = false
+  private var readers: [Int: Reader] = [:]
+  private var nextID = 0
+  private var aborted = false, completed = false
   private var emitted: Int64 = 0
   var published: Int64 { condition.withLock { emitted } }
   // Producer only
@@ -24,36 +40,77 @@ final class ReadPipe: @unchecked Sendable {
   init(expected: Int, version: String = "") {
     self.version = version
     self.expected = expected
-    (stream, output) = AsyncThrowingStream.makeStream(of: Data.self, throwing: Error.self)
   }
   var active: Bool { condition.withLock { !aborted } }
-  func cancel() {
+
+  func subscribe() -> StreamTicket? {
     condition.withLock {
-      aborted = true
-      condition.broadcast()
+      guard !aborted, !completed, emitted == 0, readers.count < 16,
+        nextID == 0 || !version.isEmpty
+      else { return nil }
+      let (stream, output) = AsyncThrowingStream.makeStream(of: Data.self, throwing: Error.self)
+      nextID += 1
+      readers[nextID] = Reader(output: output)
+      return StreamTicket(stream: stream, pipe: self, id: nextID)
     }
-    output.finish(throwing: CancellationError())
   }
-  func acknowledge() {
+  func cancel() { close(CancellationError(), cancelled: true) }
+  private func close(_ error: Error?, cancelled: Bool = false) {
+    let pending = condition.withLock {
+      completed = true
+      aborted = aborted || cancelled
+      defer {
+        readers.removeAll()
+        condition.broadcast()
+      }
+      return readers
+    }
+    for reader in pending.values { reader.output.finish(throwing: error) }
+  }
+  fileprivate func detach(_ id: Int) {
+    let reader = condition.withLock {
+      let removed = readers.removeValue(forKey: id)
+      if readers.isEmpty && !completed { aborted = true }
+      condition.signal()
+      return removed
+    }
+    reader?.output.finish(throwing: CancellationError())
+  }
+  fileprivate func acknowledge(_ id: Int) {
     condition.withLock {
-      outstanding -= 1
+      readers[id]?.queued -= 1
       condition.signal()
     }
   }
   private func emit() -> Bool {
     condition.lock()
-    while outstanding >= 2 && !aborted { condition.wait() }
-    if aborted {
+    while !completed && !aborted && readers.values.allSatisfy({ $0.queued >= 2 }) {
+      condition.wait()
+    }
+    guard !completed, !aborted else {
       condition.unlock()
       return false
     }
-    outstanding += 1
+    var targets = [(Int, Output)]()
+    var delayed = [Output]()
+    for (id, reader) in readers {
+      if reader.queued >= 4 {
+        delayed.append(reader.output)
+        readers[id] = nil
+      } else {
+        targets.append((id, reader.output))
+        readers[id]?.queued += 1
+      }
+    }
     emitted += Int64(staging.count)
     condition.unlock()
     let data = staging
     staging = Data()
-    if case .terminated = output.yield(data) { return false }
-    return true
+    for output in delayed { output.finish(throwing: ReaderBehind()) }
+    for (id, output) in targets {
+      if case .terminated = output.yield(data) { detach(id) }
+    }
+    return active
   }
   func receive(_ bytes: UnsafePointer<UInt8>?, count: Int) -> Bool {
     guard active else { return false }
@@ -67,15 +124,15 @@ final class ReadPipe: @unchecked Sendable {
   }
   func finish(_ error: Error? = nil) {
     if let error {
-      output.finish(throwing: error)
+      close(error)
       return
     }
     guard received == expected else {
-      output.finish(throwing: Failure(L("Leitura incompleta."), 502))
+      close(Failure(L("Leitura incompleta."), 502))
       return
     }
     if !staging.isEmpty { _ = emit() }
-    output.finish()
+    close(nil)
   }
 }
 
@@ -83,7 +140,16 @@ final class ReadPipe: @unchecked Sendable {
 /// and close it at EOF. Metadata and other small requests keep their own lane.
 final class BulkReader: @unchecked Sendable {
   private let lock = NSLock()
+  struct Key: Equatable, Sendable {
+    let volume: UUID
+    let generation: UInt64
+    let path: Data
+    let version: Data
+    let size: Int64
+    let range: Range<Int64>
+  }
   private var current: ReadPipe?
+  private var sharing: Key?
   private var calls = 0, bytes: Int64 = 0
   var totals: (Int, Int64, Bool) {
     lock.withLock { (calls, bytes + (current?.published ?? 0), current != nil) }
@@ -91,16 +157,27 @@ final class BulkReader: @unchecked Sendable {
   func stop() { lock.withLock { current }?.cancel() }
   func start(
     account: Account, path: String, entry: Entry, range: Range<Int64>, cloud: Rclone? = nil,
-    health: TransportHealth = TransportHealth()
-  ) -> ReadPipe? {
-    let pipe = ReadPipe(expected: range.count, version: entry.versioned ? entry.etag : "")
-    let acquired = lock.withLock {
-      guard current == nil else { return false }
-      current = pipe
-      calls += 1
-      return true
+    health: TransportHealth = TransportHealth(), owner: UUID? = nil, generation: UInt64 = 0
+  ) -> StreamTicket? {
+    let key =
+      entry.versioned && account.profile.kind.web
+      ? owner.map {
+        Key(
+          volume: $0, generation: generation, path: Data(path.utf8),
+          version: Data(entry.etag.utf8), size: entry.size, range: range)
+      } : nil
+    let ticket: StreamTicket?
+    lock.lock()
+    if let current {
+      defer { lock.unlock() }
+      return key != nil && sharing == key ? current.subscribe() : nil
     }
-    if !acquired { return nil }
+    let pipe = ReadPipe(expected: range.count, version: entry.versioned ? entry.etag : "")
+    ticket = pipe.subscribe()
+    current = pipe
+    sharing = key
+    calls += 1
+    lock.unlock()
     DispatchQueue.global(qos: .userInitiated).async { [self] in
       let transport = Remote(account, health: health)
       var failure: Error?
@@ -134,14 +211,23 @@ final class BulkReader: @unchecked Sendable {
       lock.withLock {
         bytes += Int64(pipe.received)
         current = nil
+        sharing = nil
       }
       pipe.finish(failure)
     }
-    return pipe
+    return ticket
   }
 }
 
 extension Storage {
+  func networkRead(_ path: String, entry: Entry, at: Int64, count: Int) async throws -> Data {
+    if entry.versioned && profile.kind.web {
+      return try await networkReads.get(
+        self, path: path, entry: entry, offset: Int(at), count: count)
+    }
+    return try await read(path, entry: entry, at: at, count: count)
+  }
+
   func consume(
     _ path: String, entry: Entry, range: Range<Int64>,
     body: (Data) async throws -> Void
@@ -151,7 +237,10 @@ extension Storage {
     }
     if range.isEmpty { return }
     let token = sessionGeneration
-    if range.count >= 2 << 20, let pipe = try await openStream(path, entry: entry, range: range) {
+    var offset = range.lowerBound
+    if range.count >= 2 << 20,
+      let pipe = try await openStream(path, entry: entry, range: range, session: token)
+    {
       defer { pipe.cancel() }
       do {
         try checkReadSession(token)
@@ -160,17 +249,26 @@ extension Storage {
             try checkReadSession(token)
             try Task.checkCancellation()
             try await body(part)
+            offset += Int64(part.count)
             pipe.acknowledge()
           }
           try Task.checkCancellation()
         } onCancel: {
           pipe.cancel()
         }
+        guard offset == range.upperBound else { throw Failure(L("Leitura incompleta."), 502) }
+      } catch is ReaderBehind {
+        guard entry.versioned, profile.kind.web else {
+          throw Failure(L("Leitura incompleta."), 502)
+        }
       } catch {
         try checkReadSession(token)
         throw error
       }
-    } else if !entry.versioned && profile.kind != .demo {
+    }
+    try checkReadSession(token)
+    if offset == range.upperBound { return }
+    if !entry.versioned && profile.kind != .demo {
       // Never concatenate independent GETs without a version validator.
       // Longer competing streams must retry when the bulk lane is free.
       guard range.count <= 16 << 20 else { throw Failure(L("Leitura incompleta."), 503) }
@@ -180,12 +278,11 @@ extension Storage {
       try checkReadSession(token)
       try await body(data)
     } else {
-      var offset = range.lowerBound
       while offset < range.upperBound {
         try checkReadSession(token)
         let length = min(
           offset == range.lowerBound ? 256 << 10 : 1 << 20, Int(range.upperBound - offset))
-        let data = try await read(path, entry: entry, at: offset, count: length)
+        let data = try await networkRead(path, entry: entry, at: offset, count: length)
         guard !data.isEmpty else { throw Failure(L("Leitura incompleta.")) }
         try checkReadSession(token)
         try await body(data)

@@ -204,7 +204,7 @@ package final class Bridge: @unchecked Sendable {
           // random seek. Serve the prefix on the warm connection first.
           var start = range.lowerBound
           if e.versioned && range.count >= 2 << 20 && start == 0 {
-            let initial = try await storage.read(path, entry: e, at: 0, count: 64 << 10)
+            let initial = try await storage.networkRead(path, entry: e, at: 0, count: 64 << 10)
             try storage.checkReadSession(token)
             try await io.respond(status, fields, length: range.count)
             try await io.send(initial)

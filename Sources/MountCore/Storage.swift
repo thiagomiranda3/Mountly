@@ -12,6 +12,7 @@ package final class Storage: @unchecked Sendable {
   package var activeReservations: Int { MutationGuard.shared.count(for: profile) }
   private let remote: Remote
   private let bulk = BulkReader()
+  let networkReads = DiskReads()
   private let idle: DispatchSourceTimer
   private var folders = [String: (ContinuousClock.Instant, [Entry], [String: Int], UInt64?)]()
   private let cacheOwner = UUID()
@@ -69,7 +70,9 @@ package final class Storage: @unchecked Sendable {
     lastEnd = -1
   }
   package func refresh() { queue.async { self.clear() } }
-  func openStream(_ path: String, entry: Entry, range: Range<Int64>) async throws -> ReadPipe? {
+  func openStream(_ path: String, entry: Entry, range: Range<Int64>, session: UInt64) async throws
+    -> StreamTicket?
+  {
     guard
       profile.kind.cloud || profile.kind.usesRename
         || (profile.kind.web && (!entry.versioned || !cache.enabled))
@@ -79,10 +82,11 @@ package final class Storage: @unchecked Sendable {
       guard let current = try s.lookup(resolved), current == entry else {
         throw Failure(L("Destino modificado."), 412)
       }
+      try s.checkReadSession(session)
       let cloud = try s.profile.kind.cloud ? s.remote.cloud() : nil
       return s.bulk.start(
         account: s.remote.account, path: resolved, entry: entry, range: range, cloud: cloud,
-        health: s.health)
+        health: s.health, owner: s.cacheOwner, generation: session)
     }
   }
   func stopReading() { bulk.stop() }
