@@ -220,7 +220,8 @@ import Testing
   p.networkRule = .ethernet
   #expect(p.allowsAutomaticMount(cable) && !p.allowsAutomaticMount(wifi))
   p.networkRule = .vpn
-  let vpn = NetworkConditions(wireless: true, ethernet: false, standard: true, ssid: "Café", vpn: true)
+  let vpn = NetworkConditions(
+    wireless: true, ethernet: false, standard: true, ssid: "Café", vpn: true)
   #expect(!p.allowsAutomaticMount(nil) && !p.allowsAutomaticMount(wifi))
   #expect(p.allowsAutomaticMount(vpn))
   p.wifi = "Other"
@@ -347,4 +348,58 @@ func verifyRangeCache(
   let repaired = await storage.statistics()
   #expect(repaired.bytes == cold.bytes + Int64(mib - 17))
   print("PASS overlapping verified SSD reads and corrupted prefix", account.profile.kind)
+}
+
+@Test func verifiedReuseProtectsHotBlocksWithoutPinningOrTouchingFiles() throws {
+  let fm = FileManager.default
+  let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  defer { try? fm.removeItem(at: root) }
+  let cache = BlockCache(root: root)
+  let slot = 4096 + 32
+  cache.configure(bytes: slot * 4)
+  var profile = Profile()
+  profile.kind = .s3
+  func key(_ number: Int, version: String = "1") throws -> String {
+    try #require(
+      BlockCache.key(
+        profile: profile, path: "video",
+        entry: Entry(name: "video", size: 1 << 24, etag: "\"\(version)\""),
+        at: Int64(4096 * number), count: 4096))
+  }
+  let body = Data(repeating: 0x7f, count: 4096)
+  let hot = try key(0)
+  cache.put(body, for: hot)
+  let file = root.appendingPathComponent(hot)
+  let stamp = try file.resourceValues(forKeys: [.contentModificationDateKey])
+    .contentModificationDate
+  for _ in 0..<3 { #expect(cache.get(hot, count: 4096) == body) }
+  for i in 1...120 {
+    cache.put(body, for: try key(i))
+    #expect(cache.byteCount <= slot * 4)
+  }
+  #expect(cache.get(hot, count: 4096) == body)
+  #expect(try cache.get(key(0, version: "2"), count: 4096) == nil)
+  #expect(
+    try file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate == stamp
+  )
+  for i in 121...127 {
+    cache.put(body, for: try key(i))
+    #expect(try cache.get(key(i), count: 4096) == body)
+  }
+  #expect(cache.get(hot, count: 4096) == nil)
+  let last = try key(127)
+  let restored = BlockCache(root: root)
+  restored.configure(bytes: slot * 4)
+  #expect(restored.get(last, count: 4096) == body)
+  restored.put(body, for: last)
+  #expect(restored.byteCount == 4 * slot)
+  try Data(count: slot).write(to: root.appendingPathComponent(last))
+  #expect(restored.get(last, count: 4096) == nil)
+  try fm.removeItem(at: root.appendingPathComponent(last))
+  #expect(restored.get(last, count: 4096) == nil)
+  #expect(restored.byteCount == 3 * slot)
+  restored.configure(bytes: slot)
+  #expect(restored.byteCount == slot)
+  restored.purge()
+  #expect(restored.byteCount == 0)
 }

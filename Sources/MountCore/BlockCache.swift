@@ -9,6 +9,7 @@ package final class BlockCache: @unchecked Sendable {
   struct Record {
     let size: Int
     var accessed: UInt64
+    var reused = false
   }
   let root: URL
   private let lock = NSLock()
@@ -84,13 +85,32 @@ package final class BlockCache: @unchecked Sendable {
   private func evict(to limit: Int, items: Int? = nil) {
     let cap = items ?? maxEntries
     if used <= limit && records.count <= cap { return }
-    for (key, record) in records.sorted(by: { $0.value.accessed < $1.value.accessed }) {
-      let url = root.appendingPathComponent(key)
-      // Never remove a directory that replaced a cache file.
-      if unlink(url.path) != 0 && errno != ENOENT { continue }
-      records[key] = nil
-      used -= record.size
-      if used <= limit && records.count <= cap { break }
+    // Segmented LRU. A sequential miss stream should not evict a recently
+    // reused working set. Give at most half the bytes and slots to that set,
+    // so a large read or an old hit cannot pin the whole cache. Promote only
+    // on a verified hit and forget promotions on restart, with no touch I/O.
+    let oldest = records.sorted { $0.value.accessed < $1.value.accessed }
+    var protected = Set<String>()
+    var remaining = maxBytes / 2
+    if limit > 0 && cap > 0 {
+      for (key, record) in oldest.reversed() where record.reused {
+        if record.size <= remaining, protected.count < maxEntries / 2 {
+          protected.insert(key)
+          remaining -= record.size
+        } else {
+          records[key]?.reused = false
+        }
+      }
+    }
+    for pass in [false, true] {
+      for (key, record) in oldest where protected.contains(key) == pass {
+        let url = root.appendingPathComponent(key)
+        // Never remove a directory that replaced a cache file.
+        if unlink(url.path) != 0 && errno != ENOENT { continue }
+        records[key] = nil
+        used -= record.size
+        if used <= limit && records.count <= cap { return }
+      }
     }
   }
   func get(_ key: String, count: Int) -> Data? {
@@ -100,7 +120,10 @@ package final class BlockCache: @unchecked Sendable {
       else { return nil }
       let file = root.appendingPathComponent(key)
       let fd = Darwin.open(file.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
-      guard fd >= 0 else { return nil }
+      guard fd >= 0 else {
+        if errno == ENOENT { used -= records.removeValue(forKey: key)?.size ?? 0 }
+        return nil
+      }
       let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
       defer { try? handle.close() }
       var info = stat()
@@ -120,7 +143,11 @@ package final class BlockCache: @unchecked Sendable {
       guard let encoded = try? handle.read(upToCount: count + 32), encoded.count == count + 32
       else { return nil }
       let bytes = encoded.prefix(count)
-      guard encoded.suffix(32).elementsEqual(Self.checksum(bytes, key: key)) else { return nil }
+      guard encoded.suffix(32).elementsEqual(Self.checksum(bytes, key: key)) else {
+        records[key]?.reused = false
+        return nil
+      }
+      records[key]?.reused = true
       records[key]?.accessed = DispatchTime.now().uptimeNanoseconds
       return bytes
     }
@@ -137,9 +164,16 @@ package final class BlockCache: @unchecked Sendable {
             .volumeAvailableCapacity, Int64(free) - Int64(bytes) >= reserve
         else { return }
       }
-      if records.count >= maxEntries { evict(to: maxBytes, items: maxEntries * 7 / 8) }
-      if used + bytes > maxBytes { evict(to: max(0, maxBytes - max(maxBytes / 8, bytes))) }
-      guard records.count < maxEntries, used + bytes <= maxBytes else { return }
+      let replacing = records[key]?.size ?? 0
+      if records[key] == nil && records.count >= maxEntries {
+        evict(to: maxBytes, items: maxEntries * 7 / 8)
+      }
+      if used - replacing > maxBytes - bytes {
+        evict(to: max(0, maxBytes - max(maxBytes / 8, bytes)))
+      }
+      guard records.count < maxEntries || records[key] != nil,
+        used - (records[key]?.size ?? 0) <= maxBytes - bytes
+      else { return }
       let url = root.appendingPathComponent(key)
       var encoded = data
       encoded.append(contentsOf: Self.checksum(data, key: key))
