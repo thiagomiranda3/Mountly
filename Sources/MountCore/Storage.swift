@@ -170,6 +170,30 @@ package final class Storage: @unchecked Sendable {
     }
     return values[i]
   }
+  /// Do not put exploratory pages in the authoritative directory cache.
+  /// In particular, a partial page can never establish that an object is absent.
+  package func browse(_ path: String, cursor: String = "") async throws -> BrowsePage {
+    guard !profile.canWrite, try pathParts(path).joined(separator: "/") == path else {
+      throw Failure(L("Operação indisponível."), 405)
+    }
+    return try await run { s in
+      let limit = 60
+      if s.profile.kind == .s3 {
+        let (entries, next) = try s.remote.bucketPage(path, token: cursor, limit: limit)
+        guard next.isEmpty || next != cursor, next.utf8.count <= 8192, entries.count <= limit else {
+          throw Failure(L("Listagem incompleta ou ambígua."))
+        }
+        return BrowsePage(items: try Listing.checked(entries), next: next.isEmpty ? nil : next)
+      }
+      let offset = cursor.isEmpty ? 0 : Int(cursor) ?? -1
+      let all = try s.listing(path).0
+      guard (0...all.count).contains(offset) else { throw Failure(L("Listagem incompleta.")) }
+      let items = Array(all.dropFirst(offset).prefix(limit))
+      let end = offset + items.count
+      return BrowsePage(items: items, next: end < all.count ? String(end) : nil)
+    }
+  }
+
   package func list(_ path: String) async throws -> [Entry] {
     try await run { try $0.listing(path).0 }
   }

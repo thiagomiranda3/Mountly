@@ -430,3 +430,8 @@
 "Buscar nome, extensão ou caminho" = "Buscar nome, extensão ou caminho";
 "Todo o disco" = "Todo o disco";
 "Índice de " = "Índice de ";
+"Explorar sem montar" = "Explorar sem montar";
+"A pasta terá um perfil separado, inicialmente só para leitura." = "A pasta terá um perfil separado, inicialmente só para leitura.";
+"A escolha altera apenas a pasta desta conexão." = "A escolha altera apenas a pasta desta conexão.";
+"Criar perfil desta pasta…" = "Criar perfil desta pasta…";
+"Usar esta pasta" = "Usar esta pasta";

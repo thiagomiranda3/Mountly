@@ -430,3 +430,8 @@
 "Buscar nome, extensão ou caminho" = "Search name, extension or path";
 "Todo o disco" = "Entire disk";
 "Índice de " = "Indexed ";
+"Explorar sem montar" = "Browse without mounting";
+"A pasta terá um perfil separado, inicialmente só para leitura." = "The folder will use a separate profile, initially read-only.";
+"A escolha altera apenas a pasta desta conexão." = "This only changes the folder for this connection.";
+"Criar perfil desta pasta…" = "Create profile for this folder…";
+"Usar esta pasta" = "Use this folder";

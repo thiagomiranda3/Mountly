@@ -274,6 +274,10 @@ async def main():
             Body=(root / filename).read_bytes(),
         )
         s3.put_object(Bucket="mountly-test", Key="prefix/stream.bin", Body=block)
+        if os.getenv("MOUNTLY_EXPLORER") == "1":
+            for number in range(63):
+                s3.put_object(Bucket="mountly-test",
+                              Key=f"pick/{number:03d}/child/file", Body=b"data")
         for kind in ["SFTP", "FTP", "FTPS", "WebDAV", "S3"]:
             folder = root / ("Integrity-" + kind)
             folder.mkdir()

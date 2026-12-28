@@ -50,6 +50,7 @@ import UniformTypeIdentifiers
 struct Panel: View {
   @ObservedObject var model: Manager
   @State private var editing: Account?
+  @State private var exploring: Storage?
   @State private var activity = false
   @State private var detail: Summary?
   @State private var remount: Summary?
@@ -57,6 +58,16 @@ struct Panel: View {
     Group {
       if let editing {
         Editor(model: model, account: editing) { self.editing = nil }
+      } else if let exploring {
+        RemoteExplorer(storage: exploring, choosingProfile: true, back: { self.exploring = nil }) {
+          path in
+          let original = try model.account(for: Summary(exploring.profile))
+          var current = original.profile
+          current.readOnly = true
+          guard current == exploring.profile else { throw Failure(L("Destino modificado.")) }
+          editing = try original.scoped(to: path)
+          self.exploring = nil
+        }
       } else if let detail, model.mounts[detail.id] != nil {
         VolumeDetails(model: model, summary: detail) { self.detail = nil }
       } else if activity {
@@ -216,6 +227,13 @@ struct Panel: View {
               Button(L("Ejetar")) { Task { await model.eject(id) } }
             } else {
               Button(L("Montar")) { model.mount(p) }
+              if !p.kind.native && p.kind != .demo {
+                Button(L("Explorar sem montar")) {
+                  do { exploring = try model.account(for: p).browser() } catch {
+                    model.alert = error.localizedDescription
+                  }
+                }
+              }
               if !p.kind.native {
                 if local {
                   Button(L("Montar como volume de rede")) { model.mount(p, local: false) }
@@ -401,7 +419,20 @@ struct Editor: View {
   @State var advanced = false
   @State private var status: String?
   @State private var success = false
+  @State private var browser: Storage?
   var body: some View {
+    if let browser {
+      RemoteExplorer(storage: browser, choosingProfile: false, back: { self.browser = nil }) {
+        path in
+        account.profile.root = try account.scoped(to: path).profile.root
+        status = nil
+        self.browser = nil
+      }
+    } else {
+      form
+    }
+  }
+  @ViewBuilder private var form: some View {
     let editing = model.profiles.contains(where: { $0.id == account.profile.id })
     let kind = account.profile.kind
     // Keep the scroll viewport independent of the disclosure's content height.
@@ -446,7 +477,7 @@ struct Editor: View {
             ).font(.caption).foregroundStyle(.secondary)
           } else if kind.cloud {
             TextField(L("Nome do remoto no rclone"), text: $account.profile.host)
-            TextField(L("Pasta remota (opcional)"), text: $account.profile.root)
+            folderField(kind)
             Text(L("Requer rclone configurado no Mac. Acesso somente para leitura, sob demanda."))
               .font(.caption).foregroundStyle(.secondary)
           } else if kind != .demo {
@@ -461,9 +492,7 @@ struct Editor: View {
               TextField(L("Região"), text: $account.profile.region)
               TextField("Bucket", text: $account.profile.bucket)
             }
-            TextField(
-              kind == .s3 ? L("Prefixo (opcional)") : L("Pasta remota (opcional)"),
-              text: $account.profile.root)
+            folderField(kind)
             TextField(kind == .s3 ? "Access key ID" : L("Usuário"), text: $account.profile.user)
             SecureField(
               kind == .s3 ? "Secret access key" : L("Senha ou frase da chave"),
@@ -659,6 +688,19 @@ struct Editor: View {
       Text(name)
       Spacer()
       TextField("0", value: value, format: .number.grouping(.never)).frame(width: 75)
+    }
+  }
+  private func folderField(_ kind: Provider) -> some View {
+    HStack {
+      TextField(
+        kind == .s3 ? L("Prefixo (opcional)") : L("Pasta remota (opcional)"),
+        text: $account.profile.root)
+      icon("folder.badge.magnifyingglass", L("Explorar sem montar")) {
+        do { browser = try account.browser() } catch {
+          success = false
+          status = error.localizedDescription
+        }
+      }
     }
   }
   func test() {

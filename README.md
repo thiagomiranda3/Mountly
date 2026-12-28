@@ -30,6 +30,12 @@ O script de instalação copia o app para `~/Applications` e o abre. Também é 
 
 <p><img src="docs/images/edit.png" alt="Editor de conexão SFTP" width="304"> &nbsp; <img src="docs/images/preferences.png" alt="Ajustes gerais do Mountly" width="440"></p>
 
+## Escolher uma pasta sem montar
+
+No formulário de conexão, preencha as credenciais e use o botão de pasta ao lado do caminho. Para uma conexão salva e desmontada, use o clique secundário → **Explorar sem montar**. Selecione uma subpasta e clique em **Criar perfil desta pasta…**. Confira o nome, salve e monte o novo perfil. Ele começa como disco local de leitura, sem envio ou montagem automáticos. O perfil de origem e as respectivas pendências continuam separados.
+
+A exploração lista metadados sob demanda. Em S3 pede até 60 itens por página. Os demais adaptadores listam um diretório por vez e o painel pagina os resultados. Navegar no S3 pode gerar cobranças de listagem. SMB e NFS continuam com o cliente nativo do Mac.
+
 ## Editar no disco local
 
 1. Abra o editor de uma conexão SFTP, FTP, FTPS, WebDAV ou S3. Desmarque **Somente leitura** e marque **Disco local com edição**. Salve e monte. Em SFTP, FTP, FTPS e servidores sem ETag forte, o app pede autorização para baixar e verificar os originais antes da primeira montagem. Para coleções grandes, escolha uma subpasta ou um prefixo.

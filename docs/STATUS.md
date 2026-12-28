@@ -2,6 +2,8 @@
 
 ## Após a RC3 · 28 de dezembro de 2026
 
+**Explorar sem montar.** `MOUNTLY_EXPLORER=1 .build-fixtures/bin/python scripts/fixtures.py` verificou a listagem com sessão somente leitura nos cinco adaptadores diretos. Em Moto, 63 pastas exigiram duas páginas e abrir uma subpasta exigiu uma terceira requisição. Nenhum conteúdo de arquivo foi baixado. A listagem normal posterior retornou todas as entradas. O cenário não mede um bucket comercial com um milhão de objetos.
+
 **Busca no índice local.** Uma execução Release de `scripts/scale.py` com `MOUNTLY_FAST_TEST=1 MOUNTLY_LOCAL_TEST=1 MOUNTLY_MANY_MOUNT=1` montou 100 mil arquivos SFTP em 2,08 s. Após encerrar a sessão, buscar `.TXT` e acessar a última página levou 4,4 ms no núcleo, sem novas requisições nem bytes recebidos. A medição exclui renderização e espera de digitação. A busca abrange o índice do disco de leitura. Faltam as alterações locais do disco editável.
 
 **M23–M25, cópia pelo painel.** No S3 em Moto uma cópia de 16 MiB mais um byte retomou de 3 MiB. O WebDAV de teste retomou uma cópia cancelada de 4 MiB. Em ambos, o segundo cliente recebeu apenas o restante e o conteúdo final coincidiu com a referência. `scripts/recovery.sh` encerrou outro processo após 17 MiB e recuperou os 16 MiB sincronizados. Também foram testados versão incompatível, segundo escritor local, byte divergente, truncamento, link simbólico e aparecimento tardio do destino. O teste não exercitou o caminho de ⌘C e ⌘V do Finder.

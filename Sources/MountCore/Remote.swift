@@ -121,6 +121,20 @@ final class Remote {
     return response
   }
 
+  func bucketPage(_ path: String, token: String, limit: Int? = nil) throws -> ([Entry], String) {
+    let raw = try p.path(path)
+    let prefix = raw.isEmpty ? "" : raw + "/"
+    var base = p
+    base.root = ""
+    let endpoint = try base.url("", directory: true)
+    var params = ["delimiter=%2F", "list-type=2"]
+    if !token.isEmpty { params.insert("continuation-token=" + escape(token), at: 0) }
+    if let limit { params.append("max-keys=" + String(limit)) }
+    params.append("prefix=" + escape(prefix))
+    let data = try call(endpoint + "?" + params.joined(separator: "&"))
+    return try Listing.s3(data, prefix: prefix)
+  }
+
   func list(_ path: String) throws -> [Entry] {
     switch p.kind {
     case .drive, .dropbox, .onedrive:
@@ -128,19 +142,12 @@ final class Remote {
       return try cloud().list(path)
     case .demo: return try Demo.list(path)
     case .s3:
-      let raw = try p.path(path)
-      let prefix = raw.isEmpty ? "" : raw + "/"
-      var base = p
-      base.root = ""
-      let endpoint = try base.url("", directory: true)
       var entries = [Entry]()
       var next = ""
       var tokens = Set<String>()
       repeat {
-        var params = ["delimiter=%2F", "list-type=2", "prefix=" + escape(prefix)]
-        if !next.isEmpty { params.insert("continuation-token=" + escape(next), at: 0) }
-        let data = try call(endpoint + "?" + params.joined(separator: "&"))
-        let page = try Listing.s3(data, prefix: prefix)
+        try Task.checkCancellation()
+        let page = try bucketPage(path, token: next)
         guard page.1.isEmpty || tokens.insert(page.1).inserted else {
           throw Failure(L("Página repetida."))
         }

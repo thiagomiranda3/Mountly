@@ -53,6 +53,35 @@ func providers() async throws {
         if env["MOUNTLY_SYNC_ONLY"] == "1" { continue }
       }
       let storage = try Storage(Account(p, secret: "test-only"), idleSeconds: 1)
+      if env["MOUNTLY_EXPLORER"] == "1" {
+        let source = Account(p, secret: "test-only")
+        let browser = try source.browser()
+        let page = try await browser.browse("")
+        #expect(page.items.contains(where: { $0.name == "Ação 1.txt" }))
+        #expect(!browser.profile.canWrite)
+        #expect(await browser.statistics().bytes == 0)
+        if kind == .s3 {
+          var pick = source
+          pick.profile.root = "pick"
+          let pages = try pick.browser()
+          let first = try await pages.browse("")
+          #expect(first.items.count == 60)
+          #expect(await pages.statistics().requests == 1)
+          let next = try #require(first.next)
+          let second = try await pages.browse("", cursor: next)
+          #expect(second.items.count == 3 && second.next == nil)
+          let folder = try #require(second.items.last)
+          #expect(folder.directory)
+          let nested = try await pages.browse(folder.name)
+          #expect(nested.items.map(\.name) == ["child"])
+          #expect(await pages.statistics().requests == 3)
+          #expect(await pages.statistics().bytes == 0)
+          // A partial page never populates the ordinary listing cache.
+          #expect(try await pages.list("").count == 63)
+          let child = try pick.scoped(to: folder.name + "/child")
+          #expect(try await child.browser().browse("").items.map(\.name) == ["file"])
+        }
+      }
       let file = try await storage.stat("Ação 1.txt")
       #expect(file.size == 16)
       _ = try await storage.list("")
@@ -434,4 +463,27 @@ private func roundTrip(_ storage: Storage) async throws {
   #expect(try await bridge.finderPath("Exemplos/Montanha.pdf") == "Exemplos/Montanha.pdf")
   await #expect(throws: Failure.self) { try await bridge.finderPath("Exemplos/Missing") }
   #expect(try await bridge.storage.search("", query: "", skip: Int.max).entries.isEmpty)
+}
+
+@Test func scopedProfileIsIndependent() throws {
+  var p = Profile()
+  p.kind = .s3
+  p.root = "/original/"
+  p.bucket = "test-bucket"
+  p.user = "fixture"
+  p.readOnly = false
+  p.auto = true
+  p.wifi = "test"
+  p.localEdits = true
+  p.autoUpload = true
+  let source = Account(p, secret: "test-only")
+  let scoped = try source.scoped(to: "Pasta/Ação")
+  #expect(scoped.profile.id != p.id)
+  #expect(scoped.profile.readOnly && scoped.profile.usesLocalDisk)
+  #expect(scoped.profile.root == "original/Pasta/Ação")
+  #expect(scoped.profile.name == "Ação")
+  #expect(!scoped.profile.auto && scoped.profile.wifi == nil && scoped.profile.autoUpload == nil)
+  #expect(source.profile == p)
+  #expect(throws: Failure.self) { try source.scoped(to: "../other") }
+  #expect(throws: Failure.self) { try source.scoped(to: "") }
 }
