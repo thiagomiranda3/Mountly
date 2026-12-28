@@ -407,6 +407,19 @@ private func verifyClaimRecovery(_ p: Profile, client: Storage, root: URL) async
   let copied = try PendingUpload(folder: duplicate)
   await #expect(throws: Failure.self) { try await client.reviewClaim(copied) }
   await #expect(throws: Failure.self) { try await client.apply(.delete, to: claim) }
+  let cycles = Int(fixtureEnv["MOUNTLY_CLAIM_STRESS"] ?? "") ?? 2
+  for i in 0..<cycles {
+    do {
+      _ = try await client.reviewClaim(item)
+      // Reacquire immediately on another descriptor. Dispatch may not
+      // have disposed of the preceding operation's closure yet.
+      let next = try ClaimWitness(folder: item.id, create: false)
+      withExtendedLifetime(next) {}
+    } catch {
+      print("FAIL reacquire after preview", p.kind, i, error)
+      throw error
+    }
+  }
   let available = try await client.reviewClaim(item)
   #expect(!available.hasOriginal && !available.hasBackup && !available.hasTemporary)
   let child = claim.appendingRemote("owned")
@@ -437,4 +450,23 @@ private func verifyClaimRecovery(_ p: Profile, client: Storage, root: URL) async
   #expect(try PendingUpload(folder: item.id) == item && item.hasVerifiedPayload())
   await #expect(throws: Failure.self) { try await client.releaseClaim(final) }
   print("PASS stopped writer, copied journal, competing claims, busy and changed reservation", p.kind)
+}
+
+@Test func releasePreviewWhileWorkerRetainsHandle() throws {
+  let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+  defer { try? FileManager.default.removeItem(at: folder) }
+  do {
+    let writer = try ClaimWitness(folder: folder, create: true)
+    writer.finishReview()
+    #expect(throws: Failure.self) { try ClaimWitness(folder: folder, create: false) }
+    withExtendedLifetime(writer) {}
+  }
+  let review = try ClaimWitness(folder: folder, create: false)
+  let retained = review
+  #expect(throws: Failure.self) { try ClaimWitness(folder: folder, create: false) }
+  review.finishReview()
+  let next = try ClaimWitness(folder: folder, create: false)
+  #expect(next.identity == retained.identity)
+  withExtendedLifetime(retained) {}
 }

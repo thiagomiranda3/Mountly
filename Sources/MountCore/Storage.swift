@@ -730,7 +730,7 @@ extension Storage {
     let ticket = try MutationGuard.shared.reserve(profile, [item.path, claim])
     defer { MutationGuard.shared.release(ticket) }
     let lock = try ClaimWitness(folder: item.id, create: false)
-    defer { withExtendedLifetime(lock) {} }
+    defer { lock.finishReview() }
     guard lock.identity == witness, try PendingUpload(folder: item.id) == item,
       try item.hasVerifiedPayload()
     else { throw ClaimWitness.uncertain }
@@ -743,7 +743,8 @@ extension Storage {
         throw ClaimWitness.uncertain
       }
       let parentPath = parent(item.path)
-      let candidates = try s.remote.list(parentPath)
+      // canonical() has just refreshed this directory from the server.
+      let candidates = try s.listing(parentPath).0
       let prefix = WriteLocations.prefix(item.path)
       let markers = candidates.filter { $0.name.hasPrefix(prefix) }
       guard markers.count == 1, let owned = markers.first, owned.directory,
@@ -764,7 +765,7 @@ extension Storage {
       try s.checkSession(token)
       guard let review else { return result }
       guard review == result, try PendingUpload(folder: item.id) == item,
-        item.locations?.reservation == claim, try lock.stillOwns(item.id)
+        item.locations?.reservation == claim, ClaimWitness.stillOwns(item.id, identity: witness)
       else { throw ClaimWitness.uncertain }
       // FTP RMD and SFTP rmdir are nonrecursive even if data appeared
       // after the empty check. Never issue DELE, MOVE or a recursive DELETE.

@@ -791,3 +791,4 @@
 "O serviço copia o objeto. O Mac lê os dois conteúdos para conferir. Use um nome novo e um serviço que respeite gravações condicionais." = "O serviço copia o objeto. O Mac lê os dois conteúdos para conferir. Use um nome novo e um serviço que respeite gravações condicionais.";
 "O rclone gerencia as chaves. Arquivos abertos, prévias e cópias ficam legíveis no Mac. Sem favoritos, histórico por arquivo ou cache em SSD do Mountly." = "O rclone gerencia as chaves. Arquivos abertos, prévias e cópias ficam legíveis no Mac. Sem favoritos, histórico por arquivo ou cache em SSD do Mountly.";
 "A cópia e os arquivos temporários no destino ficarão sem criptografia." = "A cópia e os arquivos temporários no destino ficarão sem criptografia.";
+"O arquivo de reserva ainda está em uso. Tente novamente após concluir a gravação." = "O arquivo de reserva ainda está em uso. Tente novamente após concluir a gravação.";

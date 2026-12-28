@@ -41,6 +41,7 @@ struct ClaimWitness: Sendable {
   }
   let identity: Identity
   private let handle: FileHandle
+  private let reviewing: Bool
   private static func file(_ folder: URL) -> URL { folder.appendingPathComponent("writer.lock") }
   init(folder: URL, create: Bool) throws {
     let url = Self.file(folder)
@@ -53,7 +54,12 @@ struct ClaimWitness: Sendable {
     }
     let options = O_RDWR | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC | O_EXLOCK
     let fd = Darwin.open(url.path, create ? options | O_CREAT | O_EXCL : options, 0o600)
-    guard fd >= 0 else { throw Self.uncertain }
+    guard fd >= 0 else {
+      if !create && errno == EWOULDBLOCK {
+        throw Failure(L("O arquivo de reserva ainda está em uso. Tente novamente após concluir a gravação."), 412)
+      }
+      throw Self.uncertain
+    }
     let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
     var info = stat()
     guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
@@ -61,9 +67,16 @@ struct ClaimWitness: Sendable {
     else { throw Self.uncertain }
     identity = Identity(info, volume: uuid)
     handle = file
+    reviewing = !create
     if create { try file.synchronize() }
   }
-  func stillOwns(_ folder: URL) throws -> Bool {
+  // Only the shorter-lived *review* belongs to the caller of checkClaim.
+  // Close before it hands control back, even if a worker still holds a copy.
+  func finishReview() {
+    if reviewing { try? handle.close() }
+  }
+
+  static func stillOwns(_ folder: URL, identity: Identity) -> Bool {
     var info = stat()
     return lstat(Self.file(folder).path, &info) == 0 && info.st_nlink == 1
       && Identity(info, volume: identity.volume) == identity
