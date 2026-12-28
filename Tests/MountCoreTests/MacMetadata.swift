@@ -45,3 +45,29 @@ enum AttributeFixture {
   try AttributeFixture.verify(file)
   #expect(try Data(contentsOf: file) == Data("bytes".utf8))
 }
+
+@Test func signaturesCoverSameSizeChangesAndLargeForks() throws {
+  let file = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: file) }
+  try Data("same payload".utf8).write(to: file, options: .withoutOverwriting)
+  try AttributeFixture.attach(file)
+  let bytes = try fileDigest(file)
+  let before = try MacMetadata.signature(file)
+  let attr = "org.mountly.example"
+  let changed = Data([7, 42, 4])
+  try #require(changed.withUnsafeBytes {
+    setxattr(file.path, attr, $0.baseAddress, $0.count, 0, XATTR_NOFOLLOW)
+  } == 0)
+  #expect(try MacMetadata.signature(file) != before)
+  var fork = Data(repeating: 4, count: (2 << 20) + 41)
+  func update(_ data: Data) throws -> Data {
+    try #require(data.withUnsafeBytes {
+      setxattr(file.path, "com.apple.ResourceFork", $0.baseAddress, $0.count, 0, XATTR_NOFOLLOW)
+    } == 0)
+    return try MacMetadata.signature(file)
+  }
+  let large = try update(fork)
+  fork[fork.count - 2] = 3
+  #expect(try update(fork) != large)
+  #expect(try fileDigest(file) == bytes)
+}

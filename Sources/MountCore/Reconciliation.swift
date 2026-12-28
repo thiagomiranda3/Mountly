@@ -13,6 +13,7 @@ extension EditSession {
     let inode: ino_t
     let hash: Data
     let metadata: MacMetadata
+    let attributes: Data?
   }
   package struct Proposal: Sendable, Identifiable {
     package var id: String { path }
@@ -57,8 +58,10 @@ extension EditSession {
     let value = try fileDigest(url)
     let after = try info(url)
     guard initial.st_ino == after.st_ino, Stamp(initial) == Stamp(after) else { throw changed }
+    let metadata = try MacMetadata.inspect(url)
     return LocalProof(
-      stamp: Stamp(after), inode: after.st_ino, hash: value, metadata: try MacMetadata.inspect(url))
+      stamp: Stamp(after), inode: after.st_ino, hash: value, metadata: metadata,
+      attributes: try metadata.proof(url))
   }
 
   private func inventory(remote: Bool) async throws -> [String: Entry] {
@@ -229,7 +232,8 @@ extension EditSession {
       local.hash == hash
     else { throw changed }
     var updated = revisions
-    updated[item.path] = Revision(local: local.stamp, remote: entry, content: hash)
+    updated[item.path] = Revision(
+      local: local.stamp, remote: entry, content: hash, attributes: local.attributes)
     try DiskState.write(updated, to: ledger)
     revisions = updated
   }
@@ -250,7 +254,9 @@ extension EditSession {
     _ path: String, source: URL?, expected: Data, pinned: URL? = nil
   ) async throws -> UUID {
     let fm = FileManager.default
+    let id = UUID()
     let dir = directory.appendingPathComponent("RecoveryStaging", isDirectory: true)
+      .appendingPathComponent(id.uuidString, isDirectory: true)
     try FileManager.default.createDirectory(
       at: dir, withIntermediateDirectories: true,
       attributes: [.posixPermissions: 0o700])
@@ -268,16 +274,17 @@ extension EditSession {
       try await storage.download(path, to: dest, control: DownloadControl()) { _, _ in }
     }
     try durable(dest, expected)
-    try writeState(
+    let attributes = try MacMetadata.signature(dest)
+    if let source { try MacMetadata.verifyCopy(from: source, to: dest) }
+    try DiskState.write(
       [
         "path": path, "date": ISO8601DateFormatter().string(from: Date()),
-        "digest": expected.base64EncodedString(),
+        "digest": expected.base64EncodedString(), "attributes": attributes.base64EncodedString(),
       ],
       to: dir.appendingPathComponent("info.plist"))
     try fm.createDirectory(
       at: recoveryFolder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-    let id = UUID()
-    try fm.moveItem(at: dir, to: recoveryFolder.appendingPathComponent(id.uuidString))
+    try moveExclusive(dir, recoveryFolder.appendingPathComponent(id.uuidString))
     return id
   }
 
@@ -360,7 +367,8 @@ extension EditSession {
       try moveExclusive(target, saved)
       prior = saved
       do {
-        guard try fileDigest(saved) == proof.hash, try MacMetadata.inspect(saved) == proof.metadata
+        guard try fileDigest(saved) == proof.hash, try MacMetadata.inspect(saved) == proof.metadata,
+          try proof.metadata.proof(saved) == proof.attributes
         else { throw changed }
       } catch {
         try? moveExclusive(saved, target)
@@ -430,7 +438,7 @@ extension EditSession {
       let change = Change(
         path: plan.path, isNew: plan.remote == nil, stamp: local.stamp,
         previous: plan.remote, inode: local.inode, session: identity, metadata: local.metadata,
-        reviewedContent: local.hash)
+        reviewedContent: local.hash, reviewedAttributes: local.attributes)
       try await commit(change, replacing: plan, progress: progress)
     case .acknowledge:
       guard plan.difference == .identical else { throw changed }

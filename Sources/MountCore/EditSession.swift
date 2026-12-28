@@ -131,6 +131,7 @@ package actor EditSession {
     let remote: Entry
     let content: Data
     var retained: UUID?
+    var attributes: Data?
   }
   struct Stamp: Codable, Equatable, Sendable {
     let bytes: Int64, seconds: Int, nanos: Int
@@ -151,6 +152,7 @@ package actor EditSession {
     let session: UUID
     package let metadata: MacMetadata
     var reviewedContent: Data?
+    var reviewedAttributes: Data?
     var automatic = false
     var event: UUID?
   }
@@ -415,15 +417,19 @@ package actor EditSession {
       guard change.stamp == Stamp(before), before.st_ino == change.inode,
         try MacMetadata.inspect(url) == change.metadata
       else { throw changed }
+      let attrs = try change.metadata.proof(url)
       let observed = try InspectedFile(url)
       try observed.recheck(url)
       let after = try info(url)
       guard Stamp(after) == change.stamp, after.st_ino == change.inode,
-        change.reviewedContent == nil || change.reviewedContent == observed.digest,
-        try MacMetadata.inspect(url) == change.metadata
+        change.reviewedContent == nil || (change.reviewedContent == observed.digest
+          && change.reviewedAttributes == attrs),
+        try MacMetadata.inspect(url) == change.metadata,
+        try change.metadata.proof(url) == attrs
       else { throw mismatch(change.path) }
       var bound = change
       bound.reviewedContent = observed.digest
+      bound.reviewedAttributes = attrs
       return bound
     }
   }
@@ -488,9 +494,12 @@ package actor EditSession {
             }
             let current = try fileDigest(url)
             change.reviewedContent = current
+            change.reviewedAttributes = try change.metadata.proof(url)
             let after = try info(url)
             guard Stamp(after) == change.stamp, after.st_ino == change.inode else { throw changed }
-            if before == current { continue }
+            if before == current && change.reviewedAttributes == revisions[path]?.attributes {
+              continue
+            }
           }
           result.append(change)
         }
@@ -599,7 +608,8 @@ extension EditSession {
     if change.automatic && (drafts.needsReview || event != change.event) { throw changed }
     let url = try file(change.path)
     guard Stamp(try info(url)) == change.stamp,
-      try MacMetadata.inspect(url) == change.metadata
+      try MacMetadata.inspect(url) == change.metadata,
+      try change.metadata.proof(url) == change.reviewedAttributes
     else { throw changed }
     let journal = try Journal(
       profile: storage.profile, path: change.path, size: change.bytes,
@@ -615,8 +625,9 @@ extension EditSession {
       } else {
         try await prepare(change, session: token)
       }
-      let retained = change.automatic
-        ? try await retainAutomatic(change, staged: journal.file, digest: Data(expected)) : nil
+      let retained = try await retainVersion(
+        change, staged: change.metadata.isEmpty ? journal.file : url, digest: Data(expected),
+        priorSaved: reviewed?.difference == .conflict)
       try checkShadow()
       // A writer may preserve both timestamp and length while the snapshot
       // is being staged. Reject a mixed snapshot even on coarse exFAT clocks.
@@ -626,7 +637,8 @@ extension EditSession {
       }
       let check = try info(url)
       guard check.st_ino == change.inode, Stamp(check) == change.stamp,
-        try MacMetadata.inspect(url) == change.metadata
+        try MacMetadata.inspect(url) == change.metadata,
+        try change.metadata.proof(url) == change.reviewedAttributes
       else { throw changed }
       var prior: Data?
       if let previous = change.previous, !previous.versioned {
@@ -641,7 +653,8 @@ extension EditSession {
       else { throw changed }
       var updated = revisions
       updated[change.path] = Revision(
-        local: change.stamp, remote: result, content: Data(expected), retained: retained)
+        local: change.stamp, remote: result, content: Data(expected), retained: retained,
+        attributes: change.reviewedAttributes)
       try DiskState.write(updated, to: ledger)
       revisions = updated
     } catch {

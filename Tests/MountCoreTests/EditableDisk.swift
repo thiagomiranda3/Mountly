@@ -85,6 +85,11 @@ func verifyEditing(_ account: Account) async throws {
         let marked = try #require(try await session.review(only: "Tagged.txt").first)
         #expect(marked.metadata.contains([.tags, .resourceFork, .attributes]))
         try AttributeFixture.verify(tagged)
+        let changedAttribute = Data([7, 42, 6])
+        try #require(changedAttribute.withUnsafeBytes {
+          setxattr(tagged.path, "org.mountly.example", $0.baseAddress, $0.count, 0, XATTR_NOFOLLOW)
+        } == 0)
+        await #expect(throws: Failure.self) { try await session.publish(marked) }
         try fm.removeItem(at: tagged)
         let initial = try await session.review()
         print("Disk changes initial", initial.map(\.path))
@@ -277,6 +282,11 @@ func verifyEditing(_ account: Account) async throws {
       }
       if pass == 2 {
         let history = try await session.recoveryCopies()
+        let manual = try #require(history.first { $0.local && $0.path == "later.txt" })
+        let restored = root.appendingPathComponent("manual-after-delete")
+        try await session.exportCopy(manual, to: restored)
+        #expect(try Data(contentsOf: restored) == Data("pending".utf8))
+        print("PASS manual revision after local deletion", settings.profile.kind)
         try fm.removeItem(at: nested)
         #expect(try await session.automaticChange("Nested/ação.txt") == nil)
         let saved = try #require(history.first { $0.path == "Nested/ação.txt" })

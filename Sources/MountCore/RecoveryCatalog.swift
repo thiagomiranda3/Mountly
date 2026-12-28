@@ -10,6 +10,7 @@ extension EditSession {
     package let time: Date
     fileprivate let inode: ino_t
     fileprivate let digest: Data
+    fileprivate let attributes: Data?
   }
 
   /// Only replacement copies are eligible for export and removal here.
@@ -22,8 +23,9 @@ extension EditSession {
     for dir in try fm.contentsOfDirectory(at: recoveryFolder, includingPropertiesForKeys: nil) {
       try Task.checkCancellation()
       guard UUID(uuidString: dir.lastPathComponent) != nil, try plainDirectory(dir),
-        let data = try? Data(contentsOf: dir.appendingPathComponent("info.plist")),
-        let meta = try? PropertyListDecoder().decode([String: String].self, from: data),
+        let meta = try? DiskState.read(
+          [String: String].self, from: dir.appendingPathComponent("info.plist"),
+          allowLegacy: { $0["attributes"] == nil }),
         let path = meta["path"], let stamp = meta["date"],
         let value = meta["digest"], let digest = Data(base64Encoded: value), digest.count == 32,
         let time = ISO8601DateFormatter().date(from: stamp)
@@ -35,7 +37,8 @@ extension EditSession {
         results.append(
           RecoveryCopy(
             id: dir, url: url, path: path, local: name == "local", bytes: s.st_size, time: time,
-            inode: s.st_ino, digest: digest))
+            inode: s.st_ino, digest: digest,
+            attributes: meta["attributes"].flatMap { Data(base64Encoded: $0) }))
       }
     }
     return results.sorted { $0.time > $1.time }
@@ -63,12 +66,16 @@ extension EditSession {
     guard dest.isFileURL, !FileManager.default.fileExists(atPath: dest.path) else {
       throw Failure(L("Escolha um nome novo para a cópia."))
     }
-    guard try fileDigest(item.url) == item.digest else { throw changed }
+    let attrs = try MacMetadata.signature(item.url)
+    guard try fileDigest(item.url) == item.digest,
+      item.attributes == nil || item.attributes == attrs else { throw changed }
     let temp = dest.deletingLastPathComponent().appendingPathComponent(
       ".Mountly-" + UUID().uuidString + ".partial")
     try FileManager.default.copyItem(at: item.url, to: temp)
     do {
       try durable(temp, item.digest)
+      try MacMetadata.verifyCopy(from: item.url, to: temp)
+      guard try MacMetadata.signature(item.url) == attrs else { throw changed }
       try checkCopy(item)
       try Task.checkCancellation()
       try moveExclusive(temp, dest)
@@ -82,6 +89,7 @@ extension EditSession {
     try checkCopy(item)
     let backup = try InspectedFile(item.url)
     guard backup.digest == item.digest else { throw changed }
+    if let attrs = item.attributes, try MacMetadata.signature(item.url) != attrs { throw changed }
     let other = try InspectedFile(url)
     try backup.recheck(item.url)
     try checkCopy(item)
@@ -136,12 +144,14 @@ extension EditSession {
 }
 
 extension EditSession {
-  /// Retain both sides before an automatic overwrite. A later Finder deletion
+  /// Retain both sides before an overwrite. A later Finder deletion
   /// cannot remove this snapshot. A failed upload leaves a local copy only,
   /// never an assertion that the server accepted it.
-  func retainAutomatic(_ change: Change, staged: URL, digest: Data) async throws -> UUID {
+  func retainVersion(
+    _ change: Change, staged: URL, digest: Data, priorSaved: Bool
+  ) async throws -> UUID {
     let path = change.path
-    var needPrior = change.previous != nil
+    var needPrior = change.previous != nil && !priorSaved
     if let revision = revisions[path], let id = revision.retained {
       let folder = recoveryFolder.appendingPathComponent(id.uuidString)
       var info = stat()

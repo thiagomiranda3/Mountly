@@ -1,6 +1,7 @@
 import Foundation
+import CryptoKit
 
-/// Inspect names only. Never load a resource fork or read the user's tags.
+/// Listing inspects names only. Explicit review and recovery also bind the attribute bytes.
 package struct MacMetadata: OptionSet, Sendable {
   package let rawValue: UInt8
   package init(rawValue: UInt8) { self.rawValue = rawValue }
@@ -8,23 +9,84 @@ package struct MacMetadata: OptionSet, Sendable {
   package static let resourceFork = Self(rawValue: 2)
   package static let attributes = Self(rawValue: 4)
 
-  static func inspect(_ file: URL) throws -> Self {
-    let error = Failure(
-      L("Não foi possível verificar os atributos do Mac. Preserve o arquivo local."))
+  private static var error: Failure {
+    Failure(L("Não foi possível verificar os atributos do Mac. Preserve o arquivo local."))
+  }
+  private static func names(_ file: URL) throws -> [String] {
     let size = listxattr(file.path, nil, 0, XATTR_NOFOLLOW)
     guard size >= 0, size <= 1 << 20 else { throw error }
     guard size > 0 else { return [] }
     var buffer = [CChar](repeating: 0, count: size)
     let count = listxattr(file.path, &buffer, size, XATTR_NOFOLLOW)
     guard count == size, buffer.last == 0 else { throw error }
+    return try buffer.split(separator: 0).map { bytes in
+      guard let name = String(validating: bytes.map { UInt8(bitPattern: $0) }, as: UTF8.self)
+      else { throw error }
+      return name
+    }
+  }
+
+  static func inspect(_ file: URL) throws -> Self {
     var result = Self()
-    for bytes in buffer.split(separator: 0) {
-      switch String(decoding: bytes.map { UInt8(bitPattern: $0) }, as: UTF8.self) {
+    for name in try names(file) {
+      switch name {
       case "com.apple.metadata:_kMDItemUserTags": result.insert(.tags)
       case "com.apple.ResourceFork": result.insert(.resourceFork)
       default: result.insert(.attributes)
       }
     }
     return result
+  }
+
+  func proof(_ file: URL) throws -> Data? { isEmpty ? nil : try Self.signature(file) }
+
+  // Bind the exact attribute names, lengths and values, never log their
+  // contents. macOS supports positional xattr reads for the resource fork.
+  /// macOS can attach quarantine when copying from a mounted disk.
+  /// Keep it on disk and in the stored proof. Permit only an *addition*
+  /// while comparing the source with the freshly staged destination.
+  static func verifyCopy(from source: URL, to copy: URL) throws {
+    let sourceKeys = try names(source)
+    let extra = !sourceKeys.contains("com.apple.quarantine")
+    guard try signature(source) == signature(copy, allowingAddedQuarantine: extra) else {
+      throw error
+    }
+  }
+
+  static func signature(_ file: URL, allowingAddedQuarantine: Bool = false) throws -> Data {
+    func list() throws -> [String] {
+      try names(file).sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) }
+    }
+    let keys = try list()
+    var hash = SHA256()
+    for name in keys {
+      if allowingAddedQuarantine && name == "com.apple.quarantine" { continue }
+      try Task.checkCancellation()
+      let length = getxattr(file.path, name, nil, 0, 0, XATTR_NOFOLLOW)
+      let fork = name == "com.apple.ResourceFork"
+      guard length >= 0, length <= (fork ? Int(UInt32.max) : 16 << 20) else { throw error }
+      hash.update(data: Data(name.utf8))
+      hash.update(data: Data([0]))
+      withUnsafeBytes(of: UInt64(length).bigEndian) { hash.update(bufferPointer: $0) }
+      if length > 0 {
+        let buffer = UnsafeMutableRawBufferPointer.allocate(
+          byteCount: fork ? min(1 << 20, length) : length, alignment: 64)
+        defer { buffer.deallocate() }
+        var offset = 0
+        while offset < length {
+          try Task.checkCancellation()
+          let count = min(length - offset, buffer.count)
+          let n = getxattr(file.path, name, buffer.baseAddress, count, UInt32(offset), XATTR_NOFOLLOW)
+          guard n == count else { throw error }
+          hash.update(bufferPointer: UnsafeRawBufferPointer(rebasing: buffer[..<n]))
+          offset += n
+        }
+      }
+      guard getxattr(file.path, name, nil, 0, 0, XATTR_NOFOLLOW) == length else { throw error }
+    }
+    if !keys.isEmpty {
+      guard try list().map({ Data($0.utf8) }) == keys.map({ Data($0.utf8) }) else { throw error }
+    }
+    return Data(hash.finalize())
   }
 }
