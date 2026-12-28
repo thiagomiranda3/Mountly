@@ -3,6 +3,9 @@ import CoreGraphics
 import Foundation
 
 final class Remote {
+  #if DEBUG
+    var beforePublish: (@Sendable (String) throws -> Void)?
+  #endif
   let account: Account
   var p: Profile { account.profile }
   var handle: OpaquePointer?
@@ -180,23 +183,29 @@ final class Remote {
   func sshCommand(_ command: String) throws {
     try call(p.url("", directory: true), method: "HEAD", quote: [command])
   }
-  func put(_ path: String, source: URL, previous: Entry?, content: Data, baseline: Data?) throws {
+  func put(
+    _ path: String, source: URL, previous: Entry?, content: Data, baseline: Data?,
+    check: () throws -> Void
+  ) throws {
     let dest = try p.url(path)
-    if p.kind.usesRename {
-      try stagedPut(path, source: source, previous: previous, content: content, baseline: baseline)
+    if p.kind.usesRename || p.kind == .dav {
+      try stagedPut(
+        path, source: source, previous: previous, content: content, baseline: baseline, check: check
+      )
     } else {
-      if let previous, !previous.versioned, let baseline {
-        guard try digest(path, entry: previous) == baseline else {
-          throw Failure(L("O destino mudou durante o envio."), 412)
-        }
-      }
+      try check()
       let match =
         try previous.map { "If-Match: " + (try $0.writeValidator(p.kind)) } ?? "If-None-Match: *"
       let length =
         try FileManager.default.attributesOfItem(atPath: source.path)[.size] as? Int64 ?? 0
       if p.kind == .s3 && length >= 16 << 20 {
-        try multipart(dest, source: source, length: length, condition: match)
+        try multipart(
+          dest, source: source, length: length, condition: match, path: path, check: check)
       } else {
+        #if DEBUG
+          try beforePublish?(path)
+        #endif
+        try check()
         try call(dest, headers: [match], upload: source)
       }
     }
@@ -228,7 +237,7 @@ final class Remote {
       ? [] : ["If-Match: " + (try entry.writeValidator(p.kind))]
     try call(p.url(path, directory: entry.directory), method: "DELETE", headers: headers)
   }
-  func move(_ source: String, _ dest: String, entry: Entry) throws {
+  func move(_ source: String, _ dest: String, entry: Entry, check: () throws -> Void = {}) throws {
     switch p.kind {
     case .ftp, .ftps: try ftpCommand(["RNFR /" + p.path(source), "RNTO /" + p.path(dest)])
     case .sftp: try sshCommand("rename " + sshArgument(source) + " " + sshArgument(dest))
@@ -264,6 +273,7 @@ final class Remote {
       else {
         throw Failure(L("Cópia não confirmada."))
       }
+      try check()
       try delete(source, entry: entry)
     default: throw Failure(L("Somente leitura."), 403)
     }
@@ -323,7 +333,10 @@ enum Demo {
 
 extension Remote {
   /// Part uploads stream from the original staged file. The final condition applies to publication.
-  func multipart(_ dest: String, source: URL, length: Int64, condition: String) throws {
+  func multipart(
+    _ dest: String, source: URL, length: Int64, condition: String, path: String,
+    check: () throws -> Void
+  ) throws {
     let initData = try call(dest + "?uploads=", method: "POST", headers: ["Content-Length: 0"])
     guard let top = try Listing.document(initData).rootElement(),
       !Listing.value(top, "UploadId").isEmpty
@@ -336,6 +349,7 @@ extension Remote {
     var offset: Int64 = 0
     var number = 1
     while offset < length {
+      try check()
       let size = min(chunk, length - offset)
       try call(
         dest + "?partNumber=" + String(number) + "&" + query, upload: source, partOffset: offset,
@@ -353,6 +367,10 @@ extension Remote {
     let manifest = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try Data(xml.utf8).write(to: manifest, options: .withoutOverwriting)
     defer { try? FileManager.default.removeItem(at: manifest) }
+    #if DEBUG
+      try beforePublish?(path)
+    #endif
+    try check()
     let result = try call(
       dest + "?" + query, method: "POST", headers: [condition, "Content-Type: application/xml"],
       upload: manifest)

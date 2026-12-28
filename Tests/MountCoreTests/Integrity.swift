@@ -33,6 +33,18 @@ func integrityRaces() async throws {
       let client = try Storage(Account(p, secret: "test-only"))
       let file = root.appendingPathComponent("upload")
       if kind.usesRename {
+        // A marker from an idle or disconnected peer is never a lease we can steal.
+        let owner = Remote(Account(p, secret: "test-only"))
+        let claims = try owner.reserveNames(["Busy.txt"])
+        try Data("waiting".utf8).write(to: file)
+        do {
+          try await client.apply(.put(file, nil), to: "busy.txt")
+          Issue.record("A peer reservation was bypassed")
+        } catch let error as Failure { #expect(error.status == 412) }
+        let held = try owner.list("").filter { $0.name.hasPrefix("Mountly-lock-") }
+        #expect(held.map(\.name) == claims)
+        owner.releaseNames(claims)
+        try await client.apply(.put(file, nil), to: "busy.txt")
         try Data("damage-in-transit".utf8).write(to: file)
         await #expect(throws: Failure.self) {
           try await client.apply(.put(file, nil), to: "damaged.txt")

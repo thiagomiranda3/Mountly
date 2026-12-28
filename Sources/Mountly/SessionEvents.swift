@@ -37,6 +37,7 @@ extension Manager {
   }
   func invalidateSessions() {
     for bridge in bridges.values { bridge.storage.resetSession() }
+    for uploads in automatic.values { uploads.sessionChanged() }
   }
   func copyLocation(_ id: UUID) {
     guard let url = mounts[id] else { return }

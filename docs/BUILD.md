@@ -63,6 +63,18 @@ MOUNTLY_THREAD_SANITIZER=1 MOUNTLY_WRITE_DISK_TEST=1 \
 
 O teste de criação inicia oito clientes com perfis independentes para um caminho novo por protocolo. Exige exatamente um sucesso, sete conflitos e o arquivo completo do vencedor. A bateria inclui cópia S3 divergente, temporário alterado após transferência, edição externa com data e tamanho preservados, respostas HTTP ambíguas, uma cópia sem versão estável, reservas de pastas sobrepostas e atualizações concorrentes da fila persistente. O resultado de uma rodada com detector de corridas se aplica às operações efetivamente executadas.
 
+### Dois processos e falhas durante a publicação
+
+```sh
+MOUNTLY_TWO_MACS=1 MOUNTLY_MINIO="$PWD/.build/tools/minio" .build-fixtures/bin/python scripts/fixtures.py
+MOUNTLY_TWO_MACS=1 MOUNTLY_S3_SERVER="$PWD/.build/tools/rclone" .build-fixtures/bin/python scripts/fixtures.py
+MOUNTLY_TWO_MACS=1 .build-fixtures/bin/python scripts/fixtures.py
+```
+
+Execute em uma sessão gráfica. Cada comando cria servidores descartáveis em loopback, dois processos Swift com diretórios de compilação separados e um disco de edição por cliente e protocolo. Um processo auxiliar pausa apenas seu processo pai de teste com `SIGSTOP` e o libera com `SIGCONT` após a tentativa do outro cliente ou após 20 segundos. A rede do Mac continua ativa. Os pontos de interrupção existem apenas na compilação de depuração.
+
+A bateria exige uma única confirmação nas três disputas programadas por protocolo. Em outro ensaio, o servidor recebe parte do corpo, aguarda o sinal de suspensão do processo e interrompe a conexão antes da retomada. Os testes também invalidam sessões e perdem respostas em dois pontos da troca de nomes SFTP. Depois da ejeção, outros dois processos reabrem os discos, conferem os bytes dos arquivos e diários sem acesso remoto e exercitam **Manter ambas no Mac**. A bateria de lançamento inclui o caso MinIO. Os casos rclone e Moto podem ser repetidos separadamente com os dois últimos comandos.
+
 ### Verificação em dois Macs
 
 1. Crie em cada provedor um destino descartável com um documento, uma subpasta vazia e um arquivo de 4 MiB. Use um perfil separado por Mac. Desative o envio automático e prepare os dois discos offline.

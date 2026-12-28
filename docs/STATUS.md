@@ -1,3 +1,34 @@
+# Mountly 1.0.0-rc.3
+
+## Dois clientes, suspensão e interrupções de gravação
+
+Rodada de 27 de dezembro de 2026 no macOS 27.2.1 em Apple Silicon. O teste usa dois processos Swift independentes, cada um com seu perfil, disco exFAT, cache e diário. Os destinos são descartáveis em loopback. Os processos compartilham apenas os sinais que ordenam os eventos do ensaio e os servidores de teste.
+
+### Falhas reproduzidas antes das correções
+
+| Situação | Resultado observado | Mudança na RC3 |
+|---|---|---|
+| Um processo para depois de verificar que o nome está livre e outro cria o arquivo | FTP e FTPS confirmaram as duas gravações. A primeira versão confirmada desapareceu do caminho remoto | Em FTP, FTPS e SFTP, cada escritor cria uma pasta de reserva exclusiva. Uma listagem nova precisa mostrar somente a reserva desse escritor para o nome desejado |
+| A sessão é invalidada pouco antes da publicação | Os cinco protocolos ainda gravaram a edição porque a desconexão esperava na fila do volume | A invalidação sinaliza a mudança imediatamente. O envio verifica a sessão ao publicar e ao confirmar. O app pausa o envio automático se houver trabalho agendado ou em andamento |
+| O corpo de um PUT WebDAV é interrompido | O original de 8 bytes foi substituído por um fragmento de 32 bytes | O app transfere para um nome novo, verifica os bytes, guarda a versão anterior e usa MOVE com condição de versão e proibição de sobrescrita |
+| A limpeza da reserva reconecta após uma queda SFTP | A conexão auxiliar permaneceu ativa no teste de regressão | A limpeza encerra essa conexão ao terminar |
+
+### Ensaios de recuperação
+
+- O cliente A foi pausado com `SIGSTOP` durante uma criação, durante uma substituição e após revisar uma edição que se tornaria obsoleta. Em cada cenário o cliente B tentou gravar o mesmo caminho antes da retomada de A. As versões têm o mesmo tamanho e conteúdos diferentes. Cada disputa programada exigiu exatamente uma confirmação e o conteúdo remoto correspondente.
+- Em SFTP, FTP, FTPS, WebDAV e S3, o servidor interrompeu a conexão com o processo cliente suspenso durante o envio. Em um cenário separado, o cliente invalidou a sessão antes da publicação. O SFTP também perdeu a resposta depois de mover o original e depois de instalar a edição. No primeiro caso o original voltou ao nome inicial. No segundo, a edição foi reconhecida na comparação sem um novo envio. O S3 teve a sessão invalidada antes de concluir um multipart de 16 MiB.
+- Cada execução completa envolve 15 disputas, 13 falhas adicionais e 28 registros pendentes esperados. Dois processos novos remontam os dez discos, conferem todos os arquivos e diários byte a byte sem fazer requisições e só então consultam o servidor. **Manter ambas no Mac** precisa conservar cada edição divergente com o nome correspondente.
+- As três execuções finais, alternando MinIO, rclone serve s3 e Moto, passaram com 45 disputas, 15 quedas durante a suspensão do cliente e 84 registros pendentes conferidos. A bateria de lançamento passou com instalação limpa, arquivos ZIP e DMG, recuperação após encerramento abrupto, migração, falta de espaço, Finder, Quick Look e painel nos dois idiomas. O teste combinado de suspensão e queda foi repetido separadamente após o ajuste do processo auxiliar.
+- O Thread Sanitizer executou 32 dos 40 testes registrados na configuração de integração. Os demais dependem de condições específicas. Cinco rodadas extras de concorrência no mesmo processo cobriram 200 tentativas em 25 disputas, com uma confirmação por disputa. A reserva de outro cliente sobreviveu à tentativa de gravar o mesmo nome com capitalização diferente.
+
+### Limites e custo
+
+A reserva por nome depende de clientes cooperantes e de uma listagem consistente. Não expira por tempo. Uma interrupção pode deixar uma pasta de reserva, um temporário ou um backup. Veja [recuperação](RECOVERY.md). O servidor precisa permitir as operações adicionais. As verificações aumentam o número de requisições e as releituras durante a escrita. Não há renovação periódica de reservas em repouso.
+
+A troca por renomeações pode deixar o nome temporariamente ausente. A invalidação de sessão não desfaz comandos já recebidos pelo servidor. Clientes externos, servidores que ignoram condições e movimentos de diretórios inteiros ainda podem interferir. Os ensaios com processos independentes cobrem o disco de edição do Mountly. Ainda faltam [dois Macs físicos, suspensão do sistema e troca real de rede](BACKLOG.md). SMB e NFS usam o cliente nativo do macOS. Os provedores via rclone continuam somente leitura.
+
+---
+
 # Mountly 1.0.0-rc.2
 
 ## Integridade sob concorrência e falhas de rede

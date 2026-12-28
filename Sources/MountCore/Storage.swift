@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import Synchronization
 
 /// All access to a remote handle and its caches is confined to this volume's queue.
 package final class Storage: @unchecked Sendable {
@@ -50,6 +51,11 @@ package final class Storage: @unchecked Sendable {
       }
     }
   }
+  #if DEBUG
+    func interceptPublication(_ hook: @escaping @Sendable (String) throws -> Void) async throws {
+      try await run { $0.remote.beforePublish = hook }
+    }
+  #endif
   private func clear() {
     folders.removeAll()
     block = nil
@@ -72,7 +78,17 @@ package final class Storage: @unchecked Sendable {
     }
   }
   func stopReading() { bulk.stop() }
+  // The volume queue may be blocked in a transport call when the Mac sleeps.
+  // Invalidate in the caller, without waiting for that call or closing its handle.
+  private let generation = Mutex<UInt64>(0)
+  var sessionGeneration: UInt64 { generation.withLock { $0 } }
+  func checkSession(_ token: UInt64) throws {
+    guard token == sessionGeneration else {
+      throw Failure(L("A sessão mudou. Confira o servidor antes de retomar o envio."), 502)
+    }
+  }
   package func resetSession() {
+    generation.withLock { $0 &+= 1 }
     queue.async {
       self.clear()
       self.remote.disconnect()
@@ -282,13 +298,21 @@ package final class Storage: @unchecked Sendable {
   @discardableResult
   package func apply(
     _ change: Change, to path: String, expected: Data? = nil, baseline: Data? = nil,
-    ifMatch: String? = nil, progress: (@Sendable (Int64) -> Void)? = nil
+    ifMatch: String? = nil, session: UInt64? = nil, progress: (@Sendable (Int64) -> Void)? = nil
   ) async throws -> Entry? {
     guard profile.canWrite, !path.isEmpty, try pathParts(path).joined(separator: "/") == path else {
       throw Failure(L("Somente leitura."), 403)
     }
+    let token = session ?? sessionGeneration
+    try checkSession(token)
     var paths = [path]
-    if case .move(let dest) = change { paths.append(dest) }
+    if case .move(let dest) = change {
+      guard !dest.isEmpty, try pathParts(dest).joined(separator: "/") == dest else {
+        throw Failure(L("Destino indisponível."), 412)
+      }
+      paths.append(dest)
+    }
+    let reservations = paths
     let ticket = try MutationGuard.shared.reserve(profile, paths)
     defer { MutationGuard.shared.release(ticket) }
     let content: Data?
@@ -300,8 +324,14 @@ package final class Storage: @unchecked Sendable {
     try await run { s in
       s.clear()
       defer { s.clear() }
+      try s.checkSession(token)
       let path = try s.canonical(path)
+      let claims = try s.remote.reserveNames(reservations.map { try s.canonical($0) })
+      defer { s.remote.releaseNames(claims) }
+      // The target could have changed while another client was releasing its claim.
+      if !claims.isEmpty { s.clear() }
       let current = try s.lookup(path)
+      try s.checkSession(token)
       if let ifMatch {
         guard let current, ifMatch == "*" || (current.versioned && current.etag == ifMatch) else {
           throw Failure(L("Destino modificado."), 412)
@@ -315,21 +345,25 @@ package final class Storage: @unchecked Sendable {
         s.remote.track(progress)
         defer { s.remote.track(nil) }
         try s.remote.put(
-          path, source: file, previous: previous, content: content, baseline: baseline)
+          path, source: file, previous: previous, content: content, baseline: baseline
+        ) { try s.checkSession(token) }
       case .mkdir:
         guard current == nil else { throw Failure(L("Já existe."), 405) }
         try s.remote.mkdir(path)
       case .delete:
         guard let e = current else { throw Failure(L("Item inexistente."), 404) }
         if e.directory, try !s.listing(path).0.isEmpty { throw Failure(L("Pasta não vazia."), 409) }
+        try s.checkSession(token)
         try s.remote.delete(path, entry: e)
       case .move(let dest):
-        guard let e = current, !dest.isEmpty, try pathParts(dest).joined(separator: "/") == dest,
-          try s.lookup(dest) == nil
+        guard let e = current, try s.lookup(dest) == nil
         else { throw Failure(L("Destino indisponível."), 412) }
-        try s.remote.move(path, s.canonical(dest), entry: e)
+        let target = try s.canonical(dest)
+        try s.checkSession(token)
+        try s.remote.move(path, target, entry: e) { try s.checkSession(token) }
       }
     }
+    try checkSession(token)
     guard let content else { return nil }
     // A success status alone does not authorize discarding a journal.
     let uploaded = try await stat(path)
@@ -340,6 +374,7 @@ package final class Storage: @unchecked Sendable {
     guard try await stat(path) == uploaded else {
       throw Failure(L("O destino mudou durante o envio."), 412)
     }
+    try checkSession(token)
     return uploaded
   }
 }

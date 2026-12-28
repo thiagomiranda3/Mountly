@@ -11,7 +11,7 @@ for tool in "$python" "$minio" "$MOUNTLY_RCLONE"; do
 done
 git cat-file -e 'd33cda4^{commit}'
 unset MOUNTLY_MINIO MOUNTLY_S3_SERVER MOUNTLY_SYNC_ONLY MOUNTLY_MANAGER_TEST
-unset MOUNTLY_EDIT_SMOKE MOUNTLY_AUTO_SMOKE MOUNTLY_WRITE_DISK_TEST
+unset MOUNTLY_TWO_MACS MOUNTLY_PEER MOUNTLY_EDIT_SMOKE MOUNTLY_AUTO_SMOKE MOUNTLY_WRITE_DISK_TEST
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 echo "Unit and recovery"
@@ -40,6 +40,8 @@ echo "Protocols, disk images, Finder and Quick Look"
 export MOUNTLY_WRITE_DISK_TEST=1
 MOUNTLY_MINIO="$minio" MOUNTLY_VERIFY_IMAGE=1 MOUNTLY_LOCAL_TEST=1 \
     MOUNTLY_QUICKLOOK_TEST=1 MOUNTLY_MOUNT_TEST=1 "$python" scripts/fixtures.py
+echo "Two processes, suspended publications, interrupted uploads and recovery"
+MOUNTLY_MINIO="$minio" MOUNTLY_TWO_MACS=1 "$python" scripts/fixtures.py
 echo "Alternative S3 servers"
 MOUNTLY_SYNC_ONLY=1 MOUNTLY_S3_SERVER="$MOUNTLY_RCLONE" "$python" scripts/fixtures.py
 MOUNTLY_SYNC_ONLY=1 "$python" scripts/fixtures.py

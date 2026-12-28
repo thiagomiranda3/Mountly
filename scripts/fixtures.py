@@ -4,6 +4,7 @@ import asyncio, os, subprocess, tempfile, threading, socket, time, atexit
 from pathlib import Path
 from http.server import ThreadingHTTPServer
 from interrupted_reads import InterruptedReads
+from two_macs import interrupt, run_peers
 import asyncssh, boto3
 from pyftpdlib.authorizers import DummyAuthorizer
 from pyftpdlib.handlers import FTPHandler, TLS_FTPHandler
@@ -47,12 +48,30 @@ def alter_staging(file):
         os.utime(target, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
 
 
+class CutUpload:
+    def recv(self, size):
+        data = super().recv(size)
+        if data.startswith(b"fixture-interrupt-upload"):
+            self.file_obj.write(data[:32])
+            self.file_obj.flush()
+            kind = "FTPS" if isinstance(self.cmd_channel, TLS_FTPHandler) else "FTP"
+            interrupt(kind, self.cmd_channel.close)
+            return b""
+        return data
+
+
 class FixtureFTP(FTPHandler):
+    class dtp_handler(CutUpload, FTPHandler.dtp_handler):
+        pass
+
     def on_file_received(self, file):
         alter_staging(file)
 
 
 class FixtureFTPS(TLS_FTPHandler):
+    class dtp_handler(CutUpload, TLS_FTPHandler.dtp_handler):
+        pass
+
     def on_file_received(self, file):
         alter_staging(file)
 
@@ -70,7 +89,7 @@ class FaultServer(asyncssh.SFTPServer):
     def write(self, file_obj, offset, data):
         if offset == 0 and data.startswith(b"fixture-interrupt-upload"):
             super().write(file_obj, offset, data[:32])
-            self.connection.abort()
+            interrupt("SFTP", self.connection.abort)
             raise asyncssh.SFTPFailure("Fixture connection interrupted")
         return super().write(file_obj, offset, data)
 
@@ -78,7 +97,9 @@ class FaultServer(asyncssh.SFTPServer):
         if oldpath.endswith(b".partial") and newpath.endswith(b"rollback.txt"):
             raise asyncssh.SFTPFailure("Test failed rename")
         result = super().rename(oldpath, newpath)
-        if oldpath.endswith(b".partial") and newpath.endswith(b"lost-reply.txt"):
+        if (oldpath.endswith(b".partial") and newpath.endswith(b"lost-reply.txt")) or (
+            oldpath.endswith(b"backup-drop.txt") and b"Mountly-backup-" in newpath
+        ):
             self.connection.abort()
         return result
 
@@ -86,7 +107,9 @@ class FaultServer(asyncssh.SFTPServer):
         if oldpath.endswith(b".partial") and newpath.endswith(b"rollback.txt"):
             raise asyncssh.SFTPFailure("Test failed rename")
         result = super().posix_rename(oldpath, newpath)
-        if oldpath.endswith(b".partial") and newpath.endswith(b"lost-reply.txt"):
+        if (oldpath.endswith(b".partial") and newpath.endswith(b"lost-reply.txt")) or (
+            oldpath.endswith(b"backup-drop.txt") and b"Mountly-backup-" in newpath
+        ):
             self.connection.abort()
         return result
 
@@ -340,8 +363,11 @@ async def main():
             command += ["--filter", "integrity"]
         if os.getenv("MOUNTLY_MANAGER_TEST"):
             command = ["scripts/smoke.sh", os.getenv("MOUNTLY_LANG", "pt-BR")]
-        p = await asyncio.create_subprocess_exec(*command, env=env)
-        result = await p.wait()
+        if os.getenv("MOUNTLY_TWO_MACS") == "1":
+            result = await run_peers(root, s3, env)
+        else:
+            p = await asyncio.create_subprocess_exec(*command, env=env)
+            result = await p.wait()
         ssh.close()
         dav.stop()
         interrupted.shutdown()

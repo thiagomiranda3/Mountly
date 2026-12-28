@@ -414,3 +414,4 @@
 "Fechar prévia" = "Close preview";
 "A montagem anterior continua ativa. Ejete o disco no Finder e tente novamente." = "The previous mount is still active. Eject the disk in Finder and try again.";
 "Outra operação está alterando este caminho. Verifique o servidor." = "Another operation is modifying this path. Check the server.";
+"A sessão mudou. Confira o servidor antes de retomar o envio." = "The session changed. Check the server before resuming the upload.";

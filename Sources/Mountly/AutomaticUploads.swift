@@ -54,6 +54,10 @@ import SwiftUI
     stream = nil
     due.removeAll()
   }
+  func sessionChanged() {
+    guard active, running || !due.isEmpty else { return }
+    pause(L("A sessão mudou. Confira o servidor antes de retomar o envio."))
+  }
   func pause(_ reason: String? = nil) {
     stop()
     model?.automaticStatus[id] = .paused(reason)

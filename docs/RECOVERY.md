@@ -12,6 +12,14 @@ O disco de edição, o diário de envios e o servidor podem conter versões dife
 
 **O servidor respondeu, mas o envio ficou sem confirmação** — a partir da RC2, o app relê o destino e confere os bytes antes de concluir o envio. Uma interrupção nessa releitura pode ocorrer depois de o servidor ter aceitado todos os dados. Salve a cópia do diário fora do volume e compare as versões. Quando forem iguais, confirme a versão comum e confira a pendência antes de descartá-la. Não repita automaticamente a operação.
 
+### Após suspensão, queda de rede ou edição em outro Mac
+
+1. Pause o envio automático nos dois Macs. Preserve a edição de cada disco e exporte os envios pendentes para uma pasta local fora das montagens. Confira o arquivo no servidor a partir de uma listagem nova. A perda da resposta pode ocorrer depois da gravação.
+2. Se o conteúdo for idêntico, confirme a versão já recebida. Para edições divergentes, escolha **Manter ambas no Mac** e compare os dois documentos. Evite repetir o envio para o nome original antes dessa conferência.
+3. Em SFTP, FTP, FTPS e WebDAV, se o nome estiver ausente, procure `Mountly-backup-<id>` e `Mountly-upload-<id>.partial` na mesma pasta. A troca de nomes tem duas etapas. O backup pode ser o único original remoto. Copie os candidatos para nomes novos antes de decidir qual restaurar. Um temporário pode conter só o início do documento.
+4. Em SFTP, FTP e FTPS, uma pasta vazia `Mountly-lock-<hash>-<id>.lock` indica uma reserva. O tempo decorrido não comprova abandono. Um Mac adormecido ainda pode concluir o envio. Aguarde a liberação normal. Se a pasta persistir, encerre primeiro todos os clientes que escrevem nesse destino, inclusive os que estavam suspensos. Verifique a pasta diretamente no servidor e remova apenas a reserva vazia que tiver identificado como abandonada. Se houver dúvida ou conteúdo, preserve a pasta e use outro nome.
+5. Repita a comparação com o servidor antes de reativar o envio automático.
+
 **Movimento S3 interrompido** — verifique origem e destino com uma listagem nova. Uma cópia pode existir mesmo que a origem não tenha sido removida. Se os conteúdos divergirem, preserve ambos separadamente e confira o histórico de versões do bucket, se disponível.
 
 **Sem conexão** — um disco já preparado pode ser reaberto sem o servidor. Se um original com ETag forte nunca foi baixado e mudou no servidor, a leitura pode falhar. Restaure a versão original por meio do histórico do provedor ou de um backup independente. Não substitua o índice nem edite o arquivo de blocos.
@@ -31,7 +39,7 @@ Se a abertura falhar, use **Mostrar dados do disco** no menu de contexto da cone
 | Ajustes → Avançado → Limpar cache de leitura | Descarta blocos que podem ser baixados de novo |
 | Servidor → Cópias de recuperação | Exporte uma cópia conferida e mova somente o backup dispensável para o Lixo |
 | Transferências | Preserve as edições e compare com o servidor antes de descartar uma pendência |
-| Servidor SFTP, FTP ou FTPS | Examine manualmente os arquivos `.partial` e `Mountly-backup-…`. Pode haver uma versão anterior útil |
+| Servidor SFTP, FTP, FTPS ou WebDAV | Examine manualmente os arquivos `.partial` e `Mountly-backup-…`. Pode haver uma versão anterior útil |
 | Dados do disco de edição | Mantenha juntos os originais, o índice, o histórico e `writes.shadow`. Os originais podem ser necessários mesmo depois de um arquivo mudar de nome |
 
 A preparação, os envios e as substituições podem exigir cópias completas e espaço adicional. O espaço mostrado pelo Finder no volume virtual não mede o espaço disponível no SSD. O Mountly descarta os temporários de preparação incompleta ao reabrir a sessão. Em caso de interrupção durante uma substituição, preserve também qualquer pasta oculta `.Mountly-…` ao lado do documento até conferir o original e o catálogo.

@@ -60,7 +60,9 @@ class InterruptedReads(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
-        if self.path != "/false-success":
+        if self.path != "/false-success" and not self.path.startswith(
+            "/Mountly-upload-"
+        ):
             self.send_error(405)
             return
         self.rfile.read(int(self.headers["Content-Length"]))

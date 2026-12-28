@@ -2,9 +2,9 @@
 
 **Meta para a 1.0** — editar documentos comuns no Finder, trabalhar offline e conciliar o disco com o servidor sem perder alterações locais ou sobrescrever outra versão silenciosamente. Manter o app na barra de menus, sem driver adicional ou conta paga da Apple.
 
-**Situação da 1.0.0-rc.2** — A comparação, a resolução de conflitos e a recuperação estão disponíveis. O envio automático continua opcional. Os [resultados e a matriz de protocolos](STATUS.md) registram o que foi testado. Veja também o [guia de recuperação](RECOVERY.md).
+**Situação da 1.0.0-rc.3** — A comparação, a resolução de conflitos e a recuperação estão disponíveis. O envio automático continua opcional. Os [resultados e a matriz de protocolos](STATUS.md) registram o que foi testado. Veja também o [guia de recuperação](RECOVERY.md).
 
-**Para promover a versão estável**, concluir os itens de campo de M10 e M11 no [roteiro em dois Macs](BUILD.md#verificação-em-dois-macs). Os testes locais usaram dois discos independentes no mesmo computador, notificações locais de suspensão e invalidação das sessões. Falta observar dois Macs, o retorno de uma suspensão do sistema e a troca real de rede. Não há propagação automática de exclusões nem garantia de bloqueio distribuído.
+**Para promover a versão estável**, concluir os itens de campo de M10 e M11 no [roteiro em dois Macs](BUILD.md#verificação-em-dois-macs). Os testes locais usaram processos e discos independentes no mesmo computador, pausa do processo durante a publicação, notificações locais, invalidação das sessões e cortes nas conexões de teste. Falta observar dois Macs, o retorno de uma suspensão do sistema e a troca real de rede. Não há propagação automática de exclusões nem garantia de bloqueio distribuído.
 
 P0 cobre a segurança da escrita bidirecional. P1 bloqueia a versão estável. P2 fica para depois. Os títulos 0.8 e 0.9 identificam etapas do plano incorporadas à candidata.
 
@@ -38,6 +38,8 @@ P0 cobre a segurança da escrita bidirecional. P1 bloqueia a versão estável. P
 - [ ] **M11 · P1 · Recuperar o disco e controlar espaço.** Simular encerramento abrupto com disco montado, volume ocupado, SSD cheio, suspensão, troca de rede e credencial expirada. Garantir que o usuário consiga localizar e exportar edições. Separar cache descartável de originais necessários. Oferecer limpeza segura dos temporários e backups.
 - [x] **M12 · P1 · Medir desempenho e autonomia.** Repetir a [bateria de desempenho](BUILD.md) com 1, 5 e 10 volumes, 100 mil entradas e arquivos grandes. Medir tempo de montagem, latência de abertura, vazão, pico de memória e consumo após 30 minutos em repouso. Comparar com a 0.7.0 nas mesmas condições e investigar regressões. Confirmar ausência de consultas periódicas com filas vazias.
 - [x] **M13 · P1 · Validar atualização e distribuição.** Automatizar os testes reproduzíveis em macOS e documentar os que exigem sessão gráfica. Verificar instalação limpa, atualização da 0.7.0, retorno à versão anterior com cópia preservada, permissões, proteção de segredos nos logs, DMG e ZIP. Publicar guia de recuperação, limites conhecidos e resultados antes de promover a versão estável.
+
+- [x] **M10 e M11 · Simulação local em processos separados.** Criar e substituir o mesmo nome, reter a versão divergente após a retomada e verificar os diários depois de encerrar os dois clientes. Cortar os cinco transportes durante o envio, invalidar a sessão antes da publicação e interromper o SFTP após cada renomeação. Consulte os [resultados da RC3](STATUS.md).
 
 ## Casos de campo após a rodada de integridade
 

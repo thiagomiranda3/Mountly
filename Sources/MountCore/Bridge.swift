@@ -236,6 +236,7 @@ package final class Bridge: @unchecked Sendable {
           try await locks.release(path, h["lock-token"])
           try await io.respond(204)
         case "PUT":
+          let token = storage.sessionGeneration
           try await locks.check(path, h["if"])
           let prior: Entry?
           do { prior = try await storage.stat(path) } catch let e as Failure where e.status == 404 {
@@ -271,7 +272,8 @@ package final class Bridge: @unchecked Sendable {
           report(0)
           do {
             try await storage.apply(
-              .put(journal.file, prior), to: path, baseline: baseline, progress: report)
+              .put(journal.file, prior), to: path, baseline: baseline, session: token,
+              progress: report)
           } catch {
             try? journal.record((error as? Failure)?.status == 412 ? "conflict" : "unconfirmed")
             throw error

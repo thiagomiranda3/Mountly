@@ -130,7 +130,7 @@ func providers() async throws {
         }
         let written = try await storage.stat("new.txt")
         #expect(written.size == 4)
-        if kind.usesRename {
+        if kind.usesRename || kind == .dav {
           try Data("updated".utf8).write(to: temp)
           try await storage.apply(.put(temp, written), to: "new.txt")
           let replacement = try await storage.stat("new.txt")

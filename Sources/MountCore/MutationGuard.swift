@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// One process can mount overlapping prefixes with different profile IDs.
@@ -36,4 +37,52 @@ final class MutationGuard: @unchecked Sendable {
     }
   }
   func release(_ id: UUID) { lock.withLock { active[id] = nil } }
+}
+
+extension Remote {
+  // On servers with no conditional rename, each contender owns a *different*
+  // empty directory. A successful MKD alone is insufficient on servers where
+  // it is idempotent. Require an uncached listing showing only our claim.
+  // Two contenders can both fail safely. Never steal a sleeping peer's claim.
+  func reserveNames(_ paths: [String]) throws -> [String] {
+    guard p.kind.usesRename else { return [] }
+    var claims = [String]()
+    do {
+      for path in paths {
+        guard let name = path.split(separator: "/").last else {
+          throw Failure(L("Arquivo inválido."))
+        }
+        let folded = name.uppercased().precomposedStringWithCanonicalMapping
+        let hash = SHA256.hash(data: Data(folded.utf8)).map { String(format: "%02x", $0) }.joined()
+        let prefix = "Mountly-lock-" + hash + "-"
+        let marker = prefix + UUID().uuidString + ".lock"
+        let folder = parent(path)
+        let claim = folder.appendingRemote(marker)
+        try mkdir(claim)
+        claims.append(claim)
+        let visible = try list(folder).filter { $0.name.hasPrefix(prefix) }
+        guard visible.count == 1, visible.first?.name == marker, visible.first?.directory == true
+        else {
+          throw Failure(L("Outra operação está alterando este caminho. Verifique o servidor."), 412)
+        }
+      }
+      return claims
+    } catch {
+      releaseNames(claims)
+      throw error
+    }
+  }
+
+  func releaseNames(_ claims: [String]) {
+    // FTP RMD and SFTP rmdir never recurse. On connection loss leave any
+    // unresolved marker for manual inspection, never delete a peer's marker.
+    guard !claims.isEmpty else { return }
+    // A cleanup command may need a fresh connection after an interrupted upload.
+    // Do not leave that recovery connection attached to a failed session.
+    let broken = handle == nil
+    defer { if broken { disconnect() } }
+    for claim in claims.reversed() {
+      try? delete(claim, entry: Entry(name: claim, directory: true))
+    }
+  }
 }

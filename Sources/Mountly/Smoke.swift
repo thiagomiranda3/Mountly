@@ -31,7 +31,11 @@
       guard model.automaticStatus[id] == .watching(1) else {
         throw Failure("Expected queued draft")
       }
-      uploads.pause()
+      model.invalidateSessions()
+      guard case .paused = model.automaticStatus[id], session.drafts.paths["Draft.txt"] != nil
+      else {
+        throw Failure("Session invalidation lost queued draft")
+      }
       try save("Paused.txt", "paused")
       try await Task.sleep(for: .milliseconds(500))
       uploads.start()

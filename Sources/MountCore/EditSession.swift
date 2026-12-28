@@ -428,7 +428,7 @@ extension EditSession {
     }
     return hash.finalize()
   }
-  private func prepare(_ change: Change) async throws {
+  private func prepare(_ change: Change, session: UInt64) async throws {
     let path = change.path
     storage.refresh()
     if let old = change.previous {
@@ -464,7 +464,7 @@ extension EditSession {
         if let existing = try await storage.list(parent).first(where: { $0.name == name }) {
           guard existing.directory else { throw changed }
         } else {
-          try await storage.apply(.mkdir, to: next)
+          try await storage.apply(.mkdir, to: next, session: session)
         }
         parent = next
       }
@@ -483,6 +483,7 @@ extension EditSession {
   func visiblePath(_ path: String) -> String { container.map { $0.appendingRemote(path) } ?? path }
 
   func commit(_ change: Change, replacing reviewed: Proposal?) async throws {
+    let token = storage.sessionGeneration
     let visible = visiblePath(change.path)
     let event = drafts.paths[visible]
     let url = try file(change.path)
@@ -497,7 +498,7 @@ extension EditSession {
       if let reviewed, reviewed.remote != nil {
         try await verifyRemote(reviewed)
       } else {
-        try await prepare(change)
+        try await prepare(change, session: token)
       }
       // A writer may preserve both timestamp and length while the snapshot
       // is being staged. Reject a mixed snapshot even on coarse exFAT clocks.
@@ -512,7 +513,7 @@ extension EditSession {
       guard
         let result = try await storage.apply(
           .put(journal.file, change.previous), to: change.path,
-          expected: Data(expected), baseline: prior)
+          expected: Data(expected), baseline: prior, session: token)
       else { throw changed }
       var updated = revisions
       updated[change.path] = Revision(local: change.stamp, remote: result, content: Data(expected))
