@@ -2,6 +2,10 @@
 
 O disco de edição, o diário de envios e o servidor podem conter versões diferentes. Antes de tentar corrigir uma delas, pause o envio automático e feche os documentos. Salve o que ainda estiver aberto em outra pasta do Mac. Escolha sempre um destino novo fora do volume montado.
 
+## Recuperar uma pendência depois de editar o perfil
+
+Depois da RC3, **Enviar com novo nome** exige que o perfil montado corresponda ao destino registrado e que os bytes continuem íntegros. Mudar usuário, chave de acesso S3, região, bucket, prefixo ou servidor pode impedir o reenvio. **Salvar cópia** continua disponível, inclusive para registros antigos sem identificação do destino. Confira os bytes exportados antes de usá-los. Um registro parcial ou alterado pode ser útil para recuperação, mas a exportação não o torna completo.
+
 ## O disco está disponível
 
 1. Copie os documentos importantes pelo Finder. Em uma raiz grande, entre em **Arquivos**.

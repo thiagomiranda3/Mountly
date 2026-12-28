@@ -65,7 +65,7 @@ Priorizar a integridade e o laboratório de falhas. A versão de entrega dos ite
 - [ ] **M17 · Automatizar um laboratório de falhas.** Ampliar o [ensaio de dois processos](BUILD.md#dois-processos-e-falhas-durante-a-publicação) para milhares de criações, edições, cópias, renomeações e exclusões concorrentes. Sortear quedas, pausas, reinícios e falta de espaço. Registrar a semente e a sequência de operações para reproduzir cada falha. Manter uma referência independente dos conteúdos esperados. Ao final de cada execução, localizar e conferir byte a byte todas as versões que deveriam sobreviver. Incluir uma bateria curta na integração contínua e rodadas longas de regressão.
 - [ ] **M18 · Interromper cada etapa da gravação.** Encerrar o processo antes e depois de persistir o diário, enviar o temporário, mover o original, publicar, verificar e confirmar. Simular também perda de energia em ambiente descartável. Após reiniciar, localizar o original e a edição, restaurar o nome ausente apenas se for seguro e impedir a repetição de um envio ambíguo.
 - [ ] **M19 · Recuperar reservas abandonadas.** Identificar o caminho, a operação e o responsável pela reserva. Diferenciar um cliente parado de um encerrado. Nunca liberar por idade apenas. Se a propriedade for incerta, preservar a reserva, oferecer cópia com outro nome e orientar a recuperação manual. Testar a volta do primeiro Mac durante a liberação.
-- [ ] **M20 · Detectar corrupção local.** Verificar originais, blocos alterados, índice, diário SQLite e conteúdo preparado para envio. Injetar alterações de um byte e truncamentos. Bloquear publicações com conteúdo inconsistente, preservar os dados recuperáveis e indicar quais arquivos precisam de revisão.
+- [ ] **M20 · Detectar corrupção local.** A conferência do conteúdo pendente antes de reenviar já está em M38. Faltam os demais componentes. Verificar originais, blocos alterados, índice, diário SQLite e conteúdo preparado para envio. Injetar alterações de um byte e truncamentos. Bloquear publicações com conteúdo inconsistente, preservar os dados recuperáveis e indicar quais arquivos precisam de revisão.
 - [ ] **M21 · Manter histórico de versões.** Permitir localizar, comparar e restaurar versões anteriores a alterações e exclusões acidentais. Restaurar primeiro com outro nome. Distinguir cópias locais de versões disponíveis no servidor, mostrar o espaço usado e proteger a última cópia recuperável durante a limpeza.
 
 ### Cópia do S3 para uma pasta local pelo Finder
@@ -103,7 +103,7 @@ Na RC3, o Finder controla a gravação no destino de **⌘C → ⌘V**. O comand
 
 **Cinco prioridades sugeridas antes da 1.0**, em conjunto com o laboratório de falhas de M17
 
-1. Recuperar pendências somente no destino original (M38).
+1. Recuperar pendências somente no destino original (M38, implementado).
 2. Preservar metadados do S3 e do macOS (M39 e M40).
 3. Retomar transferências em lote (M41).
 4. Conter alterações em massa (M42).
@@ -113,7 +113,7 @@ São propostas de priorização. Os critérios de lançamento de M10 e M11 perma
 
 ### Integridade dos arquivos e do destino
 
-- [ ] **M38 · Vincular cada pendência ao destino original.** Hipótese a reproduzir no volume de rede sem disco de edição salvo. Interromper um envio para A, ejetar, reconfigurar o mesmo perfil para B e tentar recuperar a pendência. Confirmar que nenhum byte é enviado a B. Validar protocolo, servidor, porta, conta, região, bucket e pasta aplicáveis, inclusive após reiniciar. Se faltar identificação em um diário antigo, preservar a exportação local e bloquear o reenvio incerto.
+- [x] **M38 · Vincular cada pendência ao destino original.** Falha reproduzida no fluxo de recuperação de rede com S3 em loopback e corrigida após a RC3. [Resultados](STATUS.md). Interromper um envio para A, ejetar, reconfigurar o mesmo perfil para B e tentar recuperar a pendência. Confirmar que nenhum byte é enviado a B. Validar protocolo, servidor, porta, conta, região, bucket e pasta aplicáveis, inclusive após reiniciar. Se faltar identificação em um diário antigo, preservar a exportação local e bloquear o reenvio incerto.
 - [ ] **M39 · Preservar metadados do S3.** Testar substituição, cópia e envio multipart de objetos com `Content-Type`, `Cache-Control`, tags e metadados personalizados. Conferir os valores depois da operação. Se não for possível ler ou preservar algum atributo, avisar antes da substituição.
 - [ ] **M40 · Preservar metadados do macOS.** Testar ida e volta de etiquetas do Finder, atributos estendidos, datas e bifurcações de recursos (*resource forks*). Documentar por protocolo o que pode ser recuperado e alertar sobre perdas antes de gravar.
 - [ ] **M41 · Retomar transferências em lote.** Persistir o estado de cada item. Interromper uma cópia de 10 mil arquivos no item 8.000, reiniciar o Mac e distinguir concluídos, pendentes, incertos e alterados. Revalidar os incertos e retomar sem duplicar arquivos ou sobrescrever mudanças posteriores.

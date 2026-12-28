@@ -149,12 +149,20 @@ func providers() async throws {
             UUID().uuidString)
           defer { try? FileManager.default.removeItem(at: recoveryRoot) }
           let journal = try Journal(
-            id: p.id, path: "new.txt", size: 4, version: "", base: recoveryRoot)
+            profile: p, path: "new.txt", size: 4, version: "", base: recoveryRoot)
           try Data("copy".utf8).write(to: journal.file)
           let incomplete = try PendingUpload(folder: journal.folder)
           await #expect(throws: Failure.self) { try await incomplete.recover(using: storage) }
+          try journal.beginUpload(fileDigest(journal.file))
           try journal.record("unconfirmed")
           let pending = try PendingUpload(folder: journal.folder)
+          // Reopen the persisted journal after editing the same profile to point at B.
+          var changed = p
+          changed.root = "other-prefix"
+          let redirected = try Storage(Account(changed, secret: "test-only"))
+          await #expect(throws: Failure.self) { try await pending.recover(using: redirected) }
+          #expect(await redirected.statistics().requests == 0)
+          #expect(try await redirected.list("").isEmpty)
           let recovered = try await pending.recover(using: storage)
           let copy = try await storage.stat(recovered)
           #expect(
@@ -319,11 +327,11 @@ private func roundTrip(_ storage: Storage) async throws {
   let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: root) }
   let journal = try Journal(
-    id: UUID(), path: "Pasta/Orçamento.txt", size: 12, version: "v1", base: root)
+    profile: Profile(), path: "Pasta/Orçamento.txt", size: 12, version: "v1", base: root)
   let content = Data("doze".utf8)
   try content.write(to: journal.file)
   #expect(try PendingUpload(folder: journal.folder).state == "receiving")
-  try journal.record("uploading")
+  try journal.beginUpload(fileDigest(journal.file))
   try journal.record("conflict")
   let recovered = try PendingUpload(folder: journal.folder)
   #expect(recovered.version == "v1")

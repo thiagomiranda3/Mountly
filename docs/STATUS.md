@@ -1,5 +1,12 @@
 # Mountly 1.0.0-rc.3
 
+## Após a RC3 · 28 de dezembro de 2026
+
+**M38 e parte de M20.** Com o mesmo identificador de perfil, a recuperação de uma pendência em outro prefixo S3 publicou uma cópia no destino errado em Moto. O teste de regressão em `scripts/fixtures.py` exige recusa antes da primeira requisição, pasta B vazia e cópia íntegra com nome novo em A. Passou após a correção. O diário persiste a identificação do destino e o SHA-256 do conteúdo. A recuperação confere ambos. A identificação cobre o perfil configurado, sem comprovar a identidade física de um servidor substituído por trás do mesmo endereço.
+
+Os testes cobrem também mudança de conta, protocolo, porta, região, bucket, caminho, normalização Unicode, perfil somente leitura e alteração ou truncamento do arquivo pendente. O ensaio `scripts/recovery.sh` reabriu o diário em outro processo após cinco fases de interrupção. A troca de prefixo foi testada na camada de recuperação, sem automatizar a edição do perfil pelo menu do Finder.
+
+
 ## Dois clientes, suspensão e interrupções de gravação
 
 Rodada de 27 de dezembro de 2026 no macOS 27.2.1 em Apple Silicon. O teste usa dois processos Swift independentes, cada um com seu perfil, disco exFAT, cache e diário. Os destinos são descartáveis em loopback. Os processos compartilham apenas os sinais que ordenam os eventos do ensaio e os servidores de teste.

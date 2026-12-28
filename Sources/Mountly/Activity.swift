@@ -127,7 +127,7 @@ extension Manager {
   }
   func recover(_ record: PendingUpload, id: UUID) {
     guard let storage = bridges[id]?.storage, storage.profile.canWrite,
-      transfers[id] == nil, working[id] == nil, record.canRecover
+      transfers[id] == nil, working[id] == nil, record.matches(storage.profile)
     else { return }
     let dialog = NSAlert()
     dialog.messageText = L("Enviar como uma nova cópia?")

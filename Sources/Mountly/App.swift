@@ -317,15 +317,21 @@ struct Panel: View {
             Text(p.name).font(.headline)
             ForEach(Journal.pending(p.id), id: \.self) { folder in
               if let record = try? PendingUpload(folder: folder) {
+                let remote = model.bridges[p.id]?.storage.profile
+                let canSend = remote.map(record.matches) == true
                 HStack {
                   VStack(alignment: .leading) {
                     Text(record.path).lineLimit(1).truncationMode(.middle)
                     Text(record.description).font(.caption).foregroundStyle(.secondary)
+                    if record.needsReview && (!record.canRecover || (remote != nil && !canSend)) {
+                      Text(L("Reenvio indisponível. Salve uma cópia local para revisar."))
+                        .font(.caption).foregroundStyle(.orange)
+                    }
                   }
                   Spacer()
                   Menu(L("Ações")) {
                     Button(L("Salvar cópia")) { model.export(record) }
-                    if record.canRecover && !p.readOnly && model.bridges[p.id] != nil {
+                    if canSend {
                       Button(L("Enviar com novo nome…")) { model.recover(record, id: p.id) }
                     }
                     Button(L("Mover para o Lixo…")) { model.discard(record, id: p.id) }

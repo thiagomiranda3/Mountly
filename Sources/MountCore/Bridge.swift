@@ -256,7 +256,7 @@ package final class Bridge: @unchecked Sendable {
             baseline = nil
           }
           let journal = try Journal(
-            id: storage.profile.id, path: path, size: h["content-length"].flatMap(Int64.init),
+            profile: storage.profile, path: path, size: h["content-length"].flatMap(Int64.init),
             version: prior?.etag ?? "", base: journalRoot)
           uploadPath = path
           events(UploadEvent(id: requestID, path: path, stage: .receiving))
@@ -264,7 +264,8 @@ package final class Bridge: @unchecked Sendable {
           try await io.consume(h, to: file)
           try file.synchronize()
           try file.close()
-          try journal.record("uploading")
+          let expected = try fileDigest(journal.file)
+          try journal.beginUpload(expected)
           let size = Int64(try journal.file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0)
           let report: @Sendable (Int64) -> Void = { [events] bytes in
             events(UploadEvent(id: requestID, path: path, stage: .sending(bytes, size)))
@@ -272,7 +273,7 @@ package final class Bridge: @unchecked Sendable {
           report(0)
           do {
             try await storage.apply(
-              .put(journal.file, prior), to: path, baseline: baseline, session: token,
+              .put(journal.file, prior), to: path, expected: expected, baseline: baseline, session: token,
               progress: report)
           } catch {
             try? journal.record((error as? Failure)?.status == 412 ? "conflict" : "unconfirmed")

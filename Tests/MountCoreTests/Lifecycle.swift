@@ -44,8 +44,13 @@ func diskLifecycle() async throws {
       try await session.publish(change)
       try note.write(to: draft)
       try await session.prepareOffline(control: DownloadControl()) { _, _ in }
+      #if LEGACY_DISK
       let log = try Journal(
         id: p.id, path: "draft.txt", size: Int64(note.count), version: "", base: journals)
+      #else
+      let log = try Journal(
+        profile: p, path: "draft.txt", size: Int64(note.count), version: "", base: journals)
+      #endif
       try note.write(to: log.file)
       try log.record("unconfirmed")
     } else {
@@ -57,6 +62,7 @@ func diskLifecycle() async throws {
       #expect(log.state == "unconfirmed")
       #expect(try Data(contentsOf: log.file) == note)
       #if !LEGACY_DISK
+        #expect(!log.canRecover)
         let new = point.appendingPathComponent("New.txt")
         if stage == "migrate" {
           let plan = try await session.compareServer()
@@ -102,12 +108,12 @@ func diskLifecycle() async throws {
     #expect(throws: Failure.self) {
       try EditSession.requireFreeSpace(Int64(free), incoming: 1, backup: 4096)
     }
-    let id = UUID()
+    let profile = Profile()
     #expect(throws: Failure.self) {
-      try Journal(id: id, path: "test", size: 1024, version: "", base: disk)
+      try Journal(profile: profile, path: "test", size: 1024, version: "", base: disk)
     }
     let remaining = try FileManager.default.contentsOfDirectory(
-      atPath: disk.appendingPathComponent(id.uuidString).path)
+      atPath: disk.appendingPathComponent(profile.id.uuidString).path)
     #expect(remaining.isEmpty)
   }
 #endif

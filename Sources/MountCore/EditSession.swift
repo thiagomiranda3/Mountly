@@ -489,10 +489,10 @@ extension EditSession {
     let url = try file(change.path)
     guard Stamp(try info(url)) == change.stamp else { throw changed }
     let journal = try Journal(
-      id: storage.profile.id, path: change.path, size: change.bytes,
+      profile: storage.profile, path: change.path, size: change.bytes,
       version: change.previous?.etag ?? "", base: journals)
     let expected = try stage(change, url: url, journal: journal)
-    try journal.record("uploading")
+    try journal.beginUpload(Data(expected))
     do {
       if let reviewed = change.reviewedContent, reviewed != Data(expected) { throw changed }
       if let reviewed, reviewed.remote != nil {
