@@ -148,3 +148,23 @@ func verifyImage() async throws {
   #expect(after.requests == cold.requests && after.bytes == cold.bytes)
   #expect(!after.connected)
 }
+
+@Test func favoriteScopeAndMissingFolders() async throws {
+  let fm = FileManager.default
+  let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  defer { try? fm.removeItem(at: root) }
+  let folder = root.appendingPathComponent("Projeto/2026", isDirectory: true)
+  try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+  #expect(try await FavoriteFolders.resolve("Projeto/2026", under: root).path == folder.path)
+  try fm.removeItem(at: folder)
+  await #expect(throws: Failure.self) { try await FavoriteFolders.resolve("Projeto/2026", under: root) }
+  try fm.createSymbolicLink(at: folder, withDestinationURL: root)
+  await #expect(throws: Failure.self) { try await FavoriteFolders.resolve("Projeto/2026", under: root) }
+  await #expect(throws: Failure.self) { try await FavoriteFolders.resolve("../outside", under: root) }
+  var p = Profile()
+  let key = p.favoritesKey
+  p.name = "Changed"
+  #expect(p.favoritesKey == key)
+  p.root = "different"
+  #expect(p.favoritesKey != key)
+}

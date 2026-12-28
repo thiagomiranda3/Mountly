@@ -256,6 +256,7 @@ struct Panel: View {
         }
         icon("pencil", L("Editar ") + p.name) { if mounted { remount = p } else { edit(p) } }
         if mounted {
+          FavoritesMenu(model: model, id: id)
           icon("info.circle", L("Detalhes do volume")) { detail = p }
           icon("eject", L("Ejetar ") + p.name) { Task { await model.eject(id) } }
         } else {

@@ -249,6 +249,12 @@ private struct DirectoryBrowser: View {
         }.contentShape(Rectangle())
       }.buttonStyle(.plain).help(path)
         .contextMenu {
+          if item.directory {
+            let pinned = model.favorites(id).contains(path)
+            Button(pinned ? L("Remover dos favoritos") : L("Adicionar aos favoritos")) {
+              model.pin(id, path: path, enabled: !pinned)
+            }
+          }
           Button(L("Mostrar no Finder")) { reveal(path) }
           Button(L("Copiar caminho local")) { reveal(path, copy: true) }
           Button(L("Copiar caminho relativo")) {

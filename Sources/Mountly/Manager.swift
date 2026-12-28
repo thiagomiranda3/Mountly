@@ -28,6 +28,7 @@ struct Summary: Identifiable, Codable, Equatable {
   @Published private(set) var mounts: [UUID: URL] = [:]
   @Published var automaticStatus = [UUID: UploadStatus]()
   var automatic = [UUID: AutomaticUploads]()
+  private(set) var favoriteKeys = [UUID: String]()
   @Published var working: [UUID: String] = [:] {
     didSet { for id in oldValue.keys where working[id] == nil { automatic[id]?.schedule() } }
   }
@@ -143,6 +144,11 @@ struct Summary: Identifiable, Codable, Equatable {
     }
     Self.defaults.removeObject(forKey: "compare-" + id.uuidString)
     Self.defaults.removeObject(forKey: "checked-" + id.uuidString)
+    for key in Self.defaults.dictionaryRepresentation().keys
+      where key.hasPrefix("favorites-" + id.uuidString + "-") {
+      Self.defaults.removeObject(forKey: key)
+    }
+    favoriteKeys[id] = nil
     profiles.removeAll { $0.id == id }
     try persist()
     configureWiFi()
@@ -170,6 +176,7 @@ struct Summary: Identifiable, Codable, Equatable {
       }
       do {
         var account = try account(for: summary)
+        favoriteKeys[id] = account.profile.favoritesKey
         let defaults = Self.defaults
         if summary.kind.native {
           mounts[id] = try await Mount.attachShare(account.profile, interactive: interactive)
@@ -395,6 +402,7 @@ struct Summary: Identifiable, Codable, Equatable {
     else { return }
     reports[id] = nil
     serverJobs[id]?.cancel()
+    favoriteKeys[id] = nil
     automatic.removeValue(forKey: id)?.stop()
     automaticStatus[id] = nil
     copies[id]?.control.cancel()

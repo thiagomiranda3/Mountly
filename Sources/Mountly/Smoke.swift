@@ -441,6 +441,9 @@
       guard model.mounts.count == 2 else {
         throw Failure("Could not mount both demos \(model.issues)")
       }
+      model.pin(ids[1], path: "Exemplos", enabled: true)
+      guard model.favorites(ids[1]) == ["Exemplos"], model.favorites(ids[0]).isEmpty
+      else { throw Failure("Favorites leaked between profiles") }
       try capture(Panel(model: model), "panel")
       try capture(Panel(model: model).transfers, "transfers")
       var sample = CopyJob(id: ids[0], path: "Backup.zip", control: DownloadControl())
@@ -510,6 +513,12 @@
       guard model.bridges[ids[1]]?.isLocal == true, model.profiles.first?.localDisk != true else {
         throw Failure("Remount changed the saved preference")
       }
+      guard model.favorites(ids[1]) == ["Exemplos"], let root = model.mounts[ids[1]],
+        let visible = try await model.bridges[ids[1]]?.favoritePath("Exemplos"),
+        try await FavoriteFolders.resolve(visible, under: root).lastPathComponent == "Exemplos"
+      else { throw Failure("Missing favorite after remount") }
+      model.pin(ids[1], path: "Exemplos", enabled: false)
+      guard model.favorites(ids[1]).isEmpty else { throw Failure("Favorite removal failed") }
       await model.eject(ids[1])
       try model.remove(ids[1])
       print(

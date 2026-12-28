@@ -136,7 +136,7 @@ São propostas de priorização. Os critérios de lançamento de M10 e M11 perma
 
 - [ ] **M50 · Oferecer ações rápidas no Finder.** Ampliar o atalho proposto em M25 com ações no menu de contexto para salvar offline, verificar a versão remota e copiar links S3. Exibir apenas operações válidas para a seleção, o protocolo e as permissões.
 - [ ] **M51 · Integrar com o app Atalhos.** Permitir montar, consultar o estado, copiar e ejetar por perfil. Retornar erros úteis quando houver arquivos ocupados ou pendências e manter as proteções de ejeção.
-- [ ] **M52 · Salvar pastas favoritas.** Fixar pastas no menu por conexão, preservá-las após remontar e sinalizar quando o caminho mudar ou ficar indisponível.
+- [x] **M52 · Salvar pastas favoritas.** Implementado após a RC3. Fixar pastas no menu por conexão, preservá-las após remontar e sinalizar quando o caminho mudar ou ficar indisponível.
 - [ ] **M53 · Ampliar as regras de montagem automática.** Estender a regra de Wi-Fi existente para rede, VPN e localização opcional. Explicar qual regra foi acionada. Testar mudanças rápidas e permissão negada, sem montar em destino incerto nem forçar ejeção durante uma gravação.
 - [ ] **M54 · Oferecer lixeira remota.** Avaliar por protocolo a remoção reversível com retenção e restauração. Testar colisão de nomes e queda de conexão. Se a lixeira estiver indisponível, impedir que a ação se converta silenciosamente em exclusão definitiva.
 - [ ] **M55 · Comparar duas pastas visualmente.** Mostrar itens exclusivos, divergentes, idênticos e incertos entre duas pastas locais ou remotas. Permitir conferir conteúdo sob demanda. Uma listagem parcial deve impedir conclusões sobre itens ausentes.

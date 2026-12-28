@@ -435,3 +435,9 @@
 "A escolha altera apenas a pasta desta conexão." = "This only changes the folder for this connection.";
 "Criar perfil desta pasta…" = "Create profile for this folder…";
 "Usar esta pasta" = "Use this folder";
+"A pasta favorita mudou ou está indisponível." = "The favorite folder has changed or is unavailable.";
+"Escolha uma pasta neste volume." = "Choose a folder on this volume.";
+"Adicionar pasta favorita…" = "Add favorite folder…";
+"Remover dos favoritos" = "Remove from favorites";
+"Pastas favoritas" = "Favorite folders";
+"Adicionar aos favoritos" = "Add to favorites";
