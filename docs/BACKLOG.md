@@ -93,3 +93,8 @@ Na RC3, o Finder controla a gravação no destino de **⌘C → ⌘V**. O comand
 - [ ] **M34 · Mostrar transferências e velocidade.** Exibir progresso, bytes, velocidade e tempo estimado por arquivo e volume. Oferecer pausa, retomada e cancelamento quando disponíveis. Diferenciar bytes lidos pelo Finder de uma cópia local concluída.
 - [ ] **M35 · Reconectar após suspensão ou mudança de rede.** Reabrir a sessão sob demanda, validar a identidade do destino e a versão dos arquivos antes de continuar leituras. Manter gravações sem confirmação em revisão. Testar o retorno offline e com credenciais expiradas.
 - [ ] **M36 · Diagnosticar a saúde de cada volume.** Mostrar última comunicação bem-sucedida, latência, falhas recentes, espaço disponível quando conhecido, reservas e pendências. Sugerir ações de recuperação e oferecer diagnóstico sob demanda sem expor credenciais.
+
+- [ ] **M37 · Corrigir a oscilação da barra de rolagem ao expandir “Connection limits”.**
+  - **Como reproduzir** — No menu do Mountly, clique em **Adicionar conexão**. Na janela **Nova conexão**, clique em **Limites desta conexão** (*Connection limits*) e observe a barra de rolagem durante a animação de abertura.
+  - **Comportamento relatado** — A barra de rolagem aparece e desaparece repetidamente enquanto as opções se expandem, fazendo o formulário piscar.
+  - **Critério de aceite** — A seção deve expandir e recolher sem oscilações ou saltos no formulário. Quando o conteúdo ultrapassar a altura disponível, todas as opções devem ficar acessíveis por rolagem. Validar também com a janela perto do limite em que a rolagem passa a ser necessária.
