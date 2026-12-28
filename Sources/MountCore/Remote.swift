@@ -448,46 +448,57 @@ extension Remote {
   // Some compatible services ignore If-None-Match on CopyObject. Publish
   // with the conditional completion used by the multipart writer instead.
   @discardableResult func copyS3(
-    _ source: String, _ dest: String, entry: Entry, check: () throws -> Void
+    _ source: String, _ dest: String, entry: Entry, from origin: Remote? = nil,
+    check: () throws -> Void
   ) throws -> Entry {
+    let input = origin ?? self
+    guard input === self || input.p.canCopyOnService(to: p) else {
+      throw Failure(L("Conexões S3 incompatíveis."))
+    }
     guard p.kind == .s3, entry.versioned, !entry.directory, entry.size >= 0 else {
       throw Failure(L("Operação indisponível."))
     }
-    let metadata = try s3Metadata(p.url(source), matching: entry.etag)
+    let metadata = try input.s3Metadata(input.p.url(source), matching: entry.etag)
     try check()
     let tag: String
     if entry.size == 0 {
       let empty = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
       try Data().write(to: empty, options: .withoutOverwriting)
       defer { try? FileManager.default.removeItem(at: empty) }
+      #if DEBUG
+        try beforePublish?(dest)
+      #endif
+      try input.confirmMetadata(metadata, url: input.p.url(source), etag: entry.etag)
+      try check()
       try call(p.url(dest), headers: ["If-None-Match: *"] + metadata.writeHeaders, upload: empty)
       guard let handle else { throw Failure(L("Sessão indisponível.")) }
       tag = String(cString: channel_etag(handle))
     } else {
       tag = try multipart(
-        p.url(dest), source: .object(source, entry), length: entry.size,
+        p.url(dest), source: .object(source, entry, input), length: entry.size,
         condition: "If-None-Match: *", path: dest, metadata: metadata,
         headers: metadata.writeHeaders, previous: nil, check: check)
     }
-    func lookup(_ path: String) throws -> Entry? {
-      let name = path.split(separator: "/").last.map(String.init)
-      return try list(parent(path)).first { $0.name == name }
+    func lookup(_ remote: Remote, _ path: String) throws -> Entry? {
+      guard let name = path.split(separator: "/").last else { return nil }
+      return try remote.list(parent(path)).first { $0.name.utf8.elementsEqual(name.utf8) }
     }
     try check()
-    guard !tag.isEmpty, let copy = try lookup(dest), !copy.directory, copy.versioned,
-      copy.etag == tag, copy.size == entry.size,
-      try digest(source, entry: entry, check: check) == digest(dest, entry: copy, check: check),
-      try lookup(dest) == copy, try lookup(source) == entry
+    guard !tag.isEmpty, let copy = try lookup(self, dest), !copy.directory, copy.versioned,
+      copy.etag.utf8.elementsEqual(tag.utf8), copy.size == entry.size,
+      try input.digest(source, entry: entry, check: check)
+        == digest(dest, entry: copy, check: check),
+      try lookup(self, dest) == copy, try lookup(input, source) == entry
     else { throw Failure(L("Cópia não confirmada.")) }
     try confirmMetadata(metadata, url: p.url(dest), etag: copy.etag)
-    try confirmMetadata(metadata, url: p.url(source), etag: entry.etag)
+    try input.confirmMetadata(metadata, url: input.p.url(source), etag: entry.etag)
     try check()
     return copy
   }
 
   private enum MultipartSource {
     case file(URL)
-    case object(String, Entry)
+    case object(String, Entry, Remote)
   }
 
   @discardableResult private func multipart(
@@ -531,10 +542,11 @@ extension Remote {
         try call(part, upload: file, partOffset: offset, partSize: size)
         guard let handle else { throw Failure(L("Sessão indisponível.")) }
         tag = String(cString: channel_etag(handle))
-      case .object(let original, let entry):
-        let key = try ("/" + p.bucket + "/" + p.path(original)).split(separator: "/").map {
-          escape(String($0))
-        }.joined(separator: "/")
+      case .object(let original, let entry, let input):
+        let key = try ("/" + input.p.bucket + "/" + input.p.path(original)).split(separator: "/")
+          .map {
+            escape(String($0))
+          }.joined(separator: "/")
         var headers = [
           "Content-Length: 0", "x-amz-copy-source: /" + key,
           "x-amz-copy-source-if-match: " + entry.etag,
@@ -567,8 +579,8 @@ extension Remote {
     if let metadata {
       switch source {
       case .file: try confirmMetadata(metadata, url: dest, etag: previous?.etag)
-      case .object(let original, let entry):
-        try confirmMetadata(metadata, url: p.url(original), etag: entry.etag)
+      case .object(let original, let entry, let input):
+        try input.confirmMetadata(metadata, url: input.p.url(original), etag: entry.etag)
       }
     }
     try check()

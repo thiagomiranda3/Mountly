@@ -762,3 +762,41 @@ extension Storage {
     }
   }
 }
+
+extension Storage {
+  func executeBucketCopy(_ plan: BucketCopy) async throws -> Entry {
+    guard self === plan.output else { throw Failure(L("Conexões S3 incompatíveis.")) }
+    let sourceAccount = try await plan.source.run { origin in
+      try plan.check()
+      origin.clear()
+      let path = try origin.canonical(plan.path)
+      guard path.utf8.elementsEqual(plan.path.utf8),
+        let current = try origin.lookup(path), current == plan.entry,
+        current.etag.utf8.elementsEqual(plan.entry.etag.utf8)
+      else { throw Failure(L("Arquivo modificado durante a cópia."), 412) }
+      return origin.remote.account
+    }
+    return try await run { target in
+      try plan.check()
+      target.clear()
+      defer { target.clear() }
+      let path = try target.canonical(plan.target)
+      guard path.utf8.elementsEqual(plan.target.utf8),
+        try target.lookup(parent(path))?.directory == true, try target.lookup(path) == nil
+      else { throw Failure(L("Destino indisponível."), 412) }
+      // Never use a handle owned by another queue. This temporary reader
+      // keeps the source account, its bandwidth policy and its counters.
+      let reader = Remote(sourceAccount, health: plan.source.health)
+      defer {
+        plan.source.versionTraffic.withLock {
+          $0.0 += reader.requests
+          $0.1 += reader.readBytes
+        }
+      }
+      try plan.check()
+      return try target.remote.copyS3(plan.path, path, entry: plan.entry, from: reader) {
+        try plan.check()
+      }
+    }
+  }
+}

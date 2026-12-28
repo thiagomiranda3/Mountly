@@ -344,6 +344,23 @@ private struct DirectoryBrowser: View {
               model.pin(id, path: path, enabled: !pinned)
             }
           }
+          if bridge.storage.profile.kind == .s3, !item.directory, item.versioned,
+            S3Trash.original(path) == nil
+          {
+            let sameService = model.bucketTargets(from: id)
+            if !sameService.isEmpty {
+              Menu(L("Copiar entre buckets")) {
+                ForEach(sameService) { target in
+                  Button(target.name) {
+                    model.copyBetweenBuckets(id, path: path, entry: item, to: target)
+                  }.disabled(
+                    model.working[target.id] != nil || model.copies[target.id] != nil
+                      || model.transfers[target.id] != nil)
+                }
+              }.disabled(
+                model.working[id] != nil || model.copies[id] != nil || model.transfers[id] != nil)
+            }
+          }
           let outputs = model.deliveryTargets(from: id)
           if !outputs.isEmpty {
             Menu(L("Copiar para S3")) {

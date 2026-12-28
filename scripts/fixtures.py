@@ -290,6 +290,13 @@ async def main():
         )
         s3.put_object(Bucket="mountly-test", Key="prefix/stream.bin", Body=block)
         s3.put_object(Bucket="mountly-test", Key="pairs/changing.bin", Body=block)
+        bucket_copy = os.getenv("MOUNTLY_BUCKET_COPY_TEST") == "1"
+        if bucket_copy:
+            s3.create_bucket(Bucket="mountly-copies")
+            for key, body in [("origem + #.bin", block), ("empty", b""), ("changing", b"before")]:
+                s3.put_object(Bucket="mountly-test", Key="outgoing/" + key, Body=body,
+                              Metadata={"laboratory": "cross-bucket"}, ContentType="application/octet-stream")
+            s3.put_object(Bucket="mountly-copies", Key="inbox/Folder/existing", Body=b"existing")
         finder_lab = os.getenv("MOUNTLY_FINDER_LAB") in ("1", "network")
         finder_modes = ["Network"] if os.getenv("MOUNTLY_FINDER_LAB") == "network" else ["Local", "Edit", "Network"]
         if finder_lab:
@@ -530,6 +537,24 @@ async def main():
                     if (base / batch / f"{mode}.bin").read_bytes() != block:
                         raise RuntimeError("Mismatch after eject " + mode)
                 print("PASS independent bytes after eject", mode, len(block), flush=True)
+        if bucket_copy and result == 0:
+            expected_copies = {
+                "Folder/existing": b"existing", "Folder/late": b"other writer",
+                "Folder/cópia + #.bin": block, "empty": b""
+            }
+            objects = s3.list_objects_v2(Bucket="mountly-copies")
+            assert {item["Key"] for item in objects.get("Contents", [])} == {
+                "inbox/" + key for key in expected_copies
+            }
+            for key, body in expected_copies.items():
+                reply = s3.get_object(Bucket="mountly-copies", Key="inbox/" + key)
+                assert reply["Body"].read() == body
+                if key in ("Folder/cópia + #.bin", "empty"):
+                    assert reply["Metadata"]["laboratory"] == "cross-bucket"
+            source = s3.get_object(Bucket="mountly-test", Key="outgoing/origem + #.bin")
+            assert source["Body"].read() == block
+            assert not s3.list_multipart_uploads(Bucket="mountly-copies").get("Uploads")
+            print("PASS independent cross-bucket bytes, metadata, source and competing writer", flush=True)
         if (os.getenv("MOUNTLY_EXPLORER") == "1" and result == 0 and not lab
                 and not any(os.getenv(k) for k in ("MOUNTLY_MANAGER_TEST", "MOUNTLY_TWO_MACS", "MOUNTLY_SYNC_ONLY", "MOUNTLY_INTEGRITY_ONLY"))):
             for kind in ("SFTP", "FTP", "FTPS", "WebDAV"):

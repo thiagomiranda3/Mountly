@@ -786,3 +786,6 @@
 "Escolha dois destinos diferentes e uma origem com versão verificável." = "Escolha dois destinos diferentes e uma origem com versão verificável.";
 "Salvar em dois destinos…" = "Salvar em dois destinos…";
 "Escolha um nome livre. Cada cópia será verificada separadamente." = "Escolha um nome livre. Cada cópia será verificada separadamente.";
+"Conexões S3 incompatíveis." = "Conexões S3 incompatíveis.";
+"Copiar entre buckets" = "Copiar entre buckets";
+"O serviço copia o objeto. O Mac lê os dois conteúdos para conferir. Use um nome novo e um serviço que respeite gravações condicionais." = "O serviço copia o objeto. O Mac lê os dois conteúdos para conferir. Use um nome novo e um serviço que respeite gravações condicionais.";

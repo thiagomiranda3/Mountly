@@ -117,3 +117,78 @@ extension Manager {
     }
   }
 }
+
+extension Manager {
+  func bucketTargets(from id: UUID) -> [Summary] {
+    guard let input = bridges[id], input.edits == nil else { return [] }
+    return profiles.filter { item in
+      guard let target = bridges[item.id], !target.isLocal else { return false }
+      return input.storage.profile.canCopyOnService(to: target.storage.profile)
+    }
+  }
+
+  func copyBetweenBuckets(_ id: UUID, path: String, entry: Entry, to target: Summary) {
+    guard let input = bridges[id], let output = bridges[target.id], !output.isLocal,
+      !entry.directory, entry.versioned, entry.size >= 0, entry.size <= Int64.max / 2,
+      input.storage.profile.canCopyOnService(to: output.storage.profile)
+    else { return }
+    let from = input.storage.profile
+    let to = output.storage.profile
+    let first = input.storage.sessionGeneration
+    let second = output.storage.sessionGeneration
+    func available() -> Bool {
+      bridges[id] === input && bridges[target.id] === output
+        && first == input.storage.sessionGeneration && second == output.storage.sessionGeneration
+        && [id, target.id].allSatisfy {
+          working[$0] == nil && copies[$0] == nil && transfers[$0] == nil
+        }
+    }
+    guard available() else { return }
+    let choose = NSAlert()
+    choose.messageText = L("Copiar entre buckets") + " · " + target.name
+    let readback = ByteCountFormatter.string(fromByteCount: 2 * entry.size, countStyle: .file)
+    choose.informativeText = [
+      L("Origem") + " · "
+        + [from.bucket, from.root, path].filter { !$0.isEmpty }.joined(separator: "/"),
+      L("Destino") + " · " + to.bucket + "/" + to.root,
+      L("Dados para baixar") + " · " + readback,
+      L(
+        "O serviço copia o objeto. O Mac lê os dois conteúdos para conferir. Use um nome novo e um serviço que respeite gravações condicionais."
+      ),
+    ].joined(separator: "\n")
+    let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
+    field.placeholderString = L("pasta/arquivo.ext")
+    field.stringValue = entry.name
+    field.setAccessibilityLabel(L("Caminho de destino"))
+    choose.accessoryView = field
+    choose.window.initialFirstResponder = field
+    choose.addButton(withTitle: L("Copiar entre buckets"))
+    choose.addButton(withTitle: L("Cancelar"))
+    guard choose.runModal() == .alertFirstButtonReturn else { return }
+    guard available() else {
+      alert = L("A sessão mudou. Reinicie a leitura para conferir a versão do arquivo.")
+      return
+    }
+    do {
+      let destination = field.stringValue
+      let plan = try BucketCopy(
+        from: input.storage, path: path, entry: entry, to: output.storage, target: destination)
+      for key in [id, target.id] { working[key] = L("Copiando e verificando no S3…") }
+      Task {
+        defer {
+          working[id] = nil
+          working[target.id] = nil
+        }
+        do {
+          try await plan.run()
+          let note = L("Cópia confirmada") + " · " + to.name + "/" + destination + " · " + readback
+          remember(note)
+          alert = note
+        } catch {
+          alert =
+            error.localizedDescription + " " + L("Confira o destino antes de repetir a cópia.")
+        }
+      }
+    } catch { alert = error.localizedDescription }
+  }
+}

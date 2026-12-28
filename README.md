@@ -178,6 +178,12 @@ No S3, clique em **Estimativa S3** e informe suas tarifas em USD por mil requisi
 
 Se o Mountly detectar nomes incompatíveis, duplicados ou um limite do disco durante a listagem, a mensagem mostra o primeiro problema e caminhos relativos à conexão. Formas Unicode equivalentes aparecem com os códigos de caracteres que as diferenciam. Escolha uma subpasta que não inclua o problema. Para nomes que diferem apenas por maiúsculas, também é possível tentar o modo de rede. O Mountly preserva os nomes no servidor.
 
+## Copiar entre buckets
+
+Com duas conexões S3 montadas, em **Arquivos**, abra o menu de um objeto e escolha **Copiar entre buckets**. O destino precisa ser uma conexão de rede gravável em outro bucket, no mesmo serviço, região, porta e modo de transporte. O Mountly exige o mesmo identificador de acesso ou o mesmo perfil e conta esperada da AWS. O menu não oferece arquivos de um disco com edições locais.
+
+Use um caminho novo em uma pasta existente. A cópia preserva a origem. Para objetos com conteúdo, o app solicita a [cópia de partes dentro do serviço](https://docs.aws.amazon.com/AmazonS3/latest/API/API_UploadPartCopy.html) e condiciona a [publicação à ausência do nome](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes.html). É necessário que o serviço respeite essas condições. O Mac lê os dois conteúdos para comparar os bytes e confere os metadados compatíveis. A confirmação informa esse volume de dados, sem incluir listagens e cabeçalhos. Se a conexão cair após a publicação, confira o destino antes de tentar de novo. Uma cópia sem confirmação não dispara remoção automática.
+
 ## Copiar para S3
 
 Monte uma conexão S3 de rede com gravação habilitada. No painel **Arquivos** de uma conexão SFTP, FTP, FTPS ou WebDAV, clique com o botão secundário em um arquivo ou pasta e escolha **Copiar para S3** e o volume. Informe um caminho livre dentro de uma pasta existente. Confira origem, destino, número de arquivos, total de dados e maior arquivo temporário antes de confirmar.
