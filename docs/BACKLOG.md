@@ -125,7 +125,7 @@ São propostas de priorização. Os critérios de lançamento de M10 e M11 perma
 
 ### Desempenho, tráfego e capacidade
 
-- [ ] **M44 · Copiar diretamente no servidor.** Oferecer cópia entre pastas do mesmo S3 quando o serviço permitir. Validar a versão da origem, proteger um destino já existente e verificar a cópia. Medir os bytes que passam pelo Mac, incluindo a conferência de integridade. Avisar antes de recorrer à transferência pelo Mac.
+- [x] **M44 · Copiar diretamente no servidor.** [Copiar no S3](../README.md#metadados-no-s3) no painel de arquivos da conexão de rede gravável. Publicação condicional, conferência de conteúdo e atributos, aviso de tráfego e recusa se o serviço não suportar a operação. Corrida de criação reproduzida e testada com três serviços.
 - [ ] **M45 · Compartilhar leituras simultâneas.** No disco local com versão forte, os pedidos de intervalos já em trânsito compartilham a leitura e podem ser cancelados separadamente. Falta estender à ponte de rede. Quando Finder, Quick Look e outro app pedirem o mesmo intervalo da mesma versão e conta, reutilizar a transferência em andamento. Cancelar um leitor sem interromper os demais. Medir requisições evitadas com cache frio.
 - [ ] **M46 · Priorizar operações interativas.** Medir a abertura de um documento pequeno e a listagem de pastas durante uma transferência de 100 GB. Reservar capacidade para essas operações e confirmar que a transferência longa continua avançando.
 - [x] **M47 · Estimar custos do S3.** [Estimativa local](../README.md#saúde-do-volume) por volume e período dentro da montagem, com tarifas informadas pelo usuário, tentativas, releituras e indicação de custos desconhecidos.

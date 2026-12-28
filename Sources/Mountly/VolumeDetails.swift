@@ -17,7 +17,8 @@ struct VolumeDetails: View {
         Spacer()
         Text(summary.kind.label).font(.caption).foregroundStyle(.secondary)
         if model.bridges[id] != nil {
-          icon(health ? "xmark.circle" : "stethoscope", health ? L("Voltar") : L("Saúde do volume")) {
+          icon(health ? "xmark.circle" : "stethoscope", health ? L("Voltar") : L("Saúde do volume"))
+          {
             health.toggle()
           }
         }
@@ -173,10 +174,14 @@ private struct DirectoryBrowser: View {
       .textFieldStyle(.roundedBorder)
       if bridge.isLocal {
         HStack {
-          Toggle(L("Todo o disco"), isOn: Binding(get: { request.entireDisk }, set: {
-            request.entireDisk = $0
-            request.offset = 0
-          }))
+          Toggle(
+            L("Todo o disco"),
+            isOn: Binding(
+              get: { request.entireDisk },
+              set: {
+                request.entireDisk = $0
+                request.offset = 0
+              }))
           Spacer()
           Text(L("Índice de ") + bridge.openedAt.formatted(date: .abbreviated, time: .shortened))
             .font(.caption).foregroundStyle(.secondary)
@@ -276,6 +281,11 @@ private struct DirectoryBrowser: View {
             Button(L("Salvar cópia offline…")) { model.copyOffline(id, source: path) }
               .disabled(model.copies[id] != nil || model.working[id] != nil)
             if bridge.storage.profile.kind == .s3 {
+              if !bridge.isLocal && bridge.storage.profile.canWrite && item.versioned {
+                Button(L("Copiar no S3…")) {
+                  model.copyOnServer(id, path: path, entry: item)
+                }.disabled(model.working[id] != nil || model.copies[id] != nil)
+              }
               Button(L("Copiar link S3 por 15 minutos…")) {
                 model.presign(Summary(bridge.storage.profile), source: path)
               }.disabled(model.working[id] != nil)

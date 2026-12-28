@@ -498,3 +498,12 @@
 "Limite de 128 componentes no caminho." = "Limit of 128 path components.";
 "Não foi possível preservar os metadados ou as tags do S3. Salve com outro nome." = "Could not preserve S3 metadata or tags. Save under a new name.";
 "Os metadados do S3 mudaram. Confira as versões antes de continuar." = "S3 metadata changed. Review the versions before continuing.";
+"Copiar no S3…" = "Copy on S3…";
+"Informe um caminho novo dentro desta conexão, incluindo o nome do arquivo. A verificação lê a origem e a cópia pelo Mac." = "Enter a new path within this connection, including the file name. Verification reads both the source and the copy through this Mac.";
+"Origem" = "Source";
+"pasta/arquivo.ext" = "folder/file.ext";
+"Caminho de destino" = "Destination path";
+"Copiar no S3" = "Copy on S3";
+"Copiando e verificando no S3…" = "Copying and verifying on S3…";
+"Cópia confirmada" = "Copy verified";
+"Confira o destino antes de repetir a cópia." = "Check the destination before retrying the copy.";

@@ -86,7 +86,7 @@ package final class Storage: @unchecked Sendable {
   // The volume queue may be blocked in a transport call when the Mac sleeps.
   // Invalidate in the caller, without waiting for that call or closing its handle.
   private let generation = Mutex<UInt64>(0)
-  var sessionGeneration: UInt64 { generation.withLock { $0 } }
+  package var sessionGeneration: UInt64 { generation.withLock { $0 } }
   func checkSession(_ token: UInt64) throws {
     guard token == sessionGeneration else {
       throw Failure(L("A sessão mudou. Confira o servidor antes de retomar o envio."), 502)
@@ -324,6 +324,7 @@ package final class Storage: @unchecked Sendable {
     case put(URL, Entry?)
     case mkdir, delete
     case move(String)
+    case copyS3(String, Entry)
   }
   @discardableResult
   package func apply(
@@ -336,11 +337,13 @@ package final class Storage: @unchecked Sendable {
     let token = session ?? sessionGeneration
     try checkSession(token)
     var paths = [path]
-    if case .move(let dest) = change {
+    switch change {
+    case .move(let dest), .copyS3(let dest, _):
       guard !dest.isEmpty, try pathParts(dest).joined(separator: "/") == dest else {
         throw Failure(L("Destino indisponível."), 412)
       }
       paths.append(dest)
+    default: break
     }
     let reservations = paths
     let ticket = try MutationGuard.shared.reserve(profile, paths)
@@ -391,6 +394,13 @@ package final class Storage: @unchecked Sendable {
         if e.directory, try !s.listing(path).0.isEmpty { throw Failure(L("Pasta não vazia."), 409) }
         try s.checkSession(token)
         try s.remote.delete(path, entry: e)
+      case .copyS3(let dest, let reviewed):
+        guard s.profile.kind == .s3, !reviewed.directory, reviewed.versioned,
+          current == reviewed, try s.lookup(parent(dest))?.directory == true,
+          try s.lookup(dest) == nil
+        else { throw Failure(L("Destino indisponível."), 412) }
+        try s.checkSession(token)
+        try s.remote.copyS3(path, s.canonical(dest), entry: reviewed) { try s.checkSession(token) }
       case .move(let dest):
         guard let e = current, try s.lookup(dest) == nil
         else { throw Failure(L("Destino indisponível."), 412) }

@@ -243,7 +243,8 @@ final class Remote {
       try check()
       if p.kind == .s3 && length >= 16 << 20 {
         try multipart(
-          dest, source: source, length: length, condition: match, path: path, metadata: metadata,
+          dest, source: .file(source), length: length, condition: match, path: path,
+          metadata: metadata,
           previous: previous, check: check)
       } else {
         #if DEBUG
@@ -297,34 +298,7 @@ final class Remote {
       guard !entry.directory, entry.versioned else {
         throw Failure(L("Mover pastas S3 está desativado."), 403)
       }
-      let src = try ("/" + p.bucket + "/" + p.path(source)).split(separator: "/").map {
-        escape(String($0))
-      }.joined(separator: "/")
-      let metadata = try s3Metadata(p.url(source), matching: entry.etag)
-      try check()
-      let response = try call(
-        p.url(dest), method: "PUT",
-        headers: [
-          "Content-Length: 0", "x-amz-copy-source: /" + src,
-          "x-amz-copy-source-if-match: " + entry.etag, "If-None-Match: *",
-        ])
-      // CopyObject can return an error inside a successful HTTP response.
-      // Never remove the source on an ambiguous response or a divergent copy.
-      func lookup(_ path: String) throws -> Entry? {
-        let name = path.split(separator: "/").last.map(String.init)
-        return try list(parent(path)).first { $0.name == name }
-      }
-      guard let top = try Listing.document(response).rootElement(),
-        top.localName == "CopyObjectResult",
-        let copy = try lookup(dest), !copy.directory, copy.versioned,
-        copy.etag == Listing.value(top, "ETag"), copy.size == entry.size,
-        try digest(source, entry: entry) == digest(dest, entry: copy),
-        try lookup(dest) == copy, try lookup(source) == entry
-      else {
-        throw Failure(L("Cópia não confirmada."))
-      }
-      try confirmMetadata(metadata, url: p.url(dest), etag: copy.etag)
-      try confirmMetadata(metadata, url: p.url(source), etag: entry.etag)
+      try copyS3(source, dest, entry: entry, check: check)
       try check()
       try delete(source, entry: entry)
     default: throw Failure(L("Somente leitura."), 403)
@@ -384,11 +358,58 @@ enum Demo {
 }
 
 extension Remote {
-  /// Part uploads stream from the original staged file. The final condition applies to publication.
-  func multipart(
-    _ dest: String, source: URL, length: Int64, condition: String, path: String,
+  // Some compatible services ignore If-None-Match on CopyObject. Publish
+  // with the conditional completion used by the multipart writer instead.
+  func copyS3(_ source: String, _ dest: String, entry: Entry, check: () throws -> Void) throws {
+    guard p.kind == .s3, entry.versioned, !entry.directory, entry.size >= 0 else {
+      throw Failure(L("Operação indisponível."))
+    }
+    let metadata = try s3Metadata(p.url(source), matching: entry.etag)
+    try check()
+    let tag: String
+    if entry.size == 0 {
+      let empty = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+      try Data().write(to: empty, options: .withoutOverwriting)
+      defer { try? FileManager.default.removeItem(at: empty) }
+      try call(p.url(dest), headers: ["If-None-Match: *"] + metadata.headers, upload: empty)
+      guard let handle else { throw Failure(L("Sessão indisponível.")) }
+      tag = String(cString: channel_etag(handle))
+    } else {
+      tag = try multipart(
+        p.url(dest), source: .object(source, entry), length: entry.size,
+        condition: "If-None-Match: *", path: dest, metadata: metadata, previous: nil, check: check)
+    }
+    func lookup(_ path: String) throws -> Entry? {
+      let name = path.split(separator: "/").last.map(String.init)
+      return try list(parent(path)).first { $0.name == name }
+    }
+    try check()
+    guard !tag.isEmpty, let copy = try lookup(dest), !copy.directory, copy.versioned,
+      copy.etag == tag, copy.size == entry.size,
+      try digest(source, entry: entry, check: check) == digest(dest, entry: copy, check: check),
+      try lookup(dest) == copy, try lookup(source) == entry
+    else { throw Failure(L("Cópia não confirmada.")) }
+    try confirmMetadata(metadata, url: p.url(dest), etag: copy.etag)
+    try confirmMetadata(metadata, url: p.url(source), etag: entry.etag)
+    try check()
+  }
+
+  private enum MultipartSource {
+    case file(URL)
+    case object(String, Entry)
+  }
+
+  @discardableResult private func multipart(
+    _ dest: String, source: MultipartSource, length: Int64, condition: String, path: String,
     metadata: S3Metadata?, previous: Entry?, check: () throws -> Void
-  ) throws {
+  ) throws -> String {
+    let minimum: Int64
+    switch source {
+    case .file: minimum = 8 << 20
+    case .object: minimum = 512 << 20
+    }
+    let chunk = max(minimum, (length - 1) / 10000 + 1)
+    guard chunk <= 5 << 30 else { throw Failure(L("Arquivo inválido.")) }
     let initData = try call(
       dest + "?uploads=", method: "POST", headers: ["Content-Length: 0"] + (metadata?.headers ?? [])
     )
@@ -398,18 +419,37 @@ extension Remote {
     let query = "uploadId=" + escape(Listing.value(top, "UploadId"))
     var published = false
     defer { if !published { _ = try? call(dest + "?" + query, method: "DELETE") } }
-    let chunk = max(8 << 20, (length + 9999) / 10000)
     var xml = "<CompleteMultipartUpload>"
     var offset: Int64 = 0
     var number = 1
     while offset < length {
       try check()
       let size = min(chunk, length - offset)
-      try call(
-        dest + "?partNumber=" + String(number) + "&" + query, upload: source, partOffset: offset,
-        partSize: size)
-      guard let handle else { throw Failure(L("Sessão indisponível.")) }
-      let tag = String(cString: channel_etag(handle))
+      let part = dest + "?partNumber=" + String(number) + "&" + query
+      let tag: String
+      switch source {
+      case .file(let file):
+        try call(part, upload: file, partOffset: offset, partSize: size)
+        guard let handle else { throw Failure(L("Sessão indisponível.")) }
+        tag = String(cString: channel_etag(handle))
+      case .object(let original, let entry):
+        let key = try ("/" + p.bucket + "/" + p.path(original)).split(separator: "/").map {
+          escape(String($0))
+        }.joined(separator: "/")
+        var headers = [
+          "Content-Length: 0", "x-amz-copy-source: /" + key,
+          "x-amz-copy-source-if-match: " + entry.etag,
+        ]
+        if size < length {
+          headers.append("x-amz-copy-source-range: bytes=\(offset)-\(offset+size-1)")
+        }
+        let data = try call(part, method: "PUT", headers: headers)
+        guard let top = try Listing.document(data).rootElement(), top.localName == "CopyPartResult"
+        else {
+          throw Failure(L("Cópia não confirmada."))
+        }
+        tag = Listing.value(top, "ETag")
+      }
       guard !tag.isEmpty, !tag.contains("<"), !tag.contains("&") else {
         throw Failure(L("ETag inválida."))
       }
@@ -425,13 +465,21 @@ extension Remote {
       try beforePublish?(path)
     #endif
     try check()
-    if let metadata { try confirmMetadata(metadata, url: dest, etag: previous?.etag) }
+    if let metadata {
+      switch source {
+      case .file: try confirmMetadata(metadata, url: dest, etag: previous?.etag)
+      case .object(let original, let entry):
+        try confirmMetadata(metadata, url: p.url(original), etag: entry.etag)
+      }
+    }
     try check()
     let result = try call(
       dest + "?" + query, method: "POST", headers: [condition, "Content-Type: application/xml"],
       upload: manifest)
-    guard try Listing.document(result).rootElement()?.localName == "CompleteMultipartUploadResult"
+    guard let top = try Listing.document(result).rootElement(),
+      top.localName == "CompleteMultipartUploadResult"
     else { throw Failure(L("Publicação não confirmada."), 502) }
     published = true
+    return Listing.value(top, "ETag")
   }
 }

@@ -63,7 +63,8 @@ func providers() async throws {
           let previous = try await client.stat(path)
           try await client.apply(.put(temp, previous), to: path)
         }
-        try await client.apply(.move("moved"), to:"move")
+        try await client.apply(.move("moved"), to: "move")
+        try await verifyServerCopy(client, account: Account(scoped, secret: "test-only"))
       }
       let storage = try Storage(Account(p, secret: "test-only"), idleSeconds: 1)
       if env["MOUNTLY_EXPLORER"] == "1" {

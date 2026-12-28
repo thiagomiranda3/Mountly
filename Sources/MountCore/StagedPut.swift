@@ -8,11 +8,12 @@ extension Remote {
 
   // Called only from the volume queue while a mutation is reserved.
   // Always bypass read caches for content proofs.
-  func digest(_ path: String, entry: Entry) throws -> Data {
+  func digest(_ path: String, entry: Entry, check: () throws -> Void = {}) throws -> Data {
     guard !entry.directory, entry.size >= 0 else { throw Failure(L("Arquivo inválido.")) }
     var hash = SHA256()
     var offset: Int64 = 0
     while offset < entry.size {
+      try check()
       let n = min(4 << 20, Int(entry.size - offset))
       let bytes = try read(path, entry: entry, at: offset, count: n)
       guard bytes.count == n else { throw Failure(L("Leitura incompleta."), 502) }

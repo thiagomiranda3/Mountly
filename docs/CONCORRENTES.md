@@ -8,6 +8,9 @@ A pesquisa cobre dez aplicativos que dão acesso a arquivos remotos pelo Finder 
 
 ## Acompanhamento após a pesquisa
 
+- **Cópia direta e metadados S3** no modo de rede gravável, com aviso do tráfego de verificação. [Detalhes](../README.md#metadados-no-s3).
+- **Saúde do volume** inclui contadores de transporte e estimativa de custos S3 com tarifas configuráveis por destino. [Limites](../README.md#saúde-do-volume).
+
 - **Uso offline seletivo** permite preparar originais de arquivos e pastas no disco de edição sob demanda. A seleção não sincroniza alterações futuras do servidor.
 - **Cache em SSD** tem validade e limite de espaço livre configuráveis. Ainda falta o suporte a outro disco físico.
 - **Pastas favoritas** já podem ser salvas e abertas pela estrela de cada montagem.

@@ -278,6 +278,7 @@ async def main():
         if metadata_test:
             attributes = dict(ContentType="text/plain; charset=UTF-8", CacheControl="max-age=31",
                               ContentLanguage="pt-BR", Metadata={"project": "mountly", "n": "42"})
+            s3.put_object(Bucket="mountly-test", Key="metadata/Folder/existing", Body=b"prior")
             for key in ("simple", "large", "move"):
                 s3.put_object(Bucket="mountly-test", Key="metadata/" + key, Body=b"before",
                               Tagging="key=first%20value&project=mountly", **attributes)
@@ -393,7 +394,7 @@ async def main():
             p = await asyncio.create_subprocess_exec(*command, env=env)
             result = await p.wait()
         if metadata_test and result == 0:
-            for key, size in [("simple", 5), ("large", (16 << 20) + 1), ("moved", 6)]:
+            for key, size in [("simple", 5), ("large", (16 << 20) + 1), ("moved", 6), ("Folder/copy", 5)]:
                 args = dict(Bucket="mountly-test", Key="metadata/" + key)
                 head = s3.head_object(**args)
                 tags = {v["Key"]: v["Value"] for v in s3.get_object_tagging(**args)["TagSet"]}

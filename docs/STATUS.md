@@ -2,6 +2,8 @@
 
 ## Após a RC3 · 28 de dezembro de 2026
 
+**M44.** Em ensaios descartáveis via boto3, MinIO, Moto e rclone substituíram um objeto existente de 12 bytes por 4 MiB com `CopyObject` e `If-None-Match: *`. Nos três, a conclusão condicional de multipart recusou a troca. `verifyServerCopy` injetou outro cliente antes da publicação da cópia e da movimentação. O segundo conteúdo e a origem permaneceram intactos. Testamos ainda uma versão antiga, destino ocupado e pasta inexistente. A cópia de cinco bytes entre pastas leu dez bytes de conteúdo para verificação. O boto3 confirmou os atributos e as tags. A cobertura não inclui provedores que ignorem a condição também em multipart nem simula cliques no alerta de confirmação.
+
 **M39.** Antes da correção, o MinIO perdeu tipo de conteúdo, idioma, controle de cache, dois campos personalizados e duas tags em PUT e multipart. A cópia durante o movimento preservou os campos. Depois, o cliente independente boto3 confirmou os três caminhos em MinIO, Moto e rclone com `MOUNTLY_METADATA=1`. O objeto multipart tem 16 MiB mais um byte. No simulador HTTP local, negar a consulta de tags impediu o PUT. Uma cópia com os bytes certos e metadados incompletos preservou a origem. Falta validar em uma conta AWS de teste.
 
 **Validação isolada em `7f148f9`.** A segunda execução de `scripts/verify-release.sh` passou, incluindo as verificações de integridade, a seleção offline, o diagnóstico de nomes e as leituras compartilhadas. As medições de transporte e a preservação dos atributos S3 são posteriores.

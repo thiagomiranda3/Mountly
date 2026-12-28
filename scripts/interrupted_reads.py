@@ -64,18 +64,34 @@ class InterruptedReads(BaseHTTPRequestHandler):
             return
         self.send_error(405)
 
+    def xml(self, text):
+        body = text.encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_POST(self):
+        name, _, query = self.path.split("/")[-1].partition("?")
+        self.rfile.read(int(self.headers["Content-Length"]))
+        if query == "uploads=":
+            self.xml("<InitiateMultipartUploadResult><UploadId>1</UploadId></InitiateMultipartUploadResult>")
+            return
+        if query != "uploadId=1" or self.headers.get("If-None-Match") != "*":
+            self.send_error(400)
+            return
+        if name == "copy":
+            self.server.copied = True
+        elif name == "no-attributes":
+            self.server.stripped = True
+        self.xml(f'<CompleteMultipartUploadResult><ETag>"{name}"</ETag></CompleteMultipartUploadResult>')
+
     def do_PUT(self):
-        if self.path in ("/mountly-test/copy", "/mountly-test/no-attributes"):
-            name = self.path.split("/")[-1]
-            if name == "copy":
-                self.server.copied = True
-            else:
-                self.server.stripped = True
-            body = f'<CopyObjectResult><ETag>"{name}"</ETag></CopyObjectResult>'.encode()
-            self.send_response(200)
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
+        if self.path.endswith("?partNumber=1&uploadId=1"):
+            if self.headers.get("x-amz-copy-source-if-match") != '"source"':
+                self.send_error(412)
+                return
+            self.xml('<CopyPartResult><ETag>"part"</ETag></CopyPartResult>')
             return
         if self.path != "/false-success" and not self.path.startswith(
             "/Mountly-upload-"
