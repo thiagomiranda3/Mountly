@@ -95,6 +95,7 @@ Na RC3, o Finder controla a gravação no destino de **⌘C → ⌘V**. O comand
 - [ ] **M36 · Diagnosticar a saúde de cada volume.** Mostrar última comunicação bem-sucedida, latência, falhas recentes, espaço disponível quando conhecido, reservas e pendências. Sugerir ações de recuperação e oferecer diagnóstico sob demanda sem expor credenciais.
 
 - [ ] **M37 · Corrigir a oscilação da barra de rolagem ao expandir “Connection limits”.**
+  - **Implementação após a RC3** — Altura estável e transição sem animação. Conferidos os estados fechado e aberto em duas larguras e dois idiomas. Falta observar a transição no menu real com barras de rolagem sempre visíveis.
   - **Como reproduzir** — No menu do Mountly, clique em **Adicionar conexão**. Na janela **Nova conexão**, clique em **Limites desta conexão** (*Connection limits*) e observe a barra de rolagem durante a animação de abertura.
   - **Comportamento relatado** — A barra de rolagem aparece e desaparece repetidamente enquanto as opções se expandem, fazendo o formulário piscar.
   - **Critério de aceite** — A seção deve expandir e recolher sem oscilações ou saltos no formulário. Quando o conteúdo ultrapassar a altura disponível, todas as opções devem ficar acessíveis por rolagem. Validar também com a janela perto do limite em que a rolagem passa a ser necessária.

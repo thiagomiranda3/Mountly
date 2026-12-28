@@ -376,12 +376,16 @@ struct Editor: View {
   let close: () -> Void
   @State private var testing = false
   @State private var confirm = false
-  @State private var advanced = false
+  @State var advanced = false
   @State private var status: String?
   @State private var success = false
   var body: some View {
     let editing = model.profiles.contains(where: { $0.id == account.profile.id })
     let kind = account.profile.kind
+    // Keep the scroll viewport independent of the disclosure's content height.
+    // Otherwise the menu and scroller resize each other at the overflow boundary.
+    let viewport = min(460, max(180, (NSScreen.main?.visibleFrame.height ?? 680) - 220))
+    let hasLimits = kind.web || kind.usesRename
     VStack(spacing: 12) {
       HStack {
         icon("chevron.backward", L("Voltar"), close)
@@ -543,8 +547,15 @@ struct Editor: View {
             }
           }
         }.textFieldStyle(.roundedBorder).disabled(testing)
-      }.frame(maxHeight: 460).scrollBounceBehavior(.basedOnSize).fixedSize(
-        horizontal: false, vertical: true)
+      }
+      .frame(height: hasLimits ? viewport : nil, alignment: .top)
+      .frame(maxHeight: viewport)
+      .scrollBounceBehavior(.basedOnSize)
+      .fixedSize(horizontal: false, vertical: true)
+      .transaction(value: advanced) {
+        $0.animation = nil
+        $0.disablesAnimations = true
+      }
       if let status { Text(status).foregroundStyle(success ? Color.green : .orange).font(.callout) }
       HStack {
         Button(
