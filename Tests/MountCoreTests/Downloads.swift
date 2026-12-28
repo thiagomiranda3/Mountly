@@ -39,3 +39,68 @@ import Testing
 private func storageBytes(_ entry: Entry) throws -> Data {
   try Demo.read(entry.name, at: 0, count: Int(entry.size))
 }
+
+@Test func checkpointOnlyResumesVerifiedBytes() throws {
+  let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+  defer { try? FileManager.default.removeItem(at: root) }
+  var profile = Profile()
+  profile.kind = .s3
+  profile.bucket = "test"
+  let entry = Entry(name: "remote", size: 10, etag: "\"v1\"")
+  let dest = root.appendingPathComponent("copy")
+  func reopen(_ version: Entry, path: String = "remote") throws -> CopyCheckpoint {
+    try CopyCheckpoint(profile: profile, path: path, entry: version, destination: dest)
+  }
+  do {
+    let first = try reopen(entry)
+    try first.append(Data("1234".utf8))
+    try first.save()
+    try first.append(Data("56".utf8))
+    #expect(throws: Failure.self) { try reopen(entry) }
+    withExtendedLifetime(first) {}
+  }
+  var other = entry
+  other.etag = "\"v2\""
+  #expect(throws: Failure.self) { try reopen(other) }
+  #expect(throws: Failure.self) { try reopen(entry, path: "different") }
+  let temp = CopyCheckpoint.folder(for: dest).appendingPathComponent("content")
+  #expect(try Data(contentsOf: temp) == Data("123456".utf8))
+  do {
+    let second = try reopen(entry)
+    #expect(second.offset == 4)
+    try second.append(Data("abcd".utf8))
+    try second.save()
+    #expect(try Data(contentsOf: second.temp) == Data("1234abcd".utf8))
+  }
+  for bad in ["1244abcd", "123"] {
+    try Data(bad.utf8).write(to: temp)
+    #expect(throws: Failure.self) { try reopen(entry) }
+    #expect(try Data(contentsOf: temp) == Data(bad.utf8))
+  }
+  try FileManager.default.removeItem(at: temp)
+  try Data("independent".utf8).write(to: dest)
+  try FileManager.default.createSymbolicLink(at: temp, withDestinationURL: dest)
+  #expect(throws: Failure.self) { try reopen(entry) }
+  #expect(try Data(contentsOf: dest) == Data("independent".utf8))
+}
+
+@Test func verifiedCopyNeverReplacesNewDestination() async throws {
+  let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+  defer { try? FileManager.default.removeItem(at: root) }
+  var profile = Profile()
+  profile.kind = .demo
+  profile.name = "Test"
+  let storage = try Storage(Account(profile))
+  let dest = root.appendingPathComponent("copy")
+  await #expect(throws: Failure.self) {
+    try await storage.download(
+      "Leia-me.txt", to: dest, control: DownloadControl(), verifiedCopy: true
+    ) { done, _ in
+      if done == 0 { try? Data("in use".utf8).write(to: dest, options: .withoutOverwriting) }
+    }
+  }
+  #expect(try Data(contentsOf: dest) == Data("in use".utf8))
+  #expect(try FileManager.default.contentsOfDirectory(atPath: root.path) == ["copy"])
+}

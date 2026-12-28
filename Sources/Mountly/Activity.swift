@@ -71,11 +71,22 @@ extension Manager {
       save.directoryURL = URL.downloadsDirectory
       save.nameFieldStringValue = String(path.split(separator: "/").last ?? Substring(L("Arquivo")))
       save.message = L("Salve uma cópia independente em uma pasta local. Escolha um nome novo.")
+      if storage.profile.kind.web {
+        save.message = L(
+          "Escolha um nome novo. Para retomar uma cópia interrompida, escolha a mesma pasta e o mesmo nome."
+        )
+      }
       guard save.runModal() == .OK, let dest = save.url else { return }
+      let props = try dest.deletingLastPathComponent().resolvingSymlinksInPath()
+        .resourceValues(forKeys: [.volumeIsLocalKey, .volumeURLKey])
+      guard props.volumeIsLocal == true, let volume = props.volume else {
+        throw Failure(L("Escolha um disco local para a cópia."))
+      }
       guard
-        try dest.deletingLastPathComponent().resourceValues(forKeys: [.volumeIsLocalKey])
-          .volumeIsLocal == true
-      else { throw Failure(L("Escolha um disco local para a cópia.")) }
+        !mounts.values.contains(where: {
+          $0.standardizedFileURL.path == volume.standardizedFileURL.path
+        })
+      else { throw Failure(L("Escolha uma pasta fora dos volumes do Mountly.")) }
       guard bridges[id]?.storage === storage, working[id] == nil, copies[id] == nil else { return }
       startCopy(storage, path: path, dest: dest, fromPicker: source == nil)
     } catch { alert = error.localizedDescription }
@@ -88,11 +99,11 @@ extension Manager {
       defer { copies[id] = nil }
       do {
         let realPath = fromPicker ? try await bridges[id]?.remotePath(path) ?? path : path
-        try await storage.download(realPath, to: dest, control: control) {
+        try await storage.download(realPath, to: dest, control: control, verifiedCopy: true) {
           [weak self] done, total in
           await self?.updateCopy(id, done, total)
         }
-        remember(L("Cópia salva · ") + dest.lastPathComponent)
+        remember(L("Cópia verificada e salva · ") + dest.lastPathComponent)
       } catch is CancellationError {
         remember(L("Cópia cancelada · ") + dest.lastPathComponent)
       } catch {

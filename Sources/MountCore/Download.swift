@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// One control per explicit download. Parking the continuation releases the
@@ -51,16 +52,18 @@ private struct Paused: Error {}
 
 extension Storage {
   @concurrent package func download(
-    _ path: String, to dest: URL, control: DownloadControl,
+    _ path: String, to dest: URL, control: DownloadControl, verifiedCopy: Bool = false,
     progress: @Sendable (Int64, Int64) async -> Void
   ) async throws {
-    try await download(path, to: dest, control: control, batchEntry: nil, progress: progress)
+    try await download(
+      path, to: dest, control: control, batchEntry: nil, verifiedCopy: verifiedCopy,
+      progress: progress)
   }
   // A batch writes to private staging. Its caller checks a fresh listing
   // before and after the whole group, before exposing any staged file.
   @concurrent func download(
     _ path: String, to dest: URL, control: DownloadControl, batchEntry: Entry?,
-    progress: @Sendable (Int64, Int64) async -> Void
+    verifiedCopy: Bool = false, progress: @Sendable (Int64, Int64) async -> Void
   ) async throws {
     let fm = FileManager.default
     let dir = dest.deletingLastPathComponent()
@@ -74,29 +77,56 @@ extension Storage {
       throw Failure(L("Arquivo modificado durante a cópia."), 412)
     }
     guard !entry.directory else { throw Failure(L("Selecione um arquivo.")) }
+    let checkpoint: CopyCheckpoint?
+    let file: FileHandle
+    let temp: URL
+    if verifiedCopy && profile.kind.web && entry.versioned {
+      let saved = try await CopyCheckpoint(
+        profile: profile, path: filePath(path), entry: entry,
+        destination: dest)
+      checkpoint = saved
+      temp = saved.temp
+      file = saved.file
+    } else {
+      checkpoint = nil
+      temp = dir.appendingPathComponent(".Mountly-\(UUID().uuidString).partial")
+      let fd = Darwin.open(temp.path, O_WRONLY | O_CREAT | O_EXCL, 0o600)
+      guard fd >= 0 else { throw Failure(L("Não foi possível criar a cópia local.")) }
+      file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+    }
+    var pos = checkpoint?.offset ?? 0
+    var hash = SHA256()
+    var completed = false
+    defer {
+      if let checkpoint {
+        if completed || checkpoint.offset == 0 {
+          checkpoint.clean()
+        } else {
+          try? checkpoint.save()
+        }
+      } else if !completed {
+        unlink(temp.path)
+      }
+      try? file.close()
+    }
     if let free = try dir.resourceValues(forKeys: [.volumeAvailableCapacityKey])
-      .volumeAvailableCapacity,
-      entry.size > Int64(free)
+      .volumeAvailableCapacity, entry.size - pos > Int64(free)
     {
       throw Failure(L("Espaço insuficiente no Mac."), 507)
     }
-    let temp = dir.appendingPathComponent(".Mountly-\(UUID().uuidString).partial")
-    let fd = Darwin.open(temp.path, O_WRONLY | O_CREAT | O_EXCL, 0o600)
-    guard fd >= 0 else { throw Failure(L("Não foi possível criar a cópia local.")) }
-    let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-    defer {
-      try? file.close()
-      try? fm.removeItem(at: temp)
-    }
-    var pos: Int64 = 0
     var last = ContinuousClock.now
-    await progress(0, entry.size)
+    await progress(pos, entry.size)
     while pos < entry.size {
       try await control.checkpoint()
       do {
         try await consume(path, entry: entry, range: pos..<entry.size) { bytes in
           try control.checkReading()
-          try file.write(contentsOf: bytes)
+          if let checkpoint {
+            try checkpoint.append(bytes)
+          } else {
+            try file.write(contentsOf: bytes)
+            if verifiedCopy { hash.update(data: bytes) }
+          }
           pos += Int64(bytes.count)
           if last.duration(to: .now) >= .milliseconds(200) || pos == entry.size {
             await progress(pos, entry.size)
@@ -114,8 +144,22 @@ extension Storage {
       }
     }
     try await control.checkpoint()
-    try file.synchronize()
-    try file.close()
+    if let checkpoint { try checkpoint.save() } else { try file.synchronize() }
+    let verified: Data?
+    var checked = Darwin.stat()
+    if verifiedCopy {
+      guard fstat(file.fileDescriptor, &checked) == 0 else {
+        throw Failure(L("Leitura incompleta."))
+      }
+      let expected = Data((checkpoint?.hash ?? hash).finalize())
+      guard try fileDigest(temp) == expected else {
+        throw Failure(
+          L("A cópia local diverge dos dados recebidos. O destino foi preservado."), 412)
+      }
+      verified = expected
+    } else {
+      verified = nil
+    }
     if batchEntry == nil { refresh() }
     guard pos == entry.size, try await stat(path) == entry else {
       throw Failure(L("Arquivo modificado durante a cópia."), 412)
@@ -124,7 +168,8 @@ extension Storage {
       // A timestamp and length cannot detect a splice across a pause or
       // a reconnect. Batch downloads are verified by EditSession instead.
       try await control.checkpoint()
-      guard try await Data(verifyUpload(path, entry: entry)) == fileDigest(temp) else {
+      guard try await Data(verifyUpload(path, entry: entry)) == (verified ?? fileDigest(temp))
+      else {
         throw Failure(L("Arquivo modificado durante a cópia."), 412)
       }
       refresh()
@@ -133,6 +178,24 @@ extension Storage {
       }
     }
     try await control.checkpoint()
-    try fm.moveItem(at: temp, to: dest)
+    if verifiedCopy {
+      // Ensure the pathname still refers to the exact staged file and refuse
+      // replacement even when the destination appeared during verification.
+      var opened = Darwin.stat()
+      var current = Darwin.stat()
+      guard fstat(file.fileDescriptor, &opened) == 0, lstat(temp.path, &current) == 0,
+        current.st_ino == opened.st_ino, current.st_dev == opened.st_dev,
+        current.st_nlink == 1, current.st_size == entry.size,
+        current.st_mtimespec.tv_sec == checked.st_mtimespec.tv_sec,
+        current.st_mtimespec.tv_nsec == checked.st_mtimespec.tv_nsec,
+        current.st_ctimespec.tv_sec == checked.st_ctimespec.tv_sec,
+        current.st_ctimespec.tv_nsec == checked.st_ctimespec.tv_nsec,
+        renamex_np(temp.path, dest.path, UInt32(RENAME_EXCL)) == 0
+      else { throw Failure(L("Não foi possível publicar a cópia sem substituir o destino.")) }
+    } else {
+      try file.close()
+      try fm.moveItem(at: temp, to: dest)
+    }
+    completed = true
   }
 }

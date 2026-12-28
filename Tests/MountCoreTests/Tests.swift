@@ -192,6 +192,19 @@ func providers() async throws {
           #expect(item.size == large.count)
           let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
           defer { try? FileManager.default.removeItem(at: dir) }
+          try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+          let copyDestination = dir.appendingPathComponent("verified-large.bin")
+          do {
+            let checkpoint = try CopyCheckpoint(profile: p, path: item.name,
+              entry: item, destination: copyDestination)
+            try checkpoint.append(large.prefix(3 << 20))
+            try checkpoint.save()
+          }
+          let resumed = try Storage(Account(p, secret: "test-only"))
+          try await resumed.download(item.name, to: copyDestination, control: DownloadControl(),
+            verifiedCopy: true) { _, _ in }
+          #expect(try Data(contentsOf: copyDestination) == large)
+          #expect(await resumed.statistics().bytes == item.size - (3 << 20))
           for pass in 0..<2 {
             let disk = BlockCache(root: dir)
             disk.configure(bytes: 1 << 20)

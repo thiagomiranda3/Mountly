@@ -419,3 +419,9 @@
 "O conteúdo da pendência mudou. Use a exportação local para revisar." = "O conteúdo da pendência mudou. Use a exportação local para revisar.";
 "Muitas alterações em poucos segundos. Confira os caminhos na fila para revisão." = "Muitas alterações em poucos segundos. Confira os caminhos na fila para revisão.";
 "Envio pausado. Revise o disco inteiro. A lista inclui até 512 caminhos." = "Envio pausado. Revise o disco inteiro. A lista inclui até 512 caminhos.";
+"Cópia parcial incompatível ou em uso. Preserve-a e escolha outro nome." = "Cópia parcial incompatível ou em uso. Preserve-a e escolha outro nome.";
+"A cópia local diverge dos dados recebidos. O destino foi preservado." = "A cópia local diverge dos dados recebidos. O destino foi preservado.";
+"Não foi possível publicar a cópia sem substituir o destino." = "Não foi possível publicar a cópia sem substituir o destino.";
+"Cópia verificada e salva · " = "Cópia verificada e salva · ";
+"Escolha uma pasta fora dos volumes do Mountly." = "Escolha uma pasta fora dos volumes do Mountly.";
+"Escolha um nome novo. Para retomar uma cópia interrompida, escolha a mesma pasta e o mesmo nome." = "Escolha um nome novo. Para retomar uma cópia interrompida, escolha a mesma pasta e o mesmo nome.";

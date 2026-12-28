@@ -419,3 +419,9 @@
 "O conteúdo da pendência mudou. Use a exportação local para revisar." = "The pending file has changed. Export a local copy for review.";
 "Muitas alterações em poucos segundos. Confira os caminhos na fila para revisão." = "Many changes in a few seconds. Check the paths in the review queue.";
 "Envio pausado. Revise o disco inteiro. A lista inclui até 512 caminhos." = "Uploads paused. Review the entire disk. The list includes up to 512 paths.";
+"Cópia parcial incompatível ou em uso. Preserve-a e escolha outro nome." = "Partial copy is incompatible or busy. Keep it and choose another name.";
+"A cópia local diverge dos dados recebidos. O destino foi preservado." = "The local copy differs from the received data. The destination has been preserved.";
+"Não foi possível publicar a cópia sem substituir o destino." = "Could not publish the copy without replacing the destination.";
+"Cópia verificada e salva · " = "Copy verified and saved · ";
+"Escolha uma pasta fora dos volumes do Mountly." = "Choose a folder outside Mountly volumes.";
+"Escolha um nome novo. Para retomar uma cópia interrompida, escolha a mesma pasta e o mesmo nome." = "Choose a new name. To resume an interrupted copy, choose the same folder and name.";

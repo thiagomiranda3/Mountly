@@ -2,6 +2,8 @@
 
 ## Após a RC3 · 28 de dezembro de 2026
 
+**M23–M25, cópia pelo painel.** No S3 em Moto uma cópia de 16 MiB mais um byte retomou de 3 MiB. O WebDAV de teste retomou uma cópia cancelada de 4 MiB. Em ambos, o segundo cliente recebeu apenas o restante e o conteúdo final coincidiu com a referência. `scripts/recovery.sh` encerrou outro processo após 17 MiB e recuperou os 16 MiB sincronizados. Também foram testados versão incompatível, segundo escritor local, byte divergente, truncamento, link simbólico e aparecimento tardio do destino. O teste não exercitou o caminho de ⌘C e ⌘V do Finder.
+
 **M42.** O ensaio de envio automático SFTP importou 40 arquivos em um disco exFAT de teste. A fila pausou, os 40 arquivos permaneceram íntegros no disco e nenhum apareceu no servidor. Retomar sem revisar falhou como esperado. Os testes de unidade abrangem eventos de remoção, a janela de dez segundos, gravações repetidas do mesmo arquivo, reabertura da fila e uma revisão desatualizada. Uma única notificação por pasta pode representar várias mudanças internas e escapar do limite.
 
 **M38 e parte de M20.** Com o mesmo identificador de perfil, a recuperação de uma pendência em outro prefixo S3 publicou uma cópia no destino errado em Moto. O teste de regressão em `scripts/fixtures.py` exige recusa antes da primeira requisição, pasta B vazia e cópia íntegra com nome novo em A. Passou após a correção. O diário persiste a identificação do destino e o SHA-256 do conteúdo. A recuperação confere ambos. A identificação cobre o perfil configurado, sem comprovar a identidade física de um servidor substituído por trás do mesmo endereço.

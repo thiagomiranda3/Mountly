@@ -2,6 +2,14 @@
 
 O disco de edição, o diário de envios e o servidor podem conter versões diferentes. Antes de tentar corrigir uma delas, pause o envio automático e feche os documentos. Salve o que ainda estiver aberto em outra pasta do Mac. Escolha sempre um destino novo fora do volume montado.
 
+## Retomar uma cópia offline
+
+Em **Transferências → Salvar cópia offline**, escolha a mesma conexão, o mesmo arquivo e o mesmo nome de destino. Quando S3 ou WebDAV fornecem uma ETag forte, o Mountly conserva o progresso de cópias interrompidas ou canceladas em uma pasta oculta `.Mountly-….partial` no diretório de destino. Salva um ponto de retomada a cada 16 MiB ou mais e tenta registrar o restante ao interromper. Deixe espaço livre para os dados que faltam. A retomada exige reler o trecho já salvo e conferir a versão remota. Se a conferência falhar, escolha outro nome para começar do zero.
+
+O arquivo `content` nessa pasta pode estar incompleto. Para liberar espaço, depois de conferir a cópia final e encerrar a transferência, use ⇧⌘. no Finder para mostrar itens ocultos. Mova para o Lixo somente a pasta parcial que identificar como dispensável. Sem uma versão forte, a cópia interrompida recomeça do início. O salvamento depende de o sistema de arquivos de destino aceitar publicação exclusiva. Em caso de incompatibilidade, tente uma pasta no disco interno.
+
+Essas verificações se aplicam à cópia iniciada pelo Mountly. Na cópia comum com ⌘C e ⌘V o Finder controla o destino. O Mountly não pode confirmar o conteúdo final apenas pelos bytes lidos no volume.
+
 ## Recuperar uma pendência depois de editar o perfil
 
 Depois da RC3, **Enviar com novo nome** exige que o perfil montado corresponda ao destino registrado e que os bytes continuem íntegros. Mudar usuário, chave de acesso S3, região, bucket, prefixo ou servidor pode impedir o reenvio. **Salvar cópia** continua disponível, inclusive para registros antigos sem identificação do destino. Confira os bytes exportados antes de usá-los. Um registro parcial ou alterado pode ser útil para recuperação, mas a exportação não o torna completo.

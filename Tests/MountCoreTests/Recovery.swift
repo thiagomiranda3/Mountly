@@ -99,3 +99,25 @@ func recoveryProcess() throws {
   await #expect(throws: Failure.self) { try await record.recover(using: storage) }
   #expect(await storage.statistics().requests == 0)
 }
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_COPY_RESTART"] != nil))
+func restartVerifiedCopy() throws {
+  let env = ProcessInfo.processInfo.environment
+  let root = URL(filePath: try #require(env["MOUNTLY_COPY_RESTART"]))
+  var profile = Profile()
+  profile.kind = .s3
+  profile.id = try #require(UUID(uuidString: "4CE1E244-441D-40C1-A8EF-391D29974540"))
+  let dest = root.appendingPathComponent("copy.bin")
+  let entry = Entry(name: "remote", size: 20 << 20, etag: "\"source\"")
+  let copy = try CopyCheckpoint(profile: profile, path: entry.name, entry: entry, destination: dest)
+  let block = Data(repeating: 81, count: 1 << 20)
+  if env["MOUNTLY_RECOVERY_CREATE"] == "yes" {
+    for _ in 0..<17 { try copy.append(block) }
+    try Data([1]).write(to: root.appendingPathComponent("partial-ready"))
+    Darwin._exit(86)
+  }
+  #expect(copy.offset == 16 << 20)
+  #expect(!FileManager.default.fileExists(atPath: dest.path))
+  try copy.append(block)
+  #expect(try Data(contentsOf: copy.temp) == Data(repeating: 81, count: 17 << 20))
+}

@@ -146,3 +146,37 @@ private func checkPayload(_ file: URL) throws -> Bool {
       return !buffer.indices.contains { buffer[$0] != UInt8(truncatingIfNeeded: $0) }
     }
 }
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_INTERRUPTED_PORT"] != nil))
+func persistentVerifiedCopy() async throws {
+  var p = Profile()
+  p.kind = .dav
+  p.name = "PersistentCopy"
+  p.host = "127.0.0.1"
+  p.port = try #require(
+    ProcessInfo.processInfo.environment["MOUNTLY_INTERRUPTED_PORT"].flatMap(Int.init))
+  p.allowPlain = true
+  let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+  defer { try? FileManager.default.removeItem(at: root) }
+  let dest = root.appendingPathComponent("verified")
+  let before = try Storage(Account(p))
+  let control = DownloadControl()
+  await #expect(throws: CancellationError.self) {
+    try await before.download("pause", to: dest, control: control, verifiedCopy: true) {
+      done, total in
+      if done > 0 && done < total { control.cancel() }
+    }
+  }
+  #expect(!FileManager.default.fileExists(atPath: dest.path))
+  let partial = CopyCheckpoint.folder(for: dest).appendingPathComponent("content")
+  let offset = try Data(contentsOf: partial).count
+  try #require(offset > 0 && offset < 4 << 20)
+  let after = try Storage(Account(p))
+  try await after.download("pause", to: dest, control: DownloadControl(), verifiedCopy: true) {
+    _, _ in
+  }
+  #expect(try checkPayload(dest))
+  #expect(await after.statistics().bytes == Int64((4 << 20) - offset))
+  #expect(try FileManager.default.contentsOfDirectory(atPath: root.path) == ["verified"])
+}
