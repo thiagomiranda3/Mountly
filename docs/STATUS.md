@@ -2,6 +2,14 @@
 
 ## Após a RC3 · 28 de dezembro de 2026
 
+### Após a compilação 15
+
+**Gravações e reservas.** Nos cinco protocolos, uma troca de conteúdo com mesmo tamanho e data depois da revisão não foi publicada. As 66 interrupções de processo passaram novamente. Em SFTP, FTP e FTPS, pausar o processo manteve a reserva protegida. As 18 liberações autorizadas pelo diário de origem preservaram os bytes no servidor. O laboratório não simula a perda física da memória do computador.
+
+**Recuperação local.** Nos cinco protocolos, a exclusão após publicação manual preservou a versão preparada. Os testes de comparação aceitaram cópias independentes com as mesmas etiquetas e a mesma bifurcação de recursos e recusaram cópias sem os atributos. Um teste adicional alterou o último byte de uma bifurcação de mais de 2 MiB. O macOS pode acrescentar quarentena ao copiar do disco de edição. A verificação preserva esse atributo e não aceita mudanças nos valores presentes na origem.
+
+**Rascunhos.** Com SFTP local desligado e um volume preparado, dois salvamentos do mesmo tamanho geraram duas versões após a espera por eventos. A exportação após exclusão recuperou ambas e o original de outro arquivo de 1 MiB, com zero requisições. A exportação para destino ocupado foi recusada. O envio automático passou novamente pelos testes de agrupamento de eventos, pausa por alterações em massa e queda de conexão.
+
 ### Compilação 15
 
 **Instalação.** A versão local continua 1.0.0-rc.3. A compilação de produção substituiu a 14 sem backup do app. A assinatura, o ZIP, a igualdade dos executáveis e o registro do serviço do Finder foram conferidos após a geração do pacote. As quatro ações do Atalhos estão nos metadados. Falta montar um fluxo completo dentro do app Atalhos.

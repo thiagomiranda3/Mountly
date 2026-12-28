@@ -722,3 +722,6 @@
 "Atributos do Mac idênticos" = "Atributos do Mac idênticos";
 "Atributos do Mac diferentes" = "Atributos do Mac diferentes";
 "Preserve o backup. É necessária uma cópia local independente com os mesmos bytes e atributos do Mac." = "Preserve o backup. É necessária uma cópia local independente com os mesmos bytes e atributos do Mac.";
+"O índice inclui arquivos apagados. Só é possível salvar os originais já preparados neste Mac. A busca não acessa o servidor." = "O índice inclui arquivos apagados. Só é possível salvar os originais já preparados neste Mac. A busca não acessa o servidor.";
+"Refine a busca para ver outros arquivos." = "Refine a busca para ver outros arquivos.";
+"O original não está disponível com integridade verificável neste Mac." = "O original não está disponível com integridade verificável neste Mac.";

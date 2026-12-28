@@ -262,6 +262,7 @@ struct RecoveryList: View {
   @State private var selected: EditSession.RecoveryCopy?
   @State private var keeping: URL?
   @State private var inspection: RecoverySheet?
+  @State private var originals = false
   @State private var query = ""
   @State private var removing = false
   @State private var loading = false
@@ -322,6 +323,10 @@ struct RecoveryList: View {
         icon("folder", L("Mostrar no Finder")) { NSWorkspace.shared.open(session.recoveryFolder) }
           .disabled(items.isEmpty)
       }
+      Button(L("Originais do disco")) { originals = true }
+        .sheet(isPresented: $originals) {
+          OriginalRecoveryView(model: model, session: session, id: id)
+        }
       Text(
         L(
           "Para remover um backup, indique uma cópia independente já salva no Mac. O Mountly confere o conteúdo antes da remoção."

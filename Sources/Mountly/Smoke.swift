@@ -521,6 +521,24 @@
             guard let session = disk.edits, let monitor = model.automatic[p.id],
               monitor.historyOnly, model.automaticStatus[p.id] == .watching(0)
             else { throw Failure("No offline history observer") }
+            let initial = "Untouched.bin"
+            let backup = FileManager.default.temporaryDirectory.appendingPathComponent(
+              UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: backup) }
+            try FileManager.default.removeItem(at: reopened.appendingPathComponent(initial))
+            guard try await session.originalNames(matching: "untouched") == [initial] else {
+              throw Failure("Missing initial index")
+            }
+            try await session.exportOriginal(initial, to: backup)
+            do {
+              try await session.exportOriginal("Hello.txt", to: backup)
+              throw Failure("Original export replaced an existing file")
+            } catch is Failure {
+              guard try Data(contentsOf: backup) == Data(repeating: 42, count: 1 << 20) else {
+                throw Failure("Incorrect original bytes")
+              }
+            }
+            print("PASS deleted initial original exported, existing destination unchanged")
             let name = "Only-local.txt"
             let source = reopened.appendingPathComponent(name)
             let versions = [Data("earlier".utf8), Data("changed".utf8)]

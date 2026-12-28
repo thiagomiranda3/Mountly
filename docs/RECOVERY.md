@@ -10,6 +10,8 @@ Nos detalhes do volume, abra **Recuperação**. **Pendências** permite salvar o
 
 Para guardar também rascunhos sem enviá-los, ative **Guardar versões dos rascunhos no Mac** na conexão. O monitor acompanha gravações futuras, inclusive com o servidor desligado. Aguarde o contador de **Histórico local** zerar. Excluir antes de a cópia terminar, pausar, perder eventos ou salvar apenas uma pasta inteira pode deixar uma edição sem versão. Confira o catálogo antes de apagar. Pacotes, arquivos temporários e ocultos ficam de fora. Uma sequência de alterações em massa pausa o monitor para revisão.
 
+Em **No Mac → Originais do disco**, busque pelo nome no índice inicial, inclusive após uma exclusão. A lista exibe até 64 resultados por vez. A exportação exige um original local verificável ou um arquivo vazio do índice. Um arquivo listado mas nunca preparado pode não estar disponível. O app não busca a versão atual no servidor. O arquivo é salvo com nome livre, fora do Mountly. Os blocos que sustentam o disco não são removidos.
+
 Em **Versões no S3**, informe o caminho relativo, mesmo para um arquivo já excluído. Só a consulta explícita busca o histórico remoto. A restauração local usa um nome novo.
 
 ## Retomar uma cópia offline
