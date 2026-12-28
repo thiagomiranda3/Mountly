@@ -382,6 +382,12 @@ async def main():
             MOUNTLY_TEST_HOSTS=str(known),
         )
         command = ["swift", "test"]
+        lab = os.getenv("MOUNTLY_LAB_STEPS")
+        if lab:
+            import version_lab
+            path, steps = version_lab.plan(s3, base, int(lab), int(os.getenv("MOUNTLY_LAB_SEED", "271828")))
+            env["MOUNTLY_LAB_PLAN"] = str(path)
+            command += ["--filter", "versionLaboratory"]
         if os.getenv("MOUNTLY_THREAD_SANITIZER") == "1":
             command += ["--scratch-path", ".build/tsan-rc", "--sanitize=thread"]
         if os.getenv("MOUNTLY_INTEGRITY_ONLY") == "1":
@@ -393,6 +399,12 @@ async def main():
         else:
             p = await asyncio.create_subprocess_exec(*command, env=env)
             result = await p.wait()
+        if lab and result == 0:
+            try:
+                version_lab.verify(s3, base, steps)
+            except Exception as error:
+                print("FAIL version lab", error)
+                result = 1
         if metadata_test and result == 0:
             for key, size in [("simple", 5), ("large", (16 << 20) + 1), ("moved", 6), ("Folder/copy", 5)]:
                 args = dict(Bucket="mountly-test", Key="metadata/" + key)

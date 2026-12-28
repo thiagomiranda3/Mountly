@@ -2,6 +2,8 @@
 
 ## Após a RC3 · 28 de dezembro de 2026
 
+**M17.** Em Moto, a rodada curta de 45 passos conferiu 18 versões e dez exclusões. Em MinIO, a semente `20261228` gerou 2.500 passos com 247 disputas. O boto3 conferiu os bytes de todas as 1.059 versões, 310 marcadores de exclusão e 16 arquivos atuais. Não restaram uploads multipart. São dois clientes Swift com filas separadas no mesmo processo.
+
 **M44.** Em ensaios descartáveis via boto3, MinIO, Moto e rclone substituíram um objeto existente de 12 bytes por 4 MiB com `CopyObject` e `If-None-Match: *`. Nos três, a conclusão condicional de multipart recusou a troca. `verifyServerCopy` injetou outro cliente antes da publicação da cópia e da movimentação. O segundo conteúdo e a origem permaneceram intactos. Testamos ainda uma versão antiga, destino ocupado e pasta inexistente. A cópia de cinco bytes entre pastas leu dez bytes de conteúdo para verificação. O boto3 confirmou os atributos e as tags. A cobertura não inclui provedores que ignorem a condição também em multipart nem simula cliques no alerta de confirmação.
 
 **M39.** Antes da correção, o MinIO perdeu tipo de conteúdo, idioma, controle de cache, dois campos personalizados e duas tags em PUT e multipart. A cópia durante o movimento preservou os campos. Depois, o cliente independente boto3 confirmou os três caminhos em MinIO, Moto e rclone com `MOUNTLY_METADATA=1`. O objeto multipart tem 16 MiB mais um byte. No simulador HTTP local, negar a consulta de tags impediu o PUT. Uma cópia com os bytes certos e metadados incompletos preservou a origem. Falta validar em uma conta AWS de teste.

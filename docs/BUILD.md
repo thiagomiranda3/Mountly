@@ -150,3 +150,15 @@ Para validar em uma equipe Apple Developer, use identificadores compatíveis com
 Confirme que o grupo de Chaves do app é permitido nos dois perfis. Compile com `scripts/build.sh`, instale e ative a extensão nos Ajustes do Sistema. Em seguida, monte a demonstração, confirme o caminho retornado e a classificação do volume, teste o Finder, Terminal, Quick Look, ejeção e suspensão. Para voltar ao transporte de compatibilidade, desative a preferência por FSKit e remonte. O modo de escrita e o SFTP com arquivos externos de autenticação usam a ponte de compatibilidade.
 
 Para distribuição com Developer ID, revise as licenças incluídas e execute `scripts/notarize.sh` apenas para uma compilação autorizada para envio à Apple. O script verifica a identidade, submete o zip, aguarda o resultado e anexa o comprovante antes da avaliação do Gatekeeper. Valide o pacote em um Mac limpo antes de divulgar o binário.
+
+## Laboratório de versões
+
+O cenário curto da integração contínua roda com Moto. A rodada longa usa MinIO descartável e, opcionalmente, Thread Sanitizer.
+
+```bash
+MOUNTLY_LAB_STEPS=45 MOUNTLY_LAB_SEED=271828 .build-fixtures/bin/python scripts/fixtures.py
+MOUNTLY_THREAD_SANITIZER=1 MOUNTLY_MINIO="$PWD/.build/tools/minio" \
+  MOUNTLY_LAB_STEPS=10000 MOUNTLY_LAB_SEED=81173 .build-fixtures/bin/python scripts/fixtures.py
+```
+
+O gerador em Python monta um plano para dois clientes Swift sobre um bucket local versionado. O log guarda a semente, a sequência e os vencedores. Repita o comando com a mesma versão do Python, semente e quantidade de passos para reconstruir o plano. O escalonamento das tarefas e os vencedores podem variar. No final o boto3 relê todas as versões e confere os bytes, os marcadores de exclusão, o conjunto atual de arquivos e a ausência de multipart pendente. A falta de espaço é simulada por uma reserva impossível. A troca de sessão ocorre antes da publicação. O ensaio em processos separados cobre outras interrupções de transporte.

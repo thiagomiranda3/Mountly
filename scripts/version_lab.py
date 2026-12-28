@@ -1,0 +1,93 @@
+"""A replayable plan and independent byte-level oracle for a loopback S3 fixture."""
+
+from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
+import json
+import random
+
+BUCKET = "mountly-version-lab"
+
+
+def plan(s3, base, count, seed):
+    if not 1 <= count <= 50000:
+        raise ValueError("MOUNTLY_LAB_STEPS must be between 1 and 50000")
+    s3.create_bucket(Bucket=BUCKET)
+    s3.put_bucket_versioning(Bucket=BUCKET, VersioningConfiguration={"Status": "Enabled"})
+    assert s3.get_bucket_versioning(Bucket=BUCKET).get("Status") == "Enabled"
+    rng = random.Random(seed)
+    names = [f"slot-{i:02}.bin" for i in range(16)]
+    active = set()
+    steps = []
+    for index in range(count):
+        present = sorted(active)
+        free = sorted(set(names) - active)
+        choices = ["update", "reset", "damage", "full", "reopen", "duel"]
+        if present:
+            choices.extend(["delete", "stale", "update"])
+        if present and free:
+            choices.extend(["copy", "move"])
+        if free:
+            choices.extend(["create", "create"])
+        op = rng.choice(choices)
+        source = rng.choice(present if op in ("copy", "delete", "move", "stale") else
+                            free if op == "create" else names)
+        target = rng.choice(free) if op in ("move", "copy") else ""
+        if op in ("create", "update", "duel"):
+            active.add(source)
+        if op in ("move", "delete"):
+            active.remove(source)
+        if target:
+            active.add(target)
+        steps.append(dict(op=op, source=source, target=target, client=rng.randrange(2),
+                          text=f"{seed}-{index:06d}-" + rng.randbytes(rng.choice([1, 32, 1024])).hex()))
+    path = base / "plan.json"
+    path.write_text(json.dumps(steps))
+    print(f"Version lab seed={seed} steps={count} operations={dict(Counter(s['op'] for s in steps))}", flush=True)
+    return path, steps
+
+
+def verify(s3, base, steps):
+    winners = json.loads((base / "winners.json").read_text())
+    current, history = {}, defaultdict(list)
+    deleted = Counter()
+    for index, step in enumerate(steps):
+        source, target, op = step["source"], step["target"], step["op"]
+        if op in ("create", "update", "duel"):
+            writer = winners[str(index)] if op == "duel" else step["client"]
+            assert writer in (0, 1)
+            body = (step["text"] + str(writer)).encode()
+            current[source] = body
+            history[source].append(body)
+        if op in ("move", "copy"):
+            current[target] = current[source]
+            history[target].append(current[source])
+        if op in ("delete", "move"):
+            del current[source]
+            deleted[source] += 1
+
+    versions, markers = [], Counter()
+    for page in s3.get_paginator("list_object_versions").paginate(Bucket=BUCKET):
+        versions.extend(page.get("Versions", []))
+        markers.update(v["Key"] for v in page.get("DeleteMarkers", []))
+    assert markers == deleted, (markers, deleted)
+    assert len(versions) == sum(map(len, history.values())), "Missing or extra object version"
+
+    def read(v):
+        record = s3.get_object(Bucket=BUCKET, Key=v["Key"], VersionId=v["VersionId"])
+        return v["Key"], v["IsLatest"], record["Body"].read()
+
+    observed, live = defaultdict(list), {}
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for key, latest, body in pool.map(read, versions):
+            observed[key].append(body)
+            if latest:
+                live[key] = body
+    assert live.keys() == current.keys(), "Unexpected set of live objects"
+    for key, body in current.items():
+        assert live[key] == body, f"Wrong current bytes for {key}"
+    for key, values in history.items():
+        assert Counter(observed[key]) == Counter(values), f"Version mismatch for {key}"
+    uploads = s3.list_multipart_uploads(Bucket=BUCKET)
+    assert not uploads.get("Uploads"), "Abandoned multipart upload"
+    print(f"PASS version lab {len(steps)} steps, {len(versions)} versions, "
+          f"{sum(markers.values())} deletions, {len(live)} live files, {len(winners)} races", flush=True)
