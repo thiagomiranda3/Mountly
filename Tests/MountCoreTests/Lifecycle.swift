@@ -99,7 +99,7 @@ func diskLifecycle() async throws {
 
 #if !LEGACY_DISK
   @Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_TINY_VOLUME"] != nil))
-  func tinyVolume() throws {
+  func tinyVolume() async throws {
     let env = ProcessInfo.processInfo.environment
     let disk = URL(fileURLWithPath: try #require(env["MOUNTLY_TINY_VOLUME"]))
     let free = try #require(
@@ -115,5 +115,20 @@ func diskLifecycle() async throws {
     let remaining = try FileManager.default.contentsOfDirectory(
       atPath: disk.appendingPathComponent(profile.id.uuidString).path)
     #expect(remaining.isEmpty)
+    var demo = Profile()
+    demo.name = "Capacity"
+    demo.kind = .demo
+    let storage = try Storage(Account(demo))
+    let root = disk.appendingPathComponent(profile.id.uuidString)
+    do {
+      try await storage.download(
+        "Exemplos/100 GiB.bin", to: root.appendingPathComponent("copy"),
+        control: DownloadControl(), verifiedCopy: true
+      ) { _, _ in Issue.record("Started a transfer that cannot fit") }
+      Issue.record("Accepted a download exceeding free space")
+    } catch let failure as Failure {
+      #expect(failure.status == 507)
+    }
+    #expect(try FileManager.default.contentsOfDirectory(atPath: root.path).isEmpty)
   }
 #endif

@@ -29,12 +29,19 @@ import Testing
     try await storage.download("Leia-me.txt", to: dest, control: control) { _, _ in }
   }
   try fm.removeItem(at: dest)
-  await #expect(throws: CancellationError.self) {
-    try await storage.download("Exemplos/100 GiB.bin", to: dest, control: control) { _, _ in
-      control.cancel()
+  // Exercise cancellation independently of the host's available disk space.
+  // The 100 GiB preflight is covered on the disposable tiny volume.
+  for cancelAfterWrite in [false, true] {
+    let cancellation = DownloadControl()
+    await #expect(throws: CancellationError.self) {
+      try await storage.download(
+        "Leia-me.txt", to: dest, control: cancellation, verifiedCopy: true
+      ) { done, total in
+        if !cancelAfterWrite || (done > 0 && done == total) { cancellation.cancel() }
+      }
     }
+    #expect(try fm.contentsOfDirectory(atPath: root.path).isEmpty)
   }
-  #expect(try fm.contentsOfDirectory(atPath: root.path).isEmpty)
 }
 private func storageBytes(_ entry: Entry) throws -> Data {
   try Demo.read(entry.name, at: 0, count: Int(entry.size))
