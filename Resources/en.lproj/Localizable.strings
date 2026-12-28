@@ -495,3 +495,4 @@
 "Inclui tentativas. Não inclui armazenamento, impostos, franquias ou descontos." = "Includes attempts. Excludes storage, taxes, allowances and discounts.";
 "Tarifas salvas" = "Rates saved";
 "Salvar tarifas" = "Save rates";
+"Limite de 128 componentes no caminho." = "Limit of 128 path components.";

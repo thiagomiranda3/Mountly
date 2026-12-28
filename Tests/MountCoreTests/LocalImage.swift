@@ -176,6 +176,11 @@ func verifyImage() async throws {
 }
 
 @Test func compatibilityPaths() throws {
+  let deep = Array(repeating: "dir", count: 128)
+  try ExFAT.validate([Entry(name: "file")], in: deep.dropLast().joined(separator: "/"))
+  #expect(throws: Failure.self) {
+    try ExFAT.validate([Entry(name: "file")], in: deep.joined(separator: "/"))
+  }
   do {
     try ExFAT.validate([Entry(name: "Foto"), Entry(name: "FOTO")], in: "Eventos")
     Issue.record("Case collision was accepted")

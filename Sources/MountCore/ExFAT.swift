@@ -22,6 +22,11 @@ enum ExFAT {
   private static let tableSum = table.reduce(UInt32(0), rotate)
   private static let forbidden = CharacterSet(charactersIn: "\"*/:<>?\\|")
   static func validate(_ items: [Entry], in folder: String = "") throws {
+    if let first = items.first, try pathParts(folder).count >= 128 {
+      throw Compatibility.failure(
+        L("Limite de 128 componentes no caminho."), at: folder.appendingRemote(first.name),
+        network: false)
+    }
     var names = [String: Int](minimumCapacity: items.count)
     for (index, item) in items.enumerated() {
       if index.isMultiple(of: 512) { try Task.checkCancellation() }
