@@ -590,3 +590,17 @@
 "Pedido aceito. Atualize para consultar a disponibilidade." = "Request accepted. Refresh to check availability.";
 "O S3 informou proteção do objeto. A operação foi interrompida. Confira a retenção e as versões no servidor." = "S3 reported object protection. The operation stopped. Check retention and versions on the server.";
 "Proteção detectada. O Mountly bloqueia substituição, cópia interna, movimentação e exclusão." = "Protection detected. Mountly blocks replacement, internal copy, move and deletion.";
+"Envios multipart" = "Multipart Uploads";
+"Caminho relativo ou prefixo" = "Relative path or prefix";
+"Buscar" = "Search";
+"Nenhum envio listado. Alguns servidores exigem o caminho completo do arquivo." = "No uploads listed. Some servers require the full file path.";
+"Partes" = "Parts";
+"Origem desconhecida. Pode ser outro Mac. O cancelamento está bloqueado." = "Unknown origin. This may be another Mac’s upload. Cancellation is disabled.";
+"Envio em uso neste Mac." = "Upload in use on this Mac.";
+"Há uma pendência local. O arquivo será conferido antes de cancelar." = "A local recovery record exists. The file will be verified before cancellation.";
+"Cancelar este envio…" = "Cancel This Upload…";
+"Descartar estas partes no S3?" = "Discard these parts on S3?";
+"As partes serão descartadas no servidor. A pendência e o arquivo local serão mantidos." = "Server parts will be discarded. The recovery record and local file will be kept.";
+"Descartar partes" = "Discard Parts";
+"Envio cancelado. A pendência continua no Mac." = "Upload canceled. The recovery record remains on this Mac.";
+"Não foi possível conferir o envio multipart." = "Could not verify the multipart upload.";

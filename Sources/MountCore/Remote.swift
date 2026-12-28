@@ -441,7 +441,15 @@ extension Remote {
     else { throw Failure(L("O servidor não iniciou o upload multipart.")) }
     let query = "uploadId=" + escape(Listing.value(top, "UploadId"))
     var published = false
-    defer { if !published { _ = try? call(dest + "?" + query, method: "DELETE") } }
+    var lease: FileHandle?
+    defer {
+      if !published { _ = try? call(dest + "?" + query, method: "DELETE") }
+      try? lease?.close()
+    }
+    if case .file(let file) = source {
+      lease = try MultipartRecord.attach(
+        p, path: path, file: file, upload: Listing.value(top, "UploadId"))
+    }
     var xml = "<CompleteMultipartUpload>"
     var offset: Int64 = 0
     var number = 1

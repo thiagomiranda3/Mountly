@@ -273,6 +273,21 @@ async def main():
             Body=(root / filename).read_bytes(),
         )
         s3.put_object(Bucket="mountly-test", Key="prefix/stream.bin", Body=block)
+        parts_test = os.getenv("MOUNTLY_PARTS_TEST") == "1"
+        if parts_test:
+            parts = dict(Bucket="mountly-test", Key="pending/café.txt")
+            s3.put_object(**parts,Body=b"live")
+            uploads = []
+            for payload in (b"local",b"foreign"):
+                upload_id = s3.create_multipart_upload(**parts)["UploadId"]
+                uploads.append(upload_id)
+                s3.upload_part(**parts, UploadId=upload_id, PartNumber=1, Body=payload)
+            for prefix in ["pending/",parts["Key"]]:
+                listing = s3.list_multipart_uploads(Bucket="mountly-test", Prefix=prefix)
+                if prefix == "pending/":
+                    parts_count = len(listing.get("Uploads",[]))
+                else:
+                    assert len(listing.get("Uploads",[])) == 2
         archive_test = os.getenv("MOUNTLY_ARCHIVE_TEST") == "1"
         if archive_test:
             from datetime import datetime, timezone, timedelta
@@ -429,6 +444,15 @@ async def main():
             command += ["--filter", "versionLaboratory"]
         if os.getenv("MOUNTLY_THREAD_SANITIZER") == "1":
             command += ["--scratch-path", ".build/tsan-rc", "--sanitize=thread"]
+        if parts_test:
+            import uuid
+            part_work = base / "crash-multipart"
+            part_work.mkdir()
+            env["MOUNTLY_PARTS_DIR"] = str(part_work)
+            env["MOUNTLY_PARTS_PROFILE"] = str(uuid.uuid4())
+            env["MOUNTLY_PARTS_COUNT"] = str(parts_count)
+            env["MOUNTLY_PENDING_ID"] = uploads[0]
+            command += ["--filter", "abandonedParts"]
         if os.getenv("MOUNTLY_CLASS_TEST") == "1":
             command += ["--filter", "storageClass"]
         if os.getenv("MOUNTLY_INTEGRITY_ONLY") == "1":
@@ -438,8 +462,18 @@ async def main():
         if os.getenv("MOUNTLY_TWO_MACS") == "1":
             result = await run_peers(root, s3, env)
         else:
-            p = await asyncio.create_subprocess_exec(*command, env=env)
-            result = await p.wait()
+            result = 0
+            if parts_test:
+                crash = await asyncio.create_subprocess_exec(*command, env=dict(env,MOUNTLY_PARTS_CRASH="1"))
+                await crash.wait()
+                if not (part_work / "crashed").exists() or not s3.list_multipart_uploads(
+                    Bucket="mountly-test", Prefix="pending/real.bin"
+                ).get("Uploads"):
+                    print("FAIL process did not reach the multipart crash point")
+                    result = 1
+            if result == 0:
+                p = await asyncio.create_subprocess_exec(*command, env=env)
+                result = await p.wait()
         if (os.getenv("MOUNTLY_EXPLORER") == "1" and result == 0 and not lab
                 and not any(os.getenv(k) for k in ("MOUNTLY_MANAGER_TEST", "MOUNTLY_TWO_MACS", "MOUNTLY_SYNC_ONLY", "MOUNTLY_INTEGRITY_ONLY"))):
             for kind in ("SFTP", "FTP", "FTPS", "WebDAV"):
@@ -455,6 +489,14 @@ async def main():
                 for item in ("file", "zero", "nested/café"):
                     assert (root / "Batch" / item).read_bytes() == expected["copy/" + item]
                 print("PASS delivery bytes, original and racing writer", kind)
+        if parts_test and result == 0:
+            assert not s3.list_multipart_uploads(Bucket="mountly-test", Prefix="pending/real.bin").get("Uploads")
+            assert not s3.list_objects_v2(Bucket="mountly-test", Prefix="pending/real.bin").get("Contents")
+            remaining = s3.list_multipart_uploads(Bucket="mountly-test", Prefix=parts["Key"])
+            assert [x["UploadId"] for x in remaining["Uploads"]] == [uploads[1]]
+            assert s3.get_object(**parts)["Body"].read() == b"live"
+            assert s3.list_parts(**parts, UploadId=uploads[1])["Parts"][0]["Size"] == 7
+            print("PASS foreign upload and published bytes remain unchanged")
         if hasattr(interrupted, "restores") and result == 0:
             assert interrupted.restores == {"cold-active": 1, "cold-bulk": 1, "cold-lost": 1}
             print("PASS only three requested restores, no retry after disconnect")

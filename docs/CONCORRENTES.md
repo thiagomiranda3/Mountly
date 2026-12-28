@@ -8,6 +8,8 @@ A pesquisa cobre dez aplicativos que dão acesso a arquivos remotos pelo Finder 
 
 ## Acompanhamento após a pesquisa
 
+- **[Envios multipart incompletos](../README.md#envios-multipart-incompletos)** com inspeção e cancelamento restrito a pendências verificadas deste Mac.
+
 - **[Object Lock](../README.md#object-lock-no-s3)** com indicação de retenção e proteção das operações quando o servidor informa a restrição.
 
 - **[Glacier e Deep Archive](../README.md#restaurar-do-glacier)** com pedido para versão específica e consulta manual do estado.

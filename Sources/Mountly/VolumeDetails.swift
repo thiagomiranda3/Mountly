@@ -150,6 +150,7 @@ private struct DirectoryBrowser: View {
   }
   @State private var request = Query()
   @State private var object: (path: String, entry: Entry)?
+  @State private var incomplete = false
   @State private var historyPath: String?
   @State private var comparing = false
   @State private var loaded: Query?
@@ -161,6 +162,8 @@ private struct DirectoryBrowser: View {
       FolderCompareView(model: model, left: .remote(bridge.storage, directory)) {
         comparing = false
       }
+    } else if incomplete {
+      IncompleteTransfers(model: model, storage: bridge.storage) { incomplete = false }
     } else if let object {
       S3ClassDetails(model: model, storage: bridge.storage, path: object.path, entry: object.entry)
       {
@@ -187,6 +190,7 @@ private struct DirectoryBrowser: View {
         }
         icon("rectangle.split.2x1", L("Comparar pastas")) { comparing = true }
         if bridge.storage.profile.kind == .s3 {
+          icon("tray.full", L("Envios multipart")) { incomplete = true }
           icon("clock.arrow.circlepath", L("Ver versões de um caminho…")) {
             let dialog = NSAlert()
             dialog.messageText = L("Ver versões de um caminho…")

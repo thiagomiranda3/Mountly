@@ -222,6 +222,10 @@ package struct PendingUpload: Sendable, Identifiable, Equatable {
 }
 
 extension PendingUpload {
+  func hasVerifiedPayload() throws -> Bool {
+    guard canRecover, let content, proof != nil else { return false }
+    return try fileDigest(file) == content
+  }
   package var needsReview: Bool { ["conflict", "unconfirmed", "uploading"].contains(state) }
   package var canRecover: Bool { needsReview && target != nil && content?.count == 32 }
   package func matches(_ profile: Profile) -> Bool {

@@ -104,6 +104,12 @@ Para pedir uma cópia temporária de um objeto `GLACIER` ou `DEEP_ARCHIVE`, use 
 
 Consulte a [operação de restauração](https://docs.aws.amazon.com/AmazonS3/latest/API/API_RestoreObject.html) e os [prazos típicos na AWS](https://docs.aws.amazon.com/AmazonS3/latest/userguide/restoring-objects-retrieval-options.html). Os prazos dependem do provedor e do tamanho do objeto.
 
+## Envios multipart incompletos
+
+Em **Arquivos** no volume S3, escolha **Envios multipart**. A consulta lista os envios do perfil sob demanda. Se um provedor não listar por pasta, pesquise pelo caminho relativo completo. Um resultado vazio pode refletir essa limitação. Abra um envio para consultar seu identificador, idade e tamanho de cada parte. Os pedidos de [listagem de envios](https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListMultipartUploads.html) e [listagem de partes](https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListParts.html) requerem permissões próprias.
+
+O cancelamento manual é individual. Ele exige um perfil gravável, o registro local desse identificador e uma cópia íntegra do arquivo neste Mac. O Mountly bloqueia envios ativos e de origem desconhecida. Isso inclui envios antigos sem registro do identificador. O Mountly confere novamente as partes antes de [cancelar o envio](https://docs.aws.amazon.com/AmazonS3/latest/API/API_AbortMultipartUpload.html) e verifica que o identificador deixou de responder. A pendência local fica disponível para recuperação. O bloqueio é local. Evite compartilhar o mesmo identificador de envio com outro cliente, pois ele ainda pode enviar uma parte após a última conferência.
+
 ## Object Lock no S3
 
 Em **Armazenamento no S3**, confira os sinais de retenção e preservação legal que o servidor informou. Ao detectar proteção, o Mountly interrompe a substituição, a cópia interna, a movimentação ou a exclusão. Mesmo uma retenção com data passada continua bloqueada enquanto o servidor divulgar a restrição. O Mountly não tenta suspender proteções. Se uma cópia tiver sido criada antes de o servidor recusar a remoção da origem, confira ambos os caminhos.

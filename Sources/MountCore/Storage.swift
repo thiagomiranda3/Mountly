@@ -220,6 +220,25 @@ package final class Storage: @unchecked Sendable {
     }
   }
 
+  package func incompleteUploads(after cursor: UploadCursor? = nil, filter: String = "")
+    async throws -> IncompletePage
+  {
+    try await run { try $0.remote.incomplete(cursor, filter: filter) }
+  }
+  package func reviewUpload(_ item: IncompleteUpload) async throws -> UploadReview {
+    let token = sessionGeneration
+    return try await run { store in
+      try store.remote.reviewParts(item, journals: Journal.pending(store.profile.id)) {
+        try store.checkReadSession(token)
+      }
+    }
+  }
+  package func abortReviewed(_ review: UploadReview) async throws {
+    let token = sessionGeneration
+    try await run { store in
+      try store.remote.abortReviewed(review) { try store.checkSession(token) }
+    }
+  }
   package func restore(_ info: S3ObjectInfo, days: Int, tier: RestoreTier) async throws {
     let token = sessionGeneration
     try Task.checkCancellation()
