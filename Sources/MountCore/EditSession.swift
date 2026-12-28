@@ -59,7 +59,7 @@ package actor EditSession {
   private static func priorPoint(in directory: URL) throws -> MountPoint? {
     let url = directory.appendingPathComponent("mount-point.plist")
     guard FileManager.default.fileExists(atPath: url.path) else { return nil }
-    let point = try PropertyListDecoder().decode(MountPoint.self, from: Data(contentsOf: url))
+    let point = try DiskState.read(MountPoint.self, from: url)
     var s = stat()
     if lstat(point.path, &s) == 0 && point.device != s.st_dev {
       throw Failure(
@@ -83,7 +83,7 @@ package actor EditSession {
       }
     }
     guard lstat(path, &s) == 0, s.st_mode & S_IFMT == S_IFDIR else { throw invalid }
-    try writeState(
+    try DiskState.write(
       MountPoint(path: path, device: s.st_dev, inode: s.st_ino),
       to: directory.appendingPathComponent("mount-point.plist"))
   }
@@ -183,17 +183,16 @@ package actor EditSession {
     }
     let url = directory.appendingPathComponent("base.plist")
     let image: LocalImage
-    let decoder = PropertyListDecoder()
     let previous = fm.fileExists(atPath: url.path)
     if previous {
-      let saved = try decoder.decode(Base.self, from: Data(contentsOf: url))
+      let saved = try DiskState.read(Base.self, from: url)
       guard saved.target == target else {
         throw Failure(L("Este disco pertence a outro destino. Restaure a conexão original."))
       }
       image = saved.image
       if fm.fileExists(atPath: ledger.path) {
         guard fm.fileExists(atPath: shadow.path) else { throw invalid }
-        revisions = try decoder.decode([String: Revision].self, from: Data(contentsOf: ledger))
+        revisions = try DiskState.read([String: Revision].self, from: ledger)
       }
     } else {
       guard !fm.fileExists(atPath: shadow.path), !fm.fileExists(atPath: ledger.path) else {
@@ -224,7 +223,7 @@ package actor EditSession {
       }
     }
     try Task.checkCancellation()
-    if !previous { try writeState(Base(target: target, image: image), to: url) }
+    if !previous { try DiskState.write(Base(target: target, image: image), to: url) }
     if !paths.isEmpty {
       try await materialize(paths, control: DownloadControl(), progress: progress)
     }
@@ -240,7 +239,7 @@ package actor EditSession {
     device = s.st_dev
     mount = url
     if !FileManager.default.fileExists(atPath: ledger.path) {
-      try writeState(revisions, to: ledger)
+      try DiskState.write(revisions, to: ledger)
     }
   }
 
@@ -517,7 +516,7 @@ extension EditSession {
       else { throw changed }
       var updated = revisions
       updated[change.path] = Revision(local: change.stamp, remote: result, content: Data(expected))
-      try writeState(updated, to: ledger)
+      try DiskState.write(updated, to: ledger)
       revisions = updated
     } catch {
       try? journal.record((error as? Failure)?.status == 412 ? "conflict" : "unconfirmed")

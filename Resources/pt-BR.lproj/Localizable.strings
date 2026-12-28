@@ -466,3 +466,4 @@
 "Limite de 4.096 pastas no disco." = "Limite de 4.096 pastas no disco.";
 "Limite de 16 TiB no disco." = "Limite de 16 TiB no disco.";
 "Limite de 48 MiB de metadados." = "Limite de 48 MiB de metadados.";
+"Não foi possível conferir o estado do disco. Preserve a pasta de edição para recuperação." = "Não foi possível conferir o estado do disco. Preserve a pasta de edição para recuperação.";

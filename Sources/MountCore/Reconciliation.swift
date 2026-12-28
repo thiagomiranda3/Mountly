@@ -226,7 +226,7 @@ extension EditSession {
     else { throw changed }
     var updated = revisions
     updated[item.path] = Revision(local: local.stamp, remote: entry, content: hash)
-    try writeState(updated, to: ledger)
+    try DiskState.write(updated, to: ledger)
     revisions = updated
   }
 

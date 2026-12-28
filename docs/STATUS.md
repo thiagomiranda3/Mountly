@@ -2,6 +2,8 @@
 
 ## Após a RC3 · 28 de dezembro de 2026
 
+**M20 e arquivos de estado.** O teste `diskStateIntegrity` alterou um byte sem invalidar a sintaxe de cada plist, truncou o arquivo e trocou seu nome. O Mountly rejeitou as três variantes e preservou os dados. Os novos arquivos recebem uma soma SHA-256 em atributo estendido antes da troca atômica. A ausência do atributo é compatível com arquivos legados. Uma cópia que descarte atributos também perde essa proteção. `scripts/lifecycle.py` passou da criação na versão 0.7 até a migração, interrupção, reabertura e retorno à cópia da versão anterior.
+
 **M45 no disco local.** `verifySharedRanges` segurou o primeiro pedido até a entrada dos outros três. Cancelar o primeiro liberou esse leitor e manteve dois pedidos de 1 MiB e um de 4 KiB contido no primeiro intervalo. Moto registrou um GET e 1 MiB recebido com cache frio. O teste chama a fila usada pelo disco diretamente. Em unidade, outra montagem, outra versão e uma sessão reiniciada exigiram leituras independentes.
 
 **M43.** O teste com Moto recusou um disco com `/Eventos/Foto` e `/Eventos/FOTO` antes de anexar a imagem. O erro apresentou os dois caminhos, com duas consultas de listagem, nenhum byte de arquivo e os dois objetos preservados. Casos de unidade cobrem nomes canonicamente equivalentes e quebras de linha.

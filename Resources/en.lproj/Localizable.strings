@@ -466,3 +466,4 @@
 "Limite de 4.096 pastas no disco." = "Limit of 4,096 folders per disk.";
 "Limite de 16 TiB no disco." = "Limit of 16 TiB per disk.";
 "Limite de 48 MiB de metadados." = "Limit of 48 MiB of metadata.";
+"Não foi possível conferir o estado do disco. Preserve a pasta de edição para recuperação." = "Could not verify the disk state. Keep the editing folder for recovery.";

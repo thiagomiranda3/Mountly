@@ -23,7 +23,7 @@ package final class DraftQueue: @unchecked Sendable {
   init(_ folder: URL) throws {
     file = folder.appendingPathComponent("drafts.plist")
     if FileManager.default.fileExists(atPath: file.path) {
-      state = try PropertyListDecoder().decode(State.self, from: Data(contentsOf: file))
+      state = try DiskState.read(State.self, from: file)
     } else {
       state = State()
     }
@@ -74,7 +74,7 @@ package final class DraftQueue: @unchecked Sendable {
       next.gap = true
     }
     // If persistence fails, prevent any further automatic sends in memory.
-    do { try writeState(next, to: file) } catch {
+    do { try DiskState.write(next, to: file) } catch {
       state.gap = true
       throw error
     }
@@ -85,14 +85,14 @@ package final class DraftQueue: @unchecked Sendable {
       guard let event, state.paths[path] == event else { return }
       var next = state
       next.paths[path] = nil
-      try writeState(next, to: file)
+      try DiskState.write(next, to: file)
       state = next
     }
   }
   package func clearReviewed(_ snapshot: Review) throws {
     try lock.withLock {
       guard revision == snapshot.revision, state.paths == snapshot.paths else { return }
-      try writeState(State(), to: file)
+      try DiskState.write(State(), to: file)
       state = State()
       revision = UUID()
       recent.removeAll()
