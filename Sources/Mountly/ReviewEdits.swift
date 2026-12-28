@@ -62,13 +62,14 @@ struct ReviewEdits: View {
   @State private var status: String?
   @State private var scanning = false
   @State private var confirm = false
+  @State private var approved = [EditSession.Change]()
   private var busy: Bool { scanning || model.working[id] != nil || model.copies[id] != nil }
   private func refresh(_ selected: String? = nil, exact: Bool = false) async {
     guard !busy, model.bridges[id]?.edits === session else { return }
     scanning = true
     defer { scanning = false }
     do {
-      changes = try await session.review(only: selected, compareContent: exact)
+      changes = try await session.review(only: selected, compareContent: exact, metadataOnly: !exact)
       selection.removeAll()
       status =
         changes.isEmpty ? L("Nenhuma alteração detectada.") : exact ? L("Conteúdo comparado.") : nil
@@ -82,6 +83,27 @@ struct ReviewEdits: View {
       status = error.localizedDescription
     }
   }
+  private func reviewSelected() {
+    guard !busy, !selection.isEmpty else { return }
+    let chosen = changes.filter { selection.contains($0.path) }
+    scanning = true
+    approved = []
+    comparison = Task {
+      defer { scanning = false; comparison = nil }
+      do {
+        let snapshot = try await session.bindForReview(chosen)
+        try Task.checkCancellation()
+        guard model.bridges[id]?.edits === session, !snapshot.isEmpty else { return }
+        approved = snapshot
+        confirm = true
+      } catch is CancellationError {
+        status = L("Comparação cancelada.")
+      } catch {
+        status = error.localizedDescription
+      }
+    }
+  }
+
   var body: some View {
     VStack(alignment: .leading, spacing: 10) {
       AutomaticControls(model: model, id: id).font(.caption).controlSize(.small).disabled(busy)
@@ -197,7 +219,7 @@ struct ReviewEdits: View {
           }.controlSize(.small).disabled(busy)
           Text(String(selection.count) + " / " + String(changes.count)).font(.caption)
           Spacer()
-          Button(L("Enviar selecionados…")) { confirm = true }.buttonStyle(.borderedProminent)
+          Button(L("Enviar selecionados…")) { reviewSelected() }.buttonStyle(.borderedProminent)
             .disabled(selection.isEmpty || busy)
         }
       }
@@ -227,7 +249,8 @@ struct ReviewEdits: View {
     }
     .confirmationDialog(L("Enviar os arquivos selecionados?"), isPresented: $confirm) {
       Button(L("Enviar")) {
-        let publishing = changes.filter { selection.contains($0.path) }
+        let publishing = approved
+        approved = []
         Task {
           let sent = await model.publish(session, id: id, changes: publishing)
           selection.subtract(sent)
@@ -238,9 +261,9 @@ struct ReviewEdits: View {
             ? L("Envio verificado no servidor.") : L("Envio interrompido. Revise as pendências.")
         }
       }
-      Button(L("Cancelar"), role: .cancel) {}
+      Button(L("Cancelar"), role: .cancel) { approved = [] }
     } message: {
-      let metadata = changes.filter { selection.contains($0.path) }.reduce(MacMetadata()) {
+      let metadata = approved.reduce(MacMetadata()) {
         $0.union($1.metadata)
       }
       Text(

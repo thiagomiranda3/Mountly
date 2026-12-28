@@ -244,9 +244,23 @@ func verifyEditing(_ account: Account) async throws {
         #expect(Set(exactChanges.map(\.path)) == ["offline.txt", "changed.txt"])
         #expect(try Data(contentsOf: offline) == Data("offline".utf8))
         let reviewed = try #require(exactChanges.first { $0.path == "offline.txt" })
+        let choices = try await session.review(only: "offline.txt", metadataOnly: true)
+        let listed = try #require(choices.first)
+        await #expect(throws: Failure.self) { try await session.publish(listed) }
+        let bound = try #require(try await session.bindForReview(choices).first)
+        #expect(bound.reviewedContent == reviewed.reviewedContent)
         try Data("changed".utf8).write(to: offline)
         try fm.setAttributes([.modificationDate: stamp], ofItemAtPath: offline.path)
         await #expect(throws: Failure.self) { try await session.publish(reviewed) }
+        await #expect(throws: Failure.self) { try await session.publish(bound) }
+        await #expect(throws: Failure.self) { try await session.bindForReview([bound]) }
+        let invalid = try fm.contentsOfDirectory(
+          at: logs.appendingPathComponent(settings.profile.id.uuidString),
+          includingPropertiesForKeys: nil
+        ).map { try PendingUpload(folder: $0) }.filter { $0.path == "offline.txt" }
+        #expect(invalid.count == 2)
+        #expect(invalid.allSatisfy { !$0.canRecover && $0.state == "receiving" })
+        print("PASS same-size same-time post-review mutation blocked", settings.profile.kind)
         #expect(try Data(contentsOf: nested) == Data("Hello".utf8))
         let stats = await client.statistics()
         #expect(stats.requests == 0 && !stats.connected && stats.bytes == 0)

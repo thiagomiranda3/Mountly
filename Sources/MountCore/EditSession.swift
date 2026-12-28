@@ -152,6 +152,7 @@ package actor EditSession {
     package let metadata: MacMetadata
     var reviewedContent: Data?
     var automatic = false
+    var event: UUID?
   }
   package nonisolated let drafts: DraftQueue
   let identity = UUID()
@@ -396,10 +397,44 @@ package actor EditSession {
     if bytes == previous { return nil }
     change.reviewedContent = bytes
     change.automatic = true
+    change.event = drafts.paths[visible]
     return change
   }
 
-  package func review(only path: String? = nil, compareContent: Bool = false) throws -> [Change] {
+  // The menu can list thousands of changes without reading their contents.
+  // Before asking for approval, bind just the selected items to their bytes.
+  package func bindForReview(_ changes: [Change]) throws -> [Change] {
+    guard !publishing, !comparing, !preparing else { throw invalid }
+    return try changes.map { change in
+      try Task.checkCancellation()
+      guard change.session == identity,
+        change.previous == (revisions[change.path]?.remote ?? originalEntries[change.path])
+      else { throw changed }
+      let url = try file(change.path)
+      let before = try info(url)
+      guard change.stamp == Stamp(before), before.st_ino == change.inode,
+        try MacMetadata.inspect(url) == change.metadata
+      else { throw changed }
+      let observed = try InspectedFile(url)
+      try observed.recheck(url)
+      let after = try info(url)
+      guard Stamp(after) == change.stamp, after.st_ino == change.inode,
+        change.reviewedContent == nil || change.reviewedContent == observed.digest,
+        try MacMetadata.inspect(url) == change.metadata
+      else { throw mismatch(change.path) }
+      var bound = change
+      bound.reviewedContent = observed.digest
+      return bound
+    }
+  }
+
+  private func mismatch(_ path: String) -> Failure {
+    Failure(L("Os bytes mudaram após a revisão. Verifique o arquivo antes de enviar.") + " " + path, 412)
+  }
+
+  package func review(
+    only path: String? = nil, compareContent: Bool = false, metadataOnly: Bool = false
+  ) throws -> [Change] {
     guard !publishing, !comparing else { throw invalid }
     if compareContent {
       guard try offlinePlan().ready else {
@@ -411,7 +446,8 @@ package actor EditSession {
         throw invalid
       }
       let url = try file(path)
-      return try candidate(path, info(url), url: url, force: true).map { [$0] } ?? []
+      let choices = try candidate(path, info(url), url: url, force: true).map { [$0] } ?? []
+      return metadataOnly ? choices : try bindForReview(choices)
     }
     let root = try rootURL()
     if let container, let mount,
@@ -460,7 +496,8 @@ package actor EditSession {
         }
       }
     }
-    return result.sorted { $0.path < $1.path }
+    result.sort { $0.path < $1.path }
+    return metadataOnly || compareContent ? result : try bindForReview(result)
   }
 }
 
@@ -558,6 +595,8 @@ extension EditSession {
     let token = storage.sessionGeneration
     let visible = visiblePath(change.path)
     let event = drafts.paths[visible]
+    guard let reviewedBytes = change.reviewedContent else { throw changed }
+    if change.automatic && (drafts.needsReview || event != change.event) { throw changed }
     let url = try file(change.path)
     guard Stamp(try info(url)) == change.stamp,
       try MacMetadata.inspect(url) == change.metadata
@@ -566,9 +605,11 @@ extension EditSession {
       profile: storage.profile, path: change.path, size: change.bytes,
       version: change.previous?.etag ?? "", base: journals)
     let expected = try stage(change, url: url, journal: journal)
+    // A mismatched stage is salvageable, never eligible for automatic
+    // recovery or publication under another name without an explicit review.
+    guard reviewedBytes == Data(expected) else { throw mismatch(change.path) }
     try journal.beginUpload(Data(expected))
     do {
-      if let reviewed = change.reviewedContent, reviewed != Data(expected) { throw changed }
       if let reviewed, reviewed.remote != nil {
         try await verifyRemote(reviewed)
       } else {
@@ -579,7 +620,10 @@ extension EditSession {
       try checkShadow()
       // A writer may preserve both timestamp and length while the snapshot
       // is being staged. Reject a mixed snapshot even on coarse exFAT clocks.
-      guard try fileDigest(url) == Data(expected) else { throw changed }
+      guard try fileDigest(url) == Data(expected) else { throw mismatch(change.path) }
+      if change.automatic && (drafts.needsReview || drafts.paths[visible] != event) {
+        throw changed
+      }
       let check = try info(url)
       guard check.st_ino == change.inode, Stamp(check) == change.stamp,
         try MacMetadata.inspect(url) == change.metadata

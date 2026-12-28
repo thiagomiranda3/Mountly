@@ -699,3 +699,4 @@
 "Use uma conta que seja proprietária do bucket. Entre na AWS CLI antes de montar." = "Use uma conta que seja proprietária do bucket. Entre na AWS CLI antes de montar.";
 "Renove a sessão da AWS antes de criar o link." = "Renove a sessão da AWS antes de criar o link.";
 "Adaptativa" = "Adaptativa";
+"Os bytes mudaram após a revisão. Verifique o arquivo antes de enviar." = "Os bytes mudaram após a revisão. Verifique o arquivo antes de enviar.";
