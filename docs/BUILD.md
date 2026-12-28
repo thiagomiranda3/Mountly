@@ -208,3 +208,28 @@ MOUNTLY_MINIO="$PWD/.build/tools/minio" MOUNTLY_FINDER_LAB=1 .build-fixtures/bin
 Abra o arquivo indicado na linha `FINDER LOG` para consultar as origens e os destinos temporários. Para cada um dos volumes de leitura, edição e rede, selecione o arquivo indicado em `SOURCE`, pressione ⌘C, aguarde alguns segundos e cole com ⌘V nas pastas `Cold` e `Warm`. Use a mesma seleção para as duas colagens. Feche as abas de teste. Com `MOUNTLY_FINDER_LAB=network`, somente a ponte de rede participa.
 
 A amostra de 150 ms registra alterações dos contadores de tráfego e cache. O tamanho do arquivo no destino é apenas uma indicação de progresso. O laboratório aguarda mais 15 segundos após detectar todos os tamanhos e tenta ejetar sem forçar. O limite para completar o ensaio é de dez minutos. O Python lê os originais diretamente no servidor e compara todos os bytes das duas cópias após a ejeção. Os arquivos temporários são descartados. Não use essas pastas para documentos pessoais.
+
+## Ensaios adicionais da compilação 15
+
+- `scripts/build.sh` extrai as quatro ações do Atalhos dos valores constantes produzidos pelo compilador. A montagem do pacote confere os identificadores antes da assinatura. Use o Xcode completo com o sistema de build padrão deste pacote.
+- Para repetir os ciclos de montagem e ejeção, use o comando abaixo em uma sessão gráfica. Os três grupos são criados em sequência e cada medição começa após o aquecimento. O coletor registra CPU, RSS, memória física, categorias agregadas de memória e contadores remotos. Compare também as linhas `DETACHED` após cada ejeção.
+- Em dois processos, `MOUNTLY_LAB_PAIR=1` também intercala um gravador após a leitura das pré-condições de cópia, movimentação e exclusão. O primeiro cliente deve recusar a operação. A referência em Python verifica o conjunto completo de versões e marcadores de exclusão.
+
+```sh
+MOUNTLY_BENCH_TAG=Cycles24 MOUNTLY_BENCH_REQUIRE_QUIET=1 MOUNTLY_BENCH_COUNTS=24,24,24 MOUNTLY_BENCH_CYCLES=1 MOUNTLY_BENCH_EDIT=1 MOUNTLY_BENCH_LOCAL=1 MOUNTLY_BENCH_AUTO=mixed MOUNTLY_BENCH_HIDDEN=1 MOUNTLY_BENCH_WARMUP=35 .build-fixtures/bin/python scripts/network_benchmark.py 15
+```
+
+### Cópia grande e janela adaptativa
+
+O ensaio cria uma origem S3 simplificada em loopback e grava uma cópia temporária no Mac. Reserve o tamanho escolhido mais 12 GiB livres. O padrão é 128 MiB. Execute uma variante por vez. O ensaio de 50 GB grava 50 bilhões de bytes por execução.
+
+```sh
+python3 scripts/large_copy.py --bytes 50000000000
+python3 scripts/large_copy.py --mounted --bytes 50000000000
+python3 scripts/large_copy.py --mounted --bytes 1073741824 --ahead 512
+python3 scripts/large_copy.py --mounted --bytes 1073741824 --ahead 0
+```
+
+Sem `--mounted`, a origem corta o primeiro GET após 33.554.555 bytes. O verificador exige dois GETs e exatamente o tamanho esperado de tráfego útil. Com `--mounted`, o teste usa `FileManager.copyItem` sobre disco local de leitura e ejeta antes de conferir o resultado. O padrão do ensaio mantém o teto de 512 KiB para comparação. Use `--ahead 0` para a janela adaptativa. O Python gera novamente os blocos esperados e compara todos os bytes de destino. Não usa a área de transferência. Os testes curtos das duas modalidades fazem parte de `scripts/verify-release.sh`.
+
+Acrescente `--catalog --delay-ms 80` ao modo `--mounted` para criar 24 pastas com 512 arquivos vazios em duas páginas cada e cortar uma resposta na segunda página. O teste exige recusa da montagem inicial, remonta e confere os nomes de todas as pastas. Repita com `--ahead 0` e `--ahead 512` para comparar os tempos de cópia. O atraso aplica-se a cada GET.

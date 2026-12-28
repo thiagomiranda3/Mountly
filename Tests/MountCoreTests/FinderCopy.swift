@@ -110,3 +110,72 @@ func finderCopyTrial() async throws {
     } catch { Issue.record(error) }
   }
 }
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_LARGE_ROOT"] != nil))
+func largeCopyTrial() async throws {
+  let env = ProcessInfo.processInfo.environment
+  let root = URL(filePath: try #require(env["MOUNTLY_LARGE_ROOT"]), directoryHint: .isDirectory)
+  var p = Profile()
+  p.kind = .s3
+  p.bucket = "large-copy"
+  p.name = "Large-" + String(UUID().uuidString.prefix(8))
+  p.host = "127.0.0.1"
+  p.port = try #require(Int(env["MOUNTLY_LARGE_PORT"] ?? ""))
+  p.user = "fixture"
+  p.allowPlain = true
+  p.readOnly = true
+  p.localDisk = true
+  p.hideLocalDisk = true
+  let ahead = Int(env["MOUNTLY_LARGE_AHEAD"] ?? "512") ?? 512
+  let storage = try Storage(
+    Account(p, secret: "test-only"), blockKiB: ahead, cache: BlockCache(root: root))
+  let target = root.appendingPathComponent("sample.bin")
+  let catalog = env["MOUNTLY_LARGE_CATALOG"] == "1"
+  if catalog {
+    do {
+      let invalid = try await Bridge.local(storage)
+      invalid.stop()
+      Issue.record("Mounted an incomplete directory")
+    } catch is Failure {
+      #expect(await storage.statistics().bytes == 0)
+      print("PASS truncated continuation rejected before mount")
+    }
+  }
+  let start = ContinuousClock.now
+  if env["MOUNTLY_LARGE_MODE"] == "disk" {
+    let bridge = try await Bridge.local(storage)
+    let point = try await Mount.attach(bridge)
+    do {
+      let attached = ContinuousClock.now
+      #expect(await storage.statistics().bytes == 0)
+      if catalog {
+        let expected = Set((0..<512).map { String(format: "%03d.txt", $0) })
+        for part in 0..<24 {
+          let directory = point.appendingPathComponent(String(format: "part-%02d", part))
+          let names = try FileManager.default.contentsOfDirectory(atPath: directory.path)
+          try #require(names.count == 512 && Set(names) == expected)
+        }
+      }
+      let listed = ContinuousClock.now
+      let sample = point.appendingPathComponent("sample.bin")
+      let file = try FileHandle(forReadingFrom: sample)
+      try file.close()
+      let opened = ContinuousClock.now
+      try FileManager.default.copyItem(at: sample, to: target)
+      print("Mount", start.duration(to: attached), "list", attached.duration(to: listed),
+            "open", listed.duration(to: opened), "copy", opened.duration(to: .now))
+    } catch { Issue.record(error) }
+    try await Mount.ejectImage(point)
+    bridge.stop()
+    rmdir(point.path)
+  } else {
+    try await storage.download(
+      "sample.bin", to: target, control: DownloadControl(), verifiedCopy: true
+    ) { _, _ in }
+  }
+  var usage = rusage()
+  try #require(getrusage(RUSAGE_SELF, &usage) == 0)
+  let stats = await storage.statistics()
+  print("Large trial", start.duration(to: .now), "content", stats.bytes,
+        "peak cache", stats.peakBytes, "process max RSS", usage.ru_maxrss)
+}
