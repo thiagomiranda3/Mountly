@@ -118,7 +118,7 @@ extension Account {
   package static var supportsLinks: Bool { (try? Helper.installed("aws")) != nil }
   @concurrent package func link(_ path: String) async throws -> URL {
     try profile.validate()
-    guard profile.kind == .s3, !secret.isEmpty, !path.isEmpty else {
+    guard profile.kind == .s3, !path.isEmpty, !secret.isEmpty || profile.awsProfile != nil else {
       throw Failure(L("Informe uma conta S3 e um arquivo."))
     }
     let fm = FileManager.default
@@ -129,12 +129,17 @@ extension Account {
     let config = dir.appendingPathComponent("config")
     try Data("[default]\ns3 =\n    signature_version = s3v4\n    addressing_style = path\n".utf8)
       .write(to: config)
+    let keys = profile.awsProfile == nil ? nil : try AWSSession().resolve(profile)
+    if let keys, !keys.token.isEmpty, keys.expires.timeIntervalSinceNow < 900 {
+      throw Failure(L("Renove a sessão da AWS antes de criar o link."))
+    }
     var env = [
       "HOME": dir.path, "AWS_CONFIG_FILE": config.path, "AWS_SHARED_CREDENTIALS_FILE": "/dev/null",
-      "AWS_EC2_METADATA_DISABLED": "true", "AWS_ACCESS_KEY_ID": profile.user,
-      "AWS_SECRET_ACCESS_KEY": secret, "AWS_DEFAULT_REGION": profile.region, "AWS_PAGER": "",
+      "AWS_EC2_METADATA_DISABLED": "true", "AWS_ACCESS_KEY_ID": keys?.user ?? profile.user,
+      "AWS_SECRET_ACCESS_KEY": keys?.secret ?? secret, "AWS_DEFAULT_REGION": profile.region, "AWS_PAGER": "",
     ]
-    if !token.isEmpty { env["AWS_SESSION_TOKEN"] = token }
+    let sessionToken = keys?.token ?? token
+    if !sessionToken.isEmpty { env["AWS_SESSION_TOKEN"] = sessionToken }
     let key = try profile.path(path)
     let base = try profile.url(path)
     guard let url = URL(string: base), let scheme = url.scheme, let host = url.host else {

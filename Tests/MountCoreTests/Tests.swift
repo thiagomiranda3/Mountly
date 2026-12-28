@@ -422,9 +422,15 @@ private func roundTrip(_ storage: Storage) async throws {
   #expect(recovered.path == "Pasta/Orçamento.txt")
   #expect(recovered.state == "conflict")
   let copy = root.appendingPathComponent("copy")
-  try recovered.export(to: copy)
+  #expect(try recovered.export(to: copy))
   #expect(try Data(contentsOf: copy) == content)
   #expect(throws: Failure.self) { try recovered.export(to: copy) }
+  let salvage = root.appendingPathComponent("salvage")
+  try Data("other".utf8).write(to: journal.file)
+  #expect(try !recovered.export(to: salvage))
+  #expect(try Data(contentsOf: salvage) == Data("other".utf8))
+  #expect(try Data(contentsOf: copy) == content)
+  try content.write(to: journal.file)
   try journal.confirmed()
   #expect(!FileManager.default.fileExists(atPath: journal.folder.path))
 }

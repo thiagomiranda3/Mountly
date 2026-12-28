@@ -356,7 +356,7 @@ async def main():
             Key="prefix/Integrity-S3/prior.txt",
             Body=b"original!",
         )
-        if os.environ.get("MOUNTLY_WRITE_DISK_TEST"):
+        if os.getenv("MOUNTLY_WRITE_DISK_TEST") or os.getenv("MOUNTLY_MANAGER_TEST"):
             for relative, contents in [
                 ("Pasta/ação.txt", b"saved"),
                 ("Pasta/Itens/dados.bin", b"nested"),

@@ -1,0 +1,109 @@
+import MountCore
+import SwiftUI
+
+struct PendingRows: View {
+  @ObservedObject var model: Manager
+  let id: UUID
+
+  var body: some View {
+    ForEach(Journal.pending(id), id: \.self) { folder in
+      if let record = try? PendingUpload(folder: folder) {
+        let remote = model.bridges[id]?.storage.profile
+        let canSend = remote.map(record.matches) == true
+        HStack {
+          VStack(alignment: .leading) {
+            Text(record.path).lineLimit(1).truncationMode(.middle)
+            Text(record.description).font(.caption).foregroundStyle(.secondary)
+            if let names = record.locations {
+              DisclosureGroup(L("Localizar no servidor")) {
+                RecoveryLocations(names: names)
+              }
+            }
+            if record.needsReview && (!record.canRecover || (remote != nil && !canSend)) {
+              Text(L("Reenvio indisponível. Salve uma cópia local para revisar."))
+                .font(.caption).foregroundStyle(.orange)
+            }
+          }
+          Spacer()
+          Menu(L("Ações")) {
+            Button(L("Salvar cópia")) { model.export(record) }
+            if canSend {
+              Button(L("Enviar com novo nome…")) { model.recover(record, id: id) }
+            }
+            Button(L("Mover para o Lixo…")) { model.discard(record, id: id) }
+          }.fixedSize().disabled(model.working[id] != nil)
+        }
+      } else {
+        VStack(alignment: .leading) {
+          Label(
+            L("Diário ilegível. Preserve a cópia local."),
+            systemImage: "exclamationmark.triangle"
+          )
+          .font(.caption).foregroundStyle(.orange)
+          Button(L("Mostrar no Finder")) {
+            NSWorkspace.shared.activateFileViewerSelecting([folder])
+          }.buttonStyle(.link)
+        }
+      }
+    }
+    Button(L("Abrir pasta de recuperação")) { model.pendingFolder(id) }
+  }
+}
+
+struct RecoveryCenter: View {
+  @ObservedObject var model: Manager
+  let bridge: Bridge
+  let back: () -> Void
+  @State private var section = 0
+  @State private var path = ""
+  @State private var history: String?
+  private var id: UUID { bridge.storage.profile.id }
+  private var hasS3: Bool { bridge.storage.profile.kind == .s3 }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      Picker(L("Recuperação"), selection: $section) {
+        Text(L("Pendências") + " (\(model.pending[id] ?? 0))").tag(0)
+        if bridge.edits != nil { Text(L("No Mac")).tag(1) }
+        if hasS3 { Text(L("Versões no S3")).tag(2) }
+      }.pickerStyle(.segmented).labelsHidden()
+      if section == 1, let edits = bridge.edits {
+        RecoveryList(model: model, session: edits, id: id, back: back)
+      } else if section == 2 && hasS3 {
+        if let history {
+          S3HistoryView(model: model, storage: bridge.storage, initialPath: history) {
+            self.history = nil
+          }
+        } else {
+          Text(L("Consulte também arquivos excluídos usando o caminho original."))
+            .font(.callout).foregroundStyle(.secondary)
+          TextField(L("Caminho relativo do arquivo"), text: $path)
+            .textFieldStyle(.roundedBorder).onSubmit { showVersions() }
+          Button(L("Consultar versões")) { showVersions() }.disabled(path.isEmpty)
+        }
+      } else if model.transfers[id] != nil || model.working[id] != nil {
+        Text(L("Volume ocupado.")).foregroundStyle(.secondary)
+      } else if (model.pending[id] ?? 0) == 0 {
+        Label(L("Nenhuma pendência neste volume."), systemImage: "checkmark.circle")
+          .foregroundStyle(.secondary)
+      } else {
+        ScrollView {
+          LazyVStack(alignment: .leading, spacing: 12) {
+            PendingRows(model: model, id: id)
+          }.padding(.trailing, 4)
+        }.frame(height: 240)
+      }
+    }.onAppear {
+      model.refreshPending()
+      if bridge.edits != nil && (model.pending[id] ?? 0) == 0 { section = 1 }
+    }
+  }
+
+  private func showVersions() {
+    guard !path.isEmpty, (try? pathParts(path).joined(separator: "/")) == path else {
+      model.alert = L("Caminho inválido.")
+      return
+    }
+    history = path
+  }
+}

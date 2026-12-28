@@ -8,6 +8,7 @@ struct VolumeDetails: View {
   @State var snapshot: Storage.Statistics?
   @State var files = false
   @State var health = false
+  @State private var recovery = false
   var id: UUID { summary.id }
   var body: some View {
     VStack(alignment: .leading, spacing: 13) {
@@ -17,15 +18,23 @@ struct VolumeDetails: View {
         Spacer()
         Text(summary.kind.label).font(.caption).foregroundStyle(.secondary)
         if model.bridges[id] != nil {
+          icon(recovery ? "xmark.circle" : "clock.arrow.circlepath",
+            recovery ? L("Voltar") : L("Recuperação")) {
+            health = false
+            recovery.toggle()
+          }
           icon(health ? "xmark.circle" : "stethoscope", health ? L("Voltar") : L("Saúde do volume"))
           {
+            recovery = false
             health.toggle()
           }
         }
         icon("folder", L("Abrir no Finder")) { model.reveal(id) }
       }
       if let bridge = model.bridges[id] {
-        if health {
+        if recovery {
+          RecoveryCenter(model: model, bridge: bridge) { recovery = false }
+        } else if health {
           VolumeHealthView(storage: bridge.storage, pending: model.pending[id] ?? 0) {
             model.pendingFolder(id)
           }

@@ -60,7 +60,7 @@ package struct SettingsArchive: Codable, Sendable {
     let checksum: Data
   }
   package static let defaults = [
-    "idle": 30, "ttl": 15, "rate": 0, "cache": 512, "diskMiB": 0, "reserveGiB": 1, "cacheDays": 0,
+    "idle": 30, "ttl": 15, "rate": 0, "cache": 0, "diskMiB": 0, "reserveGiB": 1, "cacheDays": 0,
   ]
   package let performance: [String: Int]
   package let connections: [Connection]
@@ -75,7 +75,7 @@ package struct SettingsArchive: Codable, Sendable {
     guard connections.count <= 512, Set(performance.keys) == Set(Self.defaults.keys),
       (5...600).contains(performance["idle"] ?? 0), (5...300).contains(performance["ttl"] ?? 0),
       [0, 1024, 5120, 10240, 25600, 51200].contains(performance["rate"] ?? -1),
-      [64, 256, 512, 1024, 2048, 4096].contains(performance["cache"] ?? -1),
+      [0, 64, 256, 512, 1024, 2048, 4096].contains(performance["cache"] ?? -1),
       [0, 128, 512, 1024, 4096, 8192].contains(performance["diskMiB"] ?? -1),
       [1, 2, 5, 10, 20, 50].contains(performance["reserveGiB"] ?? -1),
       [0, 1, 7, 30].contains(performance["cacheDays"] ?? -1)

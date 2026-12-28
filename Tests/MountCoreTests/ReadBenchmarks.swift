@@ -105,3 +105,20 @@ func readAheadPatterns() async throws {
   #expect(request(2046) == 4096)
   #expect(request(2047) == 4096)
 }
+
+@Test func adaptiveMountReadAhead() throws {
+  let mib = 1 << 20
+  let item = Entry(name: "data", size: Int64(100 * mib), etag: "\"v1\"")
+  var predictor = ReadAhead()
+  func plan(_ offset: Int, _ bytes: Int = 1 << 20) -> Int {
+    predictor.observe(path: "data", entry: item, at: Int64(offset), count: bytes,
+                      ceiling: 4 * mib, adaptive: true)
+  }
+  for n in 0..<5 { #expect(plan(n * mib) == mib) }
+  #expect(plan(5 * mib) == 4 * mib)
+  #expect(plan(50 * mib) == mib)
+  for i in 0..<10 { #expect(plan(i * 4096, 4096) <= 512 << 10) }
+  for n in 93..<98 { #expect(plan(n * mib) == mib) }
+  #expect(plan(98 * mib) == 2 * mib)
+  #expect(plan(99 * mib) == mib)
+}

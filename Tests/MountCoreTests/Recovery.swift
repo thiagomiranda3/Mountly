@@ -152,7 +152,7 @@ func restartVerifiedCopy() throws {
     #expect(throws: Failure.self) { try journal.confirmed() }
     #expect(try Data(contentsOf: journal.file) == contents)
     let copy = root.appendingPathComponent(UUID().uuidString)
-    try saved.export(to: copy)
+    #expect(try !saved.export(to: copy))
     #expect(try Data(contentsOf: copy) == contents)
   }
 }

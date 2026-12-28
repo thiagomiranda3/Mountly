@@ -57,6 +57,10 @@ Ao ejetar pelo Mountly, o app calcula o SHA-256 de `writes.shadow` depois que o 
 
 A opção **Mover disco de edição para o Lixo…** fica no clique secundário da conexão desmontada. Use-a somente depois de guardar todas as edições. A montagem seguinte cria outro disco com o índice atual do servidor. As pendências do diário e os arquivos do servidor permanecem separados.
 
+## Recuperação por volume
+
+Abra os detalhes do volume e use o botão de histórico. **Pendências** reúne os envios interrompidos. **No Mac** aparece no disco de edição e permite comparar e exportar versões locais. Em **Versões no S3**, informe o caminho relativo, inclusive de um objeto excluído. A listagem só começa ao solicitar a consulta. Recupere para um nome novo e confira os arquivos antes de substituir qualquer versão.
+
 ## Receber alterações do servidor
 
 1. Abra **Revisar e enviar… → Uso offline**. Conclua a preparação se houver originais faltando.
@@ -85,6 +89,8 @@ A comparação exclui nomes ocultos, temporários comuns, backups do Mountly e f
 5. Se o indicador mostrar uma falha, confira **Transferências** e **Revisar e enviar…**. Resolva as pendências antes de retomar. Não há repetição automática de um envio sem confirmação.
 
 <img src="docs/images/automatic.png" alt="Envio automático pausado com duas alterações para revisão" width="368">
+
+Antes de publicar automaticamente, o disco preserva a edição preparada e, quando há substituição, a versão anterior verificada. Essas cópias ficam no Mac mesmo se o arquivo for apagado no Finder. Uma cópia local pode corresponder a uma tentativa que falhou. Ela não comprova a publicação. O histórico usa espaço fora do cache e pode ser revisado em **Recuperação**. Se faltar espaço, o envio para antes de substituir o arquivo remoto.
 
 O envio automático acompanha gravações locais por eventos do macOS. Ignora exclusões, arquivos vazios e os filtros de segurança da comparação. Mover uma pasta inteira pode gerar apenas um evento de diretório. Confira a revisão depois de movimentações em lote. O envio pausa quando o sistema relata eventos perdidos, a fila ultrapassa 512 caminhos ou há alterações em 32 caminhos distintos em 10 segundos. Renomeações e remoções contam para esse limite. A proteção age sobre eventos recebidos, pode atingir importações legítimas e não desfaz um envio iniciado. Confira a **Fila para revisão** e faça uma comparação completa, pois a lista mostra até 512 caminhos e a observação para durante a pausa. Marque os avisos como vistos depois de revisar. Retomar acompanha apenas novos eventos. A **Fila para revisão** guarda avisos recebidos antes de uma pausa ou interrupção. Use **Comparar conteúdo** para procurar outras mudanças. **Marcar avisos como vistos** limpa os avisos sem publicar as edições.
 
@@ -176,6 +182,15 @@ Em **Arquivos**, clique no ícone de dois painéis. A pasta aberta começa em A.
 
 Cada nível mostra nomes exclusivos de A ou B, tamanhos ou tipos divergentes e itens ainda sem confirmação. Uma falha de listagem interrompe a comparação. Abra uma subpasta comum para comparar o próximo nível. A lupa lê os dois arquivos por inteiro e compara os resumos SHA-256. Sem versão forte, o Mountly pode precisar ler o conteúdo remoto duas vezes. Links simbólicos locais e arquivos especiais ficam sem conferência. Os resultados descrevem os bytes lidos durante a consulta. Use **Atualizar** após alterações. A comparação não escreve nos arquivos.
 
+## Atalhos do macOS
+
+Depois de instalar o app, procure **Mountly** nos Atalhos e escolha um volume salvo pelo nome. O identificador interno acompanha renomeações do perfil. Uma conexão removida precisa ser selecionada novamente.
+
+- **Montar volume do Mountly** respeita as regras de rede. Se o disco precisar de autorização para baixar originais, faça a primeira montagem pelo menu.
+- **Consultar estado do volume do Mountly** devolve texto com o estado atual.
+- **Salvar arquivo do Mountly em Downloads** recebe um caminho relativo como `Fotos/praia.jpg` em um volume montado de leitura ou rede. Salva com o nome do arquivo, verifica o conteúdo e devolve o caminho local. Um nome já ocupado interrompe a operação.
+- **Ejetar volume do Mountly** recusa volumes ocupados ou com edições aguardando revisão. A ejeção nunca é forçada.
+
 ## Ações do Mountly no Finder
 
 Selecione até 256 arquivos ou pastas da mesma pasta do volume e abra **Serviços → Ações do Mountly…** no Finder. Em inglês, procure **Services → Mountly Actions…**. Para uma seleção múltipla, escolha um nome novo para a pasta de destino. Para retomar, repita a seleção e use o mesmo destino. O Mountly verifica os arquivos antes de mostrar a pasta. No disco de edição, a seleção múltipla prepara os originais para uso offline. Em volumes de leitura e na ponte de rede você pode salvar uma cópia local independente. No disco de edição, prepare os originais do índice para uso offline. Ao selecionar um único arquivo, consulte os metadados remotos atuais. Essa consulta não compara o conteúdo da edição. Um arquivo S3 fora do disco de edição também oferece o link temporário com a AWS CLI disponível. A montagem nativa SMB/NFS fica fora desse serviço.
@@ -239,6 +254,12 @@ O índice ocupa memória enquanto o volume está montado. Para coleções grande
 | Google Drive, Dropbox e OneDrive | Instale rclone e crie o remoto com `rclone config`. Selecione o provedor e escreva o nome do remoto, sem dois-pontos. | Somente leitura. Invoca rclone para listar ou ler. Cada processo termina ao concluir a operação. Requer configuração que dispense interação no terminal. |
 | Demonstração | Dispensa rede e conta. | Texto, PDF e arquivo virtual de 100 GiB. Evite copiar o arquivo inteiro para o disco. |
 
+### Perfil da AWS CLI
+
+Em S3, ative **Usar perfil da AWS CLI**, escolha o nome do perfil e informe região, bucket e conta de 12 dígitos. Faça login na AWS CLI v2 antes de montar. O modo exige o endpoint regional padrão em HTTPS e a mesma conta para o perfil e o proprietário do bucket. Use chaves configuradas manualmente para endpoints personalizados.
+
+O Mountly pede [credenciais à CLI](https://docs.aws.amazon.com/cli/latest/reference/configure/export-credentials.html) sob demanda, confere a [identidade no STS](https://docs.aws.amazon.com/cli/latest/reference/sts/get-caller-identity.html) e envia a [conta esperada do bucket](https://docs.aws.amazon.com/AmazonS3/latest/userguide/bucket-owner-condition.html) nas operações diretas. Mantém as chaves na memória da sessão, sem gravá-las na configuração. Nos últimos 90 segundos de validade, a próxima operação pede credenciais novas. Sem prazo informado, a sessão é reavaliada após 15 minutos de uso. Se a conta mudar ou o login expirar, revise as pendências antes de enviar novamente.
+
 ## Recursos do painel
 
 - **Detalhes do volume** abre pelo botão ⓘ ou pelo clique secundário no nome. Em **Atividade**, consulte a sessão, os bytes lidos e o uso dos caches desde a montagem. A seta circular atualiza os valores em memória sem acessar o servidor. A lua descarta a listagem e o bloco em memória e fecha a sessão ociosa. O volume continua disponível. **Reconectar** testa uma nova sessão lendo a pasta raiz.
@@ -248,7 +269,9 @@ O índice ocupa memória enquanto o volume está montado. Para coleções grande
 - **Links S3** ficam em Transferências. Com a AWS CLI instalada, escolha um arquivo e confirme a cópia de um link de leitura válido por até 15 minutos. Quem tiver o link pode usá-lo. Ele permanece na área de transferência até ser substituído. Credenciais temporárias podem expirar antes.
 - **Modelos de conexão** usam os botões de importar no painel e exportar no editor. O JSON inclui nome, servidor, porta, caminho, bucket, região e limites. Não inclui segredos, usuários, caminho de chaves, remoto do rclone ou rede Wi-Fi. Ao importar, revise o destino e informe suas credenciais. O perfil vem em somente leitura e sem montagem automática.
 - **Ocultar o disco na barra lateral do Finder** usa a opção de montagem `nobrowse` nos discos locais a partir da próxima montagem. Abra o disco pelo menu do Mountly. A opção não impede indexação ou downloads iniciados por aplicativos. Uma miniatura do Quick Look pode exigir leitura do conteúdo.
-- **Montar automaticamente** aceita Wi-Fi, Ethernet ou uma rede que o macOS classifica sem restrição de dados e sem custo elevado. Só identificar uma rede Wi-Fi pelo nome exige permissão de localização. A regra aguarda um segundo de estabilidade e aparece no histórico ao acionar a montagem. Uma ejeção manual permanece válida até a condição deixar de valer e voltar. Mudar de rede preserva os discos já montados. O tipo de rede e o nome do Wi-Fi não autenticam o servidor.
+- **Montar automaticamente** aceita Wi-Fi, Ethernet, VPN do sistema conectada ou uma rede que o macOS classifica sem restrição de dados e sem custo elevado. Só identificar uma rede Wi-Fi pelo nome exige permissão de localização. A regra aguarda um segundo de estabilidade e aparece no histórico ao acionar a montagem. Uma ejeção manual permanece válida até a condição deixar de valer e voltar. Mudar de rede preserva os discos já montados. O tipo de rede e o nome do Wi-Fi não autenticam o servidor.
+- **VPN do sistema conectada** considera os serviços VPN, IPSec e L2TP reconhecidos pelo sistema. Interfaces virtuais isoladas não acionam a regra. A opção não escolhe o túnel nem controla a rota. Sair da VPN mantém os discos abertos.
+- **Saúde do volume → Etapas do envio** mostra os tempos médio e máximo da conferência local, reserva e validação, publicação e confirmação remota. Uma tentativa interrompida contribui apenas para as etapas iniciadas.
 - **Ajustes** permite definir o início de sessão, notificações, banda, validade das listagens, leitura antecipada e cache no SSD. A consulta de versões estáveis no GitHub é manual. A interface acompanha o idioma do macOS em português do Brasil ou inglês.
 
 <p><img src="docs/images/volume.png" alt="Atividade e controles de sessão por volume" width="368"> &nbsp; <img src="docs/images/transfers.png" alt="Transferências e cópia offline" width="368"></p>
@@ -269,7 +292,7 @@ Em SMB e NFS, o painel solicita ao macOS a montagem e a ejeção diretamente. A 
 
 O Mountly descarta sessões ociosas após o intervalo configurado e invalida sessões ao dormir, acordar ou mudar de rede. Leituras interrompidas por troca de sessão podem exigir uma nova tentativa. Uma cópia offline com ponto de retomada mantém os bytes verificados para quando o acesso voltar. O próximo acesso do Finder ou de outro app pode reabrir a conexão. O painel não faz sondagens periódicas.
 
-**Cache de leitura em RAM.** Cada sessão guarda até um bloco. A leitura antecipada começa no terceiro pedido consecutivo e cresce até o limite dos Ajustes. Saltos, mudança de arquivo ou versão e cancelamento de um pedido de bloco interrompem a sequência. Os volumes do mesmo processo dividem 1/1.024 da RAM física, com mínimo de 4 MiB e máximo de 32 MiB. Os blocos usados há mais tempo saem primeiro. Sob alerta de memória o limite cai para um quarto. No nível crítico o cache é esvaziado e fica desativado até a pressão diminuir. Em **Atividade**, veja os acertos do volume e o uso, limite e pico dos blocos do processo. Os números excluem índices, transferências em curso, originais de edição e dados pendentes. O SSD mostra os blocos gerenciados enquanto o cache está habilitado.
+**Cache de leitura em RAM.** Cada sessão guarda até um bloco. A leitura antecipada começa no terceiro pedido consecutivo. Em **Ajustes → Leitura antecipada**, a opção **Adaptativa** mantém o teto de antecipação em 512 KiB para pedidos pequenos. Em discos locais sem limite de banda, seis leituras contíguas de ao menos 512 KiB permitem ampliar a janela até 4 MiB quando a versão é reutilizável e a memória permite. Esse é o padrão para quem ainda não escolheu um valor. Limites fixos continuam valendo. Saltos, mudança de arquivo ou versão e cancelamento de um pedido de bloco interrompem a sequência. Os volumes do mesmo processo dividem 1/1.024 da RAM física, com mínimo de 4 MiB e máximo de 32 MiB. Os blocos usados há mais tempo saem primeiro. Sob alerta de memória o limite cai para um quarto. No nível crítico o cache é esvaziado e fica desativado até a pressão diminuir. Em **Atividade**, veja os acertos do volume e o uso, limite e pico dos blocos do processo. Os números excluem índices, transferências em curso, originais de edição e dados pendentes. O SSD mostra os blocos gerenciados enquanto o cache está habilitado.
 
 O cache opcional em disco aceita blocos de S3 e WebDAV com ETag forte. Fica desligado por padrão e tem limite em bytes e de 8.192 blocos por processo. O app confere os bytes de cada bloco junto com a identidade da origem, a versão e a posição. Em Ajustes, escolha a validade e a reserva de espaço livre para o cache. A validade é conferida quando um bloco é solicitado e a reserva antes de gravar. Não há varredura em repouso. A reserva limita apenas novas gravações de cache. Desativar o cache interrompe o uso. Para remover o conteúdo, use **Ajustes → Avançado → Limpar cache de leitura**. O cache não garante acesso offline.
 

@@ -178,7 +178,7 @@ package actor EditSession {
     let p = storage.profile
     return digest(
       Data(
-        [p.kind.rawValue, p.endpoint, String(p.port), p.user, p.root, p.bucket, p.region].joined(
+        [p.kind.rawValue, p.endpoint, String(p.port), p.destinationUser, p.root, p.bucket, p.region].joined(
           separator: "\0"
         ).utf8))
   }

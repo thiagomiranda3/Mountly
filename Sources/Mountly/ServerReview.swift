@@ -281,6 +281,7 @@ struct RecoveryList: View {
     Task {
       defer { model.working[id] = nil }
       do {
+        try model.validateCopyDestination(dest)
         try await session.exportCopy(item, to: dest)
         NSWorkspace.shared.activateFileViewerSelecting([dest])
       } catch { model.alert = error.localizedDescription }

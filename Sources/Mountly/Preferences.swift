@@ -13,7 +13,7 @@ struct Preferences: View {
   @AppStorage("diskMiB") var diskMiB = 0
   @AppStorage("reserveGiB") var reserveGiB = 1
   @AppStorage("cacheDays") var cacheDays = 0
-  @AppStorage("cache") var cache = 512
+  @AppStorage("cache") var cache = 0
   @AppStorage("fskit") var fskit = true
   @State var login = SMAppService.mainApp.status == .enabled
   @State var message = ""
@@ -114,6 +114,7 @@ struct Preferences: View {
               String(format: L("Revalidar pastas após %d s"), ttl), value: $ttl, in: 5...300,
               step: 5)
             Picker(L("Leitura antecipada"), selection: $cache) {
+              Text(L("Adaptativa")).tag(0)
               ForEach([64, 256, 512, 1024, 2048, 4096], id: \.self) { Text("\($0) KiB").tag($0) }
             }
           }

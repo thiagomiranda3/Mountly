@@ -80,7 +80,7 @@ struct Summary: Identifiable, Codable, Equatable {
   var busy: Bool { !working.isEmpty || !transfers.isEmpty || !copies.isEmpty }
   init() {
     Self.defaults.register(defaults: [
-      "idle": 30, "cache": 512, "reserveGiB": 1, "ttl": 15, "rate": 0, "fskit": true,
+      "idle": 30, "cache": 0, "reserveGiB": 1, "ttl": 15, "rate": 0, "fskit": true,
     ])
     if let data = Self.defaults.data(forKey: "profiles") {
       do { profiles = try JSONDecoder().decode([Summary].self, from: data) } catch {
@@ -125,7 +125,7 @@ struct Summary: Identifiable, Codable, Equatable {
     if EditSession.exists(p.id), let old = profiles.first(where: { $0.id == p.id }) {
       let current = try self.account(for: old).profile
       guard current.kind == p.kind, current.endpoint == p.endpoint, current.port == p.port,
-        current.user == p.user, current.root == p.root, current.region == p.region,
+        current.user == p.user, current.awsProfile == p.awsProfile, current.root == p.root, current.region == p.region,
         current.bucket == p.bucket
       else {
         throw Failure(L("Há um disco de edição salvo. Crie outra conexão para mudar o destino."))
@@ -419,7 +419,13 @@ struct Summary: Identifiable, Codable, Equatable {
     if record.state == "receiving" { panel.nameFieldStringValue += ".partial" }
     guard panel.runModal() == .OK, let url = panel.url else { return }
     Task {
-      do { try await Task.detached { try record.export(to: url) }.value } catch {
+      do {
+        try validateCopyDestination(url)
+        let confirmed = try await Task.detached { try record.export(to: url) }.value
+        if !confirmed {
+          alert = L("Cópia salva para revisão. A pendência está incompleta ou diverge do registro.")
+        }
+      } catch {
         alert = error.localizedDescription
       }
     }

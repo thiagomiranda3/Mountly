@@ -33,7 +33,7 @@ package final class BlockCache: @unchecked Sendable {
     else { return nil }
     let components = [
       profile.id.uuidString, profile.kind.rawValue, profile.endpoint, String(profile.port),
-      profile.user, profile.region, profile.bucket, profile.root, path, entry.etag,
+      profile.destinationUser, profile.region, profile.bucket, profile.root, path, entry.etag,
       String(entry.size), String(at), String(count), profile.allowPlain ? "plain" : "secure",
     ]
     return digest(Data(components.joined(separator: "\0").utf8))

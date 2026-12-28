@@ -117,3 +117,20 @@ import Testing
   #expect(report.contains("MOVE_max_us=2000"))
   #expect(monitor.snapshot.latency.count == 4)
 }
+
+@Test func phaseDiagnosticsDoNotCountAsTransport() {
+  let health = TransportHealth()
+  for stage in VolumeHealth.WritePhase.allCases {
+    health.recordPhase(stage, .milliseconds(2))
+    health.recordPhase(stage, .milliseconds(4))
+  }
+  let snapshot = health.snapshot
+  #expect(snapshot.requests == 0 && snapshot.lastSuccess == nil)
+  #expect(snapshot.writes.count == 4)
+  let report = snapshot.report(.s3, reservations: 0, pending: 0, freeBytes: nil)
+  for stage in VolumeHealth.WritePhase.allCases {
+    #expect(snapshot.writes[stage]?.count == 2)
+    #expect(report.contains("write_" + stage.rawValue + "_mean_us=3000"))
+    #expect(report.contains("write_" + stage.rawValue + "_max_us=4000"))
+  }
+}

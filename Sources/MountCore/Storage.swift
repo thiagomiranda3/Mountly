@@ -23,6 +23,7 @@ package final class Storage: @unchecked Sendable {
   private var recent = RecentRanges()
   private let cache: BlockCache
   private let idleSeconds: Int, maxBlock: Int
+  private let adaptive: Bool
   private let pressure: DispatchSourceMemoryPressure
   package init(
     _ account: Account, idleSeconds: Int = 30, blockKiB: Int = 512, cache: BlockCache = .shared
@@ -38,7 +39,8 @@ package final class Storage: @unchecked Sendable {
     self.cache = cache
     self.remote = Remote(account, health: health)
     self.idleSeconds = max(1, idleSeconds)
-    maxBlock = max(64, min(blockKiB, 4096)) * 1024
+    adaptive = blockKiB == 0 && account.profile.usesLocalDisk && account.profile.bandwidth == 0
+    maxBlock = (adaptive ? 4096 : (blockKiB == 0 ? 512 : max(64, min(blockKiB, 4096)))) * 1024
     idle.setEventHandler { [weak self] in
       self?.clear()
       self?.remote.disconnect()
@@ -376,7 +378,10 @@ package final class Storage: @unchecked Sendable {
       s.ahead = ReadAhead()
       let planned =
         reusable
-        ? prediction.observe(path: path, entry: entry, at: at, count: n, ceiling: s.maxBlock) : n
+        ? prediction.observe(
+          path: path, entry: entry, at: at, count: n,
+          ceiling: s.adaptive && !s.memory.permitsParallelRead ? 512 << 10 : s.maxBlock,
+          adaptive: s.adaptive) : n
       if reusable, let data = s.memory.get(s.cacheOwner, path: path, entry: entry, at: at, count: n)
       {
         s.ahead = prediction
@@ -418,7 +423,7 @@ package final class Storage: @unchecked Sendable {
         data = try s.remote.read(canonical, entry: entry, at: at, count: length)
       }
       if reusable { s.ahead = prediction }
-      if reusable && length <= s.maxBlock {
+      if reusable && length <= s.maxBlock && (!s.adaptive || length <= 512 << 10 || length > n) {
         s.memory.put(s.cacheOwner, path: path, entry: entry, at: at, bytes: data)
       }
       return data.prefix(n)
@@ -488,6 +493,8 @@ package final class Storage: @unchecked Sendable {
     defer { MutationGuard.shared.release(ticket) }
     let content: Data?
     if case .put(let file, _) = change {
+      let started = ContinuousClock.now
+      defer { health.recordPhase(.staging, started.duration(to: .now)) }
       // The expected digest comes from the receiving stream or the user's
       // reviewed snapshot. Validate the staged file before any remote mutation.
       let staged = try fileDigest(file)
@@ -502,6 +509,17 @@ package final class Storage: @unchecked Sendable {
       s.clear()
       defer { s.clear() }
       try s.checkSession(token)
+      let preflight = content == nil ? nil : ContinuousClock.now
+      var publishing: ContinuousClock.Instant?
+      defer {
+        if let preflight {
+          let finished = ContinuousClock.now
+          s.health.recordPhase(.preflight, preflight.duration(to: publishing ?? finished))
+          if let publishing {
+            s.health.recordPhase(.publication, publishing.duration(to: finished))
+          }
+        }
+      }
       let path = try s.canonical(path)
       var names: WriteLocations?
       if let journal, let content, case .put(let file, let prior) = change,
@@ -528,6 +546,7 @@ package final class Storage: @unchecked Sendable {
         guard let content, previous == current, current?.directory != true else {
           throw Failure(L("Destino modificado."), 412)
         }
+        publishing = .now
         s.remote.track(progress)
         defer { s.remote.track(nil) }
         try s.remote.put(
@@ -568,6 +587,8 @@ package final class Storage: @unchecked Sendable {
     }
     try checkSession(token)
     guard let content else { return nil }
+    let verifying = ContinuousClock.now
+    defer { health.recordPhase(.verification, verifying.duration(to: .now)) }
     #if DEBUG
       try await run { $0.remote.onWriteStage?("verifying") }
     #endif

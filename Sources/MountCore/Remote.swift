@@ -38,6 +38,10 @@ final class Remote {
   }
   let health: TransportHealth
   init(_ account: Account, health: TransportHealth = TransportHealth()) {
+    var account = account
+    if account.profile.awsProfile != nil, account.awsSession == nil {
+      account.awsSession = AWSSession()
+    }
     self.account = account
     self.health = health
   }
@@ -59,12 +63,26 @@ final class Remote {
     guard let h = handle else { throw Failure(L("Falha ao iniciar o transporte.")) }
     let sftp = p.kind == .sftp
     let region = p.kind == .s3 ? p.region : ""
+    let keys: AWSSession.Keys?
+    if p.awsProfile != nil {
+      guard let session = account.awsSession, url.hasPrefix("https://" + p.endpoint + "/") else {
+        throw Failure(L("Destino modificado."), 412)
+      }
+      keys = try session.resolve(p)
+    } else { keys = nil }
     channel_config(
-      h, url, p.user, account.secret, sftp ? p.knownFile : "", sftp ? p.key : "", region,
+      h, url, keys?.user ?? p.user, keys?.secret ?? account.secret, sftp ? p.knownFile : "", sftp ? p.key : "", region,
       p.kind == .ftps ? 1 : 0, Int64(p.bandwidth) * 1024)
     var all = headers
     if p.kind == .s3 {
-      if !account.token.isEmpty { all.append("x-amz-security-token: " + account.token) }
+      let token = keys?.token ?? account.token
+      if !token.isEmpty { all.append("x-amz-security-token: " + token) }
+      if keys != nil {
+        all.append("x-amz-expected-bucket-owner: " + p.user)
+        if headers.contains(where: { $0.hasPrefix("x-amz-copy-source:") }) {
+          all.append("x-amz-source-expected-bucket-owner: " + p.user)
+        }
+      }
       if upload != nil { all.append("x-amz-content-sha256: UNSIGNED-PAYLOAD") }
     }
     for header in all {
@@ -115,6 +133,7 @@ final class Remote {
     }
     channel_progress(h, nil, nil)
     let response = ptr.map { Data(bytesNoCopy: $0, count: size, deallocator: .free) } ?? Data()
+    if let keys, status == 401 || status == 403 { account.awsSession?.rejected(keys) }
     if rc != 0 {
       // Retire broken sessions. The next user request may reconnect, but a
       // failed publication is never automatically replayed.

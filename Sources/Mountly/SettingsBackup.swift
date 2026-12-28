@@ -161,7 +161,8 @@ struct BackupReview: View {
           Text(L("Desempenho")).font(.headline)
           LabeledContent(
             L("Sessão e pastas"), value: "\(perf["idle",default:0]) s / \(perf["ttl",default:0]) s")
-          LabeledContent(L("Leitura antecipada"), value: "\(perf["cache",default:0]) KiB")
+          let ahead = perf["cache", default: 512]
+          LabeledContent(L("Leitura antecipada"), value: ahead == 0 ? L("Adaptativa") : "\(ahead) KiB")
           LabeledContent(L("Banda"), value: rate == 0 ? L("Sem limite") : "\(rate) KiB/s")
           LabeledContent(L("Cache no SSD"), value: disk == 0 ? L("Desativado") : "\(disk) MiB")
           if disk > 0 {

@@ -2,6 +2,14 @@
 
 O disco de edição, o diário de envios e o servidor podem conter versões diferentes. Antes de tentar corrigir uma delas, pause o envio automático e feche os documentos. Salve o que ainda estiver aberto em outra pasta do Mac. Escolha sempre um destino novo fora do volume montado.
 
+## Recuperação por volume
+
+Nos detalhes do volume, abra **Recuperação**. **Pendências** permite salvar os bytes disponíveis em um arquivo novo fora do Mountly. O app confere a cópia temporária e a publica sem substituir arquivos existentes. Se o diário estiver incompleto ou a soma registrada divergir, a cópia pode conter apenas parte da edição. Confira o conteúdo em outro aplicativo e preserve o diário original.
+
+**No Mac** lista o histórico do disco de edição. Antes de uma substituição automática, o Mountly guarda o original verificado e a edição preparada. Essas versões ocupam espaço fora do cache. A limpeza exige outra cópia conferida. A lista não cobre todas as exclusões feitas pelo Finder.
+
+Em **Versões no S3**, informe o caminho relativo, mesmo para um arquivo já excluído. Só a consulta explícita busca o histórico remoto. A restauração local usa um nome novo.
+
 ## Retomar uma cópia offline
 
 Em **Transferências → Salvar cópia offline**, escolha a mesma conexão, o mesmo arquivo e o mesmo nome de destino. Quando S3 ou WebDAV fornecem uma ETag forte, o Mountly conserva o progresso de cópias interrompidas ou canceladas em uma pasta oculta `.Mountly-….partial` no diretório de destino. Salva um ponto de retomada a cada 16 MiB ou mais e tenta registrar o restante ao interromper. Deixe espaço livre para os dados que faltam. A retomada exige reler o trecho já salvo e conferir a versão remota. Se a conferência falhar, escolha outro nome para começar do zero.

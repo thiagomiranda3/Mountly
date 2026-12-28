@@ -32,12 +32,20 @@ package struct VolumeHealth: Sendable, Equatable {
     }
   }
   package fileprivate(set) var latency: [String: Latency] = [:]
+  package enum WritePhase: String, CaseIterable, Sendable {
+    case staging, preflight, publication, verification
+  }
+  package fileprivate(set) var writes: [WritePhase: Latency] = [:]
   package var requests: Int { operations.values.reduce(0, +) }
 }
 
 final class TransportHealth: Sendable {
   private let state = Mutex(VolumeHealth())
   var snapshot: VolumeHealth { state.withLock { $0 } }
+
+  func recordPhase(_ phase: VolumeHealth.WritePhase, _ elapsed: Duration) {
+    state.withLock { $0.writes[phase, default: .init()].add(elapsed) }
+  }
 
   enum Outcome { case success, failure, cancelled }
   enum Operation: String {
@@ -117,6 +125,13 @@ extension VolumeHealth {
         lines.append("\(name)_mean_us=\(timing.meanUS)")
         lines.append("\(name)_max_us=\(timing.slowestUS)")
       }
+    }
+    for phase in WritePhase.allCases {
+      guard let sample = writes[phase] else { continue }
+      let name = "write_" + phase.rawValue
+      lines.append("\(name)_count=\(sample.count)")
+      lines.append("\(name)_mean_us=\(sample.meanUS)")
+      lines.append("\(name)_max_us=\(sample.slowestUS)")
     }
     return lines.joined(separator: "\n")
   }

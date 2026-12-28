@@ -119,6 +119,9 @@ func verifyEditing(_ account: Account) async throws {
         }
         let history = try await session.recoveryCopies()
         try #require(history.count == 3)
+        for stage in VolumeHealth.WritePhase.allCases {
+          #expect(client.transportHealth.writes[stage]?.count == 2)
+        }
         let savedPrior = try #require(history.first { !$0.local && $0.path == "original.txt" })
         #expect(try Data(contentsOf: savedPrior.url) == Data("abcdefgh".utf8))
         #expect(try MacMetadata.inspect(savedPrior.url).isEmpty)

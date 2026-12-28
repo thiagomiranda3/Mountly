@@ -72,6 +72,21 @@ struct VolumeHealthView: View {
         )
         .font(.caption).foregroundStyle(.secondary)
       }
+      if !sample.writes.isEmpty {
+        DisclosureGroup(L("Etapas do envio")) {
+          VStack(alignment: .leading, spacing: 3) {
+            Text(L("Média e máxima em milissegundos")).foregroundStyle(.secondary)
+            ForEach(VolumeHealth.WritePhase.allCases, id: \.self) { phase in
+              if let item = sample.writes[phase] {
+                metric(
+                  phase.title,
+                  String(format: "%.1f  /  %.1f", Double(item.meanUS) / 1000,
+                    Double(item.slowestUS) / 1000))
+              }
+            }
+          }
+        }.font(.caption)
+      }
       if !sample.latency.isEmpty {
         DisclosureGroup(L("Duração por operação")) {
           VStack(alignment: .leading, spacing: 3) {
@@ -113,5 +128,16 @@ struct VolumeHealthView: View {
         }
       }.controlSize(.small)
     }.onAppear { refresh() }
+  }
+}
+
+private extension VolumeHealth.WritePhase {
+  var title: String {
+    switch self {
+    case .staging: L("Conferência local")
+    case .preflight: L("Reserva e validação")
+    case .publication: L("Publicação")
+    case .verification: L("Confirmação remota")
+    }
   }
 }

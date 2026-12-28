@@ -7,7 +7,7 @@ extension Profile {
   // keys may compare equal as Swift strings while having different bytes.
   func recoveryTarget(_ path: String) -> String {
     let fields = [
-      id.uuidString, kind.rawValue, endpoint, String(port), user, root, bucket, region,
+      id.uuidString, kind.rawValue, endpoint, String(port), destinationUser, root, bucket, region,
       allowPlain ? "plain" : "secure", path,
     ]
     return Data(SHA256.hash(data: Data(fields.joined(separator: "\0").utf8))).base64EncodedString()
@@ -213,11 +213,32 @@ package struct PendingUpload: Sendable, Identifiable, Equatable {
     }
     guard sqlite3_step(stmt) == SQLITE_DONE else { throw incomplete }
   }
-  package func export(to url: URL) throws {
-    guard !FileManager.default.fileExists(atPath: url.path) else {
+  /// Even a damaged or partial upload can contain irreplaceable work. Copy it
+  /// faithfully but report whether it matches a confirmed journal digest.
+  @discardableResult package func export(to url: URL) throws -> Bool {
+    guard url.isFileURL, !FileManager.default.fileExists(atPath: url.path) else {
       throw Failure(L("Escolha um nome novo para a cópia."))
     }
-    try FileManager.default.copyItem(at: file, to: url)
+    let initial = try EditSession.InspectedFile(file)
+    let temp = url.deletingLastPathComponent().appendingPathComponent(
+      ".Mountly-" + UUID().uuidString + ".partial")
+    try FileManager.default.copyItem(at: file, to: temp)
+    defer { unlink(temp.path) }
+    let handle = try FileHandle(forWritingTo: temp)
+    defer { try? handle.close() }
+    try handle.synchronize()
+    let stored = try EditSession.InspectedFile(temp)
+    guard stored.digest == initial.digest else {
+      throw Failure(L("Arquivo modificado durante a cópia."), 412)
+    }
+    try Task.checkCancellation()
+    try initial.recheck(file)
+    try stored.recheck(temp)
+    guard renamex_np(temp.path, url.path, UInt32(RENAME_EXCL)) == 0 else {
+      throw Failure(L("Não foi possível publicar a cópia sem substituir o destino."))
+    }
+    return proof != nil && content == initial.digest && state != "receiving"
+      && (try? PendingUpload(folder: id)) == self
   }
 }
 

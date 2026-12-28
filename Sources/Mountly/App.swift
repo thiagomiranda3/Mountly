@@ -348,47 +348,7 @@ struct Panel: View {
           }
           if let n = model.pending[p.id], n > 0, model.transfers[p.id] == nil {
             Text(p.name).font(.headline)
-            ForEach(Journal.pending(p.id), id: \.self) { folder in
-              if let record = try? PendingUpload(folder: folder) {
-                let remote = model.bridges[p.id]?.storage.profile
-                let canSend = remote.map(record.matches) == true
-                HStack {
-                  VStack(alignment: .leading) {
-                    Text(record.path).lineLimit(1).truncationMode(.middle)
-                    Text(record.description).font(.caption).foregroundStyle(.secondary)
-                    if let names = record.locations {
-                      DisclosureGroup(L("Localizar no servidor")) {
-                        RecoveryLocations(names: names)
-                      }
-                    }
-                    if record.needsReview && (!record.canRecover || (remote != nil && !canSend)) {
-                      Text(L("Reenvio indisponível. Salve uma cópia local para revisar."))
-                        .font(.caption).foregroundStyle(.orange)
-                    }
-                  }
-                  Spacer()
-                  Menu(L("Ações")) {
-                    Button(L("Salvar cópia")) { model.export(record) }
-                    if canSend {
-                      Button(L("Enviar com novo nome…")) { model.recover(record, id: p.id) }
-                    }
-                    Button(L("Mover para o Lixo…")) { model.discard(record, id: p.id) }
-                  }.fixedSize().disabled(model.working[p.id] != nil)
-                }
-              } else {
-                VStack(alignment: .leading) {
-                  Label(
-                    L("Diário ilegível. Preserve a cópia local."),
-                    systemImage: "exclamationmark.triangle"
-                  )
-                  .font(.caption).foregroundStyle(.orange)
-                  Button(L("Mostrar no Finder")) {
-                    NSWorkspace.shared.activateFileViewerSelecting([folder])
-                  }.buttonStyle(.link)
-                }
-              }
-            }
-            Button(L("Abrir pasta de recuperação")) { model.pendingFolder(p.id) }
+            PendingRows(model: model, id: p.id)
           }
         }
         if !model.history.isEmpty {
@@ -500,23 +460,49 @@ struct Editor: View {
             Text(L("Requer rclone configurado no Mac. Acesso somente para leitura, sob demanda."))
               .font(.caption).foregroundStyle(.secondary)
           } else if kind != .demo {
-            HStack {
-              TextField(
-                kind == .s3 ? L("Endpoint (vazio para AWS)") : L("Servidor"),
-                text: $account.profile.host)
-              TextField(L("Porta"), value: $account.profile.port, format: .number.grouping(.never))
-                .frame(width: 66)
+            if kind == .s3 {
+              Toggle(L("Usar perfil da AWS CLI"), isOn: Binding(
+                get: { account.profile.awsProfile != nil },
+                set: { enabled in
+                  account.profile.awsProfile = enabled ? "default" : nil
+                  account.profile.user = ""
+                  account.secret = ""
+                  account.token = ""
+                  if enabled {
+                    account.profile.host = ""
+                    account.profile.port = 443
+                    account.profile.allowPlain = false
+                  }
+                }))
+            }
+            if account.profile.awsProfile == nil {
+              HStack {
+                TextField(
+                  kind == .s3 ? L("Endpoint (vazio para AWS)") : L("Servidor"),
+                  text: $account.profile.host)
+                TextField(L("Porta"), value: $account.profile.port, format: .number.grouping(.never))
+                  .frame(width: 66)
+              }
             }
             if kind == .s3 {
               TextField(L("Região"), text: $account.profile.region)
               TextField("Bucket", text: $account.profile.bucket)
             }
             folderField(kind)
-            TextField(kind == .s3 ? "Access key ID" : L("Usuário"), text: $account.profile.user)
-            SecureField(
-              kind == .s3 ? "Secret access key" : L("Senha ou frase da chave"),
-              text: $account.secret)
-            if kind == .s3 { SecureField(L("Token de sessão (opcional)"), text: $account.token) }
+            if account.profile.awsProfile != nil {
+              TextField(L("Perfil da AWS CLI"), text: Binding(
+                get: { account.profile.awsProfile ?? "" },
+                set: { account.profile.awsProfile = $0 }))
+              TextField(L("Conta AWS (12 dígitos)"), text: $account.profile.user)
+              Text(L("Use uma conta que seja proprietária do bucket. Entre na AWS CLI antes de montar."))
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            } else {
+              TextField(kind == .s3 ? "Access key ID" : L("Usuário"), text: $account.profile.user)
+              SecureField(
+                kind == .s3 ? "Secret access key" : L("Senha ou frase da chave"),
+                text: $account.secret)
+              if kind == .s3 { SecureField(L("Token de sessão (opcional)"), text: $account.token) }
+            }
             if kind == .sftp {
               pathField(L("Caminho da chave privada (opcional)"), $account.profile.key)
               pathField(L("known_hosts (padrão ~/.ssh/known_hosts)"), $account.profile.known)
@@ -727,7 +713,7 @@ struct Editor: View {
           account.secret = ""
           account.token = ""
           account.profile.key = ""
-          if new.kind == .s3 { account.profile.user = "" }
+          if new.kind == .s3 && new.awsProfile == nil { account.profile.user = "" }
         }
       }.onChange(of: account.secret) { status = nil }.onChange(of: account.token) { status = nil }
       .confirmationDialog(

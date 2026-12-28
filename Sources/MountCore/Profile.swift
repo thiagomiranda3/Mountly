@@ -82,6 +82,7 @@ package struct Profile: Identifiable, Codable, Sendable, Equatable {
   package var kind: Provider = .sftp
   package var port = 22
   package var auto = false, readOnly = true, allowPlain = false
+  package var awsProfile: String?
   package var s3Class: S3StorageClass?
   package var changeClassOnReplacement: Bool?
   package var localDisk: Bool?
@@ -111,6 +112,7 @@ package struct Profile: Identifiable, Codable, Sendable, Equatable {
   package var canWrite: Bool { kind.writable && !readOnly }
   package var endpoint: String { kind == .s3 && host.isEmpty ? "s3.\(region).amazonaws.com" : host }
   package func validate() throws {
+    try validateAWS()
     guard validComponent(name), !name.hasPrefix("."), !name.contains(":"),
       name == name.trimmingCharacters(in: .whitespacesAndNewlines), name.utf8.count <= 100
     else { throw Failure(L("Informe um nome de volume válido.")) }
@@ -227,12 +229,21 @@ package struct Account: Codable, Sendable {
   package var profile: Profile
   package var secret: String
   package var token: String
+  var awsSession: AWSSession?
+  private enum CodingKeys: String, CodingKey { case profile, secret, token }
   package init(_ profile: Profile, secret: String = "", token: String = "") {
     self.profile = profile
     self.secret = secret
     self.token = token
   }
-  package func save() throws { try Vault.save(JSONEncoder().encode(self), id: profile.id) }
+  package func save() throws {
+    var account = self
+    if profile.awsProfile != nil {
+      account.secret = ""
+      account.token = ""
+    }
+    try Vault.save(JSONEncoder().encode(account), id: profile.id)
+  }
   package static func load(_ id: UUID) throws -> Self {
     try JSONDecoder().decode(Self.self, from: Vault.load(id))
   }

@@ -402,6 +402,14 @@
             guard !comparison.identical, comparison.backup.text == "changed locally",
               comparison.other.text == "server"
             else { throw Failure("Invalid recovery preview") }
+            guard let bridge = model.bridges[id] else { throw Failure("Missing edit volume") }
+            let traffic = bridge.storage.transportHealth.requests
+            try capture(
+              RecoveryCenter(model: model, bridge: bridge, back: {})
+                .padding(16).frame(width: 368), "center-" + kind.rawValue)
+            guard traffic == bridge.storage.transportHealth.requests else {
+              throw Failure("Recovery center contacted server on open")
+            }
             try capture(
               RecoveryList(model: model, session: session, id: id, back: {}, items: backups)
                 .padding(16).frame(width: 368), "recovery")
