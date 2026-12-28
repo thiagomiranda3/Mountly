@@ -650,3 +650,15 @@
 "Backup" = "Backup";
 "Espaço virtual para edições" = "Virtual space for edits";
 "Definido na primeira montagem. Acima de 32 GiB, o Mac precisa de espaço para as edições, uma cópia de recuperação e os originais necessários." = "Set on first mount. Above 32 GiB, your Mac needs space for edits, a recovery copy and required originals.";
+"A lixeira requer versões imutáveis, acesso ao histórico e um nome de destino livre." = "Trash requires immutable versions, access to version history and an unused destination name.";
+"Remoção não confirmada. Confira as duas versões no servidor." = "Removal unconfirmed. Check both versions on the server.";
+"Verificando versão…" = "Checking version…";
+"Restaurar cópia no S3?" = "Restore copy on S3?";
+"Mover para a lixeira do S3?" = "Move to S3 trash?";
+"Cria uma cópia no caminho indicado se o nome estiver livre. A cópia da lixeira permanece no servidor." = "Create a copy at the indicated path if the name is available. The trash copy stays on the server.";
+"A cópia ficará visível na mesma pasta e poderá gerar custos. Após conferir a cópia, o Mountly removerá o nome original. As regras de retenção do servidor continuam valendo." = "The copy will be visible in the same folder and may incur charges. After verifying the copy, Mountly will remove the original name. Server retention policies still apply.";
+"Restaurar cópia" = "Restore copy";
+"Mover para a lixeira do S3" = "Move to S3 trash";
+"Confira os dois caminhos antes de repetir a operação." = "Check both paths before retrying.";
+"Restaurar cópia no S3…" = "Restore copy on S3…";
+"Mover para a lixeira do S3…" = "Move to S3 trash…";

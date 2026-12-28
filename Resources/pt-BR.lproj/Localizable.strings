@@ -650,3 +650,15 @@
 "Backup" = "Backup";
 "Espaço virtual para edições" = "Espaço virtual para edições";
 "Definido na primeira montagem. Acima de 32 GiB, o Mac precisa de espaço para as edições, uma cópia de recuperação e os originais necessários." = "Definido na primeira montagem. Acima de 32 GiB, o Mac precisa de espaço para as edições, uma cópia de recuperação e os originais necessários.";
+"A lixeira requer versões imutáveis, acesso ao histórico e um nome de destino livre." = "A lixeira requer versões imutáveis, acesso ao histórico e um nome de destino livre.";
+"Remoção não confirmada. Confira as duas versões no servidor." = "Remoção não confirmada. Confira as duas versões no servidor.";
+"Verificando versão…" = "Verificando versão…";
+"Restaurar cópia no S3?" = "Restaurar cópia no S3?";
+"Mover para a lixeira do S3?" = "Mover para a lixeira do S3?";
+"Cria uma cópia no caminho indicado se o nome estiver livre. A cópia da lixeira permanece no servidor." = "Cria uma cópia no caminho indicado se o nome estiver livre. A cópia da lixeira permanece no servidor.";
+"A cópia ficará visível na mesma pasta e poderá gerar custos. Após conferir a cópia, o Mountly removerá o nome original. As regras de retenção do servidor continuam valendo." = "A cópia ficará visível na mesma pasta e poderá gerar custos. Após conferir a cópia, o Mountly removerá o nome original. As regras de retenção do servidor continuam valendo.";
+"Restaurar cópia" = "Restaurar cópia";
+"Mover para a lixeira do S3" = "Mover para a lixeira do S3";
+"Confira os dois caminhos antes de repetir a operação." = "Confira os dois caminhos antes de repetir a operação.";
+"Restaurar cópia no S3…" = "Restaurar cópia no S3…";
+"Mover para a lixeira do S3…" = "Mover para a lixeira do S3…";

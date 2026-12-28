@@ -439,6 +439,7 @@ package final class Storage: @unchecked Sendable {
     case mkdir, delete
     case move(String)
     case copyS3(String, Entry)
+    case recycleS3(String, S3ObjectInfo)
   }
   @discardableResult
   package func apply(
@@ -453,7 +454,7 @@ package final class Storage: @unchecked Sendable {
     try checkSession(token)
     var paths = [path]
     switch change {
-    case .move(let dest), .copyS3(let dest, _):
+    case .move(let dest), .copyS3(let dest, _), .recycleS3(let dest, _):
       guard !dest.isEmpty, try pathParts(dest).joined(separator: "/") == dest else {
         throw Failure(L("Destino indisponível."), 412)
       }
@@ -519,6 +520,15 @@ package final class Storage: @unchecked Sendable {
         if e.directory, try !s.listing(path).0.isEmpty { throw Failure(L("Pasta não vazia."), 409) }
         try s.checkSession(token)
         try s.remote.delete(path, entry: e) { try s.checkSession(token) }
+      case .recycleS3(let dest, let info):
+        guard s.profile.kind == .s3, !s.profile.usesLocalDisk, current == info.entry,
+          info.path.utf8.elementsEqual(path.utf8),
+          info.target == s.profile.recoveryTarget(path), S3Trash.original(path) == nil,
+          S3Trash.original(dest)?.utf8.elementsEqual(path.utf8) == true,
+          try s.lookup(dest) == nil, try s.canonical(dest).utf8.elementsEqual(dest.utf8)
+        else { throw S3Trash.unavailable }
+        try s.checkSession(token)
+        try s.remote.recycle(info, to: dest) { try s.checkSession(token) }
       case .copyS3(let dest, let reviewed):
         guard s.profile.kind == .s3, !reviewed.directory, reviewed.versioned,
           current == reviewed, try s.lookup(parent(dest))?.directory == true,

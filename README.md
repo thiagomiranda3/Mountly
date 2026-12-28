@@ -88,6 +88,16 @@ A comparação exclui nomes ocultos, temporários comuns, backups do Mountly e f
 
 O envio automático acompanha gravações locais por eventos do macOS. Ignora exclusões, arquivos vazios e os filtros de segurança da comparação. Mover uma pasta inteira pode gerar apenas um evento de diretório. Confira a revisão depois de movimentações em lote. O envio pausa quando o sistema relata eventos perdidos, a fila ultrapassa 512 caminhos ou há alterações em 32 caminhos distintos em 10 segundos. Renomeações e remoções contam para esse limite. A proteção age sobre eventos recebidos, pode atingir importações legítimas e não desfaz um envio iniciado. Confira a **Fila para revisão** e faça uma comparação completa, pois a lista mostra até 512 caminhos e a observação para durante a pausa. Marque os avisos como vistos depois de revisar. Retomar acompanha apenas novos eventos. A **Fila para revisão** guarda avisos recebidos antes de uma pausa ou interrupção. Use **Comparar conteúdo** para procurar outras mudanças. **Marcar avisos como vistos** limpa os avisos sem publicar as edições.
 
+## Lixeira no S3
+
+Em **Arquivos** de uma conexão S3 de rede gravável, escolha **Mover para a lixeira do S3…** em um arquivo e confira os dois caminhos. Essa ação é específica do painel. A exclusão pelo Finder continua seguindo as regras do servidor e do modo de montagem.
+
+O Mountly exige acesso ao histórico e uma versão identificável. Cria um objeto visível na mesma pasta com o nome `Mountly-Trash-<UUID>-<nome>`, confere conteúdo e metadados, verifica a versão salva e solicita a remoção condicional do nome original. A conferência baixa o conteúdo das duas cópias e pode gerar cobranças. Objetos protegidos, nomes longos demais e provedores sem o suporte necessário podem impedir a operação.
+
+Para recuperar, escolha **Restaurar cópia no S3…** no item guardado e confira o destino sugerido. O nome original precisa estar livre. Para outro nome, use **Copiar no S3…**. A cópia da lixeira permanece no bucket. O app não faz limpeza automática. Permissões, regras de expiração e outras pessoas com acesso ao bucket podem afetar a cópia.
+
+Se a operação for interrompida, confira os dois nomes e seus históricos antes de repetir. A cópia e a remoção são operações separadas. A última verificação de versão e a remoção condicional por ETag também são separadas. Uma gravação concorrente com o mesmo ETag nesse intervalo pode mudar a versão que receberá o marcador de exclusão. Mantenha o versionamento ativo e um backup independente.
+
 ## Histórico no S3
 
 Em **Arquivos**, abra **Versões no S3** no menu do arquivo. Se ele já foi excluído, use **Ver versões de um caminho…** e informe o caminho relativo exato. A lista inclui marcadores de exclusão. O Mountly consulta o histórico sob demanda, em páginas de até 40 entradas. O provedor precisa aceitar [ListObjectVersions](https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListObjectVersions.html) e autorizar a [leitura da versão](https://docs.aws.amazon.com/AmazonS3/latest/API/API_GetObject.html).

@@ -308,6 +308,8 @@ async def main():
             history = "mountly-history"
             s3.create_bucket(Bucket=history)
             s3.put_bucket_versioning(Bucket=history, VersioningConfiguration={"Status": "Enabled"})
+            for key in ("recover", "interrupted", "collision", "replaced"):
+                s3.put_object(Bucket=history, Key="history/" + key, Body=b"preserve")
             record = dict(Bucket=history, Key="history/test.bin")
             s3.put_object(**record, Body=block)
             s3.put_object(**record, Body=b"middle")

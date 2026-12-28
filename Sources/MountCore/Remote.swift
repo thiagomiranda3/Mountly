@@ -422,7 +422,9 @@ enum Demo {
 extension Remote {
   // Some compatible services ignore If-None-Match on CopyObject. Publish
   // with the conditional completion used by the multipart writer instead.
-  func copyS3(_ source: String, _ dest: String, entry: Entry, check: () throws -> Void) throws {
+  @discardableResult func copyS3(
+    _ source: String, _ dest: String, entry: Entry, check: () throws -> Void
+  ) throws -> Entry {
     guard p.kind == .s3, entry.versioned, !entry.directory, entry.size >= 0 else {
       throw Failure(L("Operação indisponível."))
     }
@@ -455,6 +457,7 @@ extension Remote {
     try confirmMetadata(metadata, url: p.url(dest), etag: copy.etag)
     try confirmMetadata(metadata, url: p.url(source), etag: entry.etag)
     try check()
+    return copy
   }
 
   private enum MultipartSource {

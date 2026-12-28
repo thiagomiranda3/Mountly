@@ -5,6 +5,16 @@ import Testing
 
 func verifyServerCopy(_ client: Storage, account: Account) async throws {
   let source = try await client.stat("simple")
+  let unversioned = try await client.objectInfo("simple", entry: source)
+  if unversioned.version == nil {
+    let sibling = try #require(S3Trash.destination("simple"))
+    await #expect(throws: Failure.self) {
+      try await client.apply(.recycleS3(sibling, unversioned), to: "simple")
+    }
+    #expect(try await client.stat("simple") == source)
+    #expect(try await client.list("").allSatisfy { $0.name != sibling })
+    print("PASS unversioned bucket refused without deletion")
+  }
   let initial = await client.statistics()
   try await client.apply(.copyS3("Folder/copy", source), to: "simple")
   let finished = await client.statistics()

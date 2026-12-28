@@ -135,13 +135,18 @@ struct S3Metadata: Equatable {
 extension Remote {
   // A CommonPrefix has no validator. Re-read the actual marker and only
   // remove a zero-byte object, conditional on the exact ETag returned.
-  func deleteS3(_ path: String, entry: Entry, check: () throws -> Void) throws {
+  func deleteS3(
+    _ path: String, entry: Entry, expectedVersion: String? = nil, check: () throws -> Void
+  ) throws {
     let url = try p.url(path, directory: entry.directory)
     let previous = try entry.directory ? nil : entry.writeValidator(.s3)
     try call(url, method: "HEAD", headers: previous.map { ["If-Match: " + $0] } ?? [])
     guard let handle else { throw S3Metadata.unavailable }
     let fields = try S3Metadata.response(handle, expected: previous, inspectOnly: true)
     if S3Metadata.protected(fields) { throw S3Metadata.locked }
+    if let expectedVersion, fields["x-amz-version-id"] != expectedVersion {
+      throw S3Trash.unavailable
+    }
     guard let tag = fields["etag"], Entry(name: path, etag: tag).versioned,
       fields["content-length"] == String(entry.directory ? 0 : entry.size)
     else {

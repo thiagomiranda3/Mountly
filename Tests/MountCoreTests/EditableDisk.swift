@@ -37,11 +37,11 @@ func verifyEditing(_ account: Account) async throws {
   let temp = root.appendingPathComponent("other")
   for pass in 0...2 {
     var credentials = settings
-    let expanded =
-      settings.profile.kind == .s3
-      && ProcessInfo.processInfo.environment["MOUNTLY_EXTENDED_DISK"] == "1"
+    let requested = ProcessInfo.processInfo.environment["MOUNTLY_EXTENDED_DISK"]
+    let capacity: EditCapacity = requested == "128" ? .extraLarge : .large
+    let expanded = settings.profile.kind == .s3 && ["1", "64", "128"].contains(requested ?? "")
     if expanded {
-      credentials.profile.editCapacity = pass == 0 ? .large : .standard
+      credentials.profile.editCapacity = pass == 0 ? capacity : .standard
     }
     if pass == 2 { credentials.secret = "invalid-offline-test" }
     let client = try Storage(credentials)
@@ -51,7 +51,7 @@ func verifyEditing(_ account: Account) async throws {
     if expanded {
       let size = try #require(
         try point.resourceValues(forKeys: [.volumeTotalCapacityKey]).volumeTotalCapacity)
-      #expect(size > 63 << 30 && size < 65 << 30)
+      #expect(abs(size - capacity.bytes) < 1 << 30)
       print("PASS expanded disk", pass, size)
     }
     do {

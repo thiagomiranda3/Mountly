@@ -41,6 +41,7 @@ func verifyHistory(_ account: Account) async throws {
   #expect(intact)
   #expect(await storage.statistics().bytes == 4 << 20)
   print("PASS history with pagination, delete marker and original version recovery")
+  try await verifyS3Trash(account)
 }
 
 @Test func historyRejectsIncompletePages() throws {
@@ -129,4 +130,84 @@ func versionPairing() async throws {
   }
   #expect(!FileManager.default.fileExists(atPath: url.path))
   #expect(client.transportHealth.operations["GET"] == 3)
+}
+
+@Test func trashPaths() throws {
+  let path = "folder/ação 2.txt"
+  let sibling = try #require(S3Trash.destination(path))
+  #expect(S3Trash.original(sibling) == path)
+  #expect(S3Trash.destination(sibling) == nil)
+  #expect(S3Trash.original("Mountly-Trash-not-a-uuid-item") == nil)
+  #expect(S3Trash.destination(String(repeating: "x", count: 220)) == nil)
+  #expect(S3Trash.destination("folder/../other") == nil)
+  #expect(S3Trash.destination("/foo") == nil)
+}
+
+private func verifyS3Trash(_ readOnly: Account) async throws {
+  var account = readOnly
+  account.profile.readOnly = false
+  let client = try Storage(account)
+  let expected = Data("preserve".utf8)
+  let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: temp) }
+  try Data("conflict".utf8).write(to: temp)
+  func content(_ path: String) async throws -> Data {
+    client.refresh()
+    return try await client.read(path, entry: client.stat(path), at: 0, count: 16)
+  }
+  func info(_ path: String) async throws -> S3ObjectInfo {
+    try await client.objectInfo(path, entry: client.stat(path))
+  }
+  let path = "recover"
+  let review = try await info(path)
+  let saved = try #require(S3Trash.destination(path))
+  let action = Storage.Change.recycleS3(saved, review)
+  let other = try Storage(readOnly)
+  await #expect(throws: Failure.self) { try await other.apply(action, to: path) }
+  #expect(await other.statistics().requests == 0)
+  try await client.apply(action, to: path)
+  #expect(try await content(saved) == expected)
+  let revisions = try await client.history(path)
+  #expect(revisions.versions.contains { $0.deleted && $0.latest })
+  #expect(revisions.versions.contains { $0.id == review.version })
+  let kept = try await client.stat(saved)
+  try await client.apply(.copyS3(path, kept), to: saved)
+  await #expect(throws: Failure.self) { try await client.apply(.copyS3(path, kept), to: saved) }
+  #expect(try await content(path) == expected)
+  #expect(try await content(saved) == expected)
+  #if DEBUG
+    let collision = try #require(S3Trash.destination("collision"))
+    let snapshot = account
+    try await client.interceptPublication { target in
+      guard target == collision else { return }
+      let writer = Remote(snapshot)
+      try writer.call(snapshot.profile.url(target), headers: ["If-None-Match: *"], upload: temp)
+    }
+    for key in ["collision", "interrupted", "replaced"] {
+      let dest = key == "collision" ? collision : try #require(S3Trash.destination(key))
+      let current = try await info(key)
+      try await client.observeWriteStages { [weak client] stage in
+        guard stage == "trashStored" else { return }
+        if key == "interrupted" { client?.resetSession() }
+        if key == "replaced" {
+          let writer = Remote(snapshot)
+          // A new version with exactly the same ETag must block deletion.
+          let source = temp.appendingPathExtension("same")
+          defer { try? FileManager.default.removeItem(at: source) }
+          do {
+            try expected.write(to: source)
+            try writer.call(snapshot.profile.url(key), upload: source)
+          } catch { Issue.record("Replacement failed") }
+        }
+      }
+      await #expect(throws: Failure.self) {
+        try await client.apply(.recycleS3(dest, current), to: key)
+      }
+      #expect(try await content(key) == expected)
+      let retained = try await content(dest)
+      #expect(retained == (key == "collision" ? Data("conflict".utf8) : expected))
+      #expect(try await client.history(key).versions.allSatisfy { !$0.deleted })
+    }
+  #endif
+  print("PASS S3 recycle, restore, collision, interruption and same-ETag replacement")
 }

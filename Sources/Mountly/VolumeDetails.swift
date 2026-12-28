@@ -351,6 +351,16 @@ private struct DirectoryBrowser: View {
               Button(L("Versões no S3")) { historyPath = path }
               Button(L("Armazenamento no S3")) { object = (path, item) }.disabled(!item.versioned)
               if !bridge.isLocal && bridge.storage.profile.canWrite && item.versioned {
+                if S3Trash.original(path) != nil || S3Trash.destination(path) != nil {
+                  Button(
+                    S3Trash.original(path) != nil
+                      ? L("Restaurar cópia no S3…") : L("Mover para a lixeira do S3…")
+                  ) {
+                    model.recycleOnServer(id, path: path, entry: item) { request.reload += 1 }
+                  }.disabled(
+                    model.working[id] != nil || model.copies[id] != nil
+                      || model.transfers[id] != nil)
+                }
                 Button(L("Copiar no S3…")) {
                   model.copyOnServer(id, path: path, entry: item)
                 }.disabled(model.working[id] != nil || model.copies[id] != nil)
