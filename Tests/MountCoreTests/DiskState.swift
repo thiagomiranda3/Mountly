@@ -127,3 +127,25 @@ import Testing
   try fm.linkItem(at: other, to: url)
   #expect(throws: Failure.self) { try ShadowIntegrity.verify(url, against: nil) }
 }
+
+@Test func liveShadowRejectsReplacementAndTruncation() throws {
+  let root = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  let fm = FileManager.default
+  try fm.createDirectory(at: root, withIntermediateDirectories: false)
+  defer { try? fm.removeItem(at: root) }
+  let url = root.appendingPathComponent("shadow")
+  let original = Data(repeating: 1, count: 4096)
+  try original.write(to: url)
+  var live = LiveShadow(try #require(try ShadowIntegrity.identity(url)))
+  let file = try FileHandle(forWritingTo: url)
+  defer { try? file.close() }
+  try file.truncate(atOffset: 8192)
+  try live.check(url)
+  var replaced = live
+  try file.truncate(atOffset: 4096)
+  #expect(throws: Failure.self) { try live.check(url) }
+  try file.truncate(atOffset: 8192)
+  #expect(throws: Failure.self) { try live.check(url) }
+  try Data(repeating: 1, count: 8192).write(to: url, options: .atomic)
+  #expect(throws: Failure.self) { try replaced.check(url) }
+}

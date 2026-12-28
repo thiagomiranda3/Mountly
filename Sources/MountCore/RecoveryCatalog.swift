@@ -134,3 +134,34 @@ extension EditSession {
     try Self.requireFreeSpace(free.map(Int64.init), incoming: incoming, backup: backup)
   }
 }
+
+extension EditSession {
+  /// Retain both sides before an automatic overwrite. A later Finder deletion
+  /// cannot remove this snapshot. A failed upload leaves a local copy only,
+  /// never an assertion that the server accepted it.
+  func retainAutomatic(_ change: Change, staged: URL, digest: Data) async throws -> UUID {
+    let path = change.path
+    var needPrior = change.previous != nil
+    if let revision = revisions[path], let id = revision.retained {
+      let folder = recoveryFolder.appendingPathComponent(id.uuidString)
+      var info = stat()
+      if lstat(folder.path, &info) == 0 {
+        let prior = folder.appendingPathComponent("local")
+        guard try plainDirectory(recoveryFolder), try plainDirectory(folder),
+          try fileDigest(prior) == revision.content
+        else { throw changed }
+        needPrior = false
+      } else if errno != ENOENT { throw changed }
+    }
+    try reserve(incoming: change.bytes, backup: needPrior ? change.previous?.size ?? 0 : 0)
+    if needPrior, let previous = change.previous {
+      guard let hash = try baseline(path) else { throw changed }
+      let pinned = Self.savedFile(archive, path)
+      let available = revisions[path] == nil && FileManager.default.fileExists(atPath: pinned.path)
+      try await preserve(path, source: nil, expected: hash, pinned: available ? pinned : nil)
+      storage.refresh()
+      guard try await storage.stat(path) == previous else { throw changed }
+    }
+    return try await preserve(path, source: staged, expected: digest)
+  }
+}

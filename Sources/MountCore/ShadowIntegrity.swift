@@ -55,3 +55,21 @@ enum ShadowIntegrity: Codable, Equatable {
     return current
   }
 }
+
+// A mounted image changes continuously. Track only invariants of its backing
+// file and stop trusting the session permanently after a discontinuity.
+struct LiveShadow {
+  private var last: ShadowIntegrity.Identity?
+
+  init(_ first: ShadowIntegrity.Identity) { last = first }
+
+  mutating func check(_ url: URL) throws {
+    let prior = last
+    last = nil
+    guard let prior, let now = try ShadowIntegrity.identity(url),
+      prior.device == now.device, prior.inode == now.inode,
+      prior.stamp.bytes <= now.stamp.bytes
+    else { throw ShadowIntegrity.damaged }
+    last = now
+  }
+}

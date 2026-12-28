@@ -57,6 +57,7 @@ package actor EditSession {
     let inode: ino_t
     let shadow: ShadowIntegrity?
   }
+  private var liveShadow: LiveShadow?
   private var checkedShadow: ShadowIntegrity.Identity?
   private static func priorPoint(in directory: URL) throws -> MountPoint? {
     let url = directory.appendingPathComponent("mount-point.plist")
@@ -101,6 +102,7 @@ package actor EditSession {
       old.path == point.standardizedFileURL.path, old.shadow == .writing,
       let identity = try ShadowIntegrity.identity(shadow)
     else { throw invalid }
+    try checkShadow()
     self.mount = nil
     device = nil
     let proof = try ShadowIntegrity.capture(shadow, identity)
@@ -128,6 +130,7 @@ package actor EditSession {
     let local: Stamp
     let remote: Entry
     let content: Data
+    var retained: UUID?
   }
   struct Stamp: Codable, Equatable, Sendable {
     let bytes: Int64, seconds: Int, nanos: Int
@@ -148,6 +151,7 @@ package actor EditSession {
     let session: UUID
     package let metadata: MacMetadata
     var reviewedContent: Data?
+    var automatic = false
   }
   package nonisolated let drafts: DraftQueue
   let identity = UUID()
@@ -268,8 +272,9 @@ package actor EditSession {
   func attached(_ url: URL) throws {
     var s = stat()
     guard lstat(url.path, &s) == 0, Mount.isImage(url),
-      FileManager.default.fileExists(atPath: shadow.path)
+      let live = try ShadowIntegrity.identity(shadow)
     else { throw invalid }
+    liveShadow = LiveShadow(live)
     device = s.st_dev
     mount = url
     if !FileManager.default.fileExists(atPath: ledger.path) {
@@ -305,7 +310,16 @@ package actor EditSession {
     guard lstat(url.path, &s) == 0, s.st_dev == device else { throw invalid }
     return s
   }
+  private func checkShadow() throws {
+    guard liveShadow != nil else { throw invalid }
+    do { try liveShadow?.check(shadow) } catch {
+      if !drafts.needsReview { try? drafts.register(nil) }
+      throw error
+    }
+  }
+
   func rootURL() throws -> URL {
+    try checkShadow()
     guard let mount else { throw invalid }
     _ = try info(mount)
     if let container { return mount.appendingPathComponent(container, isDirectory: true) }
@@ -381,6 +395,7 @@ package actor EditSession {
     guard Stamp(after) == change.stamp, after.st_ino == change.inode else { throw changed }
     if bytes == previous { return nil }
     change.reviewedContent = bytes
+    change.automatic = true
     return change
   }
 
@@ -559,6 +574,9 @@ extension EditSession {
       } else {
         try await prepare(change, session: token)
       }
+      let retained = change.automatic
+        ? try await retainAutomatic(change, staged: journal.file, digest: Data(expected)) : nil
+      try checkShadow()
       // A writer may preserve both timestamp and length while the snapshot
       // is being staged. Reject a mixed snapshot even on coarse exFAT clocks.
       guard try fileDigest(url) == Data(expected) else { throw changed }
@@ -578,7 +596,8 @@ extension EditSession {
           progress: progress)
       else { throw changed }
       var updated = revisions
-      updated[change.path] = Revision(local: change.stamp, remote: result, content: Data(expected))
+      updated[change.path] = Revision(
+        local: change.stamp, remote: result, content: Data(expected), retained: retained)
       try DiskState.write(updated, to: ledger)
       revisions = updated
     } catch {

@@ -113,7 +113,15 @@ func verifyEditing(_ account: Account) async throws {
         let changes = try await session.review()
         print("Disk changes edited", changes.map(\.path))
         #expect(Set(changes.map(\.path)) == Set(["original.txt", "Nested/ação.txt"]))
-        for change in changes { try await session.publish(change) }
+        for change in changes {
+          let event = try #require(try await session.automaticChange(change.path))
+          try await session.publish(event)
+        }
+        let history = try await session.recoveryCopies()
+        try #require(history.count == 3)
+        let savedPrior = try #require(history.first { !$0.local && $0.path == "original.txt" })
+        #expect(try Data(contentsOf: savedPrior.url) == Data("abcdefgh".utf8))
+        #expect(try MacMetadata.inspect(savedPrior.url).isEmpty)
         #expect(try await session.automaticChange("Nested/ação.txt") == nil)
         #expect(try await session.automaticChange("original.txt") == nil)
         let partial = try FileHandle(forUpdating: largeURL)
@@ -250,7 +258,23 @@ func verifyEditing(_ account: Account) async throws {
         let data = try await remote.read(path, entry: e, at: 0, count: Int(e.size))
         #expect(data == Data(text.utf8))
       }
-      if pass == 2 { #expect(await client.statistics().requests == 0) }
+      if pass == 2 {
+        let history = try await session.recoveryCopies()
+        try fm.removeItem(at: nested)
+        #expect(try await session.automaticChange("Nested/ação.txt") == nil)
+        let saved = try #require(history.first { $0.path == "Nested/ação.txt" })
+        let rescued = root.appendingPathComponent("rescued")
+        try await session.exportCopy(saved, to: rescued)
+        #expect(try Data(contentsOf: rescued) == Data("Hello".utf8))
+        print("PASS retained automatic versions and local removal", settings.profile.kind)
+        let snapshot = try #require(history.first {
+          $0.local && $0.path == "original.txt"
+        })
+        let otherCopy = root.appendingPathComponent("offline-recovery")
+        try await session.exportCopy(snapshot, to: otherCopy)
+        #expect(try Data(contentsOf: otherCopy) == Data("abXYefgh".utf8))
+        #expect(await client.statistics().requests == 0)
+      }
       print("Editing test", settings.profile.kind, pass)
     } catch { Issue.record(error) }
     try await Mount.ejectImage(point)

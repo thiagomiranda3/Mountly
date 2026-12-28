@@ -246,7 +246,9 @@ extension EditSession {
 
   // A crash before the final rename leaves an unpublished staging directory.
   // The live file is never replaced before its backup has been verified.
-  private func preserve(_ path: String, source: URL?, expected: Data) async throws {
+  @discardableResult func preserve(
+    _ path: String, source: URL?, expected: Data, pinned: URL? = nil
+  ) async throws -> UUID {
     let fm = FileManager.default
     let dir = directory.appendingPathComponent("RecoveryStaging", isDirectory: true)
     try FileManager.default.createDirectory(
@@ -256,6 +258,12 @@ extension EditSession {
     let dest = dir.appendingPathComponent(source == nil ? "server" : "local")
     if let source {
       try fm.copyItem(at: source, to: dest)
+    } else if let pinned {
+      // Copy only file data. The private integrity xattr binds the original
+      // to a different pathname and must never escape into an export.
+      guard copyfile(pinned.path, dest.path, nil,
+        copyfile_flags_t(COPYFILE_DATA | COPYFILE_EXCL | COPYFILE_NOFOLLOW)) == 0
+      else { throw changed }
     } else {
       try await storage.download(path, to: dest, control: DownloadControl()) { _, _ in }
     }
@@ -268,7 +276,9 @@ extension EditSession {
       to: dir.appendingPathComponent("info.plist"))
     try fm.createDirectory(
       at: recoveryFolder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-    try fm.moveItem(at: dir, to: recoveryFolder.appendingPathComponent(UUID().uuidString))
+    let id = UUID()
+    try fm.moveItem(at: dir, to: recoveryFolder.appendingPathComponent(id.uuidString))
+    return id
   }
 
   func moveExclusive(_ source: URL, _ dest: URL) throws {
