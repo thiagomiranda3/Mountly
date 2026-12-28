@@ -11,6 +11,8 @@ struct Preferences: View {
   @AppStorage("ttl") var ttl = 15
   @AppStorage("rate") var rate = 0
   @AppStorage("diskMiB") var diskMiB = 0
+  @AppStorage("reserveGiB") var reserveGiB = 1
+  @AppStorage("cacheDays") var cacheDays = 0
   @AppStorage("cache") var cache = 512
   @AppStorage("fskit") var fskit = true
   @State var login = SMAppService.mainApp.status == .enabled
@@ -89,6 +91,19 @@ struct Preferences: View {
               Text(L("Desativado")).tag(0)
               ForEach([128, 512, 1024, 4096, 8192], id: \.self) { Text("\($0) MiB").tag($0) }
             }.onChange(of: diskMiB) { _, value in model.configureCache(value) }
+            if diskMiB > 0 {
+              Picker(L("Espaço livre mínimo"), selection: $reserveGiB) {
+                ForEach([1, 2, 5, 10, 20, 50], id: \.self) { Text("\($0) GiB").tag($0) }
+              }.onChange(of: reserveGiB) { _, value in
+                model.configureCache(diskMiB, reserveGiB: value)
+              }
+              Picker(L("Validade dos blocos"), selection: $cacheDays) {
+                Text(L("Sem limite")).tag(0)
+                ForEach([1, 7, 30], id: \.self) { days in
+                  Text(Duration.seconds(days * 86400).formatted(.units(allowed: [.days]))).tag(days)
+                }
+              }.onChange(of: cacheDays) { _, value in model.configureCache(diskMiB, days: value) }
+            }
             Text(L("Blocos versionados de S3 e WebDAV ficam no Mac sem criptografia adicional."))
               .font(
                 .caption

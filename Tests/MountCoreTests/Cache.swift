@@ -88,3 +88,52 @@ import Testing
   p.wifi = String(repeating: "a", count: 33)
   #expect(throws: Failure.self) { try p.validate() }
 }
+
+@Test func swappedCacheBlocksFailClosed() throws {
+  let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: root) }
+  let cache = BlockCache(root: root)
+  cache.configure(bytes: 1 << 20)
+  var p = Profile()
+  p.kind = .s3
+  let entry = Entry(name: "item", size: 8192, etag: "\"v1\"")
+  func key(_ offset: Int64) throws -> String {
+    try #require(BlockCache.key(profile: p, path: "item", entry: entry, at: offset, count: 4096))
+  }
+  let first = try key(0)
+  let second = try key(4096)
+  cache.put(Data(repeating: 1, count: 4096), for: first)
+  cache.put(Data(repeating: 2, count: 4096), for: second)
+  try Data(contentsOf: root.appendingPathComponent(second))
+    .write(to: root.appendingPathComponent(first))
+  let wrong = cache.get(first, count: 4096)
+  #expect(wrong == nil)
+  #expect(cache.get(second, count: 4096)?.first == 2)
+}
+
+@Test func cacheReserveExpiryAndDirectorySafety() throws {
+  let fm = FileManager.default
+  let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  defer { try? fm.removeItem(at: root) }
+  let cache = BlockCache(root: root)
+  let bytes = Data(repeating: 7, count: 4096)
+  let key = String(repeating: "a", count: 64)
+  let file = root.appendingPathComponent(key)
+  cache.configure(bytes: 1 << 20, reserveBytes: Int64.max)
+  cache.put(bytes, for: key)
+  #expect(!fm.fileExists(atPath: file.path))
+  cache.configure(bytes: 1 << 20, lifetime: 3600)
+  cache.put(bytes, for: key)
+  #expect(cache.get(key, count: 4096) == bytes)
+  try fm.setAttributes(
+    [.modificationDate: Date().addingTimeInterval(-7200)], ofItemAtPath: file.path)
+  #expect(cache.get(key, count: 4096) == nil)
+  #expect(cache.byteCount == 0)
+  cache.put(bytes, for: key)
+  try fm.removeItem(at: file)
+  try fm.createDirectory(at: file, withIntermediateDirectories: false)
+  let userFile = file.appendingPathComponent("unrelated")
+  try bytes.write(to: userFile)
+  cache.purge()
+  #expect(try Data(contentsOf: userFile) == bytes)
+}

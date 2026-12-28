@@ -2,6 +2,8 @@
 
 ## Após a RC3 · 28 de dezembro de 2026
 
+**Cache em SSD.** O teste `swappedCacheBlocksFailClosed` trocou um bloco válido por outro de 4 KiB. A versão anterior aceitava os bytes incorretos, pois conferia somente o conteúdo. Agora a verificação inclui a chave do bloco e uma divergência causa nova leitura. A suíte também testa o prazo de validade, a reserva de espaço e a proteção de uma pasta que substituiu um arquivo de cache durante a limpeza.
+
 **M52.** O teste do painel salvou uma pasta no perfil de demonstração de rede, confirmou isolamento entre perfis, ejetou, montou como disco local e abriu novamente a referência após remontagem. Cobertura de unidade para pasta movida, link simbólico e mudança de destino. O teste não aciona o seletor gráfico nem usa servidores SMB ou NFS externos.
 
 **Explorar sem montar.** `MOUNTLY_EXPLORER=1 .build-fixtures/bin/python scripts/fixtures.py` verificou a listagem com sessão somente leitura nos cinco adaptadores diretos. Em Moto, 63 pastas exigiram duas páginas e abrir uma subpasta exigiu uma terceira requisição. Nenhum conteúdo de arquivo foi baixado. A listagem normal posterior retornou todas as entradas. O cenário não mede um bucket comercial com um milhão de objetos.

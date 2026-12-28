@@ -70,7 +70,7 @@ struct Summary: Identifiable, Codable, Equatable {
   var busy: Bool { !working.isEmpty || !transfers.isEmpty || !copies.isEmpty }
   init() {
     Self.defaults.register(defaults: [
-      "idle": 30, "cache": 512, "ttl": 15, "rate": 0, "fskit": true,
+      "idle": 30, "cache": 512, "reserveGiB": 1, "ttl": 15, "rate": 0, "fskit": true,
     ])
     if let data = Self.defaults.data(forKey: "profiles") {
       do { profiles = try JSONDecoder().decode([Summary].self, from: data) } catch {
@@ -145,7 +145,7 @@ struct Summary: Identifiable, Codable, Equatable {
     Self.defaults.removeObject(forKey: "compare-" + id.uuidString)
     Self.defaults.removeObject(forKey: "checked-" + id.uuidString)
     for key in Self.defaults.dictionaryRepresentation().keys
-      where key.hasPrefix("favorites-" + id.uuidString + "-") {
+    where key.hasPrefix("favorites-" + id.uuidString + "-") {
       Self.defaults.removeObject(forKey: key)
     }
     favoriteKeys[id] = nil
@@ -416,9 +416,15 @@ struct Summary: Identifiable, Codable, Equatable {
     refreshPending()
   }
   private let cacheQueue = DispatchQueue(label: "Mountly.cache", qos: .utility)
-  func configureCache(_ mib: Int) {
+  func configureCache(_ mib: Int, reserveGiB: Int? = nil, days: Int? = nil) {
     let bytes = min(8192, max(0, mib)) * 1024 * 1024
-    cacheQueue.async { BlockCache.shared.configure(bytes: bytes) }
+    let free = min(1024, max(0, reserveGiB ?? Self.defaults.integer(forKey: "reserveGiB")))
+    let ttl = min(365, max(0, days ?? Self.defaults.integer(forKey: "cacheDays")))
+    cacheQueue.async {
+      BlockCache.shared.configure(
+        bytes: bytes, reserveBytes: Int64(free) << 30,
+        lifetime: TimeInterval(ttl * 86400))
+    }
   }
   func clear() { for bridge in bridges.values { bridge.storage.refresh() } }
   func quit() {
