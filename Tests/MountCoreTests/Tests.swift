@@ -85,6 +85,9 @@ func providers() async throws {
         #expect(page.items.contains(where: { $0.name == "Ação 1.txt" }))
         #expect(!browser.profile.canWrite)
         #expect(await browser.statistics().bytes == 0)
+        if kind == .s3 || kind == .dav {
+          try await verifyRangeCache(source)
+        }
         if kind == .s3 {
           var pick = source
           try await verifySharedRanges(source)

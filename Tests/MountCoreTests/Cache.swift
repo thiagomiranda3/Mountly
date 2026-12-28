@@ -230,3 +230,112 @@ import Testing
   let restored = try JSONDecoder().decode(Profile.self, from: JSONEncoder().encode(p))
   #expect(restored.networkRule == .standard && restored.conditionalMount)
 }
+
+@Test func rangeCacheBoundaries() throws {
+  let original = Data((0..<(128 << 10)).map { UInt8(truncatingIfNeeded: ($0 / 997) ^ $0) })
+  var ranges = RecentRanges()
+  let name = "café"
+  let entry = Entry(name: name, size: Int64(original.count), etag: "\"strong\"")
+  ranges.select(name, entry: entry)
+  var blocks = [Range<Int64>: Data]()
+  var calls = [Range<Int64>]()
+  func read(_ from: Int, _ count: Int) throws -> Data {
+    let before = calls.count
+    let hit = try ranges.read(at: Int64(from), count: count, planned: count) { span in
+      blocks[span]
+    } fetch: { span in
+      calls.append(span)
+      let bytes = original.subdata(in: Int(span.lowerBound)..<Int(span.upperBound))
+      blocks[span] = bytes
+      return bytes
+    }
+    #expect(calls.count <= before + 1)
+    return hit.data
+  }
+  _ = try read(0, 16384)
+  _ = try read(32768, 16384)
+  let mixed = try read(6000, 36000)
+  #expect(mixed == original.subdata(in: 6000..<42000))
+  #expect(calls.last == 16384..<32768)
+  _ = try read(1025, 47000)
+  #expect(calls.count == 3)
+  ranges.select("cafe\u{301}", entry: entry)
+  _ = try read(0, 8192)
+  #expect(calls.count == 4)
+  var newer = entry
+  newer.etag = "\"new\""
+  ranges.select("cafe\u{301}", entry: newer)
+  _ = try read(0, 4096)
+  #expect(calls.count == 5)
+  blocks.removeAll()
+  _ = try read(0, 4096)
+  #expect(calls.count == 6)
+  var seed: UInt64 = 1789
+  for _ in 0..<600 {
+    seed = seed &* 6_364_136_223_846_793_005 &+ 1
+    let start = Int((seed >> 16) % 100000)
+    let length = Int(seed % 26000) + 1
+    let result = try read(start, length)
+    let correct = result == original.subdata(in: start..<(start + length))
+    try #require(correct)
+  }
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_INTERRUPTED_PORT"] != nil))
+func webDAVVerifiedRanges() async throws {
+  var p = Profile()
+  p.name = "WebDAV ranges"
+  p.kind = .dav
+  p.host = "127.0.0.1"
+  p.port = try #require(
+    ProcessInfo.processInfo.environment["MOUNTLY_INTERRUPTED_PORT"].flatMap(Int.init))
+  p.allowPlain = true
+  try await verifyRangeCache(Account(p), path: "video", requireStrong: true)
+}
+
+func verifyRangeCache(
+  _ account: Account, path: String = "stream.bin", requireStrong: Bool = false
+) async throws {
+  let root = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: root) }
+  let disk = BlockCache(root: root)
+  disk.configure(bytes: 16 << 20)
+  let storage = try Storage(account, blockKiB: 64, cache: disk)
+  let entry = try await storage.stat(path)
+  let mib = 1 << 20
+  // WsgiDAV may supply an unquoted token. The absence of a strong ETag
+  // must cause a fresh read even when an overlapping block was just read.
+  if !entry.versioned {
+    try #require(account.profile.kind == .dav && !requireStrong)
+    let bytes = try await storage.read(path, entry: entry, at: 0, count: mib)
+    let part = try await storage.read(path, entry: entry, at: 17, count: mib - 17)
+    #expect(part == bytes.dropFirst(17))
+    let stats = await storage.statistics()
+    #expect(stats.bytes == Int64(mib * 2 - 17))
+    #expect(stats.diskHits == 0 && stats.ssdBytes == 0)
+    print("PASS WebDAV bypasses disk cache without strong ETag")
+    return
+  }
+  for index in 0..<4 {
+    _ = try await storage.read(entry.name, entry: entry, at: Int64(index * mib), count: mib)
+  }
+  let cold = await storage.statistics()
+  for offset in [2051, mib / 2, mib + 3, 2 * mib - 17] {
+    let value = try await storage.read(entry.name, entry: entry, at: Int64(offset), count: mib)
+    let valid = value.enumerated().allSatisfy {
+      $0.element == UInt8(truncatingIfNeeded: $0.offset + offset)
+    }
+    try #require(valid)
+  }
+  let warm = await storage.statistics()
+  #expect(warm.bytes == cold.bytes && warm.requests == cold.requests)
+  #expect(warm.diskHits == cold.diskHits + 4)
+  let slot = try #require(
+    BlockCache.key(profile: account.profile, path: entry.name, entry: entry, at: 0, count: mib))
+  try Data(repeating: 0, count: mib + 32).write(to: root.appendingPathComponent(slot))
+  let restored = try await storage.read(entry.name, entry: entry, at: 17, count: mib)
+  #expect(restored.first == 17 && restored.last == 16)
+  let repaired = await storage.statistics()
+  #expect(repaired.bytes == cold.bytes + Int64(mib - 17))
+  print("PASS overlapping verified SSD reads and corrupted prefix", account.profile.kind)
+}

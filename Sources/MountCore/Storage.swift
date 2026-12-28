@@ -20,6 +20,7 @@ package final class Storage: @unchecked Sendable {
   private let memory: ReadMemory
   private var memoryHits = 0, diskHits = 0, listingHits = 0
   private var ahead = ReadAhead()
+  private var recent = RecentRanges()
   private let cache: BlockCache
   private let idleSeconds: Int, maxBlock: Int
   private let pressure: DispatchSourceMemoryPressure
@@ -69,6 +70,7 @@ package final class Storage: @unchecked Sendable {
   deinit { memory.remove(cacheOwner) }
   private func clear() {
     folders.removeAll()
+    recent = RecentRanges()
     memory.remove(cacheOwner)
     ahead = ReadAhead()
   }
@@ -388,12 +390,32 @@ package final class Storage: @unchecked Sendable {
         ? BlockCache.key(profile: s.profile, path: canonical, entry: entry, at: at, count: length)
         : nil
       let data: Data
-      if let cacheKey, let hit = s.cache.get(cacheKey, count: length) {
-        s.diskHits += 1
-        data = hit
+      if let cacheKey {
+        s.recent.select(canonical, entry: entry)
+        if let hit = s.cache.get(cacheKey, count: length) {
+          s.recent.record(at..<(at + Int64(length)))
+          s.diskHits += 1
+          data = hit
+        } else {
+          func key(_ span: Range<Int64>) -> String? {
+            if span.lowerBound == at && span.count == length { return cacheKey }
+            return BlockCache.key(
+              profile: s.profile, path: canonical, entry: entry, at: span.lowerBound,
+              count: span.count)
+          }
+          let result = try s.recent.read(at: at, count: n, planned: length) { span in
+            key(span).flatMap { s.cache.get($0, count: span.count) }
+          } fetch: { span in
+            let bytes = try s.remote.read(
+              canonical, entry: entry, at: span.lowerBound, count: span.count)
+            if let slot = key(span) { s.cache.put(bytes, for: slot) }
+            return bytes
+          }
+          if result.reused { s.diskHits += 1 }
+          data = result.data
+        }
       } else {
         data = try s.remote.read(canonical, entry: entry, at: at, count: length)
-        if let cacheKey { s.cache.put(data, for: cacheKey) }
       }
       if reusable { s.ahead = prediction }
       if reusable && length <= s.maxBlock {
