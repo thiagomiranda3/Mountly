@@ -94,8 +94,15 @@ struct Summary: Identifiable, Codable, Equatable {
     pending = Dictionary(
       uniqueKeysWithValues: profiles.map { ($0.id, Journal.pending($0.id).count) })
   }
-  func save(_ account: Account) throws {
+  func save(
+    _ account: Account, restoring: SettingsArchive.Connection? = nil, restoreFavorites: Bool = false
+  ) throws {
     let p = account.profile
+    if restoring != nil {
+      guard !profiles.contains(where: { $0.id == p.id }), !EditSession.exists(p.id),
+        Journal.pending(p.id).isEmpty
+      else { throw Failure(L("Este nome já está em uso.")) }
+    }
     try p.validate()
     guard mounts[p.id] == nil && working[p.id] == nil else {
       throw Failure(L("Ejete o volume antes de editar."))
@@ -127,6 +134,9 @@ struct Summary: Identifiable, Codable, Equatable {
     }
     issues[p.id] = nil
     try persist()
+    if restoreFavorites, let restoring, restoring.matches(p) {
+      Self.defaults.set(restoring.favorites, forKey: p.favoritesKey)
+    }
     configureWiFi()
   }
   func remove(_ id: UUID) throws {

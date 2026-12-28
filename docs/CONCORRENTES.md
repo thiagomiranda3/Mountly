@@ -8,6 +8,8 @@ A pesquisa cobre dez aplicativos que dão acesso a arquivos remotos pelo Finder 
 
 ## Acompanhamento após a pesquisa
 
+- **[Backup de configurações](../README.md#backup-de-configurações)** com restauração seletiva, revisão de conflitos e reautenticação. A transferência de credenciais e dados de trabalho fica de fora.
+
 - **Transferência entre protocolos** de SFTP, FTP, FTPS e WebDAV para S3 com prévia e retomada. [Cobertura atual](../README.md#copiar-para-s3).
 
 - **Comparação visual de pastas** disponível no painel, com verificação de conteúdo opcional. A sincronização entre destinos e a simulação de transferências seguem abertas. [Como usar](../README.md#comparar-pastas).

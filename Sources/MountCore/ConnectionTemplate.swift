@@ -30,7 +30,7 @@ package struct ConnectionTemplate: Codable, Sendable {
       t.format == 1,
       validComponent(t.name), t.server.utf8.count <= 253, t.root.utf8.count <= 4096,
       t.server.isEmpty || t.server.wholeMatch(of: /[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*/) != nil,
-      (1...65535).contains(t.port)
+      (1...65535).contains(t.port) || (t.port == 0 && (t.kind.cloud || t.kind == .demo))
     else { throw Failure(L("Modelo de conexão inválido.")) }
     _ = try pathParts(t.root)
     var p = Profile()

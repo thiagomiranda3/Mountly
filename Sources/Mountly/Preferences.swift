@@ -18,6 +18,8 @@ struct Preferences: View {
   @State var login = SMAppService.mainApp.status == .enabled
   @State var message = ""
   @State var tab = 0
+  @State var backupMessage = ""
+  @State var backup: BackupFile?
   var body: some View {
     VStack(spacing: 0) {
       Picker(L("Seção"), selection: $tab) {
@@ -121,6 +123,13 @@ struct Preferences: View {
       default:
         Form {
           Versions()
+          Section(L("Backup de configurações")) {
+            HStack {
+              Button(L("Exportar backup…"), action: exportBackup)
+              Button(L("Restaurar backup…"), action: chooseBackup)
+            }
+            if !backupMessage.isEmpty { Text(backupMessage).font(.caption) }
+          }
           Section(L("Dados locais")) {
             Button(L("Limpar cache de leitura")) {
               model.clear()
@@ -129,6 +138,7 @@ struct Preferences: View {
                 message = L("Cache dos volumes compatíveis liberado.")
               }
             }
+            if !message.isEmpty { Text(message).font(.caption) }
             Text(L("Os arquivos pendentes permanecem no Mac.")).foregroundStyle(.secondary)
           }
           Section(L("Diagnóstico")) {
@@ -146,9 +156,9 @@ struct Preferences: View {
               L("Mountly no GitHub · MIT"),
               destination: URL(string: "https://github.com/thiagomiranda3/Mountly")!)
           }
-          if !message.isEmpty { Text(message) }
         }
       }
     }.formStyle(.grouped).frame(width: 490, height: 420)
+      .sheet(item: $backup) { file in BackupReview(model: model, archive: file.archive) }
   }
 }

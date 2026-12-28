@@ -120,6 +120,14 @@ O conteúdo passa pelo Mac, um arquivo por vez. A conferência pode exigir uma s
 
 Para retomar uma interrupção, use as mesmas conexões e caminhos. O Mountly confere novamente as versões e os arquivos que já chegaram. Se outra pessoa ocupar ou alterar o destino, preserve o trabalho e escolha outro nome. Pausar e cancelar aguardam o envio em curso. Os objetos já publicados ficam no S3. O diário e eventuais cópias temporárias ficam em `~/Library/Application Support/Mountly/Transfers` até a conclusão, sem criptografia adicional. Não há envio automático após reiniciar.
 
+## Backup de configurações
+
+Abra **Ajustes → Avançado → Exportar backup…** e escolha um nome novo. O JSON guarda os perfis, caminhos, limites, favoritos e sete preferências de rede e cache. Também mostra quais conexões tinham montagem automática. Marque a opção de redes Wi-Fi somente se quiser guardar os nomes delas. O arquivo fica legível. Proteja-o como informação privada. A soma SHA-256 detecta danos acidentais e não autentica a origem.
+
+Em **Restaurar backup…**, confira os servidores antes de digitar credenciais. Escolha quais perfis configurar, use nomes livres e informe novamente usuário, segredo, chave ou remoto do rclone conforme o protocolo. Cada perfil ganha um identificador novo e começa em somente leitura, sem montagem ou envio automático. Ative manualmente as regras desejadas. Confira a rede se o nome foi omitido. Para importar os atalhos, marque **Restaurar favoritos nesta conta** depois de conferir o destino. O nome da conta original não fica no backup. **Aplicar desempenho** é independente e vale para o app inteiro.
+
+O backup não contém arquivos de trabalho, discos, originais offline nem envios pendentes. Guarde as edições antes de trocar de Mac. Restaurar configurações não substitui conexões existentes nem liga um perfil novo a um disco antigo.
+
 ## Comparar pastas
 
 Em **Arquivos**, clique no ícone de dois painéis. A pasta aberta começa em A. Escolha B no seletor do Mac. É possível trocar qualquer um dos lados por uma pasta local ou de outro volume montado. Para descartar dúvidas entre edições locais e dados publicados, o seletor recusa os discos de edição do Mountly. A comparação de um disco de leitura consulta o servidor novamente.

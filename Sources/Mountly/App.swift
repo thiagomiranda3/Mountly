@@ -380,8 +380,11 @@ struct Panel: View {
                 }
               } else {
                 VStack(alignment: .leading) {
-                  Label(L("Diário ilegível. Preserve a cópia local."), systemImage: "exclamationmark.triangle")
-                    .font(.caption).foregroundStyle(.orange)
+                  Label(
+                    L("Diário ilegível. Preserve a cópia local."),
+                    systemImage: "exclamationmark.triangle"
+                  )
+                  .font(.caption).foregroundStyle(.orange)
                   Button(L("Mostrar no Finder")) {
                     NSWorkspace.shared.activateFileViewerSelecting([folder])
                   }.buttonStyle(.link)
@@ -426,6 +429,8 @@ struct Editor: View {
   @State private var testing = false
   @State private var confirm = false
   @State var advanced = false
+  @State var restoreFavorites = false
+  var restoring: SettingsArchive.Connection? = nil
   #if DEBUG
     var probe: ExpansionProbe?
   #endif
@@ -590,6 +595,9 @@ struct Editor: View {
               ).font(.caption).foregroundStyle(.secondary)
             }
           }
+          if let restoring, !restoring.favorites.isEmpty, restoring.matches(account.profile) {
+            Toggle(L("Restaurar favoritos nesta conta"), isOn: $restoreFavorites)
+          }
           Toggle(L("Montar automaticamente"), isOn: $account.profile.auto)
           if account.profile.auto {
             TextField(
@@ -621,7 +629,7 @@ struct Editor: View {
       .scrollBounceBehavior(.basedOnSize)
       .fixedSize(horizontal: false, vertical: true)
       #if DEBUG
-      .onAppear { probe?.expanded = $advanced }
+        .onAppear { probe?.expanded = $advanced }
       #endif
       .transaction(value: advanced) {
         $0.animation = nil
@@ -638,7 +646,7 @@ struct Editor: View {
         Button(L("Cancelar"), action: close).keyboardShortcut(.cancelAction)
         Button(L("Salvar")) {
           do {
-            try model.save(account)
+            try model.save(account, restoring: restoring, restoreFavorites: restoreFavorites)
             close()
           } catch {
             success = false
@@ -648,6 +656,9 @@ struct Editor: View {
       }.disabled(testing)
     }.padding(16)
       .onChange(of: account.profile) { old, new in
+        if old.host != new.host || old.user != new.user || restoring?.matches(new) != true {
+          restoreFavorites = false
+        }
         status = nil
         if old.endpoint != new.endpoint || old.port != new.port {
           account.secret = ""

@@ -105,6 +105,57 @@
       guard NSApp.activationPolicy() == .accessory else { throw Failure("Dock icon enabled") }
       #if DEBUG
         let env = ProcessInfo.processInfo.environment
+        if env["MOUNTLY_BACKUP_TEST"] == "1" {
+          var profile = Profile()
+          profile.kind = .demo
+          profile.name = "Workshop"
+          profile.port = 0
+          try model.save(Account(profile))
+          ids.append(profile.id)
+          Manager.defaults.set(["Exemplos"], forKey: profile.favoritesKey)
+          var other = Profile()
+          other.name = "Catalog"
+          other.kind = .demo
+          try model.save(Account(other))
+          ids.append(other.id)
+          let archive = try SettingsArchive.read(model.archive(includeNetworks: false).encoded())
+          guard archive.connections.count == 2, let record = archive.connections.first else {
+            throw Failure("Missing archive settings")
+          }
+          try capture(BackupReview(model: model, archive: archive), "backup")
+          var draft = try record.draft()
+          do {
+            try model.save(draft, restoring: record, restoreFavorites: true)
+            throw Failure("Accepted duplicate name")
+          } catch let error as Failure where error.message == L("Este nome já está em uso.") {}
+          draft.profile.name = "Workshop 2"
+          try model.save(draft, restoring: record, restoreFavorites: true)
+          ids.append(draft.profile.id)
+          guard model.profiles.count == 3, draft.profile.id != profile.id,
+            Manager.defaults.stringArray(forKey: draft.profile.favoritesKey) == ["Exemplos"],
+            Manager.defaults.stringArray(forKey: profile.favoritesKey) == ["Exemplos"]
+          else {
+            throw Failure("Target mismatch during backup restore")
+          }
+          var redirected = try record.draft()
+          redirected.profile.name = "Workshop 3"
+          redirected.profile.root = "changed"
+          try model.save(redirected, restoring: record, restoreFavorites: true)
+          ids.append(redirected.profile.id)
+          guard Manager.defaults.object(forKey: redirected.profile.favoritesKey) == nil,
+            model.mounts.isEmpty
+          else { throw Failure("Unexpected favorites or automatic mount") }
+          var plain = try record.draft()
+          plain.profile.name = "Workshop 4"
+          try model.save(plain, restoring: record)
+          ids.append(plain.profile.id)
+          guard Manager.defaults.object(forKey: plain.profile.favoritesKey) == nil else {
+            throw Failure("Restored favorites without approval")
+          }
+          for id in ids { try model.remove(id) }
+          print("PASS backup restore, duplicate, distinct IDs, scoped favorites and no mounts")
+          exit(0)
+        }
         if env["MOUNTLY_LIMIT_TEST"] == "1" {
           try await ExpansionProbe.exercise(model)
           exit(0)
@@ -469,10 +520,11 @@
       guard let source = model.bridges[ids[0]]?.storage else { throw Failure("Missing source") }
       let stats = await source.statistics()
       try capture(
-        VolumeHealthView(storage:source,pending:1,showPending:{}).padding(16).frame(width:368),
+        VolumeHealthView(storage: source, pending: 1, showPending: {}).padding(16).frame(
+          width: 368),
         "health")
       try capture(
-        S3EstimateView(storage:source,close:{}).padding(16).frame(width:368), "pricing")
+        S3EstimateView(storage: source, close: {}).padding(16).frame(width: 368), "pricing")
       guard await source.statistics().requests == stats.requests else {
         throw Failure("Diagnostics opened a connection")
       }
