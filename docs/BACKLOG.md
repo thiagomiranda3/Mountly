@@ -1,4 +1,4 @@
-# Mountly · Backlog até a 1.0
+# Mountly · Backlog
 
 **Meta para a 1.0** — editar documentos comuns no Finder, trabalhar offline e conciliar o disco com o servidor sem perder alterações locais ou sobrescrever outra versão silenciosamente. Manter o app na barra de menus, sem driver adicional ou conta paga da Apple.
 
@@ -43,7 +43,7 @@ P0 cobre a segurança da escrita bidirecional. P1 bloqueia a versão estável. P
 
 ## Casos de campo após a rodada de integridade
 
-- [ ] **M10 · Escritores externos.** Repetir a disputa por criação e substituição a partir de dois computadores, incluindo clientes distintos e caminhos alternativos para o mesmo servidor. Confirmar se o destino aceita as condições HTTP e se o servidor FTP permite substituir um nome durante a renomeação.
+- [ ] **M10 · Escritores externos.** Repetir a disputa por criação e substituição a partir de dois computadores, incluindo clientes que ignoram as reservas do Mountly e caminhos alternativos para o mesmo servidor. Alterar o destino entre a última conferência e a publicação. Confirmar se o destino aceita as condições HTTP e se o servidor FTP permite substituir um nome durante a renomeação. Verificar a recuperação das duas versões. Documentar por protocolo quando é necessário limitar a escrita a um cliente.
 - [ ] **M10 · S3 comercial.** Exercitar uma cópia grande, um multipart interrompido, uma resposta perdida e a mudança externa entre cópia e remoção. Conferir o histórico de versões em um bucket de teste com versionamento habilitado.
 - [ ] **M10 · Outros adaptadores.** Exercitar SMB e NFS com servidores de teste reais e perda de conexão durante gravação. Validar a expiração de acesso e leituras interrompidas com contas de teste de Google Drive, Dropbox e OneDrive.
 - [ ] **M11 · Retorno à rede.** Suspender e acordar o Mac com arquivos abertos, trocar de rede e testar um destino que reaparece com estado antigo. Confirmar que o diário permite exportar os bytes antes de qualquer nova tentativa.
@@ -55,3 +55,41 @@ P0 cobre a segurança da escrita bidirecional. P1 bloqueia a versão estável. P
 - [ ] **M16** — avaliar escrita em remotos do rclone. Manter SMB e NFS com os clientes nativos enquanto isso.
 
 Bancos de dados, máquinas virtuais, bibliotecas do Fotos e edição simultânea com bloqueio distribuído ficam fora do escopo proposto para a 1.0.
+
+## Melhorias propostas após a RC3
+
+Priorizar a integridade e o laboratório de falhas. A versão de entrega dos itens abaixo continua em aberto. Os critérios de lançamento de M10 e M11 permanecem válidos.
+
+### Integridade e recuperação
+
+- [ ] **M17 · Automatizar um laboratório de falhas.** Ampliar o [ensaio de dois processos](BUILD.md#dois-processos-e-falhas-durante-a-publicação) para milhares de criações, edições, cópias, renomeações e exclusões concorrentes. Sortear quedas, pausas, reinícios e falta de espaço. Registrar a semente e a sequência de operações para reproduzir cada falha. Manter uma referência independente dos conteúdos esperados. Ao final de cada execução, localizar e conferir byte a byte todas as versões que deveriam sobreviver. Incluir uma bateria curta na integração contínua e rodadas longas de regressão.
+- [ ] **M18 · Interromper cada etapa da gravação.** Encerrar o processo antes e depois de persistir o diário, enviar o temporário, mover o original, publicar, verificar e confirmar. Simular também perda de energia em ambiente descartável. Após reiniciar, localizar o original e a edição, restaurar o nome ausente apenas se for seguro e impedir a repetição de um envio ambíguo.
+- [ ] **M19 · Recuperar reservas abandonadas.** Identificar o caminho, a operação e o responsável pela reserva. Diferenciar um cliente parado de um encerrado. Nunca liberar por idade apenas. Se a propriedade for incerta, preservar a reserva, oferecer cópia com outro nome e orientar a recuperação manual. Testar a volta do primeiro Mac durante a liberação.
+- [ ] **M20 · Detectar corrupção local.** Verificar originais, blocos alterados, índice, diário SQLite e conteúdo preparado para envio. Injetar alterações de um byte e truncamentos. Bloquear publicações com conteúdo inconsistente, preservar os dados recuperáveis e indicar quais arquivos precisam de revisão.
+- [ ] **M21 · Manter histórico de versões.** Permitir localizar, comparar e restaurar versões anteriores a alterações e exclusões acidentais. Restaurar primeiro com outro nome. Distinguir cópias locais de versões disponíveis no servidor, mostrar o espaço usado e proteger a última cópia recuperável durante a limpeza.
+
+### Cópia do S3 para uma pasta local pelo Finder
+
+Na RC3, o Finder controla a gravação no destino de **⌘C → ⌘V**. O comando **Salvar cópia offline** já usa um temporário e oferece pausa e retomada entre blocos. Validar os dois fluxos separadamente.
+
+- [ ] **M22 · Medir a cópia nativa.** Exercitar ⌘C no volume S3 e ⌘V em uma pasta local, nos modos de disco de leitura, disco de edição e volume de rede. Medir tráfego antes de colar, tempo até os primeiros bytes, memória, cache e espaço temporário com arquivos pequenos e de 50 GB. Verificar leitura progressiva, original remoto intacto e cópia local independente após ejetar. Incluir cache frio e quente.
+- [ ] **M23 · Retomar uma cópia interrompida.** Testar queda de rede, suspensão, troca de Wi-Fi e reinício do Mac. Persistir o progresso confirmado quando houver controle da transferência. Revalidar a versão do objeto e o intervalo exato antes de continuar. Se o objeto mudou ou a versão for incerta, impedir a junção de versões, preservar o parcial separadamente e oferecer reinício seguro.
+- [ ] **M24 · Verificar o destino antes de concluir.** Identificar quais sinais de erro, progresso e conclusão o Finder fornece ao Mountly e se é possível conferir o arquivo local inteiro. Testar cancelamento, SSD cheio, destino existente e alteração remota de mesmo tamanho. Conferir os bytes finais com uma referência independente. Não sinalizar sucesso com conteúdo parcial nem substituir uma cópia válida por uma incompleta.
+- [ ] **M25 · Oferecer uma alternativa quando o Finder limitar a recuperação.** Documentar por modo quais garantias são possíveis. Para as etapas que exigem controle do destino, ampliar **Salvar cópia offline** com retomada persistente, verificação integral e publicação por troca atômica. Avaliar um atalho no Finder para iniciar essa cópia e distinguir uma transferência verificável de uma leitura comum.
+
+### Desempenho e repouso
+
+- [ ] **M26 · Adaptar o cache à memória disponível.** Definir um orçamento global entre volumes, reduzir o consumo sob pressão e medir acertos, uso de SSD e pico de memória. Preservar originais necessários à edição e arquivos pendentes.
+- [ ] **M27 · Ajustar a leitura antecipada.** Ampliar a janela em leituras sequenciais e reduzi-la em saltos, cancelamento ou acesso aleatório. Medir vazão e bytes extras com vídeos, arquivos grandes e prévias do Finder.
+- [ ] **M28 · Reduzir viagens de rede nas gravações.** Medir requisições e latência por etapa e protocolo. Eliminar consultas redundantes, mantendo as verificações de versão, conteúdo, backup e confirmação. Repetir M17 a cada otimização.
+- [ ] **M29 · Paralelizar downloads com limites adaptativos.** Ajustar a concorrência por servidor e volume conforme latência, banda, memória e erros. Preservar a ordem dos blocos, a versão da origem e a capacidade de resposta do Finder.
+- [ ] **M30 · Ampliar os testes de escala e latência.** Em conjunto com M15, exercitar coleções de milhões de arquivos, redes de alta latência e perda de pacotes. Medir montagem, listagem, abertura, cópia e memória. Verificar recusa explícita ao exceder limites, sem apresentar listagens parciais como completas.
+- [ ] **M31 · Manter CPU próxima de zero em repouso.** Ampliar M12 para dezenas de volumes montados, com e sem envio automático. Medir CPU, memória, despertares e tráfego por pelo menos 30 minutos. Exigir ausência de sondagens periódicas do Mountly com as filas vazias e separar acessos iniciados pelo macOS.
+
+### Experiência no Mac
+
+- [ ] **M32 · Mostrar indicadores no Finder.** Avaliar como sinalizar arquivo disponível offline, envio pendente, transferência ativa, conflito e erro. Atualizar por eventos, sem varreduras contínuas.
+- [ ] **M33 · Reunir as opções de recuperação.** Integrar histórico, pendências e backups em uma central com comparação de versões, prévia, exportação, restauração e opção de manter ambas.
+- [ ] **M34 · Mostrar transferências e velocidade.** Exibir progresso, bytes, velocidade e tempo estimado por arquivo e volume. Oferecer pausa, retomada e cancelamento quando disponíveis. Diferenciar bytes lidos pelo Finder de uma cópia local concluída.
+- [ ] **M35 · Reconectar após suspensão ou mudança de rede.** Reabrir a sessão sob demanda, validar a identidade do destino e a versão dos arquivos antes de continuar leituras. Manter gravações sem confirmação em revisão. Testar o retorno offline e com credenciais expiradas.
+- [ ] **M36 · Diagnosticar a saúde de cada volume.** Mostrar última comunicação bem-sucedida, latência, falhas recentes, espaço disponível quando conhecido, reservas e pendências. Sugerir ações de recuperação e oferecer diagnóstico sob demanda sem expor credenciais.
