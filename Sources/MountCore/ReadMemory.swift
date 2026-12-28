@@ -32,6 +32,9 @@ final class ReadMemory: @unchecked Sendable {
     }
     source?.activate()
   }
+  var permitsParallelRead: Bool {
+    lock.withLock { limit == normal && normal >= 4 << 20 }
+  }
   func adjust(_ event: DispatchSource.MemoryPressureEvent) {
     lock.withLock {
       if event.contains(.critical) {

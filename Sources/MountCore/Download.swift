@@ -8,6 +8,7 @@ package final class DownloadControl: @unchecked Sendable {
   private var paused = false, cancelled = false
   private var waiter: CheckedContinuation<Void, Never>?
   package init() {}
+  fileprivate var suspended: Bool { lock.withLock { paused || cancelled } }
   fileprivate func checkReading() throws {
     try Task.checkCancellation()
     try lock.withLock {
@@ -132,16 +133,45 @@ extension Storage {
     }
     var last = ContinuousClock.now
     await progress(pos, entry.size)
+    var lane: VersionLane?
+    var window = VersionWindow()
     while pos < entry.size {
+      if lane != nil && control.suspended { lane = nil }
       try await control.checkpoint()
       try checkReadSession(token)
       if let version {
-        let bytes = try await versionData(
-          version, offset: pos, count: min(1 << 20, Int(entry.size - pos)))
+        let offset = pos
+        let remaining = entry.size - offset
+        if window.allowsPair(
+          remaining: remaining, bandwidth: profile.bandwidth,
+          memoryOK: ReadMemory.shared.permitsParallelRead)
+        {
+          if lane == nil { lane = try await acquireVersionLane() }
+        } else {
+          lane = nil
+        }
+        let began = ContinuousClock.now
+        let parts: [Data]
+        if let lane {
+          async let first = versionData(version, offset: offset, count: VersionWindow.block)
+          async let next = extraRange(
+            version, offset: offset + Int64(VersionWindow.block), lane: lane, token: token)
+          parts = try await [first, next]
+        } else {
+          parts = [
+            try await versionData(
+              version, offset: offset, count: min(VersionWindow.block, Int(remaining)))
+          ]
+        }
+        window.observe(began.duration(to: .now), paired: parts.count == 2)
+        if control.suspended || window.backedOff { lane = nil }
         try await control.checkpoint()
-        try file.write(contentsOf: bytes)
-        hash.update(data: bytes)
-        pos += Int64(bytes.count)
+        try checkReadSession(token)
+        for bytes in parts {
+          try file.write(contentsOf: bytes)
+          hash.update(data: bytes)
+          pos += Int64(bytes.count)
+        }
         if last.duration(to: .now) >= .milliseconds(200) || pos == entry.size {
           await progress(pos, entry.size)
           last = .now
@@ -174,6 +204,7 @@ extension Storage {
       }
     }
     try await control.checkpoint()
+    lane = nil
     if let checkpoint { try checkpoint.save() } else { try file.synchronize() }
     let verified: Data?
     var checked = Darwin.stat()

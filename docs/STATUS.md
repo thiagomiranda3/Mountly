@@ -2,6 +2,8 @@
 
 ## Após a RC3 · 28 de dezembro de 2026
 
+**M29.** Em loopback com atraso artificial, recuperar 12 MiB e 17 bytes em 13 GETs e um HEAD levou 0,742 s em série e 0,506 s com a janela adaptativa em uma execução. A conferência validou a ordem dos bytes mesmo com respostas invertidas. Uma versão incorreta na terceira resposta interrompeu a cópia sem arquivo final. O ganho depende do servidor e da rede.
+
 **M25 e M50.** Em dois volumes de demonstração montados pelo sistema, a seleção de teste em uma área de transferência privada aceitou arquivos e pastas, recusou seleções múltiplas, raiz e itens externos e não baixou conteúdo. O disco SFTP de edição ofereceu preparação e consulta. O registro pelo Finder instalado permanece pendente. O sistema registrou avisos de extensão de sandbox ao processar as URLs na área privada, sem falha na resolução.
 
 **M53 e M28.** 97 testes padrão. A interface em português alternou 40 rotas simuladas, respeitou a ejeção manual, voltou a montar ao restabelecer a condição e manteve o disco em uso na troca de rede. A regra Ethernet não iniciou o monitor de SSID. O backup preservou a condição com montagem automática desativada. As medições de duração das operações mantiveram os argumentos de comandos fora do diagnóstico.

@@ -63,7 +63,38 @@ class InterruptedReads(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def delayed_version(self):
+        size = (12 << 20) + 17
+        first, last = 0, size - 1
+        if self.headers.get("If-Match") != '"snapshot"' or "versionId=v1" not in self.path:
+            self.send_error(412)
+            return
+        if self.command == "GET":
+            match = re.fullmatch(r"bytes=(\d+)-(\d+)", self.headers.get("Range", ""))
+            if not match:
+                self.send_error(416)
+                return
+            first, last = map(int, match.groups())
+            if first > last or last >= size or last - first >= 1 << 20:
+                self.send_error(416)
+                return
+            # The second range in a pair comes back before the first.
+            time.sleep(0.060 if first == 0 or (first >> 20) % 2 else 0.035)
+            self.send_response(206)
+            self.send_header("Content-Range", f"bytes {first}-{last}/{size}")
+        else:
+            self.send_response(200)
+        self.send_header("Content-Length", str(last - first + 1))
+        self.send_header("ETag", '"snapshot"')
+        changed = self.path.startswith("/mountly-delay/changed") and first == 2 << 20
+        self.send_header("x-amz-version-id", "v2" if changed else "v1")
+        self.end_headers()
+        if self.command == "GET":
+            self.wfile.write(bytes([first >> 20]) * (last - first + 1))
+
     def do_HEAD(self):
+        if self.path.startswith("/mountly-delay/"):
+            return self.delayed_version()
         if not self.path.startswith("/mountly-test/"):
             self.send_error(405)
             return
@@ -173,6 +204,8 @@ class InterruptedReads(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_GET(self):
+        if self.path.startswith("/mountly-delay/"):
+            return self.delayed_version()
         if self.path.startswith("/mountly-million/"):
             query = parse_qs(urlsplit(self.path).query)
             offset = int(query.get("continuation-token", ["0"])[0])

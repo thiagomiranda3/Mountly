@@ -94,6 +94,8 @@ Em **Arquivos**, abra **Versões no S3** no menu do arquivo. Se ele já foi excl
 
 Escolha uma versão com identificador estável e salve em um nome local livre. O Mountly verifica os dados antes de publicar o arquivo e mantém a versão atual no servidor. Marcadores de exclusão e versões com identificador `null` não permitem download. Se cancelar uma cópia histórica, o próximo download começa do início.
 
+A recuperação histórica lê blocos de 1 MiB. Quando a leitura demora pelo menos 8 ms, há memória disponível e a conexão não tem limite de banda, o Mountly pode ler dois blocos em paralelo. Há no máximo uma conexão adicional por servidor e duas por processo. O app volta à leitura em série se o ganho for pequeno e interrompe a recuperação se o servidor mudar a versão. As cópias comuns continuam usando uma transferência contínua.
+
 ## Classe de armazenamento no S3
 
 Em uma conexão S3 com escrita habilitada, abra **Armazenamento no S3**. Para arquivos novos, deixe o padrão do bucket ou escolha `STANDARD`, `STANDARD_IA` ou `INTELLIGENT_TIERING`. As substituições preservam a classe por padrão. Para alterá-la nos próximos envios, marque **Aplicar também nas substituições**. O ajuste não migra objetos existentes. Cópias e renomeações no mesmo S3 preservam a classe de origem. A seleção de classe fica fora dos modelos e backups para evitar ativar uma política de cobrança na importação.

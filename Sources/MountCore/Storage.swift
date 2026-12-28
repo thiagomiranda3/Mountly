@@ -12,6 +12,7 @@ package final class Storage: @unchecked Sendable {
   package var activeReservations: Int { MutationGuard.shared.count(for: profile) }
   private let remote: Remote
   private let bulk = BulkReader()
+  private let versionTraffic = Mutex<(Int, Int64)>((0, 0))
   let networkReads = DiskReads()
   private let idle: DispatchSourceTimer
   private var folders = [String: (ContinuousClock.Instant, [Entry], [String: Int], UInt64?)]()
@@ -130,10 +131,12 @@ package final class Storage: @unchecked Sendable {
     await withCheckedContinuation { continuation in
       queue.async { [self] in
         let totals = bulk.totals
+        let extra = versionTraffic.withLock { $0 }
         let pool = memory.snapshot
         continuation.resume(
           returning: Statistics(
-            requests: remote.requests + totals.0, bytes: remote.readBytes + totals.1,
+            requests: remote.requests + totals.0 + extra.0,
+            bytes: remote.readBytes + totals.1 + extra.1,
             connected: remote.handle != nil || totals.2, streaming: totals.2,
             cachedBytes: pool.bytes, peakBytes: pool.peak, budgetBytes: pool.limit,
             ssdBytes: cache.byteCount,
@@ -268,6 +271,21 @@ package final class Storage: @unchecked Sendable {
   {
     try await run { try $0.remote.history(path, after: after, limit: limit) }
   }
+  func acquireVersionLane() async throws -> VersionLane? {
+    try await run { s in VersionLane(account: s.remote.account, health: s.health) }
+  }
+
+  func extraRange(_ revision: S3Revision, offset: Int64, lane: VersionLane, token: UInt64)
+    async throws -> Data
+  {
+    try checkReadSession(token)
+    versionTraffic.withLock { $0.0 += 1 }
+    let data = try await lane.read(revision, offset: offset, count: VersionWindow.block)
+    versionTraffic.withLock { $0.1 += Int64(data.count) }
+    try checkReadSession(token)
+    return data
+  }
+
   func versionData(_ version: S3Revision, offset: Int64, count: Int) async throws -> Data {
     try await run { try $0.remote.versionData(version, offset: offset, count: count) }
   }
