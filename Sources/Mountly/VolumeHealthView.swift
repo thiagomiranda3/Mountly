@@ -9,6 +9,7 @@ struct VolumeHealthView: View {
   @State private var reservations: Int
   @State private var free: Int64?
   @State private var copied = false
+  @State private var pricing = false
 
   init(storage: Storage, pending: Int, showPending: @escaping () -> Void) {
     self.storage = storage
@@ -38,6 +39,13 @@ struct VolumeHealthView: View {
     value?.formatted(date: .numeric, time: .standard) ?? "—"
   }
   var body: some View {
+    if pricing {
+      S3EstimateView(storage: storage) { pricing = false }
+    } else {
+      diagnostics
+    }
+  }
+  private var diagnostics: some View {
     VStack(alignment: .leading, spacing: 9) {
       HStack {
         Label(L("Saúde do volume"), systemImage: "stethoscope").font(.headline)
@@ -77,12 +85,17 @@ struct VolumeHealthView: View {
       }
       Text(L("Desde a montagem. Atualize para ver os valores atuais.")).font(.caption)
         .foregroundStyle(.secondary)
-      Button(copied ? L("Diagnóstico copiado") : L("Copiar diagnóstico")) {
-        let report = sample.report(
-          storage.profile.kind, reservations: reservations, pending: pending, freeBytes: free)
-        NSPasteboard.general.clearContents()
-        copied = NSPasteboard.general.setString(report, forType: .string)
-      }
+      HStack {
+        if storage.profile.kind == .s3 {
+          Button(L("Estimativa S3")) { pricing = true }
+        }
+        Button(copied ? L("Diagnóstico copiado") : L("Copiar diagnóstico")) {
+          let report = sample.report(
+            storage.profile.kind, reservations: reservations, pending: pending, freeBytes: free)
+          NSPasteboard.general.clearContents()
+          copied = NSPasteboard.general.setString(report, forType: .string)
+        }
+      }.controlSize(.small)
     }.onAppear { refresh() }
   }
 }

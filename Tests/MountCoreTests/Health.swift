@@ -55,3 +55,43 @@ import Testing
   #expect(recovered.requests == 2003)
   #expect(recovered.operations.count == 3)
 }
+
+@Test func s3EstimateInputs() throws {
+  #expect(S3Usage.price(" 0,1234 ") == S3Usage.price("0.1234"))
+  #expect(S3Usage.price("0") == 0)
+  for value in ["", ".", "-1", "+1", "1,234.5", "1.2 USD", "1e4", "NaN", "1.00000000001"] {
+    #expect(S3Usage.price(value) == nil)
+  }
+  let health = TransportHealth()
+  health.record(.get, .success, received: 1_000_000_000)
+  let start = (Date(), health.snapshot)
+  health.record(.get, .failure, received: 100_000_000)
+  health.record(.get, .success, received: 400_000_000)
+  health.record(.list, .success)
+  health.record(.post, .success, sent: 500_000_000)
+  health.record(.put, .success, sent: 500_000_000)
+  health.record(.copy, .success)
+  health.record(.delete, .success)
+  let usage = S3Usage(health.snapshot, start: start)
+  #expect(usage.counts[.reads] == 2)
+  #expect(usage.counts[.writes] == 3)
+  #expect(usage.counts[.received] == 500_000_000)
+  #expect(usage.counts[.sent] == 1_000_000_000)
+  #expect(usage.estimate([:]).subtotal == nil)
+  let partial = usage.estimate(["reads": "1", "sent": "-1"])
+  #expect(partial.invalid == [.sent])
+  #expect(partial.missing == [.received, .sent, .writes, .lists, .deletes])
+  #expect(partial.subtotal == Decimal(string: "0.002"))
+  let rates = [
+    "reads": "1", "writes": "2", "deletes": "0", "lists": "3", "received": "0,1", "sent": "0.02",
+  ]
+  let combined = usage.estimate(rates)
+  #expect(combined.subtotal == Decimal(string: "0.081"))
+  #expect(combined.missing.isEmpty && combined.invalid.isEmpty)
+  #expect(S3Usage(health.snapshot).estimate(rates).subtotal == Decimal(string: "0.182"))
+  var profile = Profile()
+  profile.kind = .s3
+  let key = profile.priceKey
+  profile.bucket = "different"
+  #expect(key != profile.priceKey)
+}

@@ -482,3 +482,16 @@
 "Verifique a conexão antes de tentar novamente." = "Verifique a conexão antes de tentar novamente.";
 "Diagnóstico copiado" = "Diagnóstico copiado";
 "Copiar diagnóstico" = "Copiar diagnóstico";
+"Estimativa S3" = "Estimativa S3";
+"Outros" = "Outros";
+"Agora" = "Agora";
+"Iniciar período" = "Iniciar período";
+"Desde a montagem" = "Desde a montagem";
+"Tarifas em USD por mil requisições ou por GB decimal. Deixe em branco se não souber." = "Tarifas em USD por mil requisições ou por GB decimal. Deixe em branco se não souber.";
+"Subtotal conhecido" = "Subtotal conhecido";
+"Sem estimativa" = "Sem estimativa";
+"Use valores positivos ou zero, sem separador de milhar." = "Use valores positivos ou zero, sem separador de milhar.";
+"Faltam tarifas para parte do uso." = "Faltam tarifas para parte do uso.";
+"Inclui tentativas. Não inclui armazenamento, impostos, franquias ou descontos." = "Inclui tentativas. Não inclui armazenamento, impostos, franquias ou descontos.";
+"Tarifas salvas" = "Tarifas salvas";
+"Salvar tarifas" = "Salvar tarifas";

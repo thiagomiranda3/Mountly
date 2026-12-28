@@ -88,7 +88,9 @@ O envio automático acompanha gravações locais por eventos do macOS. Ignora ex
 
 Nos detalhes, abra o estetoscópio para consultar a última comunicação, o tempo até o primeiro byte da última operação bem-sucedida, falhas e pendências. As reservas exibidas pertencem a operações do Mountly neste Mac. O espaço livre é o do armazenamento local. O botão de atualização consulta contadores em memória, sem abrir uma sessão de rede.
 
-Os dados incluem transferências e respostas de listagens, inclusive tentativas repetidas. A medição começa ao montar e termina ao ejetar. O transporte por rclone registra as operações solicitadas ao auxiliar e os bytes dos arquivos recebidos. O macOS gerencia diretamente SMB e NFS. **Copiar diagnóstico** coloca no clipboard o protocolo, datas e métricas, sem endereços, nomes de arquivos, credenciais ou mensagens do servidor.
+Os dados incluem transferências e respostas de listagens, inclusive tentativas repetidas. A medição começa ao montar e termina ao ejetar. O transporte por rclone registra as operações solicitadas ao auxiliar e os bytes dos arquivos recebidos. O macOS gerencia diretamente SMB e NFS. **Copiar diagnóstico** coloca na área de transferência o protocolo, datas e métricas, sem endereços, nomes de arquivos, credenciais ou mensagens do servidor.
+
+No S3, clique em **Estimativa S3** e informe suas tarifas em USD por mil requisições ou por GB decimal. Em branco significa desconhecido. Use zero para uma categoria gratuita. As tarifas ficam salvas por destino neste Mac. **Iniciar período** começa a medir a partir desse instante. **Desde a montagem** recupera os totais da sessão. Atualize após concluir a operação. Os contadores reiniciam ao ejetar. O cálculo inclui tentativas e releituras, usa as tarifas atuais para todo o período e não prevê a fatura do provedor.
 
 ## Quando um disco não monta
 

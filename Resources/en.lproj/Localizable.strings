@@ -482,3 +482,16 @@
 "Verifique a conexão antes de tentar novamente." = "Check the connection before trying again.";
 "Diagnóstico copiado" = "Diagnostics copied";
 "Copiar diagnóstico" = "Copy diagnostics";
+"Estimativa S3" = "S3 estimate";
+"Outros" = "Other";
+"Agora" = "Now";
+"Iniciar período" = "Start period";
+"Desde a montagem" = "Since mounting";
+"Tarifas em USD por mil requisições ou por GB decimal. Deixe em branco se não souber." = "Rates in USD per 1,000 requests or decimal GB. Leave unknown rates blank.";
+"Subtotal conhecido" = "Known subtotal";
+"Sem estimativa" = "No estimate";
+"Use valores positivos ou zero, sem separador de milhar." = "Enter zero or a positive value without thousands separators.";
+"Faltam tarifas para parte do uso." = "Some usage has no rate.";
+"Inclui tentativas. Não inclui armazenamento, impostos, franquias ou descontos." = "Includes attempts. Excludes storage, taxes, allowances and discounts.";
+"Tarifas salvas" = "Rates saved";
+"Salvar tarifas" = "Save rates";

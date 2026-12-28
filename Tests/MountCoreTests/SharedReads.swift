@@ -77,12 +77,18 @@ func verifySharedRanges(_ source: Account? = nil) async throws {
     #expect(sample.operations == ["GET": 1, "LIST": 1])
     #expect(sample.lastSuccess != nil && sample.firstByteUS != nil)
     #expect(sample.downloaded >= count && sample.failures == 0)
+    storage.setBillingStart(now: true)
+    #expect(storage.usage.custom && storage.usage.counts[.received] == 0)
     var changed = entry
     changed.etag = "\"wrong-version\""
     await #expect(throws: Failure.self) {
       try await storage.read(entry.name, entry: changed, at: 1, count: 128)
     }
     let failed = storage.transportHealth
+    #expect(storage.usage.counts[.reads] == 1)
+    storage.setBillingStart(now: false)
+    #expect(!storage.usage.custom && storage.usage.counts[.reads] == 2)
+    #expect(storage.usage.counts[.lists] == 1)
     #expect(failed.failures == 1 && failed.lastFailure != nil)
     #expect(failed.lastSuccess == sample.lastSuccess)
     storage.resetSession()

@@ -7,6 +7,7 @@ package final class Storage: @unchecked Sendable {
   package let profile: Profile
   private let queue = DispatchQueue(label: "Mountly.volume", qos: .userInitiated)
   private let health = TransportHealth()
+  let billingStart = Mutex<(Date, VolumeHealth)?>(nil)
   package var transportHealth: VolumeHealth { health.snapshot }
   package var activeReservations: Int { MutationGuard.shared.count(for: profile) }
   private let remote: Remote

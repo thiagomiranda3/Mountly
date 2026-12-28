@@ -467,6 +467,8 @@
       try capture(
         VolumeHealthView(storage:source,pending:1,showPending:{}).padding(16).frame(width:368),
         "health")
+      try capture(
+        S3EstimateView(storage:source,close:{}).padding(16).frame(width:368), "pricing")
       guard await source.statistics().requests == stats.requests else {
         throw Failure("Diagnostics opened a connection")
       }

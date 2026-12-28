@@ -2,6 +2,8 @@
 
 ## Após a RC3 · 28 de dezembro de 2026
 
+**M47.** Um cenário com tarifas sintéticas, tentativa interrompida, leituras e gravações resultou em USD 0,081 no período e USD 0,182 na sessão. Os testes cobrem entradas inválidas, vírgula ou ponto decimal, tarifa zero e subtotal incompleto. Em MinIO, a medição de uma operação isolou um GET com erro e voltou ao total de dois GET e uma listagem. O total inclui respostas HTTP e tentativas. O custo real depende do provedor.
+
 **M36.** Em Moto, uma listagem e um GET registraram duas operações. Um GET com versão divergente incrementou as falhas, mantendo o horário da última resposta bem-sucedida. Depois de fechar a sessão, consultar os contadores e gerar o relatório manteve o total de três requisições. Os testes cobrem 2.000 atualizações concorrentes, cancelamento, uma reserva local e a ausência de identificadores no texto. O painel passou em português e inglês com o perfil de demonstração.
 
 **M20 e pendências.** A leitura do diário executa `quick_check` e verifica uma soma SHA-256 dos campos e da identidade da pasta em novas gravações. `journalRowIntegrity` mudou um byte do identificador de versão e truncou outro banco. O Mountly recusou a confirmação e preservou o arquivo em ambos. `pendingDestinationAndIntegrity` alterou os dados preparados antes da publicação. Não houve requisições. A ponte de rede calcula a soma durante a recepção e a compara com o arquivo gravado antes do envio.
