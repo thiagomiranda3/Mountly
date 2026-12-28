@@ -9,7 +9,13 @@ import Testing
     let client: Int
   }
 
-  private struct PeerGate {
+  private struct Restart: Codable {
+    let index: Int
+    let winners: [String: Int]
+    let journal: URL
+  }
+
+  private struct PeerGate: Sendable {
     let root: URL
     let role: Int
     let step: Int
@@ -30,6 +36,71 @@ import Testing
         try await Task.sleep(for: .milliseconds(2))
       }
       return try String(contentsOf: peer, encoding: .utf8)
+    }
+
+    func pause(_ env: [String: String]) throws {
+      let watch = Process()
+      watch.executableURL = URL(filePath: try #require(env["MOUNTLY_LAB_PYTHON"]))
+      watch.arguments = [
+        try #require(env["MOUNTLY_LAB_WATCH"]), String(getpid()),
+        path("stopped", role).path, path("resume", 1 - role).path,
+      ]
+      watch.environment = env.merging(["MOUNTLY_PEER": "A"]) { _, new in new }
+      try watch.run()
+      watch.waitUntilExit()
+      guard watch.terminationStatus == 0 else { throw Failure("Pause not observed") }
+    }
+
+    func verifyPending(_ folder: URL, step action: LabStep, client: Storage, state: String) throws {
+      let item = try PendingUpload(folder: folder)
+      let exported = root.appending(path: "export-\(step)")
+      guard item.state == state, item.path == action.source,
+        item.matches(client.profile), try item.hasVerifiedPayload(), try item.export(to: exported),
+        try Data(contentsOf: exported) == Data((action.text + String(role)).utf8)
+      else { throw Failure("Missing or changed interrupted upload at \(step)") }
+    }
+
+    func interrupt(
+      _ client: Storage, previous: Entry?, file: URL, action: LabStep,
+      winners: [String: Int]
+    ) async throws {
+      let bytes = try Data(contentsOf: file)
+      let journal = try Journal(
+        profile: client.profile, path: action.source, size: Int64(bytes.count),
+        version: previous?.etag ?? "", base: root.appending(path: "fault-\(step)"))
+      let staged = try FileHandle(forWritingTo: journal.file)
+      try staged.write(contentsOf: bytes)
+      try staged.synchronize()
+      try staged.close()
+      let digest = try fileDigest(journal.file)
+      try journal.beginUpload(digest)
+      if action.op.hasPrefix("exit-") {
+        let record = Restart(index: step, winners: winners, journal: journal.folder)
+        try JSONEncoder().encode(record).write(
+          to: root.appending(path: "restart-\(role).json"), options: .atomic)
+        let terminate: @Sendable () -> Void = {
+          do {
+            try signal("exit")
+            _exit(73)
+          } catch { _exit(74) }
+        }
+        if action.op == "exit-before" { terminate() }
+        try await client.observeWriteStages { if $0 == "published" { terminate() } }
+        try await client.apply(
+          .put(journal.file, previous), to: action.source,
+          expected: digest, journal: journal)
+        throw Failure("Missed deliberate exit")
+      }
+      let control = try JSONEncoder().encode(
+        ["source": action.source, "mode": action.op, "index": String(step)])
+      try control.write(to: root.appending(path: "cut.json"), options: .atomic)
+      try await expectRefusal {
+        try await client.apply(
+          .put(journal.file, previous), to: action.source,
+          expected: digest, journal: journal)
+      }
+      try journal.record("unconfirmed")
+      try verifyPending(journal.folder, step: action, client: client, state: "unconfirmed")
     }
 
     func collide(_ client: Storage, previous: Entry, action: LabStep) async throws {
@@ -115,11 +186,12 @@ import Testing
     let steps = try JSONDecoder().decode([LabStep].self, from: Data(contentsOf: url))
     let port = try #require(
       env["MOUNTLY_TEST_PORTS"]?.split(separator: ",").dropFirst(3).first.flatMap { Int($0) })
-    func client() throws -> Storage {
+    func client(proxy: Bool = false) throws -> Storage {
       var p = Profile()
       p.kind = .s3
       p.host = "127.0.0.1"
-      p.port = port
+      p.port = proxy ? try #require(env["MOUNTLY_LAB_PORT"].flatMap(Int.init)) : port
+      if let uuid = env["MOUNTLY_LAB_ID"].flatMap(UUID.init(uuidString:)) { p.id = uuid }
       p.readOnly = false
       p.allowPlain = true
       p.user = "fixture"
@@ -131,10 +203,35 @@ import Testing
     let files = [folder.appendingPathComponent("a"), folder.appendingPathComponent("b")]
     let role = env["MOUNTLY_LAB_ROLE"].flatMap(Int.init)
     var winners = [String: Int]()
-    for (index, step) in steps.enumerated() {
+    var start = 0
+    if let role, env["MOUNTLY_LAB_FAULTS"] == "1" {
+      let file = folder.appending(path: "restart-\(role).json")
+      if FileManager.default.fileExists(atPath: file.path) {
+        let state = try JSONDecoder().decode(Restart.self, from: Data(contentsOf: file))
+        let gate = PeerGate(root: folder, role: role, step: state.index)
+        let action = steps[state.index]
+        guard action.op.hasPrefix("exit-"), action.client == role else {
+          throw Failure("Invalid checkpoint")
+        }
+        // Reopen, inspect and export the bytes offline, never play the request again.
+        try gate.verifyPending(state.journal, step: action, client: peers[role], state: "uploading")
+        winners = state.winners
+        start = state.index + 1
+        try FileManager.default.removeItem(at: file)
+        try gate.signal("reopened")
+        try gate.signal("done")
+      }
+    }
+    for (index, step) in steps.enumerated().dropFirst(start) {
       let gate = role.map { PeerGate(root: folder, role: $0, step: index) }
       let coordinated = step.op == "duel" || step.op.hasPrefix("race-")
       if let gate, gate.role != step.client, !coordinated {
+        if step.op == "pause" {
+          _ = try await gate.wait("stopped")
+          peers[gate.role].refresh()
+          _ = try await peers[gate.role].list("")
+          try gate.signal("resume")
+        }
         _ = try await gate.wait("done")
         continue
       }
@@ -157,6 +254,30 @@ import Testing
         }
         try Data((step.text + String(step.client)).utf8).write(to: file)
         switch step.op {
+        case "pause", "cut-request", "lose-reply", "exit-before", "exit-after", "tiny":
+          guard let gate, env["MOUNTLY_LAB_FAULTS"] == "1" else {
+            throw Failure("Invalid fault plan")
+          }
+          switch step.op {
+          case "pause":
+            try gate.pause(env)
+            try await actor.apply(.put(file, previous), to: name)
+          case "tiny":
+            let disk = URL(filePath: try #require(env["MOUNTLY_LAB_VOLUME"]))
+            let target = disk.appending(path: "attempt-\(index)")
+            do {
+              _ = try Journal(
+                profile: actor.profile, path: name, size: 1024, version: "", base: target)
+              throw Failure("Low storage accepted")
+            } catch let failure as Failure where failure.status == 507 {}
+            let entries = try FileManager.default.contentsOfDirectory(
+              atPath: target.appending(path: actor.profile.id.uuidString).path)
+            guard entries.isEmpty else { throw Failure("Left a partial journal") }
+          default:
+            let writer = try step.op.hasPrefix("exit-") ? actor : client(proxy: true)
+            try await gate.interrupt(
+              writer, previous: previous, file: file, action: step, winners: winners)
+          }
         case "create", "update":
           try await actor.apply(.put(file, previous), to: name)
         case "duel":

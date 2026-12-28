@@ -2,6 +2,10 @@
 
 ## Após a RC3 · 28 de dezembro de 2026
 
+### Após a compilação 16
+
+**Falhas combinadas.** No MinIO com a semente 81173, dois processos completaram 2.000 operações. As 48 falhas incluíram oito pausas reais do processo de teste, 16 encerramentos com reabertura offline, oito recusas por espaço numa imagem pequena, oito cortes antes do envio e oito respostas perdidas após o PUT. O verificador externo encontrou 836 versões, 215 marcadores de exclusão, 16 arquivos ativos e 197 edições perdedoras preservadas. Nenhum PUT duplicado. Não houve troca de rede nem suspensão física do Mac.
+
 ### Compilação 16
 
 **Gravações e reservas.** Nos cinco protocolos, uma troca de conteúdo com mesmo tamanho e data depois da revisão não foi publicada. As 66 interrupções de processo passaram novamente. Em SFTP, FTP e FTPS, pausar o processo manteve a reserva protegida. As 18 liberações autorizadas pelo diário de origem preservaram os bytes no servidor. O laboratório não simula a perda física da memória do computador.

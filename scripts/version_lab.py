@@ -8,7 +8,7 @@ import random
 BUCKET = "mountly-version-lab"
 
 
-def plan(s3, base, count, seed, collisions=False):
+def plan(s3, base, count, seed, collisions=False, faults=False):
     if not 1 <= count <= 50000:
         raise ValueError("MOUNTLY_LAB_STEPS must be between 1 and 50000")
     s3.create_bucket(Bucket=BUCKET)
@@ -17,6 +17,12 @@ def plan(s3, base, count, seed, collisions=False):
     rng = random.Random(seed)
     names = [f"slot-{i:02}.bin" for i in range(16)]
     active = set()
+    injected = {}
+    if faults:
+        if not collisions:
+            raise ValueError("Use MOUNTLY_LAB_PAIR=1 for mixed faults")
+        import version_faults
+        injected = version_faults.positions(rng, count)
     steps = []
     for index in range(count):
         present = sorted(active)
@@ -30,11 +36,11 @@ def plan(s3, base, count, seed, collisions=False):
                 choices.extend(["race-copy", "race-move", "race-delete"])
         if free:
             choices.extend(["create", "create"])
-        op = rng.choice(choices)
+        op = injected.get(index) or rng.choice(choices)
         source = rng.choice(present if op.startswith("race-") or op in ("copy", "delete", "move", "stale") else
                             free if op == "create" else names)
         target = rng.choice(free) if op in ("move", "copy", "race-copy", "race-move") else ""
-        if op in ("create", "update", "duel"):
+        if op in ("create", "update", "duel", "exit-after", "lose-reply", "pause"):
             active.add(source)
         if op in ("move", "delete"):
             active.remove(source)
@@ -64,11 +70,14 @@ def verify(s3, base, steps):
             assert pending[0].with_name("upload.data").read_bytes() == (step["text"] + str(loser)).encode()
             assert not list((base / f"pending-{index}-{winner}").glob("*/*/journal.sqlite"))
         print(f"PASS independent processes, {len(winners)} intact losing edits after exit", flush=True)
+    if any(step["op"] == "tiny" for step in steps):
+        import version_faults
+        version_faults.verify(base, steps)
     current, history = {}, defaultdict(list)
     deleted = Counter()
     for index, step in enumerate(steps):
         source, target, op = step["source"], step["target"], step["op"]
-        if op in ("create", "update", "duel"):
+        if op in ("create", "update", "duel", "exit-after", "lose-reply", "pause"):
             writer = winners[str(index)] if op == "duel" else step["client"]
             assert writer in (0, 1)
             body = (step["text"] + str(writer)).encode()
@@ -118,13 +127,46 @@ def verify(s3, base, steps):
 
 async def pair(env):
     import asyncio
+    import contextlib
+    from pathlib import Path
+    import uuid
 
-    async def worker(role):
+    root = Path(env["MOUNTLY_LAB_PLAN"]).parent
+    mixed = env.get("MOUNTLY_LAB_FAULTS") == "1"
+    manager = contextlib.nullcontext(env)
+    if mixed:
+        import version_faults
+        manager = version_faults.environments(env)
+
+    async def worker(role, settings):
         command = ["swift", "test", "--scratch-path", f".build/version-pair-{role}",
                    "--filter", "versionLaboratory"]
-        process = await asyncio.create_subprocess_exec(
-            *command, env=dict(env, MOUNTLY_LAB_ROLE=str(role)))
-        return await process.wait()
+        job = dict(settings, MOUNTLY_LAB_ROLE=str(role), MOUNTLY_LAB_ID=str(uuid.uuid4()))
+        restarting = root / f"restart-{role}.json"
+        last = -1
+        while True:
+            process = await asyncio.create_subprocess_exec(*command, env=job)
+            code = await process.wait()
+            if code == 0:
+                if restarting.exists():
+                    raise RuntimeError("Skipped an interrupted publication")
+                return 0
+            if not mixed or not restarting.is_file():
+                (root / "failed").touch()
+                return code
+            index = json.loads(restarting.read_text())["index"]
+            if index <= last or not (root / f"step-{index}-{role}-exit").exists():
+                (root / "failed").touch()
+                return code
+            last = index
+            print(f"Restarting writer {role} after controlled exit at {index}", flush=True)
+            if "--skip-build" not in command:
+                command.append("--skip-build")
 
-    results = await asyncio.gather(worker(0), worker(1))
+    with manager as settings:
+        results = await asyncio.gather(*(worker(i, settings) for i in (0, 1)),
+                                       return_exceptions=True)
+    for result in results:
+        if isinstance(result, BaseException):
+            raise result
     return int(any(results))

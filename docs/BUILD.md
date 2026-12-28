@@ -189,6 +189,15 @@ MOUNTLY_MINIO="$PWD/.build/tools/minio" MOUNTLY_LAB_STEPS=2000 MOUNTLY_LAB_SEED=
 
 Cada processo tem um cliente independente. Nas disputas os dois leem a mesma versão antes de tentar publicar. Ao terminar, um verificador em Python confere os bytes da edição perdedora e o estado do diário local, além das versões e dos marcadores de exclusão remotos. Os demais passos são ordenados para permitir a reprodução.
 
+Para intercalar falta de espaço, pausa de um processo de teste, encerramentos antes e depois da publicação, corte antes de transmitir e perda da resposta após aceitar um PUT, use a sequência abaixo.
+
+```sh
+MOUNTLY_MINIO="$PWD/.build/tools/minio" MOUNTLY_LAB_STEPS=2000 MOUNTLY_LAB_SEED=81173 \
+  MOUNTLY_LAB_PAIR=1 MOUNTLY_LAB_FAULTS=1 .build-fixtures/bin/python scripts/fixtures.py
+```
+
+Uma imagem privada de 48 MiB testa a reserva de espaço. Um intermediário em loopback interrompe apenas as requisições marcadas. Cada processo interrompido reabre o diário e exporta a edição antes de acessar a rede. O teste reprova um segundo PUT incerto, uma publicação a mais ou a menos, alteração dos dados recuperados e falta de qualquer edição ou exclusão esperada. Os encerramentos intencionais podem aparecer como falhas individuais do Swift Testing. Exija ao final os três resultados `PASS` do verificador Python e saída zero.
+
 O cenário curto da integração contínua roda com Moto. A rodada longa usa MinIO descartável e, opcionalmente, Thread Sanitizer.
 
 ```bash

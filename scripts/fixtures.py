@@ -484,6 +484,7 @@ async def main():
             path, steps = version_lab.plan(
                 s3, base, int(lab), int(os.getenv("MOUNTLY_LAB_SEED", "271828")),
                 collisions=os.getenv("MOUNTLY_LAB_PAIR") == "1",
+                faults=os.getenv("MOUNTLY_LAB_FAULTS") == "1",
             )
             env["MOUNTLY_LAB_PLAN"] = str(path)
             command += ["--filter", "versionLaboratory"]

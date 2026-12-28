@@ -10,7 +10,7 @@ for tool in "$python" "$minio" "$MOUNTLY_RCLONE"; do
     [[ -x "$tool" ]] || { echo "Missing executable $tool"; exit 2; }
 done
 git cat-file -e 'd33cda4^{commit}'
-unset MOUNTLY_CRYPT_FIXTURE MOUNTLY_CRYPT_MOUNT
+unset MOUNTLY_CRYPT_FIXTURE MOUNTLY_CRYPT_MOUNT MOUNTLY_LAB_FAULTS
 unset MOUNTLY_COPY_RESTART MOUNTLY_COPY_PHASE
 unset MOUNTLY_LARGE_CATALOG MOUNTLY_LARGE_ROOT MOUNTLY_LARGE_PORT MOUNTLY_LARGE_MODE MOUNTLY_LARGE_AHEAD
 unset MOUNTLY_ACCESS_LAB MOUNTLY_FINDER_LAB MOUNTLY_FINDER_DIRECTORY MOUNTLY_EXTENDED_DISK
@@ -63,6 +63,8 @@ echo "Persistent verified download after process exit"
 MOUNTLY_MINIO="$minio" MOUNTLY_COPY_RESTART=1 "$python" scripts/fixtures.py
 echo "Process exits at journal, publication and verification boundaries"
 MOUNTLY_MINIO="$minio" MOUNTLY_CRASH_WRITES=1 "$python" scripts/fixtures.py
+echo "Mixed interruptions with independent writers and version accounting"
+MOUNTLY_MINIO="$minio" MOUNTLY_LAB_STEPS=2000 MOUNTLY_LAB_SEED=81173 MOUNTLY_LAB_PAIR=1 MOUNTLY_LAB_FAULTS=1 "$python" scripts/fixtures.py
 echo "S3 storage classes"
 MOUNTLY_MINIO="$minio" MOUNTLY_CLASS_TEST=1 "$python" scripts/fixtures.py
 MOUNTLY_CLASS_TEST=1 "$python" scripts/fixtures.py
