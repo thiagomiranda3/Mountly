@@ -112,6 +112,14 @@ No S3, clique em **Estimativa S3** e informe suas tarifas em USD por mil requisi
 
 Se o Mountly detectar nomes incompatíveis, duplicados ou um limite do disco durante a listagem, a mensagem mostra o primeiro problema e caminhos relativos à conexão. Formas Unicode equivalentes aparecem com os códigos de caracteres que as diferenciam. Escolha uma subpasta que não inclua o problema. Para nomes que diferem apenas por maiúsculas, também é possível tentar o modo de rede. O Mountly preserva os nomes no servidor.
 
+## Salvar uma pasta offline
+
+Em **Arquivos**, clique com o botão secundário na pasta e escolha **Salvar pasta offline…**. Escolha um nome livre em disco local. A cópia inclui subpastas e os arquivos presentes nas listagens do servidor. A pasta aparece no destino depois da verificação final. É uma cópia independente, sem sincronização ou escrita remota.
+
+Para retomar, repita a operação com o mesmo perfil, a mesma pasta de origem e o mesmo destino. Enquanto estiver incompleta, a cópia fica em uma pasta oculta `.Mountly-….batch` ao lado do destino. Preserve-a. Se a origem ou os dados conferidos mudarem, escolha outro nome para começar uma cópia independente. O Mountly verifica os arquivos salvos, relê confirmações incertas e transfere os pendentes. Quando a origem não oferece uma versão forte, a conferência exige outra leitura integral. Objetos de pelo menos 16 MiB com versão forte em S3 e WebDAV também aceitam retomada dentro do arquivo.
+
+O limite é de 200 mil itens por lote. Nomes incompatíveis, colisões de grafia, falta de espaço ou um destino ocupado interrompem a operação. O servidor pode mudar durante a leitura. A conferência compara as listagens antes e depois da transferência, sem exigir que o servidor ofereça uma versão atômica da pasta inteira. A cópia preserva os bytes dos arquivos, sem garantia de preservar etiquetas do Finder, datas e atributos estendidos.
+
 ## Trabalhar sem internet
 
 1. Com **Disco local com edição** montado, abra **Revisar e enviar…** e selecione **Uso offline**. Por padrão, a preparação inclui os originais de **todo o disco**. Para baixar parte do conteúdo, use **Escolher arquivos e pastas…**, marque os itens e clique em **Calcular espaço**. Uma pasta inclui todas as subpastas. A seleção usa os nomes do índice inicial. Se já moveu arquivos localmente, prepare o disco inteiro. Em conexões que exigem todos os originais na primeira montagem, o disco já estará pronto.

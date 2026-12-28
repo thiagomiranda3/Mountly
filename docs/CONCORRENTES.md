@@ -8,6 +8,8 @@ A pesquisa cobre dez aplicativos que dão acesso a arquivos remotos pelo Finder 
 
 ## Acompanhamento após a pesquisa
 
+- **Cópia recursiva retomável** para uma pasta local nova, com conferência por arquivo e retomada após encerramento. [Como usar](../README.md#salvar-uma-pasta-offline).
+
 - **Histórico nativo do S3** com versões, exclusões e recuperação para um arquivo local novo. [Como usar](../README.md#histórico-no-s3).
 
 - **Cópia direta e metadados S3** no modo de rede gravável, com aviso do tráfego de verificação. [Detalhes](../README.md#metadados-no-s3).

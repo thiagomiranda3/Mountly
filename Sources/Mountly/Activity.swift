@@ -4,6 +4,7 @@ import SwiftUI
 struct CopyJob: Identifiable {
   let id: UUID, path: String, control: DownloadControl
   var done: Int64 = 0, total: Int64 = 0
+  var lastRefresh = ContinuousClock.now
   var paused = false, stopping = false
   var rate = TransferRate()
 }
@@ -87,7 +88,9 @@ extension Manager {
       }
     } catch { alert = error.localizedDescription }
   }
-  func copyOffline(_ id: UUID, source: String? = nil, version: S3Revision? = nil) {
+  func copyOffline(
+    _ id: UUID, source: String? = nil, version: S3Revision? = nil, folder: Bool = false
+  ) {
     do {
       guard let storage = bridges[id]?.storage, copies[id] == nil,
         let path = try source ?? choosePath(id)
@@ -103,6 +106,10 @@ extension Manager {
           name.deletingPathExtension + "-"
           + String(Int(version.entry.modified.timeIntervalSince1970))
           + (ext.isEmpty ? "" : "." + ext)
+      } else if folder {
+        save.message = L(
+          "Escolha um nome novo para a pasta. Para retomar, use o mesmo nome e local. A pasta só aparecerá após a conferência de todos os arquivos."
+        )
       } else if storage.profile.kind.web {
         save.message = L(
           "Escolha um nome novo. Para retomar uma cópia interrompida, escolha a mesma pasta e o mesmo nome."
@@ -120,12 +127,14 @@ extension Manager {
         })
       else { throw Failure(L("Escolha uma pasta fora dos volumes do Mountly.")) }
       guard bridges[id]?.storage === storage, working[id] == nil, copies[id] == nil else { return }
-      startCopy(storage, path: path, dest: dest, fromPicker: source == nil, version: version)
+      startCopy(
+        storage, path: path, dest: dest, fromPicker: source == nil, version: version, folder: folder
+      )
     } catch { alert = error.localizedDescription }
   }
   func startCopy(
     _ storage: Storage, path: String, dest: URL, fromPicker: Bool = false,
-    version: S3Revision? = nil
+    version: S3Revision? = nil, folder: Bool = false
   ) {
     let id = storage.profile.id
     let control = DownloadControl()
@@ -134,11 +143,15 @@ extension Manager {
       defer { copies[id] = nil }
       do {
         let realPath = fromPicker ? try await bridges[id]?.remotePath(path) ?? path : path
-        try await storage.download(
-          realPath, to: dest, control: control, verifiedCopy: true, version: version
-        ) {
-          [weak self] done, total in
-          await self?.updateCopy(id, done, total)
+        let report: @Sendable (Int64, Int64) async -> Void = { [self] done, total in
+          await self.updateCopy(id, done, total)
+        }
+        if folder {
+          try await storage.downloadFolder(realPath, to: dest, control: control, progress: report)
+        } else {
+          try await storage.download(
+            realPath, to: dest, control: control, verifiedCopy: true, version: version,
+            progress: report)
         }
         remember(L("Cópia verificada e salva · ") + dest.lastPathComponent)
       } catch is CancellationError {
@@ -174,6 +187,11 @@ extension Manager {
   }
   private func updateCopy(_ id: UUID, _ done: Int64, _ total: Int64) {
     guard var job = copies[id] else { return }
+    if job.total == total && job.done == done { return }
+    if done < total && job.done > 0 && job.lastRefresh.duration(to: .now) < .milliseconds(150) {
+      return
+    }
+    job.lastRefresh = .now
     job.done = done
     job.total = total
     if !job.paused { job.rate.observe(done) }

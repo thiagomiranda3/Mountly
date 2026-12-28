@@ -76,6 +76,7 @@ func providers() async throws {
       let storage = try Storage(Account(p, secret: "test-only"), idleSeconds: 1)
       if env["MOUNTLY_EXPLORER"] == "1" {
         let source = Account(p, secret: "test-only")
+        try await verifyFolderCopy(source)
         let browser = try source.browser()
         let page = try await browser.browse("")
         #expect(page.items.contains(where: { $0.name == "Ação 1.txt" }))

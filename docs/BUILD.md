@@ -162,3 +162,7 @@ MOUNTLY_THREAD_SANITIZER=1 MOUNTLY_MINIO="$PWD/.build/tools/minio" \
 ```
 
 O gerador em Python monta um plano para dois clientes Swift sobre um bucket local versionado. O log guarda a semente, a sequência e os vencedores. Repita o comando com a mesma versão do Python, semente e quantidade de passos para reconstruir o plano. O escalonamento das tarefas e os vencedores podem variar. No final o boto3 relê todas as versões e confere os bytes, os marcadores de exclusão, o conjunto atual de arquivos e a ausência de multipart pendente. A falta de espaço é simulada por uma reserva impossível. A troca de sessão ocorre antes da publicação. O ensaio em processos separados cobre outras interrupções de transporte.
+
+## Retomada de pastas
+
+Execute `.build-fixtures/bin/python scripts/folder_lab.py`. O teste usa uma pasta temporária e WebDAV em loopback. O primeiro processo Swift termina de propósito no item 8.000. O script confere a interrupção, testa duas alterações, trunca o último comprovante e verifica os bytes e os GETs do lote retomado. O sucesso é indicado por `PASS 10000 files`. Para a rodada curta dos cinco protocolos, execute `MOUNTLY_EXPLORER=1 .build-fixtures/bin/python scripts/fixtures.py`.

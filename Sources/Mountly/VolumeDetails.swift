@@ -300,6 +300,8 @@ private struct DirectoryBrowser: View {
       }.buttonStyle(.plain).help(path)
         .contextMenu {
           if item.directory {
+            Button(L("Salvar pasta offline…")) { model.copyOffline(id, source: path, folder: true) }
+              .disabled(model.copies[id] != nil || model.working[id] != nil)
             let pinned = model.favorites(id).contains(path)
             Button(pinned ? L("Remover dos favoritos") : L("Adicionar aos favoritos")) {
               model.pin(id, path: path, enabled: !pinned)

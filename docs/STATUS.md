@@ -2,6 +2,10 @@
 
 ## Após a RC3 · 28 de dezembro de 2026
 
+**M41.** O laboratório WebDAV encerrou o processo Swift no item 8.000. Em execuções separadas, uma alteração remota e uma alteração local de mesmo tamanho impediram a retomada. Após repor os bytes de teste, truncamos a confirmação do último item. A retomada releu o item incerto e os 2.000 pendentes. O verificador Python conferiu os 10.000 arquivos e exatamente 10.001 GETs. Não reiniciamos o Mac. No SFTP, FTP, FTPS, WebDAV e MinIO, testamos cancelamento, troca de perfil, arquivo vazio, nome acentuado, subpasta e aparecimento de outro arquivo no destino. Os 75 testes passaram com Thread Sanitizer. Ampliamos a fila de conexão do servidor de teste de cinco para 64 após falhas esporádicas com seis clientes simultâneos. Dez repetições da bateria de seis leituras passaram.
+
+**Validação isolada.** A quarta execução completa de `scripts/verify-release.sh` passou na revisão `b48198b`, incluindo M26, M27, M35, M45, M46 e M59. M41 foi testado depois, em separado.
+
 **M27.** No WebDAV em loopback, oito blocos de 4 KiB distribuídos em quatro pares simularam uma prévia. Antes, recebemos 2.080.768 bytes além dos 32 KiB solicitados. Depois, nenhum byte extra nas três repetições, com os mesmos oito GETs. Leituras aleatórias também ficaram sem excedente. A leitura sequencial em blocos de 4 KiB sobre um arquivo de 4 MiB passou de nove para 11 GETs. Mediana de 18,01 ms nas três repetições (~222 MiB/s), contra 15,83 ms em uma medida anterior. A troca reduz tráfego em acessos curtos e acrescenta duas viagens à rede nesta sequência. O fluxo contínuo de arquivos grandes usa outro caminho.
 
 **M46.** Durante uma requisição de 100 GB ao WebDAV local, 20 pares de listagem sem cache e abertura de um arquivo de 4 KiB levaram 2,81 ms ou menos em 95% dos casos. A transferência longa avançou 4.980.736 bytes no intervalo. O teste interrompe a transferência depois das medições e limita a resposta sintética a 64 MiB. A medição é do núcleo e não inclui a interface do Finder nem o tempo para transferir 100 GB.

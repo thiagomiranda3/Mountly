@@ -519,3 +519,6 @@
 "Ver versões de um caminho…" = "Ver versões de um caminho…";
 "Digite o caminho relativo completo, inclusive para arquivos já excluídos." = "Digite o caminho relativo completo, inclusive para arquivos já excluídos.";
 "A sessão mudou. Reinicie a leitura para conferir a versão do arquivo." = "A sessão mudou. Reinicie a leitura para conferir a versão do arquivo.";
+"A cópia da pasta mudou ou está em uso. Preserve a cópia parcial e escolha outro nome." = "A cópia da pasta mudou ou está em uso. Preserve a cópia parcial e escolha outro nome.";
+"Escolha um nome novo para a pasta. Para retomar, use o mesmo nome e local. A pasta só aparecerá após a conferência de todos os arquivos." = "Escolha um nome novo para a pasta. Para retomar, use o mesmo nome e local. A pasta só aparecerá após a conferência de todos os arquivos.";
+"Salvar pasta offline…" = "Salvar pasta offline…";

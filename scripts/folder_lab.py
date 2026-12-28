@@ -1,0 +1,107 @@
+"""Restart Swift after item 8000, independently audit all local bytes and GETs."""
+from collections import Counter
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import threading
+import uuid
+
+
+def response(name, tag="v1", directory=False):
+    kind = "<D:collection/>" if directory else ""
+    return f"""<D:response><D:href>/{name}</D:href><D:propstat><D:prop>
+      <D:resourcetype>{kind}</D:resourcetype><D:getcontentlength>8</D:getcontentlength>
+      <D:getetag>"{tag}"</D:getetag></D:prop>
+      <D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>"""
+
+
+class Batch(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *args):
+        pass
+
+    def do_PROPFIND(self):
+        if self.path == "/":
+            entries = response("Batch/", directory=True)
+        elif self.path == "/Batch/":
+            entries = "".join(
+                response(f"Batch/{i:08d}", "v2" if i == 9 and self.server.changed else "v1")
+                for i in range(10_000)
+            )
+        else:
+            self.send_error(404)
+            return
+        body = ('<D:multistatus xmlns:D="DAV:">' + entries + "</D:multistatus>").encode()
+        self.send_response(207)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        if self.headers.get("If-Match") != '"v1"' or self.headers.get("Range") != "bytes=0-7":
+            self.send_error(412)
+            return
+        item = self.path.split("/")[-1]
+        self.server.reads[item] += 1
+        self.send_response(206)
+        self.send_header("Content-Length", "8")
+        self.send_header("Content-Range", "bytes 0-7/8")
+        self.send_header("ETag", '"v1"')
+        self.end_headers()
+        self.wfile.write(item.encode())
+
+
+def main():
+    with tempfile.TemporaryDirectory() as folder, ThreadingHTTPServer(("127.0.0.1", 0), Batch) as server:
+        server.reads = Counter()
+        server.changed = False
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        base = Path(folder)
+        env = dict(os.environ, MOUNTLY_BATCH_ID=str(uuid.uuid4()), MOUNTLY_BATCH_LAB=folder,
+                   MOUNTLY_BATCH_PORT=str(server.server_port))
+
+        def run(action):
+            result = subprocess.run(["swift", "test", "--filter", "folderRestart"],
+                                    env=dict(env, MOUNTLY_BATCH_ACTION=action),
+                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            print(result.stdout[-800:], flush=True)
+            if action == "stop":
+                assert result.returncode and "INTERRUPT after 8000" in result.stdout
+            else:
+                result.check_returncode()
+                assert "folderRestart() passed" in result.stdout
+
+        try:
+            run("stop")
+            partial, = base.glob("*.batch")
+            tree = partial / "contents"
+            assert len(list(tree.iterdir())) == 8000 and not (base / "Recovered").exists()
+            server.changed = True
+            run("reject")
+            server.changed = False
+            sample = tree / "00000003"
+            sample.write_bytes(b"modified")
+            run("reject")
+            assert sample.read_bytes() == b"modified"
+            sample.write_bytes(b"00000003")
+            assert sum(server.reads.values()) == 8000
+            # Simulate a torn last receipt after an otherwise durable rename.
+            with (partial / "progress").open("r+b") as file:
+                file.truncate(file.seek(0, 2) - 7)
+            run("resume")
+            assert list(base.iterdir()) == [base / "Recovered"]
+            assert len(list((base / "Recovered").iterdir())) == 10_000
+            for i in range(10_000):
+                item = f"{i:08d}"
+                assert (base / "Recovered" / item).read_bytes() == item.encode()
+                assert server.reads[item] == (2 if i == 7999 else 1)
+            print("PASS 10000 files, restart at 8000, one uncertain reread, 2000 pending, both edits preserved")
+        finally:
+            server.shutdown()
+
+
+if __name__ == "__main__":
+    main()

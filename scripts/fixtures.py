@@ -2,8 +2,7 @@
 
 import asyncio, os, subprocess, tempfile, threading, socket, time, atexit
 from pathlib import Path
-from http.server import ThreadingHTTPServer
-from interrupted_reads import InterruptedReads
+from interrupted_reads import InterruptedReads, ReadServer
 from two_macs import interrupt, run_peers
 import asyncssh, boto3
 from pyftpdlib.authorizers import DummyAuthorizer
@@ -294,6 +293,11 @@ async def main():
                 s3.put_object(Bucket="mountly-test", Key="metadata/" + key, Body=b"before",
                               Tagging="key=first%20value&project=mountly", **attributes)
         if os.getenv("MOUNTLY_EXPLORER") == "1":
+            for name, payload in [("file", b"first"), ("nested/café", b"second"), ("zero", b"")]:
+                path = root / "Batch" / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(payload)
+                s3.put_object(Bucket="mountly-test", Key="prefix/Batch/" + name, Body=payload)
             # Default macOS APFS cannot store Foto and FOTO separately.
             # Dotless i and capital I coexist there but collide in our exFAT upcase table.
             for name in ("Item", "ıtem"):
@@ -381,7 +385,7 @@ async def main():
         batch.mkdir()
         for i in range(1000):
             (batch / str(i)).touch()
-        interrupted = ThreadingHTTPServer((host, 0), InterruptedReads)
+        interrupted = ReadServer((host, 0), InterruptedReads)
         daemon(interrupted.serve_forever)
         env = dict(
             os.environ,

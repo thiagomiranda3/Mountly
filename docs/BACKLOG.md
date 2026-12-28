@@ -108,7 +108,7 @@ Na RC3, o Finder controla a gravação no destino de **⌘C → ⌘V**. O comand
 
 1. Recuperar pendências somente no destino original (M38, implementado).
 2. Preservar metadados do S3 e do macOS (M39 e M40).
-3. Retomar transferências em lote (M41).
+3. Retomar transferências em lote (M41, implementado para downloads de pastas).
 4. Conter alterações em massa (M42).
 5. Reduzir acessos desnecessários do macOS (M48).
 
@@ -119,7 +119,7 @@ São propostas de priorização. Os critérios de lançamento de M10 e M11 perma
 - [x] **M38 · Vincular cada pendência ao destino original.** Falha reproduzida no fluxo de recuperação de rede com S3 em loopback e corrigida após a RC3. [Resultados](STATUS.md). Interromper um envio para A, ejetar, reconfigurar o mesmo perfil para B e tentar recuperar a pendência. Confirmar que nenhum byte é enviado a B. Validar protocolo, servidor, porta, conta, região, bucket e pasta aplicáveis, inclusive após reiniciar. Se faltar identificação em um diário antigo, preservar a exportação local e bloquear o reenvio incerto.
 - [x] **M39 · Preservar metadados do S3.** Substituição, multipart e cópia durante a movimentação validados no MinIO, Moto e rclone para tipo, idioma, cache, tags e campos personalizados. [Permissões e limites](../README.md#metadados-no-s3).
 - [ ] **M40 · Preservar metadados do macOS.** Testar ida e volta de etiquetas do Finder, atributos estendidos, datas e bifurcações de recursos (*resource forks*). Documentar por protocolo o que pode ser recuperado e alertar sobre perdas antes de gravar.
-- [ ] **M41 · Retomar transferências em lote.** Persistir o estado de cada item. Interromper uma cópia de 10 mil arquivos no item 8.000, reiniciar o Mac e distinguir concluídos, pendentes, incertos e alterados. Revalidar os incertos e retomar sem duplicar arquivos ou sobrescrever mudanças posteriores.
+- [ ] **M41 · Retomar transferências em lote.** [Cópia de pastas](../README.md#salvar-uma-pasta-offline) implementada e testada com reinício do processo no item 8.000. Falta repetir com reinício físico do Mac. Persistir o estado de cada item. Interromper uma cópia de 10 mil arquivos no item 8.000, reiniciar o Mac e distinguir concluídos, pendentes, incertos e alterados. Revalidar os incertos e retomar sem duplicar arquivos ou sobrescrever mudanças posteriores.
 - [x] **M42 · Conter alterações em massa.** Implementado após a RC3 com 32 caminhos distintos em 10 segundos e revisão persistente. Detectar picos de substituições, renomeações ou exclusões. Pausar o envio automático antes de propagar o restante do lote, mostrar os caminhos afetados e permitir revisão. Testar também uma importação legítima. Manter as exclusões remotas automáticas desativadas.
 - [x] **M43 · Verificar compatibilidade antes de montar.** A listagem inicial aponta a primeira incompatibilidade de nome, colisão ou limite do volume com caminhos relativos e alternativas, sem alterar os nomes remotos. [Teste de colisão no S3](STATUS.md).
 

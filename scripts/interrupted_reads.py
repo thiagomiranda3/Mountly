@@ -1,6 +1,6 @@
 """Ephemeral loopback WebDAV fixture for interrupted and changed objects."""
 
-from http.server import BaseHTTPRequestHandler
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import re
 import time
 
@@ -26,6 +26,12 @@ FILES = (
     "video",
 )
 SIZES = {"long": 100_000_000_000, "small": 4096}
+
+
+class ReadServer(ThreadingHTTPServer):
+    # More than five independent test clients can open at the same time.
+    # Keep disconnects explicit in the handler, not in the listen queue.
+    request_queue_size = 64
 
 
 class InterruptedReads(BaseHTTPRequestHandler):

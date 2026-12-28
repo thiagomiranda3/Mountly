@@ -66,10 +66,11 @@ extension Storage {
   @discardableResult @concurrent func download(
     _ path: String, to dest: URL, control: DownloadControl, batchEntry: Entry?,
     verifiedCopy: Bool = false, captureOriginalHash: Bool = false, version: S3Revision? = nil,
+    workspace: URL? = nil,
     progress: @Sendable (Int64, Int64) async -> Void
   ) async throws -> Data? {
     let fm = FileManager.default
-    let dir = dest.deletingLastPathComponent()
+    let dir = (workspace ?? dest).deletingLastPathComponent()
     guard dest.isFileURL, !fm.fileExists(atPath: dest.path) else {
       throw Failure(L("Escolha um nome novo para a cópia."))
     }
@@ -93,10 +94,12 @@ extension Storage {
     let checkpoint: CopyCheckpoint?
     let file: FileHandle
     let temp: URL
-    if version == nil && verifiedCopy && profile.kind.web && entry.versioned {
+    if version == nil && verifiedCopy && profile.kind.web && entry.versioned
+      && (workspace == nil || entry.size >= 16 << 20)
+    {
       let saved = try await CopyCheckpoint(
         profile: profile, path: filePath(path), entry: entry,
-        destination: dest)
+        destination: workspace ?? dest)
       checkpoint = saved
       temp = saved.temp
       file = saved.file
