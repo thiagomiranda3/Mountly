@@ -22,19 +22,19 @@ scripts/capacity.sh
 echo "Release build"
 scripts/build.sh
 scripts/dmg.sh
-info=dist/Mountly.app/Contents/Info.plist
+info=dist/.build.noindex/Mountly.app/Contents/Info.plist
 version=$(plutil -extract CFBundleShortVersionString raw "$info")
 channel=$(plutil -extract MountlyChannel raw "$info" 2>/dev/null || true)
 if [[ -n "$channel" ]]; then version="$version-$channel"; fi
 shasum -a 256 -c "dist/Mountly-$version-$(uname -m).dmg.sha256"
 [[ "$(plutil -extract LSUIElement raw "$info")" == true ]]
-codesign --verify --deep --strict dist/Mountly.app
+codesign --verify --deep --strict dist/.build.noindex/Mountly.app
 MOUNTLY_INSTALL_DIRECTORY="$scratch/Applications" MOUNTLY_NO_OPEN=1 scripts/install.sh
-cmp "$scratch/Applications/Mountly.app/Contents/MacOS/Mountly" dist/Mountly.app/Contents/MacOS/Mountly
+cmp "$scratch/Applications/Mountly.app/Contents/MacOS/Mountly" dist/.build.noindex/Mountly.app/Contents/MacOS/Mountly
 unzip -tq dist/Mountly.zip
 ditto -x -k dist/Mountly.zip "$scratch/unzip"
 codesign --verify --deep --strict "$scratch/unzip/Mountly.app"
-cmp "$scratch/unzip/Mountly.app/Contents/MacOS/Mountly" dist/Mountly.app/Contents/MacOS/Mountly
+cmp "$scratch/unzip/Mountly.app/Contents/MacOS/Mountly" dist/.build.noindex/Mountly.app/Contents/MacOS/Mountly
 echo "PASS clean install and archive"
 echo "Protocols, disk images, Finder and Quick Look"
 export MOUNTLY_WRITE_DISK_TEST=1

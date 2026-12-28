@@ -3,7 +3,7 @@ set -eu
 cd "$(dirname "$0")/.."
 swift build
 mkdir -p .build/Preview.app/Contents/MacOS .build/views
-cp dist/Mountly.app/Contents/Info.plist .build/Preview.app/Contents/
+cp dist/.build.noindex/Mountly.app/Contents/Info.plist .build/Preview.app/Contents/
 cp .build/debug/Mountly .build/Preview.app/Contents/MacOS/
 mkdir -p .build/Preview.app/Contents/Resources
 cp -R Resources/*.lproj .build/Preview.app/Contents/Resources/

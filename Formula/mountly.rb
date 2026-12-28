@@ -12,7 +12,7 @@ class Mountly < Formula
     ENV["HOMEBREW_PREFIX"] = HOMEBREW_PREFIX.to_s
     ENV["CLANG_MODULE_CACHE_PATH"] = buildpath/".build/ModuleCache"
     system "scripts/build.sh"
-    prefix.install "dist/Mountly.app"
+    prefix.install "dist/.build.noindex/Mountly.app"
     (bin/"mountly").write <<~SH
       #!/bin/bash
       exec /usr/bin/open "#{opt_prefix}/Mountly.app"

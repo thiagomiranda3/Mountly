@@ -20,7 +20,7 @@ scripts/build.sh
 scripts/install.sh
 ```
 
-O script de instalação copia o app para `~/Applications` e o abre. Também é possível executar `open dist/Mountly.app` sem instalar. A compilação local usa assinatura ad hoc e inclui libcurl com SFTP. O rclone e a AWS CLI são opcionais. As conexões diretas funcionam sem esses utilitários.
+O script de instalação copia o app para `~/Applications` e o abre. Também é possível executar `open dist/.build.noindex/Mountly.app` sem instalar. A compilação local usa assinatura ad hoc e inclui libcurl com SFTP. O rclone e a AWS CLI são opcionais. As conexões diretas funcionam sem esses utilitários.
 
 1. Clique no ícone de disco na barra de menus. Use **Experimentar um volume de demonstração** para testar sem credenciais.
 2. Em **Adicionar conexão**, defina o nome, o protocolo e o destino. Informe o host sem esquema nem caminho. A pasta ou o prefixo tem campo próprio.

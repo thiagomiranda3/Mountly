@@ -7,7 +7,7 @@ app=".build/Bench$tag.app"
 log=".build/bench$tag.log"
 swift build -c release -Xswiftc -DMOUNTLY_BENCH --product Mountly
 mkdir -p "$app"/Contents/MacOS
-cp dist/Mountly.app/Contents/Info.plist "$app"/Contents/
+cp dist/.build.noindex/Mountly.app/Contents/Info.plist "$app"/Contents/
 mkdir -p "$app/Contents/Resources"
 cp -R Resources/*.lproj "$app/Contents/Resources/"
 cp .build/release/Mountly "$app"/Contents/MacOS/

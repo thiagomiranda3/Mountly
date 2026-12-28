@@ -2,6 +2,12 @@
 
 Abra o Package.swift com o Xcode 27 ou use o Swift Package Manager pelo Terminal. O target Mountly é o app e VolumeExtension é a extensão FSKit. O script de empacotamento monta os bundles com Info.plist, ícone, bibliotecas e assinaturas.
 
+## Onde ficam os arquivos da compilação
+
+O script `scripts/build.sh` gera o aplicativo em `dist/.build.noindex/Mountly.app` para evitar um segundo resultado no Spotlight. O ZIP, o DMG e o arquivo de verificação continuam em `dist/`. Para uso diário, abra a cópia instalada por `scripts/install.sh` em `~/Applications/Mountly.app`.
+
+Se uma compilação anterior ainda estiver em `dist/Mountly.app`, mova essa cópia para a pasta `dist/.build.noindex/` antes da primeira compilação nova. Preserve versões que queira guardar em outra pasta fora do índice.
+
 ## Testes locais
 
 ```sh

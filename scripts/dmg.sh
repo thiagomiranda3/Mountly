@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-app=dist/Mountly.app
+app=dist/.build.noindex/Mountly.app
 codesign --verify --deep --strict "$app"
 version=$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")
 channel=$(plutil -extract MountlyChannel raw "$app/Contents/Info.plist" 2>/dev/null || true)

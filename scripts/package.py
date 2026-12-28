@@ -4,7 +4,7 @@ from pathlib import Path
 from subprocess import check_output, check_call
 import os, sys, shutil, plistlib
 
-root = Path("dist/Mountly.app")
+root = Path("dist/.build.noindex/Mountly.app")
 if root.exists():
     shutil.rmtree(root)
 env = os.environ
