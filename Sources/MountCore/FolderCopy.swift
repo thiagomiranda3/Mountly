@@ -158,6 +158,13 @@ final class FolderCopy {
     else { return nil }
     return bytes.prefix(32)
   }
+  func flush() throws { try journal.synchronize() }
+  func retire() throws {
+    try flush()
+    guard rmdir(tree.path) == 0 else { throw Self.conflict(tree.lastPathComponent) }
+    unlinkat(directory.fileDescriptor, "progress", 0)
+    rmdir(root.path)
+  }
   func publish(_ destination: URL) throws {
     try journal.synchronize()
     var location = stat()

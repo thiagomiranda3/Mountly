@@ -112,6 +112,14 @@ No S3, clique em **Estimativa S3** e informe suas tarifas em USD por mil requisi
 
 Se o Mountly detectar nomes incompatíveis, duplicados ou um limite do disco durante a listagem, a mensagem mostra o primeiro problema e caminhos relativos à conexão. Formas Unicode equivalentes aparecem com os códigos de caracteres que as diferenciam. Escolha uma subpasta que não inclua o problema. Para nomes que diferem apenas por maiúsculas, também é possível tentar o modo de rede. O Mountly preserva os nomes no servidor.
 
+## Copiar para S3
+
+Monte uma conexão S3 de rede com gravação habilitada. No painel **Arquivos** de uma conexão SFTP, FTP, FTPS ou WebDAV, clique com o botão secundário em um arquivo ou pasta e escolha **Copiar para S3** e o volume. Informe um caminho livre dentro de uma pasta existente. Confira origem, destino, número de arquivos, total de dados e maior arquivo temporário antes de confirmar.
+
+O conteúdo passa pelo Mac, um arquivo por vez. A conferência pode exigir uma segunda leitura da origem e sempre relê o objeto enviado. Isso consome tráfego, requisições e possível espaço faturável. Cada objeto é criado condicionalmente e fica disponível ao terminar o envio. O lote inteiro não é atômico. A origem é preservada. O app não replica permissões, etiquetas ou timestamps do sistema de origem.
+
+Para retomar uma interrupção, use as mesmas conexões e caminhos. O Mountly confere novamente as versões e os arquivos que já chegaram. Se outra pessoa ocupar ou alterar o destino, preserve o trabalho e escolha outro nome. Pausar e cancelar aguardam o envio em curso. Os objetos já publicados ficam no S3. O diário e eventuais cópias temporárias ficam em `~/Library/Application Support/Mountly/Transfers` até a conclusão, sem criptografia adicional. Não há envio automático após reiniciar.
+
 ## Comparar pastas
 
 Em **Arquivos**, clique no ícone de dois painéis. A pasta aberta começa em A. Escolha B no seletor do Mac. É possível trocar qualquer um dos lados por uma pasta local ou de outro volume montado. Para descartar dúvidas entre edições locais e dados publicados, o seletor recusa os discos de edição do Mountly. A comparação de um disco de leitura consulta o servidor novamente.

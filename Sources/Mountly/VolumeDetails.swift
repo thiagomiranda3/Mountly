@@ -313,6 +313,20 @@ private struct DirectoryBrowser: View {
               model.pin(id, path: path, enabled: !pinned)
             }
           }
+          let outputs = model.deliveryTargets(from: id)
+          if !outputs.isEmpty {
+            Menu(L("Copiar para S3")) {
+              ForEach(outputs) { target in
+                Button(target.name) {
+                  model.deliver(id, path: path, folder: item.directory, to: target)
+                }
+                .disabled(
+                  model.working[target.id] != nil || model.copies[target.id] != nil
+                    || model.transfers[target.id] != nil)
+              }
+            }.disabled(
+              model.working[id] != nil || model.copies[id] != nil || model.transfers[id] != nil)
+          }
           Button(L("Mostrar no Finder")) { reveal(path) }
           Button(L("Copiar caminho local")) { reveal(path, copy: true) }
           Button(L("Copiar caminho relativo")) {

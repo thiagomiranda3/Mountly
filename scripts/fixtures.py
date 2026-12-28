@@ -414,6 +414,21 @@ async def main():
         else:
             p = await asyncio.create_subprocess_exec(*command, env=env)
             result = await p.wait()
+        if (os.getenv("MOUNTLY_EXPLORER") == "1" and result == 0 and not lab
+                and not any(os.getenv(k) for k in ("MOUNTLY_MANAGER_TEST", "MOUNTLY_TWO_MACS", "MOUNTLY_SYNC_ONLY", "MOUNTLY_INTEGRITY_ONLY"))):
+            for kind in ("SFTP", "FTP", "FTPS", "WebDAV"):
+                prefix = f"delivery/{kind}/"
+                expected = {"copy/file": b"first", "copy/nested/café": b"second",
+                            "copy/zero": b"", "late": b"other", "uncertain": b"first"}
+                if kind == "SFTP":
+                    expected.update({"midway/file": b"other", "midway/nested/café": b"second", "midway/zero": b""})
+                actual = s3.list_objects_v2(Bucket="mountly-test", Prefix=prefix)
+                assert {obj["Key"] for obj in actual.get("Contents", [])} == {prefix + item for item in expected}
+                for item, content in expected.items():
+                    assert s3.get_object(Bucket="mountly-test", Key=prefix + item)["Body"].read() == content
+                for item in ("file", "zero", "nested/café"):
+                    assert (root / "Batch" / item).read_bytes() == expected["copy/" + item]
+                print("PASS delivery bytes, original and racing writer", kind)
         if version_test and result == 0:
             assert s3.get_object(**record)["Body"].read() == b"latest"
             print("PASS current bytes unchanged after historical download")

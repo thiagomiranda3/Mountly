@@ -185,7 +185,7 @@ extension Manager {
       }
     }
   }
-  private func updateCopy(_ id: UUID, _ done: Int64, _ total: Int64) {
+  func updateCopy(_ id: UUID, _ done: Int64, _ total: Int64) {
     guard var job = copies[id] else { return }
     if job.total == total && job.done == done { return }
     if done < total && job.done > 0 && job.lastRefresh.duration(to: .now) < .milliseconds(150) {

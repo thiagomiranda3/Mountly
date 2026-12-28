@@ -535,3 +535,11 @@
 "Diferentes" = "Different";
 "Idênticos" = "Identical";
 "Não conferido" = "Unchecked";
+"Copiar para S3" = "Copy to S3";
+"Digite um caminho novo no destino, incluindo o nome final. Para retomar, informe o caminho usado antes." = "Enter a new destination path including the final name. To resume, use the previous path.";
+"Revisar cópia" = "Review Copy";
+"Preparando a prévia…" = "Preparing preview…";
+"Retomar cópia para S3?" = "Resume copy to S3?";
+"Copiar para S3?" = "Copy to S3?";
+"Maior arquivo temporário" = "Largest temporary file";
+"A cópia usa o Mac e verifica o conteúdo, com tráfego adicional. Pode haver custos de rede e armazenamento. Os arquivos já publicados permanecem no S3 se você interromper. Pausar ou cancelar aguarda o envio em curso." = "Contents pass through your Mac and are read again for verification. Network and storage charges may apply. Stopping leaves completed objects in S3. Pausing or cancelling waits for the active upload.";

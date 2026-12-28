@@ -535,3 +535,11 @@
 "Diferentes" = "Diferentes";
 "Idênticos" = "Idênticos";
 "Não conferido" = "Não conferido";
+"Copiar para S3" = "Copiar para S3";
+"Digite um caminho novo no destino, incluindo o nome final. Para retomar, informe o caminho usado antes." = "Digite um caminho novo no destino, incluindo o nome final. Para retomar, informe o caminho usado antes.";
+"Revisar cópia" = "Revisar cópia";
+"Preparando a prévia…" = "Preparando a prévia…";
+"Retomar cópia para S3?" = "Retomar cópia para S3?";
+"Copiar para S3?" = "Copiar para S3?";
+"Maior arquivo temporário" = "Maior arquivo temporário";
+"A cópia usa o Mac e verifica o conteúdo, com tráfego adicional. Pode haver custos de rede e armazenamento. Os arquivos já publicados permanecem no S3 se você interromper. Pausar ou cancelar aguarda o envio em curso." = "A cópia usa o Mac e verifica o conteúdo, com tráfego adicional. Pode haver custos de rede e armazenamento. Os arquivos já publicados permanecem no S3 se você interromper. Pausar ou cancelar aguarda o envio em curso.";

@@ -407,6 +407,7 @@ struct Summary: Identifiable, Codable, Equatable {
     automaticStatus[id] = nil
     copies[id]?.control.cancel()
     if let bridge = bridges.removeValue(forKey: id) {
+      bridge.storage.resetSession()
       bridge.stop()
       observeSessions()
       rmdir(url.path)
