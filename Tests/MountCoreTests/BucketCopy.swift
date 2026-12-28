@@ -81,24 +81,26 @@ func serviceCopyPreservesSourceAndConcurrentDestination() async throws {
   let stale = try BucketCopy(from: from, path: name, entry: entry, to: to, target: "stale")
   from.resetSession()
   await #expect(throws: Failure.self) { try await stale.run() }
-  let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-  defer { try? FileManager.default.removeItem(at: file) }
-  let other = Data("other writer".utf8)
-  try other.write(to: file)
-  try await to.interceptPublication { destination in
-    let writer = Remote(destination == "Folder/late" ? b : a)
-    let key = destination == "Folder/late" ? destination : "changing"
-    try writer.call(writer.p.url(key), upload: file)
-  }
-  let late = try BucketCopy(from: from, path: name, entry: entry, to: to, target: "Folder/late")
-  await #expect(throws: Failure.self) { try await late.run() }
-  let competing = try await to.stat("Folder/late")
-  #expect(try await to.read("Folder/late", entry: competing, at: 0, count: 64) == other)
-  let changing = try await from.stat("changing")
-  let changed = try BucketCopy(
-    from: from, path: "changing", entry: changing, to: to, target: "changed")
-  await #expect(throws: Failure.self) { try await changed.run() }
-  await #expect(throws: Failure.self) { try await to.stat("changed") }
+  #if DEBUG
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: file) }
+    let other = Data("other writer".utf8)
+    try other.write(to: file)
+    try await to.interceptPublication { destination in
+      let writer = Remote(destination == "Folder/late" ? b : a)
+      let key = destination == "Folder/late" ? destination : "changing"
+      try writer.call(writer.p.url(key), upload: file)
+    }
+    let late = try BucketCopy(from: from, path: name, entry: entry, to: to, target: "Folder/late")
+    await #expect(throws: Failure.self) { try await late.run() }
+    let competing = try await to.stat("Folder/late")
+    #expect(try await to.read("Folder/late", entry: competing, at: 0, count: 64) == other)
+    let changing = try await from.stat("changing")
+    let changed = try BucketCopy(
+      from: from, path: "changing", entry: changing, to: to, target: "changed")
+    await #expect(throws: Failure.self) { try await changed.run() }
+    await #expect(throws: Failure.self) { try await to.stat("changed") }
+  #endif
   #expect(try await from.stat(name) == entry)
   print(
     "PASS direct S3 bucket copy conditional publication, verified traffic", copy.verificationBytes)

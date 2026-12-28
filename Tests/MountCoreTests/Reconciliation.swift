@@ -235,18 +235,35 @@ func verifyReconciliation(_ account: Account) async throws {
         holder.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
         holder.arguments = [
           "-c",
-          "import fcntl,sys; f=open(sys.argv[1],'rb'); fcntl.flock(f,fcntl.LOCK_SH); print('Y',flush=True); sys.stdin.read(1)",
+          """
+          import fcntl, select, sys
+          with open(sys.argv[1], 'rb') as stream:
+              fcntl.flock(stream, fcntl.LOCK_SH)
+              print('Y', end='', flush=True)
+              if not select.select([sys.stdin], [], [], 20)[0] or sys.stdin.buffer.read(1) != b'1':
+                  raise SystemExit(2)
+          print('D', end='', flush=True)
+          """,
           url("pull.txt").path,
         ]
         holder.standardInput = release
         holder.standardOutput = signal
         try holder.run()
-        try #require(signal.fileHandleForReading.readData(ofLength: 1) == Data("Y".utf8))
+        // Observe acquisition and release explicitly. Foundation's synchronous
+        // process wait can hang on a cooperative worker after the child exited.
+        func awaitLock(_ byte: String) throws {
+          let read = signal.fileHandleForReading
+          var item = pollfd(fd: read.fileDescriptor, events: Int16(POLLIN), revents: 0)
+          guard poll(&item, 1, 15_000) > 0, try read.read(upToCount: 1) == Data(byte.utf8)
+          else { throw Failure("File holder did not confirm lock state") }
+        }
+        defer { try? release.fileHandleForWriting.close() }
+        try awaitLock("Y")
         await #expect(throws: Failure.self) {
           try await edits.resolve(item("pull.txt"), as: .receive)
         }
-        try release.fileHandleForWriting.close()
-        holder.waitUntilExit()
+        try release.fileHandleForWriting.write(contentsOf: Data("1".utf8))
+        try awaitLock("D")
         #expect(try Data(contentsOf: url("pull.txt")) == Data("original".utf8))
         print("PASS busy file", settings.profile.kind)
         try await edits.resolve(item("pull.txt"), as: .receive)
