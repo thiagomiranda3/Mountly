@@ -783,3 +783,6 @@
 "Inclui destinos anteriores desta conexão. Os arquivos, as pendências e as versões de recuperação serão mantidos." = "Includes previous destinations for this connection. Files, pending changes and recovery versions will be kept.";
 "Registrar atividades por arquivo" = "Log file activity";
 "Guarda caminhos e resultados neste Mac. Consulte ou limpe em Recuperação." = "Saves paths and results on this Mac. View or clear them in Recovery.";
+"Escolha dois destinos diferentes e uma origem com versão verificável." = "Choose two different destinations and a source with a verifiable version.";
+"Salvar em dois destinos…" = "Save to two destinations…";
+"Escolha um nome livre. Cada cópia será verificada separadamente." = "Choose an unused name. Each copy will be checked separately.";

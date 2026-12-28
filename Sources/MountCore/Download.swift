@@ -8,7 +8,7 @@ package final class DownloadControl: @unchecked Sendable {
   private var paused = false, cancelled = false
   private var waiter: CheckedContinuation<Void, Never>?
   package init() {}
-  fileprivate var suspended: Bool { lock.withLock { paused || cancelled } }
+  var suspended: Bool { lock.withLock { paused || cancelled } }
   fileprivate func checkReading() throws {
     try Task.checkCancellation()
     try lock.withLock {
@@ -79,9 +79,10 @@ extension Storage {
   @discardableResult @concurrent func download(
     _ path: String, to dest: URL, control: DownloadControl, batchEntry: Entry?,
     verifiedCopy: Bool = false, captureOriginalHash: Bool = false, version: S3Revision? = nil,
-    workspace: URL? = nil,
+    workspace: URL? = nil, shared: PairedSource? = nil,
     progress: @Sendable (Int64, Int64) async -> Void
   ) async throws -> Data? {
+    var joined = false
     let fm = FileManager.default
     let dir = (workspace ?? dest).deletingLastPathComponent()
     guard dest.isFileURL, !fm.fileExists(atPath: dest.path) else {
@@ -96,9 +97,19 @@ extension Storage {
       }
       entry = version.entry
       _ = try await versionData(version, offset: 0, count: 0)
+    } else if let shared {
+      // The common preflight just obtained this fresh strong version.
+      // Each request is conditional and each destination revalidates at EOF.
+      entry = shared.entry
     } else {
       if batchEntry == nil { refresh() }
       entry = try await stat(path)
+    }
+    if let shared {
+      try checkReadSession(shared.session)
+      guard shared.entry == entry, shared.path.utf8.elementsEqual(path.utf8),
+        shared.owner === self
+      else { throw Failure(L("Arquivo modificado durante a cópia."), 412) }
     }
     if let batchEntry, entry != batchEntry {
       throw Failure(L("Arquivo modificado durante a cópia."), 412)
@@ -148,7 +159,7 @@ extension Storage {
     var lane: VersionLane?
     var window = VersionWindow()
     while pos < entry.size {
-      if lane != nil && control.suspended { lane = nil }
+      if control.suspended { lane = nil }
       try await control.checkpoint()
       try checkReadSession(token)
       if let version {
@@ -193,7 +204,14 @@ extension Storage {
         continue
       }
       do {
-        try await consume(path, entry: entry, range: pos..<entry.size) { bytes in
+        let opening: StreamTicket?
+        if !joined, pos == 0, let shared, let gate = shared.gate {
+          joined = true
+          opening = try await gate.claim(shared)
+        } else {
+          opening = nil
+        }
+        try await consume(path, entry: entry, range: pos..<entry.size, prepared: opening) { bytes in
           try control.checkReading()
           if let checkpoint {
             try checkpoint.append(bytes)

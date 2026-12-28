@@ -368,6 +368,12 @@ private struct DirectoryBrowser: View {
             Divider()
             Button(L("Salvar cópia offline…")) { model.copyOffline(id, source: path) }
               .disabled(model.copies[id] != nil || model.working[id] != nil)
+            if bridge.storage.profile.kind.web, item.versioned {
+              Button(L("Salvar em dois destinos…")) {
+                model.choosePair(id, path: path, entry: item)
+              }
+              .disabled(model.copies[id] != nil || model.working[id] != nil)
+            }
             if bridge.storage.profile.kind == .s3 {
               Button(L("Versões no S3")) { historyPath = path }
               Button(L("Armazenamento no S3")) { object = (path, item) }.disabled(!item.versioned)

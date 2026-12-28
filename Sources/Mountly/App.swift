@@ -338,7 +338,7 @@ struct Panel: View {
           let copy = model.copies[p.id]
           if copy != nil || !jobs.isEmpty {
             Text(p.name).font(.headline)
-            VolumeTransferSummary(copy: copy, uploads: jobs)
+            VolumeTransferSummary(copy: copy, other: model.secondaryCopies[p.id], uploads: jobs)
             if let copy { CopyProgress(model: model, job: copy) }
             ForEach(jobs.keys.sorted(by: { $0.uuidString < $1.uuidString }), id: \.self) { key in
               if let job = jobs[key] {

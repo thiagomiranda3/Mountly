@@ -40,6 +40,7 @@ struct Summary: Identifiable, Codable, Equatable {
   @Published private(set) var transfers: [UUID: String] = [:]
   @Published var alert: String?
   @Published var pending: [UUID: Int] = [:]
+  @Published var secondaryCopies: [UUID: CopyJob] = [:]
   @Published var copies: [UUID: CopyJob] = [:] {
     didSet { for id in oldValue.keys where copies[id] == nil { automatic[id]?.schedule() } }
   }
@@ -498,6 +499,7 @@ struct Summary: Identifiable, Codable, Equatable {
     automatic.removeValue(forKey: id)?.stop()
     automaticStatus[id] = nil
     copies[id]?.control.cancel()
+    secondaryCopies[id]?.control.cancel()
     if let bridge = bridges.removeValue(forKey: id) {
       bridge.storage.resetSession()
       bridge.stop()

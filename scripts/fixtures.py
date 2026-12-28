@@ -289,6 +289,7 @@ async def main():
             Body=(root / filename).read_bytes(),
         )
         s3.put_object(Bucket="mountly-test", Key="prefix/stream.bin", Body=block)
+        s3.put_object(Bucket="mountly-test", Key="pairs/changing.bin", Body=block)
         finder_lab = os.getenv("MOUNTLY_FINDER_LAB") in ("1", "network")
         finder_modes = ["Network"] if os.getenv("MOUNTLY_FINDER_LAB") == "network" else ["Local", "Edit", "Network"]
         if finder_lab:

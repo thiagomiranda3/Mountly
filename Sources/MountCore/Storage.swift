@@ -93,12 +93,15 @@ package final class Storage: @unchecked Sendable {
   }
   func endSequence() { queue.async { self.ahead = ReadAhead() } }
   package func refresh() { queue.async { self.clear() } }
-  func openStream(_ path: String, entry: Entry, range: Range<Int64>, session: UInt64) async throws
+  func openStream(
+    _ path: String, entry: Entry, range: Range<Int64>, session: UInt64,
+    companion: CompanionStream? = nil
+  ) async throws
     -> StreamTicket?
   {
     guard
       profile.kind.cloud || profile.kind.usesRename
-        || (profile.kind.web && (!entry.versioned || !cache.enabled))
+        || (profile.kind.web && (companion != nil || !entry.versioned || !cache.enabled))
     else { return nil }
     return try await run { s in
       let resolved = try s.canonical(path)
@@ -109,7 +112,7 @@ package final class Storage: @unchecked Sendable {
       let cloud = try s.profile.kind.cloud ? s.remote.cloud() : nil
       return s.bulk.start(
         account: s.remote.account, path: resolved, entry: entry, range: range, cloud: cloud,
-        health: s.health, owner: s.cacheOwner, generation: session)
+        health: s.health, owner: s.cacheOwner, generation: session, companion: companion)
     }
   }
   func stopReading() { bulk.stop() }

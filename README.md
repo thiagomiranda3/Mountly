@@ -209,6 +209,12 @@ Depois de instalar o app, procure **Mountly** nos Atalhos e escolha um volume sa
 - **Salvar arquivo do Mountly em Downloads** recebe um caminho relativo como `Fotos/praia.jpg` em um volume montado de leitura ou rede. Salva com o nome do arquivo, verifica o conteúdo e devolve o caminho local. Um nome já ocupado interrompe a operação.
 - **Ejetar volume do Mountly** recusa volumes ocupados ou com edições aguardando revisão. A ejeção nunca é forçada.
 
+## Salvar em dois destinos
+
+Em **Arquivos**, escolha **Salvar em dois destinos…** no menu de um arquivo S3 ou WebDAV com versão forte. Selecione dois nomes locais livres. A atividade mostra progresso, pausa e cancelamento separados. Cada destino tem seu próprio ponto de retomada, verificação de conteúdo e publicação sem substituição.
+
+Em duas cópias novas, uma única leitura pode abastecer ambas. Se um destino atrasar demais, o Mountly retoma a partir do intervalo em falta usando a mesma versão. Um ponto de retomada anterior, pressão de memória, economia de bateria ou um limite baixo podem exigir leituras separadas ou execução sequencial. Cada publicação é independente. Confira o resultado de cada destino.
+
 ## Ações do Mountly no Finder
 
 Selecione até 256 arquivos ou pastas da mesma pasta do volume e abra **Serviços → Ações do Mountly…** no Finder. Em inglês, procure **Services → Mountly Actions…**. Para uma seleção múltipla, escolha um nome novo para a pasta de destino. Para retomar, repita a seleção e use o mesmo destino. O Mountly verifica os arquivos antes de mostrar a pasta. No disco de edição, a seleção múltipla prepara os originais para uso offline. Em volumes de leitura e na ponte de rede você pode salvar uma cópia local independente. No disco de edição, prepare os originais do índice para uso offline. Ao selecionar um único arquivo, consulte os metadados remotos atuais. Essa consulta não compara o conteúdo da edição. Um arquivo S3 fora do disco de edição também oferece o link temporário com a AWS CLI disponível. A montagem nativa SMB/NFS fica fora desse serviço.

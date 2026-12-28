@@ -1,9 +1,24 @@
 import CMount
 import Foundation
+import Synchronization
 
 /// Only a reader with a pinned version can fall behind and switch to
 /// independent conditional ranges. Never silently drop a chunk.
 private struct ReaderBehind: Error {}
+
+/// A second explicit copy subscribes before the producer can emit. The
+/// primary and companion always have different consumers and cancellation.
+final class CompanionStream: Sendable {
+  private let slot = Mutex<StreamTicket?>(nil)
+  func attach(to pipe: ReadPipe) { slot.withLock { $0 = pipe.subscribe() } }
+  func take() -> StreamTicket? {
+    slot.withLock { value in
+      defer { value = nil }
+      return value
+    }
+  }
+  deinit { take()?.cancel() }
+}
 
 struct StreamTicket: Sendable {
   let stream: AsyncThrowingStream<Data, Error>
@@ -35,9 +50,11 @@ final class ReadPipe: @unchecked Sendable {
   // Producer only
   private var staging = Data()
   private let expected: Int
+  private let paired: Bool
   private(set) var received = 0
   let version: String
-  init(expected: Int, version: String = "") {
+  init(expected: Int, version: String = "", paired: Bool = false) {
+    self.paired = paired
     self.version = version
     self.expected = expected
   }
@@ -86,6 +103,16 @@ final class ReadPipe: @unchecked Sendable {
     condition.lock()
     while !completed && !aborted && readers.values.allSatisfy({ $0.queued >= 2 }) {
       condition.wait()
+    }
+    // Opening and syncing the two local checkpoints may briefly skew
+    // delivery even on a fast disk. Wait for an acknowledgement at the
+    // existing limit without growing the buffer. A genuinely slow reader
+    // still detaches and resumes conditionally from its own exact offset.
+    if paired && readers.values.contains(where: { $0.queued >= 4 }) {
+      let until = Date().addingTimeInterval(0.025)
+      while !completed && !aborted && readers.values.contains(where: { $0.queued >= 4 }) {
+        if !condition.wait(until: until) { break }
+      }
     }
     guard !completed, !aborted else {
       condition.unlock()
@@ -157,7 +184,8 @@ final class BulkReader: @unchecked Sendable {
   func stop() { lock.withLock { current }?.cancel() }
   func start(
     account: Account, path: String, entry: Entry, range: Range<Int64>, cloud: Rclone? = nil,
-    health: TransportHealth = TransportHealth(), owner: UUID? = nil, generation: UInt64 = 0
+    health: TransportHealth = TransportHealth(), owner: UUID? = nil, generation: UInt64 = 0,
+    companion: CompanionStream? = nil
   ) -> StreamTicket? {
     let key =
       entry.versioned && account.profile.kind.web
@@ -170,10 +198,13 @@ final class BulkReader: @unchecked Sendable {
     lock.lock()
     if let current {
       defer { lock.unlock() }
+      guard companion == nil else { return nil }
       return key != nil && sharing == key ? current.subscribe() : nil
     }
-    let pipe = ReadPipe(expected: range.count, version: entry.versioned ? entry.etag : "")
+    let pipe = ReadPipe(
+      expected: range.count, version: entry.versioned ? entry.etag : "", paired: companion != nil)
     ticket = pipe.subscribe()
+    if key != nil { companion?.attach(to: pipe) }
     current = pipe
     sharing = key
     calls += 1
@@ -229,7 +260,7 @@ extension Storage {
   }
 
   func consume(
-    _ path: String, entry: Entry, range: Range<Int64>,
+    _ path: String, entry: Entry, range: Range<Int64>, prepared: StreamTicket? = nil,
     body: (Data) async throws -> Void
   ) async throws {
     guard !entry.directory, range.lowerBound >= 0, range.upperBound <= entry.size else {
@@ -238,9 +269,11 @@ extension Storage {
     if range.isEmpty { return }
     let token = sessionGeneration
     var offset = range.lowerBound
-    if range.count >= 2 << 20,
-      let pipe = try await openStream(path, entry: entry, range: range, session: token)
-    {
+    var stream = prepared
+    if stream == nil && range.count >= 2 << 20 {
+      stream = try await openStream(path, entry: entry, range: range, session: token)
+    }
+    if let pipe = stream {
       defer { pipe.cancel() }
       do {
         try checkReadSession(token)

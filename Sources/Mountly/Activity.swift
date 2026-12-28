@@ -6,6 +6,7 @@ struct CopyJob: Identifiable {
   var done: Int64 = 0, total: Int64 = 0
   var lastRefresh = ContinuousClock.now
   var paused = false, stopping = false
+  var outcome: CopyResult?
   var rate = TransferRate()
 }
 
@@ -204,8 +205,8 @@ extension Manager {
       }
     }
   }
-  func updateCopy(_ id: UUID, _ done: Int64, _ total: Int64) {
-    guard var job = copies[id] else { return }
+  func updateCopy(_ id: UUID, _ done: Int64, _ total: Int64, secondary: Bool = false) {
+    guard var job = secondary ? secondaryCopies[id] : copies[id] else { return }
     if job.total == total && job.done == done { return }
     if done < total && job.done > 0 && job.lastRefresh.duration(to: .now) < .milliseconds(150) {
       return
@@ -214,7 +215,7 @@ extension Manager {
     job.done = done
     job.total = total
     if !job.paused { job.rate.observe(done) }
-    copies[id] = job
+    if secondary { secondaryCopies[id] = job } else { copies[id] = job }
   }
   func recover(_ record: PendingUpload, id: UUID) {
     guard let storage = bridges[id]?.storage, storage.profile.canWrite,
@@ -259,20 +260,48 @@ struct CopyProgress: View {
   @ObservedObject var model: Manager
   let job: CopyJob
   var body: some View {
+    SingleCopyProgress(model: model, job: job, other: false)
+    if let second = model.secondaryCopies[job.id] {
+      SingleCopyProgress(model: model, job: second, other: true)
+    }
+  }
+}
+
+private struct SingleCopyProgress: View {
+  @ObservedObject var model: Manager
+  let job: CopyJob
+  let other: Bool
+  var body: some View {
     VStack(alignment: .leading, spacing: 5) {
       HStack {
         Text(job.path).lineLimit(1).truncationMode(.middle)
         Spacer()
-        if job.stopping {
+        if let outcome = job.outcome {
+          switch outcome {
+          case .saved: Label(L("Salvo neste Mac"), systemImage: "checkmark.circle")
+          case .cancelled: Text(L("Cancelado"))
+          case .failed(let message):
+            Text(L("Sem confirmação")).foregroundStyle(.orange).help(message)
+          }
+        } else if job.stopping {
           Text(L("Cancelando…"))
         } else {
           icon(job.paused ? "play.fill" : "pause.fill", job.paused ? L("Continuar") : L("Pausar")) {
             if job.paused { job.control.resume() } else { job.control.pause() }
-            model.copies[job.id]?.rate = TransferRate()
-            model.copies[job.id]?.paused.toggle()
+            if other {
+              model.secondaryCopies[job.id]?.rate = TransferRate()
+              model.secondaryCopies[job.id]?.paused.toggle()
+            } else {
+              model.copies[job.id]?.rate = TransferRate()
+              model.copies[job.id]?.paused.toggle()
+            }
           }
           icon("xmark.circle", L("Cancelar cópia")) {
-            model.copies[job.id]?.stopping = true
+            if other {
+              model.secondaryCopies[job.id]?.stopping = true
+            } else {
+              model.copies[job.id]?.stopping = true
+            }
             job.control.cancel()
           }
         }
@@ -282,7 +311,7 @@ struct CopyProgress: View {
         ByteCountFormatter.string(fromByteCount: job.done, countStyle: .file) + " / "
           + ByteCountFormatter.string(fromByteCount: job.total, countStyle: .file)
       ).font(.caption).foregroundStyle(.secondary)
-      if !job.paused && !job.stopping {
+      if job.outcome == nil && !job.paused && !job.stopping {
         if job.done == job.total && job.total > 0 {
           Text(L("Conferindo os dados…")).font(.caption)
         } else if let estimate = job.rate.estimate(remaining: job.total - job.done) {
@@ -317,10 +346,10 @@ struct UploadDetails: View {
 struct VolumeTransferSummary: View {
   let progress: VolumeProgress
 
-  init(copy: CopyJob?, uploads: [UUID: UploadProgress]) {
+  init(copy: CopyJob?, other: CopyJob? = nil, uploads: [UUID: UploadProgress]) {
     var result = VolumeProgress()
     let now = ContinuousClock.now
-    if let copy {
+    for copy in [copy, other].compactMap({ $0 }) where copy.outcome == nil {
       result.include(
         copy.rate, done: copy.done, size: copy.total,
         active: !copy.paused && !copy.stopping, at: now)
