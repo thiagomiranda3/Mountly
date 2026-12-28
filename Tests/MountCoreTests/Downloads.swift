@@ -40,7 +40,39 @@ private func storageBytes(_ entry: Entry) throws -> Data {
   try Demo.read(entry.name, at: 0, count: Int(entry.size))
 }
 
+#if DEBUG
+  @Test func checkpointReleasesDuplicatedLock() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    var profile = Profile()
+    profile.kind = .s3
+    let entry = Entry(name: "source", size: 5, etag: "\"v1\"")
+    let destination = root.appendingPathComponent("dest")
+    func openCopy() throws -> CopyCheckpoint {
+      try CopyCheckpoint(profile: profile, path: "source", entry: entry, destination: destination)
+    }
+    let inherited: Int32
+    do {
+      let checkpoint = try openCopy()
+      inherited = checkpoint.duplicateLockForTest()
+      try #require(inherited >= 0)
+      try checkpoint.append(Data("123".utf8))
+      try checkpoint.save()
+      #expect(throws: Failure.self) { try openCopy() }
+      withExtendedLifetime(checkpoint) {}
+    }
+    defer { close(inherited) }
+    #expect(try openCopy().offset == 3)
+  }
+#endif
+
 @Test func checkpointOnlyResumesVerifiedBytes() throws {
+  let times =
+    ProcessInfo.processInfo.environment["MOUNTLY_CHECKPOINT_REPEATS"].flatMap(Int.init) ?? 1
+  for _ in 0..<times { try exerciseCheckpoint() }
+}
+private func exerciseCheckpoint() throws {
   let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
   try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
   defer { try? FileManager.default.removeItem(at: root) }

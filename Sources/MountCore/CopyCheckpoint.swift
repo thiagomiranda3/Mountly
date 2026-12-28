@@ -20,6 +20,9 @@ final class CopyCheckpoint {
 
   private let directory: URL
   private let lockFD: Int32
+  #if DEBUG
+    func duplicateLockForTest() -> Int32 { dup(lockFD) }
+  #endif
   private let source: String
   private let entry: Entry
   private var metadata: URL { directory.appendingPathComponent("progress.plist") }
@@ -47,7 +50,8 @@ final class CopyCheckpoint {
     temp = directory.appendingPathComponent("content")
     let created = mkdir(directory.path, 0o700) == 0
     guard created || errno == EEXIST else { throw Self.incompatible }
-    let dirFD = Darwin.open(directory.path, O_DIRECTORY | O_NOFOLLOW | O_RDONLY | O_NONBLOCK)
+    let dirFD = Darwin.open(
+      directory.path, O_DIRECTORY | O_NOFOLLOW | O_RDONLY | O_NONBLOCK | O_CLOEXEC)
     guard dirFD >= 0 else { throw Self.incompatible }
     var info = stat()
     guard flock(dirFD, LOCK_EX | LOCK_NB) == 0, fstat(dirFD, &info) == 0,
@@ -58,7 +62,8 @@ final class CopyCheckpoint {
       throw Self.incompatible
     }
     let fd = openat(
-      dirFD, "content", O_RDWR | O_NOFOLLOW | O_NONBLOCK | (created ? O_CREAT | O_EXCL : 0), 0o600)
+      dirFD, "content",
+      O_RDWR | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC | (created ? O_CREAT | O_EXCL : 0), 0o600)
     guard fd >= 0, fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
       info.st_nlink == 1, info.st_uid == geteuid()
     else {
@@ -79,7 +84,12 @@ final class CopyCheckpoint {
     }
   }
 
-  deinit { close(lockFD) }
+  deinit {
+    // Closing just one descriptor does not release flock when a child or
+    // another descriptor still references the same open file description.
+    _ = flock(lockFD, LOCK_UN)
+    close(lockFD)
+  }
 
   private func restore() throws {
     var info = stat()

@@ -82,6 +82,7 @@ final class FolderCopy {
   private let identity: Data
   private let recordSize = 64
   private let treeInode: ino_t
+  deinit { _ = flock(directory.fileDescriptor, LOCK_UN) }
   static func staging(_ destination: URL) -> URL {
     CopyCheckpoint.folder(for: destination).deletingPathExtension().appendingPathExtension("batch")
   }
@@ -106,7 +107,7 @@ final class FolderCopy {
     let error = Self.conflict(destination.lastPathComponent)
     let fresh = mkdir(root.path, 0o700) == 0
     guard fresh || errno == EEXIST else { throw error }
-    let fd = Darwin.open(root.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_NONBLOCK)
+    let fd = Darwin.open(root.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
     guard fd >= 0 else { throw error }
     directory = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
     var attributes = stat()
@@ -114,7 +115,8 @@ final class FolderCopy {
       attributes.st_uid == geteuid(), attributes.st_mode & 0o077 == 0
     else { throw error }
     let log = openat(
-      fd, "progress", O_RDWR | O_NOFOLLOW | O_NONBLOCK | (fresh ? O_CREAT | O_EXCL : 0), 0o600)
+      fd, "progress", O_RDWR | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC | (fresh ? O_CREAT | O_EXCL : 0),
+      0o600)
     guard log >= 0 else { throw error }
     journal = FileHandle(fileDescriptor: log, closeOnDealloc: true)
     guard fstat(log, &attributes) == 0, attributes.st_mode & S_IFMT == S_IFREG,
