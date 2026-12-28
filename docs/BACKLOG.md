@@ -86,7 +86,7 @@ Na RC3, o Finder controla a gravação no destino de **⌘C → ⌘V**. O comand
 - [ ] **M28 · Reduzir viagens de rede nas gravações.** A saúde do volume mostra a duração média e máxima por operação e separa renomeações, criação de pastas e exclusões. Falta separar as fases da publicação por protocolo. Eliminar consultas redundantes, mantendo as verificações de versão, conteúdo, backup e confirmação. Repetir M17 a cada otimização.
 - [ ] **M29 · Paralelizar downloads com limites adaptativos.** A [recuperação de versões S3](../README.md#histórico-no-s3) ajusta a concorrência por latência, limite de banda e memória sem aumentar o número de requisições. Falta medir o impacto sobre o Finder em enlaces reais antes de estender a outros fluxos.
 - [ ] **M30 · Ampliar os testes de escala e latência.** Um catálogo S3 sintético de um milhão de objetos interrompe a montagem após 151 páginas sem expor entradas parciais. Falta exercitar coleções distribuídas, redes de alta latência e perda de pacotes. Medir montagem, listagem, abertura, cópia e memória. Verificar recusa explícita ao exceder limites, sem apresentar listagens parciais como completas.
-- [ ] **M31 · Manter CPU próxima de zero em repouso.** Ampliar M12 para dezenas de volumes montados, com e sem envio automático. Medir CPU, memória, despertares e tráfego por pelo menos 30 minutos. Exigir ausência de sondagens periódicas do Mountly com as filas vazias e separar acessos iniciados pelo macOS.
+- [x] **M31 · Manter CPU próxima de zero em repouso.** [Medição](STATUS.md) de 24 volumes SFTP em 1.859,75 s, metade com envio automático. CPU de 0,0746% de um núcleo e zero requisições remotas. Abertura explícita e prévias medidas à parte em M48. A variação de memória segue em M65.
 
 ### Experiência no Mac
 
@@ -152,3 +152,8 @@ São propostas de priorização. Os critérios de lançamento de M10 e M11 perma
 - [ ] **M62 · Usar perfis da AWS CLI e renovar credenciais temporárias.** Selecionar o perfil por conexão e testar expiração durante leituras e envios multipart. Revalidar conta e destino ao renovar. Preservar pendências se a renovação falhar e impedir repetição de uma publicação incerta.
 - [x] **M63 · Gerenciar envios multipart abandonados.** [Lista e revisão individual](../README.md#envios-multipart-incompletos) com partes, idade, espaço, identificação pelo diário e bloqueio de envios ativos ou desconhecidos. Dois clientes simulados no mesmo Mac. A validação física continua em M10.
 - [x] **M64 · Respeitar o S3 Object Lock.** [Proteções visíveis](../README.md#object-lock-no-s3) bloqueiam substituição, cópia interna, movimentação e exclusão. Testes com preservação legal e retenção GOVERNANCE no Moto. As políticas e as permissões do servidor continuam determinantes.
+
+
+### Acompanhamento do consumo de memória
+
+- [ ] **M65 · Explicar a variação de memória em repouso.** Repetir M31 sem outras compilações no Mac e com pressão de memória controlada. Comparar as categorias agregadas do `vmmap`, RSS e memória física antes e depois, inclusive após a ejeção. Verificar se a memória continua crescendo em ciclos de montagem ou estabiliza. Manter o teste de zero tráfego por 30 minutos.
