@@ -104,6 +104,8 @@ package struct Profile: Identifiable, Codable, Sendable, Equatable {
     return wifi.utf8.elementsEqual(current.utf8)
   }
   package var bandwidth = 0, ttl = 0
+  package var volumeMemory: VolumeMemory?
+  package var saveBattery: Bool?
   package init() {}
   package var knownFile: String {
     known.isEmpty

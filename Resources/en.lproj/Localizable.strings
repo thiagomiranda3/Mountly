@@ -725,3 +725,11 @@
 "O índice inclui arquivos apagados. Só é possível salvar os originais já preparados neste Mac. A busca não acessa o servidor." = "The index includes deleted files. Only originals previously prepared on this Mac can be saved. The search does not contact the server.";
 "Refine a busca para ver outros arquivos." = "Narrow the search to view other files.";
 "O original não está disponível com integridade verificável neste Mac." = "A verifiable original is unavailable on this Mac.";
+"Automático" = "Automatic";
+"RAM para leitura" = "Read memory";
+"Economizar energia na bateria" = "Conserve power on battery";
+"A RAM limita blocos e leituras opcionais. O consumo total do app inclui outros dados. Na bateria, reduzimos a antecipação adaptativa e o paralelismo." = "The limit covers blocks and optional reads. The app also uses memory for other data. On battery, power saving reduces adaptive read-ahead and parallelism.";
+"RAM deste volume / limite" = "Volume RAM / limit";
+"Limite de antecipação" = "Read-ahead limit";
+"Economia de energia ativa" = "Power saving active";
+"Pressão de memória" = "Memory pressure";

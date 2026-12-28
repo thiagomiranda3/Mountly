@@ -22,8 +22,18 @@ package final class Storage: @unchecked Sendable {
   private var ahead = ReadAhead()
   private var recent = RecentRanges()
   private let cache: BlockCache
-  private let idleSeconds: Int, maxBlock: Int
-  private let adaptive: Bool
+  private let idleSeconds: Int
+  private let readPolicy: ReadPolicy
+  private let power: PowerEvents?
+  private var reducedPower: Bool { power?.limited == true }
+  // Coalescing covers actual readers, not speculative bytes. On a custom
+  // budget, never grow a batch beyond that limit or split a required read.
+  var readBatchLimit: Int {
+    let base = profile.bandwidth == 0 ? 8 << 20 : 1 << 20
+    let custom = (profile.volumeMemory ?? .automatic) != .automatic
+    let ceiling = custom ? min(base, readPolicy.budget) : base
+    return memory.permitsParallelRead && !reducedPower ? ceiling : min(ceiling, 1 << 20)
+  }
   private let pressure: DispatchSourceMemoryPressure
   package init(
     _ account: Account, idleSeconds: Int = 30, blockKiB: Int = 512, cache: BlockCache = .shared
@@ -39,8 +49,8 @@ package final class Storage: @unchecked Sendable {
     self.cache = cache
     self.remote = Remote(account, health: health)
     self.idleSeconds = max(1, idleSeconds)
-    adaptive = blockKiB == 0 && account.profile.usesLocalDisk && account.profile.bandwidth == 0
-    maxBlock = (adaptive ? 4096 : (blockKiB == 0 ? 512 : max(64, min(blockKiB, 4096)))) * 1024
+    readPolicy = ReadPolicy(account.profile, blockKiB: blockKiB)
+    power = account.profile.saveBattery == true ? PowerEvents.observe() : nil
     idle.setEventHandler { [weak self] in
       self?.clear()
       self?.remote.disconnect()
@@ -129,6 +139,8 @@ package final class Storage: @unchecked Sendable {
   package struct Statistics: Sendable {
     package let requests: Int, bytes: Int64, connected: Bool, streaming: Bool
     package let cachedBytes: Int, peakBytes: Int, budgetBytes: Int, ssdBytes: Int
+    package let volumeBytes: Int, volumeLimit: Int, readAheadLimit: Int
+    package let powerSaving: Bool, memoryPressure: Bool
     package let memoryHits: Int, diskHits: Int, listingHits: Int, entries: Int
   }
   package func statistics() async -> Statistics {
@@ -137,6 +149,8 @@ package final class Storage: @unchecked Sendable {
         let totals = bulk.totals
         let extra = versionTraffic.withLock { $0 }
         let pool = memory.snapshot
+        let local = memory.capacity(cacheOwner, budget: readPolicy.budget)
+        let limited = reducedPower
         continuation.resume(
           returning: Statistics(
             requests: remote.requests + totals.0 + extra.0,
@@ -144,6 +158,10 @@ package final class Storage: @unchecked Sendable {
             connected: remote.handle != nil || totals.2, streaming: totals.2,
             cachedBytes: pool.bytes, peakBytes: pool.peak, budgetBytes: pool.limit,
             ssdBytes: cache.byteCount,
+            volumeBytes: local.bytes, volumeLimit: local.limit,
+            readAheadLimit: readPolicy.ceiling(
+              power: limited, pressure: local.pressure, room: local.room),
+            powerSaving: limited, memoryPressure: local.pressure,
             memoryHits: memoryHits, diskHits: diskHits, listingHits: listingHits,
             entries: folders.values.reduce(0) { $0 + $1.1.count }))
       }
@@ -275,6 +293,12 @@ package final class Storage: @unchecked Sendable {
   {
     try await run { try $0.remote.history(path, after: after, limit: limit) }
   }
+  func reserveParallelRead() -> Bool {
+    readPolicy.allowsParallel(power: reducedPower)
+      && memory.reservePair(cacheOwner, budget: readPolicy.budget)
+  }
+  func releaseParallelRead() { memory.releasePair(cacheOwner) }
+
   func acquireVersionLane() async throws -> VersionLane? {
     try await run { s in VersionLane(account: s.remote.account, health: s.health) }
   }
@@ -376,19 +400,21 @@ package final class Storage: @unchecked Sendable {
       let reusable = entry.versioned || s.profile.kind == .demo
       var prediction = s.ahead
       s.ahead = ReadAhead()
+      let space = s.memory.capacity(s.cacheOwner, budget: s.readPolicy.budget)
+      let ceiling = s.readPolicy.ceiling(
+        power: s.reducedPower, pressure: space.pressure, room: space.room)
       let planned =
         reusable
         ? prediction.observe(
           path: path, entry: entry, at: at, count: n,
-          ceiling: s.adaptive && !s.memory.permitsParallelRead ? 512 << 10 : s.maxBlock,
-          adaptive: s.adaptive) : n
+          ceiling: ceiling, adaptive: s.readPolicy.adaptive) : n
       if reusable, let data = s.memory.get(s.cacheOwner, path: path, entry: entry, at: at, count: n)
       {
         s.ahead = prediction
         s.memoryHits += 1
         return data
       }
-      let length = planned > n ? max(n, min(planned, s.memory.snapshot.limit)) : n
+      let length = planned
       let canonical = try s.canonical(path)
       let cacheKey =
         s.cache.enabled
@@ -408,7 +434,9 @@ package final class Storage: @unchecked Sendable {
               profile: s.profile, path: canonical, entry: entry, at: span.lowerBound,
               count: span.count)
           }
-          let result = try s.recent.read(at: at, count: n, planned: length) { span in
+          let result = try s.recent.read(
+            at: at, count: n, planned: length, lookupBudget: space.room
+          ) { span in
             key(span).flatMap { s.cache.get($0, count: span.count) }
           } fetch: { span in
             let bytes = try s.remote.read(
@@ -423,8 +451,11 @@ package final class Storage: @unchecked Sendable {
         data = try s.remote.read(canonical, entry: entry, at: at, count: length)
       }
       if reusable { s.ahead = prediction }
-      if reusable && length <= s.maxBlock && (!s.adaptive || length <= 512 << 10 || length > n) {
-        s.memory.put(s.cacheOwner, path: path, entry: entry, at: at, bytes: data)
+      if reusable && length <= ceiling
+        && (!s.readPolicy.adaptive || length <= 512 << 10 || length > n)
+      {
+        s.memory.put(
+          s.cacheOwner, path: path, entry: entry, at: at, bytes: data, budget: s.readPolicy.budget)
       }
       return data.prefix(n)
     }
@@ -492,9 +523,11 @@ package final class Storage: @unchecked Sendable {
     }
     // Even an empty marker belongs to an operation. Finder mutations
     // must not sidestep the recovery checks by targeting its private name.
-    if profile.kind.usesRename && paths.contains(where: {
-      $0.split(separator: "/").contains { $0.lowercased().hasPrefix("mountly-lock-") }
-    }) {
+    if profile.kind.usesRename
+      && paths.contains(where: {
+        $0.split(separator: "/").contains { $0.lowercased().hasPrefix("mountly-lock-") }
+      })
+    {
       throw ClaimWitness.uncertain
     }
     let reservations = paths
@@ -639,14 +672,16 @@ extension Storage {
       let witness = locations.witness, locations.issuer == profile.writerCode,
       let claimID = locations.claim, item.path.utf8.elementsEqual(locations.path.utf8),
       try pathParts(item.path).joined(separator: "/") == item.path,
-      !item.path.isEmpty else { throw ClaimWitness.uncertain }
+      !item.path.isEmpty
+    else { throw ClaimWitness.uncertain }
     let token = sessionGeneration
     let ticket = try MutationGuard.shared.reserve(profile, [item.path, claim])
     defer { MutationGuard.shared.release(ticket) }
     let lock = try ClaimWitness(folder: item.id, create: false)
     defer { withExtendedLifetime(lock) {} }
     guard lock.identity == witness, try PendingUpload(folder: item.id) == item,
-      try item.hasVerifiedPayload() else { throw ClaimWitness.uncertain }
+      try item.hasVerifiedPayload()
+    else { throw ClaimWitness.uncertain }
     try Task.checkCancellation()
     return try await run { s in
       try s.checkSession(token)
@@ -660,12 +695,15 @@ extension Storage {
       let prefix = WriteLocations.prefix(item.path)
       let markers = candidates.filter { $0.name.hasPrefix(prefix) }
       guard markers.count == 1, let owned = markers.first, owned.directory,
-        owned.name == WriteLocations.marker(item.path, claim: claimID, issuer: s.profile.writerCode),
+        owned.name
+          == WriteLocations.marker(item.path, claim: claimID, issuer: s.profile.writerCode),
         try s.remote.list(claim).isEmpty
       else { throw ClaimWitness.uncertain }
       func lookup(_ name: String?) -> Entry? {
         guard let name else { return nil }
-        return candidates.first { parentPath.appendingRemote($0.name).utf8.elementsEqual(name.utf8) }
+        return candidates.first {
+          parentPath.appendingRemote($0.name).utf8.elementsEqual(name.utf8)
+        }
       }
       let result = ClaimReview(
         item: item, marker: claim, owner: s.profile.writerCode, directory: owned,

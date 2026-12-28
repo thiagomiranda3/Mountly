@@ -417,7 +417,7 @@ struct Editor: View {
     #else
       let viewport = available
     #endif
-    let hasLimits = kind.web || kind.usesRename
+    let hasLimits = kind.web || kind.usesRename || kind.cloud
     VStack(spacing: 12) {
       HStack {
         icon("chevron.backward", L("Voltar"), close)
@@ -544,11 +544,46 @@ struct Editor: View {
                 ).font(.caption).foregroundStyle(.orange)
               }
             }
+          }
+          if hasLimits {
             DisclosureGroup(L("Limites desta conexão"), isExpanded: $advanced) {
-              VStack {
-                limit(L("Cache de pastas (s)"), $account.profile.ttl)
-                limit(L("Transferência (KiB/s)"), $account.profile.bandwidth)
-                Text(L("Zero usa os ajustes gerais.")).font(.caption).foregroundStyle(.secondary)
+              VStack(alignment: .leading, spacing: 8) {
+                if !kind.cloud {
+                  limit(L("Cache de pastas (s)"), $account.profile.ttl)
+                  limit(L("Transferência (KiB/s)"), $account.profile.bandwidth)
+                  Text(L("Zero usa os ajustes gerais.")).font(.caption).foregroundStyle(.secondary)
+                }
+                Picker(
+                  L("RAM para leitura"),
+                  selection: Binding(
+                    get: { account.profile.volumeMemory ?? .automatic },
+                    set: { account.profile.volumeMemory = $0 == .automatic ? nil : $0 }
+                  )
+                ) {
+                  ForEach(VolumeMemory.allCases, id: \.self) { value in
+                    switch value {
+                    case .automatic: Text(L("Automático")).tag(value)
+                    case .disabled: Text(L("Desativado")).tag(value)
+                    default:
+                      Text(
+                        value.rawValue < 1024
+                          ? "\(value.rawValue) KiB" : "\(value.rawValue / 1024) MiB"
+                      ).tag(value)
+                    }
+                  }
+                }
+                Toggle(
+                  L("Economizar energia na bateria"),
+                  isOn: Binding(
+                    get: { account.profile.saveBattery == true },
+                    set: { account.profile.saveBattery = $0 }))
+                Text(
+                  L(
+                    "A RAM limita blocos e leituras opcionais. O consumo total do app inclui outros dados. Na bateria, reduzimos a antecipação adaptativa e o paralelismo."
+                  )
+                )
+                .font(.caption).foregroundStyle(.secondary).fixedSize(
+                  horizontal: false, vertical: true)
               }
             }
           }

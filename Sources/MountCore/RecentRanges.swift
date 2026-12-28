@@ -21,7 +21,7 @@ struct RecentRanges {
   }
 
   mutating func record(_ range: Range<Int64>) {
-    guard range.count >= 4096 && range.count <= 2 << 20 else { return }
+    guard range.count >= 4096 && range.count <= 4 << 20 else { return }
     spans.removeAll { $0 == range }
     if spans.count >= 64 { spans.removeFirst() }
     spans.append(range)
@@ -30,7 +30,7 @@ struct RecentRanges {
   // Only trim the ends of the request. Never turn a single GET into several
   // smaller requests, even for a very fragmented file.
   mutating func read(
-    at: Int64, count: Int, planned: Int,
+    at: Int64, count: Int, planned: Int, lookupBudget: Int = 4 << 20,
     lookup: (Range<Int64>) -> Data?,
     fetch: (Range<Int64>) throws -> Data
   ) throws -> (data: Data, reused: Bool) {
@@ -38,7 +38,7 @@ struct RecentRanges {
     var end = at + Int64(count)
     var prefix = Data()
     var suffix = [Data]()
-    var budget = max(2 << 20, count * 2)
+    var budget = min(lookupBudget, max(2 << 20, count * 4))
     while start < end, budget > 0 {
       let leading = spans.filter { $0.contains(start) }.max { $0.upperBound < $1.upperBound }
       guard

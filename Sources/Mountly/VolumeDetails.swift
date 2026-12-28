@@ -18,8 +18,10 @@ struct VolumeDetails: View {
         Spacer()
         Text(summary.kind.label).font(.caption).foregroundStyle(.secondary)
         if model.bridges[id] != nil {
-          icon(recovery ? "xmark.circle" : "clock.arrow.circlepath",
-            recovery ? L("Voltar") : L("Recuperação")) {
+          icon(
+            recovery ? "xmark.circle" : "clock.arrow.circlepath",
+            recovery ? L("Voltar") : L("Recuperação")
+          ) {
             health = false
             recovery.toggle()
           }
@@ -122,6 +124,16 @@ struct VolumeDetails: View {
         Divider()
         let bytes = { (n: Int) in
           ByteCountFormatter.string(fromByteCount: Int64(n), countStyle: .memory)
+        }
+        metric(
+          L("RAM deste volume / limite"), value: "\(bytes(s.volumeBytes)) / \(bytes(s.volumeLimit))"
+        )
+        metric(L("Limite de antecipação"), value: bytes(s.readAheadLimit))
+        if s.powerSaving {
+          Label(L("Economia de energia ativa"), systemImage: "leaf").font(.caption)
+        }
+        if s.memoryPressure {
+          Label(L("Pressão de memória"), systemImage: "memorychip").font(.caption)
         }
         Text(L("Blocos de leitura · todos os volumes")).font(.caption).foregroundStyle(.secondary)
         metric(L("RAM em uso / limite"), value: "\(bytes(s.cachedBytes)) / \(bytes(s.budgetBytes))")

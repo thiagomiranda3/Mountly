@@ -19,6 +19,8 @@ final class ReadMemory: @unchecked Sendable {
   private var limit: Int, used = 0, peak = 0
   private var tick: UInt64 = 0
   private var blocks = [UUID: Block]()
+  private var reservations = [UUID: Int]()
+  private var reserved = 0
   private let source: DispatchSourceMemoryPressure?
   init(bytes: Int, observePressure: Bool = false) {
     normal = max(0, bytes)
@@ -44,7 +46,7 @@ final class ReadMemory: @unchecked Sendable {
       } else if event.contains(.normal) {
         limit = normal
       }
-      trim(to: limit)
+      trim(to: max(0, limit - reserved))
     }
   }
   private func trim(to target: Int) {
@@ -53,20 +55,55 @@ final class ReadMemory: @unchecked Sendable {
       blocks[oldest.key] = nil
     }
   }
-  var snapshot: (bytes: Int, peak: Int, limit: Int) { lock.withLock { (used, peak, limit) } }
+  var snapshot: (bytes: Int, peak: Int, limit: Int) {
+    lock.withLock { (used + reserved, peak, limit) }
+  }
+  func capacity(_ owner: UUID, budget: Int) -> (bytes: Int, limit: Int, room: Int, pressure: Bool) {
+    lock.withLock {
+      let lent = reservations[owner] ?? 0
+      return (
+        (blocks[owner]?.bytes.count ?? 0) + lent, min(limit, budget),
+        max(0, min(limit - reserved, budget - lent)), limit < normal
+      )
+    }
+  }
+
+  /// Reserve both optional range buffers atomically. No active read is ever
+  /// interrupted to satisfy a new pool limit. Release on success or failure.
+  func reservePair(_ owner: UUID, budget: Int) -> Bool {
+    lock.withLock {
+      let size = 2 * VersionWindow.block
+      guard reservations[owner] == nil, normal >= 4 << 20, limit == normal,
+        size <= limit - reserved, size <= budget
+      else { return false }
+      if (blocks[owner]?.bytes.count ?? 0) > budget - size {
+        used -= blocks.removeValue(forKey: owner)?.bytes.count ?? 0
+      }
+      trim(to: limit - reserved - size)
+      reservations[owner] = size
+      reserved += size
+      peak = max(peak, used + reserved)
+      return true
+    }
+  }
+  func releasePair(_ owner: UUID) {
+    lock.withLock { reserved -= reservations.removeValue(forKey: owner) ?? 0 }
+  }
   func remove(_ owner: UUID) {
     lock.withLock { used -= blocks.removeValue(forKey: owner)?.bytes.count ?? 0 }
   }
-  func put(_ owner: UUID, path: String, entry: Entry, at: Int64, bytes: Data) {
+  func put(_ owner: UUID, path: String, entry: Entry, at: Int64, bytes: Data, budget: Int = .max) {
     lock.withLock {
-      guard !bytes.isEmpty, bytes.count <= limit else { return }
+      guard !bytes.isEmpty, bytes.count <= limit - reserved,
+        bytes.count <= budget - (reservations[owner] ?? 0)
+      else { return }
       used -= blocks.removeValue(forKey: owner)?.bytes.count ?? 0
-      trim(to: limit - bytes.count)
+      trim(to: limit - reserved - bytes.count)
       tick &+= 1
       blocks[owner] = Block(
         path: path, version: entry.etag, size: entry.size, offset: at, bytes: bytes, access: tick)
       used += bytes.count
-      peak = max(peak, used)
+      peak = max(peak, used + reserved)
     }
   }
   func get(_ owner: UUID, path: String, entry: Entry, at: Int64, count: Int) -> Data? {

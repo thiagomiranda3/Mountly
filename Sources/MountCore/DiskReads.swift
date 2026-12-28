@@ -83,7 +83,7 @@ actor DiskReads {
     while !pending.isEmpty {
       let first = pending.removeFirst()
       let storage = first.storage
-      let limit = storage.profile.bandwidth == 0 ? 8 << 20 : 1 << 20
+      let limit = max(first.count, storage.readBatchLimit)
       var start = first.offset
       var end = first.end
       readers.append(first)

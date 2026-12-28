@@ -725,3 +725,11 @@
 "O índice inclui arquivos apagados. Só é possível salvar os originais já preparados neste Mac. A busca não acessa o servidor." = "O índice inclui arquivos apagados. Só é possível salvar os originais já preparados neste Mac. A busca não acessa o servidor.";
 "Refine a busca para ver outros arquivos." = "Refine a busca para ver outros arquivos.";
 "O original não está disponível com integridade verificável neste Mac." = "O original não está disponível com integridade verificável neste Mac.";
+"Automático" = "Automático";
+"RAM para leitura" = "RAM para leitura";
+"Economizar energia na bateria" = "Economizar energia na bateria";
+"A RAM limita blocos e leituras opcionais. O consumo total do app inclui outros dados. Na bateria, reduzimos a antecipação adaptativa e o paralelismo." = "A RAM limita blocos e leituras opcionais. O consumo total do app inclui outros dados. Na bateria, reduzimos a antecipação adaptativa e o paralelismo.";
+"RAM deste volume / limite" = "RAM deste volume / limite";
+"Limite de antecipação" = "Limite de antecipação";
+"Economia de energia ativa" = "Economia de energia ativa";
+"Pressão de memória" = "Pressão de memória";

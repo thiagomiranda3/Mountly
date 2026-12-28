@@ -142,10 +142,12 @@ extension Storage {
       if let version {
         let offset = pos
         let remaining = entry.size - offset
-        if window.allowsPair(
-          remaining: remaining, bandwidth: profile.bandwidth,
-          memoryOK: ReadMemory.shared.permitsParallelRead)
-        {
+        let paired =
+          window.allowsPair(
+            remaining: remaining, bandwidth: profile.bandwidth,
+            memoryOK: ReadMemory.shared.permitsParallelRead) && reserveParallelRead()
+        defer { if paired { releaseParallelRead() } }
+        if paired {
           if lane == nil { lane = try await acquireVersionLane() }
         } else {
           lane = nil
