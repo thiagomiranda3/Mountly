@@ -67,6 +67,28 @@
           "Unexpected automatic results: \(sent), \(String(describing: model.automaticStatus[id]))")
       }
       try capture(AutomaticControls(model: model, id: id).padding().frame(width: 368), "automatic")
+      let imported = (0..<40).map { "Batch-\($0).txt" }
+      for path in imported { try save(path, "legitimate import") }
+      for _ in 0..<60 {
+        if case .paused = model.automaticStatus[id] { break }
+        try await Task.sleep(for: .milliseconds(100))
+      }
+      guard case .paused = model.automaticStatus[id], session.drafts.massChanges,
+        session.drafts.paths.keys.contains(where: { $0.hasPrefix("Batch-") })
+      else { throw Failure("Bulk import did not pause automatic uploads") }
+      uploads.start()
+      guard case .paused = model.automaticStatus[id] else {
+        throw Failure("Bulk import resumed without review")
+      }
+      for path in imported {
+        let url = point.appendingPathComponent(path)
+        guard try Data(contentsOf: url) == Data("legitimate import".utf8) else {
+          throw Failure("Bulk import changed")
+        }
+        try FileManager.default.removeItem(at: url)
+      }
+      try session.drafts.clearReviewed(session.drafts.review)
+      print("PASS • mass change pause, review, preserved local imports")
       uploads.pause()
       for name in ["Paused.txt", ".hidden", "temporary.tmp", "empty.txt", "New.txt"] {
         try FileManager.default.removeItem(at: point.appendingPathComponent(name))

@@ -110,7 +110,12 @@ struct ReviewEdits: View {
   }
   private var review: some View {
     VStack(alignment: .leading, spacing: 10) {
-      let events = session.drafts.paths
+      let snapshot = session.drafts.review
+      let events = snapshot.paths
+      if session.drafts.massChanges {
+        Text(L("Envio pausado. Revise o disco inteiro. A lista inclui até 512 caminhos."))
+          .font(.caption).foregroundStyle(.orange)
+      }
       if !events.isEmpty || session.drafts.needsReview {
         DisclosureGroup(
           L("Fila para revisão") + " · " + String(events.count), isExpanded: $draftList
@@ -123,7 +128,7 @@ struct ReviewEdits: View {
           }.frame(maxHeight: 70)
           Button(L("Marcar avisos como vistos")) {
             do {
-              try session.drafts.clearReviewed(events)
+              try session.drafts.clearReviewed(snapshot)
               draftList = false
               model.objectWillChange.send()
             } catch { model.alert = error.localizedDescription }

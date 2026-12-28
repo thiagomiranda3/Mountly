@@ -4,10 +4,16 @@ import Foundation
 /// A live, per-mount stream. Never replay pre-existing drafts or infer uploads
 /// from a directory scan after an event gap.
 package final class DiskEvents {
+  package struct Batch: Sendable {
+    // Deletions and directory renames count towards a burst, but can never
+    // nominate an upload. Only direct file writes can do that.
+    package var writes = Set<String>()
+    package var touched = Set<String>()
+  }
   private final class Sink: Sendable {
     let root: String
-    let deliver: @Sendable (Set<String>?) -> Void
-    init(_ point: URL, _ callback: @escaping @Sendable (Set<String>?) -> Void) {
+    let deliver: @Sendable (Batch?) -> Void
+    init(_ point: URL, _ callback: @escaping @Sendable (Batch?) -> Void) {
       root = point.resolvingSymlinksInPath().standardizedFileURL.path + "/"
       deliver = callback
     }
@@ -22,24 +28,31 @@ package final class DiskEvents {
       let changes = UInt32(
         kFSEventStreamEventFlagItemCreated | kFSEventStreamEventFlagItemModified
           | kFSEventStreamEventFlagItemRenamed | kFSEventStreamEventFlagItemCloned)
-      var result = Set<String>()
+      let removed = UInt32(kFSEventStreamEventFlagItemRemoved)
+      let renamed = UInt32(kFSEventStreamEventFlagItemRenamed)
+      var result = Batch()
       for i in 0..<n {
         let flag = flags[i]
         if flag & lost != 0 {
           deliver(nil)
           return
         }
-        guard flag & changes != 0, flag & UInt32(kFSEventStreamEventFlagItemIsFile) != 0,
+        let file = flag & UInt32(kFSEventStreamEventFlagItemIsFile) != 0
+        let monitored = file ? changes | removed : renamed | removed
+        guard flag & monitored != 0,
           let value = String(validatingCString: names[i]), value.hasPrefix(root)
         else { continue }
         let path = String(value.dropFirst(root.count))
-        if Self.eligible(path) { result.insert(path) }
-        if result.count > 512 {
-          deliver(nil)
+        guard Self.eligible(path) else { continue }
+        result.touched.insert(path)
+        if file && flag & changes != 0 { result.writes.insert(path) }
+        if result.touched.count >= 512 {
+          // Already above the pause threshold. Keep a bounded review sample.
+          deliver(result)
           return
         }
       }
-      if !result.isEmpty { deliver(result) }
+      if !result.touched.isEmpty { deliver(result) }
     }
 
     static func eligible(_ path: String) -> Bool {
@@ -70,7 +83,7 @@ package final class DiskEvents {
   }
   package static func eligible(_ path: String) -> Bool { Sink.eligible(path) }
   private let stream: FSEventStreamRef
-  package init(_ url: URL, receive: @escaping @Sendable (Set<String>?) -> Void) throws {
+  package init(_ url: URL, receive: @escaping @Sendable (Batch?) -> Void) throws {
     let sink = Sink(url, receive)
     defer { withExtendedLifetime(sink) {} }
     var context = FSEventStreamContext(

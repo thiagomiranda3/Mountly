@@ -16,6 +16,12 @@ import SwiftUI
     self.id = id
   }
 
+  private func reviewReason(_ drafts: DraftQueue) -> String {
+    drafts.massChanges
+      ? L("Muitas alterações em poucos segundos. Confira os caminhos na fila para revisão.")
+      : L("Eventos incompletos. Revise as alterações manualmente.")
+  }
+
   func start() {
     guard let model, model.automatic[id] === self, !active, !running,
       let point = model.mounts[id], let drafts = model.bridges[id]?.edits?.drafts
@@ -25,7 +31,7 @@ import SwiftUI
       return
     }
     guard !drafts.needsReview else {
-      pause(L("Eventos incompletos. Revise as alterações manualmente."))
+      pause(reviewReason(drafts))
       return
     }
     let token = UUID()
@@ -35,12 +41,16 @@ import SwiftUI
         // Persist on the FSEvents queue before starting the debounce timer.
         let batch: Set<String>?
         do {
-          try drafts.register(paths)
-          batch = drafts.needsReview ? nil : paths
+          try drafts.registerEvents(paths)
+          batch = drafts.needsReview ? nil : paths?.writes
         } catch { batch = nil }
         Task { @MainActor in
           guard let self, self.generation == token else { return }
-          self.receive(batch)
+          if drafts.needsReview {
+            self.pause(self.reviewReason(drafts))
+          } else if batch?.isEmpty != true {
+            self.receive(batch)
+          }
         }
       }
       update()
@@ -113,6 +123,10 @@ import SwiftUI
       pause(L("Resolva as pendências antes de retomar."))
       return
     }
+    guard !session.drafts.needsReview else {
+      pause(reviewReason(session.drafts))
+      return
+    }
     running = true
     due[path] = nil
     let token = generation
@@ -129,6 +143,10 @@ import SwiftUI
       let event = session.drafts.paths[path]
       let result = try await session.automaticChange(path)
       guard token == generation, due[path] == nil, model.bridges[id]?.edits === session else {
+        return
+      }
+      guard !session.drafts.needsReview else {
+        pause(reviewReason(session.drafts))
         return
       }
       guard let change = result else {

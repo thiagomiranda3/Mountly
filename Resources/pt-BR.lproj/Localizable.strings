@@ -417,3 +417,5 @@
 "A sessão mudou. Confira o servidor antes de retomar o envio." = "A sessão mudou. Confira o servidor antes de retomar o envio.";
 "Reenvio indisponível. Salve uma cópia local para revisar." = "Reenvio indisponível. Salve uma cópia local para revisar.";
 "O conteúdo da pendência mudou. Use a exportação local para revisar." = "O conteúdo da pendência mudou. Use a exportação local para revisar.";
+"Muitas alterações em poucos segundos. Confira os caminhos na fila para revisão." = "Muitas alterações em poucos segundos. Confira os caminhos na fila para revisão.";
+"Envio pausado. Revise o disco inteiro. A lista inclui até 512 caminhos." = "Envio pausado. Revise o disco inteiro. A lista inclui até 512 caminhos.";

@@ -67,6 +67,7 @@ async def main():
                 assert (root / "Hello.txt").read_bytes() == b"updated locally"
                 assert not (root / "Draft.txt").exists()
                 if os.environ.get("MOUNTLY_AUTO_SMOKE"):
+                    assert not list(root.glob("Batch-*.txt"))
                     assert (root / "New.txt").read_bytes() == b"new file"
                     backups = sorted(
                         x.read_bytes() for x in root.glob("Mountly-backup-*")

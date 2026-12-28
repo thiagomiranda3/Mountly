@@ -68,7 +68,7 @@ func verifyEditing(_ account: Account) async throws {
         print("Disk changes initial", initial.map(\.path))
         #expect(initial.isEmpty)
         let (events, sink) = AsyncStream<Set<String>?>.makeStream()
-        let watcher = try DiskEvents(point) { sink.yield($0) }
+        let watcher = try DiskEvents(point) { sink.yield($0?.writes) }
         try fm.createDirectory(
           at: nested.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data("Hello".utf8).write(to: nested, options: .atomic)

@@ -417,3 +417,5 @@
 "A sessão mudou. Confira o servidor antes de retomar o envio." = "The session changed. Check the server before resuming the upload.";
 "Reenvio indisponível. Salve uma cópia local para revisar." = "Resending is unavailable. Save a local copy for review.";
 "O conteúdo da pendência mudou. Use a exportação local para revisar." = "The pending file has changed. Export a local copy for review.";
+"Muitas alterações em poucos segundos. Confira os caminhos na fila para revisão." = "Many changes in a few seconds. Check the paths in the review queue.";
+"Envio pausado. Revise o disco inteiro. A lista inclui até 512 caminhos." = "Uploads paused. Review the entire disk. The list includes up to 512 paths.";

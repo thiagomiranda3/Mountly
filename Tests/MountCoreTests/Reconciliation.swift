@@ -48,18 +48,18 @@ import Testing
   defer { try? FileManager.default.removeItem(at: root) }
   let q = try DraftQueue(root)
   try q.register(["a", "b"])
-  let snapshot = q.paths
+  let snapshot = q.review
   try q.register(["a"])
-  try q.confirmed("a", event: snapshot["a"])
-  try q.confirmed("b", event: snapshot["b"])
+  try q.confirmed("a", event: snapshot.paths["a"])
+  try q.confirmed("b", event: snapshot.paths["b"])
   try q.register(nil)
   let reopened = try DraftQueue(root)
   #expect(reopened.paths.count == 1)
-  #expect(reopened.paths["a"] != snapshot["a"])
+  #expect(reopened.paths["a"] != snapshot.paths["a"])
   #expect(reopened.needsReview)
   try reopened.clearReviewed(snapshot)
   #expect(reopened.needsReview)
-  try reopened.clearReviewed(reopened.paths)
+  try reopened.clearReviewed(reopened.review)
   #expect(try DraftQueue(root).paths.isEmpty)
 }
 
@@ -414,4 +414,37 @@ func verifyTwoDisks(_ account: Account) async throws {
   second.stop()
   first.stop()
   try fm.removeItem(at: dir)
+}
+
+@Test func burstStopsUntilReviewed() throws {
+  let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+  defer { try? FileManager.default.removeItem(at: folder) }
+  let drafts = try DraftQueue(folder)
+  let now = ContinuousClock.now
+  for _ in 0..<40 {
+    try drafts.registerEvents(.init(writes: ["same"], touched: ["same"]), at: now)
+  }
+  #expect(!drafts.needsReview)
+  let removed = Set((0..<31).map { "Old-\($0)" })
+  try drafts.registerEvents(.init(touched: removed), at: now + .seconds(11))
+  #expect(!drafts.needsReview)
+  #expect(drafts.paths.count == 1)
+  let before = drafts.review
+  try drafts.registerEvents(.init(touched: ["last"]), at: now + .seconds(12))
+  let restart = try DraftQueue(folder)
+  #expect(restart.massChanges && restart.needsReview)
+  #expect(removed.isSubset(of: restart.paths.keys))
+  try restart.clearReviewed(before)
+  #expect(restart.needsReview)
+  try restart.clearReviewed(restart.review)
+  #expect(!restart.massChanges && !restart.needsReview)
+  let bulk = Set((0..<512).map { "Imported-\($0)" })
+  try restart.registerEvents(.init(writes: bulk, touched: bulk))
+  #expect(restart.massChanges && restart.needsReview)
+  #expect(restart.paths.count == 512)
+  let full = restart.review
+  try restart.register(nil)
+  try restart.clearReviewed(full)
+  #expect(restart.needsReview && restart.massChanges)
 }

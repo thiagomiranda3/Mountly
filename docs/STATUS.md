@@ -2,6 +2,8 @@
 
 ## Após a RC3 · 28 de dezembro de 2026
 
+**M42.** O ensaio de envio automático SFTP importou 40 arquivos em um disco exFAT de teste. A fila pausou, os 40 arquivos permaneceram íntegros no disco e nenhum apareceu no servidor. Retomar sem revisar falhou como esperado. Os testes de unidade abrangem eventos de remoção, a janela de dez segundos, gravações repetidas do mesmo arquivo, reabertura da fila e uma revisão desatualizada. Uma única notificação por pasta pode representar várias mudanças internas e escapar do limite.
+
 **M38 e parte de M20.** Com o mesmo identificador de perfil, a recuperação de uma pendência em outro prefixo S3 publicou uma cópia no destino errado em Moto. O teste de regressão em `scripts/fixtures.py` exige recusa antes da primeira requisição, pasta B vazia e cópia íntegra com nome novo em A. Passou após a correção. O diário persiste a identificação do destino e o SHA-256 do conteúdo. A recuperação confere ambos. A identificação cobre o perfil configurado, sem comprovar a identidade física de um servidor substituído por trás do mesmo endereço.
 
 Os testes cobrem também mudança de conta, protocolo, porta, região, bucket, caminho, normalização Unicode, perfil somente leitura e alteração ou truncamento do arquivo pendente. O ensaio `scripts/recovery.sh` reabriu o diário em outro processo após cinco fases de interrupção. A troca de prefixo foi testada na camada de recuperação, sem automatizar a edição do perfil pelo menu do Finder.
