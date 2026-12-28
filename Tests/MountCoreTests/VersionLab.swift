@@ -9,6 +9,64 @@ import Testing
     let client: Int
   }
 
+  private struct PeerGate {
+    let root: URL
+    let role: Int
+    let step: Int
+
+    func path(_ suffix: String, _ writer: Int) -> URL {
+      root.appendingPathComponent("step-\(step)-\(writer)-" + suffix)
+    }
+    func signal(_ suffix: String, _ value: String = "ok") throws {
+      try Data(value.utf8).write(to: path(suffix, role), options: .atomic)
+    }
+    func wait(_ suffix: String) async throws -> String {
+      let peer = path(suffix, 1 - role)
+      let deadline = ContinuousClock.now + .seconds(90)
+      while !FileManager.default.fileExists(atPath: peer.path) {
+        guard ContinuousClock.now < deadline,
+          !FileManager.default.fileExists(atPath: root.appendingPathComponent("failed").path)
+        else { throw Failure("Peer failed at step \(step)") }
+        try await Task.sleep(for: .milliseconds(2))
+      }
+      return try String(contentsOf: peer, encoding: .utf8)
+    }
+
+    func duel(_ client: Storage, previous: Entry?, action: LabStep) async throws -> Int {
+      let body = Data((action.text + String(role)).utf8)
+      let journal = try Journal(
+        profile: client.profile, path: action.source, size: Int64(body.count),
+        version: previous?.etag ?? "", base: root.appendingPathComponent("pending-\(step)-\(role)"))
+      try body.write(to: journal.file)
+      let digest = try fileDigest(journal.file)
+      try journal.beginUpload(digest)
+      // Both independent clients have read the same precondition before either publishes.
+      let version = previous?.etag ?? "absent"
+      try signal("ready", version)
+      guard try await wait("ready") == version else { throw Failure("Different starting versions") }
+      let won: Bool
+      do {
+        try await client.apply(
+          .put(journal.file, previous), to: action.source, expected: digest, journal: journal)
+        try journal.confirmed()
+        won = true
+      } catch let failure as Failure where failure.status == 412 {
+        try journal.record("conflict")
+        let pending = try PendingUpload(folder: journal.folder)
+        guard try pending.hasVerifiedPayload(), pending.matches(client.profile) else {
+          throw Failure("Missing losing edit")
+        }
+        won = false
+      }
+      let outcome = won ? "won" : "lost"
+      try signal("result", outcome)
+      guard try await wait("result") != outcome else {
+        throw Failure("Expected exactly one successful publication")
+      }
+      return won ? role : 1 - role
+    }
+  }
+
   private func expectRefusal(_ operation: () async throws -> Void) async throws {
     do { try await operation() } catch is Failure { return }
     throw Failure("Unexpected success")
@@ -36,9 +94,15 @@ import Testing
     }
     var peers = try [client(), client()]
     let files = [folder.appendingPathComponent("a"), folder.appendingPathComponent("b")]
+    let role = env["MOUNTLY_LAB_ROLE"].flatMap(Int.init)
     var winners = [String: Int]()
     for (index, step) in steps.enumerated() {
-      let actor = peers[step.client]
+      let gate = role.map { PeerGate(root: folder, role: $0, step: index) }
+      if let gate, gate.role != step.client, step.op != "duel" {
+        _ = try await gate.wait("done")
+        continue
+      }
+      let actor = peers[step.op == "duel" ? (role ?? step.client) : step.client]
       let file = files[step.client]
       let name = step.source
       let note =
@@ -47,6 +111,10 @@ import Testing
       do {
         actor.refresh()
         let previous = try await actor.list("").first { $0.name == name }
+        if let gate, step.op == "duel" {
+          winners[String(index)] = try await gate.duel(actor, previous: previous, action: step)
+          continue
+        }
         try Data((step.text + String(step.client)).utf8).write(to: file)
         switch step.op {
         case "create", "update":
@@ -95,11 +163,14 @@ import Testing
           }
         default: throw Failure("Unknown lab operation")
         }
+        try gate?.signal("done")
       } catch {
+        try? Data(note.utf8).write(to: folder.appendingPathComponent("failed"))
         Issue.record(error, "\(note)")
         return
       }
     }
-    try JSONEncoder().encode(winners).write(to: folder.appendingPathComponent("winners.json"))
+    let name = role == 1 ? "winners-peer.json" : "winners.json"
+    try JSONEncoder().encode(winners).write(to: folder.appendingPathComponent(name))
   }
 #endif

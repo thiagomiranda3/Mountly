@@ -164,6 +164,14 @@ Para distribuição com Developer ID, revise as licenças incluídas e execute `
 
 ## Laboratório de versões
 
+Para executar o plano em dois processos independentes com MinIO, use a opção de pares.
+
+```bash
+MOUNTLY_MINIO="$PWD/.build/tools/minio" MOUNTLY_LAB_STEPS=2000 MOUNTLY_LAB_SEED=271828 MOUNTLY_LAB_PAIR=1 .build-fixtures/bin/python scripts/fixtures.py
+```
+
+Cada processo tem um cliente independente. Nas disputas os dois leem a mesma versão antes de tentar publicar. Ao terminar, um verificador em Python confere os bytes da edição perdedora e o estado do diário local, além das versões e dos marcadores de exclusão remotos. Os demais passos são ordenados para permitir a reprodução.
+
 O cenário curto da integração contínua roda com Moto. A rodada longa usa MinIO descartável e, opcionalmente, Thread Sanitizer.
 
 ```bash

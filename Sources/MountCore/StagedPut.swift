@@ -92,7 +92,7 @@ extension Remote {
         #if DEBUG
           onWriteStage?("moving")
         #endif
-        try move(path, backup, entry: previous)
+        try move(path, backup, entry: previous, check: check)
         #if DEBUG
           onWriteStage?("moved")
         #endif
@@ -111,16 +111,19 @@ extension Remote {
         try beforePublish?(path)
       #endif
       try check()
-      try move(temp, path, entry: staged)
+      try move(temp, path, entry: staged, check: check)
       #if DEBUG
         onWriteStage?("published")
       #endif
     } catch {
       // A lost reply can mean publication succeeded. Inspect the directory
       // before restoring the old name, and never overwrite a visible replacement.
-      if previous != nil, let listing = try? list(folder),
+      if let previous, let original, let listing = try? list(folder),
         lookup(listing, String(name)) == nil, let saved = lookup(listing, backupName),
-        !saved.directory
+        !saved.directory, saved.size == previous.size,
+        (try? digest(backup, entry: saved)) == original,
+        let current = try? list(folder), lookup(current, String(name)) == nil,
+        lookup(current, backupName) == saved
       {
         try? move(backup, path, entry: saved)
       }

@@ -48,6 +48,20 @@ def plan(s3, base, count, seed):
 
 def verify(s3, base, steps):
     winners = json.loads((base / "winners.json").read_text())
+    peer = base / "winners-peer.json"
+    if peer.exists():
+        import sqlite3
+        assert winners == json.loads(peer.read_text()), "Writer disagreement"
+        for index, winner in winners.items():
+            step = steps[int(index)]
+            loser = 1 - winner
+            pending = list((base / f"pending-{index}-{loser}").glob("*/*/journal.sqlite"))
+            assert len(pending) == 1, "Missing losing writer"
+            with sqlite3.connect(pending[0].as_uri() + "?mode=ro", uri=True) as db:
+                assert db.execute("SELECT state,path FROM upload").fetchall() == [("conflict", step["source"])]
+            assert pending[0].with_name("upload.data").read_bytes() == (step["text"] + str(loser)).encode()
+            assert not list((base / f"pending-{index}-{winner}").glob("*/*/journal.sqlite"))
+        print(f"PASS independent processes, {len(winners)} intact losing edits after exit", flush=True)
     current, history = {}, defaultdict(list)
     deleted = Counter()
     for index, step in enumerate(steps):
@@ -91,3 +105,17 @@ def verify(s3, base, steps):
     assert not uploads.get("Uploads"), "Abandoned multipart upload"
     print(f"PASS version lab {len(steps)} steps, {len(versions)} versions, "
           f"{sum(markers.values())} deletions, {len(live)} live files, {len(winners)} races", flush=True)
+
+
+async def pair(env):
+    import asyncio
+
+    async def worker(role):
+        command = ["swift", "test", "--scratch-path", f".build/version-pair-{role}",
+                   "--filter", "versionLaboratory"]
+        process = await asyncio.create_subprocess_exec(
+            *command, env=dict(env, MOUNTLY_LAB_ROLE=str(role)))
+        return await process.wait()
+
+    results = await asyncio.gather(worker(0), worker(1))
+    return int(any(results))

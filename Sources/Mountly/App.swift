@@ -527,13 +527,17 @@ struct Editor: View {
                 }
               if !account.profile.readOnly {
                 Text(
-                  kind.usesRename
+                  kind == .ftp || kind == .ftps
                     ? L(
-                      "Escrita experimental. Ao substituir, o Mountly guarda o original não vazio como Mountly-backup no servidor. Evite edições simultâneas."
+                      "Use apenas um escritor por pasta. O FTP pode sobrescrever um arquivo criado por outro cliente entre a última consulta e a publicação. Para pastas compartilhadas, mantenha Somente leitura."
                     )
-                    : L(
-                      "Escrita experimental. Use uma pasta de teste. Substituições e edição simultânea têm restrições."
-                    )
+                    : kind.usesRename
+                      ? L(
+                        "Escrita experimental. Ao substituir, o Mountly guarda o original não vazio como Mountly-backup no servidor. Evite edições simultâneas."
+                      )
+                      : L(
+                        "Escrita experimental. Use uma pasta de teste. Substituições e edição simultânea têm restrições."
+                      )
                 ).font(.caption).foregroundStyle(.orange)
               }
             }

@@ -153,7 +153,9 @@ func integrityS3Copy() async throws {
   let items = try await client.list("")
   #expect(items.contains(original))
   #expect(items.contains { $0.name == "copy" })
-  await #expect(throws: Failure.self) { try await client.apply(.move("no-attributes"), to: "source") }
+  await #expect(throws: Failure.self) {
+    try await client.apply(.move("no-attributes"), to: "source")
+  }
   client.refresh()
   let after = try await client.list("")
   #expect(after.contains(original))
@@ -223,23 +225,153 @@ func integrityS3Copy() async throws {
 
 @Test func s3AttributeValidation() throws {
   let fields = [
-    "content-type":"text/plain", "cache-control":"private", "x-amz-meta-name":"custom",
-    "authorization":"omit", "x-amz-security-token":"omit", "set-cookie":"omit", "etag":"omit"
+    "content-type": "text/plain", "cache-control": "private", "x-amz-meta-name": "custom",
+    "authorization": "omit", "x-amz-security-token": "omit", "set-cookie": "omit", "etag": "omit",
   ]
-  func attributes(_ elements:String) throws -> S3Metadata {
-    try S3Metadata(fields:fields,tags:Data("<Tagging><TagSet>\(elements)</TagSet></Tagging>".utf8))
+  func attributes(_ elements: String) throws -> S3Metadata {
+    try S3Metadata(
+      fields: fields, tags: Data("<Tagging><TagSet>\(elements)</TagSet></Tagging>".utf8))
   }
   let item = "<Tag><Key>é</Key><Value>value + 2</Value></Tag>"
   let other = "<Tag><Key>area</Key><Value></Value></Tag>"
   let valid = try attributes(item + other)
   #expect(try attributes(other + item) == valid)
   #expect(valid.headers.count == 4)
-  #expect(!valid.headers.contains(where:{$0.contains("omit")}))
+  #expect(!valid.headers.contains(where: { $0.contains("omit") }))
   #expect(valid.headers.contains("x-amz-tagging: %C3%A9=value%20%2B%202&area="))
   #expect(throws: Failure.self) { try attributes(item + item) }
   #expect(throws: Failure.self) { try attributes("<Tag><Key>abc</Key></Tag>") }
   #expect(throws: Failure.self) {
-    try S3Metadata(fields:["x-amz-meta-k":"bad\r\nvalue"], tags:Data("<Tagging><TagSet/></Tagging>".utf8))
+    try S3Metadata(
+      fields: ["x-amz-meta-k": "bad\r\nvalue"], tags: Data("<Tagging><TagSet/></Tagging>".utf8))
   }
-  #expect(throws: Failure.self) { try S3Metadata(fields:fields,tags: Data("<Error/>".utf8)) }
+  #expect(throws: Failure.self) { try S3Metadata(fields: fields, tags: Data("<Error/>".utf8)) }
 }
+
+#if DEBUG
+  /// A separate fixture client ignores Mountly reservations and fills the
+  /// destination while the publishing client is paused after its final check.
+  @Test(.enabled(if: fixtureEnv["MOUNTLY_TEST_PORTS"] != nil))
+  func integrityExternalWriter() async throws {
+    let ports = try #require(fixtureEnv["MOUNTLY_TEST_PORTS"]).split(separator: ",").compactMap {
+      Int($0)
+    }
+    let fm = FileManager.default
+    let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try fm.createDirectory(at: root, withIntermediateDirectories: false)
+    defer { try? fm.removeItem(at: root) }
+    for (kind, port) in zip([Provider.sftp, .ftp, .dav, .s3, .ftps], ports) {
+      var p = Profile()
+      p.kind = kind
+      p.name = "External"
+      p.host = "127.0.0.1"
+      p.port = port
+      p.user = "fixture"
+      p.allowPlain = true
+      p.readOnly = false
+      p.known = try #require(fixtureEnv["MOUNTLY_TEST_HOSTS"])
+      p.root = "External-" + kind.rawValue
+      if kind == .s3 {
+        p.bucket = "mountly-test"
+        p.root = "prefix/" + p.root
+      }
+      let account = Account(p, secret: "test-only")
+      let client = try Storage(account)
+      let mine = Data("my-edit!".utf8)
+      let other = Data("external".utf8)
+      let before = Data("baseline".utf8)
+      let outside = root.appendingPathComponent("other")
+      let original = root.appendingPathComponent("before")
+      try other.write(to: outside)
+      try before.write(to: original)
+      if kind.usesRename {
+        let probe = Remote(account)
+        try probe.call(p.url("probe-source"), upload: original)
+        try probe.call(p.url("probe-target"), upload: outside)
+        let source = try #require(try probe.list("").first { $0.name == "probe-source" })
+        do {
+          if kind == .ftp || kind == .ftps {
+            // Raw capability probe on two synthetic, disposable files only.
+            try probe.ftpCommand([
+              "RNFR /" + p.path("probe-source"), "RNTO /" + p.path("probe-target"),
+            ])
+          } else {
+            try probe.move("probe-source", "probe-target", entry: source)
+          }
+        } catch { /* Inspect the resulting bytes independently. */  }
+        let current = try await client.stat("probe-target")
+        let result = try await client.read("probe-target", entry: current, at: 0, count: 8)
+        #expect(result == before || result == other)
+        print("Occupied rename", kind, result == before ? "overwrites" : "refused")
+      }
+      for replace in [false, true] {
+        let path = replace ? "external-update" : "external-create"
+        let direct = Remote(account)
+        if replace { try direct.call(p.url(path), upload: original) }
+        client.refresh()
+        let previous = replace ? try await client.stat(path) : nil
+        let journal = try Journal(
+          profile: p, path: path, size: 8, version: previous?.etag ?? "", base: root)
+        try mine.write(to: journal.file)
+        let proof = try fileDigest(journal.file)
+        try journal.beginUpload(proof)
+        try await client.interceptPublication { target in
+          guard target == path else { throw Failure("Unexpected target") }
+          let peer = Remote(account)
+          try peer.call(account.profile.url(path), upload: outside)
+          if replace { Thread.sleep(forTimeInterval: 0.35) }
+        }
+        do {
+          try await client.apply(
+            .put(journal.file, previous), to: path, expected: proof, journal: journal)
+          Issue.record("Published over an external writer on \(kind)")
+        } catch {
+          try journal.record("unconfirmed")
+        }
+        client.refresh()
+        let entry = try await client.stat(path)
+        let current = try await client.read(path, entry: entry, at: 0, count: 8)
+        #expect(current == other, "external writer on \(kind)")
+        let saved = try PendingUpload(folder: journal.folder)
+        #expect(try saved.hasVerifiedPayload())
+        if replace, let backup = saved.locations?.backup {
+          let item = try await client.stat(backup)
+          #expect(try await client.read(backup, entry: item, at: 0, count: 8) == before)
+        }
+        print("External write", kind, path, current == other ? "preserved" : "lost")
+      }
+      if kind != .s3 {
+        // The only object named like our backup has been replaced with
+        // unrelated bytes of exactly the same length. Never restore it.
+        let path = "tampered-backup"
+        try Remote(account).call(p.url(path), upload: original)
+        client.refresh()
+        let prior = try await client.stat(path)
+        let journal = try Journal(profile: p, path: path, size: 8, version: prior.etag, base: root)
+        try mine.write(to: journal.file)
+        let proof = try fileDigest(journal.file)
+        try journal.beginUpload(proof)
+        try await client.interceptPublication { _ in
+          let record = try PendingUpload(folder: journal.folder)
+          guard let backup = record.locations?.backup else {
+            throw Failure("Missing backup location")
+          }
+          try Remote(account).call(account.profile.url(backup), upload: outside)
+          throw Failure("Interrupted publication")
+        }
+        await #expect(throws: Failure.self) {
+          try await client.apply(
+            .put(journal.file, prior), to: path, expected: proof, journal: journal)
+        }
+        client.refresh()
+        let pending = try PendingUpload(folder: journal.folder)
+        let backup = try #require(pending.locations?.backup)
+        let content = try await client.stat(backup)
+        #expect(try await client.read(backup, entry: content, at: 0, count: 8) == other)
+        #expect(try await client.list("").allSatisfy { $0.name != path })
+        #expect(try pending.hasVerifiedPayload())
+        print("PASS changed backup retained without rollback", kind)
+      }
+    }
+  }
+#endif

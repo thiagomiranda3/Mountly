@@ -338,6 +338,7 @@ async def main():
                 s3.put_object(Bucket="mountly-test",
                               Key=f"pick/{number:03d}/child/file", Body=b"data")
         for kind in ["SFTP", "FTP", "FTPS", "WebDAV", "S3"]:
+            (root / ("External-" + kind)).mkdir()
             folder = root / ("Integrity-" + kind)
             folder.mkdir()
             (folder / "prior.txt").write_bytes(b"original!")
@@ -459,7 +460,9 @@ async def main():
             command += ["--filter", "integrity"]
         if os.getenv("MOUNTLY_MANAGER_TEST"):
             command = ["scripts/smoke.sh", os.getenv("MOUNTLY_LANG", "pt-BR")]
-        if os.getenv("MOUNTLY_CRASH_WRITES") == "1":
+        if lab and os.getenv("MOUNTLY_LAB_PAIR") == "1":
+            result = await version_lab.pair(env)
+        elif os.getenv("MOUNTLY_CRASH_WRITES") == "1":
             import crash_writes
             result = await crash_writes.run(root, s3, env)
         elif os.getenv("MOUNTLY_TWO_MACS") == "1":

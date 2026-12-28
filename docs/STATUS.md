@@ -2,6 +2,10 @@
 
 ## Após a RC3 · 28 de dezembro de 2026
 
+**M10.** Um cliente de teste independente gravou depois da última consulta durante a criação e a substituição. Antes da correção, FTP e FTPS com pyftpdlib sobrescreveram a versão externa nos quatro casos. Com a nova conferência antes de renomear, todos os dez casos passaram. Também testamos trocar um backup por bytes diferentes de mesmo tamanho em quatro protocolos. A recuperação não restaurou a versão trocada. O ensaio com Thread Sanitizer e discos de edição passou nos 95 testes. Ainda existe uma janela entre a consulta FTP e a renomeação.
+
+**M17.** No MinIO, a semente 271828 gerou 2.000 ações em dois processos. Após a saída dos clientes, o Python conferiu as 187 edições perdedoras, as 842 versões, os 300 marcadores de exclusão e os 11 objetos atuais. Não houve multipart abandonado.
+
 **M15 e M30.** Na rodada com 94 testes, um servidor HTTP em loopback simulou um milhão de objetos S3. O disco recusou a pasta ao exceder 150 mil itens em 1,83 s, com 151 requisições, zero entradas parciais no cache e nenhuma leitura de conteúdo. O teste reduzido também cobre os limites restantes de 0, 25, 1.000 e 1.001 entradas.
 
 **M40.** 92 testes com MinIO e discos de edição. Em SFTP, FTP, FTPS, WebDAV e S3, a substituição de uma cópia local com metadados foi bloqueada. Manter ambas preservou os bytes da etiqueta, do atributo adicional e da bifurcação de 70.001 bytes, inclusive após remontar. Uma alteração de atributos depois da revisão invalidou o envio.

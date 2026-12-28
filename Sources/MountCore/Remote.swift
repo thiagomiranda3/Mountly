@@ -325,7 +325,26 @@ final class Remote {
   }
   func move(_ source: String, _ dest: String, entry: Entry, check: () throws -> Void = {}) throws {
     switch p.kind {
-    case .ftp, .ftps: try ftpCommand(["RNFR /" + p.path(source), "RNTO /" + p.path(dest)])
+    case .ftp, .ftps:
+      // RNTO can replace an existing file on these servers. A cached lookup
+      // or the earlier staging check may predate sleep or a stalled writer.
+      // Never use SIZE failure as proof of absence. Only an uncached complete
+      // directory listing is useful, and even that is not compare-and-swap.
+      guard let name = dest.split(separator: "/").last else {
+        throw Failure(L("Arquivo inválido."))
+      }
+      let folded = name.uppercased()
+      let items = try list(parent(dest))
+      let received = ContinuousClock.now
+      guard !items.contains(where: { $0.name.uppercased() == folded }) else {
+        throw Failure(L("O destino mudou durante o envio."), 412)
+      }
+      let commands = try ["RNFR /" + p.path(source), "RNTO /" + p.path(dest)]
+      try check()
+      guard received.duration(to: .now) < .milliseconds(250) else {
+        throw Failure(L("O destino mudou durante o envio."), 412)
+      }
+      try ftpCommand(commands)
     case .sftp: try sshCommand("rename " + sshArgument(source) + " " + sshArgument(dest))
     case .dav:
       var headers = ["Destination: " + (try p.url(dest)), "Overwrite: F"]

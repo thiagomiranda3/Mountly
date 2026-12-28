@@ -620,3 +620,4 @@
 "bifurcação de recursos" = "resource fork";
 "atributos estendidos" = "extended attributes";
 "O envio inclui apenas o conteúdo principal. Estes dados ficam no Mac" = "Only the main file contents will be uploaded. This data stays on the Mac";
+"Use apenas um escritor por pasta. O FTP pode sobrescrever um arquivo criado por outro cliente entre a última consulta e a publicação. Para pastas compartilhadas, mantenha Somente leitura." = "Use only one writer per folder. FTP may overwrite a file created by another client between the final check and publication. Keep shared folders read-only.";
