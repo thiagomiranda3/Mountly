@@ -62,6 +62,18 @@ func providers() async throws {
         #expect(await browser.statistics().bytes == 0)
         if kind == .s3 {
           var pick = source
+          pick.profile.root = "conflict"
+          let incompatible = try pick.browser()
+          do {
+            _ = try await LocalImage.build(incompatible)
+            Issue.record("Case collision was accepted")
+          } catch let error as Failure {
+            #expect(error.message.contains("/Eventos/Foto"))
+            #expect(error.message.contains("/Eventos/FOTO"))
+          }
+          let stats = await incompatible.statistics()
+          #expect(stats.requests == 2 && stats.bytes == 0)
+          #expect(try await incompatible.list("Eventos").count == 2)
           pick.profile.root = "pick"
           let pages = try pick.browser()
           let first = try await pages.browse("")

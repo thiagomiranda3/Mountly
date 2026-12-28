@@ -121,7 +121,7 @@ São propostas de priorização. Os critérios de lançamento de M10 e M11 perma
 - [ ] **M40 · Preservar metadados do macOS.** Testar ida e volta de etiquetas do Finder, atributos estendidos, datas e bifurcações de recursos (*resource forks*). Documentar por protocolo o que pode ser recuperado e alertar sobre perdas antes de gravar.
 - [ ] **M41 · Retomar transferências em lote.** Persistir o estado de cada item. Interromper uma cópia de 10 mil arquivos no item 8.000, reiniciar o Mac e distinguir concluídos, pendentes, incertos e alterados. Revalidar os incertos e retomar sem duplicar arquivos ou sobrescrever mudanças posteriores.
 - [x] **M42 · Conter alterações em massa.** Implementado após a RC3 com 32 caminhos distintos em 10 segundos e revisão persistente. Detectar picos de substituições, renomeações ou exclusões. Pausar o envio automático antes de propagar o restante do lote, mostrar os caminhos afetados e permitir revisão. Testar também uma importação legítima. Manter as exclusões remotas automáticas desativadas.
-- [ ] **M43 · Verificar compatibilidade antes de montar.** Reaproveitar a listagem inicial para apontar nomes inválidos, colisões de maiúsculas ou normalização Unicode e limites do volume. Mostrar caminhos afetados e alternativas como restringir o prefixo ou usar o modo de rede, sem alterar os nomes remotos.
+- [x] **M43 · Verificar compatibilidade antes de montar.** A listagem inicial aponta a primeira incompatibilidade de nome, colisão ou limite do volume com caminhos relativos e alternativas, sem alterar os nomes remotos. [Teste de colisão no S3](STATUS.md).
 
 ### Desempenho, tráfego e capacidade
 

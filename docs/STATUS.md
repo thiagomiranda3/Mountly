@@ -2,6 +2,10 @@
 
 ## Após a RC3 · 28 de dezembro de 2026
 
+**M43.** O teste com Moto recusou um disco com `/Eventos/Foto` e `/Eventos/FOTO` antes de anexar a imagem. O erro apresentou os dois caminhos, com duas consultas de listagem, nenhum byte de arquivo e os dois objetos preservados. Casos de unidade cobrem nomes canonicamente equivalentes e quebras de linha.
+
+**Validação em cópia isolada.** `scripts/verify-release.sh` passou em `d4c1691`, antes de M14 e M43. Incluiu recuperação e migração, geração de DMG e ZIP, instalação temporária, Finder e Quick Look, dois processos com cinco protocolos, S3 em MinIO, Moto e rclone, e interface em português e inglês. Os processos simulam dois clientes no mesmo Mac. O ensaio de suspensão usa notificações e interrupções controladas.
+
 **M14.** Em Moto, o teste `verifySelectiveOffline` selecionou uma pasta, um arquivo contido nela e um arquivo externo. O plano contabilizou três originais distintos (16 bytes). Após ejetar e remontar com credenciais inválidas, os bytes selecionados permaneceram legíveis sem requisições. Um original de 10 bytes na pasta de nome parecido permaneceu pendente. A seleção não acompanha mudanças de nome nem inclui novos arquivos remotos.
 
 **Cache em SSD.** O teste `swappedCacheBlocksFailClosed` trocou um bloco válido por outro de 4 KiB. A versão anterior aceitava os bytes incorretos, pois conferia somente o conteúdo. Agora a verificação inclui a chave do bloco e uma divergência causa nova leitura. A suíte também testa o prazo de validade, a reserva de espaço e a proteção de uma pasta que substituiu um arquivo de cache durante a limpeza.

@@ -84,6 +84,10 @@ A comparação exclui nomes ocultos, temporários comuns, backups do Mountly e f
 
 O envio automático acompanha gravações locais por eventos do macOS. Ignora exclusões, arquivos vazios e os filtros de segurança da comparação. Mover uma pasta inteira pode gerar apenas um evento de diretório. Confira a revisão depois de movimentações em lote. O envio pausa quando o sistema relata eventos perdidos, a fila ultrapassa 512 caminhos ou há alterações em 32 caminhos distintos em 10 segundos. Renomeações e remoções contam para esse limite. A proteção age sobre eventos recebidos, pode atingir importações legítimas e não desfaz um envio iniciado. Confira a **Fila para revisão** e faça uma comparação completa, pois a lista mostra até 512 caminhos e a observação para durante a pausa. Marque os avisos como vistos depois de revisar. Retomar acompanha apenas novos eventos. A **Fila para revisão** guarda avisos recebidos antes de uma pausa ou interrupção. Use **Comparar conteúdo** para procurar outras mudanças. **Marcar avisos como vistos** limpa os avisos sem publicar as edições.
 
+## Quando um disco não monta
+
+Se o Mountly detectar nomes incompatíveis, duplicados ou um limite do disco durante a listagem, a mensagem mostra o primeiro problema e caminhos relativos à conexão. Formas Unicode equivalentes aparecem com os códigos de caracteres que as diferenciam. Escolha uma subpasta que não inclua o problema. Para nomes que diferem apenas por maiúsculas, também é possível tentar o modo de rede. O Mountly preserva os nomes no servidor.
+
 ## Trabalhar sem internet
 
 1. Com **Disco local com edição** montado, abra **Revisar e enviar…** e selecione **Uso offline**. Por padrão, a preparação inclui os originais de **todo o disco**. Para baixar parte do conteúdo, use **Escolher arquivos e pastas…**, marque os itens e clique em **Calcular espaço**. Uma pasta inclui todas as subpastas. A seleção usa os nomes do índice inicial. Se já moveu arquivos localmente, prepare o disco inteiro. Em conexões que exigem todos os originais na primeira montagem, o disco já estará pronto.

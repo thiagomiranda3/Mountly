@@ -1,16 +1,22 @@
 import Foundation
 
 enum Listing {
-  static func checked(_ entries: [Entry]) throws -> [Entry] {
+  static func checked(_ entries: [Entry], in folder: String = "") throws -> [Entry] {
     var names = Set<String>()
     for e in entries {
-      guard validComponent(e.name), e.size >= 0, names.insert(e.name).inserted else {
-        throw Failure(L("Nomes incompatíveis ou duplicados nesta pasta."), 409)
+      guard validComponent(e.name), e.size >= 0 else {
+        throw Compatibility.failure(
+          L("Nome ou tamanho inválido na listagem."), at: folder.appendingRemote(e.name),
+          network: false)
+      }
+      let inserted = names.insert(e.name)
+      if !inserted.inserted {
+        throw Compatibility.collision(in: folder, inserted.memberAfterInsert, e.name)
       }
     }
     return entries
   }
-  static func unix(_ data: Data) throws -> [Entry] {
+  static func unix(_ data: Data, in folder: String = "") throws -> [Entry] {
     guard let text = String(data: data, encoding: .utf8) else {
       throw Failure("Listagem sem UTF-8.")
     }
@@ -54,7 +60,7 @@ enum Listing {
       entries.append(
         Entry(name: name, directory: line.first == "d", size: size, modified: modified))
     }
-    return try checked(entries)
+    return try checked(entries, in: folder)
   }
   static func document(_ data: Data) throws -> XMLDocument {
     guard let text = String(data: data, encoding: .utf8), !text.contains("<!DOCTYPE") else {
@@ -109,7 +115,7 @@ enum Listing {
     }
     return (entries, next)
   }
-  static func dav(_ data: Data, base: String) throws -> [Entry] {
+  static func dav(_ data: Data, base: String, in folder: String = "") throws -> [Entry] {
     let xml = try document(data)
     guard let top = xml.rootElement(), top.localName == "multistatus" else {
       throw Failure(L("Resposta WebDAV inválida."))
@@ -141,7 +147,7 @@ enum Listing {
           modified: formatter.date(from: value(prop, "getlastmodified")) ?? .distantPast,
           etag: value(prop, "getetag")))
     }
-    return try checked(entries)
+    return try checked(entries, in: folder)
   }
 }
 func httpDateFormatter() -> DateFormatter {

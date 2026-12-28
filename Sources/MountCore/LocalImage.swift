@@ -46,23 +46,35 @@ package struct LocalImage: Sendable, Codable {
       try Task.checkCancellation()
       let items = try await storage.list(path)
       entries += items.count
-      guard entries <= 200000 else { throw limitError }
-      try ExFAT.validate(items)
+      guard entries <= 200000 else {
+        throw Compatibility.failure(L("Limite de 200.000 itens no disco."), at: path)
+      }
+      try ExFAT.validate(items, in: path)
       var bytes = path.isEmpty ? 96 : 0
       for item in items {
         bytes += ExFAT.recordSize(item)
+        if path.utf8.count + (path.isEmpty ? 0 : 1) + item.name.utf8.count > 4096 {
+          throw Compatibility.failure(
+            L("Caminho acima de 4.096 bytes."), at: path.appendingRemote(item.name), network: false)
+        }
         if item.directory {
           let next = path.appendingRemote(item.name)
-          _ = try pathParts(next)
-          guard folders.count + pending.count < 4095 else { throw limitError }
+          guard folders.count + pending.count < 4095 else {
+            throw Compatibility.failure(L("Limite de 4.096 pastas no disco."), at: next)
+          }
           pending.append(next)
         } else {
-          guard item.size <= (16 << 40) - total else { throw limitError }
+          guard item.size <= (16 << 40) - total else {
+            throw Compatibility.failure(
+              L("Limite de 16 TiB no disco."), at: path.appendingRemote(item.name))
+          }
           total += Int(item.size)
         }
       }
       metadata += bytes
-      guard metadata <= 48 << 20 else { throw limitError }
+      guard metadata <= 48 << 20 else {
+        throw Compatibility.failure(L("Limite de 48 MiB de metadados."), at: path)
+      }
       folders.append(Directory(path: path, items: items, bytes: max(32, bytes)))
     }
     return try LocalImage(
@@ -177,7 +189,8 @@ package struct LocalImage: Sendable, Codable {
         total += 1
       }
     }
-    return SearchPage(entries: entries, more: total - offset > entries.count, total: total,
+    return SearchPage(
+      entries: entries, more: total - offset > entries.count, total: total,
       parents: parents)
   }
   func list(_ path: String) throws -> [Entry] {

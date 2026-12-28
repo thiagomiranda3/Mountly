@@ -453,3 +453,16 @@
 "Abrir pasta" = "Abrir pasta";
 "Marcar uma pasta inclui todos os seus arquivos e subpastas." = "Marcar uma pasta inclui todos os seus arquivos e subpastas.";
 "Calcular espaço" = "Calcular espaço";
+"Escolha uma subpasta ou use o modo de rede." = "Escolha uma subpasta ou use o modo de rede.";
+"Escolha outra subpasta." = "Escolha outra subpasta.";
+"Nomes equivalentes em Unicode." = "Nomes equivalentes em Unicode.";
+"Nome duplicado nesta pasta." = "Nome duplicado nesta pasta.";
+"O exFAT não distingue estes nomes." = "O exFAT não distingue estes nomes.";
+"Nome ou tamanho incompatível com exFAT." = "Nome ou tamanho incompatível com exFAT.";
+"Nome ou tamanho inválido na listagem." = "Nome ou tamanho inválido na listagem.";
+"Limite de 150.000 itens por pasta S3." = "Limite de 150.000 itens por pasta S3.";
+"Limite de 200.000 itens no disco." = "Limite de 200.000 itens no disco.";
+"Caminho acima de 4.096 bytes." = "Caminho acima de 4.096 bytes.";
+"Limite de 4.096 pastas no disco." = "Limite de 4.096 pastas no disco.";
+"Limite de 16 TiB no disco." = "Limite de 16 TiB no disco.";
+"Limite de 48 MiB de metadados." = "Limite de 48 MiB de metadados.";

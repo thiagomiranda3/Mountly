@@ -95,7 +95,7 @@ struct Rclone {
         return Entry(
           name: item.Name, directory: item.IsDir, size: item.IsDir ? 0 : item.Size,
           modified: precise.date(from: stamp) ?? basic.date(from: stamp) ?? .distantPast)
-      })
+      }, in: path)
   }
   func stream(_ path: String, range: Range<Int64>, to output: ReadPipe) throws {
     let target = try profile.host + ":" + profile.path(path)

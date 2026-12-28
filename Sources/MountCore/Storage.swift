@@ -183,7 +183,8 @@ package final class Storage: @unchecked Sendable {
         guard next.isEmpty || next != cursor, next.utf8.count <= 8192, entries.count <= limit else {
           throw Failure(L("Listagem incompleta ou ambígua."))
         }
-        return BrowsePage(items: try Listing.checked(entries), next: next.isEmpty ? nil : next)
+        return BrowsePage(
+          items: try Listing.checked(entries, in: path), next: next.isEmpty ? nil : next)
       }
       let offset = cursor.isEmpty ? 0 : Int(cursor) ?? -1
       let all = try s.listing(path).0

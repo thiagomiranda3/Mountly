@@ -275,6 +275,8 @@ async def main():
         )
         s3.put_object(Bucket="mountly-test", Key="prefix/stream.bin", Body=block)
         if os.getenv("MOUNTLY_EXPLORER") == "1":
+            for name in ("Foto", "FOTO"):
+                s3.put_object(Bucket="mountly-test", Key="conflict/Eventos/" + name, Body=b"keep")
             for number in range(63):
                 s3.put_object(Bucket="mountly-test",
                               Key=f"pick/{number:03d}/child/file", Body=b"data")

@@ -21,18 +21,20 @@ enum ExFAT {
   static let table = upper.withUnsafeBytes { Data($0) }  // macOS runs little-endian
   private static let tableSum = table.reduce(UInt32(0), rotate)
   private static let forbidden = CharacterSet(charactersIn: "\"*/:<>?\\|")
-  static func validate(_ items: [Entry]) throws {
-    var names = Set<String>()
-    for item in items {
+  static func validate(_ items: [Entry], in folder: String = "") throws {
+    var names = [String: Int](minimumCapacity: items.count)
+    for (index, item) in items.enumerated() {
+      if index.isMultiple(of: 512) { try Task.checkCancellation() }
       let name = item.name
       guard validComponent(name), name.rangeOfCharacter(from: forbidden) == nil,
-        name.last != ".", name.last != " ", item.size >= 0,
-        names.insert(String(decoding: name.utf16.map { upper[Int($0)] }, as: UTF16.self)).inserted
+        name.last != ".", name.last != " ", item.size >= 0
       else {
-        throw Failure(
-          L(
-            "Nomes incompatíveis com exFAT ou repetidos sem distinguir maiúsculas. Use o modo de rede."
-          ))
+        throw Compatibility.failure(
+          L("Nome ou tamanho incompatível com exFAT."), at: folder.appendingRemote(name))
+      }
+      let key = String(decoding: name.utf16.map { upper[Int($0)] }, as: UTF16.self)
+      if let prior = names.updateValue(index, forKey: key) {
+        throw Compatibility.collision(in: folder, items[prior].name, name)
       }
     }
   }

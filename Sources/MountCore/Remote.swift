@@ -153,13 +153,17 @@ final class Remote {
         }
         entries += page.0
         next = page.1
-        if entries.count > 150_000 { throw Failure("Pasta muito grande. Monte um prefixo menor.") }
+        if entries.count > 150_000 {
+          throw Compatibility.failure(
+            L("Limite de 150.000 itens por pasta S3."), at: path, network: false)
+        }
       } while !next.isEmpty
-      return try Listing.checked(entries)
+      return try Listing.checked(entries, in: path)
     case .dav:
       let target = try p.url(path, directory: true)
-      return try Listing.dav(call(target, method: "PROPFIND", headers: ["Depth: 1"]), base: target)
-    default: return try Listing.unix(call(p.url(path, directory: true)))
+      return try Listing.dav(
+        call(target, method: "PROPFIND", headers: ["Depth: 1"]), base: target, in: path)
+    default: return try Listing.unix(call(p.url(path, directory: true)), in: path)
     }
   }
   func read(_ path: String, entry: Entry, at: Int64, count: Int) throws -> Data {

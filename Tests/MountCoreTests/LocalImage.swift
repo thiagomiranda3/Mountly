@@ -157,14 +157,45 @@ func verifyImage() async throws {
   try fm.createDirectory(at: folder, withIntermediateDirectories: true)
   #expect(try await FavoriteFolders.resolve("Projeto/2026", under: root).path == folder.path)
   try fm.removeItem(at: folder)
-  await #expect(throws: Failure.self) { try await FavoriteFolders.resolve("Projeto/2026", under: root) }
+  await #expect(throws: Failure.self) {
+    try await FavoriteFolders.resolve("Projeto/2026", under: root)
+  }
   try fm.createSymbolicLink(at: folder, withDestinationURL: root)
-  await #expect(throws: Failure.self) { try await FavoriteFolders.resolve("Projeto/2026", under: root) }
-  await #expect(throws: Failure.self) { try await FavoriteFolders.resolve("../outside", under: root) }
+  await #expect(throws: Failure.self) {
+    try await FavoriteFolders.resolve("Projeto/2026", under: root)
+  }
+  await #expect(throws: Failure.self) {
+    try await FavoriteFolders.resolve("../outside", under: root)
+  }
   var p = Profile()
   let key = p.favoritesKey
   p.name = "Changed"
   #expect(p.favoritesKey == key)
   p.root = "different"
   #expect(p.favoritesKey != key)
+}
+
+@Test func compatibilityPaths() throws {
+  do {
+    try ExFAT.validate([Entry(name: "Foto"), Entry(name: "FOTO")], in: "Eventos")
+    Issue.record("Case collision was accepted")
+  } catch let error as Failure {
+    #expect(error.message.contains("/Eventos/Foto"))
+    #expect(error.message.contains("/Eventos/FOTO"))
+  }
+  do {
+    _ = try Listing.checked([Entry(name: "é"), Entry(name: "e\u{301}")], in: "Pasta")
+    Issue.record("Unicode collision was accepted")
+  } catch let error as Failure {
+    #expect(error.message.contains("Unicode"))
+    let paths = error.message.split(separator: "\n").filter { $0.hasPrefix("/Pasta/") }
+    #expect(Set(paths).count == 2)
+  }
+  do {
+    _ = try Listing.checked([Entry(name: "a\nb")], in: "Pasta")
+    Issue.record("Invalid name was accepted")
+  } catch let error as Failure {
+    #expect(error.message.contains("/Pasta/a\\nb"))
+    #expect(!error.message.contains("a\nb"))
+  }
 }
