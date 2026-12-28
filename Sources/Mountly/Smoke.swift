@@ -374,6 +374,21 @@
             else {
               throw Failure("Conflict resolution failed \(kind) \(String(describing:model.alert))")
             }
+            let backups = try await session.recoveryCopies()
+            guard let prior = backups.first(where: { $0.path == conflict.path && $0.local }) else {
+              throw Failure("Missing recovery entry")
+            }
+            let comparison = try await session.compareCopy(prior, with: update)
+            guard !comparison.identical, comparison.backup.text == "changed locally",
+              comparison.other.text == "server"
+            else { throw Failure("Invalid recovery preview") }
+            try capture(
+              RecoveryList(model: model, session: session, id: id, back: {}, items: backups)
+                .padding(16).frame(width: 368), "recovery")
+            try capture(
+              RecoverySheet(source: conflict.path, chosen: conflict.path, result: comparison),
+              "comparison")
+            print("PASS • recovery preview", kind)
             await model.eject(id)
             guard model.mounts[id] == nil else { throw Failure("Still mounted") }
             try FileManager.default.removeItem(at: EditSession.directory(id))

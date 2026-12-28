@@ -271,7 +271,7 @@ extension EditSession {
     try fm.moveItem(at: dir, to: recoveryFolder.appendingPathComponent(UUID().uuidString))
   }
 
-  private func moveExclusive(_ source: URL, _ dest: URL) throws {
+  func moveExclusive(_ source: URL, _ dest: URL) throws {
     if renamex_np(source.path, dest.path, UInt32(RENAME_EXCL)) == 0 { return }
     let code = errno
     guard code == ENOTSUP || code == EINVAL || code == ENOSYS else {
@@ -369,7 +369,7 @@ extension EditSession {
     }
   }
 
-  private func durable(_ url: URL, _ expected: Data) throws {
+  func durable(_ url: URL, _ expected: Data) throws {
     let f = try FileHandle(forWritingTo: url)
     defer { try? f.close() }
     try f.synchronize()

@@ -266,12 +266,40 @@ func verifyReconciliation(_ account: Account) async throws {
         let exported = root.appendingPathComponent("exported")
         try await edits.exportCopy(serverBackup, to: exported)
         #expect(try Data(contentsOf: exported) == external)
+        let proof = try await edits.requireIndependentCopy(serverBackup, keeping: exported)
+        #expect(proof.identical && proof.other.text == "external")
+        let different = try await edits.compareCopy(macBackup, with: exported)
+        #expect(!different.identical && different.backup.text == "my draft")
+        #expect(different.other.bytes == different.backup.bytes)
+        let hard = root.appendingPathComponent("hard")
+        try fm.linkItem(at: serverBackup.url, to: hard)
+        let link = root.appendingPathComponent("link")
+        try fm.createSymbolicLink(at: link, withDestinationURL: exported)
+        let inside = edits.recoveryFolder.appendingPathComponent("other")
+        try external.write(to: inside)
+        for refused in [hard, link, inside, serverBackup.url] {
+          await #expect(throws: Failure.self) {
+            try await edits.requireIndependentCopy(serverBackup, keeping: refused)
+          }
+        }
+        let duplicate = root.appendingPathComponent("duplicate")
+        try mine.write(to: duplicate)
+        await #expect(throws: Failure.self) {
+          try await edits.requireIndependentCopy(serverBackup, keeping: duplicate)
+        }
+        await #expect(throws: Failure.self) {
+          try await edits.requireIndependentCopy(macBackup, keeping: duplicate)
+        }
+        print("PASS recovery comparison and removal guards", settings.profile.kind)
         await #expect(throws: Failure.self) { try await edits.exportCopy(macBackup, to: exported) }
         #expect(try Data(contentsOf: macBackup.url) == mine)
         let altered = root.appendingPathComponent("altered")
         let bad = try FileHandle(forWritingTo: serverBackup.url)
         try bad.write(contentsOf: Data([0]))
         try bad.close()
+        await #expect(throws: Failure.self) {
+          try await edits.compareCopy(serverBackup, with: exported)
+        }
         await #expect(throws: Failure.self) {
           try await edits.exportCopy(serverBackup, to: altered)
         }
@@ -456,4 +484,20 @@ func verifyTwoDisks(_ account: Account) async throws {
   try restart.register(nil)
   try restart.clearReviewed(full)
   #expect(restart.needsReview && restart.massChanges)
+}
+
+@Test func recoveryTextLimit() throws {
+  let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: url) }
+  for value in [
+    Data(), Data([0, 1]), Data([255]), Data(repeating: 65, count: 32 << 10),
+    Data(repeating: 65, count: (32 << 10) + 1),
+  ] {
+    try value.write(to: url)
+    let inspected = try EditSession.InspectedFile(url)
+    #expect(inspected.digest == (try fileDigest(url)))
+    #expect((inspected.text != nil) == (value.isEmpty || value.count == 32 << 10))
+    try value.write(to: url, options: .atomic)
+    #expect(throws: Failure.self) { try inspected.recheck(url) }
+  }
 }

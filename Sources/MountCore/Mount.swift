@@ -11,16 +11,25 @@ package enum Mount {
       p.standardInput = input
       p.standardOutput = FileHandle.nullDevice
       p.standardError = FileHandle.nullDevice
+      // Report only a fixed operation name. Arguments may contain a private URL.
+      let operation: String
+      switch args.first {
+      case "image": operation = "diskutil image attach"
+      case "eject": operation = "diskutil eject"
+      case "unmount": operation = "diskutil unmount"
+      default: operation = URL(fileURLWithPath: path).lastPathComponent
+      }
       p.terminationHandler = { process in
         if process.terminationStatus == 0 {
           c.resume()
         } else {
           c.resume(
             throwing: Failure(
-              String(
-                format: L(
-                  "macOS recusou a operação (%d). Feche arquivos abertos e tente novamente."),
-                process.terminationStatus)
+              operation + " · "
+                + String(
+                  format: L(
+                    "macOS recusou a operação (%d). Feche arquivos abertos e tente novamente."),
+                  process.terminationStatus)
             ))
         }
       }

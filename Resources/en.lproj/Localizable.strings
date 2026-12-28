@@ -638,3 +638,13 @@
 "Originais" = "Originals";
 "Versão atual no servidor" = "Current Server Version";
 "Somente metadados. O conteúdo local não foi comparado." = "Metadata only. Local contents have not been compared.";
+"Prévia disponível apenas para texto UTF-8 de até 32 KiB." = "Preview is only available for UTF-8 text up to 32 KiB.";
+"Preserve o backup. É necessária uma cópia local independente com os mesmos bytes e um backup sem atributos adicionais." = "Keep this backup. Removal requires an independent local file with identical bytes and a backup without additional attributes.";
+"Selecione uma cópia já salva fora dos dados do disco. O Mountly vai conferir os bytes antes de liberar a remoção." = "Select an existing copy outside the volume data folder. Mountly will check its contents before allowing removal.";
+"Selecione o arquivo a comparar. A leitura completa pode baixar conteúdo remoto." = "Select a file to compare. Reading the full file may download remote content.";
+"Para remover um backup, indique uma cópia independente já salva no Mac. O Mountly confere o conteúdo antes da remoção." = "To remove a backup, select a separate copy already saved on your Mac. Mountly checks its contents before removal.";
+"Comparar…" = "Compare…";
+"Manter" = "Keep";
+"Conteúdos diferentes" = "Different content";
+"A comparação considera os bytes do arquivo. Os atributos do Mac ficam de fora." = "This comparison checks file contents only. Mac attributes are excluded.";
+"Backup" = "Backup";

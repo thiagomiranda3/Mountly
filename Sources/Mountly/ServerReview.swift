@@ -260,6 +260,9 @@ struct RecoveryList: View {
   let back: () -> Void
   @State var items = [EditSession.RecoveryCopy]()
   @State private var selected: EditSession.RecoveryCopy?
+  @State private var keeping: URL?
+  @State private var inspection: RecoverySheet?
+  @State private var query = ""
   @State private var removing = false
   @State private var loading = false
 
@@ -283,6 +286,32 @@ struct RecoveryList: View {
       } catch { model.alert = error.localizedDescription }
     }
   }
+  private func compare(_ item: EditSession.RecoveryCopy, removing: Bool) {
+    let panel = NSOpenPanel()
+    panel.allowsMultipleSelection = false
+    panel.resolvesAliases = false
+    panel.message =
+      removing
+      ? L(
+        "Selecione uma cópia já salva fora dos dados do disco. O Mountly vai conferir os bytes antes de liberar a remoção."
+      ) : L("Selecione o arquivo a comparar. A leitura completa pode baixar conteúdo remoto.")
+    guard panel.runModal() == .OK, let other = panel.url, model.working[id] == nil else { return }
+    if removing {
+      selected = item
+      keeping = other
+      self.removing = true
+      return
+    }
+    model.working[id] = L("Comparando versões…")
+    Task {
+      defer { model.working[id] = nil }
+      do {
+        let result = try await session.compareCopy(item, with: other)
+        inspection = RecoverySheet(source: item.path, chosen: other.path, result: result)
+      } catch { model.alert = error.localizedDescription }
+    }
+  }
+
   var body: some View {
     VStack(alignment: .leading, spacing: 10) {
       HStack {
@@ -294,18 +323,27 @@ struct RecoveryList: View {
       }
       Text(
         L(
-          "Versões guardadas antes de substituir arquivos. Remover uma cópia não altera o documento nem o servidor."
+          "Para remover um backup, indique uma cópia independente já salva no Mac. O Mountly confere o conteúdo antes da remoção."
         )
       )
       .font(.callout).fixedSize(horizontal: false, vertical: true)
-      if loading {
+      if loading && items.isEmpty {
         ProgressView().controlSize(.small)
       } else if items.isEmpty {
         Text(L("Nenhuma cópia de recuperação.")).foregroundStyle(.secondary)
       } else {
+        HStack {
+          TextField(L("Filtrar por nome"), text: $query).textFieldStyle(.roundedBorder)
+          Text(
+            ByteCountFormatter.string(
+              fromByteCount: items.reduce(Int64(0)) { $0 + $1.bytes }, countStyle: .file)
+          ).font(.caption)
+        }
         ScrollView {
           LazyVStack(alignment: .leading, spacing: 8) {
-            ForEach(items) { item in
+            ForEach(
+              items.filter { query.isEmpty || $0.path.localizedCaseInsensitiveContains(query) }
+            ) { item in
               VStack(alignment: .leading, spacing: 4) {
                 Text(item.path).lineLimit(1).truncationMode(.middle).help(item.path)
                 Text(
@@ -315,11 +353,9 @@ struct RecoveryList: View {
                 ).font(.caption).foregroundStyle(.secondary)
                 HStack {
                   Button(L("Salvar cópia…")) { export(item) }.controlSize(.small)
+                  Button(L("Comparar…")) { compare(item, removing: false) }.controlSize(.small)
                   Spacer()
-                  icon("trash", L("Mover para o Lixo")) {
-                    selected = item
-                    removing = true
-                  }
+                  icon("trash", L("Mover para o Lixo")) { compare(item, removing: true) }
                 }
               }
               Divider()
@@ -331,22 +367,75 @@ struct RecoveryList: View {
     }
     .disabled(model.working[id] != nil || model.copies[id] != nil)
     .task { await refresh() }
+    .sheet(item: $inspection) { $0 }
     .confirmationDialog(
       L("Mover esta cópia de recuperação para o Lixo?"), isPresented: $removing,
       titleVisibility: .visible
     ) {
       Button(L("Mover para o Lixo"), role: .destructive) {
-        guard let selected else { return }
+        guard let selected, let keeping, model.working[id] == nil else { return }
+        model.working[id] = L("Comparando versões…")
         Task {
+          defer { model.working[id] = nil }
           do {
-            try await session.trashCopy(selected)
+            try await session.trashCopy(selected, keeping: keeping)
             await refresh()
           } catch { model.alert = error.localizedDescription }
         }
       }
       Button(L("Cancelar"), role: .cancel) {}
     } message: {
-      Text(selected?.path ?? "")
+      Text((selected?.path ?? "") + "\n" + L("Manter") + " · " + (keeping?.path ?? ""))
     }
+  }
+}
+
+struct RecoverySheet: View, Identifiable {
+  let id = UUID()
+  let source: String
+  let chosen: String
+  let result: EditSession.RecoveryComparison
+  @Environment(\.dismiss) private var dismiss
+
+  private func column(_ name: String, _ file: EditSession.InspectedFile) -> some View {
+    VStack(alignment: .leading, spacing: 8) {
+      Text(verbatim: name).lineLimit(2).truncationMode(.middle).help(name)
+      Text(ByteCountFormatter.string(fromByteCount: file.bytes, countStyle: .file))
+      Text("SHA-256").font(.caption)
+      Text(verbatim: String(file.checksum.prefix(32)) + "\n" + String(file.checksum.suffix(32)))
+        .font(.system(.caption, design: .monospaced)).textSelection(
+          .enabled)
+      Divider()
+      ScrollView {
+        if let text = file.text {
+          Text(verbatim: text).font(.system(.body, design: .monospaced)).textSelection(.enabled)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+          Text(L("Prévia disponível apenas para texto UTF-8 de até 32 KiB.")).foregroundStyle(
+            .secondary)
+        }
+      }
+    }.frame(maxWidth: .infinity, alignment: .topLeading)
+  }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 12) {
+      Label(
+        result.identical ? L("Mesmo conteúdo") : L("Conteúdos diferentes"),
+        systemImage: result.identical ? "equal.circle" : "notequal"
+      )
+      .font(.headline)
+      Text(L("A comparação considera os bytes do arquivo. Os atributos do Mac ficam de fora."))
+        .font(.callout)
+      HStack(alignment: .top, spacing: 14) {
+        column(L("Backup") + " · " + source, result.backup)
+        Divider()
+        column(chosen, result.other)
+      }
+      HStack {
+        Spacer()
+        Button(L("Fechar")) { dismiss() }.keyboardShortcut(.defaultAction)
+      }
+    }.padding(20).frame(width: 660, height: 430)
   }
 }

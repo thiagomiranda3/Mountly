@@ -17,6 +17,7 @@ extension EditSession {
   package func recoveryCopies() throws -> [RecoveryCopy] {
     let fm = FileManager.default
     guard fm.fileExists(atPath: recoveryFolder.path) else { return [] }
+    guard try plainDirectory(recoveryFolder) else { throw changed }
     var results = [RecoveryCopy]()
     for dir in try fm.contentsOfDirectory(at: recoveryFolder, includingPropertiesForKeys: nil) {
       try Task.checkCancellation()
@@ -63,11 +64,50 @@ extension EditSession {
       throw Failure(L("Escolha um nome novo para a cópia."))
     }
     guard try fileDigest(item.url) == item.digest else { throw changed }
-    try FileManager.default.copyItem(at: item.url, to: dest)
-    guard try fileDigest(dest) == item.digest else { throw changed }
+    let temp = dest.deletingLastPathComponent().appendingPathComponent(
+      ".Mountly-" + UUID().uuidString + ".partial")
+    try FileManager.default.copyItem(at: item.url, to: temp)
+    do {
+      try durable(temp, item.digest)
+      try checkCopy(item)
+      try Task.checkCancellation()
+      try moveExclusive(temp, dest)
+    } catch {
+      try? FileManager.default.removeItem(at: temp)
+      throw error
+    }
   }
 
-  package func trashCopy(_ item: RecoveryCopy) throws {
+  package func compareCopy(_ item: RecoveryCopy, with url: URL) throws -> RecoveryComparison {
+    try checkCopy(item)
+    let backup = try InspectedFile(item.url)
+    guard backup.digest == item.digest else { throw changed }
+    let other = try InspectedFile(url)
+    try backup.recheck(item.url)
+    try checkCopy(item)
+    return RecoveryComparison(backup: backup, other: other)
+  }
+
+  func requireIndependentCopy(_ item: RecoveryCopy, keeping url: URL) throws -> RecoveryComparison {
+    let result = try compareCopy(item, with: url)
+    var relationship: FileManager.URLRelationship = .other
+    try FileManager.default.getRelationship(
+      &relationship, ofDirectoryAt: directory.resolvingSymlinksInPath(),
+      toItemAt: url.resolvingSymlinksInPath())
+    guard result.identical, result.backup.independent(of: result.other), relationship == .other,
+      try url.resourceValues(forKeys: [.volumeIsLocalKey]).volumeIsLocal == true,
+      try MacMetadata.inspect(item.url).isEmpty
+    else {
+      throw Failure(
+        L(
+          "Preserve o backup. É necessária uma cópia local independente com os mesmos bytes e um backup sem atributos adicionais."
+        ))
+    }
+    return result
+  }
+
+  package func trashCopy(_ item: RecoveryCopy, keeping url: URL) throws {
+    let result = try requireIndependentCopy(item, keeping: url)
     try checkCopy(item)
     let fm = FileManager.default
     let names = try fm.contentsOfDirectory(atPath: item.id.path)
@@ -75,6 +115,9 @@ extension EditSession {
     else {
       throw changed
     }
+    try Task.checkCancellation()
+    try result.backup.recheck(item.url)
+    try result.other.recheck(url)
     try fm.trashItem(at: item.id, resultingItemURL: nil)
   }
 
