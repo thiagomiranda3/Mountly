@@ -172,7 +172,7 @@
           model: model, plan: plan, matching: picked, selection: selected, review: review),
         "review-additions")
       do {
-        try model.startAdditions(review)
+        try await model.startAdditions(review)
         throw Failure("Detached volume accepted")
       } catch let issue as Failure where issue.status == 412 {}
       guard try fm.contentsOfDirectory(atPath: target.path).sorted() == old else {
@@ -1455,12 +1455,12 @@
       let additions = try await preview.selectAdditions(filtered)
       guard additions.count == 1, additions.bytes < 4096 else { throw Failure("Wrong selection") }
       let reviewed = try await additions.prepare()
-      try model.startAdditions(reviewed)
+      try await model.startAdditions(reviewed)
       guard let copy = model.copies[ids[0]], copy.indicatorPaths == ["Leia-me.txt"] else {
         throw Failure("Missing reviewed copy")
       }
       do {
-        try model.startAdditions(reviewed)
+        try await model.startAdditions(reviewed)
         throw Failure("Busy review accepted", 400)
       } catch let failure as Failure where failure.message == L("Volume ocupado.") {}
       for _ in 0..<100 where model.busy { try await Task.sleep(for: .milliseconds(50)) }

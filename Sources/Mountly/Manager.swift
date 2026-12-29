@@ -83,7 +83,13 @@ struct Summary: Identifiable, Codable, Equatable {
   private lazy var pendingCounts = PendingCounts { [weak self] values in
     self?.applyPending(values)
   }
-  @Published var copyQueue = CopyQueue()
+  var queueInspection: (ticket: UUID, task: Task<Void, Never>)?
+  #if DEBUG
+    var queuedCopyStarted: ((UUID, DownloadControl) -> Void)?
+  #endif
+  @Published var copyQueue = CopyQueue() {
+    didSet { queueSelectionChanged() }
+  }
   @Published var secondaryCopies: [UUID: CopyJob] = [:] {
     didSet { indicators.copiesChanged(oldValue, secondaryCopies) }
   }
@@ -132,7 +138,10 @@ struct Summary: Identifiable, Codable, Equatable {
     #endif
     return .standard
   }()
-  var busy: Bool { !working.isEmpty || !transfers.isEmpty || !copies.isEmpty }
+  var busy: Bool {
+    !working.isEmpty || !transfers.isEmpty || !copies.isEmpty || !secondaryCopies.isEmpty
+      || copyQueue.next != nil
+  }
   init() {
     Self.defaults.register(defaults: [
       "idle": 30, "cache": 0, "reserveGiB": 1, "ttl": 15, "rate": 0, "fskit": true,

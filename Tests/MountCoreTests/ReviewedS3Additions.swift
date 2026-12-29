@@ -138,6 +138,10 @@ func verifyS3Additions(_ account: Account) async throws {
   #expect(included.files == 1 && included.folders == 2 && included.markers == 0)
   #expect(included.items.last?.key == "Inbox/New/tmp/.draft")
   let selected = try await preview.selectS3Additions(filtered)
+  let source = try await LocalCopyFolder.inspect(selected.local)
+  try selected.checkSource(source)
+  let otherFolder = try await LocalCopyFolder.inspect(base)
+  #expect(throws: Failure.self) { try selected.checkSource(otherFolder) }
   #expect(selected.dotFiles == 2 && selected.files == 3 && selected.folders == 4)
   #expect(selected.empty == ["Inbox/New/empty", "Inbox/New/tmp"])
   #expect(selected.bytes == Int64(large.count + local.count))

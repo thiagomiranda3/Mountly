@@ -2,6 +2,12 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 95
+
+**[Fila de cópias e seleções revisadas](BUILD.md#espera-pelo-disco-na-fila-de-cópias).** A fila mantém o item visível e informa que está conferindo o destino. Até o começo da transferência é possível pausar a fila, mudar a ordem e remover o item. Mesmo com o primeiro disco sem responder, o item promovido pode começar. Um erro tardio da consulta anterior não interrompe a nova cópia.
+
+A conferência da pasta local vale para downloads revisados e envios de itens novos ao S3. Se outra transferência ocupar o volume durante a consulta, a fila pausa com os itens intactos. Os testes em português e inglês cobriram a mudança de ordem, a pausa e a retirada do item durante a consulta.
+
 ### Compilação 94
 
 **[Escolha do destino de uma cópia](BUILD.md#teste-da-pasta-de-destino).** A consulta ao disco roda em segundo plano e pode avançar durante uma exportação de recuperação. Uma cópia explícita mantém a pasta aberta até a conclusão. Se a sessão ou o diretório mudar, a cópia não publica o arquivo na pasta substituta. A publicação continua exclusiva, inclusive na retomada.

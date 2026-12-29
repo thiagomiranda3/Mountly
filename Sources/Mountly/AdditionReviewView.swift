@@ -12,8 +12,29 @@ struct AdditionReviewView: View {
   @State var review: ReviewedAdditions?
   @State private var issue: String?
   @State private var authorized = false
-  @State private var enqueueing = false
+  @State private var starting: Task<Void, Never>?
   @State private var checked = 0
+
+  private func confirm(_ review: ReviewedAdditions, queued: Bool) {
+    guard starting == nil else { return }
+    let preview = model.transferPreview
+    starting = Task {
+      defer { starting = nil }
+      do {
+        if queued {
+          let ticket = try await review.queued()
+          try Task.checkCancellation()
+          try await model.enqueue(ticket)
+        } else {
+          try await model.startAdditions(review)
+        }
+        dismiss()
+        if model.transferPreview === preview { preview?.window.close() }
+      } catch {
+        if !Task.isCancelled { issue = error.localizedDescription }
+      }
+    }
+  }
 
   private func size(_ bytes: Int64) -> String {
     bytes == 0 ? "0 B" : ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
@@ -53,21 +74,19 @@ struct AdditionReviewView: View {
         Text(issue).foregroundStyle(.orange).lineLimit(5).textSelection(.enabled)
       }
       HStack {
-        Button(L("Cancelar")) { dismiss() }.keyboardShortcut(.cancelAction)
+        Button(L("Cancelar")) {
+          starting?.cancel(); dismiss()
+        }.keyboardShortcut(.cancelAction)
         Spacer()
         if issue == nil {
-          if enqueueing {
+          if starting != nil {
             ProgressView().controlSize(.small)
           } else if let review {
-            Button(L("Pôr na fila")) { enqueueing = true }
+            Button(L("Pôr na fila")) { confirm(review, queued: true) }
               .help(
                 L("Inicie a fila em Transferências. As cópias pendentes valem só nesta sessão."))
             Button(L("Copiar novos")) {
-              do {
-                try model.startAdditions(review)
-                dismiss()
-                model.transferPreview?.window.close()
-              } catch { issue = error.localizedDescription }
+              confirm(review, queued: false)
             }.buttonStyle(.borderedProminent)
           } else if let selection, selection.weakBytes > 0 && !authorized {
             Button(L("Conferir conteúdo")) { authorized = true }
@@ -82,18 +101,7 @@ struct AdditionReviewView: View {
     .padding(20)
     .frame(width: 460)
     .background(Color(nsColor: .windowBackgroundColor))
-    .task(id: enqueueing) {
-      guard enqueueing, let review else { return }
-      do {
-        let ticket = try await review.queued()
-        try Task.checkCancellation()
-        try model.enqueue(ticket)
-        dismiss()
-        model.transferPreview?.window.close()
-      } catch {
-        if !Task.isCancelled { issue = error.localizedDescription }
-      }
-    }
+    .onDisappear { starting?.cancel() }
     .task(id: authorized) {
       guard review == nil else { return }
       do {

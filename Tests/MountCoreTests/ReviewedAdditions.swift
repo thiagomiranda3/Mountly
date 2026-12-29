@@ -30,6 +30,34 @@ private func reviewedDemo(_ storage: Storage, _ target: URL, matching: String = 
   return try await selection.prepare()
 }
 
+@Test func copyQueueBindsTheDestinationBeforeStartingOrAddingAnItem() async throws {
+  try await withDemoDestination { storage, target, other in
+    let review = try await reviewedDemo(storage, target)
+    let selection = review.selection
+    let ticket = try await review.queued()
+    let original = try await LocalCopyFolder.inspect(target)
+    try selection.checkDestination(original)
+    try ticket.checkDestination(original, using: storage)
+    let initial = await storage.statistics()
+    let foreign = try await LocalCopyFolder.inspect(other)
+    #expect(throws: Failure.self) { try selection.checkDestination(foreign) }
+    #expect(throws: Failure.self) { try ticket.checkDestination(foreign, using: storage) }
+    let fm = FileManager.default
+    let kept = other.appendingPathComponent("original", isDirectory: true)
+    try fm.moveItem(at: target, to: kept)
+    try fm.createDirectory(at: target, withIntermediateDirectories: false)
+    let changed = try await LocalCopyFolder.inspect(target)
+    #expect(throws: Failure.self) { try selection.checkDestination(changed) }
+    #expect(throws: Failure.self) { try ticket.checkDestination(changed, using: storage) }
+    #expect(await storage.statistics().requests == initial.requests)
+    storage.resetSession()
+    #expect(throws: Failure.self) { try selection.checkDestination(original) }
+    #expect(throws: Failure.self) { try ticket.checkDestination(original, using: storage) }
+    #expect(try fm.contentsOfDirectory(atPath: target.path).isEmpty)
+    #expect(try fm.contentsOfDirectory(atPath: kept.path).isEmpty)
+  }
+}
+
 @Test func previewDownloadsFilteredNewFilesOnly() async throws {
   try await withDemoDestination { storage, target, _ in
     let fm = FileManager.default

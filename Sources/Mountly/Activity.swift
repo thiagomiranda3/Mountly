@@ -165,26 +165,6 @@ extension Manager {
       }
     } catch { alert = error.localizedDescription }
   }
-  func validateCopyFolder(_ folder: URL) throws {
-    try checkCopyVolume(Self.copyVolume(folder))
-  }
-
-  private nonisolated static func copyVolume(_ folder: URL) throws -> URL {
-    let props = try folder.resolvingSymlinksInPath()
-      .resourceValues(forKeys: [.volumeIsLocalKey, .volumeURLKey])
-    guard props.volumeIsLocal == true, let volume = props.volume else {
-      throw Failure(L("Escolha um disco local para a cópia."))
-    }
-    return volume
-  }
-
-  private func checkCopyVolume(_ volume: URL) throws {
-    guard
-      !mounts.values.contains(where: {
-        $0.standardizedFileURL.path == volume.standardizedFileURL.path
-      })
-    else { throw Failure(L("Escolha uma pasta fora dos volumes do Mountly.")) }
-  }
   func copyOffline(
     _ id: UUID, source: String? = nil, version: S3Revision? = nil, folder: Bool = false,
     selection: [String: Bool]? = nil
@@ -256,80 +236,6 @@ extension Manager {
     }
   }
 
-  func startAdditions(_ review: ReviewedAdditions) throws {
-    let selection = review.selection
-    let storage = selection.storage
-    let id = storage.profile.id
-    guard bridges[id]?.storage === storage, mounts[id] != nil else {
-      throw Failure(L("A pasta mudou. Atualize a comparação."), 412)
-    }
-    guard working[id] == nil, copies[id] == nil, secondaryCopies[id] == nil, transfers[id] == nil
-    else { throw Failure(L("Volume ocupado.")) }
-    try validateCopyFolder(selection.target)
-    let display = L("Copiar itens novos") + " · " + String(selection.count)
-    runCopy(storage, dest: selection.target, display: display, indicators: selection.indicators) {
-      control, progress in
-      try await review.copy(control: control, progress: progress)
-    }
-  }
-
-  func enqueue(_ ticket: QueuedAdditions) throws {
-    guard let storage = bridges[ticket.volume]?.storage, ticket.matches(storage),
-      mounts[ticket.volume] != nil
-    else {
-      throw Failure(L("A pasta mudou. Atualize a comparação."), 412)
-    }
-    try validateCopyFolder(ticket.target)
-    try copyQueue.append(ticket)
-    remember(L("Adicionado à fila") + " · " + ticket.name)
-  }
-
-  func startCopyQueue() {
-    copyQueue.start()
-    advanceCopyQueue()
-  }
-
-  func dropQueuedCopies(_ volume: UUID? = nil) {
-    guard !copyQueue.isEmpty else { return }
-    if copyQueue.invalidate(volume) > 0 {
-      remember(L("A sessão mudou. Revise as cópias removidas da fila."))
-    }
-  }
-
-  private func advanceCopyQueue() {
-    guard let ticket = copyQueue.next else { return }
-    let id = ticket.volume
-    guard let storage = bridges[id]?.storage, mounts[id] != nil, ticket.matches(storage) else {
-      dropQueuedCopies(id)
-      return
-    }
-    do {
-      guard working[id] == nil, copies[id] == nil, secondaryCopies[id] == nil,
-        transfers[id] == nil
-      else { throw Failure(L("Volume ocupado.")) }
-      try validateCopyFolder(ticket.target)
-    } catch {
-      copyQueue.pause()
-      alert = L("Fila pausada.") + " " + error.localizedDescription
-      return
-    }
-    guard copyQueue.claim(ticket.id) else { return }
-    let display = L("Copiar itens novos") + " · " + String(ticket.files + ticket.folders)
-    runCopy(storage, dest: ticket.target, display: display, indicators: [], queued: ticket.id) {
-      [self] control, progress in
-      try await ticket.copy(
-        using: storage, control: control,
-        ready: { [weak self] paths in
-          await self?.setQueueIndicators(ticket.id, volume: id, paths: paths)
-        }, progress: progress)
-    }
-  }
-
-  private func setQueueIndicators(_ ticket: UUID, volume: UUID, paths: [String]) {
-    guard copyQueue.active?.id == ticket else { return }
-    copies[volume]?.indicatorPaths = paths
-  }
-
   func savePrevious(_ record: PendingUpload, id: UUID) {
     // The page provided the preview. savePrevious checks the live receipt
     // again off the main actor before contacting the remote.
@@ -362,8 +268,8 @@ extension Manager {
     }
   }
 
-  private typealias CopyProgress = @Sendable (Int64, Int64) async -> Void
-  private func runCopy(
+  typealias CopyProgress = @Sendable (Int64, Int64) async -> Void
+  func runCopy(
     _ storage: Storage, dest: URL, display: String, indicators: [String], queued: UUID? = nil,
     perform: @escaping @MainActor (DownloadControl, @escaping CopyProgress) async throws -> Void
   ) {

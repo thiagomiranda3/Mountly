@@ -10,6 +10,7 @@ struct S3AdditionReviewView: View {
   @State var review: ReviewedS3Additions?
   @State private var includeHidden = false
   @State private var checking = false
+  @State private var starting: Task<Void, Never>?
   @State var meter: S3ReviewMeter?
   @State private var issue: String?
 
@@ -68,16 +69,27 @@ struct S3AdditionReviewView: View {
         Text(issue).foregroundStyle(.orange).lineLimit(5).textSelection(.enabled)
       }
       HStack {
-        Button(L("Cancelar")) { dismiss() }.keyboardShortcut(.cancelAction)
+        Button(L("Cancelar")) {
+          starting?.cancel(); dismiss()
+        }.keyboardShortcut(.cancelAction)
         Spacer()
         if issue == nil {
-          if let review {
+          if starting != nil {
+            ProgressView().controlSize(.small)
+          } else if let review {
             Button(L("Enviar novos")) {
-              do {
-                try model.startS3Additions(review)
-                dismiss()
-                model.transferPreview?.window.close()
-              } catch { issue = error.localizedDescription }
+              guard starting == nil else { return }
+              let preview = model.transferPreview
+              starting = Task {
+                defer { starting = nil }
+                do {
+                  try await model.startS3Additions(review)
+                  dismiss()
+                  if model.transferPreview === preview { preview?.window.close() }
+                } catch {
+                  if !Task.isCancelled { issue = error.localizedDescription }
+                }
+              }
             }.buttonStyle(.borderedProminent)
           } else if checking || selection == nil || meter != nil {
             if meter == nil {
@@ -104,10 +116,11 @@ struct S3AdditionReviewView: View {
         if !Task.isCancelled { issue = error.localizedDescription }
       }
     }
+    .onDisappear { starting?.cancel() }
     .task(id: checking) {
       guard checking, let selection, review == nil else { return }
       do {
-        try model.validateS3Additions(selection)
+        try await model.validateS3Additions(selection)
         let updates = LatestUpdate<S3ReviewProgress>(spacingMS: 160) { sample in
           if let next = S3ReviewMeter(sample, previous: meter) { meter = next }
         }
@@ -123,20 +136,22 @@ struct S3AdditionReviewView: View {
 }
 
 extension Manager {
-  func validateS3Additions(_ selection: S3AdditionSelection) throws {
+  func validateS3Additions(_ selection: S3AdditionSelection) async throws {
     let storage = selection.storage
     let id = storage.profile.id
     guard bridges[id]?.storage === storage, mounts[id] != nil,
       storage.profile.kind == .s3, storage.profile.canWrite, !storage.profile.usesLocalDisk
     else { throw Failure(L("A pasta mudou. Atualize a comparação."), 412) }
-    guard working[id] == nil, copies[id] == nil, secondaryCopies[id] == nil, transfers[id] == nil
-    else { throw Failure(L("Volume ocupado.")) }
-    try validateCopyFolder(selection.local)
+    let origin = try CopyOrigin(self, id: id)
+    try origin.requireAvailable(self)
+    let folder = try await inspectCopyFolder(selection.local)
+    try origin.requireAvailable(self)
+    try selection.checkSource(folder)
   }
 
-  func startS3Additions(_ review: ReviewedS3Additions) throws {
+  func startS3Additions(_ review: ReviewedS3Additions) async throws {
     let selection = review.selection
-    try validateS3Additions(selection)
+    try await validateS3Additions(selection)
     let profile = selection.storage.profile
     let id = profile.id
     let display = L("Envio ao S3")

@@ -59,14 +59,88 @@
       guard !model.busy, model.copyQueue.active == nil else { throw Failure("Copy queue blocked") }
     }
 
+    // Start with independent, disposable tickets. Hold the actual lookup
+    // so pause, reorder and removal land before any copy has been claimed.
+    let held = try await task("Held")
+    let jump = try await task("Earlier")
+    try await model.enqueue(held)
+    try await model.enqueue(jump)
+    let savedAlert = model.alert
+    func suspended(_ action: @MainActor () async throws -> Void) async throws {
+      let gate = DispatchSemaphore(value: 0)
+      let (started, signal) = AsyncStream<Void>.makeStream()
+      let pending = LocalCopyFolder.$inspecting.withValue({
+        signal.yield()
+        guard !Thread.isMainThread, gate.wait(timeout: .now() + 15) == .success else {
+          throw Failure("Held lookup stalled the queue")
+        }
+      }) {
+        model.startCopyQueue()
+        return model.queueInspection?.task
+      }
+      guard let pending else { throw Failure("No destination check") }
+      let completion = Task {
+        await pending.value; signal.finish()
+      }
+      defer { gate.signal() }
+      var reached = false
+      for await _ in started { reached = true; break }
+      guard reached, model.copyQueue.next?.id == held.id, model.copyQueue.active == nil,
+        model.copies[volume] == nil, model.busy
+      else { throw Failure("The queue claimed a copy before checking its destination") }
+      try await action()
+      gate.signal()
+      await completion.value
+    }
+    try await suspended { model.copyQueue.pause() }
+    guard !model.busy, !present(held), !present(jump), model.queueInspection == nil,
+      model.copyQueue.waiting.map(\.id) == [held.id, jump.id]
+    else { throw Failure("Pause during destination validation lost a ticket") }
+    let blocker = DownloadControl()
+    try await suspended {
+      model.secondaryCopies[volume] = CopyJob(id: volume, path: "busy", control: blocker)
+    }
+    guard model.secondaryCopies[volume]?.control === blocker, model.alert != nil,
+      !model.copyQueue.running, model.copyQueue.active == nil, !present(held)
+    else { throw Failure("Late secondary copy was ignored") }
+    model.secondaryCopies[volume] = nil
+    model.alert = nil
+    model.queuedCopyStarted = { _, control in control.pause() }
+    defer { model.queuedCopyStarted = nil }
+    try await suspended {
+      model.copyQueue.move(jump.id, earlier: true)
+      for _ in 0..<250 where model.copyQueue.active == nil {
+        try await Task.sleep(for: .milliseconds(10))
+      }
+      guard model.copyQueue.active?.id == jump.id, model.copies[volume] != nil else {
+        throw Failure("Reordered queue did not start while an obsolete lookup was blocked")
+      }
+      model.copyQueue.pause()
+    }
+    model.queuedCopyStarted = nil
+    guard let next = model.copies[volume], model.alert == nil else {
+      throw Failure("Obsolete destination result cancelled the new ticket")
+    }
+    next.control.resume()
+    try await settle()
+    guard present(jump), !present(held), model.copyQueue.waiting.map(\.id) == [held.id] else {
+      throw Failure("Reordered transfer wrote to the wrong destination")
+    }
+    try await suspended { model.copyQueue.remove(held.id) }
+    guard !present(held), !model.busy, model.copyQueue.isEmpty, model.alert == nil else {
+      throw Failure("Removed ticket started after validation")
+    }
+    model.alert = savedAlert
+    print("PASS held queue lookup, pause, late copy, reorder, independent start and removal")
+
     let a = try await task("Studio")
     let b = try await task("Fotos de viagem 2026")
     let c = try await task("Documentos do projeto e anexos do cliente")
     let d = try await task("Archive")
-    for item in [a, b, c] { try model.enqueue(item) }
+    for item in [a, b, c] { try await model.enqueue(item) }
     try capture(Panel(model: model, closePanel: {}), "queue-indicator")
     try capture(CopyQueueSection(model: model).frame(width: 336).padding(12), "copy-queue")
-    try model.enqueue(d)
+    try await model.enqueue(d)
     try capture(CopyQueueSection(model: model).frame(width: 336).padding(12), "queue-pages")
     model.copyQueue.remove(d.id)
     try capture(
@@ -84,12 +158,14 @@
     else { throw Failure("Started despite busy volume") }
     model.copies[volume] = nil
     model.alert = nil
+    model.queuedCopyStarted = { _, control in control.pause() }
     model.startCopyQueue()
+    await model.queueInspection?.task.value
+    model.queuedCopyStarted = nil
     guard model.copyQueue.active?.id == b.id, let job = model.copies[volume] else {
       throw Failure("Wrong first queue item")
     }
-    job.control.pause()
-    try model.enqueue(d)
+    try await model.enqueue(d)
     try capture(CopyQueueSection(model: model).frame(width: 336).padding(12), "queue-running")
     model.copyQueue.pause()
     job.control.resume()
@@ -114,7 +190,7 @@
     }
 
     let stale = try await task("Session")
-    try model.enqueue(stale)
+    try await model.enqueue(stale)
     model.dropQueuedCopies(volume)
     guard model.copyQueue.isEmpty && !present(stale) else { throw Failure("Stale queue retained") }
     model.alert = original

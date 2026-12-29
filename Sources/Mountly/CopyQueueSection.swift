@@ -126,7 +126,9 @@ struct CopyQueueSection: View {
           Text(source(item)).lineLimit(1).truncationMode(.middle)
           Text("· " + size(item.bytes)).fixedSize()
         }.font(.caption).foregroundStyle(.secondary)
-        if queue.running && !queue.scheduled(item.id) {
+        if queue.next?.id == item.id {
+          Text(L("Conferindo o destino") + "…").font(.caption).foregroundStyle(Color.accentColor)
+        } else if queue.running && !queue.scheduled(item.id) {
           Text(L("Próxima rodada")).font(.caption).foregroundStyle(Color.accentColor)
         }
       }

@@ -29,7 +29,7 @@
       selected.dotFiles == 1, selected.bytes == 48,
       selected.paths(0..<10).contains("review-panel/Trabalhos/Fotos/Arquivo/")
     else { throw Failure("Unexpected review") }
-    try model.validateS3Additions(selected)
+    try await model.validateS3Additions(selected)
     let confirmed = try await selected.prepare()
     try capture(
       S3AdditionReviewView(model: model, plan: plan, matching: nil, selection: selected),
@@ -41,13 +41,13 @@
     guard try await bridge.storage.list("Trabalhos").count == 1 else {
       throw Failure("Prepared without confirmation")
     }
-    try model.startS3Additions(confirmed)
+    try await model.startS3Additions(confirmed)
     guard let job = model.copies[id], job.indicatorPaths.count == 8 else {
       throw Failure("Missing active upload")
     }
     job.control.pause()
     do {
-      try model.startS3Additions(confirmed)
+      try await model.startS3Additions(confirmed)
       throw Failure("Accepted duplicate upload")
     } catch let failure as Failure where failure.message == L("Volume ocupado.") {}
     job.control.resume()
@@ -65,7 +65,7 @@
     await model.eject(id)
     guard model.mounts[id] == nil else { throw Failure("S3 still mounted") }
     do {
-      try model.startS3Additions(later)
+      try await model.startS3Additions(later)
       throw Failure("Accepted upload on detached S3 volume")
     } catch let error as Failure where error.status == 412 {}
     try model.remove(id)
@@ -153,7 +153,7 @@
       "s3-source-progress")
     let id = storage.profile.id
     let initial = model.history.first?.id
-    try model.startS3Additions(ready)
+    try await model.startS3Additions(ready)
     var sent: Int64 = 0
     var read: Int64 = 0
     var shownSend = false

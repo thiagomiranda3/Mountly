@@ -785,6 +785,12 @@ Em `COPY_LOAD`, `us` mede a duração. `first_us` marca o primeiro bloco gravado
 
 Para simular a recuperação do leitor que ficou para trás, use `.build-fixtures/bin/python scripts/copy_stream_lab.py --debug --mib 16 --modes stalled busy changed refused cut paused stopped`. O caso `busy` segura a conexão principal até o primeiro intervalo de recuperação. Em `changed` o servidor devolve outro ETag e em `refused` responde HTTP 412. Em `cut` interrompe a recuperação depois de 512 KiB e 17 bytes. Os dois últimos casos pausam ou cancelam o destino antes do primeiro GET adicional. O laboratório verifica os intervalos, a integridade da outra cópia e a ausência do nome final no destino que falhou.
 
+### Espera pelo disco na fila de cópias
+
+`swift test --filter 'copyQueue|queuedReview'` compara as identidades locais e a sessão da seleção aprovada. O teste troca a pasta por outra de mesmo nome e confere as requisições antes e depois.
+
+`scripts/smoke.sh pt-BR` segura a consulta de um destino e verifica que o item continua na fila. O programa de teste pausa a fila, inicia outra transferência no mesmo volume, move a segunda cópia para a primeira posição e remove uma cópia enquanto o disco ainda está ocupado. Confira a linha `PASS held queue lookup`. O teste `MOUNTLY_MANAGER_TEST=1 .build-fixtures/bin/python scripts/fixtures.py` cobre também o envio revisado ao S3.
+
 ### Teste da pasta de destino
 
 `swift test --filter 'localCopy|copyApproval'` mantém a exportação e a consulta de um disco paradas enquanto outra pasta é aberta pelo menu. Testa cancelamento, redirecionamento de um link, origem diferente, mudança de sessão, troca do diretório durante a leitura e publicação de arquivos e pastas. Depois da troca, confere o conteúdo do novo diretório e os bytes preservados no ponto de retomada.
