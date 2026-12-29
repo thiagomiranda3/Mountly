@@ -492,7 +492,8 @@ async def main():
                     previous[key] = s3.put_object(
                         Bucket="mountly-test", Key=key, Body=f"retained-{index}".encode())["ETag"]
         distinct_keys = False
-        if os.getenv("MOUNTLY_EXPLORER") == "1":
+        explorer_ui = os.getenv("MOUNTLY_EXPLORER_UI") == "1"
+        if os.getenv("MOUNTLY_EXPLORER") == "1" or explorer_ui:
             # A local MinIO data directory can share APFS's case behavior.
             # Probe the server, not the platform. Require both names on Moto.
             for name in ("item", "ITEM"):
@@ -534,6 +535,17 @@ async def main():
             for kind in DIRECT:
                 folder = "PathCases-" + kind
                 for name, payload in originals.items():
+                    if kind == "S3":
+                        s3.put_object(Bucket="mountly-test", Key=f"prefix/{folder}/{name}", Body=payload)
+                    else:
+                        target = root / folder / name
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        target.write_bytes(payload)
+        prepare_reset = os.getenv("MOUNTLY_PREPARE_RESET") == "1"
+        if prepare_reset:
+            for kind in DIRECT:
+                folder = "Preparation-" + kind
+                for name, payload in [("a.txt", b"first"), ("sub/b.txt", b"second")]:
                     if kind == "S3":
                         s3.put_object(Bucket="mountly-test", Key=f"prefix/{folder}/{name}", Body=payload)
                     else:
@@ -718,6 +730,8 @@ async def main():
             if os.getenv("MOUNTLY_REVIEW_OPTIMIZED") == "1":
                 command += ["-j", "4", "-c", "release", "-Xswiftc", "-DMOUNTLY_BENCH",
                             "--scratch-path", ".build/stream-load"]
+        if prepare_reset:
+            command += ["--filter", "resetDuringPreparation"]
         if os.getenv("MOUNTLY_PANEL_QUEUE") == "1":
             command += ["--filter", "dropQueuedPanelReads"]
         if os.getenv("MOUNTLY_LOOKUP_COST"):
@@ -741,6 +755,9 @@ async def main():
             command += ["--filter", "integrityRaces"]
         elif os.getenv("MOUNTLY_INTEGRITY_ONLY") == "1":
             command += ["--filter", "integrity"]
+        if explorer_ui:
+            env["MOUNTLY_EXPLORER_PORT"] = str(ports["S3"])
+            command = ["scripts/smoke.sh", os.getenv("MOUNTLY_LANG", "pt-BR")]
         if os.getenv("MOUNTLY_MANAGER_TEST"):
             s3.put_object(Bucket="mountly-test", Key="review-panel/Trabalhos/existente.txt", Body=b"original")
             command = ["scripts/smoke.sh", os.getenv("MOUNTLY_LANG", "pt-BR")]

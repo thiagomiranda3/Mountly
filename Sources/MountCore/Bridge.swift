@@ -40,11 +40,14 @@ package final class Bridge: @unchecked Sendable {
   package let edits: EditSession?
   package let openedAt = Date()
   package var isLocal: Bool { image != nil }
-  package static func local(_ storage: Storage, progress: (@Sendable (Int) async -> Void)? = nil)
+  package static func local(
+    _ storage: Storage, session: UInt64? = nil, progress: (@Sendable (Int) async -> Void)? = nil
+  )
     async throws -> Bridge
   {
-    if storage.profile.writableDisk { return try await editing(storage) }
-    return try await Bridge(storage, image: LocalImage.build(storage, progress: progress))
+    if storage.profile.writableDisk { return try await editing(storage, session: session) }
+    return try await Bridge(
+      storage, image: LocalImage.build(storage, session: session, progress: progress))
   }
   private let listener: NWListener
   private let startup = ListenerStartup()

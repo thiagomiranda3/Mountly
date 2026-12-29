@@ -119,7 +119,7 @@ package final class Storage: @unchecked Sendable {
 
   /// Set only for the duration of a synchronous read. Store the owner
   /// and generation inline, including for hits that never need the network.
-  struct ReadSession {
+  struct ReadSession: Sendable {
     let owner: Storage
     let generation: UInt64
     func check() throws { try owner.checkReadSession(generation) }
@@ -142,18 +142,18 @@ package final class Storage: @unchecked Sendable {
   }
 
   private func readOnly<T: Sendable>(
-    _ operation: @escaping @Sendable (Storage) throws -> T
+    session: UInt64? = nil, _ operation: @escaping @Sendable (Storage) throws -> T
   ) async throws -> T {
-    try await runRead("", browsing: false, operation)
+    try await runRead("", browsing: false, session: session, operation)
   }
 
   private func runRead<T: Sendable>(
-    _ path: String, browsing: Bool, directoryInfo: Bool = false,
+    _ path: String, browsing: Bool, directoryInfo: Bool = false, session expected: UInt64? = nil,
     display: ((UploadReads) -> T?)? = nil,
     cachedDisplay: ((DirectoryCache.Listing) throws -> T)? = nil,
     _ operation: @escaping @Sendable (Storage) throws -> T
   ) async throws -> T {
-    let session = sessionGeneration
+    let session = expected ?? sessionGeneration
     let attempt: ReadAdmission.Outcome<Result<T, Error>> = try await run(ifBusy: .reconsider) {
       store in
       .value(store.readTurn(session, on: store, operation))
@@ -279,7 +279,7 @@ package final class Storage: @unchecked Sendable {
         || (profile.kind.web
           && (independent || companion != nil || !entry.versioned || !cache.enabled))
     else { return nil }
-    return try await runRead(path, browsing: browsing) { [self] s in
+    return try await runRead(path, browsing: browsing, session: session) { [self] s in
       let resolved = try s.canonical(path)
       guard let current = try s.lookup(resolved), current == entry else {
         throw Failure(L("Destino modificado."), 412)
@@ -324,7 +324,7 @@ package final class Storage: @unchecked Sendable {
   private static var readSessionChanged: Failure {
     Failure(L("A sessão mudou. Reinicie a leitura para conferir a versão do arquivo."), 502)
   }
-  func checkReadSession(_ token: UInt64) throws {
+  package func checkReadSession(_ token: UInt64) throws {
     guard token == sessionGeneration else { throw Self.readSessionChanged }
   }
   package func resetSession() {
@@ -477,11 +477,13 @@ package final class Storage: @unchecked Sendable {
   }
   /// Do not put exploratory pages in the authoritative directory cache.
   /// In particular, a partial page can never establish that an object is absent.
-  package func browse(_ path: String, cursor: String = "") async throws -> BrowsePage {
+  package func browse(_ path: String, cursor: String = "", session: UInt64? = nil) async throws
+    -> BrowsePage
+  {
     guard !profile.canWrite, try pathParts(path).joined(separator: "/") == path else {
       throw Failure(L("Operação indisponível."), 405)
     }
-    return try await readOnly { s in
+    return try await readOnly(session: session) { s in
       let limit = 60
       if s.profile.kind == .s3 {
         let (entries, next) = try s.remote.bucketPage(path, token: cursor, limit: limit)
@@ -726,11 +728,12 @@ package final class Storage: @unchecked Sendable {
   }
   /// Only for traversal from the root through names returned by the server.
   /// Their exact spelling is already known, even after a parent cache eviction.
-  func imageEntries(_ path: String, remaining: Int) async throws -> [Entry] {
+  func imageEntries(_ path: String, remaining: Int, session: UInt64? = nil) async throws -> [Entry]
+  {
     guard remaining >= 0 else {
       throw Compatibility.failure(L("Limite de 200.000 itens no disco."), at: path)
     }
-    return try await readOnly { storage in
+    return try await readOnly(session: session) { storage in
       let entries = try storage.listCanonical(path, imageBudget: remaining).0
       guard entries.count <= remaining else {
         throw Compatibility.failure(L("Limite de 200.000 itens no disco."), at: path)
@@ -739,8 +742,8 @@ package final class Storage: @unchecked Sendable {
     }
   }
 
-  package func list(_ path: String) async throws -> [Entry] {
-    try await readOnly { try $0.listing(path).0 }
+  package func list(_ path: String, session: UInt64? = nil) async throws -> [Entry] {
+    try await readOnly(session: session) { try $0.listing(path).0 }
   }
 
   /// This listing is display-only. Synchronization, deletion proofs and
@@ -804,17 +807,19 @@ package final class Storage: @unchecked Sendable {
   }
   // Resolve Darwin's spelling and the corresponding entry on the same
   // volume queue turn. A subsequent operation must match both exactly.
-  func resolvedItem(_ path: String, fresh: Bool = false) async throws -> (String, Entry?) {
-    try await readOnly { store in
+  func resolvedItem(_ path: String, fresh: Bool = false, session: UInt64? = nil) async throws -> (
+    String, Entry?
+  ) {
+    try await readOnly(session: session) { store in
       if fresh { store.clear() }
       let resolved = try store.canonical(path)
       return (resolved, try store.lookup(resolved))
     }
   }
-  func resolvedFile(_ path: String, fresh: Bool = false) async throws -> (
+  func resolvedFile(_ path: String, fresh: Bool = false, session: UInt64? = nil) async throws -> (
     path: String, entry: Entry
   ) {
-    let (remote, value) = try await resolvedItem(path, fresh: fresh)
+    let (remote, value) = try await resolvedItem(path, fresh: fresh, session: session)
     guard let entry = value, !entry.directory else {
       throw Failure(L("Item não encontrado."), 404)
     }
@@ -823,11 +828,13 @@ package final class Storage: @unchecked Sendable {
   package func filePath(_ path: String) async throws -> String {
     try await resolvedFile(path).path
   }
-  package func stat(_ path: String, browsing: Bool = false) async throws -> Entry {
+  package func stat(_ path: String, browsing: Bool = false, session: UInt64? = nil) async throws
+    -> Entry
+  {
     try Task.checkCancellation()
     if browsing && path.isEmpty { return .root }
     return try await runRead(
-      path, browsing: browsing, directoryInfo: true, display: { $0.info(path) },
+      path, browsing: browsing, directoryInfo: true, session: session, display: { $0.info(path) },
       cachedDisplay: { listing in
         guard let leaf = path.remoteName, let i = listing.index[leaf] else {
           throw Failure(L("Item não encontrado."), 404)
@@ -991,8 +998,10 @@ package final class Storage: @unchecked Sendable {
     try checkReadSession(token)
     return bytes
   }
-  func verifyUpload(_ path: String, entry: Entry) async throws -> SHA256.Digest {
-    try await readback(path, entry: entry, exactPath: false, session: sessionGeneration)
+  func verifyUpload(_ path: String, entry: Entry, session: UInt64? = nil) async throws
+    -> SHA256.Digest
+  {
+    try await readback(path, entry: entry, exactPath: false, session: session ?? sessionGeneration)
   }
 
   // The caller has checked the raw path against a complete listing.
@@ -1049,7 +1058,8 @@ package final class Storage: @unchecked Sendable {
     if (weak && !exactPath) || fresh != nil {
       var received: Int64 = 0
       try await consume(
-        path, entry: entry, range: 0..<entry.size, prepared: fresh, allowCachedFallback: false
+        path, entry: entry, range: 0..<entry.size, prepared: fresh, allowCachedFallback: false,
+        session: token
       ) { chunk in
         try checkSession(token)
         hash.update(data: chunk)

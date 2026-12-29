@@ -120,6 +120,30 @@ private func inventory(
     }
   }
 
+  @Test func launchRejectsExpiredPreparationOnlyBeforeStarting() async throws {
+    for afterLaunch in [false, true] {
+      var profile = Profile()
+      profile.kind = .demo
+      profile.name = "Opening"
+      let store = try Storage(Account(profile))
+      let opening = Storage.ReadSession(owner: store, generation: store.sessionGeneration)
+      let phases = Mutex<[Bool]>([])
+      do {
+        try await Mount.$commandFault.withValue({ _, completed in
+          phases.withLock { $0.append(completed) }
+          if completed == afterLaunch { store.resetSession() }
+          return nil
+        }) {
+          try await Mount.launch("/usr/bin/true", ["image", "attach"], opening: opening)
+        }
+        #expect(afterLaunch)
+      } catch let failure as Failure {
+        #expect(!afterLaunch && failure.status == 502)
+      }
+      #expect(phases.withLock { $0 } == (afterLaunch ? [false, true] : [false]))
+    }
+  }
+
   @Test func mountUnconfirmedKeepsTheBridgeUntilTheDeviceIsGone() async throws {
     let fm = FileManager.default
     let root = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)

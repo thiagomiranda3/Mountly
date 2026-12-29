@@ -73,13 +73,17 @@ package struct LocalImage: Sendable, Codable {
   private static let limitError = Failure(
     L("Índice local muito grande. Escolha uma subpasta ou use o modo de rede."))
   @concurrent static func build(
-    _ storage: Storage, progress: (@Sendable (Int) async -> Void)? = nil
+    _ storage: Storage, session: UInt64? = nil, progress: (@Sendable (Int) async -> Void)? = nil
   ) async throws -> LocalImage {
     guard !storage.profile.canWrite || storage.profile.writableDisk else {
       throw Failure(L("Somente leitura."), 403)
     }
+    // One layout describes one remote snapshot. No new directory or
+    // approval dialog may silently renew it after a path change.
+    let token = session ?? storage.sessionGeneration
+    try storage.checkReadSession(token)
     if storage.profile.usesLargeCatalog {
-      let catalog = try await LargeCatalog.build(storage, progress: progress)
+      let catalog = try await LargeCatalog.build(storage, session: token, progress: progress)
       var layout = [Directory]()
       var extra = 0
       for folder in catalog.folders {
@@ -98,6 +102,7 @@ package struct LocalImage: Sendable, Codable {
         entries: catalog.count + extra, editing: false, capacity: .standard, catalog: catalog)
       try Task.checkCancellation()
       try await storage.useCatalog(catalog)
+      try storage.checkReadSession(token)
       return image
     }
     var pending = [""]
@@ -105,9 +110,10 @@ package struct LocalImage: Sendable, Codable {
     var entries = 0
     var total = 0
     var metadata = 0
+    var nextReport = ContinuousClock.now
     while let path = pending.popLast() {
       try Task.checkCancellation()
-      let items = try await storage.imageEntries(path, remaining: 200_000 - entries)
+      let items = try await storage.imageEntries(path, remaining: 200_000 - entries, session: token)
       entries += items.count
       try ExFAT.validate(items, in: path)
       var bytes = path.isEmpty ? 96 : 0
@@ -136,10 +142,19 @@ package struct LocalImage: Sendable, Codable {
         throw Compatibility.failure(L("Limite de 48 MiB de metadados."), at: path)
       }
       folders.append(Directory(path: path, items: items, bytes: max(32, bytes)))
+      if let progress, pending.isEmpty || .now >= nextReport {
+        await progress(entries)
+        nextReport = .now + .milliseconds(350)
+        try Task.checkCancellation()
+        try storage.checkReadSession(token)
+      }
     }
-    return try LocalImage(
+    let image = try LocalImage(
       label: storage.profile.name, folders: folders, total: total, entries: entries,
       editing: storage.profile.writableDisk, capacity: storage.profile.editCapacity ?? .standard)
+    try Task.checkCancellation()
+    try storage.checkReadSession(token)
+    return image
   }
   private init(
     label: String, folders: [Directory], total: Int, entries: Int, editing: Bool,

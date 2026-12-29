@@ -1,5 +1,6 @@
 #if DEBUG || MOUNTLY_BENCH
   import BadgeKit
+  import Combine
   import SwiftUI
   import MountCore
 
@@ -581,6 +582,13 @@
           }
           exit(0)
         }
+        if env["MOUNTLY_EXPLORER_UI"] == "1" {
+          guard let port = env["MOUNTLY_EXPLORER_PORT"].flatMap(Int.init) else {
+            throw Failure("Missing explorer fixture")
+          }
+          try await OpeningProbe.run(model, port: port)
+          exit(0)
+        }
         if env["MOUNTLY_RULE_CAPTIONS"] == "1" {
           try await RuleProbe.run(model)
           exit(0)
@@ -711,11 +719,37 @@
             let account = Account(p, secret: "test-only")
             let remote = try Storage(account)
             try model.save(account)
+            // The OS has returned the point. Invalidate during publication
+            // before the automatic uploader has been allowed to start.
+            let boundary =
+              kind == .s3
+              ? model.$mounts.first { $0[id] != nil }.sink { [weak model] _ in
+                model?.invalidateSessions()
+              } : nil
             model.mount(Summary(p))
             for _ in 0..<300 where model.busy { try await Task.sleep(for: .milliseconds(100)) }
+            boundary?.cancel()
             guard let point = model.mounts[id], let session = model.bridges[id]?.edits,
-              let uploads = model.automatic[id], model.automaticStatus[id] == .watching(0)
+              let uploads = model.automatic[id], model.openingSessions.isEmpty,
+              model.sessionEvents != nil
             else { throw Failure("Automatic connection unavailable \(kind) \(model.issues)") }
+            if kind == .s3 {
+              guard case .paused = model.automaticStatus[id],
+                model.bridges[id]?.storage.sessionGeneration == 1, model.issues[id] != nil,
+                model.reports[id] == nil
+              else { throw Failure("Missing review after network change during mount") }
+              await model.reconnect(id)
+              guard model.issues[id] == nil, model.mounts[id] == point else {
+                throw Failure("Reconnect lost the attached disk")
+              }
+              uploads.start()
+              print(
+                "PASS session expired during mount, retained disk, paused upload, explicit reconnect"
+              )
+            }
+            guard model.automaticStatus[id] == .watching(0) else {
+              throw Failure("Automatic connection inactive \(kind) \(model.issues)")
+            }
             try await session.prepareOffline(control: DownloadControl()) { _, _ in }
             try Data("from Finder".utf8).write(
               to: point.appendingPathComponent("Local.txt"), options: .atomic)

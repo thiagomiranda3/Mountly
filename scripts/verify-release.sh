@@ -50,6 +50,7 @@ unset MOUNTLY_COUNT_TEST MOUNTLY_ADMISSION_COST MOUNTLY_PAGE_COST MOUNTLY_HISTOR
 unset MOUNTLY_FINDER_PENDING_COST MOUNTLY_FINDER_PENDING_REFERENCE
 unset MOUNTLY_LOOKUP_COST MOUNTLY_LOOKUP_RELEASE MOUNTLY_PANEL_QUEUE MOUNTLY_PANEL_MOUNT
 unset MOUNTLY_RESPONSIVE MOUNTLY_RESPONSIVE_RESET MOUNTLY_RESPONSIVE_MOUNT
+unset MOUNTLY_PREPARE_RESET MOUNTLY_EXPLORER_UI MOUNTLY_EXPLORER_PORT
 unset MOUNTLY_BATCH_RESTART MOUNTLY_BATCH_DIR MOUNTLY_BATCH_PROFILE MOUNTLY_BATCH_PHASE MOUNTLY_BATCH_SCALE
 unset MOUNTLY_LARGE_FAILURE MOUNTLY_LARGE_FAULTS MOUNTLY_LARGE_VOLUMES MOUNTLY_LARGE_PRESSURE
 unset MOUNTLY_TRACE_DISK MOUNTLY_LARGE_CATALOG MOUNTLY_LARGE_ROOT MOUNTLY_LARGE_PORT MOUNTLY_LARGE_MODE MOUNTLY_LARGE_AHEAD
@@ -201,6 +202,8 @@ MOUNTLY_MINIO="$minio" MOUNTLY_TWO_MACS=1 "$python" scripts/fixtures.py
 echo "Finder listings and reads during publication, followed by session loss"
 MOUNTLY_MINIO="$minio" MOUNTLY_RESPONSIVE=1 MOUNTLY_RESPONSIVE_MOUNT=1 "$python" scripts/fixtures.py
 MOUNTLY_MINIO="$minio" MOUNTLY_RESPONSIVE=1 MOUNTLY_RESPONSIVE_RESET=1 "$python" scripts/fixtures.py
+echo "Session changes while indexing, approving or saving originals"
+MOUNTLY_MINIO="$minio" MOUNTLY_PREPARE_RESET=1 "$python" scripts/fixtures.py
 echo "Mounted directory lookups during a stalled download, followed by cache invalidation"
 MOUNTLY_MINIO="$minio" MOUNTLY_PANEL_QUEUE=1 MOUNTLY_PANEL_MOUNT=1 "$python" scripts/fixtures.py
 echo "Read-only inspection after an interrupted S3 batch"
@@ -241,6 +244,7 @@ for lang in pt-BR en; do
     MOUNTLY_CACHE_UI=1 scripts/smoke.sh "$lang"
     MOUNTLY_PREVIEW_UI=1 scripts/smoke.sh "$lang"
     scripts/smoke.sh "$lang"
+    MOUNTLY_MINIO="$minio" MOUNTLY_LANG="$lang" MOUNTLY_EXPLORER_UI=1 "$python" scripts/fixtures.py
     MOUNTLY_MINIO="$minio" MOUNTLY_LANG="$lang" MOUNTLY_REVIEW_PROGRESS=1 MOUNTLY_MANAGER_TEST=1 "$python" scripts/fixtures.py
     MOUNTLY_PROGRESS_TEST=1 MOUNTLY_EDIT_SMOKE=1 "$python" scripts/network_benchmark.py "$lang"
     cp ".build/views/$lang/review.png" ".build/views/$lang/manual.png"

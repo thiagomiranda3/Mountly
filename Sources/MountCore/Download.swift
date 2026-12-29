@@ -122,8 +122,10 @@ package final class DownloadControl: @unchecked Sendable {
 private struct Paused: Error {}
 
 extension Storage {
-  func checkCopySource(_ source: String, entry: Entry, fresh: Bool = true) async throws {
-    let current = try await resolvedFile(source, fresh: fresh)
+  func checkCopySource(_ source: String, entry: Entry, fresh: Bool = true, session: UInt64? = nil)
+    async throws
+  {
+    let current = try await resolvedFile(source, fresh: fresh, session: session)
     guard current.path.utf8.elementsEqual(source.utf8), current.entry.matchesExactly(entry) else {
       throw Failure(L("Arquivo modificado durante a cópia."), 412)
     }
@@ -157,13 +159,14 @@ extension Storage {
     _ path: String, to dest: URL, control: DownloadControl, batchEntry: Entry?,
     verifiedCopy: Bool = false, captureOriginalHash: Bool = false, version: S3Revision? = nil,
     workspace: URL? = nil, target: BatchTarget? = nil, shared: PairedSource? = nil,
-    required: DownloadProof? = nil, approval: CopyApproval? = nil,
+    required: DownloadProof? = nil, approval: CopyApproval? = nil, session: UInt64? = nil,
     progress: @Sendable (Int64, Int64) async -> Void
   ) async throws -> Data? {
     try await transfer(
       path, to: dest, control: control, batchEntry: batchEntry, verifiedCopy: verifiedCopy,
       captureOriginalHash: captureOriginalHash, version: version, workspace: workspace,
-      target: target, shared: shared, required: required, approval: approval, progress: progress
+      target: target, shared: shared, required: required, approval: approval, session: session,
+      progress: progress
     ).digest
   }
 
@@ -212,7 +215,7 @@ extension Storage {
     _ path: String, to dest: URL, control: DownloadControl, batchEntry: Entry?,
     verifiedCopy: Bool = false, captureOriginalHash: Bool = false, version: S3Revision? = nil,
     workspace: URL? = nil, target: BatchTarget? = nil, shared: PairedSource? = nil,
-    required: DownloadProof? = nil, approval: CopyApproval? = nil,
+    required: DownloadProof? = nil, approval: CopyApproval? = nil, session: UInt64? = nil,
     incoming: Bool = false, incomingParent: FileHandle? = nil,
     progress: @Sendable (Int64, Int64) async -> Void
   ) async throws -> (digest: Data?, stamp: CopyStamp) {
@@ -228,7 +231,8 @@ extension Storage {
     }
     let resumedBeforeOpening = try await control.waitIfPaused()
     try target?.validate()
-    let token = sessionGeneration
+    let token = session ?? sessionGeneration
+    try checkReadSession(token)
     try approval?.validate(self, dest)
     if let required {
       guard verifiedCopy, batchEntry == nil, shared == nil, version == nil, workspace == nil,
@@ -251,7 +255,7 @@ extension Storage {
       source = shared.path
       entry = shared.entry
     } else {
-      (source, entry) = try await resolvedFile(path, fresh: batchEntry == nil)
+      (source, entry) = try await resolvedFile(path, fresh: batchEntry == nil, session: token)
     }
     if let shared {
       try checkReadSession(shared.session)
@@ -260,7 +264,7 @@ extension Storage {
       else { throw Failure(L("Arquivo modificado durante a cópia."), 412) }
     }
     if resumedBeforeOpening && (shared != nil || batchEntry != nil) {
-      try await checkCopySource(source, entry: entry)
+      try await checkCopySource(source, entry: entry, session: token)
       try checkReadSession(token)
     }
     if let batchEntry, !entry.matchesExactly(batchEntry) || !source.utf8.elementsEqual(path.utf8) {
@@ -325,7 +329,7 @@ extension Storage {
       let resumed = try await control.waitIfPaused()
       try checkReadSession(token)
       if resumed && version == nil {
-        try await checkCopySource(source, entry: entry)
+        try await checkCopySource(source, entry: entry, session: token)
         try checkReadSession(token)
       }
       if let version {
@@ -402,7 +406,7 @@ extension Storage {
         }
         try await consume(
           source, entry: entry, range: pos..<entry.size, prepared: opening,
-          copyControl: verifiedCopy ? control : nil
+          copyControl: verifiedCopy ? control : nil, session: token
         ) {
           bytes in
           try control.checkReading()
@@ -426,7 +430,7 @@ extension Storage {
         // Release the producer and connection for long pauses. Resume only
         // if a fresh listing still matches the original source.
         try await control.checkpoint()
-        try await checkCopySource(source, entry: entry)
+        try await checkCopySource(source, entry: entry, session: token)
       }
     }
     try await control.checkpoint()
@@ -452,20 +456,23 @@ extension Storage {
     var rechecking = false
     repeat {
       if version == nil {
-        try await checkCopySource(source, entry: entry, fresh: batchEntry == nil || rechecking)
+        try await checkCopySource(
+          source, entry: entry, fresh: batchEntry == nil || rechecking, session: token)
         // A timestamp and length cannot detect a splice. A saved digest
         // verifies the entire version independently. EditSession itself
         // verifies batches before publication.
         if required == nil && batchEntry == nil && !entry.versioned && profile.kind != .demo {
           if try await control.waitIfPaused() {
-            try await checkCopySource(source, entry: entry)
+            try await checkCopySource(source, entry: entry, session: token)
           }
           try checkReadSession(token)
-          guard try await Data(verifyUpload(source, entry: entry)) == (verified ?? stage.digest())
+          guard
+            try await Data(verifyUpload(source, entry: entry, session: token))
+              == (verified ?? stage.digest())
           else {
             throw Failure(L("Arquivo modificado durante a cópia."), 412)
           }
-          try await checkCopySource(source, entry: entry)
+          try await checkCopySource(source, entry: entry, session: token)
         }
       }
       #if DEBUG

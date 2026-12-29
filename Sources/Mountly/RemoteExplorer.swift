@@ -3,20 +3,15 @@ import SwiftUI
 
 /// A read-only listing session without a bridge, disk image or mount point.
 struct RemoteExplorer: View {
+  let model: Manager
   let storage: Storage
   let choosingProfile: Bool
   let back: () -> Void
   let choose: @MainActor (String) async throws -> Void
-  private struct Request: Equatable {
-    var path = ""
-    var cursors = [""]
-    var reload = 0
-  }
-  @State private var request = Request()
-  @State private var loaded: Request?
-  @State private var result: BrowsePage?
-  @State private var error: String?
-  @State private var choosing = false
+  @StateObject private var pages = ExplorerPages()
+  @State private var selection: ExplorerPages.Request?
+  private var choosing: Bool { selection != nil }
+  private var request: ExplorerPages.Request { pages.request }
   private var root: String {
     [storage.profile.root, request.path].filter { !$0.isEmpty }.joined(separator: "/")
   }
@@ -30,21 +25,18 @@ struct RemoteExplorer: View {
       }
       Divider()
       HStack {
-        icon("arrow.up", L("Pasta superior")) {
-          request = Request(
-            path: request.path.remoteParent)
-        }.disabled(request.path.isEmpty)
+        icon("arrow.up", L("Pasta superior")) { pages.up() }
+          .disabled(request.path.isEmpty || request.session == nil)
         Text(root.isEmpty ? "/" : root).lineLimit(1).truncationMode(.head).help(root)
         Spacer()
         icon("arrow.clockwise", L("Atualizar pasta")) {
-          storage.refresh()
-          request = Request(path: request.path, reload: request.reload + 1)
+          pages.refresh(storage)
         }
       }.disabled(choosing)
       Group {
-        if let error {
+        if let error = pages.error {
           Text(error).foregroundStyle(.orange)
-        } else if loaded == request, let result {
+        } else if let result = pages.result {
           if result.items.isEmpty {
             Text(L("Nenhum item encontrado.")).foregroundStyle(.secondary)
           } else {
@@ -52,7 +44,7 @@ struct RemoteExplorer: View {
               LazyVStack(spacing: 2) {
                 ForEach(result.items, id: \.name) { item in
                   Button {
-                    request = Request(path: request.path.appendingRemote(item.name))
+                    pages.enter(item.name)
                   } label: {
                     HStack {
                       Image(systemName: item.directory ? "folder.fill" : "doc")
@@ -69,20 +61,18 @@ struct RemoteExplorer: View {
                   }.buttonStyle(.plain).disabled(!item.directory).help(item.name)
                 }
               }
-            }.id(request.path + String(request.cursors.count))
+            }.id(request.id)
           }
         } else {
           ProgressView().controlSize(.small)
         }
       }.frame(maxWidth: .infinity).frame(height: 238).disabled(choosing)
       HStack {
-        Button(L("Anterior")) { request.cursors.removeLast() }.disabled(request.cursors.count < 2)
+        Button(L("Anterior")) { pages.previous() }.disabled(request.cursors.count < 2)
         Spacer()
         Text(String(request.cursors.count)).monospacedDigit()
         Spacer()
-        Button(L("Próxima")) {
-          if let cursor = result?.next { request.cursors.append(cursor) }
-        }.disabled(loaded != request || result?.next == nil)
+        Button(L("Próxima")) { pages.next() }.disabled(pages.result?.next == nil)
       }.controlSize(.small).disabled(choosing)
       Divider()
       Text(
@@ -92,7 +82,7 @@ struct RemoteExplorer: View {
       )
       .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       Button {
-        choosing = true
+        selection = request
       } label: {
         Text(
           choosing
@@ -101,37 +91,21 @@ struct RemoteExplorer: View {
         )
           .frame(maxWidth: .infinity)
       }.buttonStyle(.borderedProminent)
-        .disabled(choosing || request.path.isEmpty || loaded != request || error != nil)
+        .disabled(choosing || !pages.canChoose(request, in: storage))
     }.padding(16)
-      .task(id: choosing) {
-        guard choosing else { return }
-        defer { choosing = false }
+      .onAppear { pages.open(storage, in: model) }
+      .onDisappear { pages.close(storage, in: model) }
+      .task(id: selection) { [selection] in
+        guard let selection else { return }
+        defer { if selection == self.selection { self.selection = nil } }
+        guard pages.canChoose(selection, in: storage), !Task.isCancelled else { return }
         do {
-          try Task.checkCancellation()
-          try await choose(request.path)
+          try await choose(selection.path)
         } catch is CancellationError {
         } catch {
-          if !Task.isCancelled { self.error = error.localizedDescription }
+          pages.failed(error, for: selection)
         }
       }
-      .task(id: request) { [request] in
-        error = nil
-        result = nil
-        do {
-          let page = try await storage.browse(request.path, cursor: request.cursors.last ?? "")
-          try Task.checkCancellation()
-          guard self.request == request else { return }
-          if let next = page.next, request.cursors.contains(next) {
-            throw Failure(L("Página repetida."))
-          }
-          result = page
-          loaded = request
-        } catch {
-          if !Task.isCancelled && self.request == request {
-            self.error = error.localizedDescription
-          }
-        }
-      }
-      .onDisappear { storage.resetSession() }
+      .task(id: request) { [request] in await pages.load(request, from: storage) }
   }
 }

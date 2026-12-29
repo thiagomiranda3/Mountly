@@ -37,6 +37,8 @@ No formulário de conexão, preencha as credenciais e use o botão de pasta ao l
 
 A exploração lista metadados sob demanda. Em S3 pede até 60 itens por página. Os demais adaptadores listam um diretório por vez e o painel pagina os resultados. Navegar no S3 pode gerar cobranças de listagem. SMB e NFS continuam com o cliente nativo do Mac.
 
+Após suspensão ou mudança de rede, o explorador conserva o caminho e descarta as páginas anteriores. Use **Atualizar pasta** para conferir o conteúdo atual antes de selecionar. O Mountly espera esse comando para voltar a consultar a pasta.
+
 ## Editar no disco local
 
 1. Abra o editor de uma conexão SFTP, FTP, FTPS, WebDAV ou S3. Desmarque **Somente leitura** e marque **Disco local com edição**. Salve e monte. Em SFTP, FTP, FTPS e servidores sem ETag forte, o app pede autorização para baixar e verificar os originais antes da primeira montagem. Para coleções grandes, escolha uma subpasta ou um prefixo.
@@ -47,6 +49,8 @@ A exploração lista metadados sob demanda. Em S3 pede até 60 itens por página
 <img src="docs/images/review.png" alt="Revisão de arquivos novos e substituições antes do envio" width="368">
 
 O envio é manual por padrão. O Mountly confirma cada arquivo antes de passar ao seguinte. Se um envio falhar, os anteriores permanecem publicados. A aba **Alterações** cria as pastas necessárias para os arquivos selecionados. Para uma pasta vazia, use a aba **Servidor**. Renomear ou mover um arquivo para um caminho novo preserva o original remoto. A ejeção e a remontagem conservam as edições no Mac.
+
+Se a rede mudar durante a preparação, monte novamente para retomar os originais que faltam. O Mountly preserva os lotes já verificados. Se o macOS já tiver montado o volume quando a sessão mudar, ele continua visível. Nesse caso, use **Reconectar**, confira o servidor e retome o envio automático se ele ficou pausado.
 
 O disco reabre o índice inicial e os blocos modificados no Mac. Os servidores com ETag forte permitem ler intervalos sob demanda. Se a versão mudar, uma leitura de um bloco ainda ausente poderá falhar. Para trabalhar sem essa dependência, prepare o disco offline antes de editar. Mantenha uma cópia independente dos documentos importantes.
 

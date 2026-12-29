@@ -546,6 +546,19 @@ Execute `.build-fixtures/bin/python scripts/listing_failures.py --session-reads 
 
 Em cada protocolo, confira oito recusas, `STALE_PAGES` vazio e a recuperação de todos os nomes e dos bytes do último arquivo. O teste cobre listagem, atributos de um nome presente e de um ausente, índice da imagem, enumeração com verificador, resolução do caminho, explorador e listagem do Finder. O S3 contabiliza separadamente qualquer pedido de continuação da sessão antiga. Adicione `--thread-sanitizer` para repetir com o detector de concorrência.
 
+### Troca de sessão antes da montagem
+
+Em um Mac com as dependências do laboratório, execute os dois comandos abaixo.
+
+```sh
+MOUNTLY_PREPARE_RESET=1 .build-fixtures/bin/python scripts/fixtures.py
+MOUNTLY_EXPLORER_UI=1 .build-fixtures/bin/python scripts/fixtures.py
+```
+
+O primeiro simula uma troca de sessão nos seis protocolos diretos em cinco pontos. Ele percorre duas pastas, interrompe após a primeira listagem, na aprovação, antes da primeira cópia ou depois de cada lote. Confira 30 linhas `PREPARE_RESET` com `extra=0`. Cada caso reabre a mesma pasta privada, confere quais originais ficaram salvos e valida o conteúdo. Após a confirmação final, reabrir deve funcionar sem consultas ao servidor. O teste não anexa volumes.
+
+O segundo abre uma sessão de indexação e outra de navegação pelo mesmo perfil S3 em uma aplicação de teste. Simula notificações de suspensão e retorno apenas no processo, confere a invalidação da segunda página e da seleção, mede as consultas durante a espera e verifica a liberação do observador. Repita com `MOUNTLY_LANG=en` ou com MinIO. A validação completa também verifica um disco S3 editável no momento da montagem e a retomada explícita do envio.
+
 ### Listagens interrompidas e primeira abertura de pastas grandes
 
 Para conferir somente o S3, execute `.build-fixtures/bin/python scripts/listing_failures.py --kind S3`. Além de páginas parciais, o servidor produz repetições na mesma página, com a mesma ou outra versão, e uma repetição entre páginas. Os cenários de criação, remoção, renomeação e cópia exigem que o cliente detecte a ambiguidade na primeira listagem, mantenha o diário e não envie nenhuma requisição de alteração. A listagem completa seguinte deve funcionar. No laboratório com dois processos, uma falha inclui a quantidade de chaves e de nomes distintos na última página pequena. Esse diagnóstico usa os nomes ASCII sintéticos do teste e só existe em depuração.

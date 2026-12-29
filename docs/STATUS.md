@@ -2,6 +2,14 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 112
+
+**[M35 · Troca de sessão antes da montagem](BUILD.md#troca-de-sessão-antes-da-montagem).** Na indexação comum e na preparação de originais, o Mountly podia seguir para a pasta ou o lote seguinte depois de uma troca de rede. Interrompi em cinco etapas por protocolo, da primeira listagem à confirmação final. Nos 30 casos de laboratório, as 157 requisições posteriores à interrupção caíram para zero. Uma aprovação interrompida não vinculou o perfil a um novo índice. As novas tentativas preservaram os lotes confirmados e conferiram os bytes dos dois arquivos. Com todos os originais confirmados, o disco reabriu sem rede.
+
+O explorador sem montagem compartilha o observador de rede e suspensão enquanto está aberto. Em MinIO e Moto, o teste navegou até a segunda página, simulou a suspensão e o retorno e conferiu que apenas a atualização explícita voltou a consultar a pasta. A seleção antiga perdeu a validade, mesmo depois de recarregar o mesmo caminho. Fechar a última sessão liberou o observador. A suspensão física do Mac continua pendente.
+
+No disco editável S3 local, o teste invalidou a sessão quando o macOS já havia devolvido o ponto de montagem. O disco continuou visível e o envio automático ficou pausado. A reconexão explícita manteve o mesmo caminho. Só depois da retomada o teste escreveu pelo sistema de arquivos montado e confirmou o conteúdo no servidor.
+
 ### Compilação 111
 
 **[M35 · Consultas que atravessam uma troca de sessão](BUILD.md#consultas-durante-a-troca-de-sessão).** Em cada um dos seis protocolos, a listagem do Finder já recusava uma resposta tardia, mas outras seis consultas ainda entregavam dados antigos. O S3 chegou a pedir mais 12 páginas após a invalidação. A consulta agora confere a sessão ao entrar no transporte e antes de entregar o resultado, inclusive quando o nome parece ausente. Nos 48 casos a resposta antiga foi recusada, sem novas páginas. Uma nova consulta em cada servidor conferiu os 3.007 nomes e o conteúdo do último arquivo.

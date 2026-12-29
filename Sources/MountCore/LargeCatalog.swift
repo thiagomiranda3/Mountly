@@ -220,13 +220,14 @@ final class LargeCatalog: Sendable {
   }
 
   @concurrent static func build(
-    _ storage: Storage, limit: Int = limit,
+    _ storage: Storage, limit: Int = limit, session: UInt64? = nil,
     progress: (@Sendable (Int) async -> Void)? = nil
   ) async throws -> LargeCatalog {
     guard storage.profile.usesLargeCatalog, (1...Self.limit).contains(limit) else {
       throw Failure(L("Operação indisponível."), 405)
     }
-    let generation = storage.sessionGeneration
+    let generation = session ?? storage.sessionGeneration
+    try storage.checkReadSession(generation)
     let scratch = try CatalogFile(keepFree: storage.catalogReserve)
     var pages = [Page]()
     var pending = [""]

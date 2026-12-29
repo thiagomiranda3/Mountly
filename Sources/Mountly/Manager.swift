@@ -179,6 +179,7 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
   // The trigger at attachment time, never a claim about the current route.
   private(set) var automaticTriggers = [UUID: String]()
   var sessionEvents: SessionEvents?
+  var openingSessions = [UUID: OpeningSession]()
   private var observer: AnyCancellable?
   private var cacheArrival: AnyCancellable?
   @Published private(set) var cacheFolder = CacheFolder.read()
@@ -549,13 +550,16 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
         let storage = try Storage(
           account, idleSeconds: defaults.integer(forKey: "idle"),
           blockKiB: defaults.integer(forKey: "cache"))
+        let observation = beginOpening(storage)
+        defer { endOpening(observation) }
+        let session = storage.sessionGeneration
         let bridge: Bridge
         if useImage {
           indexing.insert(id)
           working[id] = L("Indexando…")
           if storage.profile.writableDisk {
             bridge = try await Bridge.editing(
-              storage,
+              storage, session: session,
               approve: { [weak self] plan, legacy in
                 await self?.approveOriginals(plan, legacy: legacy, interactive: interactive)
                   ?? false
@@ -564,7 +568,7 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
                 await self?.updatePreparation(id, done, total)
               })
           } else {
-            bridge = try await Bridge.local(storage) { [weak self] count in
+            bridge = try await Bridge.local(storage, session: session) { [weak self] count in
               await self?.catalogProgress(id, count)
             }
           }
@@ -572,7 +576,7 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
           indexing.remove(id)
           working[id] = L("Montando…")
         } else {
-          _ = try await storage.list("")
+          _ = try await storage.list("", session: session)
           bridge = try Bridge(storage) { [weak self] event in
             // Keep a request's first and final events ordered even on a busy Mac.
             DispatchQueue.main.async { self?.changed(id, event) }
@@ -588,18 +592,27 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
           if shortcut { throw Failure(L("A rede atual não atende à regra de montagem.")) }
           return
         }
-        let url = try await Mount.attach(bridge)
+        let url = try await Mount.attach(bridge, session: session)
+        // A path change *during* the system call must never hide a live
+        // disk or cause a second attach. Keep it available for review.
         bridges[id] = bridge
-        observeSessions()
+        endOpening(observation)
         mounts[id] = url
+        let changed = session != storage.sessionGeneration
+        if changed { issues[id] = L("A sessão mudou durante a montagem. Reconecte o volume.") }
         if bridge.edits != nil
           && (account.profile.autoUpload == true || account.profile.historyOnly)
         {
           let uploads = AutomaticUploads(self, id: id)
           automatic[id] = uploads
-          uploads.start()
+          if changed && !uploads.historyOnly {
+            uploads.pause(L("A sessão mudou. Confira o servidor antes de retomar o envio."))
+          } else {
+            uploads.start()
+          }
         }
-        if bridge.edits != nil && Self.defaults.bool(forKey: "compare-" + id.uuidString) {
+        if !changed && bridge.edits != nil && Self.defaults.bool(forKey: "compare-" + id.uuidString)
+        {
           Task { @MainActor in self.verifyServer(id) }
         }
       } catch let blocked as Mount.Unconfirmed {

@@ -1171,3 +1171,5 @@
 "Nome do Wi-Fi indisponível" = "Wi-Fi name unavailable";
 "Aguardando o Wi-Fi configurado" = "Waiting for the configured Wi-Fi network";
 "VPN do sistema" = "System VPN";
+"A sessão mudou durante a montagem. Reconecte o volume." = "The session changed while mounting. Reconnect the volume.";
+"A sessão mudou. Atualize a pasta para continuar." = "The session changed. Refresh the folder to continue.";

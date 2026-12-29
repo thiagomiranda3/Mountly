@@ -99,7 +99,9 @@ struct Panel: View {
       if let editing {
         Editor(model: model, account: editing) { self.editing = nil }
       } else if let exploring {
-        RemoteExplorer(storage: exploring, choosingProfile: true, back: { self.exploring = nil }) {
+        RemoteExplorer(
+          model: model, storage: exploring, choosingProfile: true, back: { self.exploring = nil }
+        ) {
           path in
           let session = exploring.sessionGeneration
           let original = try await model.accountForUnmountedProfile(Summary(exploring.profile))
@@ -570,7 +572,9 @@ struct Editor: View {
   @State private var browser: Storage?
   var body: some View {
     if let browser {
-      RemoteExplorer(storage: browser, choosingProfile: false, back: { self.browser = nil }) {
+      RemoteExplorer(
+        model: model, storage: browser, choosingProfile: false, back: { self.browser = nil }
+      ) {
         path in
         account.profile.root = try account.scoped(to: path).profile.root
         status = nil

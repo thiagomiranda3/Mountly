@@ -23,8 +23,9 @@ import Network
   ) {
     for event in [NSWorkspace.willSleepNotification, NSWorkspace.didWakeNotification] {
       NSWorkspace.shared.notificationCenter.publisher(for: event)
-        .sink { _ in
-          Task { @MainActor in
+        .sink { [weak self] _ in
+          Task { @MainActor [weak self] in
+            guard self != nil else { return }
             reset()
             if event == NSWorkspace.didWakeNotification { changed() }
           }
@@ -47,9 +48,29 @@ import Network
 }
 
 extension Manager {
+  struct OpeningSession {
+    let storage: Storage
+    let expired: (@MainActor () -> Void)?
+  }
+
+  // Two windows may browse the same profile. End exactly the lifetime
+  // that started here, independently of the volume or the profile ID.
+  func beginOpening(_ storage: Storage, expired: (@MainActor () -> Void)? = nil) -> UUID {
+    let id = UUID()
+    openingSessions[id] = OpeningSession(storage: storage, expired: expired)
+    observeSessions()
+    return id
+  }
+
+  func endOpening(_ id: UUID) {
+    guard openingSessions.removeValue(forKey: id) != nil else { return }
+    observeSessions()
+  }
+
   func observeSessions() {
     let enabled =
-      bridges.values.contains { $0.storage.profile.kind != .demo }
+      openingSessions.values.contains { $0.storage.profile.kind != .demo }
+      || bridges.values.contains { $0.storage.profile.kind != .demo }
       || profiles.contains { $0.auto && $0.conditional == true }
     if enabled && sessionEvents == nil {
       sessionEvents = SessionEvents(
@@ -61,6 +82,10 @@ extension Manager {
   }
   func invalidateSessions() {
     dropQueuedCopies()
+    for pending in openingSessions.values {
+      pending.storage.resetSession()
+      pending.expired?()
+    }
     for bridge in bridges.values { bridge.storage.resetSession() }
     indicators.pendingChanged(Array(bridges.keys))
     for uploads in automatic.values { uploads.sessionChanged() }

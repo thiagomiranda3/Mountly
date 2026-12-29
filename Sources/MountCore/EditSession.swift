@@ -7,12 +7,14 @@ extension Bridge {
   /// from today's listing could map a saved block to an entirely different file.
   @concurrent package static func editing(
     _ storage: Storage, base: URL = EditSession.root, journals: URL = Journal.root,
+    session generation: UInt64? = nil,
     approve: @Sendable (EditSession.OfflinePlan, Bool) async -> Bool = { _, _ in true },
     progress: @Sendable (Int64, Int64) async -> Void = { _, _ in }
   ) async throws -> Bridge {
+    let token = generation ?? storage.sessionGeneration
     let session = try EditSession(storage: storage, base: base, journals: journals)
     do {
-      let image = try await session.open(approve: approve, progress: progress)
+      let image = try await session.open(session: token, approve: approve, progress: progress)
       return try Bridge(storage, image: image, edits: session, journalRoot: journals)
     } catch {
       // No bridge escaped. Cancellation must allow immediate retry even
@@ -290,10 +292,11 @@ package actor EditSession {
   enum ExpansionView { case source, newMap, verification }
 
   fileprivate func open(
-    expansion: ExpansionView? = nil,
+    expansion: ExpansionView? = nil, session: UInt64? = nil,
     approve: @Sendable (OfflinePlan, Bool) async -> Bool,
     progress: @Sendable (Int64, Int64) async -> Void
   ) async throws -> LocalImage {
+    let token = session ?? storage.sessionGeneration
     let prior = try Self.priorPoint(in: directory)
     if let expansion {
       switch expansion {
@@ -341,7 +344,7 @@ package actor EditSession {
       guard !fm.fileExists(atPath: shadow.path), !fm.fileExists(atPath: ledger.path) else {
         throw invalid
       }
-      image = try await LocalImage.build(storage)
+      image = try await LocalImage.build(storage, session: token)
     }
     originalEntries = image.originals
     for path in revisions.keys {
@@ -375,17 +378,23 @@ package actor EditSession {
     if !paths.isEmpty {
       let estimate = try plan(for: paths)
       guard estimate.fits else { throw Failure(L("Espaço insuficiente no Mac."), 507) }
+      try storage.checkReadSession(token)
       guard await approve(estimate, fm.fileExists(atPath: shadow.path)) else {
         throw CancellationError()
       }
     }
     try Task.checkCancellation()
+    // A sealed disk with all required originals opens entirely offline.
+    // A new map or a missing batch belongs to the approved session.
+    let needsSession = !previous || !paths.isEmpty
+    if needsSession { try storage.checkReadSession(token) }
     if !previous { try DiskState.write(Base(target: target, image: image, sealed: true), to: url) }
     if !paths.isEmpty {
-      try await materialize(paths, control: DownloadControl(), progress: progress)
+      try await materialize(paths, session: token, control: DownloadControl(), progress: progress)
     }
     container = image.container
     await image.useOriginals(in: archive, sealed: sealed)
+    if needsSession { try storage.checkReadSession(token) }
     return image
   }
   func requireClosedForExpansion() throws {
@@ -1062,13 +1071,15 @@ extension EditSession {
     selection: Set<String>? = nil, control: DownloadControl,
     progress: @Sendable (Int64, Int64) async -> Void
   ) async throws {
+    let token = storage.sessionGeneration
     _ = try rootURL()
     try await materialize(
-      try missingOriginals(selection: selection), control: control, progress: progress)
+      try missingOriginals(selection: selection), session: token, control: control,
+      progress: progress)
   }
 
   private func materialize(
-    _ missing: [String], control: DownloadControl,
+    _ missing: [String], session token: UInt64, control: DownloadControl,
     progress: @Sendable (Int64, Int64) async -> Void
   ) async throws {
     guard !preparing, !publishing, !comparing else { throw invalid }
@@ -1079,6 +1090,7 @@ extension EditSession {
     let estimate = try plan(for: paths)
     guard estimate.fits else { throw Failure(L("Espaço insuficiente no Mac."), 507) }
     guard !estimate.ready else { return }
+    try storage.checkReadSession(token)
     let fm = FileManager.default
     try fm.createDirectory(
       at: staging, withIntermediateDirectories: false,
@@ -1090,6 +1102,7 @@ extension EditSession {
     var start = 0
     while start < paths.count {
       try await control.checkpoint()
+      try storage.checkReadSession(token)
       if mount != nil { _ = try rootURL() }
       // Bound the retry cost, amortize directory listings on small files,
       // and keep the volume queue available to Finder between transfers.
@@ -1112,22 +1125,26 @@ extension EditSession {
         do {
           received[path] = try await storage.download(
             path, to: Self.savedFile(staging, path), control: control,
-            batchEntry: entry, captureOriginalHash: true
+            batchEntry: entry, captureOriginalHash: true, session: token
           ) { value, total in
             if total > 1 << 20 && value > 0 && offset + value < estimate.bytes {
               await progress(offset + value, estimate.bytes)
             }
           }
         } catch is CancellationError { throw CancellationError() } catch {
+          try storage.checkReadSession(token)
           throw Failure(path + " · " + error.localizedDescription)
         }
         done += entry.size
       }
       try await control.checkpoint()
+      try storage.checkReadSession(token)
       if mount != nil { _ = try rootURL() }
       storage.refresh()
       for path in batch {
-        guard let entry = originalEntries[path], try await storage.stat(path) == entry else {
+        guard let entry = originalEntries[path],
+          try await storage.stat(path, session: token) == entry
+        else {
           throw Failure(L("Arquivo modificado durante a cópia.") + " " + path, 412)
         }
       }
@@ -1135,12 +1152,13 @@ extension EditSession {
         try await control.checkpoint()
         if let entry = originalEntries[path], !entry.versioned {
           guard
-            try await Data(storage.verifyUpload(path, entry: entry))
+            try await Data(storage.verifyUpload(path, entry: entry, session: token))
               == received[path]
           else { throw changed }
         }
       }
       try await control.checkpoint()
+      try storage.checkReadSession(token)
       if mount != nil { _ = try rootURL() }
       for path in batch {
         guard let hash = received[path], let entry = originalEntries[path] else { throw invalid }
@@ -1153,6 +1171,8 @@ extension EditSession {
         || start == paths.count
       {
         await progress(done, estimate.bytes)
+        try Task.checkCancellation()
+        try storage.checkReadSession(token)
         last = .now
       }
     }

@@ -363,17 +363,21 @@ extension Storage {
   func consume(
     _ path: String, entry: Entry, range: Range<Int64>, prepared: StreamTicket? = nil,
     allowCachedFallback: Bool = true, copyControl: DownloadControl? = nil, browsing: Bool = false,
+    session: UInt64? = nil,
     body: (Data) async throws -> Void
   ) async throws {
     guard !entry.directory, range.lowerBound >= 0, range.upperBound <= entry.size else {
       throw Failure(L("Intervalo inválido."), 416)
     }
     if range.isEmpty { return }
-    let token = sessionGeneration
+    let token = session ?? sessionGeneration
     var offset = range.lowerBound
     // A pause or cancellation can arrive while the gate is opening the
     // paired stream. Release this ticket even if we never enter drain().
-    do { try copyControl?.checkReading() } catch {
+    do {
+      try checkReadSession(token)
+      try copyControl?.checkReading()
+    } catch {
       prepared?.cancel()
       throw error
     }
@@ -440,7 +444,7 @@ extension Storage {
         // making progress with bounded ranges while the other reader is
         // active. Once free, use a single conditional GET for the suffix.
         if behind, let copyControl, range.upperBound - offset >= 2 << 20, bulkAvailable {
-          try await checkCopySource(path, entry: entry)
+          try await checkCopySource(path, entry: entry, session: token)
           try copyControl.checkReading()
           try checkReadSession(token)
           if let next = try await openStream(

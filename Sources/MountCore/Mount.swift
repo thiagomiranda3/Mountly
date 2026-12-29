@@ -22,7 +22,8 @@ package enum Mount {
   #endif
 
   @concurrent static func launch(
-    _ path: String, _ args: [String], input: FileHandle = FileHandle.nullDevice
+    _ path: String, _ args: [String], input: FileHandle = FileHandle.nullDevice,
+    opening: Storage.ReadSession? = nil
   )
     async throws
   {
@@ -40,6 +41,9 @@ package enum Mount {
         throw CommandFailure(started: false, operation: operation, code: code)
       }
     #endif
+    // After Process.run, attachment may have succeeded even when the
+    // caller loses its session. From then on always reconcile ownership.
+    try opening?.check()
     try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
       let p = Process()
       p.executableURL = URL(filePath: path)
@@ -72,9 +76,12 @@ package enum Mount {
   }
   @concurrent package static func attach(
     _ bridge: Bridge,
-    base: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Volumes")
+    base: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Volumes"),
+    session: UInt64? = nil
   ) async throws -> URL {
     try Task.checkCancellation()
+    let opening = session.map { Storage.ReadSession(owner: bridge.storage, generation: $0) }
+    try opening?.check()
     if bridge.isLocal { try DiskAttachments.requireService() }
     let p = bridge.storage.profile
     let fm = FileManager.default
@@ -93,6 +100,7 @@ package enum Mount {
       let folder = try Directory(point)
       reserved = folder
       try Task.checkCancellation()
+      try opening?.check()
       let url = try await bridge.start()
       let source = bridge.isLocal ? url.appendingPathComponent("Mountly.dmg") : url
       let claim = Attachment(directory: folder, source: source, shadow: bridge.edits?.shadow)
@@ -115,7 +123,7 @@ package enum Mount {
         if let session = bridge.edits { args += ["--shadow", session.shadow.path] }
         let volume: MountTable.Volume
         do {
-          try await launch("/usr/sbin/diskutil", args)
+          try await launch("/usr/sbin/diskutil", args, opening: opening)
           attempted = true
           guard let current = try MountTable.volume(at: point), current.kind == "exfat" else {
             throw Failure(L("O macOS não confirmou o disco local."))
@@ -155,7 +163,8 @@ package enum Mount {
       do {
         try await launch(
           "/sbin/mount_webdav",
-          ["-a0", "-S", "-o", flags, "-v", p.name, url.absoluteString, point.path], input: handle)
+          ["-a0", "-S", "-o", flags, "-v", p.name, url.absoluteString, point.path], input: handle,
+          opening: opening)
         attempted = true
         guard let current = try MountTable.volume(at: point), current.kind == "webdav" else {
           throw Failure(L("O volume mudou. Confira as edições e tente ejetar novamente."))
