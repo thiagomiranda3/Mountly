@@ -27,10 +27,17 @@ enum Compatibility {
 
   static func collision(in folder: String, _ a: String, _ b: String) -> Failure {
     let normalized = a == b && !a.utf8.elementsEqual(b.utf8)
+    if a == b && !normalized {
+      return Failure(
+        [
+          L("Nome duplicado nesta pasta."), display(folder.appendingRemote(a)),
+          L("Atualize a pasta. Se o nome continuar duplicado, confira a listagem no servidor."),
+        ].joined(separator: "\n"), 409)
+    }
     let reason =
       normalized
       ? L("Nomes equivalentes em Unicode.")
-      : (a == b ? L("Nome duplicado nesta pasta.") : L("O exFAT não distingue estes nomes."))
+      : L("O exFAT não distingue estes nomes.")
     let advice =
       a == b ? L("Escolha outra subpasta.") : L("Escolha uma subpasta ou use o modo de rede.")
     let paths = [a, b].map { display(folder.appendingRemote($0), distinguish: normalized) }

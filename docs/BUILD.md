@@ -380,6 +380,8 @@ O segundo comando simula um catálogo S3 de um milhão de chaves e testa a recus
 
 ### Listagens interrompidas e primeira abertura de pastas grandes
 
+Para conferir somente o S3, execute `.build-fixtures/bin/python scripts/listing_failures.py --kind S3`. Além de páginas parciais, o servidor produz repetições na mesma página, com a mesma ou outra versão, e uma repetição entre páginas. Os cenários de criação, remoção, renomeação e cópia exigem que o cliente detecte a ambiguidade na primeira listagem, mantenha o diário e não envie nenhuma requisição de alteração. A listagem completa seguinte deve funcionar. No laboratório com dois processos, uma falha inclui a quantidade de chaves e de nomes distintos na última página pequena. Esse diagnóstico usa os nomes ASCII sintéticos do teste e só existe em depuração.
+
 O primeiro laboratório usa os pré-requisitos das integrações locais e exige uma sessão gráfica para `--mount`. Use o build Debug para os certificados temporários dos dois servidores FTPS. Os serviços escutam apenas em loopback.
 
 ```sh
@@ -480,6 +482,8 @@ scripts/dmg.sh
 - O DMG usa a versão e a arquitetura da compilação local. O script verifica a imagem e grava um SHA-256 em dist. A verificação da imagem não substitui a notarização.
 
 ### Repouso após montagens repetidas
+
+Execute `swift test --filter 'imageDeadlines|imageIdleClients|imageConnectionsReuse'`. O primeiro teste usa conexões sem rede e adianta a verificação do prazo de inatividade. Os outros usam a imagem local por HTTP, contam conexões e verificam o encerramento ocioso sem fazer outro pedido. A margem para entrega do temporizador pertence ao teste. O prazo da imagem continua em cinco segundos.
 
 Use uma sessão gráfica sem outras compilações. O teste cria 24 discos SFTP ocultos de edição, 12 com envio automático, e os ejeta em cada ciclo. O último intervalo dura pelo menos meia hora. Reserve tempo para a compilação, as montagens e o aquecimento de 35 segundos de cada ciclo. Não abra os discos durante as amostras.
 

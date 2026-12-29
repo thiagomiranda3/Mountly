@@ -205,6 +205,9 @@ package final class Storage: @unchecked Sendable {
   }
   #if DEBUG
     @TaskLocal static var readEnqueued: (@Sendable () -> Void)?
+    func observeDirectoryPages(_ hook: @escaping @Sendable (Data) -> Void) async throws {
+      try await run { $0.remote.onDirectoryPage = hook }
+    }
     func observeWriteStages(_ hook: @escaping @Sendable (String) -> Void) async throws {
       try await run { $0.remote.onWriteStage = hook }
     }

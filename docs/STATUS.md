@@ -2,6 +2,14 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 88
+
+**[Listagem ambígua no S3](BUILD.md#listagens-interrompidas-e-primeira-abertura-de-pastas-grandes).** Na verificação da compilação 85, dois processos encontraram uma listagem com nome repetido no passo 8. O Mountly interrompeu a operação. A origem ainda não foi determinada. A mensagem agora mostra o caminho uma única vez e orienta a atualizar a pasta. O teste de depuração registra contagens da resposta no caso de nova falha.
+
+Com a duplicata provocada, o servidor não recebeu criação, remoção, cópia nem renomeação. O cliente preservou o arquivo local, recusou a página e voltou a listar a pasta completa na consulta seguinte. Em duas rodadas de 2 mil operações com MinIO, as sementes 81173 e 81174 produziram 836 e 889 versões. A verificação independente leu todas, conferiu os bytes das 398 edições que perderam a disputa e confirmou que as 96 interrupções simuladas não provocaram envios repetidos.
+
+**[Conexões da imagem local](BUILD.md#repouso-após-montagens-repetidas).** Uma conclusão atrasada para um cliente já removido podia armar o temporizador sem haver outra solicitação. O teste reproduziu o despertar indevido. Agora somente conexões presentes podem agendá-lo. Uma resposta em andamento permanece ativa enquanto expiram conexões à espera do próximo cabeçalho. Em quatro execuções locais, o encerramento ocioso ocorreu entre 5,00 e 5,14 s.
+
 ### Compilação 87
 
 **Recuperação sem bloquear o menu.** A leitura das páginas e o trabalho com os arquivos usam filas separadas, acionadas sob demanda. A lista registra a identidade das pastas e dos arquivos sem ler o conteúdo de cada envio. Em uma execução local com 1.024 registros, a primeira página abriu 12 em 56 ms. A opção de abrir a pasta de recuperação deixou de enumerar os registros.

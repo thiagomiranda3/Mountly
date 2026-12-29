@@ -258,3 +258,6 @@ Os testes físicos pendentes de M10 e M11 continuam como critérios para a vers�
 - [ ] **M137 · Manter o menu livre durante a gravação de eventos locais.** Separar os dados apresentados da confirmação no disco. Não permitir que uma leitura desatualizada autorize um envio.
 - [ ] **M138 · Revalidar a ejeção.** Conferir transferências, sessão e montagem depois dos avisos, inclusive em Atalhos. Evitar enumeração de milhares de pastas.
 - [ ] **M139 · Medir a abertura de páginas com muitos registros.** Comparar custo da primeira e da última página, memória e cancelamento. Manter os itens ocultos, a ordem estável e os avisos de leitura incompleta.
+- [x] **M140 · Recusar uma listagem S3 ambígua antes de gravar.** [Os testes](STATUS.md#compilação-88) repetem chaves na mesma página e entre páginas, conferem o diário e contam requisições no servidor. O laboratório informa o número de chaves distintas se voltar a falhar.
+- [x] **M141 · Evitar um despertar depois de fechar a conexão da imagem.** [O teste de prazo](STATUS.md#compilação-88) distingue uma conexão aguardando cabeçalho de uma resposta em andamento.
+- [ ] **M142 · Identificar a origem da duplicata intermitente no laboratório de versões.** Comparar o número de chaves na página recebida e na listagem processada se o erro voltar a ocorrer. Manter a recusa e a conferência independente de todas as versões.

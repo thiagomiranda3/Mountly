@@ -1121,3 +1121,4 @@
 "Enviados pela conexão" = "Sent over the connection";
 "Os valores incluem apenas operações concluídas. Os demais contadores aparecerão quando a conexão estiver livre." = "Only completed operations are included. The other counters will appear when the connection is free.";
 "Verificando pendência…" = "Checking pending upload…";
+"Atualize a pasta. Se o nome continuar duplicado, confira a listagem no servidor." = "Refresh the folder. If the name still appears twice, check the listing on the server.";

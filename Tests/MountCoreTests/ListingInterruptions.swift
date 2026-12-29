@@ -70,6 +70,51 @@ private struct ListingPlan: Decodable {
   let faults: [String]
 }
 
+/// A duplicate anywhere in the listing makes a different key's absence
+/// untrustworthy. Use only the loopback server supplied by listing_failures.py.
+private func checkDuplicateAction(_ mode: String, profile: Profile, root: URL) async throws {
+  var p = profile
+  p.readOnly = false
+  p.localDisk = false
+  let target = try Storage(Account(p, secret: "test-only"))
+  #if DEBUG
+    let page = LabDirectoryPage()
+    try await page.attach(target)
+  #endif
+  let absent = "slot-03.bin"
+  let source = "slot-14.bin"
+  let incoming = Data("local".utf8)
+  let journal = try Journal(profile: p, path: absent, size: 5, version: "", base: root)
+  try incoming.write(to: journal.file)
+  let hash = try fileDigest(journal.file)
+  try journal.beginUpload(hash)
+  do {
+    switch mode {
+    case "duplicate-put":
+      try await target.apply(.put(journal.file, nil), to: absent, expected: hash, journal: journal)
+    case "duplicate-delete": try await target.apply(.delete, to: source, ifMatch: "\"v1\"")
+    case "duplicate-move": try await target.apply(.move(absent), to: source)
+    case "duplicate-copy":
+      let entry = Entry(name: source, size: 5, etag: "\"v1\"")
+      try await target.apply(.copyS3(absent, entry), to: source)
+    default: throw Failure("Unexpected duplicate scenario")
+    }
+    Issue.record("Ambiguous S3 page allowed \(mode)")
+  } catch let failure as Failure {
+    #expect(failure.status == 409)
+    let lines = failure.localizedDescription.components(separatedBy: "\n")
+    #expect(lines.count == 3 && lines[1] == "/slot-08.bin")
+    #if DEBUG
+      #expect(page.counts == "keys=4 distinct=3")
+    #endif
+    let info = await target.statistics()
+    #expect(info.requests == 1 && info.entries == 0 && info.bytes == 0)
+    #expect(try Data(contentsOf: journal.file) == incoming)
+    #expect(try PendingUpload(folder: journal.folder).state == "uploading")
+    print("REFUSED S3 \(mode) before changing anything")
+  }
+}
+
 @Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_LIST_LAB"] != nil))
 func interruptedCatalogRoundTrip() async throws {
   let env = ProcessInfo.processInfo.environment
@@ -103,6 +148,12 @@ func interruptedCatalogRoundTrip() async throws {
     let storage = try Storage(Account(p, secret: "test-only"))
     let last = String(format: "file-%06d.txt", count - 1)
     for mode in plan.faults {
+      if p.kind == .s3
+        && ["duplicate-put", "duplicate-delete", "duplicate-move", "duplicate-copy"].contains(mode)
+      {
+        try await checkDuplicateAction(mode, profile: p, root: root)
+        continue
+      }
       do {
         if packed {
           if ["cancel", "session"].contains(mode) {
@@ -130,6 +181,7 @@ func interruptedCatalogRoundTrip() async throws {
         Issue.record(
           "Accepted \(plan.kind) \(mode) rows=\(items.count) last=\(items.last?.name ?? "-")")
       } catch {
+        if mode.hasPrefix("duplicate-") { #expect((error as? Failure)?.status == 409) }
         if mode == "cancel" { #expect(error is CancellationError) }
         if mode == "session" { #expect((error as? Failure)?.status == 502) }
         let info = await storage.statistics()

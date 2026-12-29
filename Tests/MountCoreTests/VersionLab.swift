@@ -1,9 +1,33 @@
 import Foundation
+import Synchronization
 import Testing
 
 @testable import MountCore
 
 #if DEBUG
+  /// Independent check for the tiny, unescaped ASCII keys in these two
+  /// loopback tests. Count literal tags on failure, without using the XML
+  /// decoder under test, logging object names or saving the response.
+  final class LabDirectoryPage: Sendable {
+    private let last = Mutex<Data?>(nil)
+    func attach(_ client: Storage) async throws {
+      try await client.observeDirectoryPages { [self] data in
+        last.withLock { $0 = data.count <= 64 * 1024 ? data : nil }
+      }
+    }
+    func clear() { last.withLock { $0 = nil } }
+    var counts: String {
+      guard let data = last.withLock({ $0 }), let xml = String(data: data, encoding: .utf8) else {
+        return "unavailable"
+      }
+      let fields = xml.components(separatedBy: "<Key>").dropFirst()
+      let keys = fields.compactMap { field in
+        field.range(of: "</Key>").map { String(field[..<$0.lowerBound]) }
+      }
+      return "keys=\(keys.count) distinct=\(Set(keys).count)"
+    }
+  }
+
   private struct LabStep: Decodable, Sendable {
     let op, source, target, text: String
     let client: Int
@@ -186,7 +210,8 @@ import Testing
     let steps = try JSONDecoder().decode([LabStep].self, from: Data(contentsOf: url))
     let port = try #require(
       env["MOUNTLY_TEST_PORTS"]?.split(separator: ",").dropFirst(3).first.flatMap { Int($0) })
-    func client(proxy: Bool = false) throws -> Storage {
+    let page = LabDirectoryPage()
+    func client(proxy: Bool = false) async throws -> Storage {
       var p = Profile()
       p.kind = .s3
       p.host = "127.0.0.1"
@@ -197,9 +222,11 @@ import Testing
       p.user = "fixture"
       p.bucket = "mountly-version-lab"
       p.name = "Version lab"
-      return try Storage(Account(p, secret: "test-only"))
+      let storage = try Storage(Account(p, secret: "test-only"))
+      try await page.attach(storage)
+      return storage
     }
-    var peers = try [client(), client()]
+    var peers = try await [client(), client()]
     let files = [folder.appendingPathComponent("a"), folder.appendingPathComponent("b")]
     let role = env["MOUNTLY_LAB_ROLE"].flatMap(Int.init)
     var winners = [String: Int]()
@@ -241,6 +268,7 @@ import Testing
       let note =
         "step=\(index) op=\(step.op) client=\(step.client) source=\(name) dest=\(step.target)"
       print(note)
+      page.clear()
       do {
         actor.refresh()
         let previous = try await actor.list("").first { $0.name == name }
@@ -274,7 +302,7 @@ import Testing
               atPath: target.appending(path: actor.profile.id.uuidString).path)
             guard entries.isEmpty else { throw Failure("Left a partial journal") }
           default:
-            let writer = try step.op.hasPrefix("exit-") ? actor : client(proxy: true)
+            let writer = try await step.op.hasPrefix("exit-") ? actor : client(proxy: true)
             try await gate.interrupt(
               writer, previous: previous, file: file, action: step, winners: winners)
           }
@@ -306,7 +334,7 @@ import Testing
           try await expectRefusal { try await actor.apply(.delete, to: name, ifMatch: "\"stale\"") }
         case "reopen":
           actor.resetSession()
-          peers[step.client] = try client()
+          peers[step.client] = try await client()
         case "reset":
           try await actor.interceptPublication { [weak actor] _ in actor?.resetSession() }
           try await expectRefusal { try await actor.apply(.put(file, previous), to: name) }
@@ -327,7 +355,7 @@ import Testing
         try gate?.signal("done")
       } catch {
         try? Data(note.utf8).write(to: folder.appendingPathComponent("failed"))
-        Issue.record(error, "\(note)")
+        Issue.record(error, "\(note) last directory page \(page.counts)")
         return
       }
     }

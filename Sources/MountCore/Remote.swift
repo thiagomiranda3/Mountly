@@ -4,6 +4,7 @@ import Foundation
 
 final class Remote {
   #if DEBUG
+    var onDirectoryPage: (@Sendable (Data) -> Void)?
     var onWriteStage: (@Sendable (String) -> Void)?
     var beforePublish: (@Sendable (String) throws -> Void)?
   #endif
@@ -275,6 +276,9 @@ final class Remote {
     if let limit { params.append("max-keys=" + String(limit)) }
     params.append("prefix=" + escape(prefix))
     let data = try call(endpoint + "?" + params.joined(separator: "&"), listing: true)
+    #if DEBUG
+      if !flat { onDirectoryPage?(data) }
+    #endif
     return try Listing.s3(
       data, prefix: prefix, requirePrefix: requirePrefix, token: token, limit: limit,
       flat: flat, exactObject: exactObject)

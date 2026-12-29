@@ -1,4 +1,5 @@
 import Foundation
+import Network
 import Synchronization
 import Testing
 
@@ -50,6 +51,32 @@ private func localImage() async throws -> Bridge {
   print("PASS image reads \(stats.requests), \(stats.accepted) connections, clean stop")
 }
 
+#if DEBUG
+  @Test func imageDeadlinesProtectBodyAndRetireOnlyWaitingConnections() throws {
+    let clients = ImageConnections()
+    defer { clients.stop() }
+    // These handles are never started. Advance the deadline check directly.
+    let header = NWConnection(host: .ipv4(.loopback), port: 1, using: .tcp)
+    let body = NWConnection(host: .ipv4(.loopback), port: 1, using: .tcp)
+    let start = DispatchTime.now()
+    try #require(clients.accept(header) && clients.accept(body))
+    let past = DispatchTime.now() + .seconds(ImageConnections.idleSeconds)
+    try #require(clients.received(body, reusable: true))
+    clients.expire(at: start + .seconds(ImageConnections.idleSeconds - 1))
+    #expect(clients.statistics.live == 2 && clients.timerArmed)
+    clients.expire(at: past)
+    #expect(clients.statistics.live == 1 && !clients.timerArmed)
+    #expect(!clients.received(header, reusable: false))
+    clients.next(body)
+    #expect(clients.statistics.live == 1 && clients.timerArmed)
+    clients.expire(at: .now() + .seconds(ImageConnections.idleSeconds))
+    #expect(clients.statistics.live == 0 && !clients.timerArmed)
+    clients.next(body)
+    #expect(!clients.timerArmed)
+    #expect(clients.statistics.accepted == 2 && clients.statistics.requests == 1)
+  }
+#endif
+
 @Test func imageIdleClientsAreClosedWithoutFurtherRequests() async throws {
   let bridge = try await localImage()
   let url = try await bridge.start().appendingPathComponent("Mountly.dmg")
@@ -61,9 +88,19 @@ private func localImage() async throws -> Bridge {
   request.setValue("bytes=0-255", forHTTPHeaderField: "Range")
   let (before, _) = try await session.data(for: request)
   try #require(before.count == 256)
-  try await Task.sleep(for: .seconds(ImageConnections.idleSeconds + 1))
+  // A busy runner may deliver the send completion or the one-shot timer
+  // late. Observe retirement before making the next request. The simulated
+  // deadline test checks the actual timeout without a scheduler dependency.
+  let start = ContinuousClock.now
+  let limit = start + .seconds(ImageConnections.idleSeconds * 3)
+  try await Task.sleep(for: .seconds(ImageConnections.idleSeconds))
+  while clients.statistics.live != 0 && ContinuousClock.now < limit {
+    try await Task.sleep(for: .milliseconds(25))
+  }
   let idle = clients.statistics
-  #expect(idle.live == 0 && idle.requests == 1)
+  try #require(idle.live == 0 && idle.requests == 1)
+  print(
+    "PASS idle image connection retired after \(start.duration(to: .now)) without a new request")
   let (after, _) = try await session.data(for: request)
   #expect(before == after)
   #expect(clients.statistics.accepted == 2)

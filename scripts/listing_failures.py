@@ -192,13 +192,22 @@ async def run(base, options):
         known.write_text(f"[{HOST}]:{ssh.get_port()} " + key.export_public_key().decode())
         http_faults = ("interrupted", "partial-code", "partial-header", "partial-trailer", "broken-xml")
         plans["WebDAV"] = Series(*http_faults)
-        plans["S3"] = Series(*http_faults, "wrong-prefix", "wrong-token", "wrong-delimiter")
+        duplicate_actions = ("duplicate-put", "duplicate-delete", "duplicate-move", "duplicate-copy")
+        plans["S3"] = Series(*http_faults, "wrong-prefix", "wrong-token", "wrong-delimiter",
+                             "duplicate-exact", "duplicate-version", "duplicate-page", *duplicate_actions)
+        unexpected = []
 
         sent_partial = set()
 
         class Web(BaseHTTPRequestHandler):
             def log_message(self, *args):
                 pass
+
+            def do_PUT(self):
+                unexpected.append(self.command)
+                self.send_error(405)
+
+            do_DELETE = do_POST = do_PUT
 
             def page(self, data, status, mode):
                 time.sleep(delay)
@@ -291,8 +300,21 @@ async def run(base, options):
                         return
                     offset = int(query.get("continuation-token", ["0"])[0])
                     mode = plans["S3"].next() if offset == 0 else plans["S3"].seen[-1]
-                    # First page is always intact. Even a complete XML tree on
-                    # the second page cannot overrule the HTTP range metadata.
+                    # A real object could have occupied the missing slot. Do not
+                    # deduplicate the reply and infer absence from the remainder.
+                    if mode.startswith("duplicate-") and mode != "duplicate-page":
+                        assert offset == 0
+                        second = "v2" if mode == "duplicate-version" else "v1"
+                        keys = ((8, "v1"), (8, second), (14, "v1"), (15, "v1"))
+                        files = "".join(
+                            f'<Contents><Key>slot-{key:02}.bin</Key><ETag>"{tag}"</ETag><Size>5</Size></Contents>'
+                            for key, tag in keys)
+                        data = ("<ListBucketResult><Prefix/><Delimiter>/</Delimiter>"
+                                "<IsTruncated>false</IsTruncated><KeyCount>4</KeyCount>"
+                                f"{files}</ListBucketResult>").encode()
+                        return self.page(data, 200, mode)
+                    # The other faults occur on page two. A complete XML tree
+                    # cannot overrule the HTTP range metadata.
                     if offset == 0:
                         mode = "complete"
                     end = min(size, offset + (1000 if mode == "complete" else 230))
@@ -301,6 +323,8 @@ async def run(base, options):
                     files = "".join(
                         f'<Contents><Key>file-{n:06}.txt</Key><ETag>"v1"</ETag><Size>65536</Size></Contents>'
                         for n in range(offset, end))
+                    if mode == "duplicate-page":
+                        files = files.replace(f"file-{offset:06}.txt", "file-000008.txt", 1)
                     token = "old" if mode == "wrong-token" else str(offset)
                     prefix = "elsewhere/" if mode == "wrong-prefix" else ""
                     separator = "|" if mode == "wrong-delimiter" else "/"
@@ -407,6 +431,9 @@ async def run(base, options):
                 assert f"PASS changed catalog during recheck {name}" in report
             if options.mount:
                 assert report.count(f"IMAGE {name} opens=") == options.repeat
+        if "S3" in selected:
+            assert not unexpected, unexpected
+            print("PASS ambiguous S3 listings, no PUT, DELETE, POST or partial cache", flush=True)
         print("PASS interrupted listings", ",".join(selected), size, options.delay_ms, flush=True)
 
 

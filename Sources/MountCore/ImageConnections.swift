@@ -37,6 +37,9 @@ final class ImageConnections: @unchecked Sendable {
   deinit { stop() }
 
   var statistics: Counts { lock.withLock { counts } }
+  #if DEBUG
+    var timerArmed: Bool { lock.withLock { armed } }
+  #endif
 
   /// Account for incomplete headers too. A cancelled client can hold at most
   /// one slot until the header timeout. Response bodies have no idle timer.
@@ -53,8 +56,11 @@ final class ImageConnections: @unchecked Sendable {
   }
 
   private func waitForHeader(_ connection: NWConnection) {
+    // A late completion for an already retired client must not arm a
+    // stray wake-up on a mounted but otherwise idle volume.
+    guard let index = clients.index(forKey: ObjectIdentifier(connection)) else { return }
     let deadline = DispatchTime.now() + .seconds(Self.idleSeconds)
-    clients[ObjectIdentifier(connection)]?.deadline = deadline
+    clients.values[index].deadline = deadline
     if !armed {
       timer.schedule(deadline: deadline, leeway: .milliseconds(100))
       armed = true
@@ -94,11 +100,10 @@ final class ImageConnections: @unchecked Sendable {
     }
   }
 
-  private func expire() {
+  func expire(at now: DispatchTime = .now()) {
     let expired: [NWConnection] = lock.withLock {
       guard !stopped else { return [] }
       armed = false
-      let now = DispatchTime.now()
       var next: DispatchTime?
       var expired = [NWConnection]()
       for (key, client) in clients {
