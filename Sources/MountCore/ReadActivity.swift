@@ -17,6 +17,24 @@ package final class ReadActivity: Sendable {
     package let items: [Item]
   }
 
+  /// Keep the last failed source read in memory. Neither destination
+  /// errors nor Finder cancellations can be inferred from that event.
+  package struct Interruption: Identifiable, Sendable {
+    package enum Cause: Sendable {
+      case changed, missing, access, unavailable, unverified
+    }
+    package let id = UUID()
+    package let date: Date
+    package let filename: String?
+    package let cause: Cause
+
+    package init(date: Date, filename: String?, cause: Cause) {
+      self.date = date
+      self.filename = filename
+      self.cause = cause
+    }
+  }
+
   private struct Burst: Sendable {
     let id = UUID()
     var last: ContinuousClock.Instant
@@ -38,6 +56,7 @@ package final class ReadActivity: Sendable {
   }
   private struct State {
     var total: Burst?
+    var interruption: Interruption?
     // Ordered from most to least recently read. A sequential read needs
     // only a byte comparison with the first path, no hashing or new buffer.
     var files = [(name: String, burst: Burst)]()
@@ -94,6 +113,49 @@ package final class ReadActivity: Sendable {
     if let updates { for sink in updates { sink.yield(()) } }
   }
 
+  package var interruption: Interruption? { state.withLock { $0.interruption } }
+
+  func failed(_ path: String?, error: Error, date: Date = .now) {
+    // NWConnection errors belong to the local consumer. Finder closes
+    // speculative requests during seeks and cancellations. Only surface
+    // a known Mountly source failure. Never retain a URL or server message.
+    guard let failure = error as? Failure else { return }
+    let cause: Interruption.Cause
+    switch failure.status {
+    case 401, 403: cause = .access
+    case 404, 410: cause = .missing
+    case 412: cause = .changed
+    case 408, 429, 503, 504: cause = .unavailable
+    default: cause = failure.interrupted ? .unavailable : .unverified
+    }
+    var name: String?
+    if let path, path.utf8.count <= 4096, let leaf = path.split(separator: "/").last {
+      let file = String(decoding: Array(leaf.utf8), as: UTF8.self)
+      if validComponent(file) { name = file }
+    }
+    let item = Interruption(date: date, filename: name, cause: cause)
+    let sinks = state.withLock { value -> [AsyncStream<Void>.Continuation] in
+      if let last = value.interruption, last.cause == cause,
+        (last.filename ?? "").utf8.elementsEqual((item.filename ?? "").utf8),
+        abs(date.timeIntervalSince(last.date)) < 1
+      {
+        return []
+      }
+      value.interruption = item
+      return Array(value.listeners.values)
+    }
+    for sink in sinks { sink.yield(()) }
+  }
+
+  package func dismiss(_ id: UUID) {
+    let sinks = state.withLock { value -> [AsyncStream<Void>.Continuation] in
+      guard value.interruption?.id == id else { return [] }
+      value.interruption = nil
+      return Array(value.listeners.values)
+    }
+    for sink in sinks { sink.yield(()) }
+  }
+
   package func snapshot(now: ContinuousClock.Instant = .now) -> Snapshot? {
     state.withLock { value in
       guard let total = value.total?.item("", now) else {
@@ -106,11 +168,16 @@ package final class ReadActivity: Sendable {
     }
   }
 
-  /// Release names with the existing idle callback, on eject or when the
-  /// session is invalidated. Do not create a second timer per volume.
+  /// The existing idle callback frees recent paths. Keep one failure
+  /// basename until dismissal, ejection or invalidation of the session.
   func retire(unlessNewerThan cutoff: ContinuousClock.Instant? = nil) {
     let sinks = state.withLock { value -> [AsyncStream<Void>.Continuation] in
-      guard let last = value.total?.last, cutoff.map({ last <= $0 }) ?? true else { return [] }
+      if let cutoff {
+        guard let last = value.total?.last, last <= cutoff else { return [] }
+      } else {
+        guard value.total != nil || value.interruption != nil else { return [] }
+        value.interruption = nil
+      }
       value.total = nil
       value.files.removeAll()
       value.nextNotice = nil
@@ -132,7 +199,7 @@ package final class ReadActivity: Sendable {
       }
       let active = state.withLock { value in
         value.listeners[id] = sink
-        return value.total != nil
+        return value.total != nil || value.interruption != nil
       }
       if active { sink.yield(()) }
     }

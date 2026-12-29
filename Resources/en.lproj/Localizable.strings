@@ -858,3 +858,11 @@
 "Leituras recentes do macOS" = "Recent macOS reads";
 "Inclui prévias e releituras. Confira o andamento da cópia no Finder." = "Includes previews and repeated reads. Check copy progress in Finder.";
 "Mostrar conexões…" = "Show connections…";
+"A versão mudou. Ejete e monte o disco para conferir o arquivo antes de copiar de novo." = "The version changed. Eject and remount the disk to check the file before copying it again.";
+"A versão mudou. Confira o arquivo na origem e preserve as edições locais antes de tentar de novo." = "The version changed. Check the source file and keep your local edits safe before trying again.";
+"Acesso recusado. Confira a conta e a permissão de leitura." = "Access denied. Check the account and its read permissions.";
+"O arquivo não foi encontrado. Confira o nome e a pasta na origem." = "File not found. Check the name and folder at the source.";
+"A leitura foi interrompida. Confira a conexão e tente novamente." = "The read was interrupted. Check the connection and try again.";
+"Não foi possível confirmar os dados. Confira a origem e faça uma nova cópia com outro nome." = "The data could not be verified. Check the source and make a new copy with a different name.";
+"Leitura interrompida" = "Read interrupted";
+"Dispensar aviso de leitura" = "Dismiss read alert";

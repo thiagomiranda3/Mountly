@@ -80,3 +80,55 @@ import Testing
     #expect(meter.listenerCount == 0)
   }
 #endif
+
+@Test func lastReadIssueSurvivesIdleWithoutCountingAPartialCopyAsDone() async throws {
+  let meter = ReadActivity()
+  let moment = Date(timeIntervalSince1970: 500)
+  meter.failed("gone.txt", error: CancellationError())
+  meter.failed("other.txt", error: CocoaError(.userCancelled))
+  #expect(meter.interruption == nil)
+  meter.failed("private/parent/sample.bin", error: Failure("fixture", 412), date: moment)
+  var stream = meter.events().makeAsyncIterator()
+  #expect(await stream.next() != nil)
+  let issue = try #require(meter.interruption)
+  #expect(issue.cause == .changed && issue.filename == "sample.bin" && issue.date == moment)
+  meter.failed("private/parent/sample.bin", error: Failure("fixture", 412), date: moment)
+  #expect(meter.interruption?.id == issue.id)
+  #expect(meter.snapshot() == nil)
+  meter.received("new.bin", at: 0, count: 11)
+  #expect(await stream.next() != nil)
+  meter.retire(unlessNewerThan: .now + .seconds(7))
+  #expect(await stream.next() != nil)
+  #expect(meter.snapshot() == nil)
+  #expect(meter.interruption?.id == issue.id)
+  meter.failed("other/item.pdf", error: Failure("temporary", 503), date: moment)
+  #expect(await stream.next() != nil)
+  let latest = try #require(meter.interruption)
+  #expect(latest.id != issue.id && latest.cause == .unavailable)
+  meter.dismiss(issue.id)
+  #expect(meter.interruption?.id == latest.id)
+  meter.dismiss(latest.id)
+  #expect(await stream.next() != nil)
+  #expect(meter.interruption == nil)
+  meter.failed(nil, error: Failure("denied", 403))
+  #expect(meter.interruption?.cause == .access)
+  #expect(meter.interruption?.filename == nil)
+  meter.retire()
+  #expect(meter.interruption == nil)
+}
+
+@Test func readIssueRedactsPathsAndKeepsOnlyOneNotice() {
+  let meter = ReadActivity()
+  meter.failed("area/item", error: Failure("missing", 404))
+  #expect(meter.interruption?.cause == .missing)
+  meter.failed("bad\nname", error: Failure("bad reply", 502))
+  #expect(meter.interruption?.filename == nil)
+  #expect(meter.interruption?.cause == .unverified)
+  meter.failed(
+    String(repeating: "x", count: 5000), error: Failure("broken", 502, interrupted: true))
+  #expect(meter.interruption?.filename == nil)
+  #expect(meter.interruption?.cause == .unavailable)
+  for i in 0..<500 { meter.failed("folder/\(i)", error: Failure("rejected", 401)) }
+  #expect(meter.interruption?.filename == "499")
+  #expect(meter.interruption?.cause == .access)
+}

@@ -378,8 +378,10 @@ struct Panel: View {
         }
         VStack(spacing: 0) {
           ForEach(model.profiles) { p in
-            if let meter = model.bridges[p.id]?.storage.readActivity {
-              SystemReads(name: p.name, meter: meter)
+            if let bridge = model.bridges[p.id] {
+              SystemReads(
+                name: p.name, meter: bridge.storage.readActivity,
+                readOnlyDisk: bridge.isLocal && bridge.edits == nil)
             }
           }
         }

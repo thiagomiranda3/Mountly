@@ -883,6 +883,13 @@
           else { throw Failure("Missing data from the mounted volume") }
           let card = SystemReads(name: bridge.storage.profile.name, meter: meter).card(reading)
           try capture(card.frame(width: 324).padding(), bridge.isLocal ? "local-reads" : "network-reads")
+          let warning = ReadActivity.Interruption(
+            date: Date(), filename: "Relatório da equipe.txt", cause: .changed)
+          let notice = SystemReads(
+            name: bridge.storage.profile.name, meter: meter, readOnlyDisk: bridge.isLocal
+          ).interrupted(warning)
+          try capture(
+            notice.frame(width: 304).padding(), bridge.isLocal ? "local-failure" : "network-failure")
           print("PASS mounted read activity", bridge.isLocal, contents.count, reading.total.bytes)
         }
       }

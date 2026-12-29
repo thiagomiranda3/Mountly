@@ -6,7 +6,9 @@ import SwiftUI
 struct SystemReads: View {
   let name: String
   let meter: ReadActivity
+  var readOnlyDisk = false
   @State private var sample: ReadActivity.Snapshot?
+  @State private var issue: ReadActivity.Interruption?
 
   private func summary(_ item: ReadActivity.Item) -> String {
     var text = ByteCountFormatter.string(fromByteCount: item.bytes, countStyle: .file)
@@ -40,8 +42,51 @@ struct SystemReads: View {
     .padding(.bottom, 6)
   }
 
+  private func guidance(_ issue: ReadActivity.Interruption) -> String {
+    switch issue.cause {
+    case .changed:
+      readOnlyDisk
+        ? L(
+          "A versão mudou. Ejete e monte o disco para conferir o arquivo antes de copiar de novo.")
+        : L(
+          "A versão mudou. Confira o arquivo na origem e preserve as edições locais antes de tentar de novo."
+        )
+    case .access: L("Acesso recusado. Confira a conta e a permissão de leitura.")
+    case .missing: L("O arquivo não foi encontrado. Confira o nome e a pasta na origem.")
+    case .unavailable: L("A leitura foi interrompida. Confira a conexão e tente novamente.")
+    case .unverified:
+      L(
+        "Não foi possível confirmar os dados. Confira a origem e faça uma nova cópia com outro nome."
+      )
+    }
+  }
+
+  func interrupted(_ issue: ReadActivity.Interruption) -> some View {
+    VStack(alignment: .leading, spacing: 5) {
+      HStack {
+        Label(L("Leitura interrompida"), systemImage: "exclamationmark.triangle")
+          .font(.subheadline.bold()).foregroundStyle(.orange)
+        Spacer()
+        Text(issue.date, style: .time).font(.caption).foregroundStyle(.secondary)
+        Button {
+          meter.dismiss(issue.id)
+        } label: {
+          Image(systemName: "xmark.circle")
+        }
+        .buttonStyle(.borderless).help(L("Dispensar aviso de leitura"))
+        .accessibilityLabel(L("Dispensar aviso de leitura"))
+      }
+      Text([name, issue.filename].compactMap { $0 }.joined(separator: " · "))
+        .lineLimit(1).truncationMode(.middle).font(.caption.bold())
+      Text(guidance(issue)).font(.caption).fixedSize(horizontal: false, vertical: true)
+    }
+    .padding(9).background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 10))
+    .padding(.bottom, 6)
+  }
+
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
+      if let issue { interrupted(issue) }
       if let sample {
         card(sample)
           .task(id: sample.total.last) {
@@ -58,9 +103,11 @@ struct SystemReads: View {
       }
     }.task(id: ObjectIdentifier(meter)) {
       sample = nil
+      issue = nil
       for await _ in meter.events() {
         if Task.isCancelled { return }
         sample = meter.snapshot()
+        issue = meter.interruption
       }
     }
   }

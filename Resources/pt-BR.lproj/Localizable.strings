@@ -858,3 +858,11 @@
 "Leituras recentes do macOS" = "Leituras recentes do macOS";
 "Inclui prévias e releituras. Confira o andamento da cópia no Finder." = "Inclui prévias e releituras. Confira o andamento da cópia no Finder.";
 "Mostrar conexões…" = "Mostrar conexões…";
+"A versão mudou. Ejete e monte o disco para conferir o arquivo antes de copiar de novo." = "A versão mudou. Ejete e monte o disco para conferir o arquivo antes de copiar de novo.";
+"A versão mudou. Confira o arquivo na origem e preserve as edições locais antes de tentar de novo." = "A versão mudou. Confira o arquivo na origem e preserve as edições locais antes de tentar de novo.";
+"Acesso recusado. Confira a conta e a permissão de leitura." = "Acesso recusado. Confira a conta e a permissão de leitura.";
+"O arquivo não foi encontrado. Confira o nome e a pasta na origem." = "O arquivo não foi encontrado. Confira o nome e a pasta na origem.";
+"A leitura foi interrompida. Confira a conexão e tente novamente." = "A leitura foi interrompida. Confira a conexão e tente novamente.";
+"Não foi possível confirmar os dados. Confira a origem e faça uma nova cópia com outro nome." = "Não foi possível confirmar os dados. Confira a origem e faça uma nova cópia com outro nome.";
+"Leitura interrompida" = "Leitura interrompida";
+"Dispensar aviso de leitura" = "Dispensar aviso de leitura";

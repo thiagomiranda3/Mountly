@@ -2,6 +2,19 @@
 
 ## Após a RC3 · 28 de dezembro de 2026
 
+### Compilação 20
+
+**Falhas em ⌘V.** [Quatro casos no Finder](BUILD.md#falhas-de-cópia-no-finder) com arquivos sintéticos. O destino foi conferido após ejetar a origem. A ponte sabe quais bytes entregou ao sistema. Apenas o laboratório externo teve acesso ao destino de ⌘V.
+
+| Situação | Resultado observado |
+| --- | --- |
+| Nome existente, opção Manter ambos | Original de 37 bytes intacto. Os 128 MiB do segundo arquivo passaram na comparação independente. |
+| Cancelamento de 512 MiB | O Finder retirou o parcial. A origem transferiu 96 MiB no primeiro ensaio e 104 MiB no segundo. Sem alerta de falha na origem. |
+| Versão substituída, mesmo tamanho | Após 16 MiB, a origem recusou o ETag anterior. O Finder informou `-36` e retirou o parcial. A ponte identificou a mudança de versão. |
+| Destino com 49.115.136 bytes livres | O Finder recusou a cópia de 128 MiB. Nenhum GET de conteúdo e nenhum arquivo de destino. |
+
+**Transferências.** O aviso de falha da origem diferencia acesso, versão, ausência, indisponibilidade e validação. O nome fica fora do aviso em rclone crypt. Erros ao entregar os dados a um cliente que fechou a conexão ficam fora desse diagnóstico. O aviso sobrevive ao repouso sem temporizador, usa um registro por volume e pode ser dispensado. Um aviso antigo não apaga um mais recente. O teste automatizado de versão alterada também falhou de forma segura em uma leitura pelo sistema de arquivos montado.
+
 ### Compilação 19
 
 **Serviço instalado.** Na compilação 18 instalada em `~/Applications`, reabrir o Mountly no Finder exibiu os ajustes. Por **Mostrar conexões**, montamos a demonstração. O Finder identificou o disco como externo e o sistema registrou exFAT local somente leitura. Pelo menu **Finder → Serviços → Mountly Actions…**, salvamos `Leia-me.txt` em uma pasta APFS vazia. A comparação com a origem montada e a comparação independente dos 75 bytes após a ejeção passaram. Removemos a conexão de teste.

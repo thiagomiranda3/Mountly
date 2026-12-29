@@ -347,6 +347,7 @@ def main():
             try:
                 env = dict(os.environ, MOUNTLY_LARGE_ROOT=work,
                            MOUNTLY_TRACE_DISK="1" if args.json else "0",
+                           MOUNTLY_LARGE_FAULTS="1" if args.faults else "0",
                            MOUNTLY_LARGE_VOLUMES=str(args.volumes), MOUNTLY_LARGE_PRESSURE=args.pressure,
                            MOUNTLY_LARGE_CATALOG="1" if args.catalog else "0",
                            MOUNTLY_LARGE_PORT=str(server.server_port), MOUNTLY_LARGE_AHEAD=str(args.ahead),

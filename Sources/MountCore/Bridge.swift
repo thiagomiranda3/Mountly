@@ -121,6 +121,7 @@ package final class Bridge: @unchecked Sendable {
     let io = HTTP(conn)
     let requestID = UUID()
     var uploadPath = ""
+    var activeRead: (path: String, session: UInt64)?
     defer { conn.cancel() }
     do {
       let request = try await io.headers()
@@ -213,6 +214,7 @@ package final class Bridge: @unchecked Sendable {
         }
         let status = h["range"] == nil ? 200 : 206
         if request.method == "GET" && !range.isEmpty {
+          activeRead = (path, token)
           // Commit success only after receiving the first validated bytes.
           // The macOS client may open a full GET before sending the actual
           // random seek. Serve the prefix on the warm connection first.
@@ -351,6 +353,9 @@ package final class Bridge: @unchecked Sendable {
       }
     } catch {
       let status = (error as? Failure)?.status ?? 500
+      if let activeRead, activeRead.session == storage.sessionGeneration {
+        storage.readActivity.failed(activeRead.path, error: error)
+      }
       if io.method == "PUT" {
         events(
           UploadEvent(id: requestID, path: uploadPath, stage: .failed(error.localizedDescription)))

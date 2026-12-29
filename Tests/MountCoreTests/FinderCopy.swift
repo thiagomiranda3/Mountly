@@ -228,6 +228,7 @@ func largeCopyTrial() async throws {
   }
   let start = ContinuousClock.now
   let native = env["MOUNTLY_LARGE_MODE"] == "finder"
+  let failureTrial = env["MOUNTLY_LARGE_MODE"] == "negative"
   if env["MOUNTLY_LARGE_MODE"] == "burst" {
     #if DEBUG || MOUNTLY_BENCH
       let parallel = Int(env["MOUNTLY_LARGE_VOLUMES"] ?? "1") ?? 0
@@ -275,6 +276,11 @@ func largeCopyTrial() async throws {
         content += measured.bytes
         #expect(measured.volumeBytes <= measured.volumeLimit)
       }
+      if env["MOUNTLY_LARGE_FAULTS"] == "1" {
+        let last = try #require(storage.readActivity.interruption)
+        #expect(last.filename == "sample.bin" && last.cause == .unverified)
+        print("PASS wrong extent visible as unverified read after successful retry")
+      }
       let usage = storage.imageTransfers.usage
       #expect(usage.active == 0 && usage.waiting == 0)
       #expect(usage.peak <= usage.limit)
@@ -283,7 +289,7 @@ func largeCopyTrial() async throws {
     #else
       throw Failure("Test-only burst mode")
     #endif
-  } else if native || env["MOUNTLY_LARGE_MODE"] == "disk" {
+  } else if native || failureTrial || env["MOUNTLY_LARGE_MODE"] == "disk" {
     let bridge = try await Bridge.local(storage)
     let point = try await Mount.attach(bridge, base: root)
     do {
@@ -297,7 +303,27 @@ func largeCopyTrial() async throws {
           try #require(names.count == 512 && Set(names) == expected)
         }
       }
-      if native {
+      if failureTrial {
+        try #require(root.lastPathComponent.hasPrefix("mountly-finder-"))
+        let receipt = root.appendingPathComponent("source")
+        try Data(point.path.utf8).write(to: receipt, options: .atomic)
+        let deadline = ContinuousClock.now + .seconds(600)
+        while !FileManager.default.fileExists(atPath: root.appendingPathComponent("finish").path) {
+          try #require(ContinuousClock.now < deadline)
+          try await Task.sleep(for: .milliseconds(200))
+        }
+        if env["MOUNTLY_LARGE_FAILURE"] == "changed" {
+          let issue = try #require(storage.readActivity.interruption)
+          #expect(issue.filename == "sample.bin" && issue.cause == .changed)
+          print("PASS mounted read reported changed version")
+        } else {
+          #expect(storage.readActivity.interruption == nil)
+          print("PASS no spurious source read alert")
+        }
+        let state = await storage.statistics()
+        print("FINDER trial", state.bytes, "bytes", state.requests, "requests",
+              state.cachedBytes, "cached")
+      } else if native {
         try await watchFinder(storage, source: point, root: root, start: start)
       } else {
         let listed = ContinuousClock.now

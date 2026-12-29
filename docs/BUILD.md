@@ -340,6 +340,30 @@ O laboratório cria 36 segundos de vídeo sintético em 720p a 24 quadros por se
 
 O JSON opcional só cria arquivos novos. `demand` guarda os intervalos entregues à montagem e `origin` os intervalos pedidos ao servidor. `extra` conta os bytes distintos pedidos à origem que ficaram sem uso. `repeated` soma os bytes pedidos mais de uma vez. `tail` mede os bytes adicionais observados depois do retorno da operação local. A taxa em uma leitura completa usa bytes distintos e inclui o processamento do AVFoundation. Evite `--skip-build` após alterar o código.
 
+### Falhas de cópia no Finder
+
+Os quatro ensaios usam um disco local exFAT de leitura e uma origem S3 descartável em loopback. A opção `--probe` faz a leitura diretamente pelo sistema de arquivos, exige erro quando a versão muda e confere a causa que alimenta o painel. A verificação de versão roda este ensaio sem precisar de interação.
+
+```sh
+python3 scripts/finder_failures.py changed --probe
+```
+
+Para reproduzir a experiência no Finder, execute uma linha de cada vez. O laboratório aguarda até dez minutos. Abra `SOURCE` no Finder, copie `sample.bin` com ⌘C e cole com ⌘V em `TARGET`. Não use arquivos pessoais no laboratório. Após observar o resultado, feche as abas do ensaio e execute `touch` com o caminho completo impresso depois de `STOP`. O teste ejeta a origem sem forçar e confere o destino.
+
+```sh
+python3 scripts/finder_failures.py exists
+python3 scripts/finder_failures.py cancel
+python3 scripts/finder_failures.py changed
+python3 scripts/finder_failures.py full
+```
+
+- Em `exists`, escolha **Manter ambos**. O teste exige o original intacto e uma segunda cópia cujo conteúdo é conferido bloco a bloco.
+- Em `cancel`, interrompa pelo botão de parar do Finder durante a cópia. A origem aguarda 500 ms por pedido. Deve ter havido transferência parcial e nenhum alerta de erro remoto.
+- Em `changed`, a origem simula outro escritor com uma resposta 412 após pelo menos 16 MiB. O comprimento anunciado permanece o mesmo. O Mountly deve recusar a versão diferente e registrar a causa.
+- Em `full`, confira o erro de capacidade. A imagem de destino é HFS+ de 48 MiB e está separada da origem de 128 MiB. O teste evita preencher o disco do Mac.
+
+Os ensaios do serviço verificam o arquivo produzido pelo Mountly. O laboratório do Finder enxerga a pasta de destino porque ele próprio a criou. A ponte de leitura em produção não conhece o destino de ⌘V.
+
 ### Miniaturas e navegação no Finder
 
 Com os mesmos pré-requisitos do ensaio de vídeo, execute o laboratório abaixo. Ele usa uma origem S3 local que exige intervalo e ETag, com um volume exFAT visível e outro oculto. Cada um tem 12 mil arquivos no catálogo, além de texto, PDF, PNG e vídeo sintéticos na raiz.

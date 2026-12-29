@@ -285,8 +285,16 @@ package struct LocalImage: Sendable, Codable {
         let directory = directories[folder]
         let item = directory.items[index]
         let path = directory.path.appendingRemote(item.name)
-        let fragment = try await reads.fragment(
-          storage, path: path, entry: item, offset: offset, count: end - cursor)
+        let fragment: DiskReads.Fragment
+        do {
+          fragment = try await reads.fragment(
+            storage, path: path, entry: item, offset: offset, count: end - cursor)
+        } catch {
+          if storage.sessionGeneration == token {
+            storage.readActivity.failed(storage.profile.kind == .crypt ? nil : path, error: error)
+          }
+          throw error
+        }
         part = fragment.data
         // A direct slice stays alive through the send. Mixed ranges
         // copy into a small local buffer and never nest reservations.
