@@ -49,6 +49,9 @@ package struct PendingPage: Sendable {
   package let total: Int
   package var first: Int { total == 0 ? 0 : index * Self.limit + 1 }
   package var last: Int { index * Self.limit + rows.count }
+  #if DEBUG || MOUNTLY_BENCH
+    @TaskLocal static var starting: (@Sendable () -> Void)?
+  #endif
   #if DEBUG
     private static let opens = Mutex(0)
     package static var opened: Int { opens.withLock { $0 } }
@@ -67,25 +70,15 @@ package struct PendingPage: Sendable {
   {
     try Task.checkCancellation()
     guard profile == nil || profile?.id == id else { throw Failure(L("Pendência incompatível.")) }
-    let folders = try Journal.pending(id, base: base, includeDates: true)
-    // Use a stable tie-breaker when multiple uploads started together.
-    var ordered = [(url: URL, created: Date)]()
-    ordered.reserveCapacity(folders.count)
-    for folder in folders {
+    #if DEBUG || MOUNTLY_BENCH
+      starting?()
+    #endif
+    let selection = try Journal.page(id, index: index, limit: limit, base: base)
+    let rows = try selection.rows.map { item -> Row in
       try Task.checkCancellation()
-      let properties = try? folder.resourceValues(forKeys: [.creationDateKey])
-      ordered.append((folder, properties?.creationDate ?? Date.distantPast))
+      return Row(item, id: id, profile: profile)
     }
-    ordered.sort { a, b in
-      if a.created != b.created { return a.created > b.created }
-      return a.url.lastPathComponent < b.url.lastPathComponent
-    }
-    let page = min(max(index, 0), max(0, ordered.count - 1) / limit)
-    let slice = ordered.dropFirst(page * limit).prefix(limit)
-    let rows = try slice.map { item -> Row in
-      try Task.checkCancellation()
-      return Row(item.url, id: id, profile: profile)
-    }
-    return PendingPage(rows: rows, index: page, total: ordered.count)
+    try Task.checkCancellation()
+    return PendingPage(rows: rows, index: selection.index, total: selection.total)
   }
 }

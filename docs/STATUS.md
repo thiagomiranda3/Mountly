@@ -2,6 +2,21 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 93
+
+**[Abrir pendências e cancelar a leitura](BUILD.md#páginas-de-recuperação).** O painel lê os atributos em blocos e seleciona os registros pelo extremo mais próximo da lista. A primeira e a última página mantêm até 12 nomes para a seleção. Uma página no meio pode reter cerca de metade dos nomes. Só as linhas exibidas abrem os arquivos do diário.
+
+| Pastas | Leitura | Primeira | Central | Última | Cancelamento | Aumento do pico de memória |
+|---:|:---|---:|---:|---:|---:|---:|
+| 5.000 | Anterior | 26,3 ms | 26,2 ms | 25,8 ms | 10,56 ms | 4,80 MB |
+| 5.000 | Em blocos | 9,9 ms | 11,0 ms | 9,2 ms | 0,11 ms | 2,02 MB |
+| 20.000 | Anterior | 100,2 ms | 100,8 ms | 98,3 ms | 47,71 ms | 14,20 MB |
+| 20.000 | Em blocos | 32,9 ms | 40,1 ms | 32,1 ms | 0,08 ms | 3,34 MB |
+
+Medições locais em versão otimizada com pastas temporárias vazias. Cada linha mostra a mediana de três processos, cada um com seis leituras por posição e seis cancelamentos. Com 20 mil pastas, as 18 leituras consumiram 0,63 segundo de CPU, ante 1,79 segundo. O pico mede o acréscimo de memória residente do processo de teste em relação ao início das leituras. A tabela não inclui renderização nem acesso ao servidor.
+
+No painel de depuração com 1.024 registros completos, a primeira página abriu 12 registros. Dezesseis atualizações de outro volume não reabriram nenhum deles. A tela recusa resultados incompletos. Quando o disco não fornece os atributos em bloco, a leitura recomeça com outra passagem pelo diretório. O envio e o descarte continuam verificando a pendência no momento da ação.
+
 ### Compilação 92
 
 **[Substituições por FTP](BUILD.md#interrupções-durante-uma-substituição-por-ftp).** O servidor de teste confere cada gravação e todos os arquivos que restaram em 30 cenários de desconexão. Quando o servidor já publicou o arquivo, a perda da resposta preserva a edição local para revisão. Quando outro cliente altera a cópia anterior, o Mountly mantém essa versão e o temporário. Os testes passaram em FTP e nas duas modalidades de FTPS, inclusive com Thread Sanitizer.

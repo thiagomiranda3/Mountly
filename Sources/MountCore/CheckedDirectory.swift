@@ -165,6 +165,45 @@ struct CheckedDirectory {
     _ url: URL, expecting identity: Identity, forReview: Bool = false,
     consume: (String) throws -> Void
   ) throws -> Bool {
+    try scanEntries(url, expecting: identity, forReview: forReview) { _, name in
+      try consume(name)
+    }
+  }
+
+  // Read through the already verified directory descriptor. Do not follow
+  // links or construct URLs for thousands of rows that will never be shown.
+  static func withDirectory<T>(
+    _ url: URL, initial: stat, read: (Int32) throws -> T
+  ) throws -> T {
+    try Task.checkCancellation()
+    let identity = try Identity(initial)
+    let fd = Darwin.open(url.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+    guard fd >= 0 else { throw incomplete }
+    defer { close(fd) }
+    var state = stat()
+    guard fstat(fd, &state) == 0, try Identity(state) == identity else { throw incomplete }
+    let result = try read(fd)
+    try Task.checkCancellation()
+    guard fstat(fd, &state) == 0, try Identity(state) == identity,
+      lstat(url.path, &state) == 0, try Identity(state) == identity
+    else { throw incomplete }
+    return result
+  }
+
+  static func details(
+    _ url: URL, initial: stat, consume: (String, stat) throws -> Void
+  ) throws {
+    try scanEntries(url, expecting: Identity(initial), forReview: false) { fd, name in
+      var item = stat()
+      guard fstatat(fd, name, &item, AT_SYMLINK_NOFOLLOW) == 0 else { throw incomplete }
+      try consume(name, item)
+    }
+  }
+
+  @discardableResult private static func scanEntries(
+    _ url: URL, expecting identity: Identity, forReview: Bool,
+    consume: (Int32, String) throws -> Void
+  ) throws -> Bool {
     var changed = false
     func check(_ state: stat) throws {
       let observed = try Identity(state)
@@ -198,7 +237,7 @@ struct CheckedDirectory {
         !name.utf8.contains(0), !name.utf8.contains(47)
       else { throw incomplete }
       if name == "." || name == ".." { continue }
-      try consume(name)
+      try consume(descriptor, name)
       count += 1
     }
     try Task.checkCancellation()

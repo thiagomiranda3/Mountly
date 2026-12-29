@@ -50,7 +50,7 @@ extension Journal {
     return lstat(item.path, &info) == 0 && info.st_mode & S_IFMT == S_IFREG
   }
 
-  private static func pendingItem(_ name: String, in directory: URL) -> Bool {
+  static func pendingItem(_ name: String, in directory: URL) -> Bool {
     name != ".DS_Store" || !regularMetadata(directory.appendingPathComponent(name))
   }
 
