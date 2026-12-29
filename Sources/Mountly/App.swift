@@ -335,7 +335,9 @@ struct Panel: View {
         } else {
           Button(L("Montar")) { model.mount(p) }.controlSize(.small)
         }
-      }.disabled(model.working[id] != nil || (!mounted && model.profileIssue != nil))
+      }.disabled(
+        model.working[id] != nil || model.unconfirmed[id] != nil
+          || (!mounted && model.profileIssue != nil))
       if writable && mounted {
         AutomaticControls(model: model, id: id).font(.caption).controlSize(.small)
           .disabled(model.working[id] != nil)
@@ -356,6 +358,10 @@ struct Panel: View {
         Button(L("Cancelar")) { model.cancelIndexing(id) }.controlSize(.small)
       }
       if let message = model.issues[id] { Text(message).font(.caption).foregroundStyle(.orange) }
+      if model.unconfirmed[id] != nil {
+        Button(L("Conferir ejeção")) { Task { await model.recheckEjection(id) } }
+          .buttonStyle(.link).font(.caption).disabled(model.checkingEjections.contains(id))
+      }
       if model.unavailableJournals.contains(id) {
         Button { activity = true } label: {
           Label(L("Não foi possível ler a pasta de recuperação."), systemImage: "exclamationmark.triangle")

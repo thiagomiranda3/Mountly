@@ -186,6 +186,25 @@ O workflow macOS oferece a opção manual **gui** em um runner `xcode-27` com se
 
 `MOUNTLY_WRITE_DISK_TEST=1 .build-fixtures/bin/python scripts/fixtures.py` monta os discos temporários, envia uma edição conferida, ejeta e reabre sem acesso ao servidor. Exige recusa de referências erradas e aceita conteúdo correto nas quatro modalidades. Depois altera o conteúdo mantendo tamanho, horário e identificador do arquivo e tenta publicar o material aprovado. Confere as pendências e exige zero requisições da conexão offline. `MOUNTLY_EDIT_SMOKE=1 .build-fixtures/bin/python scripts/network_benchmark.py pt-BR` também passa pelo gerenciador do app. Repita com `en`.
 
+### Perda de resposta ao montar e ejetar
+
+Em uma sessão gráfica, com MinIO e o ambiente de testes preparados, execute na raiz do projeto
+
+```sh
+MOUNTLY_MOUNT_OUTCOMES=1 python3 scripts/test_resources.py -- swift test \
+  --filter 'mountHelperConfirmsLostReplies|mountDirectoryNever|mountCommandDistinguishes|mountUnconfirmed|mountInterrupted|mountReservation|diskAttachments'
+MOUNTLY_WRITE_DISK_TEST=1 MOUNTLY_EDIT_OUTCOME=1 MOUNTLY_MINIO="$PWD/.build/tools/minio" \
+  .build-fixtures/bin/python scripts/fixtures.py
+scripts/smoke.sh pt-BR
+scripts/smoke.sh en
+```
+
+O primeiro comando usa discos de demonstração em exFAT e WebDAV. O teste simula a recusa de uma ferramenta antes de ela iniciar e descarta a resposta depois de uma montagem ou ejeção de verdade. Deve haver uma única execução de cada operação. A troca do identificador do volume precisa impedir a ejeção. Os ensaios com inventários incompletos e imagens ainda anexadas preservam os dados locais e o bloqueio da conexão.
+
+O segundo comando perde a confirmação ao reabrir uma imagem com edições do S3. Confira a linha `PASS editing image recovered using original URL, shadow and device`. Os testes de interface antecipam a ejeção pelo Finder enquanto o app confere o mesmo disco e entregam um aviso antigo após a remontagem. A outra conexão deve continuar disponível.
+
+Se a ferramenta falhar e o estado da imagem ficar incerto, confira o disco do Mountly no Utilitário de Disco. Mesmo sem pasta no Finder, a imagem ainda pode estar anexada. Depois de ejetar o disco correto, use **Conferir ejeção** no menu. O Mountly mantém a cópia local para revisão.
+
 ### Seleção de arquivos e remontagem
 
 Execute `swift test --filter mountTableDistinguishes` para testar a leitura da tabela de volumes, o cancelamento e a recusa de caminhos inválidos. Em uma sessão gráfica, execute `scripts/smoke.sh pt-BR` e `scripts/smoke.sh en`. Os dois discos de demonstração pertencem ao próprio teste.

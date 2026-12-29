@@ -52,7 +52,7 @@ package actor EditSession {
   package static func exists(_ id: UUID) -> Bool {
     FileManager.default.fileExists(atPath: directory(id).appendingPathComponent("base.plist").path)
   }
-  private struct MountPoint: Codable {
+  private struct MountPoint: Codable, Equatable {
     let path: String
     let device: dev_t
     let inode: ino_t
@@ -60,16 +60,46 @@ package actor EditSession {
   }
   private var liveShadow: LiveShadow?
   private var checkedShadow: ShadowIntegrity.Identity?
+  private var checkedPoint: MountPoint?
+  private var reservation: MountPoint?
   private static func priorPoint(in directory: URL) throws -> MountPoint? {
     let url = directory.appendingPathComponent("mount-point.plist")
-    guard FileManager.default.fileExists(atPath: url.path) else { return nil }
-    let point = try DiskState.read(MountPoint.self, from: url) { $0.shadow == nil }
     var s = stat()
-    if lstat(point.path, &s) == 0 && point.device != s.st_dev {
+    guard lstat(url.path, &s) == 0 else {
+      guard errno == ENOENT else { throw DiskAttachments.unavailable }
+      return nil
+    }
+    let point = try DiskState.read(MountPoint.self, from: url, maximumBytes: 64 * 1024) {
+      $0.shadow == nil
+    }
+    guard point.path.hasPrefix("/"), !point.path.utf8.contains(0) else {
+      throw DiskAttachments.unavailable
+    }
+    let path = URL(fileURLWithPath: point.path, isDirectory: true)
+    if try MountTable.contains(path) {
       throw Failure(
         L("A montagem anterior continua ativa. Ejete o disco no Finder e tente novamente."))
     }
+    if lstat(point.path, &s) == 0 {
+      guard point.device == s.st_dev else { throw DiskAttachments.unavailable }
+    } else if errno != ENOENT {
+      throw DiskAttachments.unavailable
+    }
     return point
+  }
+
+  private static func ensureDetached(_ prior: MountPoint?, in directory: URL) async throws {
+    let shadow = directory.appendingPathComponent("writes.shadow", isDirectory: false)
+    var s = stat()
+    guard lstat(shadow.path, &s) == 0 else {
+      if errno == ENOENT, prior == nil || prior?.shadow == .writing { return }
+      throw DiskAttachments.unavailable
+    }
+    guard s.st_mode & S_IFMT == S_IFREG, s.st_nlink == 1 else { throw ShadowIntegrity.damaged }
+    let inventory = try await DiskAttachments.current()
+    try inventory.requireDetached(shadow)
+    try Task.checkCancellation()
+    guard try priorPoint(in: directory) == prior else { throw DiskAttachments.unavailable }
   }
 
   // Recover only our own empty mount point left after a process exit.
@@ -78,7 +108,9 @@ package actor EditSession {
     let path = point.standardizedFileURL.path
     var s = stat()
     // Preparing originals can take a long time. Reject changes since open.
-    guard try ShadowIntegrity.identity(shadow) == checkedShadow else {
+    guard mount == nil, reservation == nil, try Self.priorPoint(in: directory) == checkedPoint,
+      try ShadowIntegrity.identity(shadow) == checkedShadow
+    else {
       throw ShadowIntegrity.damaged
     }
     if mkdir(path, 0o700) != 0 {
@@ -91,9 +123,34 @@ package actor EditSession {
       }
     }
     guard lstat(path, &s) == 0, s.st_mode & S_IFMT == S_IFDIR else { throw invalid }
-    try DiskState.write(
-      MountPoint(path: path, device: s.st_dev, inode: s.st_ino, shadow: .writing),
-      to: directory.appendingPathComponent("mount-point.plist"))
+    let claim = MountPoint(path: path, device: s.st_dev, inode: s.st_ino, shadow: .writing)
+    do {
+      try DiskState.write(claim, to: directory.appendingPathComponent("mount-point.plist"))
+      reservation = claim
+    } catch {
+      if Self.matchesDirectory(claim) { rmdir(path) }
+      throw error
+    }
+  }
+
+  private static func matchesDirectory(_ point: MountPoint) -> Bool {
+    var state = stat()
+    return lstat(point.path, &state) == 0 && state.st_mode & S_IFMT == S_IFDIR
+      && state.st_dev == point.device && state.st_ino == point.inode && state.st_uid == geteuid()
+  }
+
+  // Once the helper may have written a sector the previous proof must
+  // never be reinstated, even when mounting failed.
+  func releaseUnstarted(_ point: URL) throws {
+    guard let claim = reservation, mount == nil, claim.path == point.standardizedFileURL.path,
+      try Self.priorPoint(in: directory) == claim, Self.matchesDirectory(claim),
+      try ShadowIntegrity.identity(shadow) == checkedShadow
+    else { throw ShadowIntegrity.damaged }
+    if let checkedPoint, case .closed = checkedPoint.shadow {
+      try DiskState.write(checkedPoint, to: directory.appendingPathComponent("mount-point.plist"))
+    }
+    reservation = nil
+    if Self.matchesDirectory(claim) { rmdir(claim.path) }
   }
 
   /// Called only after diskutil confirmed ejection, never on a mere unmount notification.
@@ -107,19 +164,29 @@ package actor EditSession {
     self.mount = nil
     device = nil
     let proof = try ShadowIntegrity.capture(shadow, identity)
-    try DiskState.write(
-      MountPoint(path: old.path, device: old.device, inode: old.inode, shadow: proof),
-      to: directory.appendingPathComponent("mount-point.plist"))
+    let closed = MountPoint(path: old.path, device: old.device, inode: old.inode, shadow: proof)
+    try DiskState.write(closed, to: directory.appendingPathComponent("mount-point.plist"))
+    checkedPoint = closed
+    checkedShadow = identity
+    reservation = nil
   }
 
-  package static func trash(_ id: UUID) throws {
+  @concurrent package static func trash(_ id: UUID) async throws {
     let folder = directory(id)
     let fd = Darwin.open(
       folder.appendingPathComponent("session.lock").path,
       O_RDWR | O_EXLOCK | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC)
     guard fd >= 0 else { throw Failure(L("Disco de edição em uso ou indisponível.")) }
     defer { claim_unlock_and_close(fd) }
-    _ = try priorPoint(in: folder)
+    let prior = try priorPoint(in: folder)
+    try await ensureDetached(prior, in: folder)
+    var locked = stat()
+    var current = stat()
+    guard fstat(fd, &locked) == 0, locked.st_mode & S_IFMT == S_IFREG,
+      lstat(folder.appendingPathComponent("session.lock").path, &current) == 0,
+      locked.st_ino == current.st_ino, locked.st_dev == current.st_dev
+    else { throw DiskAttachments.unavailable }
+    try Task.checkCancellation()
     try FileManager.default.trashItem(at: folder, resultingItemURL: nil)
   }
   private struct Base: Codable {
@@ -233,6 +300,10 @@ package actor EditSession {
         }
       }
     }
+    if prior?.shadow == nil || prior?.shadow == .writing {
+      try await Self.ensureDetached(prior, in: directory)
+    }
+    checkedPoint = prior
     checkedShadow = try ShadowIntegrity.verify(shadow, against: prior?.shadow)
     if checkedShadow != nil, prior?.shadow == nil || prior?.shadow == .writing {
       // Legacy disks, interrupted sessions and Finder ejections require review.

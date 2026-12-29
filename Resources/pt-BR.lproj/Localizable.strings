@@ -66,6 +66,9 @@
 "Editar " = "Editar ";
 "Editar conexão" = "Editar conexão";
 "Ejetando…" = "Ejetando…";
+"Aguardando ejeção" = "Aguardando ejeção";
+"Conferir ejeção" = "Conferir ejeção";
+"Estado do volume incerto. Verifique no Utilitário de Disco se o disco do Mountly foi ejetado e confira novamente." = "Estado do volume incerto. Verifique no Utilitário de Disco se o disco do Mountly foi ejetado e confira novamente.";
 "Ejetar" = "Ejetar";
 "Ejetar " = "Ejetar ";
 "Ejetar e editar" = "Ejetar e editar";
@@ -258,7 +261,10 @@
 "XML inválido." = "XML inválido.";
 "Zero usa os ajustes gerais." = "Zero usa os ajustes gerais.";
 "known_hosts (padrão ~/.ssh/known_hosts)" = "known_hosts (padrão ~/.ssh/known_hosts)";
-"macOS recusou a operação (%d). Feche arquivos abertos e tente novamente." = "macOS recusou a operação (%d). Feche arquivos abertos e tente novamente.";
+"O macOS não iniciou a ferramenta (%d)." = "O macOS não iniciou a ferramenta (%d).";
+"Não foi possível confirmar a ejeção da imagem. Confira o disco no Utilitário de Disco." = "Não foi possível confirmar a ejeção da imagem. Confira o disco no Utilitário de Disco.";
+"O serviço de discos do macOS não está disponível." = "O serviço de discos do macOS não está disponível.";
+"O macOS não confirmou o resultado (%d). Confira o estado do volume antes de repetir a operação." = "O macOS não confirmou o resultado (%d). Confira o estado do volume antes de repetir a operação.";
 "Leitura incompleta. Atualize a pasta." = "Leitura incompleta. Atualize a pasta.";
 "URL inválida." = "URL inválida.";
 "Reconectar" = "Reconectar";

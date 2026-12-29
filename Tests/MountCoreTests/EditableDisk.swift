@@ -47,7 +47,21 @@ func verifyEditing(_ account: Account) async throws {
     let client = try Storage(credentials)
     let bridge = try await Bridge.editing(client, base: disks, journals: logs)
     let session = try #require(bridge.edits)
-    let point = try await Mount.attach(bridge)
+    let point: URL
+    #if DEBUG
+      if pass == 1, settings.profile.kind == .s3,
+        ProcessInfo.processInfo.environment["MOUNTLY_EDIT_OUTCOME"] == "1"
+      {
+        point = try await Mount.$commandFault.withValue({ name, started in
+          name == "diskutil image attach" && started ? EIO : nil
+        }) { try await Mount.attach(bridge) }
+        print("PASS editing image recovered using original URL, shadow and device")
+      } else {
+        point = try await Mount.attach(bridge)
+      }
+    #else
+      point = try await Mount.attach(bridge)
+    #endif
     if expanded {
       let size = try #require(
         try point.resourceValues(forKeys: [.volumeTotalCapacityKey]).volumeTotalCapacity)
@@ -390,10 +404,9 @@ func verifyEditing(_ account: Account) async throws {
       Issue.record(error)
       failed = true
     }
-    try await Mount.ejectImage(point)
+    try await Mount.ejectImage(point, owner: bridge)
     try await session.sealAfterEjection(point)
-    bridge.stop()
-    rmdir(point.path)
+    bridge.finishUnmount()
     if failed { break }  // Later passes depend on the previous pass's exact contents.
   }
   try fm.removeItem(at: root)

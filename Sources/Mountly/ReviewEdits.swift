@@ -6,7 +6,8 @@ extension Manager {
     NSWorkspace.shared.open(EditSession.directory(id))
   }
   func trashDisk(_ id: UUID) {
-    guard mounts[id] == nil, working[id] == nil, EditSession.exists(id) else { return }
+    guard mounts[id] == nil, working[id] == nil, unconfirmed[id] == nil, EditSession.exists(id)
+    else { return }
     let dialog = NSAlert()
     dialog.alertStyle = .warning
     dialog.messageText = L("Mover disco de edição para o Lixo?")
@@ -15,11 +16,17 @@ extension Manager {
     )
     dialog.addButton(withTitle: L("Cancelar"))
     dialog.addButton(withTitle: L("Mover para o Lixo"))
-    guard dialog.runModal() == .alertSecondButtonReturn, mounts[id] == nil, working[id] == nil
+    guard dialog.runModal() == .alertSecondButtonReturn, mounts[id] == nil, working[id] == nil,
+      unconfirmed[id] == nil
     else { return }
-    do {
-      try EditSession.trash(id)
-    } catch { alert = error.localizedDescription }
+    let phase = L("Conferindo o volume…")
+    working[id] = phase
+    Task {
+      defer { if working[id] == phase { working[id] = nil } }
+      do {
+        try await EditSession.trash(id)
+      } catch { alert = error.localizedDescription }
+    }
   }
 
   func publish(

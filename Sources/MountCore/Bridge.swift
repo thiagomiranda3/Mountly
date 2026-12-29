@@ -1,5 +1,6 @@
 import Foundation
 import Network
+import Synchronization
 
 package struct UploadEvent: Sendable {
   package enum Stage: Sendable {
@@ -32,6 +33,7 @@ package final class Bridge: @unchecked Sendable {
     label: "Mountly.filesystem", qos: .userInitiated, attributes: .concurrent,
     autoreleaseFrequency: .workItem)
   package let storage: Storage
+  let attachment = Mutex<Mount.Attachment?>(nil)
   let pages = FolderPages()
   let image: LocalImage?
   let imageConnections: ImageConnections?

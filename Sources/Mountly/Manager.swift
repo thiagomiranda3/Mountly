@@ -95,6 +95,7 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
   var queueInspection: (ticket: UUID, task: Task<Void, Never>)?
   #if DEBUG
     var queuedCopyStarted: ((UUID, DownloadControl) -> Void)?
+    var beforeEject: (@MainActor (UUID) async throws -> Void)?
   #endif
   @Published var copyQueue = CopyQueue() {
     didSet { queueSelectionChanged() }
@@ -123,6 +124,8 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
   }
   private(set) var uploads: [UUID: [UUID: UploadProgress]] = [:]
   private(set) var bridges: [UUID: Bridge] = [:]
+  @Published private(set) var unconfirmed: [UUID: Mount.Unconfirmed] = [:]
+  @Published private(set) var checkingEjections = Set<UUID>()
   var wifi: WiFiMonitor?
   var vpn: VPNMonitor?
   #if DEBUG
@@ -148,7 +151,8 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
     return .standard
   }()
   var busy: Bool {
-    !working.isEmpty || !transfers.isEmpty || !copies.isEmpty || !secondaryCopies.isEmpty
+    !working.isEmpty || !unconfirmed.isEmpty || !transfers.isEmpty || !copies.isEmpty
+      || !secondaryCopies.isEmpty
       || copyQueue.next != nil
   }
   init() {
@@ -267,7 +271,7 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
       else { throw Failure(L("Este nome já está em uso.")) }
     }
     try p.validate()
-    guard mounts[p.id] == nil && working[p.id] == nil else {
+    guard mounts[p.id] == nil && working[p.id] == nil && unconfirmed[p.id] == nil else {
       throw Failure(L("Ejete o volume antes de editar."))
     }
     guard
@@ -325,7 +329,8 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
       throw Failure(
         L("Há um disco de edição salvo. Preserve seus arquivos e remova o disco primeiro."))
     }
-    guard mounts[id] == nil, working[id] == nil, try !Journal.hasPending(id) else {
+    guard mounts[id] == nil, working[id] == nil, unconfirmed[id] == nil, try !Journal.hasPending(id)
+    else {
       throw Failure(L("Ejete e resolva as pendências antes de excluir."))
     }
     _ = try account(for: current)
@@ -387,13 +392,13 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
     _ summary: Summary, interactive: Bool = true, local: Bool? = nil, shortcut: Bool = false
   ) {
     let id = summary.id
-    guard mounts[id] == nil, working[id] == nil else { return }
+    guard mounts[id] == nil, working[id] == nil, unconfirmed[id] == nil else { return }
     working[id] = L("Montando…")
     issues[id] = nil
     saveWarnings[id] = nil
     mountJobs[id] = Task { [self] in
       defer {
-        working[id] = nil
+        if unconfirmed[id] == nil { working[id] = nil }
         mountJobs[id] = nil
         indexing.remove(id)
       }
@@ -491,6 +496,9 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
         if bridge.edits != nil && Self.defaults.bool(forKey: "compare-" + id.uuidString) {
           Task { @MainActor in self.verifyServer(id) }
         }
+      } catch let blocked as Mount.Unconfirmed {
+        hold(blocked, for: id)
+        notify(summary.name, blocked.localizedDescription)
       } catch is CancellationError { return } catch {
         issues[id] = error.localizedDescription
         notify(summary.name, L("Não foi possível montar o volume."))
@@ -690,11 +698,14 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
     phase = L("Ejetando…")
     working[id] = phase
     do {
+      #if DEBUG
+        try await beforeEject?(id)
+      #endif
       if check.bridge?.isLocal == true {
         // NSWorkspace may remove the bridge before diskutil exits. Keep
         // the session lock through the final read and atomic state update.
         let edits = check.bridge?.edits
-        try await Mount.ejectImage(url)
+        try await Mount.ejectImage(url, owner: check.bridge)
         if check.mounted { unmounted(id, url) }
         do { try await edits?.sealAfterEjection(url) } catch {
           alert =
@@ -703,28 +714,64 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
             ) + " " + error.localizedDescription
         }
       } else {
-        try await Mount.detach(url)
+        try await Mount.detach(url, owner: check.bridge)
         if check.mounted { unmounted(id, url) }
       }
     } catch {
-      if check.mounted { issues[id] = error.localizedDescription }
+      if check.mounted {
+        // Finder can also win the race *before* the helper starts. Reconcile
+        // every failure without replaying the eject or sealing the shadow.
+        await receivedUnmount(url, afterFailure: true)
+      }
+      if check.mounted || (mounts[id] == nil && unconfirmed[id] == nil) {
+        issues[id] = error.localizedDescription
+      }
       throw error
     }
   }
 
-  // Workspace can deliver a previous disk's notification after the same
-  // profile has been remounted. A URL alone is not proof of an ejection.
-  func receivedUnmount(_ url: URL) async {
-    let path = url.standardizedFileURL.path
-    guard let (id, point) = mounts.first(where: { $0.value.standardizedFileURL.path == path }),
-      let instance = mountInstances[id],
-      (try? await Mount.isMounted(point)) == false,
-      mountInstances[id] == instance, mounts[id] == point
-    else { return }
-    unmounted(id, point)
+  func hold(_ pending: Mount.Unconfirmed, for id: UUID) {
+    unconfirmed[id] = pending
+    working[id] = L("Aguardando ejeção")
+    issues[id] = pending.localizedDescription
   }
 
-  private func unmounted(_ id: UUID, _ url: URL) {
+  func recheckEjection(_ id: UUID) async {
+    guard let pending = unconfirmed[id], checkingEjections.insert(id).inserted else { return }
+    defer { checkingEjections.remove(id) }
+    guard await pending.releaseIfDetached(), unconfirmed[id] === pending else { return }
+    unconfirmed[id] = nil
+    if working[id] == L("Aguardando ejeção") { working[id] = nil }
+    issues[id] = saveWarnings[id]?.issue
+    refreshPending(id)
+  }
+
+  // Workspace can deliver a previous disk's notification after the same
+  // profile has been remounted. A URL alone is not proof of an ejection.
+  func receivedUnmount(_ url: URL, afterFailure: Bool = false) async {
+    if let id = unconfirmed.first(where: { $0.value.includes(url) })?.key {
+      await recheckEjection(id)
+    }
+    guard let (id, point) = mounts.first(where: { Mount.samePoint($0.value, url) }),
+      let instance = mountInstances[id],
+      afterFailure || working[id] != L("Ejetando…"),
+      let presence = try? await Mount.presence(point, owner: bridges[id]), presence != .present,
+      mountInstances[id] == instance, mounts[id] == point
+    else { return }
+    var pending: Mount.Unconfirmed?
+    if let bridge = bridges[id],
+      presence == .replaced || bridge.edits != nil || (afterFailure && bridge.isLocal)
+    {
+      let state = Mount.Unconfirmed(holding: bridge)
+      if !(await state.detached()) { pending = state }
+    }
+    guard mountInstances[id] == instance, afterFailure || working[id] != L("Ejetando…") else {
+      return
+    }
+    unmounted(id, point, preserving: pending)
+  }
+
+  private func unmounted(_ id: UUID, _ url: URL, preserving pending: Mount.Unconfirmed? = nil) {
     guard mounts[id] == url else { return }
     reports[id] = nil
     serverJobs[id]?.cancel()
@@ -736,14 +783,16 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
     copies[id]?.control.cancel()
     secondaryCopies[id]?.control.cancel()
     if let bridge = bridges.removeValue(forKey: id) {
-      bridge.storage.resetSession()
-      bridge.stop()
+      if pending == nil {
+        bridge.storage.resetSession()
+        bridge.finishUnmount()
+      }
       observeSessions()
-      rmdir(url.path)
     }
     mounts[id] = nil
     // The macOS WebDAV client can eject itself immediately after a failed save.
     issues[id] = saveWarnings[id]?.issue
+    if let pending { hold(pending, for: id) }
     refreshPending(id)
   }
   private let cacheQueue = DispatchQueue(label: "Mountly.cache", qos: .utility)
@@ -833,6 +882,7 @@ extension Manager {
     let id = summary.id
     func ready() -> Bool {
       profiles.contains(summary) && mounts[id] == nil && working[id] == nil && copies[id] == nil
+        && unconfirmed[id] == nil
         && EditSession.exists(id) && summary.editingDisk == true
     }
     guard ready() else { return }
@@ -850,7 +900,7 @@ extension Manager {
       defer {
         indexing.remove(id)
         mountJobs[id] = nil
-        working[id] = nil
+        if unconfirmed[id] == nil { working[id] = nil }
         refreshPending(id)
       }
       do {
@@ -877,6 +927,9 @@ extension Manager {
             "O disco foi ampliado, mas o macOS não confirmou a gravação final. Preserve as duas versões e confira o disco."
           )
         }
+      } catch let blocked as Mount.Unconfirmed {
+        hold(blocked, for: id)
+        alert = blocked.localizedDescription
       } catch is CancellationError {
         remember(L("Ampliação cancelada. O disco original foi preservado."))
       } catch {

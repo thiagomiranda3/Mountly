@@ -121,11 +121,8 @@ package enum DiskExpansion {
     let bridge: Bridge
     let point: URL
     func close() async throws {
-      try await Mount.ejectImage(point)
-      defer {
-        bridge.stop()
-        _ = rmdir(point.path)
-      }
+      try await Mount.ejectImage(point, owner: bridge)
+      defer { bridge.finishUnmount() }
       guard let session = bridge.edits else { throw damaged }
       try await session.sealAfterEjection(point)
     }
@@ -164,6 +161,19 @@ package enum DiskExpansion {
     var installed = false
     var mounts = [View]()
     var safeToRemove = true
+    // Remove the entry before awaiting the eject. An ambiguous result
+    // must never cause the outer cleanup to eject the same device twice.
+    func closeLast() async throws {
+      let view = mounts.removeLast()
+      do {
+        try await view.close()
+      } catch {
+        safeToRemove = false
+        let pending = Mount.Unconfirmed(holding: view.bridge)
+        if !(await pending.releaseIfDetached()) { throw pending }
+        throw error
+      }
+    }
     defer {
       // Never descend into a mount point, even on an attach or eject error.
       if safeToRemove && mounts.isEmpty {
@@ -191,10 +201,7 @@ package enum DiskExpansion {
       safeToRemove = true
       try await progress(.copying)
       let expected = try ExpansionTree.mirror(a, to: b)
-      while let view = mounts.last {
-        try await view.close()
-        mounts.removeLast()
-      }
+      while !mounts.isEmpty { try await closeLast() }
       try Task.checkCancellation()
       try await progress(.checking)
       let checked = try await target.expansionBridge(.verification)
@@ -203,13 +210,15 @@ package enum DiskExpansion {
       mounts.append(View(bridge: checked, point: c))
       safeToRemove = true
       guard try ExpansionTree.digest(c) == expected else { throw damaged }
-      try await mounts[0].close()
-      mounts.removeLast()
+      try await closeLast()
     } catch {
-      for view in mounts.reversed() {
-        do { try await view.close() } catch { safeToRemove = false }
+      var held = (error as? Mount.Unconfirmed)?.bridges ?? []
+      while !mounts.isEmpty {
+        do { try await closeLast() } catch {
+          if let pending = error as? Mount.Unconfirmed { held += pending.bridges }
+        }
       }
-      mounts.removeAll()
+      if !held.isEmpty { throw Mount.Unconfirmed(held) }
       throw error
     }
     // Do not trust the destination just because the remount worked. Bind the

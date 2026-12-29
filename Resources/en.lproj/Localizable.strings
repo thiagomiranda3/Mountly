@@ -66,6 +66,9 @@
 "Editar " = "Edit ";
 "Editar conexão" = "Edit connection";
 "Ejetando…" = "Ejecting…";
+"Aguardando ejeção" = "Waiting for ejection";
+"Conferir ejeção" = "Check ejection";
+"Estado do volume incerto. Verifique no Utilitário de Disco se o disco do Mountly foi ejetado e confira novamente." = "Volume status unknown. Check in Disk Utility that the Mountly disk was ejected, then check again.";
 "Ejetar" = "Eject";
 "Ejetar " = "Eject ";
 "Ejetar e editar" = "Eject and edit";
@@ -258,7 +261,10 @@
 "XML inválido." = "Invalid XML.";
 "Zero usa os ajustes gerais." = "Zero uses the global settings.";
 "known_hosts (padrão ~/.ssh/known_hosts)" = "known_hosts (default ~/.ssh/known_hosts)";
-"macOS recusou a operação (%d). Feche arquivos abertos e tente novamente." = "macOS rejected the operation (%d). Close open files and try again.";
+"O macOS não iniciou a ferramenta (%d)." = "macOS could not start the tool (%d).";
+"Não foi possível confirmar a ejeção da imagem. Confira o disco no Utilitário de Disco." = "Couldn't confirm that the image was ejected. Check the disk in Disk Utility.";
+"O serviço de discos do macOS não está disponível." = "The macOS disk service is unavailable.";
+"O macOS não confirmou o resultado (%d). Confira o estado do volume antes de repetir a operação." = "macOS could not confirm the outcome (%d). Check the volume before repeating the operation.";
 "Leitura incompleta. Atualize a pasta." = "Incomplete read. Refresh the folder.";
 "URL inválida." = "Invalid URL.";
 "Reconectar" = "Reconnect";

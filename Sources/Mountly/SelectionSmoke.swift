@@ -83,10 +83,46 @@
       operation.cancel()
     }
     try await stale.waitUntilShown()
-    try await model.shortcutEject(id)
+    guard let retired = origin.bridge else { throw Failure("Missing original bridge") }
+    // Simulate Finder winning between the last review and diskutil. Its
+    // notification arrives while the manager still owns the eject phase.
+    model.beforeEject = { [unowned model] target in
+      guard target == id else { throw Failure("Wrong volume reserved") }
+      if retired.isLocal {
+        try await Mount.ejectImage(origin.root, owner: retired)
+      } else {
+        try await Mount.detach(origin.root, owner: retired)
+      }
+      await model.receivedUnmount(origin.root)
+      try origin.requireMounted(model)
+    }
+    defer { model.beforeEject = nil }
+    do {
+      try await model.shortcutEject(id)
+      throw Failure("Reported a duplicate eject as successful")
+    } catch let error as Failure
+      where error.message == L("O volume mudou. Confira as edições e tente ejetar novamente.")
+    {}
+    model.beforeEject = nil
+    guard model.mounts[id] == nil, model.bridges[id] == nil, model.unconfirmed[id] == nil else {
+      throw Failure("Kept a stale connection after an external eject")
+    }
+    print("PASS external eject just before command, no replay, connection released")
     guard stale.cancelled, try await operation.value == nil, model.filePanels.isEmpty else {
       throw Failure("Ejected volume left a dialog open")
     }
+    let blocked = Mount.Unconfirmed(holding: retired)
+    model.hold(blocked, for: id)
+    model.mount(summary)
+    guard model.unconfirmed[id] === blocked, model.mounts[id] == nil,
+      model.automatic[id] == nil, model.working[id] != nil
+    else { throw Failure("Restarted a mount with an unresolved outcome") }
+    try independent.requireMounted(model)
+    await model.recheckEjection(id)
+    guard model.unconfirmed[id] == nil, model.working[id] == nil else {
+      throw Failure("Confirmed ejection did not release the connection")
+    }
+    print("PASS unresolved mount blocked, other volume active, released by independent check")
     try await model.mountFromShortcut(summary)
     let replacement = try MountedOrigin(model, id: id)
     guard (try? origin.requireMounted(model)) == nil, replacement.root == origin.root,

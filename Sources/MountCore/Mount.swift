@@ -1,9 +1,45 @@
 import Foundation
 
 package enum Mount {
-  static func launch(_ path: String, _ args: [String], input: FileHandle = FileHandle.nullDevice)
+  package struct CommandFailure: LocalizedError, Sendable {
+    package let started: Bool
+    let operation: String
+    let code: Int32
+
+    package var errorDescription: String? {
+      let format =
+        started
+        ? L(
+          "O macOS não confirmou o resultado (%d). Confira o estado do volume antes de repetir a operação."
+        )
+        : L("O macOS não iniciou a ferramenta (%d).")
+      return operation + " · " + String(format: format, code)
+    }
+  }
+
+  #if DEBUG
+    @TaskLocal static var commandFault: (@Sendable (String, Bool) -> Int32?)?
+  #endif
+
+  @concurrent static func launch(
+    _ path: String, _ args: [String], input: FileHandle = FileHandle.nullDevice
+  )
     async throws
   {
+    // Never include subprocess arguments or stderr. An image URL contains
+    // an ephemeral capability, and paths may include private file names.
+    let operation: String
+    switch args.first {
+    case "image": operation = "diskutil image attach"
+    case "eject": operation = "diskutil eject"
+    case "unmount": operation = "diskutil unmount"
+    default: operation = URL(fileURLWithPath: path).lastPathComponent
+    }
+    #if DEBUG
+      if let code = commandFault?(operation, false) {
+        throw CommandFailure(started: false, operation: operation, code: code)
+      }
+    #endif
     try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
       let p = Process()
       p.executableURL = URL(filePath: path)
@@ -11,35 +47,35 @@ package enum Mount {
       p.standardInput = input
       p.standardOutput = FileHandle.nullDevice
       p.standardError = FileHandle.nullDevice
-      // Report only a fixed operation name. Arguments may contain a private URL.
-      let operation: String
-      switch args.first {
-      case "image": operation = "diskutil image attach"
-      case "eject": operation = "diskutil eject"
-      case "unmount": operation = "diskutil unmount"
-      default: operation = URL(fileURLWithPath: path).lastPathComponent
-      }
       p.terminationHandler = { process in
-        if process.terminationStatus == 0 {
+        if process.terminationReason == .exit && process.terminationStatus == 0 {
           c.resume()
         } else {
           c.resume(
-            throwing: Failure(
-              operation + " · "
-                + String(
-                  format: L(
-                    "macOS recusou a operação (%d). Feche arquivos abertos e tente novamente."),
-                  process.terminationStatus)
-            ))
+            throwing: CommandFailure(
+              started: true, operation: operation, code: process.terminationStatus))
         }
       }
-      do { try p.run() } catch { c.resume(throwing: error) }
+      do {
+        try p.run()
+      } catch {
+        c.resume(
+          throwing: CommandFailure(
+            started: false, operation: operation, code: Int32(clamping: (error as NSError).code)))
+      }
     }
+    #if DEBUG
+      if let code = commandFault?(operation, true) {
+        throw CommandFailure(started: true, operation: operation, code: code)
+      }
+    #endif
   }
-  package static func attach(
+  @concurrent package static func attach(
     _ bridge: Bridge,
     base: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Volumes")
   ) async throws -> URL {
+    try Task.checkCancellation()
+    if bridge.isLocal { try DiskAttachments.requireService() }
     let p = bridge.storage.profile
     let fm = FileManager.default
     try fm.createDirectory(
@@ -51,8 +87,17 @@ package enum Mount {
       try fm.createDirectory(
         at: point, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
     }
+    var attempted = false
+    var reserved: Directory?
     do {
+      let folder = try Directory(point)
+      reserved = folder
+      try Task.checkCancellation()
       let url = try await bridge.start()
+      let source = bridge.isLocal ? url.appendingPathComponent("Mountly.dmg") : url
+      let claim = Attachment(directory: folder, source: source, shadow: bridge.edits?.shadow)
+      bridge.attachment.withLock { $0 = claim }
+      try Task.checkCancellation()
       if bridge.isLocal {
         var args = [
           "image", "attach", "--mountOptions", "noexec,nodev,nosuid", "--mountPoint", point.path,
@@ -66,9 +111,24 @@ package enum Mount {
           }
         #endif
         if bridge.edits == nil { args.append("--readOnly") }
-        args.append(url.appendingPathComponent("Mountly.dmg").absoluteString)
+        args.append(source.absoluteString)
         if let session = bridge.edits { args += ["--shadow", session.shadow.path] }
-        try await launch("/usr/sbin/diskutil", args)
+        let volume: MountTable.Volume
+        do {
+          try await launch("/usr/sbin/diskutil", args)
+          attempted = true
+          guard let current = try MountTable.volume(at: point), current.kind == "exfat" else {
+            throw Failure(L("O macOS não confirmou o disco local."))
+          }
+          volume = current
+        } catch let issue as CommandFailure where issue.started {
+          attempted = true
+          // A lost exit status does not justify a second attach. Require the
+          // original URL, device and shadow, then validate the disk as usual.
+          guard let recovered = try? await claim.confirmImage() else { throw issue }
+          volume = recovered
+        }
+        bridge.attachment.withLock { $0?.volume = volume }
         let props = try? point.resourceValues(forKeys: [
           .volumeIsLocalKey, .volumeIsReadOnlyKey, .volumeIsEjectableKey, .volumeURLKey,
         ])
@@ -76,21 +136,14 @@ package enum Mount {
           props?.volumeIsEjectable == true,
           props?.volume?.standardizedFileURL.path == point.standardizedFileURL.path
         else {
-          if props?.volume?.standardizedFileURL.path == point.standardizedFileURL.path {
-            try? await ejectImage(point)
-          }
           throw Failure(L("O macOS não confirmou o disco local."))
         }
-        do {
-          if let session = bridge.edits {
-            try await session.attached(point)
-          } else {
-            try await bridge.image?.confirmLargeDirectories(at: point)
-          }
-        } catch {
-          try? await ejectImage(point)
-          throw error
+        if let session = bridge.edits {
+          try await session.attached(point)
+        } else {
+          try await bridge.image?.confirmLargeDirectories(at: point)
         }
+        try checkOwner(bridge, at: point)
         return point
       }
       var flags = "noexec,nosuid,nodev"
@@ -98,13 +151,37 @@ package enum Mount {
       // Supply ephemeral loopback credentials on a seekable, unlinked descriptor.
       let handle = try bridge.credentialFile()
       defer { try? handle.close() }
-      try await launch(
-        "/sbin/mount_webdav",
-        ["-a0", "-S", "-o", flags, "-v", p.name, url.absoluteString, point.path], input: handle)
+      let volume: MountTable.Volume
+      do {
+        try await launch(
+          "/sbin/mount_webdav",
+          ["-a0", "-S", "-o", flags, "-v", p.name, url.absoluteString, point.path], input: handle)
+        attempted = true
+        guard let current = try MountTable.volume(at: point), current.kind == "webdav" else {
+          throw Failure(L("O volume mudou. Confira as edições e tente ejetar novamente."))
+        }
+        volume = current
+      } catch let issue as CommandFailure where issue.started {
+        attempted = true
+        guard let recovered = try MountTable.volume(at: point),
+          recovered.webDAV(url, readOnly: !p.canWrite)
+        else { throw issue }
+        volume = recovered
+      }
+      bridge.attachment.withLock { $0?.volume = volume }
       return point
     } catch {
-      bridge.stop()
-      rmdir(point.path)
+      if attempted {
+        let pending = Unconfirmed([bridge])
+        if !(await pending.releaseIfDetached()) { throw pending }
+      } else {
+        bridge.stop()
+        if let session = bridge.edits {
+          try await session.releaseUnstarted(point)
+        } else {
+          reserved?.removeEmpty()
+        }
+      }
       throw error
     }
   }
@@ -116,7 +193,8 @@ package enum Mount {
     }
     return name == "exfat"
   }
-  package static func ejectImage(_ url: URL) async throws {
+  package static func ejectImage(_ url: URL, owner: Bridge? = nil) async throws {
+    try checkOwner(owner, at: url)
     let point = URL(fileURLWithPath: url.path, isDirectory: true)
     let props = try point.resourceValues(forKeys: [
       .volumeIsLocalKey, .volumeIsEjectableKey, .volumeIsReadOnlyKey, .volumeURLKey,
@@ -127,9 +205,11 @@ package enum Mount {
     else {
       throw Failure(L("O macOS não confirmou o disco local."))
     }
+    try checkOwner(owner, at: url)
     try await launch("/usr/sbin/diskutil", ["eject", url.path])
   }
-  package static func detach(_ url: URL) async throws {
+  package static func detach(_ url: URL, owner: Bridge? = nil) async throws {
+    try checkOwner(owner, at: url)
     try await launch("/usr/sbin/diskutil", ["unmount", url.path])
   }
 }

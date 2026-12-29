@@ -2,6 +2,14 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 98
+
+**[Montagem interrompida e ejeção](BUILD.md#perda-de-resposta-ao-montar-e-ejetar).** O Mountly distingue uma ferramenta que não chegou a iniciar de uma operação sem resposta. Se a imagem local já montou, a recuperação exige a mesma origem, o dispositivo correto e, nos discos de edição, o mesmo arquivo de alterações. Uma montagem WebDAV precisa corresponder ao endereço local da sessão e ao modo de escrita.
+
+Se o estado continuar incerto, a conexão fica reservada e o menu oferece **Conferir ejeção**. A consulta usa o inventário de imagens em segundo plano. A ausência da pasta no Finder, por si só, não libera uma imagem de edição ainda anexada. O fluxo mantém o arquivo de alterações e evita repetir uma montagem ou uma ejeção.
+
+Passaram oito testes de falhas e recuperação, inclusive com exFAT e WebDAV montados. O ensaio de gravação completou três etapas em cada um dos seis serviços locais, com perda simulada da confirmação na segunda montagem do S3. O teste de interface cobre a ejeção pelo Finder no intervalo entre a conferência do app e o início do comando, durante o uso de uma segunda conexão.
+
 ### Compilação 97
 
 **[Seleção de arquivos e remontagem](BUILD.md#seleção-de-arquivos-e-remontagem).** Cada disco pode ter um painel de seleção aberto. Repetir a ação traz o painel existente para frente. Ejetar fecha o painel daquele disco. As consultas de metadados para cópia, link S3 e revisão de edições saem da fila principal. O programa confere a montagem e a sessão após a espera.
