@@ -11,6 +11,16 @@ import UniformTypeIdentifiers
     NSApp.servicesProvider = self
     if let model = Self.manager { model.updates.launch(model) }
   }
+  func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+    guard let model = Self.manager else { return true }
+    if let dialog = sender.modalWindow ?? model.settings?.attachedSheet {
+      sender.activate(ignoringOtherApps: true)
+      dialog.makeKeyAndOrderFront(nil)
+    } else {
+      model.preferences()
+    }
+    return false
+  }
   func applicationWillTerminate(_ notification: Notification) {
     guard let model = Self.manager else { return }
     model.updates.finish(model)
@@ -65,6 +75,7 @@ import UniformTypeIdentifiers
 
 struct Panel: View {
   @ObservedObject var model: Manager
+  var closePanel: (() -> Void)? = nil
   @State private var editing: Account?
   @State private var exploring: Storage?
   @State private var activity = false
@@ -121,7 +132,11 @@ struct Panel: View {
         Spacer()
         icon("square.and.arrow.down", L("Importar modelo de conexão"), loadTemplate)
         icon("arrow.up.arrow.down", L("Transferências")) { activity = true }
-        icon("gearshape", L("Ajustes…")) { model.preferences() }
+        if let closePanel {
+          icon("xmark.circle", L("Fechar"), closePanel)
+        } else {
+          icon("gearshape", L("Ajustes…")) { model.preferences() }
+        }
       }.padding(16)
       Divider()
       if model.profiles.isEmpty {
@@ -359,7 +374,14 @@ struct Panel: View {
           }
         }
         if model.transfers.isEmpty && model.copies.isEmpty {
-          Text(L("Nenhuma transferência em andamento.")).foregroundStyle(.secondary)
+          Text(L("Nenhuma transferência gerenciada pelo Mountly.")).foregroundStyle(.secondary)
+        }
+        VStack(spacing: 0) {
+          ForEach(model.profiles) { p in
+            if let meter = model.bridges[p.id]?.storage.readActivity {
+              SystemReads(name: p.name, meter: meter)
+            }
+          }
         }
         ForEach(model.profiles) { p in
           let jobs = model.uploads[p.id] ?? [:]

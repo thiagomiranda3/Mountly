@@ -2,7 +2,35 @@
 
 ## Após a RC3 · 28 de dezembro de 2026
 
-### Após a compilação 16
+### Compilação 18
+
+**Leitura em disco local.** Uma requisição que atravessava o fim do bloco antecipado repetia 848 KiB em uma varredura de vídeo. A RAM agora fornece o prefixo quando o nome em bytes, a versão forte e o tamanho coincidem. A previsão adaptativa recomeça quando o leitor pausa por 120 ms entre entregas. O tempo da resposta remota fica fora da pausa. Nenhuma tarefa nova fica acordada no volume ocioso.
+
+[Vídeo de 51.305.067 bytes](BUILD.md#vídeo-miniaturas-e-leitura-sob-demanda) em loopback, Swift otimizado. Cada varredura completa conferiu as 864 amostras comprimidas com a leitura em APFS. Cada modo usou uma montagem nova e o mesmo arquivo sintético a cada atraso. As taxas incluem o trabalho do AVFoundation.
+
+| Atraso por GET | Adaptativa, 19 GETs | Fixa de 512 KiB, 53 GETs |
+| --- | ---: | ---: |
+| 10 ms | 129,21 MiB/s | 59,41 MiB/s |
+| 40 ms | 48,56 MiB/s | 18,10 MiB/s |
+| 80 ms | 27,06 MiB/s | 10,10 MiB/s |
+
+Nas três medições, a janela adaptativa entregou 145 quadros pelo AVPlayer em seis segundos de reprodução, 96 KiB em dois GETs para a miniatura do Quick Look e 496 KiB em seis GETs para cinco saltos. Cada faixa baixada apareceu entre os pedidos do macOS. Não houve repetição de intervalos nessas três varreduras. O cancelamento durante a resposta inicial retornou sem quadros. Mesmo assim, o sistema ainda leu 1.520 KiB dos 1.536 KiB do ensaio. A amostragem final confirmou o repouso. O teste de miniatura usa `qlmanage`.
+
+**Painel.** Na montagem local e na ponte de rede, a leitura da demonstração retornou 75 bytes e o painel registrou 75 bytes. Dezesseis leitores concorrentes enviaram 1.600 nomes. O medidor limitou a retenção a oito nomes e distinguiu grafias Unicode equivalentes em bytes diferentes. A interface libera a assinatura dos eventos ao sair de Transferências. A reabertura preservou uma única janela e o modo sem ícone no Dock.
+
+**Cópia pelo Finder.** [Duas colagens por tamanho](BUILD.md#duas-cópias-grandes-pelo-finder) em pastas APFS distintas, no disco exFAT local de leitura montado sobre uma origem S3 sintética que aceita apenas GET. Passaram as quatro conferências byte a byte após ejetar. Tanto com 4 MiB quanto com 50 GB, a seleção e ⌘C trouxeram zero bytes de conteúdo. A listagem já existia. A segunda colagem usou o mesmo volume e o cache do sistema disponível naquele instante.
+
+| Medida | 4 MiB | 50 GB decimais |
+| --- | ---: | ---: |
+| Conteúdo remoto na primeira colagem | 4 MiB | 50 GB |
+| Conteúdo remoto na segunda colagem | 0 | 50 GB |
+| GETs de conteúdo nas duas cópias | 4 | 84.358 |
+| Pico de RSS do processo de teste | 54,94 MiB | 139,58 MiB |
+| Pico de espaço nas duas pastas | 8.388.608 bytes | 100.000.006.144 bytes |
+
+O arquivo pequeno terminou dentro da janela de amostragem. O primeiro prefixo apareceu na medição 29 ms após o primeiro GET. No grande, o primeiro GET veio 7 ms após a criação observada do destino e o primeiro prefixo visível após mais 1,55 s. A segunda colagem exibiu o prefixo 0,94 s após a criação observada. Do prefixo ao final foram 44,98 e 44,63 s, respectivamente. A alocação de 50 GB ocorreu antes da conclusão. Não observamos outra cópia temporária nas pastas de destino. Isso não mede espaços reservados pelo sistema fora dessas pastas. O cache de blocos persistente ficou desativado. O processo de teste usou Swift otimizado no ensaio grande. A origem recebeu pedidos fora de ordem já no início, nos deslocamentos 0, 4 e 1 MiB. A atividade que o Mountly observa na ponte não inclui a confirmação do destino, o progresso preciso nem o botão de cancelamento da janela do Finder.
+
+### Compilação 17
 
 **Atualizações.** A consulta anônima leu o repositório e a lista pública, sem versão estável disponível. O [ensaio local](BUILD.md#verificar-a-atualização-opcional) gerou e assinou duas cópias descartáveis e usou um DMG montado somente para leitura. Recusamos tamanho ou hash divergente, versão incorreta, arquivo adicionado à cópia pronta e repetição do mesmo pacote. A desistência limpou os temporários. Uma falha injetada depois da troca recuperou a instalação anterior. A instalação concluída não deixou cópia do app antigo. Falta confirmar a primeira distribuição real pelo GitHub. Uma falha na execução seguinte fica fora do mecanismo de reversão.
 

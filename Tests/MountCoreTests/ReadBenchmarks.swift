@@ -152,3 +152,58 @@ func readAheadWithOtherVolumes() async throws {
     "PASS 4 MiB concurrent pool, sequential GETs", end.requests - start.requests,
     "excess bytes", end.bytes - start.bytes - entry.size)
 }
+
+@Test func adaptivePauseExcludesServerTime() throws {
+  let mib = 1 << 20
+  let item = Entry(name: "clip", size: Int64(100 * mib), etag: "\"stable\"")
+  var predictor = ReadAhead()
+  var time = ContinuousClock.now
+  func read(_ index: Int, wait: Duration) -> Int {
+    time += wait
+    let result = predictor.observe(
+      path: item.name, entry: item, at: Int64(index * mib), count: mib, ceiling: 4 * mib,
+      adaptive: true, now: time)
+    time += .seconds(1)
+    predictor.delivered(at: time)
+    return result
+  }
+  for i in 0..<5 { #expect(read(i, wait: .milliseconds(1)) == mib) }
+  #expect(read(5, wait: .milliseconds(2)) == 4 * mib)
+  for i in 6..<15 { #expect(read(i, wait: .milliseconds(200)) == mib) }
+  for i in 15..<19 { #expect(read(i, wait: .milliseconds(2)) == mib) }
+  #expect(read(19, wait: .milliseconds(5)) == 4 * mib)
+}
+
+@Test func hotRangeOverlapRequiresExactBytesAndVersion() {
+  let memory = ReadMemory(bytes: 512)
+  let owner = UUID()
+  let path = "é"
+  let entry = Entry(name: path, size: 1024, etag: "\"v1\"")
+  let data = Data((0...255).map(UInt8.init))
+  memory.put(owner, path: path, entry: entry, at: 64, bytes: data, requested: 32)
+  #expect(memory.get(owner, path: path, entry: entry, at: 319, count: 8) == nil)
+  #expect(memory.get(owner, path: path, entry: entry, at: 319, count: 8, allowPrefix: true) == Data([255]))
+  #expect(memory.get(owner, path: path, entry: entry, at: 320, count: 8, allowPrefix: true) == nil)
+  #expect(memory.get(owner, path: path, entry: entry, at: 63, count: 8, allowPrefix: true) == nil)
+  let other = Entry(name: path, size: 1024, etag: "\"v2\"")
+  #expect(memory.get(owner, path: path, entry: other, at: 316, count: 8, allowPrefix: true) == nil)
+  #expect(memory.get(owner, path: "e\u{301}", entry: entry, at: 317, count: 8, allowPrefix: true) == nil)
+  #expect(memory.get(owner, path: path, entry: entry, at: 64, count: 300, allowPrefix: true) == data)
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_INTERRUPTED_PORT"] != nil))
+func overlappingMemoryUsesOnlyMissingBytes() async throws {
+  let storage = try reader(memory: ReadMemory(bytes: 4 << 20))
+  let entry = try await storage.stat("video")
+  let first = await storage.statistics()
+  let offsets = [(0, 4096), (4096, 4096), (8192, 4096), (135093, 131_445)]
+  for (offset, count) in offsets {
+    let bytes = try await storage.read("video", entry: entry, at: Int64(offset), count: count)
+    let wanted = Data((offset..<(offset + count)).map { UInt8(truncatingIfNeeded: $0) })
+    try #require(bytes == wanted, "Overlap did not preserve every byte")
+  }
+  let after = await storage.statistics()
+  #expect(after.bytes - first.bytes == 135093 + 131_445)
+  #expect(after.memoryHits - first.memoryHits == 1)
+  print("PASS overlapping RAM ranges, exact contents and no duplicate GET bytes")
+}

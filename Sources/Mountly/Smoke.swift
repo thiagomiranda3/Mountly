@@ -869,6 +869,21 @@
           print(
             "PASS Finder service selection, folder, file, multiple, root, outside and no download",
             bridge.isLocal)
+          let contents = try await Task.detached { try Data(contentsOf: file) }.value
+          let meter = bridge.storage.readActivity
+          var reading = meter.snapshot()
+          for _ in 0..<40 where reading == nil {
+            try await Task.sleep(for: .milliseconds(25))
+            reading = meter.snapshot()
+          }
+          guard let reading, !contents.isEmpty,
+            reading.items.contains(where: {
+              $0.path == "Leia-me.txt" && $0.bytes >= Int64(contents.count)
+            })
+          else { throw Failure("Missing data from the mounted volume") }
+          let card = SystemReads(name: bridge.storage.profile.name, meter: meter).card(reading)
+          try capture(card.frame(width: 324).padding(), bridge.isLocal ? "local-reads" : "network-reads")
+          print("PASS mounted read activity", bridge.isLocal, contents.count, reading.total.bytes)
         }
       }
       model.pin(ids[1], path: "Exemplos", enabled: true)
@@ -917,10 +932,15 @@
         print("Ready for measurements")
         try await Task.sleep(for: .seconds(idle))
       }
+      let delegate = AppDelegate()
+      guard !delegate.applicationShouldHandleReopen(NSApp, hasVisibleWindows: false),
+        let first = model.settings, first.isVisible
+      else { throw Failure("Reopen should show settings") }
       model.preferences()
-      let first = model.settings
-      model.preferences()
-      guard let first, first === model.settings else { throw Failure("Duplicate settings") }
+      guard !delegate.applicationShouldHandleReopen(NSApp, hasVisibleWindows: true),
+        first === model.settings, first.isVisible
+      else { throw Failure("Duplicate settings") }
+      try capture(Panel(model: model, closePanel: {}), "connections")
       try capture(Preferences(model: model), "preferences")
       first.close()
       guard NSApp.activationPolicy() == .accessory else {

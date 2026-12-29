@@ -290,6 +290,19 @@ Abra o arquivo indicado na linha `FINDER LOG` para consultar as origens e os des
 
 A amostra de 150 ms registra alterações dos contadores de tráfego e cache. O tamanho do arquivo no destino é apenas uma indicação de progresso. O laboratório aguarda mais 15 segundos após detectar todos os tamanhos e tenta ejetar sem forçar. O limite para completar o ensaio é de dez minutos. O Python lê os originais diretamente no servidor e compara todos os bytes das duas cópias após a ejeção. Os arquivos temporários são descartados. Não use essas pastas para documentos pessoais.
 
+### Duas cópias grandes pelo Finder
+
+Para comparar a primeira colagem com uma segunda sem remontar o disco, use um destes comandos. Os destinos são privados e temporários. O ensaio de 50 GB precisa de espaço para as duas cópias e uma reserva de 12 GiB.
+
+```sh
+python3 scripts/large_copy.py --release --finder --ahead 0 --bytes 4194304
+python3 scripts/large_copy.py --release --finder --ahead 0 --bytes 50000000000
+```
+
+Abra no Finder o diretório indicado por `FINDER source`. Selecione apenas `sample.bin`, pressione ⌘C e espere alguns segundos antes de colar. Volte um nível, abra `Cold` e use ⌘V. Depois da conclusão, cole novamente em `Warm`. O teste não lê a área de transferência. Ele mede a criação do destino, o prefixo e o final com amostras a cada 100 ms, os GETs da origem, a memória máxima do processo e a alocação dentro das duas pastas. O tempo inclui a variação da amostragem e da abertura do arquivo.
+
+A presença do final é apenas um sinal para aguardar a estabilização e ejetar o disco. O teste só passa após conferir as duas cópias inteiras fora da montagem, bloco a bloco, contra a referência sintética independente. Um erro mantém o diretório do ensaio interativo para inspeção. O laboratório exclui arquivos pessoais, contas externas e despesas de tráfego. A vazão em loopback não prevê a taxa de um bucket distante.
+
 ## Ensaios adicionais da compilação 15
 
 - `scripts/build.sh` extrai as quatro ações do Atalhos dos valores constantes produzidos pelo compilador. A montagem do pacote confere os identificadores antes da assinatura. Use o Xcode completo com o sistema de build padrão deste pacote.
@@ -299,6 +312,20 @@ A amostra de 150 ms registra alterações dos contadores de tráfego e cache. O 
 ```sh
 MOUNTLY_BENCH_TAG=Cycles24 MOUNTLY_BENCH_REQUIRE_QUIET=1 MOUNTLY_BENCH_COUNTS=24,24,24 MOUNTLY_BENCH_CYCLES=1 MOUNTLY_BENCH_EDIT=1 MOUNTLY_BENCH_LOCAL=1 MOUNTLY_BENCH_AUTO=mixed MOUNTLY_BENCH_HIDDEN=1 MOUNTLY_BENCH_WARMUP=35 .build-fixtures/bin/python scripts/network_benchmark.py 15
 ```
+
+### Vídeo, miniaturas e leitura sob demanda
+
+Com `ffmpeg` com o codificador `libx264`, uma sessão gráfica e cerca de 1 GiB livre, execute na raiz do projeto.
+
+```sh
+python3 scripts/media_lab.py --release --delay-ms 10 --json /tmp/mountly-video-10.json
+python3 scripts/media_lab.py --release --skip-build --delay-ms 40 --json /tmp/mountly-video-40.json
+python3 scripts/media_lab.py --release --skip-build --delay-ms 80 --json /tmp/mountly-video-80.json
+```
+
+O laboratório cria 36 segundos de vídeo sintético em 720p a 24 quadros por segundo. Cada modo usa um nome e uma montagem de leitura novos. A origem em loopback exige intervalo e versão. A leitura completa compara a quantidade, os comprimentos e o SHA-256 das amostras comprimidas com a leitura direta em APFS. A reprodução exige imagens decodificadas pelo AVPlayer por seis segundos. As buscas verificam cinco tempos exatos e a miniatura vem do Quick Look via `qlmanage`. O cancelamento ocorre durante a primeira resposta atrasada. O teste confere o repouso após escoar os pedidos em curso.
+
+O JSON opcional só cria arquivos novos. `demand` guarda os intervalos entregues à montagem e `origin` os intervalos pedidos ao servidor. `extra` conta os bytes distintos pedidos à origem que ficaram sem uso. `repeated` soma os bytes pedidos mais de uma vez. `tail` mede os bytes adicionais observados depois do retorno da operação local. A taxa em uma leitura completa usa bytes distintos e inclui o processamento do AVFoundation. Evite `--skip-build` após alterar o código.
 
 ### Cópia grande e janela adaptativa
 

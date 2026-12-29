@@ -18,6 +18,7 @@ package final class Storage: @unchecked Sendable {
   private let bulk = BulkReader()
   private let versionTraffic = Mutex<(Int, Int64)>((0, 0))
   let networkReads = DiskReads()
+  package let readActivity = ReadActivity()
   private let idle: DispatchSourceTimer
   private var folders = [String: (ContinuousClock.Instant, [Entry], [String: Int], UInt64?)]()
   private let cacheOwner = UUID()
@@ -65,6 +66,7 @@ package final class Storage: @unchecked Sendable {
     power = account.profile.saveBattery == true ? PowerEvents.observe() : nil
     idle.setEventHandler { [weak self] in
       self?.clear()
+      self?.readActivity.retire(unlessNewerThan: .now - .seconds(4))
       self?.remote.disconnect()
     }
     idle.activate()
@@ -125,7 +127,10 @@ package final class Storage: @unchecked Sendable {
         companion: companion)
     }
   }
-  func stopReading() { bulk.stop() }
+  func stopReading() {
+    bulk.stop()
+    readActivity.retire()
+  }
   // The volume queue may be blocked in a transport call when the Mac sleeps.
   // Invalidate in the caller, without waiting for that call or closing its handle.
   private let generation = Mutex<UInt64>(0)
@@ -147,6 +152,7 @@ package final class Storage: @unchecked Sendable {
       bulk.stop()
       queue.async {
         self.clear()
+        self.readActivity.retire()
         self.remote.disconnect()
         self.idle.schedule(deadline: .distantFuture)
       }
@@ -426,16 +432,28 @@ package final class Storage: @unchecked Sendable {
         ? prediction.observe(
           path: path, entry: entry, at: at, count: n,
           ceiling: ceiling, adaptive: s.readPolicy.adaptive) : n
-      if reusable, let data = s.memory.get(s.cacheOwner, path: path, entry: entry, at: at, count: n)
+      var prefix = Data()
+      if reusable,
+        let cached = s.memory.get(
+          s.cacheOwner, path: path, entry: entry, at: at, count: n,
+          allowPrefix: !s.cache.enabled && entry.versioned)
       {
-        s.ahead = prediction
         s.memoryHits += 1
-        return data
+        if cached.count == n {
+          prediction.delivered()
+          s.ahead = prediction
+          return cached
+        }
+        prefix = cached
       }
-      let length = planned
+      // With persistent caching, RecentRanges already splices overlapping
+      // hits using whole, individually verified blocks. Leave its keys intact.
+      let missingAt = at + Int64(prefix.count)
+      let missing = n - prefix.count
+      let length = planned - prefix.count
       let canonical = try s.canonical(path)
       let cacheKey =
-        s.cache.enabled
+        prefix.isEmpty && s.cache.enabled
         ? BlockCache.key(profile: s.profile, path: canonical, entry: entry, at: at, count: length)
         : nil
       let data: Data
@@ -472,16 +490,23 @@ package final class Storage: @unchecked Sendable {
           data = result.data
         }
       } else {
-        data = try s.remote.read(canonical, entry: entry, at: at, count: length)
+        data = try s.remote.read(canonical, entry: entry, at: missingAt, count: length)
       }
-      if reusable { s.ahead = prediction }
+      guard data.count >= missing else { throw Failure(L("Leitura incompleta."), 502) }
+      if reusable {
+        prediction.delivered()
+        s.ahead = prediction
+      }
       if reusable && length <= ceiling
-        && (!s.readPolicy.adaptive || length <= 512 << 10 || length > n)
+        && (!s.readPolicy.adaptive || length <= 512 << 10 || length > missing)
       {
         s.memory.put(
-          s.cacheOwner, path: path, entry: entry, at: at, bytes: data, budget: s.readPolicy.budget, requested: n)
+          s.cacheOwner, path: path, entry: entry, at: missingAt, bytes: data,
+          budget: s.readPolicy.budget, requested: missing)
       }
-      return data.prefix(n)
+      if prefix.isEmpty { return data.prefix(n) }
+      prefix.append(data.prefix(missing))
+      return prefix
     }
     try Task.checkCancellation()
     try checkReadSession(token)

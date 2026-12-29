@@ -10,6 +10,7 @@ for tool in "$python" "$minio" "$MOUNTLY_RCLONE"; do
     [[ -x "$tool" ]] || { echo "Missing executable $tool"; exit 2; }
 done
 git cat-file -e 'd33cda4^{commit}'
+unset MOUNTLY_MEDIA_ROOT MOUNTLY_MEDIA_PORT
 unset MOUNTLY_POWER_PHASE MOUNTLY_POWER_ROOT MOUNTLY_POWER_PROFILE
 unset MOUNTLY_UPDATE_LAB MOUNTLY_UPDATE_VERSION MOUNTLY_RELEASE_FEED
 unset MOUNTLY_EXPAND_TEST MOUNTLY_EXPAND_ROOT MOUNTLY_EXPAND_ID MOUNTLY_EXPAND_PHASE
@@ -30,6 +31,12 @@ scripts/recovery.sh
 "$python" scripts/power_cut.py
 "$python" scripts/large_copy.py
 "$python" scripts/large_copy.py --mounted --ahead 0 --catalog --delay-ms 10
+if command -v ffmpeg >/dev/null && ffmpeg -hide_banner -encoders 2>/dev/null | grep ' libx264 ' >/dev/null; then
+    echo "AVPlayer, Quick Look, seeking and cancelled media requests"
+    "$python" scripts/media_lab.py --ahead 0 --delay-ms 10
+else
+    echo "SKIP synthetic video needs ffmpeg with libx264"
+fi
 scripts/capacity.sh
 "$python" scripts/lifecycle.py
 echo "Optimized FTP and WebDAV catalogs with bounded local indexes"

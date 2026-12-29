@@ -224,7 +224,30 @@ package struct LocalImage: Sendable, Codable {
     }
     return items
   }
-  func read(_ range: Range<Int>, from storage: Storage) async throws -> Data {
+  private struct Delivery {
+    struct Segment {
+      let path: String
+      let offset: Int
+      let count: Int
+    }
+    var first: Segment?
+    var more = [Segment]()
+    mutating func add(_ path: String, at offset: Int, count: Int) {
+      let segment = Segment(path: path, offset: offset, count: count)
+      if first == nil { first = segment } else { more.append(segment) }
+    }
+    func record(on activity: ReadActivity) {
+      guard let first else { return }
+      activity.received(first.path, at: Int64(first.offset), count: first.count)
+      for part in more {
+        activity.received(part.path, at: Int64(part.offset), count: part.count)
+      }
+    }
+  }
+
+  private func read(
+    _ range: Range<Int>, from storage: Storage, delivery: inout Delivery
+  ) async throws -> Data {
     guard range.lowerBound >= 0, range.upperBound <= size, range.count <= 4 << 20 else {
       throw Failure(L("Intervalo inválido."), 416)
     }
@@ -256,6 +279,7 @@ package struct LocalImage: Sendable, Codable {
         part = try await reads.get(
           storage, path: path, entry: item, offset: offset, count: end - cursor)
         try storage.checkReadSession(token)
+        delivery.add(path, at: offset, count: part.count)
       }
       guard part.count == end - cursor else { throw Failure(L("Leitura incompleta."), 502) }
       if cursor == range.lowerBound && end == range.upperBound { return part }
@@ -286,10 +310,12 @@ extension LocalImage {
     var at = Int(range.lowerBound)
     while at < Int(range.upperBound) {
       let end = min(at + (1 << 20), Int(range.upperBound))
-      let part = try await read(at..<end, from: storage)
+      var delivery = Delivery()
+      let part = try await read(at..<end, from: storage, delivery: &delivery)
       try storage.checkReadSession(token)
       if !io.sent { try await io.respond(206, fields, length: range.count) }
       try await io.send(part)
+      delivery.record(on: storage.readActivity)
       at = end
     }
   }

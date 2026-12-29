@@ -7,13 +7,23 @@ struct ReadAhead {
   private var end: Int64 = -1, size: Int64 = -1
   private var consecutive = 0
   private var largeReads = 0
+  private var served: ContinuousClock.Instant?
 
-  mutating func observe(path: String, entry: Entry, at: Int64, count: Int, ceiling: Int, adaptive: Bool = false) -> Int {
+  /// Measure time *after* delivery. A slow server must not be mistaken for
+  /// an intermittent reader and penalized with smaller sequential windows.
+  mutating func delivered(at now: ContinuousClock.Instant = .now) { served = now }
+
+  mutating func observe(
+    path: String, entry: Entry, at: Int64, count: Int, ceiling: Int, adaptive: Bool = false,
+    now: ContinuousClock.Instant = .now
+  ) -> Int {
     let follows =
       end == at && entry.size == size && self.path.utf8.elementsEqual(path.utf8)
       && version.utf8.elementsEqual(entry.etag.utf8)
-    consecutive = follows ? min(6, consecutive + 1) : 1
-    largeReads = count >= 512 << 10 ? (follows ? min(6, largeReads + 1) : 1) : 0
+    let paused = adaptive && served.map { now - $0 >= .milliseconds(120) } == true
+    let streaming = follows && !paused
+    consecutive = streaming ? min(6, consecutive + 1) : 1
+    largeReads = count >= 512 << 10 ? (streaming ? min(6, largeReads + 1) : 1) : 0
     self.path = path
     version = entry.etag
     size = entry.size

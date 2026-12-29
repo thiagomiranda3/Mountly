@@ -17,6 +17,7 @@ struct Preferences: View {
   @AppStorage("fskit") var fskit = true
   @State var login = SMAppService.mainApp.status == .enabled
   @State var message = ""
+  @State private var connectionsVisible = false
   @State var tab = 0
   @State var backupMessage = ""
   @State var backup: BackupFile?
@@ -63,6 +64,7 @@ struct Preferences: View {
                 }))
           }
           Section("Finder") {
+            Button(L("Mostrar conexões…")) { connectionsVisible = true }
             if Manager.signedExtension {
               Toggle(L("Preferir FSKit para leitura compatível"), isOn: $fskit)
               Button(L("Extensões do sistema…")) {
@@ -160,6 +162,9 @@ struct Preferences: View {
         }
       }
     }.formStyle(.grouped).frame(width: 490, height: 420)
+      .sheet(isPresented: $connectionsVisible) {
+        Panel(model: model, closePanel: { connectionsVisible = false })
+      }
       .sheet(item: $backup) { file in BackupReview(model: model, archive: file.archive) }
   }
 }

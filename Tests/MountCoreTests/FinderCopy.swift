@@ -111,6 +111,75 @@ func finderCopyTrial() async throws {
   }
 }
 
+/// Interactive opt-in fixture. Only observe the test volume and temporary
+/// destinations. The process never sees the contents of the pasteboard.
+private func watchFinder(
+  _ storage: Storage, source: URL, root: URL, start: ContinuousClock.Instant
+) async throws {
+  let sourceFile = source.appendingPathComponent("sample.bin")
+  let size = try #require(try sourceFile.resourceValues(forKeys: [.fileSizeKey]).fileSize)
+  let directories = ["Cold", "Warm"]
+  let fm = FileManager.default
+  let targets = directories.map { root.appendingPathComponent($0 + "/sample.bin") }
+  let end = start + .seconds(1200)
+  var peakTemporary: Int64 = 0
+  var peakTotal: Int64 = 0
+  var lastStep = -1
+  var lastDest = [-1, -1]
+  var last = start - .seconds(5)
+  var first = true
+  print("FINDER source", sourceFile.path)
+  print("FINDER destinations", root.path, "Cold, Warm")
+  fflush(nil)
+  repeat {
+    try Task.checkCancellation()
+    let now = ContinuousClock.now
+    let stats = await storage.statistics()
+    let step = Int(stats.bytes >> 30)
+    var allocated: Int64 = 0
+    var temporary: Int64 = 0
+    var changed = false
+    for i in targets.indices {
+      let dir = targets[i].deletingLastPathComponent()
+      let entries = try fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
+      var bytes = 0
+      for url in entries {
+        var info = stat()
+        guard lstat(url.path, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG else { continue }
+        let disk = info.st_blocks * 512
+        allocated += disk
+        if url.lastPathComponent == "sample.bin" {
+          bytes = Int(info.st_size)
+        } else {
+          temporary += disk
+        }
+      }
+      if bytes != lastDest[i] {
+        let previous = lastDest[i]
+        changed = changed || previous <= 0 || bytes == size || bytes >> 30 != previous >> 30
+        lastDest[i] = bytes
+      }
+    }
+    peakTemporary = max(peakTemporary, temporary)
+    peakTotal = max(peakTotal, allocated)
+    if (first && stats.bytes > 0) || changed || step != lastStep || now - last >= .seconds(5) {
+      if stats.bytes > 0 { first = false }
+      print("NATIVE", start.duration(to: now), "bytes", stats.bytes, "requests", stats.requests,
+            "cache", stats.cachedBytes, "ssd", stats.ssdBytes, "dest", lastDest, "allocated", allocated)
+      fflush(nil)
+      lastStep = step
+      last = now
+    }
+    if fm.fileExists(atPath: root.appendingPathComponent("finish").path) {
+      try #require(lastDest == [size, size])
+      print("NATIVE max destination allocation", peakTotal, "temporary names", peakTemporary)
+      return
+    }
+    try #require(now < end, "Timed out waiting for both Finder copies")
+    try await Task.sleep(for: .milliseconds(100))
+  } while true
+}
+
 @Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_LARGE_ROOT"] != nil))
 func largeCopyTrial() async throws {
   let env = ProcessInfo.processInfo.environment
@@ -142,9 +211,10 @@ func largeCopyTrial() async throws {
     }
   }
   let start = ContinuousClock.now
-  if env["MOUNTLY_LARGE_MODE"] == "disk" {
+  let native = env["MOUNTLY_LARGE_MODE"] == "finder"
+  if native || env["MOUNTLY_LARGE_MODE"] == "disk" {
     let bridge = try await Bridge.local(storage)
-    let point = try await Mount.attach(bridge)
+    let point = try await Mount.attach(bridge, base: root)
     do {
       let attached = ContinuousClock.now
       #expect(await storage.statistics().bytes == 0)
@@ -156,15 +226,24 @@ func largeCopyTrial() async throws {
           try #require(names.count == 512 && Set(names) == expected)
         }
       }
-      let listed = ContinuousClock.now
-      let sample = point.appendingPathComponent("sample.bin")
-      let file = try FileHandle(forReadingFrom: sample)
-      try file.close()
-      let opened = ContinuousClock.now
-      try FileManager.default.copyItem(at: sample, to: target)
-      print("Mount", start.duration(to: attached), "list", attached.duration(to: listed),
-            "open", listed.duration(to: opened), "copy", opened.duration(to: .now))
-    } catch { Issue.record(error) }
+      if native {
+        try await watchFinder(storage, source: point, root: root, start: start)
+      } else {
+        let listed = ContinuousClock.now
+        let sample = point.appendingPathComponent("sample.bin")
+        let file = try FileHandle(forReadingFrom: sample)
+        try file.close()
+        let opened = ContinuousClock.now
+        try FileManager.default.copyItem(at: sample, to: target)
+        print("Mount", start.duration(to: attached), "list", attached.duration(to: listed),
+              "open", listed.duration(to: opened), "copy", opened.duration(to: .now))
+      }
+    } catch {
+      try await Mount.ejectImage(point)
+      bridge.stop()
+      rmdir(point.path)
+      throw error
+    }
     try await Mount.ejectImage(point)
     bridge.stop()
     rmdir(point.path)

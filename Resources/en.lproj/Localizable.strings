@@ -854,3 +854,7 @@
 "Atualização concluída na última saída." = "Update completed when you last quit.";
 "Instalar versões estáveis ao sair" = "Install stable releases on quit";
 "Para o Mountly em ~/Applications. Ao abrir, consulta o GitHub até uma vez por dia. Instala ao sair sem volumes nem envios pendentes. Desative para descartar a atualização preparada." = "For Mountly in ~/Applications. Checks GitHub on launch up to once a day. Installs on quit with no mounted volumes or pending uploads. Turn off to discard the prepared update.";
+"Nenhuma transferência gerenciada pelo Mountly." = "No transfers managed by Mountly.";
+"Leituras recentes do macOS" = "Recent macOS reads";
+"Inclui prévias e releituras. Confira o andamento da cópia no Finder." = "Includes previews and repeated reads. Check copy progress in Finder.";
+"Mostrar conexões…" = "Show connections…";

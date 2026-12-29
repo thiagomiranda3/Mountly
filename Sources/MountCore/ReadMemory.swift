@@ -143,24 +143,33 @@ final class ReadMemory: @unchecked Sendable {
       peak = max(peak, used + reserved)
     }
   }
-  func get(_ owner: UUID, path: String, entry: Entry, at: Int64, count: Int) -> Data? {
+  /// A consumer can straddle the end of the last prefetch. Return only a
+  /// contiguous prefix of the same pinned version. Never join across a gap.
+  func get(
+    _ owner: UUID, path: String, entry: Entry, at: Int64, count: Int,
+    allowPrefix: Bool = false
+  ) -> Data? {
+    guard count > 0, at >= 0 else { return nil }
     let hit: Block? = lock.withLock {
       guard let block = blocks[owner], block.size == entry.size,
         block.path.utf8.elementsEqual(path.utf8), block.version.utf8.elementsEqual(entry.etag.utf8),
-        at >= block.offset, Int(at - block.offset) <= block.bytes.count - count
+        block.offset >= 0, at >= block.offset,
+        Int(at - block.offset) < block.bytes.count,
+        allowPrefix || Int(at - block.offset) <= block.bytes.count - count
       else { return nil }
       tick &+= 1
       blocks[owner]?.access = tick
       if block.pendingUntil != nil {
-        let complete = Int(at - block.offset) + count == block.bytes.count
+        let complete = count >= block.bytes.count - Int(at - block.offset)
         blocks[owner]?.pendingUntil = complete ? nil : .now + .seconds(2)
       }
       return block
     }
     guard let hit else { return nil }
-    if at == hit.offset && count == hit.bytes.count { return hit.bytes }
+    if at == hit.offset && count >= hit.bytes.count { return hit.bytes }
     let start = hit.bytes.startIndex + Int(at - hit.offset)
-    return hit.bytes.subdata(in: start..<(start + count))
+    let length = min(count, hit.bytes.endIndex - start)
+    return hit.bytes.subdata(in: start..<(start + length))
   }
 }
 

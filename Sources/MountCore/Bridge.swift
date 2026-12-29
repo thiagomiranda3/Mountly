@@ -222,13 +222,17 @@ package final class Bridge: @unchecked Sendable {
             try storage.checkReadSession(token)
             try await io.respond(status, fields, length: range.count)
             try await io.send(initial)
+            storage.readActivity.received(path, at: start, count: initial.count)
             start = Int64(initial.count)
           }
+          var delivered = start
           try await storage.consume(path, entry: e, range: start..<range.upperBound) { data in
             try storage.checkReadSession(token)
             let probe = !io.sent && start == 0 && range.count >= 2 << 20 && !e.versioned
             if !io.sent { try await io.respond(status, fields, length: range.count) }
             try await io.send(data)
+            storage.readActivity.received(path, at: delivered, count: data.count)
+            delivered += Int64(data.count)
             // macOS may abandon a speculative full GET on a random seek.
             // Give it a chance to close without opening another remote stream.
             if probe { try await Task.sleep(for: .milliseconds(20)) }
