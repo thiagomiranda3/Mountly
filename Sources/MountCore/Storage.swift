@@ -23,6 +23,20 @@ package final class Storage: @unchecked Sendable {
   private let versionTraffic = Mutex(RangeTraffic())
   var diskIsReading: Bool { versionTraffic.withLock { $0.needsQueue() } }
   let networkReads = DiskReads()
+  private struct RangeQueue: Sendable {
+    weak var value: DiskReads?
+  }
+  private let rangeQueues = Mutex<[RangeQueue]>([])
+  // Attach on first use, including for an image decoded from an offline
+  // manifest. A listing-only browser never has any range queues to notify.
+  func observeRanges(_ queue: DiskReads) {
+    rangeQueues.withLock { queues in
+      queues.removeAll { $0.value == nil }
+      if !queues.contains(where: { $0.value === queue }) {
+        queues.append(RangeQueue(value: queue))
+      }
+    }
+  }
   package let readActivity = ReadActivity()
   private let idle: DispatchSourceTimer?
   private weak var activeCatalog: LargeCatalog?
@@ -321,7 +335,7 @@ package final class Storage: @unchecked Sendable {
       throw Failure(L("A sessão mudou. Confira o servidor antes de retomar o envio."), 502)
     }
   }
-  private static var readSessionChanged: Failure {
+  static var readSessionChanged: Failure {
     Failure(L("A sessão mudou. Reinicie a leitura para conferir a versão do arquivo."), 502)
   }
   package func checkReadSession(_ token: UInt64) throws {
@@ -341,6 +355,12 @@ package final class Storage: @unchecked Sendable {
       }
     }
     foreground.sessionChanged()
+    let queues = rangeQueues.withLock { $0.compactMap(\.value) }
+    if !queues.isEmpty {
+      Task(executorPreference: Bridge.requests) {
+        for queue in queues { await queue.sessionChanged(self) }
+      }
+    }
   }
 
   // A snapshot is observational. It never starts a session or extends its life.
@@ -848,25 +868,28 @@ package final class Storage: @unchecked Sendable {
   }
   package func read(
     _ path: String, entry: Entry, at: Int64, count: Int, checkVersion: Bool = false,
-    browsing: Bool = false
+    browsing: Bool = false, session: UInt64? = nil
   ) async throws -> Data
   {
     try await readRange(
       path, entry: entry, at: at, count: count, checkVersion: checkVersion, image: false,
-      browsing: browsing)
+      browsing: browsing, session: session)
   }
-  func readMounted(_ path: String, entry: Entry, at: Int64, count: Int, image: Bool)
+  func readMounted(
+    _ path: String, entry: Entry, at: Int64, count: Int, image: Bool, session: UInt64? = nil
+  )
     async throws -> Data
   {
     let track = profile.kind == .s3
     if track { versionTraffic.withLock { $0.beginRead() } }
     defer { if track { versionTraffic.withLock { $0.endRead() } } }
     return try await readRange(
-      path, entry: entry, at: at, count: count, checkVersion: true, image: image, browsing: true)
+      path, entry: entry, at: at, count: count, checkVersion: true, image: image, browsing: true,
+      session: session)
   }
   private func readRange(
     _ path: String, entry: Entry, at: Int64, count: Int, checkVersion: Bool, image: Bool,
-    browsing: Bool = false
+    browsing: Bool, session: UInt64?
   ) async throws -> Data {
     guard at >= 0, count >= 0, count <= 16 << 20, !entry.directory else {
       throw Failure(L("Intervalo inválido."), 416)
@@ -874,9 +897,8 @@ package final class Storage: @unchecked Sendable {
     if at >= entry.size || count == 0 { return Data() }
     defer { if Task.isCancelled { endSequence() } }
     let n = min(count, Int(entry.size - at))
-    let token = sessionGeneration
-    let bytes: Data = try await runRead(path, browsing: browsing) { [self] s in
-      try checkReadSession(token)
+    let token = session ?? sessionGeneration
+    let bytes: Data = try await runRead(path, browsing: browsing, session: token) { s in
       // A read-only exFAT image already contains S3's exact key bytes.
       // Its conditional GET validates the ETag, range and object size.
       // Do not re-list an entire directory just to resolve a thumbnail.

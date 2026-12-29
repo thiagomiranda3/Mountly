@@ -122,7 +122,7 @@ import Testing
     let file = try await storage.stat(name)
     let before = storage.transportHealth.requests
     let active = Task {
-      try await storage.read(name, entry: file, at: 0, count: 4096, browsing: true)
+      try await storage.networkRead(name, entry: file, at: 0, count: 4096)
     }
     for _ in 0..<800 {
       if FileManager.default.fileExists(atPath: stall.path) { break }
@@ -134,8 +134,40 @@ import Testing
       try await inspectMountedFolder(storage, file: file)
       #expect(storage.transportHealth.requests == before)
     }
+    // Half share the live GET. The others need a disjoint range.
+    // Neither group can wait for the server after cancellation or reset.
+    let reads = (0..<64).map { i in
+      Task {
+        try await storage.networkRead(
+          name, entry: file, at: i.isMultiple(of: 2) ? 0 : 131_072, count: 1024)
+      }
+    }
+    for _ in 0..<800 {
+      if await storage.networkReads.waiting == reads.count + 1 { break }
+      try await Task.sleep(for: .milliseconds(2))
+    }
+    try #require(await storage.networkReads.waiting == reads.count + 1)
     storage.refresh()
     let activity = try await inspectBusyVolume(storage)
+    // A second group already has a worker, but its only client leaves
+    // before it can get the volume queue. Releasing the original GET must
+    // not start this abandoned range.
+    let orphan = DiskReads(forImage: true)
+    let (parkedRange, inserted) = AsyncStream<Void>.makeStream()
+    let lone = Task {
+      defer { inserted.finish() }
+      return try await Storage.$readEnqueued.withValue({ inserted.yield() }) {
+        try await orphan.get(storage, path: name, entry: file, offset: 262_144, count: 1024)
+      }
+    }
+    var found = false
+    for await _ in parkedRange {
+      found = true
+      break
+    }
+    try #require(found)
+    lone.cancel()
+    await #expect(throws: CancellationError.self) { try await lone.value }
     let start = ContinuousClock.now
     var suspendedSearch: Task<Void, Error>?
     for i in 0..<64 {
@@ -178,6 +210,23 @@ import Testing
       }
     }
     let time = start.duration(to: .now)
+    if !reset { for read in reads { read.cancel() } }
+    let remaining = reset ? 0 : 1
+    for _ in 0..<800 {
+      if await storage.networkReads.waiting == remaining { break }
+      try await Task.sleep(for: .milliseconds(2))
+    }
+    try #require(await storage.networkReads.waiting == remaining)
+    for read in reads {
+      do {
+        _ = try await read.value
+        Issue.record("A canceled reader received bytes")
+      } catch is CancellationError {
+        #expect(!reset)
+      } catch let issue as Failure {
+        #expect(reset && issue.status == 502)
+      }
+    }
     #expect(storage.transportHealth.requests == before)
     if reset {
       activity.cancel()
@@ -201,5 +250,12 @@ import Testing
     #expect(fresh.entries.contains { $0.name == "small" })
     #expect(storage.transportHealth.requests == before + 2)
     print("PANEL_QUEUE", name, time, "discarded=64", "late=0")
+    let trace = try String(
+      contentsOf: folder.appendingPathComponent(name + ".ranges"), encoding: .utf8)
+    let requests = trace.split(separator: "\n")
+    try #require(requests.count == 1 && requests[0].hasPrefix("0-"))
+    print(
+      "PANEL_RANGES", name, "shared=32", "queued=32", "GETs=1",
+      trace.trimmingCharacters(in: .newlines))
   }
 #endif

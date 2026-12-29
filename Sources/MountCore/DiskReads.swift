@@ -4,18 +4,14 @@ import Foundation
 /// suspended, additional readers of a pinned version can join the same range.
 actor DiskReads {
   typealias Fetch = @Sendable (Storage, String, Entry, Int, Int) async throws -> Data
-  private let fetch: Fetch
+  private let fetch: Fetch?
   private let forImage: Bool
   init(
     forImage: Bool = false,
     fetch: Fetch? = nil
   ) {
     self.forImage = forImage
-    self.fetch =
-      fetch ?? { storage, path, entry, offset, count in
-        try await storage.readMounted(
-          path, entry: entry, at: Int64(offset), count: count, image: forImage)
-      }
+    self.fetch = fetch
   }
 
   struct Fragment: Sendable {
@@ -42,7 +38,8 @@ actor DiskReads {
   private var pending = [Read]()
   private var readers = [Read]()
   private var activeRange: Range<Int>?
-  private var draining = false
+  private var worker: Task<Void, Never>?
+  private weak var observed: Storage?
   private struct Burst {
     let owner: ObjectIdentifier
     let session: UInt64
@@ -70,17 +67,40 @@ actor DiskReads {
     if let index = pending.firstIndex(where: { $0.id == id }) {
       pending.remove(at: index).continuation.resume(throwing: CancellationError())
     } else if let index = readers.firstIndex(where: { $0.id == id }) {
-      readers.remove(at: index).continuation.resume(throwing: CancellationError())
+      let read = readers.remove(at: index)
+      if readers.isEmpty { worker?.cancel() }
+      read.continuation.resume(throwing: CancellationError())
     }
   }
 
-  func get(_ storage: Storage, path: String, entry: Entry, offset: Int, count: Int) async throws
-    -> Data
-  {
-    try await fragment(storage, path: path, entry: entry, offset: offset, count: count).data
+  func sessionChanged(_ storage: Storage) {
+    // Notifications can arrive out of order. Compare with the live
+    // session on the actor, never with a generation from a delayed task.
+    let current = storage.sessionGeneration
+    func retire(_ read: Read) -> Bool {
+      guard read.storage === storage, read.generation != current else { return false }
+      read.continuation.resume(throwing: Storage.readSessionChanged)
+      return true
+    }
+    pending.removeAll(where: retire)
+    let active = !readers.isEmpty
+    readers.removeAll(where: retire)
+    if active && readers.isEmpty { worker?.cancel() }
   }
 
-  func fragment(_ storage: Storage, path: String, entry: Entry, offset: Int, count: Int)
+  func get(
+    _ storage: Storage, path: String, entry: Entry, offset: Int, count: Int, session: UInt64? = nil
+  ) async throws
+    -> Data
+  {
+    try await fragment(
+      storage, path: path, entry: entry, offset: offset, count: count, session: session
+    ).data
+  }
+
+  func fragment(
+    _ storage: Storage, path: String, entry: Entry, offset: Int, count: Int, session: UInt64? = nil
+  )
     async throws
     -> Fragment
   {
@@ -89,12 +109,20 @@ actor DiskReads {
       !entry.directory, Int64(offset) <= entry.size, Int64(count) <= entry.size - Int64(offset)
     else { throw Failure(L("Intervalo inválido."), 416) }
     guard waiting < 256 else { throw Failure(L("Leitura incompleta."), 503) }
+    if observed !== storage {
+      storage.observeRanges(self)
+      observed = storage
+    }
+    // Register before sampling the generation. Either the notification
+    // reaches this actor, or the request is already invalid at entry.
+    let generation = session ?? storage.sessionGeneration
+    if session != nil { try storage.checkReadSession(generation) }
     nextID &+= 1
     let id = nextID
     return try await withTaskCancellationHandler {
       try await withCheckedThrowingContinuation { continuation in
         let request = Read(
-          id: id, storage: storage, generation: storage.sessionGeneration,
+          id: id, storage: storage, generation: generation,
           path: path, entry: entry, offset: offset, count: count, continuation: continuation)
         if entry.versioned, let activeRange, activeRange.lowerBound <= offset,
           activeRange.upperBound >= request.end, readers.first?.matches(request) == true
@@ -102,14 +130,12 @@ actor DiskReads {
           readers.append(request)
         } else {
           pending.append(request)
-          if !draining {
-            draining = true
+          if worker == nil {
             let delay =
               forImage && count == 2 << 20 && entry.versioned
               && recentBurst?.continues(request) == true
               && storage.readBatchLimit >= 8 << 20 && storage.imageReadLimit == count
-            // Unstructured tasks do not inherit the serving executor.
-            Task(executorPreference: Bridge.requests) { await self.drain(afterDelay: delay) }
+            start(afterDelay: delay)
           }
         }
       }
@@ -119,14 +145,23 @@ actor DiskReads {
     }
   }
 
+  private func start(afterDelay delay: Bool) {
+    worker = Task(executorPreference: Bridge.requests) { await self.drain(afterDelay: delay) }
+  }
+
   private func drain(afterDelay delay: Bool) async {
     // DiskImages often dispatches four ranges together. Only after observing
     // a slow concurrent batch give the other requests time to arrive.
     if delay && pending.count < 4 {
       try? await Task.sleep(for: .microseconds(700), tolerance: .microseconds(100))
     }
-    defer { draining = false }
-    while !pending.isEmpty {
+    defer {
+      worker = nil
+      // The last reader can withdraw a queued transport or memory
+      // reservation. Remaining groups need a non-canceled worker.
+      if !pending.isEmpty { start(afterDelay: false) }
+    }
+    while !pending.isEmpty && !Task.isCancelled {
       let first = pending.removeFirst()
       let storage = first.storage
       let limit = max(first.count, storage.readBatchLimit)
@@ -143,6 +178,7 @@ actor DiskReads {
         readers.append(next)
       }
       do {
+        try storage.checkReadSession(first.generation)
         let ticket: ImageTransfers.Reservation?
         if forImage && end - start >= 256 << 10 {
           ticket = try await storage.imageTransfers.reserve(end - start)
@@ -167,7 +203,13 @@ actor DiskReads {
             forImage && first.count == 2 << 20 && limit >= 8 << 20
             && first.entry.versioned && storage.imageReadLimit == first.count
           let began: ContinuousClock.Instant? = measure ? .now : nil
-          data = try await fetch(storage, first.path, first.entry, start, end - start)
+          if let fetch {
+            data = try await fetch(storage, first.path, first.entry, start, end - start)
+          } else {
+            data = try await storage.readMounted(
+              first.path, entry: first.entry, at: Int64(start), count: end - start,
+              image: forImage, session: first.generation)
+          }
           if let began {
             let now = ContinuousClock.now
             if now - began >= .milliseconds(8),
@@ -184,6 +226,7 @@ actor DiskReads {
             }
           }
         }
+        try storage.checkReadSession(first.generation)
         guard data.count == end - start else { throw Failure(L("Leitura incompleta."), 502) }
         for r in readers {
           let base = data.startIndex + (r.offset - start)
@@ -199,7 +242,11 @@ actor DiskReads {
           }
           r.continuation.resume(returning: Fragment(data: bytes, reservation: ticket))
         }
-      } catch { for r in readers { r.continuation.resume(throwing: error) } }
+      } catch {
+        let issue =
+          first.generation == storage.sessionGeneration ? error : Storage.readSessionChanged
+        for r in readers { r.continuation.resume(throwing: issue) }
+      }
       activeRange = nil
       readers.removeAll(keepingCapacity: true)
     }

@@ -108,6 +108,65 @@ func verifySharedRanges(_ source: Account? = nil) async throws {
   try await verifySharedRanges()
 }
 
+@Test(arguments: [false, true])
+func sessionChangeRetiresSharedAndWaitingRanges(image: Bool) async throws {
+  let storage = try Storage(Account(imageProfile(), secret: "test"))
+  let item = Entry(name: "ranges.bin", size: 8192, etag: "\"shared\"")
+  let gate = Gate()
+  defer { Task { await gate.release() } }
+  let reads = DiskReads(forImage: image) { _, _, _, _, length in
+    await gate.arrive()
+    return Data(repeating: 7, count: length)
+  }
+  func request(_ position: Int) -> Task<Data, Error> {
+    Task {
+      try await reads.get(storage, path: item.name, entry: item, offset: position, count: 1024)
+    }
+  }
+  var old = [request(0)]
+  try await until { await gate.calls == 1 }
+  for n in 1..<64 { old.append(request(n.isMultiple(of: 2) ? 0 : 4096)) }
+  try await until { await reads.waiting == old.count }
+  let originalSession = storage.sessionGeneration
+  let start = ContinuousClock.now
+  storage.resetSession()
+  // Hold the first fetch until every previous reader has been released.
+  // The time limit is only a guard against wedging the test on regression.
+  for _ in 0..<500 {
+    if await reads.waiting == 0 { break }
+    try await Task.sleep(for: .milliseconds(2))
+  }
+  let left = await reads.waiting
+  let elapsed = start.duration(to: .now)
+  let next = request(0)
+  try await until { await reads.waiting == left + 1 }
+  // Delivery of a second delayed notification cannot retire the new read.
+  await reads.sessionChanged(storage)
+  #expect(await reads.waiting == 1)
+  await gate.release()
+  var refused = 0
+  for task in old {
+    do { _ = try await task.value } catch let failure as Failure where failure.status == 502 {
+      refused += 1
+    }
+  }
+  #expect(left == 0)
+  #expect(refused == 64)
+  #expect(try await next.value == Data(repeating: 7, count: 1024))
+  // A request can first reach the actor after it has already changed
+  // sessions. It cannot adopt the new generation or start a third fetch.
+  do {
+    _ = try await reads.get(
+      storage, path: item.name, entry: item, offset: 0, count: 1024, session: originalSession)
+    Issue.record("An old request started after the reset")
+  } catch let issue as Failure { #expect(issue.status == 502) }
+  #expect(await gate.calls == 2)
+  #expect(await reads.waiting == 0)
+  print(
+    "SESSION_RANGES", image, elapsed, "waiting", left, "refused", refused, "calls", await gate.calls
+  )
+}
+
 @Test func separateReadSessions() async throws {
   var p = Profile()
   p.kind = .demo
@@ -128,14 +187,21 @@ func verifySharedRanges(_ source: Account? = nil) async throws {
   let first = read(storage, "\"v1\"")
   try await until { await gate.calls == 1 }
   let second = read(other, "\"v1\"")
-  let third = read(storage, "\"v2\"")
+  try await until { await reads.waiting == 2 }
   storage.resetSession()
+  let third = read(storage, "\"v2\"")
   let fourth = read(storage, "\"v1\"")
-  try await until { await reads.waiting == 4 }
+  try await until { await reads.waiting == 3 }
   await gate.release()
-  #expect(try await first.value == Data(repeating: 1, count: 8))
+  do {
+    _ = try await first.value
+    Issue.record("Returned the previous session")
+  } catch let failure as Failure { #expect(failure.status == 502) }
   #expect(try await second.value == Data(repeating: 2, count: 8))
-  await #expect(throws: Failure.self) { try await third.value }
+  do {
+    _ = try await third.value
+    Issue.record("Served a changed version")
+  } catch let failure as Failure { #expect(failure.status == 412) }
   #expect(try await fourth.value == Data(repeating: 1, count: 8))
   #expect(await gate.calls == 4)
 }
@@ -303,7 +369,8 @@ private func imageProfile() -> Profile {
   }
 }
 
-@Test func queuedImageReadRespectsConnectionReset() async throws {
+@Test(arguments: [false, true])
+func queuedImageReadRespectsConnectionReset(cancel: Bool) async throws {
   let unit = 1 << 20
   let memory = ReadMemory(bytes: 8 * unit)
   let client = try Storage(
@@ -318,12 +385,30 @@ private func imageProfile() -> Profile {
   var holding: ImageTransfers.Reservation? = try await pool.reserve(8 * unit)
   let job = Task { try await reads.get(client, path: "x", entry: file, offset: 0, count: unit) }
   try await until { pool.usage.waiting == 1 }
-  client.resetSession()
+  if cancel { job.cancel() } else { client.resetSession() }
+  // The unrelated volume still owns all available memory. Abandon
+  // this reservation and let small reads make progress independently.
+  for _ in 0..<500 {
+    if pool.usage.waiting == 0 { break }
+    try await Task.sleep(for: .milliseconds(2))
+  }
+  let retired = pool.usage.waiting == 0
+  #expect(retired)
+  if retired {
+    let small = try await reads.get(client, path: "x", entry: file, offset: 0, count: 1024)
+    #expect(small.count == 1024 && small.first == 5)
+    #expect(pool.usage.active == 8 * unit)
+  }
   try #require(holding != nil)
   holding = nil
-  await #expect(throws: Failure.self) { try await job.value }
+  do {
+    _ = try await job.value
+    Issue.record("Read past cancellation")
+  } catch is CancellationError { #expect(cancel) } catch let failure as Failure {
+    #expect(!cancel && failure.status == 502)
+  }
   try await until { pool.usage.active == 0 && pool.usage.waiting == 0 }
-  #expect(fetched.withLock { $0 } == 0)
+  #expect(fetched.withLock { $0 } == (retired ? 1 : 0))
   do {
     let response = try await reads.fragment(client, path: "x", entry: file, offset: 0, count: unit)
     withExtendedLifetime(response.reservation) {
@@ -332,7 +417,7 @@ private func imageProfile() -> Profile {
     }
   }
   try await until { pool.usage.active == 0 && pool.usage.waiting == 0 }
-  #expect(fetched.withLock { $0 } == 1)
+  #expect(fetched.withLock { $0 } == (retired ? 2 : 1))
 }
 
 @Test func imageReservationStress() async throws {

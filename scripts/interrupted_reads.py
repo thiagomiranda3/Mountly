@@ -378,8 +378,11 @@ class InterruptedReads(BaseHTTPRequestHandler):
             self.send_error(400)
             return
         first, last = map(int, match.groups())
-        if name in ("group-panel-reset", "group-panel-cancel") and first == 0:
-            (self.server.read_barrier / (name + ".started")).touch()
+        if name in ("group-panel-reset", "group-panel-cancel"):
+            with (self.server.read_barrier / (name + ".ranges")).open("a", encoding="ascii") as log:
+                log.write(f"{first}-{last}\n")
+            if first == 0:
+                (self.server.read_barrier / (name + ".started")).touch()
         if name.startswith("group-") and first == 0:
             # A slow CI host must never complete the response *before*
             # the Swift test has attached and cancelled the chosen reader.

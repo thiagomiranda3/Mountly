@@ -413,7 +413,7 @@ package struct LocalImage: Sendable, Codable {
     let fragment: DiskReads.Fragment
     do {
       fragment = try await reads.fragment(
-        storage, path: path, entry: item, offset: offset, count: count)
+        storage, path: path, entry: item, offset: offset, count: count, session: token)
     } catch {
       if storage.sessionGeneration == token {
         storage.readActivity.failed(storage.profile.kind == .crypt ? nil : path, error: error)
@@ -463,12 +463,12 @@ package struct LocalImage: Sendable, Codable {
   }
 
   private func read(
-    _ range: Range<Int>, from storage: Storage, delivery: inout Delivery
+    _ range: Range<Int>, from storage: Storage, session token: UInt64, delivery: inout Delivery
   ) async throws -> Data {
     guard range.lowerBound >= 0, range.upperBound <= size, range.count <= 4 << 20 else {
       throw Failure(L("Intervalo inválido."), 416)
     }
-    let token = storage.sessionGeneration
+    try storage.checkReadSession(token)
     var low = 0
     var high = extents.count
     while low < high {
@@ -540,7 +540,7 @@ extension LocalImage {
     while at < Int(range.upperBound) {
       let end = min(at + storage.imageReadLimit, Int(range.upperBound))
       var delivery = Delivery()
-      let part = try await read(at..<end, from: storage, delivery: &delivery)
+      let part = try await read(at..<end, from: storage, session: token, delivery: &delivery)
       try storage.checkReadSession(token)
       if !io.sent { try await io.respond(206, fields, length: range.count) }
       try await io.send(part, ending: !io.reusable && end == range.upperBound)

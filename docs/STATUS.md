@@ -2,6 +2,12 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 113
+
+**[M35 · Leituras simultâneas durante a troca de sessão](BUILD.md#busca-e-cancelamento-da-fila).** As respostas eram conferidas antes da entrega ao sistema de arquivos, mas 64 leitores de dois trechos continuavam esperando um servidor bloqueado. Ao liberar a resposta, a fila ainda iniciava uma busca desnecessária. Agora a mudança de sessão dispensa os leitores antigos, preserva outros volumes e impede que um pedido antigo adote a nova sessão. Se o último leitor desiste, a tarefa retira o pedido de memória ou de acesso à conexão que ainda estiver na fila.
+
+Em 20 casos isolados com os dois modos de volume, a fila simulada esvaziou em 2,0 a 3,1 ms. Com os demais testes concorrendo pelo executor, observamos até 454 ms durante o desenvolvimento e até 315 ms na rodada final. O critério é liberar os leitores antes da resposta, sem limite de tempo para a rede real. Com 8 MiB já reservados, a leitura pequena avançou sem esperar que o outro volume devolvesse a memória. Em 24 casos com WebDAV local, o servidor recebeu só o GET original. As execuções de 451 testes passaram com e sem o Thread Sanitizer.
+
 ### Compilação 112
 
 **[M35 · Troca de sessão antes da montagem](BUILD.md#troca-de-sessão-antes-da-montagem).** Na indexação comum e na preparação de originais, o Mountly podia seguir para a pasta ou o lote seguinte depois de uma troca de rede. Interrompi em cinco etapas por protocolo, da primeira listagem à confirmação final. Nos 30 casos de laboratório, as 157 requisições posteriores à interrupção caíram para zero. Uma aprovação interrompida não vinculou o perfil a um novo índice. As novas tentativas preservaram os lotes confirmados e conferiram os bytes dos dois arquivos. Com todos os originais confirmados, o disco reabriu sem rede.

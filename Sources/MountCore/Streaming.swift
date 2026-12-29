@@ -352,12 +352,15 @@ final class BulkReader: @unchecked Sendable {
 }
 
 extension Storage {
-  func networkRead(_ path: String, entry: Entry, at: Int64, count: Int) async throws -> Data {
+  func networkRead(_ path: String, entry: Entry, at: Int64, count: Int, session: UInt64? = nil)
+    async throws -> Data
+  {
     if entry.versioned && profile.kind.web {
       return try await networkReads.get(
-        self, path: path, entry: entry, offset: Int(at), count: count)
+        self, path: path, entry: entry, offset: Int(at), count: count, session: session)
     }
-    return try await read(path, entry: entry, at: at, count: count, browsing: true)
+    return try await read(
+      path, entry: entry, at: at, count: count, browsing: true, session: session)
   }
 
   func consume(
@@ -430,7 +433,7 @@ extension Storage {
       guard range.count <= 16 << 20 else { throw Failure(L("Leitura incompleta."), 503) }
       let data = try await read(
         path, entry: entry, at: range.lowerBound, count: range.count, checkVersion: true,
-        browsing: browsing)
+        browsing: browsing, session: token)
       guard data.count == range.count else { throw Failure(L("Leitura incompleta."), 502) }
       try Task.checkCancellation()
       try checkReadSession(token)
@@ -456,7 +459,8 @@ extension Storage {
         }
         let length = min(
           offset == range.lowerBound ? 256 << 10 : 1 << 20, Int(range.upperBound - offset))
-        let data = try await networkRead(path, entry: entry, at: offset, count: length)
+        let data = try await networkRead(
+          path, entry: entry, at: offset, count: length, session: token)
         guard !data.isEmpty else { throw Failure(L("Leitura incompleta.")) }
         try Task.checkCancellation()
         try checkReadSession(token)
