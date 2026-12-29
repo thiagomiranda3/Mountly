@@ -83,6 +83,7 @@ func expansionLaboratory() async throws {
         try changed.seek(toOffset: patchOffset)
         try changed.write(contentsOf: value)
         try changed.close()
+        try await exerciseArchiveDates(in: point, export: root.appendingPathComponent("Dates"))
         try value.write(to: tagged)
         try AttributeFixture.attach(tagged)
         try fm.removeItem(at: gone)

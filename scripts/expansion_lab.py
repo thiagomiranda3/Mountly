@@ -1,6 +1,7 @@
 """Exercise an offline expansion in fresh processes with two real exFAT maps."""
 import asyncio
 import hashlib
+import json
 import shutil
 import subprocess
 import uuid
@@ -55,6 +56,21 @@ async def run(base, s3, env):
             assert status == 0 and (root / phase).read_bytes() == b"verified", phase
 
     await execute("prepare")
+    dates = root / "Dates"
+    stamps = json.loads((dates / "dates.json").read_text())
+    assert len(stamps) == 24
+    for index, (created, cnanos, modified, mnanos) in enumerate(stamps):
+        target = dates / str(index)
+        target.mkdir()
+        subprocess.run(["/usr/bin/aa", "extract", "-i", dates / f"{index}.aar", "-d", target], check=True)
+        file, = target.iterdir()
+        assert file.name == "datas.txt" and file.read_bytes() == b"sample"
+        data = file.stat()
+        assert data.st_mtime_ns == modified * 1_000_000_000 + mnanos
+        # The platform Python exposes birth time only as floating point.
+        assert abs(data.st_birthtime - (created + cnanos / 1e9)) < 0.000001
+        assert Path(str(file) + "/..namedfork/rsrc").read_bytes() == b"T" * 70001
+    print("PASS aa verified 24 exFAT timestamp pairs and resource forks", flush=True)
     before = fingerprint(disk)
     for phase in ("reject", "tamper", "pending", "stop"):
         await execute(phase)

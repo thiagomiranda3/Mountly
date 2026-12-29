@@ -19,6 +19,38 @@ package final class MacArchive: Sendable {
         && digest == other.digest
     }
 
+    /// A cross-volume copy can collapse independent creation/modification
+    /// times into one timestamp, including two exFAT ticks 10 ms apart.
+    /// Modify only the private copy, before encoding and full verification.
+    func restoreDates(on snapshot: URL, distinctFrom source: URL) throws {
+      let fd = Darwin.open(snapshot.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+      guard fd >= 0 else { throw MacArchive.invalid }
+      defer { close(fd) }
+      var file = stat()
+      var original = stat()
+      guard fstat(fd, &file) == 0, file.st_mode & S_IFMT == S_IFREG, file.st_nlink == 1,
+        file.st_size == size, lstat(source.path, &original) == 0,
+        original.st_mode & S_IFMT == S_IFREG,
+        file.st_dev != original.st_dev || file.st_ino != original.st_ino
+      else { throw MacArchive.invalid }
+      guard file.st_birthtimespec.tv_sec != created
+        || file.st_birthtimespec.tv_nsec != createdFraction
+        || file.st_mtimespec.tv_sec != modified
+        || file.st_mtimespec.tv_nsec != modifiedFraction
+      else { return }
+      var fields = attrlist()
+      fields.bitmapcount = UInt16(ATTR_BIT_MAP_COUNT)
+      fields.commonattr = attrgroup_t(ATTR_CMN_CRTIME | ATTR_CMN_MODTIME)
+      var dates = [
+        timespec(tv_sec: created, tv_nsec: createdFraction),
+        timespec(tv_sec: modified, tv_nsec: modifiedFraction),
+      ]
+      let ok = dates.withUnsafeMutableBytes { raw in
+        fsetattrlist(fd, &fields, raw.baseAddress, raw.count, 0)
+      }
+      guard ok == 0 else { throw MacArchive.invalid }
+    }
+
     init(_ file: URL) throws {
       var before = stat()
       var after = stat()
@@ -121,6 +153,7 @@ package final class MacArchive: Sendable {
     // The private directory contains exactly one regular file. Do not scan
     // the directory selected by the user or read its siblings.
     try fm.copyItem(at: source, to: snapshot)
+    try evidence.restoreDates(on: snapshot, distinctFrom: source)
     let staged = try Proof(snapshot)
     guard staged.matchesDataAndDates(evidence) else { throw invalid }
     // The system can attach quarantine on the way from exFAT to APFS.
@@ -134,9 +167,10 @@ package final class MacArchive: Sendable {
     try fm.removeItem(at: input)
     try checkRoundTrip(archive, to: restored)
     let names = try fm.contentsOfDirectory(atPath: restored.path)
-    guard names.count == 1, names[0].utf8.elementsEqual(name.utf8),
-      try Proof(restored.appendingPathComponent(name)) == staged, try Proof(source) == evidence,
-      try fileDigest(archive) == digest
+    guard names.count == 1, names[0].utf8.elementsEqual(name.utf8) else { throw invalid }
+    let decoded = try Proof(restored.appendingPathComponent(name))
+    let final = try Proof(source)
+    guard decoded == staged, final == evidence, try fileDigest(archive) == digest
     else { throw invalid }
     try fm.removeItem(at: restored)
     var info = stat()

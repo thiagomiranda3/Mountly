@@ -4,6 +4,8 @@
 
 ### Compilação 18
 
+**Datas em pacotes do Mac.** Ao reabrir o disco de 64 GiB, o verificador bloqueou um pacote. O APFS recebeu a hora de modificação também como hora de criação. A diferença observada no exFAT era de 10 ms. Uma matriz de 24 combinações reproduziu 22 falhas na preparação. A correção aplica as duas datas ao descritor da cópia privada e confere de novo datas, dados, atributos e origem. O extrator independente `aa` restaurou os 24 pares de datas e as 24 bifurcações de recursos. A origem não foi alterada.
+
 **Renovação durante transferências.** O [ensaio de expiração natural](BUILD.md#credenciais-temporárias-em-leitura-e-multipart) aguardou 900 segundos no MinIO. O servidor recusou a leitura e a segunda parte preparadas com a sessão antiga. O código HTTP foi 403 nos dois casos. A leitura pôde recomeçar na mesma versão. Quando a renovação ocorreu antes de preparar a requisição, leitura e multipart terminaram com a nova sessão. A perda da resposta de conclusão deixou a publicação em revisão. Um segundo processo conferiu os dois diários de 16.777.613 bytes e uma verificação independente encontrou uma única versão por chave publicada e nenhum multipart abandonado. O teste usou STS real do MinIO, exportação e identidade da CLI simuladas. A conta AWS comercial continua em M10.
 
 **Leitura em disco local.** Uma requisição que atravessava o fim do bloco antecipado repetia 848 KiB em uma varredura de vídeo. A RAM agora fornece o prefixo quando o nome em bytes, a versão forte e o tamanho coincidem. A previsão adaptativa recomeça quando o leitor pausa por 120 ms entre entregas. O tempo da resposta remota fica fora da pausa. Nenhuma tarefa nova fica acordada no volume ocioso.

@@ -90,3 +90,66 @@ func macArchiveLaboratory() async throws {
   }
   try AttributeFixture.verify(input)
 }
+
+@Test func archivePreservesIndependentTimestamps() async throws {
+  try await exerciseArchiveDates(in: FileManager.default.temporaryDirectory)
+}
+
+func exerciseArchiveDates(in base: URL, export: URL? = nil) async throws {
+  let fm = FileManager.default
+  let root = base.appendingPathComponent("Mountly-Date-" + UUID().uuidString)
+  try fm.createDirectory(at: root, withIntermediateDirectories: false)
+  defer { try? fm.removeItem(at: root) }
+  let source = root.appendingPathComponent("datas.txt")
+  try Data("sample".utf8).write(to: source, options: .withoutOverwriting)
+  try AttributeFixture.attach(source)
+  var fields = attrlist()
+  fields.bitmapcount = UInt16(ATTR_BIT_MAP_COUNT)
+  fields.commonattr = attrgroup_t(ATTR_CMN_CRTIME | ATTR_CMN_MODTIME)
+  let times: [(Int, Int)] = [
+    (0, 0), (11, 37), (900_000_000, 890_000_000), (999_999_999, 999_999_999),
+    (150_000_000, 160_000_000), (40_000_000, 70_000_000), (200_000_000, 200_000_000),
+    (0, 999_000_000),
+  ]
+  var expectations = [[Int]]()
+  if let export { try fm.createDirectory(at: export, withIntermediateDirectories: false) }
+  func stamps() throws -> [Int] {
+    var s = stat()
+    try #require(lstat(source.path, &s) == 0)
+    return [
+      s.st_birthtimespec.tv_sec, s.st_birthtimespec.tv_nsec,
+      s.st_mtimespec.tv_sec, s.st_mtimespec.tv_nsec,
+    ]
+  }
+  for delta in [-1, 0, 1] {
+    for (created, modified) in times {
+      var dates = [
+        timespec(tv_sec: 1_745_000_001 + delta, tv_nsec: created),
+        timespec(tv_sec: 1_745_000_001, tv_nsec: modified),
+      ]
+      let ok = dates.withUnsafeMutableBytes { raw in
+        setattrlist(source.path, &fields, raw.baseAddress, raw.count, UInt32(FSOPT_NOFOLLOW))
+      }
+      try #require(ok == 0)
+      let expected = try stamps()
+      let archive = try await MacArchive.prepare(source)
+      try #require(try stamps() == expected)
+      if let export {
+        try await archive.save(
+          to: export.appendingPathComponent(String(expectations.count) + ".aar"))
+      }
+      expectations.append(expected)
+    }
+  }
+  try #require(
+    expectations.count == 24
+      && expectations.contains {
+        $0[0] != $0[2] || $0[1] != $0[3]
+      })
+  if let export {
+    try JSONEncoder().encode(expectations).write(
+      to: export.appendingPathComponent("dates.json"), options: .withoutOverwriting)
+  }
+  try AttributeFixture.verify(source)
+  print("PASS 24 independent creation and modification times, source attributes retained")
+}
