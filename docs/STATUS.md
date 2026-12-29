@@ -2,6 +2,14 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 68
+
+**[Cache em outro SSD](../README.md#escolher-o-ssd-para-o-cache).** A opção em Ajustes → Desempenho inclui revisão da pasta, status do disco e volta ao padrão. Ao selecionar um local, o Mountly cria uma subpasta privada. O cache permanece desativado por padrão. A configuração personalizada deixa o primeiro acesso ao disco para a primeira leitura. Uma notificação de montagem só libera uma nova tentativa.
+
+O [ensaio com duas imagens APFS](BUILD.md#cache-em-outro-volume) ejetou o volume, recusou outro com o mesmo nome e conteúdo e reutilizou os blocos do primeiro com o número de dispositivo alterado. S3 e WebDAV entregaram os mesmos bytes pela rede durante a indisponibilidade e leram o bloco do disco original sem novo download após o retorno. O teste de seleção também encontrou dois falsos negativos ao comparar caminhos locais por grafias diferentes. A verificação agora compara os componentes normalizados dos dois lados.
+
+Os 306 testes passaram com MinIO, Moto e Thread Sanitizer. A interface em português e inglês preservou a preferência local e omitiu o caminho no backup portátil. Os testes de troca usaram discos virtuais. Falhas de um cabo ou controlador físico podem ter tempos de resposta diferentes.
+
 ### Compilação 67
 
 **[Proteção do cache de leitura](BUILD.md#chaves-e-blocos-do-cache-de-leitura).** O cache abre a pasta por operação e confere a identidade antes de usar os arquivos. A publicação exige um nome livre. A limpeza só remove um bloco com identidade e estado confirmados, ou após conferir o conteúdo e seu resumo. Uma leitura iniciada antes da limpeza ou reconfiguração perde a permissão de gravar no cache. Os testes reproduziram 11 perdas de arquivos descartáveis alheios ao cache. Depois do ajuste, todos foram preservados.

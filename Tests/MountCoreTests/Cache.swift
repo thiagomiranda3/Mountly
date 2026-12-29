@@ -348,6 +348,7 @@ func verifyRangeCache(
   let repaired = await storage.statistics()
   #expect(repaired.bytes == cold.bytes + Int64(mib - 17))
   print("PASS overlapping verified SSD reads and corrupted prefix", account.profile.kind)
+  try await checkVolumeCacheBypass(account, path: path, base: root)
 }
 
 @Test func verifiedReuseProtectsHotBlocksWithoutPinningOrTouchingFiles() throws {

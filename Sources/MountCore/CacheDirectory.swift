@@ -8,17 +8,19 @@ struct CacheDirectory {
   let node: CopyNode
   var fd: Int32 { handle.fileDescriptor }
 
-  init?(_ url: URL, matching expected: CopyNode? = nil, strict: Bool = false) {
+  init?(_ url: URL, matching expected: CopyNode? = nil, strict: Bool = false, owned: Bool = true) {
     let links = strict ? O_NOFOLLOW_ANY : O_NOFOLLOW
     let opened = Darwin.open(url.path, O_RDONLY | O_CLOEXEC | O_DIRECTORY | O_NONBLOCK | links)
     guard opened >= 0 else { return nil }
     handle = FileHandle(fileDescriptor: opened, closeOnDealloc: true)
     var info = stat()
-    guard fstat(opened, &info) == 0, info.st_uid == geteuid(), info.st_mode & S_IFMT == S_IFDIR
-    else { return nil }
+    guard fstat(opened, &info) == 0, info.st_mode & S_IFMT == S_IFDIR else { return nil }
+    if owned && (info.st_uid != geteuid() || (strict && info.st_mode & 0o077 != 0)) {
+      return nil
+    }
     node = CopyNode(info)
     if let expected, node != expected { return nil }
-    if expected == nil {
+    if strict || expected == nil {
       var fs = statfs()
       guard fstatfs(opened, &fs) == 0, fs.f_flags & UInt32(MNT_LOCAL) != 0 else { return nil }
     }

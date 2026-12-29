@@ -15,6 +15,11 @@ struct CopyNode: Codable, Equatable, Sendable {
     nanos = info.st_birthtimespec.tv_nsec
   }
 
+  // Only usable across device numbers after confirming the volume UUID.
+  func sameIdentity(as other: CopyNode) -> Bool {
+    inode == other.inode && birth == other.birth && nanos == other.nanos
+  }
+
   static var changed: Failure {
     Failure(L("Cópia parcial incompatível ou em uso. Preserve-a e escolha outro nome."), 412)
   }
@@ -44,8 +49,7 @@ struct CopyVolume: Sendable {
   func matches(_ recorded: CopyNode, volume: UUID?, current: CopyNode) -> Bool {
     guard current.device == device else { return false }
     guard let volume else { return recorded == current }
-    return volume == uuid && recorded.inode == current.inode
-      && recorded.birth == current.birth && recorded.nanos == current.nanos
+    return volume == uuid && recorded.sameIdentity(as: current)
   }
 }
 

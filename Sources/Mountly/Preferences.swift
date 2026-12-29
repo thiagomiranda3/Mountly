@@ -24,6 +24,8 @@ struct Preferences: View {
   @State var tab = 0
   @State var backupMessage = ""
   @State var backup: BackupFile?
+  @State private var showCacheFolder = false
+  @State private var clearing = false
   var body: some View {
     VStack(spacing: 0) {
       Picker(L("Seção"), selection: $tab) {
@@ -112,6 +114,11 @@ struct Preferences: View {
               Text(L("Desativado")).tag(0)
               ForEach([128, 512, 1024, 4096, 8192], id: \.self) { Text("\($0) MiB").tag($0) }
             }.onChange(of: diskMiB) { _, value in model.configureCache(value) }
+            LabeledContent(L("Local do cache")) {
+              Text(model.cacheFolder.label).lineLimit(1).truncationMode(.middle)
+                .foregroundStyle(.secondary)
+              Button(L("Alterar…")) { showCacheFolder = true }
+            }
             if diskMiB > 0 {
               Picker(L("Espaço livre mínimo"), selection: $reserveGiB) {
                 ForEach([1, 2, 5, 10, 20, 50], id: \.self) { Text("\($0) GiB").tag($0) }
@@ -125,7 +132,7 @@ struct Preferences: View {
                 }
               }.onChange(of: cacheDays) { _, value in model.configureCache(diskMiB, days: value) }
             }
-            Text(L("Blocos versionados de S3 e WebDAV ficam no Mac sem criptografia adicional."))
+            Text(L("O cache guarda blocos de S3 e WebDAV sem criptografia adicional."))
               .font(
                 .caption
               ).foregroundStyle(.secondary)
@@ -152,15 +159,18 @@ struct Preferences: View {
           }
           Section(L("Dados locais")) {
             Button(L("Limpar cache de leitura")) {
+              clearing = true
               model.clear()
               Task {
-                let cleared = await Task.detached { BlockCache.shared.purge() }.value
+                let cleared = await model.clearDiskCache()
+                clearing = false
                 message =
                   cleared
                   ? L("Cache dos volumes compatíveis liberado.")
                   : L("Cache indisponível. Confira o disco e tente novamente.")
               }
             }
+            .disabled(clearing)
             if !message.isEmpty { Text(message).font(.caption) }
             Text(L("Os arquivos pendentes permanecem no Mac.")).foregroundStyle(.secondary)
           }
@@ -184,6 +194,9 @@ struct Preferences: View {
     }.formStyle(.grouped).frame(width: 490, height: 420)
       .sheet(isPresented: $connectionsVisible) {
         Panel(model: model, closePanel: { connectionsVisible = false })
+      }
+      .sheet(isPresented: $showCacheFolder) {
+        CacheSettings(model: model, diskMiB: diskMiB)
       }
       .sheet(item: $backup) { file in BackupReview(model: model, archive: file.archive) }
   }

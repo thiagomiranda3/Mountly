@@ -18,6 +18,9 @@ package final class BlockCache: @unchecked Sendable {
   private let active = Atomic<UInt64>(0)
   private var generation: UInt64 = 0
   private var anchor: CopyNode?
+  private var location: CacheLocation?
+  private var retryAfter: UInt64 = 0
+  private let retry = Atomic<UInt64>(0)
   private var maxBytes = 0, used = 0
   private var reserve: Int64 = 0
   private var lifetime: TimeInterval = 0
@@ -45,6 +48,22 @@ package final class BlockCache: @unchecked Sendable {
   }
 
   private func directory(create: Bool = false) -> CacheDirectory? {
+    if let location {
+      guard retryAfter == 0 || DispatchTime.now().uptimeNanoseconds >= retryAfter else {
+        return nil
+      }
+      guard let directory = location.openDirectory() else {
+        reset()
+        retryAfter = DispatchTime.now().uptimeNanoseconds &+ 2_000_000_000
+        activate()
+        return nil
+      }
+      if retryAfter != 0 {
+        retryAfter = 0
+        retry.store(0, ordering: .releasing)
+      }
+      return directory
+    }
     if create && anchor == nil {
       try? FileManager.default.createDirectory(
         at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -72,16 +91,32 @@ package final class BlockCache: @unchecked Sendable {
 
   private func activate() {
     generation &+= 1
-    active.store(maxBytes > 0 && loaded ? generation : 0, ordering: .releasing)
+    retry.store(retryAfter, ordering: .releasing)
+    active.store(maxBytes > 0 && (loaded || location != nil) ? generation : 0, ordering: .releasing)
   }
 
-  package func configure(bytes: Int, reserveBytes: Int64 = 0, lifetime: TimeInterval = 0) {
+  package func configure(
+    bytes: Int, reserveBytes: Int64 = 0, lifetime: TimeInterval = 0,
+    location: CacheLocation? = nil
+  ) {
     lock.withLock {
       active.store(0, ordering: .releasing)
       defer { activate() }
+      if location != self.location {
+        reset()
+        self.location = location
+        anchor = nil
+      }
+      retryAfter = 0
       maxBytes = max(0, bytes)
       reserve = max(0, reserveBytes)
       self.lifetime = max(0, lifetime)
+      // Do not spin up removable storage at launch. Only a read, an
+      // explicit purge or a request for its status may consult the disk.
+      if location != nil {
+        reset()
+        return
+      }
       guard maxBytes > 0, let directory = directory(create: true), load(directory) else {
         reset()
         return
@@ -94,7 +129,9 @@ package final class BlockCache: @unchecked Sendable {
     lock.withLock {
       active.store(0, ordering: .releasing)
       defer { activate() }
+      retryAfter = 0
       guard let directory = directory() else {
+        guard location == nil else { return false }
         var info = stat()
         return anchor == nil && lstat(root.path, &info) < 0 && errno == ENOENT
       }
@@ -108,9 +145,31 @@ package final class BlockCache: @unchecked Sendable {
   var reservedSpace: Int64 { lock.withLock { reserve } }
   var ticket: UInt64? {
     let value = active.load(ordering: .acquiring)
-    return value == 0 ? nil : value
+    guard value != 0 else { return nil }
+    let deadline = retry.load(ordering: .acquiring)
+    if deadline > 0 && DispatchTime.now().uptimeNanoseconds < deadline { return nil }
+    return value
   }
   var enabled: Bool { ticket != nil }
+
+  /// A mount notification only removes the retry delay. It never opens
+  /// a file, scans a directory or treats a matching path as confirmation.
+  package func reconsiderVolume() {
+    guard retry.load(ordering: .acquiring) != 0 else { return }
+    lock.withLock {
+      retryAfter = 0
+      retry.store(0, ordering: .releasing)
+    }
+  }
+
+  private func prepare() -> CacheDirectory? {
+    guard let directory = directory() else { return nil }
+    if !loaded {
+      guard load(directory) else { return nil }
+      evict(in: directory, to: maxBytes)
+    }
+    return directory
+  }
 
   private func evict(in directory: CacheDirectory, to limit: Int, items: Int? = nil) {
     let cap = items ?? maxEntries
@@ -145,8 +204,9 @@ package final class BlockCache: @unchecked Sendable {
   func get(_ key: String, count: Int, ticket: UInt64? = nil) -> Data? {
     lock.withLock {
       guard maxBytes > 0, ticket == nil || ticket == generation,
-        (0...(16 << 20)).contains(count), records[key]?.size == count + 32,
-        let directory = directory()
+        (0...(16 << 20)).contains(count),
+        !loaded || records[key]?.size == count + 32,
+        let directory = prepare(), records[key]?.size == count + 32
       else { return nil }
       guard let block = directory.read(key, count: count) else {
         if directory.missing(key) { forget(key) } else { records[key]?.reused = false }
@@ -173,9 +233,9 @@ package final class BlockCache: @unchecked Sendable {
   func put(_ data: Data, for key: String, ticket: UInt64? = nil) {
     lock.withLock {
       let bytes = data.count + 32
-      guard ticket == nil || ticket == generation, loaded,
+      guard ticket == nil || ticket == generation,
         maxBytes >= bytes, bytes >= 4096, data.count <= 16 << 20,
-        CacheDirectory.validKey(key), let directory = directory(),
+        CacheDirectory.validKey(key), let directory = prepare(),
         directory.missing(key), directory.hasRoom(for: bytes, reserve: reserve)
       else { return }
       forget(key)

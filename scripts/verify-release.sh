@@ -38,7 +38,7 @@ unset MOUNTLY_COPY_RESTART MOUNTLY_COPY_PHASE
 unset MOUNTLY_LARGE_FAILURE MOUNTLY_LARGE_FAULTS MOUNTLY_LARGE_VOLUMES MOUNTLY_LARGE_PRESSURE
 unset MOUNTLY_TRACE_DISK MOUNTLY_LARGE_CATALOG MOUNTLY_LARGE_ROOT MOUNTLY_LARGE_PORT MOUNTLY_LARGE_MODE MOUNTLY_LARGE_AHEAD
 unset MOUNTLY_JOURNAL_PRESSURE MOUNTLY_JOURNAL_ROOT MOUNTLY_RECEIVER_UI
-unset MOUNTLY_SNAPSHOT_MIB MOUNTLY_PARTIAL_MIB
+unset MOUNTLY_SNAPSHOT_MIB MOUNTLY_PARTIAL_MIB MOUNTLY_BLOCK_TRIAL MOUNTLY_CACHE_UI MOUNTLY_CACHE_LAB
 unset MOUNTLY_ACCESS_LAB MOUNTLY_FINDER_LAB MOUNTLY_FINDER_DIRECTORY MOUNTLY_EXTENDED_DISK
 unset MOUNTLY_COPY_SERVER MOUNTLY_COPY_SCENARIOS MOUNTLY_COPY_KIND MOUNTLY_COPY_KIB MOUNTLY_COPY_HASH
 unset MOUNTLY_BUCKET_COPY_TEST MOUNTLY_MINIO MOUNTLY_S3_SERVER MOUNTLY_SYNC_ONLY MOUNTLY_MANAGER_TEST
@@ -164,6 +164,7 @@ MOUNTLY_MINIO="$minio" MOUNTLY_TWO_MACS=1 "$python" scripts/fixtures.py
 echo "Persistent verified download after process exit"
 MOUNTLY_MINIO="$minio" MOUNTLY_COPY_RESTART=1 "$python" scripts/fixtures.py
 "$python" scripts/copy_volume.py
+"$python" scripts/cache_volume.py
 "$python" scripts/folder_lab.py
 echo "Process exits at journal, publication and verification boundaries"
 MOUNTLY_MINIO="$minio" MOUNTLY_CRASH_WRITES=1 "$python" scripts/fixtures.py
@@ -189,6 +190,7 @@ for lang in pt-BR en; do
     MOUNTLY_RULES_TEST=1 scripts/smoke.sh "$lang"
     MOUNTLY_BACKUP_TEST=1 scripts/smoke.sh "$lang"
     MOUNTLY_LIMIT_TEST=1 scripts/smoke.sh "$lang"
+    MOUNTLY_CACHE_UI=1 scripts/smoke.sh "$lang"
     scripts/smoke.sh "$lang"
     MOUNTLY_MINIO="$minio" MOUNTLY_LANG="$lang" MOUNTLY_MANAGER_TEST=1 "$python" scripts/fixtures.py
     MOUNTLY_PROGRESS_TEST=1 MOUNTLY_EDIT_SMOKE=1 "$python" scripts/network_benchmark.py "$lang"

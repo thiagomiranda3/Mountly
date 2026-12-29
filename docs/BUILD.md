@@ -124,6 +124,12 @@ MOUNTLY_MOUNT_TEST=1 MOUNTLY_QUICKLOOK_TEST=1 .build-fixtures/bin/python scripts
 - `scripts/benchmark.sh 1800` usa uma compilação otimizada instrumentada para medir repouso de 1, 5 e 10 volumes sintéticos durante 30 minutos por cenário. Aguarde a conclusão para a ejeção automática. O primeiro argumento é o tempo de cada amostra em segundos.
 - O Xcode pode abrir o pacote diretamente. Para conferir o comportamento de LSUIElement, use o bundle gerado com o script de build.
 
+### Cache em outro volume
+
+`.build-fixtures/bin/python scripts/cache_volume.py` cria duas imagens APFS locais de 128 MiB. Um processo Swift permanece ativo durante as ejeções. O primeiro disco recebe um bloco e um arquivo alheio ao cache. Depois de ejetá-lo, o script monta outro disco com o mesmo nome e caminho, copia a pasta e confere os bytes após uma tentativa de limpeza. Ao remontar o primeiro com outro número de dispositivo, o teste confere o reaproveitamento dos blocos, a reserva de espaço e a preservação do arquivo alheio. Não há ejeção forçada.
+
+Com `MOUNTLY_EXPLORER=1` no laboratório de protocolos, a leitura em S3 e WebDAV com ETag forte busca 1 MiB na rede, usa o cache, volta à rede quando a pasta some ou é trocada e confirma zero bytes de download ao reencontrar o original. O teste de interface `MOUNTLY_CACHE_UI=1 scripts/smoke.sh pt-BR` usa preferências descartáveis, captura a revisão e verifica que o caminho não sai no backup. Para a outra localização, troque `pt-BR` por `en`.
+
 ### Chaves e blocos do cache de leitura
 
 Execute `MOUNTLY_BLOCK_TRIAL=1 swift test -c release --filter measureBlockCache`. O ensaio usa uma pasta temporária e uma reserva de 128 MiB. Cada rodada mede a geração de 20 mil chaves e depois a gravação, a releitura conferida e a limpeza de lotes de 512 blocos de 4 KiB, 64 de 512 KiB e 16 de 4 MiB. Os tempos são em microssegundos por lote. A geração das chaves fica fora dos tempos de disco.

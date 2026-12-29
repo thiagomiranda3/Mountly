@@ -118,6 +118,8 @@ struct Summary: Identifiable, Codable, Equatable {
   var matchingNetworks = Set<UUID>()
   var sessionEvents: SessionEvents?
   private var observer: AnyCancellable?
+  private var cacheArrival: AnyCancellable?
+  @Published private(set) var cacheFolder = CacheFolder.read()
   private(set) var settings: NSWindow?
   static var signedExtension: Bool {
     Bundle.main.object(forInfoDictionaryKey: "MountlyKeychainGroup") != nil
@@ -725,14 +727,43 @@ struct Summary: Identifiable, Codable, Equatable {
     refreshPending()
   }
   private let cacheQueue = DispatchQueue(label: "Mountly.cache", qos: .utility)
+  func selectCacheFolder(_ location: CacheLocation?, mib: Int) throws {
+    if let location {
+      let data = try PropertyListEncoder().encode(location)
+      Self.defaults.set(data, forKey: CacheFolder.key)
+    } else {
+      Self.defaults.removeObject(forKey: CacheFolder.key)
+    }
+    cacheFolder = CacheFolder.read()
+    configureCache(mib)
+  }
+
+  func clearDiskCache() async -> Bool {
+    guard cacheFolder != .unavailable else { return false }
+    return await withCheckedContinuation { continuation in
+      cacheQueue.async { continuation.resume(returning: BlockCache.shared.purge()) }
+    }
+  }
+
   func configureCache(_ mib: Int, reserveGiB: Int? = nil, days: Int? = nil) {
     let bytes = min(8192, max(0, mib)) * 1024 * 1024
     let free = min(1024, max(0, reserveGiB ?? Self.defaults.integer(forKey: "reserveGiB")))
     let ttl = min(365, max(0, days ?? Self.defaults.integer(forKey: "cacheDays")))
+    let selected = cacheFolder
+    if bytes > 0, selected.location != nil {
+      if cacheArrival == nil {
+        cacheArrival = NSWorkspace.shared.notificationCenter.publisher(
+          for: NSWorkspace.didMountNotification
+        )
+        .receive(on: cacheQueue).sink { _ in BlockCache.shared.reconsiderVolume() }
+      }
+    } else {
+      cacheArrival = nil
+    }
     cacheQueue.async {
       BlockCache.shared.configure(
-        bytes: bytes, reserveBytes: Int64(free) << 30,
-        lifetime: TimeInterval(ttl * 86400))
+        bytes: selected == .unavailable ? 0 : bytes, reserveBytes: Int64(free) << 30,
+        lifetime: TimeInterval(ttl * 86400), location: selected.location)
     }
   }
   func clear() { for bridge in bridges.values { bridge.storage.refresh() } }

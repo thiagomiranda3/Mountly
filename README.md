@@ -485,6 +485,14 @@ Em **Limites desta conexão → RAM para leitura**, use o padrão automático, e
 
 **Economizar energia na bateria** é opcional. O Mountly acompanha a [fonte de alimentação](https://developer.apple.com/documentation/iokit/iopowersources_h/1810316-iopsgetprovidingpowersourcetype) e as [mudanças do modo de pouca energia](https://developer.apple.com/documentation/foundation/nsnotification/name-swift.struct/nsprocessinfopowerstatedidchange). Na bateria ou nesse modo, a antecipação adaptativa cai para até 512 KiB e os próximos intervalos S3 passam a ser lidos em sequência. Uma janela fixa continua sujeita ao orçamento de RAM. Um único observador atende todos os volumes participantes, sem temporizador.
 
+### Escolher o SSD para o cache
+
+Em **Ajustes → Desempenho → Local do cache → Alterar…**, escolha a pasta de um disco local, confira o caminho e clique em **Criar e usar**. O Mountly cria uma subpasta exclusiva com o nome `Mountly Cache XXXXXXXX.noindex`. Em **Cache no SSD**, escolha o limite. Use apenas discos de confiança. Os blocos podem conter partes dos documentos sem criptografia adicional.
+
+O local escolhido precisa oferecer um identificador de volume, identificadores persistentes de arquivos e uma pasta privativa. O ensaio de ejeção e retorno usa APFS. O Mountly dispensa o cache enquanto o disco estiver fora. As leituras podem usar a memória e a rede. Ao reconectar, a pasta original precisa estar no mesmo caminho. Se o disco for substituído ou a pasta recriada, faça uma nova seleção.
+
+**Usar padrão** volta ao cache interno do Mac. A troca de local preserva a pasta anterior. Para liberar o espaço dela pelo app, limpe o cache antes de trocar de pasta. A opção **Limpar cache de leitura** atua somente no local atual. Edições, originais para recuperação e arquivos fixados continuam no Mac. O caminho da pasta do cache fica fora do backup das configurações.
+
 O cache opcional em disco aceita blocos de S3 e WebDAV com ETag forte. Fica desligado por padrão e tem limite em bytes e de 8.192 blocos por processo. O app confere os bytes de cada bloco junto com a identidade da origem, a versão e a posição. Quando precisa liberar espaço, dá prioridade aos blocos reutilizados recentemente em até metade do cache. Reiniciar zera essa preferência e mantém a verificação dos blocos. Em Ajustes, escolha a validade e a reserva de espaço livre para o cache. A validade é conferida quando um bloco é solicitado e a reserva antes de gravar. Não há varredura em repouso. A reserva limita apenas novas gravações de cache. Desativar o cache interrompe o uso. Para remover o conteúdo, use **Ajustes → Avançado → Limpar cache de leitura**. O cache não garante acesso offline.
 
 ## Segurança das alterações

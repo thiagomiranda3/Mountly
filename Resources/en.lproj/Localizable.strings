@@ -21,7 +21,6 @@
 "Atualizações" = "Updates";
 "Avançado" = "Advanced";
 "Ações" = "Actions";
-"Blocos versionados de S3 e WebDAV ficam no Mac sem criptografia adicional." = "Versioned S3 and WebDAV blocks are stored on your Mac without additional encryption.";
 "Bloqueado." = "Locked.";
 "Cabeçalho inválido." = "Invalid header.";
 "Cache de pastas (s)" = "Directory cache (s)";
@@ -984,3 +983,18 @@
 "Conferindo a cópia de envio" = "Checking upload copy";
 "Conferindo o destino" = "Checking destination";
 "Cache indisponível. Confira o disco e tente novamente." = "Cache unavailable. Check the drive and try again.";
+"Escolha uma pasta em um disco local com identificadores persistentes." = "Choose a folder on a local drive with persistent file IDs.";
+"Local do cache" = "Cache location";
+"Alterar…" = "Change…";
+"Padrão do Mac" = "Mac default";
+"Pasta escolhida" = "Selected folder";
+"Local atual" = "Current location";
+"Cache suspenso. As leituras continuam pela rede." = "Cache paused. Reads continue over the network.";
+"Escolha onde criar uma pasta exclusiva para o cache de leitura." = "Choose where to create a dedicated folder for the read cache.";
+"O Mountly criará uma subpasta neste disco para os blocos de leitura. Use apenas discos de confiança." = "Mountly will create a subfolder on this drive for cached blocks. Use a drive you trust.";
+"Se o disco for ejetado, o cache volta a funcionar quando a pasta original estiver disponível no mesmo caminho." = "After ejection, caching resumes when the original folder is available at the same path.";
+"Trocar o local mantém o cache anterior onde está. As edições pendentes continuam no Mac." = "Changing the location leaves the previous cache in place. Pending edits stay on your Mac.";
+"Criar e usar" = "Create and use";
+"Usar padrão" = "Use default";
+"Escolher pasta…" = "Choose folder…";
+"O cache guarda blocos de S3 e WebDAV sem criptografia adicional." = "S3 and WebDAV blocks are cached without additional encryption.";

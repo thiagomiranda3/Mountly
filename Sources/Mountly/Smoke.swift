@@ -276,6 +276,49 @@
       guard NSApp.activationPolicy() == .accessory else { throw Failure("Dock icon enabled") }
       #if DEBUG
         let env = ProcessInfo.processInfo.environment
+        if env["MOUNTLY_CACHE_UI"] == "1" {
+          let base = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+          let parent = base.appendingPathComponent("Studio SSD")
+          let fm = FileManager.default
+          try fm.createDirectory(at: parent, withIntermediateDirectories: true)
+          defer { try? fm.removeItem(at: base) }
+          guard Manager.defaults !== UserDefaults.standard, model.cacheFolder == .standard else {
+            throw Failure("Expected isolated settings")
+          }
+          Manager.defaults.set(512, forKey: "diskMiB")
+          let review = try CacheLocation.Review(parent)
+          try capture(CacheSettings(model: model, diskMiB: 512, pending: review), "cache-review")
+          let selected = try review.create()
+          try model.selectCacheFolder(selected, mib: 512)
+          let saved = try model.archive(includeNetworks: false)
+          let body = String(decoding: try saved.encoded(), as: UTF8.self)
+          guard model.cacheFolder == .custom(selected), CacheFolder.read() == .custom(selected),
+            !body.contains("Studio SSD"), !body.contains(CacheFolder.key),
+            saved.performance["diskMiB"] == 512, await model.clearDiskCache()
+          else { throw Failure("Cache location leaked or was not remembered") }
+          try capture(
+            Preferences(model: model, tab: 1).defaultAppStorage(Manager.defaults), "cache-settings")
+          try capture(CacheSettings(model: model, diskMiB: 512, available: true), "cache-location")
+          let hidden = base.appendingPathComponent("temporarily-removed")
+          try fm.moveItem(at: selected.directory, to: hidden)
+          guard !(await model.clearDiskCache()) else { throw Failure("Purged missing volume") }
+          try capture(
+            CacheSettings(model: model, diskMiB: 512, available: false), "cache-unavailable")
+          try fm.moveItem(at: hidden, to: selected.directory)
+          guard await model.clearDiskCache() else { throw Failure("Cache did not reconnect") }
+          Manager.defaults.set(Data([0]), forKey: CacheFolder.key)
+          guard CacheFolder.read() == .unavailable else {
+            throw Failure("Accepted invalid cache location")
+          }
+          Manager.defaults.set(0, forKey: "diskMiB")
+          try model.selectCacheFolder(nil, mib: 0)
+          guard model.cacheFolder == .standard, CacheFolder.read() == .standard else {
+            throw Failure("Could not restore default location")
+          }
+          try fm.removeItem(at: base)
+          print("PASS local cache folder, preview, removal, return and portable settings")
+          exit(0)
+        }
         if env["MOUNTLY_RECEIVER_UI"] == "1" {
           var p = Profile()
           p.kind = .demo

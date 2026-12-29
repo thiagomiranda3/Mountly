@@ -21,7 +21,6 @@
 "Atualizações" = "Atualizações";
 "Avançado" = "Avançado";
 "Ações" = "Ações";
-"Blocos versionados de S3 e WebDAV ficam no Mac sem criptografia adicional." = "Blocos versionados de S3 e WebDAV ficam no Mac sem criptografia adicional.";
 "Bloqueado." = "Bloqueado.";
 "Cabeçalho inválido." = "Cabeçalho inválido.";
 "Cache de pastas (s)" = "Cache de pastas (s)";
@@ -984,3 +983,18 @@
 "Conferindo a cópia de envio" = "Conferindo a cópia de envio";
 "Conferindo o destino" = "Conferindo o destino";
 "Cache indisponível. Confira o disco e tente novamente." = "Cache indisponível. Confira o disco e tente novamente.";
+"Escolha uma pasta em um disco local com identificadores persistentes." = "Escolha uma pasta em um disco local com identificadores persistentes.";
+"Local do cache" = "Local do cache";
+"Alterar…" = "Alterar…";
+"Padrão do Mac" = "Padrão do Mac";
+"Pasta escolhida" = "Pasta escolhida";
+"Local atual" = "Local atual";
+"Cache suspenso. As leituras continuam pela rede." = "Cache suspenso. As leituras continuam pela rede.";
+"Escolha onde criar uma pasta exclusiva para o cache de leitura." = "Escolha onde criar uma pasta exclusiva para o cache de leitura.";
+"O Mountly criará uma subpasta neste disco para os blocos de leitura. Use apenas discos de confiança." = "O Mountly criará uma subpasta neste disco para os blocos de leitura. Use apenas discos de confiança.";
+"Se o disco for ejetado, o cache volta a funcionar quando a pasta original estiver disponível no mesmo caminho." = "Se o disco for ejetado, o cache volta a funcionar quando a pasta original estiver disponível no mesmo caminho.";
+"Trocar o local mantém o cache anterior onde está. As edições pendentes continuam no Mac." = "Trocar o local mantém o cache anterior onde está. As edições pendentes continuam no Mac.";
+"Criar e usar" = "Criar e usar";
+"Usar padrão" = "Usar padrão";
+"Escolher pasta…" = "Escolher pasta…";
+"O cache guarda blocos de S3 e WebDAV sem criptografia adicional." = "O cache guarda blocos de S3 e WebDAV sem criptografia adicional.";
