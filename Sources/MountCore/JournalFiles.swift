@@ -21,6 +21,25 @@ final class JournalFiles: Sendable {
     }
   }
 
+  /// Cache path construction, never the result of access checks. A
+  /// different parent can still contain the original child directory.
+  private struct Directory: Sendable {
+    let path: String
+    let node: Node
+
+    init(_ folder: URL) throws {
+      path = folder.path
+      guard let info = try Journal.checkedDirectory(at: path) else { throw Journal.unavailable }
+      node = Node(info)
+    }
+
+    func check() throws {
+      guard let info = try Journal.checkedDirectory(at: path), Node(info) == node else {
+        throw JournalFiles.changed
+      }
+    }
+  }
+
   private struct File: Sendable, Equatable {
     let node: Node
     let stamp: EditSession.Stamp
@@ -50,24 +69,24 @@ final class JournalFiles: Sendable {
   }
 
   private let folder: URL
-  private let directory: Node
+  private let base, profile, location: Directory
+  private var directory: Node { location.node }
   private let state = Mutex(State())
   private static let data = "upload.data"
   private static let sql = "journal.sqlite"
 
   init(_ folder: URL) throws {
     self.folder = folder
-    var info = stat()
-    guard lstat(folder.path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR,
-      info.st_uid == geteuid()
-    else { throw Self.changed }
-    directory = Node(info)
+    let parent = folder.deletingLastPathComponent()
+    base = try Directory(parent.deletingLastPathComponent())
+    profile = try Directory(parent)
+    location = try Directory(folder)
   }
 
   private func checkFolder() throws {
-    try Journal.checkDirectory(folder)
-    var info = stat()
-    guard lstat(folder.path, &info) == 0, Node(info) == directory else { throw Self.changed }
+    try base.check()
+    try profile.check()
+    try location.check()
   }
 
   func create(_ name: String) throws {
@@ -92,9 +111,15 @@ final class JournalFiles: Sendable {
     }
   }
 
+  struct Ledger: Sendable {
+    fileprivate let name, path, witness: String
+    fileprivate let handle: FileHandle
+    var fileDescriptor: Int32 { handle.fileDescriptor }
+  }
+
   /// Append only to the original empty file. Never truncate an intervening
   /// replacement or register it as eligible for automatic cleanup.
-  func appendOnly(_ name: String) throws -> FileHandle {
+  func appendOnly(_ name: String, witness: ClaimWitness) throws -> Ledger {
     try create(name)
     let path = folder.appendingPathComponent(name).path
     let fd = Darwin.open(path, O_WRONLY | O_APPEND | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
@@ -104,24 +129,31 @@ final class JournalFiles: Sendable {
     guard fstat(fd, &info) == 0, info.st_size == 0,
       try File(info) == state.withLock({ $0.entries[name] })
     else { throw Self.changed }
-    return handle
+    let lease = folder.appendingPathComponent("writer.lock").path
+    guard ClaimWitness.stillOwns(folder, identity: witness.identity),
+      try File(at: lease) == state.withLock({ $0.entries["writer.lock"] })
+    else { throw Self.changed }
+    return Ledger(name: name, path: path, witness: lease, handle: handle)
   }
 
-  func append(_ bytes: Data, to handle: FileHandle, named name: String, at offset: Int64) throws {
+  func append(_ bytes: Data, to ledger: Ledger, at offset: Int64) throws {
     try checkFolder()
     var info = stat()
-    let fd = handle.fileDescriptor
-    let path = folder.appendingPathComponent(name).path
-    guard let expected = state.withLock({ $0.entries[name] }),
+    let fd = ledger.fileDescriptor
+    let (file, witness) = state.withLock { ($0.entries[ledger.name], $0.entries["writer.lock"]) }
+    guard let expected = file, let witness, try File(at: ledger.witness) == witness,
       fstat(fd, &info) == 0, info.st_size == offset, try File(info) == expected,
-      try File(at: path) == expected
+      try File(at: ledger.path) == expected
     else { throw Self.changed }
-    try handle.write(contentsOf: bytes)
-    guard fstat(fd, &info) == 0, info.st_size == offset + Int64(bytes.count),
-      try File(info).node == expected.node, try File(at: path) == File(info)
-    else { throw Self.changed }
+    try ledger.handle.write(contentsOf: bytes)
+    guard fstat(fd, &info) == 0, info.st_size == offset + Int64(bytes.count) else {
+      throw Self.changed
+    }
     let updated = try File(info)
-    state.withLock { $0.entries[name] = updated }
+    guard updated.node == expected.node, try File(at: ledger.path) == updated else {
+      throw Self.changed
+    }
+    state.withLock { $0.entries[ledger.name] = updated }
   }
 
   func database() throws -> String {

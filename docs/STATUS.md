@@ -2,6 +2,22 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 85
+
+**[Recibos do envio em lote ao S3](BUILD.md#recuperação-de-um-lote-do-mac-para-o-s3).** A seleção sintética tem 200 mil itens, com 199.999 confirmações e um marcador pendente. Quatro rodadas locais por versão alternaram a ordem dos executáveis de depuração. O tempo mediano para registrar as confirmações caiu 34%. Os valores não incluem rede nem envio de objetos.
+
+| Mediana | Antes | Depois |
+| --- | ---: | ---: |
+| Preparação | 4,32 s | 4,26 s |
+| Confirmações | 9,68 s | 6,38 s |
+| Reabertura | 1,44 s | 1,46 s |
+| Tempo total de CPU medido | 12,22 s | 8,92 s |
+| Pico do processo | 207,09 MB | 207,25 MB |
+
+O escritor guarda os caminhos resolvidos uma vez e continua verificando o acesso efetivo, o proprietário e a identidade dos diretórios. Os testes substituíram a pasta base ou a pasta do perfil e recolocaram a subpasta original no lugar. Só conferir a subpasta permitia gravar um recibo e limpar o registro pelo caminho alterado. Agora o Mountly interrompe o registro e conserva o material para revisão. A verificação também recusa redirecionamento de diretório e troca, modificação ou criação de outro vínculo para o arquivo de reserva.
+
+O fluxo normal publica em sequência. Ao provocar 24 chamadas concorrentes para a mesma posição, o teste reproduziu uma duplicação local. Agora uma única chamada pode registrar o item. O encerramento é definitivo e só permite limpeza após a confirmação de todos os itens. Os testes de interrupção após o segundo PUT e reabertura sem novos envios passaram em MinIO e Moto.
+
 ### Compilação 84
 
 **[Navegação durante um download lento](BUILD.md#busca-e-cancelamento-da-fila).** O laboratório atrasou um GET no WebDAV depois de carregar a raiz de um volume somente leitura. A busca do painel esperava atrás do download. A primeira correção resolveu a busca, mas o teste com volume montado esperou 11,97 s pelo limite do servidor. O macOS consultava o auxiliar `._.`, ausente na pasta de teste. Uma listagem completa dentro do período de validade já permite responder a consultas por nomes presentes e ausentes.

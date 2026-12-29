@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import Synchronization
 
 /// A historical observation, never a queue entry or an authorization.
 package struct S3BatchRecord: Sendable {
@@ -62,12 +63,19 @@ package struct S3BatchRecord: Sendable {
 /// Before the first publication seal only the reviewed paths, sizes and
 /// digests. A page at a time bounds extra memory for large selections.
 /// Keep the writer lock until the final independent verification finishes.
-struct S3BatchWriter: Sendable {
+final class S3BatchWriter: Sendable {
+  // The publisher is sequential. Reserve the next ordinal before doing
+  // any I/O so two callers cannot append at the same expected offset.
+  private enum Progress {
+    case ready(Int)
+    case appending, closing, closed
+  }
+  private let progress = Mutex(Progress.ready(0))
   private let count: Int
   private let receiptPrefix: String
   private let files: JournalFiles
   private let lock: ClaimWitness
-  private let acknowledgements: FileHandle
+  private let acknowledgements: JournalFiles.Ledger
 
   init(selection: S3AdditionSelection, digests: [Int: Data], base: URL) throws {
     typealias Batch = S3BatchRecord
@@ -86,7 +94,7 @@ struct S3BatchWriter: Sendable {
     defer { if !ready { inventory.removeIfUnchanged(payload: nil) } }
     let witness = try ClaimWitness(folder: folder, create: true)
     try inventory.remember("writer.lock")
-    let ledger = try inventory.appendOnly(Batch.confirmations)
+    let ledger = try inventory.appendOnly(Batch.confirmations, witness: witness)
     var info = stat()
     guard fstat(ledger.fileDescriptor, &info) == 0 else { throw Batch.damaged }
     try RecoverySync.commit(ledger.fileDescriptor)
@@ -132,19 +140,50 @@ struct S3BatchWriter: Sendable {
   /// Every record follows a successful PUT and independent verification.
   /// Never infer confirmation from the number of bytes handed to the network.
   func acknowledge(_ count: Int) throws {
-    guard (1...self.count).contains(count) else { throw S3BatchRecord.damaged }
-    // Foundation path and file temporaries otherwise accumulate until
-    // the enclosing task yields, even when earlier receipts are on disk.
+    try progress.withLock { state in
+      guard case .ready(let prior) = state, count == prior + 1, count <= self.count else {
+        throw S3BatchRecord.damaged
+      }
+      state = .appending
+    }
+    var appended = false
+    defer {
+      let preserve = progress.withLock { state in
+        if case .appending = state, appended {
+          state = .ready(count)
+          return false
+        }
+        // A failed write or a concurrent finish leaves the entire
+        // inventory in place for review. The appender owns the final sync.
+        state = .closed
+        return true
+      }
+      if preserve { try? RecoverySync.commit(acknowledgements.fileDescriptor) }
+    }
     try autoreleasepool {
       try files.append(
         S3BatchRecord.Header.stamp(receiptPrefix, count), to: acknowledgements,
-        named: S3BatchRecord.confirmations, at: Int64(count - 1) * 32)
+        at: Int64(count - 1) * 32)
     }
+    appended = true
   }
 
   func finish(complete: Bool) {
     defer { withExtendedLifetime(lock) {} }
-    if complete {
+    let recorded: Int? = progress.withLock { state in
+      switch state {
+      case .ready(let prior):
+        state = .closed
+        return prior
+      case .appending:
+        state = .closing
+        return nil
+      case .closing, .closed:
+        return nil
+      }
+    }
+    guard let recorded else { return }
+    if complete && recorded == count {
       files.removeIfUnchanged(payload: nil)
     } else {
       // An unsynced suffix is always treated as unconfirmed after a crash.

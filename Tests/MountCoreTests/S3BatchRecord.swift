@@ -233,3 +233,98 @@ func batchRecordScale() async throws {
     )
   }
 }
+
+private enum BatchChange: CaseIterable, Sendable {
+  case base, profile, redirectedProfile, replacedWitness, linkedWitness, changedWitness
+  case baseAfter, profileAfter
+}
+
+@Test(arguments: BatchChange.allCases)
+private func batchWriterStopsWhenAnAncestorOrTheLockChanges(_ change: BatchChange) async throws {
+  try await withPreviewPair { a, b in
+    let fm = FileManager.default
+    let (selection, digests) = try await fixtureSelection(a, b, count: 1)
+    let id = selection.storage.profile.id
+    let store = a.deletingLastPathComponent().appendingPathComponent("receipts")
+    let writer = try S3BatchWriter(selection: selection, digests: digests, base: store)
+    let all = try await S3BatchRecord.list(id, base: store)
+    let folder = try #require(all.first?.id)
+    let profile = folder.deletingLastPathComponent()
+    let witness = folder.appendingPathComponent("writer.lock")
+    let moved = b.appendingPathComponent("kept")
+    let ledger = folder.appendingPathComponent(S3BatchRecord.confirmations)
+    try writer.acknowledge(1)
+    let after = change == .baseAfter || change == .profileAfter
+    if after { try writer.acknowledge(2) }
+    let bytes = try Data(contentsOf: ledger)
+    switch change {
+    case .base, .profile, .baseAfter, .profileAfter:
+      // Move the original child *back*. Checking only its inode would
+      // wrongly accept a different parent owned by the same user.
+      let baseChanged = change == .base || change == .baseAfter
+      let parent = baseChanged ? store : profile
+      let child = baseChanged ? profile : folder
+      try fm.moveItem(at: parent, to: moved)
+      try fm.createDirectory(at: parent, withIntermediateDirectories: false)
+      try fm.moveItem(at: moved.appendingPathComponent(child.lastPathComponent), to: child)
+    case .redirectedProfile:
+      try fm.moveItem(at: profile, to: moved)
+      try fm.createSymbolicLink(at: profile, withDestinationURL: moved)
+    case .replacedWitness:
+      try fm.moveItem(at: witness, to: moved)
+      try Data().write(to: witness, options: .withoutOverwriting)
+    case .linkedWitness:
+      try fm.linkItem(at: witness, to: moved)
+    case .changedWitness:
+      guard chmod(witness.path, 0o400) == 0 else { throw Failure("Could not change witness") }
+    }
+    if !after { #expect(throws: Failure.self) { try writer.acknowledge(2) } }
+    writer.finish(complete: true)
+    #expect(try Data(contentsOf: ledger) == bytes)
+    #expect(fm.fileExists(atPath: witness.path))
+    #expect(selection.storage.transportHealth.requests == 0)
+  }
+}
+
+@Test func simultaneousReceiptsHaveOneOwnerAndClosingIsFinal() async throws {
+  try await withPreviewPair { a, b in
+    let (selection, digests) = try await fixtureSelection(a, b, count: 2)
+    let base = a.deletingLastPathComponent().appendingPathComponent("records")
+    let writer = try S3BatchWriter(selection: selection, digests: digests, base: base)
+    let list = try await S3BatchRecord.list(selection.storage.profile.id, base: base)
+    let folder = try #require(list.first?.id)
+    let ledger = folder.appendingPathComponent(S3BatchRecord.confirmations)
+    for number in 1...2 {
+      let accepted = await withTaskGroup(of: Bool.self) { group in
+        for _ in 0..<24 {
+          group.addTask {
+            do {
+              try writer.acknowledge(number)
+              return true
+            } catch { return false }
+          }
+        }
+        var successes = 0
+        for await ok in group where ok { successes += 1 }
+        return successes
+      }
+      #expect(accepted == 1)
+      #expect(try Data(contentsOf: ledger).count == 32 * number)
+    }
+    writer.finish(complete: false)
+    #expect(throws: Failure.self) { try writer.acknowledge(3) }
+    writer.finish(complete: true)
+    #expect(try Data(contentsOf: ledger).count == 64)
+  }
+}
+
+@Test func prematureCompletionCannotRemoveTheRecord() async throws {
+  try await withPreviewPair { a, b in
+    let (selection, digests) = try await fixtureSelection(a, b, count: 1)
+    let base = a.deletingLastPathComponent().appendingPathComponent("records")
+    let writer = try S3BatchWriter(selection: selection, digests: digests, base: base)
+    try writer.acknowledge(1)
+    writer.finish(complete: true)
+    #expect(try await S3BatchRecord.list(selection.storage.profile.id, base: base).count == 1)
+  }
+}

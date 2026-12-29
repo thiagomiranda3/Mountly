@@ -8,15 +8,19 @@ extension Journal {
   /// A missing directory is normal before the first upload. Access errors,
   /// unexpected files or redirected directories are not proof of an empty queue.
   private static func present(_ folder: URL) throws -> Bool {
+    try checkedDirectory(at: folder.path) != nil
+  }
+
+  static func checkedDirectory(at path: String) throws -> stat? {
     var info = stat()
-    guard lstat(folder.path, &info) == 0 else {
-      if errno == ENOENT { return false }
+    guard lstat(path, &info) == 0 else {
+      if errno == ENOENT { return nil }
       throw unavailable
     }
     guard info.st_mode & S_IFMT == S_IFDIR, info.st_uid == geteuid(),
-      access(folder.path, R_OK | X_OK) == 0
+      access(path, R_OK | X_OK) == 0
     else { throw unavailable }
-    return true
+    return info
   }
 
   static func checkDirectory(_ folder: URL) throws {
