@@ -2,6 +2,14 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 47
+
+**[Progresso da preparação no Mac](BUILD.md#indicador-de-preparação-e-envio).** O painel distingue a recepção do Finder, a gravação local, a conferência de conteúdo, a preparação da cópia privada e a consulta ao destino. O resumo de rede começa a medir a velocidade no primeiro corpo enviado. As etapas locais usam os contadores das operações existentes, sem nova leitura ou temporizador. O painel descarta valores atrasados, inclusive após o encerramento.
+
+- Em dez segundos simulados, 10.001 amostras resultaram em 40 atualizações. Uma preparação abaixo de 250 ms não emitiu eventos extras.
+- Na execução otimizada, um milhão de chamadas sintéticas ao contador usou 24 ms de CPU. Quatro clones de 256 MiB levaram 176 ms e não geraram avisos. Quatro cópias sem clonagem levaram 440 ms e geraram três avisos no total. Esses tempos variam com a carga do Mac.
+- As oito transmissões do teste de troca da origem terminaram no contador exato, inclusive os 16.777.229 bytes do multipart. A interface passou nos dois idiomas com arquivo de 2 MiB no disco de edição e servidor SFTP local.
+
 ### Compilação 46
 
 **[Recuperação da consulta inicial em FTP e FTPS](BUILD.md#desconexão-antes-e-depois-da-reserva-no-ftp).** Reproduzimos uma interrupção com o mesmo erro de transporte que apareceu na disputa da compilação 45. A causa da queda intermitente original permanece desconhecida. Agora, se a conexão cair ao resolver o caminho antes de qualquer alteração remota, o envio pode consultar o caminho uma segunda vez, com cache limpo. Mudança de sessão e cancelamento interrompem a operação. Nenhum comando de escrita é repetido pelo mecanismo.

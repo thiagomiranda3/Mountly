@@ -398,7 +398,7 @@ extension EditSession {
   }
 
   package func resolve(
-    _ plan: Proposal, as action: Resolution, progress: (@Sendable (Int64) -> Void)? = nil
+    _ plan: Proposal, as action: Resolution, progress: UploadReporter? = nil
   ) async throws {
     guard plan.session == identity, !comparing, !publishing, !preparing else { throw invalid }
     comparing = true

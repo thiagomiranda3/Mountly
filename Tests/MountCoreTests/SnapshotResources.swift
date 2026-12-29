@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 
 @testable import MountCore
@@ -91,17 +92,24 @@ func snapshotResources() async throws {
   print("STAGE base mib=\(mib) digest_us=\(microseconds(start.duration(to:.now)))")
   for n in [1, 4] {
     for clone in [true, false] {
+      let calls = Mutex(0)
       let before = try Sample()
       let started = ContinuousClock.now
       var jobs = try await withThrowingTaskGroup(of: UploadSnapshot.self) { group in
         for _ in 0..<n {
-          group.addTask { try UploadSnapshot(source, directory: root, allowClone: clone) }
+          group.addTask {
+            let reporter = UploadReporter { _ in calls.withLock { $0 += 1 } }
+            return try UploadSnapshot(
+              source, directory: root, allowClone: clone, progress: reporter)
+          }
         }
         var live = [UploadSnapshot]()
         for try await snapshot in group { live.append(snapshot) }
         return live
       }
       let wall = microseconds(started.duration(to: .now))
+      let events = calls.withLock { $0 }
+      #expect(events <= n * Int(wall / 250_000))
       let after = try Sample()
       #expect(jobs.count == n)
       #expect(jobs.allSatisfy { $0.size == Int64(mib) << 20 && $0.digest == digest })
@@ -119,9 +127,24 @@ func snapshotResources() async throws {
       if !clone { #expect(clones == 0) }
       if id != nil && matched > 0 { #expect(matched == clones) }
       print(
-        "STAGE files=\(n) cloned=\(clones) shared=\(matched) private=\(space) wall_us=\(wall) cpu_us=\(after.cpu-before.cpu) footprint=\(before.memory)...\(after.memory) rss_peak=\(before.peak)...\(after.peak) closed=\(saved.filter(\.released).count)"
+        "STAGE files=\(n) cloned=\(clones) shared=\(matched) private=\(space) wall_us=\(wall) callbacks=\(events) cpu_us=\(after.cpu-before.cpu) footprint=\(before.memory)...\(after.memory) rss_peak=\(before.peak)...\(after.peak) closed=\(saved.filter(\.released).count)"
       )
     }
   }
   #expect(try fileDigest(source) == digest)
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_SNAPSHOT_MIB"] != nil))
+func uploadReporterCost() throws {
+  let events = Mutex(0)
+  let stream = UploadReporter { _ in events.withLock { $0 += 1 } }.step(.receiving)
+  let before = try Sample()
+  let start = ContinuousClock.now
+  for i: Int64 in 1...1_000_000 { stream.update(i << 17, of: nil) }
+  let elapsed = microseconds(start.duration(to: .now))
+  let after = try Sample()
+  let count = events.withLock { $0 }
+  print(
+    "REPORT ticks=1000000 cpu_us=\(after.cpu-before.cpu) elapsed_us=\(elapsed) callbacks=\(count)")
+  #expect(count <= Int(elapsed / 250000) + 1)
 }

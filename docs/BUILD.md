@@ -173,6 +173,20 @@ Execute em uma sessão gráfica. Cada comando cria servidores descartáveis em l
 
 A bateria exige uma única confirmação nas três disputas programadas por protocolo. Em outro ensaio, o servidor recebe parte do corpo, aguarda o sinal de suspensão do processo e interrompe a conexão antes da retomada. Os testes também invalidam sessões e perdem respostas em dois pontos da troca de nomes SFTP. Na perda de resposta após mover o original, os bytes devem estar no backup e no envio temporário, sem renomeação adicional. Se a sessão mudar, o ensaio exige a revisão explícita da reserva interrompida em SFTP, FTP e FTPS. Depois da ejeção, outros dois processos reabrem os discos, conferem os bytes dos arquivos e diários sem acesso remoto e exercitam **Manter ambas no Mac**. A bateria de lançamento inclui o caso MinIO. Os casos rclone e Moto podem ser repetidos separadamente com os dois últimos comandos.
 
+### Indicador de preparação e envio
+
+```sh
+swift test --filter uploadReporter
+MOUNTLY_SNAPSHOT_MIB=256 swift test -c release --no-parallel --filter 'snapshotResources|uploadReporter'
+MOUNTLY_RECEIVER_UI=1 scripts/smoke.sh pt-BR
+MOUNTLY_PROGRESS_TEST=1 MOUNTLY_EDIT_SMOKE=1 .build-fixtures/bin/python scripts/network_benchmark.py en
+MOUNTLY_INTEGRITY_ONLY=1 MOUNTLY_MINIO="$PWD/.build/tools/minio" .build-fixtures/bin/python scripts/fixtures.py
+```
+
+O primeiro teste avança um relógio simulado por dez segundos e verifica o limite de quatro atualizações locais por segundo. Inclui tamanho desconhecido, arquivo vazio, contadores repetidos, início do envio e amostras atrasadas. O segundo mede o tempo de CPU para um milhão de chamadas ao contador e observa a frequência dos avisos ao preparar arquivos reais. A execução sequencial separa os custos do processo.
+
+Os testes de interface em pt-BR e en verificam as etapas, a taxa de rede no painel do volume, o tempo restante e a remoção dos indicadores. O último comando confere o primeiro e o último valor enviados pelo transporte nas seis conexões, incluindo uma troca local durante o multipart S3.
+
 ### Desconexão antes e depois da reserva no FTP
 
 ```sh

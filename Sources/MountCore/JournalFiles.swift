@@ -111,9 +111,9 @@ final class JournalFiles: Sendable {
 
   /// Reuse the staging pass. In the usual path, cleanup needs metadata only,
   /// even for a multi-gigabyte upload.
-  func snapshot(_ source: URL) throws -> UploadSnapshot {
+  func snapshot(_ source: URL, progress: UploadReporter? = nil) throws -> UploadSnapshot {
     let candidate = try stagedFile(source)
-    let snapshot = try UploadSnapshot(source)
+    let snapshot = try UploadSnapshot(source, progress: progress)
     guard try File(at: source.path) == candidate else { throw Self.changed }
     state.withLock { $0.verified = (candidate, snapshot.digest) }
     return snapshot

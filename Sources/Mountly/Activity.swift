@@ -34,15 +34,60 @@ struct UploadProgress {
   var rate = TransferRate()
   var status = L("Recebendo…")
 
-  mutating func observe(_ bytes: Int64, of size: Int64) {
-    guard bytes >= done, bytes <= size else { return }
-    done = bytes
-    total = size
-    rate.observe(bytes)
-    status =
-      bytes == size
-      ? L("Aguardando confirmação…")
-      : L("Enviando ") + "\(min(99, Int(100 * Double(bytes) / Double(size))))%"
+  private(set) var preparation: UploadPreparation?
+  private(set) var sending = false
+
+  mutating func observe(_ sample: UploadSample) -> Bool {
+    switch sample {
+    case .preparing(let value):
+      guard !sending, value.bytes >= 0 else { return false }
+      if let previous = preparation {
+        guard previous.phase.rawValue <= value.phase.rawValue,
+          previous.phase != value.phase || previous.bytes < value.bytes
+        else { return false }
+      }
+      if let size = value.total {
+        guard size >= value.bytes, total == 0 || total == size else { return false }
+        total = size
+      }
+      preparation = value
+      status = value.label
+    case .sending(let bytes, let size):
+      guard bytes >= done, bytes <= size, total == 0 || total == size,
+        !sending || bytes > done
+      else { return false }
+      preparation = nil
+      sending = true
+      done = bytes
+      total = size
+      rate.observe(bytes)
+      status =
+        bytes == size
+        ? L("Aguardando confirmação…")
+        : L("Enviando ") + "\(min(99, Int(100 * Double(bytes) / Double(size))))%"
+    }
+    return true
+  }
+}
+
+extension UploadPreparation {
+  fileprivate var label: String {
+    let action =
+      switch phase {
+      case .receiving: L("Recebendo no Mac")
+      case .saving: L("Salvando cópia local")
+      case .checkingSource: L("Conferindo o original local")
+      case .copyingSnapshot: L("Preparando a cópia de envio")
+      case .checkingSnapshot: L("Conferindo a cópia de envio")
+      case .checkingDestination: L("Conferindo o destino")
+      }
+    if let total, total > 0 {
+      return action + " · \(Int(100 * Double(bytes) / Double(total)))%"
+    }
+    if bytes > 0 {
+      return action + " · " + ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+    }
+    return action + "…"
   }
 }
 
@@ -378,11 +423,13 @@ struct UploadDetails: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 4) {
       Text(job.path).lineLimit(1).truncationMode(.middle)
-      if job.total > 0 {
-        ProgressView(value: Double(job.done), total: Double(job.total))
+      let displayed = job.preparation?.bytes ?? job.done
+      let size = job.preparation == nil ? job.total : job.preparation?.total ?? 0
+      if size > 0 {
+        ProgressView(value: Double(displayed), total: Double(size))
         Text(
-          ByteCountFormatter.string(fromByteCount: job.done, countStyle: .file) + " / "
-            + ByteCountFormatter.string(fromByteCount: job.total, countStyle: .file)
+          ByteCountFormatter.string(fromByteCount: displayed, countStyle: .file) + " / "
+            + ByteCountFormatter.string(fromByteCount: size, countStyle: .file)
         )
         .font(.caption).foregroundStyle(.secondary)
       }

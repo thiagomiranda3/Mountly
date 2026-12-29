@@ -13,7 +13,10 @@ final class UploadSnapshot: Sendable {
     Failure(L("O conteúdo da pendência mudou. Use a exportação local para revisar."), 412)
   }
 
-  init(_ source: URL, directory: URL = .temporaryDirectory, allowClone: Bool = true) throws {
+  init(
+    _ source: URL, directory: URL = .temporaryDirectory, allowClone: Bool = true,
+    progress: UploadReporter? = nil
+  ) throws {
     try Task.checkCancellation()
     guard source.isFileURL, directory.isFileURL else { throw Self.changed }
     let input = Darwin.open(source.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
@@ -53,10 +56,10 @@ final class UploadSnapshot: Sendable {
     if !cloned {
       let count = before.st_size
       try StagingSpace.copy(fd, bytes: count) {
-        try Self.copy(input, to: fd, count: count)
+        try Self.copy(input, to: fd, count: count, progress: progress?.step(.copyingSnapshot))
       }
     }
-    digest = try fileDigest(descriptor: fd) { frozen in
+    digest = try fileDigest(descriptor: fd, feedback: progress?.step(.checkingSnapshot)) { frozen in
       frozen.st_size == before.st_size && frozen.st_nlink == 0
     }
     var after = stat()
@@ -67,7 +70,9 @@ final class UploadSnapshot: Sendable {
     else { throw Self.changed }
   }
 
-  private static func copy(_ input: Int32, to output: Int32, count: Int64) throws {
+  private static func copy(
+    _ input: Int32, to output: Int32, count: Int64, progress: UploadReporter.Step?
+  ) throws {
     var remaining = count
     let buffer = UnsafeMutableRawBufferPointer.allocate(byteCount: 256 << 10, alignment: 64)
     defer { buffer.deallocate() }
@@ -84,6 +89,7 @@ final class UploadSnapshot: Sendable {
         offset += written
       }
       remaining -= Int64(bytes)
+      progress?.update(count - remaining, of: count)
     }
     guard lseek(output, 0, SEEK_SET) == 0 else { throw changed }
   }

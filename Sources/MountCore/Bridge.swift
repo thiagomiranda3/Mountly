@@ -4,7 +4,7 @@ import Network
 package struct UploadEvent: Sendable {
   package enum Stage: Sendable {
     case receiving
-    case sending(Int64, Int64)
+    case progress(UploadSample)
     case confirmed
     case refused(String)
     case failed(String)
@@ -326,15 +326,14 @@ package final class Bridge: @unchecked Sendable {
             version: prior?.etag ?? "", base: journalRoot)
           pendingCreated = true
           events(UploadEvent(id: requestID, path: path, stage: .receiving))
-          let file = try JournalWriter(journal)
+          let report = UploadReporter { [events] value in
+            events(UploadEvent(id: requestID, path: path, stage: .progress(value)))
+          }
+          let file = try JournalWriter(journal, progress: report.step(.receiving))
           if expectsContinue { try await io.send(Data("HTTP/1.1 100 Continue\r\n\r\n".utf8)) }
           let expected = try await io.consume(body, to: file)
           try file.finish()
           try journal.beginUpload(expected)
-          let size = file.count
-          let report: @Sendable (Int64) -> Void = { [events] bytes in
-            events(UploadEvent(id: requestID, path: path, stage: .sending(bytes, size)))
-          }
           do {
             try await storage.apply(
               .put(journal.file, prior), to: path, expected: expected, baseline: baseline,

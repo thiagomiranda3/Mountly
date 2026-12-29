@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 
 @testable import MountCore
@@ -66,14 +67,29 @@ import Testing
             if stage == (mode == "multipart" ? "firstPart" : "staging") { try? corrupt() }
           }
         }
+        let samples = Mutex([UploadSample]())
+        let observer = UploadReporter { sample in samples.withLock { $0.append(sample) } }
         var succeeded = false
         do {
-          try await storage.apply(.put(job.file, prior), to: path, expected: digest, journal: job)
+          try await storage.apply(
+            .put(job.file, prior), to: path, expected: digest, journal: job, progress: observer)
           succeeded = true
           try job.confirmed()
         } catch {
           print("Snapshot publication failed", kind, mode, error)
         }
+        var sizes = [Int64]()
+        for sample in samples.withLock({ $0 }) {
+          switch sample {
+          case .preparing:
+            #expect(sizes.isEmpty)
+          case .sending(let done, let total):
+            #expect(total == Int64(count) && done > (sizes.last ?? -1))
+            sizes.append(done)
+          }
+        }
+        #expect(sizes.first == 0 && sizes.last == Int64(count))
+        print("UPLOAD PROGRESS", kind, mode, sizes.count, sizes.last ?? -1)
         let second = try Storage(account)
         let current = try await second.stat(path)
         let actual = try await Data(second.verifyUpload(path, entry: current))

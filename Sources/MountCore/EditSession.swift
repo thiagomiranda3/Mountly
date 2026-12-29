@@ -651,7 +651,9 @@ package actor EditSession {
 }
 
 extension EditSession {
-  func stage(_ change: Change, url: URL, journal: Journal) throws -> SHA256.Digest {
+  func stage(_ change: Change, url: URL, journal: Journal, progress: UploadReporter?) throws
+    -> SHA256.Digest
+  {
     let fd = Darwin.open(url.path, O_RDONLY | O_NOFOLLOW | O_SHLOCK | O_NONBLOCK)
     guard fd >= 0 else { throw invalid }
     let input = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
@@ -660,7 +662,7 @@ extension EditSession {
     guard fstat(fd, &s) == 0, s.st_dev == device, (s.st_mode & S_IFMT) == S_IFREG,
       s.st_ino == change.inode, Stamp(s) == change.stamp
     else { throw changed }
-    let output = try JournalWriter(journal)
+    let output = try JournalWriter(journal, progress: progress?.step(.saving))
     var hash = SHA256()
     var received: Int64 = 0
     while let part = try input.read(upToCount: 1 << 20), !part.isEmpty {
@@ -726,8 +728,7 @@ extension EditSession {
   }
   /// Explicit, individually confirmed publications. A rename creates a new
   /// remote path. No local deletion generates a remote delete.
-  package func publish(_ change: Change, progress: (@Sendable (Int64) -> Void)? = nil) async throws
-  {
+  package func publish(_ change: Change, progress: UploadReporter? = nil) async throws {
     guard !publishing, !preparing, !comparing, change.session == identity,
       change.previous == (revisions[change.path]?.remote ?? originalEntries[change.path])
     else { throw changed }
@@ -738,7 +739,7 @@ extension EditSession {
   func visiblePath(_ path: String) -> String { container.map { $0.appendingRemote(path) } ?? path }
 
   func commit(
-    _ change: Change, replacing reviewed: Proposal?, progress: (@Sendable (Int64) -> Void)?
+    _ change: Change, replacing reviewed: Proposal?, progress: UploadReporter?
   ) async throws {
     let token = storage.sessionGeneration
     let visible = visiblePath(change.path)
@@ -753,7 +754,7 @@ extension EditSession {
     let journal = try Journal(
       profile: storage.profile, path: change.path, size: change.bytes,
       version: change.previous?.etag ?? "", base: journals)
-    let expected = try stage(change, url: url, journal: journal)
+    let expected = try stage(change, url: url, journal: journal, progress: progress)
     // A mismatched stage is salvageable, never eligible for automatic
     // recovery or publication under another name without an explicit review.
     guard reviewedBytes == Data(expected) else {
@@ -772,7 +773,7 @@ extension EditSession {
       try checkShadow()
       // A writer may preserve both timestamp and length while the snapshot
       // is being staged. Reject a mixed snapshot even on coarse exFAT clocks.
-      guard try fileDigest(url) == Data(expected) else {
+      guard try fileDigest(url, feedback: progress?.step(.checkingSource)) == Data(expected) else {
         throw change.automatic ? automaticMismatch(change.path) : mismatch(change.path)
       }
       if change.automatic && (drafts.needsReview || drafts.paths[visible] != event) {
@@ -817,23 +818,26 @@ extension EditSession {
   }
 }
 
-func fileDigest(_ url: URL) throws -> Data {
-  try fileDigest(url, accepting: { _ in true })
+func fileDigest(_ url: URL, feedback: UploadReporter.Step? = nil) throws -> Data {
+  try fileDigest(url, feedback: feedback, accepting: { _ in true })
 }
 
 func fileDigest(
   _ url: URL, noLinks: Bool = false, progress: (@Sendable (Double) -> Void)? = nil,
+  feedback: UploadReporter.Step? = nil,
   accepting: (stat) throws -> Bool
 ) throws -> Data {
   let links = noLinks ? O_NOFOLLOW_ANY : O_NOFOLLOW
   let fd = Darwin.open(url.path, O_RDONLY | links | O_NONBLOCK | O_CLOEXEC)
   guard fd >= 0 else { throw Failure(L("Leitura incompleta.")) }
   defer { close(fd) }
-  return try fileDigest(descriptor: fd, progress: progress, accepting: accepting)
+  return try fileDigest(
+    descriptor: fd, progress: progress, feedback: feedback, accepting: accepting)
 }
 
 func fileDigest(
   descriptor fd: Int32, progress: (@Sendable (Double) -> Void)? = nil,
+  feedback: UploadReporter.Step? = nil,
   accepting: (stat) throws -> Bool
 ) throws -> Data {
   var info = stat()
@@ -847,7 +851,8 @@ func fileDigest(
   // Never chase an appending writer. Bound the work by the original
   // size and reject a short or changing file, even on a coarse clock.
   var remaining = info.st_size
-  var last = progress.map { _ in ContinuousClock.now }
+  feedback?.update(0, of: info.st_size)
+  var last: ContinuousClock.Instant? = progress != nil || feedback != nil ? .now : nil
   while remaining > 0 {
     try Task.checkCancellation()
     let n = Darwin.read(fd, buffer.baseAddress, min(buffer.count, Int(remaining)))
@@ -855,9 +860,10 @@ func fileDigest(
     guard n > 0 else { throw Failure(L("Leitura incompleta.")) }
     hash.update(bufferPointer: UnsafeRawBufferPointer(rebasing: buffer[..<n]))
     remaining -= Int64(n)
-    if let progress, let previous = last, previous.duration(to: .now) >= .milliseconds(250) {
+    if let previous = last, previous.duration(to: .now) >= .milliseconds(250) {
       last = .now
-      progress(Double(info.st_size - remaining) / Double(info.st_size))
+      progress?(Double(info.st_size - remaining) / Double(info.st_size))
+      feedback?.update(info.st_size - remaining, of: info.st_size)
     }
   }
   var after = stat()

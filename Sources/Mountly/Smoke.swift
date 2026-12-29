@@ -72,6 +72,44 @@
       print("PASS previous version from a real pending SFTP upload, no network on disclosure, local edit unchanged")
     }
 
+    @MainActor private func exercisePreparation(
+      _ model: Manager, _ id: UUID, _ event: UUID, _ path: String
+    ) throws {
+      let size: Int64 = 128 << 20
+      func deliver(_ sample: UploadSample) throws -> UploadProgress {
+        model.changed(id, UploadEvent(id: event, path: path, stage: .progress(sample)))
+        guard let job = model.uploads[id]?[event] else { throw Failure("Missing upload") }
+        return job
+      }
+      let input = try deliver(.preparing(.init(phase: .receiving, bytes: size / 4, total: nil)))
+      let saving = try deliver(
+        .preparing(.init(phase: .copyingSnapshot, bytes: size / 2, total: size)))
+      let checking = try deliver(
+        .preparing(.init(phase: .checkingSnapshot, bytes: size / 8, total: size)))
+      let aggregate = VolumeTransferSummary(copy: nil, uploads: [event: checking]).progress
+      guard input.total == 0, input.done == 0, input.status.contains(L("Recebendo no Mac")),
+        saving.done == 0, saving.status.hasSuffix("50%"),
+        checking.status.hasSuffix("12%"), checking.rate.bytesPerSecond == nil,
+        aggregate.completed == 0, aggregate.total == size, aggregate.bytesPerSecond == 0,
+        aggregate.remaining == nil
+      else { throw Failure("Local bytes counted toward network progress") }
+      try capture(
+        VStack(alignment: .leading, spacing: 14) {
+          UploadDetails(job: input)
+          Divider()
+          UploadDetails(job: saving)
+          Divider()
+          UploadDetails(job: checking)
+        }.padding().frame(width: 330), "upload-preparation")
+      let received = try deliver(.sending(size / 2, size))
+      _ = try deliver(.sending(0, size))
+      let stale = try deliver(.preparing(.init(phase: .checkingDestination, bytes: 0, total: nil)))
+      guard received.status == stale.status, stale.done == size / 2, stale.preparation == nil,
+        stale.status == L("Enviando ") + "50%"
+      else { throw Failure("Stale progress update") }
+      print("PASS local phases, aggregate excludes local traffic, no stale rollback")
+    }
+
     @MainActor private func exerciseProgress(
       _ model: Manager, _ id: UUID, _ point: URL, _ session: EditSession
     ) async throws {
@@ -260,7 +298,10 @@
           guard model.issues[p.id] == nil else { throw Failure("Stale refusal") }
           let event = UUID()
           model.changed(p.id, UploadEvent(id: event, path: path, stage: .receiving))
+          try exercisePreparation(model, p.id, event, path)
           model.changed(p.id, UploadEvent(id: event, path: path, stage: .failed(reason)))
+          model.changed(
+            p.id, UploadEvent(id: event, path: path, stage: .progress(.sending(64, 64))))
           guard let saved = model.issues[p.id], !saved.contains(advice),
             model.transfers[p.id] == nil, model.uploads[p.id]?.isEmpty == true
           else { throw Failure("Incorrect pending warning") }

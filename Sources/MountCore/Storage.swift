@@ -790,7 +790,7 @@ package final class Storage: @unchecked Sendable {
   package func apply(
     _ change: Change, to path: String, expected: Data? = nil, baseline: Data? = nil,
     ifMatch: String? = nil, session: UInt64? = nil, journal: Journal? = nil,
-    progress: (@Sendable (Int64) -> Void)? = nil
+    progress: UploadReporter? = nil
   ) async throws -> Entry? {
     guard profile.canWrite, !path.isEmpty, try pathParts(path).joined(separator: "/") == path else {
       throw Failure(L("Somente leitura."), 403)
@@ -844,13 +844,16 @@ package final class Storage: @unchecked Sendable {
       defer { health.recordPhase(.staging, started.duration(to: .now)) }
       // The expected digest comes from the receiving stream or the user's
       // reviewed snapshot. Validate the staged file before any remote mutation.
-      let staged = try journal?.files.snapshot(file) ?? UploadSnapshot(file)
+      let staged =
+        try journal?.files.snapshot(file, progress: progress)
+        ?? UploadSnapshot(file, progress: progress)
       guard expected == nil || expected == staged.digest else { throw UploadSnapshot.changed }
       snapshot = staged
     } else {
       snapshot = nil
     }
     let content = snapshot?.digest
+    progress?.step(.checkingDestination).update(0, of: nil)
     try await runMutation(session: token) { s, beforeWrite in
       s.clear()
       defer { s.clear() }
@@ -897,7 +900,7 @@ package final class Storage: @unchecked Sendable {
           throw Failure(L("Destino modificado."), 412)
         }
         publishing = .now
-        s.remote.track(progress)
+        s.remote.track(progress?.sender(size: snapshot.size))
         defer { s.remote.track(nil) }
         try s.remote.put(
           path, source: file, previous: previous, snapshot: snapshot, baseline: baseline,

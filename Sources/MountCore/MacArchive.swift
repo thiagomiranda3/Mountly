@@ -211,10 +211,10 @@ package final class MacArchive: Sendable {
     else { throw Failure(L("Não foi possível publicar a cópia sem substituir o destino.")) }
   }
 
-  func stage(_ journal: Journal) throws {
+  func stage(_ journal: Journal, progress: UploadReporter? = nil) throws {
     let input = try FileHandle(forReadingFrom: file)
     defer { try? input.close() }
-    let output = try JournalWriter(journal)
+    let output = try JournalWriter(journal, progress: progress?.step(.saving))
     var remaining = size
     while remaining > 0 {
       try Task.checkCancellation()
@@ -225,7 +225,9 @@ package final class MacArchive: Sendable {
     }
     guard (try input.read(upToCount: 1) ?? Data()).isEmpty else { throw Self.invalid }
     try output.finish()
-    guard try fileDigest(journal.file) == digest else { throw Self.invalid }
+    guard try fileDigest(journal.file, feedback: progress?.step(.checkingSource)) == digest else {
+      throw Self.invalid
+    }
   }
 }
 
@@ -234,7 +236,7 @@ extension Storage {
   /// attached to a separate remote object or to an existing Finder file.
   @discardableResult @concurrent package func sendArchive(
     _ archive: MacArchive, in folder: String, journals: URL = Journal.root,
-    progress: (@Sendable (Int64) -> Void)? = nil
+    progress: UploadReporter? = nil
   ) async throws -> String {
     let path = folder.appendingRemote(archive.name)
     guard profile.canWrite, !profile.usesLocalDisk, !profile.kind.native, !profile.kind.cloud,
@@ -245,7 +247,7 @@ extension Storage {
     let journal = try Journal(
       profile: profile, path: path, size: archive.size, version: "", base: journals)
     do {
-      try archive.stage(journal)
+      try archive.stage(journal, progress: progress)
       try Task.checkCancellation()
       try checkSession(token)
     } catch {

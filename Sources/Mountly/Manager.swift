@@ -405,7 +405,8 @@ struct Summary: Identifiable, Codable, Equatable {
         } else {
           _ = try await storage.list("")
           bridge = try Bridge(storage) { [weak self] event in
-            Task { @MainActor in self?.changed(id, event) }
+            // Keep a request's first and final events ordered even on a busy Mac.
+            DispatchQueue.main.async { self?.changed(id, event) }
           }
         }
         try Task.checkCancellation()
@@ -522,10 +523,9 @@ struct Summary: Identifiable, Codable, Equatable {
     let name = String(event.path.split(separator: "/").last ?? "")
     switch event.stage {
     case .receiving: uploads[id, default: [:]][event.id] = UploadProgress(path: event.path)
-    case .sending(let done, let size):
-      guard var job = uploads[id]?[event.id] else { return }
-      job.observe(done, of: size)
-      uploads[id]?[event.id] = job
+    case .progress(let sample):
+      updateUpload(id, key: event.id, sample: sample)
+      return
     case .retaining:
       uploads[id, default: [:]][event.id] = UploadProgress(
         path: event.path,
@@ -553,13 +553,13 @@ struct Summary: Identifiable, Codable, Equatable {
       saveWarning(id, path: event.path, error: error, refused: false)
       refreshPending()
     }
-    if case .sending = event.stage {} else { indicators.changed(id) }
+    indicators.changed(id)
     updateTransferSummary(id)
   }
 
   func sendingEdit(
     _ id: UUID, path: String, size: Int64,
-    operation: (@escaping @Sendable (Int64) -> Void) async throws -> Void
+    operation: (UploadReporter) async throws -> Void
   ) async throws {
     let key = UUID()
     uploads[id, default: [:]][key] = UploadProgress(
@@ -571,15 +571,17 @@ struct Summary: Identifiable, Codable, Equatable {
       indicators.changed(id)
       updateTransferSummary(id)
     }
-    try await operation { [weak self] bytes in
-      Task { @MainActor in
-        // Never reinsert a completed job, even if its final sample arrives late.
-        guard let self, var job = self.uploads[id]?[key] else { return }
-        job.observe(bytes, of: size)
-        self.uploads[id]?[key] = job
-        self.updateTransferSummary(id)
-      }
+    let reporter = UploadReporter { [weak self] sample in
+      DispatchQueue.main.async { self?.updateUpload(id, key: key, sample: sample) }
     }
+    try await operation(reporter)
+  }
+
+  private func updateUpload(_ id: UUID, key: UUID, sample: UploadSample) {
+    // Never reinsert a completed job, even if its final sample arrives late.
+    guard var job = uploads[id]?[key], job.observe(sample) else { return }
+    uploads[id]?[key] = job
+    updateTransferSummary(id)
   }
 
   private func updateTransferSummary(_ id: UUID) {

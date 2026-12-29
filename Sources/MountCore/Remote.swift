@@ -28,6 +28,7 @@ final class Remote {
   var progress: (@Sendable (Int64) -> Void)?
   private var lastReport = ContinuousClock.now
   private var reported: Int64 = 0
+  private var startedUpload = false
   private func report(_ bytes: Int64) {
     if bytes > reported && lastReport.duration(to: .now) >= .milliseconds(200) {
       reported = bytes
@@ -37,9 +38,8 @@ final class Remote {
   }
   func track(_ action: (@Sendable (Int64) -> Void)?) {
     reported = 0
-    lastReport = .now
+    startedUpload = false
     progress = action
-    action?(0)
   }
   let health: TransportHealth
   init(_ account: Account, health: TransportHealth = TransportHealth()) {
@@ -119,7 +119,14 @@ final class Remote {
     var size = 0
     var ptr: UnsafeMutablePointer<UInt8>?
     requests += 1
-    if upload != nil && method != "POST" && progress != nil {
+    if upload != nil, method != "POST", let progress {
+      // Exclude comparisons, directory lookups and multipart negotiation
+      // from the transfer rate. Start only on the first actual body.
+      if !startedUpload {
+        startedUpload = true
+        lastReport = .now
+        progress(0)
+      }
       channel_progress(
         h,
         { context, bytes in

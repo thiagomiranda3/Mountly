@@ -5,12 +5,14 @@ import Foundation
 final class JournalWriter {
   private let journal: Journal
   private let file: FileHandle
+  private let progress: UploadReporter.Step?
   private var reservation: StagingSpace.Reservation?
   private var through: Int64 = 0
   private var closed = false
   private(set) var count: Int64 = 0
 
-  init(_ journal: Journal) throws {
+  init(_ journal: Journal, progress: UploadReporter.Step? = nil) throws {
+    self.progress = progress
     self.journal = journal
     file = try journal.files.destination(journal.file)
     if let size = journal.expectedBytes {
@@ -39,6 +41,7 @@ final class JournalWriter {
         reservation = next
       }
       count = end
+      progress?.update(count, of: journal.expectedBytes)
     } catch {
       close()
       throw error

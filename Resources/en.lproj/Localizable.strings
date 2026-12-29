@@ -977,3 +977,9 @@
 "Indisponível" = "Unavailable";
 "Salve uma cópia local antes de fechar o arquivo." = "Save a local copy before closing the file.";
 "O envio não começou." = "The upload did not start.";
+"Recebendo no Mac" = "Receiving on Mac";
+"Salvando cópia local" = "Saving local copy";
+"Conferindo o original local" = "Checking local source";
+"Preparando a cópia de envio" = "Preparing upload copy";
+"Conferindo a cópia de envio" = "Checking upload copy";
+"Conferindo o destino" = "Checking destination";
