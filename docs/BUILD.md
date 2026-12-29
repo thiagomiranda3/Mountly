@@ -581,6 +581,18 @@ Os testes `swift test --filter folder` incluem substituição da subpasta entre 
 
 Execute `MOUNTLY_NAME_RACE=folder MOUNTLY_MINIO="$PWD/.build/tools/minio" .build-fixtures/bin/python scripts/fixtures.py` ou omita a variável `MOUNTLY_MINIO` para usar Moto. O servidor começa com o nome `café` em NFC. Um processo independente o muda para NFD depois de conferir os dados originais. Uma consulta inicial com grafia equivalente deve funcionar. Se o nome informado pelo servidor mudar após essa consulta, a pasta deve permanecer oculta e a operação deve conservar os arquivos já baixados. Os 78 cenários cobrem seis transportes, uma pasta ancestral, uma seleção parcial, uma pausa, reabertura com um cliente novo e o envio para outro servidor. O processo externo verifica os nomes, os originais e a ausência de objetos novos no destino S3.
 
+### Conferir envios de uma pasta local ao S3
+
+```sh
+MOUNTLY_EXPLORER=1 MOUNTLY_MINIO="$PWD/.build/tools/minio" .build-fixtures/bin/python scripts/fixtures.py
+MOUNTLY_EXPLORER=1 MOUNTLY_MINIO="" MOUNTLY_S3_SERVER="" .build-fixtures/bin/python scripts/fixtures.py
+MOUNTLY_MANAGER_TEST=1 MOUNTLY_MINIO="$PWD/.build/tools/minio" MOUNTLY_LANG=pt-BR .build-fixtures/bin/python scripts/fixtures.py
+```
+
+O teste de integração começa com itens existentes, incluindo um prefixo em Unicode decomposto. A seleção contém um arquivo multipart de 16 MiB mais cinco bytes, um arquivo vazio, nomes ocultos e pastas vazias. O servidor recebe as chaves condicionais. Um cliente Python lista todo o prefixo e compara os bytes independentemente do Swift. O teste com o painel requer sessão gráfica e pode ser repetido com `MOUNTLY_LANG=en`.
+
+Os casos de concorrência incluem uma gravação entre a consulta e o PUT, a remoção do prefixo escolhido, a perda da resposta depois de salvar dados iguais ou diferentes, e a substituição de um arquivo após a leitura de conferência. Cada aprovação tem uma única tentativa. A interrupção deve deixar intactos os objetos já criados e as versões dos outros clientes. O laboratório verifica primeiro se o serviço conserva separadamente `item` e `ITEM`. Em Moto a distinção é obrigatória. Esse caso cobre uma colisão com outro cliente durante a conferência final, tanto na chave quanto no nome de uma pasta. Um MinIO sobre um volume que ignora maiúsculas pode expor um nome só. No teste isolado de origem, até um link que leva ao mesmo arquivo precisa interromper a preparação.
+
 ### Retomada de envios ao S3
 
 Execute `MOUNTLY_EXPLORER=1 MOUNTLY_MINIO="$PWD/.build/tools/minio" .build-fixtures/bin/python scripts/fixtures.py`. Omita `MOUNTLY_MINIO` para repetir com Moto. As cinco origens são SFTP, FTP, FTPS explícito e implícito e WebDAV. Os casos cobrem interrupção antes do PUT, perda da resposta, concorrência, comprovante inesperado e troca de arquivo por uma cópia com os mesmos bytes. Com SFTP o laboratório também repete o PUT por outro cliente com o mesmo ETag e data diferente entre duas execuções. O processo Python verifica de forma independente todas as chaves, os bytes de cada objeto e os originais.

@@ -14,35 +14,45 @@ extension TransferPreview {
     guard case .remote(let storage, let root) = source, case .local(let url) = destination,
       creations > 0
     else { throw FolderComparison.changed }
-    try checkSessions()
-    let selected = matching.map { Set($0) }
-    var ancestors = Set<String>()
-    var indices = [Int]()
+    let indices = try creationIndices(matching)
     var folders = 0
     var bytes: Int64 = 0
     var weakBytes: Int64 = 0
-    // A descendant is always later than its parent in this breadth-first
-    // preview. Include missing ancestors but no unrelated siblings.
-    for index in items.indices.reversed() {
+    for index in indices {
       try Task.checkCancellation()
       let item = items[index]
-      guard item.action == .create, let entry = item.source,
-        selected?.contains(index) != false || ancestors.contains(item.id)
-      else { continue }
+      guard let entry = item.source else { throw FolderComparison.changed }
       _ = try pathParts(root.appendingRemote(item.id))
-      indices.append(index)
       if entry.directory {
         folders += 1
       } else {
         bytes += entry.size
         if !entry.versioned && storage.profile.kind != .demo { weakBytes += entry.size }
       }
+    }
+    return AdditionSelection(
+      plan: self, storage: storage, source: root, target: url, indices: indices,
+      folders: folders, bytes: bytes, weakBytes: weakBytes)
+  }
+
+  func creationIndices(_ matching: [Int]?) throws -> [Int] {
+    try checkSessions()
+    let selected = matching.map { Set($0) }
+    var ancestors = Set<String>()
+    var indices = [Int]()
+    // A descendant is always later than its parent in this breadth-first
+    // preview. Include missing ancestors but no unrelated siblings.
+    for index in items.indices.reversed() {
+      try Task.checkCancellation()
+      let item = items[index]
+      guard item.action == .create, item.source != nil,
+        selected?.contains(index) != false || ancestors.contains(item.id)
+      else { continue }
+      indices.append(index)
       if selected != nil { ancestors.insert(item.id.remoteParent) }
     }
     guard !indices.isEmpty else { throw Failure(L("Nenhum item novo selecionado."), 400) }
-    return AdditionSelection(
-      plan: self, storage: storage, source: root, target: url, indices: indices.reversed(),
-      folders: folders, bytes: bytes, weakBytes: weakBytes)
+    return indices.reversed()
   }
 }
 

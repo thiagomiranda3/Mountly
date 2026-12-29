@@ -440,7 +440,20 @@ async def main():
             for key in ("simple", "large", "move"):
                 s3.put_object(Bucket="mountly-test", Key="metadata/" + key, Body=b"before",
                               Tagging="key=first%20value&project=mountly", **attributes)
+        distinct_keys = False
         if os.getenv("MOUNTLY_EXPLORER") == "1":
+            # A local MinIO data directory can share APFS's case behavior.
+            # Probe the server, not the platform. Require both names on Moto.
+            for name in ("item", "ITEM"):
+                s3.put_object(Bucket="mountly-test", Key="case-probe/" + name, Body=name.encode())
+            observed = s3.list_objects_v2(Bucket="mountly-test", Prefix="case-probe/")
+            distinct_keys = {row["Key"] for row in observed["Contents"]} == {"case-probe/item", "case-probe/ITEM"}
+            assert distinct_keys or moto is None, "Moto must exercise distinct spellings"
+            print("S3 distinct upper/lowercase keys", distinct_keys, flush=True)
+            reviewed = {"Inbox/keep": b"prior", "Inbox/CASE": b"prior",
+                        "Inbox/Existing/pin": b"prior", "Cafe\u0301/pin": b"prior"}
+            for name, payload in {**reviewed, "Guard/prior": b"prior", "Anchored/prior": b"prior"}.items():
+                s3.put_object(Bucket="mountly-test", Key="review-upload/" + name, Body=payload)
             for name, payload in [("file", b"first"), ("nested/café", b"second"), ("zero", b"")]:
                 path = root / "Batch" / name
                 path.parent.mkdir(parents=True, exist_ok=True)
@@ -567,6 +580,7 @@ async def main():
                  IMPLICIT_FTPS: implicit.socket.getsockname()[1]}
         env = dict(
             os.environ,
+            MOUNTLY_DISTINCT_KEYS="1" if distinct_keys else "0",
             MOUNTLY_INTERRUPTED_PORT=str(interrupted.server_port),
             MOUNTLY_READER_BARRIER=str(interrupted.read_barrier),
             MOUNTLY_TEST_PORTS=",".join(str(ports[name]) for name in DIRECT),
@@ -627,6 +641,7 @@ async def main():
         elif os.getenv("MOUNTLY_INTEGRITY_ONLY") == "1":
             command += ["--filter", "integrity"]
         if os.getenv("MOUNTLY_MANAGER_TEST"):
+            s3.put_object(Bucket="mountly-test", Key="review-panel/Trabalhos/existente.txt", Body=b"original")
             command = ["scripts/smoke.sh", os.getenv("MOUNTLY_LANG", "pt-BR")]
         if os.getenv("MOUNTLY_NAME_RACE") == "delivery":
             import delivery_lab
@@ -752,8 +767,37 @@ async def main():
             assert source["Body"].read() == block
             assert not s3.list_multipart_uploads(Bucket="mountly-copies").get("Uploads")
             print("PASS independent cross-bucket bytes, metadata, source and competing writer", flush=True)
+        if os.getenv("MOUNTLY_MANAGER_TEST") == "1" and result == 0:
+            prefix = "review-panel/Trabalhos/"
+            expected = {name: b"from Mac" for name in (
+                "Fotos/Ateliê.jpg", "Cartaz.pdf", "Fotos/01.jpg", "Fotos/02.jpg", "Resumo.txt", "outro.txt")}
+            expected.update({"Fotos/Arquivo/": b"", "existente.txt": b"original"})
+            actual = s3.list_objects_v2(Bucket="mountly-test", Prefix=prefix)
+            assert {item["Key"] for item in actual["Contents"]} == {prefix + name for name in expected}
+            for name, data in expected.items():
+                assert s3.get_object(Bucket="mountly-test", Key=prefix + name)["Body"].read() == data
+            print("PASS S3 panel upload and original bytes")
         if (os.getenv("MOUNTLY_EXPLORER") == "1" and result == 0 and not lab
                 and not any(os.getenv(k) for k in ("MOUNTLY_MANAGER_TEST", "MOUNTLY_TWO_MACS", "MOUNTLY_SYNC_ONLY", "MOUNTLY_INTEGRITY_ONLY"))):
+            expected = {**reviewed, "Inbox/New/nested/café.txt": b"local",
+                        "Inbox/New/nested/two": b"", "Inbox/New/empty/": b"", "Inbox/New/tmp/": b"",
+                        "Inbox/Existing/large": b"F" * ((16 << 20) + 5),
+                        "root-new": b"local", "Cafe\u0301/visita": b"local",
+                        "peer": b"other", "lost": b"local", "marker/": b"other",
+                        "after": b"other", "branch/peer": b"other", "CASE": b"other",
+                        "pause": b"other", "stop": b"local", "between": b"local",
+                        "different": b"other", "empty-lost/": b""}
+            if distinct_keys:
+                expected.update({"alias": b"local", "ALIAS": b"other",
+                                 "album/child": b"local", "Album/peer": b"other"})
+            prefix = "review-upload/"
+            objects = s3.list_objects_v2(Bucket="mountly-test", Prefix=prefix)
+            actual = {item["Key"][len(prefix):] for item in objects.get("Contents", [])}
+            assert not objects.get("IsTruncated") and actual == set(expected), actual ^ set(expected)
+            for name, payload in expected.items():
+                body = s3.get_object(Bucket="mountly-test", Key=prefix + name)["Body"]
+                assert body.read() == payload, name
+            print("PASS S3 reviewed keys, markers, lost reply, exact bytes and competing changes")
             for kind in FILES:
                 prefix = f"delivery/{kind}/"
                 expected = {"copy/file": b"first", "copy/nested/café": b"second",

@@ -150,7 +150,7 @@ extension Manager {
     try validateCopyFolder(dest.deletingLastPathComponent())
   }
 
-  private func validateCopyFolder(_ folder: URL) throws {
+  func validateCopyFolder(_ folder: URL) throws {
     let props = try folder.resolvingSymlinksInPath()
       .resourceValues(forKeys: [.volumeIsLocalKey, .volumeURLKey])
     guard props.volumeIsLocal == true, let volume = props.volume else {

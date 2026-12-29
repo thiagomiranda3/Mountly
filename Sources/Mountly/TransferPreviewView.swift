@@ -99,7 +99,7 @@ struct TransferPreviewView: View {
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
       }
       Label(
-        plan?.offersDownload == true
+        plan?.offersDownload == true || plan?.offersS3Upload == true
           ? L("Revise os itens novos do filtro antes de confirmar a cópia.")
           : L("Esta simulação só consulta as listagens. Nenhum arquivo será alterado."),
         systemImage: "info.circle"
@@ -202,7 +202,7 @@ struct PreviewResults: View {
             Button(L("Anterior")) { offset -= pageSize }.disabled(offset == 0)
             Button(L("Próxima")) { offset += pageSize }.disabled(offset + pageSize >= count)
           }
-          if plan.offersDownload && (!applied.active || includesNewItems) {
+          if (plan.offersDownload || plan.offersS3Upload) && (!applied.active || includesNewItems) {
             Button(L("Revisar novos…")) {
               pending = Request(matching: applied.active ? indices : nil)
             }.controlSize(.regular).help(L("Revisar os novos itens do filtro em todas as páginas"))
@@ -211,8 +211,13 @@ struct PreviewResults: View {
       }
     }
     .sheet(item: $pending) { request in
-      AdditionReviewView(model: model, plan: plan, matching: request.matching)
-        .presentationSizing(.fitted)
+      if plan.offersS3Upload {
+        S3AdditionReviewView(model: model, plan: plan, matching: request.matching)
+          .presentationSizing(.fitted)
+      } else {
+        AdditionReviewView(model: model, plan: plan, matching: request.matching)
+          .presentationSizing(.fitted)
+      }
     }
     .task(id: filter) {
       let requested = filter

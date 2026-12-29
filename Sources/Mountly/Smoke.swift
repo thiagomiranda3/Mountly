@@ -648,6 +648,15 @@
             }
             p.user = "fixture"
             p.readOnly = false
+            if kind == .s3 {
+              var network = p
+              network.id = UUID()
+              network.name = "Review-" + String(network.id.uuidString.prefix(8))
+              network.root = "review-panel"
+              ids.append(network.id)
+              try await exerciseReviewedS3(model, profile: network)
+              ids.removeLast()
+            }
             p.localEdits = true
             p.autoUpload = true
             let id = p.id

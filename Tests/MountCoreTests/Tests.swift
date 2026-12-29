@@ -96,6 +96,7 @@ func providers() async throws {
         if kind == .s3 {
           var pick = source
           try await verifySharedRanges(source)
+          try await verifyS3Additions(source)
           pick.profile.root = "conflict"
           let incompatible = try pick.browser()
           do {

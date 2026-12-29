@@ -2,6 +2,12 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 73
+
+**[Envio dos itens novos ao S3](../README.md#enviar-apenas-os-itens-novos-ao-s3).** Depois de comparar uma pasta local com um volume S3 gravável, a simulação permite conferir uma seleção antes de enviar. O destino recebe uma criação condicional por chave. O Mountly confere o conteúdo e a identidade do destino, inclusive ao retomar depois de uma pausa. Um erro interrompe o lote e exige uma nova revisão.
+
+O [ensaio com dois servidores S3 locais](BUILD.md#conferir-envios-de-uma-pasta-local-ao-s3) preservou os bytes dos concorrentes. A revisão em português e inglês criou seis arquivos e um marcador de pasta vazia. O arquivo existente ficou intacto e o arquivo oculto permaneceu no Mac. A tentativa de usar uma aprovação após a ejeção foi recusada. No Moto, a criação tardia de outra chave com mudança apenas de maiúsculas interrompeu a confirmação, inclusive quando a diferença estava no nome da pasta. Ambas as cópias ficaram disponíveis para revisão.
+
 ### Compilação 72
 
 **[Leituras com o executor do Swift ocupado](BUILD.md#concorrência-e-falhas-de-transporte).** Uma consulta síncrona de atributos ao volume podia ocupar o último trabalhador disponível enquanto o macOS esperava a resposta do próprio Mountly. O servidor WebDAV e o de imagens agora usam uma fila concorrente compartilhada do sistema, inclusive ao agrupar leituras. O app não cria uma thread dedicada por disco nem consulta os volumes em intervalos fixos.

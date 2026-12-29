@@ -298,9 +298,20 @@ O Mountly consulta novamente os dois lados. Se o servidor não fornecer uma vers
 
 A cópia requer espaço livre para todos os arquivos selecionados. Os dados ficam em uma pasta privada no destino até a conferência do lote. Depois, cada nome é criado de forma exclusiva. Se outro aplicativo ocupar um nome nessa etapa, a cópia para e mantém tanto o item concorrente quanto os arquivos concluídos. Atualize a simulação antes de tentar de novo. Uma interrupção abrupta ou uma edição de um temporário pode deixar uma pasta oculta `.Mountly-….partial` para revisão. A cópia filtrada não retoma esses temporários automaticamente.
 
+### Enviar apenas os itens novos ao S3
+
+Use uma conexão S3 em **modo de rede com escrita**. Compare a pasta do volume com uma pasta local, abra **Simular…** e clique em **Inverter** para deixar o Mac na origem. Escolha o bucket ou uma pasta que já exista nele.
+
+1. Filtre os caminhos e clique em **Revisar novos…**. Confira o nome da conexão, o bucket e as chaves completas, inclusive o prefixo configurado. O filtro vale para todas as páginas. O Mountly inclui as pastas necessárias e deixa de fora os caminhos com componentes iniciados por ponto. A opção de incluí-los exige uma nova conferência.
+2. Clique em **Conferir arquivos**. O Mountly confere as listagens e calcula o SHA-256 dos arquivos locais selecionados. Essa etapa não grava nada no S3.
+3. Clique em **Enviar novos**. Cada arquivo usa uma cópia temporária privada e verificada. Reserve espaço local para o maior arquivo. O Mountly preserva a grafia dos prefixos existentes, usa Unicode NFC nos componentes novos e cria marcadores de tamanho zero para pastas vazias. Envia o conteúdo principal dos arquivos. Etiquetas, permissões e outros atributos do Mac permanecem na origem.
+4. Acompanhe em **Transferências**. A conferência lê o conteúdo de volta do S3, o que pode gerar custos de tráfego e armazenamento. Pausar ou cancelar aguarda o item em curso. Os itens concluídos permanecem no bucket.
+
+A proteção depende de o servidor respeitar [criações condicionais no S3](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes.html), inclusive ao concluir um multipart. A condição vale para uma chave por vez. Não há transação para a árvore inteira nem bloqueio de outras chaves. Se outro cliente ocupar uma chave ou a resposta se perder, o lote para. Quando possível, o Mountly consulta o objeto para informar se os bytes conferem. Mesmo conteúdo não comprova qual cliente o publicou. **Atualize** a simulação e use a lupa para conferir objetos que já existem antes de autorizar outro lote.
+
 ### Ordenar cópias na fila
 
-Na revisão dos itens novos, escolha **Pôr na fila** para deixar uma cópia preparada. O número no botão **Transferências** indica quantas aguardam. A fila pode reunir destinos diferentes. Duas tarefas que usariam a mesma pasta ou pastas contidas uma na outra precisam ser feitas em rodadas separadas, com nova revisão.
+Na revisão dos itens novos para o Mac, escolha **Pôr na fila** para deixar uma cópia preparada. O número no botão **Transferências** indica quantas aguardam. A fila pode reunir destinos diferentes. Duas tarefas que usariam a mesma pasta ou pastas contidas uma na outra precisam ser feitas em rodadas separadas, com nova revisão.
 
 - Use as setas para trocar a ordem e o × para retirar uma tarefa. Filtre por nome do volume ou caminho. Limpe o filtro para ordenar ou iniciar.
 - **Iniciar fila** executa uma tarefa de cada vez na ordem escolhida, incluindo todas as páginas. Itens adicionados depois aguardam um novo início.

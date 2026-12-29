@@ -105,7 +105,7 @@ package struct TransferPreview: Sendable {
     }
   }
 
-  private static func folded(_ name: String) -> String {
+  static func folded(_ name: String) -> String {
     name.folding(options: .caseInsensitive, locale: nil).precomposedStringWithCanonicalMapping
   }
 

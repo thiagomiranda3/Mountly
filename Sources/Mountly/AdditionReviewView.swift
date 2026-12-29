@@ -10,12 +10,10 @@ struct AdditionReviewView: View {
   @Environment(\.dismiss) private var dismiss
   @State var selection: AdditionSelection?
   @State var review: ReviewedAdditions?
-  @State private var page = 0
   @State private var issue: String?
   @State private var authorized = false
   @State private var enqueueing = false
   @State private var checked = 0
-  private let pageSize = 6
 
   private func size(_ bytes: Int64) -> String {
     bytes == 0 ? "0 B" : ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
@@ -25,24 +23,11 @@ struct AdditionReviewView: View {
     VStack(alignment: .leading, spacing: 14) {
       Label(L("Copiar itens novos"), systemImage: "arrow.down.doc")
         .font(.title3.bold())
-      Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 5) {
-        location(L("Origem"), plan.source.label)
-        location(L("Destino"), plan.destination.label)
-      }.font(.callout)
+      AdditionLocations(source: plan.source.label, destination: plan.destination.label)
       if let selection {
-        Divider()
-        HStack {
-          let files =
-            selection.files == 1
-            ? L("1 arquivo") : String(format: L("%d arquivos"), selection.files)
-          let folders =
-            selection.folders == 1
-            ? L("1 pasta") : String(format: L("%d pastas"), selection.folders)
-          Text(files + " · " + folders)
-          Spacer()
-          Text(size(selection.bytes)).monospacedDigit().foregroundStyle(Color.accentColor)
-        }.font(.headline)
-        paths(selection)
+        AdditionSummary(
+          files: selection.files, folders: selection.folders, bytes: selection.bytes,
+          paths: selection.paths)
         Text(
           L(
             "Arquivos existentes serão preservados. Se a operação parar, os itens já salvos ficarão no destino."
@@ -132,33 +117,66 @@ struct AdditionReviewView: View {
     }
   }
 
+}
+
+struct AdditionLocations: View {
+  let source: String
+  let destination: String
+  var body: some View {
+    Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 5) {
+      location(L("Origem"), source)
+      location(L("Destino"), destination)
+    }.font(.callout)
+  }
+
   private func location(_ name: String, _ value: String) -> some View {
     GridRow {
       Text(name).foregroundStyle(.secondary)
       Text(value).lineLimit(1).truncationMode(.middle).help(value).textSelection(.enabled)
     }
   }
+}
 
-  private func paths(_ selection: AdditionSelection) -> some View {
-    let start = page * pageSize
-    let end = min(start + pageSize, selection.count)
-    return VStack(alignment: .leading, spacing: 7) {
-      ForEach(selection.paths(start..<end), id: \.self) { name in
-        Text(name).lineLimit(1).truncationMode(.middle).help(name).textSelection(.enabled)
+/// Materialize at most one page. Selection changes must reset the page.
+struct AdditionSummary: View {
+  let files: Int
+  let folders: Int
+  let bytes: Int64
+  let paths: (Range<Int>) -> [String]
+  @State private var page = 0
+  private let pageSize = 6
+
+  var body: some View {
+    let count = files + folders
+    let start = min(page * pageSize, count)
+    let end = min(start + pageSize, count)
+    Divider()
+    HStack {
+      let fileCount = files == 1 ? L("1 arquivo") : String(format: L("%d arquivos"), files)
+      let folderCount = folders == 1 ? L("1 pasta") : String(format: L("%d pastas"), folders)
+      Text(fileCount + " · " + folderCount)
+      Spacer()
+      Text(bytes == 0 ? "0 B" : ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))
+        .monospacedDigit().foregroundStyle(Color.accentColor)
+    }.font(.headline)
+    if count > 0 {
+      VStack(alignment: .leading, spacing: 7) {
+        ForEach(paths(start..<end), id: \.self) { name in
+          Text(name).lineLimit(1).truncationMode(.middle).help(name).textSelection(.enabled)
+        }
+        if count > pageSize {
+          HStack {
+            Text("\(start + 1)–\(end) / \(count)").monospacedDigit().foregroundStyle(.secondary)
+            Spacer()
+            Button(L("Anterior")) { page -= 1 }.disabled(page == 0)
+            Button(L("Próxima")) { page += 1 }.disabled(end == count)
+          }.controlSize(.small)
+        }
       }
-      if selection.count > pageSize {
-        HStack {
-          Text("\(start + 1)–\(end) / \(selection.count)").monospacedDigit().foregroundStyle(
-            .secondary)
-          Spacer()
-          Button(L("Anterior")) { page -= 1 }.disabled(page == 0)
-          Button(L("Próxima")) { page += 1 }.disabled(end == selection.count)
-        }.controlSize(.small)
-      }
+      .font(.callout)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .padding(10)
+      .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
     }
-    .font(.callout)
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .padding(10)
-    .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
   }
 }

@@ -15,16 +15,24 @@ final class UploadSnapshot: Sendable {
 
   init(
     _ source: URL, directory: URL = .temporaryDirectory, allowClone: Bool = true,
-    progress: UploadReporter? = nil
+    progress: UploadReporter? = nil, reviewed: Entry? = nil
   ) throws {
     try Task.checkCancellation()
     guard source.isFileURL, directory.isFileURL else { throw Self.changed }
-    let input = Darwin.open(source.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
-    guard input >= 0 else { throw Self.changed }
+    // The preview pinned a real path. Reject a changed ancestor even if a
+    // symlink happens to point back to the very same inode and bytes.
+    let changed = reviewed == nil ? Self.changed : FolderComparison.changed
+    let flagsForLinks = reviewed == nil ? O_NOFOLLOW : O_NOFOLLOW_ANY
+    let input = Darwin.open(source.path, O_RDONLY | flagsForLinks | O_NONBLOCK | O_CLOEXEC)
+    guard input >= 0 else { throw changed }
     defer { close(input) }
     var before = stat()
     guard fstat(input, &before) == 0, before.st_mode & S_IFMT == S_IFREG, before.st_size >= 0
-    else { throw Self.changed }
+    else { throw changed }
+    if let reviewed {
+      guard ComparisonFolder.localEntry(source.lastPathComponent, before).matchesExactly(reviewed)
+      else { throw changed }
+    }
     size = before.st_size
 
     let dir = Darwin.open(directory.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
@@ -63,11 +71,19 @@ final class UploadSnapshot: Sendable {
       frozen.st_size == before.st_size && frozen.st_nlink == 0
     }
     var after = stat()
-    guard lstat(source.path, &after) == 0, after.st_ino == before.st_ino,
+    if reviewed != nil {
+      let current = Darwin.open(source.path, O_EVTONLY | O_NOFOLLOW_ANY | O_NONBLOCK | O_CLOEXEC)
+      guard current >= 0 else { throw changed }
+      defer { close(current) }
+      guard fstat(current, &after) == 0 else { throw changed }
+    } else {
+      guard lstat(source.path, &after) == 0 else { throw changed }
+    }
+    guard after.st_ino == before.st_ino,
       after.st_dev == before.st_dev, EditSession.Stamp(after) == EditSession.Stamp(before),
       after.st_ctimespec.tv_sec == before.st_ctimespec.tv_sec,
       after.st_ctimespec.tv_nsec == before.st_ctimespec.tv_nsec
-    else { throw Self.changed }
+    else { throw changed }
   }
 
   private static func copy(

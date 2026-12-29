@@ -1058,3 +1058,14 @@
 "Mover para cima" = "Move up";
 "Mover para baixo" = "Move down";
 "Remover da fila" = "Remove from queue";
+"Enviar itens novos ao S3" = "Upload new items to S3";
+"Incluir nomes iniciados por ponto" = "Include names starting with a dot";
+"Pastas vazias no S3" = "Empty folders on S3";
+"Só o conteúdo dos arquivos será enviado. Os itens existentes serão preservados. A conferência relê os dados no S3 e pode gerar custos." = "Only file contents will be uploaded. Existing items will be preserved. Verification reads the data back from S3 and may incur charges.";
+"Pausar ou cancelar aguarda o item em curso. O que já foi enviado permanece no S3." = "Pausing or canceling waits for the current item. Completed uploads remain on S3.";
+"Enviar novos" = "Upload new items";
+"Conferir arquivos" = "Check files";
+"Confere os arquivos locais sem enviar dados." = "Check local files without uploading any data.";
+"Escolha uma pasta local para o envio." = "Choose a local folder to upload.";
+"Envio confirmado" = "Upload verified";
+"O conteúdo conferido está no S3, mas a autoria do envio é incerta. O lote foi interrompido." = "The verified content is on S3, but we cannot confirm who uploaded it. The batch has stopped.";

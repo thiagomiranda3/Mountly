@@ -1058,3 +1058,14 @@
 "Mover para cima" = "Mover para cima";
 "Mover para baixo" = "Mover para baixo";
 "Remover da fila" = "Remover da fila";
+"Enviar itens novos ao S3" = "Enviar itens novos ao S3";
+"Incluir nomes iniciados por ponto" = "Incluir nomes iniciados por ponto";
+"Pastas vazias no S3" = "Pastas vazias no S3";
+"Só o conteúdo dos arquivos será enviado. Os itens existentes serão preservados. A conferência relê os dados no S3 e pode gerar custos." = "Só o conteúdo dos arquivos será enviado. Os itens existentes serão preservados. A conferência relê os dados no S3 e pode gerar custos.";
+"Pausar ou cancelar aguarda o item em curso. O que já foi enviado permanece no S3." = "Pausar ou cancelar aguarda o item em curso. O que já foi enviado permanece no S3.";
+"Enviar novos" = "Enviar novos";
+"Conferir arquivos" = "Conferir arquivos";
+"Confere os arquivos locais sem enviar dados." = "Confere os arquivos locais sem enviar dados.";
+"Escolha uma pasta local para o envio." = "Escolha uma pasta local para o envio.";
+"Envio confirmado" = "Envio confirmado";
+"O conteúdo conferido está no S3, mas a autoria do envio é incerta. O lote foi interrompido." = "O conteúdo conferido está no S3, mas a autoria do envio é incerta. O lote foi interrompido.";

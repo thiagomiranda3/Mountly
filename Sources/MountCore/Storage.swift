@@ -348,6 +348,35 @@ package final class Storage: @unchecked Sendable {
       try store.remote.restore(info, days: days, tier: tier) { try store.checkSession(token) }
     }
   }
+  // The configured root of a profile is a virtual directory even if all
+  // its objects were deleted. A reviewed batch must not recreate it.
+  func validateS3Base(_ path: String, session: UInt64) async throws {
+    guard profile.kind == .s3 else { throw FolderComparison.changed }
+    try checkSession(session)
+    if try !profile.path(path).isEmpty {
+      try await run { store in
+        try store.checkSession(session)
+        _ = try store.remote.bucketPage(path, token: "", limit: 1, requirePrefix: true, flat: true)
+      }
+      try checkSession(session)
+    }
+  }
+
+  // Resolve every prefix and fetch its children in the same queue turn.
+  // The batch invalidates the listing cache once before these checks.
+  func reviewedChildren(_ folder: String, session: UInt64) async throws -> [Entry] {
+    try await run { store in
+      try store.checkSession(session)
+      guard store.profile.kind == .s3,
+        try store.canonical(folder).utf8.elementsEqual(folder.utf8),
+        try store.lookup(folder)?.directory == true
+      else { throw FolderComparison.changed }
+      let entries = try store.listCanonical(folder).0
+      try store.checkSession(session)
+      return entries
+    }
+  }
+
   // A directory in ListObjects can be an implicit CommonPrefix created
   // by an unrelated object. Confirm the exact, zero-length marker via HEAD.
   func markerProof(_ path: String, session: UInt64) async throws -> Data {
@@ -853,7 +882,7 @@ package final class Storage: @unchecked Sendable {
   package func apply(
     _ change: Change, to path: String, expected: Data? = nil, baseline: Data? = nil,
     ifMatch: String? = nil, session: UInt64? = nil, journal: Journal? = nil,
-    progress: UploadReporter? = nil, reviewedParent: String? = nil
+    progress: UploadReporter? = nil, reviewedParent: String? = nil, reviewedSource: Entry? = nil
   ) async throws -> Entry? {
     guard profile.canWrite, !path.isEmpty, try pathParts(path).joined(separator: "/") == path else {
       throw Failure(L("Somente leitura."), 403)
@@ -879,6 +908,16 @@ package final class Storage: @unchecked Sendable {
       })
     {
       throw ClaimWitness.uncertain
+    }
+    if let reviewedSource {
+      guard profile.kind == .s3, reviewedParent != nil, journal == nil else {
+        throw FolderComparison.changed
+      }
+      switch change {
+      case .put(_, nil) where !reviewedSource.directory && expected?.count == 32: break
+      case .mkdir where reviewedSource.directory: break
+      default: throw FolderComparison.changed
+      }
     }
     let reservations = paths
     var outcome = FileHistory.Result.needsReview
@@ -909,8 +948,10 @@ package final class Storage: @unchecked Sendable {
       // reviewed snapshot. Validate the staged file before any remote mutation.
       let staged =
         try journal?.files.snapshot(file, progress: progress)
-        ?? UploadSnapshot(file, progress: progress)
-      guard expected == nil || expected == staged.digest else { throw UploadSnapshot.changed }
+        ?? UploadSnapshot(file, progress: progress, reviewed: reviewedSource)
+      guard expected == nil || expected == staged.digest else {
+        throw reviewedSource == nil ? UploadSnapshot.changed : FolderComparison.changed
+      }
       snapshot = staged
     } else {
       snapshot = nil
@@ -940,7 +981,21 @@ package final class Storage: @unchecked Sendable {
           reviewedParent.isEmpty || path.utf8.starts(with: (reviewedParent + "/").utf8),
           try s.lookup(reviewedParent)?.directory == true
         else { throw Failure(L("O destino mudou durante o envio."), 412) }
-        if !reviewedParent.isEmpty {
+        if reviewedSource != nil {
+          // Every component until this parent was either reviewed or
+          // created and confirmed by this batch. Reject a fresh sibling
+          // that would silently adopt somebody else's new prefix.
+          let depth = reviewedParent.remoteParts.count
+          let parts = path.remoteParts
+          guard depth < parts.count else { throw FolderComparison.changed }
+          let name = parts[depth]
+          let siblings = try s.listCanonical(reviewedParent).0
+          let folded = TransferPreview.folded(name)
+          guard !siblings.contains(where: { TransferPreview.folded($0.name) == folded })
+          else { throw FolderComparison.changed }
+        }
+        if !reviewedParent.isEmpty || (reviewedSource != nil && !s.profile.root.remoteParts.isEmpty)
+        {
           // Versioned providers can keep advertising a CommonPrefix after
           // its last live key disappeared. Ask for one actual object.
           _ = try s.remote.bucketPage(

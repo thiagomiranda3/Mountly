@@ -22,15 +22,19 @@ package enum ComparisonFolder: Sendable {
 
   static func localEntry(_ url: URL) throws -> Entry {
     guard let value = try FolderCopy.info(url) else { throw FolderComparison.changed }
+    return localEntry(url.lastPathComponent, value)
+  }
+
+  static func localEntry(_ name: String, _ value: stat) -> Entry {
     let kind = value.st_mode & S_IFMT
     // Never follow a link, open a device or wait on a named pipe.
     guard kind == S_IFDIR || kind == S_IFREG else {
-      return Entry(name: url.lastPathComponent, etag: "unsupported")
+      return Entry(name: name, etag: "unsupported")
     }
     let stamp =
       "\(value.st_dev)/\(value.st_ino)/\(value.st_ctimespec.tv_sec)/\(value.st_ctimespec.tv_nsec)"
     return Entry(
-      name: url.lastPathComponent, directory: kind == S_IFDIR, size: value.st_size, etag: stamp)
+      name: name, directory: kind == S_IFDIR, size: value.st_size, etag: stamp)
   }
 
   func listing(refresh: Bool = true) async throws -> [Entry] {

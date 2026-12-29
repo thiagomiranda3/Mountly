@@ -148,6 +148,8 @@ if [[ -x "${MOUNTLY_SMB_SERVER:-$PWD/.build/tools/portable-smb-server}" ]]; then
 else
     echo "SKIP optional native SMB lab (set MOUNTLY_SMB_SERVER)"
 fi
+echo "Reviewed S3 uploads with concurrent case-sensitive keys"
+MOUNTLY_MINIO="" MOUNTLY_S3_SERVER="" MOUNTLY_EXPLORER=1 "$python" scripts/fixtures.py
 echo "Protocols, disk images, Finder and Quick Look"
 export MOUNTLY_WRITE_DISK_TEST=1
 MOUNTLY_FTPS_CHECK=1 MOUNTLY_CLAIM_STRESS=12 MOUNTLY_BUCKET_COPY_TEST=1 MOUNTLY_INDEX_TEST=1 MOUNTLY_MINIO="$minio" MOUNTLY_EXPLORER=1 MOUNTLY_METADATA=1 MOUNTLY_VERSIONS=1 MOUNTLY_VERIFY_IMAGE=1 MOUNTLY_LOCAL_TEST=1 \
