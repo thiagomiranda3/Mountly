@@ -242,13 +242,15 @@ extension Storage {
     }
     let entry: Entry
     let source: String
-    if let version {
+    let history = version.map { VersionRead($0, on: self, generation: token, control: control) }
+    if let history {
+      let version = history.revision
       source = version.path
       guard version.path.utf8.elementsEqual(path.utf8), version.downloadable else {
         throw Failure(L("O servidor não confirmou a versão escolhida."))
       }
       entry = version.entry
-      _ = try await versionData(version, offset: 0, count: 0)
+      _ = try await versionData(history, offset: 0, count: 0)
     } else if let shared {
       // The common preflight just obtained this fresh strong version.
       // Each request is conditional and each destination revalidates at EOF.
@@ -332,7 +334,7 @@ extension Storage {
         try await checkCopySource(source, entry: entry, session: token)
         try checkReadSession(token)
       }
-      if let version {
+      if let history {
         let offset = pos
         let remaining = entry.size - offset
         // A version GET on the serial volume queue delays every unrelated
@@ -361,20 +363,20 @@ extension Storage {
         let began = ContinuousClock.now
         let parts: [Data]
         if let lane, paired, !diskIsReading {
-          async let first = versionData(version, offset: offset, count: VersionWindow.block)
+          async let first = versionData(history, offset: offset, count: VersionWindow.block)
           async let next = extraRange(
-            version, offset: offset + Int64(VersionWindow.block), lane: lane, token: token)
+            history, offset: offset + Int64(VersionWindow.block), lane: lane)
           parts = try await [first, next]
         } else if let lane {
           parts = [
             try await extraRange(
-              version, offset: offset, count: min(VersionWindow.block, Int(remaining)),
-              lane: lane, token: token)
+              history, offset: offset, count: min(VersionWindow.block, Int(remaining)),
+              lane: lane)
           ]
         } else {
           parts = [
             try await versionData(
-              version, offset: offset, count: min(VersionWindow.block, Int(remaining)))
+              history, offset: offset, count: min(VersionWindow.block, Int(remaining)))
           ]
         }
         window.observe(began.duration(to: .now), paired: parts.count == 2)

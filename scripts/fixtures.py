@@ -732,6 +732,8 @@ async def main():
                             "--scratch-path", ".build/stream-load"]
         if prepare_reset:
             command += ["--filter", "resetDuringPreparation"]
+        if os.getenv("MOUNTLY_VERSION_RETIRE") == "1":
+            command += ["--filter", "retireVersionReads"]
         if os.getenv("MOUNTLY_PANEL_QUEUE") == "1":
             command += ["--filter", "dropQueuedPanelReads"]
         if os.getenv("MOUNTLY_LOOKUP_COST"):

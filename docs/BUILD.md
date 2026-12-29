@@ -1143,6 +1143,12 @@ python3 scripts/large_copy.py --release --skip-build --finder --ahead 0 --bytes 
 
 `--pressure` afeta apenas o processo Swift de teste. Compare janelas trocando `--ahead 0` por `--ahead 512`. Para a última linha, siga o roteiro de duas colagens. O JSON opcional registra até 4.096 intervalos de cada lado da ponte. Ele serve para confrontar lacunas e repetições. No Finder, os pedidos podem incluir setores de metadados da imagem. Evite `--skip-build` após editar o código.
 
+### Interromper leituras do histórico S3
+
+Execute `MOUNTLY_VERSION_RETIRE=1 .build-fixtures/bin/python scripts/fixtures.py`. O servidor na interface local aceita a requisição e retém os cabeçalhos até o teste autorizar a resposta. Não há montagem. Os cinco casos cobrem a troca de sessão durante a consulta inicial, o primeiro bloco no canal principal, o botão de cancelamento, o cancelamento da tarefa Swift e a troca de sessão no canal auxiliar com outro intervalo já na fila.
+
+A leitura interrompida e uma nova leitura de 4 KiB precisam terminar antes da resposta antiga. A janela de quatro segundos serve para detectar travamento local e terminar o teste com diagnóstico. O simulador registra os intervalos efetivamente recebidos. Comparamos esse registro com as estatísticas do volume e procuramos destino parcial, reserva de memória ou operação ainda ativa. Execute também com `MOUNTLY_THREAD_SANITIZER=1` e, em outra rodada, com `LIBDISPATCH_COOPERATIVE_POOL_STRICT=1`.
+
 ### Histórico S3 durante leituras do disco
 
 O teste usa uma origem sintética em loopback. Cada execução monta um disco local oculto e abre 16 arquivos distintos de 64 KiB com uma pausa de 40 ms entre leituras. O servidor aplica o atraso antes da resposta e divide a banda informada entre as conexões. A versão histórica tem um bloco de 1 MiB por unidade de `--blocks` mais 317 bytes. O controlador confere todos os bytes do resultado e todos os intervalos pedidos, inclusive os 317 bytes finais. Use `--trace` para obter os tempos individuais em milissegundos.

@@ -15,6 +15,8 @@ struct channel {
   receive_fn reader;
   void *reader_context;
   int64_t full, first, length;
+  stop_fn stop;
+  void *stop_context;
   progress_fn progress;
   void *context;
   int64_t upload_offset;
@@ -178,11 +180,17 @@ int channel_file_details(channel *c, int64_t *size, int64_t *modified) {
 static int report(void *ctx, curl_off_t total, curl_off_t received,
                   curl_off_t length, curl_off_t sent) {
   channel *c = ctx;
+  if (c->stop && c->stop(c->stop_context))
+    return 1;
   if (c->reader && !c->reader(c->reader_context, NULL, 0))
     return 1;
   if (c->progress && sent > 0)
     c->progress(c->context, c->upload_offset + sent);
   return 0;
+}
+void channel_stop_when(channel *c, stop_fn fn, void *ctx) {
+  c->stop = fn;
+  c->stop_context = ctx;
 }
 void channel_progress(channel *c, progress_fn fn, void *ctx) {
   c->context = ctx;
@@ -195,6 +203,7 @@ void channel_config(channel *c, const char *url, const char *user,
   c->size = c->cap = c->invalid = 0;
   c->data = NULL;
   channel_reader(c, NULL, NULL, -1);
+  channel_stop_when(c, NULL, NULL);
   SET(URL, url);
   SET(NOSIGNAL, 1L);
   SET(PROXY, "");
@@ -256,6 +265,8 @@ int channel_run(channel *c, const char *method, const char *upload,
   if (c->reader) {
     SET(TIMEOUT, 0L);
     SET(BUFFERSIZE, 128L * 1024);
+  }
+  if (c->reader || c->stop) {
     SET(XFERINFODATA, c);
     SET(XFERINFOFUNCTION, report);
     SET(NOPROGRESS, 0L);
@@ -329,6 +340,7 @@ int channel_run(channel *c, const char *method, const char *upload,
   curl_slist_free_all(c->quote);
   c->quote = NULL;
   channel_reader(c, NULL, NULL, -1);
+  channel_stop_when(c, NULL, NULL);
   free(c->expected_etag);
   c->expected_etag = NULL;
   *output = c->data;

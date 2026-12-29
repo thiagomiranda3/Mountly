@@ -2,6 +2,14 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 116
+
+**[M29 e M35 · Histórico S3 interrompido](BUILD.md#interromper-leituras-do-histórico-s3).** No laboratório, o servidor reteve a resposta da consulta de versão ou do primeiro trecho de 1 MiB. Antes da correção, todos os cinco testes alcançaram o limite de quatro segundos. No canal auxiliar saiu uma segunda requisição mesmo depois da mudança de sessão.
+
+As leituras usam o estado de cancelamento e a sessão do início da transferência nos dois canais. O canal auxiliar confere esses dados ao retirar o trabalho da fila. A transferência em curso verifica a interrupção na função de progresso. Não há temporizador do aplicativo. A contagem de operações do canal auxiliar reflete as requisições iniciadas pelo transporte.
+
+Os cinco cenários terminaram em 0,97 a 1,08 s incluindo a próxima leitura de 4 KiB em loopback, mesmo com a resposta original bloqueada. O servidor recebeu somente o primeiro intervalo. A transferência não publicou arquivos parciais nem manteve reserva de memória. O teste mede a fila do núcleo sem montar um disco. O [ensaio com o disco montado](BUILD.md#histórico-s3-durante-leituras-do-disco) mede separadamente a disputa com o Finder.
+
 ### Compilação 115
 
 **[M11, M60 e M63 · Decisões no S3](BUILD.md#reconexão-durante-uma-decisão-no-s3).** Uma montagem com o mesmo perfil podia reutilizar a inspeção de outra para cancelar um envio multipart ou iniciar uma restauração. O simulador do Glacier recebeu dois pedidos indevidos e o ensaio de multipart reproduziu o descarte de três partes após encerrar o processo de envio. A inspeção agora identifica a montagem e a sessão desde a consulta inicial. O app confere ambas antes de mostrar a confirmação e o núcleo confere novamente ao executar.

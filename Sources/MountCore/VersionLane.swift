@@ -46,6 +46,41 @@ struct RangeTraffic {
   }
 }
 
+/// One context per historical download. Both queues, including already
+/// enqueued ranges, remain bound to the original volume and cancellation.
+final class VersionRead: Sendable {
+  let revision: S3Revision
+  let session: Storage.ReadSession
+  let control: DownloadControl
+
+  init(_ revision: S3Revision, on storage: Storage, generation: UInt64, control: DownloadControl) {
+    self.revision = revision
+    session = Storage.ReadSession(owner: storage, generation: generation)
+    self.control = control
+  }
+
+  func check() throws {
+    try control.checkCancelled()
+    try session.check()
+  }
+
+  func perform(_ work: () async throws -> Data) async throws -> Data {
+    try await withTaskCancellationHandler {
+      try check()
+      let data = try await work()
+      try check()
+      return data
+    } onCancel: {
+      self.control.cancel()
+    }
+  }
+
+  func read(from remote: Remote, offset: Int64, count: Int) throws -> Data {
+    try check()
+    return try remote.versionData(revision, offset: offset, count: count, watch: self)
+  }
+}
+
 final class VersionLane: @unchecked Sendable {
   private let permit: AuxiliaryRead
   private let remote: Remote
@@ -58,12 +93,17 @@ final class VersionLane: @unchecked Sendable {
     remote = Remote(account, health: health)
   }
 
-  func read(_ version: S3Revision, offset: Int64, count: Int) async throws -> Data {
+  func read(_ version: VersionRead, offset: Int64, count: Int) async throws -> Data {
     try await withCheckedThrowingContinuation { continuation in
       queue.async { [self] in
-        continuation.resume(
-          with: Result { try remote.versionData(version, offset: offset, count: count) })
+        let result = version.session.owner.countAuxiliary(remote) {
+          Result { try version.read(from: remote, offset: offset, count: count) }
+        }
+        continuation.resume(with: result)
       }
+      #if DEBUG
+        Storage.readEnqueued?()
+      #endif
     }
   }
 }

@@ -41,9 +41,8 @@ class InterruptedReads(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-    def archive_barrier(self, name):
-        # The client retires the session either during the second HEAD
-        # or after the server has accepted the POST. Never rely on a delay.
+    def hold_response(self, name):
+        # Hold the response at the exact request chosen by the Swift client.
         folder = self.server.read_barrier
         (folder / (name + ".started")).touch()
         deadline = time.monotonic() + 15
@@ -143,6 +142,13 @@ class InterruptedReads(BaseHTTPRequestHandler):
         if self.headers.get("If-Match") != '"snapshot"' or "versionId=v1" not in self.path:
             self.send_error(412)
             return
+        name = urlsplit(self.path).path.rsplit("/", 1)[-1]
+        retire = name.startswith("retire-")
+        if retire:
+            with (self.server.read_barrier / (name + ".wire")).open("a", encoding="ascii") as log:
+                log.write(self.command + " " + self.headers.get("Range", "-") + "\n")
+            if (name == "retire-head") == (self.command == "HEAD"):
+                self.hold_response(name)
         if self.command == "GET":
             match = re.fullmatch(r"bytes=(\d+)-(\d+)", self.headers.get("Range", ""))
             if not match:
@@ -164,7 +170,11 @@ class InterruptedReads(BaseHTTPRequestHandler):
         self.send_header("x-amz-version-id", "v2" if changed else "v1")
         self.end_headers()
         if self.command == "GET":
-            self.wfile.write(bytes([first >> 20]) * (last - first + 1))
+            try:
+                self.wfile.write(bytes([first >> 20]) * (last - first + 1))
+            except (BrokenPipeError, ConnectionResetError):
+                if not retire:
+                    raise
 
     def do_HEAD(self):
         if self.path.startswith("/mountly-delay/"):
@@ -198,7 +208,7 @@ class InterruptedReads(BaseHTTPRequestHandler):
                 count = getattr(self.server, "archive_checks", 0) + 1
                 self.server.archive_checks = count
                 if count == 2:
-                    self.archive_barrier(name)
+                    self.hold_response(name)
             if name == "cold-ready":
                 self.send_header("x-amz-restore", 'ongoing-request="false", expiry-date="Thu, 31 Dec 2026 00:00:00 GMT"')
             if name == "cold-unknown":
@@ -248,7 +258,7 @@ class InterruptedReads(BaseHTTPRequestHandler):
                 self.send_error(400)
                 return
             if name == "cold-late":
-                self.archive_barrier(name)
+                self.hold_response(name)
             if name == "cold-lost":
                 self.close_connection = True
                 return

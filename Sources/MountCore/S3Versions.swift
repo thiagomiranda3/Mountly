@@ -94,7 +94,9 @@ extension Remote {
     return page
   }
 
-  func versionData(_ revision: S3Revision, offset: Int64, count: Int) throws -> Data {
+  func versionData(
+    _ revision: S3Revision, offset: Int64, count: Int, watch: VersionRead? = nil
+  ) throws -> Data {
     guard p.kind == .s3, revision.target == p.recoveryTarget(revision.path), revision.downloadable,
       count >= 0, count <= 1 << 20, offset >= 0, offset <= revision.entry.size - Int64(count)
     else { throw Failure(L("Pendência incompatível.")) }
@@ -102,7 +104,7 @@ extension Remote {
     let bytes = try call(
       url, method: count == 0 ? "HEAD" : "GET",
       headers: ["If-Match: " + revision.entry.etag], start: offset, count: count,
-      fullSize: revision.entry.size, version: revision.entry.etag)
+      fullSize: revision.entry.size, version: revision.entry.etag, versionRead: watch)
     guard let handle, channel_has_version(handle, revision.id) == 1,
       String(cString: channel_etag(handle)) == revision.entry.etag, bytes.count == count
     else {

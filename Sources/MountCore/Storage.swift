@@ -209,15 +209,7 @@ package final class Storage: @unchecked Sendable {
           defer { scheduleIdle() }
           return readTurn(session, on: self, operation)
         }
-        let calls = lane.remote.requests
-        let bytes = lane.remote.readBytes
-        defer {
-          versionTraffic.withLock {
-            $0.requests += lane.remote.requests - calls
-            $0.bytes += lane.remote.readBytes - bytes
-          }
-        }
-        return readTurn(session, on: lane, operation)
+        return countAuxiliary(lane.remote) { readTurn(session, on: lane, operation) }
       }
       if case .value(let result) = turn {
         try checkReadSession(session)
@@ -645,29 +637,41 @@ package final class Storage: @unchecked Sendable {
   }
   func releaseParallelRead() { memory.releasePair(instanceID) }
 
+  /// Runs on the auxiliary queue. A discarded work item made no request.
+  func countAuxiliary<T>(_ transport: Remote, _ operation: () -> T) -> T {
+    let requests = transport.requests
+    let bytes = transport.readBytes
+    defer {
+      versionTraffic.withLock {
+        $0.requests += transport.requests - requests
+        $0.bytes += transport.readBytes - bytes
+      }
+    }
+    return operation()
+  }
+
   func acquireVersionLane() async throws -> VersionLane? {
     try await run { s in VersionLane(account: s.remote.account, health: s.health) }
   }
 
   func extraRange(
-    _ revision: S3Revision, offset: Int64, count: Int = VersionWindow.block,
-    lane: VersionLane, token: UInt64
+    _ read: VersionRead, offset: Int64, count: Int = VersionWindow.block, lane: VersionLane
   ) async throws -> Data {
-    try Task.checkCancellation()
-    try checkReadSession(token)
-    versionTraffic.withLock {
-      $0.requests += 1
-      $0.active += 1
+    guard read.session.owner === self else { throw Self.readSessionChanged }
+    return try await read.perform {
+      versionTraffic.withLock { $0.active += 1 }
+      defer { versionTraffic.withLock { $0.active -= 1 } }
+      return try await lane.read(read, offset: offset, count: count)
     }
-    defer { versionTraffic.withLock { $0.active -= 1 } }
-    let data = try await lane.read(revision, offset: offset, count: count)
-    versionTraffic.withLock { $0.bytes += Int64(data.count) }
-    try checkReadSession(token)
-    return data
   }
 
-  func versionData(_ version: S3Revision, offset: Int64, count: Int) async throws -> Data {
-    try await readOnly { try $0.remote.versionData(version, offset: offset, count: count) }
+  func versionData(_ read: VersionRead, offset: Int64, count: Int) async throws -> Data {
+    guard read.session.owner === self else { throw Self.readSessionChanged }
+    return try await read.perform {
+      try await readOnly(session: read.session.generation) {
+        try read.read(from: $0.remote, offset: offset, count: count)
+      }
+    }
   }
   var catalogReserve: Int64 { cache.reservedSpace }
   func useCatalog(_ catalog: LargeCatalog) async throws {

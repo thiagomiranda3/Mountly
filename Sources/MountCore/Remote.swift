@@ -68,9 +68,16 @@ final class Remote {
     partOffset: Int64 = 0,
     partSize: Int64 = 0, fullSize: Int64 = -1, pipe: ReadPipe? = nil, version: String? = nil,
     listing: Bool = false, restoration: Bool = false, catalog: CatalogTransfer? = nil,
-    catalogItem: Bool = false, proof: DigestTransfer? = nil
+    catalogItem: Bool = false, proof: DigestTransfer? = nil, versionRead: VersionRead? = nil
   ) throws -> Data {
     try readSession?.check()
+    if let versionRead {
+      guard p.kind == .s3, method == "GET" || method == "HEAD", upload == nil,
+        quote.isEmpty, !listing, !restoration, !catalogItem, pipe == nil, proof == nil,
+        catalog == nil
+      else { throw Failure(L("Operação indisponível."), 405) }
+      try versionRead.check()
+    }
     if let proof {
       guard method == "GET", start == 0, count > 0, count == proof.expected,
         fullSize == Int64(count), pipe == nil, catalog == nil, !catalogItem, !listing,
@@ -103,7 +110,10 @@ final class Remote {
       #endif
     }
     // Credential resolution may itself have waited across a network change.
-    if keys != nil { try readSession?.check() }
+    if keys != nil {
+      try readSession?.check()
+      try versionRead?.check()
+    }
     channel_config(
       h, url, keys?.user ?? p.user, keys?.secret ?? account.secret, sftp ? p.knownFile : "",
       sftp ? p.key : "", region,
@@ -131,6 +141,20 @@ final class Remote {
     var status = 0
     var size = 0
     var ptr: UnsafeMutablePointer<UInt8>?
+    if let versionRead {
+      // Keep buffered ranges and their normal timeouts. libcurl reports
+      // progress even when a server has not sent the response headers.
+      channel_stop_when(
+        h,
+        { context in
+          guard let context else { return 1 }
+          let read = Unmanaged<VersionRead>.fromOpaque(context).takeUnretainedValue()
+          do {
+            try read.check()
+            return 0
+          } catch { return 1 }
+        }, Unmanaged.passUnretained(versionRead).toOpaque())
+    }
     requests += 1
     if upload != nil, method != "POST", let progress {
       // Exclude comparisons, directory lookups and multipart negotiation
@@ -197,6 +221,14 @@ final class Remote {
     }
     channel_progress(h, nil, nil)
     let response = ptr.map { Data(bytesNoCopy: $0, count: size, deallocator: .free) } ?? Data()
+    // The callback is detached by channel_run before this final check.
+    if let versionRead {
+      do { try versionRead.check() } catch {
+        outcome = .cancelled
+        if rc != 0 { disconnect() }
+        throw error
+      }
+    }
     if let keys, status == 401 || status == 403 { account.awsSession?.rejected(keys) }
     if rc != 0 {
       // Retire broken sessions. The next user request may reconnect, but a

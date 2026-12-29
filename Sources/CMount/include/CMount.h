@@ -12,6 +12,9 @@ void channel_header(channel *, const char *);
 void channel_quote(channel *, const char *);
 typedef void (*progress_fn)(void *, int64_t);
 void channel_progress(channel *, progress_fn, void *);
+/* Checked only during synchronous buffered transfers. Nonzero aborts. */
+typedef int (*stop_fn)(void *);
+void channel_stop_when(channel *, stop_fn, void *);
 typedef int (*receive_fn)(void *, const unsigned char *, size_t);
 void channel_reader(channel *, receive_fn, void *, int64_t);
 int channel_interrupted(int);
