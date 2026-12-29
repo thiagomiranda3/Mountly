@@ -5,7 +5,11 @@ struct VolumeDetails: View {
   @ObservedObject var model: Manager
   let summary: Summary
   let back: () -> Void
-  @State var snapshot: Storage.Statistics?
+  enum Activity {
+    case busy(VolumeHealth)
+    case complete(Storage.Statistics)
+  }
+  var initialActivity: Activity?
   @State var files = false
   @State var health = false
   @State private var recovery = false
@@ -62,7 +66,9 @@ struct VolumeDetails: View {
           if files {
             DirectoryBrowser(model: model, id: id, bridge: bridge)
           } else {
-            activity.task { snapshot = await bridge.storage.statistics() }
+            VolumeActivity(
+              model: model, id: id, storage: bridge.storage, sample: initialActivity
+            ).id(ObjectIdentifier(bridge.storage))
           }
         }
       } else {
@@ -89,6 +95,31 @@ struct VolumeDetails: View {
       }
     }.padding(16).frame(width: 368)
   }
+}
+
+private struct VolumeActivity: View {
+  @ObservedObject var model: Manager
+  let id: UUID
+  let storage: Storage
+  @State var sample: VolumeDetails.Activity?
+  @State private var revision = 0
+
+  private func refresh(_ request: Int) async {
+    let latest = try? await storage.displayStatistics { @MainActor health in
+      guard !Task.isCancelled, request == revision, model.bridges[id]?.storage === storage else {
+        return
+      }
+      sample = .busy(health)
+    }
+    guard let latest, !Task.isCancelled, request == revision, model.bridges[id]?.storage === storage
+    else { return }
+    sample = .complete(latest)
+  }
+
+  private var reload: some View {
+    icon("arrow.clockwise", L("Atualizar contadores")) { revision &+= 1 }
+  }
+
   private func metric(_ title: String, value: String) -> some View {
     HStack {
       Text(title).foregroundStyle(.secondary)
@@ -96,26 +127,43 @@ struct VolumeDetails: View {
       Text(value).fontWeight(.medium)
     }
   }
-  var activity: some View {
+  var body: some View {
     VStack(alignment: .leading, spacing: 11) {
-      if let s = snapshot {
+      if case .busy(let health) = sample {
+        HStack {
+          Label(L("Conexão em uso"), systemImage: "arrow.up.arrow.down")
+          Spacer()
+          reload
+        }
+        Divider()
+        metric(L("Requisições concluídas"), value: health.requests.formatted())
+        metric(
+          L("Recebidos pela conexão"),
+          value: ByteCountFormatter.string(fromByteCount: health.downloaded, countStyle: .file))
+        metric(
+          L("Enviados pela conexão"),
+          value: ByteCountFormatter.string(fromByteCount: health.uploaded, countStyle: .file))
+        Text(
+          L(
+            "Os valores incluem apenas operações concluídas. Os demais contadores aparecerão quando a conexão estiver livre."
+          )
+        )
+        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        Divider()
+      } else if case .complete(let s) = sample {
         HStack {
           Circle().fill(s.connected ? Color.teal : Color.secondary).frame(width: 8, height: 8)
           Text(
             s.streaming ? L("Lendo arquivo") : s.connected ? L("Sessão aberta") : L("Sob demanda"))
           Spacer()
           icon("moon", L("Liberar memória e fechar sessão ociosa")) {
-            Task {
-              guard let storage = model.bridges[id]?.storage else { return }
-              storage.resetSession()
-              snapshot = await storage.statistics()
-            }
+            guard model.bridges[id]?.storage === storage else { return }
+            storage.resetSession()
+            revision &+= 1
           }.disabled(
             s.streaming || model.working[id] != nil || model.transfers[id] != nil
               || model.copies[id] != nil || (!s.connected && s.entries == 0))
-          icon("arrow.clockwise", L("Atualizar contadores")) {
-            Task { snapshot = await model.bridges[id]?.storage.statistics() }
-          }
+          reload
         }
         Divider()
         metric(
@@ -154,12 +202,13 @@ struct VolumeDetails: View {
         Button(L("Reconectar")) {
           Task {
             await model.reconnect(id)
-            snapshot = await model.bridges[id]?.storage.statistics()
+            revision &+= 1
           }
         }.disabled(
           model.working[id] != nil || model.transfers[id] != nil || model.copies[id] != nil)
       }
     }.monospacedDigit()
+      .task(id: revision) { [revision] in await refresh(revision) }
   }
 }
 

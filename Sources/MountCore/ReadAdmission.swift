@@ -17,17 +17,23 @@ final class ReadAdmission: Sendable {
   private final class Ticket: Sendable {}
   private enum Turn { case start, reconsider, cancel }
   private typealias Pending = @Sendable (Turn) -> Void
+  // A reset can leave the upload unchanged (often nil). Comparing just
+  // the upload would miss a transition between planning and admission.
+  struct Position: Sendable {
+    fileprivate(set) var upload: UploadReads?
+    fileprivate var revision: UInt64 = 0
+  }
   private struct State {
-    var upload: UploadReads?
+    var position = Position()
     var running = 0
     var waiting: [ObjectIdentifier: Pending] = [:]
   }
   private let state = Mutex(State())
 
-  var current: UploadReads? { state.withLock { $0.upload } }
+  var position: Position { state.withLock { $0.position } }
 
   func set(_ upload: UploadReads?) {
-    wake { $0.upload = upload }
+    wake { $0.position.upload = upload }
   }
 
   func sessionChanged() {
@@ -37,6 +43,7 @@ final class ReadAdmission: Sendable {
   private func wake(_ change: (inout State) -> Void) {
     let pending = state.withLock {
       change(&$0)
+      $0.position.revision &+= 1
       let previous = $0.waiting
       $0.waiting = [:]
       return previous
@@ -54,7 +61,8 @@ final class ReadAdmission: Sendable {
     try Task.checkCancellation()
     return try await withCheckedThrowingContinuation { continuation in
       let queued = state.withLock { value in
-        if fallback != nil && (value.running != 0 || value.upload != nil || !value.waiting.isEmpty)
+        if fallback != nil
+          && (value.running != 0 || value.position.upload != nil || !value.waiting.isEmpty)
         {
           return false
         }
@@ -83,7 +91,7 @@ final class ReadAdmission: Sendable {
   }
 
   func submit<T: Sendable>(
-    on queue: DispatchQueue, during expected: UploadReads?,
+    on queue: DispatchQueue, during expected: Position,
     _ body: @escaping @Sendable () throws -> T
   ) async throws -> Outcome<T> {
     let token = Ticket()
@@ -103,7 +111,7 @@ final class ReadAdmission: Sendable {
         }
         let immediate: Turn? = state.withLock {
           if Task.isCancelled { return .cancel }
-          guard $0.upload === expected else { return .reconsider }
+          guard $0.position.revision == expected.revision else { return .reconsider }
           $0.waiting[ObjectIdentifier(token)] = finish
           return nil
         }

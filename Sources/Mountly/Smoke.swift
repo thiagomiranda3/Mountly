@@ -1373,7 +1373,14 @@
         throw Failure("Diagnostics opened a connection")
       }
       try capture(
-        VolumeDetails(model: model, summary: model.profiles[0], back: {}, snapshot: stats), "volume"
+        VolumeDetails(
+          model: model, summary: model.profiles[0], back: {}, initialActivity: .complete(stats)),
+        "volume"
+      )
+      try capture(
+        VolumeDetails(
+          model: model, summary: model.profiles[0], back: {},
+          initialActivity: .busy(source.transportHealth)), "volume-busy"
       )
       model.invalidateSessions()
       let cold = await source.statistics()

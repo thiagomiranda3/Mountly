@@ -182,6 +182,11 @@
         }
       } else if sent > 0 && sent < size && upload.rate.bytesPerSecond != nil && !shownSend {
         try capture(CopyProgress(model: model, job: job).padding().frame(width: 330), "s3-sending")
+        try capture(
+          VolumeDetails(
+            model: model, summary: Summary(storage.profile), back: {},
+            initialActivity: .busy(storage.transportHealth)),
+          "volume-sending")
         shownSend = true
       }
     }

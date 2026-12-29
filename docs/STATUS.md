@@ -2,6 +2,14 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 83
+
+**[Contadores com a conexão em uso](BUILD.md#busca-e-cancelamento-da-fila).** Com um GET bloqueado no WebDAV, o painel recebeu os totais das operações concluídas antes da liberação. Em uma execução ele recebeu depois os dados completos. Na outra, o fechamento cancelou a espera. Em seis protocolos o teste abriu e dispensou os contadores com o envio retido, com e sem troca de sessão. As operações não fizeram pedidos de rede. A leitura dos contadores no meio de um período ocioso manteve a expiração da conexão no tempo previsto.
+
+O ensaio do painel em português e inglês incluiu um envio multipart para S3 com 16 MiB mais cinco bytes. O progresso ao vivo do arquivo inclui partes em curso. Os totais da conexão incluem apenas requisições que já terminaram e podem ser menores durante o envio.
+
+**Troca de sessão.** Uma consulta que escolhia a fila antes da troca de sessão e entrava nela depois podia esperar até o fim do trabalho anterior para descobrir a mudança. O teste reproduziu esse intervalo inclusive sem envio ativo. A fila agora compara a revisão capturada antes de verificar a sessão e recusa a entrada antiga imediatamente.
+
 ### Compilação 82
 
 **[Busca em Arquivos e cancelamento](BUILD.md#busca-e-cancelamento-da-fila).** Em cada um dos seis protocolos, foi possível pesquisar outra pasta e a pasta em publicação e calcular o caminho mostrado pelo Finder enquanto o envio permanecia retido. Uma busca que entrou na fila de um volume somente leitura também pode ser cancelada. Com um GET do WebDAV bloqueado, o ensaio descartou dois grupos de 32 consultas, um deles com troca de sessão. A fila não iniciou nenhuma consulta descartada após a liberação. A primeira nova busca fez exatamente uma requisição.

@@ -1115,3 +1115,8 @@
 "Sem data" = "Sem data";
 "O conteúdo confere. O registro não tem recibo para estes itens e outro cliente pode tê-los criado." = "O conteúdo confere. O registro não tem recibo para estes itens e outro cliente pode tê-los criado.";
 "A leitura estimada no S3 é de %@. Consultas e tráfego podem gerar custos." = "A leitura estimada no S3 é de %@. Consultas e tráfego podem gerar custos.";
+"Conexão em uso" = "Conexão em uso";
+"Requisições concluídas" = "Requisições concluídas";
+"Recebidos pela conexão" = "Recebidos pela conexão";
+"Enviados pela conexão" = "Enviados pela conexão";
+"Os valores incluem apenas operações concluídas. Os demais contadores aparecerão quando a conexão estiver livre." = "Os valores incluem apenas operações concluídas. Os demais contadores aparecerão quando a conexão estiver livre.";

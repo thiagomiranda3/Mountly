@@ -133,8 +133,9 @@ package final class Storage: @unchecked Sendable {
     }
     while true {
       try Task.checkCancellation()
+      let position = foreground.position
       try checkReadSession(session)
-      let window = foreground.current
+      let window = position.upload
       if let window {
         try checkReadSession(window.session)
         if let saved = display?(window) {
@@ -144,7 +145,7 @@ package final class Storage: @unchecked Sendable {
       }
       let lane =
         window.flatMap { auxiliaryReader($0, path: path, directoryInfo: directoryInfo) } ?? self
-      let turn = try await foreground.submit(on: lane.queue, during: window) { [self] in
+      let turn = try await foreground.submit(on: lane.queue, during: position) { [self] in
         try checkReadSession(session)
         if lane === self {
           defer { scheduleIdle() }
@@ -209,11 +210,11 @@ package final class Storage: @unchecked Sendable {
     ahead = ReadAhead()
   }
   func endSequence() {
-    foreground.current?.currentReader?.endSequence()
+    foreground.position.upload?.currentReader?.endSequence()
     queue.async { self.ahead = ReadAhead() }
   }
   package func refresh() {
-    foreground.current?.currentReader?.refresh()
+    foreground.position.upload?.currentReader?.refresh()
     queue.async { self.clear() }
   }
   func openStream(
@@ -299,29 +300,51 @@ package final class Storage: @unchecked Sendable {
     package let powerSaving: Bool, memoryPressure: Bool
     package let memoryHits: Int, diskHits: Int, listingHits: Int, entries: Int
   }
+  private func statisticsOnQueue() -> Statistics {
+    let totals = bulk.totals
+    let extra = versionTraffic.withLock { $0 }
+    let pool = memory.snapshot
+    let local = memory.capacity(cacheOwner, budget: readPolicy.budget)
+    let limited = reducedPower
+    return Statistics(
+      requests: remote.requests + totals.0 + extra.requests,
+      bytes: remote.readBytes + totals.1 + extra.bytes,
+      connected: remote.handle != nil || totals.2 || extra.active > 0,
+      streaming: totals.2 || extra.active > 0,
+      cachedBytes: pool.bytes, peakBytes: pool.peak, budgetBytes: pool.limit,
+      ssdBytes: cache.byteCount,
+      volumeBytes: local.bytes, volumeLimit: local.limit,
+      readAheadLimit: readPolicy.ceiling(
+        power: limited, pressure: local.pressure, room: local.room),
+      powerSaving: limited, memoryPressure: local.pressure,
+      memoryHits: memoryHits, diskHits: diskHits, listingHits: listingHits,
+      entries: folders.values.reduce(0) { $0 + $1.1.count })
+  }
+
   package func statistics() async -> Statistics {
     await withCheckedContinuation { continuation in
-      queue.async { [self] in
-        let totals = bulk.totals
-        let extra = versionTraffic.withLock { $0 }
-        let pool = memory.snapshot
-        let local = memory.capacity(cacheOwner, budget: readPolicy.budget)
-        let limited = reducedPower
-        continuation.resume(
-          returning: Statistics(
-            requests: remote.requests + totals.0 + extra.requests,
-            bytes: remote.readBytes + totals.1 + extra.bytes,
-            connected: remote.handle != nil || totals.2 || extra.active > 0,
-            streaming: totals.2 || extra.active > 0,
-            cachedBytes: pool.bytes, peakBytes: pool.peak, budgetBytes: pool.limit,
-            ssdBytes: cache.byteCount,
-            volumeBytes: local.bytes, volumeLimit: local.limit,
-            readAheadLimit: readPolicy.ceiling(
-              power: limited, pressure: local.pressure, room: local.room),
-            powerSaving: limited, memoryPressure: local.pressure,
-            memoryHits: memoryHits, diskHits: diskHits, listingHits: listingHits,
-            entries: folders.values.reduce(0) { $0 + $1.1.count }))
+      queue.async { continuation.resume(returning: self.statisticsOnQueue()) }
+    }
+  }
+
+  /// The panel can already show completed transport calls when the volume
+  /// queue is blocked. Wait once for a full snapshot without opening another
+  /// connection, polling or extending the idle timer.
+  @concurrent package func displayStatistics(
+    whileBusy preview: @Sendable (VolumeHealth) async -> Void
+  ) async throws -> Statistics {
+    let first: ReadAdmission.Outcome<Statistics> = try await foreground.execute(
+      on: queue, ifBusy: .reconsider
+    ) { .value(self.statisticsOnQueue()) }
+    try Task.checkCancellation()
+    if case .value(let sample) = first { return sample }
+    await preview(transportHealth)
+    while true {
+      let result = try await foreground.submit(on: queue, during: foreground.position) {
+        self.statisticsOnQueue()
       }
+      try Task.checkCancellation()
+      if case .value(let sample) = result { return sample }
     }
   }
   func transferred() async throws -> Int64 { await statistics().bytes }

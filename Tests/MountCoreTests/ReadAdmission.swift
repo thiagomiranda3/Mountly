@@ -18,7 +18,7 @@ import Testing
       let task = Task {
         defer { signal.finish() }
         return try await Storage.$readEnqueued.withValue({ signal.yield() }) {
-          try await gate.submit(on: queue, during: nil) {
+          try await gate.submit(on: queue, during: gate.position) {
             calls.withLock { $0 += 1 }
           }
         }
@@ -36,7 +36,7 @@ import Testing
       }
     }
     wait.signal()
-    let final = try await gate.submit(on: queue, during: nil) { calls.withLock { $0 } }
+    let final = try await gate.submit(on: queue, during: gate.position) { calls.withLock { $0 } }
     guard case .value(let count) = final else {
       Issue.record("Queue did not drain")
       return
@@ -44,6 +44,23 @@ import Testing
     #expect(count == 0)
   }
 #endif
+
+@Test func sessionChangeBetweenPlanningAndEnqueue() async throws {
+  let gate = ReadAdmission()
+  let queue = DispatchQueue(label: "Test.staleAdmission")
+  let planned = gate.position
+  gate.sessionChanged()
+  let late = try await gate.submit(on: queue, during: planned) { 1 }
+  guard case .reconsider = late else {
+    Issue.record("The old request missed the reset and entered the stalled queue")
+    return
+  }
+  let next = try await gate.submit(on: queue, during: gate.position) { 2 }
+  guard case .value(2) = next else {
+    Issue.record("New observation could not use the volume")
+    return
+  }
+}
 
 @Test func queuedLookupRacesHaveOneOwner() async throws {
   let gate = ReadAdmission()
@@ -54,7 +71,7 @@ import Testing
     for i in 0..<1024 {
       group.addTask {
         let task = Task {
-          try await gate.submit(on: queue, during: gate.current) {
+          try await gate.submit(on: queue, during: gate.position) {
             ran.withLock { $0.insert(i).inserted }
           }
         }
@@ -73,7 +90,7 @@ import Testing
     }
     try await group.waitForAll()
   }
-  let status = try await gate.submit(on: queue, during: gate.current) { 42 }
+  let status = try await gate.submit(on: queue, during: gate.position) { 42 }
   guard case .value(42) = status else {
     Issue.record("The next reader failed")
     return

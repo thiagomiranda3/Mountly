@@ -1115,3 +1115,8 @@
 "Sem data" = "Date unavailable";
 "O conteúdo confere. O registro não tem recibo para estes itens e outro cliente pode tê-los criado." = "The data matches. There is no receipt for these items and another client may have created them.";
 "A leitura estimada no S3 é de %@. Consultas e tráfego podem gerar custos." = "The estimated read from S3 is %@. Requests and data transfer may incur charges.";
+"Conexão em uso" = "Connection in use";
+"Requisições concluídas" = "Completed requests";
+"Recebidos pela conexão" = "Received over the connection";
+"Enviados pela conexão" = "Sent over the connection";
+"Os valores incluem apenas operações concluídas. Os demais contadores aparecerão quando a conexão estiver livre." = "Only completed operations are included. The other counters will appear when the connection is free.";

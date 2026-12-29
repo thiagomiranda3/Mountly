@@ -317,7 +317,9 @@ func providers() async throws {
       let measured = await idle.statistics()
       #expect(measured.connected && measured.entries > 0 && measured.requests == 1)
       try await Task.sleep(for: .milliseconds(600))
-      let middle = await idle.statistics()
+      let middle = try await idle.displayStatistics { _ in
+        Issue.record("Idle session reported as busy")
+      }
       #expect(measured.requests == middle.requests)
       try await Task.sleep(for: .milliseconds(650))
       #expect(try await idle.metrics().1 == false)

@@ -4,6 +4,24 @@ import Testing
 @testable import MountCore
 
 #if DEBUG
+  // The busy callback must arrive before the blocked transport is
+  // released. Let the caller exercise either completion or cancellation.
+  func inspectBusyVolume(_ storage: Storage) async throws -> Task<Storage.Statistics, Error> {
+    let before = storage.transportHealth
+    let start = ContinuousClock.now
+    let (frames, changes) = AsyncStream<VolumeHealth>.makeStream()
+    let result = Task {
+      defer { changes.finish() }
+      return try await storage.displayStatistics { changes.yield($0) }
+    }
+    var iterator = frames.makeAsyncIterator()
+    let sample = await iterator.next()
+    #expect(sample == before)
+    #expect(storage.transportHealth.requests == before.requests)
+    print("BUSY_ACTIVITY", storage.profile.kind.rawValue, start.duration(to: .now))
+    return result
+  }
+
   /// Hold a real WebDAV GET and queue the same searches that changing
   /// folders in the panel would abandon. No canceled request may reach the
   /// transport, even after the server lets the active reader finish.
@@ -37,6 +55,7 @@ import Testing
     }
     try #require(FileManager.default.fileExists(atPath: stall.path))
     storage.refresh()
+    let activity = try await inspectBusyVolume(storage)
     let start = ContinuousClock.now
     for i in 0..<32 {
       let (parked, signal) = AsyncStream<Void>.makeStream()
@@ -67,6 +86,10 @@ import Testing
     }
     let time = start.duration(to: .now)
     #expect(storage.transportHealth.requests == before)
+    if reset {
+      activity.cancel()
+      await #expect(throws: CancellationError.self) { try await activity.value }
+    }
     try Data().write(to: release, options: .withoutOverwriting)
     if reset {
       await #expect(throws: Failure.self) { try await active.value }
@@ -75,6 +98,10 @@ import Testing
       #expect(bytes == Data((0..<4096).map { UInt8(truncatingIfNeeded: $0) }))
     }
     let stats = await storage.statistics()
+    if !reset {
+      let full = try await activity.value
+      #expect(full.requests == stats.requests && full.bytes == stats.bytes)
+    }
     #expect(stats.requests == before + 1)
     #expect(storage.transportHealth.requests == before + 1)
     let fresh = try await storage.search("", query: "small")

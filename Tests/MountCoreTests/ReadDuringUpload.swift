@@ -153,6 +153,9 @@ import Testing
         let previous = try await early.value
         #expect(previous.map(\.name) == [reset ? "note.txt" : "keep.txt"])
         try #require(!expired.withLock { $0 }, "A read queued during preflight stalled")
+        let activity = try await inspectBusyVolume(client)
+        activity.cancel()
+        await #expect(throws: CancellationError.self) { try await activity.value }
         try await queuedRequest(client, path: path, reset: false)
         try #require(!expired.withLock { $0 }, "Cancellation waited for publication")
         if !reset {

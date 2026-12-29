@@ -634,6 +634,8 @@ MOUNTLY_LOOKUP_COST=12000 MOUNTLY_LOOKUP_RELEASE=1 MOUNTLY_MINIO="$PWD/.build/to
 
 O primeiro comando retém um GET de um volume WebDAV somente leitura e enfileira consultas no painel. O teste espera que cada busca tenha entrado na fila antes de cancelá-la. Uma variante também troca a sessão. Os contadores exigem que nenhuma consulta antiga chegue ao servidor após a liberação, e que a próxima busca faça uma única requisição.
 
+Com a conexão ocupada, `BUSY_ACTIVITY` mede o intervalo até o primeiro grupo de contadores em memória. O teste não usa esse tempo como critério de aprovação. O GET tem de permanecer retido e o total de requisições precisa ficar inalterado. Um caso aguarda os dados completos e outro cancela a espera. Os [ensaios de envio](#navegação-durante-envios) repetem a consulta em todos os protocolos.
+
 O segundo comando alterna a ordem das modalidades durante seis rodadas. Cada par faz uma consulta dos metadados e lê nove bytes do mesmo arquivo. `LOOKUP_COST` registra tempo decorrido e de CPU por par em nanossegundos, memória e pico do processo em bytes. `net` precisa ficar em zero após o aquecimento. Para aumentar a amostra, altere `MOUNTLY_LOOKUP_COST` para o número de pares por modalidade e por rodada, de 100 a 200 mil.
 
 ### Recuperação de um lote do Mac para o S3
