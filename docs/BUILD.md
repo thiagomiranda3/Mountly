@@ -443,6 +443,20 @@ python3 scripts/large_copy.py --release --skip-build --finder --ahead 0 --bytes 
 
 `--pressure` afeta apenas o processo Swift de teste. Compare janelas trocando `--ahead 0` por `--ahead 512`. Para a última linha, siga o roteiro de duas colagens. O JSON opcional registra até 4.096 intervalos de cada lado da ponte. Ele serve para confrontar lacunas e repetições. No Finder, os pedidos podem incluir setores de metadados da imagem. Evite `--skip-build` após editar o código.
 
+### Histórico S3 durante leituras do disco
+
+O teste usa uma origem sintética em loopback. Cada execução monta um disco local oculto e abre 16 arquivos distintos de 64 KiB com uma pausa de 40 ms entre leituras. O servidor aplica o atraso antes da resposta e divide a banda informada entre as conexões. A versão histórica tem um bloco de 1 MiB por unidade de `--blocks` mais 317 bytes. O controlador confere todos os bytes do resultado e todos os intervalos pedidos, inclusive os 317 bytes finais. Use `--trace` para obter os tempos individuais em milissegundos.
+
+```sh
+.build-fixtures/bin/python scripts/history_load.py --release --delay-ms 60 --mib-s 16 --trace
+.build-fixtures/bin/python scripts/history_load.py --blocks 8 --delay-ms 25 --mib-s 0 \
+  --mode priority --mode limited --mode compact --mode reset --mode cancel --mode pause
+.build-fixtures/bin/python scripts/history_load.py --blocks 8 --delay-ms 25 --mib-s 0 \
+  --after 2 --mode pause --mode changed --mode cut
+```
+
+Sem especificar `--mode`, o teste mede o disco livre, a recuperação com o canal adicional ocupado e o modo automático. A condição `priority` segura a resposta do primeiro bloco histórico até receber o pedido do primeiro arquivo do disco. Esse teste depende da ordem das chamadas. Um limite de banda configurado no perfil ou um orçamento de RAM de 1 MiB impede o uso do canal adicional. As interrupções podem atingir o primeiro ou o terceiro bloco. O controlador exige a recusa de versões divergentes, ausência de repetição do pedido, remoção do temporário incompleto e leitura correta do arquivo atual. A pausa exige liberação da reserva e recuperação completa após continuar.
+
 ### Cópia grande e janela adaptativa
 
 O ensaio cria uma origem S3 simplificada em loopback e grava uma cópia temporária no Mac. Reserve o tamanho escolhido mais 12 GiB livres. O padrão é 128 MiB. Execute uma variante por vez. O ensaio de 50 GB grava 50 bilhões de bytes por execução.

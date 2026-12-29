@@ -9,6 +9,10 @@ package final class DownloadControl: @unchecked Sendable {
   private var waiter: CheckedContinuation<Void, Never>?
   package init() {}
   var suspended: Bool { lock.withLock { paused || cancelled } }
+  fileprivate func checkCancelled() throws {
+    try Task.checkCancellation()
+    if lock.withLock({ cancelled }) { throw CancellationError() }
+  }
   fileprivate func checkReading() throws {
     try Task.checkCancellation()
     try lock.withLock {
@@ -44,8 +48,7 @@ package final class DownloadControl: @unchecked Sendable {
         self.cancel()
       }
     }
-    if lock.withLock({ cancelled }) { throw CancellationError() }
-    try Task.checkCancellation()
+    try checkCancelled()
   }
 }
 
@@ -165,23 +168,39 @@ extension Storage {
       if let version {
         let offset = pos
         let remaining = entry.size - offset
-        let paired =
-          window.allowsPair(
-            remaining: remaining, bandwidth: profile.bandwidth,
-            memoryOK: ReadMemory.shared.permitsParallelRead) && reserveParallelRead()
-        defer { if paired { releaseParallelRead() } }
-        if paired {
+        // A version GET on the serial volume queue delays every unrelated
+        // DiskImages request. Use the existing extra lane alone during
+        // interactive reads. Sample a large local restore off that queue too.
+        let foreground = diskIsReading
+        let first = offset == 0 && remaining >= 2 * VersionWindow.block && profile.usesLocalDisk
+        let paired = !foreground && window.allowsPair(
+          remaining: remaining, bandwidth: profile.bandwidth,
+          memoryOK: ReadMemory.shared.permitsParallelRead)
+        let reserved = profile.bandwidth == 0 && (first || foreground || paired) && reserveParallelRead()
+        defer { if reserved { releaseParallelRead() } }
+        if reserved {
           if lane == nil { lane = try await acquireVersionLane() }
         } else {
           lane = nil
         }
+        if control.suspended {
+          lane = nil
+          continue
+        }
+        try checkReadSession(token)
         let began = ContinuousClock.now
         let parts: [Data]
-        if let lane {
+        if let lane, paired, !diskIsReading {
           async let first = versionData(version, offset: offset, count: VersionWindow.block)
           async let next = extraRange(
             version, offset: offset + Int64(VersionWindow.block), lane: lane, token: token)
           parts = try await [first, next]
+        } else if let lane {
+          parts = [
+            try await extraRange(
+              version, offset: offset, count: min(VersionWindow.block, Int(remaining)),
+              lane: lane, token: token)
+          ]
         } else {
           parts = [
             try await versionData(
@@ -189,14 +208,18 @@ extension Storage {
           ]
         }
         window.observe(began.duration(to: .now), paired: parts.count == 2)
-        if control.suspended || window.backedOff { lane = nil }
-        try await control.checkpoint()
+        if control.suspended || (window.backedOff && !diskIsReading) { lane = nil }
+        // Finish staging the already verified range before parking. The
+        // next checkpoint is outside the lifetime of both buffers and the
+        // reservation. Publication still has its own cancellation barrier.
+        try control.checkCancelled()
         try checkReadSession(token)
         for bytes in parts {
           try file.write(contentsOf: bytes)
           hash.update(data: bytes)
           pos += Int64(bytes.count)
         }
+        if pos == entry.size { lane = nil }
         if last.duration(to: .now) >= .milliseconds(200) || pos == entry.size {
           await progress(pos, entry.size)
           last = .now

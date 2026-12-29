@@ -16,7 +16,8 @@ package final class Storage: @unchecked Sendable {
   package var activeReservations: Int { MutationGuard.shared.count(for: profile) }
   private let remote: Remote
   private let bulk = BulkReader()
-  private let versionTraffic = Mutex<(Int, Int64)>((0, 0))
+  private let versionTraffic = Mutex(RangeTraffic())
+  var diskIsReading: Bool { versionTraffic.withLock { $0.needsQueue() } }
   let networkReads = DiskReads()
   package let readActivity = ReadActivity()
   private let idle: DispatchSourceTimer
@@ -188,9 +189,10 @@ package final class Storage: @unchecked Sendable {
         let limited = reducedPower
         continuation.resume(
           returning: Statistics(
-            requests: remote.requests + totals.0 + extra.0,
-            bytes: remote.readBytes + totals.1 + extra.1,
-            connected: remote.handle != nil || totals.2, streaming: totals.2,
+            requests: remote.requests + totals.0 + extra.requests,
+            bytes: remote.readBytes + totals.1 + extra.bytes,
+            connected: remote.handle != nil || totals.2 || extra.active > 0,
+            streaming: totals.2 || extra.active > 0,
             cachedBytes: pool.bytes, peakBytes: pool.peak, budgetBytes: pool.limit,
             ssdBytes: cache.byteCount,
             volumeBytes: local.bytes, volumeLimit: local.limit,
@@ -338,13 +340,19 @@ package final class Storage: @unchecked Sendable {
     try await run { s in VersionLane(account: s.remote.account, health: s.health) }
   }
 
-  func extraRange(_ revision: S3Revision, offset: Int64, lane: VersionLane, token: UInt64)
-    async throws -> Data
-  {
+  func extraRange(
+    _ revision: S3Revision, offset: Int64, count: Int = VersionWindow.block,
+    lane: VersionLane, token: UInt64
+  ) async throws -> Data {
+    try Task.checkCancellation()
     try checkReadSession(token)
-    versionTraffic.withLock { $0.0 += 1 }
-    let data = try await lane.read(revision, offset: offset, count: VersionWindow.block)
-    versionTraffic.withLock { $0.1 += Int64(data.count) }
+    versionTraffic.withLock {
+      $0.requests += 1
+      $0.active += 1
+    }
+    defer { versionTraffic.withLock { $0.active -= 1 } }
+    let data = try await lane.read(revision, offset: offset, count: count)
+    versionTraffic.withLock { $0.bytes += Int64(data.count) }
     try checkReadSession(token)
     return data
   }
@@ -426,7 +434,10 @@ package final class Storage: @unchecked Sendable {
   func readMounted(_ path: String, entry: Entry, at: Int64, count: Int, image: Bool)
     async throws -> Data
   {
-    try await readRange(
+    let track = profile.kind == .s3
+    if track { versionTraffic.withLock { $0.beginRead() } }
+    defer { if track { versionTraffic.withLock { $0.endRead() } } }
+    return try await readRange(
       path, entry: entry, at: at, count: count, checkVersion: true, image: image)
   }
   private func readRange(
@@ -897,8 +908,8 @@ extension Storage {
       let reader = Remote(sourceAccount, health: plan.source.health)
       defer {
         plan.source.versionTraffic.withLock {
-          $0.0 += reader.requests
-          $0.1 += reader.readBytes
+          $0.requests += reader.requests
+          $0.bytes += reader.readBytes
         }
       }
       try plan.check()

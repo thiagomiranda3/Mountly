@@ -10,6 +10,7 @@ for tool in "$python" "$minio" "$MOUNTLY_RCLONE"; do
     [[ -x "$tool" ]] || { echo "Missing executable $tool"; exit 2; }
 done
 git cat-file -e 'd33cda4^{commit}'
+unset MOUNTLY_HISTORY_LOAD_ROOT MOUNTLY_HISTORY_LOAD_PORT MOUNTLY_HISTORY_LOAD_MODE MOUNTLY_HISTORY_LOAD_BLOCKS
 unset MOUNTLY_NATIVE_ROOT MOUNTLY_NATIVE_PORT MOUNTLY_NATIVE_SHARE MOUNTLY_NATIVE_KIND MOUNTLY_NATIVE_MOUNT_PORT MOUNTLY_NATIVE_ACTION
 unset MOUNTLY_INDICATOR_BUNDLE MOUNTLY_DAV_WRITE_ROOT MOUNTLY_DAV_WRITE_LAB
 unset MOUNTLY_STS_TEST MOUNTLY_STS_ROOT MOUNTLY_STS_PORT MOUNTLY_STS_REOPEN
@@ -37,6 +38,11 @@ swift test
 scripts/recovery.sh
 "$python" scripts/power_cut.py
 "$python" scripts/large_copy.py
+echo "Foreground reads during S3 version recovery, pause and failed ranges"
+"$python" scripts/history_load.py --skip-build --blocks 8 --mib-s 0 --delay-ms 25 \
+    --mode priority --mode limited --mode compact --mode reset --mode cancel --mode pause
+"$python" scripts/history_load.py --skip-build --blocks 8 --mib-s 0 --delay-ms 25 \
+    --after 2 --mode pause --mode changed --mode cut
 "$python" scripts/large_copy.py --bursts --faults --ahead 0 --delay-ms 24
 "$python" scripts/large_copy.py --bursts --volumes 8 --bytes 16777216 --delay-ms 10 --ahead 0 --skip-build
 "$python" scripts/large_copy.py --bursts --volumes 8 --bytes 16777216 --delay-ms 10 --ahead 0 --pressure critical --skip-build

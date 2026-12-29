@@ -2,6 +2,24 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 29
+
+**Leitura do disco durante a recuperação de versões S3.** Um pedido de 1 MiB na fila do volume podia bloquear a abertura de outro arquivo. O histórico agora usa a conexão auxiliar existente para a primeira amostra grande no modo local e durante as leituras do disco. Pode retomar o paralelismo 300 ms após a última leitura, respeitando os limites de banda, memória, energia e conexões. Não há temporizador para essa decisão. Ao pausar, o app termina de gravar os blocos recebidos no temporário e libera a conexão e a reserva de memória antes de aguardar.
+
+O [laboratório de histórico](BUILD.md#histórico-s3-durante-leituras-do-disco) comparou a compilação 28 com a 29 em Release, alternando a ordem e repetindo cada combinação três vezes no mesmo Mac. A cada montagem, o teste leu 16 arquivos diferentes de 64 KiB pelo volume local e recuperou uma versão de 32 MiB e 317 bytes. Nas 30 execuções, a origem recebeu 33 GETs para o histórico e 16 para os arquivos atuais. Os bytes conferiram no destino. A tabela mostra a mediana das três execuções, usando a mediana das aberturas em cada uma.
+
+| Atraso por resposta | Banda compartilhada | Ler arquivo antes | Ler arquivo agora | Histórico antes | Histórico agora |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 ms | sem limite | 1,5 ms | 1,5 ms | 0,049 s | 0,049 s |
+| 8 ms | 5 MiB/s | 384,5 ms | 34,3 ms | 7,020 s | 7,107 s |
+| 60 ms | 16 MiB/s | 175,8 ms | 71,1 ms | 3,821 s | 3,988 s |
+| 100 ms | sem limite | 165,8 ms | 105,7 ms | 5,023 s | 3,269 s |
+| 200 ms | 8 MiB/s | 530,6 ms | 216,1 ms | 10,036 s | 9,553 s |
+
+Sem atraso, o histórico acabou logo no início da sequência. Nos demais casos, as 16 aberturas começaram durante a recuperação. O servidor e os limites de tráfego são simulados em loopback. O cliente usa a imagem de disco montada pelo macOS. O ensaio mede a abertura e leitura do arquivo pelo sistema, sem medir o desenho da janela do Finder.
+
+Ao reter o primeiro bloco histórico até receber uma leitura do disco, a compilação 28 atingiu o limite de oito segundos e a 29 passou. Os testes também cobriram perda da conexão, resposta com outra versão, troca da sessão e cancelamento no primeiro e no terceiro bloco. Nenhum deles publicou o arquivo parcial. A pausa, que antes mantinha uma reserva de 2 MiB, passou com reserva zero e retomada sem repetir blocos.
+
 ### Compilação 28
 
 **[Conferir uma cópia em SMB ou NFS](../README.md#conferir-uma-cópia-em-smb-ou-nfs).** Após uma resposta incerta, o painel pode comparar uma referência local com o conteúdo de uma segunda montagem, separada e somente para leitura. A leitura usa um buffer de 1 MiB, verifica os identificadores da montagem e dos arquivos e publica o progresso no máximo quatro vezes por segundo durante cada leitura. A comparação é manual. A seleção e o resultado ficam em memória até ejetar o volume ou sair do app.

@@ -26,6 +26,26 @@ struct VersionWindow {
   }
 }
 
+/// Account for traffic on temporary handles and let the disk keep the
+/// volume queue while a foreground read is in flight or just finished.
+struct RangeTraffic {
+  var requests = 0
+  var bytes: Int64 = 0
+  var active = 0
+  private var foreground = 0
+  private var last: ContinuousClock.Instant?
+
+  mutating func beginRead() { foreground += 1 }
+  mutating func endRead(now: ContinuousClock.Instant = .now) {
+    foreground -= 1
+    last = now
+  }
+
+  func needsQueue(now: ContinuousClock.Instant = .now) -> Bool {
+    foreground > 0 || last.map { now - $0 < .milliseconds(300) } == true
+  }
+}
+
 final class VersionLane: @unchecked Sendable {
   private static let active = Mutex<Set<String>>([])
   private let key: String
