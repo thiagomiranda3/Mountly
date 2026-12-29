@@ -51,6 +51,15 @@ extension Remote {
   func reserveNames(
     _ paths: [String], owner: UUID? = nil, check: () throws -> Void = {}
   ) throws -> [String] {
+    try reserveNames(paths, owner: owner, check: check) { try list($0) }
+  }
+
+  /// The reader must fetch a fresh snapshot after the marker is created.
+  /// No entry known before MKD is evidence of an exclusive reservation.
+  func reserveNames(
+    _ paths: [String], owner: UUID?, check: () throws -> Void,
+    listAfterClaim: (String) throws -> [Entry]
+  ) throws -> [String] {
     guard p.kind.usesRename else { return [] }
     var claims = [String]()
     do {
@@ -64,7 +73,7 @@ extension Remote {
         try mkdir(claim)
         claims.append(claim)
         try check()
-        let visible = try list(folder).filter { $0.name.hasPrefix(prefix) }
+        let visible = try listAfterClaim(folder).filter { $0.name.hasPrefix(prefix) }
         guard visible.count == 1, visible.first?.name == marker, visible.first?.directory == true
         else {
           if let other = visible.first(where: { $0.name != marker }),

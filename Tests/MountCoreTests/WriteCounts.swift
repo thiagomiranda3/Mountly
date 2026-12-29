@@ -61,6 +61,12 @@ func writeCounts() async throws {
         }.joined(separator: ",")
         let total = after.requests - before.requests
         #expect(total > 0 && after.failures == before.failures)
+        if kind.usesRename {
+          let listings =
+            after.operations["LIST", default: 0] - before.operations["LIST", default: 0]
+          let maximum = (operation == "create" ? 6 : 8) + 4 * depth
+          #expect(listings <= maximum, "Unexpected extra directory read on \(kind)")
+        }
         let fresh = try Storage(account)
         let current = try await fresh.stat(path)
         let content = try await fresh.read(path, entry: current, at: 0, count: data.count)

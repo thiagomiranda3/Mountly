@@ -232,7 +232,7 @@ MOUNTLY_FTP_OPEN_TEST=1 .build-fixtures/bin/python scripts/fixtures.py
 MOUNTLY_CREATE_ROUNDS=60 MOUNTLY_MINIO="$PWD/.build/tools/minio" .build-fixtures/bin/python scripts/fixtures.py
 ```
 
-O primeiro comando repete oito condições em FTP, FTPS explícito e FTPS implícito. O servidor descarta o canal de controle antes de responder à listagem ou depois de executar um comando. Os registros de operações independem do resultado que o aplicativo observa. A bateria exige o número esperado de criações de reserva (MKD), transmissões (STOR) e publicações (RNTO). Confere também o conteúdo final, as reservas restantes e o conteúdo exportado do diário de cada envio interrompido.
+O primeiro comando repete onze condições em FTP, FTPS explícito e FTPS implícito. O servidor descarta o canal de controle antes de responder à listagem ou depois de executar um comando. Os registros de operações independem do resultado que o aplicativo observa. A bateria exige o número esperado de criações de reserva (MKD), transmissões (STOR) e publicações (RNTO). Confere também o conteúdo final, as reservas restantes e o conteúdo exportado do diário de cada envio interrompido.
 
 | Interrupção | Resultado exigido |
 |---|---|
@@ -244,6 +244,9 @@ O primeiro comando repete oito condições em FTP, FTPS explícito e FTPS implí
 | Resposta à publicação | Uma única publicação e diário sem confirmação |
 | Cancelamento antes da nova consulta | Uma listagem e nenhuma alteração no servidor |
 | Troca de sessão antes da nova consulta | Uma listagem e nenhuma alteração no servidor |
+| Destino criado durante a reserva | Verificar a reserva e o novo destino na mesma listagem e não enviar o arquivo |
+| Destino criado durante a transmissão | Manter os bytes do outro cliente, o temporário e o diário, sem publicar |
+| Reserva concorrente na primeira consulta após MKD | Deixar a reserva do outro cliente e remover apenas a própria |
 
 O segundo comando repete a disputa pela criação de um arquivo com oito escritores em cada uma das seis modalidades de conexão.
 

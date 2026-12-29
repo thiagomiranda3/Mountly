@@ -2,6 +2,14 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 52
+
+**[Menos uma consulta ao enviar por SFTP, FTP e FTPS](BUILD.md#desconexão-antes-e-depois-da-reserva-no-ftp).** Em um envio individual, a listagem após a criação da reserva também confirma o estado do destino. Os dados anteriores à reserva são descartados. Operações com vários nomes mantêm a consulta separada.
+
+- Nos 24 cenários da compilação 51, as chamadas de transporte caíram de 474 para 458. Cada criação e substituição nos quatro modos com reserva economizou uma listagem. O número de leituras de conteúdo permaneceu igual.
+- As 33 situações em FTP e FTPS passaram, incluindo outro cliente que cria o destino durante a reserva ou o envio. As 360 disputas com oito escritores tiveram um vencedor cada e todos os 2.880 arquivos de origem permaneceram íntegros.
+- Os 24 casos de troca de nome passaram. O laboratório com dois processos conferiu 2.000 operações, 836 versões, 215 exclusões e 48 interrupções. As 197 edições que perderam a disputa continuaram disponíveis e não houve repetição de PUT.
+
 ### Compilação 51
 
 **[Confirmação do caminho completo](BUILD.md#troca-de-nome-após-a-publicação).** Outra aplicação pode trocar um nome em forma composta pela forma decomposta enquanto o Mountly confere a gravação. A leitura pode devolver os mesmos bytes sob o novo nome. Antes da mudança, 22 de 24 disputas encerraram a operação com sucesso no laboratório com MinIO.

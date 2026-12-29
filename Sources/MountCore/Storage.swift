@@ -907,11 +907,23 @@ package final class Storage: @unchecked Sendable {
       let targets = reservations.count == 1 ? [path] : try reservations.map { try s.canonical($0) }
       let check = { try s.checkSession(token) }
       try beforeWrite()
-      let claims = try s.remote.reserveNames(targets, owner: names?.claim, check: check)
+      // For a single upload the same fresh post-MKD listing proves both
+      // claim ownership and destination state. Multi-path work still needs a
+      // new snapshot after the last claim. Never reuse the pre-MKD cache.
+      let singleUpload = content != nil && targets.count == 1 && s.profile.kind.usesRename
+      let claims = try s.remote.reserveNames(targets, owner: names?.claim, check: check) { folder in
+        guard singleUpload else { return try s.remote.list(folder) }
+        s.clear()
+        try beforeWrite()
+        guard try s.canonical(folder).utf8.elementsEqual(folder.utf8) else {
+          throw Failure(L("O destino mudou durante o envio."), 412)
+        }
+        try beforeWrite()
+        return try s.listCanonical(folder).0
+      }
       defer { s.remote.releaseNames(claims, check: check) }
       try beforeWrite()
-      // The target could have changed while another client was releasing its claim.
-      if !claims.isEmpty { s.clear() }
+      if !singleUpload && !claims.isEmpty { s.clear() }
       let current = try s.lookup(path)
       try beforeWrite()
       if let ifMatch {

@@ -40,6 +40,7 @@ import Testing
     for (kind, port) in zip(fixtureProviders, ports) where kind.usesFTP {
       for mode in [
         "first", "repeat", "changed", "claim", "reserved", "published", "cancel", "session",
+        "during", "later", "competing",
       ] {
         var p = Profile()
         p.kind = kind
@@ -76,7 +77,8 @@ import Testing
           if mode == "session" {
             #expect(failure?.status == 502 && failure?.interrupted == false)
           } else if mode != "cancel" {
-            #expect(failure?.status == (mode == "changed" ? 412 : 502))
+            let conflict = ["changed", "during", "later", "competing"].contains(mode)
+            #expect(failure?.status == (conflict ? 412 : 502))
           }
           try job.record(failure?.status == 412 ? "conflict" : "unconfirmed")
           let retained = try PendingUpload(folder: job.folder)
