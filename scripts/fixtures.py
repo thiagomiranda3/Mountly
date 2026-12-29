@@ -754,9 +754,11 @@ async def main():
             for kind in FILES:
                 prefix = f"delivery/{kind}/"
                 expected = {"copy/file": b"first", "copy/nested/café": b"second",
-                            "copy/zero": b"", "late": b"other", "uncertain": b"first"}
+                            "copy/zero": b"", "late": b"other", "uncertain": b"first",
+                            "replaced-file": b"first", "replaced-receipt": b"first",
+                            "before-send": b"first"}
                 if kind == "SFTP":
-                    expected.update({"midway/file": b"other", "midway/nested/café": b"second", "midway/zero": b""})
+                    expected.update({"peer/file": b"first", "midway/file": b"other", "midway/nested/café": b"second", "midway/zero": b""})
                 actual = s3.list_objects_v2(Bucket="mountly-test", Prefix=prefix)
                 assert {obj["Key"] for obj in actual.get("Contents", [])} == {prefix + item for item in expected}
                 for item, content in expected.items():

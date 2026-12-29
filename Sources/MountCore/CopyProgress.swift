@@ -21,16 +21,17 @@ struct CopyProgress {
     return Self(stamp: initial, data: bytes)
   }
 
-  func validate(in directory: Int32) throws {
-    guard try CopyStamp(at: Self.name, in: directory) == stamp else { throw CopyNode.changed }
+  func validate(in directory: Int32, name: String = name) throws {
+    guard try CopyStamp(at: name, in: directory) == stamp else { throw CopyNode.changed }
   }
 
   /// Atomically exchange receipts. A normal rename would destroy whatever
   /// happened to be at the name between the last check and the syscall.
   static func write(
-    in directory: Int32, replacing previous: Self?,
+    in directory: Int32, replacing previous: Self?, name: String = name, durable: Bool = false,
     encode: (CopyNode) throws -> Data, validate: () throws -> Void
   ) throws -> Self {
+    guard validComponent(name) else { throw CopyNode.changed }
     let temp = ".progress-" + UUID().uuidString
     let fd = openat(directory, temp, O_CREAT | O_EXCL | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0o600)
     guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
@@ -48,9 +49,9 @@ struct CopyProgress {
     let bytes = try encode(node)
     guard (1...65536).contains(bytes.count) else { throw CopyNode.changed }
     try handle.write(contentsOf: bytes)
-    try handle.synchronize()
+    if durable { try RecoverySync.commit(fd) } else { try handle.synchronize() }
     try validate()
-    try previous?.validate(in: directory)
+    try previous?.validate(in: directory, name: name)
     let staged = try CopyStamp(fd)
     guard node == staged.node, staged.modified.bytes == bytes.count,
       try CopyStamp(at: temp, in: directory) == staged
@@ -60,6 +61,7 @@ struct CopyProgress {
       throw CopyNode.changed
     }
     installed = true
+    if durable { try RecoverySync.commit(directory) }
     let current = try CopyStamp(fd)
     guard current.node == node, current.modified == staged.modified,
       try CopyStamp(at: name, in: directory) == current

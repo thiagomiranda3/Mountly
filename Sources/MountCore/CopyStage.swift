@@ -49,7 +49,7 @@ struct CopyVolume: Sendable {
   }
 }
 
-struct CopyStamp: Equatable, Sendable {
+struct CopyStamp: Codable, Equatable, Sendable {
   let node: CopyNode
   let modified: EditSession.Stamp
   let changed: Int
@@ -69,6 +69,25 @@ struct CopyStamp: Equatable, Sendable {
     var info = stat()
     guard fstat(fd, &info) == 0 else { throw CopyNode.changed }
     try self.init(info)
+  }
+
+  /// Isolate the checked name before removing it. If another process
+  /// won the rename race, preserve its file and restore the name only
+  /// when that can still be done without replacing anything.
+  func remove(_ name: String, in directory: Int32) throws {
+    let retired = ".retiring-" + UUID().uuidString
+    guard validComponent(name), try CopyStamp(at: name, in: directory) == self,
+      renameatx_np(directory, name, directory, retired, UInt32(RENAME_EXCL)) == 0
+    else { throw CopyNode.changed }
+    do {
+      let moved = try CopyStamp(at: retired, in: directory)
+      guard moved.node == node, moved.modified == modified,
+        unlinkat(directory, retired, 0) == 0
+      else { throw CopyNode.changed }
+    } catch {
+      _ = renameatx_np(directory, retired, directory, name, UInt32(RENAME_EXCL))
+      throw error
+    }
   }
 
   init(at path: String, in folder: Int32 = AT_FDCWD) throws {

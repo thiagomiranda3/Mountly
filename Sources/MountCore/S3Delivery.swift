@@ -15,12 +15,6 @@ package struct S3Delivery: Sendable {
   package var bytes: Int64 { manifest.bytes }
   package var largest: Int64 { manifest.files.map(\.entry.size).max() ?? 0 }
 
-  private struct Publication: Codable {
-    let identity: Data
-    let index: Int
-    let digest: Data
-  }
-
   static func location(_ storage: Storage, _ path: String, base: URL?) -> URL {
     let key = storage.profile.recoveryTarget(path).replacingOccurrences(of: "/", with: "_")
     let root =
@@ -108,16 +102,32 @@ package struct S3Delivery: Sendable {
     try destination.checkSession(destinationSession)
   }
 
-  private func confirm(_ storage: Storage, _ path: String, _ expected: Entry, _ digest: Data)
-    async throws
+  /// Fixed-size evidence for an object that was acknowledged before an
+  /// interruption. The ETag alone may repeat when someone uploads equal bytes.
+  private static func proof(_ path: String, object: Entry, digest: Data) -> Data {
+    let values = [
+      path, object.name, object.etag, String(object.size),
+      String(object.modified.timeIntervalSinceReferenceDate.bitPattern),
+    ]
+    return Data(SHA256.hash(data: digest + Data(values.joined(separator: "\0").utf8)))
+  }
+
+  @discardableResult
+  private func confirm(_ storage: Storage, _ path: String, _ expected: Entry, _ digest: Data?)
+    async throws -> Data
   {
     storage.refresh()
-    guard try await storage.stat(path) == expected,
-      try await Data(storage.verifyUpload(path, entry: expected)) == digest
-    else { throw FolderCopy.conflict(path) }
+    guard try await storage.stat(path).matchesExactly(expected) else {
+      throw FolderCopy.conflict(path)
+    }
+    let actual = try await Data(storage.verifyUpload(path, entry: expected))
+    guard digest == nil || digest == actual else { throw FolderCopy.conflict(path) }
     storage.refresh()
-    guard try await storage.stat(path) == expected else { throw FolderCopy.conflict(path) }
+    guard try await storage.stat(path).matchesExactly(expected) else {
+      throw FolderCopy.conflict(path)
+    }
     try check()
+    return actual
   }
 
   @concurrent package func run(
@@ -140,17 +150,10 @@ package struct S3Delivery: Sendable {
       throw FolderCopy.conflict(target)
     }
     var ledger = manifest
+    ledger.identity = Data(SHA256.hash(data: Data("Mountly delivery 2\0".utf8) + manifest.identity))
     ledger.directories = [""]
     let batch = try FolderCopy(workspace, plan: ledger)
-    let marker = batch.root.appendingPathComponent("publication.plist")
-    var pending: Publication?
-    if try FolderCopy.info(marker) != nil {
-      let decoded = try DiskState.read(Publication.self, from: marker, allowLegacy: { _ in false })
-      guard decoded.identity == manifest.identity, manifest.files.indices.contains(decoded.index),
-        decoded.digest.count == 32
-      else { throw FolderCopy.conflict(target) }
-      pending = decoded
-    }
+    var pending = try DeliveryReceipt.read(in: batch, count: count)
     var confirmed = [Entry]()
     var done: Int64 = 0
     await progress(0, bytes)
@@ -159,46 +162,51 @@ package struct S3Delivery: Sendable {
       try check()
       let src = folder ? path.appendingRemote(file.relative) : path
       let dst = folder ? target.appendingRemote(file.relative) : target
-      let temp = batch.tree.appendingPathComponent(String(index))
+      let anchor = try batch.target(String(index))
+      let temp = anchor.url
       let recorded = try batch.proof(index)
+      try DeliveryReceipt.validate(pending, in: batch)
+      var local = try anchor.current()
       let receipt = pending?.index == index ? pending : nil
-      let local = try FolderCopy.info(temp)
       if let local {
-        guard local.st_mode & S_IFMT == S_IFREG, local.st_nlink == 1,
-          local.st_size == file.entry.size
+        guard receipt?.matches(local) == true, local.modified.bytes == file.entry.size
         else { throw FolderCopy.conflict(src) }
       }
       let digest: Data
-      if let recorded {
-        digest = recorded
+      if recorded != nil {
+        digest = try await confirm(origin, src, file.entry, receipt?.digest)
       } else if let receipt {
+        guard local != nil else { throw FolderCopy.conflict(src) }
         digest = receipt.digest
-      } else if local != nil {
-        digest = try fileDigest(temp)
       } else {
-        guard pending == nil else { throw FolderCopy.conflict(dst) }
+        guard pending == nil, local == nil else { throw FolderCopy.conflict(dst) }
         let offset = done
-        guard
-          let hash = try await origin.download(
-            src, to: temp, control: control, batchEntry: file.entry, verifiedCopy: true,
-            captureOriginalHash: true,
-            workspace: batch.root.appendingPathComponent("stage-" + String(index)),
-            progress: { value, size in
-              if value > 0 && value < size { await progress(offset + value / 2, bytes) }
-            })
-        else { throw FolderCopy.conflict(src) }
-        digest = hash
+        let download = try await origin.stageDelivery(
+          src, target: anchor, entry: file.entry, control: control,
+          workspace: batch.root.appendingPathComponent("stage-" + String(index))
+        ) { value, size in
+          if value > 0 && value < size { await progress(offset + value / 2, bytes) }
+        }
+        digest = download.digest
+        local = download.stamp
+        pending = try DeliveryReceipt.start(
+          index, digest: digest, payload: download.stamp, target: anchor, in: batch)
       }
-      if recorded != nil || receipt != nil || local != nil || !file.entry.versioned {
+      if recorded == nil && (receipt != nil || !file.entry.versioned) {
         try await confirm(origin, src, file.entry, digest)
       }
       try await control.checkpoint()
       try check()
+      try DeliveryReceipt.validate(pending, in: batch)
+      guard try anchor.current() == local else { throw FolderCopy.conflict(src) }
       destination.refresh()
       if let remote = try await Self.lookup(destination, dst) {
         guard recorded != nil || receipt != nil, !remote.directory, remote.versioned,
           remote.size == file.entry.size
         else { throw FolderCopy.conflict(dst) }
+        if let recorded, recorded != Self.proof(dst, object: remote, digest: digest) {
+          throw FolderCopy.conflict(dst)
+        }
         try await confirm(destination, dst, remote, digest)
         if let selected = destination.profile.s3Class,
           try await destination.storageClass(dst, entry: remote) != selected.rawValue
@@ -207,11 +215,9 @@ package struct S3Delivery: Sendable {
         }
         confirmed.append(remote)
       } else {
-        guard recorded == nil, try fileDigest(temp) == digest else {
-          throw FolderCopy.conflict(dst)
-        }
-        try DiskState.write(
-          Publication(identity: manifest.identity, index: index, digest: digest), to: marker)
+        try DeliveryReceipt.validate(pending, in: batch)
+        guard recorded == nil, pending?.index == index, let local, try anchor.current() == local
+        else { throw FolderCopy.conflict(dst) }
         try check()
         guard
           let published = try await destination.apply(
@@ -221,16 +227,22 @@ package struct S3Delivery: Sendable {
         confirmed.append(published)
       }
       try check()
-      if recorded == nil { try batch.record(index, digest) }
-      try batch.flush()
-      if pending == nil || receipt != nil {
-        if unlink(marker.path) != 0 && errno != ENOENT { throw FolderCopy.conflict(dst) }
-        pending = nil
+      try DeliveryReceipt.validate(pending, in: batch)
+      guard try anchor.current() == local else { throw FolderCopy.conflict(src) }
+      if recorded == nil {
+        try batch.record(index, Self.proof(dst, object: confirmed[index], digest: digest))
+        try batch.flush(durable: true)
       }
-      if try FolderCopy.info(temp) != nil {
-        guard try fileDigest(temp) == digest, unlink(temp.path) == 0 else {
-          throw FolderCopy.conflict(src)
+      if let active = pending, active.index == index {
+        if let local {
+          guard active.matches(local),
+            try fileDigest(temp, accepting: { try CopyStamp($0) == local }) == digest
+          else { throw FolderCopy.conflict(src) }
+          try DeliveryReceipt.validate(active, in: batch)
+          try anchor.remove(local)
         }
+        try active.retire(in: batch)
+        pending = nil
       }
       done += file.entry.size
       await progress(done, bytes)
@@ -263,7 +275,7 @@ package struct S3Delivery: Sendable {
       try check()
       let dst = folder ? target.appendingRemote(file.relative) : target
       let object = try await destination.stat(dst)
-      guard object == confirmed[index], object.etag.utf8.elementsEqual(confirmed[index].etag.utf8)
+      guard object.matchesExactly(confirmed[index])
       else {
         throw FolderCopy.conflict(dst)
       }

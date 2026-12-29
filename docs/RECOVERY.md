@@ -49,6 +49,14 @@ O arquivo `content` nessa pasta pode estar incompleto. Para liberar espaço, dep
 
 Essas verificações se aplicam à cópia iniciada pelo Mountly. Na cópia comum com ⌘C e ⌘V o Finder controla o destino. O Mountly não pode confirmar o conteúdo final apenas pelos bytes lidos no volume.
 
+## Retomar uma transferência para S3
+
+Após uma interrupção em **Copiar para S3**, confira no bucket quais objetos chegaram e repita a ação com os mesmos perfis e caminhos. A origem continua no servidor. Se o S3 recebeu o arquivo mas a confirmação se perdeu, o Mountly verifica os bytes do objeto antes de considerar o envio concluído. Se o objeto continua ausente e há um comprovante válido, o app tenta criá-lo sem substituir outro objeto.
+
+Na compilação 59, o comprovante identifica o arquivo temporário, o lote e o próprio comprovante. Cada registro de envio confirmado também leva em conta a chave, a data informada pelo S3, o tamanho, o ETag e o resumo dos bytes. Uma alteração que preserve todos esses campos pode ser indistinguível do envio original. Para recuperar versões antigas, consulte o histórico do bucket se o versionamento estiver ativo.
+
+Uma pasta anterior à compilação 59, um arquivo sem comprovante ou a substituição de arquivos de trabalho podem impedir a retomada. Preserve o conteúdo de `~/Library/Application Support/Mountly/Transfers`, inclusive os itens ocultos. Confira o que já existe no S3 e, se necessário, escolha outro nome no destino. Não basta copiar um comprovante de outro lote. O Mountly não remove objetos que já chegaram ao S3 quando interrompe o restante da transferência.
+
 ## Recuperar uma pendência depois de editar o perfil
 
 Depois da RC3, **Enviar com novo nome** exige que o perfil montado corresponda ao destino registrado e que os bytes continuem íntegros. Mudar usuário, chave de acesso S3, região, bucket, prefixo ou servidor pode impedir o reenvio. **Salvar cópia** continua disponível, inclusive para registros antigos sem identificação do destino. Confira os bytes exportados antes de usá-los. Um registro parcial ou alterado pode ser útil para recuperação, mas a exportação não o torna completo.

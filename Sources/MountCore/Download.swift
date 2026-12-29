@@ -156,6 +156,21 @@ extension Storage {
     ).stamp
   }
 
+  /// Return the identity of the file that actually received these bytes,
+  /// even when a different file later occupies the same name.
+  @concurrent func stageDelivery(
+    _ path: String, target: BatchTarget, entry: Entry, control: DownloadControl,
+    workspace: URL, progress: @Sendable (Int64, Int64) async -> Void
+  ) async throws -> (digest: Data, stamp: CopyStamp) {
+    let result = try await transfer(
+      path, to: target.url, control: control, batchEntry: entry, verifiedCopy: true,
+      captureOriginalHash: true, workspace: workspace, target: target, progress: progress)
+    guard let digest = result.digest, let current = try target.current(),
+      current.node == result.stamp.node, current.modified == result.stamp.modified
+    else { throw CopyNode.changed }
+    return (digest, current)
+  }
+
   private func transfer(
     _ path: String, to dest: URL, control: DownloadControl, batchEntry: Entry?,
     verifiedCopy: Bool = false, captureOriginalHash: Bool = false, version: S3Revision? = nil,

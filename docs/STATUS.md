@@ -2,6 +2,12 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 59
+
+**[Comprovantes de cópia para o S3](RECOVERY.md#retomar-uma-transferência-para-s3).** As cinco origens reproduziram o descarte indevido de arquivos que ocuparam os nomes de trabalho. A nova operação cria o comprovante de forma exclusiva antes do PUT, confere a identidade dos dois arquivos mesmo após reiniciar e sincroniza o diário antes da limpeza. Um lote antigo ou um arquivo temporário sem comprovação fica preservado para revisão.
+
+Nos [ensaios com MinIO e Moto](BUILD.md#retomada-de-envios-ao-s3), a interrupção antes do envio resultou em um PUT na retomada. A perda da resposta após o envio exigiu apenas verificação. Uma substituição dos mesmos bytes com ETag idêntico e data diferente interrompeu o restante do lote. O verificador externo conferiu os objetos do S3 e a origem. Passaram os 288 testes, inclusive a execução com Thread Sanitizer.
+
 ### Compilação 58
 
 **[Revisão final da pasta offline](BUILD.md#retomada-de-pastas).** Nos seis transportes, trocar uma subpasta durante o download fazia o arquivo aparecer na nova pasta temporária, apesar da recusa do lote. A cópia agora mantém a pasta original aberta e confirma seu identificador antes de salvar cada arquivo. Depois da leitura local e da nova conferência remota, o Mountly compara um resumo dos metadados locais. Pausar nessa fase exige repetir a revisão.

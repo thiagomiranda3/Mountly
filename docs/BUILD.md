@@ -551,6 +551,10 @@ Execute `.build-fixtures/bin/python scripts/folder_lab.py`. O teste usa uma past
 
 Os testes `swift test --filter folder` incluem substituição da subpasta entre a abertura e a publicação, outro escritor usando o mesmo nome, alteração com tamanho e data preservados, substituição por conteúdo idêntico, cancelamento e pausa na conferência final. A primeira passagem lê os bytes locais e a segunda compara um resumo dos metadados após a nova listagem remota. A comparação usa dispositivo, identificador, modo, tamanho e datas de criação, modificação e mudança de estado. Um sistema de arquivos com datas de baixa precisão pode ocultar alterações simultâneas. A renomeação exclusiva protege o nome do destino. A leitura de uma árvore inteira não constitui uma transação atômica.
 
+### Retomada de envios ao S3
+
+Execute `MOUNTLY_EXPLORER=1 MOUNTLY_MINIO="$PWD/.build/tools/minio" .build-fixtures/bin/python scripts/fixtures.py`. Omita `MOUNTLY_MINIO` para repetir com Moto. As cinco origens são SFTP, FTP, FTPS explícito e implícito e WebDAV. Os casos cobrem interrupção antes do PUT, perda da resposta, concorrência, comprovante inesperado e troca de arquivo por uma cópia com os mesmos bytes. Com SFTP o laboratório também repete o PUT por outro cliente com o mesmo ETag e data diferente entre duas execuções. O processo Python verifica de forma independente todas as chaves, os bytes de cada objeto e os originais.
+
 ### Credenciais temporárias em leitura e multipart
 
 Use MinIO local com STS. A verificação de distribuição executa o ensaio rápido. Para esperar a validade mínima de 900 segundos, rode o segundo comando. Os testes usam credenciais descartáveis, não chamam o programa `aws` e não acessam perfis reais.

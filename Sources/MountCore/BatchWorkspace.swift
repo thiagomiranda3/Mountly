@@ -15,6 +15,21 @@ struct BatchTarget: Sendable {
     else { throw FolderCopy.conflict(parent.lastPathComponent) }
   }
 
+  func current() throws -> CopyStamp? {
+    try validate()
+    var info = stat()
+    if fstatat(directory.fileDescriptor, url.lastPathComponent, &info, AT_SYMLINK_NOFOLLOW) == 0 {
+      return try CopyStamp(info)
+    }
+    guard errno == ENOENT else { throw CopyNode.changed }
+    return nil
+  }
+
+  func remove(_ stamp: CopyStamp) throws {
+    try validate()
+    try stamp.remove(url.lastPathComponent, in: directory.fileDescriptor)
+  }
+
   func install(_ source: String, in folder: Int32, as destination: URL) throws {
     try validate()
     guard url.path.utf8.elementsEqual(destination.path.utf8), let name = url.path.remoteName,
@@ -33,7 +48,8 @@ final class FolderCopy {
   private let directory: FileHandle, journal: FileHandle
   private let folder: CopyNode
   private let directories: [String: CopyNode]
-  private let identity: Data
+  let identity: Data
+  var rootDescriptor: Int32 { directory.fileDescriptor }
   private let count: Int
   private var progress: CopyStamp
   private static let recordSize = 64
@@ -230,9 +246,13 @@ final class FolderCopy {
     return bytes.prefix(32)
   }
 
-  func flush() throws {
+  func flush(durable: Bool = false) throws {
     try validate()
-    try journal.synchronize()
+    if durable {
+      try RecoverySync.commit(journal.fileDescriptor)
+    } else {
+      try journal.synchronize()
+    }
   }
 
   private func finish() throws {

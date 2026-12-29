@@ -253,6 +253,8 @@ O conteúdo passa pelo Mac, um arquivo por vez. A conferência pode exigir uma s
 
 Para retomar uma interrupção, use as mesmas conexões e caminhos. O Mountly confere novamente as versões e os arquivos que já chegaram. Se outra pessoa ocupar ou alterar o destino, preserve o trabalho e escolha outro nome. Pausar e cancelar aguardam o envio em curso. Os objetos já publicados ficam no S3. O diário e eventuais cópias temporárias ficam em `~/Library/Application Support/Mountly/Transfers` até a conclusão, sem criptografia adicional. Não há envio automático após reiniciar.
 
+A compilação 59 vincula o comprovante da transferência ao arquivo temporário e registra a versão observada no S3. Se o Mountly recusar uma retomada, [preserve a pasta de trabalho e confira o destino](docs/RECOVERY.md#retomar-uma-transferência-para-s3).
+
 ## Recuperar a lista de conexões
 
 Se o menu mostrar **Lista de conexões protegida**, termine as transferências e ejete os volumes. Clique em **Recarregar** se outra janela tiver salvo uma alteração. O Mountly suspende novas montagens e mudanças de perfil enquanto não puder conferir a lista. Os volumes abertos continuam acessíveis.
