@@ -1,0 +1,169 @@
+import CryptoKit
+import Foundation
+import Testing
+
+@testable import MountCore
+
+extension DigestTransfer {
+  fileprivate func feed(_ bytes: Data, at now: ContinuousClock.Instant = .now) -> Bool {
+    bytes.withUnsafeBytes {
+      receive($0.bindMemory(to: UInt8.self).baseAddress, count: bytes.count, now: now)
+    }
+  }
+}
+
+@Test func digestTransferUsesEveryByteOnce() throws {
+  let prefix = Data([2, 28, 0, 19, 56])
+  let body = Data(repeating: 11, count: DigestTransfer.block)
+  let tail = Data([0xff, 0, 1])
+  let all = prefix + body + tail
+  let start = ContinuousClock.now
+  let stream = DigestTransfer(expected: all.count, now: start, check: {})
+  try #require(stream.feed(prefix, at: start))
+  try #require(stream.receive(nil, count: 0, now: start + .seconds(30)))
+  try #require(stream.feed(body, at: start + .seconds(80)))
+  try #require(stream.feed(tail, at: start + .seconds(120)))
+  #expect(stream.digest == nil)
+  try stream.complete(count: all.count, now: start + .seconds(120))
+  #expect(stream.digest == Data(SHA256.hash(data: all)))
+  #expect(throws: Failure.self) { try stream.complete(count: all.count) }
+}
+
+@Test func digestTransferRejectsPartialAndExcessBodies() throws {
+  for length in [1, 2, 3] {
+    let stream = DigestTransfer(expected: 2, check: {})
+    let accepted = stream.feed(Data(repeating: 7, count: length))
+    #expect(accepted == (length <= 2))
+    #expect(throws: Failure.self) { try stream.complete(count: length == 2 ? 1 : 2) }
+    #expect(stream.digest == nil)
+  }
+  for length in [-1, 1, Int.max] {
+    let stream = DigestTransfer(expected: 128, check: {})
+    #expect(!stream.receive(nil, count: length))
+    #expect(!stream.feed(Data(repeating: 1, count: 128)))
+    #expect(throws: Failure.self) { try stream.complete(count: 128) }
+    #expect(stream.digest == nil)
+  }
+}
+
+@Test func digestTransferChecksProgressAndCompletion() throws {
+  for moment in 0...2 {
+    var cancelled = false
+    let stream = DigestTransfer(expected: 8) {
+      if cancelled { throw CancellationError() }
+    }
+    try #require(stream.feed(Data(repeating: 7, count: 4)))
+    if moment == 0 { cancelled = true }
+    #expect(stream.receive(nil, count: 0) == (moment > 0))
+    if moment == 1 { cancelled = true }
+    #expect(stream.feed(Data(repeating: 6, count: 4)) == (moment == 2))
+    cancelled = true
+    #expect(throws: CancellationError.self) { try stream.complete(count: 8) }
+    #expect(stream.digest == nil)
+  }
+}
+
+@Test func digestTransferProgressCannotExtendAStalledRead() throws {
+  let start = ContinuousClock.now
+  let stream = DigestTransfer(expected: DigestTransfer.block, now: start, check: {})
+  for offset in [1, 30, 60, 89] {
+    try #require(stream.feed(Data([1]), at: start + .seconds(offset)))
+  }
+  #expect(!stream.receive(nil, count: 0, now: start + .seconds(90)))
+  #expect((stream.failure as? Failure)?.interrupted == true)
+  #expect(throws: Failure.self) { try stream.complete(count: DigestTransfer.block) }
+  #expect(stream.digest == nil)
+  let stalled = DigestTransfer(expected: 1, now: start, check: {})
+  try #require(stalled.feed(Data([3]), at: start))
+  #expect(throws: Failure.self) {
+    try stalled.complete(count: 1, now: start + .seconds(91))
+  }
+  #expect(stalled.digest == nil)
+}
+
+private func proofAccount() throws -> Account {
+  let env = ProcessInfo.processInfo.environment
+  var profile = Profile()
+  profile.kind = .dav
+  profile.name = "Proof"
+  profile.host = "127.0.0.1"
+  profile.port = try #require(env["MOUNTLY_INTERRUPTED_PORT"].flatMap(Int.init))
+  profile.allowPlain = true
+  profile.root = "write-proof"
+  return Account(profile, secret: "test-only")
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_WRITE_PROOFS"] == "1"))
+func largeWriteProofRequiresACompletePinnedResponse() throws {
+  let env = ProcessInfo.processInfo.environment
+  let gate = URL(fileURLWithPath: try #require(env["MOUNTLY_READER_BARRIER"]))
+  let account = try proofAccount()
+  let remote = Remote(account)
+  let storage = try Storage(account)
+  let size: Int64 = (8 << 20) + 131
+  let block = Data(0...255)
+  var hash = SHA256()
+  for _ in 0..<(32 << 10) { hash.update(data: block) }
+  hash.update(data: block.prefix(131))
+  let expected = Data(hash.finalize())
+  for mode in [
+    "range", "drop", "wrong-range", "long", "short", "wrong-etag", "missing-etag",
+    "duplicate-etag", "changed", "cancelled", "retired", "whole",
+  ] {
+    let entry = Entry(name: mode, size: size, etag: "\"pinned\"")
+    let signal = gate.appendingPathComponent(mode)
+    let generation = storage.sessionGeneration
+    let before = remote.health.snapshot
+    let bytes = remote.readBytes
+    func check() throws {
+      if mode == "cancelled" || mode == "retired" {
+        if FileManager.default.fileExists(atPath: signal.path) {
+          if mode == "cancelled" { throw CancellationError() }
+          storage.resetSession()
+        }
+        try storage.checkSession(generation)
+      }
+    }
+    let valid = mode == "range" || mode == "whole"
+    do {
+      let result = try remote.digest(mode, entry: entry, check: check)
+      #expect(valid && result == expected, "Unexpected response for \(mode)")
+    } catch is CancellationError {
+      #expect(mode == "cancelled")
+    } catch let error as Failure {
+      #expect(!valid && mode != "cancelled", "Unexpected failure for \(mode)")
+      if mode == "retired" { #expect(storage.sessionGeneration != generation) }
+      if mode == "changed" { #expect(error.status == 412) }
+    }
+    let after = remote.health.snapshot
+    #expect(remote.readBytes - bytes == (valid ? size : 0))
+    #expect(after.requests == before.requests + 1, "Unexpected retry for \(mode)")
+    #expect(after.failures - before.failures == (valid || mode == "cancelled" ? 0 : 1))
+    print("PROOF_RESPONSE", mode, "accepted", valid, "requests", after.requests - before.requests)
+  }
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_PROOF_MEMORY"] == "1"))
+func writeProofMemory() throws {
+  let remote = try Remote(proofAccount())
+  let size: Int64 = (128 << 20) + 131
+  let file = Entry(name: "memory", size: size, etag: "\"pinned\"")
+  var block = Data(0...255)
+  for _ in 0..<8 { block += block }
+  var hash = SHA256()
+  for _ in 0..<2048 { hash.update(data: block) }
+  hash.update(data: block.prefix(131))
+  let expected = Data(hash.finalize())
+  let before = try ProcessSample()
+  let started = ContinuousClock.now
+  let result = try remote.digest(file.name, entry: file)
+  let duration = started.duration(to: .now)
+  let after = try ProcessSample()
+  #expect(result == expected)
+  #expect(remote.requests == 1)
+  #expect(remote.readBytes == size)
+  #expect(after.peak - before.peak < 32 << 20)
+  print(
+    "PROOF_MEMORY size=\(size) requests=\(remote.requests) duration=\(duration)",
+    "rss_delta=\(after.peak - before.peak) cpu_us=\(after.cpu - before.cpu)")
+}

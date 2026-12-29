@@ -10,11 +10,26 @@ extension Remote {
   // Always bypass read caches for content proofs.
   func digest(_ path: String, entry: Entry, check: () throws -> Void = {}) throws -> Data {
     guard !entry.directory, entry.size >= 0 else { throw Failure(L("Arquivo inválido.")) }
+    if entry.size > DigestTransfer.block, p.kind.usesRename || p.kind == .dav {
+      try check()
+      // channel_run invokes and clears the callback synchronously. Keep
+      // the original session guard alive only through this transfer.
+      return try withoutActuallyEscaping(check) { check in
+        let proof = DigestTransfer(expected: Int(entry.size), check: check)
+        let headers = entry.versioned ? ["If-Match: " + entry.etag] : []
+        try call(
+          p.url(path), headers: headers, count: proof.expected, fullSize: entry.size,
+          version: entry.versioned ? entry.etag : nil, proof: proof)
+        guard let digest = proof.digest else { throw DigestTransfer.incomplete }
+        readBytes += entry.size
+        return digest
+      }
+    }
     var hash = SHA256()
     var offset: Int64 = 0
     while offset < entry.size {
       try check()
-      let n = min(4 << 20, Int(entry.size - offset))
+      let n = min(DigestTransfer.block, Int(entry.size - offset))
       let bytes = try read(path, entry: entry, at: offset, count: n)
       guard bytes.count == n else { throw Failure(L("Leitura incompleta."), 502) }
       hash.update(data: bytes)

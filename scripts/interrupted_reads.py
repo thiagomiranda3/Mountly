@@ -266,7 +266,52 @@ class InterruptedReads(BaseHTTPRequestHandler):
         self.send_response(204)
         self.end_headers()
 
+    def write_proof(self):
+        # Refuse a request for anything other than one pinned, complete
+        # response. A short read must not be completed by a later request.
+        name = self.path.split("/")[-1]
+        blocks = 32 if name == "memory" else 2
+        size = blocks * len(PAYLOAD) + 131
+        if (self.headers.get_all("If-Match") != ['"pinned"']
+                or self.headers.get_all("Range") != [f"bytes=0-{size - 1}"]):
+            self.send_error(400)
+            return
+        if name == "changed":
+            self.send_error(412)
+            return
+        self.send_response(200 if name == "whole" else 206)
+        if name != "whole":
+            offset = int(name == "wrong-range")
+            self.send_header("Content-Range", f"bytes {offset}-{size - 1}/{size}")
+        if name != "missing-etag":
+            self.send_header("ETag", '"other"' if name == "wrong-etag" else '"pinned"')
+        if name == "duplicate-etag":
+            self.send_header("ETag", '"pinned"')
+        delta = int(name == "long") - int(name == "short")
+        self.send_header("Content-Length", str(size + delta))
+        self.end_headers()
+        try:
+            self.wfile.write(PAYLOAD)
+            if name == "drop":
+                self.close_connection = True
+                return
+            if name in ("retired", "cancelled"):
+                (self.server.read_barrier / name).touch()
+                # Keep the body open until the client's progress callback
+                # breaks the transfer. Bound the test even on a regression.
+                for _ in range(250):
+                    self.wfile.write(b"x" * 1024)
+                    time.sleep(0.01)
+                return
+            for _ in range(blocks - 1):
+                self.wfile.write(PAYLOAD)
+            self.wfile.write(PAYLOAD[:131 + delta])
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
     def do_GET(self):
+        if self.path.startswith("/write-proof/"):
+            return self.write_proof()
         if self.path.startswith("/compare-"):
             return self.comparison()
         if self.path.startswith("/mountly-delay/"):

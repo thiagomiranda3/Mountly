@@ -15,6 +15,19 @@ from wsgidav.wsgidav_app import WsgiDAVApp
 from cheroot.wsgi import Server
 
 
+def write_delay():
+    if os.getenv("MOUNTLY_WRITE_COUNTS") != "1":
+        return 0
+    ms = int(os.getenv("MOUNTLY_WRITE_DELAY_MS", "0"))
+    if not 0 <= ms <= 1000:
+        raise ValueError("Write delay outside 0...1000 ms")
+    return ms / 1000
+
+
+# One delay per independent read, never per chunk within a response.
+WRITE_DELAY = write_delay()
+
+
 class SSH(asyncssh.SSHServer):
     def public_key_auth_supported(self):
         return True
@@ -76,6 +89,8 @@ class TransferCounter:
     commands = {}
 
     def process_command(self, cmd, *args, **kwargs):
+        if WRITE_DELAY and cmd == "RETR":
+            time.sleep(WRITE_DELAY)
         if self.disconnects and self.disconnects.before(self, cmd, args):
             return
         if self.enabled and cmd in ("USER", "RETR", "ABOR", "REST"):
@@ -130,6 +145,12 @@ class ImplicitFTPS(FixtureFTPS):
 
 class FaultServer(asyncssh.SFTPServer):
     """Refuse the second rename so the client has to restore the backup."""
+
+    if WRITE_DELAY:
+        async def open(self, path, pflags, attrs):
+            if pflags & asyncssh.FXF_READ:
+                await asyncio.sleep(WRITE_DELAY)
+            return super().open(path, pflags, attrs)
 
     def close(self, file_obj):
         name = file_obj.name if file_obj.writable() else None
@@ -285,6 +306,8 @@ async def main():
         )
 
         def measured_delay(environ, respond):
+            if WRITE_DELAY and environ.get("REQUEST_METHOD") == "GET":
+                time.sleep(WRITE_DELAY)
             if (os.getenv("MOUNTLY_NAME_RACE") == "copy"
                     and environ.get("REQUEST_METHOD") == "PROPFIND"
                     and environ.get("PATH_INFO", "").startswith(tuple(
@@ -294,8 +317,6 @@ async def main():
                 environ.get("PATH_INFO") == "/Measurement.bin"
                 and environ.get("REQUEST_METHOD") == "GET"
             ):
-                import time
-
                 time.sleep(0.36)
             return app(environ, respond)
 
@@ -684,6 +705,10 @@ async def main():
             command += ["--filter", "readDuringUpload"]
         if os.getenv("MOUNTLY_WRITE_COUNTS") == "1":
             command += ["--filter", "writeCounts"]
+        if os.getenv("MOUNTLY_WRITE_PROOFS") == "1":
+            command += ["--filter", "largeWriteProof"]
+        if os.getenv("MOUNTLY_PROOF_MEMORY") == "1":
+            command += ["--filter", "writeProofMemory"]
         if path_test:
             command += ["--filter", "remotePath"]
         if os.getenv("MOUNTLY_CREATE_ROUNDS"):

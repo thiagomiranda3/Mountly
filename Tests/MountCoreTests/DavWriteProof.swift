@@ -6,6 +6,8 @@ import Testing
 @Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_DAV_WRITE_LAB"] != nil))
 func davWriteProofAndTraffic() async throws {
   let env = ProcessInfo.processInfo.environment
+  let size = try #require(env["MOUNTLY_DAV_WRITE_SIZE"].flatMap(Int.init))
+  try #require(size == (4 << 20) - 127 || size == (12 << 20) + 131)
   var profile = Profile()
   profile.name = "Write " + String(profile.id.uuidString.prefix(6))
   profile.kind = .dav
@@ -29,7 +31,6 @@ func davWriteProofAndTraffic() async throws {
     try await edits.prepareOffline(control: DownloadControl()) { _, _ in }
     let name = "Proof.bin"
     let url = disk.appendingPathComponent(name)
-    let size = (4 << 20) - 127
     let phase = root.appendingPathComponent("phase")
     for (i, step) in ["replace", "again", "changed"].enumerated() {
       let next = Data(repeating: UInt8(66 + i), count: size)
@@ -69,10 +70,10 @@ func davWriteProofAndTraffic() async throws {
   rmdir(disk.path)
   profile.localEdits = false
   profile.id = UUID()
-  try await networkDavWrite(profile, root: root)
+  try await networkDavWrite(profile, root: root, size: size)
 }
 
-private func networkDavWrite(_ profile: Profile, root: URL) async throws {
+private func networkDavWrite(_ profile: Profile, root: URL, size: Int) async throws {
   let phase = root.appendingPathComponent("phase")
   let logs = root.appendingPathComponent("network-pending")
   let storage = try Storage(Account(profile, secret: "test-only"))
@@ -98,7 +99,7 @@ private func networkDavWrite(_ profile: Profile, root: URL) async throws {
     let pending = try PendingUpload(folder: #require(items.first))
     #expect(pending.state == "conflict")
     let bytes = try Data(contentsOf: pending.file)
-    try #require(bytes.count == (4 << 20) - 127)
+    try #require(bytes.count == size)
     #expect(bytes[3] == 72)
     print("PASS Finder network write stopped after remote change during receipt")
   } catch { Issue.record(error) }

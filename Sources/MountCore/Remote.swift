@@ -65,8 +65,14 @@ final class Remote {
     partOffset: Int64 = 0,
     partSize: Int64 = 0, fullSize: Int64 = -1, pipe: ReadPipe? = nil, version: String? = nil,
     listing: Bool = false, restoration: Bool = false, catalog: CatalogTransfer? = nil,
-    catalogItem: Bool = false
+    catalogItem: Bool = false, proof: DigestTransfer? = nil
   ) throws -> Data {
+    if let proof {
+      guard method == "GET", start == 0, count > 0, count == proof.expected,
+        fullSize == Int64(count), pipe == nil, catalog == nil, !catalogItem, !listing,
+        upload == nil, quote.isEmpty, !restoration, p.kind.usesRename || p.kind == .dav
+      else { throw Failure(L("Operação indisponível."), 405) }
+    }
     if let snapshot {
       guard upload != nil, snapshot.descriptor >= 0 else { throw UploadSnapshot.changed }
     }
@@ -144,13 +150,17 @@ final class Remote {
         (p.kind == .dav && method == "PROPFIND") || (p.kind.usesRename && method == "GET")
       else { throw Failure(L("Operação indisponível."), 405) }
       channel_reader(h, CatalogTransfer.receiver, Unmanaged.passUnretained(catalog).toOpaque(), -1)
+    } else if let proof {
+      channel_reader(
+        h, DigestTransfer.receiver, Unmanaged.passUnretained(proof).toOpaque(),
+        p.kind.web ? fullSize : -1)
     } else if let pipe {
       channel_reader(
         h, ReadPipe.receiver, Unmanaged.passUnretained(pipe).toOpaque(), p.kind.web ? fullSize : -1)
     } else if p.kind.web && count > 0 {
       channel_reader(h, nil, nil, fullSize)
     }
-    defer { withExtendedLifetime((pipe, catalog, snapshot)) {} }
+    defer { withExtendedLifetime((pipe, catalog, snapshot, proof)) {} }
     let started = ContinuousClock.now
     // A snapshot must never fall back to reopening a changed source path.
     let sourcePath = snapshot == nil ? (upload?.path ?? "") : ""
@@ -186,7 +196,7 @@ final class Remote {
       // Retire broken sessions. The next user request may reconnect, but a
       // failed publication is never automatically replayed.
       disconnect()
-      if let error = catalog?.failure {
+      if let error = catalog?.failure ?? proof?.failure {
         if error is CancellationError { outcome = .cancelled }
         throw error
       }
@@ -228,7 +238,13 @@ final class Remote {
         throw Failure(L("Servidor sem leitura parcial."), 502)
       }
     }
-    try catalog?.complete(count:size)
+    try catalog?.complete(count: size)
+    do {
+      try proof?.complete(count: size)
+    } catch is CancellationError {
+      outcome = .cancelled
+      throw CancellationError()
+    }
     // Flush the last sample even on a fast transfer. A completed body
     // still needs server-side checks and the final content comparison.
     if upload != nil, method != "POST", let progress {

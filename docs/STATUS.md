@@ -2,6 +2,24 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 107
+
+**[M28 · Conferência de gravações grandes](BUILD.md#requisições-para-conferir-gravações-grandes).** No SFTP, FTP, FTPS e WebDAV, cada conferência de um arquivo acima de 4 MiB agora calcula SHA-256 em uma única leitura contínua, separada das demais. O cliente confere tamanho, estado da sessão e, quando disponível, versão. Uma interrupção invalida a leitura. O conteúdo do Finder e do cache não participa da prova.
+
+Com 12 MiB mais 131 bytes e sem uma referência prévia, a criação passou de cinco leituras para duas e a substituição de 21 para seis. O temporário continua sendo lido antes e depois de conferir o backup. O cliente releu a mesma quantidade de bytes nas duas compilações. Uma segunda conexão confirmou o arquivo publicado.
+
+| Protocolo | Criação na 106 | Criação na 107 | Substituição na 106 | Substituição na 107 |
+| --- | ---: | ---: | ---: | ---: |
+| SFTP | 695 ms | 406 ms | 2.391 ms | 907 ms |
+| FTP | 492 ms | 215 ms | 1.920 ms | 589 ms |
+| FTPS explícito | 523 ms | 265 ms | 2.004 ms | 664 ms |
+| FTPS implícito | 522 ms | 247 ms | 2.016 ms | 655 ms |
+| WebDAV | 513 ms | 255 ms | 1.939 ms | 654 ms |
+
+Medianas de três processos de depuração por versão no mesmo Mac, alternando as versões com 80 ms de espera antes de cada leitura no servidor local. Sem atraso artificial, o controle S3 no MinIO manteve uma leitura na criação e três na substituição. As medianas desse controle variaram de 41 para 45 ms e de 44 para 49 ms, respectivamente. O caminho de escrita do S3 permanece o mesmo. Ainda falta medir em rede real.
+
+Em três processos separados, conferir 128 MiB mais 131 bytes por WebDAV elevou o pico de memória residente em 4,25 a 4,5 MiB. A suíte também recusou dez respostas incompletas, alteradas ou interrompidas e dez mudanças de último byte feitas por outro cliente no temporário ou no backup. A repetição de M17 passou nas 2.000 operações, preservou as 197 edições que perderam uma disputa e confirmou 48 interrupções sem envio duplicado.
+
 ### Compilação 106
 
 **[Recuperação simultânea em conexões diferentes](BUILD.md#pendências-em-conexões-diferentes).** Com a primeira gravação local parada, a exportação de outra conexão antes aguardava o fim do bloqueio de seis segundos. Em oito rodadas com o executor cooperativo restrito, a segunda terminou em 24 a 56 ms com a primeira ainda parada. O ensaio usa duas pendências pequenas em uma pasta temporária.

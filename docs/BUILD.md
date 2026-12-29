@@ -78,6 +78,26 @@ MOUNTLY_WRITE_COUNTS=1 MOUNTLY_MINIO="$PWD/.build/tools/minio" .build-fixtures/b
 
 Nos dois primeiros comandos, um processo independente muda a grafia do arquivo ou de uma pasta enquanto o Swift aguarda uma confirmação. O teste exige conflito, confere o diário e lê os nomes e os bytes pela origem após a saída do cliente. Cada execução cobre duas etapas em cada uma das seis conexões. O terceiro comando conta as operações de transporte na criação e substituição de arquivos de 8 KiB na raiz e em três subpastas. A preparação das pastas e a leitura por um segundo cliente ficam fora dos contadores.
 
+### Requisições para conferir gravações grandes
+
+Use servidores descartáveis. Os quatro comandos abaixo não montam volumes.
+
+```sh
+export MOUNTLY_MINIO="$PWD/.build/tools/minio"
+MOUNTLY_WRITE_COUNTS=1 MOUNTLY_WRITE_BYTES=12583043 .build-fixtures/bin/python scripts/fixtures.py
+MOUNTLY_WRITE_COUNTS=1 MOUNTLY_WRITE_BYTES=12583043 MOUNTLY_WRITE_DELAY_MS=80 .build-fixtures/bin/python scripts/fixtures.py
+MOUNTLY_WRITE_PROOFS=1 .build-fixtures/bin/python scripts/fixtures.py
+MOUNTLY_PROOF_MEMORY=1 .build-fixtures/bin/python scripts/fixtures.py
+```
+
+Compare `WRITE_CALLS` e `WRITE_SAMPLE` por operação. O atraso opcional ocorre uma vez antes de cada leitura no SFTP, FTP, FTPS e WebDAV. O S3 serve de controle, sem atraso. O cronômetro inclui a preparação interna de `Storage.apply`, a publicação e a conferência. A montagem do laboratório, a criação do diário e a leitura por uma segunda conexão ficam fora da medição.
+
+A criação deve verificar o temporário e o resultado final. A substituição sem referência anterior deve ler o original, o temporário, o original novamente, o backup, o temporário novamente e o resultado final. A quantidade de bytes deve cobrir todas essas leituras, inclusive a última parte do arquivo. Compare ainda o tamanho exato e o conteúdo no segundo cliente. Use tamanhos de 1 byte até 16 MiB para variar a posição do último bloco.
+
+O terceiro comando altera o último byte do backup ou do temporário usando outra conexão. Verifica os arquivos do servidor e o conteúdo recuperável no diário. Um servidor WebDAV adicional exige intervalo completo e `If-Match`. Testa queda da conexão, sessão encerrada, cancelamento, intervalo incorreto, resposta curta ou longa, versão trocada e ETag ausente, repetido ou diferente. O quarto comando confere 128 MiB mais 131 bytes em um processo separado, mede o crescimento do pico de memória residente e recusa um aumento de 32 MiB ou mais.
+
+Para a prova pelo disco montado, veja [Identificador repetido no WebDAV](#identificador-repetido-no-webdav). Repita a bateria M17 de 2.000 operações após cada otimização.
+
 ### Troca de nome durante a cópia
 
 ```sh
@@ -263,7 +283,7 @@ Em seguida, o laboratório abre outra montagem somente para leitura e compara o 
 
 ### Identificador repetido no WebDAV
 
-Execute `.build-fixtures/bin/python scripts/dav_write_lab.py` em uma sessão gráfica. O laboratório monta um disco de edição e um volume de rede descartáveis. Um segundo escritor altera um byte preservando tamanho, data, inode e ETag. O teste confere o diário e os bytes no servidor, inclusive se o destino mudar de novo após a revisão ou durante o recebimento pelo cliente WebDAV nativo. Registra as requisições e os bytes efetivamente devolvidos. Cada GET durante a publicação leva 80 ms adicionais. Uma substituição normal lê cinco vezes o conteúdo, na ordem do temporário, do original, da cópia anterior, do temporário novamente e do resultado final. Uma alteração silenciosa do original deve impedir o primeiro MOVE.
+Execute `.build-fixtures/bin/python scripts/dav_write_lab.py` em uma sessão gráfica. Repita com `--large` para usar 12 MiB mais 131 bytes no lugar de 4 MiB menos 127 bytes. O laboratório monta um disco de edição e um volume de rede descartáveis. Um segundo escritor altera um byte preservando tamanho, data, inode e ETag. O teste confere o diário e os bytes no servidor, inclusive se o destino mudar de novo após a revisão ou durante o recebimento pelo cliente WebDAV nativo. Registra as requisições e os bytes efetivamente devolvidos. Cada GET durante a publicação leva 80 ms adicionais. Uma substituição normal lê cinco vezes o conteúdo, na ordem do temporário, do original, da cópia anterior, do temporário novamente e do resultado final. Uma alteração silenciosa do original deve impedir o primeiro MOVE.
 
 ### Concorrência e falhas de transporte
 

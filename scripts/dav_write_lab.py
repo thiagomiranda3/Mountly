@@ -1,4 +1,5 @@
 """Measure actual DAV reads during a mounted edit, including a reused validator."""
+import argparse
 import os
 import subprocess
 import tempfile
@@ -25,11 +26,11 @@ def running(app):
         worker.join(5)
 
 
-def exercise(root):
+def exercise(root, large=False):
     remote = root / "server"
     remote.mkdir()
     item = remote / "Proof.bin"
-    size = (4 << 20) - 127
+    size = (12 << 20) + 131 if large else (4 << 20) - 127
     item.write_bytes(b"A" * size)
     app = WsgiDAVApp({
         "provider_mapping": {"/": str(remote)},
@@ -79,7 +80,8 @@ def exercise(root):
         return quoted_validators(app, environ, respond)
 
     with running(service) as port:
-        env = dict(os.environ, MOUNTLY_DAV_WRITE_LAB=str(port), MOUNTLY_DAV_WRITE_ROOT=str(root))
+        env = dict(os.environ, MOUNTLY_DAV_WRITE_LAB=str(port), MOUNTLY_DAV_WRITE_ROOT=str(root),
+                   MOUNTLY_DAV_WRITE_SIZE=str(size))
         result = subprocess.run(["swift", "test", "--filter", "davWriteProofAndTraffic"],
                                 timeout=300, env=env)
     for phase, actions in events.items():
@@ -92,7 +94,7 @@ def exercise(root):
     for phase in ["replace", "again"]:
         reads = [name for method, name in events[phase] if method == "GET"]
         # One extra stage verification after checking the backup. Servers
-        # may recycle the same validator for two distinct 4 MiB objects.
+        # may recycle the same validator for two distinct objects.
         assert len(reads) == 5 and reads.count("/Proof.bin") == 2
         assert transferred[phase] == size * 5
         assert reads[0].startswith("/Mountly-upload-") and reads[2].startswith("/Mountly-backup-")
@@ -106,5 +108,8 @@ def exercise(root):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--large", action="store_true", help="Verify more than three 4 MiB blocks")
+    args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="mountly-dav-write-") as base:
-        exercise(Path(base))
+        exercise(Path(base), args.large)
