@@ -54,6 +54,7 @@ func verifyEditing(_ account: Account) async throws {
       #expect(abs(size - capacity.bytes) < 1 << 30)
       print("PASS expanded disk", pass, size)
     }
+    var failed = false
     do {
       let values = try point.resourceValues(forKeys: [
         .volumeIsLocalKey, .volumeIsReadOnlyKey, .volumeIsEjectableKey,
@@ -343,11 +344,16 @@ func verifyEditing(_ account: Account) async throws {
         #expect(await client.statistics().requests == 0)
       }
       print("Editing test", settings.profile.kind, pass)
-    } catch { Issue.record(error) }
+    } catch {
+      print("Editing test failed", settings.profile.kind, pass, error)
+      Issue.record(error)
+      failed = true
+    }
     try await Mount.ejectImage(point)
     try await session.sealAfterEjection(point)
     bridge.stop()
     rmdir(point.path)
+    if failed { break }  // Later passes depend on the previous pass's exact contents.
   }
   try fm.removeItem(at: root)
 }

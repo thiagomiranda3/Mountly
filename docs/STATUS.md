@@ -2,6 +2,14 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 77
+
+**[Revisão do disco de edição](BUILD.md#leitura-da-pasta-durante-a-edição).** Uma leitura incompleta interrompeu a primeira revisão WebDAV no ensaio da compilação 75. Não foi possível identificar qual nome mudou nessa execução. O ensaio controlado reproduziu a mesma recusa ao criar um auxiliar `._` entre duas leituras. As etapas de remontagem agora dependem do sucesso da preparação, para que um erro inicial não pareça uma perda de arquivos em etapas posteriores.
+
+Na revisão de edições, uma mudança de metadados da mesma pasta ou dos auxiliares do Mac permite uma única nova tentativa. Duas novas leituras precisam coincidir e os nomes relevantes precisam corresponder byte a byte aos que foram observados inicialmente. Troca de pasta, erro de leitura, alteração na lista de arquivos do usuário ou novo bloqueio de editor interrompem a operação. As verificações estritas das imagens somente leitura, das pendências e dos backups continuam independentes.
+
+Em 14 montagens, as 112 mudanças controladas de auxiliares foram aceitas. Todas as 14 criações de documento e as 14 chegadas de marcador de editor interromperam a revisão em curso. A revisão seguinte localizou a edição. Nenhum PUT ocorreu nesse ensaio.
+
 ### Compilação 76
 
 **[Progresso por arquivo no envio revisado](BUILD.md#conferir-envios-de-uma-pasta-local-ao-s3).** A tela de revisão mostra o SHA-256 da origem. Em **Transferências**, a barra acompanha a preparação da cópia privada, a conferência local, o envio e a leitura independente no servidor. A velocidade considera apenas os bytes enviados. As verificações rápidas do Finder dispensam as atualizações intermediárias. Cada lote em andamento mantém no máximo uma atualização pendente.

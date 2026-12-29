@@ -5,18 +5,20 @@ import Foundation
 /// contiguous range of names. A partial scan must not prove that a file is gone.
 struct CheckedDirectory {
   private struct Identity: Equatable {
-    let device: dev_t
-    let inode: ino_t
+    let node: CopyNode
     let size: off_t
     let modified: time_t
     let modifiedNanos: Int
     let changed: time_t
     let changedNanos: Int
 
+    func sameDirectory(_ other: Identity) -> Bool {
+      node == other.node
+    }
+
     init(_ value: stat) throws {
       guard value.st_mode & S_IFMT == S_IFDIR else { throw CheckedDirectory.incomplete }
-      device = value.st_dev
-      inode = value.st_ino
+      node = CopyNode(value)
       size = value.st_size
       modified = value.st_mtimespec.tv_sec
       modifiedNanos = value.st_mtimespec.tv_nsec
@@ -32,8 +34,9 @@ struct CheckedDirectory {
   private let url: URL
   private let identity: Identity
   private let names: [String]
+  private let drifted: Bool
 
-  init(_ url: URL, device: dev_t? = nil) throws {
+  init(_ url: URL, device: dev_t? = nil, forReview: Bool = false) throws {
     try Task.checkCancellation()
     self.url = url
     var initial = stat()
@@ -42,7 +45,7 @@ struct CheckedDirectory {
     else { throw Self.incomplete }
     identity = try Identity(initial)
     var rows = [String]()
-    try Self.scan(url, expecting: identity) { rows.append($0) }
+    drifted = try Self.scan(url, expecting: identity, forReview: forReview) { rows.append($0) }
     names = rows
   }
 
@@ -50,6 +53,7 @@ struct CheckedDirectory {
   /// spelling as well as unique, canonically distinct names on both passes.
   func verified() throws -> [String] {
     try Task.checkCancellation()
+    guard !drifted else { throw Self.incomplete }
     var remaining = Set(names)
     guard remaining.count == names.count else { throw Self.incomplete }
     try Self.scan(url, expecting: identity) { name in
@@ -59,6 +63,38 @@ struct CheckedDirectory {
     }
     guard remaining.isEmpty else { throw Self.incomplete }
     return names
+  }
+
+  /// A writable Mac volume can create or remove AppleDouble files while
+  /// we enumerate it. A mismatch never authorizes using either listing.
+  /// Require two new strict passes and compare all user names byte for byte
+  /// against the original scan. Never retry I/O errors or a replaced folder.
+  func verifiedForReview(ignoring auxiliary: (String) -> Bool) throws -> [String] {
+    try Task.checkCancellation()
+    var remaining = Set(names)
+    guard remaining.count == names.count else { throw Self.incomplete }
+    var changed = drifted
+    let moved = try Self.scan(url, expecting: identity, forReview: true) { name in
+      if let original = remaining.remove(name) {
+        guard original.utf8.elementsEqual(name.utf8) else { throw Self.incomplete }
+      } else {
+        guard auxiliary(name) else { throw Self.incomplete }
+        changed = true
+      }
+    }
+    if !changed && !moved && remaining.isEmpty { return names }
+    guard remaining.allSatisfy(auxiliary) else { throw Self.incomplete }
+    let retry = try CheckedDirectory(url, device: identity.node.device)
+    guard identity.sameDirectory(retry.identity) else { throw Self.incomplete }
+    let stable = try retry.verified()
+    remaining.removeAll(keepingCapacity: true)
+    for name in names where !auxiliary(name) { remaining.insert(name) }
+    for name in stable where !auxiliary(name) {
+      guard let original = remaining.remove(name), original.utf8.elementsEqual(name.utf8)
+      else { throw Self.incomplete }
+    }
+    guard remaining.isEmpty else { throw Self.incomplete }
+    return stable
   }
 
   /// Immutable exFAT images already have a manifest. Compare it directly
@@ -93,9 +129,17 @@ struct CheckedDirectory {
     guard index == count else { throw incomplete }
   }
 
-  private static func scan(
-    _ url: URL, expecting identity: Identity, consume: (String) throws -> Void
-  ) throws {
+  @discardableResult private static func scan(
+    _ url: URL, expecting identity: Identity, forReview: Bool = false,
+    consume: (String) throws -> Void
+  ) throws -> Bool {
+    var changed = false
+    func check(_ state: stat) throws {
+      let observed = try Identity(state)
+      if observed == identity { return }
+      guard forReview, identity.sameDirectory(observed) else { throw incomplete }
+      changed = true
+    }
     let descriptor = Darwin.open(url.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
     guard descriptor >= 0 else { throw incomplete }
     guard let stream = fdopendir(descriptor) else {
@@ -104,7 +148,8 @@ struct CheckedDirectory {
     }
     defer { closedir(stream) }
     var state = stat()
-    guard fstat(descriptor, &state) == 0, try Identity(state) == identity else { throw incomplete }
+    guard fstat(descriptor, &state) == 0 else { throw incomplete }
+    try check(state)
     var count = 0
     while true {
       if count.isMultiple(of: 256) { try Task.checkCancellation() }
@@ -125,8 +170,10 @@ struct CheckedDirectory {
       count += 1
     }
     try Task.checkCancellation()
-    guard fstat(descriptor, &state) == 0, try Identity(state) == identity,
-      lstat(url.path, &state) == 0, try Identity(state) == identity
-    else { throw incomplete }
+    guard fstat(descriptor, &state) == 0 else { throw incomplete }
+    try check(state)
+    guard lstat(url.path, &state) == 0 else { throw incomplete }
+    try check(state)
+    return changed
   }
 }

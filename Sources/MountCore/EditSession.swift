@@ -163,6 +163,11 @@ package actor EditSession {
   private nonisolated let lock: ExclusiveLease
   fileprivate nonisolated func abandonOpening() { lock.finish() }
   #if DEBUG
+    private var duringScan: (@Sendable (URL) throws -> Void)?
+    func onNextReviewScan(_ action: @escaping @Sendable (URL) throws -> Void) {
+      duringScan = action
+    }
+
     nonisolated func duplicateSessionLock() -> Int32 {
       lock.duplicateForTest()
     }
@@ -426,12 +431,26 @@ package actor EditSession {
       session: identity, metadata: try MacMetadata.inspect(url)
     )
   }
-  func excluded(_ name: String) -> Bool {
+  private func auxiliary(_ name: String) -> Bool {
     [
       ".DS_Store", ".Trashes", ".fseventsd", ".Spotlight-V100", ".TemporaryItems",
       ".DocumentRevisions-V100", ".Trash", ".metadata_never_index", ".VolumeIcon.icns",
       ".com.apple.timemachine.donotpresent",
-    ].contains(name) || name.hasPrefix("._") || name.hasPrefix(".~lock.")
+    ].contains(name) || name.hasPrefix("._")
+  }
+  func excluded(_ name: String) -> Bool {
+    auxiliary(name) || name.hasPrefix(".~lock.")
+  }
+
+  private func reviewNames(_ folder: URL) throws -> [String] {
+    let captured = try CheckedDirectory(folder, device: device, forReview: true)
+    #if DEBUG
+      if let action = duringScan {
+        duringScan = nil
+        try action(folder)
+      }
+    #endif
+    return try captured.verifiedForReview(ignoring: auxiliary)
   }
   /// This mode requires the complete offline base at mount time, so a
   /// local save does not have to fetch missing original sectors to snapshot.
@@ -590,7 +609,7 @@ package actor EditSession {
     }
     let root = try rootURL()
     if let container, let mount,
-      try CheckedDirectory(mount, device: device).verified().contains(where: {
+      try reviewNames(mount).contains(where: {
         $0 != container && !excluded($0)
       })
     {
@@ -602,7 +621,7 @@ package actor EditSession {
     var result = [Change]()
     while let (parent, folder) = pending.popLast() {
       try Task.checkCancellation()
-      let names = try CheckedDirectory(folder, device: device).verified()
+      let names = try reviewNames(folder)
       for name in names where !excluded(name) {
         let path = parent.appendingRemote(name)
         let url = folder.appendingPathComponent(name)

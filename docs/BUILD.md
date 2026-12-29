@@ -492,6 +492,15 @@ python3 scripts/idle_report.py .build/idle17.log \
 
 Os níveis simulados atuam apenas no cache do processo de medição. O último ciclo deixa o controle com o sistema. O analisador exige amostras completas, zero requisições, zero bytes e as categorias agregadas de memória antes e depois da espera e após a ejeção. Use `--json` para ver os contadores de despertares, alocações e fragmentação. Passe o log completo do comando, pois o log interno do app não contém o resumo do `vmmap`.
 
+### Leitura da pasta durante a edição
+
+```sh
+MOUNTLY_WRITE_DISK_TEST=1 MOUNTLY_REVIEW_MOUNTS=14 \
+  MOUNTLY_MINIO="$PWD/.build/tools/minio" .build-fixtures/bin/python scripts/fixtures.py
+```
+
+Cada disco WebDAV descartável passa por quatro ciclos de criação e remoção de um documento com etiquetas, atributos e bifurcação de recursos. Entre as duas leituras de cada revisão o teste cria ou remove um arquivo auxiliar `._`. Exige duas novas leituras estáveis antes de aceitar o resultado. Em seguida cria um arquivo de usuário e um marcador `.~lock.`, cada um durante uma nova revisão. Ambos precisam interromper a operação sem PUT. A revisão manual seguinte deve localizar o arquivo do usuário. O ensaio local `swift test --filter checkedDirectory` inclui troca de pasta, link, renomeação e arquivo oculto criado pelo usuário.
+
 ### Edição, pacotes do Mac e lixeira da rede
 
 Os três ensaios abaixo usam servidores descartáveis em loopback. O de ampliação requer uma sessão gráfica, APFS e ao menos 128 GiB livres mais a reserva de 64 MiB e o espaço dos arquivos de teste. Ele cria discos virtuais de 32 e 64 GiB sem pré-alocar essa capacidade.

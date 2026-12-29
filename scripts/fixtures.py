@@ -646,6 +646,9 @@ async def main():
             command += ["--filter", "ftpReadsToEnd"]
         if os.getenv("MOUNTLY_FTP_OPEN_TEST"):
             command += ["--filter", "ftpInitialListing"]
+        if os.getenv("MOUNTLY_REVIEW_MOUNTS"):
+            assert os.getenv("MOUNTLY_WRITE_DISK_TEST") == "1"
+            command += ["--filter", "editingDirectoryChurn"]
         if review_count:
             command += ["--filter", "reviewedS3Cost"]
             if os.getenv("MOUNTLY_REVIEW_OPTIMIZED") == "1":
