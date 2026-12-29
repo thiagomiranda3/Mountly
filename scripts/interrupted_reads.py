@@ -40,7 +40,49 @@ class InterruptedReads(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
+    def comparison(self):
+        case, side = self.path.lstrip("/").split("/")[:2]
+        strong = case not in ("compare-weak", "compare-stream")
+        sample = PAYLOAD if case == "compare-stream" else b"first"
+        etag = '"revision"' if strong else 'W/"same"'
+        if self.command == "PROPFIND":
+            parent = case == "compare-folder" and side == "left" and self.path == f"/{case}/{side}/"
+            alias = "cafe%CC%81/" if getattr(self.server, "comparison_renamed", False) else "caf%C3%A9/"
+            name = alias if parent else "same"
+            kind = "<D:resourcetype><D:collection/></D:resourcetype>" if parent else "<D:resourcetype/>"
+            size = 0 if parent else len(sample)
+            body = f"""<D:multistatus xmlns:D="DAV:">
+             <D:response><D:href>{self.path}{name}</D:href><D:propstat><D:prop>
+               {kind}<D:getcontentlength>{size}</D:getcontentlength>
+               <D:getlastmodified>Wed, 01 Jan 2020 12:00:00 GMT</D:getlastmodified>
+               <D:getetag>{etag}</D:getetag>
+             </D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response></D:multistatus>""".encode()
+            self.send_response(207)
+            self.send_header("Content-Type", "application/xml")
+        else:
+            if not self.path.endswith("/same") or self.headers.get("Range") != f"bytes=0-{len(sample) - 1}":
+                self.send_error(416)
+                return
+            if strong and self.headers.get("If-Match") != etag:
+                self.send_error(412)
+                return
+            if case == "compare-folder" and side == "right":
+                self.server.comparison_renamed = True
+            if case == "compare-weak" and side == "right":
+                self.server.comparison_left_changed = True
+            changed = (case == "compare-weak" and side == "left"
+                       and getattr(self.server, "comparison_left_changed", False))
+            body = b"other" if changed else sample
+            self.send_response(206)
+            self.send_header("Content-Range", f"bytes 0-{len(sample) - 1}/{len(sample)}")
+            self.send_header("ETag", etag)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def do_PROPFIND(self):
+        if self.path.startswith("/compare-"):
+            return self.comparison()
         if self.path == "/listing-error/":
             self.send_error(500)
             return
@@ -205,6 +247,8 @@ class InterruptedReads(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_GET(self):
+        if self.path.startswith("/compare-"):
+            return self.comparison()
         if self.path.startswith("/mountly-delay/"):
             return self.delayed_version()
         if self.path.startswith("/mountly-million/"):

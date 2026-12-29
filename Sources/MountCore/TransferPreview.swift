@@ -64,47 +64,6 @@ package struct TransferPreview: Sendable {
     let destinationPresent: Bool
   }
 
-  private static func pinned(_ folder: ComparisonFolder) async throws -> ComparisonFolder {
-    switch folder {
-    case .local(let url):
-      guard url.isFileURL, let info = try FolderCopy.info(url), info.st_mode & S_IFMT == S_IFDIR,
-        let path = realpath(url.path, nil)
-      else { throw FolderComparison.changed }
-      defer { free(path) }
-      let exact = URL(fileURLWithFileSystemRepresentation: path, isDirectory: true, relativeTo: nil)
-      guard try FolderCopy.info(exact).map(CopyNode.init) == CopyNode(info) else {
-        throw FolderComparison.changed
-      }
-      return .local(exact)
-    case .remote(let storage, let path):
-      let (exact, entry) = try await storage.resolvedItem(path, fresh: true)
-      guard entry?.directory == true else { throw FolderComparison.changed }
-      return .remote(storage, exact)
-    }
-  }
-
-  private static func read(_ base: ComparisonFolder, relative: String) async throws -> (
-    [Entry], CopyNode?
-  ) {
-    let folder = relative.isEmpty ? base : base.child(relative)
-    switch folder {
-    case .remote:
-      return (try await folder.listing(refresh: false), nil)
-    case .local(let url):
-      let fd = Darwin.open(
-        url.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW_ANY | O_NONBLOCK | O_CLOEXEC)
-      guard fd >= 0 else { throw FolderComparison.changed }
-      defer { close(fd) }
-      var info = stat()
-      guard fstat(fd, &info) == 0 else { throw FolderComparison.changed }
-      let entries = try await folder.listing()
-      guard try FolderCopy.info(url).map(CopyNode.init) == CopyNode(info) else {
-        throw FolderComparison.changed
-      }
-      return (entries, CopyNode(info))
-    }
-  }
-
   static func folded(_ name: String) -> String {
     name.folding(options: .caseInsensitive, locale: nil).precomposedStringWithCanonicalMapping
   }
@@ -196,8 +155,8 @@ package struct TransferPreview: Sendable {
   ) async throws -> Self {
     let a = source.generation
     let b = destination.generation
-    let left = try await pinned(source)
-    let right = try await pinned(destination)
+    let left = try await source.pinned()
+    let right = try await destination.pinned()
     var result = Self(
       source: left, destination: right, sourceGeneration: a, destinationGeneration: b)
     var pending = [Step(relative: "", destinationPresent: true)]
@@ -206,10 +165,10 @@ package struct TransferPreview: Sendable {
       try result.checkSessions()
       let step = pending[cursor]
       cursor += 1
-      let (entries, from) = try await read(left, relative: step.relative)
+      let (entries, from) = try await left.contents(relative: step.relative)
       var (counterparts, to) =
         step.destinationPresent
-        ? try await read(right, relative: step.relative) : ([], nil)
+        ? try await right.contents(relative: step.relative) : ([], nil)
       if step.relative.isEmpty, let workspace {
         guard workspace.directory, case .local = right,
           let index = counterparts.firstIndex(where: { $0.matchesExactly(workspace) })

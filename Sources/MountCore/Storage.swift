@@ -791,35 +791,48 @@ package final class Storage: @unchecked Sendable {
     return bytes
   }
   func verifyUpload(_ path: String, entry: Entry) async throws -> SHA256.Digest {
-    try await verifyUpload(path, entry: entry, pinnedS3: false)
+    try await readback(path, entry: entry, exactPath: false, session: sessionGeneration)
   }
 
-  private func verifyUpload(
-    _ path: String, entry: Entry, pinnedS3: Bool, progress: UploadReporter? = nil
+  // The caller has checked the raw path against a complete listing.
+  // Never resolve another spelling while fetching a comparison range.
+  func comparisonDigest(_ path: String, entry: Entry, session: UInt64) async throws -> Data {
+    try checkReadSession(session)
+    let parts = try pathParts(path)
+    guard !entry.directory, entry.size >= 0,
+      parts.last?.utf8.elementsEqual(entry.name.utf8) == true,
+      parts.joined(separator: "/").utf8.elementsEqual(path.utf8)
+    else { throw FolderComparison.changed }
+    return try await Data(readback(path, entry: entry, exactPath: true, session: session))
+  }
+
+  private func readback(
+    _ path: String, entry: Entry, exactPath: Bool, session token: UInt64,
+    progress: UploadReporter? = nil
   ) async throws
     -> SHA256.Digest
   {
     var hash = SHA256()
-    let token = sessionGeneration
     let weak = !entry.versioned && entry.size >= 2 << 20 && profile.kind != .demo
     var fresh: StreamTicket?
     progress?.reading(0, of: entry.size)
-    if entry.versioned && entry.size > 4 << 20 && profile.kind.web {
+    if (entry.versioned && entry.size > 4 << 20 && profile.kind.web) || (weak && exactPath) {
       // If Finder owns the stream, use the independent ranged reads below.
       // A warm block or another reader can never attest to the published bytes.
-      if pinnedS3 {
+      if exactPath {
         fresh = try await run { store in
           try store.checkReadSession(token)
+          let cloud = try store.profile.kind.cloud ? store.remote.cloud() : nil
           return store.bulk.start(
             account: store.remote.account, path: path, entry: entry, range: 0..<entry.size,
-            health: store.health, generation: token)
+            cloud: cloud, health: store.health, generation: token)
         }
       } else {
         fresh = try await openStream(
           path, entry: entry, range: 0..<entry.size, session: token, independent: true)
       }
     }
-    if weak || fresh != nil {
+    if (weak && !exactPath) || fresh != nil {
       var received: Int64 = 0
       try await consume(
         path, entry: entry, range: 0..<entry.size, prepared: fresh, allowCachedFallback: false
@@ -833,15 +846,18 @@ package final class Storage: @unchecked Sendable {
       guard received == entry.size else { throw Failure(L("Leitura incompleta."), 502) }
       return hash.finalize()
     }
+    // If the streaming lane is busy a weak object must fit one response.
+    // Never splice ranges which have no shared strong validator.
+    if weak && entry.size > 16 << 20 { throw Failure(L("Leitura incompleta."), 503) }
     var offset: Int64 = 0
     while offset < entry.size {
       let start = offset
-      let n = min(4 << 20, Int(entry.size - offset))
+      let n = min(weak ? 16 << 20 : 4 << 20, Int(entry.size - offset))
       // Release the volume queue after each chunk. Finder reads and
       // cancellation can then run during a long verification.
       let data = try await run { s in
         try s.checkSession(token)
-        let key = try pinnedS3 ? path : s.canonical(path)
+        let key = try exactPath ? path : s.canonical(path)
         return try s.remote.read(key, entry: entry, at: start, count: n)
       }
       guard data.count == n else { throw Failure(L("Leitura incompleta.")) }
@@ -1175,7 +1191,8 @@ package final class Storage: @unchecked Sendable {
       uploaded = try await publishedEntry(published, session: token)
     }
     guard
-      try await Data(verifyUpload(published, entry: uploaded, pinnedS3: pinned, progress: progress))
+      try await Data(
+        readback(published, entry: uploaded, exactPath: pinned, session: token, progress: progress))
         == content
     else {
       throw Failure(L("O conteúdo enviado não foi confirmado. A cópia local foi preservada."), 502)

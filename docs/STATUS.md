@@ -2,6 +2,12 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 78
+
+**[Comparação pelo conteúdo](BUILD.md#integridade-da-comparação-de-pastas).** A lupa conserva a identidade das pastas e a sessão de cada lado desde a listagem. O teste com alteração WebDAV de mesmo tamanho e data devolvia igualdade porque as duas leituras da origem terminavam antes de começar a leitura do destino. Agora a segunda leitura da origem ocorre ao final. A comparação exige a mesma grafia remota e recusa troca de pasta, mesmo se o arquivo mantiver o inode.
+
+No servidor de teste cada arquivo com ETag forte exigiu um GET. Para o ETag fraco foram dois, inclusive na comparação de arquivos de 4 MiB com o canal principal ocupado. Sem esse canal, a comparação recusa dividir um arquivo sem versão acima de 16 MiB. A troca de sessão interrompeu a consulta antes de outro GET.
+
 ### Compilação 77
 
 **[Revisão do disco de edição](BUILD.md#leitura-da-pasta-durante-a-edição).** Uma leitura incompleta interrompeu a primeira revisão WebDAV no ensaio da compilação 75. Não foi possível identificar qual nome mudou nessa execução. O ensaio controlado reproduziu a mesma recusa ao criar um auxiliar `._` entre duas leituras. As etapas de remontagem agora dependem do sucesso da preparação, para que um erro inicial não pareça uma perda de arquivos em etapas posteriores.

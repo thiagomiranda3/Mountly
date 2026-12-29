@@ -64,35 +64,45 @@ package enum ComparisonFolder: Sendable {
     if case .remote(let storage, _) = self { return storage.sessionGeneration }
     return 0
   }
-  fileprivate func validate(_ expected: Entry, generation: UInt64) async throws {
-    try Task.checkCancellation()
-    let current: Entry
+
+  func pinned() async throws -> ComparisonFolder {
     switch self {
     case .local(let url):
-      current = try Self.localEntry(url.appendingPathComponent(expected.name, isDirectory: false))
+      guard url.isFileURL, let info = try FolderCopy.info(url), info.st_mode & S_IFMT == S_IFDIR,
+        let path = realpath(url.path, nil)
+      else { throw FolderComparison.changed }
+      defer { free(path) }
+      let exact = URL(fileURLWithFileSystemRepresentation: path, isDirectory: true, relativeTo: nil)
+      guard try FolderCopy.info(exact).map(CopyNode.init) == CopyNode(info) else {
+        throw FolderComparison.changed
+      }
+      return .local(exact)
     case .remote(let storage, let path):
-      try storage.checkReadSession(generation)
-      storage.refresh()
-      current = try await storage.stat(path.appendingRemote(expected.name))
-      try storage.checkReadSession(generation)
+      let (exact, entry) = try await storage.resolvedItem(path, fresh: true)
+      guard entry?.directory == true else { throw FolderComparison.changed }
+      return .remote(storage, exact)
     }
-    guard current.matchesExactly(expected) else { throw FolderComparison.changed }
   }
 
-  fileprivate func digest(_ entry: Entry) async throws -> Data {
-    try Task.checkCancellation()
-    switch self {
+  func contents(relative: String) async throws -> (
+    [Entry], CopyNode?
+  ) {
+    let folder = relative.isEmpty ? self : child(relative)
+    switch folder {
+    case .remote:
+      return (try await folder.listing(refresh: false), nil)
     case .local(let url):
-      return try fileDigest(url.appendingPathComponent(entry.name, isDirectory: false))
-    case .remote(let storage, let path):
-      let item = path.appendingRemote(entry.name)
-      let hash = try await Data(storage.verifyUpload(item, entry: entry))
-      if !entry.versioned && storage.profile.kind != .demo {
-        guard try await Data(storage.verifyUpload(item, entry: entry)) == hash else {
-          throw FolderComparison.changed
-        }
+      let fd = Darwin.open(
+        url.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW_ANY | O_NONBLOCK | O_CLOEXEC)
+      guard fd >= 0 else { throw FolderComparison.changed }
+      defer { close(fd) }
+      var info = stat()
+      guard fstat(fd, &info) == 0 else { throw FolderComparison.changed }
+      let entries = try await folder.listing()
+      guard try FolderCopy.info(url).map(CopyNode.init) == CopyNode(info) else {
+        throw FolderComparison.changed
       }
-      return hash
+      return (entries, CopyNode(info))
     }
   }
 }
@@ -113,16 +123,26 @@ package struct FolderComparison: Sendable {
   }
   package let left: ComparisonFolder, right: ComparisonFolder
   package let rows: [Row]
+  private struct Snapshot: Sendable {
+    let first: UInt64, second: UInt64
+    let source: CopyNode?, destination: CopyNode?
+  }
+  // A merge used only to classify names has no authority to read files.
+  private var snapshot: Snapshot?
 
   @concurrent package static func load(_ left: ComparisonFolder, _ right: ComparisonFolder)
     async throws -> Self
   {
     let a = left.generation
     let b = right.generation
-    let first = try await left.listing()
-    let second = try await right.listing()
+    let source = try await left.pinned()
+    let destination = try await right.pinned()
+    let (first, parent) = try await source.contents(relative: "")
+    let (second, target) = try await destination.contents(relative: "")
     guard a == left.generation && b == right.generation else { throw changed }
-    return try merge(left, right, first, second)
+    var comparison = try merge(source, destination, first, second)
+    comparison.snapshot = Snapshot(first: a, second: b, source: parent, destination: target)
+    return comparison
   }
   static func merge(
     _ left: ComparisonFolder, _ right: ComparisonFolder, _ first: [Entry], _ second: [Entry]
@@ -161,17 +181,13 @@ package struct FolderComparison: Sendable {
     return (left.child(a.name), right.child(b.name))
   }
   @concurrent package func check(_ row: Row) async throws -> State {
-    guard row.canCheck, let a = row.left, let b = row.right else { throw Self.changed }
-    let first = left.generation
-    let second = right.generation
-    try await left.validate(a, generation: first)
-    let lhs = try await left.digest(a)
-    try await right.validate(b, generation: second)
-    let rhs = try await right.digest(b)
-    try await right.validate(b, generation: second)
-    try await left.validate(a, generation: first)
-    guard first == left.generation && second == right.generation else { throw Self.changed }
-    try Task.checkCancellation()
-    return lhs == rhs ? .identical : .different
+    guard let snapshot, row.canCheck, let a = row.left, let b = row.right else {
+      throw Self.changed
+    }
+    let pair = ComparisonPair(
+      source: .init(folder: left, node: snapshot.source, generation: snapshot.first, entry: a),
+      target: .init(
+        folder: right, node: snapshot.destination, generation: snapshot.second, entry: b))
+    return try await pair.identical() ? .identical : .different
   }
 }

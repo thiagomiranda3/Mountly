@@ -155,3 +155,99 @@ func changedDuringComparison() async throws {
   try bytes.write(to: item, options: .atomic)
   await #expect(throws: Failure.self) { try await job.value }
 }
+
+@Test func comparisonPinsLocalDirectoryEvenForIdenticalHardLinks() async throws {
+  let fm = FileManager.default
+  let base = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  defer { try? fm.removeItem(at: base) }
+  let folder = base.appendingPathComponent("Original")
+  let clone = base.appendingPathComponent("Twin")
+  let target = base.appendingPathComponent("Target")
+  let moved = base.appendingPathComponent("Moved")
+  for dir in [folder, clone, target] {
+    try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+  }
+  let file = folder.appendingPathComponent("item")
+  let bytes = Data("first".utf8)
+  try bytes.write(to: file)
+  try bytes.write(to: target.appendingPathComponent("item"))
+  try fm.linkItem(at: file, to: clone.appendingPathComponent("item"))
+  let plan = try await FolderComparison.load(.local(folder), .local(target))
+  let row = try #require(plan.rows.first)
+  #expect(try await plan.check(row) == .identical)
+  try fm.moveItem(at: folder, to: moved)
+  try fm.createSymbolicLink(at: folder, withDestinationURL: moved)
+  await #expect(throws: Failure.self) { try await plan.check(row) }
+  try fm.removeItem(at: folder)
+  try fm.moveItem(at: clone, to: folder)
+  await #expect(throws: Failure.self) { try await plan.check(row) }
+  #expect(try Data(contentsOf: file) == bytes)
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_INTERRUPTED_PORT"] != nil))
+func comparisonRefusesExpiredSessionAndLateSameLengthChange() async throws {
+  let port = try #require(
+    ProcessInfo.processInfo.environment["MOUNTLY_INTERRUPTED_PORT"].flatMap(Int.init))
+  func storage(_ test: String, _ side: String) throws -> Storage {
+    var p = Profile()
+    p.name = "Compared-" + side
+    p.kind = .dav
+    p.host = "127.0.0.1"
+    p.allowPlain = true
+    p.port = port
+    p.root = "compare-" + test + "/" + side
+    return try Storage(Account(p))
+  }
+  let source = try storage("strong", "left")
+  let target = try storage("strong", "right")
+  let plan = try await FolderComparison.load(.remote(source, ""), .remote(target, ""))
+  let row = try #require(plan.rows.first)
+  #expect(try await plan.check(row) == .identical)
+  for client in [source, target] { #expect(client.transportHealth.operations["GET"] == 1) }
+  source.resetSession()
+  await #expect(throws: Failure.self) { try await plan.check(row) }
+  for client in [source, target] { #expect(client.transportHealth.operations["GET"] == 1) }
+
+  let before = try storage("folder", "left")
+  let after = try storage("folder", "right")
+  let nested = try await FolderComparison.load(.remote(before, "cafe\u{301}"), .remote(after, ""))
+  let child = try #require(nested.rows.first)
+  try #require(nested.left.label.utf8.elementsEqual("Compared-left/café".utf8))
+  await #expect(throws: Failure.self) { try await nested.check(child) }
+  for client in [before, after] { #expect(client.transportHealth.operations["GET"] == 1) }
+
+  let stream = try storage("stream", "left")
+  let second = try storage("stream", "right")
+  let large = try await FolderComparison.load(.remote(stream, ""), .remote(second, ""))
+  let payload = try #require(large.rows.first)
+  let entry = try #require(payload.left)
+  try #require(entry.size == 4 << 20 && !entry.versioned)
+  #expect(try await large.check(payload) == .identical)
+  let held = try #require(
+    try await stream.openStream(
+      "same", entry: entry, range: 0..<entry.size, session: stream.sessionGeneration))
+  defer { held.cancel() }
+  #expect(try await large.check(payload) == .identical)
+  for client in [stream, second] {
+    #expect(client.transportHealth.operations["GET"] == 4)
+  }
+  var huge = entry
+  huge.size = (16 << 20) + 1
+  do {
+    _ = try await stream.comparisonDigest("same", entry: huge, session: stream.sessionGeneration)
+    Issue.record("Accepted split read without a strong validator")
+  } catch let error as Failure {
+    #expect(error.status == 503)
+  }
+  #expect(stream.transportHealth.operations["GET"] == 4)
+  held.cancel()
+
+  let weak = try storage("weak", "left")
+  let other = try storage("weak", "right")
+  let unpinned = try await FolderComparison.load(.remote(weak, ""), .remote(other, ""))
+  let file = try #require(unpinned.rows.first)
+  try #require(file.left?.versioned == false)
+  await #expect(throws: Failure.self) { try await unpinned.check(file) }
+  #expect(weak.transportHealth.operations["GET"] == 2)
+  #expect(other.transportHealth.operations["GET"] == 2)
+}
