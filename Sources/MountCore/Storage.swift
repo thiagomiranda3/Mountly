@@ -339,14 +339,15 @@ package final class Storage: @unchecked Sendable {
   package var currentSession: Session {
     Session(owner: instanceID, generation: sessionGeneration)
   }
-  private static var writeSessionChanged: Failure {
-    Failure(L("A sessão mudou. Confira o servidor antes de retomar o envio."), 502)
-  }
-  func checkSession(_ approved: Session) throws {
-    guard approved == currentSession else { throw Self.writeSessionChanged }
+  package func checkSession(_ approved: Session) throws {
+    guard approved == currentSession else {
+      throw Failure(L("A sessão mudou. Confira os dados antes de confirmar novamente."), 502)
+    }
   }
   func checkSession(_ token: UInt64) throws {
-    guard token == sessionGeneration else { throw Self.writeSessionChanged }
+    guard token == sessionGeneration else {
+      throw Failure(L("A sessão mudou. Confira o servidor antes de retomar o envio."), 502)
+    }
   }
   static var readSessionChanged: Failure {
     Failure(L("A sessão mudou. Reinicie a leitura para conferir a versão do arquivo."), 502)
@@ -540,25 +541,36 @@ package final class Storage: @unchecked Sendable {
   {
     try await readOnly { try $0.remote.incomplete(cursor, filter: filter) }
   }
-  package func reviewUpload(_ item: IncompleteUpload) async throws -> UploadReview {
-    let token = sessionGeneration
-    return try await readOnly { store in
-      try store.remote.reviewParts(item, journals: Journal.pending(store.profile.id)) {
-        try store.checkReadSession(token)
+  package func reviewUpload(_ item: IncompleteUpload, base: URL = Journal.root) async throws
+    -> UploadReview
+  {
+    let session = currentSession
+    return try await readOnly(session: session.generation) { lane in
+      // A spare read connection may do the work. The review always
+      // belongs to the volume on which the user opened it.
+      try lane.remote.reviewParts(
+        item, journals: Journal.pending(lane.profile.id, base: base), session: session
+      ) {
+        try self.checkReadSession(session.generation)
       }
     }
   }
   package func abortReviewed(_ review: UploadReview) async throws {
-    let token = sessionGeneration
+    try checkSession(review.session)
+    try Task.checkCancellation()
     try await run { store in
-      try store.remote.abortReviewed(review) { try store.checkSession(token) }
+      try store.checkSession(review.session)
+      try store.remote.abortReviewed(review) { try store.checkSession(review.session) }
     }
   }
   package func restore(_ info: S3ObjectInfo, days: Int, tier: RestoreTier) async throws {
-    let token = sessionGeneration
+    try checkSession(info.session)
     try Task.checkCancellation()
     try await run { store in
-      try store.remote.restore(info, days: days, tier: tier) { try store.checkSession(token) }
+      try store.checkSession(info.session)
+      try store.remote.restore(info, days: days, tier: tier) {
+        try store.checkSession(info.session)
+      }
     }
   }
   // The configured root of a profile is a virtual directory even if all
@@ -617,7 +629,10 @@ package final class Storage: @unchecked Sendable {
     try await objectInfo(path, entry: entry).storageClass
   }
   package func objectInfo(_ path: String, entry: Entry) async throws -> S3ObjectInfo {
-    try await readOnly { try $0.remote.objectInfo(path, entry: entry) }
+    let session = currentSession
+    return try await readOnly(session: session.generation) {
+      try $0.remote.objectInfo(path, entry: entry, session: session)
+    }
   }
   package func history(_ path: String, after: S3Cursor? = nil, limit: Int = 40) async throws
     -> S3History
@@ -1202,6 +1217,7 @@ package final class Storage: @unchecked Sendable {
     // Keep the writer lease until final remote verification is done.
     defer { withExtendedLifetime(journal) {} }
     try checkSession(token)
+    if case .recycleS3(_, let info) = change { try checkSession(info.session) }
     var paths = [path]
     switch change {
     case .move(let dest), .copyS3(let dest, _), .recycleS3(let dest, _), .trashDAV(let dest, _, _):

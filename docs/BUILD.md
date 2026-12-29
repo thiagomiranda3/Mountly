@@ -517,6 +517,14 @@ Execute `swift test --filter 'pendingDiscard|recoveryQueue'`. Os testes substitu
 
 Na terceira montagem, outro processo exporta os oito arquivos e compara os dados preservados com os encontrados em disco. O teste exige que as duas edições divergentes sejam recusadas sem requisições e que os bytes de todos os diários, comprovantes e arquivos permaneçam intactos. O teste modela os efeitos de escritas perdidas. A ejeção é controlada e não mede o comportamento elétrico de um SSD ou controlador.
 
+### Reconexão durante uma decisão no S3
+
+Execute `MOUNTLY_PARTS_TEST=1 .build-fixtures/bin/python scripts/fixtures.py` com Moto e repita com `MOUNTLY_MINIO="$PWD/.build/tools/minio"` antes do comando. O primeiro processo para com três partes enviadas. O segundo revisa o envio, tenta usar a revisão em outra montagem do mesmo perfil e depois na montagem original após reconectar. Ambos os casos devem ser recusados sem consultas ao serviço. Só uma nova revisão permite cancelar. O controlador confere as partes do outro cliente, o objeto publicado e a cópia do diário.
+
+`MOUNTLY_ARCHIVE_TEST=1 .build-fixtures/bin/python scripts/fixtures.py` inclui o simulador de Glacier e o ensaio com Moto. O simulador bloqueia a segunda consulta da versão até a troca de sessão. Essa sequência precisa terminar sem pedido de restauração. Em outro objeto, segura o HTTP 202 depois de aceitar o pedido. O app deve informar que não recebeu confirmação válida. Ao consultar o estado novamente, o objeto deve estar em restauração. O servidor exige quatro pedidos no total, um por caso autorizado, incluindo a resposta perdida e a confirmação tardia. A simulação não usa uma conta comercial da AWS.
+
+Para exercitar a cópia e a lixeira, use `MOUNTLY_MINIO="$PWD/.build/tools/minio" MOUNTLY_VERSIONS=1 .build-fixtures/bin/python scripts/fixtures.py`. Aplique a revisão da lixeira em outro cliente do mesmo perfil. Depois reinicie a sessão do primeiro cliente e tente tanto a cópia como a movimentação com as decisões antigas. Nenhuma dessas operações pode iniciar uma consulta. Confira que uma revisão nova permite mover para a lixeira e recuperar a versão.
+
 ### Retorno com uma versão anterior
 
 `MOUNTLY_OLDER_ORIGIN=1 .build-fixtures/bin/python scripts/fixtures.py` usa Moto. Para repetir com MinIO, acrescente `MOUNTLY_MINIO="$PWD/.build/tools/minio"` antes do comando. São três processos Swift por execução. Os servidores do laboratório são descartáveis e usam a interface local.

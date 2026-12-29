@@ -169,14 +169,14 @@ extension Remote {
     }
   }
 
-  func objectInfo(_ path: String, entry: Entry) throws -> S3ObjectInfo {
+  func objectInfo(_ path: String, entry: Entry, session: Storage.Session) throws -> S3ObjectInfo {
     guard p.kind == .s3, !entry.directory, entry.versioned, !path.isEmpty,
       try pathParts(path).joined(separator: "/") == path
     else { throw S3Metadata.unavailable }
     try call(p.url(path), method: "HEAD", headers: ["If-Match: " + entry.etag])
     guard let handle else { throw S3Metadata.unavailable }
     let fields = try S3Metadata.response(handle, expected: entry.etag, inspectOnly: true)
-    return try S3ObjectInfo(profile: p, path: path, entry: entry, fields: fields)
+    return try S3ObjectInfo(profile: p, path: path, entry: entry, fields: fields, session: session)
   }
 
   func s3Metadata(_ url: String, matching etag: String?) throws -> S3Metadata {

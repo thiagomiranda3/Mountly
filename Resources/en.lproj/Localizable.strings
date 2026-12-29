@@ -1173,3 +1173,4 @@
 "VPN do sistema" = "System VPN";
 "A sessão mudou durante a montagem. Reconecte o volume." = "The session changed while mounting. Reconnect the volume.";
 "A sessão mudou. Atualize a pasta para continuar." = "The session changed. Refresh the folder to continue.";
+"A sessão mudou. Confira os dados antes de confirmar novamente." = "The session changed. Review the details before confirming again.";

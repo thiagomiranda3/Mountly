@@ -165,7 +165,21 @@ private func verifyS3Trash(_ readOnly: Account) async throws {
   let other = try Storage(readOnly)
   await #expect(throws: Failure.self) { try await other.apply(action, to: path) }
   #expect(await other.statistics().requests == 0)
-  try await client.apply(action, to: path)
+  let replacement = try Storage(account)
+  try #require(client.sessionGeneration == replacement.sessionGeneration)
+  await #expect(throws: Failure.self) { try await replacement.apply(action, to: path) }
+  #expect(await replacement.statistics().requests == 0)
+  let approved = client.sessionGeneration
+  client.resetSession()
+  let before = await client.statistics().requests
+  await #expect(throws: Failure.self) {
+    try await client.apply(.copyS3(saved, review.entry), to: path, session: approved)
+  }
+  await #expect(throws: Failure.self) { try await client.apply(action, to: path) }
+  #expect(await client.statistics().requests == before)
+  let current = try await info(path)
+  try #require(current.version == review.version)
+  try await client.apply(.recycleS3(saved, current), to: path)
   #expect(try await content(saved) == expected)
   let revisions = try await client.history(path)
   #expect(revisions.versions.contains { $0.deleted && $0.latest })

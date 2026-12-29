@@ -971,8 +971,10 @@ async def main():
             assert s3.list_parts(**parts, UploadId=uploads[1])["Parts"][0]["Size"] == 7
             print("PASS foreign upload and published bytes remain unchanged")
         if hasattr(interrupted, "restores") and result == 0:
-            assert interrupted.restores == {"cold-active": 1, "cold-bulk": 1, "cold-lost": 1}
-            print("PASS only three requested restores, no retry after disconnect")
+            assert interrupted.restores == {
+                "cold-active": 1, "cold-bulk": 1, "cold-lost": 1, "cold-late": 1}
+            assert interrupted.archive_checks == 3
+            print("PASS only four requested restores, no retry after disconnect or late 202")
         if archive_test and not result:
             versions = s3.list_object_versions(Bucket=held_bucket)
             assert sorted(x["Key"] for x in versions["Versions"]) == ["held","retained"]

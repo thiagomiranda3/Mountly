@@ -24,11 +24,15 @@ package struct S3ObjectInfo: Equatable, Sendable {
   package let retainUntil: String?
   package let legalHold: String?
   let target: String
+  package let session: Storage.Session
   package var deep: Bool { storageClass == "DEEP_ARCHIVE" }
   package var canRequest: Bool {
     state == .archived && (storageClass == "GLACIER" || deep) && version != nil
   }
-  init(profile: Profile, path: String, entry: Entry, fields: [String: String]) throws {
+  init(
+    profile: Profile, path: String, entry: Entry, fields: [String: String], session: Storage.Session
+  ) throws {
+    self.session = session
     self.path = path
     self.entry = entry
     target = profile.recoveryTarget(path)
@@ -70,7 +74,7 @@ extension Remote {
       throw Failure(L("Restauração indisponível para este objeto."), 409)
     }
     try check()
-    guard try objectInfo(info.path, entry: info.entry) == info else {
+    guard try objectInfo(info.path, entry: info.entry, session: info.session) == info else {
       throw Failure(L("Destino modificado."), 412)
     }
     let body = """
@@ -87,6 +91,7 @@ extension Remote {
       let response = try call(
         url, method: "POST", headers: ["Content-Type: application/xml"],
         upload: request, restoration: true)
+      try check()
       guard response.isEmpty else { throw S3Metadata.unavailable }
     } catch {
       throw Failure(

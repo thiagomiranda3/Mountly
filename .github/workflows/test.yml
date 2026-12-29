@@ -49,6 +49,7 @@ jobs:
             MOUNTLY_PANEL_QUEUE=1 .build-fixtures/bin/python scripts/fixtures.py
             MOUNTLY_PREPARE_RESET=1 .build-fixtures/bin/python scripts/fixtures.py
             MOUNTLY_OLDER_ORIGIN=1 .build-fixtures/bin/python scripts/fixtures.py
+            MOUNTLY_PARTS_TEST=1 .build-fixtures/bin/python scripts/fixtures.py
             .build-fixtures/bin/python scripts/listing_failures.py --skip-build --session-reads
             MOUNTLY_RESPONSIVE=1 .build-fixtures/bin/python scripts/fixtures.py
             MOUNTLY_RESPONSIVE=1 MOUNTLY_RESPONSIVE_RESET=1 .build-fixtures/bin/python scripts/fixtures.py

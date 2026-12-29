@@ -96,7 +96,7 @@ package struct ClaimReview: Sendable, Equatable {
   package let owner: String
   let directory: Entry
   let original, backup, temporary: Entry?
-  let session: Storage.Session
+  package let session: Storage.Session
   package var hasOriginal: Bool { original != nil }
   package var hasBackup: Bool { backup != nil }
   package var hasTemporary: Bool { temporary != nil }

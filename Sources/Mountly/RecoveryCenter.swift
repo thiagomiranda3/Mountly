@@ -264,6 +264,7 @@ extension Manager {
         guard bridges[id]?.storage === storage, transfers[id] == nil, copies[id] == nil else {
           return
         }
+        try storage.checkSession(review.session)
         let dialog = NSAlert()
         dialog.alertStyle = .warning
         dialog.messageText = L("Liberar a reserva vazia deste Mac?")

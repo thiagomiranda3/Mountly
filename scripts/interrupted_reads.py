@@ -41,6 +41,17 @@ class InterruptedReads(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
+    def archive_barrier(self, name):
+        # The client retires the session either during the second HEAD
+        # or after the server has accepted the POST. Never rely on a delay.
+        folder = self.server.read_barrier
+        (folder / (name + ".started")).touch()
+        deadline = time.monotonic() + 15
+        while not (folder / name).exists():
+            if time.monotonic() >= deadline:
+                raise TimeoutError(name)
+            time.sleep(0.01)
+
     def comparison(self):
         case, side = self.path.lstrip("/").split("/")[:2]
         unstable = case in ("compare-weak", "compare-batch-weak")
@@ -183,6 +194,11 @@ class InterruptedReads(BaseHTTPRequestHandler):
                         key = "version/2"
                     self.server.inspected = True
                 self.send_header("x-amz-version-id", key)
+            if name == "cold-check":
+                count = getattr(self.server, "archive_checks", 0) + 1
+                self.server.archive_checks = count
+                if count == 2:
+                    self.archive_barrier(name)
             if name == "cold-ready":
                 self.send_header("x-amz-restore", 'ongoing-request="false", expiry-date="Thu, 31 Dec 2026 00:00:00 GMT"')
             if name == "cold-unknown":
@@ -231,6 +247,8 @@ class InterruptedReads(BaseHTTPRequestHandler):
                     root.findtext("{*}GlacierJobParameters/{*}Tier") != ("Bulk" if name == "cold-bulk" else "Standard")):
                 self.send_error(400)
                 return
+            if name == "cold-late":
+                self.archive_barrier(name)
             if name == "cold-lost":
                 self.close_connection = True
                 return

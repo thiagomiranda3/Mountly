@@ -37,14 +37,14 @@ extension Remote {
     let path = info.path
     let entry = info.entry
     guard let version = info.version, !info.protected, info.state == .online,
-      info == (try objectInfo(path, entry: entry)),
+      info == (try objectInfo(path, entry: entry, session: info.session)),
       let source = try history(path, after: nil, limit: 4).versions.first(where: { $0.latest }),
       source.downloadable, source.id == version, source.entry.etag == entry.etag,
       source.entry.size == entry.size
     else { throw S3Trash.unavailable }
     try check()
     let copy = try copyS3(path, dest, entry: entry, check: check)
-    let saved = try objectInfo(dest, entry: copy)
+    let saved = try objectInfo(dest, entry: copy, session: info.session)
     guard let stored = saved.version,
       let retained = try history(dest, after: nil, limit: 4).versions.first(where: { $0.latest }),
       retained.downloadable, retained.id == stored, retained.entry.etag == copy.etag,

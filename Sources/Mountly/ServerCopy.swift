@@ -7,6 +7,7 @@ extension Manager {
       bridge.storage.profile.canWrite, !bridge.isLocal, !entry.directory, entry.versioned,
       entry.size >= 0, entry.size <= Int64.max / 2, working[id] == nil, copies[id] == nil
     else { return }
+    let session = bridge.storage.sessionGeneration
     let readback = ByteCountFormatter.string(fromByteCount: entry.size * 2, countStyle: .file)
     let alert = NSAlert()
     alert.messageText = L("Copiar no S3…")
@@ -32,7 +33,6 @@ extension Manager {
       return
     }
     working[id] = L("Copiando e verificando no S3…")
-    let session = bridge.storage.sessionGeneration
     Task {
       defer { working[id] = nil }
       do {

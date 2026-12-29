@@ -41,10 +41,22 @@ func abandonedParts() async throws {
     let folder = work.appendingPathComponent(p.id.uuidString).appendingPathComponent(
       try String(contentsOf: signal, encoding: .utf8))
     let crash = try #require(try remote.incomplete(nil, filter: "real.bin").uploads.first)
-    let afterExit = try remote.reviewParts(crash, journals: [folder], check: {})
+    let storage = try Storage(Account(p, secret: "test-only"))
+    let afterExit = try await storage.reviewUpload(crash, base: work)
     try #require(
       afterExit.origin == .pending && afterExit.parts.count == 3 && afterExit.bytes == Int64(size))
-    try remote.abortReviewed(afterExit, check: {})
+    let replacement = try Storage(Account(p, secret: "test-only"))
+    try #require(storage.sessionGeneration == replacement.sessionGeneration)
+    await #expect(throws: Failure.self) { try await replacement.abortReviewed(afterExit) }
+    #expect(await replacement.statistics().requests == 0)
+    try #require(try remote.incomplete(nil, filter: "real.bin").uploads == [crash])
+    storage.resetSession()
+    let before = await storage.statistics().requests
+    await #expect(throws: Failure.self) { try await storage.abortReviewed(afterExit) }
+    #expect(await storage.statistics().requests == before)
+    let refreshed = try await storage.reviewUpload(crash, base: work)
+    try #require(refreshed.parts == afterExit.parts)
+    try await storage.abortReviewed(refreshed)
     #expect(try PendingUpload(folder: folder).hasVerifiedPayload())
     print("PASS real process exit before multipart completion, three parts and intact journal")
   #else
@@ -64,27 +76,29 @@ func abandonedParts() async throws {
   try journal.beginUpload(fileDigest(journal.file))
   let handle = try #require(
     try MultipartRecord.attach(p, path: local.path, file: journal.file, upload: local.id))
-  func review(_ item: IncompleteUpload) throws -> UploadReview {
-    try remote.reviewParts(item, journals: [journal.folder], check: {})
+  let client = try Storage(Account(p, secret: "test-only"))
+  func review(_ item: IncompleteUpload) async throws -> UploadReview {
+    try await client.reviewUpload(item, base: base)
   }
-  let active = try review(local)
+  let active = try await review(local)
   #expect(active.origin == .active)
-  #expect(throws: Failure.self) { try remote.abortReviewed(active, check: {}) }
+  await #expect(throws: Failure.self) { try await client.abortReviewed(active) }
   handle.finish()
-  let unknown = try review(other)
+  let unknown = try await review(other)
   #expect(unknown.origin == .unknown && unknown.bytes == 7)
-  #expect(throws: Failure.self) { try remote.abortReviewed(unknown, check: {}) }
-  let plan = try review(local)
+  await #expect(throws: Failure.self) { try await client.abortReviewed(unknown) }
+  let plan = try await review(local)
   #expect(plan.origin == .pending && plan.bytes == 5)
-  let changed = UploadReview(upload: local, parts: [], origin: .pending, journal: journal.folder)
-  #expect(throws: Failure.self) { try remote.abortReviewed(changed, check: {}) }
+  let changed = UploadReview(
+    upload: local, parts: [], origin: .pending, journal: journal.folder, session: plan.session)
+  await #expect(throws: Failure.self) { try await client.abortReviewed(changed) }
   try Data("other".utf8).write(to: journal.file)
-  #expect(throws: Failure.self) { try remote.abortReviewed(plan, check: {}) }
+  await #expect(throws: Failure.self) { try await client.abortReviewed(plan) }
   try payload.write(to: journal.file)
   let lease = try #require(MultipartRecord.lock(journal.file))
-  #expect(throws: Failure.self) { try remote.abortReviewed(plan, check: {}) }
+  await #expect(throws: Failure.self) { try await client.abortReviewed(plan) }
   lease.finish()
-  try remote.abortReviewed(plan, check: {})
+  try await client.abortReviewed(plan)
   #expect(try PendingUpload(folder: journal.folder).hasVerifiedPayload())
   print(
     "PASS guarded multipart abort, active lease, changed parts, damaged payload and same-key peer")

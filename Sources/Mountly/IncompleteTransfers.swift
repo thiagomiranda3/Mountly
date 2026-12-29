@@ -155,6 +155,11 @@ struct IncompleteTransfers: View {
   }
   private func confirm(_ plan: UploadReview) {
     guard free else { return }
+    do { try storage.checkSession(plan.session) } catch {
+      self.error = error.localizedDescription
+      review = nil
+      return
+    }
     let dialog = NSAlert()
     dialog.alertStyle = .warning
     dialog.messageText = L("Descartar estas partes no S3?")

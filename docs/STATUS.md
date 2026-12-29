@@ -2,6 +2,14 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 115
+
+**[M11, M60 e M63 · Decisões no S3](BUILD.md#reconexão-durante-uma-decisão-no-s3).** Uma montagem com o mesmo perfil podia reutilizar a inspeção de outra para cancelar um envio multipart ou iniciar uma restauração. O simulador do Glacier recebeu dois pedidos indevidos e o ensaio de multipart reproduziu o descarte de três partes após encerrar o processo de envio. A inspeção agora identifica a montagem e a sessão desde a consulta inicial. O app confere ambas antes de mostrar a confirmação e o núcleo confere novamente ao executar.
+
+Na repetição, nenhuma das duas revisões vencidas gerou tráfego. Uma troca durante a segunda consulta de versão também impediu o pedido de restauração. Ao receber HTTP 202 depois da reconexão, o app indicou que faltava confirmação. A consulta seguinte mostrou a restauração em andamento. Os quatro pedidos autorizados chegaram uma única vez cada. Em MinIO e Moto, só a nova revisão permitiu descartar as três partes. A pendência, o objeto publicado e o envio do outro cliente ficaram intactos.
+
+**M44 e M54.** A cópia no próprio S3 registra a sessão antes de abrir o diálogo de destino. A lixeira exige que a consulta da versão pertença à mesma montagem e sessão até a operação. O teste versionado com MinIO inclui a recusa antes da primeira consulta remota, a confirmação após nova revisão e a substituição externa com o mesmo ETag.
+
 ### Compilação 114
 
 **[M11 · Retorno com uma versão anterior](BUILD.md#retorno-com-uma-versão-anterior).** O Mountly podia criar uma cópia de recuperação depois de uma reconexão ocorrida com o diálogo aberto ou a operação na fila. O teste reproduziu a criação nos seis protocolos. Agora a confirmação identifica a montagem e a sessão desde a abertura do diálogo. Se uma delas mudar, o envio é recusado antes da primeira requisição. A liberação de uma reserva abandonada também exige uma nova revisão após remontar ou reconectar.

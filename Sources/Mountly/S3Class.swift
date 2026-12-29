@@ -133,6 +133,11 @@ struct S3ClassDetails: View {
 
   private func confirm(_ info: S3ObjectInfo) {
     guard free, let version = info.version else { return }
+    do { try storage.checkSession(info.session) } catch {
+      self.error = error.localizedDescription
+      return
+    }
+    let tier = self.tier, days = self.days
     let alert = NSAlert()
     alert.alertStyle = .warning
     alert.messageText = L("Solicitar restauração no S3?")
@@ -152,6 +157,12 @@ struct S3ClassDetails: View {
       defer {
         model.working[id] = nil
         sending = false
+      }
+      // Preflight failures allow a fresh inspection. Keep the receipt
+      // after an ambiguous response so refreshing cannot repeat the POST.
+      do { try storage.checkSession(info.session) } catch {
+        self.error = error.localizedDescription
+        return
       }
       do {
         try await storage.restore(info, days: days, tier: tier)

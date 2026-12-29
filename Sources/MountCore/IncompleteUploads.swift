@@ -20,6 +20,7 @@ package struct UploadReview: Sendable {
   package let origin: Origin
   package var bytes: Int64 { parts.reduce(0) { $0 + $1.bytes } }
   let journal: URL?
+  package let session: Storage.Session
 }
 
 package struct UploadCursor: Sendable, Hashable {
@@ -159,7 +160,9 @@ extension Remote {
       marker = next
     }
   }
-  func reviewParts(_ item: IncompleteUpload, journals: [URL], check: () throws -> Void) throws
+  func reviewParts(
+    _ item: IncompleteUpload, journals: [URL], session: Storage.Session, check: () throws -> Void
+  ) throws
     -> UploadReview
   {
     let parts = try parts(item, check: check)
@@ -167,9 +170,11 @@ extension Remote {
       let handle = MultipartRecord.lock(folder.appendingPathComponent("upload.data"))
       defer { handle?.finish() }
       return UploadReview(
-        upload: item, parts: parts, origin: handle == nil ? .active : .pending, journal: folder)
+        upload: item, parts: parts, origin: handle == nil ? .active : .pending, journal: folder,
+        session: session)
     }
-    return UploadReview(upload: item, parts: parts, origin: .unknown, journal: nil)
+    return UploadReview(
+      upload: item, parts: parts, origin: .unknown, journal: nil, session: session)
   }
   func abortReviewed(_ review: UploadReview, check: () throws -> Void) throws {
     let item = review.upload
@@ -189,7 +194,10 @@ extension Remote {
     try check()
     do {
       _ = try parts(item, check: check)
-    } catch let failure as Failure where failure.status == 404 { return }
+    } catch let failure as Failure where failure.status == 404 {
+      try check()
+      return
+    }
     throw IncompleteUpload.invalid
   }
 }
