@@ -275,6 +275,9 @@ struct RecoveryList: View {
     }
   }
   private func export(_ item: EditSession.RecoveryCopy) {
+    guard let origin = try? CopyOrigin(model, id: id), origin.bridge.edits === session else {
+      return
+    }
     let panel = NSSavePanel()
     panel.nameFieldStringValue = item.path.remoteName ?? "Copy"
     guard panel.runModal() == .OK, let dest = panel.url, model.working[id] == nil else { return }
@@ -282,7 +285,7 @@ struct RecoveryList: View {
     Task {
       defer { model.working[id] = nil }
       do {
-        try model.validateCopyDestination(dest)
+        try await origin.checkExport(model, file: dest, edits: session, phase: L("Salvando cópia…"))
         try await session.exportCopy(item, to: dest)
         NSWorkspace.shared.activateFileViewerSelecting([dest])
       } catch { model.alert = error.localizedDescription }
@@ -379,12 +382,15 @@ struct RecoveryList: View {
       titleVisibility: .visible
     ) {
       Button(L("Mover para o Lixo"), role: .destructive) {
-        guard let selected, let keeping, model.working[id] == nil else { return }
+        guard let selected, let keeping, model.working[id] == nil,
+          let origin = try? CopyOrigin(model, id: id), origin.bridge.edits === session
+        else { return }
         model.working[id] = L("Comparando versões…")
         Task {
           defer { model.working[id] = nil }
           do {
-            try model.validateCopyDestination(keeping)
+            try await origin.checkExport(
+              model, file: keeping, edits: session, phase: L("Comparando versões…"))
             try await session.trashCopy(selected, keeping: keeping)
             await refresh()
           } catch { model.alert = error.localizedDescription }

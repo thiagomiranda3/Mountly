@@ -12,6 +12,9 @@ struct OriginalRecoveryView: View {
   @State private var task: Task<Void, Never>?
 
   private func export(_ path: String) {
+    guard let origin = try? CopyOrigin(model, id: id), origin.bridge.edits === session else {
+      return
+    }
     let panel = NSSavePanel()
     panel.nameFieldStringValue = path.remoteName ?? "Copy"
     guard panel.runModal() == .OK, let file = panel.url, model.working[id] == nil,
@@ -24,7 +27,7 @@ struct OriginalRecoveryView: View {
         task = nil
       }
       do {
-        try model.validateCopyDestination(file)
+        try await origin.checkExport(model, file: file, edits: session, phase: L("Salvando cópia…"))
         try await session.exportOriginal(path, to: file)
         NSWorkspace.shared.activateFileViewerSelecting([file])
         dismiss()

@@ -113,10 +113,11 @@ struct FolderSnapshot {
 extension Storage {
   @concurrent package func downloadFolder(
     _ source: String, to destination: URL, control: DownloadControl,
-    selection: [String: Bool]? = nil,
+    selection: [String: Bool]? = nil, approval: CopyApproval? = nil,
     progress: @Sendable (Int64, Int64) async -> Void
   ) async throws {
     let session = sessionGeneration
+    try approval?.validate(self, destination)
     guard destination.isFileURL, try FolderCopy.info(destination) == nil else {
       throw Failure(L("Escolha um nome novo para a cópia."))
     }
@@ -132,7 +133,8 @@ extension Storage {
       try checkReadSession(session)
     }
     try checkReadSession(session)
-    let batch = try FolderCopy(destination, plan: plan)
+    try approval?.validate(self, destination)
+    let batch = try FolderCopy(destination, plan: plan, selected: approval?.folder)
     var done: Int64 = 0
     let total = plan.bytes
     await progress(done, total)
@@ -200,10 +202,11 @@ extension Storage {
       try await confirmPlan()
       try await control.checkpoint()
       try checkReadSession(session)
-      let published = try await batch.publish(destination) {
+      let published = try await batch.publish(destination, selected: approval?.folder) {
         let final = try await localTree(batch, plan: plan, verify: false, control: control)
         guard reviewed == final else { throw FolderCopy.conflict(source) }
       } ready: {
+        try approval?.validate(self, destination)
         try checkReadSession(session)
         return try control.ready(since: sequence)
       }

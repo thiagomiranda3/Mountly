@@ -65,8 +65,12 @@ actor PairGate {
 package struct CopyDestination: Sendable {
   package let url: URL
   package let control: DownloadControl
-  package init(_ url: URL, control: DownloadControl = DownloadControl()) {
+  let approval: CopyApproval?
+  package init(
+    _ url: URL, control: DownloadControl = DownloadControl(), approval: CopyApproval? = nil
+  ) {
     self.url = url
+    self.approval = approval
     self.control = control
   }
 }
@@ -95,6 +99,8 @@ extension Storage {
       throw Failure(L("Escolha dois destinos diferentes e uma origem com versão verificável."))
     }
     let generation = sessionGeneration
+    try first.approval?.validate(self, first.url)
+    try second.approval?.validate(self, second.url)
     let resolved = try await resolvedFile(path, fresh: true)
     guard resolved.entry.matchesExactly(entry) else {
       throw Failure(L("Arquivo modificado durante a cópia."), 412)
@@ -123,7 +129,7 @@ extension Storage {
           do {
             let digest = try await self.download(
               path, to: dest.url, control: dest.control, batchEntry: nil, verifiedCopy: true,
-              captureOriginalHash: self.fileHistory.enabled, shared: source
+              captureOriginalHash: self.fileHistory.enabled, shared: source, approval: dest.approval
             ) { done, total in await progress(i, done, total) }
             self.fileHistory.record(
               .download, .local, path: path, version: digest?.base64EncodedString())

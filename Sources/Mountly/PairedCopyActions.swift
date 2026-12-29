@@ -6,27 +6,23 @@ extension Manager {
     guard let storage = bridges[id]?.storage, storage.profile.kind.web, entry.versioned,
       !entry.directory, copies[id] == nil, working[id] == nil
     else { return }
-    let generation = storage.sessionGeneration
-    var destinations = [CopyDestination]()
-    do {
-      for i in 1...2 {
-        let picker = NSSavePanel()
-        picker.nameFieldStringValue = path.remoteName ?? "Copy"
-        picker.message =
-          "\(i) / 2 · " + L("Escolha um nome livre. Cada cópia será verificada separadamente.")
-        guard picker.runModal() == .OK, let file = picker.url else { return }
-        try validateCopyDestination(file)
-        guard !FileManager.default.fileExists(atPath: file.path) else {
-          throw Failure(L("Escolha um nome novo para a cópia."))
+    guard let origin = try? CopyOrigin(self, id: id) else { return }
+    Task {
+      var destinations = [CopyDestination]()
+      do {
+        try origin.requireAvailable(self)
+        for i in 1...2 {
+          let picker = NSSavePanel()
+          picker.nameFieldStringValue = path.remoteName ?? "Copy"
+          picker.message =
+            "\(i) / 2 · " + L("Escolha um nome livre. Cada cópia será verificada separadamente.")
+          guard picker.runModal() == .OK, let file = picker.url else { return }
+          let approval = try await origin.approve(self, file: file, freeName: true)
+          destinations.append(CopyDestination(file, approval: approval))
         }
-        destinations.append(CopyDestination(file))
-      }
-      guard storage === bridges[id]?.storage, copies[id] == nil, working[id] == nil else { return }
-      guard generation == storage.sessionGeneration else {
-        throw Failure(L("A sessão mudou. Reinicie a leitura para conferir a versão do arquivo."))
-      }
-      startPair(storage, path: path, entry: entry, destinations: destinations)
-    } catch { alert = error.localizedDescription }
+        startPair(storage, path: path, entry: entry, destinations: destinations)
+      } catch is CancellationError {} catch { alert = error.localizedDescription }
+    }
   }
   func startPair(_ storage: Storage, path: String, entry: Entry, destinations: [CopyDestination]) {
     let id = storage.profile.id

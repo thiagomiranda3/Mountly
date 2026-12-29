@@ -50,7 +50,7 @@ extension Manager {
     if record.state == "receiving" { panel.nameFieldStringValue += ".partial" }
     guard panel.runModal() == .OK, let url = panel.url else { return }
     runPendingAction(id, status: L("Salvando cópia local")) { [self] in
-      try await checkRecoveryDestination(url)
+      try await validateCopyDestination(url)
       let confirmed = try await RecoveryIO.perform { try record.export(to: url) }
       if !confirmed {
         alert = L("Cópia salva para revisão. A pendência está incompleta ou diverge do registro.")
@@ -66,7 +66,7 @@ extension Manager {
       "Salve em um local novo. Os dados podem estar incompletos. Nada será enviado ou removido.")
     guard panel.runModal() == .OK, let destination = panel.url else { return }
     runPendingAction(id, status: L("Salvando cópia local")) { [self] in
-      try await checkRecoveryDestination(destination)
+      try await validateCopyDestination(destination)
       if try await payload.save(to: destination) {
         alert = L(
           "A cópia corresponde aos bytes preparados. Não foi possível confirmar o envio pelo diário."

@@ -7,7 +7,7 @@ extension Manager {
     func ready() -> Bool {
       working[id] == nil && copies[id] == nil && bridges[id]?.edits === session
     }
-    guard ready() else { return }
+    guard ready(), let origin = try? CopyOrigin(self, id: id) else { return }
     let panel = NSSavePanel()
     panel.title = L("Salvar pacote do Mac…")
     panel.message = L(
@@ -18,15 +18,14 @@ extension Manager {
     if let type = UTType(filenameExtension: "aar") { panel.allowedContentTypes = [type] }
     panel.nameFieldStringValue = URL(fileURLWithPath: change.path).lastPathComponent + ".aar"
     guard panel.runModal() == .OK, let destination = panel.url, ready() else { return }
-    do { try validateCopyDestination(destination) } catch {
-      alert = error.localizedDescription
-      return
-    }
     working[id] = L("Preparando pacote…")
     Task {
       defer { working[id] = nil }
       do {
+        try await origin.checkExport(
+          self, file: destination, edits: session, phase: L("Preparando pacote…"))
         let archive = try await session.archive(change)
+        try origin.requireAvailable(self, working: L("Preparando pacote…"))
         working[id] = L("Conferindo pacote…")
         try await archive.save(to: destination)
         remember(L("Pacote salvo · ") + destination.lastPathComponent)

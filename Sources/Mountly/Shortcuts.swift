@@ -66,8 +66,8 @@ extension Manager {
       let bridge = bridges[id], bridge.edits == nil, mounts[id] != nil
     else { throw Failure(L("Use um caminho relativo em um volume de leitura ou de rede montado.")) }
     let dest = directory.appendingPathComponent(name, isDirectory: false)
-    try validateCopyDestination(dest)
-    guard copies[id] == nil, working[id] == nil else { throw Failure(L("Volume ocupado.")) }
+    let origin = try CopyOrigin(self, id: id)
+    let approval = try await origin.approve(self, file: dest, freeName: true)
     let control = DownloadControl()
     copies[id] = CopyJob(id: id, path: source, control: control)
     let updates = copyUpdates(id, control: control)
@@ -76,9 +76,11 @@ extension Manager {
       if copies[id]?.control === control { copies[id] = nil }
     }
     let path = try await bridge.remotePath(source)
+    try origin.requireAvailable(self, control: control)
     copies[id]?.indicatorPaths = [path]
     try await bridge.storage.download(
-      path, to: dest, control: control, verifiedCopy: true, progress: updates.report)
+      path, to: dest, control: control, verifiedCopy: true, approval: approval,
+      progress: updates.report)
     let receipt = bridge.storage.profile.kind == .crypt ? bridge.storage.profile.name : name
     remember(L("Cópia verificada e salva · ") + receipt)
     return dest

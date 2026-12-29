@@ -288,8 +288,12 @@ func providers() async throws {
             try checkpoint.save()
           }
           let resumed = try Storage(Account(p, secret: "test-only"))
+          let selected = try await LocalCopyFolder.inspect(dir)
+          let approval = CopyApproval(
+            copyDestination, in: selected, from: resumed, generation: resumed.sessionGeneration)
           try await resumed.download(item.name, to: copyDestination, control: DownloadControl(),
-            verifiedCopy: true) { _, _ in }
+            verifiedCopy: true, approval: approval
+          ) { _, _ in }
           #expect(try Data(contentsOf: copyDestination) == large)
           #expect(await resumed.statistics().bytes == item.size - (3 << 20))
           for pass in 0..<2 {

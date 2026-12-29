@@ -97,7 +97,10 @@ final class FolderCopy {
     return CopyNode(info)
   }
 
-  init(_ destination: URL, plan: FolderSnapshot, emptyFolders: Int = 0) throws {
+  init(
+    _ destination: URL, plan: FolderSnapshot, emptyFolders: Int = 0,
+    selected: LocalCopyFolder? = nil
+  ) throws {
     guard destination.isFileURL, try Self.info(destination) == nil else {
       throw Failure(L("Escolha um nome novo para a cópia."))
     }
@@ -112,10 +115,7 @@ final class FolderCopy {
     // S3 needs two additional durable records per empty leaf. The first
     // fences an uncertain PUT, the second pins the acknowledged object.
     count = plan.files.count + 2 * emptyFolders
-    let fresh = mkdir(root.path, 0o700) == 0
-    guard fresh || errno == EEXIST else { throw error }
-    let fd = Darwin.open(root.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
-    guard fd >= 0 else { throw error }
+    let (fd, fresh) = try LocalCopyFolder.workspace(root, parent: selected, failure: error)
     directory = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
     guard flock(fd, LOCK_EX | LOCK_NB) == 0 else { throw error }
     folder = try Self.node(directory)
@@ -294,7 +294,8 @@ final class FolderCopy {
 
   @discardableResult
   func publish(
-    _ destination: URL, review: () async throws -> Void, ready: () throws -> Bool
+    _ destination: URL, selected: LocalCopyFolder? = nil,
+    review: () async throws -> Void, ready: () throws -> Bool
   ) async throws -> Bool {
     guard destination.path.utf8.elementsEqual(destinationPath.utf8) else {
       throw Self.conflict(destination.lastPathComponent)
@@ -305,10 +306,9 @@ final class FolderCopy {
     try await review()
     try validate()
     guard try ready() else { return false }
-    guard
-      renameatx_np(
-        directory.fileDescriptor, "contents", AT_FDCWD, destination.path, UInt32(RENAME_EXCL)) == 0
-    else { throw Self.conflict(destination.lastPathComponent) }
+    try LocalCopyFolder.install(
+      "contents", from: directory.fileDescriptor, to: destination, parent: selected,
+      failure: Self.conflict(destination.lastPathComponent))
     cleanup()
     return true
   }

@@ -59,7 +59,7 @@ extension PendingUpload {
   /// A valid receipt can rescue the original even with a damaged local edit.
   @concurrent package func savePrevious(
     using storage: Storage, to destination: URL, control: DownloadControl,
-    progress: @Sendable (Int64, Int64) async -> Void
+    approval: CopyApproval? = nil, progress: @Sendable (Int64, Int64) async -> Void
   ) async throws {
     let profile = storage.profile
     let session = storage.sessionGeneration
@@ -77,6 +77,6 @@ extension PendingUpload {
     }
     try await storage.download(
       backup, to: destination, control: control, batchEntry: nil, verifiedCopy: true,
-      required: proof, progress: progress)
+      required: proof, approval: approval, progress: progress)
   }
 }

@@ -215,8 +215,9 @@
       }
       let dest = EditSession.root.appendingPathComponent(UUID().uuidString)
       defer { try? FileManager.default.removeItem(at: dest) }
-      try model.validateCopyDestination(dest)
-      model.startPreviousCopy(bridge.storage, record: record, dest: dest)
+      let origin = try CopyOrigin(model, id: id)
+      let approval = try await origin.approve(model, file: dest)
+      model.startPreviousCopy(bridge.storage, record: record, dest: dest, approval: approval)
       guard model.copies[id] != nil else { throw Failure("No recovery progress") }
       for _ in 0..<300 where model.copies[id] != nil { try await Task.sleep(for: .milliseconds(50)) }
       guard model.copies[id] == nil, model.alert == nil,
@@ -1319,6 +1320,9 @@
           throw Failure("Shortcut ignored busy disk")
         }
         print("PASS Shortcuts profile, mount, status, verified copy and busy disk")
+        #if DEBUG
+          try await exerciseCopyInspection(model, id: ids[1], other: ids[0], root: folder)
+        #endif
       }
       do {
         let board = NSPasteboard.withUniqueName()
@@ -1439,7 +1443,7 @@
       await model.reconnect(ids[0])
       let warm = await source.statistics()
       guard warm.entries > 0, model.issues[ids[0]] == nil else { throw Failure("Reconnect") }
-      model.startCopy(source, path: "Leia-me.txt", dest: tempCopy)
+      try await model.startCopy(CopyOrigin(model, id: ids[0]), path: "Leia-me.txt", dest: tempCopy)
       for _ in 0..<100 where model.busy { try await Task.sleep(for: .milliseconds(50)) }
       guard FileManager.default.fileExists(atPath: tempCopy.path), !model.history.isEmpty else {
         throw Failure("Offline copy failed")

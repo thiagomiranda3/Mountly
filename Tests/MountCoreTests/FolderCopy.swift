@@ -106,9 +106,13 @@ func verifyFolderCopy(_ account: Account) async throws {
   defer { try? fm.removeItem(at: dir) }
   let dest = dir.appendingPathComponent("download")
   let client = try Storage(account)
+  let selectedFolder = try await LocalCopyFolder.inspect(dir)
+  let consent = CopyApproval(
+    dest, in: selectedFolder, from: client, generation: client.sessionGeneration)
   let control = DownloadControl()
   await #expect(throws: CancellationError.self) {
-    try await client.downloadFolder("Batch", to: dest, control: control) { done, total in
+    try await client.downloadFolder("Batch", to: dest, control: control, approval: consent) {
+      done, total in
       if done > 0 && done < total { control.cancel() }
     }
   }
@@ -122,7 +126,11 @@ func verifyFolderCopy(_ account: Account) async throws {
     try await foreign.downloadFolder("Batch", to: dest, control: DownloadControl()) { _, _ in }
   }
   #expect(await foreign.statistics().bytes == 0)
-  try await Storage(account).downloadFolder("Batch", to: dest, control: DownloadControl()) { _, _ in
+  let resumed = try Storage(account)
+  let again = CopyApproval(
+    dest, in: selectedFolder, from: resumed, generation: resumed.sessionGeneration)
+  try await resumed.downloadFolder("Batch", to: dest, control: DownloadControl(), approval: again) {
+    _, _ in
   }
   #expect(try Data(contentsOf: dest.appendingPathComponent("file")) == Data("first".utf8))
   #expect(try Data(contentsOf: dest.appendingPathComponent("zero")).isEmpty)

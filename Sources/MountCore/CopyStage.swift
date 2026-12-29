@@ -119,9 +119,10 @@ final class CopyStage {
     try validate()
   }
 
-  convenience init(in directory: URL) throws {
-    try self.init(
-      exclusive: directory.appendingPathComponent(".Mountly-\(UUID().uuidString).partial"))
+  convenience init(in directory: URL, selected: LocalCopyFolder? = nil) throws {
+    let file = directory.appendingPathComponent(".Mountly-\(UUID().uuidString).partial")
+    try selected?.requireParent(of: file)
+    try self.init(exclusive: file, parent: selected?.handle)
   }
 
   convenience init(exclusive url: URL, parent: FileHandle? = nil) throws {
@@ -218,17 +219,21 @@ final class CopyStage {
   }
 
   func publish(
-    to destination: URL, size: Int64, directory: Int32 = AT_FDCWD, target: BatchTarget? = nil
+    to destination: URL, size: Int64, directory: Int32 = AT_FDCWD, target: BatchTarget? = nil,
+    selected: LocalCopyFolder? = nil
   ) throws {
     try validate()
-    let name = directory == AT_FDCWD ? url.path : url.lastPathComponent
+    let source = directory == AT_FDCWD ? (parent?.fileDescriptor ?? directory) : directory
+    let name = source == AT_FDCWD ? url.path : url.lastPathComponent
     guard stamp.modified.bytes == size, try CopyStamp(file.fileDescriptor) == stamp else {
       throw CopyNode.changed
     }
     if let target {
-      try target.install(name, in: directory, as: destination)
-    } else if renameatx_np(directory, name, AT_FDCWD, destination.path, UInt32(RENAME_EXCL)) != 0 {
-      throw Failure(L("Não foi possível publicar a cópia sem substituir o destino."))
+      try target.install(name, in: source, as: destination)
+    } else {
+      try LocalCopyFolder.install(
+        name, from: source, to: destination, parent: selected,
+        failure: Failure(L("Não foi possível publicar a cópia sem substituir o destino.")))
     }
   }
 

@@ -42,7 +42,7 @@ package final class DownloadControl: @unchecked Sendable {
       }
     }
   #endif
-  fileprivate func checkCancelled() throws {
+  package func checkCancelled() throws {
     try Task.checkCancellation()
     if lock.withLock({ cancelled }) { throw CancellationError() }
   }
@@ -131,7 +131,7 @@ extension Storage {
 
   @concurrent package func download(
     _ path: String, to dest: URL, control: DownloadControl, verifiedCopy: Bool = false,
-    version: S3Revision? = nil,
+    version: S3Revision? = nil, approval: CopyApproval? = nil,
     progress: @Sendable (Int64, Int64) async -> Void
   ) async throws {
     let verify = verifiedCopy || version != nil
@@ -139,7 +139,7 @@ extension Storage {
       let digest = try await download(
         path, to: dest, control: control, batchEntry: nil,
         verifiedCopy: verify, captureOriginalHash: verify && fileHistory.enabled,
-        version: version, progress: progress)
+        version: version, approval: approval, progress: progress)
       if verify {
         fileHistory.record(.download, .local, path: path, version: digest?.base64EncodedString())
       }
@@ -157,13 +157,13 @@ extension Storage {
     _ path: String, to dest: URL, control: DownloadControl, batchEntry: Entry?,
     verifiedCopy: Bool = false, captureOriginalHash: Bool = false, version: S3Revision? = nil,
     workspace: URL? = nil, target: BatchTarget? = nil, shared: PairedSource? = nil,
-    required: DownloadProof? = nil,
+    required: DownloadProof? = nil, approval: CopyApproval? = nil,
     progress: @Sendable (Int64, Int64) async -> Void
   ) async throws -> Data? {
     try await transfer(
       path, to: dest, control: control, batchEntry: batchEntry, verifiedCopy: verifiedCopy,
       captureOriginalHash: captureOriginalHash, version: version, workspace: workspace,
-      target: target, shared: shared, required: required, progress: progress
+      target: target, shared: shared, required: required, approval: approval, progress: progress
     ).digest
   }
 
@@ -212,7 +212,7 @@ extension Storage {
     _ path: String, to dest: URL, control: DownloadControl, batchEntry: Entry?,
     verifiedCopy: Bool = false, captureOriginalHash: Bool = false, version: S3Revision? = nil,
     workspace: URL? = nil, target: BatchTarget? = nil, shared: PairedSource? = nil,
-    required: DownloadProof? = nil,
+    required: DownloadProof? = nil, approval: CopyApproval? = nil,
     incoming: Bool = false, incomingParent: FileHandle? = nil,
     progress: @Sendable (Int64, Int64) async -> Void
   ) async throws -> (digest: Data?, stamp: CopyStamp) {
@@ -222,12 +222,14 @@ extension Storage {
     var joined = false
     let fm = FileManager.default
     let dir = (workspace ?? dest).deletingLastPathComponent()
+    try approval?.validate(self, dest)
     guard dest.isFileURL, !fm.fileExists(atPath: dest.path) else {
       throw Failure(L("Escolha um nome novo para a cópia."))
     }
     let resumedBeforeOpening = try await control.waitIfPaused()
     try target?.validate()
     let token = sessionGeneration
+    try approval?.validate(self, dest)
     if let required {
       guard verifiedCopy, batchEntry == nil, shared == nil, version == nil, workspace == nil,
         required.path.utf8.elementsEqual(path.utf8), required.digest.count == 32
@@ -271,6 +273,8 @@ extension Storage {
         entry.size == required.size
       else { throw DownloadProof.unavailable }
     }
+    try checkReadSession(token)
+    try approval?.validate(self, dest)
     let checkpoint: CopyCheckpoint?
     let stage: CopyStage
     if !incoming && required == nil && version == nil && verifiedCopy && profile.kind.web
@@ -279,12 +283,15 @@ extension Storage {
     {
       let saved = try CopyCheckpoint(
         profile: profile, path: source, entry: entry,
-        destination: workspace ?? dest)
+        destination: workspace ?? dest, selected: approval?.folder)
       checkpoint = saved
       stage = saved.stage
     } else {
       checkpoint = nil
-      stage = try incoming ? CopyStage(exclusive: dest, parent: incomingParent) : CopyStage(in: dir)
+      stage =
+        try incoming
+        ? CopyStage(exclusive: dest, parent: incomingParent)
+        : CopyStage(in: dir, selected: approval?.folder)
     }
     var pos = checkpoint?.offset ?? 0
     var hash = SHA256()
@@ -470,13 +477,14 @@ extension Storage {
     try required?.validate()
     try control.checkCancelled()
     try checkReadSession(token)
+    try approval?.validate(self, dest)
     if let checkpoint {
-      try checkpoint.publish(to: dest, target: target)
+      try checkpoint.publish(to: dest, target: target, selected: approval?.folder)
     } else if incoming {
       try stage.validate()
       guard stage.stamp.modified.bytes == entry.size else { throw CopyNode.changed }
     } else {
-      try stage.publish(to: dest, size: entry.size, target: target)
+      try stage.publish(to: dest, size: entry.size, target: target, selected: approval?.folder)
     }
     completed = true
     return (captureOriginalHash ? (verified ?? Data(hash.finalize())) : nil, stage.stamp)

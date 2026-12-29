@@ -41,7 +41,9 @@ final class CopyCheckpoint {
 
   private static var incompatible: Failure { CopyNode.changed }
 
-  init(profile: Profile, path: String, entry: Entry, destination: URL) throws {
+  init(
+    profile: Profile, path: String, entry: Entry, destination: URL, selected: LocalCopyFolder? = nil
+  ) throws {
     guard profile.kind.web, entry.versioned, entry.size >= 0 else { throw Self.incompatible }
     // Bind the version and destination as well as the profile. An accidental
     // single-field change in a plist must not retarget a previous prefix.
@@ -54,11 +56,8 @@ final class CopyCheckpoint {
     let directory = Self.folder(for: destination)
     directoryPath = directory.path
     let temp = directory.appendingPathComponent("content")
-    let created = mkdir(directory.path, 0o700) == 0
-    guard created || errno == EEXIST else { throw Self.incompatible }
-    let dirFD = Darwin.open(
-      directory.path, O_DIRECTORY | O_NOFOLLOW | O_RDONLY | O_NONBLOCK | O_CLOEXEC)
-    guard dirFD >= 0 else { throw Self.incompatible }
+    let (dirFD, created) = try LocalCopyFolder.workspace(
+      directory, parent: selected, failure: Self.incompatible)
     var info = stat()
     do {
       guard flock(dirFD, LOCK_EX | LOCK_NB) == 0, fstat(dirFD, &info) == 0,
@@ -174,10 +173,13 @@ final class CopyCheckpoint {
     savedStamp = stage.stamp
   }
 
-  func publish(to destination: URL, target: BatchTarget? = nil) throws {
+  func publish(
+    to destination: URL, target: BatchTarget? = nil, selected: LocalCopyFolder? = nil
+  ) throws {
     guard durable == entry.size, offset == durable, progress != nil else { throw Self.incompatible }
     try validate()
-    try stage.publish(to: destination, size: entry.size, directory: lockFD, target: target)
+    try stage.publish(
+      to: destination, size: entry.size, directory: lockFD, target: target, selected: selected)
   }
 
   func clean(published: Bool = false) {

@@ -2,6 +2,12 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 94
+
+**[Escolha do destino de uma cópia](BUILD.md#teste-da-pasta-de-destino).** A consulta ao disco roda em segundo plano e pode avançar durante uma exportação de recuperação. Uma cópia explícita mantém a pasta aberta até a conclusão. Se a sessão ou o diretório mudar, a cópia não publica o arquivo na pasta substituta. A publicação continua exclusiva, inclusive na retomada.
+
+Com uma consulta parada, os testes da interface em português e inglês copiaram um arquivo em outro volume. A operação inicial foi recusada após troca de sessão, início de outra transferência, cancelamento, substituição da pasta e remontagem do mesmo perfil. Os testes com S3 e WebDAV confirmaram duas cópias independentes com uma única leitura de conteúdo no caso normal. A retomada de pastas passou em SFTP, FTP, WebDAV, S3 e nos dois modos de FTPS.
+
 ### Compilação 93
 
 **[Abrir pendências e cancelar a leitura](BUILD.md#páginas-de-recuperação).** O painel lê os atributos em blocos e seleciona os registros pelo extremo mais próximo da lista. A primeira e a última página mantêm até 12 nomes para a seleção. Uma página no meio pode reter cerca de metade dos nomes. Só as linhas exibidas abrem os arquivos do diário.

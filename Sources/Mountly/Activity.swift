@@ -165,20 +165,8 @@ extension Manager {
       }
     } catch { alert = error.localizedDescription }
   }
-  func validateCopyDestination(_ dest: URL) throws {
-    try validateCopyFolder(dest.deletingLastPathComponent())
-  }
-
   func validateCopyFolder(_ folder: URL) throws {
     try checkCopyVolume(Self.copyVolume(folder))
-  }
-
-  func checkRecoveryDestination(_ destination: URL) async throws {
-    let volume = try await RecoveryIO.perform {
-      try Self.copyVolume(destination.deletingLastPathComponent())
-    }
-    try Task.checkCancellation()
-    try checkCopyVolume(volume)
   }
 
   private nonisolated static func copyVolume(_ folder: URL) throws -> URL {
@@ -202,9 +190,11 @@ extension Manager {
     selection: [String: Bool]? = nil
   ) {
     do {
-      guard let storage = bridges[id]?.storage, copies[id] == nil,
-        let path = try source ?? choosePath(id)
-      else { return }
+      let origin = try CopyOrigin(self, id: id)
+      try origin.requireAvailable(self)
+      guard let path = try source ?? choosePath(id) else { return }
+      try origin.requireAvailable(self)
+      let storage = origin.bridge.storage
       let save = NSSavePanel()
       save.directoryURL = URL.downloadsDirectory
       save.nameFieldStringValue = path.remoteName ?? L("Arquivo")
@@ -230,32 +220,38 @@ extension Manager {
         save.message += " " + L("A cópia e os arquivos temporários no destino ficarão sem criptografia.")
       }
       guard save.runModal() == .OK, let dest = save.url else { return }
-      try validateCopyDestination(dest)
-      guard bridges[id]?.storage === storage, working[id] == nil, copies[id] == nil else { return }
-      startCopy(
-        storage, path: path, dest: dest, fromPicker: source == nil, version: version,
-        folder: folder, selection: selection
-      )
+      Task {
+        do {
+          try await startCopy(
+            origin, path: path, dest: dest, fromPicker: source == nil, version: version,
+            folder: folder, selection: selection)
+        } catch is CancellationError {} catch { alert = error.localizedDescription }
+      }
     } catch { alert = error.localizedDescription }
   }
   func startCopy(
-    _ storage: Storage, path: String, dest: URL, fromPicker: Bool = false,
+    _ origin: CopyOrigin, path: String, dest: URL, fromPicker: Bool = false,
     version: S3Revision? = nil, folder: Bool = false, selection: [String: Bool]? = nil
-  ) {
-    let id = storage.profile.id
+  ) async throws {
+    let approval = try await origin.approve(self, file: dest)
+    let storage = origin.bridge.storage
+    let id = origin.id
     let display = selection.map { L("Seleção do Finder") + " · " + String($0.count) } ?? path
     let indicators = selection.map { $0.keys.map { path.appendingRemote($0) } }
       ?? (version == nil && !fromPicker ? [path] : [])
     runCopy(storage, dest: dest, display: display, indicators: indicators) { [self] control, report in
-      let realPath = fromPicker ? try await bridges[id]?.remotePath(path) ?? path : path
+      try origin.requireAvailable(self, control: control)
+      let realPath = fromPicker ? try await origin.bridge.remotePath(path) : path
+      try origin.requireAvailable(self, control: control)
       if fromPicker, version == nil { copies[id]?.indicatorPaths = [realPath] }
       if folder {
         try await storage.downloadFolder(
-          realPath, to: dest, control: control, selection: selection, progress: report)
+          realPath, to: dest, control: control, selection: selection, approval: approval,
+          progress: report)
       } else {
         try await storage.download(
           realPath, to: dest, control: control, verifiedCopy: true, version: version,
-          progress: report)
+          approval: approval, progress: report)
       }
     }
   }
@@ -337,7 +333,8 @@ extension Manager {
   func savePrevious(_ record: PendingUpload, id: UUID) {
     // The page provided the preview. savePrevious checks the live receipt
     // again off the main actor before contacting the remote.
-    guard let storage = bridges[id]?.storage, canReviewPending(id) else { return }
+    guard let origin = try? CopyOrigin(self, id: id), canReviewPending(id) else { return }
+    let storage = origin.bridge.storage
     let save = NSSavePanel()
     save.directoryURL = URL.downloadsDirectory
     save.nameFieldStringValue = L("Anterior") + " - " + (record.path as NSString).lastPathComponent
@@ -347,18 +344,21 @@ extension Manager {
     guard save.runModal() == .OK, let dest = save.url, bridges[id]?.storage === storage
     else { return }
     runPendingAction(id, status: L("Verificando pendência…")) { [self] in
-      try await checkRecoveryDestination(dest)
-      guard bridges[id]?.storage === storage, transfers[id] == nil, copies[id] == nil
-      else { return }
-      startPreviousCopy(storage, record: record, dest: dest)
+      try origin.requireAvailable(self, working: L("Verificando pendência…"))
+      let folder = try await validateCopyDestination(dest)
+      try origin.requireAvailable(self, working: L("Verificando pendência…"))
+      let approval = CopyApproval(dest, in: folder, from: storage, generation: origin.generation)
+      startPreviousCopy(storage, record: record, dest: dest, approval: approval)
     }
   }
 
-  func startPreviousCopy(_ storage: Storage, record: PendingUpload, dest: URL) {
+  func startPreviousCopy(
+    _ storage: Storage, record: PendingUpload, dest: URL, approval: CopyApproval
+  ) {
     let display = L("Cópia anterior") + " · " + record.path
     runCopy(storage, dest: dest, display: display, indicators: []) { control, report in
       try await record.savePrevious(
-        using: storage, to: dest, control: control, progress: report)
+        using: storage, to: dest, control: control, approval: approval, progress: report)
     }
   }
 

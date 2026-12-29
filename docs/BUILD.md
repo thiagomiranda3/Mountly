@@ -785,6 +785,14 @@ Em `COPY_LOAD`, `us` mede a duração. `first_us` marca o primeiro bloco gravado
 
 Para simular a recuperação do leitor que ficou para trás, use `.build-fixtures/bin/python scripts/copy_stream_lab.py --debug --mib 16 --modes stalled busy changed refused cut paused stopped`. O caso `busy` segura a conexão principal até o primeiro intervalo de recuperação. Em `changed` o servidor devolve outro ETag e em `refused` responde HTTP 412. Em `cut` interrompe a recuperação depois de 512 KiB e 17 bytes. Os dois últimos casos pausam ou cancelam o destino antes do primeiro GET adicional. O laboratório verifica os intervalos, a integridade da outra cópia e a ausência do nome final no destino que falhou.
 
+### Teste da pasta de destino
+
+`swift test --filter 'localCopy|copyApproval'` mantém a exportação e a consulta de um disco paradas enquanto outra pasta é aberta pelo menu. Testa cancelamento, redirecionamento de um link, origem diferente, mudança de sessão, troca do diretório durante a leitura e publicação de arquivos e pastas. Depois da troca, confere o conteúdo do novo diretório e os bytes preservados no ponto de retomada.
+
+`scripts/smoke.sh pt-BR` usa dois volumes de demonstração. O teste `PASS held destination` segura uma consulta a uma pasta temporária enquanto o menu e Atalhos usam a outra conexão. Repete o ensaio cancelando a tarefa, trocando a pasta, iniciando outra transferência e remontando o mesmo perfil.
+
+`MOUNTLY_EXPLORER=1 .build-fixtures/bin/python scripts/fixtures.py` também passa a pasta selecionada nas cópias em dois destinos por S3 e WebDAV e nos testes de retomada de pastas nos seis modos de acesso do laboratório.
+
 ### Retomada após ejetar o destino
 
 Execute `.build-fixtures/bin/python scripts/copy_volume.py`. O teste cria duas imagens APFS de 128 MiB, salva um prefixo e ejeta a primeira imagem. Em seguida, copia os arquivos parciais para a segunda imagem e exige a recusa da retomada. Com a segunda imagem ainda montada, reconecta a primeira em outro caminho e confere o novo número de dispositivo. A retomada deve aproveitar apenas o prefixo confirmado, publicar todos os bytes e remover a pasta parcial original. O script ejeta ambas as imagens ao terminar.

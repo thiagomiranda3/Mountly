@@ -1,0 +1,129 @@
+import Foundation
+
+/// Open the selected directory on a utility worker and hold it only while
+/// the copy is being prepared or transferred. A matching path by itself
+/// is insufficient after a panel, a network request or a disk remount.
+package struct LocalCopyFolder: Sendable {
+  private let selected: URL
+  let handle: FileHandle
+  let node: CopyNode
+  package let volumePath: String
+
+  #if DEBUG
+    @TaskLocal package static var inspecting: (@Sendable () throws -> Void)?
+  #endif
+
+  static var changed: Failure {
+    Failure(L("A pasta de destino mudou. Escolha a pasta novamente."), 412)
+  }
+
+  @concurrent package static func inspect(
+    _ folder: URL, freeName: String? = nil
+  ) async throws -> Self {
+    try await withTaskExecutorPreference(DispatchQueue.global(qos: .utility)) {
+      try Task.checkCancellation()
+      guard folder.isFileURL, !folder.path.utf8.contains(0) else { throw changed }
+      // Finder can return a path through a symlink. Follow it once, then
+      // require the open directory and the visible path to stay identical.
+      let fd = Darwin.open(folder.path, O_RDONLY | O_DIRECTORY | O_NONBLOCK | O_CLOEXEC)
+      guard fd >= 0 else { throw changed }
+      let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+      var state = stat()
+      guard fstat(fd, &state) == 0, state.st_mode & S_IFMT == S_IFDIR else { throw changed }
+      #if DEBUG
+        try inspecting?()
+      #endif
+      try Task.checkCancellation()
+      var resolved = folder.resolvingSymlinksInPath()
+      resolved.removeAllCachedResourceValues()
+      let props = try resolved.resourceValues(forKeys: [.volumeIsLocalKey, .volumeURLKey])
+      guard props.volumeIsLocal == true, let volume = props.volume else {
+        throw Failure(L("Escolha um disco local para a cópia."))
+      }
+      let result = Self(
+        selected: folder, handle: handle, node: CopyNode(state),
+        volumePath: volume.standardizedFileURL.path)
+      try result.validate()
+      guard stat(resolved.path, &state) == 0, CopyNode(state) == result.node else { throw changed }
+      if let freeName {
+        guard validComponent(freeName), fstatat(fd, freeName, &state, AT_SYMLINK_NOFOLLOW) != 0,
+          errno == ENOENT
+        else { throw Failure(L("Escolha um nome novo para a cópia.")) }
+      }
+      try Task.checkCancellation()
+      return result
+    }
+  }
+
+  func validate() throws {
+    var state = stat()
+    guard fstat(handle.fileDescriptor, &state) == 0, CopyNode(state) == node,
+      stat(selected.path, &state) == 0, CopyNode(state) == node
+    else { throw Self.changed }
+  }
+
+  func requireParent(of child: URL) throws {
+    guard child.isFileURL, validComponent(child.lastPathComponent),
+      child.deletingLastPathComponent().path.utf8.elementsEqual(selected.path.utf8)
+    else { throw Self.changed }
+    try validate()
+  }
+
+  /// Route the creation and opening of a resume directory through the
+  /// same parent, even if another directory appears under the old path.
+  static func workspace(_ url: URL, parent: Self?, failure: @autoclosure () -> Failure) throws -> (
+    Int32, Bool
+  ) {
+    try parent?.requireParent(of: url)
+    return try withExtendedLifetime(parent) {
+      let fd = parent?.handle.fileDescriptor ?? AT_FDCWD
+      let name = parent == nil ? url.path : url.lastPathComponent
+      let created = mkdirat(fd, name, 0o700) == 0
+      guard created || errno == EEXIST else { throw failure() }
+      let opened = openat(fd, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+      guard opened >= 0 else { throw failure() }
+      return (opened, created)
+    }
+  }
+
+  static func install(
+    _ name: String, from fd: Int32, to destination: URL, parent: Self?,
+    failure: @autoclosure () -> Failure
+  ) throws {
+    try parent?.requireParent(of: destination)
+    try withExtendedLifetime(parent) {
+      let target = parent?.handle.fileDescriptor ?? AT_FDCWD
+      let component = parent == nil ? destination.path : destination.lastPathComponent
+      guard renameatx_np(fd, name, target, component, UInt32(RENAME_EXCL)) == 0 else {
+        throw failure()
+      }
+    }
+  }
+}
+
+/// One explicit download, including the source generation that was visible
+/// when the destination was chosen. This is never written to a checkpoint.
+package struct CopyApproval: Sendable {
+  let folder: LocalCopyFolder
+  private let destination: URL
+  private let owner: Storage
+  private let generation: UInt64
+
+  package init(
+    _ destination: URL, in folder: LocalCopyFolder, from owner: Storage, generation: UInt64
+  ) {
+    self.destination = destination
+    self.folder = folder
+    self.owner = owner
+    self.generation = generation
+  }
+
+  func validate(_ storage: Storage, _ file: URL) throws {
+    try Task.checkCancellation()
+    guard storage === owner, file.path.utf8.elementsEqual(destination.path.utf8) else {
+      throw LocalCopyFolder.changed
+    }
+    try storage.checkReadSession(generation)
+    try folder.requireParent(of: file)
+  }
+}

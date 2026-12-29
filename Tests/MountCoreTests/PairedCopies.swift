@@ -37,8 +37,12 @@ func twoExplicitDestinations() async throws {
     let path = kind == .s3 ? "stream.bin" : "share"
     let entry = try await storage.stat(path)
     try #require(entry.size == Int64(expected.count) && entry.versioned)
-    func destination() -> CopyDestination {
-      CopyDestination(root.appendingPathComponent(UUID().uuidString))
+    let selected = try await LocalCopyFolder.inspect(root)
+    func destination(for owner: Storage = storage) -> CopyDestination {
+      let file = root.appendingPathComponent(UUID().uuidString)
+      let approved = CopyApproval(
+        file, in: selected, from: owner, generation: owner.sessionGeneration)
+      return CopyDestination(file, approval: approved)
     }
     let first = destination()
     let second = destination()
@@ -93,8 +97,8 @@ func twoExplicitDestinations() async throws {
     restricted.id = UUID()
     restricted.volumeMemory = .quarter
     let constrained = try Storage(Account(restricted, secret: "test-only"))
-    let left = destination()
-    let right = destination()
+    let left = destination(for: constrained)
+    let right = destination(for: constrained)
     let serial = try await constrained.downloadPair(path, entry: entry, first: left, second: right)
     {
       _, _, _ in
