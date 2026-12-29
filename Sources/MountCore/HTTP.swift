@@ -10,14 +10,36 @@ final class HTTP {
   private var version = ""
   let bad = Failure(L("Requisição inválida."), 400)
   init(_ conn: NWConnection) { self.conn = conn }
-  func send(_ data: Data, ending: Bool = false) async throws {
+  // The immutable NSData bridge owns a stable byte pointer, even for a
+  // slice. The release block only drops its reference. Never escape a
+  // pointer obtained inside Data.withUnsafeBytes.
+  private struct ImageOwner: @unchecked Sendable {
+    let bytes: NSData
+    let ticket: ImageTransfers.Reservation
+  }
+
+  static func imageBody(_ data: Data, holding ticket: ImageTransfers.Reservation) -> DispatchData {
+    let owner = ImageOwner(bytes: data as NSData, ticket: ticket)
+    return DispatchData(
+      bytesNoCopy: UnsafeRawBufferPointer(start: owner.bytes.bytes, count: owner.bytes.length),
+      deallocator: .custom(nil) { withExtendedLifetime(owner) {} })
+  }
+
+  func send(
+    _ data: Data, ending: Bool = false, holding ticket: ImageTransfers.Reservation? = nil
+  ) async throws {
     try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
-      conn.send(
-        content: data,
-        contentContext: ending ? .finalMessage : .defaultMessage, isComplete: true,
-        completion: .contentProcessed { e in
-          if let e { c.resume(throwing: e) } else { c.resume() }
-        })
+      let context: NWConnection.ContentContext = ending ? .finalMessage : .defaultMessage
+      let completion: NWConnection.SendCompletion = .contentProcessed { e in
+        if let e { c.resume(throwing: e) } else { c.resume() }
+      }
+      if let ticket, data.count >= 256 << 10 {
+        conn.send(
+          content: Self.imageBody(data, holding: ticket), contentContext: context,
+          isComplete: true, completion: completion)
+      } else {
+        conn.send(content: data, contentContext: context, isComplete: true, completion: completion)
+      }
     }
   }
   func receive() async throws {

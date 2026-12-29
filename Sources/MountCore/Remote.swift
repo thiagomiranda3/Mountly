@@ -61,6 +61,22 @@ final class Remote {
     handle = nil
   }
 
+  // A transport can stop after a fraction of a range. The last Data
+  // slice owns the entire mapping, including its unused tail. Neither
+  // the channel nor its next request is involved in releasing it.
+  static func takeResponse(
+    _ address: UnsafeMutableRawPointer?, count: Int, mappingLength: Int,
+    unmap: @escaping @Sendable (UnsafeMutableRawPointer, Int) -> Void = {
+      _ = munmap($0, $1)
+    }
+  ) -> Data {
+    guard let address else { return Data() }
+    let release: Data.Deallocator =
+      mappingLength == 0
+      ? .free : .custom { base, _ in unmap(base, mappingLength) }
+    return Data(bytesNoCopy: address, count: count, deallocator: release)
+  }
+
   @discardableResult
   func call(
     _ url: String, method: String = "GET", headers: [String] = [], quote: [String] = [],
@@ -140,6 +156,7 @@ final class Remote {
     for command in quote { channel_quote(h, command) }
     var status = 0
     var size = 0
+    var mappingLength = 0
     var ptr: UnsafeMutablePointer<UInt8>?
     requests += 1
     if upload != nil, method != "POST", let progress {
@@ -201,7 +218,7 @@ final class Remote {
           : (catalog == nil
             ? (count > 0 ? max(count, 16384) : 32 * 1024 * 1024)
             : CatalogTransfer.limit + (1 << 20)),
-        &status, &ptr, &size)
+        &status, &ptr, &size, &mappingLength)
     }
     let duration = started.duration(to: .now)
     let metrics = channel_last_metrics(h)
@@ -219,7 +236,8 @@ final class Remote {
           ready: metrics.ready_us, fresh: metrics.connections > 0))
     }
     channel_progress(h, nil, nil)
-    let response = ptr.map { Data(bytesNoCopy: $0, count: size, deallocator: .free) } ?? Data()
+    // Take ownership before any cancellation or HTTP error can throw.
+    let response = Self.takeResponse(ptr, count: size, mappingLength: mappingLength)
     // The callback is detached by channel_run before this final check.
     do {
       try versionRead?.check()

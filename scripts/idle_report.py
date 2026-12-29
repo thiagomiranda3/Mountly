@@ -13,6 +13,19 @@ def mib(value):
     return round(float(unit[1]) * 1024 ** ("BKMGT".index(unit[2] or "B") - 2), 4)
 
 
+def resources(fields):
+    if "io" not in fields:
+        return None
+    i, c, b, p = (fields.index(key) for key in ("io", "connected", "cache", "peak"))
+    try:
+        return dict(read_bytes=int(fields[i+1]), written_bytes=int(fields[i+2]),
+                    logical_writes=int(fields[i+3]), peak_footprint_bytes=int(fields[p+1]),
+                    channels=tuple(int(fields[c+n]) for n in (1, 2)),
+                    cached_bytes=tuple(int(fields[b+n]) for n in (1, 2)))
+    except IndexError as exc:
+        raise ValueError("Incomplete process sample") from exc
+
+
 def parse(text):
     rows, samples = [], []
     stage = None
@@ -63,6 +76,8 @@ def parse(text):
                     stage.update(dirty=mib(values[3]), regions=int(values[-1]))
             elif line.startswith("mapped file "):
                 stage["mapped_resident"] = mib(values[3])
+            elif tag in ("Malloc", "MALLOC") and len(values) > 5 and values[2] == "(empty)":
+                stage["empty_" + values[1].lower() + "_dirty"] = mib(values[5])
             elif tag in ("Stack", "VM_ALLOCATE", "IOKit", "CoreAnimation") and values[1] != "Guard":
                 stage[tag] = mib(values[2])
     if not samples or len(rows) != len(samples):
@@ -70,6 +85,14 @@ def parse(text):
     for row, v in zip(rows, samples):
         row.update(seconds=float(v[1]), cpu_pct=float(v[5]), requests=int(v[-4]), bytes=int(v[-1]),
                    interrupt_wakeups=int(v[14]), package_wakeups=int(v[18]))
+        usage = resources(v)
+        if usage:
+            for key in ("channels", "cached_bytes"):
+                for stage, value in zip(("START", "END"), usage.pop(key)):
+                    if stage not in row:
+                        raise ValueError("Missing " + stage)
+                    row[stage][key] = value
+            row.update(usage)
         if any(not math.isfinite(row[k]) or row[k] < 0 for k in ("seconds", "cpu_pct")):
             raise ValueError("Invalid duration or CPU time")
         if row["seconds"] < row["seconds_requested"] or row["requests"] or row["bytes"]:
@@ -84,6 +107,55 @@ def parse(text):
     return rows
 
 
+def idle_connections(log, spans):
+    if any(a < 0 or (b is not None and b < a) for a, b in spans):
+        raise ValueError("Invalid connection lifetime")
+    rows = []
+    previous = 0
+    for line in log.splitlines():
+        if not line.startswith("IDLE "):
+            continue
+        fields = line.split()
+        i = fields.index("window")
+        start, end = map(int, fields[i+1:i+3])
+        seconds = float(fields[1])
+        if (not math.isfinite(seconds) or seconds <= 0 or start < previous or end <= start
+                or abs((end - start) / 1e9 - seconds) > 1):
+            raise ValueError("Inconsistent idle clocks")
+        previous = end
+        before = sum(a < start and (b is None or b > start) for a, b in spans)
+        opened = sum(start <= a <= end for a, _ in spans)
+        after = sum(a <= end and (b is None or b > end) for a, b in spans)
+        rows.append((before, opened, after))
+    return rows
+
+
+def require_released(kind, env, spans):
+    tag = env.get("MOUNTLY_BENCH_TAG", "")
+    if not re.fullmatch(r"[a-zA-Z0-9_-]*", tag):
+        raise ValueError("Invalid benchmark tag")
+    log = Path(__file__).resolve().parents[1] / ".build" / f"bench{tag}.log"
+    verify_released(kind, log.read_text(), spans, len(env["MOUNTLY_BENCH_COUNTS"].split(",")))
+
+
+def verify_released(kind, log, spans, expected):
+    windows = idle_connections(log, spans)
+    if not spans or not windows or len(windows) != expected:
+        raise RuntimeError("Expected remote connections and complete idle windows")
+    for i, (before, opened, after) in enumerate(windows, 1):
+        print(kind + "_IDLE", i, "start", before, "new", opened, "end", after, flush=True)
+    if any(any(window) for window in windows):
+        raise RuntimeError(f"{kind} connection active during the quiet period")
+    for line in log.splitlines():
+        if line.startswith("IDLE "):
+            fields = line.split()
+            usage = resources(fields)
+            if not usage or any(usage["channels"]) or any(usage["cached_bytes"]):
+                raise RuntimeError("Missing samples or channels/cache still in use")
+            if int(fields[-4]) or int(fields[-1]):
+                raise RuntimeError("Remote traffic during the quiet period")
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("log", type=Path)
@@ -92,6 +164,8 @@ def main():
     p.add_argument("--volumes", type=int)
     p.add_argument("--automatic", type=int)
     p.add_argument("--final-seconds", type=int)
+    p.add_argument("--released", action="store_true",
+                   help="Require zero cached RAM blocks and zero active channels")
     args = p.parse_args()
     rows = parse(args.log.read_text())
     if args.cycles is not None and len(rows) != args.cycles:
@@ -102,6 +176,11 @@ def main():
             p.error("Unexpected count for " + field)
     if args.final_seconds is not None and rows[-1]["seconds"] < args.final_seconds:
         p.error("Final measurement was too short")
+    if args.released:
+        for row in rows:
+            for step in ("START", "END"):
+                if row[step].get("channels") != 0 or row[step].get("cached_bytes") != 0:
+                    p.error("Missing samples or channels/cache still in use")
     if args.json:
         print(json.dumps(rows, indent=2))
         return

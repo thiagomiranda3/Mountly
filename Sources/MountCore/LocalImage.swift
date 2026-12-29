@@ -543,7 +543,8 @@ extension LocalImage {
       let part = try await read(at..<end, from: storage, session: token, delivery: &delivery)
       try storage.checkReadSession(token)
       if !io.sent { try await io.respond(206, fields, length: range.count) }
-      try await io.send(part, ending: !io.reusable && end == range.upperBound)
+      try await io.send(
+        part, ending: !io.reusable && end == range.upperBound, holding: delivery.reservation)
       withExtendedLifetime(delivery.reservation) {
         delivery.record(on: storage.readActivity)
       }

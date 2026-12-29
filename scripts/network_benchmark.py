@@ -1,11 +1,22 @@
 """Use an isolated loopback SFTP service and count requests during the idle test."""
 
-import asyncio, os, sys, tempfile, time
+import asyncio, hashlib, os, sys, tempfile, time
 from pathlib import Path
 import asyncssh
 
 
 class SSH(asyncssh.SSHServer):
+    # Independent evidence from the loopback server. Keep only the
+    # monotonic lifetime of each transport, never paths or credentials.
+    spans = []
+
+    def connection_made(self, conn):
+        self.span = [time.clock_gettime_ns(time.CLOCK_MONOTONIC_RAW), None]
+        SSH.spans.append(self.span)
+
+    def connection_lost(self, exc):
+        self.span[1] = time.clock_gettime_ns(time.CLOCK_MONOTONIC_RAW)
+
     def password_auth_supported(self):
         return True
 
@@ -14,8 +25,18 @@ class SSH(asyncssh.SSHServer):
 
 
 class SFTP(asyncssh.SFTPServer):
+    opens = 0
+    delay = 0
+
+    async def open(self, path, pflags, attrs):
+        SFTP.opens += 1
+        if SFTP.delay:
+            await asyncio.sleep(SFTP.delay)
+        return super().open(path, pflags, attrs)
+
     def read(self, file_obj, offset, size):
-        print(time.strftime("%H:%M:%S"), "file read", offset, size, flush=True)
+        if not os.environ.get("MOUNTLY_BENCH_READ_MIB"):
+            print(time.strftime("%H:%M:%S"), "file read", offset, size, flush=True)
         return super().read(file_obj, offset, size)
 
     def scandir(self, path):
@@ -45,7 +66,24 @@ async def main():
                 os.environ, MOUNTLY_BENCH_SFTP=str(port), MOUNTLY_TEST_HOSTS=str(known)
             )
             env.setdefault("MOUNTLY_BENCH_COUNTS", "1")
+            env.pop("MOUNTLY_BENCH_S3_PORT", None)
+            env.pop("MOUNTLY_BENCH_DIGEST", None)
             editing = os.environ.get("MOUNTLY_EDIT_SMOKE") == "1"
+            delay = int(env.get("MOUNTLY_BENCH_OPEN_MS", "0"))
+            if not 0 <= delay <= 1000 or (delay and not env.get("MOUNTLY_BENCH_READ_MIB")):
+                raise ValueError("Use 0...1000 ms with a read fixture")
+            SFTP.delay = delay / 1000
+            if mib := os.environ.get("MOUNTLY_BENCH_READ_MIB"):
+                if (not 1 <= int(mib) <= 1024 or editing or env.get("MOUNTLY_BENCH_EDIT") == "1"
+                        or any(n != "1" for n in env["MOUNTLY_BENCH_COUNTS"].split(","))):
+                    raise ValueError("Use 1...1024 MiB with one read-only volume per cycle")
+                digest = hashlib.sha256()
+                with (root / "Fixture.bin").open("xb") as f:
+                    for i in range(int(mib)):
+                        chunk = i.to_bytes(4, "little") * (1 << 18)
+                        digest.update(chunk)
+                        f.write(chunk)
+                env["MOUNTLY_BENCH_DIGEST"] = digest.hexdigest()
             editor = os.environ.get("MOUNTLY_EDITOR_SMOKE") == "1"
             flag = base / "disconnect"
             trigger = base / "editor"
@@ -73,6 +111,14 @@ async def main():
                     await server.wait_closed()
                     flag.unlink()
             result = await proc.wait()
+            if not result and not editing and env.get("MOUNTLY_BENCH_REQUIRE_RELEASED") == "1":
+                from idle_report import require_released
+                require_released("SSH", env, SSH.spans)
+            if not result and mib:
+                if not SFTP.opens:
+                    raise RuntimeError("Missing SFTP open for the mounted file")
+                print("SSH_TOTAL", "opens", SFTP.opens, "delay_ms", delay,
+                      "connections", len(SSH.spans), flush=True)
             if editor and not result:
                 assert (root / "Document.docx").read_bytes() == b"original"
                 assert (root / "~$cument.docx").read_bytes() == b"independent owner"

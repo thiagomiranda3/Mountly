@@ -5,6 +5,7 @@
 #include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 
@@ -19,7 +20,7 @@ struct channel {
   struct ssh_socket *ssh;
   struct curl_slist *headers, *quote;
   unsigned char *data;
-  size_t size, cap, limit;
+  size_t size, cap, limit, mapping_length;
   receive_fn reader;
   void *reader_context;
   int64_t full, first, length;
@@ -200,7 +201,26 @@ static size_t collect(char *p, size_t n, size_t k, void *ctx) {
         (size_t)c->length >= needed && (size_t)c->length <= c->limit) {
       cap = (size_t)c->length;
     }
-    void *data = realloc(c->data, cap);
+    // Large reads can leave tens of MiB of empty allocator regions after
+    // all slices have gone away. Map only the exact, caller-bounded range
+    // on its first nonempty callback. A mapping must never be reallocated.
+    if (c->mapping_length)
+      return 0;
+    void *data = NULL;
+    if (!c->data && c->length >= (1 << 20) && c->length <= (16 << 20) &&
+        (size_t)c->length == c->limit) {
+      void *region = mmap(NULL, c->limit, PROT_READ | PROT_WRITE,
+                          MAP_ANON | MAP_PRIVATE, -1, 0);
+      if (region == NULL) {
+        // NULL represents "no body" at the Swift boundary.
+        munmap(region, c->limit);
+      } else if (region != MAP_FAILED) {
+        data = region;
+        cap = c->mapping_length = c->limit;
+      }
+    }
+    if (!data)
+      data = realloc(c->data, cap);
     if (!data)
       return 0;
     c->data = data;
@@ -230,6 +250,9 @@ int channel_file_details(channel *c, int64_t *size, int64_t *modified) {
 }
 static int report(void *ctx, curl_off_t total, curl_off_t received,
                   curl_off_t length, curl_off_t sent) {
+  (void)total;
+  (void)received;
+  (void)length;
   channel *c = ctx;
   if (stopped(c))
     return 1;
@@ -251,7 +274,7 @@ void channel_config(channel *c, const char *url, const char *user,
                     const char *password, const char *known, const char *key,
                     const char *region, int tls, int64_t rate) {
   curl_easy_reset(c->easy);
-  c->size = c->cap = c->invalid = 0;
+  c->size = c->cap = c->mapping_length = c->invalid = 0;
   c->data = NULL;
   channel_reader(c, NULL, NULL, -1);
   channel_stop_when(c, NULL, NULL);
@@ -349,7 +372,7 @@ int channel_run(channel *c, const char *method, const char *upload,
                 int snapshot_fd, int64_t offset, int64_t count,
                 int ftp_to_end, int64_t upload_offset, int64_t upload_count,
                 size_t limit, long *status, unsigned char **output,
-                size_t *size) {
+                size_t *size, size_t *mapping_length) {
   c->limit = limit;
   c->first = offset;
   c->length = count;
@@ -436,6 +459,9 @@ int channel_run(channel *c, const char *method, const char *upload,
   c->expected_etag = NULL;
   *output = c->data;
   *size = c->size;
+  *mapping_length = c->mapping_length;
+  c->data = NULL;
+  c->mapping_length = c->cap = c->size = 0;
   return rc;
 }
 const char *channel_error(int rc) { return curl_easy_strerror((CURLcode)rc); }

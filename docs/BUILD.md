@@ -692,6 +692,36 @@ scripts/dmg.sh
 - Para medir 43 s com um disco, 43 s com cinco e 30 minutos com dez, use `MOUNTLY_BENCH_TAG=V1Idle MOUNTLY_BENCH_COUNTS=1,5,10 MOUNTLY_BENCH_EDIT=1 MOUNTLY_BENCH_OFFLINE=1 MOUNTLY_BENCH_AUTO=1 MOUNTLY_BENCH_LAST_SECONDS=1800 .build-fixtures/bin/python scripts/network_benchmark.py 43`. O servidor registra leituras e listagens. O tempo da amostra exclui preparação e ejeção.
 - O DMG usa a versão e a arquitetura da compilação local. O script verifica a imagem e grava um SHA-256 em dist. A verificação da imagem não substitui a notarização.
 
+### Medir o aplicativo instalado
+
+Com uma única instância aberta, use `swift scripts/observe_app.swift 720 60`. O primeiro número é a duração em segundos e o segundo é o intervalo das amostras. Omitir o intervalo coleta apenas o início e o fim. O observador roda em outro processo, consulta contadores do macOS e termina com erro se o processo acompanhado mudar. Ele não abre o menu, as conexões nem os volumes. Anote separadamente quantos volumes estão montados e se houve atividade de outros aplicativos.
+
+Cada linha mostra a CPU acumulada desde o início da janela em segundos e em porcentagem de um núcleo, o custo físico do processo em MiB, o RSS e o maior custo físico desde a abertura do aplicativo. O RSS inclui páginas mapeadas que podem ser compartilhadas. Os demais valores são diferenças desde a primeira amostra, com despertares, bytes de leitura e gravação em disco, gravações lógicas e entradas de páginas. Esses números abrangem somente o processo principal. O Finder, os serviços de montagem do macOS e os programas externos têm custos próprios.
+
+Para observar também os processos do macOS que atendem aos discos locais, use `python3 scripts/observe_images.py 5 30` com cinco discos por 30 segundos. O primeiro argumento deve ser o total de discos locais do Mountly desse usuário. O programa verifica o formato do endereço de cada imagem, o proprietário, o processo e o conjunto de discos nas duas amostras. Não imprime endereços nem nomes. A saída traz a soma das colunas `MEM` e `CMPRS` de `top`, o RSS de `ps` e a diferença de tempo de CPU. Não some essas colunas entre si. A CPU de cada serviço é arredondada em centésimos de segundo. Uma diferença zero significa que o contador visível não avançou.
+
+### Repouso após ler um arquivo
+
+Com as dependências e o pacote de teste preparados, execute os dois ensaios em série. Eles usam serviços de teste em loopback, uma compilação otimizada com `MOUNTLY_BENCH`, um disco local oculto por vez e um verificador externo de SHA-256. A leitura de 128 MiB passa pelo arquivo montado. Cada bloco de 1 MiB tem uma identificação diferente. O verificador precisa obter o conteúdo inteiro e a origem precisa atender à leitura.
+
+```sh
+(
+  set -eu
+  export MOUNTLY_BENCH_LOCAL=1 MOUNTLY_BENCH_HIDDEN=1 MOUNTLY_BENCH_COUNTS=1
+  export MOUNTLY_BENCH_READ_MIB=128 MOUNTLY_BENCH_CYCLES=1 MOUNTLY_BENCH_WARMUP=35
+  export MOUNTLY_BENCH_REQUIRE_QUIET=1 MOUNTLY_BENCH_REQUIRE_RELEASED=1
+  for lab in idle_s3 network_benchmark
+  do
+    MOUNTLY_BENCH_TAG="$lab" .build-fixtures/bin/python "scripts/$lab.py" 60 >".build/$lab.log" 2>&1
+    python3 scripts/idle_report.py ".build/$lab.log" --cycles 1 --volumes 1 --released --json
+  done
+)
+```
+
+`LOAD` mostra o custo antes e após a leitura, o pico do processo, os bytes mantidos em blocos na RAM e o tráfego recebido. A espera de 35 s inclui o prazo padrão de 30 s da sessão. `IDLE` mede somente a janela posterior à espera. Os servidores HTTP persistente e SSH registram a abertura e o encerramento das conexões com o mesmo relógio monotônico do aplicativo. A opção `MOUNTLY_BENCH_REQUIRE_RELEASED=1` rejeita conexões presentes no início, abertas durante o intervalo ou ainda presentes no fim, inclusive conexões breves entre as amostras. Ela também exige contadores de canais e blocos zerados nas duas pontas. `--released` confere os contadores guardados no relatório. A checagem independente das conexões acontece no servidor durante o ensaio. A liberação dos blocos não exige que o alocador devolva todas as páginas imediatamente ao macOS.
+
+Para repetir quatro vezes no mesmo processo, use `MOUNTLY_BENCH_COUNTS=1,1,1,1` e `--cycles 4`. A coluna `peak` acumula o maior valor desde a abertura do processo. Em SFTP, `MOUNTLY_BENCH_OPEN_MS=15` acrescenta 15 ms a cada abertura do arquivo no servidor. O parâmetro opcional `MOUNTLY_BENCH_WINDOWS=512,0,0,512` alterna a janela fixa de 512 KiB e a leitura automática nas quatro montagens. O tempo em `LOAD` inclui a verificação externa. `cpu_us` acompanha só o processo do Mountly. Não use esses ensaios para estimar a taxa de uma ligação pela internet.
+
 ### Repouso após montagens repetidas
 
 Execute `swift test --filter 'imageDeadlines|imageIdleClients|imageConnectionsReuse'`. O primeiro teste usa conexões sem rede e adianta a verificação do prazo de inatividade. Os outros usam a imagem local por HTTP, contam conexões e verificam o encerramento ocioso sem fazer outro pedido. A margem para entrega do temporizador pertence ao teste. O prazo da imagem continua em cinco segundos.

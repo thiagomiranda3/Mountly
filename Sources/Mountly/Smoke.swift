@@ -1142,6 +1142,12 @@
         guard sequence.count == counts.count,
           sequence.allSatisfy({ ["normal", "warning", "critical", "system"].contains($0) })
         else { throw Failure("Invalid pressure sequence") }
+        let windows = env["MOUNTLY_BENCH_WINDOWS"]?.components(separatedBy: ",")
+        if let windows {
+          guard windows.count == counts.count, env["MOUNTLY_BENCH_CYCLES"] == "1",
+            env["MOUNTLY_BENCH_DIGEST"] != nil, windows.allSatisfy({ $0 == "0" || $0 == "512" })
+          else { throw Failure("Expected an automatic or fixed read window per cycle") }
+        }
         func clearTrial() async throws {
           for id in ids {
             await model.eject(id)
@@ -1155,13 +1161,23 @@
           guard model.mounts.isEmpty else { throw Failure("Volume busy") }
         }
         for (index, count) in counts.enumerated() {
+          if let windows {
+            Manager.defaults.set(windows[index] == "0" ? 0 : 512, forKey: "cache")
+          }
           while ids.count < count {
             var p = Profile()
             p.kind = .demo
             p.name = "Bench " + String(p.id.uuidString.prefix(8))
             p.localDisk = env["MOUNTLY_BENCH_LOCAL"] == "1"
             p.hideLocalDisk = env["MOUNTLY_BENCH_HIDDEN"] == "1"
-            if let port = env["MOUNTLY_BENCH_SFTP"].flatMap(Int.init),
+            if let port = env["MOUNTLY_BENCH_S3_PORT"].flatMap(Int.init) {
+              p.kind = .s3
+              p.bucket = "large-copy"
+              p.host = "127.0.0.1"
+              p.port = port
+              p.user = "fixture"
+              p.allowPlain = true
+            } else if let port = env["MOUNTLY_BENCH_SFTP"].flatMap(Int.init),
               let known = env["MOUNTLY_TEST_HOSTS"]
             {
               p.kind = .sftp
@@ -1220,6 +1236,25 @@
           }
           let level = sequence[index]
           let pool = Storage.benchmarkPressure(level)
+          if let digest = env["MOUNTLY_BENCH_DIGEST"] {
+            guard let id = ids.first, let point = model.mounts[id], count == 1,
+              let profile = model.bridges[id]?.storage.profile, profile.readOnly,
+              profile.kind == .sftp || profile.kind == .s3
+            else { throw Failure("Expected one read-only SFTP or S3 disk") }
+            let initial = try await IdleSample(model)
+            let file = point.appendingPathComponent(
+              profile.kind == .s3 ? "sample.bin" : "Fixture.bin")
+            try await IdleSample.readFixture(at: file, digest: digest)
+            let loaded = try await IdleSample(model)
+            let delay = loaded.instant - initial.instant
+            guard loaded.bytes > initial.bytes else { throw Failure("Expected a remote read") }
+            print(
+              "LOAD", delay, "footprint", initial.footprint, loaded.footprint, "peak", loaded.peak,
+              "cache", loaded.cached, "requests", loaded.requests - initial.requests,
+              "bytes", loaded.bytes - initial.bytes, "cpu_us",
+              loaded.microseconds - initial.microseconds,
+              "window_KiB", Manager.defaults.integer(forKey: "cache"))
+          }
           if level == "warning" || level == "critical" {
             for bridge in model.bridges.values { bridge.storage.refresh() }
           }
@@ -1230,8 +1265,8 @@
           print(
             "START", count, "automatic", model.automatic.count, "cycle", index + 1,
             "pressure", level, "pool", pool, "duration", seconds)
-          let before = try await IdleSample(model)
           fflush(nil)
+          let before = try await IdleSample(model)
           try await Task.sleep(for: .seconds(seconds))
           let after = try await IdleSample(model)
           guard model.mounts.count == count, !model.busy else {

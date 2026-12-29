@@ -93,8 +93,13 @@ class Origin(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(last + 1 - first))
             self.send_header("Connection", "close")
             self.end_headers()
+            length = last + 1 - first
+            if fault in ("short", "tail"):
+                # Headers match. Stop after the allocation, once with a
+                # tiny body and once a single byte before completion.
+                length = min(17, length - 1) if fault == "short" else length - 1
             try:
-                self.wfile.write(b"X" * (last + 1 - first))
+                self.wfile.write(b"X" * length)
             except (BrokenPipeError, ConnectionResetError):
                 pass
             return
@@ -112,7 +117,8 @@ class Origin(BaseHTTPRequestHandler):
         self.send_header("ETag", '"fixture-1"')
         self.send_header("Content-Range", f"bytes {first}-{last}/{size}")
         self.send_header("Content-Length", str(last + 1 - first))
-        self.send_header("Connection", "close")
+        if self.protocol_version != "HTTP/1.1" or self.server.interrupt:
+            self.send_header("Connection", "close")
         self.end_headers()
         stop = CUT if self.server.interrupt and first == 0 else last + 1
         pos = first
@@ -147,10 +153,10 @@ def replay_bursts(root, server, process, faults, timeout):
             raise RuntimeError("Invalid fixture receipt")
     fd = os.open(root / "sample.bin", os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
 
-    def read_one(item, expected=206):
+    def read_one(item, expected=206, *, partial=False):
         volume, pos = item
         job = jobs[volume]
-        length = min(total - pos, width if expected == 206 else 4096)
+        length = min(total - pos, width if expected == 206 or partial else 4096)
         conn = http.client.HTTPConnection("127.0.0.1", port=job["port"], timeout=30)
         try:
             first = job["offset"] + pos
@@ -188,15 +194,18 @@ def replay_bursts(root, server, process, faults, timeout):
             for low in range(0, total, width * 4):
                 if low == width * 4 and faults:
                     try:
-                        for case in ("changed", "wrong", "missing", "size"):
+                        cases = ("short", "tail", "changed", "wrong", "missing", "size")
+                        for case in cases:
                             with server.lock:
                                 server.fault = case
-                            read_one((0, low), 412 if case == "changed" else 502)
+                            read_one((0, low), 412 if case == "changed" else 502,
+                                     partial=case in ("short", "tail"))
                     finally:
                         with server.lock:
                             server.fault = None
-                    if server.probes != 4:
+                    if server.probes != len(cases):
                         raise RuntimeError("Expected one conditional GET per rejected range")
+                    print("PASS truncated bodies near the start and end exposed no bytes")
                     print("PASS changed, mismatched or missing tag and wrong size exposed no bytes")
                 requests = [(i, pos) for i in range(len(jobs))
                             for pos in range(low, min(total, low + width * 4), width)]

@@ -2,6 +2,34 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 120
+
+**[M12 · Revisão de desempenho](BUILD.md#medir-o-aplicativo-instalado).** Mac com M3 Max, 36 GiB, macOS 27.2.1 e Swift 6.4.4. Observei o aplicativo instalado sem discos montados, com o menu fechado. Em 720,07 s a compilação 112 gastou 140 ms de CPU. Em 1.200,14 s a 116 gastou 53 ms, ou 0,0044% de um núcleo. Na segunda janela o custo físico foi de 18,44 a 18,50 MiB, com dez despertares por interrupção, zero despertares do pacote e zero bytes de leitura ou escrita em disco. São janelas diferentes, com outras tarefas no Mac. A diferença de CPU entre elas não demonstra ganho de velocidade.
+
+Em oito execuções alternadas de `scripts/scale.py`, quatro por compilação, o serviço SFTP local atrasou cada abertura em 15 ms. A leitura de 4 KiB na posição de 50 GiB de um arquivo esparso trouxe um único intervalo de 16 KiB. As medianas foram 21,58 ms na 112 e 21,59 ms na 119. A cópia sequencial de 128 MiB passou de 48,8 a 47,9 MiB/s pelo disco local com janela fixa, de 215,4 a 215,6 MiB/s pelo volume de rede e de 122,0 a 121,5 MiB/s pela transferência direta. O disco de 100 mil nomes montou em 2,42 e 2,37 s. A enumeração levou 145 e 144 ms. O pico de RSS do teste, que inclui o leitor da pasta, ficou em 241 e 240 MiB.
+
+Uma montagem simples demorou 871 ms na primeira série. Repeti com `MOUNTLY_LOCAL_TEST=1 MOUNTLY_FAST_TEST=1 MOUNTLY_OPEN_MS=15` em mais 16 execuções alternadas. A mediana subiu de 566 para 585 ms, com faixas de 552 a 580 e de 557 a 636 ms. A abertura do trecho levou 20,74 e 20,86 ms. A variação inclui a criação do disco pelo macOS.
+
+**[M65 · Memória depois de uma leitura](BUILD.md#repouso-após-ler-um-arquivo).** No laboratório S3 por HTTP persistente, a 119 concluiu a leitura de 128 MiB com SHA-256 correto e encerrou a conexão. Mesmo sem blocos em cache, o processo ainda ocupava 77,8 MiB após um minuto. O `vmmap` mostrou regiões vazias do alocador. Repetindo quatro vezes com a mesma instância, a memória ao início do repouso variou de 23,4 a 77,7 MiB.
+
+A 120 usa [memória anônima](https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/mmap.2.html) para intervalos de 1 a 16 MiB cujo tamanho exato é definido pelo cliente. A primeira entrega de dados ativa a reserva. O último consumidor do [conteúdo recebido](https://developer.apple.com/documentation/foundation/data/init%28bytesnocopy%3Acount%3Adeallocator%3A%29) permite [liberar a região inteira](https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/munmap.2.html), inclusive após uma interrupção. No envio ao disco, o corpo grande mantém a fatia e sua reserva de memória até a camada de rede terminar de usar os bytes.
+
+Em quatro ciclos iguais o pico de memória física do aplicativo caiu de 78,95 para 47,39 MiB. A memória em repouso ao começo de cada amostra ficou entre 25,7 e 27,4 MiB. A contagem do servidor confirmou 512 MiB e uma conexão por montagem. Todas as leituras passaram no SHA-256. Em nenhuma das janelas de repouso houve canal aberto, requisição, nova conexão, bloco retido ou E/S de disco no processo. As medianas de leitura, 371 e 404 ms, motivaram uma segunda comparação alternada.
+
+O teste de interrupção parou após 17 bytes e também a um byte do fim. O cliente recusou ambas as respostas antes de expor dados e verificou a próxima leitura. Em oito discos simultâneos, o limite conjunto das respostas em andamento ficou em 24 MiB na condição normal e 2 MiB com pressão crítica simulada. A origem serviu cada byte solicitado uma vez.
+
+A segunda comparação alternou uma instância nova por leitura de 384 MiB, com a mesma instrumentação e sem outras baterias pesadas. Cada uma das 24 leituras teve SHA-256 correto, uma listagem, uma conexão persistente e exatamente 402.653.184 bytes na origem. Nos 12 pares a memória física de pico do aplicativo caiu em todos, com medianas de 85,92 e 46,57 MiB. A mediana de tempo passou de 1.269 a 1.248 ms e a de CPU do aplicativo de 261 a 270 ms. Cada versão terminou primeiro em seis pares. Os 5 s após cada transferência ainda estão dentro do prazo de retenção da sessão e não são uma medida de repouso prolongado.
+
+**M31 · Repouso com envio automático.** Em discos de edição ocultos, com o servidor SFTP local e a fila vazia, a compilação de teste otimizada encerrou todas as conexões antes da amostra. O servidor confirmou que nenhuma conexão nova surgiu nos três intervalos. Houve zero requisições, bytes remotos, leituras e gravações em disco e despertares do pacote durante as amostras. O Mac também compilava testes em parte do período.
+
+| Discos | Segundos | CPU do aplicativo em um núcleo | Memória física ao fim | Serviços de imagem, soma de MEM |
+|---:|---:|---:|---:|---:|
+| 1 | 47,79 | 0,00073% | 23,30 MiB | 26 MiB |
+| 5 | 47,87 | 0,00698% | 24,17 MiB | 131 MiB |
+| 10 | 79,80 | 0,00081% | 24,99 MiB | 260 MiB |
+
+Os serviços `diskimagesiod` pertencem ao macOS. A coluna `MEM` de `top` inclui memória comprimida. Nos cinco processos, 130 MiB apareceram em `CMPRS`. Nos dez, não houve compressão durante a amostra. Os contadores de CPU de `ps` ficaram constantes nas observações internas de 32, 34 e 61 s. A precisão é de centésimos de segundo por processo. Discos visíveis no Finder, prévias e programas que abrem arquivos podem gerar atividade adicional.
+
 ### Compilação 119
 
 **[M10 · Possível edição simultânea](BUILD.md#avisos-de-edição-simultânea).** Dois clientes no mesmo Mac simularam um envio pendente enquanto um editor criava um marcador no servidor. Antes da mudança, os 28 envios prosseguiram. A nova verificação conservou o original, a edição e o marcador em todos os cenários e permitiu publicar os seis documentos independentes. Um sinal já presente na primeira listagem do destino interrompeu cada tentativa com uma única consulta, antes da reserva, do temporário e da transferência. Em FTP, nas duas variantes de FTPS, SFTP e WebDAV, a verificação inclui as listagens anteriores às trocas de nome. Depois de mover o original, permanece o aviso de operação sem confirmação.
