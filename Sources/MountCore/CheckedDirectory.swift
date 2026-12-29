@@ -4,7 +4,7 @@ import Foundation
 /// cold exFAT directory the first high-level enumeration may silently omit a
 /// contiguous range of names. A partial scan must not prove that a file is gone.
 struct CheckedDirectory {
-  private struct Identity: Equatable {
+  struct Identity: Equatable, Sendable {
     let node: CopyNode
     let size: off_t
     let modified: time_t

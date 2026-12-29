@@ -864,8 +864,9 @@
             guard traffic == bridge.storage.transportHealth.requests else {
               throw Failure("Recovery center contacted server on open")
             }
+            let history = try await session.recoveryPage()
             try capture(
-              RecoveryList(model: model, session: session, id: id, back: {}, items: backups)
+              RecoveryList(model: model, session: session, id: id, back: {}, initial: history)
                 .padding(16).frame(width: 368), "recovery")
             try capture(
               RecoverySheet(source: conflict.path, chosen: conflict.path, result: comparison),

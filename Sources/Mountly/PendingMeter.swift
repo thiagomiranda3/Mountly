@@ -6,6 +6,7 @@
   enum PendingMeter {
     @TaskLocal static var readingIndicators: (@Sendable () throws -> Void)?
     @MainActor static var rendered = 0
+    @MainActor static var historyLoaded: (total: Int, rows: Int)?
     @MainActor static func waitForRows(after: Int, view: NSView) async throws {
       let limit = ContinuousClock.now + .seconds(6)
       while rendered == after && ContinuousClock.now < limit {
@@ -316,6 +317,54 @@
         print("IDLE pending seconds=\(seconds) cpu_us=\(delta) maxrss=\(before.ru_maxrss)...\(after.ru_maxrss) journal_reads=0")
       }
       withExtendedLifetime(view) {}
+      try await checkHistory(model)
+    }
+
+    @MainActor static func checkHistory(_ model: Manager) async throws {
+      var p = Profile()
+      p.name = "Recovery preview"
+      p.kind = .dav
+      p.host = "127.0.0.1"
+      p.port = 9999
+      p.allowPlain = true
+      p.user = "fixture"
+      p.localEdits = true
+      p.readOnly = false
+      let storage = try Storage(Account(p, secret: "fixture"))
+      let edits = try await EditSession.previewHistory(storage)
+      defer { try? FileManager.default.removeItem(at: EditSession.directory(p.id)) }
+      historyLoaded = nil
+      let view = NSHostingView(
+        rootView: RecoveryList(model: model, session: edits, id: p.id, back: {})
+          .padding(16).frame(width: 368).background(Color(nsColor: .windowBackgroundColor)))
+      view.frame.size = view.fittingSize
+      view.layoutSubtreeIfNeeded()
+      let deadline = ContinuousClock.now + .seconds(10)
+      while historyLoaded == nil, ContinuousClock.now < deadline {
+        try await Task.sleep(for: .milliseconds(5))
+      }
+      guard let loaded = historyLoaded, loaded.total == 25,
+        loaded.rows == EditSession.RecoveryPage.limit
+      else {
+        throw Failure("Missing first recovery page")
+      }
+      await Task.yield()
+      view.frame.size = view.fittingSize
+      view.layoutSubtreeIfNeeded()
+      try savePreview(view, name: "recovery-page")
+      historyLoaded = nil
+      for _ in 0..<16 {
+        model.objectWillChange.send()
+        await Task.yield()
+        view.layoutSubtreeIfNeeded()
+      }
+      try await Task.sleep(for: .milliseconds(100))
+      guard historyLoaded == nil, await storage.statistics().requests == 0 else {
+        throw Failure("Recovery menu rescanned local history or contacted the server")
+      }
+      withExtendedLifetime(view) {}
+      print(
+        "PASS recovery page opened 12 of 25 records, no reload on 16 updates or remote requests")
     }
   }
 #endif

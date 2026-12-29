@@ -25,13 +25,13 @@ enum DiskState {
     _ type: T.Type, from url: URL, maximumBytes: Int = .max,
     allowLegacy: (T) -> Bool = { _ in true }
   ) throws -> T {
-    let fd = Darwin.open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+    let fd = Darwin.open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
     guard fd >= 0 else { throw damaged(url) }
     let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
     defer { try? file.close() }
     var info = stat()
     guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size > 0,
-      info.st_size <= maximumBytes
+      info.st_size <= maximumBytes, info.st_size < Int.max
     else {
       throw damaged(url)
     }
@@ -41,7 +41,7 @@ enum DiskState {
     }
     let legacy = size == -1 && errno == ENOATTR
     guard legacy || size == expected.count,
-      let data = try file.readToEnd(), data.count == info.st_size,
+      let data = try file.read(upToCount: Int(info.st_size) + 1), data.count == info.st_size,
       legacy || expected == checksum(data, url)
     else { throw damaged(url) }
     do {

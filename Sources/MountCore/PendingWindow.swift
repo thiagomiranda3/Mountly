@@ -87,9 +87,20 @@ extension Journal {
     _ id: UUID, index: Int, limit: Int, base: URL,
     read: (Int32, (PendingWindow.Item) throws -> Void) throws -> Bool = PendingAttributes.read
   ) throws -> (rows: [URL], index: Int, total: Int) {
+    try page(
+      in: base.appendingPathComponent(id.uuidString, isDirectory: true), index: index,
+      limit: limit, read: read)
+  }
+
+  /// Both journals and recovery copies use one private folder per record.
+  /// Read only directory attributes until the requested window is known.
+  static func page(
+    in directory: URL, index: Int, limit: Int,
+    read: (Int32, (PendingWindow.Item) throws -> Void) throws -> Bool = PendingAttributes.read
+  ) throws -> (rows: [URL], index: Int, total: Int) {
     try Task.checkCancellation()
     guard limit > 0 else { throw unavailable }
-    let directory = base.appendingPathComponent(id.uuidString, isDirectory: true)
+    let base = directory.deletingLastPathComponent()
     guard let root = try checkedDirectory(at: base.path),
       let initial = try checkedDirectory(at: directory.path)
     else { return ([], 0, 0) }

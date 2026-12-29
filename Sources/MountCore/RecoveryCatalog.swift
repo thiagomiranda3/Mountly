@@ -16,42 +16,64 @@ extension EditSession {
     fileprivate let attributes: Data?
   }
 
-  /// Only replacement copies are eligible for export and removal here.
-  /// Never include active shadow sectors, pinned originals or the journal.
-  package func recoveryCopies() throws -> [RecoveryCopy] {
-    let fm = FileManager.default
-    guard fm.fileExists(atPath: recoveryFolder.path) else { return [] }
-    guard try plainDirectory(recoveryFolder) else { throw changed }
-    var results = [RecoveryCopy]()
-    let dates = ISO8601DateFormatter()
-    for dir in try fm.contentsOfDirectory(at: recoveryFolder, includingPropertiesForKeys: nil) {
-      try Task.checkCancellation()
-      let receipt = dir.appendingPathComponent("info.plist")
-      var info = stat()
-      guard UUID(uuidString: dir.lastPathComponent) != nil, lstat(dir.path, &info) == 0,
-        info.st_mode & S_IFMT == S_IFDIR, let proof = try? CopyStamp(at: receipt.path),
-        let meta = try? DiskState.read(
-          [String: String].self, from: receipt, maximumBytes: 64 << 10,
-          allowLegacy: { $0["attributes"] == nil }),
-        let path = meta["path"], let stamp = meta["date"],
-        let value = meta["digest"], let digest = Data(base64Encoded: value), digest.count == 32,
-        let time = dates.date(from: stamp), (try? CopyStamp(at: receipt.path)) == proof
-      else { continue }
-      let attributes = meta["attributes"].flatMap { Data(base64Encoded: $0) }
-      guard meta["attributes"] == nil || attributes?.count == 32 else { continue }
-      for name in ["local", "server"] {
-        let url = dir.appendingPathComponent(name)
-        var s = stat()
-        guard lstat(url.path, &s) == 0, s.st_mode & S_IFMT == S_IFREG else { continue }
-        results.append(
-          RecoveryCopy(
-            id: dir, url: url, path: path, local: name == "local", bytes: s.st_size, time: time,
-            owner: identity, folder: CopyNode(info), file: CopyNode(s), receipt: proof,
-            digest: digest, attributes: attributes))
+  /// Only replacement copies are eligible. Never turn an ambiguous folder
+  /// into two actions with the same ID, or mistake a broken record for absence.
+  nonisolated func recoveryEntry(_ dir: URL, dates: ISO8601DateFormatter) throws -> RecoveryCopy? {
+    try Task.checkCancellation()
+    #if DEBUG
+      try RecoveryPage.opening?(dir)
+    #endif
+    let receipt = dir.appendingPathComponent("info.plist", isDirectory: false)
+    var info = stat()
+    guard UUID(uuidString: dir.lastPathComponent) != nil,
+      lstat(dir.path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR, info.st_uid == geteuid(),
+      let proof = try? CopyStamp(at: receipt.path),
+      let meta = try? DiskState.read(
+        [String: String].self, from: receipt, maximumBytes: 64 << 10,
+        allowLegacy: { $0["attributes"] == nil }),
+      let path = meta["path"], !path.isEmpty, let stamp = meta["date"],
+      let value = meta["digest"], let digest = Data(base64Encoded: value), digest.count == 32,
+      let time = dates.date(from: stamp), (try? CopyStamp(at: receipt.path)) == proof
+    else { return nil }
+    let attributes = meta["attributes"].flatMap { Data(base64Encoded: $0) }
+    guard meta["attributes"] == nil || attributes?.count == 32 else { return nil }
+    var result: RecoveryCopy?
+    for name in ["local", "server"] {
+      let url = dir.appendingPathComponent(name, isDirectory: false)
+      var s = stat()
+      if lstat(url.path, &s) != 0 {
+        guard errno == ENOENT else { return nil }
+        continue
       }
+      guard result == nil, s.st_mode & S_IFMT == S_IFREG, s.st_size >= 0 else { return nil }
+      result = RecoveryCopy(
+        id: dir, url: url, path: path, local: name == "local", bytes: s.st_size, time: time,
+        owner: identity, folder: CopyNode(info), file: CopyNode(s), receipt: proof,
+        digest: digest, attributes: attributes)
     }
-    return results.sorted { $0.time > $1.time }
+    return result
   }
+
+  /// The smoke and reconciliation labs also verify complete histories.
+  /// The menu uses recoveryPage and never takes this all-record path.
+  package func recoveryCopies() async throws -> [RecoveryCopy] {
+    try await RecoveryIO.readCopy(on: recoveryCatalogWorker) {
+      let directory = self.recoveryFolder
+      guard let initial = try Journal.checkedDirectory(at: directory.path) else { return [] }
+      var results = [RecoveryCopy]()
+      let dates = ISO8601DateFormatter()
+      try CheckedDirectory.details(directory, initial: initial) { name, state in
+        guard state.st_mode & S_IFMT == S_IFDIR else { return }
+        try autoreleasepool {
+          let dir = directory.appendingPathComponent(name, isDirectory: true)
+          if let item = try self.recoveryEntry(dir, dates: dates) { results.append(item) }
+        }
+      }
+      try Task.checkCancellation()
+      return results.sorted { $0.time > $1.time }
+    }
+  }
+
   nonisolated private func plainDirectory(_ url: URL) throws -> Bool {
     var s = stat()
     return lstat(url.path, &s) == 0 && s.st_mode & S_IFMT == S_IFDIR

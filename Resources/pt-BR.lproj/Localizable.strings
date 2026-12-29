@@ -1153,3 +1153,6 @@
 "Pasta" = "Pasta";
 "A cópia da lista mudou. Salve o original novamente antes de restaurar." = "A cópia da lista mudou. Salve o original novamente antes de restaurar.";
 "Escolha uma pasta local que permita salvar a lista com acesso privado." = "Escolha uma pasta local que permita salvar a lista com acesso privado.";
+"Há registros que não puderam ser conferidos." = "Há registros que não puderam ser conferidos.";
+"Calcular total" = "Calcular total";
+"Ler os registros locais para somar os tamanhos." = "Ler os registros locais para somar os tamanhos.";

@@ -1153,3 +1153,6 @@
 "Pasta" = "Folder";
 "A cópia da lista mudou. Salve o original novamente antes de restaurar." = "The saved list changed. Save the original again before restoring.";
 "Escolha uma pasta local que permita salvar a lista com acesso privado." = "Choose a local folder that supports saving the list privately.";
+"Há registros que não puderam ser conferidos." = "Some records could not be verified.";
+"Calcular total" = "Calculate total";
+"Ler os registros locais para somar os tamanhos." = "Read local records to calculate the total size.";

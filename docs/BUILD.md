@@ -909,6 +909,17 @@ Para simular a recuperação do leitor que ficou para trás, use `.build-fixture
 
 `MOUNTLY_EXPLORER=1 .build-fixtures/bin/python scripts/fixtures.py` também passa a pasta selecionada nas cópias em dois destinos por S3 e WebDAV e nos testes de retomada de pastas nos seis modos de acesso do laboratório.
 
+### Páginas das cópias locais
+
+```sh
+swift test --filter 'recoveryPages|recoverySearchIncludes|recoveryPageRejects|recoveryPageDoes|recoveryInitialPage'
+MOUNTLY_RECOVERY_COUNT=10000 swift test --skip-build --filter recoveryInitialPageWork
+```
+
+A segunda linha cria 10 mil pastas antigas e uma atual em uma pasta temporária. Compare a duração de abertura, o crescimento do pico de memória residente após a preparação e quantos registros a primeira página abriu. A busca inclui registros antigos de ambas as origens. Na última página, confira que ela reaproveita a seleção enquanto o conteúdo da pasta permanece estável. Os tempos variam com o Mac, a carga e o cache do sistema.
+
+A sonda `MOUNTLY_PENDING_TEST=192 scripts/smoke.sh pt-BR` também abre 25 cópias descartáveis no painel SwiftUI sem montar o disco. O painel deve apresentar 12 registros e permanecer estável durante 16 atualizações. Repita com `en`.
+
 ### Comparação e cancelamento de cópias locais
 
 Rode os testes com arquivos descartáveis. A etapa que simula o Lixo move apenas a pasta criada pelo próprio teste. A seleção é validada também depois de conferir os bytes, as etiquetas e o recurso do Mac.

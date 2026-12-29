@@ -14,6 +14,8 @@ Se a contagem mostrar **—** e aparecer **Não foi possível ler a pasta de rec
 
 **No Mac** lista o histórico do disco de edição. Antes de publicar pelo disco de edição, o Mountly conserva a edição preparada e, em uma substituição, o original verificado. Isso vale para envio manual e automático. Essas versões ocupam espaço fora do cache, inclusive quando o envio falha. A limpeza exige uma cópia independente conferida.
 
+O histórico mostra até 12 itens por página, começando pelas pastas de cópias criadas mais recentemente no Mac. **Filtrar por nome** busca no histórico inteiro e mostra o tamanho dos resultados. Use **Calcular total** para somar os tamanhos de todos os arquivos listados, sem incluir os atributos ou o espaço extra do sistema de arquivos. **Atualizar** refaz a consulta. Se um registro não puder ser conferido, use o ícone de pasta para localizá-lo no Finder. Preserve a pasta inteira.
+
 Use **Cancelar** na conexão ou na tela de recuperação para interromper uma exportação ou comparação. O Mountly aguarda a operação em curso no sistema e mantém a cópia de recuperação. Se o arquivo salvo já estiver visível, confira-o antes de repetir. Em [exFAT](BUILD.md#exportações-locais-e-arquivos-ocultos-no-exfat), uma interrupção pode deixar o nome reservado por um arquivo oculto. Preserve o original e use um nome novo.
 
 Antes de mover um backup para o Lixo, selecione uma cópia em disco local, fora dos dados da sessão. O Mountly confere os bytes e atributos do arquivo que você escolheu. Se alterar ou substituir a cópia, selecione-a novamente. A remoção fica indisponível enquanto outra operação usa o backup.

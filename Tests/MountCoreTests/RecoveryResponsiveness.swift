@@ -16,7 +16,7 @@ import Testing
     }
   }
 
-  private struct LocalRecoveryFixture: Sendable {
+  struct LocalRecoveryFixture: Sendable {
     let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
     let session: EditSession
     let storage: Storage

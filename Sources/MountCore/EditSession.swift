@@ -251,6 +251,7 @@ package actor EditSession {
   // Only allocate a file worker for an editing session that actually
   // exports or compares recovery data. Listing and sync never wait on it.
   lazy var recoveryWorker = DispatchQueue(label: "Mountly.recovery.disk", qos: .utility)
+  lazy var recoveryCatalogWorker = DispatchQueue(label: "Mountly.recovery.index", qos: .userInitiated)
   var recoveryReaders = [URL: Int]()
   var container: String?
   nonisolated var shadow: URL { directory.appendingPathComponent("writes.shadow") }

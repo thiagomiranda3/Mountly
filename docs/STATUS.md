@@ -2,6 +2,17 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 105
+
+**[Histórico local por página](BUILD.md#páginas-das-cópias-locais).** A abertura lê os atributos das pastas em lote e confere até 12 registros por página. A busca e o cálculo de tamanho percorrem o histórico sob demanda. A conferência ocorre fora da sessão de edição e da fila de exportação. A tela indica separadamente os registros danificados ou ambíguos, sem oferecer sua remoção.
+
+| Cópias | Abertura anterior | Primeira página | Crescimento anterior do pico de RSS | Crescimento na primeira página |
+| ---: | ---: | ---: | ---: | ---: |
+| 2.001 | 279 ms | 8 a 9 ms | 8,36 MiB | 176 a 224 KiB |
+| 10.001 | 1.398 ms | 34 a 36 ms | 40,84 MiB | 176 a 336 KiB |
+
+Ensaios locais com recibos de teste no mesmo Mac, em processos de depuração. Com 10.001 cópias, a busca por “Seleção” encontrou 3.334 itens em 1,23 s. A última página abriu em 1,3 ms reaproveitando os nomes dos resultados. O crescimento do pico de RSS do processo de teste, medido a partir do fim da preparação até o fim da busca e da paginação, foi de 1,14 MiB. A consulta não fez requisições ao servidor.
+
 ### Compilação 104
 
 **[Cópias de recuperação](BUILD.md#comparação-e-cancelamento-de-cópias-locais).** Antes da remoção, a conferência lê os bytes e os atributos do arquivo aberto na seleção. Uma troca temporária da pasta entre duas consultas pelo nome podia levar o app a conferir outro arquivo. A reprodução com 32 e 1.048.693 bytes falhou nos dois tamanhos antes da correção. Agora preserva os dois backups. Os testes usam uma pasta descartável para simular o Lixo.
