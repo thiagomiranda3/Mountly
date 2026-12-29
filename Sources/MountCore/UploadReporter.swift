@@ -26,6 +26,8 @@ package struct UploadPreparation: Sendable, Equatable {
 package enum UploadSample: Sendable, Equatable {
   case preparing(UploadPreparation)
   case sending(Int64, Int64)
+  /// Bytes read back from the server. A full read is still not a receipt.
+  case reading(Int64, Int64)
 }
 
 /// One instance per transfer. Fast local jobs do not emit any extra events.
@@ -43,17 +45,24 @@ package final class UploadReporter: Sendable {
   private struct State {
     var last: ContinuousClock.Instant
     var sent: Int64?
+    var read: Int64?
     var prior: UploadPreparation?
   }
   private let state: Mutex<State>
+  private let detailed: Bool
   private let deliver: @Sendable (UploadSample) -> Void
 
   package init(
-    start: ContinuousClock.Instant = .now,
+    start: ContinuousClock.Instant = .now, detailed: Bool = false,
     _ deliver: @escaping @Sendable (UploadSample) -> Void
   ) {
     state = Mutex(State(last: start))
+    self.detailed = detailed
     self.deliver = deliver
+  }
+
+  func startingSnapshot(size: Int64) {
+    if detailed { step(.copyingSnapshot).update(0, of: size) }
   }
 
   func step(_ phase: UploadPreparation.Phase) -> Step {
@@ -67,7 +76,9 @@ package final class UploadReporter: Sendable {
     guard bytes >= 0, total.map({ $0 >= bytes }) ?? true else { return }
     let sample = UploadPreparation(phase: phase, bytes: bytes, total: total)
     let emit = state.withLock { state in
-      guard state.sent == nil, now - state.last >= .milliseconds(250) else { return false }
+      guard state.sent == nil, state.read == nil,
+        (detailed && state.prior?.phase != phase) || now - state.last >= .milliseconds(250)
+      else { return false }
       if let prior = state.prior {
         guard prior.phase.rawValue <= phase.rawValue,
           prior.phase != phase || (prior.bytes < bytes && total == prior.total)
@@ -84,11 +95,30 @@ package final class UploadReporter: Sendable {
     { [self] bytes in
       guard bytes >= 0, bytes <= size else { return }
       let emit = state.withLock { state in
+        guard state.read == nil else { return false }
         if let prior = state.sent, bytes <= prior { return false }
+        if bytes == size { state.last = .now }
         state.sent = bytes
         return true
       }
       if emit { deliver(.sending(bytes, size)) }
     }
+  }
+
+  func reading(_ bytes: Int64, of size: Int64, at now: ContinuousClock.Instant = .now) {
+    guard bytes >= 0 && bytes <= size else { return }
+    let emit = state.withLock { state in
+      guard state.sent == size, bytes > (state.read ?? -1) else { return false }
+      // Suppress short checks for ordinary Finder uploads. Reviewed
+      // batches merge events into one slot and can show each transition.
+      guard
+        (detailed && state.read == nil) || (bytes == size && state.read != nil)
+          || now - state.last >= .milliseconds(250)
+      else { return false }
+      state.read = bytes
+      state.last = now
+      return true
+    }
+    if emit { deliver(.reading(bytes, size)) }
   }
 }

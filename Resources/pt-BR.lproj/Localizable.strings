@@ -978,9 +978,7 @@
 "O envio não começou." = "O envio não começou.";
 "Recebendo no Mac" = "Recebendo no Mac";
 "Salvando cópia local" = "Salvando cópia local";
-"Conferindo o original local" = "Conferindo o original local";
 "Preparando a cópia de envio" = "Preparando a cópia de envio";
-"Conferindo a cópia de envio" = "Conferindo a cópia de envio";
 "Conferindo o destino" = "Conferindo o destino";
 "Cache indisponível. Confira o disco e tente novamente." = "Cache indisponível. Confira o disco e tente novamente.";
 "Escolha uma pasta em um disco local com identificadores persistentes." = "Escolha uma pasta em um disco local com identificadores persistentes.";
@@ -1069,3 +1067,12 @@
 "Escolha uma pasta local para o envio." = "Escolha uma pasta local para o envio.";
 "Envio confirmado" = "Envio confirmado";
 "O conteúdo conferido está no S3, mas a autoria do envio é incerta. O lote foi interrompido." = "O conteúdo conferido está no S3, mas a autoria do envio é incerta. O lote foi interrompido.";
+"Conferindo os dados no servidor" = "Conferindo os dados no servidor";
+"Item %lld de %lld" = "Item %lld de %lld";
+"Conferindo o lote…" = "Conferindo o lote…";
+"Criando pasta no S3…" = "Criando pasta no S3…";
+"Conferindo a seleção…" = "Conferindo a seleção…";
+"Calculando SHA-256 do original" = "Calculando SHA-256 do original";
+"Conferindo SHA-256 da cópia" = "Conferindo SHA-256 da cópia";
+"Envio ao S3" = "Envio ao S3";
+"Pausa após o item em curso" = "Pausa após o item em curso";

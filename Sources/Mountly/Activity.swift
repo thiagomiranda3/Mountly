@@ -7,6 +7,7 @@ struct CopyJob: Identifiable {
   var lastRefresh = ContinuousClock.now
   var paused = false, stopping = false
   var outcome: CopyResult?
+  var reviewMeter: S3ReviewMeter?
   var indicatorPaths = [String]()
   var rate = TransferRate()
 }
@@ -36,6 +37,7 @@ struct UploadProgress {
 
   private(set) var preparation: UploadPreparation?
   private(set) var sending = false
+  private(set) var readBack: Int64?
 
   mutating func observe(_ sample: UploadSample) -> Bool {
     switch sample {
@@ -53,7 +55,7 @@ struct UploadProgress {
       preparation = value
       status = value.label
     case .sending(let bytes, let size):
-      guard bytes >= done, bytes <= size, total == 0 || total == size,
+      guard readBack == nil, bytes >= done, bytes <= size, total == 0 || total == size,
         !sending || bytes > done
       else { return false }
       preparation = nil
@@ -65,6 +67,23 @@ struct UploadProgress {
         bytes == size
         ? L("Aguardando confirmação…")
         : L("Enviando ") + "\(min(99, Int(100 * Double(bytes) / Double(size))))%"
+    case .reading(let bytes, let size):
+      guard bytes >= 0, bytes <= size, bytes > (readBack ?? -1),
+        total == 0 || total == size, done <= size
+      else { return false }
+      // The main queue can first see this job during verification.
+      // Count the completed upload only once, never the GET as a PUT.
+      done = size
+      total = size
+      sending = true
+      preparation = nil
+      readBack = bytes
+      rate = TransferRate()
+      status =
+        bytes == size
+        ? L("Aguardando confirmação…")
+        : L("Conferindo os dados no servidor") + " · "
+          + String(Int(100 * Double(bytes) / Double(size))) + "%"
     }
     return true
   }
@@ -76,9 +95,9 @@ extension UploadPreparation {
       switch phase {
       case .receiving: L("Recebendo no Mac")
       case .saving: L("Salvando cópia local")
-      case .checkingSource: L("Conferindo o original local")
+      case .checkingSource: L("Calculando SHA-256 do original")
       case .copyingSnapshot: L("Preparando a cópia de envio")
-      case .checkingSnapshot: L("Conferindo a cópia de envio")
+      case .checkingSnapshot: L("Conferindo SHA-256 da cópia")
       case .checkingDestination: L("Conferindo o destino")
       }
     if let total, total > 0 {
@@ -501,16 +520,23 @@ private struct SingleCopyProgress: View {
           }
         }
       }
-      ProgressView(value: Double(job.done), total: Double(max(1, job.total)))
-      Text(
-        ByteCountFormatter.string(fromByteCount: job.done, countStyle: .file) + " / "
-          + ByteCountFormatter.string(fromByteCount: job.total, countStyle: .file)
-      ).font(.caption).foregroundStyle(.secondary)
-      if job.outcome == nil && !job.paused && !job.stopping {
-        if job.done == job.total && job.total > 0 {
-          Text(L("Conferindo os dados…")).font(.caption)
-        } else if let estimate = job.rate.estimate(remaining: job.total - job.done) {
-          Text(estimate).font(.caption).monospacedDigit()
+      if let meter = job.reviewMeter {
+        S3ReviewDetails(meter: meter)
+        if job.paused && !job.stopping {
+          Text(L("Pausa após o item em curso")).font(.caption).foregroundStyle(.secondary)
+        }
+      } else {
+        ProgressView(value: Double(job.done), total: Double(max(1, job.total)))
+        Text(
+          ByteCountFormatter.string(fromByteCount: job.done, countStyle: .file) + " / "
+            + ByteCountFormatter.string(fromByteCount: job.total, countStyle: .file)
+        ).font(.caption).foregroundStyle(.secondary)
+        if job.outcome == nil && !job.paused && !job.stopping {
+          if job.done == job.total && job.total > 0 {
+            Text(L("Conferindo os dados…")).font(.caption)
+          } else if let estimate = job.rate.estimate(remaining: job.total - job.done) {
+            Text(estimate).font(.caption).monospacedDigit()
+          }
         }
       }
     }
@@ -522,7 +548,7 @@ struct UploadDetails: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 4) {
       Text(job.path).lineLimit(1).truncationMode(.middle)
-      let displayed = job.preparation?.bytes ?? job.done
+      let displayed = job.readBack ?? job.preparation?.bytes ?? job.done
       let size = job.preparation == nil ? job.total : job.preparation?.total ?? 0
       if size > 0 {
         ProgressView(value: Double(displayed), total: Double(size))

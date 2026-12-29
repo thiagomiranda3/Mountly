@@ -82,3 +82,48 @@ private func recorder(start: ContinuousClock.Instant = .now)
       return false
     })
 }
+
+@Test func uploadReporterSeparatesReadbackFromBodyAndRejectsLateSenders() throws {
+  let events = Mutex([UploadSample]())
+  let report = UploadReporter(detailed: true) { sample in events.withLock { $0.append(sample) } }
+  let size: Int64 = 12_000
+  let step = report.step(.copyingSnapshot)
+  step.update(0, of: size)
+  report.step(.checkingSnapshot).update(0, of: size)
+  step.update(size, of: size)
+  let send = report.sender(size: size)
+  report.reading(0, of: size)
+  send(0)
+  report.reading(0, of: size)
+  send(size)
+  let start = ContinuousClock.now
+  for i in 0...10_000 {
+    report.reading(Int64(i), of: size, at: start + .milliseconds(i))
+  }
+  report.reading(11_000, of: 11_000, at: start + .seconds(11))
+  report.reading(size + 1, of: size, at: start + .seconds(12))
+  report.reading(size, of: size, at: start + .milliseconds(10_001))
+  report.reading(size, of: size, at: start + .seconds(13))
+  report.sender(size: size * 2)(size + 1)
+  let expected: [UploadSample] =
+    [
+      .preparing(.init(phase: .copyingSnapshot, bytes: 0, total: size)),
+      .preparing(.init(phase: .checkingSnapshot, bytes: 0, total: size)),
+      .sending(0, size), .sending(size, size),
+    ] + (0...40).map { .reading(Int64($0 * 250), size) } + [.reading(size, size)]
+  #expect(events.withLock { $0 } == expected)
+}
+
+@Test @MainActor func reviewProgressSpacingFlushesLatestSampleOnly() async {
+  let events = Mutex([Int]())
+  let updates = LatestUpdate<Int>(spacingMS: 5000) { value in events.withLock { $0.append(value) } }
+  updates.submit(0)
+  await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } }
+  for i in 1...100_000 { updates.submit(i) }
+  await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } }
+  #expect(events.withLock { $0 } == [0])
+  updates.finish()
+  updates.submit(100_001)
+  updates.finish()
+  #expect(events.withLock { $0 } == [0, 100_000])
+}

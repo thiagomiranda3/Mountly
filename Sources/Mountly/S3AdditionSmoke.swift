@@ -55,6 +55,9 @@
     guard !model.busy, model.issues[id] == nil,
       model.history.first?.text == L("Envio confirmado") + " · " + profile.name
     else { throw Failure("Unconfirmed S3 transfer \(model.alert ?? "")") }
+    if profile.bandwidth == 4096 {
+      try await exerciseReviewMeter(model, storage: bridge.storage, root: base)
+    }
     let next = try await TransferPreview.load(
       from: .local(source), to: .remote(bridge.storage, "Trabalhos"))
     let later = try await next.selectS3Additions(includingDotFiles: true).prepare()
@@ -66,5 +69,71 @@
     } catch let error as Failure where error.status == 412 {}
     try model.remove(id)
     print("PASS reviewed S3 upload, pause, busy guard and stale approval")
+  }
+
+  @MainActor private func exerciseReviewMeter(_ model: Manager, storage: Storage, root: URL)
+    async throws
+  {
+    let folder = root.appendingPathComponent("Multipart")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+    let file = folder.appendingPathComponent("Progresso.bin")
+    let size: Int64 = (16 << 20) + 5
+    try Data(repeating: 67, count: Int(size)).write(to: file)
+    let plan = try await TransferPreview.load(
+      from: .local(folder), to: .remote(storage, "Trabalhos"))
+    let selected = try await plan.selectS3Additions()
+    let ready = try await selected.prepare()
+    let item = S3ReviewProgress.Item(number: 1, count: 1, prior: 0, name: file.lastPathComponent)
+    guard
+      let preparing = S3ReviewMeter(
+        .file(
+          item,
+          .preparing(
+            .init(
+              phase: .checkingSource, bytes: size / 2, total: size))), previous: nil)
+    else { throw Failure("Missing source progress") }
+    try capture(
+      S3AdditionReviewView(
+        model: model, plan: plan, matching: nil, selection: selected, meter: preparing),
+      "s3-source-progress")
+    let id = storage.profile.id
+    let initial = model.history.first?.id
+    try model.startS3Additions(ready)
+    var sent: Int64 = 0
+    var read: Int64 = 0
+    var shownSend = false
+    var shownRead = false
+    for _ in 0..<1200 {
+      try await Task.sleep(for: .milliseconds(40))
+      guard let job = model.copies[id] else { break }
+      guard job.done == 0, job.total == size, model.history.first?.id == initial else {
+        throw Failure("Upload marked complete before readback and final checks")
+      }
+      guard case .file(let step, let upload) = job.reviewMeter else { continue }
+      guard step == item, upload.total == size, upload.done >= sent else {
+        throw Failure("Progress changed size or moved backwards")
+      }
+      sent = upload.done
+      if let verified = upload.readBack {
+        guard sent == size, verified >= read, verified <= size, upload.rate.bytesPerSecond == nil
+        else {
+          throw Failure("Verification was counted as upload")
+        }
+        read = verified
+        if read > 0, read < size, !shownRead {
+          try capture(
+            CopyProgress(model: model, job: job).padding().frame(width: 330), "s3-readback")
+          shownRead = true
+        }
+      } else if sent > 0 && sent < size && upload.rate.bytesPerSecond != nil && !shownSend {
+        try capture(CopyProgress(model: model, job: job).padding().frame(width: 330), "s3-sending")
+        shownSend = true
+      }
+    }
+    guard shownRead, shownSend, model.copies[id] == nil,
+      model.history.first?.id != initial,
+      model.history.first?.text == L("Envio confirmado") + " · " + storage.profile.name
+    else { throw Failure("Incomplete reviewed progress \(sent), \(read), \(model.alert ?? "")") }
+    print("PASS live S3 multipart progress, independent readback, no early confirmation", size)
   }
 #endif

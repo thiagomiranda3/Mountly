@@ -10,7 +10,7 @@ struct S3AdditionReviewView: View {
   @State var review: ReviewedS3Additions?
   @State private var includeHidden = false
   @State private var checking = false
-  @State private var checked = 0
+  @State var meter: S3ReviewMeter?
   @State private var issue: String?
 
   var body: some View {
@@ -32,7 +32,7 @@ struct S3AdditionReviewView: View {
               set: { next in
                 self.selection = nil
                 review = nil
-                checked = 0
+                meter = nil
                 issue = nil
                 checking = false
                 includeHidden = next
@@ -59,6 +59,9 @@ struct S3AdditionReviewView: View {
           Text(L("Nenhum item novo selecionado.")).font(.callout).foregroundStyle(.secondary)
         }
       }
+      if let meter, issue == nil, review == nil {
+        S3ReviewDetails(meter: meter, preparing: true)
+      }
       if let issue {
         Text(issue).foregroundStyle(.orange).lineLimit(5).textSelection(.enabled)
       }
@@ -74,10 +77,11 @@ struct S3AdditionReviewView: View {
                 model.transferPreview?.window.close()
               } catch { issue = error.localizedDescription }
             }.buttonStyle(.borderedProminent)
-          } else if checking || selection == nil {
-            ProgressView().controlSize(.small)
-            Text(checked > 0 ? previewProgress(checked) : L("Conferindo…"))
-              .font(.callout).foregroundStyle(.secondary)
+          } else if checking || selection == nil || meter != nil {
+            if meter == nil {
+              ProgressView().controlSize(.small)
+              Text(L("Conferindo…")).font(.callout).foregroundStyle(.secondary)
+            }
           } else if selection?.items.isEmpty == false {
             Button(L("Conferir arquivos")) { checking = true }
               .help(L("Confere os arquivos locais sem enviar dados."))
@@ -102,9 +106,11 @@ struct S3AdditionReviewView: View {
       guard checking, let selection, review == nil else { return }
       do {
         try model.validateS3Additions(selection)
-        let ready = try await selection.prepare { n, _ in
-          await MainActor.run { checked = n }
+        let updates = LatestUpdate<S3ReviewProgress>(spacingMS: 160) { sample in
+          if let next = S3ReviewMeter(sample, previous: meter) { meter = next }
         }
+        defer { updates.finish() }
+        let ready = try await selection.prepare(progress: updates.submit)
         try Task.checkCancellation()
         review = ready
       } catch {
@@ -131,13 +137,13 @@ extension Manager {
     try validateS3Additions(selection)
     let profile = selection.storage.profile
     let id = profile.id
-    let display = L("Enviar itens novos ao S3") + " · " + selection.items.count.formatted()
+    let display = L("Envio ao S3")
     let control = DownloadControl()
     working[id] = L("Copiando e verificando no S3…")
     copies[id] = CopyJob(
       id: id, path: display, control: control, total: selection.bytes,
       indicatorPaths: selection.items.prefix(256).map(\.key))
-    let updates = copyUpdates(id, control: control)
+    let updates = reviewedUpdates(id, control: control)
     Task {
       defer {
         updates.finish()
@@ -147,7 +153,7 @@ extension Manager {
         }
       }
       do {
-        try await review.send(control: control, progress: updates.report)
+        try await review.send(control: control, observe: updates.submit)
         remember(L("Envio confirmado") + " · " + profile.name)
       } catch is CancellationError {
         remember(L("Cópia cancelada · ") + profile.name)

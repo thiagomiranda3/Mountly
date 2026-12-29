@@ -593,6 +593,8 @@ O teste de integração começa com itens existentes, incluindo um prefixo em Un
 
 Os casos de concorrência incluem uma gravação entre a consulta e o PUT, a remoção do prefixo escolhido, a perda da resposta depois de salvar dados iguais ou diferentes, e a substituição de um arquivo após a leitura de conferência. Cada aprovação tem uma única tentativa. A interrupção deve deixar intactos os objetos já criados e as versões dos outros clientes. O laboratório verifica primeiro se o serviço conserva separadamente `item` e `ITEM`. Em Moto a distinção é obrigatória. Esse caso cobre uma colisão com outro cliente durante a conferência final, tanto na chave quanto no nome de uma pasta. Um MinIO sobre um volume que ignora maiúsculas pode expor um nome só. No teste isolado de origem, até um link que leva ao mesmo arquivo precisa interromper a preparação.
 
+Para observar o envio multipart, execute `MOUNTLY_REVIEW_PROGRESS=1 MOUNTLY_MANAGER_TEST=1 MOUNTLY_MINIO="$PWD/.build/tools/minio" .build-fixtures/bin/python scripts/fixtures.py`. Repita com `MOUNTLY_LANG=en`. A conexão de teste usa um limite de 4 MiB/s e o arquivo tem 16 MiB mais cinco bytes. Confira em `.build/views/pt-BR` ou `.build/views/en` a amostra de preparação `s3-source-progress.png` e as capturas da transferência real `s3-sending.png` e `s3-readback.png`. A verificação exige progresso parcial nas duas direções e uma única conclusão após a leitura. O servidor é conferido por outro cliente.
+
 ### Custo do envio revisado ao S3
 
 ```sh

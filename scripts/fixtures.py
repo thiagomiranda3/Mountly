@@ -804,6 +804,8 @@ async def main():
             expected = {name: b"from Mac" for name in (
                 "Fotos/Ateliê.jpg", "Cartaz.pdf", "Fotos/01.jpg", "Fotos/02.jpg", "Resumo.txt", "outro.txt")}
             expected.update({"Fotos/Arquivo/": b"", "existente.txt": b"original"})
+            if os.getenv("MOUNTLY_REVIEW_PROGRESS") == "1":
+                expected["Progresso.bin"] = b"C" * ((16 << 20) + 5)
             actual = s3.list_objects_v2(Bucket="mountly-test", Prefix=prefix)
             assert {item["Key"] for item in actual["Contents"]} == {prefix + name for name in expected}
             for name, data in expected.items():

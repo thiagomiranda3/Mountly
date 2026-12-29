@@ -125,26 +125,30 @@ package struct S3AdditionSelection: Sendable {
   /// Trusted local names and the reviewed SHA-256 are checked separately
   /// from the unlinked upload snapshot. Preparation performs no remote write.
   @concurrent package func prepare(
-    progress: @Sendable (Int, Int) async -> Void = { _, _ in }
+    progress: (@Sendable (S3ReviewProgress) -> Void)? = nil
   ) async throws -> ReviewedS3Additions {
     guard !items.isEmpty else { throw Failure(L("Nenhum item novo selecionado."), 400) }
     try checkVolume()
     try await plan.revalidate()
     try await storage.validateS3Base(prefix, session: plan.destinationGeneration)
     var digests = [Int: Data]()
-    var last = ContinuousClock.now
+    var hashed: Int64 = 0
     for item in items {
       let url = try original(item)
       guard !item.directory, let entry = plan.items[item.index].source else { continue }
-      digests[item.index] = try fileDigest(url, noLinks: true) { info in
+      let step = S3ReviewProgress.Item(
+        number: digests.count + 1, count: files, prior: hashed,
+        name: item.key.remoteName ?? item.key)
+      let reporter = step.reporter(progress)
+      digests[item.index] = try fileDigest(
+        url, noLinks: true, feedback: reporter?.step(.checkingSource)
+      ) { info in
         ComparisonFolder.localEntry(entry.name, info).matchesExactly(entry)
       }
-      if last.duration(to: .now) >= .milliseconds(180) || digests.count == files {
-        await progress(digests.count, files)
-        last = .now
-      }
+      hashed += entry.size
     }
-    guard digests.count == files else { throw FolderComparison.changed }
+    guard digests.count == files, hashed == bytes else { throw FolderComparison.changed }
+    progress?(.checkingBatch)
     try await plan.revalidate()
     return ReviewedS3Additions(selection: self, digests: digests)
   }

@@ -794,13 +794,16 @@ package final class Storage: @unchecked Sendable {
     try await verifyUpload(path, entry: entry, pinnedS3: false)
   }
 
-  private func verifyUpload(_ path: String, entry: Entry, pinnedS3: Bool) async throws
+  private func verifyUpload(
+    _ path: String, entry: Entry, pinnedS3: Bool, progress: UploadReporter? = nil
+  ) async throws
     -> SHA256.Digest
   {
     var hash = SHA256()
     let token = sessionGeneration
     let weak = !entry.versioned && entry.size >= 2 << 20 && profile.kind != .demo
     var fresh: StreamTicket?
+    progress?.reading(0, of: entry.size)
     if entry.versioned && entry.size > 4 << 20 && profile.kind.web {
       // If Finder owns the stream, use the independent ranged reads below.
       // A warm block or another reader can never attest to the published bytes.
@@ -824,6 +827,7 @@ package final class Storage: @unchecked Sendable {
         try checkSession(token)
         hash.update(data: chunk)
         received += Int64(chunk.count)
+        progress?.reading(received, of: entry.size)
       }
       try checkSession(token)
       guard received == entry.size else { throw Failure(L("Leitura incompleta."), 502) }
@@ -844,6 +848,7 @@ package final class Storage: @unchecked Sendable {
       try Task.checkCancellation()
       hash.update(data: data)
       offset += Int64(n)
+      progress?.reading(offset, of: entry.size)
     }
     try checkSession(token)
     return hash.finalize()
@@ -1169,7 +1174,9 @@ package final class Storage: @unchecked Sendable {
     } else {
       uploaded = try await publishedEntry(published, session: token)
     }
-    guard try await Data(verifyUpload(published, entry: uploaded, pinnedS3: pinned)) == content
+    guard
+      try await Data(verifyUpload(published, entry: uploaded, pinnedS3: pinned, progress: progress))
+        == content
     else {
       throw Failure(L("O conteúdo enviado não foi confirmado. A cópia local foi preservada."), 502)
     }

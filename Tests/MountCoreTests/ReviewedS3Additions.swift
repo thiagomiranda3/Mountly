@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 
 @testable import MountCore
@@ -139,10 +140,61 @@ func verifyS3Additions(_ account: Account) async throws {
   #expect(selected.dotFiles == 2 && selected.files == 3 && selected.folders == 4)
   #expect(selected.empty == ["Inbox/New/empty", "Inbox/New/tmp"])
   #expect(selected.bytes == Int64(large.count + local.count))
-  let reviewed = try await selected.prepare()
+  let localProgress = Mutex([S3ReviewProgress]())
+  let reviewed = try await selected.prepare { sample in localProgress.withLock { $0.append(sample) }
+  }
+  let scan = localProgress.withLock { $0 }
+  #expect(scan.last == .checkingBatch)
+  let scanned = scan.compactMap { sample -> Int? in
+    guard case .file(let item, .preparing(let step)) = sample, step.phase == .checkingSource,
+      step.bytes == 0, step.total != nil
+    else { return nil }
+    return item.number
+  }
+  #expect(scanned == [1, 2, 3])
   #expect(storage.transportHealth.operations["PUT", default: 0] == 0)
   #expect(storage.transportHealth.operations["GET", default: 0] == 0)
-  try await reviewed.send(control: DownloadControl())
+  let remoteProgress = Mutex([S3ReviewProgress]())
+  try await reviewed.send(
+    control: DownloadControl(),
+    observe: { sample in
+      remoteProgress.withLock { $0.append(sample) }
+    })
+  let published = remoteProgress.withLock { $0 }
+  #expect(published.last == .checkingBatch)
+  var prior: Int64 = 0
+  var n = 0
+  var snapshots = 0
+  var hashes = 0
+  var uploads = 0
+  var reads = 0
+  for sample in published.dropLast() {
+    switch sample {
+    case .folder(let item):
+      n += 1
+      #expect(item.number == n && item.prior == prior)
+    case .file(let item, let counter):
+      #expect(item.number == n + 1 && item.count == 5 && item.prior == prior)
+      switch counter {
+      case .preparing(let step):
+        if step.phase == .copyingSnapshot && step.bytes == 0 { snapshots += 1 }
+        if step.phase == .checkingSnapshot && step.bytes == 0 { hashes += 1 }
+      case .sending(let sent, let size):
+        #expect(uploads == reads)
+        if sent == size { uploads += 1 }
+      case .reading(let done, let size):
+        #expect(uploads == reads + 1)
+        if done == size {
+          reads += 1
+          prior += done
+          n += 1
+        }
+      }
+    case .checkingBatch: Issue.record("Early batch confirmation")
+    }
+  }
+  #expect(snapshots == 3 && hashes == 3 && uploads == 3 && reads == 3)
+  #expect(prior == selected.bytes && n == 5)
   #expect(try Data(contentsOf: trial.folder.appendingPathComponent("keep")) == local)
   let writes = storage.transportHealth.operations["PUT", default: 0]
   await #expect(throws: Failure.self) { try await reviewed.send(control: DownloadControl()) }

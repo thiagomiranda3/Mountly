@@ -79,6 +79,7 @@ import Testing
           print("Snapshot publication failed", kind, mode, error)
         }
         var sizes = [Int64]()
+        var checked: Int64 = -1
         for sample in samples.withLock({ $0 }) {
           switch sample {
           case .preparing:
@@ -86,6 +87,9 @@ import Testing
           case .sending(let done, let total):
             #expect(total == Int64(count) && done > (sizes.last ?? -1))
             sizes.append(done)
+          case .reading(let done, let total):
+            #expect(sizes.last == total && total == count && done > checked && done <= total)
+            checked = done
           }
         }
         #expect(sizes.first == 0 && sizes.last == Int64(count))

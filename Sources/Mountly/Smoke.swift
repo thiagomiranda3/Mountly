@@ -653,6 +653,7 @@
               network.id = UUID()
               network.name = "Review-" + String(network.id.uuidString.prefix(8))
               network.root = "review-panel"
+              if env["MOUNTLY_REVIEW_PROGRESS"] == "1" { network.bandwidth = 4096 }
               ids.append(network.id)
               try await exerciseReviewedS3(model, profile: network)
               ids.removeLast()

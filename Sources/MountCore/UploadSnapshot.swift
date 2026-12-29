@@ -47,6 +47,7 @@ final class UploadSnapshot: Sendable {
     let name = ".Mountly-" + UUID().uuidString + ".upload"
     let flags = O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK
     let fd: Int32
+    progress?.startingSnapshot(size: size)
     if allowClone, before.st_dev == info.st_dev, before.st_uid == geteuid(),
       before.st_flags & UInt32(UF_IMMUTABLE | SF_IMMUTABLE | UF_APPEND | SF_APPEND) == 0,
       fclonefileat(input, dir, name, UInt32(CLONE_NOOWNERCOPY)) == 0

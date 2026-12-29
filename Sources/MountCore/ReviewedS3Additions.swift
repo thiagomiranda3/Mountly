@@ -1,6 +1,32 @@
 import Foundation
 import Synchronization
 
+/// The previous byte count excludes the current item. Its own counter
+/// restarts at each phase. Only a successful return from send confirms
+/// the batch, even after the last byte was read back.
+package enum S3ReviewProgress: Sendable, Equatable {
+  package struct Item: Sendable, Equatable {
+    package let number: Int
+    package let count: Int
+    package let prior: Int64
+    package let name: String
+    package init(number: Int, count: Int, prior: Int64, name: String) {
+      self.number = number
+      self.count = count
+      self.prior = prior
+      self.name = name
+    }
+
+    func reporter(_ observe: (@Sendable (S3ReviewProgress) -> Void)?) -> UploadReporter? {
+      guard let observe else { return nil }
+      return UploadReporter(detailed: true) { sample in observe(.file(self, sample)) }
+    }
+  }
+  case file(Item, UploadSample)
+  case folder(Item)
+  case checkingBatch
+}
+
 /// A confirmed selection authorizes one attempt. A lost response may
 /// represent a committed object, so the caller must review again instead
 /// of replaying an earlier approval or rolling back acknowledged keys.
@@ -100,7 +126,8 @@ package final class ReviewedS3Additions: Sendable {
   }
 
   private func publish(
-    _ item: S3AdditionSelection.Item, under parent: String, control: DownloadControl
+    _ item: S3AdditionSelection.Item, under parent: String, control: DownloadControl,
+    reporter: UploadReporter?
   ) async throws -> Result {
     let storage = selection.storage
     let token = selection.plan.destinationGeneration
@@ -117,7 +144,7 @@ package final class ReviewedS3Additions: Sendable {
       guard let digest = digests[item.index],
         let published = try await storage.apply(
           .put(file, nil), to: item.key, expected: digest, session: token,
-          reviewedParent: parent, reviewedSource: source),
+          progress: reporter, reviewedParent: parent, reviewedSource: source),
         published.versioned, published.size == item.size
       else { throw FolderComparison.changed }
       return .file(published)
@@ -135,7 +162,8 @@ package final class ReviewedS3Additions: Sendable {
 
   @concurrent package func send(
     control: DownloadControl,
-    progress: @Sendable (Int64, Int64) async -> Void = { _, _ in }
+    progress: @Sendable (Int64, Int64) async -> Void = { _, _ in },
+    observe: (@Sendable (S3ReviewProgress) -> Void)? = nil
   ) async throws {
     guard
       started.withLock({ used in
@@ -172,7 +200,13 @@ package final class ReviewedS3Additions: Sendable {
         parent = parent.remoteParent
       }
       try plan.checkSessions()
-      completed[item.key] = try await publish(item, under: parent, control: control)
+      let step = S3ReviewProgress.Item(
+        number: completed.count + 1, count: selection.files + selection.markers, prior: done,
+        name: item.key.remoteName ?? item.key)
+      if item.directory { observe?(.folder(step)) }
+      completed[item.key] = try await publish(
+        item, under: parent, control: control,
+        reporter: item.directory ? nil : step.reporter(observe))
       if item.directory { missing.remove(item.key) } else { done += item.size }
       try plan.checkSessions()
       _ = try selection.original(item)
@@ -182,6 +216,7 @@ package final class ReviewedS3Additions: Sendable {
     guard missing.isEmpty, completed.count == selection.files + selection.markers,
       done == total
     else { throw FolderComparison.changed }
+    observe?(.checkingBatch)
     #if DEBUG
       control.folderVerificationForTesting()
     #endif

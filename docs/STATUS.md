@@ -2,6 +2,12 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 76
+
+**[Progresso por arquivo no envio revisado](BUILD.md#conferir-envios-de-uma-pasta-local-ao-s3).** A tela de revisão mostra o SHA-256 da origem. Em **Transferências**, a barra acompanha a preparação da cópia privada, a conferência local, o envio e a leitura independente no servidor. A velocidade considera apenas os bytes enviados. As verificações rápidas do Finder dispensam as atualizações intermediárias. Cada lote em andamento mantém no máximo uma atualização pendente.
+
+Com o limite de 4 MiB/s em português e inglês, o painel exibiu o avanço parcial de um arquivo de 16.777.221 bytes no multipart e na releitura. O histórico permaneceu inalterado até a confirmação do lote. O teste pelo disco de edição também verificou um envio de 2 MiB com velocidade e tempo estimado.
+
 ### Compilação 75
 
 **[Custo do envio revisado ao S3](BUILD.md#custo-do-envio-revisado-ao-s3).** Com 1.010 arquivos anteriores por pasta e 12 novos de 16 bytes, a versão otimizada reduziu em cerca de 31% os bytes recebidos durante o envio no MinIO local. O custo de preparar a seleção ficou separado. As duas versões fizeram 12 PUTs condicionais e 12 GETs independentes por pasta.
