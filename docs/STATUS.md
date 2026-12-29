@@ -2,6 +2,18 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 39
+
+**[Pendências por página](RECOVERY.md#recuperação-por-volume).** Com 192 pendências SQLite, a lista antiga abriu 384 diários ao aparecer e mais 2.304 em 12 atualizações de progresso. O novo painel abriu 12 diários e manteve a página em memória durante as 12 atualizações. A leitura ocorre fora da thread da interface e dispensa releitura quando mudam apenas os bytes transferidos. O teste também exigiu que uma atualização explícita relesse a página inteira quando o total não mudou.
+
+| Ensaio local | Primeira apresentação | CPU nas 12 atualizações | Diários reabertos |
+|---|---:|---:|---:|
+| Antes, 192 pendências | 318 ms | 641 ms | 2.304 |
+| Depois, 192 pendências | 52 ms | 128 ms | 0 |
+| Depois, 1.024 pendências | 53 ms | 123 ms | 0 |
+
+Medições pontuais da compilação de depuração, com redesenhos forçados em uma janela de teste. O tempo de CPU inclui todo o processo. A primeira apresentação da versão nova inclui a espera pela página. Uma repetição com 192 pendências e um minuto em repouso registrou 8,94 ms de CPU, pico de memória inalterado e zero novas aberturas de diário.
+
 ### Compilação 38
 
 **[Salvar a versão anterior do servidor](RECOVERY.md#salvar-a-versão-anterior-do-servidor).** A pendência tem um comprovante separado, ligado à transação e aos bytes da edição. Os bytes do original já eram conferidos antes de mover o arquivo. O Mountly agora grava localmente esse SHA-256 e o tamanho, sem uma nova leitura remota. Se a gravação do comprovante falhar, o original permanece no nome inicial.

@@ -173,6 +173,10 @@ Execute em uma sessão gráfica. Cada comando cria servidores descartáveis em l
 
 A bateria exige uma única confirmação nas três disputas programadas por protocolo. Em outro ensaio, o servidor recebe parte do corpo, aguarda o sinal de suspensão do processo e interrompe a conexão antes da retomada. Os testes também invalidam sessões e perdem respostas em dois pontos da troca de nomes SFTP. Na perda de resposta após mover o original, os bytes devem estar no backup e no envio temporário, sem renomeação adicional. Se a sessão mudar, o ensaio exige a revisão explícita da reserva interrompida em SFTP, FTP e FTPS. Depois da ejeção, outros dois processos reabrem os discos, conferem os bytes dos arquivos e diários sem acesso remoto e exercitam **Manter ambas no Mac**. A bateria de lançamento inclui o caso MinIO. Os casos rclone e Moto podem ser repetidos separadamente com os dois últimos comandos.
 
+### Desempenho das pendências
+
+Depois de compilar o aplicativo, execute `MOUNTLY_PENDING_TEST=192 MOUNTLY_PENDING_IDLE=60 scripts/smoke.sh pt-BR`. O ensaio cria diários reais em uma pasta descartável e mede a apresentação da primeira página, 12 redesenhos e o repouso. `MOUNTLY_PENDING_TEST=1024 scripts/smoke.sh en` aumenta a fila. As verificações exigem zero reaberturas durante o progresso e a leitura de uma única página quando o usuário atualiza a lista. `swift test --filter recoveryPagesPreserveAllFolders` confere a paginação com uma pendência ilegível e uma última página removida.
+
 ### Perda simulada de gravações locais
 
 `.build-fixtures/bin/python scripts/power_cut.py` cria uma imagem HFS+ descartável de 192 MiB e oito pendências. Encerra o gravador depois de preparar os bytes, ejeta e remonta o disco. Em outra montagem, simula o desaparecimento e a gravação incompleta do diário, alteração e truncamento dos dados, perda do comprovante, recebimento incompleto e uma transação SQLite interrompida. Um caso íntegro serve como controle.

@@ -6,60 +6,162 @@ struct PendingRows: View {
   let id: UUID
 
   var body: some View {
-    ForEach(Journal.pending(id), id: \.self) { folder in
-      if let record = try? PendingUpload(folder: folder) {
-        let remote = model.bridges[id]?.storage.profile
-        let canSend = remote.map(record.matches) == true
-        HStack {
-          VStack(alignment: .leading) {
-            Text(record.path).lineLimit(1).truncationMode(.middle)
-            Text(record.description).font(.caption).foregroundStyle(.secondary)
-            if let names = record.locations {
-              DisclosureGroup(L("Localizar no servidor")) {
-                RecoveryLocations(names: names)
-              }
-            }
-            if record.needsReview && (!record.canRecover || (remote != nil && !canSend)) {
-              Text(L("Reenvio indisponível. Salve uma cópia local para revisar."))
-                .font(.caption).foregroundStyle(.orange)
-            }
-          }
-          Spacer()
-          Menu(L("Ações")) {
-            Button(L("Salvar cópia")) { model.export(record) }
-            if let remote, record.canSavePrevious(using: remote) {
-              Button(L("Salvar versão anterior…")) { model.savePrevious(record, id: id) }
-                .disabled(model.copies[id] != nil || model.transfers[id] != nil)
-            }
-            if canSend {
-              if record.locations?.issuer != nil {
-                Button(L("Inspecionar reserva…")) { model.reviewClaim(record, id: id) }
-              }
-              Button(L("Enviar com novo nome…")) { model.recover(record, id: id) }
-            }
-            Button(L("Mover para o Lixo…")) { model.discard(record, id: id) }
-              .disabled(model.copies[id] != nil || model.transfers[id] != nil)
-          }.fixedSize().disabled(model.working[id] != nil)
+    PendingList(
+      model: model, id: id, storage: model.bridges[id]?.storage,
+      generation: model.pendingGeneration, working: model.working[id] != nil,
+      copying: model.copies[id] != nil, uploading: model.transfers[id] != nil
+    ).equatable()
+  }
+}
+
+/// The list depends on the availability of actions, not each progress sample.
+private struct PendingList: View, Equatable {
+  let model: Manager
+  let id: UUID
+  let storage: Storage?
+  let generation: UInt64
+  let working: Bool
+  let copying: Bool
+  let uploading: Bool
+
+  nonisolated static func == (a: Self, b: Self) -> Bool {
+    a.model === b.model && a.id == b.id && a.storage === b.storage
+      && a.generation == b.generation && a.working == b.working
+      && a.copying == b.copying && a.uploading == b.uploading
+  }
+
+  private struct Request: Equatable {
+    let id: UUID
+    let storage: ObjectIdentifier?
+    let generation: UInt64
+    let page: Int
+  }
+  @State private var index = 0
+  @State private var loaded: Request?
+  @State private var result: PendingPage?
+  @State private var failed: Request?
+
+  var body: some View {
+    let request = Request(
+      id: id, storage: storage.map(ObjectIdentifier.init),
+      generation: generation, page: index)
+    VStack(alignment: .leading, spacing: 12) {
+      if let result, loaded == request {
+        if result.total > PendingPage.limit { pageControls(result) }
+        LazyVStack(alignment: .leading, spacing: 12) {
+          ForEach(result.rows) { row in pendingRow(row) }
         }
+        if result.total > PendingPage.limit { pageControls(result) }
+      } else if failed == request {
+        Label(
+          L("Não foi possível ler a pasta de recuperação."), systemImage: "exclamationmark.triangle"
+        )
+        .font(.caption).foregroundStyle(.orange)
       } else {
-        VStack(alignment: .leading) {
-          Label(
-            L("Diário ilegível. Preserve a cópia local."),
-            systemImage: "exclamationmark.triangle"
-          )
-          .font(.caption).foregroundStyle(.orange)
-          if let payload = try? RecoveryPayload(folder: folder, profile: id) {
-            Text(payload.label).font(.caption).lineLimit(1).truncationMode(.middle)
-            Button(L("Salvar dados recuperáveis…")) { model.salvage(payload) }
-              .buttonStyle(.link).disabled(model.working[id] != nil || model.transfers[id] != nil)
-          }
-          Button(L("Mostrar no Finder")) {
-            NSWorkspace.shared.activateFileViewerSelecting([folder])
-          }.buttonStyle(.link)
+        ProgressView().controlSize(.small).accessibilityLabel(L("Carregando pendências…"))
+      }
+      HStack {
+        Button(L("Abrir pasta de recuperação")) { model.pendingFolder(id) }
+        Spacer()
+        Button {
+          model.refreshPending()
+        } label: {
+          Image(systemName: "arrow.clockwise")
         }
+        .help(L("Atualizar")).accessibilityLabel(L("Atualizar"))
+      }
+    }.task(id: request) {
+      guard loaded != request else { return }
+      do {
+        let next = try await PendingPage.load(
+          id: id, profile: storage?.profile, index: request.page)
+        try Task.checkCancellation()
+        result = next
+        failed = nil
+        loaded = request
+        #if DEBUG
+          PendingMeter.rendered += 1
+        #endif
+      } catch is CancellationError {
+      } catch {
+        if !Task.isCancelled { failed = request }
       }
     }
-    Button(L("Abrir pasta de recuperação")) { model.pendingFolder(id) }
+  }
+
+  private func pageControls(_ page: PendingPage) -> some View {
+    HStack {
+      Button {
+        index = page.index - 1
+      } label: {
+        Image(systemName: "chevron.left")
+      }
+      .disabled(page.index == 0)
+      .help(L("Página anterior")).accessibilityLabel(L("Página anterior"))
+      Spacer()
+      Text("\(page.first)–\(page.last) / \(page.total)").monospacedDigit().font(.caption)
+      Spacer()
+      Button {
+        index = page.index + 1
+      } label: {
+        Image(systemName: "chevron.right")
+      }
+      .disabled(page.last >= page.total)
+      .help(L("Próxima página")).accessibilityLabel(L("Próxima página"))
+    }.controlSize(.small)
+  }
+
+  @ViewBuilder private func pendingRow(_ row: PendingPage.Row) -> some View {
+    if let record = row.record {
+      HStack {
+        VStack(alignment: .leading) {
+          Text(record.path).lineLimit(1).truncationMode(.middle)
+            .help(Text(verbatim: record.path))
+          Text(record.description).font(.caption).foregroundStyle(.secondary)
+          if let names = row.names {
+            DisclosureGroup(L("Localizar no servidor")) {
+              RecoveryLocations(names: names)
+            }
+          }
+          if row.warn {
+            Text(L("Reenvio indisponível. Salve uma cópia local para revisar."))
+              .font(.caption).foregroundStyle(.orange)
+          }
+        }
+        Spacer()
+        Menu(L("Ações")) {
+          Button(L("Salvar cópia")) { model.export(record) }
+          if row.canSavePrevious {
+            Button(L("Salvar versão anterior…")) { model.savePrevious(record, id: id) }
+              .disabled(copying || uploading)
+          }
+          if row.canSend {
+            if row.names?.issuer != nil {
+              Button(L("Inspecionar reserva…")) { model.reviewClaim(record, id: id) }
+            }
+            Button(L("Enviar com novo nome…")) { model.recover(record, id: id) }
+          }
+          Button(L("Mover para o Lixo…")) { model.discard(record, id: id) }
+            .disabled(copying || uploading)
+        }.fixedSize().disabled(working)
+      }
+    } else {
+      VStack(alignment: .leading) {
+        Label(
+          L("Diário ilegível. Preserve a cópia local."),
+          systemImage: "exclamationmark.triangle"
+        )
+        .font(.caption).foregroundStyle(.orange)
+        if let payload = row.payload {
+          Text(payload.label).font(.caption).lineLimit(1).truncationMode(.middle)
+          Button(L("Salvar dados recuperáveis…")) { model.salvage(payload) }
+            .buttonStyle(.link).disabled(working || uploading)
+        }
+        Button(L("Mostrar no Finder")) {
+          NSWorkspace.shared.activateFileViewerSelecting([row.id])
+        }.buttonStyle(.link)
+      }
+    }
   }
 }
 

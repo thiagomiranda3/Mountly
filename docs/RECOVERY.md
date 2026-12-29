@@ -6,6 +6,8 @@ O disco de edição, o diário de envios e o servidor podem conter versões dife
 
 Nos detalhes do volume, abra **Recuperação**. **Pendências** permite salvar os bytes disponíveis em um arquivo novo fora do Mountly. O app confere a cópia temporária e a publica sem substituir arquivos existentes. Se o diário estiver incompleto ou a soma registrada divergir, a cópia pode conter apenas parte da edição. Confira o conteúdo em outro aplicativo e preserve o diário original.
 
+O painel mostra até 12 pendências por página, das mais recentes para as mais antigas. Use as setas para navegar. O botão **Atualizar** relê a página mesmo se o total continuar igual. Para ver o caminho completo de um item truncado, mantenha o ponteiro sobre o nome.
+
 **No Mac** lista o histórico do disco de edição. Antes de publicar pelo disco de edição, o Mountly conserva a edição preparada e, em uma substituição, o original verificado. Isso vale para envio manual e automático. Essas versões ocupam espaço fora do cache, inclusive quando o envio falha. A limpeza exige uma cópia independente conferida.
 
 Para guardar também rascunhos sem enviá-los, ative **Guardar versões dos rascunhos no Mac** na conexão. O monitor acompanha gravações futuras, inclusive com o servidor desligado. Aguarde o contador de **Histórico local** zerar. Excluir antes de a cópia terminar, pausar, perder eventos ou salvar apenas uma pasta inteira pode deixar uma edição sem versão. Confira o catálogo antes de apagar. Pacotes, arquivos temporários e ocultos ficam de fora. Uma sequência de alterações em massa pausa o monitor para revisão.

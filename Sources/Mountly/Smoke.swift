@@ -4,10 +4,15 @@
   import MountCore
 
   @MainActor private func capture(_ view: some View, _ name: String) throws {
-    guard let folder = ProcessInfo.processInfo.environment["MOUNTLY_RENDER"] else { return }
+    guard ProcessInfo.processInfo.environment["MOUNTLY_RENDER"] != nil else { return }
     let host = NSHostingView(rootView: view.background(Color(nsColor: .windowBackgroundColor)))
     host.frame.size = host.fittingSize
     host.layoutSubtreeIfNeeded()
+    try savePreview(host, name: name)
+  }
+
+  @MainActor func savePreview(_ host: NSView, name: String) throws {
+    guard let folder = ProcessInfo.processInfo.environment["MOUNTLY_RENDER"] else { return }
     guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else {
       throw Failure("Invalid view size")
     }
@@ -44,9 +49,14 @@
         try Data(contentsOf: record.file) == edited
       else { throw Failure("Invalid previous receipt after disconnect") }
       let count = await bridge.storage.statistics().requests
-      try capture(
-        RecoveryCenter(model: model, bridge: bridge, back: {}).padding(16).frame(width: 368),
-        "previous-version")
+      let before = PendingMeter.rendered
+      let host = NSHostingView(rootView:
+        RecoveryCenter(model: model, bridge: bridge, back: {}).padding(16).frame(width: 368)
+          .background(Color(nsColor: .windowBackgroundColor)))
+      host.frame.size = host.fittingSize
+      host.layoutSubtreeIfNeeded()
+      try await PendingMeter.waitForRows(after: before, view: host)
+      try savePreview(host, name: "previous-version")
       guard await bridge.storage.statistics().requests == count else {
         throw Failure("Reading pending rows contacted the remote server")
       }
@@ -232,6 +242,10 @@
       guard NSApp.activationPolicy() == .accessory else { throw Failure("Dock icon enabled") }
       #if DEBUG
         let env = ProcessInfo.processInfo.environment
+        if let count = env["MOUNTLY_PENDING_TEST"].flatMap(Int.init) {
+          try await PendingMeter.run(model, count: count)
+          exit(0)
+        }
         if env["MOUNTLY_PROFILE_TEST"] == "1" {
           try await ProfileListProbe.run(model) { model, name in
             try capture(Panel(model: model), name)

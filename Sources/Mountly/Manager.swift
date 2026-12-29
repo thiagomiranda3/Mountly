@@ -72,8 +72,12 @@ struct Summary: Identifiable, Codable, Equatable {
   @Published private(set) var issues: [UUID: String] = [:]
   @Published private(set) var transfers: [UUID: String] = [:]
   @Published var alert: String?
+  private(set) var pendingGeneration: UInt64 = 0
   @Published var pending: [UUID: Int] = [:] {
-    didSet { indicators.pendingChanged() }
+    didSet {
+      pendingGeneration &+= 1
+      indicators.pendingChanged()
+    }
   }
   @Published var secondaryCopies: [UUID: CopyJob] = [:] {
     didSet { indicators.copiesChanged(oldValue, secondaryCopies) }

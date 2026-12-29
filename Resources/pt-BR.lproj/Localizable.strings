@@ -970,3 +970,7 @@
 "Não foi possível confirmar a versão anterior. O destino foi preservado." = "Não foi possível confirmar a versão anterior. O destino foi preservado.";
 "Escolha um nome novo. O Mountly vai conferir a cópia do servidor com o SHA-256 registrado antes do envio. A pendência e o servidor ficarão intactos." = "Escolha um nome novo. O Mountly vai conferir a cópia do servidor com o SHA-256 registrado antes do envio. A pendência e o servidor ficarão intactos.";
 "A pendência mudou. Confira os dados novamente." = "A pendência mudou. Confira os dados novamente.";
+"Não foi possível ler a pasta de recuperação." = "Não foi possível ler a pasta de recuperação.";
+"Carregando pendências…" = "Carregando pendências…";
+"Página anterior" = "Página anterior";
+"Próxima página" = "Próxima página";
