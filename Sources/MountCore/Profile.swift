@@ -16,7 +16,9 @@ package enum Provider: String, Codable, CaseIterable, Identifiable, Sendable {
   case demo = "Demonstração"
   package var id: Self { self }
   package var native: Bool { self == .smb || self == .nfs }
-  package var cloud: Bool { self == .drive || self == .dropbox || self == .onedrive || self == .crypt }
+  package var cloud: Bool {
+    self == .drive || self == .dropbox || self == .onedrive || self == .crypt
+  }
   package var web: Bool { self == .s3 || self == .dav }
   package var usesRename: Bool { self == .sftp || self == .ftp || self == .ftps }
   package var writable: Bool { web || usesRename || native }
@@ -91,6 +93,7 @@ package struct Profile: Identifiable, Codable, Sendable, Equatable {
   package var localEdits: Bool?
   package var editCapacity: EditCapacity?
   package var autoUpload: Bool?
+  package var protectFinderDeletes: Bool?
   package var keepDrafts: Bool?
   package var historyOnly: Bool { writableDisk && autoUpload != true && keepDrafts == true }
   package var writableDisk: Bool { canWrite && !kind.native && localEdits == true }
@@ -137,7 +140,8 @@ package struct Profile: Identifiable, Codable, Sendable, Equatable {
     }
     if kind == .crypt {
       guard readOnly, localEdits != true, autoUpload != true, keepDrafts != true,
-        recordActivity != true else { throw Failure(L("Somente leitura."), 403) }
+        recordActivity != true
+      else { throw Failure(L("Somente leitura."), 403) }
     }
     if kind.cloud {
       _ = try pathParts(root)

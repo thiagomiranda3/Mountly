@@ -26,6 +26,19 @@ package struct MacMetadata: OptionSet, Sendable {
     }
   }
 
+  /// Resource forks can exceed the size of the data fork. Account for
+  /// them before allocating any archive work files, without reading them.
+  static func archiveBytes(_ file: URL, payload: Int64) throws -> Int64 {
+    var total = payload
+    guard total >= 0 else { throw error }
+    for name in try names(file) {
+      let size = getxattr(file.path, name, nil, 0, 0, XATTR_NOFOLLOW)
+      guard size >= 0, Int64(size) <= Int64.max - total else { throw error }
+      total += Int64(size)
+    }
+    return total
+  }
+
   static func inspect(_ file: URL) throws -> Self {
     var result = Self()
     for name in try names(file) {

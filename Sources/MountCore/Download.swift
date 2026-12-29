@@ -237,6 +237,20 @@ extension Storage {
     }
     try await control.checkpoint()
     lane = nil
+    // Apply a known server mtime through the open descriptor, before the
+    // verified inode/timestamp check. The epoch denotes an unknown date.
+    // Destination filesystems may round or decline timestamps.
+    if verifiedCopy {
+      let seconds = entry.modified.timeIntervalSince1970
+      var info = Darwin.stat()
+      if seconds.isFinite, seconds > 0, seconds < 253_402_300_800,
+        fstat(file.fileDescriptor, &info) == 0
+      {
+        let whole = seconds.rounded(.down)
+        let mtime = timespec(tv_sec: Int(whole), tv_nsec: Int((seconds - whole) * 1e9))
+        _ = futimens(file.fileDescriptor, [info.st_atimespec, mtime])
+      }
+    }
     if let checkpoint { try checkpoint.save() } else { try file.synchronize() }
     let verified: Data?
     var checked = Darwin.stat()

@@ -11,6 +11,8 @@ for tool in "$python" "$minio" "$MOUNTLY_RCLONE"; do
 done
 git cat-file -e 'd33cda4^{commit}'
 unset MOUNTLY_POWER_PHASE MOUNTLY_POWER_ROOT MOUNTLY_POWER_PROFILE
+unset MOUNTLY_EXPAND_TEST MOUNTLY_EXPAND_ROOT MOUNTLY_EXPAND_ID MOUNTLY_EXPAND_PHASE
+unset MOUNTLY_MAC_FILE_TEST MOUNTLY_MAC_FILE_ROOT MOUNTLY_TRASH_TEST MOUNTLY_TRASH_POINTS MOUNTLY_TRASH_DAV
 unset MOUNTLY_CATALOG_KIND MOUNTLY_CATALOG_PORT MOUNTLY_CATALOG_SHORT MOUNTLY_CATALOG_MOUNT MOUNTLY_CATALOG_COUNT
 unset MOUNTLY_CRYPT_FIXTURE MOUNTLY_CRYPT_MOUNT MOUNTLY_LAB_FAULTS
 unset MOUNTLY_COPY_RESTART MOUNTLY_COPY_PHASE
@@ -63,6 +65,15 @@ echo "Protocols, disk images, Finder and Quick Look"
 export MOUNTLY_WRITE_DISK_TEST=1
 MOUNTLY_BUCKET_COPY_TEST=1 MOUNTLY_INDEX_TEST=1 MOUNTLY_MINIO="$minio" MOUNTLY_EXPLORER=1 MOUNTLY_METADATA=1 MOUNTLY_VERSIONS=1 MOUNTLY_VERIFY_IMAGE=1 MOUNTLY_LOCAL_TEST=1 \
     MOUNTLY_QUICKLOOK_TEST=1 MOUNTLY_MOUNT_TEST=1 "$python" scripts/fixtures.py
+echo "Native Mac metadata and recoverable Finder deletions"
+MOUNTLY_MINIO="$minio" MOUNTLY_MAC_FILE_TEST=1 "$python" scripts/fixtures.py
+MOUNTLY_MINIO="$minio" MOUNTLY_TRASH_TEST=1 "$python" scripts/fixtures.py
+if "$python" -c 'import shutil, tempfile, sys; sys.exit(shutil.disk_usage(tempfile.gettempdir()).free < 129 << 30)'; then
+    echo "Offline disk expansion and cancellation before exchange"
+    MOUNTLY_MINIO="$minio" MOUNTLY_EXPAND_TEST=1 "$python" scripts/fixtures.py
+else
+    echo "SKIP disk expansion needs 129 GiB free on the test volume"
+fi
 echo "Two processes, suspended publications, interrupted uploads and recovery"
 MOUNTLY_MINIO="$minio" MOUNTLY_TWO_MACS=1 "$python" scripts/fixtures.py
 echo "Persistent verified download after process exit"

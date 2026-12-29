@@ -250,6 +250,24 @@ struct Panel: View {
                 }
               }
               if EditSession.exists(id) {
+                if writable, p.editCapacity != .extraLarge {
+                  Menu(L("Ampliar disco de edição")) {
+                    ForEach(
+                      EditCapacity.allCases.filter {
+                        $0.rawValue > (p.editCapacity ?? .standard).rawValue
+                      }, id: \.self
+                    ) { capacity in
+                      Button(String(capacity.rawValue) + " GiB…") {
+                        model.expand(p, to: capacity)
+                      }
+                    }
+                  }
+                }
+                if FileManager.default.fileExists(atPath: DiskExpansion.archive(id).path) {
+                  Button(L("Mostrar dados das ampliações")) {
+                    NSWorkspace.shared.open(DiskExpansion.archive(id))
+                  }
+                }
                 Button(L("Mostrar dados do disco")) { model.showDisk(id) }
                 Button(L("Mover disco de edição para o Lixo…")) { model.trashDisk(id) }
               }
@@ -460,8 +478,13 @@ struct Editor: View {
             Text(L("Requer rclone configurado no Mac. Acesso somente para leitura, sob demanda."))
               .font(.caption).foregroundStyle(.secondary)
             if kind == .crypt {
-              Text(L("O rclone gerencia as chaves. Arquivos abertos, prévias e cópias ficam legíveis no Mac. Sem favoritos, histórico por arquivo ou cache em SSD do Mountly."))
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+              Text(
+                L(
+                  "O rclone gerencia as chaves. Arquivos abertos, prévias e cópias ficam legíveis no Mac. Sem favoritos, histórico por arquivo ou cache em SSD do Mountly."
+                )
+              )
+              .font(.caption).foregroundStyle(.secondary).fixedSize(
+                horizontal: false, vertical: true)
             }
           } else if kind != .demo {
             if kind == .s3 {
@@ -531,6 +554,11 @@ struct Editor: View {
               Toggle(L("Somente leitura"), isOn: $account.profile.readOnly)
                 .onChange(of: account.profile.readOnly) { _, on in
                   if on { account.profile.autoUpload = nil }
+                  if !on, account.profile.protectFinderDeletes == nil,
+                    !model.profiles.contains(where: { $0.id == account.profile.id })
+                  {
+                    account.profile.protectFinderDeletes = true
+                  }
                 }
               if !account.profile.readOnly {
                 Text(
@@ -546,6 +574,27 @@ struct Editor: View {
                         "Escrita experimental. Use uma pasta de teste. Substituições e edição simultânea têm restrições."
                       )
                 ).font(.caption).foregroundStyle(.orange)
+                if !account.profile.writableDisk {
+                  Toggle(
+                    kind.web
+                      ? L("Exigir lixeira pelo Finder") : L("Bloquear exclusões pelo Finder"),
+                    isOn: Binding(
+                      get: { account.profile.protectFinderDeletes == true },
+                      set: { account.profile.protectFinderDeletes = $0 }))
+                  if account.profile.protectFinderDeletes == true {
+                    Text(
+                      kind.web
+                        ? L(
+                          "Somente arquivos com versão confirmada. A cópia fica na pasta até remoção manual ou por regra do servidor. Pastas e exclusões sem garantia são bloqueadas."
+                        )
+                        : L(
+                          "O servidor não permite conferir a versão durante a remoção. A ponte recusará exclusões."
+                        )
+                    )
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(
+                      horizontal: false, vertical: true)
+                  }
+                }
               }
             }
           }
@@ -582,9 +631,11 @@ struct Editor: View {
                     isOn: Binding(
                       get: { account.profile.recordActivity == true },
                       set: { account.profile.recordActivity = $0 }))
-                  Text(L("Guarda caminhos e resultados neste Mac. Consulte ou limpe em Recuperação."))
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(
-                      horizontal: false, vertical: true)
+                  Text(
+                    L("Guarda caminhos e resultados neste Mac. Consulte ou limpe em Recuperação.")
+                  )
+                  .font(.caption).foregroundStyle(.secondary).fixedSize(
+                    horizontal: false, vertical: true)
                 }
                 Toggle(
                   L("Economizar energia na bateria"),
@@ -635,6 +686,14 @@ struct Editor: View {
                 )
                 .font(.caption).foregroundStyle(.secondary).fixedSize(
                   horizontal: false, vertical: true)
+              } else {
+                Text(
+                  L(
+                    "Para ampliar, prepare os originais offline, ejete pelo Mountly e abra o menu de contexto da conexão."
+                  )
+                )
+                .font(.caption).foregroundStyle(.secondary).fixedSize(
+                  horizontal: false, vertical: true)
               }
               Toggle(
                 L("Envio automático"),
@@ -674,7 +733,8 @@ struct Editor: View {
               Toggle(
                 L("Montar como disco local"),
                 isOn: Binding(
-                  get: { account.profile.localDisk == true }, set: { account.profile.localDisk = $0 })
+                  get: { account.profile.localDisk == true },
+                  set: { account.profile.localDisk = $0 })
               )
             }
             if account.profile.usesLocalDisk {

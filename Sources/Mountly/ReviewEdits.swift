@@ -207,12 +207,19 @@ struct ReviewEdits: View {
                   if !change.metadata.isEmpty {
                     Text(change.metadata.uploadWarning).font(.caption).foregroundStyle(.orange)
                       .fixedSize(horizontal: false, vertical: true)
+                    Button(L("Salvar pacote do Mac…")) {
+                      model.saveMacArchive(id, change: change, session: session)
+                    }.buttonStyle(.link).font(.caption).disabled(busy)
                   }
                   Text(
                     (change.isNew ? L("Novo") : L("Substituir")) + " · "
                       + ByteCountFormatter.string(fromByteCount: change.bytes, countStyle: .file)
                   ).foregroundStyle(change.isNew ? Color.secondary : Color.orange).font(.caption)
                 }
+              }.contextMenu {
+                Button(L("Salvar pacote do Mac…")) {
+                  model.saveMacArchive(id, change: change, session: session)
+                }.disabled(busy)
               }
             }
           }

@@ -1,7 +1,7 @@
 """Run real protocol clients against disposable servers on loopback."""
 
 import asyncio, os, subprocess, tempfile, threading, socket, time
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from interrupted_reads import InterruptedReads, ReadServer
 from two_macs import interrupt, run_peers
@@ -118,10 +118,29 @@ def daemon(fn):
     threading.Thread(target=fn, daemon=True).start()
 
 
+@contextmanager
+def fixture_workspace():
+    # An unsuccessful eject must not turn cleanup into a recursive traversal
+    # of a mounted image or a WebDAV share. Also check the canonical /private
+    # spelling because diskutil and the temporary directory may use aliases.
+    import shutil
+    import sys
+    folder = Path(tempfile.mkdtemp())
+    try:
+        yield str(folder)
+    finally:
+        if sys.platform == "darwin":
+            volumes = subprocess.check_output(["/sbin/mount"])
+            if any(os.fsencode(p) + b"/" in volumes or os.fsencode(p) + b" (" in volumes
+                   for p in {folder, folder.resolve()}):
+                raise RuntimeError(f"Preserved fixture with an active volume at {folder}")
+        shutil.rmtree(folder)
+
+
 async def main():
     # Stop the servers before removing their backing files, including when
     # an assertion or subprocess fails and a request thread is still alive.
-    with tempfile.TemporaryDirectory() as tmp, ExitStack() as services:
+    with fixture_workspace() as tmp, ExitStack() as services:
         base = Path(tmp)
         root = base / "root"
         root.mkdir()
@@ -510,6 +529,15 @@ async def main():
             command = ["scripts/smoke.sh", os.getenv("MOUNTLY_LANG", "pt-BR")]
         if lab and os.getenv("MOUNTLY_LAB_PAIR") == "1":
             result = await version_lab.pair(env)
+        elif os.getenv("MOUNTLY_TRASH_TEST") == "1":
+            import trash_lab
+            result = await trash_lab.run(base, root, s3, env)
+        elif os.getenv("MOUNTLY_MAC_FILE_TEST") == "1":
+            import mac_archive_lab
+            result = await mac_archive_lab.run(base, root, s3, env)
+        elif os.getenv("MOUNTLY_EXPAND_TEST") == "1":
+            import expansion_lab
+            result = await expansion_lab.run(base, s3, env)
         elif os.getenv("MOUNTLY_COPY_RESTART") == "1":
             import copy_restart
             result = await copy_restart.run(base, s3, env)

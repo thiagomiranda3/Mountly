@@ -13,7 +13,9 @@ struct Summary: Identifiable, Codable, Equatable {
   let vpnRequired: Bool?
   let localDisk: Bool?
   let editingDisk: Bool?
+  let editCapacity: EditCapacity?
   init(_ p: Profile) {
+    editCapacity = p.editCapacity
     conditional = p.conditionalMount
     namedWiFi = p.wifiRequired
     vpnRequired = p.networkRule == .vpn
@@ -369,6 +371,18 @@ struct Summary: Identifiable, Codable, Equatable {
       guard var job = uploads[id]?[event.id] else { return }
       job.observe(done, of: size)
       uploads[id]?[event.id] = job
+    case .retaining:
+      uploads[id, default: [:]][event.id] = UploadProgress(
+        path: event.path,
+        total: 0, status: L("Conferindo lixeira…"))
+    case .retained(let destination):
+      uploads[id]?[event.id] = nil
+      remember(L("Preservado na lixeira · ") + destination)
+    case .retentionFailed(let error):
+      uploads[id]?[event.id] = nil
+      issues[id] = error
+      remember(L("Confira a lixeira · ") + name)
+      notify("Mountly", L("Exclusão não confirmada. Confira a origem e a lixeira."))
     case .confirmed:
       uploads[id]?[event.id] = nil
       remember(L("Enviado · ") + name)
@@ -440,7 +454,8 @@ struct Summary: Identifiable, Codable, Equatable {
   func salvage(_ payload: RecoveryPayload) {
     let panel = NSSavePanel()
     panel.nameFieldStringValue = (payload.name ?? L("Recuperado")) + ".partial"
-    panel.message = L("Salve em um local novo. Os dados podem estar incompletos. Nada será enviado ou removido.")
+    panel.message = L(
+      "Salve em um local novo. Os dados podem estar incompletos. Nada será enviado ou removido.")
     guard panel.runModal() == .OK, let destination = panel.url else { return }
     do { try validateCopyDestination(destination) } catch {
       alert = error.localizedDescription
@@ -449,7 +464,9 @@ struct Summary: Identifiable, Codable, Equatable {
     Task {
       do {
         if try await payload.save(to: destination) {
-          alert = L("A cópia corresponde aos bytes preparados. Não foi possível confirmar o envio pelo diário.")
+          alert = L(
+            "A cópia corresponde aos bytes preparados. Não foi possível confirmar o envio pelo diário."
+          )
         } else {
           alert = L("Cópia salva para revisão. A pendência está incompleta ou diverge do registro.")
         }
@@ -568,5 +585,75 @@ struct Summary: Identifiable, Codable, Equatable {
     }
     NSApp.activate(ignoringOtherApps: true)
     settings?.makeKeyAndOrderFront(nil)
+  }
+}
+
+extension Manager {
+  private func expanding(_ id: UUID, _ step: DiskExpansion.Step) {
+    guard indexing.contains(id), mountJobs[id]?.isCancelled != true else { return }
+    switch step {
+    case .preparing: working[id] = L("Preparando ampliação…")
+    case .copying: working[id] = L("Copiando edições locais…")
+    case .checking: working[id] = L("Conferindo o novo disco…")
+    case .replacing:
+      indexing.remove(id)
+      working[id] = L("Concluindo ampliação…")
+    }
+  }
+
+  func expand(_ summary: Summary, to capacity: EditCapacity) {
+    let id = summary.id
+    func ready() -> Bool {
+      profiles.contains(summary) && mounts[id] == nil && working[id] == nil && copies[id] == nil
+        && EditSession.exists(id) && summary.editingDisk == true
+    }
+    guard ready() else { return }
+    let dialog = NSAlert()
+    dialog.messageText = String(format: L("Ampliar o disco para %d GiB?"), capacity.rawValue)
+    dialog.informativeText = L(
+      "O Mountly vai conferir os arquivos offline, incluindo edições locais. Mantenha o Mac ligado e os discos livres durante a operação. A versão anterior ficará em “Mostrar dados das ampliações”. Revise as edições antes de retomar o envio automático."
+    )
+    dialog.addButton(withTitle: L("Cancelar"))
+    dialog.addButton(withTitle: L("Ampliar"))
+    guard dialog.runModal() == .alertSecondButtonReturn, ready() else { return }
+    working[id] = L("Preparando ampliação…")
+    indexing.insert(id)
+    mountJobs[id] = Task {
+      defer {
+        indexing.remove(id)
+        mountJobs[id] = nil
+        working[id] = nil
+        refreshPending()
+      }
+      do {
+        var credentials = try account(for: summary)
+        let receipt = try await DiskExpansion.run(credentials, to: capacity) { [weak self] step in
+          try Task.checkCancellation()
+          await self?.expanding(id, step)
+        }
+        working[id] = nil
+        credentials.profile.editCapacity = capacity
+        do {
+          try save(credentials)
+        } catch {
+          alert = L(
+            "O disco foi ampliado, mas não foi possível atualizar a capacidade na configuração.")
+        }
+        if receipt.synchronized {
+          let message = L(
+            "Disco ampliado. Monte e revise as edições antes de retomar o envio automático.")
+          remember(message)
+          if alert == nil { alert = message }
+        } else {
+          alert = L(
+            "O disco foi ampliado, mas o macOS não confirmou a gravação final. Preserve as duas versões e confira o disco."
+          )
+        }
+      } catch is CancellationError {
+        remember(L("Ampliação cancelada. O disco original foi preservado."))
+      } catch {
+        alert = error.localizedDescription
+      }
+    }
   }
 }

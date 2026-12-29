@@ -35,9 +35,11 @@ actor DiskReads {
   private var draining = false
   private var originals: URL?
   private var sealed = true
-  func useOriginals(in folder: URL, sealed: Bool) {
+  private var offlineOnly = false
+  func useOriginals(in folder: URL, sealed: Bool, offlineOnly: Bool = false) {
     originals = folder
     self.sealed = sealed
+    self.offlineOnly = offlineOnly
   }
   var waiting: Int { pending.count + readers.count }
   private func cancel(_ id: UInt64) {
@@ -105,7 +107,7 @@ actor DiskReads {
         {
           data = local
         } else {
-          guard originals == nil || first.entry.versioned else {
+          guard !offlineOnly && (originals == nil || first.entry.versioned) else {
             throw Failure(L("Cópia local incompleta."))
           }
           activeRange = start..<end

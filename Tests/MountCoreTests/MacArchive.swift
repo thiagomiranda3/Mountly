@@ -1,0 +1,92 @@
+import Foundation
+import Testing
+
+@testable import MountCore
+
+@Test func localMacArchive() async throws {
+  let fm = FileManager.default
+  let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  try fm.createDirectory(at: root, withIntermediateDirectories: false)
+  defer { try? fm.removeItem(at: root) }
+  let source = root.appendingPathComponent("Arquivo café.bin")
+  let sibling = root.appendingPathComponent("do-not-include")
+  let original = Data(repeating: 4, count: (2 << 20) + 177)
+  try original.write(to: source)
+  try Data("private".utf8).write(to: sibling)
+  try AttributeFixture.attach(source)
+  let archive = try await MacArchive.prepare(source)
+  let target = root.appendingPathComponent("archive.aar")
+  try await archive.save(to: target)
+  #expect(try fileDigest(target) == archive.digest)
+  await #expect(throws: Failure.self) { try await archive.save(to: sibling) }
+  #expect(try Data(contentsOf: sibling) == Data("private".utf8))
+  let alias = root.appendingPathComponent("link")
+  try fm.createSymbolicLink(at: alias, withDestinationURL: source)
+  await #expect(throws: Failure.self) { try await MacArchive.prepare(alias) }
+  await #expect(throws: Failure.self) { try await MacArchive.prepare(root) }
+  let file = try FileHandle(forWritingTo: archive.file)
+  try file.write(contentsOf: Data("CORRUPT".utf8))
+  try file.close()
+  let damaged = root.appendingPathComponent("damaged.aar")
+  await #expect(throws: Failure.self) { try await archive.save(to: damaged) }
+  #expect(!fm.fileExists(atPath: damaged.path))
+  #expect(try Data(contentsOf: source) == original)
+  try AttributeFixture.verify(source)
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_MAC_FILE_ROOT"] != nil))
+func macArchiveLaboratory() async throws {
+  let env = ProcessInfo.processInfo.environment
+  let root = URL(filePath: try #require(env["MOUNTLY_MAC_FILE_ROOT"]), directoryHint: .isDirectory)
+  let ports = try #require(env["MOUNTLY_TEST_PORTS"]?.split(separator: ","))
+  let input = root.appendingPathComponent("Ação.txt")
+  try Data("mac file".utf8).write(to: input)
+  try AttributeFixture.attach(input)
+  try FileManager.default.setAttributes(
+    [.modificationDate: Date(timeIntervalSince1970: 1_884_000_883.375)],
+    ofItemAtPath: input.path)
+  let archive = try await MacArchive.prepare(input)
+  let journal = root.appendingPathComponent("Pending")
+  try #require(ports.count == 5)
+  for (kind, port) in zip([Provider.sftp, .ftp, .dav, .s3, .ftps], ports) {
+    var p = Profile()
+    p.kind = kind
+    p.name = "Archive " + kind.rawValue
+    p.host = "127.0.0.1"
+    p.user = "fixture"
+    p.port = try #require(Int(port))
+    p.known = env["MOUNTLY_TEST_HOSTS"]!
+    p.allowPlain = true
+    p.readOnly = false
+    p.root = "Portable-" + kind.rawValue
+    if kind == .s3 { p.bucket = "mountly-test" }
+    let storage = try Storage(Account(p, secret: "test-only"))
+    let path = try await storage.sendArchive(archive, in: "", journals: journal)
+    let entry = try await storage.stat(path)
+    #expect(entry.size == archive.size)
+    let destination = root.appendingPathComponent(kind.rawValue + ".aar")
+    try await storage.download(
+      path, to: destination, control: DownloadControl(),
+      verifiedCopy: true
+    ) { _, _ in }
+    #expect(try fileDigest(destination) == archive.digest)
+    let modified = try destination.resourceValues(forKeys: [.contentModificationDateKey])
+      .contentModificationDate
+    if entry.modified.timeIntervalSince1970 > 0 {
+      #expect(abs(try #require(modified).timeIntervalSince(entry.modified)) < 0.001)
+    }
+    // A retry is a create-only operation. Never overwrite a previous copy.
+    await #expect(throws: Failure.self) {
+      try await storage.sendArchive(archive, in: "", journals: journal)
+    }
+    #expect(try await storage.stat(path) == entry)
+    let base = journal.appendingPathComponent(p.id.uuidString)
+    let records = try FileManager.default.contentsOfDirectory(
+      at: base, includingPropertiesForKeys: nil)
+    try #require(records.count == 1)
+    let record = try PendingUpload(folder: records[0])
+    #expect(try fileDigest(record.file) == archive.digest)
+    print("PASS Mac archive upload, verified download, remote mtime, duplicate refused", kind)
+  }
+  try AttributeFixture.verify(input)
+}

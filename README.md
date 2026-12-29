@@ -49,13 +49,22 @@ O envio é manual por padrão. O Mountly confirma cada arquivo antes de passar a
 
 O disco reabre o índice inicial e os blocos modificados no Mac. Os servidores com ETag forte permitem ler intervalos sob demanda. Se a versão mudar, uma leitura de um bloco ainda ausente poderá falhar. Para trabalhar sem essa dependência, prepare o disco offline antes de editar. Mantenha uma cópia independente dos documentos importantes.
 
-A pasta `~/Library/Application Support/Mountly/Disks/<id>` guarda o índice, as versões confirmadas, os originais necessários para ler os blocos antigos e o arquivo `writes.shadow`. Na criação do disco, escolha aproximadamente 32 GiB (padrão), 64 GiB ou 128 GiB para edições. As opções maiores exigem espaço físico para duas vezes essa capacidade, os originais necessários e mais 64 MiB na criação. O espaço não é pré-alocado e pode ser ocupado por outros aplicativos. Os discos já criados preservam a capacidade inicial. Antes de substituir um arquivo, o Mountly pode precisar de espaço para o original e para uma cópia completa da edição. Os dados locais não têm criptografia adicional do app. Não modifique arquivos internos do disco.
+A pasta `~/Library/Application Support/Mountly/Disks/<id>` guarda o índice, as versões confirmadas, os originais necessários para ler os blocos antigos e o arquivo `writes.shadow`. Na criação do disco, escolha aproximadamente 32 GiB (padrão), 64 GiB ou 128 GiB para edições. As opções maiores exigem espaço físico para duas vezes essa capacidade, os originais necessários e mais 64 MiB na criação. O espaço não é pré-alocado e pode ser ocupado por outros aplicativos. Os discos já criados preservam a capacidade inicial até uma ampliação explícita. Antes de substituir um arquivo, o Mountly pode precisar de espaço para o original e para uma cópia completa da edição. Os dados locais não têm criptografia adicional do app. Não modifique arquivos internos do disco.
 
 Ao ejetar pelo Mountly, o app calcula o SHA-256 de `writes.shadow` depois que o macOS conclui a ejeção. Na próxima abertura, confere o tamanho e o conteúdo antes de consultar o servidor. Isso exige uma leitura sequencial do arquivo a cada etapa, com um buffer de 1 MiB e sem verificações periódicas. Se houver divergência, a montagem é interrompida. Preserve a pasta inteira do disco. Após uma interrupção, ejeção pelo Finder ou a primeira abertura de um disco antigo sem essa confirmação, revise as edições antes de retomar o envio automático.
 
 **Metadados do Mac.** No disco de edição sobre S3, WebDAV, SFTP, FTP ou FTPS, o envio publica apenas o conteúdo principal. Etiquetas do Finder, bifurcações de recursos e outros atributos estendidos permanecem locais. A detecção desses dados pausa o envio automático. Confira o aviso ao publicar manualmente. Se precisar receber outra versão, escolha **Manter ambas no Mac**. Guarde a cópia local completa. Uma mudança só de etiqueta pode não aparecer na comparação de conteúdo. O horário remoto depende do servidor.
 
 A opção **Mover disco de edição para o Lixo…** fica no clique secundário da conexão desmontada. Use-a somente depois de guardar todas as edições. A montagem seguinte cria outro disco com o índice atual do servidor. As pendências do diário e os arquivos do servidor permanecem separados.
+
+## Ampliar um disco de edição
+
+1. Prepare **todos** os originais para uso offline e resolva os envios sem confirmação. Os rascunhos ainda não enviados podem permanecer no disco.
+2. Feche os arquivos e ejete pelo Mountly. No menu de contexto da conexão desmontada, escolha **Ampliar disco de edição** e selecione 64 ou 128 GiB. A pasta de dados deve estar em APFS e ter espaço livre para o novo limite e a recuperação.
+3. Aguarde a verificação. A ampliação trabalha em duas cópias privadas e dispensa a rede. O Mountly cria outro mapa de setores a partir do índice original, transfere as mudanças e remonta a cópia para comparar nomes, bytes, datas e atributos. Uma falha antes da troca preserva o disco anterior.
+4. Monte o disco ampliado e faça a comparação completa antes de retomar o envio automático. **Mostrar dados das ampliações** abre a área de trabalho e a versão anterior. Conserve essa versão até conferir os arquivos. Ela contém dados privados, inclusive rascunhos.
+
+As pastas de serviço `.fseventsd` e `.Spotlight-V100` da raiz são recriadas pelo macOS. O Mountly não combina o arquivo de alterações antigo com o mapa novo. Se ocorrer um encerramento abrupto durante a migração, mantenha os discos e as pastas de trabalho até confirmar qual versão está ativa.
 
 ## Recuperação por volume
 
@@ -104,13 +113,27 @@ O envio automático acompanha gravações locais por eventos do macOS. Ignora ex
 
 ## Lixeira no S3
 
-Em **Arquivos** de uma conexão S3 de rede gravável, escolha **Mover para a lixeira do S3…** em um arquivo e confira os dois caminhos. Essa ação é específica do painel. A exclusão pelo Finder continua seguindo as regras do servidor e do modo de montagem.
+Em **Arquivos** de uma conexão S3 de rede gravável, escolha **Mover para a lixeira do S3…** em um arquivo e confira os dois caminhos. A proteção equivalente para o Finder depende da opção de exclusão da conexão de rede.
 
 O Mountly exige acesso ao histórico e uma versão identificável. Cria um objeto visível na mesma pasta com o nome `Mountly-Trash-<UUID>-<nome>`, confere conteúdo e metadados, verifica a versão salva e solicita a remoção condicional do nome original. A conferência baixa o conteúdo das duas cópias e pode gerar cobranças. Objetos protegidos, nomes longos demais e provedores sem o suporte necessário podem impedir a operação.
 
 Para recuperar, escolha **Restaurar cópia no S3…** no item guardado e confira o destino sugerido. O nome original precisa estar livre. Para outro nome, use **Copiar no S3…**. A cópia da lixeira permanece no bucket. O app não faz limpeza automática. Permissões, regras de expiração e outras pessoas com acesso ao bucket podem afetar a cópia.
 
 Se a operação for interrompida, confira os dois nomes e seus históricos antes de repetir. A cópia e a remoção são operações separadas. A última verificação de versão e a remoção condicional por ETag também são separadas. Uma gravação concorrente com o mesmo ETag nesse intervalo pode mudar a versão que receberá o marcador de exclusão. Mantenha o versionamento ativo e um backup independente.
+
+## Proteger exclusões de rede pelo Finder
+
+Em conexões de rede com escrita, **Exigir lixeira pelo Finder** protege pedidos de exclusão de arquivos. Ao habilitar a escrita pela primeira vez numa conexão nova, o editor marca a proteção. Confira o ajuste em conexões antigas. Os discos locais de edição continuam tratando exclusões como mudanças locais.
+
+| Protocolo | O que acontece com a proteção ativa |
+| --- | --- |
+| S3 | Exige a versão observada, o histórico e uma cópia verificada na mesma pasta. As restrições da lixeira do S3 também valem aqui. |
+| WebDAV | Exige um identificador forte. Solicita [MOVE sem substituir](https://www.rfc-editor.org/rfc/rfc4918.html#section-9.9) e [If-Match](https://www.rfc-editor.org/rfc/rfc9110.html#section-13.1.1). Compara o conteúdo antes e depois. Para restaurar, usa COPY e mantém o item guardado. |
+| FTP, FTPS e SFTP | **Bloquear exclusões pelo Finder** recusa a remoção. Os comandos de remoção desses adaptadores não aceitam uma condição de versão. |
+
+Quando falta o identificador na requisição do Finder, a ponte exige uma versão vista na mesma sessão há menos de dois minutos. A memória desse controle é limitada a 512 registros por ponte. Sem referência válida, escolha o item em **Arquivos** e revise a operação. A proteção recusa pastas e exclusões de itens já retidos. Ela não converte uma gravação de substituição ou uma renomeação comum em exclusão.
+
+A retenção é manual, sem expiração pelo app. A cópia permanece visível na mesma pasta e pode gerar custos. As regras do servidor e operações de outros clientes continuam valendo. Em **Arquivos**, escolha **Restaurar cópia** no item retido. O nome precisa estar livre. Em caso de erro, confira os dois caminhos antes de repetir. Um servidor que ignora condições HTTP não oferece a mesma garantia.
 
 ## Histórico no S3
 
@@ -155,6 +178,14 @@ A conexão precisa ler as tags e poder gravá-las quando existirem. Essas verifi
 Em uma conexão S3 de rede com escrita, abra **Arquivos** e clique com o botão direito em um arquivo com versão forte. Use **Copiar no S3…** e informe um caminho novo relativo à raiz configurada, como `projeto/relatorio.pdf`. A pasta já deve existir. O Mountly usa [UploadPartCopy](https://docs.aws.amazon.com/AmazonS3/latest/API/API_UploadPartCopy.html) e [conclusão multipart condicional](https://docs.aws.amazon.com/AmazonS3/latest/API/API_CompleteMultipartUpload.html) em cópias e movimentações de objetos não vazios. Um objeto vazio usa gravação condicional. O alerta informa a leitura esperada de duas vezes o tamanho do arquivo para conferir origem e destino. Há tráfego adicional de controle. Se a operação falhar, confira o destino antes de repetir. O Mountly não tenta outro método automaticamente.
 
 Só habilite escrita concorrente em serviços que respeitem as condições na publicação e na remoção. Não há transação única entre a cópia e a remoção da origem.
+
+## Transportar arquivos com atributos do Mac
+
+Para enviar um arquivo com datas, etiquetas, bifurcação de recursos e atributos estendidos, escolha **Enviar pacote do Mac…** em **Arquivos** numa conexão de rede gravável. O Mountly cria um [Apple Archive](https://developer.apple.com/documentation/applearchive) com um nome novo e sufixo `.aar`. Ele extrai uma cópia privada do pacote recém-criado para conferir o conteúdo e os atributos antes do envio. O envio usa o diário e a conferência no servidor. Etiquetas e atributos podem conter informações pessoais.
+
+No disco de edição, o menu de contexto de um item na revisão oferece **Salvar pacote do Mac…**. A cópia fica fora dos volumes do Mountly. A edição continua pendente e o arquivo simples no servidor permanece intacto.
+
+Para recuperar um pacote de procedência conhecida, salve uma cópia verificada e abra-a no Mac. O Mountly não extrai arquivos recebidos automaticamente. O formato preserva os dados dentro de um único arquivo, sem depender de atributos nativos no S3, FTP, FTPS, SFTP ou WebDAV. Dono, grupo e ACLs ficam de fora. A cópia verificada de um arquivo simples tenta aplicar a data de modificação informada pelo servidor. A precisão depende do protocolo e do disco de destino.
 
 ## Consultar o histórico de um arquivo
 

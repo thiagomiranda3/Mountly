@@ -12,8 +12,32 @@ package struct LocalImage: Sendable, Codable {
     }
     return result
   }
-  func useOriginals(in folder: URL, sealed: Bool) async {
-    await reads.useOriginals(in: folder, sealed: sealed)
+  func useOriginals(in folder: URL, sealed: Bool, offlineOnly: Bool = false) async {
+    await reads.useOriginals(in: folder, sealed: sealed, offlineOnly: offlineOnly)
+  }
+
+  /// Generate a different base from the saved entries, without fetching a
+  /// new catalogue. Its sector offsets are never combined with the old shadow.
+  func expanded(label: String, to capacity: EditCapacity) throws -> LocalImage {
+    let folders = directories.filter { $0.path != "/" }
+    guard !folders.isEmpty, capacity != .standard else { throw Self.limitError }
+    var entries = 0
+    var total = 0
+    for folder in folders {
+      try Task.checkCancellation()
+      entries += folder.items.count
+      for entry in folder.items where !entry.directory {
+        guard entry.size >= 0, entry.size <= (16 << 40) - total else { throw Self.limitError }
+        total += Int(entry.size)
+      }
+    }
+    let replacement = try LocalImage(
+      label: label, folders: folders, total: total, entries: entries,
+      editing: true, capacity: capacity, savedContainer: container)
+    guard replacement.size > size, replacement.container == container else {
+      throw Failure(L("Escolha uma capacidade maior que a atual."))
+    }
+    return replacement
   }
   private struct Directory: Sendable, Codable {
     let path: String
@@ -82,11 +106,11 @@ package struct LocalImage: Sendable, Codable {
   }
   private init(
     label: String, folders: [Directory], total: Int, entries: Int, editing: Bool,
-    capacity: EditCapacity
+    capacity: EditCapacity, savedContainer: String? = nil
   ) throws {
     // The OS probes the root one sector per HTTP request. A large root
     // can exceed the attach timeout. Put it behind one contiguous directory.
-    container = folders[0].bytes > 256 << 10 ? L("Arquivos") : nil
+    container = savedContainer ?? (folders[0].bytes > 256 << 10 ? L("Arquivos") : nil)
     var layout = folders
     if let container {
       let child = Entry(name: container, directory: true)

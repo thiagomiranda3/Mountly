@@ -1,0 +1,125 @@
+import Foundation
+import Testing
+
+@testable import MountCore
+
+@Test func finderVersionWitnessIsBoundedAndSingleUse() throws {
+  let cache = FinderVersions()
+  let now = ContinuousClock.now
+  let entry = Entry(name: "x", etag: "\"one\"")
+  cache.observe("a", entry, session: 0, at: now)
+  #expect(try cache.take("a", ifMatch: nil, session: 0, at: now) == "\"one\"")
+  #expect(throws: Failure.self) { try cache.take("a", ifMatch: "*", session: 0) }
+  cache.observe("a", entry, session: 0, at: now)
+  #expect(throws: Failure.self) {
+    try cache.take("a", ifMatch: nil, session: 0, at: now.advanced(by: .seconds(120)))
+  }
+  cache.observe("a", entry, session: 0)
+  #expect(throws: Failure.self) { try cache.take("a", ifMatch: nil, session: 1) }
+  cache.observe("b", entry, session: 0)
+  #expect(throws: Failure.self) { try cache.take("b", ifMatch: "\"different\"", session: 0) }
+  #expect(throws: Failure.self) { try cache.take("x", ifMatch: "W/\"one\"", session: 1) }
+  cache.observe("café", entry, session: 0)
+  #expect(throws: Failure.self) { try cache.take("cafe\u{301}", ifMatch: nil, session: 0) }
+  for item in 0...512 { cache.observe(String(item), entry, session: 0) }
+  #expect(throws: Failure.self) { try cache.take("0", ifMatch: nil, session: 0) }
+  #expect(try cache.take("512", ifMatch: nil, session: 0) == "\"one\"")
+  #expect(
+    try JSONDecoder().decode(Profile.self, from: JSONEncoder().encode(Profile()))
+      .protectFinderDeletes == nil)
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_TRASH_DAV"] != nil))
+func finderTrashLaboratory() async throws {
+  let env = ProcessInfo.processInfo.environment
+  let points = URL(filePath: try #require(env["MOUNTLY_TRASH_POINTS"]), directoryHint: .isDirectory)
+  let ports = try #require(env["MOUNTLY_TEST_PORTS"]?.split(separator: ","))
+  func make(_ kind: Provider, port: Int, bucket: String = "") throws -> Storage {
+    var p = Profile()
+    p.name = "Retention " + String(p.id.uuidString.prefix(6))
+    p.kind = kind
+    p.host = "127.0.0.1"
+    p.user = "fixture"
+    p.known = env["MOUNTLY_TEST_HOSTS"]!
+    p.bucket = bucket
+    p.port = port
+    p.allowPlain = true
+    p.readOnly = false
+    p.protectFinderDeletes = true
+    return try Storage(Account(p, secret: "test-only"))
+  }
+  let strong = try make(.dav, port: #require(Int(env["MOUNTLY_TRASH_DAV"] ?? "")))
+  let s3 = try make(.s3, port: #require(Int(ports[3])), bucket: "mountly-protected")
+  let unversioned = try make(.s3, port: #require(Int(ports[3])), bucket: "mountly-test")
+  let unsafe = try await unversioned.stat("no-history.txt")
+  await #expect(throws: Failure.self) {
+    try await unversioned.deleteFromFinder(
+      "no-history.txt", ifMatch: unsafe.etag, versions: FinderVersions())
+  }
+  for (kind, port) in zip(
+    [Provider.sftp, .ftp, .dav, .ftps], [ports[0], ports[1], ports[2], ports[4]])
+  {
+    let client = try make(kind, port: #require(Int(port)))
+    let witness = FinderVersions()
+    let entry = try await client.stat("unsafe.txt")
+    witness.observe("unsafe.txt", entry, session: client.sessionGeneration)
+    if kind == .dav && entry.versioned { continue }
+    await #expect(throws: Failure.self) {
+      try await client.deleteFromFinder("unsafe.txt", ifMatch: nil, versions: witness)
+    }
+    client.refresh()
+    #expect(try await client.stat("unsafe.txt") == entry)
+    print("PASS protected Finder deletion refused", kind)
+  }
+
+  for name in ["restore.txt", "collision.txt", "empty", "race.txt", "lost.txt"] {
+    let entry = try await strong.stat(name)
+    let retained = try #require(S3Trash.destination(name))
+    let move = Storage.Change.trashDAV(retained, entry, restoring: false)
+    if ["race.txt", "lost.txt"].contains(name) {
+      await #expect(throws: Failure.self) { try await strong.apply(move, to: name) }
+      continue
+    }
+    try await strong.apply(move, to: name)
+    let saved = try await strong.stat(retained)
+    let restore = Storage.Change.trashDAV(name, saved, restoring: true)
+    if name == "restore.txt" {
+      try await strong.apply(restore, to: retained)
+      #expect(try await strong.stat(name).size == entry.size)
+    } else if name == "collision.txt" {
+      await #expect(throws: Failure.self) { try await strong.apply(restore, to: retained) }
+    }
+    #expect(try await strong.stat(retained) == saved)
+  }
+
+  for client in [strong, s3] {
+    client.refresh()
+    let bridge = try Bridge(client)
+    let point = try await Mount.attach(bridge, base: points)
+    do {
+      let item = point.appendingPathComponent("finder.txt")
+      let expected = Data("protected content".utf8)
+      try #require(
+        try FileManager.default.contentsOfDirectory(atPath: point.path).contains("finder.txt"))
+      try #require(try Data(contentsOf: item) == expected)
+      try FileManager.default.removeItem(at: item)
+      client.refresh()
+      let entries = try await client.list("")
+      #expect(!entries.contains { $0.name == "finder.txt" })
+      let kept = try #require(entries.first { S3Trash.original($0.name) == "finder.txt" })
+      #expect(
+        try await client.read(kept.name, entry: kept, at: 0, count: expected.count) == expected)
+      await #expect(throws: Failure.self) {
+        try await client.deleteFromFinder(kept.name, ifMatch: kept.etag, versions: FinderVersions())
+      }
+      print("PASS macOS WebDAV client removal retained one protected file", client.profile.kind)
+    } catch {
+      try await Mount.detach(point)
+      bridge.stop()
+      throw error
+    }
+    try await Mount.detach(point)
+    bridge.stop()
+    rmdir(point.path)
+  }
+}

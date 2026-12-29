@@ -203,11 +203,24 @@ package actor EditSession {
     lock = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
     drafts = try DraftQueue(directory)
   }
+  enum ExpansionView { case source, newMap, verification }
+
   fileprivate func open(
+    expansion: ExpansionView? = nil,
     approve: @Sendable (OfflinePlan, Bool) async -> Bool,
     progress: @Sendable (Int64, Int64) async -> Void
   ) async throws -> LocalImage {
     let prior = try Self.priorPoint(in: directory)
+    if let expansion {
+      switch expansion {
+      case .newMap:
+        guard prior == nil, try ShadowIntegrity.identity(shadow) == nil else { throw invalid }
+      case .source, .verification:
+        guard case .closed = prior?.shadow else {
+          throw Failure(L("Monte e ejete o disco pelo Mountly antes de ampliar."))
+        }
+      }
+    }
     checkedShadow = try ShadowIntegrity.verify(shadow, against: prior?.shadow)
     if checkedShadow != nil, prior?.shadow == nil || prior?.shadow == .writing {
       // Legacy disks, interrupted sessions and Finder ejections require review.
@@ -224,6 +237,7 @@ package actor EditSession {
     let url = directory.appendingPathComponent("base.plist")
     let image: LocalImage
     let previous = fm.fileExists(atPath: url.path)
+    if expansion != nil && !previous { throw invalid }
     if previous {
       let saved = try DiskState.read(Base.self, from: url) { $0.sealed == nil }
       sealed = saved.sealed == true
@@ -232,7 +246,7 @@ package actor EditSession {
       }
       image = saved.image
       if fm.fileExists(atPath: ledger.path) {
-        guard fm.fileExists(atPath: shadow.path) else { throw invalid }
+        guard fm.fileExists(atPath: shadow.path) || expansion == .newMap else { throw invalid }
         revisions = try DiskState.read([String: Revision].self, from: ledger) { _ in !sealed }
       }
     } else {
@@ -252,6 +266,14 @@ package actor EditSession {
           attrs.fileSize.map(Int64.init) == entry.size
         else { throw invalid }
       }
+    }
+    if expansion != nil {
+      guard sealed, try missingOriginals().isEmpty else {
+        throw Failure(L("Prepare todos os originais offline antes de ampliar o disco."))
+      }
+      container = image.container
+      await image.useOriginals(in: archive, sealed: true, offlineOnly: true)
+      return image
     }
     // Do not bind an unmounted profile to a new snapshot until the user
     // has approved its cost. Keep approved batches resumable after failure.
@@ -278,6 +300,46 @@ package actor EditSession {
     await image.useOriginals(in: archive, sealed: sealed)
     return image
   }
+  func requireClosedForExpansion() throws {
+    guard let old = try Self.priorPoint(in: directory), case .closed = old.shadow else {
+      throw Failure(L("Monte e ejete o disco pelo Mountly antes de ampliar."))
+    }
+  }
+
+  func expansionBridge(_ view: ExpansionView) async throws -> Bridge {
+    let image = try await open(expansion: view, approve: { _, _ in false }, progress: { _, _ in })
+    return try Bridge(storage, image: image, edits: self, journalRoot: journals)
+  }
+
+  func writeExpandedBase(_ original: LocalImage, to capacity: EditCapacity) throws {
+    let image = try original.expanded(label: storage.profile.name, to: capacity)
+    try DiskState.write(
+      Base(target: target, image: image, sealed: true),
+      to: directory.appendingPathComponent("base.plist"), durable: true)
+    // Events on the two private volumes are not an authoritative history.
+    // Keep all old paths and require an explicit review after the migration.
+    try drafts.register(nil)
+  }
+
+  func checkExpansionOriginals() throws {
+    guard sealed, drafts.needsReview else { throw invalid }
+    for (path, entry) in originalEntries where !entry.directory && entry.size > 0 {
+      try Task.checkCancellation()
+      _ = try OriginalIntegrity.digest(
+        Self.savedFile(archive, path), size: entry.size, sealed: true)
+    }
+  }
+
+  func checkExpansionSeal() throws {
+    guard mount == nil, let point = try Self.priorPoint(in: directory),
+      case .closed = point.shadow, try ShadowIntegrity.verify(shadow, against: point.shadow) != nil
+    else { throw ShadowIntegrity.damaged }
+    let fd = Darwin.open(shadow.path, O_WRONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
+    guard fd >= 0 else { throw invalid }
+    defer { close(fd) }
+    try RecoverySync.commit(fd)
+  }
+
   func attached(_ url: URL) throws {
     var s = stat()
     guard lstat(url.path, &s) == 0, Mount.isImage(url),

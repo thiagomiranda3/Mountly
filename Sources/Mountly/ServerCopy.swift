@@ -51,7 +51,7 @@ extension Manager {
   func recycleOnServer(
     _ id: UUID, path: String, entry: Entry, refresh: @escaping @MainActor () -> Void
   ) {
-    guard let bridge = bridges[id], bridge.storage.profile.kind == .s3,
+    guard let bridge = bridges[id], bridge.storage.profile.kind.web,
       bridge.storage.profile.canWrite, !bridge.isLocal, !entry.directory, entry.versioned,
       entry.size >= 0, entry.size <= Int64.max / 2, working[id] == nil, copies[id] == nil,
       transfers[id] == nil
@@ -68,35 +68,48 @@ extension Manager {
       defer { working[id] = nil }
       var attempted = false
       do {
-        let info = try await bridge.storage.objectInfo(path, entry: entry)
-        guard info.version != nil, !info.protected, info.state == .online else {
-          throw S3Trash.unavailable
+        let dav = bridge.storage.profile.kind == .dav
+        let action: Storage.Change
+        if dav {
+          action = .trashDAV(destination, entry, restoring: restoring)
+        } else {
+          let info = try await bridge.storage.objectInfo(path, entry: entry)
+          guard info.version != nil, !info.protected, info.state == .online else {
+            throw S3Trash.unavailable
+          }
+          action = restoring ? .copyS3(destination, entry) : .recycleS3(destination, info)
         }
         let dialog = NSAlert()
         dialog.alertStyle = .warning
         dialog.messageText =
-          restoring ? L("Restaurar cópia no S3?") : L("Mover para a lixeira do S3?")
+          dav
+          ? (restoring ? L("Restaurar cópia no WebDAV?") : L("Mover para a lixeira do WebDAV?"))
+          : (restoring ? L("Restaurar cópia no S3?") : L("Mover para a lixeira do S3?"))
         let message =
           restoring
           ? L(
             "Cria uma cópia no caminho indicado se o nome estiver livre. A cópia da lixeira permanece no servidor."
           )
-          : L(
-            "A cópia ficará visível na mesma pasta e poderá gerar custos. Após conferir a cópia, o Mountly removerá o nome original. As regras de retenção do servidor continuam valendo."
-          )
+          : dav
+            ? L(
+              "O arquivo será movido com uma condição de versão. O Mountly compara o conteúdo antes e depois e mantém o novo nome na mesma pasta."
+            )
+            : L(
+              "A cópia ficará visível na mesma pasta e poderá gerar custos. Após conferir a cópia, o Mountly removerá o nome original. As regras de retenção do servidor continuam valendo."
+            )
         dialog.informativeText =
           message + "\n\n" + L("Origem") + " · /" + path + "\n"
           + L("Destino") + " · /" + destination + "\n" + L("Dados para baixar") + " · "
           + ByteCountFormatter.string(fromByteCount: entry.size * 2, countStyle: .file)
         dialog.addButton(withTitle: L("Cancelar"))
         dialog.addButton(
-          withTitle: restoring ? L("Restaurar cópia") : L("Mover para a lixeira do S3"))
+          withTitle: restoring
+            ? L("Restaurar cópia")
+            : dav ? L("Mover para a lixeira do WebDAV") : L("Mover para a lixeira do S3"))
         guard dialog.runModal() == .alertSecondButtonReturn,
           bridges[id] === bridge, copies[id] == nil, transfers[id] == nil
         else { return }
-        working[id] = L("Copiando e verificando no S3…")
-        let action: Storage.Change =
-          restoring ? .copyS3(destination, entry) : .recycleS3(destination, info)
+        working[id] = dav ? L("Conferindo lixeira…") : L("Copiando e verificando no S3…")
         attempted = true
         try await bridge.storage.apply(action, to: path, session: session)
         remember(dialog.messageText.replacingOccurrences(of: "?", with: "") + " · " + destination)

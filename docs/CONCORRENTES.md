@@ -18,9 +18,10 @@ A pesquisa cobre dez aplicativos que dão acesso a arquivos remotos pelo Finder 
 
 - **[Ações no Finder](../README.md#ações-do-mountly-no-finder)** por meio de Serviços, com opções para a seleção. O menu apareceu na instalação. Até 256 itens da mesma pasta podem ser selecionados. Indicadores por arquivo seguem pendentes.
 - **[Recuperação local](RECOVERY.md)** com comparação de bytes, prévia de texto e verificação de outra cópia antes da limpeza. O envio automático pausa se a integridade da sessão anterior não puder ser confirmada.
-- **[Lixeira em buckets versionados](../README.md#lixeira-no-s3)** com retenção de uma cópia verificada no mesmo diretório e restauração sem substituir outro objeto. O comando é exclusivo do painel do Mountly.
+- **[Lixeira em buckets versionados](../README.md#lixeira-no-s3)** com retenção de uma cópia verificada no mesmo diretório e restauração sem substituir outro objeto. A [proteção opcional do Finder](../README.md#proteger-exclusões-de-rede-pelo-finder) também cobre WebDAV com identificador forte.
+- **[Pacotes do Mac](../README.md#transportar-arquivos-com-atributos-do-mac)** preservam datas e atributos, inclusive bifurcações de recursos, nos cinco protocolos.
 - **[Histórico no S3](../README.md#histórico-no-s3)** com recuperação de versões em blocos paralelos quando a latência e a memória permitirem.
-- **Montagem por rede** com regras de Wi-Fi, Ethernet, custo da conexão e VPN reconhecida pelo macOS. O usuário pode ocultar discos locais da barra lateral e escolher a capacidade ao criar um disco de edição. [Medições e limites](STATUS.md).
+- **Montagem por rede** com regras de Wi-Fi, Ethernet, custo da conexão e VPN reconhecida pelo macOS. O usuário pode ocultar discos locais da barra lateral e [ampliar um disco de edição](../README.md#ampliar-um-disco-de-edição) já criado. [Medições e limites](STATUS.md).
 
 - **[Envios multipart incompletos](../README.md#envios-multipart-incompletos)** com inspeção e cancelamento restrito a pendências verificadas deste Mac.
 

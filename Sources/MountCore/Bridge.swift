@@ -7,6 +7,9 @@ package struct UploadEvent: Sendable {
     case sending(Int64, Int64)
     case confirmed
     case failed(String)
+    case retaining
+    case retained(String)
+    case retentionFailed(String)
   }
   package let id: UUID
   package let path: String
@@ -44,6 +47,7 @@ package final class Bridge: @unchecked Sendable {
   private let route = "/" + UUID().uuidString.lowercased()
   private let events: @Sendable (UploadEvent) -> Void
   private let locks = Locks()
+  private let versions: FinderVersions?
   private let journalRoot: URL
   package init(
     _ storage: Storage, image: LocalImage? = nil, edits: EditSession? = nil,
@@ -54,6 +58,9 @@ package final class Bridge: @unchecked Sendable {
       throw Failure(L("Protocolo incompatível."))
     }
     self.storage = storage
+    versions =
+      storage.profile.protectFinderDeletes == true && storage.profile.kind.web && image == nil
+      ? FinderVersions() : nil
     self.image = image
     self.edits = edits
     self.events = events
@@ -156,11 +163,13 @@ package final class Bridge: @unchecked Sendable {
       if request.method != "PUT" { try await io.consume(h, to: nil) }
       switch request.method {
       case "PROPFIND":
+        let generation = storage.sessionGeneration
         let e: Entry
         if let page = result.page { e = page } else { e = try await storage.stat(path) }
         let formatter = httpDateFormatter()
         var xml = "<?xml version=\"1.0\" encoding=\"utf-8\"?><D:multistatus xmlns:D=\"DAV:\">"
         xml += properties(visible, e, formatter)
+        versions?.observe(path, e, session: generation)
         var children = [Entry]()
         if e.directory && h["depth"] != "0" {
           if let slice = result.items {
@@ -172,6 +181,7 @@ package final class Bridge: @unchecked Sendable {
         let stream = children.count > 512
         if stream { try await io.startListing() }
         for child in children {
+          versions?.observe(path.appendingRemote(child.name), child, session: generation)
           xml += properties(visible.appendingRemote(child.name), child, formatter)
           if stream && xml.utf8.count >= 65536 {
             try await io.chunk(xml)
@@ -194,6 +204,7 @@ package final class Bridge: @unchecked Sendable {
           "Accept-Ranges": "bytes", "Content-Type": "application/octet-stream",
           "Last-Modified": httpDateFormatter().string(from: e.modified),
         ]
+        versions?.observe(path, e, session: token)
         if !e.etag.isEmpty { fields["ETag"] = e.etag }
         if e.directory && request.method == "GET" { throw Failure(L("Pasta."), 405) }
         let range = try Self.range(h["range"], size: e.size)
@@ -231,6 +242,11 @@ package final class Bridge: @unchecked Sendable {
           path.split(separator: "/").contains(Substring($0))
         }) {
           throw Failure(L("Metadado reservado."), 403)
+        }
+        if storage.profile.protectFinderDeletes == true, S3Trash.original(path) != nil,
+          ["PUT", "MOVE", "MKCOL"].contains(request.method)
+        {
+          throw Storage.deleteBlocked
         }
         switch request.method {
         case "LOCK":
@@ -293,11 +309,35 @@ package final class Bridge: @unchecked Sendable {
           try await io.respond(201)
         case "DELETE":
           try await locks.check(path, h["if"])
-          try await storage.apply(.delete, to: path, ifMatch: h["if-match"])
+          let protect = storage.profile.protectFinderDeletes == true
+          if protect { events(UploadEvent(id: requestID, path: path, stage: .retaining)) }
+          do {
+            if let saved = try await storage.deleteFromFinder(
+              path, ifMatch: h["if-match"], versions: versions)
+            {
+              events(UploadEvent(id: requestID, path: path, stage: .retained(saved)))
+            }
+          } catch {
+            if protect {
+              events(
+                UploadEvent(
+                  id: requestID, path: path, stage: .retentionFailed(error.localizedDescription)))
+            }
+            throw error
+          }
           try await io.respond(204)
         case "MOVE":
           try await locks.check(path, h["if"])
           let dest = try parse(h["destination"] ?? "")
+          if storage.profile.protectFinderDeletes == true,
+            S3Trash.original(dest) != nil
+              || dest.split(separator: "/").contains(where: {
+                [".trashes", ".trash"].contains($0.lowercased())
+                  || $0.lowercased().hasPrefix(".trash-")
+              })
+          {
+            throw Storage.deleteBlocked
+          }
           guard !pages.contains(dest) else { throw Failure(L("Somente leitura."), 403) }
           try await locks.check(dest, h["if"])
           try await storage.apply(.move(dest), to: path, ifMatch: h["if-match"])

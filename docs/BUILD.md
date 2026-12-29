@@ -188,6 +188,20 @@ python3 scripts/idle_report.py .build/idle17.log \
 
 Os níveis simulados atuam apenas no cache do processo de medição. O último ciclo deixa o controle com o sistema. O analisador exige amostras completas, zero requisições, zero bytes e as categorias agregadas de memória antes e depois da espera e após a ejeção. Use `--json` para ver os contadores de despertares, alocações e fragmentação. Passe o log completo do comando, pois o log interno do app não contém o resumo do `vmmap`.
 
+### Edição, pacotes do Mac e lixeira da rede
+
+Os três ensaios abaixo usam servidores descartáveis em loopback. O de ampliação requer uma sessão gráfica, APFS e ao menos 128 GiB livres mais a reserva de 64 MiB e o espaço dos arquivos de teste. Ele cria discos virtuais de 32 e 64 GiB sem pré-alocar essa capacidade.
+
+```sh
+MOUNTLY_MINIO="$PWD/.build/tools/minio" MOUNTLY_EXPAND_TEST=1 .build-fixtures/bin/python scripts/fixtures.py
+MOUNTLY_MINIO="$PWD/.build/tools/minio" MOUNTLY_MAC_FILE_TEST=1 .build-fixtures/bin/python scripts/fixtures.py
+MOUNTLY_MINIO="$PWD/.build/tools/minio" MOUNTLY_TRASH_TEST=1 .build-fixtures/bin/python scripts/fixtures.py
+```
+
+- A ampliação encerra um processo deliberadamente antes da troca. Outro processo monta o disco ampliado sem credencial válida. O verificador externo compara os arquivos internos do disco anterior e todos os objetos S3. Com 257 GiB livres, a rotina também amplia de 64 para 128 GiB e confere novamente as duas cópias anteriores.
+- O transporte de atributos testa os cinco protocolos com um arquivo com nome acentuado. O utilitário `aa` do macOS restaura os cinco pacotes baixados para conferência independente.
+- A retenção exercita o cliente WebDAV do macOS em duas montagens privadas, a troca de versão e uma resposta perdida após MOVE. Os serviços verificam as versões e os nomes finais.
+
 ## Homebrew experimental
 
 A fórmula em `Formula/mountly.rb` compila o branch main em um Mac com macOS 27 e Xcode 27. A instalação pelo tap ainda precisa de validação em uma máquina limpa. Não há cask publicado no catálogo oficial. Evite abrir duas instalações do Mountly na mesma sessão.

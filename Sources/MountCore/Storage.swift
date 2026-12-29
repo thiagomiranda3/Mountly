@@ -535,6 +535,7 @@ package final class Storage: @unchecked Sendable {
     case move(String)
     case copyS3(String, Entry)
     case recycleS3(String, S3ObjectInfo)
+    case trashDAV(String, Entry, restoring: Bool)
   }
   @discardableResult
   package func apply(
@@ -551,7 +552,7 @@ package final class Storage: @unchecked Sendable {
     try checkSession(token)
     var paths = [path]
     switch change {
-    case .move(let dest), .copyS3(let dest, _), .recycleS3(let dest, _):
+    case .move(let dest), .copyS3(let dest, _), .recycleS3(let dest, _), .trashDAV(let dest, _, _):
       guard !dest.isEmpty, try pathParts(dest).joined(separator: "/") == dest else {
         throw Failure(L("Destino indisponível."), 412)
       }
@@ -580,6 +581,7 @@ package final class Storage: @unchecked Sendable {
           case .delete: .delete
           case .copyS3: .copy
           case .recycleS3: .trash
+          case .trashDAV(_, _, let restoring): restoring ? .copy : .trash
           }
         fileHistory.record(
           action, outcome, path: path, to: reservations.dropFirst().first, version: verifiedVersion)
@@ -657,6 +659,18 @@ package final class Storage: @unchecked Sendable {
         if e.directory, try !s.listing(path).0.isEmpty { throw Failure(L("Pasta não vazia."), 409) }
         try s.checkSession(token)
         try s.remote.delete(path, entry: e) { try s.checkSession(token) }
+      case .trashDAV(let dest, let reviewed, let restoring):
+        let original = restoring ? dest : path
+        let retained = restoring ? path : dest
+        guard s.profile.kind == .dav, !s.profile.usesLocalDisk, current == reviewed,
+          S3Trash.original(original) == nil,
+          S3Trash.original(retained)?.utf8.elementsEqual(original.utf8) == true,
+          try s.lookup(dest) == nil, try s.canonical(dest).utf8.elementsEqual(dest.utf8)
+        else { throw Self.deleteBlocked }
+        try s.checkSession(token)
+        try s.remote.trashDAV(path, to: dest, entry: reviewed, restoring: restoring) {
+          try s.checkSession(token)
+        }
       case .recycleS3(let dest, let info):
         guard s.profile.kind == .s3, !s.profile.usesLocalDisk, current == info.entry,
           info.path.utf8.elementsEqual(path.utf8),

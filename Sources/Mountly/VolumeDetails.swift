@@ -209,6 +209,16 @@ private struct DirectoryBrowser: View {
         if loaded == request, let count = result?.total {
           Text(count.formatted()).foregroundStyle(.secondary)
         }
+        if !bridge.isLocal && bridge.storage.profile.canWrite {
+          icon("archivebox", L("Enviar pacote do Mac…")) {
+            let destination = directory
+            Task {
+              if await model.sendMacArchive(id, to: destination), directory == destination {
+                request.reload += 1
+              }
+            }
+          }.disabled(model.working[id] != nil || model.copies[id] != nil)
+        }
         icon("rectangle.split.2x1", L("Comparar pastas")) { comparing = true }
         if bridge.storage.profile.kind == .s3 {
           icon("tray.full", L("Envios multipart")) { incomplete = true }
@@ -390,6 +400,18 @@ private struct DirectoryBrowser: View {
                 model.choosePair(id, path: path, entry: item)
               }
               .disabled(model.copies[id] != nil || model.working[id] != nil)
+            }
+            if bridge.storage.profile.kind == .dav, !bridge.isLocal,
+              bridge.storage.profile.canWrite,
+              item.versioned, S3Trash.original(path) != nil || S3Trash.destination(path) != nil
+            {
+              Button(
+                S3Trash.original(path) != nil
+                  ? L("Restaurar cópia no WebDAV…") : L("Mover para a lixeira do WebDAV…")
+              ) {
+                model.recycleOnServer(id, path: path, entry: item) { request.reload += 1 }
+              }.disabled(
+                model.working[id] != nil || model.copies[id] != nil || model.transfers[id] != nil)
             }
             if bridge.storage.profile.kind == .s3 {
               Button(L("Versões no S3")) { historyPath = path }
