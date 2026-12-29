@@ -108,6 +108,8 @@ async def exercise(root, kind, drop_after):
             env = dict(os.environ, MOUNTLY_NATIVE_PORT=str(listener.sockets[0].getsockname()[1]),
                        MOUNTLY_NATIVE_MOUNT_PORT=str(port), MOUNTLY_NATIVE_KIND=kind,
                        MOUNTLY_NATIVE_ROOT=str(root), MOUNTLY_NATIVE_SHARE=share)
+            env.pop("MOUNTLY_NATIVE_ACTION", None)
+            env["TMPDIR"] = str(root) + "/"
             try:
                 proc = await asyncio.create_subprocess_exec(
                     "swift", "test", "--filter", "nativeShareVolume", env=env)
@@ -126,7 +128,19 @@ async def exercise(root, kind, drop_after):
                     await asyncio.sleep(.1)
                 else:
                     raise AssertionError("Authoritative contents differ after native remount")
-                print("PASS", kind, "server independently verified", size, "bytes after reconnect")
+                print("PASS", kind, "server independently verified", size, "bytes after reconnect", flush=True)
+                for action in ("exit", "recover"):
+                    proc = await asyncio.create_subprocess_exec(
+                        "swift", "test", "--skip-build", "--filter", "nativeShareVolume",
+                        env=dict(env, MOUNTLY_NATIVE_ACTION=action))
+                    status = await proc.wait()
+                    if action == "exit":
+                        assert status != 0 and (root / "crash.ready").is_file()
+                        assert len(on_disk(root)) == 1
+                    else:
+                        assert status == 0 and not on_disk(root)
+                assert (data / "Original.txt").read_bytes() == b"keep"
+                assert (data / "Target.bin").read_bytes() == b"B" * size
             finally:
                 for line in on_disk(root):
                     if "127.0.0.1" in line and share in line:

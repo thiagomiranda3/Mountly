@@ -804,6 +804,21 @@
           }
           if kind.native && width == 368 {
             try capture(editor(false), kind == .nfs ? "nfs" : "smb")
+            if kind == .smb {
+              var native = profile
+              native.name = "Estúdio"
+              let check = ShareCheck()
+              model.shareChecks[native.id] = check
+              let details = VolumeDetails(model: model, summary: Summary(native), back: {})
+              try capture(details, "share-check")
+              check.local = URL(filePath: "/Volumes/Local/Gravação · teste com nome muito extenso.mov")
+              check.remote = URL(filePath: "/Volumes/Studio/Gravação.mov")
+              check.result = ShareCheck.Report(
+                local: (1_048_811_931_246, String(repeating: "fa2c", count: 16)),
+                remote: (1_048_811_931_246, String(repeating: "bd15", count: 16)))
+              try capture(details, "share-difference")
+              model.shareChecks[native.id] = nil
+            }
           }
           if kind == .sftp && width == 368 {
             try capture(editor(false), "edit")

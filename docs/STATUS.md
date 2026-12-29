@@ -1,5 +1,15 @@
 # Mountly 1.0.0-rc.3
 
+## Após a RC3 · 29 de dezembro de 2026
+
+### Compilação 28
+
+**[Conferir uma cópia em SMB ou NFS](../README.md#conferir-uma-cópia-em-smb-ou-nfs).** Após uma resposta incerta, o painel pode comparar uma referência local com o conteúdo de uma segunda montagem, separada e somente para leitura. A leitura usa um buffer de 1 MiB, verifica os identificadores da montagem e dos arquivos e publica o progresso no máximo quatro vezes por segundo durante cada leitura. A comparação é manual. A seleção e o resultado ficam em memória até ejetar o volume ou sair do app.
+
+Uma trava de diretório protege as conferências em uso. Ao iniciar, o app tenta ejetar montagens de conferência abandonadas que correspondem ao registro local, incluindo origem, sistema de arquivos, identificador, dono e opções de montagem. O registro contém uma impressão digital da origem, sem nomes de arquivo ou credenciais. Quando a identidade é incerta, o app mantém a montagem. A recuperação usa uma passagem na abertura, sem consultas periódicas.
+
+Nos [testes locais](BUILD.md#compartilhamentos-nativos), SMB e NFSv3 passaram na comparação de 8.388.921 bytes iguais e na detecção de um byte diferente. O cancelamento, a troca do original e o encerramento abrupto do processo de conferência preservaram os dados. A limpeza recusou uma montagem em uso, um registro danificado e outro íntegro com identificador divergente. O resultado depende do conteúdo que o servidor entrega naquele momento. A leitura não comprova persistência física no NAS.
+
 ## Após a RC3 · 28 de dezembro de 2026
 
 ### Compilação 27

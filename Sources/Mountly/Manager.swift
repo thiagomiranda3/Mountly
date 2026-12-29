@@ -32,6 +32,7 @@ struct Summary: Identifiable, Codable, Equatable {
 @MainActor final class Manager: ObservableObject {
   let updates = Updates()
   let indicators = FinderIndicators()
+  var shareChecks = [UUID: ShareCheck]()
   @Published private(set) var profiles: [Summary] = []
   @Published private(set) var mounts: [UUID: URL] = [:] {
     didSet { indicators.sync(self) }
@@ -242,7 +243,9 @@ struct Summary: Identifiable, Codable, Equatable {
         favoriteKeys[id] = account.profile.kind == .crypt ? nil : account.profile.favoritesKey
         let defaults = Self.defaults
         if summary.kind.native {
-          mounts[id] = try await Mount.attachShare(account.profile, interactive: interactive)
+          let point = try await Mount.attachShare(account.profile, interactive: interactive)
+          shareChecks[id] = ShareCheck()
+          mounts[id] = point
           return
         }
         let useImage = account.profile.kind == .crypt || (local ?? account.profile.usesLocalDisk)
@@ -558,6 +561,7 @@ struct Summary: Identifiable, Codable, Equatable {
     else { return }
     reports[id] = nil
     serverJobs[id]?.cancel()
+    shareChecks.removeValue(forKey: id)?.cancel()
     favoriteKeys[id] = nil
     automatic.removeValue(forKey: id)?.stop()
     automaticStatus[id] = nil

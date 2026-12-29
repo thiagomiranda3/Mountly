@@ -67,8 +67,16 @@ struct VolumeDetails: View {
         }
       } else {
         Divider()
-        Text(summary.kind.native ? L("Gerenciado pelo macOS") : "FSKit")
-        Button(L("Copiar caminho local")) { model.copyLocation(id) }
+        HStack {
+          Text(summary.kind.native ? L("Gerenciado pelo macOS") : "FSKit")
+            .font(.caption).foregroundStyle(.secondary)
+          Spacer()
+          Button(L("Copiar caminho local")) { model.copyLocation(id) }.controlSize(.small)
+        }
+        if summary.kind.native, let check = model.shareChecks[id] {
+          Divider()
+          ShareCheckView(model: model, summary: summary, check: check)
+        }
       }
       if let error = model.issues[id] { Text(error).font(.caption).foregroundStyle(.orange) }
       if let job = model.copies[id] { CopyProgress(model: model, job: job) }

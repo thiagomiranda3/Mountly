@@ -9,7 +9,14 @@ import UniformTypeIdentifiers
       if CommandLine.arguments.contains("--smoke-test") { return }
     #endif
     NSApp.servicesProvider = self
-    if let model = Self.manager { model.updates.launch(model) }
+    if let model = Self.manager {
+      model.updates.launch(model)
+      Task {
+        if await ShareVerification.recoverAbandoned() > 0 {
+          model.alert = L("Uma montagem de conferência não pôde ser limpa. Confira os volumes de rede no Mac.")
+        }
+      }
+    }
   }
   func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
     guard let model = Self.manager else { return true }
@@ -324,6 +331,9 @@ struct Panel: View {
             Button(L("Cancelar")) { model.serverJobs[id]?.cancel() }
           }
         }.font(.caption)
+      }
+      if model.shareChecks[id]?.job != nil {
+        Button(L("Ver conferência…")) { detail = p }.buttonStyle(.link).font(.caption)
       }
       if model.indexing.contains(id) {
         Button(L("Cancelar")) { model.cancelIndexing(id) }.controlSize(.small)

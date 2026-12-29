@@ -822,8 +822,12 @@ func fileDigest(_ url: URL) throws -> Data {
   try fileDigest(url, accepting: { _ in true })
 }
 
-func fileDigest(_ url: URL, accepting: (stat) throws -> Bool) throws -> Data {
-  let fd = Darwin.open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+func fileDigest(
+  _ url: URL, noLinks: Bool = false, progress: (@Sendable (Double) -> Void)? = nil,
+  accepting: (stat) throws -> Bool
+) throws -> Data {
+  let links = noLinks ? O_NOFOLLOW_ANY : O_NOFOLLOW
+  let fd = Darwin.open(url.path, O_RDONLY | links | O_NONBLOCK | O_CLOEXEC)
   guard fd >= 0 else { throw Failure(L("Leitura incompleta.")) }
   defer { close(fd) }
   var info = stat()
@@ -837,6 +841,7 @@ func fileDigest(_ url: URL, accepting: (stat) throws -> Bool) throws -> Data {
   // Never chase an appending writer. Bound the work by the original
   // size and reject a short or changing file, even on a coarse clock.
   var remaining = info.st_size
+  var last = progress.map { _ in ContinuousClock.now }
   while remaining > 0 {
     try Task.checkCancellation()
     let n = Darwin.read(fd, buffer.baseAddress, min(buffer.count, Int(remaining)))
@@ -844,6 +849,10 @@ func fileDigest(_ url: URL, accepting: (stat) throws -> Bool) throws -> Data {
     guard n > 0 else { throw Failure(L("Leitura incompleta.")) }
     hash.update(bufferPointer: UnsafeRawBufferPointer(rebasing: buffer[..<n]))
     remaining -= Int64(n)
+    if let progress, let previous = last, previous.duration(to: .now) >= .milliseconds(250) {
+      last = .now
+      progress(Double(info.st_size - remaining) / Double(info.st_size))
+    }
   }
   var after = stat()
   guard remaining == 0, fstat(fd, &after) == 0,
