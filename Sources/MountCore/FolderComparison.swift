@@ -13,14 +13,14 @@ package enum ComparisonFolder: Sendable {
     }
   }
 
-  fileprivate func child(_ name: String) -> Self {
+  func child(_ name: String) -> Self {
     switch self {
     case .local(let url): return .local(url.appendingPathComponent(name, isDirectory: true))
     case .remote(let storage, let path): return .remote(storage, path.appendingRemote(name))
     }
   }
 
-  private static func localEntry(_ url: URL) throws -> Entry {
+  static func localEntry(_ url: URL) throws -> Entry {
     guard let value = try FolderCopy.info(url) else { throw FolderComparison.changed }
     let kind = value.st_mode & S_IFMT
     // Never follow a link, open a device or wait on a named pipe.
@@ -33,7 +33,7 @@ package enum ComparisonFolder: Sendable {
       name: url.lastPathComponent, directory: kind == S_IFDIR, size: value.st_size, etag: stamp)
   }
 
-  fileprivate func listing() async throws -> [Entry] {
+  func listing(refresh: Bool = true) async throws -> [Entry] {
     try Task.checkCancellation()
     switch self {
     case .local(let url):
@@ -48,7 +48,7 @@ package enum ComparisonFolder: Sendable {
       return items
     case .remote(let storage, let path):
       let generation = storage.sessionGeneration
-      storage.refresh()
+      if refresh { storage.refresh() }
       guard try await storage.stat(path).directory else { throw FolderComparison.changed }
       let items = try await storage.list(path)
       try storage.checkReadSession(generation)
@@ -56,7 +56,7 @@ package enum ComparisonFolder: Sendable {
     }
   }
 
-  fileprivate var generation: UInt64 {
+  var generation: UInt64 {
     if case .remote(let storage, _) = self { return storage.sessionGeneration }
     return 0
   }
@@ -72,9 +72,7 @@ package enum ComparisonFolder: Sendable {
       current = try await storage.stat(path.appendingRemote(expected.name))
       try storage.checkReadSession(generation)
     }
-    guard current == expected, current.name.utf8.elementsEqual(expected.name.utf8),
-      current.etag.utf8.elementsEqual(expected.etag.utf8)
-    else { throw FolderComparison.changed }
+    guard current.matchesExactly(expected) else { throw FolderComparison.changed }
   }
 
   fileprivate func digest(_ entry: Entry) async throws -> Data {
@@ -102,7 +100,7 @@ package struct FolderComparison: Sendable {
   }
   package struct Row: Identifiable, Sendable {
     package let id: String
-    fileprivate let left: Entry?, right: Entry?
+    let left: Entry?, right: Entry?
     package let state: State
     package var descend: Bool { left?.directory == true && right?.directory == true }
     package var canCheck: Bool {

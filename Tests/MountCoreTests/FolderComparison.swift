@@ -48,6 +48,14 @@ import Testing
 func verifyComparison(_ client: Storage, folder: URL) async throws {
   let start = await client.statistics()
   let source = ComparisonFolder.remote(client, "Batch")
+  let fresh = folder.deletingLastPathComponent().appendingPathComponent("preview")
+  try FileManager.default.createDirectory(at: fresh, withIntermediateDirectories: false)
+  let plan = try await TransferPreview.load(from: source, to: .local(fresh))
+  #expect(plan.files == 3 && plan.folders == 1)
+  #expect(plan.bytes == 11 && plan.conflicts == 0)
+  try await plan.revalidate()
+  #expect(try FileManager.default.contentsOfDirectory(atPath: fresh.path).isEmpty)
+  try FileManager.default.removeItem(at: fresh)
   let result = try await FolderComparison.load(source, .local(folder))
   #expect(await client.statistics().bytes == start.bytes)
   let file = try #require(result.rows.first { $0.id == "file" })
@@ -74,6 +82,9 @@ func incompleteComparison() async throws {
   await #expect(throws: Failure.self) {
     try await FolderComparison.load(.remote(complete, ""), .remote(incomplete, ""))
   }
+  await #expect(throws: Failure.self) {
+    try await TransferPreview.load(from: .remote(incomplete, ""), to: .remote(complete, ""))
+  }
   #expect(await incomplete.statistics().entries == 0)
   // A transient failure during a concurrent directory rename must never
   // turn into an empty directory or a list of implied deletions.
@@ -84,6 +95,9 @@ func incompleteComparison() async throws {
     Issue.record("A failing PROPFIND produced a comparison")
   } catch let failure as Failure {
     #expect(failure.status == 500)
+  }
+  await #expect(throws: Failure.self) {
+    try await TransferPreview.load(from: .remote(complete, ""), to: .remote(failed, ""))
   }
   #expect(await failed.statistics().entries == 0)
   #expect(await failed.statistics().requests > 0)

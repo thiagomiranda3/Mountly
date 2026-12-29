@@ -23,6 +23,12 @@ class Batch(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
+    def parse_request(self):
+        if not super().parse_request():
+            return False
+        self.server.methods[self.command] += 1
+        return True
+
     def do_PROPFIND(self):
         if self.path == "/":
             entries = response("Batch/", directory=True)
@@ -57,6 +63,7 @@ class Batch(BaseHTTPRequestHandler):
 def main():
     with tempfile.TemporaryDirectory() as folder, ThreadingHTTPServer(("127.0.0.1", 0), Batch) as server:
         server.reads = Counter()
+        server.methods = Counter()
         server.changed = False
         threading.Thread(target=server.serve_forever, daemon=True).start()
         base = Path(folder)
@@ -75,6 +82,10 @@ def main():
                 assert "folderRestart() passed" in result.stdout
 
         try:
+            run("preview")
+            assert not list(base.iterdir())
+            assert server.methods == Counter(PROPFIND=4), server.methods
+            print("PASS preview + revalidation, 10000 names, 4 listings, 0 GETs and 0 writes", flush=True)
             run("stop")
             partial, = base.glob("*.batch")
             tree = partial / "contents"

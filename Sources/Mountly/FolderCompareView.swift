@@ -21,6 +21,11 @@ struct FolderCompareView: View {
         icon("chevron.backward", L("Voltar"), close)
         Text(L("Comparar pastas")).font(.headline)
         Spacer()
+        if snapshot != nil, let right {
+          Button(L("Simular…")) { model.showPreview(from: left, to: right) }
+            .controlSize(.small).disabled(checking != nil)
+            .help(L("Simular transferência"))
+        }
         if !parents.isEmpty {
           icon("arrow.up", L("Pasta superior")) {
             let previous = parents.removeLast()

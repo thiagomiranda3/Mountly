@@ -121,6 +121,7 @@ struct Summary: Identifiable, Codable, Equatable {
   private var cacheArrival: AnyCancellable?
   @Published private(set) var cacheFolder = CacheFolder.read()
   private(set) var settings: NSWindow?
+  var transferPreview: TransferPreviewWindow?
   static var signedExtension: Bool {
     Bundle.main.object(forInfoDictionaryKey: "MountlyKeychainGroup") != nil
   }

@@ -279,6 +279,17 @@ Em **Arquivos**, clique no ícone de dois painéis. A pasta aberta começa em A.
 
 Cada nível mostra nomes exclusivos de A ou B, tamanhos ou tipos divergentes e itens ainda sem confirmação. Uma falha de listagem interrompe a comparação. Abra uma subpasta comum para comparar o próximo nível. A lupa lê os dois arquivos por inteiro e compara os resumos SHA-256. Sem versão forte, o Mountly pode precisar ler o conteúdo remoto duas vezes. Links simbólicos locais e arquivos especiais ficam sem conferência. Os resultados descrevem os bytes lidos durante a consulta. Use **Atualizar** após alterações. A comparação não escreve nos arquivos.
 
+### Simular uma transferência
+
+Depois de comparar duas pastas, clique em **Simular…**. A janela mostra a origem e o destino. Use **Inverter** para consultar a direção oposta. O Mountly lista as subpastas da origem e as correspondentes no destino, sem baixar o conteúdo dos arquivos. Cada listagem remota pode ter custo no provedor.
+
+- **Novos** são arquivos e pastas que faltam no destino. Só esses arquivos entram na soma **A copiar**.
+- **Manter** inclui as pastas em comum e os itens exclusivos do destino. A simulação preserva toda a árvore de uma pasta exclusiva do destino sem abrir suas subpastas.
+- **Não conferidos** são arquivos com mesmo nome e tamanho. A lupa da comparação permite conferir o conteúdo.
+- **Conflitos** incluem tipos ou tamanhos diferentes, grafias que podem colidir e links na origem. A prévia não desce por uma pasta em conflito.
+
+Filtre por caminho ou resultado. A lista mostra até 100 itens por página e os totais continuam valendo para a simulação inteira. Se uma listagem falhar, houver mais de 200 mil itens ou mais de 4.096 pastas a percorrer, escolha uma subpasta e tente de novo. **Atualizar** consulta os dois lados novamente.
+
 ## Atalhos do macOS
 
 Depois de instalar o app, procure **Mountly** nos Atalhos e escolha um volume salvo pelo nome. O identificador interno acompanha renomeações do perfil. Uma conexão removida precisa ser selecionada novamente.

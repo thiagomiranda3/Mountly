@@ -21,6 +21,67 @@
       to: URL(filePath: folder).appendingPathComponent(name + ".png"))
   }
   #if DEBUG
+    @MainActor private func previewFixture(_ model: Manager) async throws {
+      let base = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+      let source = base.appendingPathComponent("Studio SSD")
+      let target = base.appendingPathComponent("Archive")
+      let fm = FileManager.default
+      defer { try? fm.removeItem(at: base) }
+      for folder in [source, target] {
+        try fm.createDirectory(
+          at: folder.appendingPathComponent("2026"), withIntermediateDirectories: true)
+        try Data("One".utf8).write(to: folder.appendingPathComponent("Catalog.csv"))
+      }
+      try fm.createDirectory(
+        at: source.appendingPathComponent("Briefs"), withIntermediateDirectories: true)
+      try Data().write(to: target.appendingPathComponent("Briefs"))
+      try Data("old".utf8).write(to: target.appendingPathComponent("Cover.png"))
+      try Data(count: 3000).write(to: source.appendingPathComponent("Cover.png"))
+      try Data().write(to: target.appendingPathComponent("Local.txt"))
+      try Data().write(to: target.appendingPathComponent("Notes.md"))
+      try Data().write(to: source.appendingPathComponent("NOTES.md"))
+      try Data(count: 2183).write(
+        to: source.appendingPathComponent(
+          "Projeto de demonstração com caminho longo e documentação.pdf"))
+      for index in 0..<135 {
+        try Data(count: 16 << 10).write(to: source.appendingPathComponent("2026/IMG-\(index).png"))
+      }
+      let old = try fm.contentsOfDirectory(atPath: target.path).sorted()
+      let controller = TransferPreviewWindow(model, from: .local(source), to: .local(target))
+      model.transferPreview = controller
+      let window = controller.window
+      guard let host = window.contentView else { throw Failure("Missing transfer preview") }
+      func findTable(_ view: NSView) -> NSTableView? {
+        if let found = view as? NSTableView { return found }
+        for item in view.subviews {
+          if let found = findTable(item) { return found }
+        }
+        return nil
+      }
+      for (name, size) in [
+        ("preview", NSSize(width: 716, height: 534)),
+        ("compact-preview", NSSize(width: 640, height: 430)),
+      ] {
+        window.setContentSize(size)
+        for _ in 0..<80 {
+          host.layoutSubtreeIfNeeded()
+          if findTable(host)?.numberOfRows == 100 { break }
+          try await Task.sleep(for: .milliseconds(25))
+        }
+        guard let table = findTable(host), table.numberOfRows == 100, table.numberOfColumns == 3
+        else {
+          throw Failure("Preview table did not load")
+        }
+        try await Task.sleep(for: .milliseconds(100))
+        host.layoutSubtreeIfNeeded()
+        try savePreview(host, name: name)
+      }
+      window.close()
+      guard model.transferPreview == nil,
+        try fm.contentsOfDirectory(atPath: target.path).sorted() == old
+      else { throw Failure("Preview window retained or files changed") }
+    }
+
     @MainActor private func exercisePreviousRecovery(
       _ model: Manager, id: UUID, point: URL, session: EditSession
     ) async throws {
@@ -276,6 +337,11 @@
       guard NSApp.activationPolicy() == .accessory else { throw Failure("Dock icon enabled") }
       #if DEBUG
         let env = ProcessInfo.processInfo.environment
+        if env["MOUNTLY_PREVIEW_UI"] == "1" {
+          try await previewFixture(model)
+          print("PASS comparison preview, two pages, window sizes, close and no disk changes")
+          exit(0)
+        }
         if env["MOUNTLY_CACHE_UI"] == "1" {
           let base = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
           let parent = base.appendingPathComponent("Studio SSD")

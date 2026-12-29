@@ -1,0 +1,271 @@
+import AppKit
+import MountCore
+import SwiftUI
+
+/// Keep a review available while the menu is closed. Closing the window
+/// releases the whole plan and cancels any outstanding listing task.
+@MainActor final class TransferPreviewWindow: NSObject, NSWindowDelegate {
+  private weak var model: Manager?
+  let window: NSWindow
+
+  init(_ model: Manager, from: ComparisonFolder, to: ComparisonFolder) {
+    self.model = model
+    window = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 716, height: 534),
+      styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered,
+      defer: false)
+    super.init()
+    window.title = L("Simular transferência")
+    window.isReleasedWhenClosed = false
+    window.delegate = self
+    let controller = NSHostingController(
+      rootView: TransferPreviewView(
+        model: model, left: from, right: to))
+    controller.sizingOptions = .minSize
+    window.contentViewController = controller
+    window.setContentSize(NSSize(width: 716, height: 534))
+    window.center()
+  }
+
+  func windowWillClose(_ notification: Notification) {
+    window.contentViewController = nil
+    if model?.transferPreview === self { model?.transferPreview = nil }
+  }
+}
+
+extension Manager {
+  func showPreview(from: ComparisonFolder, to: ComparisonFolder) {
+    transferPreview?.window.close()
+    let preview = TransferPreviewWindow(self, from: from, to: to)
+    transferPreview = preview
+    NSApp.activate(ignoringOtherApps: true)
+    preview.window.makeKeyAndOrderFront(nil)
+  }
+}
+
+struct TransferPreviewView: View {
+  @ObservedObject var model: Manager
+  let left: ComparisonFolder, right: ComparisonFolder
+  @State var plan: TransferPreview?
+  @State private var reverse = false
+  @State private var generation = 0
+  @State private var processed = 0
+  @State private var issue: String?
+
+  private var origin: ComparisonFolder { reverse ? right : left }
+  private var target: ComparisonFolder { reverse ? left : right }
+
+  private func reload() {
+    plan = nil
+    processed = 0
+    issue = nil
+    generation &+= 1
+  }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 14) {
+      HStack(spacing: 12) {
+        VStack(alignment: .leading, spacing: 7) {
+          path(L("Origem"), origin)
+          path(L("Destino"), target)
+        }
+        Spacer(minLength: 6)
+        Button {
+          reverse.toggle()
+          reload()
+        } label: {
+          Label(L("Inverter"), systemImage: "arrow.up.arrow.down")
+        }.help(L("Inverter a direção da simulação"))
+        Button(action: reload) {
+          Label(L("Atualizar"), systemImage: "arrow.clockwise")
+        }
+      }
+      if let plan {
+        PreviewResults(plan: plan).id(generation)
+      } else if let issue {
+        ContentUnavailableView(
+          L("Não foi possível concluir a simulação"),
+          systemImage: "exclamationmark.triangle", description: Text(issue))
+      } else {
+        VStack(spacing: 12) {
+          ProgressView().controlSize(.small)
+          Text(
+            processed == 0
+              ? L("Listando pastas…") : String(format: L("%d itens analisados"), processed))
+        }.frame(maxWidth: .infinity, maxHeight: .infinity)
+      }
+      Label(
+        L("Esta simulação só consulta as listagens. Nenhum arquivo será alterado."),
+        systemImage: "info.circle"
+      ).foregroundStyle(.secondary).font(.callout)
+    }
+    .padding(20)
+    .frame(minWidth: 640, minHeight: 430)
+    .background(Color(nsColor: .windowBackgroundColor))
+    .task(id: generation) {
+      guard plan == nil else { return }
+      let current = generation
+      do {
+        let result = try await TransferPreview.load(from: origin, to: target) { count in
+          await MainActor.run {
+            if current == generation { processed = count }
+          }
+        }
+        try Task.checkCancellation()
+        if current == generation { plan = result }
+      } catch {
+        if !Task.isCancelled && current == generation { issue = error.localizedDescription }
+      }
+    }
+  }
+
+  private func path(_ title: String, _ folder: ComparisonFolder) -> some View {
+    HStack(spacing: 8) {
+      Text(title).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+        .frame(width: 80, alignment: .leading)
+      Text(folder.label).lineLimit(1).truncationMode(.middle).help(folder.label)
+        .textSelection(.enabled)
+    }
+  }
+}
+
+struct PreviewResults: View {
+  let plan: TransferPreview
+  private struct Filter: Equatable {
+    var query = ""
+    var action: TransferPreview.Action?
+    var active: Bool { !query.isEmpty || action != nil }
+  }
+  @State private var filter = Filter()
+  @State private var applied = Filter()
+  @State private var indices = [Int]()
+  @State private var offset = 0
+  private let pageSize = 100
+
+  private var count: Int { applied.active ? indices.count : plan.items.count }
+  private var page: [TransferPreview.Item] {
+    guard offset < count else { return [] }
+    let range = offset..<min(count, offset + pageSize)
+    if applied.active { return indices[range].map { plan.items[$0] } }
+    return Array(plan.items[range])
+  }
+
+  private func size(_ bytes: Int64) -> String {
+    bytes == 0 ? "0 B" : ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+  }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 12) {
+      summary
+      HStack {
+        HStack {
+          Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+          TextField(L("Filtrar caminhos"), text: $filter.query).textFieldStyle(.plain)
+          if !filter.query.isEmpty {
+            icon("xmark.circle.fill", L("Limpar filtro")) { filter.query = "" }
+          }
+        }.padding(.vertical, 5).padding(.horizontal, 8)
+          .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 7))
+        Picker(L("Mostrar"), selection: $filter.action) {
+          Text(L("Todos os itens")).tag(TransferPreview.Action?.none)
+          Text(L("Novos")).tag(TransferPreview.Action.create as TransferPreview.Action?)
+          Text(L("Conflitos")).tag(TransferPreview.Action.conflict as TransferPreview.Action?)
+          Text(L("Não conferidos")).tag(TransferPreview.Action.unchecked as TransferPreview.Action?)
+          Text(L("Manter")).tag(TransferPreview.Action.preserve as TransferPreview.Action?)
+        }.frame(width: 220)
+      }
+      if filter != applied {
+        ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
+      } else if count == 0 {
+        Text(L("Nenhum item encontrado.")).foregroundStyle(.secondary)
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
+      } else {
+        table
+        HStack {
+          Text("\(offset + 1)–\(min(count, offset + pageSize)) / \(count)")
+            .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+          Spacer()
+          if count > pageSize {
+            Button(L("Anterior")) { offset -= pageSize }.disabled(offset == 0)
+            Button(L("Próxima")) { offset += pageSize }.disabled(offset + pageSize >= count)
+          }
+        }.controlSize(.small)
+      }
+    }
+    .task(id: filter) {
+      let requested = filter
+      if requested == applied { return }
+      do {
+        if !requested.query.isEmpty { try await Task.sleep(for: .milliseconds(140)) }
+        let values =
+          requested.active
+          ? try await plan.matching(action: requested.action, query: requested.query) : []
+        try Task.checkCancellation()
+        guard filter == requested else { return }
+        offset = 0
+        indices = values
+        applied = requested
+      } catch { return }
+    }
+  }
+
+  private var summary: some View {
+    HStack(spacing: 12) {
+      metric(L("Novos arquivos"), String(plan.files), .primary)
+      metric(L("Novas pastas"), String(plan.folders), .primary)
+      metric(L("A copiar"), size(plan.bytes), .accentColor)
+      metric(L("Manter"), String(plan.preserved), .primary)
+      metric(L("Não conferidos"), String(plan.unchecked), .primary)
+      metric(L("Conflitos"), String(plan.conflicts), plan.conflicts > 0 ? .orange : .primary)
+    }
+    .padding(12).background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 10))
+  }
+
+  private func metric(_ title: String, _ value: String, _ color: Color) -> some View {
+    VStack(alignment: .leading, spacing: 5) {
+      Text(title).font(.caption).foregroundStyle(.secondary)
+      Text(value).font(.headline.monospacedDigit()).foregroundStyle(color)
+    }.frame(maxWidth: .infinity, alignment: .leading)
+      .lineLimit(1).minimumScaleFactor(0.8).help(title + " · " + value)
+  }
+
+  private var table: some View {
+    Table(page) {
+      TableColumn(L("Caminho")) { item in
+        Label(item.id, systemImage: item.directory ? "folder" : "doc")
+          .lineLimit(1).truncationMode(.middle)
+          .help([item.id, item.otherName].compactMap { $0 }.joined(separator: "\n"))
+      }
+      TableColumn(L("Tamanho")) { item in
+        Text(item.size.map(size) ?? "—").font(.callout.monospacedDigit()).foregroundStyle(
+          .secondary)
+      }.width(95)
+      TableColumn(L("Resultado")) { item in
+        result(item).font(.callout)
+      }.width(172)
+    }.id(offset).clipShape(RoundedRectangle(cornerRadius: 8))
+  }
+
+  @ViewBuilder private func result(_ item: TransferPreview.Item) -> some View {
+    switch item.action {
+    case .create:
+      Text(item.directory ? L("Criar pasta") : L("Novo arquivo")).foregroundStyle(.blue)
+    case .preserve: Text(L("Manter")).foregroundStyle(.secondary)
+    case .unchecked: Text(L("Não conferido")).foregroundStyle(.secondary)
+    case .conflict:
+      Label(reason(item.conflict), systemImage: "exclamationmark.triangle")
+        .foregroundStyle(.orange)
+    }
+  }
+
+  private func reason(_ conflict: TransferPreview.Conflict?) -> String {
+    switch conflict {
+    case .spelling: L("Nomes equivalentes")
+    case .kind: L("Tipos diferentes")
+    case .length: L("Tamanhos diferentes")
+    case .unsupported: L("Item incompatível")
+    case .unwritable: L("Caminho muito longo.")
+    case nil: L("Conflito")
+    }
+  }
+}

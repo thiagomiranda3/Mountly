@@ -19,6 +19,20 @@ func folderRestart() async throws {
   let storage = try Storage(Account(p))
   let dest = base.appendingPathComponent("Recovered")
   let action = env["MOUNTLY_BATCH_ACTION"]
+  if action == "preview" {
+    let start = ContinuousClock.now
+    let plan = try await TransferPreview.load(from: .remote(storage, name), to: .local(base))
+    let elapsed = start.duration(to: .now)
+    try #require(plan.files == 10_000 && plan.folders == 0 && plan.bytes == 80_000)
+    #expect(plan.items.first?.id == "00000000")
+    #expect(plan.items.last?.id == "00009999")
+    #expect(plan.conflicts == 0 && plan.unchecked == 0)
+    try await plan.revalidate()
+    #expect(await storage.statistics().bytes == 0)
+    #expect(try FileManager.default.contentsOfDirectory(atPath: base.path).isEmpty)
+    print("PASS preview 10000 files", elapsed)
+    return
+  }
   if action == "reject" {
     await #expect(throws: Failure.self) {
       try await storage.downloadFolder(name, to: dest, control: DownloadControl()) { _, _ in }

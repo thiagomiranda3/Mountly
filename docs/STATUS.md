@@ -2,6 +2,12 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 69
+
+**[Prévia de transferência](../README.md#simular-uma-transferência).** A comparação de pastas agora simula a cópia nos dois sentidos. A prévia separa conflitos, itens que já existem e arquivos ainda sem conferência. A busca por caminho roda fora da interface. Fechar a janela interrompe a listagem e libera o resultado.
+
+No [laboratório com WebDAV local](BUILD.md), a prévia de 10 mil arquivos levou 0,23 s em uma execução. Incluindo uma segunda leitura para detectar mudanças, foram quatro consultas de listagem, nenhum GET e nenhuma escrita. A conferência identifica trocas de pasta, de sessão, de nome e de versão disponível nos metadados. Em servidores sem versão forte, o conteúdo pode mudar sem alterar o tamanho e a data.
+
 ### Compilação 68
 
 **[Cache em outro SSD](../README.md#escolher-o-ssd-para-o-cache).** A opção em Ajustes → Desempenho inclui revisão da pasta, status do disco e volta ao padrão. Ao selecionar um local, o Mountly cria uma subpasta privada. O cache permanece desativado por padrão. A configuração personalizada deixa o primeiro acesso ao disco para a primeira leitura. Uma notificação de montagem só libera uma nova tentativa.
