@@ -22,6 +22,7 @@ unset MOUNTLY_REVIEW_MOUNTS MOUNTLY_REVIEW_PROGRESS MOUNTLY_REVIEW_COST MOUNTLY_
 unset MOUNTLY_NAME_RACE MOUNTLY_SPELLING_GATE MOUNTLY_MARKER_VERSIONS
 unset MOUNTLY_WRITE_COUNTS MOUNTLY_WRITE_BYTES MOUNTLY_WRITE_PROOFS MOUNTLY_WRITE_DELAY_MS
 unset MOUNTLY_PROOF_MEMORY MOUNTLY_INSPECT_POOL
+unset MOUNTLY_SHARED_READ_DELAY_MS
 unset MOUNTLY_XPC_DELAY_MS MOUNTLY_XPC_ROUNDS MOUNTLY_PATH_TEST MOUNTLY_PATH_MOUNT MOUNTLY_PATH_EDIT
 unset MOUNTLY_INDICATOR_BUNDLE MOUNTLY_DAV_WRITE_ROOT MOUNTLY_DAV_WRITE_LAB
 unset MOUNTLY_STS_TEST MOUNTLY_STS_ROOT MOUNTLY_STS_PORT MOUNTLY_STS_REOPEN
@@ -82,6 +83,7 @@ scripts/recovery.sh
 MOUNTLY_SNAPSHOT_MIB=32 swift test --skip-build --filter snapshotResources
 MOUNTLY_PARTIAL_MIB=32 swift test --skip-build --filter checkpointWriterResources
 echo "Paired copies with startup skew, tail delays, cancellation and range recovery"
+MOUNTLY_SHARED_READ_DELAY_MS=135 MOUNTLY_MINIO="$minio" "$python" scripts/fixtures.py
 "$python" scripts/copy_stream_lab.py --debug --skip-build
 LIBDISPATCH_COOPERATIVE_POOL_STRICT=1 "$python" scripts/copy_stream_lab.py --debug --skip-build --mib 8 --modes worker interface
 "$python" scripts/copy_stream_lab.py --debug --skip-build --mib 16 --modes pressure cancel split busy changed refused cut paused stopped

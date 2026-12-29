@@ -6,6 +6,25 @@ import Synchronization
 /// independent conditional ranges. Never silently drop a chunk.
 private struct ReaderBehind: Error {}
 
+/// A scheduling pause can make a healthy subscriber fall four blocks
+/// behind. Spend at most one more four-block interval waiting for it.
+/// All ordinary subscribers share one budget for the entire response.
+struct SharedReadGrace {
+  private(set) var remaining = Duration.milliseconds(100)
+  private var lastDelivery: ContinuousClock.Instant?
+
+  func allowance(at now: ContinuousClock.Instant) -> Duration {
+    let interval = lastDelivery?.duration(to: now) ?? .zero
+    return min(remaining, max(.milliseconds(12), interval * 4))
+  }
+
+  mutating func charge(_ elapsed: Duration) {
+    remaining = max(.zero, remaining - max(.zero, elapsed))
+  }
+
+  mutating func delivered(at now: ContinuousClock.Instant) { lastDelivery = now }
+}
+
 /// A second explicit copy subscribes before the producer can emit. The
 /// primary and companion always have different consumers and cancellation.
 final class CompanionStream: Sendable {
@@ -32,6 +51,9 @@ struct StreamTicket: Sendable {
 /// A slow reader can lag by two more before it switches to checked ranges.
 /// A bounded final tail may fit entirely in an explicit pair's reservation.
 final class ReadPipe: @unchecked Sendable {
+  #if DEBUG
+    @TaskLocal static var beforeReaderWait: (@Sendable () -> Void)?
+  #endif
   static let receiver: receive_fn = { context, ptr, len in
     guard let context else { return 0 }
     return Unmanaged<ReadPipe>.fromOpaque(context).takeUnretainedValue().receive(ptr, count: len)
@@ -53,6 +75,7 @@ final class ReadPipe: @unchecked Sendable {
   private var staging = Data()
   private let allowance: CopyAllowance?
   private var window = CopyWindow()
+  private var grace = SharedReadGrace()
   private var lastBlock: ContinuousClock.Instant?
   #if MOUNTLY_BENCH
     private let fixedBlock: Int? = {
@@ -129,22 +152,48 @@ final class ReadPipe: @unchecked Sendable {
     return !paired || tail > 1536 << 10
   }
 
-  private func emit() -> Bool {
-    condition.lock()
-    while !completed && !aborted && readers.values.allSatisfy({ $0.queued >= 2 }) {
+  // Called with the condition held. There must always be a live reader
+  // ready to take the next block before any other reader may fall back.
+  private func waitForCapacity() {
+    while !completed && !aborted && !readers.isEmpty
+      && readers.values.allSatisfy({ $0.queued >= 2 })
+    {
       condition.wait()
     }
+  }
+
+  private func emit() -> Bool {
+    condition.lock()
+    waitForCapacity()
     // Opening and syncing the two local checkpoints may briefly skew
     // delivery even on a fast disk. Wait for an acknowledgement at the
     // existing limit without growing the buffer. A genuinely slow reader
     // still detaches and resumes conditionally from its own exact offset.
-    if paired && readers.values.contains(where: lagging) {
-      let until = Date().addingTimeInterval(0.150)
-      while !completed && !aborted && readers.values.contains(where: lagging) {
-        if !condition.wait(until: until) { break }
+    if readers.count > 1 && (paired || grace.remaining > .zero) {
+      if readers.values.contains(where: lagging) {
+        #if DEBUG
+          // Reproduce a cancellation in the unlocked interval of wait().
+          if let probe = Self.beforeReaderWait {
+            condition.unlock()
+            probe()
+            condition.lock()
+          }
+        #endif
+        let start = ContinuousClock.now
+        let limit = paired ? Duration.milliseconds(150) : grace.allowance(at: start)
+        let until = Date().addingTimeInterval(limit / .seconds(1))
+        while !completed && !aborted && readers.count > 1 && readers.values.contains(where: lagging)
+        {
+          if !condition.wait(until: until) || start.duration(to: .now) >= limit { break }
+        }
+        if !paired { grace.charge(start.duration(to: .now)) }
+        // The leader can cancel while wait() releases the lock. A
+        // remaining slow subscriber now controls the producer's pace.
+        waitForCapacity()
       }
+      if !paired { grace.delivered(at: .now) }
     }
-    guard !completed, !aborted else {
+    guard !completed, !aborted, !readers.isEmpty else {
       condition.unlock()
       return false
     }

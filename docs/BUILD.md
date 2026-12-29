@@ -886,6 +886,17 @@ MOUNTLY_PARTIAL_MIB=64 swift test -c release --filter checkpointWriterResources
 
 A segunda linha mede a escrita local e a sincronização de 64 MiB por tamanho de bloco, junto com o SHA-256 incremental. Os testes de releitura, retomada e limpeza ficam fora do intervalo medido. `cpu_us` soma o tempo de CPU do processo em modo usuário e sistema. `peak_bytes` é o pico do processo de testes até o fim de cada caso. `peak_delta` indica quanto esse pico aumentou durante a escrita. O streaming começa em 128 KiB, exceto quando faltam menos bytes. Cópias verificadas a partir de 8 MiB podem aumentar o bloco para 256 KiB quando a conexão permanece rápida e há memória livre.
 
+### Pausas em leituras compartilhadas
+
+```sh
+swift test --filter 'sharedReadGrace|sharedReaderSurvives|pairedTailUses|abortWhenBackpressured'
+MOUNTLY_SHARED_READ_DELAY_MS=135 .build-fixtures/bin/python scripts/fixtures.py
+```
+
+No WebDAV de teste, três assinantes pedem o mesmo intervalo de 256 KiB e depois um arquivo de 4 MiB. Um pedido é cancelado antes da entrega. O servidor envia blocos de 128 KiB com 24 ms de intervalo. Uma das duas leituras restantes pausa após o primeiro MiB. A linha `SHARED` deve registrar duas requisições e 4.456.448 bytes. Repita com atraso zero.
+
+Em `SHARED_FALLBACK`, o leitor lento só prossegue depois que o rápido recebe o arquivo inteiro. Confira os dois conteúdos e o uso de intervalos condicionais, com menos bytes que duas cópias completas. O teste unitário cancela o leitor rápido ao atingir quatro blocos pendentes e segura o outro leitor por mais 190 ms. O bloco seguinte só pode ser contado depois que o leitor restante prosseguir. Cancelar ambos também deve liberar o produtor.
+
 ### Custo e tráfego da cópia verificada
 
 Execute o servidor de teste em loopback com o cliente Swift. O primeiro comando reproduz a verificação de distribuição. O segundo compila o cliente otimizado com instrumentação de testes e compara os blocos. A rodada usa uma pasta temporária e dispensa os serviços da conta.

@@ -303,17 +303,26 @@ func concurrentNetworkReads() async throws {
         entry.name, entry: entry,
         range: 0..<entry.size, session: storage.sessionGeneration))
   }
-  func read(_ entry: Entry, _ prepared: StreamTicket? = nil, waiting: AsyncStream<Void>? = nil)
+  func read(
+    _ entry: Entry, _ prepared: StreamTicket? = nil, waiting: AsyncStream<Void>? = nil,
+    pause: Int = 0
+  )
     -> Task<Data, Error>
   {
     Task {
       var result = Data()
+      var delayed = false
       let count = prepared == nil ? Int64(256 << 10) : entry.size
       try await storage.consume(entry.name, entry: entry, range: 0..<count, prepared: prepared) {
         part in
         if result.isEmpty, let waiting { for await _ in waiting {} }
+        if pause > 0 && !delayed && result.count >= 1 << 20 {
+          delayed = true
+          try await Task.sleep(for: .milliseconds(pause))
+        }
         result.append(part)
       }
+      if pause > 0 { #expect(delayed) }
       return result
     }
   }
@@ -338,13 +347,21 @@ func concurrentNetworkReads() async throws {
   try #require(one.pipe === two.pipe && two.pipe === three.pipe)
   let first = read(bulk, one)
   let second = read(bulk, two)
-  let third = read(bulk, three)
+  let pause = try #require(
+    Int(ProcessInfo.processInfo.environment["MOUNTLY_SHARED_READ_DELAY_MS"] ?? "0"))
+  try #require((0...1000).contains(pause))
+  let third = read(bulk, three, pause: pause)
   first.cancel()
   await #expect(throws: CancellationError.self) { try await first.value }
   try release(bulk)
+  let start = ContinuousClock.now
   #expect(try await second.value == expected)
+  let fastTime = start.duration(to: .now)
   #expect(try await third.value == expected)
   let shared = await storage.statistics()
+  print(
+    "SHARED delay_ms=\(pause) requests=\(shared.requests - before.requests)",
+    "bytes=\(shared.bytes - before.bytes) first=\(fastTime)")
   #expect(shared.requests == before.requests + 2)
   #expect(shared.bytes == before.bytes + (256 << 10) + bulk.size)
 
@@ -356,10 +373,15 @@ func concurrentNetworkReads() async throws {
   let slow = read(lag, a, waiting: wait)
   let fast = read(lag, b)
   try release(lag)
+  let began = ContinuousClock.now
   #expect(try await fast.value == expected)
+  let leader = began.duration(to: .now)
   signal.finish()
   #expect(try await slow.value == expected)
   let end = await storage.statistics()
+  print(
+    "SHARED_FALLBACK requests=\(end.requests - shared.requests)",
+    "bytes=\(end.bytes - shared.bytes) first=\(leader)")
   #expect(end.requests > shared.requests + 1)
   #expect(end.bytes < shared.bytes + 2 * lag.size)
 
@@ -371,6 +393,82 @@ func concurrentNetworkReads() async throws {
     }
   }
   await #expect(throws: CancellationError.self) { try await last.value }
+}
+
+#if DEBUG
+  @Test(arguments: [false, true], [false, true])
+  func sharedReaderSurvivesCancellationDuringBackpressure(
+    _ paired: Bool, _ cancelLast: Bool
+  ) async throws {
+    let block = 128 << 10
+    let count = 18
+    let pipe = ReadPipe(expected: count * block, version: "\"pinned\"", paired: paired)
+    defer { pipe.cancel() }
+    let leader = try #require(pipe.subscribe())
+    let remaining = try #require(pipe.subscribe())
+    let (waiting, signal) = AsyncStream<Void>.makeStream()
+    let producer = testStreamProducer {
+      defer { signal.finish() }
+      return ReadPipe.$beforeReaderWait.withValue({
+        leader.cancel()
+        signal.yield()
+        signal.finish()
+      }) {
+        for index in 0..<count {
+          let chunk = Data(repeating: UInt8(index), count: block)
+          guard
+            chunk.withUnsafeBytes({
+              pipe.receive($0.bindMemory(to: UInt8.self).baseAddress, count: $0.count)
+            })
+          else { return false }
+        }
+        pipe.finish()
+        return true
+      }
+    }
+    do {
+      for try await data in leader.stream { leader.acknowledge(data) }
+      Issue.record("The leading reader was not cancelled")
+    } catch is CancellationError {}
+    var events = waiting.makeAsyncIterator()
+    try #require(await events.next() != nil)
+    // The remaining reader is now the only subscriber. Even if it takes
+    // longer than both grace periods it must not need another GET.
+    try await Task.sleep(for: .milliseconds(190))
+    #expect(pipe.published == Int64(4 * block))
+    if cancelLast {
+      remaining.cancel()
+      #expect(await !producer.value)
+      #expect(!pipe.active)
+      #expect(pipe.published == Int64(4 * block))
+      return
+    }
+    var drained = 0
+    for try await data in remaining.stream {
+      #expect(data == Data(repeating: UInt8(drained), count: block))
+      drained += 1
+      remaining.acknowledge(data)
+    }
+    #expect(await producer.value)
+    #expect(drained == count)
+  }
+#endif
+
+@Test func sharedReadGraceNeverRenewsOnAnAcknowledgement() {
+  let start = ContinuousClock.now
+  var grace = SharedReadGrace()
+  grace.delivered(at: start)
+  #expect(grace.allowance(at: start + .microseconds(50)) == .milliseconds(12))
+  #expect(grace.allowance(at: start + .milliseconds(20)) == .milliseconds(80))
+  #expect(grace.allowance(at: start + .seconds(3)) == .milliseconds(100))
+  grace.charge(.milliseconds(65))
+  grace.delivered(at: start + .seconds(4))
+  #expect(grace.allowance(at: start + .seconds(5)) == .milliseconds(35))
+  grace.charge(.milliseconds(32))
+  #expect(grace.allowance(at: start + .seconds(5)) == .milliseconds(3))
+  grace.charge(.milliseconds(12))
+  grace.delivered(at: start + .seconds(6))
+  #expect(grace.allowance(at: start + .seconds(7)) == .zero)
 }
 
 @Test(arguments: [false, true])

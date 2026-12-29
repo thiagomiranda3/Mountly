@@ -2,6 +2,14 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 109
+
+**[M45 · Leitores com ritmos diferentes](BUILD.md#pausas-em-leituras-compartilhadas).** Durante a execução simultânea dos testes de protocolo, uma consulta de 256 KiB seguida de uma de 4 MiB precisou de cinco GETs e recebeu 6.684.672 bytes. O conteúdo estava correto. O leitor que ficou para trás precisou buscar o restante separadamente.
+
+Reproduzimos o problema com uma pausa de 135 ms após o primeiro MiB. O teste passou de cinco GETs e 6,75 MiB recebidos para dois GETs e 4,25 MiB. O leitor rápido terminou em 825 a 866 ms nas repetições com a pausa, ante 834 ms na reprodução inicial. São medições do WebDAV local com 24 ms de atraso por bloco de 128 KiB.
+
+Ao atingir quatro blocos pendentes, os leitores comuns podem aguardar até o tempo de mais quatro blocos, com tolerância mínima de 12 ms enquanto houver saldo. O limite acumulado de espera é de 100 ms para a transferência inteira. O número de blocos permanece igual. Se houver um leitor parado, os demais continuam e o atrasado pode retomar com intervalos condicionais. Se o leitor rápido sair durante a espera, o único leitor restante conserva a resposta original. Isso também vale para uma cópia em dois destinos.
+
 ### Compilação 108
 
 **[M144 · Validar a pasta de destino sob carga](BUILD.md#teste-da-pasta-de-destino).** Com o executor cooperativo do Swift ocupado, o menu podia esperar antes mesmo de iniciar a consulta. A chamada agora escolhe a fila de verificação antes de sair da interface. O trabalho de disco permanece fora da thread principal. A tarefa conserva o cancelamento e confere a pasta escolhida antes de devolver o resultado.
