@@ -296,6 +296,9 @@
       try refuses("two editors for same name") { try second.save(editor) }
       try refuses("old account") { _ = try second.account(for: first) }
       try refuses("old removal") { try model.remove(a.id) }
+      try refuses("old editor in current window") {
+        try second.remove(a.id, expecting: editor.profile)
+      }
       guard let current = second.profiles.first, current.revision != first.revision,
         let before = prefs.data(forKey: "profiles"), let actual = prefs.data(forKey: key),
         actual != saved

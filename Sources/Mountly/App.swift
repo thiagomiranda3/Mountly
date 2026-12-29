@@ -549,6 +549,9 @@ struct Editor: View {
   let close: () -> Void
   @State private var testing = false
   @State private var confirm = false
+  @State private var originalDestination: S3BatchRecord.Destination?
+  @State private var checkingBatches: S3BatchRecord.Destination?
+  @State private var confirmDestination: S3BatchRecord.Destination?
   @State var advanced = false
   @State var restoreFavorites = false
   var restoring: SettingsArchive.Connection? = nil
@@ -1017,16 +1020,34 @@ struct Editor: View {
         Spacer()
         Button(L("Cancelar"), action: close).keyboardShortcut(.cancelAction)
         Button(L("Salvar")) {
-          do {
-            try model.save(account, restoring: restoring, restoreFavorites: restoreFavorites)
-            close()
-          } catch {
-            success = false
-            status = error.localizedDescription
+          if editing, let next = S3BatchRecord.Destination(account.profile),
+            next != originalDestination
+          {
+            checkingBatches = next
+          } else {
+            save()
           }
         }.keyboardShortcut(.defaultAction)
       }.disabled(testing)
     }.padding(16)
+      .disabled(checkingBatches != nil)
+      .onAppear {
+        if editing, originalDestination == nil {
+          originalDestination = S3BatchRecord.Destination(account.profile)
+        }
+      }
+      .onDisappear {
+        checkingBatches = nil
+        confirmDestination = nil
+      }
+      .task(id: checkingBatches) {
+        guard let requested = checkingBatches else { return }
+        let found = try? await Journal.inspectPending(account.profile.id, base: S3BatchRecord.root)
+        guard !Task.isCancelled, checkingBatches == requested else { return }
+        checkingBatches = nil
+        guard requested == S3BatchRecord.Destination(account.profile) else { return }
+        if found == false { save() } else { confirmDestination = requested }
+      }
       .onChange(of: account.profile) { old, new in
         if old.host != new.host || old.user != new.user || restoring?.matches(new) != true {
           restoreFavorites = false
@@ -1044,15 +1065,49 @@ struct Editor: View {
       ) {
         Button(L("Remover perfil"), role: .destructive) {
           do {
-            try model.remove(account.profile.id)
+            try model.remove(account.profile.id, expecting: account.profile)
             close()
           } catch {
             success = false
             status = error.localizedDescription
           }
         }
+      } message: {
+        if kind == .s3 { Text(batchNotice) }
+      }
+      .confirmationDialog(
+        L("Mudar o destino desta conexão S3?"),
+        isPresented: Binding(
+          get: { confirmDestination != nil }, set: { if !$0 { confirmDestination = nil } }),
+        titleVisibility: .visible, presenting: confirmDestination
+      ) { destination in
+        Button(L("Salvar novo destino")) {
+          guard destination == S3BatchRecord.Destination(account.profile) else { return }
+          save()
+        }
+        Button(L("Cancelar"), role: .cancel) {}
+      } message: { _ in
+        Text(batchNotice)
       }
   }
+
+  private var batchNotice: String {
+    L(
+      "Os registros de lotes permanecem no Mac. Para localizá-los, abra Dados locais → Lotes do S3 neste Mac nos ajustes. As confirmações valem apenas para o destino original."
+    )
+      + "\n" + L("Pasta") + " · " + String(account.profile.id.uuidString.prefix(8))
+  }
+
+  private func save() {
+    do {
+      try model.save(account, restoring: restoring, restoreFavorites: restoreFavorites)
+      close()
+    } catch {
+      success = false
+      status = error.localizedDescription
+    }
+  }
+
   func pathField(_ label: String, _ path: Binding<String>) -> some View {
     HStack {
       TextField(label, text: path)

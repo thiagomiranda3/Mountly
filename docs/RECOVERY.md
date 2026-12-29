@@ -59,6 +59,12 @@ Se a conta, o endereço do serviço, o bucket ou o prefixo mudaram, confira a co
 
 Os registros ficam em `~/Library/Application Support/Mountly/S3Batches/<identificador da conexão>/`. Contêm os caminhos, horário, tamanhos, resumos e recibos. O conteúdo dos arquivos e as credenciais ficam fora do registro. Um lote concluído remove apenas os arquivos de controle que o próprio envio criou e que permaneceram intactos. Para localizar um registro, use **Registro local → Mostrar registro no Finder**. Depois de conferir o resultado, escolha **Mover para o Lixo…** e confirme. Se a pasta tiver mudado ou contiver outros arquivos, preserve-a para revisão manual.
 
+### Localizar registros depois de mudar ou excluir a conexão
+
+A troca de destino e a remoção do perfil preservam os registros de lote. Anote os oito primeiros caracteres do identificador da pasta que aparecem no aviso. Acesse **Ajustes → Dados locais → Lotes do S3 neste Mac…**. A lista mostra a conexão atual ou **Sem conexão cadastrada**, o identificador completo da pasta e sua última alteração. Em **Ver lotes**, procure a data e selecione **Mostrar no Finder**. Se houver itens desconhecidos, use **Mostrar pasta no Finder** para inspecioná-los.
+
+Uma conexão pode ter usado mais de um bucket. O nome atual da conexão serve apenas para localizar a pasta. Esta tela funciona sem credenciais e sem montagem. Para ler as confirmações pelo Mountly, ainda é preciso o mesmo identificador de conexão e a configuração de destino correspondente. Recriar um perfil com o mesmo nome gera outro identificador. Preserve os registros antigos e os arquivos de origem.
+
 ## Retomar uma transferência para S3
 
 Após uma interrupção em **Copiar para S3**, confira no bucket quais objetos chegaram e repita a ação com os mesmos perfis e caminhos. A origem continua no servidor. Se o S3 recebeu o arquivo mas a confirmação se perdeu, o Mountly verifica os bytes do objeto antes de considerar o envio concluído. Se o objeto continua ausente e há um comprovante válido, o app tenta criá-lo sem substituir outro objeto.

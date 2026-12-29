@@ -1139,3 +1139,15 @@
 "O serviço local demorou para iniciar. Tente novamente." = "The local service took too long to start. Try again.";
 "Abrindo conexão…" = "Opening connection…";
 "Cópia exFAT não confirmada. Preserve o original. Confira o nome escolhido no Finder, inclusive entre os arquivos ocultos (⇧⌘.)." = "Unconfirmed exFAT copy. Keep the original. Check the chosen name in Finder, including hidden files (⇧⌘.).";
+"Lotes do S3 neste Mac…" = "S3 batches on this Mac…";
+"Lotes do S3 neste Mac" = "S3 batches on this Mac";
+"Cada pasta pode reunir destinos anteriores. Para consultar os recibos, abra Recuperação na conexão com o destino original." = "A folder can include earlier destinations. To review confirmations, open Recovery on the connection with its original destination.";
+"Mostrar pasta no Finder" = "Show folder in Finder";
+"Há itens que não foi possível identificar. Confira a pasta no Finder." = "Some items could not be identified. Check the folder in Finder.";
+"Conexão atual" = "Current connection";
+"Sem conexão cadastrada" = "No saved connection";
+"Ver lotes" = "View batches";
+"Mudar o destino desta conexão S3?" = "Change the destination for this S3 connection?";
+"Salvar novo destino" = "Save new destination";
+"Os registros de lotes permanecem no Mac. Para localizá-los, abra Dados locais → Lotes do S3 neste Mac nos ajustes. As confirmações valem apenas para o destino original." = "Batch records stay on this Mac. To find them, open Local data → S3 batches on this Mac in Settings. Confirmations apply only to the original destination.";
+"Pasta" = "Folder";

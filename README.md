@@ -339,6 +339,8 @@ Se **Enviar novos** parar, monte a mesma conexão e abra **Recuperação → Lot
 
 A revisão preserva o servidor. Para enviar o que falta, faça uma nova simulação. O registro guarda caminhos, tamanhos, resumos de conteúdo e confirmações no Mac. Ele não contém uma cópia dos arquivos. Conserve a origem. Consulte as [instruções de recuperação](docs/RECOVERY.md#conferir-um-lote-enviado-do-mac-ao-s3) para localizar ou descartar o registro.
 
+Se você trocou o destino ou removeu a conexão, abra **Ajustes → Dados locais → Lotes do S3 neste Mac…**. Procure o código da pasta mostrado no aviso da edição ou remoção. Use **Ver lotes → Mostrar no Finder**. A lista local funciona sem montar o volume e pode reunir vários destinos usados pelo mesmo perfil. Os recibos só podem ser consultados na conexão com o destino original.
+
 ### Ordenar cópias na fila
 
 Na revisão dos itens novos para o Mac, escolha **Pôr na fila** para deixar uma cópia preparada. O número no botão **Transferências** indica quantas aguardam. A fila pode reunir destinos diferentes. Duas tarefas que usariam a mesma pasta ou pastas contidas uma na outra precisam ser feitas em rodadas separadas, com nova revisão.

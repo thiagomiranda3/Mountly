@@ -442,3 +442,105 @@ private func batchWriterStopsWhenAnAncestorOrTheLockChanges(_ change: BatchChang
     #expect(!FileManager.default.fileExists(atPath: base.path))
   }
 #endif
+
+@Test func batchArchiveIsLocalAndBoundToTheOriginalDestination() async throws {
+  try await withPreviewPair { a, b in
+    let (selection, digests) = try await fixtureSelection(a, b, count: 2)
+    let original = selection.storage.profile
+    let store = a.deletingLastPathComponent().appending(path: "batches")
+    let empty = try await S3BatchRecord.archive(base: store)
+    #expect(empty.folders.isEmpty)
+    #expect(!FileManager.default.fileExists(atPath: store.path))
+    do {
+      let writer = try S3BatchWriter(selection: selection, digests: digests, base: store)
+      try writer.acknowledge(1)
+      writer.finish(complete: false)
+    }
+    let archive = try await S3BatchRecord.archive(base: store)
+    let entry = try #require(archive.folders.first)
+    #expect(archive.folders.count == 1 && !archive.unidentified)
+    #expect(entry.id == original.id)
+    let summary = try #require(try await entry.history().records.first)
+    let location = try await entry.locate(summary)
+    #expect(location.lastPathComponent == summary.id.lastPathComponent)
+    let profileKey = try #require(S3BatchRecord.Destination(original))
+    var cosmetic = original
+    cosmetic.catalogRevision = UUID()
+    cosmetic.readOnly = true
+    cosmetic.name = "new name"
+    #expect(S3BatchRecord.Destination(cosmetic) == profileKey)
+    let record = try await S3BatchRecord.load(summary, profile: cosmetic, base: store)
+    #expect(record.confirmed == 1)
+    let saved = try Data(contentsOf: location.appending(path: S3BatchRecord.confirmations))
+    for index in 0..<10 {
+      var variant = original
+      switch index {
+      case 0: variant.bucket += "-changed"
+      case 1: variant.root = "other"
+      case 2: variant.user = "other"
+      case 3: variant.host = "localhost"
+      case 4: variant.port += 1
+      case 5: variant.region = "other"
+      case 6: variant.awsProfile = "second"
+      case 7: variant.allowPlain.toggle()
+      case 8: variant.id = UUID()
+      default: variant.kind = .dav
+      }
+      let changed = variant
+      #expect(S3BatchRecord.Destination(changed) != profileKey)
+      await #expect(throws: Failure.self) {
+        try await S3BatchRecord.load(summary, profile: changed, base: store)
+      }
+    }
+    var left = original
+    var right = original
+    left.root = "Cafe\u{301}"
+    right.root = "Café"
+    #expect(S3BatchRecord.Destination(left) != S3BatchRecord.Destination(right))
+    #expect(try Data(contentsOf: location.appending(path: S3BatchRecord.confirmations)) == saved)
+    #expect(try await entry.history().total == 1)
+    #expect(selection.storage.transportHealth.requests == 0)
+  }
+}
+
+@Test func batchArchiveDoesNotFollowReplacedFoldersOrRecords() async throws {
+  try await withPreviewPair { a, outside in
+    let fm = FileManager.default
+    let base = a.appending(path: "batches")
+    let id = UUID()
+    let group = base.appending(path: id.uuidString)
+    try fm.createDirectory(at: group, withIntermediateDirectories: true)
+    try Data().write(to: group.appending(path: ".DS_Store"))
+    #expect(try await S3BatchRecord.archive(base: base).folders.isEmpty)
+    for _ in 0..<11 {
+      try fm.createDirectory(
+        at: group.appending(path: UUID().uuidString), withIntermediateDirectories: false)
+    }
+    let other = base.appending(path: UUID().uuidString)
+    try fm.createSymbolicLink(at: other, withDestinationURL: outside)
+    let inventory = try await S3BatchRecord.archive(base: base)
+    #expect(inventory.unidentified && inventory.folders.count == 1)
+    let folder = try #require(inventory.folders.first)
+    #expect(try await folder.locate().lastPathComponent == id.uuidString)
+    let first = try await folder.history()
+    let last = try await folder.history(index: .max)
+    #expect(first.total == 11 && first.records.count == 5 && last.records.count == 1)
+    let record = try #require(first.records.first)
+    let actual = try await folder.locate(record)
+    try fm.moveItem(at: actual, to: a.appending(path: "old"))
+    try fm.createDirectory(at: actual, withIntermediateDirectories: false)
+    await #expect(throws: Failure.self) { try await folder.locate(record) }
+    let retired = a.appending(path: "old-group")
+    try fm.moveItem(at: group, to: retired)
+    try fm.createSymbolicLink(at: group, withDestinationURL: retired)
+    await #expect(throws: Failure.self) { try await folder.history() }
+    await #expect(throws: Failure.self) { try await folder.locate() }
+    try fm.removeItem(at: group)
+    try fm.createDirectory(at: group, withIntermediateDirectories: false)
+    await #expect(throws: Failure.self) { try await folder.locate() }
+    try fm.moveItem(at: base, to: a.appending(path: "old-root"))
+    try fm.createDirectory(at: base, withIntermediateDirectories: false)
+    await #expect(throws: Failure.self) { try await inventory.locate() }
+    #expect(try fm.contentsOfDirectory(atPath: outside.path).isEmpty)
+  }
+}

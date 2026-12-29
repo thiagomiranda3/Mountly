@@ -319,11 +319,16 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
     }
     configureWiFi()
   }
-  func remove(_ id: UUID) throws {
+  func remove(_ id: UUID, expecting opened: Profile? = nil) throws {
     defer { if profileIssue != profileList.error { profileIssue = profileList.error } }
     try profileList.check()
     guard let current = profiles.first(where: { $0.id == id }) else {
       throw Failure(L("Item não encontrado."))
+    }
+    if let opened {
+      guard opened.id == id, opened.kind == current.kind,
+        opened.catalogRevision == current.revision
+      else { throw ProfileList.mismatch }
     }
     guard !EditSession.exists(id) else {
       throw Failure(

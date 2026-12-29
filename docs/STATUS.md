@@ -2,6 +2,12 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 102
+
+**[Localizar lotes do S3](RECOVERY.md#localizar-registros-depois-de-mudar-ou-excluir-a-conexão).** Após mudar um destino ou remover um perfil, os registros de lote continuam acessíveis pelos ajustes. O aviso informa o código da pasta. A consulta local dispensa montagem e credenciais. O leitor de recibos continua exigindo o destino original. Uma janela de edição desatualizada também deixa de poder remover o perfil modificado em outra janela.
+
+O teste exercitou dez mudanças de identidade ou destino e preservou os bytes dos recibos. A consulta em português e inglês apresentou as páginas de seis pastas de conexão e de 13 registros sem requisições ao S3.
+
 ### Compilação 101
 
 **[Exportações locais](BUILD.md#exportações-locais-e-arquivos-ocultos-no-exfat).** A pasta fica aberta desde a validação do destino para salvar originais, cópias de recuperação, pendências, pacotes do Mac e backups das configurações. Os painéis de seleção permitem continuar usando as outras conexões. A confirmação para enviar uma cópia ao Lixo acompanha também a identidade do arquivo que será mantido.

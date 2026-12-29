@@ -141,6 +141,11 @@
     let requests = storage.transportHealth.requests
     let store = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: store) }
+    for _ in 0..<4 {
+      let older = store.appendingPathComponent(UUID().uuidString).appendingPathComponent(
+        UUID().uuidString)
+      try FileManager.default.createDirectory(at: older, withIntermediateDirectories: true)
+    }
     let directory = store.appendingPathComponent(id.uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     for _ in 0..<12 {
@@ -158,6 +163,26 @@
     else { throw Failure("Local S3 history read beyond selected page or missed a record") }
     try capture(S3BatchHistoryView(model: model, storage: storage, page: first), "s3-batch-pages")
     try capture(S3BatchHistoryView(model: model, storage: storage, page: last), "s3-batch-last")
+    let removed = UUID()
+    let former = store.appendingPathComponent(removed.uuidString).appendingPathComponent(
+      UUID().uuidString)
+    try FileManager.default.createDirectory(at: former, withIntermediateDirectories: true)
+    let archive = try await S3BatchRecord.archive(base: store)
+    let profiles = [Summary(p)]
+    guard archive.folders.count == 6, let saved = archive.folders.first(where: { $0.id == id }),
+      let detached = archive.folders.first(where: { $0.id == removed }),
+      try await saved.history().total == first.total,
+      let original = try await detached.history().records.first,
+      try await detached.locate(original).lastPathComponent == former.lastPathComponent
+    else { throw Failure("Offline archives no longer include both profile directories") }
+    try capture(S3BatchArchiveView(profiles: profiles, archive: archive), "s3-batch-archive")
+    try capture(
+      S3BatchArchiveView(profiles: profiles, archive: archive, folderIndex: 1),
+      "s3-batch-archive-last")
+    try capture(
+      S3BatchArchiveView(profiles: profiles, archive: archive, folder: saved, page: first),
+      "s3-batch-archive-page")
+    print("PASS S3 archive locates both current and removed profiles without a mount")
     guard storage.transportHealth.requests == 0 else { throw Failure("S3 request during rendering") }
     print("PASS S3 history first and last page of 13 local entries without traffic")
   }

@@ -5,7 +5,7 @@ extension S3BatchRecord {
     package let id: URL
     package let date: Date
     package let recognized: Bool
-    fileprivate let node: CopyNode
+    let node: CopyNode
 
     fileprivate init(_ folder: URL) throws {
       guard let info = try FolderCopy.info(folder) else { throw damaged }
