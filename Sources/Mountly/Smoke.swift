@@ -539,7 +539,33 @@
             try capture(
               ReviewEdits(model: model, id: p.id, session: session, changes: changes).padding(16)
                 .frame(width: 368), "review")
-            let sent = await model.publish(session, id: p.id, changes: changes.filter { !$0.isNew })
+            let sent: [String]
+            if model.canCheckOriginal(p.id) {
+              let input = Data("updated locally".utf8)
+              let source = FileManager.default.temporaryDirectory.appendingPathComponent(
+                UUID().uuidString)
+              defer { try? FileManager.default.removeItem(at: source) }
+              try input.write(to: source, options: .withoutOverwriting)
+              let selected = try await session.bindForReview(
+                changes.filter { !$0.isNew }, against: .file(source))
+              try capture(
+                ReviewEdits(
+                  model: model, id: p.id, session: session, changes: changes,
+                  selection: ["Hello.txt"], reference: .checksum, checksum: "e3b0c442"
+                ).padding(16)
+                  .frame(width: 368), "review-sha256")
+              try capture(
+                ReviewEdits(
+                  model: model, id: p.id, session: session, changes: changes,
+                  selection: ["Hello.txt", "Draft.txt"], reference: .manifest
+                ).padding(16)
+                  .frame(width: 368), "review-manifest")
+              sent = await model.publish(
+                session, id: p.id, changes: selected, checkedOriginal: true)
+              print("PASS reviewed original before upload")
+            } else {
+              sent = await model.publish(session, id: p.id, changes: changes.filter { !$0.isNew })
+            }
             guard sent == ["Hello.txt"], try await session.review().map(\.path) == ["Draft.txt"]
             else { throw Failure("Selection failed") }
             await model.eject(p.id)

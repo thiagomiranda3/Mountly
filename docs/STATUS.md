@@ -2,6 +2,12 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 34
+
+**[Conferir a edição com o original](../README.md#conferir-a-edição-com-o-original).** O envio manual pode comparar os arquivos selecionados com um original independente, uma pasta, um SHA-256 ou uma lista de somas. O verificador lê os originais em blocos de até 1 MiB e guarda apenas as somas dos itens marcados. Uma lista incompleta, cancelamento ou mudança do original durante a leitura impede a confirmação.
+
+O [ensaio com discos de edição](BUILD.md#conferência-com-o-original) passou em SFTP, FTP, FTPS explícito e implícito, WebDAV e S3 local. Validou uma publicação com origem correta e, após remontar offline, testou a recusa de conteúdo divergente antes e depois da revisão. Foram 215 testes na execução com esses discos habilitados e mais 215 com o Thread Sanitizer, sem alerta de concorrência. A interface passou em português e inglês. A conferência opcional cobre o conteúdo principal. Quando não há uma origem independente, permanece o limite descrito em M20.
+
 ### Compilação 33
 
 **[Listagens e primeira abertura de pastas grandes](BUILD.md#listagens-interrompidas-e-primeira-abertura-de-pastas-grandes).** Reproduzimos três falhas durante a preparação do índice. Um servidor FTP que encerrava uma linha no meio de um nome e anunciava sucesso fazia surgir um arquivo chamado `file-0002`. Uma resposta HTTP parcial com XML bem formado deixava o WebDAV apresentar 230 de 3.007 nomes e o S3 mostrar 1.230. Uma segunda página S3 que devolvia outro prefixo, delimitador ou token também era aceita.

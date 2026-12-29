@@ -67,6 +67,21 @@ A opção **Mover disco de edição para o Lixo…** fica no clique secundário 
 
 As pastas de serviço `.fseventsd` e `.Spotlight-V100` da raiz são recriadas pelo macOS. O Mountly não combina o arquivo de alterações antigo com o mapa novo. Se ocorrer um encerramento abrupto durante a migração, mantenha os discos e as pastas de trabalho até confirmar qual versão está ativa.
 
+## Conferir a edição com o original
+
+Se você ainda tem a origem dos arquivos copiados para o disco de edição, pode detectar uma diferença que já existia na primeira leitura pelo Mountly. Antes de copiar, pause o envio automático. Em **Alterações**, marque os arquivos, escolha **Conferir com** e depois **Conferir e enviar…**. O Mountly só pede confirmação se todos os itens selecionados corresponderem à referência.
+
+| Referência | O que escolher |
+|---|---|
+| Arquivo original | Um arquivo em outro disco local, por exemplo no SSD interno do Mac. Os nomes podem ser diferentes. |
+| SHA-256 | Os 64 dígitos hexadecimais do conteúdo esperado de um arquivo. |
+| Pasta de originais | A pasta que corresponde à raiz do volume. Para conferir `Fotos/Viagem.jpg`, a pasta deve conter `Fotos/Viagem.jpg`. |
+| Lista SHA-256 | Um arquivo de texto local de até 64 MiB no formato de `shasum -a 256`. Inclua um caminho relativo por arquivo selecionado. |
+
+Para gerar uma lista no Mac, entre na pasta dos originais e execute, por exemplo, `shasum -a 256 "Fotos/Viagem.jpg" "Notas.txt" > ../originais.sha256`. Guarde a lista fora do volume editável. Use uma origem independente e de confiança. O Mountly recusa links simbólicos dentro da pasta, uma lista incompleta ou dois valores para o mesmo item selecionado. O caminho escolhido fica apenas nesta revisão.
+
+A conferência cobre o conteúdo principal. Para preservar etiquetas, atributos e outros dados do Mac, use **Salvar pacote do Mac…**. A opção padrão **Sem referência externa** ainda detecta mudanças posteriores à revisão. Sem uma origem independente, o Mountly não consegue distinguir um dano anterior à primeira leitura de uma edição intencional. Depois da confirmação, os arquivos são enviados um a um. Se o envio falhar, os arquivos já confirmados no servidor permanecem lá.
+
 ## Recuperação por volume
 
 Na revisão manual, só os arquivos selecionados são lidos por inteiro antes de confirmar o envio. Se os bytes mudarem entre a revisão e a preparação, mesmo que o tamanho e a data sejam iguais, o envio para. Uma cópia parcial pode ser exportada para inspeção. Em SFTP, FTP e FTPS, a conexão original pode [inspecionar e liberar uma reserva abandonada](docs/RECOVERY.md#após-suspensão-queda-de-rede-ou-edição-em-outro-mac) quando a operação já terminou.

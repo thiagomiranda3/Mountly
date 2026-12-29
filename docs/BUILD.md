@@ -99,6 +99,12 @@ A mensagem de falha do processo interrompido no ensaio de migração é esperada
 
 O workflow macOS oferece a opção manual **gui** em um runner `xcode-27` com sessão gráfica, MinIO e rclone no PATH. Os eventos de push e pull request mantêm a bateria sem as montagens opcionais. O resultado documentado nesta versão é o da execução local.
 
+### Conferência com o original
+
+`swift test --filter reviewReference` verifica a leitura em blocos de até 1 MiB, cancelamento, substituição do original durante a leitura, limites, arquivos no próprio volume, links, listas em UTF-8, quebras CRLF, último registro sem quebra e caminhos com espaços e acentos. O leitor aceita dois espaços ou espaço e asterisco entre o SHA-256 e o nome. Caminhos absolutos, ambíguos, com barra invertida ou componentes de navegação são recusados. Um `./` inicial é permitido.
+
+`MOUNTLY_WRITE_DISK_TEST=1 .build-fixtures/bin/python scripts/fixtures.py` monta os discos temporários, envia uma edição conferida, ejeta e reabre sem acesso ao servidor. Exige recusa de referências erradas e aceita conteúdo correto nas quatro modalidades. Depois altera o conteúdo mantendo tamanho, horário e identificador do arquivo e tenta publicar o material aprovado. Confere as pendências e exige zero requisições da conexão offline. `MOUNTLY_EDIT_SMOKE=1 .build-fixtures/bin/python scripts/network_benchmark.py pt-BR` também passa pelo gerenciador do app. Repita com `en`.
+
 ### Recuperação da lista de conexões
 
 Após gerar o app com `scripts/build.sh`, execute em uma sessão gráfica do Mac.

@@ -22,7 +22,10 @@ extension Manager {
     } catch { alert = error.localizedDescription }
   }
 
-  func publish(_ session: EditSession, id: UUID, changes: [EditSession.Change]) async -> [String] {
+  func publish(
+    _ session: EditSession, id: UUID, changes: [EditSession.Change],
+    checkedOriginal: Bool = false
+  ) async -> [String] {
     guard bridges[id]?.edits === session, working[id] == nil, copies[id] == nil, !changes.isEmpty
     else { return [] }
     var sent = [String]()
@@ -33,6 +36,9 @@ extension Manager {
     do {
       for (i, change) in changes.enumerated() {
         guard bridges[id]?.edits === session else { break }
+        guard !checkedOriginal || canCheckOriginal(id) else {
+          throw Failure(L("Pause o envio automático antes de conferir o original."))
+        }
         working[id] = L("Enviando ") + "\(i+1)/\(changes.count)"
         try await sendingEdit(id, path: change.path, size: change.bytes) { report in
           try await session.publish(change, progress: report)
@@ -58,7 +64,14 @@ struct ReviewEdits: View {
   @State var page = 0
   @State private var draftList = false
   @State private var comparison: Task<Void, Never>?
-  @State private var selection = Set<String>()
+  @State var selection = Set<String>()
+  @State var reference = ReferenceChoice.current
+  @State var checksum = ""
+  @State private var approvedWithReference = false
+  private var canSubmit: Bool {
+    !busy && reference.accepts(selection.count, input: checksum)
+      && (reference == .current || model.canCheckOriginal(id))
+  }
   @State private var status: String?
   @State private var scanning = false
   @State private var confirm = false
@@ -85,19 +98,37 @@ struct ReviewEdits: View {
     }
   }
   private func reviewSelected() {
-    guard !busy, !selection.isEmpty else { return }
+    guard canSubmit, model.bridges[id]?.edits === session else { return }
     let chosen = changes.filter { selection.contains($0.path) }
+    guard chosen.count == selection.count else { return }
+    let requested = reference
+    let input = checksum
     scanning = true
     approved = []
+    status = nil
     comparison = Task {
       defer {
         scanning = false
         comparison = nil
       }
       do {
-        let snapshot = try await session.bindForReview(chosen)
         try Task.checkCancellation()
-        guard model.bridges[id]?.edits === session, !snapshot.isEmpty else { return }
+        let source = try requested.choose(input)
+        try Task.checkCancellation()
+        guard model.bridges[id]?.edits === session else { return }
+        let snapshot: [EditSession.Change]
+        if let source {
+          guard model.canCheckOriginal(id) else { return }
+          snapshot = try await session.bindForReview(chosen, against: source)
+        } else {
+          snapshot = try await session.bindForReview(chosen)
+        }
+        try Task.checkCancellation()
+        guard model.bridges[id]?.edits === session, !snapshot.isEmpty,
+          requested == reference, input == checksum,
+          source == nil || model.canCheckOriginal(id)
+        else { return }
+        approvedWithReference = source != nil
         approved = snapshot
         confirm = true
       } catch is CancellationError {
@@ -137,6 +168,7 @@ struct ReviewEdits: View {
     .onChange(of: page) { previous, current in
       if previous == 1 && current == 0 { Task { await refresh() } }
     }
+    .onChange(of: selection) { _, _ in checksum = "" }
     .onDisappear { comparison?.cancel() }
   }
   private var review: some View {
@@ -224,14 +256,19 @@ struct ReviewEdits: View {
             }
           }
         }.frame(maxHeight: 176).fixedSize(horizontal: false, vertical: true).disabled(busy)
+        ReferenceControls(
+          mode: $reference, checksum: $checksum, count: selection.count,
+          canCheck: model.canCheckOriginal(id)
+        ).disabled(busy)
         HStack {
           Button(selection.count == changes.count ? L("Desmarcar") : L("Todos")) {
             selection = selection.count == changes.count ? [] : Set(changes.map(\.path))
           }.controlSize(.small).disabled(busy)
           Text(String(selection.count) + " / " + String(changes.count)).font(.caption)
           Spacer()
-          Button(L("Enviar selecionados…")) { reviewSelected() }.buttonStyle(.borderedProminent)
-            .disabled(selection.isEmpty || busy)
+          Button(reference == .current ? L("Enviar selecionados…") : L("Conferir e enviar…")) {
+            reviewSelected()
+          }.buttonStyle(.borderedProminent).disabled(!canSubmit)
         }
       }
       if let working = model.working[id] {
@@ -249,7 +286,7 @@ struct ReviewEdits: View {
         Text(status).font(.callout)
       }
       Text(
-        L("A revisão compara tamanho e data. Se faltar uma edição, escolha o arquivo manualmente.")
+        L("A lista inicial usa tamanho e data. Se faltar uma edição, escolha o arquivo manualmente.")
       ).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       Divider()
       HStack {
@@ -261,9 +298,11 @@ struct ReviewEdits: View {
     .confirmationDialog(L("Enviar os arquivos selecionados?"), isPresented: $confirm) {
       Button(L("Enviar")) {
         let publishing = approved
+        let checked = approvedWithReference
         approved = []
         Task {
-          let sent = await model.publish(session, id: id, changes: publishing)
+          let sent = await model.publish(
+            session, id: id, changes: publishing, checkedOriginal: checked)
           selection.subtract(sent)
           let done = Set(sent)
           changes.removeAll { done.contains($0.path) }
@@ -278,9 +317,10 @@ struct ReviewEdits: View {
         $0.union($1.metadata)
       }
       Text(
-        L(
-          "Feche os arquivos antes de enviar. Os itens marcados como Substituir serão atualizados no servidor. Exclusões ficam apenas no Mac."
-        ) + (metadata.isEmpty ? "" : "\n" + metadata.uploadWarning))
+        (approvedWithReference ? L("O conteúdo selecionado corresponde à referência.") + "\n" : "")
+          + L(
+            "Feche os arquivos antes de enviar. Os itens marcados como Substituir serão atualizados no servidor. Exclusões ficam apenas no Mac."
+          ) + (metadata.isEmpty ? "" : "\n" + metadata.uploadWarning))
     }
   }
 }

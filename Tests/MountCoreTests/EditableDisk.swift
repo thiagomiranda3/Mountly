@@ -218,7 +218,11 @@ func verifyEditing(_ account: Account) async throws {
         #expect(try Data(contentsOf: nested) == Data("Hello".utf8))
         let plan = try await session.review()
         #expect(Set(plan.map(\.path)) == Set(["changed.txt", "later.txt"]))
-        try await session.publish(#require(plan.first { $0.path == "later.txt" }))
+        let sending = try #require(plan.first { $0.path == "later.txt" })
+        let witness = root.appendingPathComponent("original-pending.txt")
+        try Data("pending".utf8).write(to: witness)
+        let verified = try await session.bindForReview([sending], against: .file(witness))
+        try await session.publish(#require(verified.first))
         let stale = try #require(try await session.review(only: "later.txt").first)
         try Data("changed after review".utf8).write(to: retained, options: .atomic)
         await #expect(throws: Failure.self) { try await session.publish(stale) }
@@ -271,7 +275,9 @@ func verifyEditing(_ account: Account) async throws {
         let choices = try await session.review(only: "offline.txt", metadataOnly: true)
         let listed = try #require(choices.first)
         await #expect(throws: Failure.self) { try await session.publish(listed) }
-        let bound = try #require(try await session.bindForReview(choices).first)
+        let bound = try await verifyReviewReference(
+          session, changes: choices, disk: point, local: root)
+        print("PASS independent original, tree, SHA-256 and list", settings.profile.kind)
         #expect(bound.reviewedContent == reviewed.reviewedContent)
         let mutation = try FileHandle(forWritingTo: offline)
         try mutation.write(contentsOf: Data("changed".utf8))
