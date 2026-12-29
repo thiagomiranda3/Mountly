@@ -2,6 +2,12 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 108
+
+**[M144 · Validar a pasta de destino sob carga](BUILD.md#teste-da-pasta-de-destino).** Com o executor cooperativo do Swift ocupado, o menu podia esperar antes mesmo de iniciar a consulta. A chamada agora escolhe a fila de verificação antes de sair da interface. O trabalho de disco permanece fora da thread principal. A tarefa conserva o cancelamento e confere a pasta escolhida antes de devolver o resultado.
+
+No ensaio com o executor restrito, a consulta anterior só começou depois que o teste liberou o trabalhador, aos dois segundos. Em 12 processos após a correção, o menu recebeu a pasta em 2,1 a 3,0 ms, sempre antes da liberação. O ensaio mede a consulta a uma pasta temporária local. Ele reproduz a espera pelo executor. A causa exata da falha de seis segundos em uma execução da compilação 105 no GitHub segue incerta.
+
 ### Compilação 107
 
 **[M28 · Conferência de gravações grandes](BUILD.md#requisições-para-conferir-gravações-grandes).** No SFTP, FTP, FTPS e WebDAV, cada conferência de um arquivo acima de 4 MiB agora calcula SHA-256 em uma única leitura contínua, separada das demais. O cliente confere tamanho, estado da sessão e, quando disponível, versão. Uma interrupção invalida a leitura. O conteúdo do Finder e do cache não participa da prova.

@@ -923,6 +923,13 @@ Para simular a recuperação do leitor que ficou para trás, use `.build-fixture
 
 ### Teste da pasta de destino
 
+```sh
+LIBDISPATCH_COOPERATIVE_POOL_STRICT=1 MOUNTLY_INSPECT_POOL=1 swift test \
+  --filter localCopyInspectionDeliversWhileCooperativePoolIsBusy
+```
+
+Execute esta sonda sozinha. Uma tarefa ocupa o executor cooperativo até que a consulta iniciada pela interface devolva a pasta ou o limite de dois segundos expire. A linha `DESTINATION delivered` deve indicar `independent true`. O ensaio normal com duas consultas e uma exportação mantém o limite de seis segundos por dependência.
+
 `swift test --filter 'localCopy|copyApproval'` mantém a exportação e a consulta de um disco paradas enquanto outra pasta é aberta pelo menu. Testa cancelamento, redirecionamento de um link, origem diferente, mudança de sessão, troca do diretório durante a leitura e publicação de arquivos e pastas. Depois da troca, confere o conteúdo do novo diretório e os bytes preservados no ponto de retomada.
 
 `scripts/smoke.sh pt-BR` usa dois volumes de demonstração. O teste `PASS held destination` segura uma consulta a uma pasta temporária enquanto o menu e Atalhos usam a outra conexão. Repete o ensaio cancelando a tarefa, trocando a pasta, iniciando outra transferência e remontando o mesmo perfil.

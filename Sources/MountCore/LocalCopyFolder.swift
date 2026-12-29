@@ -48,7 +48,7 @@ struct SelectedDirectory: Sendable {
   }
 }
 
-/// Open the selected directory on a utility worker and hold it only while
+/// Open the selected directory off the menu and hold it only while
 /// the copy is being prepared or transferred. A matching path by itself
 /// is insufficient after a panel, a network request or a disk remount.
 package struct LocalCopyFolder: Sendable {
@@ -65,32 +65,44 @@ package struct LocalCopyFolder: Sendable {
     SelectedDirectory.changed
   }
 
-  @concurrent package static func inspect(
-    _ folder: URL, freeName: String? = nil
+  private static let inspections = DispatchQueue(
+    label: "Mountly.copy.destinations", qos: .userInitiated, attributes: .concurrent)
+
+  // Install the executor preference while still on the caller's actor. If
+  // this entry point itself were @concurrent, even getting to the file
+  // queue could wait behind unrelated work in the cooperative pool.
+  package static func inspect(
+    _ folder: URL, freeName: String? = nil, isolation: isolated (any Actor)? = #isolation
   ) async throws -> Self {
-    try await withTaskExecutorPreference(DispatchQueue.global(qos: .utility)) {
-      try Task.checkCancellation()
-      let directory = try SelectedDirectory(folder)
-      var state = stat()
-      #if DEBUG
-        try inspecting?()
-      #endif
-      try Task.checkCancellation()
-      var resolved = folder.resolvingSymlinksInPath()
-      resolved.removeAllCachedResourceValues()
-      let props = try resolved.resourceValues(forKeys: [.volumeIsLocalKey, .volumeURLKey])
-      guard props.volumeIsLocal == true, let volume = props.volume else {
-        throw Failure(L("Escolha um disco local para a cópia."))
-      }
-      let result = Self(
-        directory: directory,
-        volumePath: volume.standardizedFileURL.path)
-      try result.validate()
-      guard stat(resolved.path, &state) == 0, CopyNode(state) == result.node else { throw changed }
-      if let freeName { try directory.requireFree(freeName) }
-      try Task.checkCancellation()
-      return result
+    try await withTaskExecutorPreference(inspections, isolation: isolation) {
+      try await openDirectory(folder, freeName: freeName)
     }
+  }
+
+  @concurrent private static func openDirectory(_ folder: URL, freeName: String?) async throws
+    -> Self
+  {
+    try Task.checkCancellation()
+    let directory = try SelectedDirectory(folder)
+    var state = stat()
+    #if DEBUG
+      try inspecting?()
+    #endif
+    try Task.checkCancellation()
+    var resolved = folder.resolvingSymlinksInPath()
+    resolved.removeAllCachedResourceValues()
+    let props = try resolved.resourceValues(forKeys: [.volumeIsLocalKey, .volumeURLKey])
+    guard props.volumeIsLocal == true, let volume = props.volume else {
+      throw Failure(L("Escolha um disco local para a cópia."))
+    }
+    let result = Self(
+      directory: directory,
+      volumePath: volume.standardizedFileURL.path)
+    try result.validate()
+    guard stat(resolved.path, &state) == 0, CopyNode(state) == result.node else { throw changed }
+    if let freeName { try directory.requireFree(freeName) }
+    try Task.checkCancellation()
+    return result
   }
 
   func validate() throws { try directory.validate() }

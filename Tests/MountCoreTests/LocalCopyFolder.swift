@@ -41,13 +41,51 @@ private struct SelectedDirectory: Sendable {
 }
 
 #if DEBUG
+  private func holdCooperativeWorker(_ release: DispatchSemaphore) -> Bool {
+    release.wait(timeout: .now() + 2) == .success
+  }
+
+  /// Exercise the actual call from the menu, without routing it through a
+  /// test executor. Run separately with the strict cooperative pool.
+  @MainActor @Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_INSPECT_POOL"] == "1"))
+  func localCopyInspectionDeliversWhileCooperativePoolIsBusy() async throws {
+    try #require(ProcessInfo.processInfo.environment["LIBDISPATCH_COOPERATIVE_POOL_STRICT"] == "1")
+    let f = try SelectedDirectory()
+    defer { f.remove() }
+    let release = DispatchSemaphore(value: 0)
+    defer { release.signal() }
+    let ready = DispatchSemaphore(value: 0)
+    let begin = ContinuousClock.now
+    let worker = Task.detached(priority: Task.currentPriority) {
+      ready.signal()
+      return holdCooperativeWorker(release)
+    }
+    // The CLI probe must enter the menu before releasing the worker.
+    // Awaiting the worker's continuation would itself need the pool.
+    guard holdCooperativeWorker(ready) else { throw Failure("Test worker failed to start") }
+    let start = ContinuousClock.now
+    print("DESTINATION ready", begin.duration(to: start))
+    let result = try await LocalCopyFolder.$inspecting.withValue({
+      guard !Thread.isMainThread else { throw Failure("Destination opened on main thread") }
+      print("DESTINATION opened", start.duration(to: .now))
+    }) {
+      try await LocalCopyFolder.inspect(f.parent, freeName: f.dest.lastPathComponent)
+    }
+    MainActor.preconditionIsolated()
+    let delivered = start.duration(to: .now)
+    release.signal()
+    let independent = await worker.value
+    #expect(independent)
+    try result.requireParent(of: f.dest)
+    print("DESTINATION delivered", delivered, "independent", independent)
+  }
+
   @MainActor @Test func localCopyInspectionReleasesTheMenuAndIgnoresAStalledExport() async throws {
     let f = try SelectedDirectory()
     defer { f.remove() }
-    // The transport tests may saturate Swift's cooperative pool. Give the
-    // driver its own executor. Each deadline covers a single dependency,
-    // never an unrelated delay after the dependency already made progress.
-    let driver = DispatchQueue(label: "Test.copy.inspection", qos: .userInitiated)
+    // Start the two inspections from the same actor as the menu. Measure
+    // each deadline from the request until the folder has actually opened.
+    let driver = DispatchQueue(label: "Test.copy.export", qos: .userInitiated)
     let gate = StalledIO()
     let (started, signal) = AsyncStream<Void>.makeStream()
     let export = Task(executorPreference: driver) {
@@ -62,7 +100,7 @@ private struct SelectedDirectory: Sendable {
     _ = await waiting.next(isolation: MainActor.shared)
     let (reached, received) = AsyncStream<Void>.makeStream()
     let unblock = StalledIO()
-    let read = Task(executorPreference: driver) {
+    let read = Task { @MainActor in
       try await LocalCopyFolder.$inspecting.withValue({
         // The folder actually opened while the export was held. Now
         // stall this inspection and let the main actor start another.
@@ -75,14 +113,14 @@ private struct SelectedDirectory: Sendable {
       }) {
         defer { received.finish() }
         gate.request()
-        return try await f.approval()
+        return try await LocalCopyFolder.inspect(f.parent, freeName: f.dest.lastPathComponent)
       }
     }
     defer { unblock.release() }
     var inspecting = reached.makeAsyncIterator()
     _ = await inspecting.next(isolation: MainActor.shared)
     MainActor.preconditionIsolated()
-    let other = Task(executorPreference: driver) {
+    let other = Task { @MainActor in
       try await LocalCopyFolder.$inspecting.withValue({
         guard !Thread.isMainThread else { throw Failure("Second inspection ran on the UI") }
         unblock.release()
