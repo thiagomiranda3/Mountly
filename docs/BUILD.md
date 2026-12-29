@@ -547,7 +547,7 @@ O gerador em Python monta um plano para dois clientes Swift sobre um bucket loca
 
 ## Retomada de pastas
 
-Execute `.build-fixtures/bin/python scripts/folder_lab.py`. O teste usa uma pasta temporária e WebDAV em loopback. O primeiro processo Swift termina de propósito no item 8.000. O script confere a interrupção, testa duas alterações, trunca o último comprovante e verifica os bytes e os GETs do lote retomado. O sucesso é indicado por `PASS 10000 files`. Para a rodada curta dos cinco protocolos, execute `MOUNTLY_EXPLORER=1 .build-fixtures/bin/python scripts/fixtures.py`.
+Execute `.build-fixtures/bin/python scripts/folder_lab.py`. O teste usa uma pasta temporária e WebDAV em loopback. O primeiro processo Swift termina de propósito no item 8.000. O script confere a interrupção, troca a árvore de arquivos e substitui o diário por uma cópia idêntica. As duas tentativas devem ser recusadas sem nenhum GET adicional. Depois testa uma mudança remota e uma edição local, trunca o último comprovante e verifica os bytes e os GETs do lote retomado. O sucesso é indicado por `PASS 10000 files`. Para a rodada curta dos seis transportes, execute `MOUNTLY_EXPLORER=1 .build-fixtures/bin/python scripts/fixtures.py`.
 
 ### Credenciais temporárias em leitura e multipart
 

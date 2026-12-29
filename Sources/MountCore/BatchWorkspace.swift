@@ -1,0 +1,248 @@
+import CryptoKit
+import Foundation
+
+/// One locked workspace per folder download or cross-server delivery.
+/// The header also identifies the directories and journal on disk. No
+/// pathname from a receipt is ever used as an instruction to create a file.
+final class FolderCopy {
+  let root: URL, tree: URL
+  private let destinationPath: String
+  private let directory: FileHandle, journal: FileHandle
+  private let folder: CopyNode
+  private let directories: [String: CopyNode]
+  private let identity: Data
+  private let count: Int
+  private var progress: CopyStamp
+  private static let recordSize = 64
+  private static let headerSize = 32
+
+  deinit { _ = flock(directory.fileDescriptor, LOCK_UN) }
+
+  static func staging(_ destination: URL) -> URL {
+    CopyCheckpoint.folder(for: destination).deletingPathExtension().appendingPathExtension("batch")
+  }
+
+  static func conflict(_ path: String) -> Failure {
+    Failure(
+      L("A cópia da pasta mudou ou está em uso. Preserve a cópia parcial e escolha outro nome.")
+        + " " + path, 412)
+  }
+
+  static func info(_ url: URL) throws -> stat? {
+    var value = stat()
+    if lstat(url.path, &value) == 0 { return value }
+    guard errno == ENOENT else { throw conflict(url.lastPathComponent) }
+    return nil
+  }
+
+  private static func owned(_ attributes: stat) -> Bool {
+    attributes.st_mode & S_IFMT == S_IFDIR && attributes.st_uid == geteuid()
+      && attributes.st_mode & 0o077 == 0
+  }
+
+  private static func child(_ name: String, in fd: Int32, device: dev_t) throws -> FileHandle {
+    let path = name.isEmpty ? "contents" : "contents/" + name
+    let opened = openat(fd, path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW_ANY | O_NONBLOCK | O_CLOEXEC)
+    guard opened >= 0 else { throw conflict(name) }
+    let handle = FileHandle(fileDescriptor: opened, closeOnDealloc: true)
+    var info = stat()
+    guard fstat(opened, &info) == 0, owned(info), info.st_dev == device else {
+      throw conflict(name)
+    }
+    return handle
+  }
+
+  private static func node(_ handle: FileHandle) throws -> CopyNode {
+    var info = stat()
+    guard fstat(handle.fileDescriptor, &info) == 0, owned(info) else { throw conflict("contents") }
+    return CopyNode(info)
+  }
+
+  init(_ destination: URL, plan: FolderSnapshot) throws {
+    guard destination.isFileURL, try Self.info(destination) == nil else {
+      throw Failure(L("Escolha um nome novo para a cópia."))
+    }
+    destinationPath = destination.path
+    root = Self.staging(destination)
+    tree = root.appendingPathComponent("contents", isDirectory: true)
+    count = plan.files.count
+    let error = Self.conflict(destination.lastPathComponent)
+    guard plan.identity.count == Self.headerSize, plan.directories.first == "",
+      count <= 200_000, plan.directories.count <= 200_001
+    else { throw error }
+    let fresh = mkdir(root.path, 0o700) == 0
+    guard fresh || errno == EEXIST else { throw error }
+    let fd = Darwin.open(root.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+    guard fd >= 0 else { throw error }
+    directory = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+    guard flock(fd, LOCK_EX | LOCK_NB) == 0 else { throw error }
+    folder = try Self.node(directory)
+    let log = openat(
+      fd, "progress", O_RDWR | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC | (fresh ? O_CREAT | O_EXCL : 0),
+      0o600)
+    guard log >= 0 else { throw error }
+    journal = FileHandle(fileDescriptor: log, closeOnDealloc: true)
+    let initial = try CopyStamp(log)
+    guard initial.node.device == folder.device,
+      initial.modified.bytes <= Self.headerSize + count * Self.recordSize,
+      try CopyStamp(at: "progress", in: fd) == initial
+    else { throw error }
+
+    let volume = CopyVolume(at: root, device: folder.device)
+    var binding = SHA256()
+    binding.update(data: Data("Mountly workspace 2\0".utf8))
+    binding.update(data: plan.identity)
+    binding.update(data: Data((volume.uuid?.uuidString ?? String(folder.device)).utf8))
+    Self.bind(folder, to: &binding)
+    Self.bind(initial.node, to: &binding)
+
+    // Create each child under a known parent. Reopening a partial copy
+    // must never recreate a directory that has been moved or deleted.
+    var nodes = [String: CopyNode]()
+    for name in plan.directories {
+      try Task.checkCancellation()
+      if name.isEmpty {
+        if fresh && mkdirat(fd, "contents", 0o700) != 0 { throw error }
+      } else {
+        let ancestor = parent(name)
+        guard let expected = nodes[ancestor], let leaf = name.remoteName, validComponent(leaf),
+          nodes[name] == nil
+        else { throw Self.conflict(name) }
+        if fresh {
+          let handle = try Self.child(ancestor, in: fd, device: folder.device)
+          guard try Self.node(handle) == expected,
+            mkdirat(handle.fileDescriptor, leaf, 0o700) == 0
+          else { throw Self.conflict(name) }
+        }
+      }
+      let handle = try Self.child(name, in: fd, device: folder.device)
+      let current = try Self.node(handle)
+      Self.bind(current, to: &binding)
+      nodes[name] = current
+    }
+    directories = nodes
+    identity = Data(binding.finalize())
+    guard try CopyStamp(log) == initial, try CopyStamp(at: "progress", in: fd) == initial,
+      try Self.info(root).map(CopyNode.init) == folder
+    else { throw error }
+    if fresh {
+      try journal.write(contentsOf: identity)
+      try journal.synchronize()
+    } else {
+      guard try journal.read(upToCount: identity.count) == identity,
+        try CopyStamp(log) == initial
+      else { throw error }
+    }
+    progress = try CopyStamp(log)
+    guard progress.node == initial.node else { throw error }
+    try validate()
+  }
+
+  private static func bind(_ node: CopyNode, to hash: inout SHA256) {
+    hash.update(data: Data("\0\(node.inode)/\(node.birth)/\(node.nanos)".utf8))
+  }
+
+  private func validateRoot() throws {
+    guard let current = try Self.info(root), Self.owned(current), CopyNode(current) == folder,
+      try CopyStamp(at: "progress", in: directory.fileDescriptor) == progress
+    else { throw Self.conflict(root.lastPathComponent) }
+  }
+
+  func validate() throws {
+    try validateRoot()
+    guard let info = try Self.info(tree), Self.owned(info), CopyNode(info) == directories[""]
+    else { throw Self.conflict(tree.lastPathComponent) }
+  }
+
+  private func receipt(_ index: Int, _ digest: Data) -> Data {
+    digest + Data(SHA256.hash(data: identity + Data(String(index).utf8) + digest))
+  }
+
+  private func offset(_ index: Int) throws -> UInt64 {
+    guard (0..<count).contains(index) else { throw Self.conflict("progress") }
+    return UInt64(Self.headerSize + index * Self.recordSize)
+  }
+
+  func record(_ index: Int, _ digest: Data) throws {
+    guard digest.count == 32 else { throw Failure(L("Leitura incompleta.")) }
+    try validate()
+    let position = try offset(index)
+    // Never overwrite a completed receipt or leave a gap. A torn final
+    // record is filled only after its bytes were rechecked at the source.
+    guard progress.modified.bytes >= position,
+      progress.modified.bytes < position + UInt64(Self.recordSize)
+    else { throw Self.conflict("progress") }
+    try journal.seek(toOffset: position)
+    try journal.write(contentsOf: receipt(index, digest))
+    if index % 128 == 127 { try journal.synchronize() }
+    let current = try CopyStamp(journal.fileDescriptor)
+    guard current.node == progress.node,
+      current.modified.bytes == position + UInt64(Self.recordSize)
+    else {
+      throw Self.conflict("progress")
+    }
+    progress = current
+  }
+
+  func proof(_ index: Int) throws -> Data? {
+    try validate()
+    let position = try offset(index)
+    if progress.modified.bytes < position + UInt64(Self.recordSize) { return nil }
+    try journal.seek(toOffset: position)
+    guard let bytes = try journal.read(upToCount: Self.recordSize), bytes.count == Self.recordSize,
+      bytes == receipt(index, bytes.prefix(32))
+    else { throw Self.conflict("progress") }
+    return bytes.prefix(32)
+  }
+
+  func flush() throws {
+    try validate()
+    try journal.synchronize()
+  }
+
+  private func finish() throws {
+    try flush()
+    guard progress.modified.bytes == Self.headerSize + count * Self.recordSize,
+      Set(try CheckedDirectory(root, device: folder.device).verified()) == ["contents", "progress"]
+    else { throw Self.conflict(root.lastPathComponent) }
+    let fd = directory.fileDescriptor
+    for (name, node) in directories where !name.isEmpty {
+      try Task.checkCancellation()
+      let handle = try Self.child(name, in: fd, device: folder.device)
+      guard try Self.node(handle) == node else { throw Self.conflict(name) }
+    }
+    try validate()
+  }
+
+  private func cleanup() {
+    // Do not turn a successful publication into a retry. Leave anything
+    // unexpected for manual review and never recursively remove the root.
+    do {
+      try validateRoot()
+      guard unlinkat(directory.fileDescriptor, "progress", 0) == 0,
+        try Self.info(root).map(CopyNode.init) == folder
+      else { return }
+      _ = rmdir(root.path)
+    } catch { return }
+  }
+
+  func retire() throws {
+    try finish()
+    guard unlinkat(directory.fileDescriptor, "contents", AT_REMOVEDIR) == 0 else {
+      throw Self.conflict(tree.lastPathComponent)
+    }
+    cleanup()
+  }
+
+  func publish(_ destination: URL) throws {
+    guard destination.path.utf8.elementsEqual(destinationPath.utf8) else {
+      throw Self.conflict(destination.lastPathComponent)
+    }
+    try finish()
+    guard
+      renameatx_np(
+        directory.fileDescriptor, "contents", AT_FDCWD, destination.path, UInt32(RENAME_EXCL)) == 0
+    else { throw Self.conflict(destination.lastPathComponent) }
+    cleanup()
+  }
+}

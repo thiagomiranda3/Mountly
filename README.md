@@ -326,6 +326,8 @@ Em **Arquivos**, clique com o botão secundário na pasta e escolha **Salvar pas
 
 Para retomar, repita a operação com o mesmo perfil, a mesma pasta de origem e o mesmo destino. Enquanto estiver incompleta, a cópia fica em uma pasta oculta `.Mountly-….batch` ao lado do destino. Preserve-a. Se a origem ou os dados conferidos mudarem, escolha outro nome para começar uma cópia independente. O Mountly verifica os arquivos salvos, relê confirmações incertas e transfere os pendentes. Quando a origem não oferece uma versão forte, a conferência exige outra leitura integral. Objetos de pelo menos 16 MiB com versão forte em S3 e WebDAV também aceitam retomada dentro do arquivo.
 
+A compilação 57 exige que a área temporária, as subpastas e o diário de progresso correspondam ao lote original. Se a pasta parcial veio de uma versão anterior ou foi movida ou substituída, o Mountly pode recusar a retomada. Nesse caso, deixe a pasta intacta e selecione outro nome de destino.
+
 O limite é de 200 mil itens por lote. Nomes incompatíveis, colisões de grafia, falta de espaço ou um destino ocupado interrompem a operação. O servidor pode mudar durante a leitura. A conferência compara as listagens antes e depois da transferência, sem exigir que o servidor ofereça uma versão atômica da pasta inteira. A cópia preserva os bytes dos arquivos, sem garantia de preservar etiquetas do Finder, datas e atributos estendidos.
 
 ## Trabalhar sem internet

@@ -79,6 +79,24 @@ def main():
             partial, = base.glob("*.batch")
             tree = partial / "contents"
             assert len(list(tree.iterdir())) == 8000 and not (base / "Recovered").exists()
+            # A new directory or journal at the same path must not inherit
+            # the interrupted transfer, even with a byte-for-byte receipt.
+            original = base / "retained"
+            tree.rename(original)
+            tree.mkdir(mode=0o700)
+            run("reject")
+            assert not list(tree.iterdir()) and len(list(original.iterdir())) == 8000
+            tree.rmdir()
+            original.rename(tree)
+            progress = partial / "progress"
+            progress.rename(original)
+            progress.write_bytes(original.read_bytes())
+            run("reject")
+            assert progress.read_bytes() == original.read_bytes()
+            progress.unlink()
+            original.rename(progress)
+            assert sum(server.reads.values()) == 8000
+            print("PASS replacement tree and duplicate journal, no extra GETs", flush=True)
             server.changed = True
             run("reject")
             server.changed = False

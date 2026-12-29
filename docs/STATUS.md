@@ -2,6 +2,12 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 57
+
+**[Integridade do lote interrompido](BUILD.md#retomada-de-pastas).** O novo diário vincula o lote ao volume, à pasta de trabalho, às subpastas e ao arquivo de progresso. A troca da área temporária interrompe a atualização dos registros. O Mountly recusa a substituição de registros completos e verifica os itens presentes antes da limpeza. Um lote de versão anterior deve ser preservado se o app recusar a retomada.
+
+O laboratório WebDAV interrompeu o processo após 8.000 arquivos. A troca da árvore e a substituição do diário foram recusadas sem novo GET. Após restaurar a área original, o cliente releu um arquivo com o registro final truncado e baixou os 2.000 pendentes. O teste externo conferiu os 10.000 arquivos individualmente. Os seis transportes passaram na retomada de pastas e as cinco origens compatíveis passaram no envio entre protocolos. A suíte de 285 testes passou com e sem Thread Sanitizer.
+
 ### Compilação 56
 
 **[Retomada após ejetar e reconectar o destino](BUILD.md#retomada-após-ejetar-o-destino).** O macOS pode atribuir outro número ao mesmo dispositivo. Antes do ajuste, o teste com duas imagens APFS recusou a pasta até no disco original. O novo registro usa o UUID do volume local quando o sistema de arquivos fornece identificadores persistentes. Os identificadores e as datas de criação da pasta, do conteúdo e do registro continuam obrigatórios, além da conferência dos bytes.
