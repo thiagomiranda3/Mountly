@@ -247,6 +247,7 @@ package struct Account: Codable, Sendable {
   #if DEBUG
     // Explicit injection keeps interoperability fixtures out of the user's rclone config.
     var fixtureRemote: Rclone?
+    var fixtureSession: (@Sendable (String, Int64) throws -> AWSSession.Keys)?
   #endif
   private enum CodingKeys: String, CodingKey { case profile, secret, token }
   package init(_ profile: Profile, secret: String = "", token: String = "") {

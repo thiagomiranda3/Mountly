@@ -529,6 +529,10 @@ async def main():
             command = ["scripts/smoke.sh", os.getenv("MOUNTLY_LANG", "pt-BR")]
         if lab and os.getenv("MOUNTLY_LAB_PAIR") == "1":
             result = await version_lab.pair(env)
+        elif os.getenv("MOUNTLY_STS_TEST") in ("quick", "wait"):
+            assert binary and not alternate, "Use a disposable MinIO"
+            import temporary_sessions
+            result = await temporary_sessions.run(base, s3, env, sp)
         elif os.getenv("MOUNTLY_TRASH_TEST") == "1":
             import trash_lab
             result = await trash_lab.run(base, root, s3, env)

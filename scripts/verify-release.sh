@@ -10,6 +10,7 @@ for tool in "$python" "$minio" "$MOUNTLY_RCLONE"; do
     [[ -x "$tool" ]] || { echo "Missing executable $tool"; exit 2; }
 done
 git cat-file -e 'd33cda4^{commit}'
+unset MOUNTLY_STS_TEST MOUNTLY_STS_ROOT MOUNTLY_STS_PORT MOUNTLY_STS_REOPEN
 unset MOUNTLY_MEDIA_ROOT MOUNTLY_MEDIA_PORT
 unset MOUNTLY_POWER_PHASE MOUNTLY_POWER_ROOT MOUNTLY_POWER_PROFILE
 unset MOUNTLY_UPDATE_LAB MOUNTLY_UPDATE_VERSION MOUNTLY_RELEASE_FEED
@@ -91,6 +92,8 @@ echo "Process exits at journal, publication and verification boundaries"
 MOUNTLY_MINIO="$minio" MOUNTLY_CRASH_WRITES=1 "$python" scripts/fixtures.py
 echo "Mixed interruptions with independent writers and version accounting"
 MOUNTLY_MINIO="$minio" MOUNTLY_LAB_STEPS=2000 MOUNTLY_LAB_SEED=81173 MOUNTLY_LAB_PAIR=1 MOUNTLY_LAB_FAULTS=1 "$python" scripts/fixtures.py
+echo "MinIO temporary credentials and uncertain multipart acknowledgement"
+MOUNTLY_MINIO="$minio" MOUNTLY_STS_TEST=quick "$python" scripts/fixtures.py
 echo "S3 storage classes"
 MOUNTLY_MINIO="$minio" MOUNTLY_CLASS_TEST=1 "$python" scripts/fixtures.py
 MOUNTLY_CLASS_TEST=1 "$python" scripts/fixtures.py

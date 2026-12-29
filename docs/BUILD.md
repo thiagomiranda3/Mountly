@@ -269,6 +269,19 @@ O gerador em Python monta um plano para dois clientes Swift sobre um bucket loca
 
 Execute `.build-fixtures/bin/python scripts/folder_lab.py`. O teste usa uma pasta temporária e WebDAV em loopback. O primeiro processo Swift termina de propósito no item 8.000. O script confere a interrupção, testa duas alterações, trunca o último comprovante e verifica os bytes e os GETs do lote retomado. O sucesso é indicado por `PASS 10000 files`. Para a rodada curta dos cinco protocolos, execute `MOUNTLY_EXPLORER=1 .build-fixtures/bin/python scripts/fixtures.py`.
 
+### Credenciais temporárias em leitura e multipart
+
+Use MinIO local com STS. A verificação de distribuição executa o ensaio rápido. Para esperar a validade mínima de 900 segundos, rode o segundo comando. Os testes usam credenciais descartáveis, não chamam o programa `aws` e não acessam perfis reais.
+
+```sh
+MOUNTLY_MINIO="$PWD/.build/tools/minio" MOUNTLY_STS_TEST=quick .build-fixtures/bin/python scripts/fixtures.py
+MOUNTLY_MINIO="$PWD/.build/tools/minio" MOUNTLY_STS_TEST=wait .build-fixtures/bin/python scripts/fixtures.py
+```
+
+Ambos emitem credenciais temporárias no servidor e exercitam o mecanismo de renovação do Mountly. O modo rápido adianta a consulta do relógio e injeta HTTP 403. O segundo deixa a sessão de [AssumeRole](https://docs.aws.amazon.com/STS/latest/APIReference/API_AssumeRole.html) vencer naturalmente e exige que o MinIO recuse requisições com a sessão vencida. A exportação pela CLI e a identidade da conta são simuladas. A injeção fica restrita à compilação de depuração e ao bucket de teste em 127.0.0.1.
+
+O ensaio interrompe duas leituras, dois envios após a primeira parte e uma terceira publicação após [CompleteMultipartUpload](https://docs.aws.amazon.com/AmazonS3/latest/API/API_CompleteMultipartUpload.html). O servidor recebe o último comando, mas sua resposta não chega ao cliente. O verificador exige uma única versão para cada publicação efetivada, nenhum multipart abandonado e dois diários locais íntegros em um novo processo, sem as credenciais do processo anterior.
+
 ## Retomada de um arquivo S3
 
 ```sh

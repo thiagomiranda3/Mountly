@@ -4,6 +4,8 @@
 
 ### Compilação 18
 
+**Renovação durante transferências.** O [ensaio de expiração natural](BUILD.md#credenciais-temporárias-em-leitura-e-multipart) aguardou 900 segundos no MinIO. O servidor recusou a leitura e a segunda parte preparadas com a sessão antiga. O código HTTP foi 403 nos dois casos. A leitura pôde recomeçar na mesma versão. Quando a renovação ocorreu antes de preparar a requisição, leitura e multipart terminaram com a nova sessão. A perda da resposta de conclusão deixou a publicação em revisão. Um segundo processo conferiu os dois diários de 16.777.613 bytes e uma verificação independente encontrou uma única versão por chave publicada e nenhum multipart abandonado. O teste usou STS real do MinIO, exportação e identidade da CLI simuladas. A conta AWS comercial continua em M10.
+
 **Leitura em disco local.** Uma requisição que atravessava o fim do bloco antecipado repetia 848 KiB em uma varredura de vídeo. A RAM agora fornece o prefixo quando o nome em bytes, a versão forte e o tamanho coincidem. A previsão adaptativa recomeça quando o leitor pausa por 120 ms entre entregas. O tempo da resposta remota fica fora da pausa. Nenhuma tarefa nova fica acordada no volume ocioso.
 
 [Vídeo de 51.305.067 bytes](BUILD.md#vídeo-miniaturas-e-leitura-sob-demanda) em loopback, Swift otimizado. Cada varredura completa conferiu as 864 amostras comprimidas com a leitura em APFS. Cada modo usou uma montagem nova e o mesmo arquivo sintético a cada atraso. As taxas incluem o trabalho do AVFoundation.

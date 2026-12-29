@@ -75,7 +75,16 @@ final class Remote {
       }
       keys = try session.resolve(p)
     } else {
-      keys = nil
+      #if DEBUG
+        if let fixture = account.fixtureSession {
+          guard p.kind == .s3, p.host == "127.0.0.1", p.allowPlain,
+            url.hasPrefix("http://127.0.0.1:" + String(p.port) + "/mountly-test/")
+          else { throw Failure("Expected a disposable local STS fixture", 412) }
+          keys = try fixture(url, start)
+        } else { keys = nil }
+      #else
+        keys = nil
+      #endif
     }
     channel_config(
       h, url, keys?.user ?? p.user, keys?.secret ?? account.secret, sftp ? p.knownFile : "",
