@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import Synchronization
 
 /// Optional, process-wide byte budget. Called only from the I/O queues.
 /// An unavailable, damaged, or purged cache is always a miss.
@@ -10,9 +11,13 @@ package final class BlockCache: @unchecked Sendable {
     let size: Int
     var accessed: UInt64
     var reused = false
+    var confirmed: CopyStamp?
   }
   let root: URL
   private let lock = NSLock()
+  private let active = Atomic<UInt64>(0)
+  private var generation: UInt64 = 0
+  private var anchor: CopyNode?
   private var maxBytes = 0, used = 0
   private var reserve: Int64 = 0
   private var lifetime: TimeInterval = 0
@@ -22,12 +27,6 @@ package final class BlockCache: @unchecked Sendable {
   init(root: URL) { self.root = root }
   private static func digest(_ bytes: Data) -> String {
     lowerHex(SHA256.hash(data: bytes))
-  }
-  private static func checksum(_ bytes: Data, key: String) -> SHA256.Digest {
-    var hash = SHA256()
-    hash.update(data: Data(key.utf8))
-    hash.update(data: bytes)
-    return hash.finalize()
   }
   static func key(profile: Profile, path: String, entry: Entry, at: Int64, count: Int) -> String? {
     guard profile.kind == .s3 || profile.kind == .dav, entry.versioned
@@ -39,51 +38,81 @@ package final class BlockCache: @unchecked Sendable {
     ]
     return digest(Data(components.joined(separator: "\0").utf8))
   }
-  private func load() {
-    if loaded { return }
-    loaded = true
-    let fm = FileManager.default
-    try? fm.createDirectory(
-      at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-    guard
-      let files = try? fm.contentsOfDirectory(
-        at: root, includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey])
-    else { return }
-    for file in files
-    where file.lastPathComponent.count == 64 && file.lastPathComponent.allSatisfy(\.isHexDigit) {
-      guard let meta = try? file.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey]),
-        meta.isRegularFile == true, let size = meta.fileSize, size <= (16 << 20) + 32
-      else { continue }
-      records[file.lastPathComponent] = Record(size: size, accessed: 0)
-      used += size
-      if records.count > maxEntries * 2 { evict(to: maxBytes) }
-    }
+  private func reset() {
+    records.removeAll()
+    loaded = false
+    used = 0
   }
+
+  private func directory(create: Bool = false) -> CacheDirectory? {
+    if create && anchor == nil {
+      try? FileManager.default.createDirectory(
+        at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    }
+    guard let directory = CacheDirectory(root, matching: anchor) else { return nil }
+    anchor = directory.node
+    return directory
+  }
+
+  private func load(_ directory: CacheDirectory) -> Bool {
+    if loaded { return true }
+    let complete = directory.scan { name, size in
+      guard records[name] == nil else { return }
+      records[name] = Record(size: size, accessed: 0)
+      used += size
+      if records.count > maxEntries * 2 { evict(in: directory, to: maxBytes) }
+    }
+    guard complete else {
+      reset()
+      return false
+    }
+    loaded = true
+    return true
+  }
+
+  private func activate() {
+    generation &+= 1
+    active.store(maxBytes > 0 && loaded ? generation : 0, ordering: .releasing)
+  }
+
   package func configure(bytes: Int, reserveBytes: Int64 = 0, lifetime: TimeInterval = 0) {
     lock.withLock {
+      active.store(0, ordering: .releasing)
+      defer { activate() }
       maxBytes = max(0, bytes)
       reserve = max(0, reserveBytes)
       self.lifetime = max(0, lifetime)
-      if maxBytes > 0 {
-        load()
-        evict(to: maxBytes)
-      } else {
-        records.removeAll()
-        loaded = false
-        used = 0
+      guard maxBytes > 0, let directory = directory(create: true), load(directory) else {
+        reset()
+        return
       }
+      evict(in: directory, to: maxBytes)
     }
   }
-  package func purge() {
+
+  @discardableResult package func purge() -> Bool {
     lock.withLock {
-      load()
-      evict(to: 0, items: 0)
+      active.store(0, ordering: .releasing)
+      defer { activate() }
+      guard let directory = directory() else {
+        var info = stat()
+        return anchor == nil && lstat(root.path, &info) < 0 && errno == ENOENT
+      }
+      guard load(directory) else { return false }
+      evict(in: directory, to: 0, items: 0)
+      return used == 0
     }
   }
+
   package var byteCount: Int { lock.withLock { used } }
   var reservedSpace: Int64 { lock.withLock { reserve } }
-  var enabled: Bool { lock.withLock { maxBytes > 0 } }
-  private func evict(to limit: Int, items: Int? = nil) {
+  var ticket: UInt64? {
+    let value = active.load(ordering: .acquiring)
+    return value == 0 ? nil : value
+  }
+  var enabled: Bool { ticket != nil }
+
+  private func evict(in directory: CacheDirectory, to limit: Int, items: Int? = nil) {
     let cap = items ?? maxEntries
     if used <= limit && records.count <= cap { return }
     // Segmented LRU. A sequential miss stream should not evict a recently
@@ -105,84 +134,63 @@ package final class BlockCache: @unchecked Sendable {
     }
     for pass in [false, true] {
       for (key, record) in oldest where protected.contains(key) == pass {
-        let url = root.appendingPathComponent(key)
-        // Never remove a directory that replaced a cache file.
-        if unlink(url.path) != 0 && errno != ENOENT { continue }
-        records[key] = nil
-        used -= record.size
+        guard directory.remove(key, size: record.size, confirmed: record.confirmed) else {
+          continue
+        }
+        forget(key)
         if used <= limit && records.count <= cap { return }
       }
     }
   }
-  func get(_ key: String, count: Int) -> Data? {
+  func get(_ key: String, count: Int, ticket: UInt64? = nil) -> Data? {
     lock.withLock {
-      guard maxBytes > 0, (0...(16 << 20)).contains(count),
-        records[key]?.size == count + 32
+      guard maxBytes > 0, ticket == nil || ticket == generation,
+        (0...(16 << 20)).contains(count), records[key]?.size == count + 32,
+        let directory = directory()
       else { return nil }
-      let file = root.appendingPathComponent(key)
-      let fd = Darwin.open(file.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
-      guard fd >= 0 else {
-        if errno == ENOENT { used -= records.removeValue(forKey: key)?.size ?? 0 }
+      guard let block = directory.read(key, count: count) else {
+        if directory.missing(key) { forget(key) } else { records[key]?.reused = false }
         return nil
       }
-      let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-      defer { try? handle.close() }
-      var info = stat()
-      guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
-        info.st_size == count + 32
-      else { return nil }
       if lifetime > 0 {
-        let age = Date().timeIntervalSince1970 - Double(info.st_mtimespec.tv_sec)
+        let age = Date().timeIntervalSince1970 - Double(block.stamp.modified.seconds)
         if age < 0 || age >= lifetime {
-          if unlink(file.path) == 0 {
-            used -= count + 32
-            records[key] = nil
-          }
+          if directory.remove(key, size: count + 32, confirmed: block.stamp) { forget(key) }
           return nil
         }
       }
-      guard let encoded = try? handle.read(upToCount: count + 32), encoded.count == count + 32
-      else { return nil }
-      let bytes = encoded.prefix(count)
-      guard encoded.suffix(32).elementsEqual(Self.checksum(bytes, key: key)) else {
-        records[key]?.reused = false
-        return nil
-      }
+      records[key]?.confirmed = block.stamp
       records[key]?.reused = true
       records[key]?.accessed = DispatchTime.now().uptimeNanoseconds
-      return bytes
+      return block.data
     }
   }
-  func put(_ data: Data, for key: String) {
+
+  private func forget(_ key: String) {
+    if let old = records.removeValue(forKey: key) { used -= old.size }
+  }
+
+  func put(_ data: Data, for key: String, ticket: UInt64? = nil) {
     lock.withLock {
       let bytes = data.count + 32
-      guard maxBytes >= bytes, bytes >= 4096, data.count <= 16 << 20,
-        key.utf8.count == 64, key.allSatisfy(\.isHexDigit)
+      guard ticket == nil || ticket == generation, loaded,
+        maxBytes >= bytes, bytes >= 4096, data.count <= 16 << 20,
+        CacheDirectory.validKey(key), let directory = directory(),
+        directory.missing(key), directory.hasRoom(for: bytes, reserve: reserve)
       else { return }
-      if reserve > 0 {
-        guard
-          let free = try? root.resourceValues(forKeys: [.volumeAvailableCapacityKey])
-            .volumeAvailableCapacity, Int64(free) - Int64(bytes) >= reserve
-        else { return }
+      forget(key)
+      if records.count >= maxEntries {
+        evict(in: directory, to: maxBytes, items: maxEntries * 7 / 8)
       }
-      let replacing = records[key]?.size ?? 0
-      if records[key] == nil && records.count >= maxEntries {
-        evict(to: maxBytes, items: maxEntries * 7 / 8)
+      if used > maxBytes - bytes {
+        evict(in: directory, to: max(0, maxBytes - max(maxBytes / 8, bytes)))
       }
-      if used - replacing > maxBytes - bytes {
-        evict(to: max(0, maxBytes - max(maxBytes / 8, bytes)))
-      }
-      guard records.count < maxEntries || records[key] != nil,
-        used - (records[key]?.size ?? 0) <= maxBytes - bytes
+      guard records.count < maxEntries, used <= maxBytes - bytes,
+        let stamp = directory.insert(data, key: key)
       else { return }
-      let url = root.appendingPathComponent(key)
-      var encoded = data
-      encoded.append(contentsOf: Self.checksum(data, key: key))
-      do {
-        try encoded.write(to: url, options: .atomic)
-        used += bytes - (records[key]?.size ?? 0)
-        records[key] = Record(size: bytes, accessed: DispatchTime.now().uptimeNanoseconds)
-      } catch {}
+      used += bytes
+      records[key] = Record(
+        size: bytes, accessed: DispatchTime.now().uptimeNanoseconds, confirmed: stamp)
     }
   }
 }

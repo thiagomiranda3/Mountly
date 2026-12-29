@@ -983,3 +983,4 @@
 "Preparando a cópia de envio" = "Preparing upload copy";
 "Conferindo a cópia de envio" = "Checking upload copy";
 "Conferindo o destino" = "Checking destination";
+"Cache indisponível. Confira o disco e tente novamente." = "Cache unavailable. Check the drive and try again.";

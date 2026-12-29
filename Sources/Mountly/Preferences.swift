@@ -154,8 +154,11 @@ struct Preferences: View {
             Button(L("Limpar cache de leitura")) {
               model.clear()
               Task {
-                await Task.detached { BlockCache.shared.purge() }.value
-                message = L("Cache dos volumes compatíveis liberado.")
+                let cleared = await Task.detached { BlockCache.shared.purge() }.value
+                message =
+                  cleared
+                  ? L("Cache dos volumes compatíveis liberado.")
+                  : L("Cache indisponível. Confira o disco e tente novamente.")
               }
             }
             if !message.isEmpty { Text(message).font(.caption) }

@@ -2,6 +2,14 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 67
+
+**[Proteção do cache de leitura](BUILD.md#chaves-e-blocos-do-cache-de-leitura).** O cache abre a pasta por operação e confere a identidade antes de usar os arquivos. A publicação exige um nome livre. A limpeza só remove um bloco com identidade e estado confirmados, ou após conferir o conteúdo e seu resumo. Uma leitura iniciada antes da limpeza ou reconfiguração perde a permissão de gravar no cache. Os testes reproduziram 11 perdas de arquivos descartáveis alheios ao cache. Depois do ajuste, todos foram preservados.
+
+A gravação envia o bloco e o resumo de 32 bytes separadamente, sem copiar todo o conteúdo para acrescentar o resumo. Em 12 lotes por versão, alternando entre as compilações 65 e 67, a mediana para gravar 64 blocos de 512 KiB caiu de 34,12 ms para 23,64 ms. A leitura verificada passou de 18,31 ms para 17,87 ms e a limpeza de 3,26 ms para 6,08 ms. As medidas são locais e incluem o cache do macOS.
+
+**[Testes em computadores com poucos núcleos](BUILD.md#concorrência-e-falhas-de-transporte).** Duas execuções no GitHub esgotaram o prazo durante a suíte inicial. No Mac, um teste de leitura travou com o executor cooperativo limitado. O produtor de teste esperava a confirmação do leitor na única thread disponível. Os três produtores passaram a usar filas separadas, como o transporte do app. A suíte de 302 testes passou com a restrição, com MinIO e com o Thread Sanitizer.
+
 ### Compilação 66
 
 **[Custo de uma chave de cache](BUILD.md#chaves-e-blocos-do-cache-de-leitura).** A conversão de bytes em texto hexadecimal passou a usar uma única tabela. O mesmo código atende nomes do cache, pastas de cópia, registros de edição e conferência dos dados. O teste de compatibilidade compara os 256 valores de byte e o nome completo de um bloco com acentos em duas formas de Unicode.

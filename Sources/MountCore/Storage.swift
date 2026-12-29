@@ -634,8 +634,10 @@ package final class Storage: @unchecked Sendable {
       // Large catalog lookups cannot refresh a multi-million item folder.
       // Pin the object's version with the same conditional GET as a disk
       // without a persistent cache. A cache hit must not waive that check.
-      let ssd = s.cache.enabled && !(image && s.profile.usesLargeCatalog)
-      let pinned = image && s.profile.usesLocalDisk && s.profile.readOnly
+      let cacheTicket = s.cache.ticket
+      let ssd = cacheTicket != nil && !(image && s.profile.usesLargeCatalog)
+      let pinned =
+        image && s.profile.usesLocalDisk && s.profile.readOnly
         && s.profile.kind == .s3 && entry.versioned && !ssd
       if pinned {
         let parts = try pathParts(path)
@@ -695,7 +697,7 @@ package final class Storage: @unchecked Sendable {
         s.recent.select(canonical, entry: entry)
         func lookupBlock(_ key: String, _ size: Int) -> Data? {
           let start = ContinuousClock.now
-          guard let hit = s.cache.get(key, count: size) else { return nil }
+          guard let hit = s.cache.get(key, count: size, ticket: cacheTicket) else { return nil }
           s.health.recordCacheHit(start.duration(to: .now))
           return hit
         }
@@ -717,7 +719,7 @@ package final class Storage: @unchecked Sendable {
           } fetch: { span in
             let bytes = try s.remote.read(
               canonical, entry: entry, at: span.lowerBound, count: span.count)
-            if let slot = key(span) { s.cache.put(bytes, for: slot) }
+            if let slot = key(span) { s.cache.put(bytes, for: slot, ticket: cacheTicket) }
             return bytes
           }
           if result.reused { s.diskHits += 1 }

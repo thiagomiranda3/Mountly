@@ -128,6 +128,8 @@ MOUNTLY_MOUNT_TEST=1 MOUNTLY_QUICKLOOK_TEST=1 .build-fixtures/bin/python scripts
 
 Execute `MOUNTLY_BLOCK_TRIAL=1 swift test -c release --filter measureBlockCache`. O ensaio usa uma pasta temporária e uma reserva de 128 MiB. Cada rodada mede a geração de 20 mil chaves e depois a gravação, a releitura conferida e a limpeza de lotes de 512 blocos de 4 KiB, 64 de 512 KiB e 16 de 4 MiB. Os tempos são em microssegundos por lote. A geração das chaves fica fora dos tempos de disco.
 
+Para testar troca de arquivo, troca da pasta, reabertura, links e limpeza com uma leitura em trânsito, use `swift test --filter 'purgePreserves|cacheDoesNotFollow|cacheTicket|emptyCachePurge'`. O teste mantém os arquivos em uma pasta temporária e confere o conteúdo depois da limpeza.
+
 Para comparar o custo no mesmo Mac, alterne a versão de referência e a nova, usando `--skip-build` após compilar cada uma. A medição não envolve rede. As leituras podem se beneficiar do cache de páginas do sistema.
 
 ## Validar uma candidata a lançamento
@@ -199,6 +201,8 @@ Em seguida, o laboratório abre outra montagem somente para leitura e compara o 
 Execute `.build-fixtures/bin/python scripts/dav_write_lab.py` em uma sessão gráfica. O laboratório monta um disco de edição e um volume de rede descartáveis. Um segundo escritor altera um byte preservando tamanho, data, inode e ETag. O teste confere o diário e os bytes no servidor, inclusive se o destino mudar de novo após a revisão ou durante o recebimento pelo cliente WebDAV nativo. Registra as requisições e os bytes efetivamente devolvidos. Cada GET durante a publicação leva 80 ms adicionais. Uma substituição normal lê cinco vezes o conteúdo, na ordem do temporário, do original, da cópia anterior, do temporário novamente e do resultado final. Uma alteração silenciosa do original deve impedir o primeiro MOVE.
 
 ### Concorrência e falhas de transporte
+
+Use `LIBDISPATCH_COOPERATIVE_POOL_STRICT=1 swift test --skip-build` após compilar os testes para reproduzir pressão no executor de tarefas. Os produtores de bytes simulam chamadas síncronas da rede em uma fila separada. Se o produtor bloquear a última tarefa disponível aguardando o consumidor, a leitura nunca termina. A verificação de lançamento repete os três testes desse fluxo com a restrição ativa.
 
 O comando abaixo repete as falhas de integridade dez vezes com o Thread Sanitizer. Use uma sessão dedicada aos testes. A compilação instrumentada fica em uma pasta separada do app instalado.
 
