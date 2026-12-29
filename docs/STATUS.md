@@ -2,6 +2,12 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 56
+
+**[Retomada após ejetar e reconectar o destino](BUILD.md#retomada-após-ejetar-o-destino).** O macOS pode atribuir outro número ao mesmo dispositivo. Antes do ajuste, o teste com duas imagens APFS recusou a pasta até no disco original. O novo registro usa o UUID do volume local quando o sistema de arquivos fornece identificadores persistentes. Os identificadores e as datas de criação da pasta, do conteúdo e do registro continuam obrigatórios, além da conferência dos bytes.
+
+O teste recusou a pasta copiada para a segunda imagem, conservou seus arquivos e retomou 128 KiB no volume original após a troca de número. O laboratório de interrupção em S3 e as duas execuções de 280 testes, com e sem Thread Sanitizer, passaram.
+
 ### Compilação 55
 
 **[Proteção de cópias locais e retomadas](BUILD.md#retomada-de-um-arquivo-s3).** O temporário, sua pasta e o registro de progresso são conferidos antes da retomada, atualização e publicação. A troca do registro conserva a versão anterior até o Mountly confirmar o que foi deslocado. A limpeza não deve apagar um novo arquivo que ocupe o mesmo caminho. Um registro antigo sem identidade dos arquivos fica [preservado para revisão](RECOVERY.md#retomar-uma-cópia-offline).

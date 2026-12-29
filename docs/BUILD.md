@@ -580,6 +580,10 @@ MOUNTLY_PARTIAL_MIB=64 swift test -c release --filter checkpointWriterResources
 
 A segunda linha mede a escrita local e a sincronização de 64 MiB por tamanho de bloco, junto com o SHA-256 incremental. Os testes de releitura, retomada e limpeza ficam fora do intervalo medido. `cpu_us` soma o tempo de CPU do processo em modo usuário e sistema. `peak_bytes` é o pico do processo de testes até o fim de cada caso. `peak_delta` indica quanto esse pico aumentou durante a escrita. A transferência normal por streaming entrega blocos a partir de 128 KiB, exceto no fim do arquivo.
 
+### Retomada após ejetar o destino
+
+Execute `.build-fixtures/bin/python scripts/copy_volume.py`. O teste cria duas imagens APFS de 128 MiB, salva um prefixo e ejeta a primeira imagem. Em seguida, copia os arquivos parciais para a segunda imagem e exige a recusa da retomada. Com a segunda imagem ainda montada, reconecta a primeira em outro caminho e confere o novo número de dispositivo. A retomada deve aproveitar apenas o prefixo confirmado, publicar todos os bytes e remover a pasta parcial original. O script ejeta ambas as imagens ao terminar.
+
 ## Cópia nativa pelo Finder
 
 Com MinIO e o ambiente Python de testes, execute o comando abaixo. O laboratório cria apenas dados sintéticos. A cópia usa a área de transferência normal do Finder.

@@ -43,6 +43,8 @@ Em **Transferências → Salvar cópia offline**, escolha a mesma conexão, o me
 
 A partir da compilação 55, o registro também identifica a pasta, o arquivo de dados e o próprio registro de progresso. Se um deles tiver sido substituído, se o volume tiver mudado de identidade ou se o registro vier de uma compilação anterior, o Mountly deixa a pasta intacta. Escolha outro nome de destino para fazer uma nova cópia. Se a interrupção deixou dados após o último trecho sincronizado no arquivo original, a retomada confere o prefixo e descarta somente a parte ainda sem confirmação.
 
+A compilação 56 reconhece um volume local que fornece um UUID e identificadores persistentes de arquivos mesmo que o macOS lhe atribua outro número após a ejeção. Se o registro foi criado na compilação 55 ou o volume não fornece esses dados, o número do dispositivo também precisa coincidir.
+
 O arquivo `content` nessa pasta pode estar incompleto. Para liberar espaço, depois de conferir a cópia final e encerrar a transferência, use ⇧⌘. no Finder para mostrar itens ocultos. Mova para o Lixo somente a pasta parcial que identificar como dispensável. Sem uma versão forte, a cópia interrompida recomeça do início. O salvamento depende de o sistema de arquivos de destino aceitar publicação exclusiva. Em caso de incompatibilidade, tente uma pasta no disco interno.
 
 Essas verificações se aplicam à cópia iniciada pelo Mountly. Na cópia comum com ⌘C e ⌘V o Finder controla o destino. O Mountly não pode confirmar o conteúdo final apenas pelos bytes lidos no volume.

@@ -20,6 +20,35 @@ struct CopyNode: Codable, Equatable, Sendable {
   }
 }
 
+/// Device numbers can be reassigned at mount time. Only the UUID of a
+/// local volume with persistent file IDs can bridge two different devices.
+/// Live I/O still requires the exact device on the open descriptor.
+struct CopyVolume: Sendable {
+  let device: dev_t
+  let uuid: UUID?
+
+  init(at folder: URL, device: dev_t) {
+    self.device = device
+    let values = try? folder.resourceValues(forKeys: [
+      .volumeIsLocalKey, .volumeSupportsPersistentIDsKey, .volumeUUIDStringKey,
+    ])
+    if values?.volumeIsLocal == true, values?.volumeSupportsPersistentIDs == true,
+      let id = values?.volumeUUIDString
+    {
+      uuid = UUID(uuidString: id)
+    } else {
+      uuid = nil
+    }
+  }
+
+  func matches(_ recorded: CopyNode, volume: UUID?, current: CopyNode) -> Bool {
+    guard current.device == device else { return false }
+    guard let volume else { return recorded == current }
+    return volume == uuid && recorded.inode == current.inode
+      && recorded.birth == current.birth && recorded.nanos == current.nanos
+  }
+}
+
 struct CopyStamp: Equatable, Sendable {
   let node: CopyNode
   let modified: EditSession.Stamp

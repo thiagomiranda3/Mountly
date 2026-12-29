@@ -10,6 +10,7 @@ final class CopyCheckpoint {
     let size: Int64
     let offset: Int64
     let digest: Data
+    let volume: UUID?
     let folder: CopyNode
     let content: CopyNode
     let receipt: CopyNode
@@ -29,6 +30,7 @@ final class CopyCheckpoint {
   private let source: String
   private let entry: Entry
   private let folder: CopyNode
+  private let volume: CopyVolume
   private var progress: CopyProgress?
   let stage: CopyStage
   var temp: URL { stage.url }
@@ -64,6 +66,7 @@ final class CopyCheckpoint {
         info.st_uid == geteuid(), info.st_mode & 0o077 == 0
       else { throw Self.incompatible }
       folder = CopyNode(info)
+      volume = CopyVolume(at: directory, device: info.st_dev)
       let fd = openat(
         dirFD, "content",
         O_RDWR | O_APPEND | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC | (created ? O_CREAT | O_EXCL : 0),
@@ -112,8 +115,10 @@ final class CopyCheckpoint {
     // A legacy receipt did not identify these files. Leave the entire
     // partial copy intact rather than truncate an unidentified replacement.
     guard let record = try? PropertyListDecoder().decode(Record.self, from: saved.data),
-      record.folder == folder, record.content == stage.stamp.node,
-      record.receipt == saved.stamp.node,
+      record.folder.device == record.content.device, record.folder.device == record.receipt.device,
+      volume.matches(record.folder, volume: record.volume, current: folder),
+      volume.matches(record.content, volume: record.volume, current: stage.stamp.node),
+      volume.matches(record.receipt, volume: record.volume, current: saved.stamp.node),
       record.source == source, record.version == Data(entry.etag.utf8),
       record.size == entry.size, (0...entry.size).contains(record.offset),
       (record.offset...entry.size).contains(stage.stamp.modified.bytes)
@@ -157,7 +162,7 @@ final class CopyCheckpoint {
     progress = try CopyProgress.write(in: lockFD, replacing: progress) { receipt in
       let record = Record(
         source: source, version: Data(entry.etag.utf8), size: entry.size,
-        offset: offset, digest: digest, folder: folder,
+        offset: offset, digest: digest, volume: volume.uuid, folder: folder,
         content: stage.stamp.node, receipt: receipt)
       let encoder = PropertyListEncoder()
       encoder.outputFormat = .binary
