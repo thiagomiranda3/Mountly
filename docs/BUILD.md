@@ -99,6 +99,19 @@ A mensagem de falha do processo interrompido no ensaio de migração é esperada
 
 O workflow macOS oferece a opção manual **gui** em um runner `xcode-27` com sessão gráfica, MinIO e rclone no PATH. Os eventos de push e pull request mantêm a bateria sem as montagens opcionais. O resultado documentado nesta versão é o da execução local.
 
+### Recuperação da lista de conexões
+
+Após gerar o app com `scripts/build.sh`, execute em uma sessão gráfica do Mac.
+
+```sh
+MOUNTLY_PROFILE_TEST=1 scripts/smoke.sh pt-BR
+MOUNTLY_PROFILE_TEST=1 scripts/smoke.sh en
+```
+
+O ensaio usa perfis de demonstração, preferências descartáveis e uma pasta temporária por processo. Ele encerra o gravador com `_exit(77)` após registrar a intenção, após alterar o perfil e após atualizar as preferências. O processo principal verifica que o bloqueio foi liberado e confere o resultado depois de restaurar e reabrir a lista. A simulação usa uma gravação local no lugar de uma operação real nas Chaves. A passagem normal de credenciais pelas Chaves é coberta pelo teste de interface padrão com uma conta temporária.
+
+Também são verificadas listas antigas, inválidas, com campos futuros ou identificadores repetidos, exclusão ou criação interrompida, alteração da cópia antes de confirmar, duas instâncias e uma mudança de destino sem mudança de nome. As capturas `profile-recovery.png` e `profile-protected.png` ficam em `.build/views/<idioma>`. A suíte Swift testa os limites de tamanho, as permissões, os vínculos entre arquivos e a soma de verificação.
+
 ### FTPS explícito e implícito
 
 Execute `MOUNTLY_FTPS_CHECK=1 MOUNTLY_WRITE_DISK_TEST=1 MOUNTLY_LOCAL_TEST=1 MOUNTLY_MOUNT_TEST=1 MOUNTLY_EXPLORER=1 .build-fixtures/bin/python scripts/fixtures.py` em uma sessão gráfica. O laboratório usa servidores separados em loopback. Ambos exigem TLS para o controle e para a transferência de dados. No modo implícito, o servidor só envia a saudação depois da negociação TLS. O certificado temporário é específico para 127.0.0.1. Um processo separado tenta listar os dois servidores sem a autoridade de teste. O controlador exige uma tentativa de TLS por servidor e nenhuma tentativa de login nesse processo.

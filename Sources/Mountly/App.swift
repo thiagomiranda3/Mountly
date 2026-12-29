@@ -68,7 +68,7 @@ import UniformTypeIdentifiers
       Panel(model: manager)
     } label: {
       Image(
-        systemName: manager.issues.isEmpty
+        systemName: manager.profileIssue == nil && manager.issues.isEmpty
           && !manager.automaticStatus.values.contains(where: {
             if case .paused(.some) = $0 { return true }
             return false
@@ -138,6 +138,7 @@ struct Panel: View {
         Text("Mountly").font(.title3.bold())
         Spacer()
         icon("square.and.arrow.down", L("Importar modelo de conexão"), loadTemplate)
+          .disabled(model.profileIssue != nil)
         icon("arrow.up.arrow.down", L("Transferências")) { activity = true }
         if let closePanel {
           icon("xmark.circle", L("Fechar"), closePanel)
@@ -146,7 +147,10 @@ struct Panel: View {
         }
       }.padding(16)
       Divider()
-      if model.profiles.isEmpty {
+      if let problem = model.profileIssue {
+        ProfileRecovery(model: model, problem: problem)
+      }
+      if model.profiles.isEmpty && model.profileIssue == nil {
         VStack(spacing: 9) {
           Image(systemName: "externaldrive.badge.plus").font(.system(size: 36, weight: .light))
             .foregroundStyle(.secondary)
@@ -156,7 +160,7 @@ struct Panel: View {
           )
           .foregroundStyle(.secondary).multilineTextAlignment(.center)
         }.frame(maxWidth: .infinity).padding(24)
-      } else {
+      } else if !model.profiles.isEmpty {
         ScrollView {
           VStack(spacing: 2) {
             ForEach(model.profiles) { p in row(p) }
@@ -165,23 +169,25 @@ struct Panel: View {
           horizontal: false, vertical: true)
       }
       VStack(spacing: 10) {
-        Button {
-          editing = Account(Profile())
-        } label: {
-          Label(L("Adicionar conexão"), systemImage: "plus").frame(maxWidth: .infinity)
-        }
-        .buttonStyle(.borderedProminent).controlSize(.large)
-        if model.profiles.isEmpty {
-          Button(L("Experimentar um volume de demonstração")) {
-            var p = Profile()
-            p.name = "Mountly"
-            p.localDisk = true
-            p.kind = .demo
-            do {
-              try model.save(Account(p))
-              model.mount(Summary(p))
-            } catch { model.alert = error.localizedDescription }
-          }.buttonStyle(.link).font(.callout)
+        if model.profileIssue == nil {
+          Button {
+            editing = Account(Profile())
+          } label: {
+            Label(L("Adicionar conexão"), systemImage: "plus").frame(maxWidth: .infinity)
+          }
+          .buttonStyle(.borderedProminent).controlSize(.large)
+          if model.profiles.isEmpty {
+            Button(L("Experimentar um volume de demonstração")) {
+              var p = Profile()
+              p.name = "Mountly"
+              p.localDisk = true
+              p.kind = .demo
+              do {
+                try model.save(Account(p))
+                model.mount(Summary(p))
+              } catch { model.alert = error.localizedDescription }
+            }.buttonStyle(.link).font(.callout)
+          }
         }
         if let msg = model.alert {
           HStack {
@@ -311,6 +317,7 @@ struct Panel: View {
             L("Somente leitura"))
         }
         icon("pencil", L("Editar ") + p.name) { if mounted { remount = p } else { edit(p) } }
+          .disabled(model.profileIssue != nil)
         if mounted {
           if p.kind != .crypt { FavoritesMenu(model: model, id: id) }
           icon("info.circle", L("Detalhes do volume")) { detail = p }
@@ -318,7 +325,7 @@ struct Panel: View {
         } else {
           Button(L("Montar")) { model.mount(p) }.controlSize(.small)
         }
-      }.disabled(model.working[id] != nil)
+      }.disabled(model.working[id] != nil || (!mounted && model.profileIssue != nil))
       if writable && mounted {
         AutomaticControls(model: model, id: id).font(.caption).controlSize(.small)
           .disabled(model.working[id] != nil)

@@ -10,6 +10,7 @@ struct BackupFile: Identifiable {
 
 extension Manager {
   func archive(includeNetworks: Bool) throws -> SettingsArchive {
+    try checkProfileList()
     let records = try profiles.map { summary in
       let profile = try account(for: summary).profile
       let paths = Self.defaults.stringArray(forKey: profile.favoritesKey) ?? []

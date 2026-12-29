@@ -1,0 +1,301 @@
+#if DEBUG
+  import Foundation
+  import MountCore
+
+  @MainActor enum ProfileListProbe {
+    private static func refuses(_ label: String, _ action: () throws -> Void) throws {
+      do { try action() } catch { return }
+      throw Failure("Unexpected success: " + label)
+    }
+
+    private enum Phase: String, CaseIterable { case prepared, saved, preferences }
+
+    private static func fixture(_ id: UUID) -> (String, UserDefaults, URL) {
+      let suite = "Mountly.Test.Profiles." + id.uuidString
+      let folder = URL.temporaryDirectory.appendingPathComponent(suite, isDirectory: true)
+      return (suite, UserDefaults(suiteName: suite)!, folder)
+    }
+
+    private static func stop(_ id: UUID, _ phase: Phase) throws {
+      let (_, prefs, folder) = fixture(id)
+      let list = ProfileList(defaults: prefs, folder: folder)
+      guard list.summaries.count == 1, let original = list.summaries.first,
+        original.id == id, original.kind == .demo
+      else { throw Failure("Invalid profile fixture") }
+      var changed = Profile()
+      changed.id = id
+      changed.kind = .demo
+      changed.catalogRevision = UUID()
+      changed.name = "After"
+      let payload = try JSONEncoder().encode(changed)
+      try list.replace([Summary(changed)]) {
+        if phase == .prepared { Darwin._exit(77) }
+        prefs.set(payload, forKey: id.uuidString)
+        if phase == .preferences {
+          guard let intent = try ConnectionRecord.read(in: folder)?.preparing else {
+            throw Failure("Missing prepared update")
+          }
+          prefs.set(intent, forKey: "profiles")
+        }
+        guard prefs.synchronize() else { throw Failure("Cannot flush fixture preferences") }
+        Darwin._exit(77)
+      }
+      throw Failure("Crash phase did not run")
+    }
+
+    private static func testStop(_ phase: Phase) async throws {
+      let id = UUID()
+      let (suite, prefs, folder) = fixture(id)
+      let fm = FileManager.default
+      try fm.createDirectory(
+        at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+      defer {
+        prefs.removePersistentDomain(forName: suite)
+        try? fm.removeItem(at: folder)
+      }
+      // A legacy record predates per-account revisions.
+      var previous = Profile()
+      previous.id = id
+      previous.kind = .demo
+      previous.name = "Before"
+      prefs.set(try JSONEncoder().encode(previous), forKey: id.uuidString)
+      let data = try JSONEncoder().encode([Summary(previous)])
+      prefs.set(data, forKey: "profiles")
+      guard prefs.synchronize(),
+        ProfileList(defaults: prefs, folder: folder).summaries == [Summary(previous)],
+        try ConnectionRecord.read(in: folder) == ConnectionRecord(current: data),
+        let executable = Bundle.main.executableURL
+      else { throw Failure("Legacy adoption failed") }
+      let process = Process()
+      process.executableURL = executable
+      process.arguments = ["--smoke-test", "--profile-stop", id.uuidString, phase.rawValue]
+      try process.run()
+      for _ in 0..<250 where process.isRunning { try await Task.sleep(for: .milliseconds(40)) }
+      if process.isRunning {
+        process.terminate()
+        throw Failure("Timed out running crash probe")
+      }
+      guard process.terminationStatus == 77, prefs.synchronize() else {
+        throw Failure("Crash probe failed")
+      }
+      let interrupted = ProfileList(defaults: prefs, folder: folder)
+      let review = try interrupted.review()
+      guard review.count == 1, review.first?.name == (phase == .prepared ? "Before" : "After")
+      else { throw Failure("Unexpected credential revision at " + phase.rawValue) }
+      let file = folder.appendingPathComponent("original.json")
+      try interrupted.exportOriginal(to: file)
+      try interrupted.restore(review, preserving: file)
+      let read = ProfileList(defaults: prefs, folder: folder)
+      guard read.error == nil, read.summaries == review else {
+        throw Failure("Restored index mismatch")
+      }
+      print(
+        "PASS abrupt process exit " + phase.rawValue + ", released lock, recovered and reopened")
+    }
+
+    static func run(_ model: Manager, capture: (Manager, String) throws -> Void) async throws {
+      let args = CommandLine.arguments
+      if let i = args.firstIndex(of: "--profile-stop"), i + 2 < args.count,
+        let id = UUID(uuidString: args[i + 1]), let phase = Phase(rawValue: args[i + 2])
+      {
+        try stop(id, phase)
+        return
+      }
+      for phase in Phase.allCases { try await testStop(phase) }
+
+      let prefs = Manager.defaults
+      let folder = Manager.profileFolder
+      let root = folder.deletingLastPathComponent()
+      let fm = FileManager.default
+      guard CommandLine.arguments.contains("--smoke-test"), prefs !== UserDefaults.standard,
+        model.profiles.isEmpty, prefs.object(forKey: "profiles") == nil,
+        root.path == EditSession.root.path, root.lastPathComponent.hasPrefix("Mountly-"),
+        !fm.fileExists(atPath: folder.path)
+      else { throw Failure("Expected disposable profile suite") }
+      var a = Profile()
+      a.kind = .demo
+      a.name = "Estúdio"
+      a.host = "example.invalid"
+      var b = Profile()
+      b.kind = .demo
+      b.name = "Pessoal"
+      let key = a.id.uuidString
+      let secondKey = b.id.uuidString
+      defer {
+        for name in ["profiles", key, secondKey] { prefs.removeObject(forKey: name) }
+        try? fm.removeItem(at: root)
+      }
+      let encoder = JSONEncoder()
+      func encode(_ rows: [Summary]) throws -> Data { try encoder.encode(rows) }
+      let bad = Data("[{\"saved\":".utf8)
+      var same = b
+      same.name = a.name.uppercased()
+      let row = Summary(a)
+      var unknown = try JSONSerialization.jsonObject(with: encode([row])) as! [[String: Any]]
+      unknown[0]["kind"] = "Not supported yet"
+      var extended = try JSONSerialization.jsonObject(with: encode([row])) as! [[String: Any]]
+      extended[0]["futureField"] = "must not become part of an automatic index"
+      let malformed: [Data] = [
+        try JSONSerialization.data(withJSONObject: extended),
+        bad, Data(), try encode([row, row]), try encode([row, Summary(same)]),
+        try JSONSerialization.data(withJSONObject: unknown),
+      ]
+      for data in malformed {
+        prefs.set(data, forKey: "profiles")
+        let broken = Manager()
+        try refuses("write over unreadable preferences") { try broken.save(Account(b)) }
+        try refuses("empty backup") { _ = try broken.archive(includeNetworks: false) }
+        try refuses("remove") { try broken.remove(a.id) }
+        guard broken.profileIssue != nil, broken.profiles.isEmpty, broken.profileList.canExport,
+          !broken.profileList.canReview, prefs.data(forKey: "profiles") == data,
+          prefs.object(forKey: secondKey) == nil
+        else { throw Failure("Unreadable list changed") }
+        if data == bad { try capture(broken, "profile-protected") }
+      }
+      prefs.set("wrong type", forKey: "profiles")
+      let wrong = Manager()
+      try refuses("save with unknown format") { try wrong.save(Account(a)) }
+      guard prefs.string(forKey: "profiles") == "wrong type" else {
+        throw Failure("Type overwritten")
+      }
+      prefs.removeObject(forKey: "profiles")
+      print("PASS malformed, duplicate ID or name, unsupported provider and wrong type stay intact")
+
+      let second = Manager()
+      try model.save(Account(a))
+      guard let first = model.profiles.first, first.revision != nil,
+        let expected = prefs.data(forKey: "profiles"), let saved = prefs.data(forKey: key)
+      else { throw Failure("Missing revision") }
+      try refuses("stale process") { try second.save(Account(b)) }
+      try refuses("stale process deletion") { try second.remove(a.id) }
+      try refuses("unknown ID") { try model.remove(b.id) }
+      try second.reloadProfiles()
+      let editor = try second.account(for: first)
+      var update = editor
+      update.profile.host = "updated.invalid"
+      try ConnectionRecord.locked(in: folder) {
+        try refuses("second lock") { try second.save(update) }
+      }
+      guard prefs.data(forKey: "profiles") == expected, prefs.data(forKey: key) == saved,
+        prefs.object(forKey: secondKey) == nil
+      else { throw Failure("Concurrent modification") }
+      try second.save(update)
+      try refuses("two editors for same name") { try second.save(editor) }
+      try refuses("old account") { _ = try second.account(for: first) }
+      try refuses("old removal") { try model.remove(a.id) }
+      guard let current = second.profiles.first, current.revision != first.revision,
+        let before = prefs.data(forKey: "profiles"), let actual = prefs.data(forKey: key),
+        actual != saved
+      else { throw Failure("Same-label edit lost") }
+      try refuses("simulated keychain error") {
+        try second.profileList.replace([current, Summary(b)]) { throw Failure("Denied") }
+      }
+      try second.checkProfileList()
+      guard prefs.data(forKey: "profiles") == before,
+        try ConnectionRecord.read(in: folder) == ConnectionRecord(current: before)
+      else { throw Failure("Rollback failed") }
+      print("PASS cross-instance overlap, held lock, stale editor, rollback and reload")
+
+      var draft = try second.account(for: current).profile
+      draft.catalogRevision = UUID()
+      draft.name = "Arquivo"
+      let next = Summary(draft)
+      let after = try encode([next])
+      let prepared = ConnectionRecord(current: before, preparing: after)
+      try prepared.save(in: folder)
+      let interrupted = Manager()
+      guard interrupted.profileIssue != nil, interrupted.profileList.canReview,
+        try interrupted.profileList.review() == [current]
+      else { throw Failure("Lost pre-commit") }
+      try capture(interrupted, "profile-recovery")
+      prefs.set(try encoder.encode(draft), forKey: key)
+      let selected = try interrupted.profileList.review()
+      guard selected == [next] else { throw Failure("Lost post-commit") }
+      let export = root.appendingPathComponent("list.json")
+      try interrupted.profileList.exportOriginal(to: export)
+      try refuses("overwrite existing export") {
+        try interrupted.profileList.exportOriginal(to: export)
+      }
+      try refuses("missing copy") { try interrupted.restoreProfiles(selected, preserving: nil) }
+      try refuses("old review") { try interrupted.restoreProfiles([current], preserving: export) }
+      try bad.write(to: export)
+      try refuses("damaged original") {
+        try interrupted.restoreProfiles(selected, preserving: export)
+      }
+      try before.write(to: export)
+      interrupted.working[a.id] = "test"
+      try refuses("reload while busy") { try interrupted.reloadProfiles() }
+      try refuses("restore while busy") {
+        try interrupted.restoreProfiles(selected, preserving: export)
+      }
+      interrupted.working[a.id] = nil
+      guard prefs.data(forKey: "profiles") == before,
+        try ConnectionRecord.read(in: folder) == prepared
+      else {
+        throw Failure("Original changed before confirmation")
+      }
+      try interrupted.restoreProfiles(selected, preserving: export)
+      guard interrupted.profileIssue == nil, interrupted.profiles == [next],
+        interrupted.mounts.isEmpty, !interrupted.busy, try Data(contentsOf: export) == before,
+        try interrupted.account(for: next).profile == draft
+      else { throw Failure("Restoration changed the account") }
+      print(
+        "PASS interruption before and after credential save, reviewed restoration and original verification"
+      )
+
+      let committed = try ConnectionRecord.read(in: folder)
+      guard let original = committed?.current, committed?.preparing == nil else {
+        throw Failure("Uncommitted list")
+      }
+      try ConnectionRecord(current: original, preparing: encode([next, Summary(b)])).save(
+        in: folder)
+      let add = Manager()
+      guard try add.profileList.review() == [next] else { throw Failure("Phantom connection") }
+      prefs.set(try encoder.encode(b), forKey: secondKey)
+      guard try add.profileList.review() == [next, Summary(b)] else {
+        throw Failure("Lost addition")
+      }
+      prefs.removeObject(forKey: secondKey)
+      try ConnectionRecord(current: original, preparing: encode([])).save(in: folder)
+      let deletion = Manager()
+      guard try deletion.profileList.review() == [next] else { throw Failure("Premature deletion") }
+      prefs.removeObject(forKey: key)
+      guard try deletion.profileList.review().isEmpty else { throw Failure("Resurrected deletion") }
+      try committed?.save(in: folder)
+      prefs.set(bad, forKey: "profiles")
+      let corrupt = Manager()
+      try refuses("unexpected absent account") { _ = try corrupt.profileList.review() }
+      prefs.set(actual, forKey: key)
+      try refuses("rolled back account") { _ = try corrupt.profileList.review() }
+      prefs.set(try encoder.encode(draft), forKey: key)
+      guard try corrupt.profileList.review() == [next] else {
+        throw Failure("Missing reconstruction")
+      }
+      prefs.removeObject(forKey: "profiles")
+      try refuses("preferences changed after review") {
+        try corrupt.restoreProfiles([next], preserving: export)
+      }
+      let missing = Manager()
+      try missing.restoreProfiles([next], preserving: nil)
+      try refuses("foreign write during keychain call") {
+        try missing.profileList.replace([next, Summary(b)]) { prefs.set(bad, forKey: "profiles") }
+      }
+      guard prefs.data(forKey: "profiles") == bad else {
+        throw Failure("Concurrent write overwritten")
+      }
+      let marker = folder.appendingPathComponent("Index.plist")
+      try bad.write(to: marker)
+      let poisoned = Manager()
+      let final = root.appendingPathComponent("damaged.json")
+      try poisoned.profileList.exportOriginal(to: final)
+      try refuses("damaged receipt") { _ = try poisoned.profileList.review() }
+      try refuses("damaged receipt overwritten") { try poisoned.save(Account(b)) }
+      guard try Data(contentsOf: final) == bad, try Data(contentsOf: marker) == bad,
+        prefs.data(forKey: "profiles") == bad
+      else { throw Failure("Damaged evidence lost") }
+      print(
+        "PASS interrupted add/delete, missing credentials, external change, absent list and damaged receipt"
+      )
+    }
+  }
+#endif

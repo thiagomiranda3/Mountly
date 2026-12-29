@@ -84,6 +84,9 @@ package enum EditCapacity: Int, Codable, CaseIterable, Sendable {
 
 package struct Profile: Identifiable, Codable, Sendable, Equatable {
   package var id = UUID()
+  // Binds the menu entry to the corresponding save in the Keychain.
+  // Not part of a remote identity, cache key or connection template.
+  package var catalogRevision: UUID?
   package var name = "", host = "", root = "", user = "", region = "us-east-1", bucket = "",
     key = "", known = ""
   package var kind: Provider = .sftp
@@ -126,10 +129,13 @@ package struct Profile: Identifiable, Codable, Sendable, Equatable {
   package var title: String { kind == .s3 ? "S3 · " + bucket : kind.label }
   package var canWrite: Bool { kind.writable && !readOnly }
   package var endpoint: String { kind == .s3 && host.isEmpty ? "s3.\(region).amazonaws.com" : host }
+  package static func validName(_ name: String) -> Bool {
+    validComponent(name) && !name.hasPrefix(".") && !name.contains(":")
+      && name == name.trimmingCharacters(in: .whitespacesAndNewlines) && name.utf8.count <= 100
+  }
   package func validate() throws {
     try validateAWS()
-    guard validComponent(name), !name.hasPrefix("."), !name.contains(":"),
-      name == name.trimmingCharacters(in: .whitespacesAndNewlines), name.utf8.count <= 100
+    guard Self.validName(name)
     else { throw Failure(L("Informe um nome de volume válido.")) }
     if networkRule == .ethernet && !(wifi ?? "").isEmpty {
       throw Failure(L("Remova o nome da rede Wi-Fi antes de selecionar Ethernet."))
@@ -219,10 +225,11 @@ package enum Vault {
     }
     return fields
   }
+  private static func failure(_ code: OSStatus) -> Failure {
+    Failure(String(format: L("Acesso às Chaves do Mac recusado (%d)."), code))
+  }
   static func check(_ code: OSStatus) throws {
-    if code != errSecSuccess {
-      throw Failure(String(format: L("Acesso às Chaves do Mac recusado (%d)."), code))
-    }
+    if code != errSecSuccess { throw failure(code) }
   }
   package static func save(_ data: Data, id: UUID) throws {
     var q = query(id)
@@ -237,10 +244,18 @@ package enum Vault {
     }
   }
   package static func load(_ id: UUID) throws -> Data {
+    guard let data = try loadIfPresent(id) else {
+      throw failure(errSecItemNotFound)
+    }
+    return data
+  }
+  static func loadIfPresent(_ id: UUID) throws -> Data? {
     var q = query(id)
     q[kSecReturnData as String] = true
     var item: CFTypeRef?
-    try check(SecItemCopyMatching(q as CFDictionary, &item))
+    let code = SecItemCopyMatching(q as CFDictionary, &item)
+    if code == errSecItemNotFound { return nil }
+    try check(code)
     guard let data = item as? Data else { throw Failure(L("Credenciais indisponíveis.")) }
     return data
   }
@@ -275,6 +290,10 @@ package struct Account: Codable, Sendable {
   }
   package static func load(_ id: UUID) throws -> Self {
     try JSONDecoder().decode(Self.self, from: Vault.load(id))
+  }
+  package static func savedProfile(_ id: UUID) throws -> Profile? {
+    guard let data = try Vault.loadIfPresent(id) else { return nil }
+    return try JSONDecoder().decode(Self.self, from: data).profile
   }
 }
 package struct Entry: Sendable, Equatable, Codable {

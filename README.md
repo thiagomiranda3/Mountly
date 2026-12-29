@@ -226,6 +226,14 @@ O conteúdo passa pelo Mac, um arquivo por vez. A conferência pode exigir uma s
 
 Para retomar uma interrupção, use as mesmas conexões e caminhos. O Mountly confere novamente as versões e os arquivos que já chegaram. Se outra pessoa ocupar ou alterar o destino, preserve o trabalho e escolha outro nome. Pausar e cancelar aguardam o envio em curso. Os objetos já publicados ficam no S3. O diário e eventuais cópias temporárias ficam em `~/Library/Application Support/Mountly/Transfers` até a conclusão, sem criptografia adicional. Não há envio automático após reiniciar.
 
+## Recuperar a lista de conexões
+
+Se o menu mostrar **Lista de conexões protegida**, termine as transferências e ejete os volumes. Clique em **Recarregar** se outra janela tiver salvo uma alteração. O Mountly suspende novas montagens e mudanças de perfil enquanto não puder conferir a lista. Os volumes abertos continuam acessíveis.
+
+Com um registro local íntegro, **Revisar e restaurar…** confere cada conexão com o perfil correspondente nas Chaves e mostra quais nomes e protocolos podem voltar ao menu. Para prosseguir, confira a lista e escolha **Restaurar lista**. Se houver dados anteriores, salve uma cópia em um arquivo novo no Mac. O arquivo pode conter nomes privados e não é criptografado. O Mountly confere os bytes da cópia antes de substituir a lista. A restauração não altera credenciais, arquivos em edição nem pendências e não monta volumes por conta própria.
+
+Se faltar uma referência confiável, use **Salvar original…** quando disponível. Guarde o arquivo junto do seu último backup de configurações. Uma cópia de uma lista danificada pode ser ilegível e não serve como backup completo. O app não tenta adivinhar quais conexões remover.
+
 ## Backup de configurações
 
 Abra **Ajustes → Avançado → Exportar backup…** e escolha um nome novo. O JSON guarda os perfis, caminhos, limites, favoritos e sete preferências de rede e cache. Também mostra quais conexões tinham montagem automática. Marque a opção de redes Wi-Fi somente se quiser guardar os nomes delas. O arquivo fica legível. Proteja-o como informação privada. A soma SHA-256 detecta danos acidentais e não autentica a origem.

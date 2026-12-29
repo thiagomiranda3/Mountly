@@ -182,6 +182,12 @@
       guard NSApp.activationPolicy() == .accessory else { throw Failure("Dock icon enabled") }
       #if DEBUG
         let env = ProcessInfo.processInfo.environment
+        if env["MOUNTLY_PROFILE_TEST"] == "1" {
+          try await ProfileListProbe.run(model) { model, name in
+            try capture(Panel(model: model), name)
+          }
+          exit(0)
+        }
         if env["MOUNTLY_RULES_TEST"] == "1" {
           let wireless = NetworkConditions(
             wireless: true, ethernet: false, standard: true, ssid: nil)

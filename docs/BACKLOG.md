@@ -176,4 +176,8 @@ As oito propostas abaixo ampliam recursos que já existem em parte. Uma função
 - [x] **M72 · Limitar memória por volume.** Orçamentos por sessão para os blocos, a antecipação e as leituras paralelas opcionais. O painel separa uso individual e coletivo. Testes de sete configurações com o volume de demonstração, três sessões em um orçamento de 4 MiB, pressão normal, alerta e crítica, liberação das reservas e limpeza do cache.
 - [x] **M73 · Criptografia transparente opcional.** [rclone crypt](../README.md#volumes-rclone-crypt) em leitura, sem segredos do remoto no Mountly. Disco local real, cinco intervalos, transferência contínua, inatividade, exportação independente pelo rclone e recusa de escrita verificados. O guia descreve o que fica legível no Mac.
 
+## Integridade da configuração · 29 de dezembro de 2026
+
+- [x] **M74 · Preservar a lista de conexões.** [Recuperação pelo menu](../README.md#recuperar-a-lista-de-conexões) com registro local de revisão, recusa de editores desatualizados, proteção contra duplicatas e exportação conferida. Testado com três encerramentos abruptos durante uma alteração, conflitos entre instâncias e dano no registro local.
+
 Os testes físicos pendentes de M10 e M11 continuam como critérios para a versão estável. Não usar dados pessoais para simular falhas destrutivas.

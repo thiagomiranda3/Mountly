@@ -14,7 +14,22 @@ struct Summary: Identifiable, Codable, Equatable {
   let localDisk: Bool?
   let editingDisk: Bool?
   let editCapacity: EditCapacity?
+  // The target can change without a change in name or menu flags.
+  let revision: UUID?
+  enum CodingKeys: String, CodingKey, CaseIterable {
+    case id, name, kind, auto, readOnly, conditional, namedWiFi, vpnRequired, localDisk,
+      editingDisk,
+      editCapacity, revision
+  }
+  func matches(_ profile: Profile) -> Bool {
+    guard id == profile.id, kind == profile.kind, revision == profile.catalogRevision else {
+      return false
+    }
+    // Profiles from before the revision field may lack optional display flags.
+    return revision == nil ? name == profile.name : self == Summary(profile)
+  }
   init(_ p: Profile) {
+    revision = p.catalogRevision
     editCapacity = p.editCapacity
     conditional = p.conditionalMount
     namedWiFi = p.wifiRequired
@@ -33,6 +48,12 @@ struct Summary: Identifiable, Codable, Equatable {
   let updates = Updates()
   let indicators = FinderIndicators()
   var shareChecks = [UUID: ShareCheck]()
+  private(set) var profileList: ProfileList
+  static var profileFolder: URL {
+    Journal.root.deletingLastPathComponent().appendingPathComponent(
+      "Connections.noindex", isDirectory: true)
+  }
+  @Published private(set) var profileIssue: String?
   @Published private(set) var profiles: [Summary] = []
   @Published private(set) var mounts: [UUID: URL] = [:] {
     didSet { indicators.sync(self) }
@@ -104,11 +125,9 @@ struct Summary: Identifiable, Codable, Equatable {
     Self.defaults.register(defaults: [
       "idle": 30, "cache": 0, "reserveGiB": 1, "ttl": 15, "rate": 0, "fskit": true,
     ])
-    if let data = Self.defaults.data(forKey: "profiles") {
-      do { profiles = try JSONDecoder().decode([Summary].self, from: data) } catch {
-        alert = L("Não foi possível abrir os perfis salvos.")
-      }
-    }
+    profileList = ProfileList(defaults: Self.defaults, folder: Self.profileFolder)
+    profiles = profileList.summaries
+    profileIssue = profileList.error
     observer = NSWorkspace.shared.notificationCenter.publisher(
       for: NSWorkspace.didUnmountNotification
     ).sink { [weak self] notification in
@@ -126,9 +145,43 @@ struct Summary: Identifiable, Codable, Equatable {
     pending = Dictionary(
       uniqueKeysWithValues: profiles.map { ($0.id, Journal.pending($0.id).count) })
   }
+  var canReloadProfiles: Bool {
+    !busy && mounts.isEmpty && secondaryCopies.isEmpty && serverJobs.isEmpty
+  }
+  func reloadProfiles() throws {
+    guard canReloadProfiles else {
+      throw Failure(L("Ejete os volumes e aguarde as transferências."))
+    }
+    profileList = ProfileList(defaults: Self.defaults, folder: Self.profileFolder)
+    profiles = profileList.summaries
+    profileIssue = profileList.error
+    issues = [:]
+    reports = [:]
+    favoriteKeys = [:]
+    alert = nil
+    refreshPending()
+    // Rebuilding the list must not itself attach a volume.
+    matchingNetworks = Set(profiles.lazy.filter { $0.auto && $0.conditional == true }.map(\.id))
+    configureWiFi()
+  }
+  func restoreProfiles(_ reviewed: [Summary], preserving file: URL?) throws {
+    guard canReloadProfiles else {
+      throw Failure(L("Ejete os volumes e aguarde as transferências."))
+    }
+    defer { if profileIssue != profileList.error { profileIssue = profileList.error } }
+    try profileList.restore(reviewed, preserving: file)
+    try reloadProfiles()
+    try checkProfileList()
+  }
+  func checkProfileList() throws {
+    defer { if profileIssue != profileList.error { profileIssue = profileList.error } }
+    try profileList.check()
+  }
   func save(
     _ account: Account, restoring: SettingsArchive.Connection? = nil, restoreFavorites: Bool = false
   ) throws {
+    defer { if profileIssue != profileList.error { profileIssue = profileList.error } }
+    try profileList.check()
     let p = account.profile
     if restoring != nil {
       guard !profiles.contains(where: { $0.id == p.id }), !EditSession.exists(p.id),
@@ -144,8 +197,12 @@ struct Summary: Identifiable, Codable, Equatable {
         $0.id != p.id && $0.name.localizedCaseInsensitiveCompare(p.name) == .orderedSame
       })
     else { throw Failure(L("Este nome já está em uso.")) }
-    if EditSession.exists(p.id), let old = profiles.first(where: { $0.id == p.id }) {
-      let current = try self.account(for: old).profile
+    let previous = profiles.first(where: { $0.id == p.id })
+    guard previous?.revision == p.catalogRevision else {
+      throw Failure(L("A conexão mudou. Abra novamente os detalhes antes de continuar."))
+    }
+    let existing = try previous.map { try self.account(for: $0).profile }
+    if EditSession.exists(p.id), let current = existing {
       guard current.kind == p.kind, current.endpoint == p.endpoint, current.port == p.port,
         current.user == p.user, current.awsProfile == p.awsProfile, current.root == p.root,
         current.region == p.region,
@@ -154,25 +211,36 @@ struct Summary: Identifiable, Codable, Equatable {
         throw Failure(L("Há um disco de edição salvo. Crie outra conexão para mudar o destino."))
       }
     }
-    if p.kind != .demo {
-      try account.save()
+    var saved = account
+    saved.profile.catalogRevision = UUID()
+    let s = Summary(saved.profile)
+    var next = profiles
+    if let i = next.firstIndex(where: { $0.id == p.id }) {
+      guard next[i].kind == p.kind else { throw Failure(L("Protocolo incompatível.")) }
+      next[i] = s
     } else {
-      Self.defaults.set(try JSONEncoder().encode(p), forKey: p.id.uuidString)
+      next.append(s)
     }
-    let s = Summary(p)
-    if let i = profiles.firstIndex(where: { $0.id == p.id }) {
-      profiles[i] = s
-    } else {
-      profiles.append(s)
+    try profileList.replace(next) {
+      if p.kind != .demo {
+        try saved.save()
+      } else {
+        Self.defaults.set(try JSONEncoder().encode(saved.profile), forKey: p.id.uuidString)
+      }
     }
+    profiles = next
     issues[p.id] = nil
-    try persist()
     if p.kind != .crypt, restoreFavorites, let restoring, restoring.matches(p) {
       Self.defaults.set(restoring.favorites, forKey: p.favoritesKey)
     }
     configureWiFi()
   }
   func remove(_ id: UUID) throws {
+    defer { if profileIssue != profileList.error { profileIssue = profileList.error } }
+    try profileList.check()
+    guard let current = profiles.first(where: { $0.id == id }) else {
+      throw Failure(L("Item não encontrado."))
+    }
     guard !EditSession.exists(id) else {
       throw Failure(
         L("Há um disco de edição salvo. Preserve seus arquivos e remova o disco primeiro."))
@@ -180,32 +248,46 @@ struct Summary: Identifiable, Codable, Equatable {
     guard mounts[id] == nil, working[id] == nil, Journal.pending(id).isEmpty else {
       throw Failure(L("Ejete e resolva as pendências antes de excluir."))
     }
-    try FileHistory.clear(profileID: id)
-    if profiles.first(where: { $0.id == id })?.kind == .demo {
-      Self.defaults.removeObject(forKey: id.uuidString)
-    } else {
-      try Vault.remove(id)
-    }
-    Self.defaults.removeObject(forKey: "compare-" + id.uuidString)
-    Self.defaults.removeObject(forKey: "checked-" + id.uuidString)
-    for key in Self.defaults.dictionaryRepresentation().keys
-    where key.hasPrefix("favorites-" + id.uuidString + "-") {
-      Self.defaults.removeObject(forKey: key)
+    _ = try account(for: current)
+    let next = profiles.filter { $0.id != id }
+    try profileList.replace(next) {
+      if current.kind == .demo {
+        Self.defaults.removeObject(forKey: id.uuidString)
+      } else {
+        try Vault.remove(id)
+      }
+      Self.defaults.removeObject(forKey: "compare-" + id.uuidString)
+      Self.defaults.removeObject(forKey: "checked-" + id.uuidString)
+      for key in Self.defaults.dictionaryRepresentation().keys
+      where key.hasPrefix("favorites-" + id.uuidString + "-") {
+        Self.defaults.removeObject(forKey: key)
+      }
     }
     favoriteKeys[id] = nil
-    profiles.removeAll { $0.id == id }
-    try persist()
+    profiles = next
+    // Keep the activity history intact if the Keychain refuses deletion.
+    do { try FileHistory.clear(profileID: id) } catch {
+      alert = L("Conexão removida. Não foi possível limpar o histórico local.")
+    }
     configureWiFi()
-  }
-  func persist() throws {
-    Self.defaults.set(try JSONEncoder().encode(profiles), forKey: "profiles")
   }
   func reveal(_ id: UUID) { if let url = mounts[id] { NSWorkspace.shared.open(url) } }
   func account(for summary: Summary) throws -> Account {
-    if summary.kind == .demo, let data = Self.defaults.data(forKey: summary.id.uuidString) {
-      return Account(try JSONDecoder().decode(Profile.self, from: data))
+    try checkProfileList()
+    let value: Account
+    if summary.kind == .demo {
+      guard let data = Self.defaults.data(forKey: summary.id.uuidString) else {
+        throw Failure(L("Item não encontrado."))
+      }
+      value = Account(try JSONDecoder().decode(Profile.self, from: data))
+    } else {
+      value = try Account.load(summary.id)
     }
-    return try Account.load(summary.id)
+    guard let stored = profiles.first(where: { $0.id == summary.id }),
+      stored.matches(value.profile),
+      summary.kind == stored.kind, summary.revision == nil || summary.revision == stored.revision
+    else { throw Failure(L("A conexão mudou. Abra novamente os detalhes antes de continuar.")) }
+    return value
   }
   func mountFromShortcut(_ summary: Summary) async throws {
     let id = summary.id

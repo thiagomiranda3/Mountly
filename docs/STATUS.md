@@ -2,6 +2,14 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 31
+
+**[Proteção da lista de conexões](../README.md#recuperar-a-lista-de-conexões).** Reproduzimos duas perdas de configuração com preferências descartáveis. Ao salvar uma conexão, uma lista ilegível era substituída. Duas instâncias também podiam gravar versões incompatíveis. O menu agora bloqueia essas alterações e mantém a ejeção disponível.
+
+A primeira abertura de uma lista anterior válida cria o registro `Connections.noindex/Index.plist` na pasta de suporte do Mountly. Ele guarda os resumos do menu e, durante uma mudança, a versão proposta. Cada novo salvamento associa uma revisão à entrada correspondente nas Chaves. O bloqueio de edição dura apenas durante a operação. A recuperação exige uma ação explícita e confere as revisões uma segunda vez ao aplicar a lista. Nenhum segredo do perfil é copiado para o registro.
+
+O [teste de encerramento do processo](BUILD.md#recuperação-da-lista-de-conexões) recuperou a versão anterior quando o perfil ainda não tinha sido gravado e a nova nos outros dois pontos. Sem referência íntegra, uma lista incompleta continua protegida. Não é possível deduzir quais conexões já faltavam antes da primeira leitura válida.
+
 ### Compilação 30
 
 **[FTPS implícito](../README.md#escolher-o-modo-ftps).** Os perfis anteriores continuam no modo explícito. O novo modo negocia TLS ao conectar, antes da saudação do servidor. As duas opções exigem TLS também no canal de dados. Cada uma tem uma identificação própria nos modelos, favoritos e registros de recuperação. Mesmo com o mesmo servidor, porta e identificador local, tentar recuperar uma pendência com o outro modo resultou em zero pedidos de rede.
