@@ -2,6 +2,14 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 118
+
+**[M35 · Abrir a próxima pasta com o servidor antigo travado](BUILD.md#consultas-durante-a-troca-de-sessão).** A sessão encerrada já descartava a resposta. Nos 48 casos iniciais a fila continuou ocupada durante os 250 ms em que o teste reteve os dados. O volume agora avisa as leituras em andamento, inclusive na conexão auxiliar cedida durante um envio. A fila responsável verifica a sessão antes de interromper cada leitura. As gravações, comandos, verificações de conteúdo e fluxos com controle próprio ficam fora dessa interrupção.
+
+**SFTP.** A primeira mudança liberou os outros cinco protocolos. Em SFTP, quatro dos oito pedidos ainda esperavam dois segundos. Uma amostra mostrou o encerramento de SSH esperando outra resposta durante a remoção do pedido. O canal agora acompanha os sockets de SFTP quando o libcurl os [cria](https://curl.se/libcurl/c/CURLOPT_SOCKOPTFUNCTION.html) e [fecha](https://curl.se/libcurl/c/CURLOPT_CLOSESOCKETFUNCTION.html). Somente a fila que executa a leitura encerra a entrada da conexão invalidada. A conexão de gravação é independente.
+
+**Medições no laboratório local.** Três rodadas de 52 casos com atrasos de 40 e 320 ms, uma delas com Thread Sanitizer, observaram o fim de todos os pedidos em até 3,3 ms. Cada rodada inclui quatro interrupções com conexão reutilizada. Nenhuma página adicional da sessão antiga foi solicitada. O WebDAV também [concluiu a busca seguinte](BUILD.md#busca-e-cancelamento-da-fila) antes da resposta do GET anterior. As 240 leituras até o fim do arquivo usaram um único login por variante de FTP. Em 78 mil pares de consultas ao cache aquecido, o contador de requisições não subiu. Três leituras do histórico S3 de 64 MiB e 317 bytes mantiveram as duas conexões e 68 pedidos por rodada. A suspensão física permanece pendente.
+
 ### Compilação 117
 
 **[M29 e M35 · Interromper duas leituras simultâneas](BUILD.md#interromper-leituras-do-histórico-s3).** A recuperação do histórico S3 agora usa [curl_multi_wakeup](https://curl.se/libcurl/c/curl_multi_wakeup.html) para avisar a fila que está esperando a rede. A própria fila confere o cancelamento e a sessão antes de encerrar a transferência. O aviso só fica registrado durante a leitura. Nenhum monitor é executado em repouso.

@@ -5,7 +5,7 @@ import Foundation
 /// volume queue, so a paused copy does not stall Finder or the idle timer.
 package final class DownloadControl: @unchecked Sendable {
   private let lock = NSLock()
-  let versionWaiters = VersionWaiters()
+  let readWaiters = ReadWaiters()
   private var paused = false, cancelled = false
   private var sequence: UInt64 = 0
   private var waiters = [CheckedContinuation<Void, Never>]()
@@ -77,7 +77,7 @@ package final class DownloadControl: @unchecked Sendable {
       defer { waiters = [] }
       return waiters
     }
-    if cancel { versionWaiters.wake() }
+    if cancel { readWaiters.wake() }
     for waiter in blocked { waiter.resume() }
   }
   func checkpoint() async throws {

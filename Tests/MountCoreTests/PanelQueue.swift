@@ -170,6 +170,7 @@ import Testing
     await #expect(throws: CancellationError.self) { try await lone.value }
     let start = ContinuousClock.now
     var suspendedSearch: Task<Void, Error>?
+    var reconnect: ContinuousClock.Instant?
     for i in 0..<64 {
       let (parked, signal) = AsyncStream<Void>.makeStream()
       let waiting = Task {
@@ -195,6 +196,12 @@ import Testing
         continue
       }
       if reset && i == 63 {
+        // Cancel while the panel is certainly still waiting. Resetting
+        // the session can now free the queue immediately.
+        #expect(storage.transportHealth.requests == before)
+        activity.cancel()
+        await #expect(throws: CancellationError.self) { try await activity.value }
+        reconnect = .now
         storage.resetSession()
         for request in [try #require(suspendedSearch), waiting] {
           do {
@@ -227,15 +234,11 @@ import Testing
         #expect(reset && issue.status == 502)
       }
     }
-    #expect(storage.transportHealth.requests == before)
-    if reset {
-      activity.cancel()
-      await #expect(throws: CancellationError.self) { try await activity.value }
-    }
-    try Data().write(to: release, options: .withoutOverwriting)
     if reset {
       await #expect(throws: Failure.self) { try await active.value }
     } else {
+      #expect(storage.transportHealth.requests == before)
+      try Data().write(to: release, options: .withoutOverwriting)
       let bytes = try await active.value
       #expect(bytes == Data((0..<4096).map { UInt8(truncatingIfNeeded: $0) }))
     }
@@ -249,6 +252,14 @@ import Testing
     let fresh = try await storage.search("", query: "small")
     #expect(fresh.entries.contains { $0.name == "small" })
     #expect(storage.transportHealth.requests == before + 2)
+    if reset {
+      // The old server reply is still withheld (12s fail-safe timeout).
+      // The new session must already be able to use the same volume queue.
+      let elapsed = try #require(reconnect).duration(to: .now)
+      try Data().write(to: release, options: .withoutOverwriting)
+      #expect(elapsed < .seconds(5))
+      print("PANEL_RECONNECTED", name, elapsed)
+    }
     print("PANEL_QUEUE", name, time, "discarded=64", "late=0")
     let trace = try String(
       contentsOf: folder.appendingPathComponent(name + ".ranges"), encoding: .utf8)

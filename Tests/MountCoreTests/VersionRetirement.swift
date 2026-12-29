@@ -146,7 +146,7 @@
           try await Task.sleep(for: .milliseconds(2))
         }
       }
-      #expect(control.versionWaiters.count == 2 && client.versionWaiters.count == 2)
+      #expect(control.readWaiters.count == 2 && client.readWaiters.count == 2)
       let begin = ContinuousClock.now
       switch round % 3 {
       case 0: control.cancel()
@@ -174,7 +174,7 @@
           #expect(round % 3 != 0 && failure.status == 502)
         }
       }
-      #expect(control.versionWaiters.count == 0 && client.versionWaiters.count == 0)
+      #expect(control.readWaiters.count == 0 && client.readWaiters.count == 0)
       let after = await client.statistics()
       #expect(after.requests == before.requests + 2 && after.bytes == before.bytes)
       #expect(!after.streaming)

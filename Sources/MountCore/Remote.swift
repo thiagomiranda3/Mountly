@@ -141,20 +141,6 @@ final class Remote {
     var status = 0
     var size = 0
     var ptr: UnsafeMutablePointer<UInt8>?
-    if let versionRead {
-      // Keep buffered ranges and their normal timeouts. libcurl reports
-      // progress even when a server has not sent the response headers.
-      channel_stop_when(
-        h,
-        { context in
-          guard let context else { return 1 }
-          let read = Unmanaged<VersionRead>.fromOpaque(context).takeUnretainedValue()
-          do {
-            try read.check()
-            return 0
-          } catch { return 1 }
-        }, Unmanaged.passUnretained(versionRead).toOpaque())
-    }
     requests += 1
     if upload != nil, method != "POST", let progress {
       // Exclude comparisons, directory lookups and multipart negotiation
@@ -196,16 +182,27 @@ final class Remote {
     let sourcePath = snapshot == nil ? (upload?.path ?? "") : ""
     let ftpToEnd = p.kind.usesFTP && method == "GET" && upload == nil && count > 0
       && fullSize >= Int64(count) && start == fullSize - Int64(count)
-    versionRead?.begin(h)
-    let rc = channel_run(
-      h, method, sourcePath, snapshot?.descriptor ?? -1,
-      start, Int64(count), ftpToEnd ? 1 : 0, partOffset, partSize,
-      catalogItem
-        ? 64 << 10
-        : (catalog == nil
-          ? (count > 0 ? max(count, 16384) : 32 * 1024 * 1024) : CatalogTransfer.limit + (1 << 20)),
-      &status, &ptr, &size)
-    versionRead?.end(h)
+    // Only reads scoped by Storage.readTurn or a historical download.
+    // Uploads may also use GET as their default method; SFTP commands
+    // can use HEAD. Never interrupt a mutation or a separate stream here.
+    let bufferedRead =
+      upload == nil && snapshot == nil && quote.isEmpty
+      && pipe == nil && catalog == nil && proof == nil && !restoration
+      && (method == "GET" || method == "HEAD" || method == "PROPFIND")
+    let rc = ReadWaiters.run(
+      h, session: versionRead?.session ?? (bufferedRead ? readSession : nil),
+      control: versionRead?.control
+    ) {
+      channel_run(
+        h, method, sourcePath, snapshot?.descriptor ?? -1,
+        start, Int64(count), ftpToEnd ? 1 : 0, partOffset, partSize,
+        catalogItem
+          ? 64 << 10
+          : (catalog == nil
+            ? (count > 0 ? max(count, 16384) : 32 * 1024 * 1024)
+            : CatalogTransfer.limit + (1 << 20)),
+        &status, &ptr, &size)
+    }
     let duration = started.duration(to: .now)
     let metrics = channel_last_metrics(h)
     let operation = TransportHealth.Operation(
@@ -224,12 +221,13 @@ final class Remote {
     channel_progress(h, nil, nil)
     let response = ptr.map { Data(bytesNoCopy: $0, count: size, deallocator: .free) } ?? Data()
     // The callback is detached by channel_run before this final check.
-    if let versionRead {
-      do { try versionRead.check() } catch {
-        outcome = .cancelled
-        if rc != 0 { disconnect() }
-        throw error
-      }
+    do {
+      try versionRead?.check()
+      try readSession?.check()
+    } catch {
+      outcome = .cancelled
+      if rc != 0 { disconnect() }
+      throw error
     }
     if let keys, status == 401 || status == 403 { account.awsSession?.rejected(keys) }
     if rc != 0 {
@@ -248,7 +246,6 @@ final class Remote {
         String(cString: channel_error(rc)), rc == 78 ? 404 : 502,
         interrupted: channel_interrupted(rc) != 0)
     }
-    try readSession?.check()
     if p.kind.web {
       if status == 412 {
         throw Failure(L("O destino foi alterado. A cópia local foi preservada."), 412)

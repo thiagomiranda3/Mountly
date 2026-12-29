@@ -5,11 +5,18 @@
 #include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
+
+struct ssh_socket {
+  curl_socket_t fd;
+  struct ssh_socket *next;
+};
 
 struct channel {
   CURL *easy;
   CURLM *multi;
+  struct ssh_socket *ssh;
   struct curl_slist *headers, *quote;
   unsigned char *data;
   size_t size, cap, limit;
@@ -25,6 +32,41 @@ struct channel {
   int require_etag;
   int invalid;
 };
+// A channel is serial and has exactly one peer. Track its SFTP connections
+// from creation, including address races and reuse across easy resets.
+// Only the owner touches the sockets. libcurl still decides when to close.
+static int remember_ssh(void *ctx, curl_socket_t fd, curlsocktype purpose) {
+  if (purpose != CURLSOCKTYPE_IPCXN)
+    return CURL_SOCKOPT_OK;
+  channel *c = ctx;
+  struct ssh_socket *s = malloc(sizeof(*s));
+  if (!s)
+    return CURL_SOCKOPT_ERROR;
+  *s = (struct ssh_socket){fd, c->ssh};
+  c->ssh = s;
+  return CURL_SOCKOPT_OK;
+}
+static int close_ssh(void *ctx, curl_socket_t fd) {
+  channel *c = ctx;
+  for (struct ssh_socket **p = &c->ssh; *p; p = &(*p)->next) {
+    struct ssh_socket *s = *p;
+    if (s->fd == fd) {
+      *p = s->next;
+      free(s);
+      break;
+    }
+  }
+  return close(fd) != 0;
+}
+static int stopped(channel *c) {
+  if (!c->stop || !c->stop(c->stop_context))
+    return 0;
+  // Removing a stalled SFTP transfer can itself wait for replies during
+  // SSH shutdown. End input on this retired read channel before removal.
+  for (struct ssh_socket *s = c->ssh; s; s = s->next)
+    shutdown(s->fd, SHUT_RD);
+  return 1;
+}
 static pthread_once_t once = PTHREAD_ONCE_INIT;
 static void initialize(void) { curl_global_init(CURL_GLOBAL_DEFAULT); }
 channel *channel_create(void) {
@@ -34,14 +76,20 @@ channel *channel_create(void) {
     free(c);
     return NULL;
   }
+  // Keep one pool per serial channel for all requests. Switching between
+  // easy_perform and multi_perform would strand reusable connections.
+  if (c && !(c->multi = curl_multi_init())) {
+    curl_easy_cleanup(c->easy);
+    free(c);
+    return NULL;
+  }
   return c;
 }
 void channel_free(channel *c) {
   if (!c)
     return;
   curl_easy_cleanup(c->easy);
-  if (c->multi)
-    curl_multi_cleanup(c->multi);
+  curl_multi_cleanup(c->multi);
   curl_slist_free_all(c->headers);
   curl_slist_free_all(c->quote);
   free(c->expected_etag);
@@ -183,7 +231,7 @@ int channel_file_details(channel *c, int64_t *size, int64_t *modified) {
 static int report(void *ctx, curl_off_t total, curl_off_t received,
                   curl_off_t length, curl_off_t sent) {
   channel *c = ctx;
-  if (c->stop && c->stop(c->stop_context))
+  if (stopped(c))
     return 1;
   if (c->reader && !c->reader(c->reader_context, NULL, 0))
     return 1;
@@ -226,15 +274,15 @@ void channel_config(channel *c, const char *url, const char *user,
     SET(PASSWORD, password);
   }
   if (*region) {
-    // Keep a single connection pool for this S3 channel across listings,
-    // history and normal traffic. Only the owning queue manages the pool.
-    if (!c->multi)
-      c->multi = curl_multi_init();
     char scope[160];
     snprintf(scope, sizeof(scope), "aws:amz:%s:s3", region);
     SET(AWS_SIGV4, scope);
   }
   if (*known) {
+    SET(SOCKOPTFUNCTION, remember_ssh);
+    SET(SOCKOPTDATA, c);
+    SET(CLOSESOCKETFUNCTION, close_ssh);
+    SET(CLOSESOCKETDATA, c);
     SET(SSH_KNOWNHOSTS, known);
     if (*key) {
       SET(SSH_PRIVATE_KEYFILE, key);
@@ -264,22 +312,19 @@ void channel_quote(channel *c, const char *v) { append(c, &c->quote, v); }
 void channel_wake(channel *c) {
   // curl_multi_wakeup is thread-safe, even for a wake just before poll.
   // Registration keeps the channel alive until all wakers release it.
-  if (c->multi)
-    curl_multi_wakeup(c->multi);
+  curl_multi_wakeup(c->multi);
 }
 
 // One easy handle per serial channel, as before. Let libcurl choose its
 // network deadlines. A wake only asks the queue to check cancellation.
 // No polling thread, no cross-thread close and no replay on a multi error.
 static CURLcode perform(channel *c) {
-  if (!c->multi)
-    return curl_easy_perform(c->easy);
   if (curl_multi_add_handle(c->multi, c->easy) != CURLM_OK)
     return CURLE_FAILED_INIT;
   CURLcode result = CURLE_FAILED_INIT;
   int active = 0;
   for (;;) {
-    if (c->stop && c->stop(c->stop_context)) {
+    if (stopped(c)) {
       result = CURLE_ABORTED_BY_CALLBACK;
       break;
     }

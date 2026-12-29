@@ -34,6 +34,8 @@ class Series:
         self.points = []
         self.fallback = False
         self.stale_pages = []
+        self.warm_connection = None
+        self.reused = False
 
     def point(self):
         value = "current"
@@ -44,11 +46,18 @@ class Series:
         self.points.append(value)
         return value
 
-    def next(self):
+    def next(self, connection=None):
         index = len(self.seen)
         value = self.faults[index] if index < len(self.faults) else "complete"
         if self.marker and self.marker.exists():
             value = "changed"
+        if value == "late-reuse":
+            assert connection is not None
+            if self.warm_connection is None:
+                self.warm_connection = connection
+                return "complete"
+            self.reused = connection is self.warm_connection
+            self.warm_connection = None
         self.seen.append(value)
         if self.signal and value.startswith("late-"):
             marker = self.signal.with_suffix("." + value)
@@ -89,7 +98,7 @@ def listing_server(handler, plan, text, pause):
                     row += row
                 self.push_dtp_data(row, isproducer=False, cmd="LIST")
                 return path
-            mode = plan.next()
+            mode = plan.next(self)
             time.sleep(pause)
             if mode == "complete":
                 data = text
@@ -179,7 +188,7 @@ async def run(base, options):
                 return super().fstat(file_obj)
 
             async def scandir(self, path):
-                mode = plans["SFTP"].next()
+                mode = plans["SFTP"].next(self)
                 await asyncio.sleep(delay)
                 for i in range(size):
                     if i == 230 and mode not in ("complete", "changed"):
@@ -213,6 +222,23 @@ async def run(base, options):
         class Web(BaseHTTPRequestHandler):
             def log_message(self, *args):
                 pass
+
+            def handle_one_request(self):
+                self.interrupted = False
+                try:
+                    super().handle_one_request()
+                except (BrokenPipeError, ConnectionResetError):
+                    if not self.interrupted:
+                        raise
+
+            def listing(self, plan):
+                index = len(plan.seen)
+                mode = plan.next()
+                # Record this request's fault. Another connection may start
+                # while we wait for permission to send the obsolete answer.
+                fault = plan.seen[index]
+                self.interrupted = fault in ("cancel", "session") or fault.startswith("late-")
+                return mode
 
             def do_PUT(self):
                 unexpected.append(self.command)
@@ -258,7 +284,7 @@ async def run(base, options):
                         self.send_error(405)
                         return
                 elif self.path == "/" and self.headers.get("Depth") == "1":
-                    mode = plans["WebDAV"].next()
+                    mode = self.listing(plans["WebDAV"])
                 else:
                     self.send_error(400)
                     return
@@ -284,12 +310,7 @@ async def run(base, options):
                 if mode not in ("complete", "changed"):
                     self.page(head + b"".join(row(i) for i in range(230)) + tail, 207, mode)
                     return
-                interrupted = plans["WebDAV"].seen[-1] in ("cancel", "session")
-                try:
-                    self.complete_listing(head, tail, row)
-                except (BrokenPipeError, ConnectionResetError):
-                    if not interrupted:
-                        raise
+                self.complete_listing(head, tail, row)
 
             def complete_listing(self, head, tail, row):
                 time.sleep(delay)
@@ -310,7 +331,7 @@ async def run(base, options):
                         self.send_error(400)
                         return
                     offset = int(query.get("continuation-token", ["0"])[0])
-                    mode = plans["S3"].next() if offset == 0 else plans["S3"].seen[-1]
+                    mode = self.listing(plans["S3"]) if offset == 0 else plans["S3"].seen[-1]
                     if offset and mode.startswith("late-"):
                         plans["S3"].stale_pages.append((mode, offset))
                         mode = "complete"
@@ -385,6 +406,8 @@ async def run(base, options):
                 plans[name].signal = base / ("request-" + name)
                 plans[name].faults = ("late-list", "late-stat", "late-missing", "late-image", "late-snapshot",
                                      "late-resolve", "late-browse", "late-finder")
+                if name not in ("S3", "WebDAV"):
+                    plans[name].faults += ("late-reuse",)
             if options.interrupt:
                 plans[name].signal = base / ("request-" + name)
                 plans[name].faults += ("cancel", "session")
@@ -429,6 +452,10 @@ async def run(base, options):
         for name in selected:
             plan = plans[name]
             assert not plan.stale_pages, plan.stale_pages
+            if options.session_reads:
+                assert all(f"INTERRUPTED {name} {fault} true " in report for fault in plan.faults)
+                if "late-reuse" in plan.faults:
+                    assert plan.reused, f"{name} did not reuse the listing connection"
             assert plan.seen[:len(plan.faults)+1] == list(plan.faults) + ["complete"]
             assert all(f"REFUSED {name} {fault} " in report for fault in plan.faults)
             assert f"RECOVERED {name} faults={len(plan.faults)} entries={size}" in report

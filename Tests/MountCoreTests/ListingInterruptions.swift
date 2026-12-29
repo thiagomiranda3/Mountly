@@ -74,9 +74,15 @@ private func invalidateDuringListing(
   _ mode: String, storage: Storage, marker: URL, last: String
 ) async throws {
   let release = marker.appendingPathExtension("release")
+  if mode == "late-reuse" {
+    _ = try await storage.list("")
+    storage.refresh()
+  }
+  let ended = Mutex(false)
   let job = Task {
+    defer { ended.withLock { $0 = true } }
     switch mode {
-    case "late-list": _ = try await storage.list("")
+    case "late-list", "late-reuse": _ = try await storage.list("")
     case "late-stat": _ = try await storage.stat(last)
     case "late-missing": _ = try await storage.stat("missing.txt")
     case "late-image": _ = try await storage.imageEntries("", remaining: 200_000)
@@ -97,8 +103,21 @@ private func invalidateDuringListing(
     _ = try? await job.value
     throw Failure("Directory request never reached the server")
   }
+  #if DEBUG
+    #expect(storage.readWaiters.count == 1)
+  #endif
+  let start = ContinuousClock.now
   storage.resetSession()
+  // The server withholds the answer until we release it. Rejecting the
+  // response later still leaves the next folder blocked on the same queue.
+  while !ended.withLock({ $0 }) && start.duration(to: .now) < .seconds(2) {
+    try await Task.sleep(for: .milliseconds(2))
+  }
+  let interrupted = ended.withLock { $0 }
+  let elapsed = start.duration(to: .now)
   try Data().write(to: release, options: .withoutOverwriting)
+  #expect(interrupted, "Still waiting for \(storage.profile.kind.rawValue) \(mode)")
+  print("INTERRUPTED \(storage.profile.kind.rawValue) \(mode) \(interrupted) \(elapsed)")
   do {
     try await job.value
     Issue.record("Accepted stale \(mode) from \(storage.profile.kind)")
@@ -108,6 +127,9 @@ private func invalidateDuringListing(
   }
   let state = await storage.statistics()
   #expect(state.entries == 0 && !state.connected)
+  #if DEBUG
+    #expect(storage.readWaiters.count == 0)
+  #endif
 }
 
 /// A duplicate anywhere in the listing makes a different key's absence

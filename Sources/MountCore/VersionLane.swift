@@ -1,6 +1,4 @@
-import CMount
 import Foundation
-import Synchronization
 
 /// Historical S3 downloads already require one request per range. Never split
 /// a streaming current-version GET or increase the number of billable requests.
@@ -47,33 +45,6 @@ struct RangeTraffic {
   }
 }
 
-/// A registry owns no sockets. Each channel stays on its serial queue
-/// and unregisters synchronously before it can be disconnected or reused.
-struct VersionWaiters: ~Copyable, Sendable {
-  struct Waiting: @unchecked Sendable {
-    let handle: OpaquePointer
-  }
-  private let active = Mutex<[Waiting]>([])
-
-  func add(_ handle: OpaquePointer) {
-    active.withLock { $0.append(Waiting(handle: handle)) }
-  }
-
-  func remove(_ handle: OpaquePointer) {
-    active.withLock { $0.removeAll { $0.handle == handle } }
-  }
-
-  #if DEBUG
-    var count: Int { active.withLock { $0.count } }
-  #endif
-
-  func wake() {
-    active.withLock { requests in
-      for request in requests { channel_wake(request.handle) }
-    }
-  }
-}
-
 /// One context per historical download. Both queues, including already
 /// enqueued ranges, remain bound to the original volume and cancellation.
 final class VersionRead: Sendable {
@@ -85,16 +56,6 @@ final class VersionRead: Sendable {
     self.revision = revision
     session = Storage.ReadSession(owner: storage, generation: generation)
     self.control = control
-  }
-
-  func begin(_ handle: OpaquePointer) {
-    session.owner.versionWaiters.add(handle)
-    control.versionWaiters.add(handle)
-  }
-
-  func end(_ handle: OpaquePointer) {
-    control.versionWaiters.remove(handle)
-    session.owner.versionWaiters.remove(handle)
   }
 
   func check() throws {
