@@ -588,7 +588,7 @@ package actor EditSession {
       }
     }
     if let path {
-      guard !path.split(separator: "/").contains(where: { excluded(String($0)) }) else {
+      guard !path.remoteParts.contains(where: { excluded($0) }) else {
         throw invalid
       }
       let url = try file(path)
@@ -738,6 +738,20 @@ extension EditSession {
   }
   func visiblePath(_ path: String) -> String { container.map { $0.appendingRemote(path) } ?? path }
 
+  // A local disk may return decomposed names. Use the reviewed remote
+  // spelling of each existing component without going online to stage a file.
+  func journalDestination(_ change: Change) throws -> String {
+    var result = ""
+    let parts = try pathParts(change.path)
+    for (i, component) in parts.enumerated() {
+      let key = result.appendingRemote(component)
+      let known = i == parts.count - 1 ? change.previous : originalEntries[key]
+      result = result.appendingRemote(
+        known?.name ?? component.precomposedStringWithCanonicalMapping)
+    }
+    return result
+  }
+
   func commit(
     _ change: Change, replacing reviewed: Proposal?, progress: UploadReporter?
   ) async throws {
@@ -752,7 +766,7 @@ extension EditSession {
       try change.metadata.proof(url) == change.reviewedAttributes
     else { throw changed }
     let journal = try Journal(
-      profile: storage.profile, path: change.path, size: change.bytes,
+      profile: storage.profile, path: journalDestination(change), size: change.bytes,
       version: change.previous?.etag ?? "", base: journals)
     let expected = try stage(change, url: url, journal: journal, progress: progress)
     // A mismatched stage is salvageable, never eligible for automatic

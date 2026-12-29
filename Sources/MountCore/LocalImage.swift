@@ -320,7 +320,7 @@ package struct LocalImage: Sendable, Codable {
     if let catalog { return try catalog.search(query, skip: skip) }
     let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !term.isEmpty else { return SearchPage(entries: [], more: false, total: 0) }
-    let includePath = term.contains("/")
+    let includePath = term.utf8.contains(47)
     let filter = NameFilter(term)
     let offset = max(skip, 0)
     var entries = [Entry]()

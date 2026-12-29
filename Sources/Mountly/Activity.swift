@@ -168,7 +168,7 @@ extension Manager {
       else { return }
       let save = NSSavePanel()
       save.directoryURL = URL.downloadsDirectory
-      save.nameFieldStringValue = String(path.split(separator: "/").last ?? Substring(L("Arquivo")))
+      save.nameFieldStringValue = path.remoteName ?? L("Arquivo")
       save.message = L("Salve uma cópia independente em uma pasta local. Escolha um nome novo.")
       if let version {
         let name = save.nameFieldStringValue as NSString

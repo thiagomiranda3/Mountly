@@ -19,11 +19,10 @@ struct OfflinePicker: View {
   @State private var error: String?
 
   private var folderSelected: Bool {
-    var path = query.folder[...]
-    while !path.isEmpty {
-      if selected.contains(String(path)) { return true }
-      guard let slash = path.lastIndex(of: "/") else { break }
-      path = path[..<slash]
+    var parts = query.folder.remoteParts
+    while !parts.isEmpty {
+      if selected.contains(parts.joined(separator: "/")) { return true }
+      parts.removeLast()
     }
     return false
   }
@@ -35,7 +34,7 @@ struct OfflinePicker: View {
       HStack {
         icon("arrow.up", L("Pasta superior")) {
           query = Query(
-            folder: query.folder.split(separator: "/").dropLast().joined(separator: "/"))
+            folder: query.folder.remoteParent)
         }.disabled(query.folder.isEmpty)
         Text("/" + query.folder).lineLimit(1).truncationMode(.head)
         Spacer()

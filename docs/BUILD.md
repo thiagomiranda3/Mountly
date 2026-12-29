@@ -38,6 +38,18 @@ xcrun swiftc -O -whole-module-optimization -parse-as-library -package-name Mount
 
 O programa prepara as entradas antes da medição, aquece cada caso uma vez e imprime a mediana de cinco amostras de CPU por chamada. Os quatro grupos têm nomes curtos, caracteres de vários idiomas, 120 diretórios aninhados e nomes sintéticos próximos ao limite de 4 KiB. Nenhum arquivo é aberto por meio das URLs de teste. Os tempos não incluem o desenho dos ícones, a comunicação com o app ou o Finder.
 
+## Nomes Unicode entre o Finder e o servidor
+
+```sh
+swift test --filter remotePath
+MOUNTLY_PATH_TEST=1 MOUNTLY_PATH_MOUNT=1 MOUNTLY_PATH_EDIT=1 \
+    MOUNTLY_MINIO="$PWD/.build/tools/minio" .build-fixtures/bin/python scripts/fixtures.py
+MOUNTLY_PATH_TEST=1 MOUNTLY_PATH_MOUNT=1 MOUNTLY_PATH_EDIT=1 \
+    .build-fixtures/bin/python scripts/fixtures.py
+```
+
+A primeira etapa testa separadores, listagens Unix, notificações do disco e recuperação. Cada execução dos servidores usa seis pastas de laboratório com nomes repetidos em níveis diferentes, uma pasta e um arquivo iniciados por acento combinante e um arquivo em forma decomposta. O processo Swift copia, grava e renomeia, recusa um diário que aponta para outra grafia e verifica o conteúdo local. Os dois parâmetros opcionais de montagem exercitam o acesso de rede pelo macOS e o disco de edição exFAT com originais offline. Após as ejeções, o processo Python lê diretamente os nomes e os bytes nos servidores e confere também os originais retidos por renomeação.
+
 ## Bloqueios locais
 
 Com os serviços locais de teste instalados, rode na raiz do projeto.

@@ -188,7 +188,7 @@ final class LargeCatalog: Sendable {
     if path == nil && text.isEmpty { return SearchPage(entries: [], more: false, total: 0) }
     let selected = try path.map { try folder($0) }
     let filter = NameFilter(text)
-    let includeParent = path == nil && text.contains("/")
+    let includeParent = path == nil && text.utf8.contains(47)
     let offset = max(0, skip)
     var found = [Entry]()
     var parents = [String]()

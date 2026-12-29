@@ -329,7 +329,7 @@ private struct DirectoryBrowser: View {
     return HStack(spacing: 6) {
       Button {
         if item.directory {
-          request = Query(path: path.split(separator: "/").map(String.init))
+          request = Query(path: path.remoteParts)
         } else {
           reveal(path)
         }

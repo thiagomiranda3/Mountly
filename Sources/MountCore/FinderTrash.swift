@@ -96,7 +96,7 @@ extension Remote {
       throw Storage.deleteBlocked
     }
     func lookup(_ name: String) throws -> Entry? {
-      guard let last = name.split(separator: "/").last else { throw Storage.deleteBlocked }
+      guard let last = name.remoteName else { throw Storage.deleteBlocked }
       return try list(parent(name)).first { $0.name.utf8.elementsEqual(last.utf8) }
     }
     let before = try digest(path, entry: entry, check: check)

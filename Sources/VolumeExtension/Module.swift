@@ -55,7 +55,7 @@ final class Node: FSItem, @unchecked Sendable {
     a.fileID = identifier(path)
     a.parentID =
       path.isEmpty
-      ? .parentOfRoot : identifier(path.split(separator: "/").dropLast().joined(separator: "/"))
+      ? .parentOfRoot : identifier(path.remoteParent)
     a.uid = getuid()
     a.gid = getgid()
     a.type = e.directory ? .directory : .file
@@ -149,7 +149,7 @@ final class Volume: FSVolume, FSVolume.Handler, FSVolume.ReadWriteHandler, FSVol
       if i < dots {
         name = i == 0 ? "." : ".."
         id = identifier(
-          i == 0 ? folder.path : folder.path.split(separator: "/").dropLast().joined(separator: "/")
+          i == 0 ? folder.path : folder.path.remoteParent
         )
         type = .directory
         attrs = nil

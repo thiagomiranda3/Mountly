@@ -31,7 +31,7 @@ struct RemoteExplorer: View {
       HStack {
         icon("arrow.up", L("Pasta superior")) {
           request = Request(
-            path: request.path.split(separator: "/").dropLast().joined(separator: "/"))
+            path: request.path.remoteParent)
         }.disabled(request.path.isEmpty)
         Text(root.isEmpty ? "/" : root).lineLimit(1).truncationMode(.head).help(root)
         Spacer()

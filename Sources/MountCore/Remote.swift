@@ -444,8 +444,8 @@ final class Remote {
   ) throws {
     try check()
     let changed = Failure(L("O destino mudou durante o envio."), 412)
-    guard let name = dest.split(separator: "/").last,
-      let from = source.split(separator: "/").last,
+    guard let name = dest.remoteName,
+      let from = source.remoteName,
       from.utf8.elementsEqual(entry.name.utf8)
     else { throw changed }
     let folded = name.uppercased()
@@ -497,12 +497,7 @@ final class Remote {
   }
 }
 
-func parent(_ path: String) -> String {
-  path.split(separator: "/").dropLast().joined(separator: "/")
-}
-extension String {
-  package func appendingRemote(_ part: String) -> String { isEmpty ? part : self + "/" + part }
-}
+func parent(_ path: String) -> String { path.remoteParent }
 enum Demo {
   static let hello = Data(
     "Bem-vindo ao Mountly!\nEste volume de demonstração funciona sem internet.\n".utf8)
@@ -584,7 +579,7 @@ extension Remote {
         headers: metadata.writeHeaders, previous: nil, check: check)
     }
     func lookup(_ remote: Remote, _ path: String) throws -> Entry? {
-      guard let name = path.split(separator: "/").last else { return nil }
+      guard let name = path.remoteName else { return nil }
       return try remote.list(parent(path)).first { $0.name.utf8.elementsEqual(name.utf8) }
     }
     try check()
@@ -652,10 +647,8 @@ extension Remote {
           if number == 1 { onWriteStage?("firstPart") }
         #endif
       case .object(let original, let entry, let input):
-        let key = try ("/" + input.p.bucket + "/" + input.p.path(original)).split(separator: "/")
-          .map {
-            escape(String($0))
-          }.joined(separator: "/")
+        let key = try (input.p.bucket + "/" + input.p.path(original)).remoteParts
+          .map(escape).joined(separator: "/")
         var headers = [
           "Content-Length: 0", "x-amz-copy-source: /" + key,
           "x-amz-copy-source-if-match: " + entry.etag,

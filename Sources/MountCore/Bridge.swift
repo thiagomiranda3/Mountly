@@ -281,8 +281,8 @@ package final class Bridge: @unchecked Sendable {
         }
       default:
         guard write, !path.isEmpty else { throw Failure(L("Somente leitura."), 403) }
-        if [".DS_Store", ".Spotlight-V100", ".Trashes", ".fseventsd"].contains(where: {
-          path.split(separator: "/").contains(Substring($0))
+        if path.remoteParts.contains(where: {
+          [".DS_Store", ".Spotlight-V100", ".Trashes", ".fseventsd"].contains($0)
         }) {
           throw Failure(L("Metadado reservado."), 403)
         }
@@ -305,10 +305,7 @@ package final class Bridge: @unchecked Sendable {
           uploadPath = path
           let token = storage.sessionGeneration
           try await locks.check(path, h["if"])
-          let prior: Entry?
-          do { prior = try await storage.stat(path) } catch let e as Failure where e.status == 404 {
-            prior = nil
-          }
+          let (path, prior) = try await storage.uploadTarget(path)
           if h["if-none-match"] == "*", prior != nil { throw Failure(L("Já existe."), 412) }
           if let expected = h["if-match"], expected != prior?.etag {
             throw Failure(L("Conflito."), 412)
@@ -373,7 +370,7 @@ package final class Bridge: @unchecked Sendable {
           let dest = try parse(h["destination"] ?? "")
           if storage.profile.protectFinderDeletes == true,
             S3Trash.original(dest) != nil
-              || dest.split(separator: "/").contains(where: {
+              || dest.remoteParts.contains(where: {
                 [".trashes", ".trash"].contains($0.lowercased())
                   || $0.lowercased().hasPrefix(".trash-")
               })
@@ -416,7 +413,7 @@ package final class Bridge: @unchecked Sendable {
   }
   private func properties(_ path: String, _ e: Entry, _ date: DateFormatter) -> String {
     let href =
-      route + "/" + path.split(separator: "/").map { escape(String($0)) }.joined(separator: "/")
+      route + "/" + path.remoteParts.map(escape).joined(separator: "/")
       + (e.directory && !path.isEmpty ? "/" : "")
     let type = e.directory ? "<D:collection/>" : ""
     let size = e.directory ? "" : "<D:getcontentlength>\(e.size)</D:getcontentlength>"

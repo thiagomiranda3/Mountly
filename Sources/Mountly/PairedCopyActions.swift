@@ -11,7 +11,7 @@ extension Manager {
     do {
       for i in 1...2 {
         let picker = NSSavePanel()
-        picker.nameFieldStringValue = String(path.split(separator: "/").last ?? "Copy")
+        picker.nameFieldStringValue = path.remoteName ?? "Copy"
         picker.message =
           "\(i) / 2 · " + L("Escolha um nome livre. Cada cópia será verificada separadamente.")
         guard picker.runModal() == .OK, let file = picker.url else { return }

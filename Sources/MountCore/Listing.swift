@@ -65,7 +65,7 @@ enum Listing {
     }
     let recent = dateParser("MMM d HH:mm")
     let older = dateParser("MMM d yyyy")
-    var times = [Substring: Date]()
+    var times = [String: Date]()
     var rest = text[...]
     while !rest.isEmpty {
       // LIST can end with a 226 despite a torn data channel. libcurl
@@ -82,25 +82,30 @@ enum Listing {
       guard line.first == "d" || line.first == "-" else { throw bad }
       // Some SFTP v3 servers omit the hard-link count. Consume one delimiter
       // after the time and preserve all whitespace belonging to the filename.
-      var fields = line.split(maxSplits: 8, whereSeparator: { $0 == " " || $0 == "\t" })
-      if fields.count >= 7 && Int64(fields[4]) == nil {
-        fields = line.split(maxSplits: 7, whereSeparator: { $0 == " " || $0 == "\t" })
+      // The leading combining mark of a filename belongs to the name, even
+      // though String treats the space and mark as one grapheme.
+      let row = line.utf8
+      var fields = row.split(maxSplits: 8, whereSeparator: { $0 == 32 || $0 == 9 })
+      func field(_ i: Int) -> String { String(decoding: fields[i], as: UTF8.self) }
+      if fields.count >= 7 && Int64(field(4)) == nil {
+        fields = row.split(maxSplits: 7, whereSeparator: { $0 == 32 || $0 == 9 })
         guard fields.count == 8 else { throw bad }
       } else {
-        guard fields.count == 9, Int(fields[1]) != nil else { throw bad }
+        guard fields.count == 9, Int(field(1)) != nil else { throw bad }
       }
       let i = fields.count - 5
-      guard let size = Int64(fields[i]), Int(fields[i + 2]) != nil else { throw bad }
-      let stamp = line[fields[i + 1].startIndex..<fields[i + 3].endIndex]
-      let start = line.index(after: fields[i + 3].endIndex)
-      let name = String(line[start...])
+      guard let size = Int64(field(i)), Int(field(i + 2)) != nil else { throw bad }
+      let stamp = String(
+        decoding: row[fields[i + 1].startIndex..<fields[i + 3].endIndex], as: UTF8.self)
+      let start = row.index(after: fields[i + 3].endIndex)
+      let name = String(decoding: row[start...], as: UTF8.self)
       if name == "." || name == ".." { continue }
       try checkCapacity(entries.count, in: folder, remaining: remaining)
       let modified: Date
       if let cached = times[stamp] {
         modified = cached
       } else {
-        modified = (stamp.contains(":") ? recent : older).date(from: String(stamp)) ?? .distantPast
+        modified = (stamp.contains(":") ? recent : older).date(from: stamp) ?? .distantPast
         if times.count < 4096 { times[stamp] = modified }
       }
       entries.append(

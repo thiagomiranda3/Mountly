@@ -41,7 +41,7 @@ package struct RecoveryPayload: Sendable {
   private let folder: URL
   private let profile: UUID
   private let proof: Receipt?
-  package var name: String? { proof?.path.split(separator: "/").last.map(String.init) }
+  package var name: String? { proof?.path.remoteName }
   package var label: String { name ?? String(folder.lastPathComponent.prefix(8)) }
 
   static func seal(_ record: PendingUpload, digest: Data) throws {

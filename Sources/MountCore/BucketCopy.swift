@@ -35,7 +35,7 @@ package struct BucketCopy: Sendable {
       try pathParts(path).joined(separator: "/").utf8.elementsEqual(path.utf8),
       try pathParts(target).joined(separator: "/").utf8.elementsEqual(target.utf8),
       S3Trash.original(path) == nil, S3Trash.original(target) == nil,
-      let leaf = path.split(separator: "/").last, leaf.utf8.elementsEqual(entry.name.utf8)
+      let leaf = path.remoteName, leaf.utf8.elementsEqual(entry.name.utf8)
     else { throw Failure(L("Conexões S3 incompatíveis.")) }
     self.source = source
     self.output = output

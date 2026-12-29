@@ -32,7 +32,7 @@ extension Manager {
     )
     let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
     field.setAccessibilityLabel(L("Caminho de destino"))
-    field.stringValue = String(path.split(separator: "/").last ?? "")
+    field.stringValue = path.remoteName ?? ""
     choose.accessoryView = field
     choose.window.initialFirstResponder = field
     choose.addButton(withTitle: L("Revisar cópia"))

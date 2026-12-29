@@ -2,6 +2,14 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 50
+
+**[Nomes Unicode na gravação e na recuperação](BUILD.md#nomes-unicode-entre-o-finder-e-o-servidor).** Um acento combinante no início do nome podia se juntar à barra anterior ou ao espaço da listagem Unix. Antes da correção, o laboratório recebeu quatro erros de formato e dois itens ausentes. O código agora separa os caminhos pelos bytes UTF-8 e conserva o nome confirmado no diário de envio.
+
+- Os seis transportes passaram com MinIO e com Moto para S3. Em cada execução foram seis volumes de rede e seis discos de edição, com conferência independente de nomes e conteúdo após a ejeção.
+- O teste abriu um mesmo arquivo com o acento composto no Mac e decomposto no servidor. As edições chegaram ao nome esperado. Também preservou um arquivo homônimo na raiz e outro em uma pasta de grafia diferente.
+- Um teste separado reproduziu a aceitação de uma grafia diferente pelo registro de recuperação. A nova verificação recusou a divergência antes da reserva e da publicação. Foi possível reabrir e exportar o conteúdo do diário.
+
 ### Compilação 49
 
 **[Custo local dos indicadores](BUILD.md#custo-da-rolagem).** A validação percorre o nome uma vez. A fila circular libera os nomes removidos sem deslocar até 255 outras entradas. A extensão distingue a barra de uma marca de combinação no início do nome seguinte, mesmo quando o Swift mostra os dois como um único caractere.

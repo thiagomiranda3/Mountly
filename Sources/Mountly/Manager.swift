@@ -511,8 +511,8 @@ struct Summary: Identifiable, Codable, Equatable {
     }
     saveWarnings[id] = SaveWarning(path: path, issue: issue)
     issues[id] = issue
-    if let name = path.split(separator: "/").last {
-      remember(L("Falha ao enviar · ") + String(name))
+    if let name = path.remoteName {
+      remember(L("Falha ao enviar · ") + name)
     } else {
       remember(issue)
     }
@@ -520,7 +520,7 @@ struct Summary: Identifiable, Codable, Equatable {
   }
 
   func changed(_ id: UUID, _ event: UploadEvent) {
-    let name = String(event.path.split(separator: "/").last ?? "")
+    let name = event.path.remoteName ?? ""
     switch event.stage {
     case .receiving: uploads[id, default: [:]][event.id] = UploadProgress(path: event.path)
     case .progress(let sample):
@@ -599,8 +599,7 @@ struct Summary: Identifiable, Codable, Equatable {
   }
   func export(_ record: PendingUpload) {
     let panel = NSSavePanel()
-    panel.nameFieldStringValue = String(
-      record.path.split(separator: "/").last ?? Substring(L("Recuperado")))
+    panel.nameFieldStringValue = record.path.remoteName ?? L("Recuperado")
     if record.state == "receiving" { panel.nameFieldStringValue += ".partial" }
     guard panel.runModal() == .OK, let url = panel.url else { return }
     Task {

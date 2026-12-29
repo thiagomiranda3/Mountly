@@ -450,6 +450,24 @@ async def main():
             for number in range(63):
                 s3.put_object(Bucket="mountly-test",
                               Key=f"pick/{number:03d}/child/file", Body=b"data")
+        path_test = os.getenv("MOUNTLY_PATH_TEST") == "1"
+        if path_test:
+            originals = {
+                "\u0301note.txt": b"root",
+                "Docs/\u0301note.txt": b"document",
+                "Docs/cafe\u0301.txt": b"unchanged spelling",
+                "Docs/\u0301sub/in.txt": b"nested",
+                "Docs/sub/in.txt": b"plain",
+            }
+            for kind in DIRECT:
+                folder = "PathCases-" + kind
+                for name, payload in originals.items():
+                    if kind == "S3":
+                        s3.put_object(Bucket="mountly-test", Key=f"prefix/{folder}/{name}", Body=payload)
+                    else:
+                        target = root / folder / name
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        target.write_bytes(payload)
         for kind in DIRECT:
             (root / ("External-" + kind)).mkdir()
             folder = root / ("Integrity-" + kind)
@@ -595,6 +613,8 @@ async def main():
             command += ["--filter", "ftpReadsToEnd"]
         if os.getenv("MOUNTLY_FTP_OPEN_TEST"):
             command += ["--filter", "ftpInitialListing"]
+        if path_test:
+            command += ["--filter", "remotePath"]
         if os.getenv("MOUNTLY_CREATE_ROUNDS"):
             command += ["--filter", "integrityRaces"]
         elif os.getenv("MOUNTLY_INTEGRITY_ONLY") == "1":
@@ -637,6 +657,37 @@ async def main():
             if result == 0:
                 p = await asyncio.create_subprocess_exec(*command, env=env)
                 result = await p.wait()
+        if path_test and result == 0:
+            expected = dict(originals)
+            expected["Docs/\u0301note.txt"] = b"updated document"
+            prior = [b"document"]
+            if os.getenv("MOUNTLY_PATH_MOUNT") == "1":
+                expected["Docs/cafe\u0301.txt"] = b"!nchanged spelling"
+                prior.append(b"unchanged spelling")
+            if os.getenv("MOUNTLY_PATH_EDIT") == "1":
+                prior.append(expected["Docs/cafe\u0301.txt"])
+                prior.append(expected["Docs/\u0301sub/in.txt"])
+                expected["Docs/cafe\u0301.txt"] = b"changed offline"
+                expected["Docs/\u0301sub/in.txt"] = b"changed nested"
+            expected["Docs/\u0301sub/\u0301result.txt"] = b"published"
+            for kind in DIRECT:
+                folder = "PathCases-" + kind
+                if kind == "S3":
+                    prefix = f"prefix/{folder}/"
+                    listed = s3.list_objects_v2(Bucket="mountly-test", Prefix=prefix)
+                    actual = {obj["Key"][len(prefix):]: s3.get_object(
+                        Bucket="mountly-test", Key=obj["Key"])["Body"].read()
+                        for obj in listed.get("Contents", [])}
+                else:
+                    base_path = root / folder
+                    actual = {str(file.relative_to(base_path)): file.read_bytes()
+                              for file in base_path.rglob("*") if file.is_file()}
+                    prefixes = ("Docs/Mountly-backup-", "Docs/\u0301sub/Mountly-backup-")
+                    backups = [k for k in actual if k.startswith(prefixes)]
+                    saved = sorted(actual.pop(k) for k in backups)
+                    assert saved == sorted(prior), (kind, saved)
+                assert actual == expected, (kind, actual)
+                print("PASS independent Unicode paths, bytes and original", kind, flush=True)
         if TransferCounter.disconnects and not TransferCounter.disconnects.check():
             result = 1
         if os.getenv("MOUNTLY_FTP_END_TEST"):

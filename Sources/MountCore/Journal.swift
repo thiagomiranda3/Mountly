@@ -27,6 +27,7 @@ package struct Journal: Sendable {
   package let folder: URL, file: URL
   let files: JournalFiles
   let expectedBytes: Int64?
+  let destination: String
   // A stopped or sleeping process still owns this advisory lock.
   private let writer: ClaimWitness?
   fileprivate static func seal(
@@ -43,6 +44,7 @@ package struct Journal: Sendable {
   {
     guard (size ?? 0) >= 0 else { throw Failure(L("Requisição inválida."), 400) }
     expectedBytes = size
+    destination = profile.recoveryTarget(path)
     let fm = FileManager.default
     folder = base.appendingPathComponent(profile.id.uuidString).appendingPathComponent(
       UUID().uuidString)
@@ -62,7 +64,7 @@ package struct Journal: Sendable {
       if writer != nil { try files.remember("writer.lock") }
       try files.create("journal.sqlite")
       try files.create("upload.data")
-      let target = profile.recoveryTarget(path)
+      let target = destination
       let proof = Self.seal(
         folder, state: "receiving", path: path, version: version, target: target, content: "")
       try update(
@@ -250,8 +252,9 @@ package struct PendingUpload: Sendable, Identifiable, Equatable {
   static func copyPayload(_ file: URL, to url: URL) throws -> EditSession.InspectedFile {
     let parent = url.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL
     let source = file.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL
-    guard parent.path != source.path, !parent.path.hasPrefix(source.path + "/"),
-      url.isFileURL, !FileManager.default.fileExists(atPath: url.path) else {
+    guard parent.path != source.path, parent.path.relativeLocalPath(to: source.path + "/") == nil,
+      url.isFileURL, !FileManager.default.fileExists(atPath: url.path)
+    else {
       throw Failure(L("Escolha um nome novo para a cópia."))
     }
     let initial = try EditSession.InspectedFile(file)
@@ -332,7 +335,7 @@ package struct WriteLocations: Codable, Sendable {
     prefix(path) + (issuer.map { $0 + "-" } ?? "") + claim.uuidString + ".lock"
   }
   static func prefix(_ path: String) -> String {
-    let name = String(path.split(separator: "/").last ?? "")
+    let name = path.remoteName ?? ""
     let folded = name.uppercased().precomposedStringWithCanonicalMapping
     let hash = SHA256.hash(data: Data(folded.utf8)).map { String(format: "%02x", $0) }.joined()
     return "Mountly-lock-" + hash + "-"
@@ -346,7 +349,7 @@ extension Journal {
     let record = try PendingUpload(folder: folder)
     let url = folder.appendingPathComponent("locations.plist")
     guard record.matches(profile), record.state == "uploading", record.content == content,
-      record.path == path, let target = record.target,
+      record.path.utf8.elementsEqual(path.utf8), let target = record.target,
       !FileManager.default.fileExists(atPath: url.path)
     else { throw Failure(L("Pendência incompatível.")) }
     let names = WriteLocations(
@@ -365,7 +368,7 @@ extension PendingUpload {
     let url = id.appendingPathComponent("locations.plist")
     guard let target, proof != nil,
       let names = try? DiskState.read(WriteLocations.self, from: url, allowLegacy: { _ in false }),
-      names.target == target, names.path == path
+      names.target == target, names.path.utf8.elementsEqual(path.utf8)
     else { return nil }
     return names
   }

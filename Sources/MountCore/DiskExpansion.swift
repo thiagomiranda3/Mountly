@@ -90,7 +90,7 @@ package enum DiskExpansion {
         }
       }
       guard let target, let source else { continue }
-      let top = relative.split(separator: "/").first.map(String.init) ?? ""
+      let top = relative.remoteParts.first ?? ""
       if ["session.lock", "OfflineStaging", "RecoveryStaging"].contains(top) { continue }
       var destinations = [URL]()
       if !["writes.shadow", "mount-point.plist", "base.plist"].contains(top) {

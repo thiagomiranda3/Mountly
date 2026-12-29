@@ -281,7 +281,7 @@ package final class Storage: @unchecked Sendable {
       return value.entry
     }
     let (values, index) = try listing(parent(path))
-    guard let name = path.split(separator: "/").last, let i = index[String(name)] else {
+    guard let name = path.remoteName, let i = index[name] else {
       return nil
     }
     return values[i]
@@ -537,6 +537,14 @@ package final class Storage: @unchecked Sendable {
         visible = visible.appendingRemote(items[i].name)
       }
       return visible
+    }
+  }
+  // Resolve Darwin's spelling once, before accepting an upload body. The
+  // journal binds this result and must match the fresh preflight exactly.
+  func uploadTarget(_ path: String) async throws -> (String, Entry?) {
+    try await run { store in
+      let resolved = try store.canonical(path)
+      return (resolved, try store.lookup(resolved))
     }
   }
   package func filePath(_ path: String) async throws -> String {
@@ -812,7 +820,7 @@ package final class Storage: @unchecked Sendable {
     // must not sidestep the recovery checks by targeting its private name.
     if profile.kind.usesRename
       && paths.contains(where: {
-        $0.split(separator: "/").contains { $0.lowercased().hasPrefix("mountly-lock-") }
+        $0.remoteParts.contains { $0.lowercased().hasPrefix("mountly-lock-") }
       })
     {
       throw ClaimWitness.uncertain
@@ -872,12 +880,14 @@ package final class Storage: @unchecked Sendable {
       let path = try s.initialPath(path, upload: content != nil, check: beforeWrite)
       try beforeWrite()
       var names: WriteLocations?
-      if let journal, let content, case .put(let file, let prior) = change,
-        s.profile.kind.usesRename || s.profile.kind == .dav
-      {
-        guard file == journal.file else { throw Failure(L("Pendência incompatível.")) }
-        names = try journal.saveLocations(
-          profile: s.profile, path: path, replacing: prior != nil, content: content)
+      if let journal {
+        guard let content, case .put(let file, let prior) = change, file == journal.file,
+          journal.destination == s.profile.recoveryTarget(path)
+        else { throw Failure(L("Pendência incompatível."), 412) }
+        if s.profile.kind.usesRename || s.profile.kind == .dav {
+          names = try journal.saveLocations(
+            profile: s.profile, path: path, replacing: prior != nil, content: content)
+        }
       }
       let targets = reservations.count == 1 ? [path] : try reservations.map { try s.canonical($0) }
       let check = { try s.checkSession(token) }
@@ -896,7 +906,11 @@ package final class Storage: @unchecked Sendable {
       }
       switch change {
       case .put(let file, let previous):
-        guard let snapshot, let content, previous == current, current?.directory != true else {
+        guard let snapshot, let content, let leaf = path.remoteName,
+          previous == current, current?.directory != true,
+          previous?.name.utf8.elementsEqual(leaf.utf8) != false,
+          current?.name.utf8.elementsEqual(leaf.utf8) != false
+        else {
           throw Failure(L("Destino modificado."), 412)
         }
         publishing = .now

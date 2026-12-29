@@ -76,14 +76,14 @@ struct FinderSelection: Sendable {
       })
     else { throw invalid }
     let first = try await resolve(initial, root: root, bridge: bridge)
-    let parent = first.path.split(separator: "/").dropLast().joined(separator: "/")
+    let parent = first.path.remoteParent
     var names = [String: Bool]()
     var indexed = true
     for (index, url) in urls.enumerated() {
       try Task.checkCancellation()
       let item = index == 0 ? first : try await resolve(url, root: root, bridge: bridge)
       indexed = indexed && item.indexed
-      guard let name = item.path.split(separator: "/").last.map(String.init),
+      guard let name = item.path.remoteName,
         parent.appendingRemote(name).utf8.elementsEqual(item.path.utf8),
         names.updateValue(item.directory, forKey: name) == nil
       else { throw invalid }

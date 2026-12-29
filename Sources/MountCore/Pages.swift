@@ -25,7 +25,7 @@ struct FolderPages: Sendable {
     return items[(first - 1)..<min(items.count, first - 1 + Self.size)]
   }
   func contains(_ path: String) -> Bool {
-    path.contains(prefix) && path.split(separator: "/").contains { $0.hasPrefix(prefix) }
+    path.contains(prefix) && path.remoteParts.contains { $0.hasPrefix(prefix) }
   }
 }
 

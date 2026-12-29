@@ -125,7 +125,7 @@ extension Storage {
     }
     guard !entry.directory else { throw Failure(L("Selecione um arquivo.")) }
     if let required {
-      guard let name = path.split(separator: "/").last, entry.name.utf8.elementsEqual(name.utf8),
+      guard let name = path.remoteName, entry.name.utf8.elementsEqual(name.utf8),
         entry.size == required.size
       else { throw DownloadProof.unavailable }
     }

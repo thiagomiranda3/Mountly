@@ -238,7 +238,7 @@ extension Storage {
     _ archive: MacArchive, in folder: String, journals: URL = Journal.root,
     progress: UploadReporter? = nil
   ) async throws -> String {
-    let path = folder.appendingRemote(archive.name)
+    let path = folder.appendingRemote(archive.name.precomposedStringWithCanonicalMapping)
     guard profile.canWrite, !profile.usesLocalDisk, !profile.kind.native, !profile.kind.cloud,
       profile.kind != .demo,
       try pathParts(path).joined(separator: "/").utf8.elementsEqual(path.utf8)

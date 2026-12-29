@@ -43,10 +43,9 @@ package final class DiskEvents {
         let file = flag & UInt32(kFSEventStreamEventFlagItemIsFile) != 0
         let monitored = file ? changes | removed : renamed | removed
         guard flag & monitored != 0,
-          let value = String(validatingCString: names[i]), value.hasPrefix(root)
+          let value = String(validatingCString: names[i]),
+          let path = value.relativeLocalPath(to: root), Self.eligible(path)
         else { continue }
-        let path = String(value.dropFirst(root.count))
-        guard Self.eligible(path) else { continue }
         result.touched.insert(path)
         if file && flag & changes != 0 { result.writes.insert(path) }
         if result.touched.count >= 512 {

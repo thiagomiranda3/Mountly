@@ -237,6 +237,8 @@ No S3, clique em **Estimativa S3** e informe suas tarifas em USD por mil requisi
 
 Se o Mountly detectar nomes incompatíveis, duplicados ou um limite do disco durante a listagem, a mensagem mostra o primeiro problema e caminhos relativos à conexão. Formas Unicode equivalentes aparecem com os códigos de caracteres que as diferenciam. Escolha uma subpasta que não inclua o problema. Para nomes que diferem apenas por maiúsculas, também é possível tentar o modo de rede. O Mountly preserva os nomes no servidor.
 
+Ao salvar pelo Finder, os acentos podem chegar do Mac com uma representação diferente. O diário conserva a grafia do servidor para o arquivo existente. Se a conferência antes da publicação encontrar outro destino, a alteração fica disponível para revisão.
+
 ## Copiar entre buckets
 
 Com duas conexões S3 montadas, em **Arquivos**, abra o menu de um objeto e escolha **Copiar entre buckets**. O destino precisa ser uma conexão de rede gravável em outro bucket, no mesmo serviço, região, porta e modo de transporte. O Mountly exige o mesmo identificador de acesso ou o mesmo perfil e conta esperada da AWS. O menu não oferece arquivos de um disco com edições locais.

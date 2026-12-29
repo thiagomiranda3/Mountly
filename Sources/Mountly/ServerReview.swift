@@ -276,7 +276,7 @@ struct RecoveryList: View {
   }
   private func export(_ item: EditSession.RecoveryCopy) {
     let panel = NSSavePanel()
-    panel.nameFieldStringValue = String(item.path.split(separator: "/").last ?? "Copy")
+    panel.nameFieldStringValue = item.path.remoteName ?? "Copy"
     guard panel.runModal() == .OK, let dest = panel.url, model.working[id] == nil else { return }
     model.working[id] = L("Salvando cópia…")
     Task {

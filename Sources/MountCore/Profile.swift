@@ -48,18 +48,6 @@ package struct Failure: LocalizedError, Sendable {
     self.status = status
   }
 }
-package func validComponent(_ name: String) -> Bool {
-  !name.isEmpty && name != "." && name != ".." && !name.contains("/")
-    && name.rangeOfCharacter(from: .controlCharacters) == nil && name.utf8.count <= 255
-}
-package func pathParts(_ path: String) throws -> [String] {
-  guard path.utf8.count <= 4096 else { throw Failure(L("Caminho muito longo."), 400) }
-  let parts = path.split(separator: "/").map(String.init)
-  guard parts.count <= 128, parts.allSatisfy(validComponent) else {
-    throw Failure(L("Caminho inválido."), 400)
-  }
-  return parts
-}
 package func escape(_ value: String) -> String {
   value.addingPercentEncoding(
     withAllowedCharacters: CharacterSet(

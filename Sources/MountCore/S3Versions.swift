@@ -52,7 +52,7 @@ extension Listing {
         let size = deleted ? Int64(0) : Int64(value(item, "Size")), size >= 0
       else { throw invalid }
       let entry = Entry(
-        name: String(path.split(separator: "/").last ?? ""), size: size, modified: date,
+        name: path.remoteName ?? "", size: size, modified: date,
         etag: value(item, "ETag"))
       versions.append(
         S3Revision(

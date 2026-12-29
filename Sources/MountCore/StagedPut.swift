@@ -41,7 +41,7 @@ extension Remote {
     let backup = folder.appendingRemote(backupName)
     let bytes = snapshot.size
     let content = snapshot.digest
-    guard let name = path.split(separator: "/").last else {
+    guard let name = path.remoteName else {
       throw Failure(L("Arquivo inválido."))
     }
     if p.kind == .sftp { _ = try sshArgument(path) }
@@ -68,7 +68,7 @@ extension Remote {
     // The UUID prevents accidental collisions. It is not proof of ownership.
     // Leave an unconfirmed stage in place, even on transports with DELETE.
     let listing = try list(folder)
-    guard lookup(listing, String(name)) == previous,
+    guard lookup(listing, name) == previous,
       let staged = lookup(listing, temporaryName), !staged.directory, staged.size == bytes
     else { throw changed }
     if p.kind == .dav { _ = try staged.writeValidator(.dav) }
@@ -131,7 +131,7 @@ extension Remote {
       // original to a vacant name, and never cross a session boundary.
       if originalMoved, let previous, let original, (try? check()) != nil,
         let listing = try? list(folder),
-        lookup(listing, String(name)) == nil, let saved = lookup(listing, backupName),
+        lookup(listing, name) == nil, let saved = lookup(listing, backupName),
         !saved.directory, saved.size == previous.size,
         (try? digest(backup, entry: saved, check: check)) == original
       {

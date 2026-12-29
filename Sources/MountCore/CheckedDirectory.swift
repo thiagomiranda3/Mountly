@@ -118,7 +118,7 @@ struct CheckedDirectory {
         String(validating: bytes.prefix(length), as: UTF8.self)
       }
       guard let name = decoded, !name.isEmpty, name.utf8.count == length,
-        !name.utf8.contains(0), !name.contains("/")
+        !name.utf8.contains(0), !name.utf8.contains(47)
       else { throw incomplete }
       if name == "." || name == ".." { continue }
       try consume(name)

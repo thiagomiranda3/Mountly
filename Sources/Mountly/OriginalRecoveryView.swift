@@ -13,7 +13,7 @@ struct OriginalRecoveryView: View {
 
   private func export(_ path: String) {
     let panel = NSSavePanel()
-    panel.nameFieldStringValue = String(path.split(separator: "/").last ?? "Copy")
+    panel.nameFieldStringValue = path.remoteName ?? "Copy"
     guard panel.runModal() == .OK, let file = panel.url, model.working[id] == nil,
       model.copies[id] == nil, model.bridges[id]?.edits === session
     else { return }

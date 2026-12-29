@@ -32,7 +32,8 @@ package final class ReadActivity: Sendable {
     fileprivate let pathID: Data?
 
     package func matches(_ path: String) -> Bool {
-      guard let filename, let pathID, path.split(separator: "/").last?.utf8.elementsEqual(filename.utf8) == true else { return false }
+      guard let filename, let pathID, path.remoteName?.utf8.elementsEqual(filename.utf8) == true
+      else { return false }
       return pathID == Data(SHA256.hash(data: Data(path.utf8)))
     }
 
@@ -139,9 +140,8 @@ package final class ReadActivity: Sendable {
     default: cause = failure.interrupted ? .unavailable : .unverified
     }
     var name: String?
-    if let path, path.utf8.count <= 4096, let leaf = path.split(separator: "/").last {
-      let file = String(decoding: Array(leaf.utf8), as: UTF8.self)
-      if validComponent(file) { name = file }
+    if let path, path.utf8.count <= 4096, let leaf = path.remoteName {
+      if validComponent(leaf) { name = leaf }
     }
     let item = Interruption(date: date, filename: name, cause: cause, path: path)
     let sinks = state.withLock { value -> [AsyncStream<Void>.Continuation] in
