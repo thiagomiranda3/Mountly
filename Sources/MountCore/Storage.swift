@@ -2,7 +2,8 @@ import CryptoKit
 import Foundation
 import Synchronization
 
-/// All access to a remote handle and its caches is confined to this volume's queue.
+/// Remote handles and cache mutations belong to the volume queue. A
+/// read-only browser may take an immutable, unexpired directory snapshot.
 package final class Storage: @unchecked Sendable {
   package let profile: Profile
   package let fileHistory: FileHistory
@@ -31,11 +32,11 @@ package final class Storage: @unchecked Sendable {
   // Preserve exact seconds for a bounded number of confirmed SFTP files,
   // including after an idle disconnect. Clear only on a new catalog.
   private var catalogSeconds = [SHA256.Digest: Int64]()
-  private var folders = [String: (ContinuousClock.Instant, [Entry], [String: Int], UInt64?)]()
+  private let folders = DirectoryCache()
   private let cacheOwner = UUID()
   private let memory: ReadMemory
   var imageTransfers: ImageTransfers { memory.transfers }
-  private var memoryHits = 0, diskHits = 0, listingHits = 0
+  private var memoryHits = 0, diskHits = 0
   private var ahead = ReadAhead()
   private var recent = RecentRanges()
   private let cache: BlockCache
@@ -119,6 +120,7 @@ package final class Storage: @unchecked Sendable {
   private func runRead<T: Sendable>(
     _ path: String, browsing: Bool, directoryInfo: Bool = false,
     display: ((UploadReads) -> T?)? = nil,
+    cachedDisplay: ((DirectoryCache.Listing) throws -> T)? = nil,
     _ operation: @escaping @Sendable (Storage) throws -> T
   ) async throws -> T {
     guard browsing else { return try await run(operation) }
@@ -130,6 +132,17 @@ package final class Storage: @unchecked Sendable {
     if case .value(let result) = attempt {
       try checkReadSession(session)
       return result
+    }
+    // The regular lookup also answers missing names from a valid, full
+    // listing. Finder probes for optional sidecars even when listing a
+    // directory. Do not make those lookups wait behind a blocked GET.
+    if let cachedDisplay, profile.readOnly, !profile.usesLargeCatalog,
+      let listing = folders.recent(
+        directoryInfo ? parent(path) : path, ttl: listingTTL, concurrent: true)
+    {
+      try Task.checkCancellation()
+      try checkReadSession(session)
+      return try cachedDisplay(listing)
     }
     while true {
       try Task.checkCancellation()
@@ -200,8 +213,8 @@ package final class Storage: @unchecked Sendable {
     }
   #endif
   deinit { memory.remove(cacheOwner) }
-  private func clear() {
-    folders.removeAll()
+  private func clear(scheduled: Bool = false) {
+    folders.removeAll(scheduled: scheduled)
     catalogDates.removeAll()
     confirmedCatalogFiles.removeAll()
     currentDirectory = nil
@@ -215,7 +228,8 @@ package final class Storage: @unchecked Sendable {
   }
   package func refresh() {
     foreground.position.upload?.currentReader?.refresh()
-    queue.async { self.clear() }
+    folders.willClear()
+    queue.async { self.clear(scheduled: true) }
   }
   func openStream(
     _ path: String, entry: Entry, range: Range<Int64>, session: UInt64,
@@ -282,8 +296,9 @@ package final class Storage: @unchecked Sendable {
     generation.withLock {
       $0 &+= 1
       bulk.stop()
+      folders.willClear()
       queue.async {
-        self.clear()
+        self.clear(scheduled: true)
         self.readActivity.retire()
         self.remote.disconnect()
         self.idle?.schedule(deadline: .distantFuture)
@@ -302,6 +317,7 @@ package final class Storage: @unchecked Sendable {
   }
   private func statisticsOnQueue() -> Statistics {
     let totals = bulk.totals
+    let directories = folders.totals
     let extra = versionTraffic.withLock { $0 }
     let pool = memory.snapshot
     let local = memory.capacity(cacheOwner, budget: readPolicy.budget)
@@ -317,8 +333,8 @@ package final class Storage: @unchecked Sendable {
       readAheadLimit: readPolicy.ceiling(
         power: limited, pressure: local.pressure, room: local.room),
       powerSaving: limited, memoryPressure: local.pressure,
-      memoryHits: memoryHits, diskHits: diskHits, listingHits: listingHits,
-      entries: folders.values.reduce(0) { $0 + $1.1.count })
+      memoryHits: memoryHits, diskHits: diskHits, listingHits: directories.hits,
+      entries: directories.entries)
   }
 
   package func statistics() async -> Statistics {
@@ -382,11 +398,8 @@ package final class Storage: @unchecked Sendable {
   }
   private var listingTTL: Duration { .seconds(profile.ttl > 0 ? profile.ttl : 15) }
   private func cached(_ path: String) -> ([Entry], [String: Int])? {
-    if let cached = folders[path], cached.0.duration(to: .now) < listingTTL {
-      listingHits += 1
-      return (cached.1, cached.2)
-    }
-    return nil
+    guard let cached = folders.recent(path, ttl: listingTTL) else { return nil }
+    return (cached.entries, cached.index)
   }
   private func listCanonical(_ path: String, imageBudget: Int? = nil) throws -> (
     [Entry], [String: Int]
@@ -396,26 +409,13 @@ package final class Storage: @unchecked Sendable {
     if values.count > FolderPages.limit {
       values.sort { $0.name.utf8.lexicographicallyPrecedes($1.name.utf8) }
     }
-    // Keep one large directory and the smaller ancestors used to resolve it.
-    folders[path] = nil
-    if values.count > 25000 { folders = folders.filter { $0.value.1.count <= 25000 } }
-    var small = folders.values.reduce(0) { $0 + ($1.1.count <= 25000 ? $1.1.count : 0) }
-    if values.count <= 25000 { small += values.count }
-    for (key, old) in folders.sorted(by: { $0.value.0 < $1.value.0 }) {
-      if small <= 25000 && folders.count < 64 { break }
-      if old.1.count <= 25000 { small -= old.1.count }
-      folders[key] = nil
-    }
-    var index = [String: Int](minimumCapacity: values.count)
-    for (offset, value) in values.enumerated() { index[value.name] = offset }
-    folders[path] = (.now, values, index, nil)
-    return (values, index)
+    return (values, folders.insert(values, for: path))
   }
   private func cachedEntry(_ path: String) -> Entry? {
     guard let leaf = path.remoteName, let listing = folders[parent(path)],
-      let position = listing.2[leaf]
+      let position = listing.index[leaf]
     else { return nil }
-    return listing.1[position]
+    return listing.entries[position]
   }
 
   private func lookup(_ path: String) throws -> Entry? {
@@ -716,7 +716,9 @@ package final class Storage: @unchecked Sendable {
   /// This listing is display-only. Synchronization, deletion proofs and
   /// publication must still go through their own serialized preflight.
   func finderList(_ path: String) async throws -> [Entry] {
-    try await runRead(path, browsing: true, display: { $0.listing(path) }) {
+    try await runRead(
+      path, browsing: true, display: { $0.listing(path) }, cachedDisplay: { $0.entries }
+    ) {
       try $0.listing(path).0
     }
   }
@@ -725,14 +727,14 @@ package final class Storage: @unchecked Sendable {
   package func snapshot(_ path: String) async throws -> ([Entry], UInt64) {
     try await run { volume in
       let values = try volume.listing(path).0
-      if let verifier = volume.folders[path]?.3 { return (values, verifier) }
+      if let verifier = volume.folders[path]?.verifier { return (values, verifier) }
       var hash = Hasher()
       for entry in values {
         hash.combine(entry.name)
         hash.combine(entry.directory)
       }
       let version = UInt64(bitPattern: Int64(hash.finalize())) | 1
-      volume.folders[path]?.3 = version
+      volume.folders.setVerifier(version, for: path)
       return (values, version)
     }
   }
@@ -751,6 +753,10 @@ package final class Storage: @unchecked Sendable {
             let position = items.firstIndex(where: { $0.name == name })
           else { return nil }
           return (items[position], position, items.count)
+        },
+        cachedDisplay: { listing in
+          guard let i = listing.index[name] else { throw Failure(L("Item não encontrado."), 404) }
+          return (listing.entries[i], i, listing.entries.count)
         }
       ) { store in
         let (items, index) = try store.listCanonical(folder)
@@ -791,7 +797,13 @@ package final class Storage: @unchecked Sendable {
     try Task.checkCancellation()
     if browsing && path.isEmpty { return .root }
     return try await runRead(
-      path, browsing: browsing, directoryInfo: true, display: { $0.info(path) }
+      path, browsing: browsing, directoryInfo: true, display: { $0.info(path) },
+      cachedDisplay: { listing in
+        guard let leaf = path.remoteName, let i = listing.index[leaf] else {
+          throw Failure(L("Item não encontrado."), 404)
+        }
+        return listing.entries[i]
+      }
     ) { store in
       guard let e = try store.lookup(path) else { throw Failure(L("Item não encontrado."), 404) }
       return e
@@ -1283,7 +1295,7 @@ package final class Storage: @unchecked Sendable {
         let folder = parent(path)
         let browsing = UploadReads(
           path, session: token, directory: folder,
-          entries: s.folders[folder]?.1, claim: claims.first?.remoteName,
+          entries: s.folders[folder]?.entries, claim: claims.first?.remoteName,
           folderInfo: s.cachedEntry(folder))
         s.foreground.set(browsing)
         defer {

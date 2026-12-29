@@ -629,6 +629,7 @@ O segundo comando troca a sessão com uma leitura do próprio arquivo ainda na f
 
 ```sh
 MOUNTLY_PANEL_QUEUE=1 .build-fixtures/bin/python scripts/fixtures.py
+MOUNTLY_PANEL_QUEUE=1 MOUNTLY_PANEL_MOUNT=1 .build-fixtures/bin/python scripts/fixtures.py
 MOUNTLY_LOOKUP_COST=12000 MOUNTLY_LOOKUP_RELEASE=1 MOUNTLY_MINIO="$PWD/.build/tools/minio" .build-fixtures/bin/python scripts/fixtures.py
 ```
 
@@ -636,7 +637,9 @@ O primeiro comando retém um GET de um volume WebDAV somente leitura e enfileira
 
 Com a conexão ocupada, `BUSY_ACTIVITY` mede o intervalo até o primeiro grupo de contadores em memória. O teste não usa esse tempo como critério de aprovação. O GET tem de permanecer retido e o total de requisições precisa ficar inalterado. Um caso aguarda os dados completos e outro cancela a espera. Os [ensaios de envio](#navegação-durante-envios) repetem a consulta em todos os protocolos.
 
-O segundo comando alterna a ordem das modalidades durante seis rodadas. Cada par faz uma consulta dos metadados e lê nove bytes do mesmo arquivo. `LOOKUP_COST` registra tempo decorrido e de CPU por par em nanossegundos, memória e pico do processo em bytes. `net` precisa ficar em zero após o aquecimento. Para aumentar a amostra, altere `MOUNTLY_LOOKUP_COST` para o número de pares por modalidade e por rodada, de 100 a 200 mil.
+O segundo comando também monta uma ponte WebDAV descartável enquanto o GET continua retido. `CACHED_MOUNT` separa o tempo de montagem do tempo de listar a raiz e consultar o tamanho de outro arquivo usando o macOS. `CACHED_FOLDER` mede a busca, consultas a nomes presentes e ausentes e a resolução do caminho no painel. As duas medições exigem que o servidor ainda esteja aguardando a liberação. A atualização do cache vem em seguida e deve impedir novos acertos antes de receber uma nova listagem.
+
+O terceiro comando alterna a ordem das modalidades durante seis rodadas. Cada par faz uma consulta dos metadados e lê nove bytes do mesmo arquivo. `LOOKUP_COST` registra tempo decorrido e de CPU por par em nanossegundos, memória e pico do processo em bytes. `net` precisa ficar em zero após o aquecimento. Para aumentar a amostra, altere `MOUNTLY_LOOKUP_COST` para o número de pares por modalidade e por rodada, de 100 a 200 mil.
 
 ### Recuperação de um lote do Mac para o S3
 

@@ -22,6 +22,81 @@ import Testing
     return result
   }
 
+  // A GET started after a full listing has populated the metadata cache.
+  // Check whether the volume sends these metadata-only requests to the
+  // blocked queue. If it does, cancel immediately instead of using a timer.
+  private func checkWarmFolder(_ storage: Storage, file: Entry) async throws {
+    let before = storage.transportHealth.requests
+    let start = ContinuousClock.now
+    let (waiting, queued) = AsyncStream<Void>.makeStream()
+    let work = Task {
+      defer { queued.finish() }
+      try await Storage.$readEnqueued.withValue({ queued.yield() }) {
+        let page = try await storage.search("", query: "small")
+        #expect(page.entries.map(\.name).sorted() == ["group-small", "small"])
+        let other = try await storage.stat("small", browsing: true)
+        #expect(other.size == 4096)
+        let same = try await storage.stat(file.name, browsing: true)
+        #expect(same.matchesExactly(file))
+        let shown = try await storage.visiblePath(file.name, pages: FolderPages())
+        #expect(shown == file.name)
+        for absent in ["._.", "unknown.txt"] {
+          do {
+            _ = try await storage.stat(absent, browsing: true)
+            Issue.record("Absent file reported as present")
+          } catch let error as Failure {
+            #expect(error.status == 404)
+          }
+        }
+      }
+    }
+    for await _ in waiting {
+      work.cancel()
+      _ = try? await work.value
+      Issue.record("Cached folder had to wait for an unrelated download")
+      return
+    }
+    try await work.value
+    #expect(storage.transportHealth.requests == before)
+    print("CACHED_FOLDER", file.name, start.duration(to: .now))
+  }
+
+  private func inspectMountedFolder(_ storage: Storage, file: Entry) async throws {
+    let base = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let bridge = try Bridge(storage)
+    defer { bridge.stop() }
+    defer { rmdir(base.path) }
+    let requested = ContinuousClock.now
+    let point = try await Mount.attach(bridge, base: base)
+    defer { rmdir(point.path) }
+    let mounted = ContinuousClock.now
+    do {
+      let size = try await withCheckedThrowingContinuation {
+        (c: CheckedContinuation<Int?, Error>) in
+        DispatchQueue.global(qos: .userInitiated).async {
+          c.resume(
+            with: Result {
+              let names = try FileManager.default.contentsOfDirectory(atPath: point.path)
+              guard names.contains("small"), names.contains(file.name) else {
+                throw Failure("Missing file")
+              }
+              return try point.appendingPathComponent("small").resourceValues(forKeys: [
+                .fileSizeKey
+              ]).fileSize
+            })
+        }
+      }
+      #expect(size == 4096)
+      print(
+        "CACHED_MOUNT", "attach", requested.duration(to: mounted), "list",
+        mounted.duration(to: .now))
+    } catch {
+      try await Mount.detach(point)
+      throw error
+    }
+    try await Mount.detach(point)
+  }
+
   /// Hold a real WebDAV GET and queue the same searches that changing
   /// folders in the panel would abandon. No canceled request may reach the
   /// transport, even after the server lets the active reader finish.
@@ -32,7 +107,7 @@ import Testing
     let env = ProcessInfo.processInfo.environment
     var profile = Profile()
     profile.kind = .dav
-    profile.name = "Queued reads"
+    profile.name = "Mountly-Test-" + UUID().uuidString.prefix(7)
     profile.host = "127.0.0.1"
     profile.port = try #require(env["MOUNTLY_INTERRUPTED_PORT"].flatMap(Int.init))
     profile.readOnly = true
@@ -54,6 +129,11 @@ import Testing
       try await Task.sleep(for: .milliseconds(5))
     }
     try #require(FileManager.default.fileExists(atPath: stall.path))
+    try await checkWarmFolder(storage, file: file)
+    if !reset, env["MOUNTLY_PANEL_MOUNT"] == "1" {
+      try await inspectMountedFolder(storage, file: file)
+      #expect(storage.transportHealth.requests == before)
+    }
     storage.refresh()
     let activity = try await inspectBusyVolume(storage)
     let start = ContinuousClock.now

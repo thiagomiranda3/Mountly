@@ -2,6 +2,16 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 84
+
+**[Navegação durante um download lento](BUILD.md#busca-e-cancelamento-da-fila).** O laboratório atrasou um GET no WebDAV depois de carregar a raiz de um volume somente leitura. A busca do painel esperava atrás do download. A primeira correção resolveu a busca, mas o teste com volume montado esperou 11,97 s pelo limite do servidor. O macOS consultava o auxiliar `._.`, ausente na pasta de teste. Uma listagem completa dentro do período de validade já permite responder a consultas por nomes presentes e ausentes.
+
+Nas dez montagens seguintes, listar a pasta e consultar o tamanho de outro arquivo pelo sistema levou de 24,30 a 26,77 ms, com mediana de 25,80 ms. Os números excluem a montagem, a pintura do Finder e a latência de uma rede externa. O servidor local ainda retinha o download em todos os casos. As 640 consultas abandonadas após a invalidação não chegaram ao servidor. O teste também confere o conteúdo do download ou a sua recusa após a troca de sessão.
+
+O índice e a lista de nomes ficam juntos. A navegação compartilha os dados imutáveis sem montar um segundo índice. O limite continua em 64 pastas, com uma pasta grande e até 25 mil itens nas demais. A suíte verifica expiração, pedidos simultâneos de atualização e leituras durante a reconstrução do índice. Este caminho não serve bytes de arquivos, consultas de gravação ou o catálogo grande do disco local.
+
+Com 120 mil pares de consulta e leitura por rodada e modalidade, o custo mediano em cache foi de 14,25 µs na fila comum e 15,04 µs na navegação. Nenhum dos 1,44 milhão de pares fez requisições de rede. O ensaio usa um único arquivo pequeno, não inclui o Finder e não mede a velocidade de download.
+
 ### Compilação 83
 
 **[Contadores com a conexão em uso](BUILD.md#busca-e-cancelamento-da-fila).** Com um GET bloqueado no WebDAV, o painel recebeu os totais das operações concluídas antes da liberação. Em uma execução ele recebeu depois os dados completos. Na outra, o fechamento cancelou a espera. Em seis protocolos o teste abriu e dispensou os contadores com o envio retido, com e sem troca de sessão. As operações não fizeram pedidos de rede. A leitura dos contadores no meio de um período ocioso manteve a expiração da conexão no tempo previsto.
