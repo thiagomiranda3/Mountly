@@ -2,6 +2,14 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 38
+
+**[Salvar a versão anterior do servidor](RECOVERY.md#salvar-a-versão-anterior-do-servidor).** A pendência tem um comprovante separado, ligado à transação e aos bytes da edição. Os bytes do original já eram conferidos antes de mover o arquivo. O Mountly agora grava localmente esse SHA-256 e o tamanho, sem uma nova leitura remota. Se a gravação do comprovante falhar, o original permanece no nome inicial.
+
+Na [bateria de 80 encerramentos](BUILD.md#encerramento-durante-a-gravação), 25 pontos deixaram uma pendência com backup no servidor. Um segundo processo recuperou os bytes anteriores em todos os 25, inclusive após a publicação e antes da confirmação. Outro teste interrompeu a conexão SFTP no servidor durante a gravação pelo disco de edição. O painel mostrou a pendência sem pedidos de rede e o fluxo de exportação preservou a edição local em português e inglês.
+
+A suíte passou com 223 testes com os discos montados e em outra execução com Thread Sanitizer. Nos cinco modos de conexão com renomeação, o teste preservou o destino quando um arquivo local apareceu no último instante e recusou o backup alterado, inclusive com o mesmo tamanho. Houve também recusa após troca de sessão, retirada do comprovante e cancelamento. Um perfil reconfigurado foi recusado sem requisições. Danos no arquivo da edição não impediram o resgate independente do original.
+
 ### Compilação 37
 
 **[Gravações em SFTP, FTP, FTPS e WebDAV](BUILD.md#concorrência-e-falhas-de-transporte).** Em um ensaio com servidores locais, um segundo cliente trocou o temporário entre o envio e a publicação. A versão anterior podia remover o temporário alterado ou deixar bytes incorretos no nome de destino até a verificação final. Outra disputa permitia desfazer uma renomeação iniciada pelo segundo cliente. Os testes reproduziram os dois problemas antes das correções.

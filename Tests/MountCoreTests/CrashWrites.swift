@@ -70,6 +70,28 @@
       } else {
         #expect(record.locations == nil)
       }
+      let startedRename =
+        kind != .s3 && ["moving", "moved", "publishing", "published", "verifying", "verified"].contains(stop)
+      #expect(record.canSavePrevious(using: p) == startedRename)
+      if startedRename {
+        // Reopen with writes disabled. The record identifies the account
+        // independently of how it is mounted in this new process.
+        p.readOnly = true
+        let client = try Storage(Account(p, secret: "test-only"))
+        let previous = folder.appendingPathComponent("previous-version")
+        if stop == "moving" {
+          await #expect(throws: Failure.self) {
+            try await record.savePrevious(
+              using: client, to: previous, control: DownloadControl()) { _, _ in }
+          }
+          #expect(!fm.fileExists(atPath: previous.path))
+        } else {
+          try await record.savePrevious(
+            using: client, to: previous, control: DownloadControl()) { _, _ in }
+          #expect(try PendingUpload(folder: record.id) == record)
+          #expect(try record.hasVerifiedPayload())
+        }
+      }
       let dest = folder.appendingPathComponent("export")
       try record.export(to: dest)
       #expect(try Data(contentsOf: dest) == (stop == "receiving" ? Data() : input))

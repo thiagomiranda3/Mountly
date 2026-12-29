@@ -159,27 +159,65 @@ extension Manager {
     version: S3Revision? = nil, folder: Bool = false, selection: [String: Bool]? = nil
   ) {
     let id = storage.profile.id
-    let control = DownloadControl()
-    let receipt = storage.profile.kind == .crypt ? storage.profile.name : dest.lastPathComponent
     let display = selection.map { L("Seleção do Finder") + " · " + String($0.count) } ?? path
     let indicators = selection.map { $0.keys.map { path.appendingRemote($0) } }
       ?? (version == nil && !fromPicker ? [path] : [])
+    runCopy(storage, dest: dest, display: display, indicators: indicators) { [self] control, report in
+      let realPath = fromPicker ? try await bridges[id]?.remotePath(path) ?? path : path
+      if fromPicker, version == nil { copies[id]?.indicatorPaths = [realPath] }
+      if folder {
+        try await storage.downloadFolder(
+          realPath, to: dest, control: control, selection: selection, progress: report)
+      } else {
+        try await storage.download(
+          realPath, to: dest, control: control, verifiedCopy: true, version: version,
+          progress: report)
+      }
+    }
+  }
+
+  func savePrevious(_ record: PendingUpload, id: UUID) {
+    guard let storage = bridges[id]?.storage, copies[id] == nil, transfers[id] == nil,
+      working[id] == nil, record.canSavePrevious(using: storage.profile)
+    else { return }
+    let save = NSSavePanel()
+    save.directoryURL = URL.downloadsDirectory
+    save.nameFieldStringValue = L("Anterior") + " - " + (record.path as NSString).lastPathComponent
+    save.message = L(
+      "Escolha um nome novo. O Mountly vai conferir a cópia do servidor com o SHA-256 registrado antes do envio. A pendência e o servidor ficarão intactos."
+    )
+    guard save.runModal() == .OK, let dest = save.url, bridges[id]?.storage === storage,
+      copies[id] == nil, transfers[id] == nil, working[id] == nil
+    else { return }
+    do {
+      try validateCopyDestination(dest)
+      startPreviousCopy(storage, record: record, dest: dest)
+    } catch { alert = error.localizedDescription }
+  }
+
+  func startPreviousCopy(_ storage: Storage, record: PendingUpload, dest: URL) {
+    let display = L("Cópia anterior") + " · " + record.path
+    runCopy(storage, dest: dest, display: display, indicators: []) { control, report in
+      try await record.savePrevious(
+        using: storage, to: dest, control: control, progress: report)
+    }
+  }
+
+  private typealias CopyProgress = @Sendable (Int64, Int64) async -> Void
+  private func runCopy(
+    _ storage: Storage, dest: URL, display: String, indicators: [String],
+    perform: @escaping @MainActor (DownloadControl, @escaping CopyProgress) async throws -> Void
+  ) {
+    let id = storage.profile.id
+    guard copies[id] == nil else { return }
+    let control = DownloadControl()
+    let receipt = storage.profile.kind == .crypt ? storage.profile.name : dest.lastPathComponent
     copies[id] = CopyJob(id: id, path: display, control: control, indicatorPaths: indicators)
     Task {
       defer { copies[id] = nil }
       do {
-        let realPath = fromPicker ? try await bridges[id]?.remotePath(path) ?? path : path
-        if fromPicker, version == nil { copies[id]?.indicatorPaths = [realPath] }
-        let report: @Sendable (Int64, Int64) async -> Void = { [self] done, total in
+        try await perform(control) { [self] done, total in
           await self.updateCopy(id, done, total)
-        }
-        if folder {
-          try await storage.downloadFolder(
-            realPath, to: dest, control: control, selection: selection, progress: report)
-        } else {
-          try await storage.download(
-            realPath, to: dest, control: control, verifiedCopy: true, version: version,
-            progress: report)
         }
         remember(L("Cópia verificada e salva · ") + receipt)
       } catch is CancellationError {
@@ -256,9 +294,12 @@ extension Manager {
     dialog.addButton(withTitle: L("Cancelar"))
     dialog.addButton(withTitle: L("Mover para o Lixo"))
     guard dialog.runModal() == .alertSecondButtonReturn, transfers[id] == nil, working[id] == nil,
-      Journal.pending(id).contains(record.id)
+      copies[id] == nil, Journal.pending(id).contains(record.id)
     else { return }
     do {
+      guard try PendingUpload(folder: record.id) == record else {
+        throw Failure(L("A pendência mudou. Confira os dados novamente."))
+      }
       try FileManager.default.trashItem(at: record.id, resultingItemURL: nil)
       refreshPending()
     } catch { alert = error.localizedDescription }

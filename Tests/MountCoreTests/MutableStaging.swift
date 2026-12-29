@@ -9,7 +9,8 @@ import Testing
   @Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_TEST_PORTS"] != nil))
   func integrityServerChangesDuringStaging() async throws {
     enum Event: String, CaseIterable {
-      case early, create, replace, append, empty, backupChanged, priorMoved, placeholder, reset
+      case early, create, replace, append, empty, backupChanged, priorMoved, noReceipt, placeholder,
+        reset
     }
     let env = ProcessInfo.processInfo.environment
     let ports = try #require(env["MOUNTLY_TEST_PORTS"]).split(separator: ",").compactMap { Int($0) }
@@ -38,7 +39,9 @@ import Testing
       for event in Event.allCases {
         if event == .early && !kind.usesRename { continue }
         let path = event.rawValue + ".txt"
-        let replace = [Event.replace, .backupChanged, .priorMoved, .placeholder, .reset].contains(
+        let replace = [
+          Event.replace, .backupChanged, .priorMoved, .noReceipt, .placeholder, .reset,
+        ].contains(
           event)
         let mine =
           event == .early
@@ -75,7 +78,15 @@ import Testing
           #expect(entries.contains { $0.name == path && $0.size == Int64(mine.count) })
           continue
         }
-        if event == .priorMoved {
+        if event == .noReceipt {
+          try await client.observeWriteStages { marker in
+            guard marker == "staged" else { return }
+            do {
+              try Data("occupied".utf8).write(
+                to: PreviousReceipt.location(folder), options: .withoutOverwriting)
+            } catch { Issue.record(error) }
+          }
+        } else if event == .priorMoved {
           try await client.observeWriteStages { marker in
             guard marker == "moving" else { return }
             do {
@@ -122,13 +133,20 @@ import Testing
         let temporary = try bytes(names.temporary)
         let target = try bytes(path)
         let backup = try bytes(names.backup)
-        let expected = [.reset, .backupChanged, .priorMoved].contains(event) ? mine : other
+        let expected =
+          [.reset, .backupChanged, .priorMoved, .noReceipt].contains(event) ? mine : other
         #expect(temporary == expected, "stage \(kind) \(event)")
         if event == .reset {
           #expect(target == nil && backup == before, "session \(kind)")
           if let claim = names.reservation {
             #expect(entries.contains { $0.name == claim && $0.directory })
           }
+          try await exercisePreviousVersion(
+            pending, account: account, expected: before, root: root)
+        } else if event == .noReceipt {
+          #expect(!pending.canSavePrevious(using: p))
+          #expect(try Data(contentsOf: PreviousReceipt.location(folder)) == Data("occupied".utf8))
+          #expect(target == before && backup == nil, "failed to seal the prior proof")
         } else if event == .priorMoved {
           #expect(target == nil && backup == before, "moved before command")
         } else if event == .backupChanged {

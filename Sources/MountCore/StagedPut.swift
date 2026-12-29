@@ -28,6 +28,7 @@ extension Remote {
   func stagedPut(
     _ path: String, source: URL, previous: Entry?, content: Data, baseline: Data?,
     transaction id: UUID,
+    recordOriginal: (Int64, Data) throws -> Void,
     check: () throws -> Void
   )
     throws
@@ -80,7 +81,11 @@ extension Remote {
       // Do not displace a good original for a known bad upload, even if the
       // upload could subsequently be repaired or rolled back.
       try verifyStage()
-      guard try digest(path, entry: previous, check: check) == original else { throw changed }
+      guard let original, try digest(path, entry: previous, check: check) == original else {
+        throw changed
+      }
+      try check()
+      try recordOriginal(previous.size, original)
     }
 
     // A failed first rename (including a missing reply) does not establish

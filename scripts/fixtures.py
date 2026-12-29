@@ -454,6 +454,10 @@ async def main():
                     )
                 panel = root / ("Panel-" + kind)
                 panel.mkdir()
+                if os.getenv("MOUNTLY_MANAGER_TEST") and kind == "SFTP":
+                    # The SFTP server closes the connection just after moving
+                    # this original to a backup, before the reply reaches us.
+                    (panel / "backup-drop.txt").write_bytes(b"before transfer")
                 for name in ["Planejamento.txt", "Relatório.txt"]:
                     (panel / name).write_bytes(b"original")
                     if kind == "S3":

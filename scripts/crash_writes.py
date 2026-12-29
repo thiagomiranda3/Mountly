@@ -87,6 +87,12 @@ async def run(root, s3, env):
             assert (work / "input").read_bytes() == edited
             if state != "absent":
                 assert (work / "export").read_bytes() == (b"" if step == "receiving" else edited)
+            saved = work / "previous-version"
+            if kind != "S3" and step in ("moved", "publishing", "published", "verifying", "verified"):
+                assert saved.read_bytes() == original, name
+                print("PASS previous bytes after crash", kind, step, flush=True)
+            else:
+                assert not saved.exists(), name
             published = stages.index(step) >= stages.index("published")
             expected = edited if published else original
             if kind == "S3":

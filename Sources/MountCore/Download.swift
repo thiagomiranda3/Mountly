@@ -82,7 +82,7 @@ extension Storage {
   @discardableResult @concurrent func download(
     _ path: String, to dest: URL, control: DownloadControl, batchEntry: Entry?,
     verifiedCopy: Bool = false, captureOriginalHash: Bool = false, version: S3Revision? = nil,
-    workspace: URL? = nil, shared: PairedSource? = nil,
+    workspace: URL? = nil, shared: PairedSource? = nil, required: DownloadProof? = nil,
     progress: @Sendable (Int64, Int64) async -> Void
   ) async throws -> Data? {
     var joined = false
@@ -93,6 +93,12 @@ extension Storage {
     }
     try await control.checkpoint()
     let token = sessionGeneration
+    if let required {
+      guard verifiedCopy, batchEntry == nil, shared == nil, version == nil, workspace == nil,
+        required.path.utf8.elementsEqual(path.utf8), required.digest.count == 32
+      else { throw DownloadProof.unavailable }
+      try required.validate()
+    }
     let entry: Entry
     if let version {
       guard version.path.utf8.elementsEqual(path.utf8), version.downloadable else {
@@ -118,10 +124,15 @@ extension Storage {
       throw Failure(L("Arquivo modificado durante a cópia."), 412)
     }
     guard !entry.directory else { throw Failure(L("Selecione um arquivo.")) }
+    if let required {
+      guard let name = path.split(separator: "/").last, entry.name.utf8.elementsEqual(name.utf8),
+        entry.size == required.size
+      else { throw DownloadProof.unavailable }
+    }
     let checkpoint: CopyCheckpoint?
     let file: FileHandle
     let temp: URL
-    if version == nil && verifiedCopy && profile.kind.web && entry.versioned
+    if required == nil && version == nil && verifiedCopy && profile.kind.web && entry.versioned
       && (workspace == nil || entry.size >= 16 << 20)
     {
       let saved = try await CopyCheckpoint(
@@ -282,6 +293,7 @@ extension Storage {
         throw Failure(L("Leitura incompleta."))
       }
       let expected = Data((checkpoint?.hash ?? hash).finalize())
+      if let required, expected != required.digest { throw DownloadProof.unavailable }
       guard try fileDigest(temp) == expected else {
         throw Failure(
           L("A cópia local diverge dos dados recebidos. O destino foi preservado."), 412)
@@ -297,7 +309,9 @@ extension Storage {
         throw Failure(L("Arquivo modificado durante a cópia."), 412)
       }
     }
-    if batchEntry == nil && !entry.versioned && profile.kind != .demo {
+    // A saved digest from before the interruption verifies the entire
+    // version independently, including any resumed or unversioned ranges.
+    if required == nil && batchEntry == nil && !entry.versioned && profile.kind != .demo {
       // A timestamp and length cannot detect a splice across a pause or
       // a reconnect. Batch downloads are verified by EditSession instead.
       try await control.checkpoint()
@@ -311,6 +325,8 @@ extension Storage {
       }
     }
     try await control.checkpoint()
+    try required?.validate()
+    try control.checkCancelled()
     try checkReadSession(token)
     if verifiedCopy {
       // Ensure the pathname still refers to the exact staged file and refuse

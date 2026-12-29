@@ -272,9 +272,12 @@ extension PendingUpload {
   }
   package var needsReview: Bool { ["conflict", "unconfirmed", "uploading"].contains(state) }
   package var canRecover: Bool { needsReview && target != nil && content?.count == 32 }
-  package func matches(_ profile: Profile) -> Bool {
-    canRecover && profile.canWrite && target == profile.recoveryTarget(path)
+  func sameTarget(_ profile: Profile) -> Bool {
+    canRecover && target == profile.recoveryTarget(path)
       && id.deletingLastPathComponent().lastPathComponent == profile.id.uuidString
+  }
+  package func matches(_ profile: Profile) -> Bool {
+    profile.canWrite && sameTarget(profile)
   }
   @concurrent package func recover(using storage: Storage) async throws -> String {
     guard matches(storage.profile), let content, try PendingUpload(folder: id) == self,
@@ -339,12 +342,13 @@ extension Journal {
       target: target, path: path, transaction: UUID(),
       claim: profile.kind.usesRename ? UUID() : nil, replacing: replacing,
       witness: writer?.identity, issuer: profile.kind.usesRename ? profile.writerCode : nil)
-    try DiskState.write(names, to: url, durable: true)
+    try DiskState.write(names, to: url, durable: true, exclusive: true)
     return names
   }
 }
 
 extension PendingUpload {
+  var sealedUpload: Data? { proof == nil ? nil : content }
   package var locations: WriteLocations? {
     let url = id.appendingPathComponent("locations.plist")
     guard let target, proof != nil,

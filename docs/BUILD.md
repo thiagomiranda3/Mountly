@@ -188,6 +188,8 @@ MOUNTLY_INDEX_TEST=1 .build-fixtures/bin/python scripts/fixtures.py
 
 O primeiro comando encerra um cliente de teste em 14 pontos de cada substituição SFTP, FTP, FTPS explícito, FTPS implícito e WebDAV e em dez pontos no S3. O processo de teste conduz as transições reais do diário e chama a publicação de `Storage`. Um segundo processo abre a pendência sem montar o volume. O Python confere os bytes exportados, original, backup, temporário, reserva e versões do MinIO conforme a etapa. As reservas de escritas interrompidas permanecem intocadas até descartar o servidor de teste. O caso anterior ao diário mantém o arquivo de entrada sob controle do teste. A interrupção de processo não simula a perda de energia do computador.
 
+Em cinco dos pontos por protocolo com troca de nomes, o processo reaberto também baixa a versão anterior em modo de somente leitura. O servidor compara os 25 arquivos recuperados com a versão anterior e verifica que a operação deixou os arquivos remotos intactos. No ponto anterior à primeira renomeação, o comprovante já existe, mas o arquivo ainda não está em seu nome de backup. O destino local deve continuar ausente.
+
 O segundo comando simula um catálogo S3 de um milhão de chaves e testa a recusa de montagem antes de expor um índice parcial. Também é possível explorar páginas de 60 itens depois da recusa.
 
 ### Verificação em dois Macs

@@ -51,7 +51,9 @@ enum DiskState {
     } catch { throw damaged(url) }
   }
 
-  static func write<T: Encodable>(_ state: T, to url: URL, durable: Bool = false) throws {
+  static func write<T: Encodable>(
+    _ state: T, to url: URL, durable: Bool = false, exclusive: Bool = false
+  ) throws {
     let encoder = PropertyListEncoder()
     encoder.outputFormat = .binary
     let data = try encoder.encode(state)
@@ -70,7 +72,9 @@ enum DiskState {
     }
     guard result == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
     if durable { try RecoverySync.commit(fd) } else { try file.synchronize() }
-    guard rename(tmp.path, url.path) == 0 else {
+    let renamed = exclusive
+      ? renamex_np(tmp.path, url.path, UInt32(RENAME_EXCL)) : rename(tmp.path, url.path)
+    guard renamed == 0 else {
       throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
     }
     if durable { try RecoverySync.directory(url.deletingLastPathComponent()) }

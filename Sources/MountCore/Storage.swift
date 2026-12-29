@@ -864,7 +864,14 @@ package final class Storage: @unchecked Sendable {
         defer { s.remote.track(nil) }
         try s.remote.put(
           path, source: file, previous: previous, content: content, baseline: baseline,
-          transaction: names?.transaction
+          transaction: names?.transaction,
+          recordOriginal: { size, digest in
+            guard let journal else { return }
+            guard let names else { throw Failure(L("Registro incompleto.")) }
+            try journal.recordPrevious(
+              profile: s.profile, transaction: names.transaction,
+              edit: content, size: size, digest: digest)
+          }
         ) { try s.checkSession(token) }
       case .mkdir:
         guard current == nil else { throw Failure(L("Já existe."), 405) }

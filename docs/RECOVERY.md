@@ -14,6 +14,15 @@ Em **No Mac → Originais do disco**, busque pelo nome no índice inicial, inclu
 
 Em **Versões no S3**, informe o caminho relativo, mesmo para um arquivo já excluído. Só a consulta explícita busca o histórico remoto. A restauração local usa um nome novo.
 
+## Salvar a versão anterior do servidor
+
+1. Exporte a edição pendente com **Salvar cópia** e guarde o diário. Essa ação usa os bytes locais disponíveis, inclusive quando a edição está incompleta.
+2. Abra a mesma conexão e escolha **Recuperação → Pendências → Ações → Salvar versão anterior…**. A partir da compilação 38, a opção aparece nas substituições com uma confirmação local do conteúdo anterior em SFTP, FTP, FTPS e WebDAV. Use um nome novo em uma pasta local.
+3. O Mountly lê o backup indicado pela transação e confere o tamanho e o SHA-256 registrados antes da renomeação. A verificação também relê os bytes gravados no Mac. A cópia pode ser pausada ou cancelada. O procedimento não envia arquivos, não libera reservas e não descarta a pendência.
+4. Se a cópia falhar, veja **Localizar no servidor**. A primeira renomeação pode não ter acontecido ou o original já pode ter sido restaurado. Outro cliente também pode ter modificado o backup. Examine os candidatos separadamente e mantenha a pendência enquanto houver dúvida.
+
+A recuperação verifica o conteúdo do arquivo. Consulte as [opções para atributos do Mac](../README.md#transportar-arquivos-com-atributos-do-mac) se precisar preservar também etiquetas e forks. Para S3, use **Versões no S3** quando houver histórico disponível.
+
 ## Quando o diário está ilegível
 
 Em **Recuperação**, use **Salvar dados recuperáveis…** e escolha um local novo fora da pasta de recuperação. A extensão `.partial` serve como aviso. O Mountly copia os bytes restantes e confere o arquivo publicado. Se o comprovante independente `payload.plist` estiver íntegro, também informa se o conteúdo coincide com a edição preparada. Isso não confirma que o servidor recebeu o envio. Preserve o diretório original e confira a versão remota antes de decidir qual versão manter.

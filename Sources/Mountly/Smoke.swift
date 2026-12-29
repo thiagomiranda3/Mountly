@@ -16,6 +16,56 @@
       to: URL(filePath: folder).appendingPathComponent(name + ".png"))
   }
   #if DEBUG
+    @MainActor private func exercisePreviousRecovery(
+      _ model: Manager, id: UUID, point: URL, session: EditSession
+    ) async throws {
+      let path = "backup-drop.txt"
+      let edited = Data("after transfer".utf8)
+      try edited.write(to: point.appendingPathComponent(path), options: .atomic)
+      guard let change = try await session.review(only: path).first else {
+        throw Failure("Missing original for forced disconnect")
+      }
+      do {
+        try await session.publish(change)
+        throw Failure("Unexpected success after the SFTP disconnect")
+      } catch let error as Failure where error.status == 502 {
+        // The fixture closed its connection without acknowledging the rename.
+      }
+      model.refreshPending()
+      let entries = Journal.pending(id)
+      guard entries.count == 1, let folder = entries.first,
+        let bridge = model.bridges[id],
+        folder.deletingLastPathComponent().deletingLastPathComponent().standardizedFileURL.path
+          == EditSession.root.appendingPathComponent("TestPending").standardizedFileURL.path
+      else { throw Failure("Missing isolated journal") }
+      let record = try PendingUpload(folder: folder)
+      guard record.canSavePrevious(using: bridge.storage.profile),
+        record.path == path, record.state == "unconfirmed",
+        try Data(contentsOf: record.file) == edited
+      else { throw Failure("Invalid previous receipt after disconnect") }
+      let count = await bridge.storage.statistics().requests
+      try capture(
+        RecoveryCenter(model: model, bridge: bridge, back: {}).padding(16).frame(width: 368),
+        "previous-version")
+      guard await bridge.storage.statistics().requests == count else {
+        throw Failure("Reading pending rows contacted the remote server")
+      }
+      let dest = EditSession.root.appendingPathComponent(UUID().uuidString)
+      defer { try? FileManager.default.removeItem(at: dest) }
+      try model.validateCopyDestination(dest)
+      model.startPreviousCopy(bridge.storage, record: record, dest: dest)
+      guard model.copies[id] != nil else { throw Failure("No recovery progress") }
+      for _ in 0..<300 where model.copies[id] != nil { try await Task.sleep(for: .milliseconds(50)) }
+      guard model.copies[id] == nil, model.alert == nil,
+        try Data(contentsOf: dest) == Data("before transfer".utf8),
+        try PendingUpload(folder: folder) == record,
+        try Data(contentsOf: record.file) == edited
+      else { throw Failure("Previous version failed independent verification") }
+      try FileManager.default.removeItem(at: folder)
+      model.refreshPending()
+      print("PASS previous version from a real pending SFTP upload, no network on disclosure, local edit unchanged")
+    }
+
     @MainActor private func exerciseProgress(
       _ model: Manager, _ id: UUID, _ point: URL, _ session: EditSession
     ) async throws {
@@ -467,6 +517,9 @@
               RecoverySheet(source: conflict.path, chosen: conflict.path, result: comparison),
               "comparison")
             print("PASS • recovery preview", kind)
+            if kind == .sftp {
+              try await exercisePreviousRecovery(model, id: id, point: point, session: session)
+            }
             await model.eject(id)
             guard model.mounts[id] == nil else { throw Failure("Still mounted") }
             try FileManager.default.removeItem(at: EditSession.directory(id))

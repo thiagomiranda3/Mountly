@@ -344,13 +344,14 @@ final class Remote {
   func put(
     _ path: String, source: URL, previous: Entry?, content: Data, baseline: Data?,
     transaction: UUID? = nil,
+    recordOriginal: (Int64, Data) throws -> Void = { _, _ in },
     check: () throws -> Void
   ) throws {
     let dest = try p.url(path)
     if p.kind.usesRename || p.kind == .dav {
       try stagedPut(
         path, source: source, previous: previous, content: content, baseline: baseline,
-        transaction: transaction ?? UUID(), check: check
+        transaction: transaction ?? UUID(), recordOriginal: recordOriginal, check: check
       )
     } else {
       try check()

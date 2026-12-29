@@ -966,3 +966,7 @@
 "O conteúdo selecionado corresponde à referência." = "O conteúdo selecionado corresponde à referência.";
 "A listagem da pasta excede 512 MiB. Escolha uma subpasta." = "A listagem da pasta excede 512 MiB. Escolha uma subpasta.";
 "Até um milhão de itens. Usa espaço temporário no Mac. Reabrir um arquivo pode exigir uma nova leitura da pasta no servidor." = "Até um milhão de itens. Usa espaço temporário no Mac. Reabrir um arquivo pode exigir uma nova leitura da pasta no servidor.";
+"Salvar versão anterior…" = "Salvar versão anterior…";
+"Não foi possível confirmar a versão anterior. O destino foi preservado." = "Não foi possível confirmar a versão anterior. O destino foi preservado.";
+"Escolha um nome novo. O Mountly vai conferir a cópia do servidor com o SHA-256 registrado antes do envio. A pendência e o servidor ficarão intactos." = "Escolha um nome novo. O Mountly vai conferir a cópia do servidor com o SHA-256 registrado antes do envio. A pendência e o servidor ficarão intactos.";
+"A pendência mudou. Confira os dados novamente." = "A pendência mudou. Confira os dados novamente.";

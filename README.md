@@ -58,6 +58,12 @@ Ao ejetar pelo Mountly, o app calcula o SHA-256 de `writes.shadow` depois que o 
 
 A opção **Mover disco de edição para o Lixo…** fica no clique secundário da conexão desmontada. Use-a somente depois de guardar todas as edições. A montagem seguinte cria outro disco com o índice atual do servidor. As pendências do diário e os arquivos do servidor permanecem separados.
 
+## Recuperar a versão anterior a um envio
+
+Em **Recuperação → Pendências → Ações**, use **Salvar cópia** para guardar a edição deste Mac. Se o arquivo já existia em SFTP, FTP, FTPS ou WebDAV e o Mountly conseguiu conferir o original antes da troca de nomes, use **Salvar versão anterior…** para buscar também o backup do servidor. Escolha nomes locais diferentes para comparar as duas versões.
+
+A segunda ação só conclui a cópia se o tamanho e o SHA-256 corresponderem aos do original. Funciona inclusive com a mesma conexão reaberta em somente leitura. A disponibilidade do backup depende do ponto da interrupção. A pendência permanece no Mac, mesmo se a cópia for cancelada. Consulte o [guia de recuperação](docs/RECOVERY.md#salvar-a-versão-anterior-do-servidor).
+
 ## Ampliar um disco de edição
 
 1. Prepare **todos** os originais para uso offline e resolva os envios sem confirmação. Os rascunhos ainda não enviados podem permanecer no disco.

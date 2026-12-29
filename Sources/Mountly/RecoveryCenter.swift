@@ -27,6 +27,10 @@ struct PendingRows: View {
           Spacer()
           Menu(L("Ações")) {
             Button(L("Salvar cópia")) { model.export(record) }
+            if let remote, record.canSavePrevious(using: remote) {
+              Button(L("Salvar versão anterior…")) { model.savePrevious(record, id: id) }
+                .disabled(model.copies[id] != nil || model.transfers[id] != nil)
+            }
             if canSend {
               if record.locations?.issuer != nil {
                 Button(L("Inspecionar reserva…")) { model.reviewClaim(record, id: id) }
@@ -34,6 +38,7 @@ struct PendingRows: View {
               Button(L("Enviar com novo nome…")) { model.recover(record, id: id) }
             }
             Button(L("Mover para o Lixo…")) { model.discard(record, id: id) }
+              .disabled(model.copies[id] != nil || model.transfers[id] != nil)
           }.fixedSize().disabled(model.working[id] != nil)
         }
       } else {
