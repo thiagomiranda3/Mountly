@@ -10,10 +10,11 @@ final class HTTP {
   private var version = ""
   let bad = Failure(L("Requisição inválida."), 400)
   init(_ conn: NWConnection) { self.conn = conn }
-  func send(_ data: Data) async throws {
+  func send(_ data: Data, ending: Bool = false) async throws {
     try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
       conn.send(
         content: data,
+        contentContext: ending ? .finalMessage : .defaultMessage, isComplete: true,
         completion: .contentProcessed { e in
           if let e { c.resume(throwing: e) } else { c.resume() }
         })
@@ -128,6 +129,7 @@ final class HTTP {
       head += "\(key): \(value)\r\n"
     }
     sent = true
-    try await send(Data((head + "\r\n").utf8) + data)
+    try await send(
+      Data((head + "\r\n").utf8) + data, ending: method == "HEAD" && !reusable)
   }
 }

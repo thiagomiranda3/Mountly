@@ -67,3 +67,35 @@ private func localImage() async throws -> Bridge {
   #expect(before == after)
   #expect(clients.statistics.accepted == 2)
 }
+
+@Test func metadataPaddingIsIndependentOfRemoteObjects() async throws {
+  let bridge = try await localImage()
+  let url = try await bridge.start().appendingPathComponent("Mountly.dmg")
+  defer { bridge.stop() }
+  let session = URLSession(configuration: .ephemeral)
+  defer { session.invalidateAndCancel() }
+  func bytes(_ offset: Int, count: Int) async throws -> Data {
+    var request = URLRequest(
+      url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 5)
+    request.setValue("bytes=\(offset)-\(offset + count - 1)", forHTTPHeaderField: "Range")
+    let (data, response) = try await session.data(for: request)
+    try #require((response as? HTTPURLResponse)?.statusCode == 206 && data.count == count)
+    return data
+  }
+  func little(_ data: Data, at start: Int) -> Int {
+    (0..<4).reduce(0) { $0 | Int(data[start + $1]) << ($1 * 8) }
+  }
+  // Inspect the layout the system really sees, through the image server.
+  let boot = try await bytes(0, count: 512)
+  let block = 1 << (Int(boot[108]) + Int(boot[109]))
+  let heap = little(boot, at: 88) << Int(boot[108])
+  let root = heap + (little(boot, at: 96) - 2) * block
+  let records = try await bytes(root, count: 512)
+  try #require(records[96] == 0x85 && records[128] == 0xc0)
+  let first = heap + (little(records, at: 96 + 52) - 2) * block
+  let width = 4 << 20
+  try #require(first >= width)
+  let gap = try await bytes(first - width, count: width)
+  #expect(gap.allSatisfy { $0 == 0 })
+  #expect(try await bytes(first, count: Demo.hello.count) == Demo.hello)
+}

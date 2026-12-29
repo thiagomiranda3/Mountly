@@ -142,7 +142,9 @@ package struct LocalImage: Sendable, Codable {
       starts[folder.path] = (next, n * block)
       next += n
     }
-    let firstFile = max(next, 2 + blocks(4 << 20))
+    // Leave an unallocated window *after* the last directory too. An
+    // aligned read of its tail must not depend on any object's contents.
+    let firstFile = next + blocks(4 << 20)
     var dataCluster = firstFile
     var meta = [Extent]()
     var files = [Extent]()
@@ -340,7 +342,7 @@ extension LocalImage {
       let part = try await read(at..<end, from: storage, delivery: &delivery)
       try storage.checkReadSession(token)
       if !io.sent { try await io.respond(206, fields, length: range.count) }
-      try await io.send(part)
+      try await io.send(part, ending: !io.reusable && end == range.upperBound)
       withExtendedLifetime(delivery.reservation) {
         delivery.record(on: storage.readActivity)
       }

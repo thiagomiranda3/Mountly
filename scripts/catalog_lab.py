@@ -47,6 +47,7 @@ def measure(root, args):
 
         def do_GET(self):
             if self.path != "/" + last or self.headers.get("If-Match") != '"v1"':
+                print("unexpected catalog data request", self.path[:40], flush=True)
                 self.send_error(412)
                 return
             time.sleep(args.delay_ms / 1000)
@@ -100,6 +101,7 @@ def measure(root, args):
                     sessions = re.search(r"Image sessions \w+ opened=(\d+) requests=(\d+)", result.stdout)
                     assert sessions, "Missing local bridge measurements"
                     opened, requests = map(int, sessions.groups())
+                    assert "failed=0 status=0" in result.stdout, "Image response failed"
                     # Stop a regression before a repeated mount can fill the local port range.
                     assert opened <= max(32, requests // 8), "Disk image connections not reused"
             print(f"PASS catalog repetitions {kind} {args.repeat}", flush=True)

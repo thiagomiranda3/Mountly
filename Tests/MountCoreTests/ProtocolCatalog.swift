@@ -48,9 +48,11 @@ func protocolCatalog() async throws {
     let start = ContinuousClock.now
     let bridge = try await Bridge.local(storage)
     defer { bridge.stop() }
+    let before = await storage.statistics()
     let disk = try await Mount.attach(bridge)
     let mounted = ContinuousClock.now
     let fm = FileManager.default
+    var copied = false
     let destination = fm.temporaryDirectory.appending(path: UUID().uuidString)
     do {
       let path = try await bridge.finderPath(last)
@@ -58,17 +60,29 @@ func protocolCatalog() async throws {
       let items = try fm.contentsOfDirectory(atPath: file.deletingLastPathComponent().path)
       #expect(items.count == count && items.contains(last))
       let enumerated = ContinuousClock.now
+      let listing = await storage.statistics()
+      #expect(listing.requests == before.requests && listing.bytes == before.bytes)
       try fm.copyItem(at: file, to: destination)
+      copied = true
       print(
         "Catalog disk \(p.kind) warm mount=\(start.duration(to: mounted)) directory=\(mounted.duration(to: enumerated)) copy=\(enumerated.duration(to: .now)) peak=\(peak())"
       )
-    } catch { Issue.record(error) }
+    } catch {
+      let after = await storage.statistics()
+      let failure = storage.readActivity.interruption
+      print(
+        "Catalog error server requests=\(after.requests - before.requests) bytes=\(after.bytes - before.bytes) source=\(String(describing: failure?.cause))"
+      )
+      Issue.record(error)
+    }
     if let stats = bridge.imageConnections?.statistics {
-      print("Image sessions \(p.kind) opened=\(stats.accepted) requests=\(stats.requests) eligible=\(stats.eligible) peak=\(stats.peak)")
+      print(
+        "Image sessions \(p.kind) opened=\(stats.accepted) requests=\(stats.requests) eligible=\(stats.eligible) peak=\(stats.peak) failed=\(stats.failed) status=\(stats.lastStatus ?? 0)"
+      )
     }
     try await Mount.ejectImage(disk)
     rmdir(disk.path)
     defer { try? fm.removeItem(at: destination) }
-    #expect(try Data(contentsOf: destination) == expected)
+    if copied { #expect(try Data(contentsOf: destination) == expected) }
   }
 }

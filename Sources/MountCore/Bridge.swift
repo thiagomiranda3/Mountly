@@ -134,7 +134,11 @@ package final class Bridge: @unchecked Sendable {
       }
       io.reusable = index + 1 < ImageConnections.limit && io.canReuse(fields)
       guard clients.received(io.conn, reusable: io.reusable) else { return }
-      try await image.serve(io, headers: fields, storage: storage)
+      do { try await image.serve(io, headers: fields, storage: storage) }
+      catch {
+        clients.failed(error)
+        throw error
+      }
       guard io.reusable else { return }
       clients.next(io.conn)
     }

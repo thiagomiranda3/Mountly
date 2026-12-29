@@ -2,6 +2,21 @@
 
 ## Após a RC3 · 28 de dezembro de 2026
 
+### Compilação 26
+
+**Listagem do disco local.** Em uma verificação completa posterior aos ensaios da compilação 23, o macOS devolveu EIO ao enumerar a pasta virtual de um catálogo WebDAV. Foram registradas 14 conexões e 2.382 pedidos locais. Não foi possível atribuir essa falha ao esgotamento de portas. As 240 tentativas seguintes, incluindo sobreposição com outras montagens e 40 com troca de conexão a cada 24 pedidos, passaram sem reproduzir o erro.
+
+A ponte agora conta falhas de entrega sem guardar URLs. A última resposta antes do fechamento sinaliza o fim ao transporte. O limite passou a 4.096 pedidos por conexão, com os mesmos limites de simultaneidade e repouso. As imagens novas deixam um intervalo virtual não alocado de 4 MiB depois da última pasta. Uma leitura antecipada dessa região não depende da disponibilidade do primeiro arquivo. Os mapas de discos de edição já existentes permanecem inalterados.
+
+Em Debug e Release, 4.101 respostas usaram duas conexões e o teste conferiu o intervalo vazio por meio de leituras dos setores exFAT. Passaram todas as 48 [montagens de cem mil itens](BUILD.md#catálogos-grandes), sem acesso à origem entre o preparo do índice e o final da enumeração. Cada uma registrou 2.383 pedidos em seis conexões locais e zero falhas de entrega. Medianas, com 80 ms adicionais no servidor de teste e conteúdo do último arquivo conferido após ejetar.
+
+| Protocolo | Execuções | Montar com índice em memória | Enumerar no Mac | Cópia de 64 KiB | Pico RSS |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| FTP | 24 | 680 ms | 454 ms | 11,6 ms | 103 MiB |
+| WebDAV | 24 | 740 ms | 452 ms | 10,1 ms | 128 MiB |
+
+A causa do EIO isolado continua em investigação. Os testes registram o primeiro erro e não repetem silenciosamente uma operação malsucedida.
+
 ### Compilação 25
 
 **WebDAV com identificador de versão repetido.** Uma substituição de um byte por outro cliente preservou data, tamanho, inode e ETag. Antes da correção, o Mountly adotava o conteúdo modificado como referência e concluía a substituição. O disco de edição agora compara o destino com a última cópia verificada no Mac ou com a versão explicitamente revisada. A verificação completa do servidor lê o conteúdo WebDAV mesmo com ETag igual. No volume de rede, a conferência do destino começa antes de receber a nova gravação.

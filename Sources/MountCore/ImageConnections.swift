@@ -10,6 +10,8 @@ final class ImageConnections: @unchecked Sendable {
     var eligible = 0
     var live = 0
     var peak = 0
+    var failed = 0
+    var lastStatus: Int?
   }
 
   private struct Client {
@@ -17,7 +19,9 @@ final class ImageConnections: @unchecked Sendable {
     var deadline: DispatchTime?
   }
 
-  static let limit = 256
+  // Large directories can cause thousands of 4 KiB reads in a fraction
+  // of a second. Avoid forced reconnects in the middle of a typical scan.
+  static let limit = 4096
   static let idleSeconds = 5
   private let lock = NSLock()
   private let timer = DispatchSource.makeTimerSource(queue: .global(qos: .utility))
@@ -69,6 +73,13 @@ final class ImageConnections: @unchecked Sendable {
       counts.requests += 1
       if reusable { counts.eligible += 1 }
       return true
+    }
+  }
+
+  func failed(_ error: Error) {
+    lock.withLock {
+      counts.failed += 1
+      counts.lastStatus = (error as? Failure)?.status ?? (error as NSError).code
     }
   }
 
