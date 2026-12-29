@@ -109,7 +109,7 @@ func remotePathRoundTrip() async throws {
       }
       let storage = try Storage(Account(p, secret: "test-only"))
       let output = root.appendingPathComponent(kind.rawValue + ".txt")
-      let (resolved, previous) = try await storage.uploadTarget("Docs/café.txt")
+      let (resolved, previous) = try await storage.resolvedItem("Docs/café.txt")
       try #require(resolved.utf8.elementsEqual("Docs/cafe\u{301}.txt".utf8))
       let known = try #require(previous)
       try #require(known.name.utf8.elementsEqual("cafe\u{301}.txt".utf8))

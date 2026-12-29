@@ -6,9 +6,22 @@ import Foundation
 package final class DownloadControl: @unchecked Sendable {
   private let lock = NSLock()
   private var paused = false, cancelled = false
-  private var waiter: CheckedContinuation<Void, Never>?
+  private var waiters = [CheckedContinuation<Void, Never>]()
   package init() {}
   var suspended: Bool { lock.withLock { paused || cancelled } }
+  #if DEBUG
+    var parkedCount: Int { lock.withLock { waiters.count } }
+    private var pauseAfterCheck = false
+    func suspendAfterVerificationForTesting() { lock.withLock { pauseAfterCheck = true } }
+    fileprivate func verifiedSourceForTesting() {
+      lock.withLock {
+        if pauseAfterCheck {
+          paused = true
+          pauseAfterCheck = false
+        }
+      }
+    }
+  #endif
   fileprivate func checkCancelled() throws {
     try Task.checkCancellation()
     if lock.withLock({ cancelled }) { throw CancellationError() }
@@ -27,19 +40,26 @@ package final class DownloadControl: @unchecked Sendable {
     let blocked = lock.withLock {
       cancelled = cancelled || cancel
       paused = false
-      defer { waiter = nil }
-      return waiter
+      defer { waiters = [] }
+      return waiters
     }
-    blocked?.resume()
+    for waiter in blocked { waiter.resume() }
   }
   func checkpoint() async throws {
+    _ = try await waitIfPaused()
+  }
+  /// A pause may outlive the reader's listing. Report it so callers
+  /// can renew their evidence before the next read or publication.
+  fileprivate func waitIfPaused() async throws -> Bool {
     try Task.checkCancellation()
-    if lock.withLock({ paused && !cancelled }) {
+    var waited = false
+    while lock.withLock({ paused && !cancelled }) {
+      waited = true
       await withTaskCancellationHandler {
         await withCheckedContinuation { c in
           let ready = lock.withLock {
             if !paused || cancelled { return true }
-            waiter = c
+            waiters.append(c)
             return false
           }
           if ready { c.resume() }
@@ -49,12 +69,20 @@ package final class DownloadControl: @unchecked Sendable {
       }
     }
     try checkCancelled()
+    return waited
   }
 }
 
 private struct Paused: Error {}
 
 extension Storage {
+  private func checkCopySource(_ source: String, entry: Entry, fresh: Bool = true) async throws {
+    let current = try await resolvedFile(source, fresh: fresh)
+    guard current.path.utf8.elementsEqual(source.utf8), current.entry.matchesExactly(entry) else {
+      throw Failure(L("Arquivo modificado durante a cópia."), 412)
+    }
+  }
+
   @concurrent package func download(
     _ path: String, to dest: URL, control: DownloadControl, verifiedCopy: Bool = false,
     version: S3Revision? = nil,
@@ -91,7 +119,7 @@ extension Storage {
     guard dest.isFileURL, !fm.fileExists(atPath: dest.path) else {
       throw Failure(L("Escolha um nome novo para a cópia."))
     }
-    try await control.checkpoint()
+    let resumedBeforeOpening = try await control.waitIfPaused()
     let token = sessionGeneration
     if let required {
       guard verifiedCopy, batchEntry == nil, shared == nil, version == nil, workspace == nil,
@@ -100,7 +128,9 @@ extension Storage {
       try required.validate()
     }
     let entry: Entry
+    let source: String
     if let version {
+      source = version.path
       guard version.path.utf8.elementsEqual(path.utf8), version.downloadable else {
         throw Failure(L("O servidor não confirmou a versão escolhida."))
       }
@@ -109,23 +139,28 @@ extension Storage {
     } else if let shared {
       // The common preflight just obtained this fresh strong version.
       // Each request is conditional and each destination revalidates at EOF.
+      source = shared.path
       entry = shared.entry
     } else {
-      if batchEntry == nil { refresh() }
-      entry = try await stat(path)
+      (source, entry) = try await resolvedFile(path, fresh: batchEntry == nil)
     }
     if let shared {
       try checkReadSession(shared.session)
-      guard shared.entry == entry, shared.path.utf8.elementsEqual(path.utf8),
+      guard shared.entry.matchesExactly(entry), shared.path.utf8.elementsEqual(path.utf8),
         shared.owner === self
       else { throw Failure(L("Arquivo modificado durante a cópia."), 412) }
     }
-    if let batchEntry, entry != batchEntry {
+    if resumedBeforeOpening && (shared != nil || batchEntry != nil) {
+      try await checkCopySource(source, entry: entry)
+      try checkReadSession(token)
+    }
+    if let batchEntry, !entry.matchesExactly(batchEntry) || !source.utf8.elementsEqual(path.utf8) {
       throw Failure(L("Arquivo modificado durante a cópia."), 412)
     }
     guard !entry.directory else { throw Failure(L("Selecione um arquivo.")) }
     if let required {
-      guard let name = path.remoteName, entry.name.utf8.elementsEqual(name.utf8),
+      guard source.utf8.elementsEqual(path.utf8),
+        let name = path.remoteName, entry.name.utf8.elementsEqual(name.utf8),
         entry.size == required.size
       else { throw DownloadProof.unavailable }
     }
@@ -135,8 +170,8 @@ extension Storage {
     if required == nil && version == nil && verifiedCopy && profile.kind.web && entry.versioned
       && (workspace == nil || entry.size >= 16 << 20)
     {
-      let saved = try await CopyCheckpoint(
-        profile: profile, path: filePath(path), entry: entry,
+      let saved = try CopyCheckpoint(
+        profile: profile, path: source, entry: entry,
         destination: workspace ?? dest)
       checkpoint = saved
       temp = saved.temp
@@ -174,8 +209,12 @@ extension Storage {
     var window = VersionWindow()
     while pos < entry.size {
       if control.suspended { lane = nil }
-      try await control.checkpoint()
+      let resumed = try await control.waitIfPaused()
       try checkReadSession(token)
+      if resumed && version == nil {
+        try await checkCopySource(source, entry: entry)
+        try checkReadSession(token)
+      }
       if let version {
         let offset = pos
         let remaining = entry.size - offset
@@ -245,7 +284,8 @@ extension Storage {
         } else {
           opening = nil
         }
-        try await consume(path, entry: entry, range: pos..<entry.size, prepared: opening) { bytes in
+        try await consume(source, entry: entry, range: pos..<entry.size, prepared: opening) {
+          bytes in
           try control.checkReading()
           if let checkpoint {
             try checkpoint.append(bytes)
@@ -263,10 +303,7 @@ extension Storage {
         // Release the producer and connection for long pauses. Resume only
         // if a fresh listing still matches the original source.
         try await control.checkpoint()
-        refresh()
-        guard try await stat(path) == entry else {
-          throw Failure(L("Arquivo modificado durante a cópia."), 412)
-        }
+        try await checkCopySource(source, entry: entry)
       }
     }
     try await control.checkpoint()
@@ -303,28 +340,33 @@ extension Storage {
       verified = nil
     }
     guard pos == entry.size else { throw Failure(L("Leitura incompleta.")) }
-    if version == nil {
-      if batchEntry == nil { refresh() }
-      guard try await stat(path) == entry else {
-        throw Failure(L("Arquivo modificado durante a cópia."), 412)
+    // A pause during the final listing or digest check invalidates that
+    // result. Never publish against evidence from before a long pause.
+    var rechecking = false
+    repeat {
+      if version == nil {
+        try await checkCopySource(source, entry: entry, fresh: batchEntry == nil || rechecking)
+        // A timestamp and length cannot detect a splice. A saved digest
+        // verifies the entire version independently. EditSession itself
+        // verifies batches before publication.
+        if required == nil && batchEntry == nil && !entry.versioned && profile.kind != .demo {
+          if try await control.waitIfPaused() {
+            try await checkCopySource(source, entry: entry)
+          }
+          try checkReadSession(token)
+          guard try await Data(verifyUpload(source, entry: entry)) == (verified ?? fileDigest(temp))
+          else {
+            throw Failure(L("Arquivo modificado durante a cópia."), 412)
+          }
+          try await checkCopySource(source, entry: entry)
+        }
       }
-    }
-    // A saved digest from before the interruption verifies the entire
-    // version independently, including any resumed or unversioned ranges.
-    if required == nil && batchEntry == nil && !entry.versioned && profile.kind != .demo {
-      // A timestamp and length cannot detect a splice across a pause or
-      // a reconnect. Batch downloads are verified by EditSession instead.
-      try await control.checkpoint()
-      guard try await Data(verifyUpload(path, entry: entry)) == (verified ?? fileDigest(temp))
-      else {
-        throw Failure(L("Arquivo modificado durante a cópia."), 412)
-      }
-      refresh()
-      guard try await stat(path) == entry else {
-        throw Failure(L("Arquivo modificado durante a cópia."), 412)
-      }
-    }
-    try await control.checkpoint()
+      #if DEBUG
+        control.verifiedSourceForTesting()
+      #endif
+      rechecking = try await control.waitIfPaused()
+      try checkReadSession(token)
+    } while rechecking && version == nil
     try required?.validate()
     try control.checkCancelled()
     try checkReadSession(token)

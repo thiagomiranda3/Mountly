@@ -301,6 +301,13 @@ package struct Entry: Sendable, Equatable, Codable {
       && etag.utf8.dropFirst().dropLast().allSatisfy { $0 >= 33 && $0 != 34 && $0 != 127 }
   }
 
+  // String equality merges canonically equivalent names and validators.
+  // A transfer must still refer to the same bytes returned by the server.
+  func matchesExactly(_ other: Entry) -> Bool {
+    self == other && name.utf8.elementsEqual(other.name.utf8)
+      && etag.utf8.elementsEqual(other.etag.utf8)
+  }
+
   // Some WebDAV servers return a bare token in PROPFIND and a quoted
   // validator in HTTP. Keep pinning the original for these servers.
   func writeValidator(_ kind: Provider) throws -> String {

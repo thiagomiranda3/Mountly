@@ -539,22 +539,26 @@ package final class Storage: @unchecked Sendable {
       return visible
     }
   }
-  // Resolve Darwin's spelling once, before accepting an upload body. The
-  // journal binds this result and must match the fresh preflight exactly.
-  func uploadTarget(_ path: String) async throws -> (String, Entry?) {
+  // Resolve Darwin's spelling and the corresponding entry on the same
+  // volume queue turn. A subsequent operation must match both exactly.
+  func resolvedItem(_ path: String, fresh: Bool = false) async throws -> (String, Entry?) {
     try await run { store in
+      if fresh { store.clear() }
       let resolved = try store.canonical(path)
       return (resolved, try store.lookup(resolved))
     }
   }
-  package func filePath(_ path: String) async throws -> String {
-    try await run { store in
-      let resolved = try store.canonical(path)
-      guard let entry = try store.lookup(resolved), !entry.directory else {
-        throw Failure(L("Item não encontrado."), 404)
-      }
-      return resolved
+  func resolvedFile(_ path: String, fresh: Bool = false) async throws -> (
+    path: String, entry: Entry
+  ) {
+    let (remote, value) = try await resolvedItem(path, fresh: fresh)
+    guard let entry = value, !entry.directory else {
+      throw Failure(L("Item não encontrado."), 404)
     }
+    return (remote, entry)
+  }
+  package func filePath(_ path: String) async throws -> String {
+    try await resolvedFile(path).path
   }
   package func stat(_ path: String) async throws -> Entry {
     try await run { store in
@@ -1018,7 +1022,7 @@ package final class Storage: @unchecked Sendable {
       try await run { $0.remote.onWriteStage?("checkedBytes") }
     #endif
     let confirmed = try await publishedEntry(published, session: token)
-    guard confirmed == uploaded, confirmed.etag.utf8.elementsEqual(uploaded.etag.utf8) else {
+    guard confirmed.matchesExactly(uploaded) else {
       throw Failure(L("O destino mudou durante o envio."), 412)
     }
     if case .put(_, let previous) = change,

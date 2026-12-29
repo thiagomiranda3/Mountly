@@ -5,7 +5,7 @@ from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from interrupted_reads import InterruptedReads, ReadServer
 from two_macs import interrupt, run_peers
-from fixture_protocols import DIRECT, FILES, IMPLICIT_FTPS
+from fixture_protocols import DIRECT, FILES, IMPLICIT_FTPS, quoted_validators
 import asyncssh, boto3
 from pyftpdlib.authorizers import DummyAuthorizer
 from pyftpdlib.handlers import FTPHandler, TLS_FTPHandler
@@ -284,6 +284,11 @@ async def main():
         )
 
         def measured_delay(environ, respond):
+            if (os.getenv("MOUNTLY_NAME_RACE") == "copy"
+                    and environ.get("REQUEST_METHOD") == "PROPFIND"
+                    and environ.get("PATH_INFO", "").startswith(tuple(
+                        f"/Spelling-WebDAV/run-{i}" for i in range(4, 8)))):
+                return quoted_validators(app, environ, respond)
             if (
                 environ.get("PATH_INFO") == "/Measurement.bin"
                 and environ.get("REQUEST_METHOD") == "GET"
@@ -623,7 +628,7 @@ async def main():
             command += ["--filter", "integrity"]
         if os.getenv("MOUNTLY_MANAGER_TEST"):
             command = ["scripts/smoke.sh", os.getenv("MOUNTLY_LANG", "pt-BR")]
-        if os.getenv("MOUNTLY_NAME_RACE") == "1":
+        if os.getenv("MOUNTLY_NAME_RACE") in ("1", "copy"):
             import spelling_lab
             result = await spelling_lab.run(base, root, s3, env, command)
         elif lab and os.getenv("MOUNTLY_LAB_PAIR") == "1":

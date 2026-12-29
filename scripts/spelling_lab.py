@@ -1,4 +1,4 @@
-"""Rename a published file or its parent without changing the approved bytes."""
+"""Rename a file or its parent during a transfer without changing its bytes."""
 
 import asyncio
 import unicodedata
@@ -58,16 +58,27 @@ def verify(root, s3, kind, number):
 async def run(base, root, s3, env, command):
     gate = base / "spelling-events"
     gate.mkdir()
-    total = 4
+    copying = env.get("MOUNTLY_NAME_RACE") == "copy"
+    cases = []
     for kind in DIRECT:
+        indices = list(range(8 if copying and kind in ("S3", "WebDAV") else 4))
+        if copying:
+            indices += [8, 9]
+        cases.extend((kind, i) for i in indices)
+    for kind, number in cases:
+        relative = f"Spelling-{kind}/run-{number}/{paths(number)}"
+        data = f"same content {number}".encode()
         if kind == "S3":
-            continue
-        for number in range(total):
-            parent = root / f"Spelling-{kind}" / f"run-{number}"
-            (parent / paths(number)).parent.mkdir(parents=True)
-    command += ["--filter", "remoteSpellingAfterPublication"]
+            if copying:
+                s3.put_object(Bucket="mountly-test", Key="prefix/" + relative, Body=data)
+        else:
+            file = root / relative
+            file.parent.mkdir(parents=True)
+            if copying:
+                file.write_bytes(data)
+    command += ["--filter", "remoteSpellingDuringTransfer"]
     proc = await asyncio.create_subprocess_exec(*command, env=dict(env, MOUNTLY_SPELLING_GATE=str(gate)))
-    pending = {f"{kind}-{i}": (kind, i) for kind in DIRECT for i in range(total)}
+    pending = {f"{kind}-{i}": (kind, i) for kind, i in cases}
     try:
         while proc.returncode is None:
             for event in gate.iterdir():
@@ -85,8 +96,8 @@ async def run(base, root, s3, env, command):
     if proc.returncode:
         return proc.returncode
     assert not pending
-    for kind in DIRECT:
-        for number in range(total):
-            verify(root, s3, kind, number)
-    print("PASS independent filename and parent changes during confirmation", len(DIRECT) * total, flush=True)
+    for kind, number in cases:
+        verify(root, s3, kind, number)
+    print("PASS independent filename and parent changes during",
+          "copy" if copying else "confirmation", len(cases), flush=True)
     return 0

@@ -87,10 +87,11 @@ extension Storage {
       throw Failure(L("Escolha dois destinos diferentes e uma origem com versão verificável."))
     }
     let generation = sessionGeneration
-    refresh()
-    guard try await stat(path) == entry else {
+    let resolved = try await resolvedFile(path, fresh: true)
+    guard resolved.entry.matchesExactly(entry) else {
       throw Failure(L("Arquivo modificado durante a cópia."), 412)
     }
+    let path = resolved.path
     try checkReadSession(generation)
     let endpoints = [first, second]
     let clean = endpoints.allSatisfy {

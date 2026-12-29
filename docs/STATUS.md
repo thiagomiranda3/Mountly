@@ -2,6 +2,14 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 53
+
+**[Cópias com mudança de nome na origem](BUILD.md#troca-de-nome-durante-a-cópia).** O Mountly fixa a grafia do caminho completo na abertura do arquivo. Quando a transferência volta de uma pausa, confere a origem antes de continuar a leitura. Se a pausa acontecer na verificação final, a conferência é repetida antes de publicar no destino.
+
+- Antes da correção, nos 12 casos de troca durante a pausa inicial, o cliente ainda pediu conteúdo. Depois da correção, houve zero pedidos de conteúdo nesses casos.
+- Passaram 44 trocas de nome em cada execução com MinIO e Moto. O laboratório também passou com MinIO sob Thread Sanitizer. Em cada operação o cliente preservou o novo nome remoto e recusou a publicação local.
+- Os 24 casos de troca durante um envio e os 268 testes da suíte local passaram. A suíte também passou sob Thread Sanitizer. Um teste adicional dentro da suíte confere a retomada ou o cancelamento de 32 leitores aguardando o mesmo controle.
+
 ### Compilação 52
 
 **[Menos uma consulta ao enviar por SFTP, FTP e FTPS](BUILD.md#desconexão-antes-e-depois-da-reserva-no-ftp).** Em um envio individual, a listagem após a criação da reserva também confirma o estado do destino. Os dados anteriores à reserva são descartados. Operações com vários nomes mantêm a consulta separada.

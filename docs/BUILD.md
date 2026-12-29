@@ -60,6 +60,17 @@ MOUNTLY_WRITE_COUNTS=1 MOUNTLY_MINIO="$PWD/.build/tools/minio" .build-fixtures/b
 
 Nos dois primeiros comandos, um processo independente muda a grafia do arquivo ou de uma pasta enquanto o Swift aguarda uma confirmação. O teste exige conflito, confere o diário e lê os nomes e os bytes pela origem após a saída do cliente. Cada execução cobre duas etapas em cada uma das seis conexões. O terceiro comando conta as operações de transporte na criação e substituição de arquivos de 8 KiB na raiz e em três subpastas. A preparação das pastas e a leitura por um segundo cliente ficam fora dos contadores.
 
+### Troca de nome durante a cópia
+
+```sh
+MOUNTLY_NAME_RACE=copy MOUNTLY_MINIO="$PWD/.build/tools/minio" .build-fixtures/bin/python scripts/fixtures.py
+MOUNTLY_NAME_RACE=copy .build-fixtures/bin/python scripts/fixtures.py
+```
+
+Cada execução altera o nome de um arquivo ou de uma pasta sem mudar os bytes. Os seis transportes passam pelas mesmas três etapas, em operações separadas. A troca ocorre após o último bloco, durante uma pausa antes da primeira leitura e durante uma pausa entre a verificação final e a publicação local. Na pausa inicial, o contador de leituras de conteúdo deve permanecer zerado.
+
+WebDAV com ETag forte e S3 também passam pela retomada de um prefixo sincronizado e pela cópia para dois destinos. O laboratório verifica que nenhum destino foi publicado e que os quatro bytes do prefixo anterior permanecem disponíveis nos casos de retomada. O processo externo confere o nome e o conteúdo da origem uma segunda vez depois de o cliente terminar.
+
 ## Bloqueios locais
 
 Com os serviços locais de teste instalados, rode na raiz do projeto.

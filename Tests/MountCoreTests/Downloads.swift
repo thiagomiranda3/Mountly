@@ -48,6 +48,38 @@ private func storageBytes(_ entry: Entry) throws -> Data {
 }
 
 #if DEBUG
+  @Test func downloadPauseReleasesAllReaders() async throws {
+    for scenario in 0...2 {
+      let control = DownloadControl()
+      control.pause()
+      let readers = (0..<32).map { _ in
+        Task {
+          do {
+            try await control.checkpoint()
+            return true
+          } catch is CancellationError { return false }
+        }
+      }
+      defer { control.cancel() }
+      let end = ContinuousClock.now.advanced(by: .seconds(10))
+      while control.parkedCount < readers.count && ContinuousClock.now < end {
+        try await Task.sleep(for: .milliseconds(5))
+      }
+      try #require(control.parkedCount == readers.count)
+      switch scenario {
+      case 0: control.resume()
+      case 1: control.cancel()
+      default: readers[0].cancel()
+      }
+      for reader in readers { #expect(try await reader.value == (scenario == 0)) }
+      #expect(control.parkedCount == 0)
+      if scenario != 0 {
+        control.resume()
+        await #expect(throws: CancellationError.self) { try await control.checkpoint() }
+      }
+    }
+  }
+
   @Test func checkpointReleasesDuplicatedLock() throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

@@ -305,7 +305,7 @@ package final class Bridge: @unchecked Sendable {
           uploadPath = path
           let token = storage.sessionGeneration
           try await locks.check(path, h["if"])
-          let (path, prior) = try await storage.uploadTarget(path)
+          let (path, prior) = try await storage.resolvedItem(path)
           if h["if-none-match"] == "*", prior != nil { throw Failure(L("Já existe."), 412) }
           if let expected = h["if-match"], expected != prior?.etag {
             throw Failure(L("Conflito."), 412)

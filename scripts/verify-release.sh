@@ -59,6 +59,7 @@ MOUNTLY_FTP_END_TEST=80 "$python" scripts/fixtures.py
 MOUNTLY_FTP_OPEN_TEST=1 "$python" scripts/fixtures.py
 MOUNTLY_PATH_TEST=1 MOUNTLY_PATH_MOUNT=1 MOUNTLY_PATH_EDIT=1 MOUNTLY_MINIO="$minio" "$python" scripts/fixtures.py
 MOUNTLY_NAME_RACE=1 MOUNTLY_MINIO="$minio" "$python" scripts/fixtures.py
+MOUNTLY_NAME_RACE=copy MOUNTLY_MINIO="$minio" "$python" scripts/fixtures.py
 MOUNTLY_WRITE_COUNTS=1 MOUNTLY_MINIO="$minio" "$python" scripts/fixtures.py
 MOUNTLY_CREATE_ROUNDS=8 MOUNTLY_MINIO="$minio" "$python" scripts/fixtures.py
 "$python" scripts/large_copy.py

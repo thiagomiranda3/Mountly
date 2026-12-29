@@ -1,6 +1,5 @@
 """Measure actual DAV reads during a mounted edit, including a reused validator."""
 import os
-import re
 import subprocess
 import tempfile
 import threading
@@ -9,6 +8,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from cheroot.wsgi import Server
 from wsgidav.wsgidav_app import WsgiDAVApp
+
+from fixture_protocols import quoted_validators
 
 
 @contextmanager
@@ -75,23 +76,7 @@ def exercise(root):
         if method != "PROPFIND":
             return app(environ, respond)
 
-        # Present quoted validators as a strong-ETag DAV server would.
-        response = []
-
-        def collect(status, headers, exc_info=None):
-            response[:] = [status, headers]
-
-        result = app(environ, collect)
-        try:
-            body = b"".join(result)
-        finally:
-            if hasattr(result, "close"):
-                result.close()
-        body = re.sub(rb'(<[\w:]*getetag>)([^<"]+)(</[\w:]*getetag>)', rb'\1"\2"\3', body)
-        status, headers = response
-        headers = [(k, v) for k, v in headers if k.lower() != "content-length"]
-        respond(status, headers + [("Content-Length", str(len(body)))])
-        return [body]
+        return quoted_validators(app, environ, respond)
 
     with running(service) as port:
         env = dict(os.environ, MOUNTLY_DAV_WRITE_LAB=str(port), MOUNTLY_DAV_WRITE_ROOT=str(root))
