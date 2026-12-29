@@ -1,4 +1,5 @@
 import FSKit
+import FinderSync
 import MountCore
 import ServiceManagement
 import SwiftUI
@@ -6,6 +7,7 @@ import UserNotifications
 
 struct Preferences: View {
   @ObservedObject var model: Manager
+  var showFinderSettings = FinderIndicators.available
   @AppStorage("notifications") var notifications = false
   @AppStorage("idle") var idle = 30
   @AppStorage("ttl") var ttl = 15
@@ -18,6 +20,7 @@ struct Preferences: View {
   @State var login = SMAppService.mainApp.status == .enabled
   @State var message = ""
   @State private var connectionsVisible = false
+  @State private var finderEnabled = false
   @State var tab = 0
   @State var backupMessage = ""
   @State var backup: BackupFile?
@@ -65,6 +68,20 @@ struct Preferences: View {
           }
           Section("Finder") {
             Button(L("Mostrar conexões…")) { connectionsVisible = true }
+            if showFinderSettings {
+              LabeledContent(L("Indicadores no Finder")) {
+                Text(finderEnabled ? L("Ativados") : L("Desativados"))
+                  .foregroundStyle(.secondary)
+                Button(L("Gerenciar…")) {
+                  FIFinderSyncController.showExtensionManagementInterface()
+                }
+              }
+              .onAppear { finderEnabled = FinderIndicators.available && FIFinderSyncController.isExtensionEnabled }
+              .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                finderEnabled = FinderIndicators.available && FIFinderSyncController.isExtensionEnabled
+              }
+              .help(L("Veja o estado dos arquivos também em Serviços → Ações do Mountly…"))
+            }
             if Manager.signedExtension {
               Toggle(L("Preferir FSKit para leitura compatível"), isOn: $fskit)
               Button(L("Extensões do sistema…")) {

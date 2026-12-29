@@ -85,7 +85,7 @@ def create(target, executable, ext):
         CFBundleExecutable=executable,
         CFBundleShortVersionString="1.0.0",
         CFBundleInfoDictionaryVersion="6.0",
-        CFBundleVersion="21",
+        CFBundleVersion="22",
         MountlyChannel="rc.3",
         LSMinimumSystemVersion="27.0",
         CFBundlePackageType="XPC!" if ext else "APPL",
@@ -149,6 +149,37 @@ def create(target, executable, ext):
     return ent
 
 
+def finder_extension():
+    target = contents / "PlugIns/MountlyFinder.appex"
+    folder = target / "Contents"
+    exe = folder / "MacOS/FinderExtension"
+    exe.parent.mkdir(parents=True)
+    shutil.copy(bin / exe.name, exe)
+    host = plistlib.loads((contents / "Info.plist").read_bytes())
+    info = {key: host[key] for key in (
+        "CFBundleDevelopmentRegion", "CFBundleShortVersionString",
+        "CFBundleInfoDictionaryVersion", "CFBundleVersion", "LSMinimumSystemVersion",
+        "CFBundleSupportedPlatforms",
+    )}
+    info.update(
+        CFBundleDisplayName="Mountly",
+        CFBundleName="MountlyFinder",
+        CFBundleIdentifier=base + ".Finder",
+        CFBundleExecutable=exe.name,
+        CFBundlePackageType="XPC!",
+        NSExtension=dict(NSExtensionPointIdentifier="com.apple.FinderSync",
+                         NSExtensionPrincipalClass="MountlyFinderSync"),
+    )
+    (folder / "Info.plist").write_bytes(plistlib.dumps(info))
+    for locale in Path("Resources").glob("*.lproj"):
+        dest = folder / "Resources" / locale.name
+        dest.mkdir(parents=True)
+        shutil.copy(locale / "Localizable.strings", dest)
+    ent = Path("dist/FinderExtension.entitlements")
+    ent.write_bytes(plistlib.dumps({"com.apple.security.app-sandbox": True}))
+    sign(target, ent)
+
+
 main_ent = create(root, "Mountly", False)
 check_call(["scripts/shortcuts.sh", str(bin.resolve()), str((contents / "Resources").resolve())])
 if fskit:
@@ -158,4 +189,5 @@ for lib in libs.iterdir():
     sign(lib)
 if fskit:
     sign(ext, ext_ent)
+finder_extension()
 sign(root, main_ent)

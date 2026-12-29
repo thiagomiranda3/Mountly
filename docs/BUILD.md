@@ -1,6 +1,26 @@
 # Compilação e validação
 
-Abra o Package.swift com o Xcode 27 ou use o Swift Package Manager pelo Terminal. O target Mountly é o app e VolumeExtension é a extensão FSKit. O script de empacotamento monta os bundles com Info.plist, ícone, bibliotecas e assinaturas.
+Abra o Package.swift com o Xcode 27 ou use o Swift Package Manager pelo Terminal. O target Mountly é o app, FinderExtension fornece os indicadores opcionais e VolumeExtension é a extensão FSKit. O script de empacotamento monta os bundles com Info.plist, ícone, bibliotecas e assinaturas.
+
+## Indicadores no Finder
+
+```sh
+scripts/build.sh
+MOUNTLY_INDICATOR_BUNDLE="$PWD/dist/.build.noindex/Mountly.app" swift test --filter finder
+scripts/smoke.sh pt-BR
+scripts/smoke.sh en
+MOUNTLY_EDIT_SMOKE=1 MOUNTLY_AUTO_SMOKE=1 .build-fixtures/bin/python scripts/network_benchmark.py pt-BR
+```
+
+O empacotamento verifica o ponto de extensão, a classe principal, as versões, a assinatura e o isolamento. O app encontra o [serviço do Finder Sync](https://developer.apple.com/documentation/findersync/fifindersyncprotocol) no diretório pai local, sem procurar arquivos nos discos. As duas pontas conferem a identidade e o hash do executável emparelhado com [NSXPCConnection](https://developer.apple.com/documentation/foundation/nsxpcconnection/setcodesigningrequirement(_:)). O teste XPC usa uma conexão anônima e os protocolos de produção. Não ativa a extensão nem substitui o ensaio visual.
+
+Com a extensão ativada pelo usuário, execute também o roteiro abaixo em um perfil descartável.
+
+1. Monte um volume de edição com originais sob demanda. Abra dois diretórios com arquivos de mesmo nome no Finder. Repita em um diálogo de abertura.
+2. Prepare somente um original. Confira o ícone no caminho exato e compare a descrição em Serviços. Crie um rascunho e pause uma cópia gerenciada.
+3. Em outro cliente, crie uma versão conflitante no servidor de laboratório. Compare as versões e confira a prioridade do conflito. Não aceite substituições durante esse ensaio.
+4. Gere uma falha de leitura do lado da origem, descarte o aviso, feche a pasta e ejete o disco. Confira a remoção dos indicadores. Remonte com o mesmo nome e verifique que nenhum estado antigo reaparece.
+5. Role 12 mil itens, compare requisições com e sem extensão, feche as janelas e observe o repouso. Separe as requisições do Finder e suas miniaturas das leituras do app. Registre versão do sistema, memória e CPU da extensão e do app.
 
 ## Bloqueios locais
 

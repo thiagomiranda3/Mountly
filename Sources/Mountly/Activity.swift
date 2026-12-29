@@ -7,6 +7,7 @@ struct CopyJob: Identifiable {
   var lastRefresh = ContinuousClock.now
   var paused = false, stopping = false
   var outcome: CopyResult?
+  var indicatorPaths = [String]()
   var rate = TransferRate()
 }
 
@@ -161,11 +162,14 @@ extension Manager {
     let control = DownloadControl()
     let receipt = storage.profile.kind == .crypt ? storage.profile.name : dest.lastPathComponent
     let display = selection.map { L("Seleção do Finder") + " · " + String($0.count) } ?? path
-    copies[id] = CopyJob(id: id, path: display, control: control)
+    let indicators = selection.map { $0.keys.map { path.appendingRemote($0) } }
+      ?? (version == nil && !fromPicker ? [path] : [])
+    copies[id] = CopyJob(id: id, path: display, control: control, indicatorPaths: indicators)
     Task {
       defer { copies[id] = nil }
       do {
         let realPath = fromPicker ? try await bridges[id]?.remotePath(path) ?? path : path
+        if fromPicker, version == nil { copies[id]?.indicatorPaths = [realPath] }
         let report: @Sendable (Int64, Int64) async -> Void = { [self] done, total in
           await self.updateCopy(id, done, total)
         }
@@ -190,7 +194,8 @@ extension Manager {
     guard bridges[id]?.edits === session, working[id] == nil, copies[id] == nil else { return }
     let control = DownloadControl()
     let name = bridges[id]?.storage.profile.name ?? ""
-    copies[id] = CopyJob(id: id, path: L("Uso offline") + " · " + name, control: control)
+    copies[id] = CopyJob(id: id, path: L("Uso offline") + " · " + name, control: control,
+      indicatorPaths: Array((selection ?? []).prefix(256)))
     Task {
       defer { copies[id] = nil }
       do {

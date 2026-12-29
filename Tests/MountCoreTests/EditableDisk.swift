@@ -340,6 +340,11 @@ func verifySelectiveOffline(_ source: Account) async throws {
       #expect(try await session.offlinePlan().count == 1)
       #expect(try await session.offlinePlan(selection: ["Pasta2"]).bytes == 10)
       let before = await storage.statistics()
+      let indicators = await session.savedOriginals([
+        "Pasta/ação.txt", "Pasta/Itens/dados.bin", "nota.txt", "Pasta", "ausente",
+      ])
+      #expect(indicators == ["Pasta/ação.txt", "Pasta/Itens/dados.bin", "nota.txt"])
+      #expect(await storage.statistics().requests == before.requests)
       for (name, text) in [
         ("Pasta/ação.txt", "saved"), ("Pasta/Itens/dados.bin", "nested"), ("nota.txt", "extra"),
       ] {

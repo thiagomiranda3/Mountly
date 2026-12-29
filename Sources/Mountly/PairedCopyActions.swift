@@ -37,7 +37,7 @@ extension Manager {
       let dest = destinations[index]
       return CopyJob(
         id: id, path: "\(index + 1) · " + dest.url.path, control: dest.control,
-        total: entry.size)
+        total: entry.size, indicatorPaths: [path])
     }
     copies[id] = job(0)
     secondaryCopies[id] = job(1)

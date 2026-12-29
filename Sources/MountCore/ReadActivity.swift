@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Synchronization
 
@@ -28,7 +29,15 @@ package final class ReadActivity: Sendable {
     package let filename: String?
     package let cause: Cause
 
-    package init(date: Date, filename: String?, cause: Cause) {
+    fileprivate let pathID: Data?
+
+    package func matches(_ path: String) -> Bool {
+      guard let filename, let pathID, path.split(separator: "/").last?.utf8.elementsEqual(filename.utf8) == true else { return false }
+      return pathID == Data(SHA256.hash(data: Data(path.utf8)))
+    }
+
+    package init(date: Date, filename: String?, cause: Cause, path: String? = nil) {
+      pathID = filename == nil ? nil : path.map { Data(SHA256.hash(data: Data($0.utf8))) }
       self.date = date
       self.filename = filename
       self.cause = cause
@@ -60,6 +69,7 @@ package final class ReadActivity: Sendable {
     // Ordered from most to least recently read. A sequential read needs
     // only a byte comparison with the first path, no hashing or new buffer.
     var files = [(name: String, burst: Burst)]()
+    var warnings = [UUID: AsyncStream<Void>.Continuation]()
     var listeners = [UUID: AsyncStream<Void>.Continuation]()
     var nextNotice: ContinuousClock.Instant?
     #if DEBUG || MOUNTLY_BENCH
@@ -133,16 +143,16 @@ package final class ReadActivity: Sendable {
       let file = String(decoding: Array(leaf.utf8), as: UTF8.self)
       if validComponent(file) { name = file }
     }
-    let item = Interruption(date: date, filename: name, cause: cause)
+    let item = Interruption(date: date, filename: name, cause: cause, path: path)
     let sinks = state.withLock { value -> [AsyncStream<Void>.Continuation] in
-      if let last = value.interruption, last.cause == cause,
+      if let last = value.interruption, last.cause == cause, last.pathID == item.pathID,
         (last.filename ?? "").utf8.elementsEqual((item.filename ?? "").utf8),
         abs(date.timeIntervalSince(last.date)) < 1
       {
         return []
       }
       value.interruption = item
-      return Array(value.listeners.values)
+      return Array(value.listeners.values) + Array(value.warnings.values)
     }
     for sink in sinks { sink.yield(()) }
   }
@@ -151,7 +161,7 @@ package final class ReadActivity: Sendable {
     let sinks = state.withLock { value -> [AsyncStream<Void>.Continuation] in
       guard value.interruption?.id == id else { return [] }
       value.interruption = nil
-      return Array(value.listeners.values)
+      return Array(value.listeners.values) + Array(value.warnings.values)
     }
     for sink in sinks { sink.yield(()) }
   }
@@ -181,7 +191,7 @@ package final class ReadActivity: Sendable {
       value.total = nil
       value.files.removeAll()
       value.nextNotice = nil
-      return Array(value.listeners.values)
+      return Array(value.listeners.values) + (cutoff == nil ? Array(value.warnings.values) : [])
     }
     for sink in sinks { sink.yield(()) }
   }
@@ -189,6 +199,18 @@ package final class ReadActivity: Sendable {
   #if DEBUG || MOUNTLY_BENCH
     var listenerCount: Int { state.withLock { $0.listeners.count } }
   #endif
+
+  /// The Finder only needs failure and dismissal events. Normal reads and
+  /// burst retirement never wake the extension.
+  package func warningEvents() -> AsyncStream<Void> {
+    AsyncStream(bufferingPolicy: .bufferingNewest(1)) { sink in
+      let id = UUID()
+      sink.onTermination = { [weak self] _ in
+        self?.state.withLock { value in value.warnings[id] = nil }
+      }
+      state.withLock { value in value.warnings[id] = sink }
+    }
+  }
 
   /// Views subscribe only while visible. No periodic callbacks on the mount.
   package func events() -> AsyncStream<Void> {

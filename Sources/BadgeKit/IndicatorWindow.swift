@@ -1,0 +1,89 @@
+import Foundation
+
+/// One window per volume. Keep only recent requests and never retain state
+/// for an unbounded folder when the user scrolls through a large catalogue.
+package struct IndicatorWindow: Sendable {
+  private var order = [Data]()
+  private var items = [Data: FinderMark]()
+  private var observed = Set<Data>()
+  private var bytes = 0
+  private var current: VisibleItems?
+
+  package init() {}
+
+  package var count: Int { items.count }
+  package var pending: Bool { current == nil }
+
+  /// Returns the evicted paths whose old badges need clearing.
+  package mutating func request(_ path: String) -> [String] {
+    guard VisibleItems.valid(path) else { return [] }
+    let key = Data(path.utf8)
+    if items[key] != nil { return [] }
+    var clear = [String]()
+    while items.count >= VisibleItems.limit || bytes + key.count > VisibleItems.bytes {
+      let old = order.removeFirst()
+      if items.removeValue(forKey: old) != FinderMark.none {
+        clear.append(String(decoding: old, as: UTF8.self))
+      }
+      bytes -= old.count
+    }
+    bytes += key.count
+    order.append(key)
+    items[key] = FinderMark.none
+    current = nil
+    return clear
+  }
+
+  package func mark(_ path: String) -> FinderMark? { items[Data(path.utf8)] }
+
+  package mutating func enter(_ directory: String) {
+    if observed.count < VisibleItems.limit, directory.isEmpty || VisibleItems.valid(directory) {
+      observed.insert(Data(directory.utf8))
+    }
+  }
+
+  package mutating func leave(_ directory: String) {
+    observed.remove(Data(directory.utf8))
+    let prefix = Data((directory + "/").utf8)
+    var remaining = [Data]()
+    for key in order {
+      let parent = key.lastIndex(of: 47).map { Data(key[..<$0]) } ?? Data()
+      if (directory.isEmpty || key.starts(with: prefix)) && !observed.contains(parent) {
+        items[key] = nil
+        bytes -= key.count
+        current = nil
+      } else {
+        remaining.append(key)
+      }
+    }
+    order = remaining
+  }
+
+  package mutating func snapshot() -> VisibleItems {
+    let view = VisibleItems(order.map { String(decoding: $0, as: UTF8.self) })
+    current = view
+    return view
+  }
+
+  /// A stale reply never applies to a later directory, even if the visible
+  /// names happen to be identical after ejecting and reconnecting.
+  package mutating func update(_ data: Data) -> [(String, FinderMark)] {
+    guard let current, let marks = current.read(data) else { return [] }
+    var changes = [(String, FinderMark)]()
+    for (key, value) in zip(order, marks) where items[key] != value {
+      items[key] = value
+      changes.append((String(decoding: key, as: UTF8.self), value))
+    }
+    return changes
+  }
+
+  package mutating func reset() -> [String] {
+    current = nil
+    var clear = [String]()
+    for key in order where items[key] != FinderMark.none {
+      clear.append(String(decoding: key, as: UTF8.self))
+      items[key] = FinderMark.none
+    }
+    return clear
+  }
+}

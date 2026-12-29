@@ -15,8 +15,13 @@ let package = Package(
       linkerSettings: [
         .unsafeFlags(["-L" + curl + "/lib"]), .linkedLibrary("curl"), .linkedLibrary("sqlite3"),
       ]),
+    .target(name: "BadgeKit", swiftSettings: [.unsafeFlags(["-application-extension"])]),
     .target(name: "MountCore", dependencies: ["CMount"]),
-    .executableTarget(name: "Mountly", dependencies: ["MountCore"]),
+    .executableTarget(
+      name: "FinderExtension", dependencies: ["BadgeKit"],
+      swiftSettings: [.unsafeFlags(["-application-extension"])],
+      linkerSettings: [.unsafeFlags(["-Xlinker", "-application_extension", "-Xlinker", "-e", "-Xlinker", "_NSExtensionMain"])]),
+    .executableTarget(name: "Mountly", dependencies: ["MountCore", "BadgeKit"]),
     .executableTarget(name: "VolumeExtension", dependencies: ["MountCore"]),
-    .testTarget(name: "MountCoreTests", dependencies: ["MountCore"]),
+    .testTarget(name: "MountCoreTests", dependencies: ["MountCore", "BadgeKit"]),
   ])

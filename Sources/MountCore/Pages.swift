@@ -56,6 +56,24 @@ extension Bridge {
     }
     return result
   }
+  /// Resolve display hints without consulting the server. Synthetic WebDAV
+  /// pages require a listing to resolve safely, so leave them unmarked.
+  package func indicatorPath(_ visible: String) -> String? {
+    guard let parts = try? pathParts(visible), !parts.isEmpty,
+      parts.joined(separator: "/").utf8.elementsEqual(visible.utf8) else { return nil }
+    if let container = image?.container {
+      guard parts.count > 1, parts.first?.utf8.elementsEqual(container.utf8) == true else { return nil }
+      return parts.dropFirst().joined(separator: "/")
+    }
+    return image == nil && pages.contains(visible) ? nil : visible
+  }
+
+  /// FSEvents reports names relative to the disk, including the optional
+  /// root folder used by large exFAT directories.
+  package func draftKey(_ path: String) -> String {
+    image?.container?.appendingRemote(path) ?? path
+  }
+
   package func remotePath(_ visible: String) async throws -> String {
     if let image {
       let parts = try pathParts(visible)

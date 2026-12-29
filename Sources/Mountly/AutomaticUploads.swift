@@ -48,6 +48,7 @@ import SwiftUI
         } catch { batch = nil }
         Task { @MainActor in
           guard let self, self.generation == token else { return }
+          self.model?.indicators.changed(self.id)
           if drafts.needsReview {
             self.pause(self.reviewReason(drafts))
           } else if batch?.isEmpty != true {
@@ -165,6 +166,7 @@ import SwiftUI
       }
       guard let change = result else {
         try session.drafts.confirmed(path, event: event)
+        model.indicators.changed(id)
         return
       }
       model.working[id] = L("Enviando…")

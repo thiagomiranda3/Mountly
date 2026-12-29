@@ -76,6 +76,7 @@ extension Manager {
     copies[id] = CopyJob(id: id, path: source, control: control)
     defer { copies[id] = nil }
     let path = try await bridge.remotePath(source)
+    copies[id]?.indicatorPaths = [path]
     try await bridge.storage.download(path, to: dest, control: control, verifiedCopy: true) {
       [self] done, total in await self.updateCopy(id, done, total)
     }

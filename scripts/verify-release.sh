@@ -10,6 +10,7 @@ for tool in "$python" "$minio" "$MOUNTLY_RCLONE"; do
     [[ -x "$tool" ]] || { echo "Missing executable $tool"; exit 2; }
 done
 git cat-file -e 'd33cda4^{commit}'
+unset MOUNTLY_INDICATOR_BUNDLE
 unset MOUNTLY_STS_TEST MOUNTLY_STS_ROOT MOUNTLY_STS_PORT MOUNTLY_STS_REOPEN
 unset MOUNTLY_CLAIM_FOLDER MOUNTLY_CLAIM_STRESS
 unset MOUNTLY_GALLERY_ROOT MOUNTLY_GALLERY_PORT MOUNTLY_GALLERY_COUNT MOUNTLY_GALLERY_SECONDS
@@ -53,6 +54,7 @@ echo "Optimized FTP and WebDAV catalogs with bounded local indexes"
 "$python" scripts/catalog_lab.py --short --delay-ms 80 --skip-build
 echo "Release build"
 scripts/build.sh
+MOUNTLY_INDICATOR_BUNDLE="$PWD/dist/.build.noindex/Mountly.app" swift test --filter finderIndicatorPackageHasMatchingPairedExecutables
 scripts/dmg.sh
 info=dist/.build.noindex/Mountly.app/Contents/Info.plist
 version=$(plutil -extract CFBundleShortVersionString raw "$info")
@@ -73,6 +75,7 @@ cmp "$scratch/Applications/Mountly.app/Contents/MacOS/Mountly" dist/.build.noind
 unzip -tq dist/Mountly.zip
 ditto -x -k dist/Mountly.zip "$scratch/unzip"
 codesign --verify --deep --strict "$scratch/unzip/Mountly.app"
+"$python" scripts/verify_indicators.py "$scratch/unzip/Mountly.app"
 cmp "$scratch/unzip/Mountly.app/Contents/MacOS/Mountly" dist/.build.noindex/Mountly.app/Contents/MacOS/Mountly
 echo "PASS clean install and archive"
 "$python" scripts/update_lab.py

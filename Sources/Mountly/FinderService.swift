@@ -20,8 +20,10 @@ struct FinderSelection: Sendable {
   let bridge: Bridge
   let path: String
   let directory: Bool
+  let indexed: Bool
 
   var actions: [Action] {
+    guard indexed else { return [] }
     var result: [Action] = bridge.edits == nil ? [.save] : [.prepare]
     if !directory && bridge.storage.profile.kind != .demo {
       result.append(.inspect)
@@ -53,7 +55,9 @@ struct FinderSelection: Sendable {
     let first: FinderSelection
     let parent: String
     let names: [String: Bool]
+    let indexed: Bool
     var actions: [Action] {
+      guard indexed else { return [] }
       if names.count == 1 { return first.actions }
       return first.bridge.edits == nil ? [.save] : [.prepare]
     }
@@ -74,15 +78,17 @@ struct FinderSelection: Sendable {
     let first = try await resolve(initial, root: root, bridge: bridge)
     let parent = first.path.split(separator: "/").dropLast().joined(separator: "/")
     var names = [String: Bool]()
+    var indexed = true
     for (index, url) in urls.enumerated() {
       try Task.checkCancellation()
       let item = index == 0 ? first : try await resolve(url, root: root, bridge: bridge)
+      indexed = indexed && item.indexed
       guard let name = item.path.split(separator: "/").last.map(String.init),
         parent.appendingRemote(name).utf8.elementsEqual(item.path.utf8),
         names.updateValue(item.directory, forKey: name) == nil
       else { throw invalid }
     }
-    return Batch(first: first, parent: parent, names: names)
+    return Batch(first: first, parent: parent, names: names, indexed: indexed)
   }
 
   @concurrent static func resolve(_ selection: URL, root: URL, bridge: Bridge) async throws -> Self
@@ -110,13 +116,16 @@ struct FinderSelection: Sendable {
     }
     let path = try await bridge.remotePath(relative)
     guard !path.isEmpty else { throw invalid }
+    // A new edit or a local rename can have a draft, but it does not
+    // necessarily denote a remote item. Offer status only for that batch.
+    var indexed = true
     if bridge.edits != nil {
-      // A new edit or a local rename does not necessarily denote a remote item.
-      _ = try await bridge.finderPath(path)
+      indexed = (try? await bridge.finderPath(path)) != nil
+      try Task.checkCancellation()
     }
     return Self(
       id: bridge.storage.profile.id, bridge: bridge, path: path,
-      directory: info.st_mode & S_IFMT == S_IFDIR)
+      directory: info.st_mode & S_IFMT == S_IFDIR, indexed: indexed)
   }
 }
 
@@ -156,14 +165,16 @@ extension Manager {
 
   func offerActions(_ batch: FinderSelection.Batch) async throws {
     let item = batch.first
-    try checkSelection(item)
+    let summary = try await finderSummary(batch)
+    guard bridges[item.id] === item.bridge else { throw FinderSelection.invalid }
     let profile = item.bridge.storage.profile
     let alert = NSAlert()
     alert.messageText = profile.name
-    alert.informativeText = batch.summary
-    let offered = batch.actions
+    alert.informativeText = batch.summary + "\n\n" + summary
+    let available = batch.indexed && working[item.id] == nil && copies[item.id] == nil && transfers[item.id] == nil
+    let offered = available ? batch.actions : []
     for action in offered { alert.addButton(withTitle: action.title) }
-    alert.addButton(withTitle: L("Cancelar")).keyEquivalent = "\u{1b}"
+    alert.addButton(withTitle: available ? L("Cancelar") : "OK").keyEquivalent = "\u{1b}"
     NSApp.activate()
     let index =
       alert.runModal().rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue

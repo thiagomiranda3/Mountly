@@ -31,23 +31,40 @@ struct Summary: Identifiable, Codable, Equatable {
 
 @MainActor final class Manager: ObservableObject {
   let updates = Updates()
+  let indicators = FinderIndicators()
   @Published private(set) var profiles: [Summary] = []
-  @Published private(set) var mounts: [UUID: URL] = [:]
+  @Published private(set) var mounts: [UUID: URL] = [:] {
+    didSet { indicators.sync(self) }
+  }
   @Published var automaticStatus = [UUID: UploadStatus]()
   var automatic = [UUID: AutomaticUploads]()
   private(set) var favoriteKeys = [UUID: String]()
   @Published var working: [UUID: String] = [:] {
-    didSet { for id in oldValue.keys where working[id] == nil { automatic[id]?.schedule() } }
+    didSet {
+      for id in oldValue.keys where working[id] == nil {
+        automatic[id]?.schedule()
+        indicators.changed(id)
+      }
+    }
   }
   @Published private(set) var issues: [UUID: String] = [:]
   @Published private(set) var transfers: [UUID: String] = [:]
   @Published var alert: String?
-  @Published var pending: [UUID: Int] = [:]
-  @Published var secondaryCopies: [UUID: CopyJob] = [:]
-  @Published var copies: [UUID: CopyJob] = [:] {
-    didSet { for id in oldValue.keys where copies[id] == nil { automatic[id]?.schedule() } }
+  @Published var pending: [UUID: Int] = [:] {
+    didSet { indicators.pendingChanged() }
   }
-  @Published var reports = [UUID: ServerReport]()
+  @Published var secondaryCopies: [UUID: CopyJob] = [:] {
+    didSet { indicators.copiesChanged(oldValue, secondaryCopies) }
+  }
+  @Published var copies: [UUID: CopyJob] = [:] {
+    didSet {
+      indicators.copiesChanged(oldValue, copies)
+      for id in oldValue.keys where copies[id] == nil { automatic[id]?.schedule() }
+    }
+  }
+  @Published var reports = [UUID: ServerReport]() {
+    didSet { indicators.changed() }
+  }
   var serverJobs = [UUID: Task<Void, Never>]()
   @Published var history: [ActivityItem] = []
   @Published private(set) var indexing = Set<UUID>()
@@ -395,6 +412,7 @@ struct Summary: Identifiable, Codable, Equatable {
       notify("Mountly", L("Um envio falhou. Consulte as pendências."))
       refreshPending()
     }
+    if case .sending = event.stage {} else { indicators.changed(id) }
     updateTransferSummary(id)
   }
 
@@ -406,8 +424,10 @@ struct Summary: Identifiable, Codable, Equatable {
     uploads[id, default: [:]][key] = UploadProgress(
       path: path, total: size, status: L("Conferindo os dados…"))
     updateTransferSummary(id)
+    indicators.changed(id)
     defer {
       uploads[id]?[key] = nil
+      indicators.changed(id)
       updateTransferSummary(id)
     }
     try await operation { [weak self] bytes in

@@ -2,11 +2,19 @@
 
 ## Após a RC3 · 28 de dezembro de 2026
 
+### Compilação 22
+
+**[Estado dos arquivos no Finder](../README.md#estado-dos-arquivos-no-finder).** Ações do Mountly mostra as contagens de cinco estados e de itens sem indicador. O teste em português e inglês confirmou mudança de estado durante uma cópia e ao pausar, no disco local e na ponte de rede, sem requisições adicionais para calcular o estado. Um rascunho novo em SFTP mostrou a pendência e não ofereceu ações sobre o servidor.
+
+A extensão Finder Sync é opcional. O pacote inclui um processo isolado sem acesso a rede ou Chaves. O teste XPC autenticou as duas pontas em uma conexão anônima de laboratório. Uma consulta contém até 256 caminhos relativos e até 64 KiB de nomes por volume. Ao rolar uma pasta com 12 mil nomes a janela reteve 256 entradas. Respostas de outra geração foram ignoradas. A observação de falhas não se inscreve nas notificações de progresso de leitura. A ativação e a exibição dos símbolos pelo Finder continuam no [roteiro de campo](BUILD.md#indicadores-no-finder).
+
 ### Compilação 21
 
 **Reabertura do disco de edição.** A validação da compilação 20 registrou uma falha ao cancelar a primeira montagem e abrir em seguida o mesmo perfil SFTP. Um teste determinístico reproduziu a recusa com um descritor duplicado. Outro reproduziu o efeito no controle dos uploads multipart do S3. Não há evidência de que o servidor tenha causado a falha. A nova versão encerra explicitamente a reserva local ao concluir a operação, inclusive se a abertura falhar antes de criar a ponte. A troca de arquivos revisados e o envio de um disco à Lixeira também liberam o bloqueio antes de fechar o descritor.
 
 Os dois testes de regressão passaram após a correção. [Um segundo processo](BUILD.md#bloqueios-locais) confirmou que não consegue assumir a sessão nem o upload durante a operação. Após a liberação, ele assume a reserva mesmo com uma referência duplicada ainda aberta. Enquanto o outro processo detém a reserva, o Mountly recusa uma nova operação.
+
+**Teste de reabertura.** Foram 32 cancelamentos de preparação inicial em cada um de SFTP, FTP e FTPS antes do ciclo de montagem. Dois discos passaram nos cinco protocolos. Na repetição de 2.000 operações com versões, houve 197 disputas, 836 versões, 215 exclusões e 48 interrupções sem PUT duplicado. Os 66 pontos de encerramento forçado passaram na verificação de recuperação.
 
 ### Compilação 20
 

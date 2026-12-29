@@ -1,4 +1,5 @@
 #if DEBUG || MOUNTLY_BENCH
+  import BadgeKit
   import SwiftUI
   import MountCore
 
@@ -87,6 +88,13 @@
       guard model.automaticStatus[id] == .watching(1) else {
         throw Failure("Expected queued draft")
       }
+      guard let bridge = model.bridges[id] else { throw Failure("No edit bridge") }
+      let draft = try await FinderSelection.batch([point.appendingPathComponent("Draft.txt")],
+        root: point, bridge: bridge)
+      let label = try await model.finderSummary(draft)
+      guard draft.actions.isEmpty, label == L(FinderMark.pending.title)
+      else { throw Failure("New draft exposed a remote action or missed pending status") }
+      print("PASS Finder pending edit has only local state")
       model.invalidateSessions()
       guard case .paused = model.automaticStatus[id], session.drafts.paths["Draft.txt"] != nil
       else {
@@ -840,6 +848,19 @@
           let file = root.appendingPathComponent("Leia-me.txt")
           let folder = root.appendingPathComponent("Exemplos")
           let initial = await bridge.storage.statistics()
+          let paths = ["Leia-me.txt", "Exemplos/Leia-me.txt"]
+          let blank = try await model.finderState(id, bridge: bridge, paths: paths)
+          model.copies[id] = CopyJob(id: id, path: "display", control: DownloadControl(),
+            indicatorPaths: [paths[0]])
+          let active = try await model.finderState(id, bridge: bridge, paths: paths)
+          model.copies[id]?.paused = true
+          let paused = try await model.finderState(id, bridge: bridge, paths: paths)
+          model.copies[id] = nil
+          guard blank == [.none, .none], active == [.transfer, .none], paused == blank,
+            await bridge.storage.statistics().requests == initial.requests else {
+            throw Failure("Finder state used the wrong path or requested server data")
+          }
+          print("PASS exact Finder transfer status, pause and no requests", bridge.isLocal)
           for url in [file, folder] {
             board.clearContents()
             guard board.writeObjects([url as NSURL]) else { throw Failure("No test pasteboard") }
@@ -948,7 +969,7 @@
         first === model.settings, first.isVisible
       else { throw Failure("Duplicate settings") }
       try capture(Panel(model: model, closePanel: {}), "connections")
-      try capture(Preferences(model: model), "preferences")
+      try capture(Preferences(model: model, showFinderSettings: true), "preferences")
       first.close()
       guard NSApp.activationPolicy() == .accessory else {
         throw Failure("Dock icon enabled after opening settings")

@@ -45,6 +45,21 @@ enum OriginalIntegrity {
     return file
   }
 
+  /// A cheap inventory hint for Finder. Never use this for data access or to
+  /// authorize an upload. Reads still verify the requested blocks in full.
+  static func present(_ url: URL, size: Int64) -> Bool {
+    guard size > 0, let file = try? openFile(url, size: size) else { return false }
+    defer { try? file.close() }
+    guard (try? marker(file)) != nil else { return false }
+    if size > blockSize {
+      let blocks = (size - 1) / Int64(blockSize) + 1
+      guard let table = try? openFile(url.appendingPathExtension("blocks"), size: blocks * 32)
+      else { return false }
+      try? table.close()
+    }
+    return true
+  }
+
   /// Prepare the checks before making the original visible. Producers hold
   /// the session lock. An orphaned block table can be replaced after a crash.
   static func install(_ source: URL, as dest: URL, size: Int64, expected: Data) throws {

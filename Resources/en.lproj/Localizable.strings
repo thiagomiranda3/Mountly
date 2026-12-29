@@ -866,3 +866,12 @@
 "Não foi possível confirmar os dados. Confira a origem e faça uma nova cópia com outro nome." = "The data could not be verified. Check the source and make a new copy with a different name.";
 "Leitura interrompida" = "Read interrupted";
 "Dispensar aviso de leitura" = "Dismiss read alert";
+"Sem indicador local" = "No local status";
+"Original salvo neste Mac" = "Original saved on this Mac";
+"Alteração local para revisar" = "Local change to review";
+"Conflito com o servidor" = "Server conflict";
+"Indicadores no Finder" = "Finder badges";
+"Ativados" = "Enabled";
+"Desativados" = "Disabled";
+"Gerenciar…" = "Manage…";
+"Veja o estado dos arquivos também em Serviços → Ações do Mountly…" = "You can also see file status in Services → Mountly Actions…";

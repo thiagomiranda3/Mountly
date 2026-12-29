@@ -267,6 +267,22 @@ O Finder pode antecipar leituras durante a seleção, especialmente no modo de r
 
 O registro do [serviço do macOS](https://developer.apple.com/library/archive/documentation/Cocoa/Conceptual/SysServices/Articles/providing.html) acompanha o aplicativo. A disponibilidade no menu depende do registro pelo sistema. As ações equivalentes continuam no painel do Mountly.
 
+### Estado dos arquivos no Finder
+
+**Serviços → Ações do Mountly…** mostra o estado local antes de oferecer as ações. Com vários itens, o painel agrupa as contagens. Durante uma transferência ou em uma seleção com itens novos fora do índice de edição, o painel limita-se à consulta. Validar a seleção pode exigir metadados do volume. O cálculo dos indicadores usa somente dados locais.
+
+Para também ver os ícones quando o macOS permitir, abra **Configurações → Geral → Indicadores no Finder → Gerenciar…**. O sistema controla a ativação da [extensão Finder Sync](https://developer.apple.com/library/archive/documentation/General/Conceptual/ExtensibilityPG/Finder.html). O menu de Serviços funciona independentemente dela.
+
+| Estado em ordem de prioridade | Significado |
+| --- | --- |
+| Conflito com o servidor | A comparação ou o registro de envio detectou versões incompatíveis. Confira a revisão antes de publicar. |
+| Leitura interrompida | A última falha de leitura registrada no volume corresponde a esse caminho. Consulte a área de transferências. |
+| Transferência em andamento | Há uma cópia ou envio gerenciado pelo Mountly para esse caminho. Uma leitura do Finder por si só não confirma uma cópia. |
+| Alteração local para revisar | Existe um rascunho, uma diferença para enviar ou um envio aguardando confirmação. |
+| Original salvo neste Mac | O disco de edição tem o original local. A leitura verifica a integridade dos blocos. Uma edição posterior pode ainda não ter chegado ao servidor. |
+
+Sem indicador, o estado é desconhecido. O ícone não confirma que um arquivo está sincronizado. Uma leitura em cache pode ser descartada e não conta como preparo offline. A extensão acompanha até 256 pedidos recentes por volume em `~/Volumes`. Páginas virtuais de diretórios de rede podem ficar sem ícones para evitar consultar o servidor.
+
 ## Salvar uma pasta offline
 
 Em **Arquivos**, clique com o botão secundário na pasta e escolha **Salvar pasta offline…**. Escolha um nome livre em disco local. A cópia inclui subpastas e os arquivos presentes nas listagens do servidor. A pasta aparece no destino depois da verificação final. É uma cópia independente, sem sincronização ou escrita remota.
