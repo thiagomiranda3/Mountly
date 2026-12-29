@@ -39,10 +39,24 @@ func verifyStream(_ storage: Storage) async throws {
   }
 }
 
+// A real curl callback runs on a blocking-capable queue. A producer on
+// Swift's cooperative pool can occupy the last worker while it waits for
+// the async consumer on that same pool to acknowledge a block.
+func testStreamProducer(_ produce: @escaping @Sendable () -> Bool) -> Task<Bool, Never> {
+  Task {
+    await withCheckedContinuation { continuation in
+      DispatchQueue.global(qos: .userInitiated).async {
+        continuation.resume(returning: produce())
+      }
+    }
+  }
+}
+
 @Test func abortWhenBackpressured() async throws {
   let pipe = ReadPipe(expected: 10 << 20)
   let reader = try #require(pipe.subscribe())
-  let feeder = Task.detached {
+  defer { pipe.cancel() }
+  let feeder = testStreamProducer {
     let bytes = Data(repeating: 87, count: 128 << 10)
     for _ in 0..<80 {
       if !bytes.withUnsafeBytes({
@@ -367,7 +381,7 @@ func pairedTailUsesOnlyTheReservedAllowance(_ fits: Bool) async throws {
   let fast = try #require(pipe.subscribe())
   let slow = try #require(pipe.subscribe())
   defer { pipe.cancel() }
-  let feeder = Task.detached {
+  let feeder = testStreamProducer {
     for index in 0..<count {
       let data = Data(repeating: UInt8(index), count: block)
       if !data.withUnsafeBytes({

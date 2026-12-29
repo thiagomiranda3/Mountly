@@ -48,6 +48,8 @@ scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 echo "Unit and recovery"
 swift test
+LIBDISPATCH_COOPERATIVE_POOL_STRICT=1 swift test --skip-build \
+  --filter 'pairedTailUsesOnlyTheReservedAllowance|abortWhenBackpressured|streamSplitsUnevenCallbacks'
 MOUNTLY_XPC_ROUNDS=32 MOUNTLY_XPC_DELAY_MS=6200 swift test --skip-build --filter finderRoundTripsThroughAnonymousXPC
 xcrun swiftc -O -whole-module-optimization -parse-as-library -package-name Mountly -swift-version 6 \
     Sources/BadgeKit/*.swift scripts/finder_load.swift -o "$scratch/finder-load"

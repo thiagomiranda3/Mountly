@@ -73,7 +73,7 @@ func streamSplitsUnevenCallbacksWithoutPublishingTheLastBlockEarly(_ fail: Bool)
   let pipe = ReadPipe(expected: size, version: "\"source\"")
   let consumer = try #require(pipe.subscribe())
   defer { pipe.cancel() }
-  let producer = Task.detached {
+  let producer = testStreamProducer {
     sample.withUnsafeBytes { source in
       guard let ptr = source.bindMemory(to: UInt8.self).baseAddress else { return false }
       var pos = 0
