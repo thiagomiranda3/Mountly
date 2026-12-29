@@ -53,14 +53,14 @@
       }
       guard try hidden.resourceValues(forKeys: [.isHiddenKey]).isHidden == true,
         model.pendingCount(id) == 1,
-        model.shortcutStatus(id) == L("Há arquivos locais pendentes.")
+        await model.shortcutStatus(id) == L("Há arquivos locais pendentes.")
       else { throw Failure("Hidden journal not counted") }
       try removalRefused()
       try await denyAccess(dir, id: id) {
         model.refreshPending()
         await model.waitForPending()
         guard model.pendingCount(id) == nil, model.unavailableJournals.contains(id),
-          model.shortcutStatus(id) == L("Não foi possível ler a pasta de recuperação.")
+          await model.shortcutStatus(id) == L("Não foi possível ler a pasta de recuperação.")
         else { throw Failure("Inaccessible journal reported as empty") }
         try removalRefused()
       }

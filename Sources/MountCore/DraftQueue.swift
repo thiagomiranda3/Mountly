@@ -28,6 +28,14 @@ package final class DraftQueue: @unchecked Sendable {
   private let displayed: Mutex<Review>
   package var review: Review { displayed.withLock { $0 } }
 
+  // An ejection cannot use a stale display or wait on a writer on the
+  // main thread. If a write is underway the decision must be retried.
+  package func isCurrent(_ snapshot: Review) -> Bool {
+    guard lock.try() else { return false }
+    defer { lock.unlock() }
+    return revision == snapshot.revision
+  }
+
   private func refreshDisplay() {
     revision = UUID()
     let snapshot = state.snapshot(revision)

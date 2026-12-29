@@ -95,6 +95,19 @@ func verifyEditing(_ account: Account) async throws {
         let initial = try await session.review()
         print("Disk changes initial", initial.map(\.path))
         #expect(initial.isEmpty)
+        let beforeEjection = await client.statistics().requests
+        #expect(try await !session.hasLocalChanges())
+        let immediate = point.appendingPathComponent("NotYetObserved.txt")
+        let localEdit = Data("remain on this disk".utf8)
+        try localEdit.write(to: immediate, options: .withoutOverwriting)
+        #expect(try await session.hasLocalChanges())
+        #expect(try Data(contentsOf: immediate) == localEdit)
+        try fm.removeItem(at: immediate)
+        #expect(try await !session.hasLocalChanges())
+        #expect(await client.statistics().requests == beforeEjection)
+        print(
+          "PASS unattended ejection detected local edit without events or server traffic",
+          settings.profile.kind)
         let (events, sink) = AsyncStream<Set<String>?>.makeStream()
         let watcher = try DiskEvents(point) { sink.yield($0?.writes) }
         try fm.createDirectory(

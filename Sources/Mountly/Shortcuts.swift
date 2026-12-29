@@ -38,32 +38,25 @@ struct VolumeQuery: EntityQuery {
 }
 
 extension Manager {
-  func shortcutStatus(_ id: UUID) -> String {
+  func shortcutStatus(_ id: UUID) async -> String {
     if let state = working[id] { return state }
-    guard let folders = try? Journal.pending(id) else {
-      return L("Não foi possível ler a pasta de recuperação.")
+    let revision = profiles.first { $0.id == id }?.revision
+    let pending = try? await Journal.inspectPending(id)
+    if let state = working[id] { return state }
+    guard let profile = profiles.first(where: { $0.id == id }), profile.revision == revision else {
+      return L("Conexão indisponível. Abra o Mountly e escolha o volume novamente.")
     }
-    if !folders.isEmpty { return L("Há arquivos locais pendentes.") }
-    if copies[id] != nil || transfers[id] != nil { return L("Transferência em andamento") }
+    guard let pending else { return L("Não foi possível ler a pasta de recuperação.") }
+    if pending { return L("Há arquivos locais pendentes.") }
+    if copies[id] != nil || secondaryCopies[id] != nil || transfers[id] != nil {
+      return L("Transferência em andamento")
+    }
     if issues[id] != nil { return L("Verifique o volume no Mountly.") }
     return mounts[id] != nil ? L("Montado") : L("Desmontado")
   }
 
   func shortcutEject(_ id: UUID) async throws {
-    guard working[id] == nil, transfers[id] == nil, copies[id] == nil else {
-      throw Failure(L("Volume ocupado."))
-    }
-    guard mounts[id] != nil else { return }
-    let drafts = bridges[id]?.edits?.drafts
-    guard try Journal.pending(id).isEmpty, drafts?.needsReview != true,
-      drafts?.paths.isEmpty != false
-    else { throw Failure(L("Há arquivos locais pendentes.")) }
-    if case .watching(let count) = automaticStatus[id], count > 0 {
-      throw Failure(
-        automatic[id]?.historyOnly == true
-          ? L("Há versões aguardando cópia local.") : L("Há edições aguardando envio."))
-    }
-    await eject(id)
+    try await ejectChecked(id, confirm: nil)
     guard mounts[id] == nil else { throw Failure(issues[id] ?? L("Volume ocupado.")) }
   }
 
@@ -107,7 +100,7 @@ struct VolumeStatusIntent: AppIntent {
   @Parameter(title: "Volume") var volume: VolumeEntity
   @MainActor func perform() async throws -> some IntentResult & ReturnsValue<String> {
     let (model, item) = try volume.resolve()
-    return .result(value: model.shortcutStatus(item.id))
+    return .result(value: await model.shortcutStatus(item.id))
   }
 }
 

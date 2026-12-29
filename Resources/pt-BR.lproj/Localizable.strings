@@ -1124,3 +1124,5 @@
 "Atualize a pasta. Se o nome continuar duplicado, confira a listagem no servidor." = "Atualize a pasta. Se o nome continuar duplicado, confira a listagem no servidor.";
 "A fila mudou. Confira os avisos mais recentes." = "A fila mudou. Confira os avisos mais recentes.";
 "Atualizando avisos…" = "Atualizando avisos…";
+"Conferindo o volume…" = "Conferindo o volume…";
+"O volume mudou. Confira as edições e tente ejetar novamente." = "O volume mudou. Confira as edições e tente ejetar novamente.";

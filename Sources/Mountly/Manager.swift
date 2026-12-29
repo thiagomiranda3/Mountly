@@ -635,59 +635,58 @@ struct Summary: Identifiable, Codable, Equatable {
       UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
   }
   func eject(_ id: UUID) async {
-    guard let url = mounts[id], working[id] == nil else { return }
-    if transfers[id] != nil || copies[id] != nil {
-      alert = L("Conclua a transferência antes de ejetar.")
-      return
-    }
-    if case .watching(let count) = automaticStatus[id], count > 0 {
-      let dialog = NSAlert()
-      dialog.messageText =
-        automatic[id]?.historyOnly == true
-        ? L("Há versões aguardando cópia local.") : L("Há edições aguardando envio.")
-      dialog.informativeText = L(
-        "Se ejetar agora, essas edições ficarão no Mac para revisão manual.")
-      dialog.addButton(withTitle: L("Cancelar"))
-      dialog.addButton(withTitle: L("Ejetar"))
-      guard dialog.runModal() == .alertSecondButtonReturn, working[id] == nil else { return }
-    }
-    let empty = try? Journal.pending(id).isEmpty
-    if empty != true {
-      let dialog = NSAlert()
-      dialog.messageText = empty == nil
-        ? L("Não foi possível ler a pasta de recuperação.") : L("Há arquivos locais pendentes.")
-      dialog.informativeText = L("Ejetar preserva as cópias pendentes neste Mac.")
-      dialog.addButton(withTitle: L("Cancelar"))
-      dialog.addButton(withTitle: L("Ejetar"))
-      guard dialog.runModal() == .alertSecondButtonReturn else { return }
-    }
-    working[id] = L("Ejetando…")
-    defer { working[id] = nil }
+    guard working[id] == nil, mounts[id] != nil else { return }
     do {
-      if bridges[id]?.isLocal == true {
+      try await ejectChecked(id, confirm: { $0.confirm() })
+    } catch is CancellationError {
+    } catch {
+      if mounts[id] != nil { alert = error.localizedDescription }
+    }
+  }
+
+  // A nil confirmation is the noninteractive Shortcuts policy. Reserve
+  // just this mount before the first suspension, including any alert.
+  func ejectChecked(_ id: UUID, confirm: (@MainActor (EjectionNotice) async throws -> Bool)?)
+    async throws
+  {
+    guard working[id] == nil else { throw Failure(L("Volume ocupado.")) }
+    guard let url = mounts[id] else { return }
+    let check = EjectionCheck(self, id: id, url: url)
+    try check.requireIdle()
+    var phase = check.phase
+    working[id] = phase
+    await check.observer?.beginEjection()
+    defer {
+      check.observer?.endEjection()
+      if working[id] == phase { working[id] = nil }
+    }
+    try await check.approve(confirm: confirm)
+    try check.revalidate()
+    phase = L("Ejetando…")
+    working[id] = phase
+    do {
+      if check.bridge?.isLocal == true {
         // NSWorkspace may remove the bridge before diskutil exits. Keep
         // the session lock through the final read and atomic state update.
-        let bridge = bridges[id]
-        let edits = bridge?.edits
-        let observer = automatic[id]
-        await observer?.beginEjection()
-        defer { observer?.endEjection() }
-        guard mounts[id] == url, bridges[id] === bridge else { return }
+        let edits = check.bridge?.edits
         try await Mount.ejectImage(url)
-        unmounted(url)
+        if check.mounted { unmounted(url) }
         do { try await edits?.sealAfterEjection(url) } catch {
           alert =
             L(
               "Disco ejetado sem confirmação de integridade. Revise as edições na próxima montagem."
             ) + " " + error.localizedDescription
         }
-        return
       } else {
         try await Mount.detach(url)
+        if check.mounted { unmounted(url) }
       }
-      unmounted(url)
-    } catch { if mounts[id] != nil { issues[id] = error.localizedDescription } }
+    } catch {
+      if check.mounted { issues[id] = error.localizedDescription }
+      throw error
+    }
   }
+
   private func unmounted(_ url: URL) {
     guard
       let id = mounts.first(where: {

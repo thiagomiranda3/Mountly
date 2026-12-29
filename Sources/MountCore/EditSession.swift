@@ -607,6 +607,22 @@ package actor EditSession {
       let choices = try candidate(path, info(url), url: url, force: true).map { [$0] } ?? []
       return metadataOnly ? choices : try bindForReview(choices)
     }
+    return try scanChanges(compareContent: compareContent, metadataOnly: metadataOnly)
+  }
+
+  // A shortcut cannot ask for permission to leave an edit behind. A save
+  // may already be on disk even if its event has not arrived or the user
+  // paused automatic uploads. Only inspect metadata, never fetch contents.
+  package func hasLocalChanges() throws -> Bool {
+    try Task.checkCancellation()
+    guard !preparing, !publishing, !comparing else { throw invalid }
+    if drafts.needsReview || !drafts.paths.isEmpty { return true }
+    return try !scanChanges(compareContent: false, metadataOnly: true, firstOnly: true).isEmpty
+  }
+
+  private func scanChanges(compareContent: Bool, metadataOnly: Bool, firstOnly: Bool = false)
+    throws -> [Change]
+  {
     let root = try rootURL()
     if let container, let mount,
       try reviewNames(mount).contains(where: {
@@ -653,6 +669,7 @@ package actor EditSession {
               continue
             }
           }
+          if firstOnly { return [change] }
           result.append(change)
         }
       }

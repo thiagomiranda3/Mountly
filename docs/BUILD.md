@@ -345,6 +345,14 @@ Depois de compilar o aplicativo, execute `MOUNTLY_PENDING_TEST=192 MOUNTLY_PENDI
 
 O mesmo teste confere que 16 atualizações de outra conexão não reabrem os arquivos visíveis. Use `MOUNTLY_COUNT_TEST=5000 scripts/smoke.sh pt-BR` para simular 32 confirmações sucessivas em um perfil enquanto outro tem 5 mil pastas de recuperação. O relatório `COUNT_BURST` separa o tempo na fila da interface (`main`) do tempo até a conclusão da atualização (`settled`). A versão de depuração usa pastas temporárias e também remove um perfil antes de receber o resultado. Para testar uma segunda solicitação durante uma leitura suspensa, mudanças na pasta e arquivos desconhecidos, execute `swift test --filter 'pendingTotal|coalescedPendingCounts'`.
 
+### Ejeção durante uma edição
+
+Execute `MOUNTLY_EJECTION_EVENTS=1 LIBDISPATCH_COOPERATIVE_POOL_STRICT=1 swift test --filter 'ejectionCheck|draftPresentation'`. O teste retém a gravação de um evento recebido pelo FSEvents. A leitura da lista responde com a revisão anterior, que já não serve para ejetar. O ensaio usa uma pasta isolada em `.build`. O teste de cancelamento também verifica a espera assíncrona.
+
+Com `MOUNTLY_EDIT_SMOKE=1 MOUNTLY_AUTO_SMOKE=1 .build-fixtures/bin/python scripts/network_benchmark.py pt-BR`, o ensaio pede ejeção por Atalhos logo após salvar e chama a rotina de confirmação com respostas simuladas. Verifica cancelamento, cópias primária e secundária, envio, diário novo, troca de sessão e duas edições sucessivas do mesmo arquivo. A ação de Atalhos é invocada pelo gerenciador do app de teste.
+
+Nos testes com `MOUNTLY_WRITE_DISK_TEST=1`, cada disco editável recebe um novo arquivo antes da instalação do observador. A busca por metadados no disco limpo, alterado e limpo novamente deve fazer zero requisições ao servidor. Ela não lê os bytes de todos os arquivos. Uma edição com mesmo tamanho e data pode passar despercebida se nenhum evento for entregue. O disco local é preservado e uma ejeção nunca autoriza um envio.
+
 ### Avisos durante uma gravação lenta
 
 Execute `LIBDISPATCH_COOPERATIVE_POOL_STRICT=1 swift test --filter draftPresentation`. O teste segura uma gravação até que a interface leia a revisão anterior e só então libera a operação. O limite de dois segundos serve para detectar bloqueio. As outras verificações simulam falha de persistência, cancelamento, eventos em lote e confirmação de uma revisão antiga, inclusive depois de reabrir a fila.

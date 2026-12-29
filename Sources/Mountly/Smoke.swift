@@ -339,6 +339,7 @@
       let obsolete = AdmissionPause(uploads, path: "Draft.txt")
       defer { obsolete.release() }
       try save("Draft.txt", "Stay here")
+      try await EjectionProbe.justSaved(model, id: id)
       for _ in 0..<30 where model.automaticStatus[id] == .watching(0) {
         try await Task.sleep(for: .milliseconds(100))
       }
@@ -356,12 +357,10 @@
       guard let initial = previousReview.paths["Draft.txt"] else {
         throw Failure("Missing first draft event")
       }
-      await uploads.beginEjection()
-      try save("Draft.txt", "Updated during ejection")
-      for _ in 0..<50 where session.drafts.paths["Draft.txt"] == initial {
-        try await Task.sleep(for: .milliseconds(100))
+      try await EjectionProbe.whileConfirming(model, id: id)
+      try await EjectionProbe.changeDraft(model, id: id, session: session, initial: initial) {
+        try save("Draft.txt", "Updated during ejection")
       }
-      uploads.endEjection()
       guard let final = session.drafts.paths["Draft.txt"], final != initial,
         model.automaticStatus[id] == .watching(1)
       else { throw Failure("An unsuccessful eject lost an edit") }
@@ -376,7 +375,7 @@
       guard model.working[id] == nil, model.transfers[id] == nil else {
         throw Failure("Checking a pending journal occupied the volume")
       }
-      model.invalidateSessions()
+      try await EjectionProbe.reset(model, id: id)
       guard case .paused = model.automaticStatus[id], session.drafts.paths["Draft.txt"] != nil
       else {
         throw Failure("Session invalidation lost queued draft")
@@ -1297,7 +1296,7 @@
       do {
         let selected = try await VolumeQuery().entities(for: [ids[0], UUID()])
         guard selected.map(\.id) == [ids[0]],
-          model.shortcutStatus(ids[0]) == L("Montado")
+          await model.shortcutStatus(ids[0]) == L("Montado")
         else { throw Failure("Shortcut profile resolution failed") }
         let folder = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)

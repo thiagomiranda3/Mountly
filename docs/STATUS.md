@@ -2,6 +2,14 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 91
+
+**[Ejeção pelo menu e por Atalhos](BUILD.md#ejeção-durante-uma-edição).** Enquanto a confirmação está aberta, o volume fica reservado. O Mountly desiste se a sessão mudar, uma transferência começar ou chegar uma edição nova, mesmo que a quantidade de arquivos na fila continue igual. Uma gravação local ainda em andamento também impede a confirmação. Uma recusa mantém a observação e permite que o envio pendente prossiga.
+
+Atalhos consulta o diário em segundo plano e recusa a ejeção sem abrir uma caixa de diálogo quando há trabalho pendente. A entrega de eventos do macOS pode demorar. Por isso, a ação de ejeção de um disco editável também verifica metadados no próprio disco quando não há pendências conhecidas. A busca para no primeiro arquivo alterado e pode levar mais tempo em discos grandes. A consulta de estado e o menu não fazem essa varredura.
+
+Em SFTP, FTP, WebDAV, S3 e nas duas modalidades de FTPS, os testes encontraram a edição mesmo sem um observador de arquivos, sem requisições ao servidor. O teste com SFTP também confirmou que uma cópia secundária iniciada enquanto o aviso estava aberto impediu a ejeção.
+
 ### Compilação 90
 
 **[Avisos de edição](BUILD.md#avisos-durante-uma-gravação-lenta).** O menu e os indicadores do Finder podem consultar a última lista de avisos enquanto uma nova edição é registrada. Confirmar que um arquivo continua igual e marcar avisos como vistos gravam em segundo plano. Se a fila mudou, o painel mantém os avisos abertos e pede uma nova conferência. Um erro de gravação suspende o envio automático.

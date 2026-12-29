@@ -37,12 +37,16 @@ import Testing
     try #require(reached != nil)
     let start = ContinuousClock.now
     let visible = queue.review
+    let couldEject = queue.isCurrent(visible)
     let elapsed = ContinuousClock.now - start
     resume.signal()
     print("Draft presentation while saving", elapsed)
+    #expect(!couldEject)
     #expect(visible.paths == previous.paths)
     try await writer.value
     let updated = queue.review
+    #expect(!queue.isCurrent(visible))
+    #expect(queue.isCurrent(updated))
     #expect(updated.paths[name] != first)
     #expect(updated.paths == queue.paths)
     try queue.clearReviewed(previous)

@@ -3,7 +3,10 @@ import Foundation
 
 /// A live, per-mount stream. Never replay pre-existing drafts or infer uploads
 /// from a directory scan after an event gap.
-package final class DiskEvents {
+/// The stream is immutable after start. Separate queues deliver callbacks
+/// and serialize explicit flushes. Both the stream and its callback context
+/// remain alive until the last flush has finished.
+package final class DiskEvents: @unchecked Sendable {
   package struct Batch: Sendable {
     // Deletions and directory renames count towards a burst, but can never
     // nominate an upload. Only direct file writes can do that.
@@ -84,7 +87,24 @@ package final class DiskEvents {
     ].contains(where: lower.hasSuffix)
   }
   package static func eligible(_ path: String) -> Bool { Sink.eligible(path) }
+  private static let latency = Duration.milliseconds(300)
   private let stream: FSEventStreamRef
+  private let delivery = DispatchQueue(label: "Mountly.events", qos: .utility)
+  private let drain = DispatchQueue(label: "Mountly.events.flush", qos: .utility)
+
+  // Flush delayed callbacks only on demand. Doing this on the event delivery
+  // queue itself would wait for work that cannot start.
+  @concurrent package func flushForEjection(since request: ContinuousClock.Instant) async throws {
+    // FlushSync alone can return before the daemon has even received the
+    // write. Allow one delivery window, overlapping the other checks.
+    try await Task.sleep(until: request + Self.latency, clock: .continuous)
+    try await withTaskExecutorPreference(drain) {
+      try Task.checkCancellation()
+      FSEventStreamFlushSync(stream)
+    }
+    try await withTaskExecutorPreference(delivery) { try Task.checkCancellation() }
+  }
+
   package init(
     _ url: URL, includeAttributes: Bool = false, receive: @escaping @Sendable (Batch?) -> Void
   ) throws {
@@ -103,9 +123,9 @@ package final class DiskEvents {
           guard let info else { return }
           Unmanaged<Sink>.fromOpaque(info).takeUnretainedValue().receive(count, paths, flags)
         }, &context, [sink.root] as CFArray, FSEventStreamEventId(kFSEventStreamEventIdSinceNow),
-        0.3, flags)
+        Self.latency / .seconds(1), flags)
     else { throw failure }
-    FSEventStreamSetDispatchQueue(ref, DispatchQueue(label: "Mountly.events", qos: .utility))
+    FSEventStreamSetDispatchQueue(ref, delivery)
     guard FSEventStreamStart(ref) else {
       FSEventStreamInvalidate(ref)
       FSEventStreamRelease(ref)

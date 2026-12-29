@@ -7,7 +7,7 @@ import SwiftUI
   private let id: UUID
   let historyOnly: Bool
   private var stream: DiskEvents?
-  private var generation = UUID()
+  private(set) var generation = UUID()
   private struct Pending {
     let event: UUID
     let deadline: ContinuousClock.Instant
@@ -102,6 +102,10 @@ import SwiftUI
       task.cancel()
       await task.value
     }
+  }
+
+  func flushForEjection(since request: ContinuousClock.Instant) async throws {
+    try await stream?.flushForEjection(since: request)
   }
 
   func endEjection() {

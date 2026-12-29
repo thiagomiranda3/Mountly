@@ -351,7 +351,7 @@ Depois de instalar o app, procure **Mountly** nos Atalhos e escolha um volume sa
 - **Montar volume do Mountly** respeita as regras de rede. Se o disco precisar de autorização para baixar originais, faça a primeira montagem pelo menu.
 - **Consultar estado do volume do Mountly** devolve texto com o estado atual.
 - **Salvar arquivo do Mountly em Downloads** recebe um caminho relativo como `Fotos/praia.jpg` em um volume montado de leitura ou rede. Salva com o nome do arquivo, verifica o conteúdo e devolve o caminho local. Um nome já ocupado interrompe a operação.
-- **Ejetar volume do Mountly** recusa volumes ocupados ou com edições aguardando revisão. A ejeção nunca é forçada.
+- **Ejetar volume do Mountly** recusa volumes ocupados ou com edições aguardando revisão. Em discos editáveis, também confere os metadados locais em segundo plano. Essa etapa pode demorar em discos grandes. Se a sessão mudar ou surgir uma pendência durante a conferência, revise o volume antes de tentar de novo. A ejeção nunca é forçada.
 
 ## Salvar em dois destinos
 
