@@ -270,6 +270,17 @@ def configure_ftps(base, auth):
 
 
 async def main():
+    # Report only durations, never fixture paths, arguments or endpoints.
+    timings = os.environ.get("MOUNTLY_FIXTURE_TIMINGS") == "1"
+    last_setup = time.monotonic()
+
+    def stage(name):
+        nonlocal last_setup
+        if timings:
+            now = time.monotonic()
+            print("FIXTURE_SETUP", name, round(now - last_setup, 3), "seconds", flush=True)
+            last_setup = now
+
     # Stop the servers before removing their backing files, including when
     # an assertion or subprocess fails and a request thread is still alive.
     with fixture_workspace() as tmp, ExitStack() as services:
@@ -310,9 +321,11 @@ async def main():
         elif os.getenv("MOUNTLY_FTP_STAGE_TEST") == "1":
             TransferCounter.disconnects = StagedDisconnect(root)
         ftp = FTPServer((host, 0), FixtureFTP)
+        stage("SFTP+FTP")
         cert = configure_ftps(base, auth)
         ftps = FTPServer((host, 0), FixtureFTPS)
         implicit = FTPServer((host, 0), ImplicitFTPS)
+        stage("FTPS")
         daemon(ftp.serve_forever)
         app = WsgiDAVApp(
             {
@@ -343,6 +356,7 @@ async def main():
         dav.prepare()
         services.callback(dav.stop)
         daemon(dav.serve)
+        stage("WebDAV")
         moto = None
         binary = os.getenv("MOUNTLY_MINIO")
         alternate = os.getenv("MOUNTLY_S3_SERVER")
@@ -400,6 +414,7 @@ async def main():
             moto.start()
             services.callback(moto.stop)
             sp = moto.get_host_and_port()[1]
+        stage("S3-server")
         s3 = boto3.client(
             "s3",
             endpoint_url=f"http://{host}:{sp}",
@@ -408,6 +423,7 @@ async def main():
             region_name="us-east-1",
         )
         s3.create_bucket(Bucket="mountly-test")
+        stage("S3-bucket")
         s3.put_object(
             Bucket="mountly-test",
             Key="prefix/" + filename,
