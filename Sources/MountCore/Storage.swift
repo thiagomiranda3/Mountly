@@ -117,38 +117,68 @@ package final class Storage: @unchecked Sendable {
     pressure = nil
   }
 
+  /// Set only for the duration of a synchronous read. Store the owner
+  /// and generation inline, including for hits that never need the network.
+  struct ReadSession {
+    let owner: Storage
+    let generation: UInt64
+    func check() throws { try owner.checkReadSession(generation) }
+  }
+
+  /// Bind a read to the original volume even if an upload lends it an
+  /// auxiliary connection. Never carry the check into a later mutation.
+  private func readTurn<T>(
+    _ session: UInt64, on lane: Storage, _ operation: (Storage) throws -> T
+  ) -> Result<T, Error> {
+    // Check the generation again in the caller *before* unwrapping the
+    // result. A late 404 must not establish absence in a new session.
+    Result {
+      try checkReadSession(session)
+      let previous = lane.remote.readSession
+      lane.remote.readSession = ReadSession(owner: self, generation: session)
+      defer { lane.remote.readSession = previous }
+      return try operation(lane)
+    }
+  }
+
+  private func readOnly<T: Sendable>(
+    _ operation: @escaping @Sendable (Storage) throws -> T
+  ) async throws -> T {
+    try await runRead("", browsing: false, operation)
+  }
+
   private func runRead<T: Sendable>(
     _ path: String, browsing: Bool, directoryInfo: Bool = false,
     display: ((UploadReads) -> T?)? = nil,
     cachedDisplay: ((DirectoryCache.Listing) throws -> T)? = nil,
     _ operation: @escaping @Sendable (Storage) throws -> T
   ) async throws -> T {
-    guard browsing else { return try await run(operation) }
     let session = sessionGeneration
-    let attempt: ReadAdmission.Outcome<T> = try await run(ifBusy: .reconsider) { store in
-      try store.checkReadSession(session)
-      return .value(try operation(store))
+    let attempt: ReadAdmission.Outcome<Result<T, Error>> = try await run(ifBusy: .reconsider) {
+      store in
+      .value(store.readTurn(session, on: store, operation))
     }
     if case .value(let result) = attempt {
       try checkReadSession(session)
-      return result
+      return try result.get()
     }
     // The regular lookup also answers missing names from a valid, full
     // listing. Finder probes for optional sidecars even when listing a
     // directory. Do not make those lookups wait behind a blocked GET.
-    if let cachedDisplay, profile.readOnly, !profile.usesLargeCatalog,
+    if browsing, let cachedDisplay, profile.readOnly, !profile.usesLargeCatalog,
       let listing = folders.recent(
         directoryInfo ? parent(path) : path, ttl: listingTTL, concurrent: true)
     {
       try Task.checkCancellation()
+      let result = Result { try cachedDisplay(listing) }
       try checkReadSession(session)
-      return try cachedDisplay(listing)
+      return try result.get()
     }
     while true {
       try Task.checkCancellation()
       let position = foreground.position
       try checkReadSession(session)
-      let window = position.upload
+      let window = browsing ? position.upload : nil
       if let window {
         try checkReadSession(window.session)
         if let saved = display?(window) {
@@ -158,11 +188,12 @@ package final class Storage: @unchecked Sendable {
       }
       let lane =
         window.flatMap { auxiliaryReader($0, path: path, directoryInfo: directoryInfo) } ?? self
-      let turn = try await foreground.submit(on: lane.queue, during: position) { [self] in
-        try checkReadSession(session)
+      let turn = try await foreground.submit(
+        on: lane.queue, during: position, redirectable: browsing
+      ) { [self] in
         if lane === self {
           defer { scheduleIdle() }
-          return try operation(self)
+          return readTurn(session, on: self, operation)
         }
         let calls = lane.remote.requests
         let bytes = lane.remote.readBytes
@@ -172,11 +203,11 @@ package final class Storage: @unchecked Sendable {
             $0.bytes += lane.remote.readBytes - bytes
           }
         }
-        return try operation(lane)
+        return readTurn(session, on: lane, operation)
       }
       if case .value(let result) = turn {
         try checkReadSession(session)
-        return result
+        return try result.get()
       }
     }
   }
@@ -450,7 +481,7 @@ package final class Storage: @unchecked Sendable {
     guard !profile.canWrite, try pathParts(path).joined(separator: "/") == path else {
       throw Failure(L("Operação indisponível."), 405)
     }
-    return try await run { s in
+    return try await readOnly { s in
       let limit = 60
       if s.profile.kind == .s3 {
         let (entries, next) = try s.remote.bucketPage(path, token: cursor, limit: limit)
@@ -472,11 +503,11 @@ package final class Storage: @unchecked Sendable {
   package func incompleteUploads(after cursor: UploadCursor? = nil, filter: String = "")
     async throws -> IncompletePage
   {
-    try await run { try $0.remote.incomplete(cursor, filter: filter) }
+    try await readOnly { try $0.remote.incomplete(cursor, filter: filter) }
   }
   package func reviewUpload(_ item: IncompleteUpload) async throws -> UploadReview {
     let token = sessionGeneration
-    return try await run { store in
+    return try await readOnly { store in
       try store.remote.reviewParts(item, journals: Journal.pending(store.profile.id)) {
         try store.checkReadSession(token)
       }
@@ -551,18 +582,12 @@ package final class Storage: @unchecked Sendable {
     try await objectInfo(path, entry: entry).storageClass
   }
   package func objectInfo(_ path: String, entry: Entry) async throws -> S3ObjectInfo {
-    let token = sessionGeneration
-    let result = try await run { store in
-      try store.checkReadSession(token)
-      return try store.remote.objectInfo(path, entry: entry)
-    }
-    try checkReadSession(token)
-    return result
+    try await readOnly { try $0.remote.objectInfo(path, entry: entry) }
   }
   package func history(_ path: String, after: S3Cursor? = nil, limit: Int = 40) async throws
     -> S3History
   {
-    try await run { try $0.remote.history(path, after: after, limit: limit) }
+    try await readOnly { try $0.remote.history(path, after: after, limit: limit) }
   }
   func reserveParallelRead() -> Bool {
     readPolicy.allowsParallel(power: reducedPower)
@@ -592,7 +617,7 @@ package final class Storage: @unchecked Sendable {
   }
 
   func versionData(_ version: S3Revision, offset: Int64, count: Int) async throws -> Data {
-    try await run { try $0.remote.versionData(version, offset: offset, count: count) }
+    try await readOnly { try $0.remote.versionData(version, offset: offset, count: count) }
   }
   var catalogReserve: Int64 { cache.reservedSpace }
   func useCatalog(_ catalog: LargeCatalog) async throws {
@@ -705,7 +730,7 @@ package final class Storage: @unchecked Sendable {
     guard remaining >= 0 else {
       throw Compatibility.failure(L("Limite de 200.000 itens no disco."), at: path)
     }
-    return try await run { storage in
+    return try await readOnly { storage in
       let entries = try storage.listCanonical(path, imageBudget: remaining).0
       guard entries.count <= remaining else {
         throw Compatibility.failure(L("Limite de 200.000 itens no disco."), at: path)
@@ -715,7 +740,7 @@ package final class Storage: @unchecked Sendable {
   }
 
   package func list(_ path: String) async throws -> [Entry] {
-    try await run { try $0.listing(path).0 }
+    try await readOnly { try $0.listing(path).0 }
   }
 
   /// This listing is display-only. Synchronization, deletion proofs and
@@ -730,7 +755,7 @@ package final class Storage: @unchecked Sendable {
   // FSKit asks for one directory buffer at a time. Compute the directory
   // verifier once per listing instead of hashing every name on every page.
   package func snapshot(_ path: String) async throws -> ([Entry], UInt64) {
-    try await run { volume in
+    try await readOnly { volume in
       let values = try volume.listing(path).0
       if let verifier = volume.folders[path]?.verifier { return (values, verifier) }
       var hash = Hasher()
@@ -780,7 +805,7 @@ package final class Storage: @unchecked Sendable {
   // Resolve Darwin's spelling and the corresponding entry on the same
   // volume queue turn. A subsequent operation must match both exactly.
   func resolvedItem(_ path: String, fresh: Bool = false) async throws -> (String, Entry?) {
-    try await run { store in
+    try await readOnly { store in
       if fresh { store.clear() }
       let resolved = try store.canonical(path)
       return (resolved, try store.lookup(resolved))

@@ -11,6 +11,9 @@ final class Remote {
   let account: Account
   var p: Profile { account.profile }
   var handle: OpaquePointer?
+  // Scoped to a read on the owning serial queue. A directory may need
+  // several calls before it can yield even one authoritative result.
+  var readSession: Storage.ReadSession?
   private var cloudClient: Rclone?
   func cloud() throws -> Rclone {
     if let cloudClient { return cloudClient }
@@ -67,6 +70,7 @@ final class Remote {
     listing: Bool = false, restoration: Bool = false, catalog: CatalogTransfer? = nil,
     catalogItem: Bool = false, proof: DigestTransfer? = nil
   ) throws -> Data {
+    try readSession?.check()
     if let proof {
       guard method == "GET", start == 0, count > 0, count == proof.expected,
         fullSize == Int64(count), pipe == nil, catalog == nil, !catalogItem, !listing,
@@ -98,6 +102,8 @@ final class Remote {
         keys = nil
       #endif
     }
+    // Credential resolution may itself have waited across a network change.
+    if keys != nil { try readSession?.check() }
     channel_config(
       h, url, keys?.user ?? p.user, keys?.secret ?? account.secret, sftp ? p.knownFile : "",
       sftp ? p.key : "", region,
@@ -208,6 +214,7 @@ final class Remote {
         String(cString: channel_error(rc)), rc == 78 ? 404 : 502,
         interrupted: channel_interrupted(rc) != 0)
     }
+    try readSession?.check()
     if p.kind.web {
       if status == 412 {
         throw Failure(L("O destino foi alterado. A cópia local foi preservada."), 412)
@@ -324,6 +331,7 @@ final class Remote {
   func list(_ path: String, imageBudget: Int? = nil) throws -> [Entry] {
     switch p.kind {
     case .drive, .dropbox, .onedrive, .crypt:
+      try readSession?.check()
       requests += 1
       let started = ContinuousClock.now
       do {
@@ -374,6 +382,7 @@ final class Remote {
     else { throw Failure(L("Leitura incompleta. Atualize a pasta."), 502) }
     guard count > 0 else { return Data() }
     if p.kind.cloud {
+      try readSession?.check()
       requests += 1
       let started = ContinuousClock.now
       do {

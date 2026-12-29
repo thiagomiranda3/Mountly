@@ -33,6 +33,7 @@ class Series:
         self.signal = None
         self.points = []
         self.fallback = False
+        self.stale_pages = []
 
     def point(self):
         value = "current"
@@ -49,6 +50,16 @@ class Series:
         if self.marker and self.marker.exists():
             value = "changed"
         self.seen.append(value)
+        if self.signal and value.startswith("late-"):
+            marker = self.signal.with_suffix("." + value)
+            marker.touch()
+            deadline = time.monotonic() + 15
+            release = Path(str(marker) + ".release")
+            while not release.exists():
+                if time.monotonic() > deadline:
+                    raise TimeoutError("Session did not change during " + value)
+                time.sleep(0.005)
+            return "complete"
         if self.signal and value in ("cancel", "session"):
             self.signal.with_suffix("." + value).touch()
             time.sleep(0.35)
@@ -300,6 +311,9 @@ async def run(base, options):
                         return
                     offset = int(query.get("continuation-token", ["0"])[0])
                     mode = plans["S3"].next() if offset == 0 else plans["S3"].seen[-1]
+                    if offset and mode.startswith("late-"):
+                        plans["S3"].stale_pages.append((mode, offset))
+                        mode = "complete"
                     # A real object could have occupied the missing slot. Do not
                     # deduplicate the reply and infer absence from the remainder.
                     if mode.startswith("duplicate-") and mode != "duplicate-page":
@@ -317,7 +331,8 @@ async def run(base, options):
                     # cannot overrule the HTTP range metadata.
                     if offset == 0:
                         mode = "complete"
-                    end = min(size, offset + (1000 if mode == "complete" else 230))
+                    page_size = min(1000, int(query.get("max-keys", ["1000"])[0]))
+                    end = min(size, offset + (page_size if mode == "complete" else 230))
                     more = end < size and mode == "complete"
                     next_token = f"<NextContinuationToken>{end}</NextContinuationToken>" if more else ""
                     files = "".join(
@@ -366,6 +381,10 @@ async def run(base, options):
         assert selected, "No selected protocols"
         for name in selected:
             plans[name].fallback = options.fallback
+            if options.session_reads:
+                plans[name].signal = base / ("request-" + name)
+                plans[name].faults = ("late-list", "late-stat", "late-missing", "late-image", "late-snapshot",
+                                     "late-resolve", "late-browse", "late-finder")
             if options.interrupt:
                 plans[name].signal = base / ("request-" + name)
                 plans[name].faults += ("cancel", "session")
@@ -403,10 +422,13 @@ async def run(base, options):
         print(report, flush=True)
         for name in selected:
             print("SEEN", name, plans[name].seen, "ITEM", plans[name].points, flush=True)
+            if options.session_reads:
+                print("STALE_PAGES", name, plans[name].stale_pages, flush=True)
         if process.returncode:
             raise subprocess.CalledProcessError(process.returncode, cmd)
         for name in selected:
             plan = plans[name]
+            assert not plan.stale_pages, plan.stale_pages
             assert plan.seen[:len(plan.faults)+1] == list(plan.faults) + ["complete"]
             assert all(f"REFUSED {name} {fault} " in report for fault in plan.faults)
             assert f"RECOVERED {name} faults={len(plan.faults)} entries={size}" in report
@@ -445,6 +467,8 @@ if __name__ == "__main__":
     parser.add_argument("--mount", action="store_true")
     parser.add_argument("--catalog", action="store_true", help="Use the large catalog on non-S3 protocols")
     parser.add_argument("--interrupt", action="store_true", help="Cancel or invalidate a live listing")
+    parser.add_argument("--session-reads", action="store_true",
+                        help="Reset a live session before a complete directory response")
     parser.add_argument("--changed", action="store_true", help="Change metadata on the next refresh")
     parser.add_argument("--item-faults", action="store_true", help="Return incorrect per-file metadata")
     parser.add_argument("--fallback", action="store_true", help="Server has no individual metadata support")
@@ -457,6 +481,8 @@ if __name__ == "__main__":
     parser.add_argument("--repeat", type=int, default=1, help="mount and verify the same catalog again")
     parser.add_argument("--skip-build", action="store_true")
     opts = parser.parse_args()
+    if opts.session_reads and opts.catalog:
+        parser.error("Use --interrupt for packed directory catalogs")
     if not 1 <= opts.repeat <= 50 or (opts.repeat > 1 and not opts.mount):
         parser.error("Use --mount and 1–50 repetitions")
     if opts.release and (not opts.kind or any(k in ("FTPS", IMPLICIT_FTPS) for k in opts.kind)):

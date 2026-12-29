@@ -46,6 +46,8 @@ jobs:
             MOUNTLY_SHARED_READ_DELAY_MS=135 .build-fixtures/bin/python scripts/fixtures.py
             MOUNTLY_FTP_STAGE_TEST=1 .build-fixtures/bin/python scripts/fixtures.py
             MOUNTLY_FTP_REUSE_ROUNDS=8 .build-fixtures/bin/python scripts/fixtures.py
+            MOUNTLY_PANEL_QUEUE=1 .build-fixtures/bin/python scripts/fixtures.py
+            .build-fixtures/bin/python scripts/listing_failures.py --skip-build --session-reads
             MOUNTLY_RESPONSIVE=1 .build-fixtures/bin/python scripts/fixtures.py
             MOUNTLY_RESPONSIVE=1 MOUNTLY_RESPONSIVE_RESET=1 .build-fixtures/bin/python scripts/fixtures.py
           fi

@@ -540,6 +540,12 @@ O segundo comando simula um catálogo S3 de um milhão de chaves e testa a recus
 
 ## Escala, falhas e pacotes
 
+### Consultas durante a troca de sessão
+
+Execute `.build-fixtures/bin/python scripts/listing_failures.py --session-reads --delay-ms 40`. Cada servidor local recebe a consulta e aguarda o cliente invalidar a sessão. Só então envia a resposta completa. O ensaio cobre SFTP, FTP, FTPS explícito, FTPS implícito, WebDAV e S3. Nenhum disco precisa ser montado.
+
+Em cada protocolo, confira oito recusas, `STALE_PAGES` vazio e a recuperação de todos os nomes e dos bytes do último arquivo. O teste cobre listagem, atributos de um nome presente e de um ausente, índice da imagem, enumeração com verificador, resolução do caminho, explorador e listagem do Finder. O S3 contabiliza separadamente qualquer pedido de continuação da sessão antiga. Adicione `--thread-sanitizer` para repetir com o detector de concorrência.
+
 ### Listagens interrompidas e primeira abertura de pastas grandes
 
 Para conferir somente o S3, execute `.build-fixtures/bin/python scripts/listing_failures.py --kind S3`. Além de páginas parciais, o servidor produz repetições na mesma página, com a mesma ou outra versão, e uma repetição entre páginas. Os cenários de criação, remoção, renomeação e cópia exigem que o cliente detecte a ambiguidade na primeira listagem, mantenha o diário e não envie nenhuma requisição de alteração. A listagem completa seguinte deve funcionar. No laboratório com dois processos, uma falha inclui a quantidade de chaves e de nomes distintos na última página pequena. Esse diagnóstico usa os nomes ASCII sintéticos do teste e só existe em depuração.
@@ -823,7 +829,7 @@ MOUNTLY_PANEL_QUEUE=1 MOUNTLY_PANEL_MOUNT=1 .build-fixtures/bin/python scripts/f
 MOUNTLY_LOOKUP_COST=12000 MOUNTLY_LOOKUP_RELEASE=1 MOUNTLY_MINIO="$PWD/.build/tools/minio" .build-fixtures/bin/python scripts/fixtures.py
 ```
 
-O primeiro comando retém um GET de um volume WebDAV somente leitura e enfileira consultas no painel. O teste espera que cada busca tenha entrado na fila antes de cancelá-la. Uma variante também troca a sessão. Os contadores exigem que nenhuma consulta antiga chegue ao servidor após a liberação, e que a próxima busca faça uma única requisição.
+O primeiro comando retém um GET de um volume WebDAV somente leitura. Cada variante enfileira 64 consultas, incluindo buscas, atributos, páginas, enumerações e listagens completas. O teste espera a entrada de cada pedido na fila antes de cancelar. Uma variante troca a sessão com duas consultas na fila. Os pedidos devem terminar antes da liberação do GET. Nenhuma consulta descartada pode chegar ao servidor. A busca seguinte deve fazer uma única requisição.
 
 Com a conexão ocupada, `BUSY_ACTIVITY` mede o intervalo até o primeiro grupo de contadores em memória. O teste não usa esse tempo como critério de aprovação. O GET tem de permanecer retido e o total de requisições precisa ficar inalterado. Um caso aguarda os dados completos e outro cancela a espera. Os [ensaios de envio](#navegação-durante-envios) repetem a consulta em todos os protocolos.
 

@@ -2,6 +2,14 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 111
+
+**[M35 · Consultas que atravessam uma troca de sessão](BUILD.md#consultas-durante-a-troca-de-sessão).** Em cada um dos seis protocolos, a listagem do Finder já recusava uma resposta tardia, mas outras seis consultas ainda entregavam dados antigos. O S3 chegou a pedir mais 12 páginas após a invalidação. A consulta agora confere a sessão ao entrar no transporte e antes de entregar o resultado, inclusive quando o nome parece ausente. Nos 48 casos a resposta antiga foi recusada, sem novas páginas. Uma nova consulta em cada servidor conferiu os 3.007 nomes e o conteúdo do último arquivo.
+
+Uma consulta de atributos também ficou presa nos 12 segundos de uma transferência WebDAV bloqueada. Agora, as leituras que precisam da fila original podem ser canceladas enquanto aguardam e saem da fila ao mudar de sessão. As que continuam válidas preservam a ordem quando o envio começa e termina. O teste descartou dois grupos de 64 consultas antes de liberar o GET. Nenhuma das consultas antigas chegou ao servidor. Gravações em andamento mantêm o próprio protocolo de confirmação. Em três repetições isoladas, os grupos saíram da fila em 1,9 a 2,7 ms. Com os demais testes concorrendo na mesma execução, levaram até 385 ms.
+
+Medi também a consulta de atributos seguida de leitura de nove bytes em cache, em versões otimizadas. Alternei duas execuções da 110 com duas da 111, descartei a primeira rodada de cada uma e comparei dez rodadas de 12 mil pares por modo. As medianas foram de 15,7 para 15,1 µs na fila normal e de 16,1 para 14,0 µs no caminho de navegação. Houve sobreposição nas faixas de tempo e nenhuma requisição de rede. Esse ensaio mede o núcleo, sem incluir a interface do Finder.
+
 ### Compilação 110
 
 **[M53 · Montagem por rede](BUILD.md#regras-de-montagem-no-menu).** O menu explica por que uma conexão aguarda, por exemplo, uma VPN do sistema ou a identificação do Wi-Fi. Depois de montar, a linha mostra qual regra acionou o volume. A informação registra o momento da montagem e continua igual se a VPN cair. O histórico inclui condições combinadas e omite o nome da rede. Abrir o menu reutiliza a decisão já tomada.

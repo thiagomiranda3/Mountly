@@ -125,6 +125,7 @@ fi
 scripts/capacity.sh
 "$python" scripts/lifecycle.py
 echo "Interrupted listings, partial responses and verified copies after reconnection"
+"$python" scripts/listing_failures.py --skip-build --session-reads --delay-ms 40
 "$python" scripts/listing_failures.py --skip-build --mount --delay-ms 80
 "$python" scripts/listing_failures.py --skip-build --mount --catalog --changed --interrupt --cold --item-faults --count 20053 --delay-ms 40
 "$python" scripts/listing_failures.py --skip-build --mount --catalog --changed --cold --fallback --count 8065 --delay-ms 10

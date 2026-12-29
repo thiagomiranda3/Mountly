@@ -70,6 +70,46 @@ private struct ListingPlan: Decodable {
   let faults: [String]
 }
 
+private func invalidateDuringListing(
+  _ mode: String, storage: Storage, marker: URL, last: String
+) async throws {
+  let release = marker.appendingPathExtension("release")
+  let job = Task {
+    switch mode {
+    case "late-list": _ = try await storage.list("")
+    case "late-stat": _ = try await storage.stat(last)
+    case "late-missing": _ = try await storage.stat("missing.txt")
+    case "late-image": _ = try await storage.imageEntries("", remaining: 200_000)
+    case "late-snapshot": _ = try await storage.snapshot("")
+    case "late-resolve": _ = try await storage.resolvedFile(last)
+    case "late-browse": _ = try await storage.browse("")
+    case "late-finder": _ = try await storage.finderList("")
+    default: throw Failure("Unknown test operation")
+    }
+  }
+  let fm = FileManager.default
+  for _ in 0..<1000 where !fm.fileExists(atPath: marker.path) {
+    try await Task.sleep(for: .milliseconds(10))
+  }
+  guard fm.fileExists(atPath: marker.path) else {
+    job.cancel()
+    try Data().write(to: release)
+    _ = try? await job.value
+    throw Failure("Directory request never reached the server")
+  }
+  storage.resetSession()
+  try Data().write(to: release, options: .withoutOverwriting)
+  do {
+    try await job.value
+    Issue.record("Accepted stale \(mode) from \(storage.profile.kind)")
+  } catch let failure as Failure {
+    #expect(failure.status == 502)
+    print("REFUSED \(storage.profile.kind.rawValue) \(mode) status=\(failure.status)")
+  }
+  let state = await storage.statistics()
+  #expect(state.entries == 0 && !state.connected)
+}
+
 /// A duplicate anywhere in the listing makes a different key's absence
 /// untrustworthy. Use only the loopback server supplied by listing_failures.py.
 private func checkDuplicateAction(_ mode: String, profile: Profile, root: URL) async throws {
@@ -153,6 +193,12 @@ func interruptedCatalogRoundTrip() async throws {
       if p.kind == .s3 { try await trace.attach(storage) }
     #endif
     for mode in plan.faults {
+      if mode.hasPrefix("late-") {
+        let marker = URL(fileURLWithPath: try #require(env["MOUNTLY_LIST_SCRATCH"]))
+          .appending(path: "request-\(plan.kind).\(mode)")
+        try await invalidateDuringListing(mode, storage: storage, marker: marker, last: last)
+        continue
+      }
       if p.kind == .s3
         && ["duplicate-put", "duplicate-delete", "duplicate-move", "duplicate-copy"].contains(mode)
       {

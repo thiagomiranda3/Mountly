@@ -97,8 +97,8 @@ import Testing
     try await Mount.detach(point)
   }
 
-  /// Hold a real WebDAV GET and queue the same searches that changing
-  /// folders in the panel would abandon. No canceled request may reach the
+  /// Hold a real WebDAV GET and queue searches as well as listings that
+  /// require the original volume queue. No canceled request may reach the
   /// transport, even after the server lets the active reader finish.
   @Test(
     .enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_READER_BARRIER"] != nil),
@@ -137,12 +137,19 @@ import Testing
     storage.refresh()
     let activity = try await inspectBusyVolume(storage)
     let start = ContinuousClock.now
-    for i in 0..<32 {
+    var suspendedSearch: Task<Void, Error>?
+    for i in 0..<64 {
       let (parked, signal) = AsyncStream<Void>.makeStream()
       let waiting = Task {
         defer { signal.finish() }
-        return try await Storage.$readEnqueued.withValue({ signal.yield() }) {
-          try await storage.search("", query: "small")
+        try await Storage.$readEnqueued.withValue({ signal.yield() }) {
+          switch i % 8 {
+          case 1: _ = try await storage.stat("small")
+          case 3: _ = try await storage.browse("")
+          case 5: _ = try await storage.snapshot("")
+          case 7: _ = try await storage.list("")
+          default: _ = try await storage.search("", query: "small")
+          }
         }
       }
       var queued = false
@@ -150,14 +157,20 @@ import Testing
         queued = true
         break
       }
-      try #require(queued)
-      if reset && i == 31 {
+      try #require(queued, "Request \(i) stayed on the stalled transport queue")
+      if reset && i == 62 {
+        suspendedSearch = waiting
+        continue
+      }
+      if reset && i == 63 {
         storage.resetSession()
-        do {
-          _ = try await waiting.value
-          Issue.record("The queued request outlived its session")
-        } catch let failure as Failure {
-          #expect(failure.status == 502)
+        for request in [try #require(suspendedSearch), waiting] {
+          do {
+            try await request.value
+            Issue.record("The queued request outlived its session")
+          } catch let failure as Failure {
+            #expect(failure.status == 502)
+          }
         }
       } else {
         waiting.cancel()
@@ -187,6 +200,6 @@ import Testing
     let fresh = try await storage.search("", query: "small")
     #expect(fresh.entries.contains { $0.name == "small" })
     #expect(storage.transportHealth.requests == before + 2)
-    print("PANEL_QUEUE", name, time, "discarded=32", "late=0")
+    print("PANEL_QUEUE", name, time, "discarded=64", "late=0")
   }
 #endif

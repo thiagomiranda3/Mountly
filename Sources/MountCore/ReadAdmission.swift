@@ -27,6 +27,9 @@ final class ReadAdmission: Sendable {
     var position = Position()
     var running = 0
     var waiting: [ObjectIdentifier: Pending] = [:]
+    // Authoritative reads stay in order on the volume queue across
+    // upload transitions. Cancellation and session loss still retire them.
+    var ordered: [ObjectIdentifier: Pending] = [:]
   }
   private let state = Mutex(State())
 
@@ -37,23 +40,26 @@ final class ReadAdmission: Sendable {
   }
 
   func sessionChanged() {
-    wake { _ in }
+    wake(reset: true) { _ in }
   }
 
-  private func wake(_ change: (inout State) -> Void) {
-    let pending = state.withLock {
+  private func wake(reset: Bool = false, _ change: (inout State) -> Void) {
+    let (pending, ordered) = state.withLock {
       change(&$0)
       $0.position.revision &+= 1
       let previous = $0.waiting
       $0.waiting = [:]
-      return previous
+      let ordered = reset ? $0.ordered : [:]
+      if reset { $0.ordered = [:] }
+      return (previous, ordered)
     }
     for finish in pending.values { finish(.reconsider) }
+    for finish in ordered.values { finish(.reconsider) }
   }
 
   /// Reserve and enqueue a direct turn under the same lock as publication.
   /// Otherwise a writer could overtake a reader between the idle check and
-  /// dispatch. Only a busy queue needs a redirectable cancellation ticket.
+  /// dispatch. Only a busy queue needs a cancellation ticket.
   func execute<T: Sendable>(
     on queue: DispatchQueue, ifBusy fallback: T? = nil,
     _ work: @escaping @Sendable () throws -> T
@@ -62,7 +68,8 @@ final class ReadAdmission: Sendable {
     return try await withCheckedThrowingContinuation { continuation in
       let queued = state.withLock { value in
         if fallback != nil
-          && (value.running != 0 || value.position.upload != nil || !value.waiting.isEmpty)
+          && (value.running != 0 || value.position.upload != nil || !value.waiting.isEmpty
+            || !value.ordered.isEmpty)
         {
           return false
         }
@@ -84,14 +91,15 @@ final class ReadAdmission: Sendable {
 
   private func take(_ token: Ticket, starting: Bool = false) -> Pending? {
     state.withLock {
-      let request = $0.waiting.removeValue(forKey: ObjectIdentifier(token))
+      let id = ObjectIdentifier(token)
+      let request = $0.waiting.removeValue(forKey: id) ?? $0.ordered.removeValue(forKey: id)
       if starting && request != nil { $0.running += 1 }
       return request
     }
   }
 
   func submit<T: Sendable>(
-    on queue: DispatchQueue, during expected: Position,
+    on queue: DispatchQueue, during expected: Position, redirectable: Bool = true,
     _ body: @escaping @Sendable () throws -> T
   ) async throws -> Outcome<T> {
     let token = Ticket()
@@ -112,15 +120,19 @@ final class ReadAdmission: Sendable {
         let immediate: Turn? = state.withLock {
           if Task.isCancelled { return .cancel }
           guard $0.position.revision == expected.revision else { return .reconsider }
-          $0.waiting[ObjectIdentifier(token)] = finish
+          if redirectable {
+            $0.waiting[ObjectIdentifier(token)] = finish
+          } else {
+            $0.ordered[ObjectIdentifier(token)] = finish
+          }
+          // Publish the queue position under the same lock as the
+          // ticket. Canceled blocks retain only the gate and their ID.
+          queue.async { [self] in take(token, starting: true)?(.start) }
           return nil
         }
         if let immediate {
           finish(immediate)
         } else {
-          // The dispatch block retains only this small ticket and the gate.
-          // A canceled request releases its captures even on a stalled queue.
-          queue.async { [self] in take(token, starting: true)?(.start) }
           #if DEBUG
             Storage.readEnqueued?()
           #endif
