@@ -2,6 +2,14 @@
 
 ## Após a RC3 · 28 de dezembro de 2026
 
+### Compilação 24
+
+**Conferência antecipada do envio automático.** Cada aviso de gravação recebe um identificador persistido antes de avisar a interface. A fila calcula o SHA-256 no início da espera e vincula a leitura ao disco, à sessão, ao caminho, ao identificador do arquivo e ao evento. Nova gravação no mesmo caminho cancela a leitura anterior. Um evento de remoção invalida o envio sem autorizar outro. O reinício perde a autorização automática e conserva os caminhos para revisão.
+
+Cada volume faz uma leitura antecipada por vez, com um buffer de 1 MiB. Um arquivo que continua crescendo não prolonga a leitura além do tamanho inicial. A preparação confere os bytes de forma independente e a última leitura antes da publicação permanece obrigatória. Para descartar uma alteração aparentemente vazia, a fila relê o arquivo antes de retirar o aviso. Sem eventos não há varredura periódica.
+
+Os ensaios incluem 60 notificações concorrentes, troca de um byte no mesmo arquivo sem novo evento, data e tamanho preservados, caminho trocado, arquivo vazio, remoção e recuperação da fila. Quando falha a comparação com a cópia preparada, o diário mantém os dados em `receiving` e impede o reenvio. Uma corrupção anterior à primeira leitura ainda pode ser indistinguível de uma edição legítima.
+
 ### Compilação 23
 
 **Reutilização de conexões locais.** Ao listar cem mil nomes no disco virtual, a ponte anterior abria uma conexão por requisição. Uma sequência de testes com o cliente nativo e os servidores locais acumulou 16.891 conexões de loopback em `TIME_WAIT`. Ocorreram falhas na montagem, listagem e cópia. Outro teste local simultâneo também falhou ao conectar. As contagens do sistema incluem outros processos. Nenhum parâmetro de rede do Mac foi alterado.

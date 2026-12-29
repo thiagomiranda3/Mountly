@@ -8,9 +8,16 @@ import SwiftUI
   let historyOnly: Bool
   private var stream: DiskEvents?
   private var generation = UUID()
-  private var due = [String: ContinuousClock.Instant]()
+  private struct Pending {
+    let event: UUID
+    let deadline: ContinuousClock.Instant
+    var observed: Result<EditSession.DraftObservation, Error>?
+  }
+  private var due = [String: Pending]()
+  private var checking: (path: String, task: Task<Void, Never>)?
   private var timer: Task<Void, Never>?
   private var running = false
+  private var ejecting = false
   private var active: Bool { stream != nil }
   init(_ model: Manager, id: UUID) {
     self.model = model
@@ -41,11 +48,8 @@ import SwiftUI
     do {
       stream = try DiskEvents(point, includeAttributes: historyOnly) { [weak self] paths in
         // Persist on the FSEvents queue before starting the debounce timer.
-        let batch: Set<String>?
-        do {
-          try drafts.registerEvents(paths)
-          batch = drafts.needsReview ? nil : paths?.writes
-        } catch { batch = nil }
+        let batch: [String: UUID]?
+        do { batch = try drafts.registerEvents(paths) } catch { batch = nil }
         Task { @MainActor in
           guard let self, self.generation == token else { return }
           self.model?.indicators.changed(self.id)
@@ -65,8 +69,29 @@ import SwiftUI
     timer?.cancel()
     timer = nil
     stream = nil
+    checking?.task.cancel()
+    checking = nil
     due.removeAll()
   }
+  // Drain an open proof descriptor before asking diskutil to eject. Keep
+  // the event stream alive until the result is known, so a refused ejection
+  // cannot leave a blind spot for writes.
+  func beginEjection() async {
+    ejecting = true
+    timer?.cancel()
+    timer = nil
+    if let task = checking?.task {
+      task.cancel()
+      await task.value
+    }
+  }
+
+  func endEjection() {
+    ejecting = false
+    observeNext()
+    schedule()
+  }
+
   func sessionChanged() {
     guard !historyOnly, active, running || !due.isEmpty else { return }
     pause(L("A sessão mudou. Confira o servidor antes de retomar o envio."))
@@ -85,29 +110,65 @@ import SwiftUI
       model?.automaticStatus[id] = .watching(due.count)
     }
   }
-  private func receive(_ paths: Set<String>?) {
+  private func receive(_ paths: [String: UUID]?) {
     guard active else { return }
     guard let paths else {
       pause(L("Eventos incompletos. Revise as alterações manualmente."))
       return
     }
+    guard let drafts = model?.bridges[id]?.edits?.drafts else { return }
+    let events = drafts.paths
     let time = ContinuousClock.now + .seconds(3)
-    for path in paths { due[path] = time }
+    for (path, event) in paths {
+      guard events[path] == event, due[path]?.event != event else { continue }
+      if checking?.path == path { checking?.task.cancel() }
+      due[path] = Pending(event: event, deadline: time)
+    }
     guard due.count <= 512 else {
       pause(L("Muitas alterações. Revise os arquivos manualmente."))
       return
     }
     update()
+    observeNext()
     schedule()
+  }
+
+  // At most one early read per volume. A new event for the same file
+  // cancels it. The local history mode never publishes or needs this pass.
+  private func observeNext() {
+    guard active, !ejecting, !historyOnly, checking == nil, let session = model?.bridges[id]?.edits,
+      let (path, item) = due.lazy.filter({ $0.value.observed == nil })
+        .min(by: { $0.value.deadline < $1.value.deadline })
+    else { return }
+    let token = generation
+    let task = Task(priority: .utility) { [weak self] in
+      let result: Result<EditSession.DraftObservation, Error>
+      do {
+        result = .success(try await session.observeDraft(path, event: item.event))
+      } catch { result = .failure(error) }
+      guard let self, self.generation == token else { return }
+      self.checking = nil
+      if !Task.isCancelled, self.due[path]?.event == item.event {
+        self.due[path]?.observed = result
+      }
+      self.observeNext()
+      self.schedule()
+    }
+    checking = (path, task)
+  }
+
+  private var nextReady: (key: String, value: Pending)? {
+    due.lazy.filter { self.historyOnly || $0.value.observed != nil }
+      .min { $0.value.deadline < $1.value.deadline }
   }
 
   // One wake-up for the earliest file, never a polling loop. Later writes
   // postpone that path only. Jobs deferred by a foreground operation are
   // resumed by Manager when that operation finishes.
   func schedule() {
-    guard active, !running, timer == nil, !due.isEmpty, let model,
+    guard active, !ejecting, !running, timer == nil, !due.isEmpty, let model,
       model.working[id] == nil, model.copies[id] == nil,
-      let next = due.values.min()
+      let next = nextReady?.value.deadline
     else { return }
     timer = Task { [weak self] in
       do { try await Task.sleep(until: next, clock: .continuous) } catch { return }
@@ -118,11 +179,11 @@ import SwiftUI
   }
 
   private func sendNext() async {
-    guard active, !running, let model, model.automatic[id] === self,
+    guard active, !ejecting, !running, let model, model.automatic[id] === self,
       model.working[id] == nil, model.copies[id] == nil,
       let session = model.bridges[id]?.edits
     else { return }
-    guard let (path, time) = due.min(by: { $0.value < $1.value }), time <= .now else {
+    guard let (path, queued) = nextReady, queued.deadline <= .now else {
       schedule()
       return
     }
@@ -146,6 +207,7 @@ import SwiftUI
         schedule()
       }
     }
+    var publishing = false
     do {
       if historyOnly {
         model.working[id] = L("Guardando versão local…")
@@ -155,9 +217,14 @@ import SwiftUI
         // Retain the event for manual publication, never escalate a local save to an upload.
         return
       }
-      let event = session.drafts.paths[path]
-      let result = try await session.automaticChange(path)
-      guard token == generation, due[path] == nil, model.bridges[id]?.edits === session else {
+      let event = queued.event
+      guard session.drafts.paths[path] == event else { return }
+      guard let observed = try queued.observed?.get() else {
+        throw Failure(L("Eventos incompletos. Revise as alterações manualmente."))
+      }
+      let result = try await session.automaticChange(path, observed: observed)
+      guard token == generation, due[path] == nil, model.bridges[id]?.edits === session,
+        session.drafts.paths[path] == event else {
         return
       }
       guard !session.drafts.needsReview else {
@@ -170,11 +237,16 @@ import SwiftUI
         return
       }
       model.working[id] = L("Enviando…")
+      publishing = true
       try await model.sendingEdit(id, path: change.path, size: change.bytes) { report in
         try await session.publish(change, progress: report)
       }
       model.remember(L("Envio automático") + " · " + change.path)
     } catch {
+      // A newer event owns this path. Ignore the superseded observation
+      // only while nothing has been staged or sent.
+      if !historyOnly, !publishing, !session.drafts.needsReview,
+        session.drafts.paths[path] != queued.event { return }
       model.refreshPending()
       guard token == generation, model.automatic[id] === self else { return }
       pause(error.localizedDescription)

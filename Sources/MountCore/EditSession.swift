@@ -175,7 +175,7 @@ package actor EditSession {
     }
   #endif
   private var mount: URL?
-  private var device: dev_t?
+  private(set) var device: dev_t?
   private(set) var sealed = true
   var originalEntries = [String: Entry]()
   var revisions = [String: Revision]()
@@ -395,7 +395,7 @@ package actor EditSession {
     guard lstat(url.path, &s) == 0, s.st_dev == device else { throw invalid }
     return s
   }
-  private func checkShadow() throws {
+  func checkShadow() throws {
     guard liveShadow != nil else { throw invalid }
     do { try liveShadow?.check(shadow) } catch {
       if !drafts.needsReview { try? drafts.register(nil) }
@@ -447,11 +447,7 @@ package actor EditSession {
     guard storage.profile.historyOnly, !preparing, !publishing, !comparing, !drafts.needsReview,
       DiskEvents.eligible(visible)
     else { throw invalid }
-    var path = visible
-    if let container {
-      guard visible.hasPrefix(container + "/") else { return false }
-      path = String(visible.dropFirst(container.count + 1))
-    }
+    guard let path = editPath(visible) else { return false }
     let url = try file(path)
     var info = stat()
     if lstat(url.path, &info) != 0 {
@@ -488,24 +484,31 @@ package actor EditSession {
 
   // Only a direct file event can nominate an upload. Never enumerate the
   // disk or publish old drafts in response to a missing or ambiguous event.
-  package func automaticChange(_ visible: String) throws -> Change? {
+  package func automaticChange(_ visible: String, observed: DraftObservation? = nil) throws -> Change? {
     guard storage.profile.autoUpload == true, DiskEvents.eligible(visible) else { return nil }
     guard !preparing, !publishing, !comparing else { throw invalid }
-    var path = visible
-    if let container {
-      guard visible.hasPrefix(container + "/") else { return nil }
-      path = String(visible.dropFirst(container.count + 1))
-    }
+    guard let path = editPath(visible) else { return nil }
+    if let observed { try validate(observed, visible: visible) }
     let url = try file(path)
     var s = stat()
     if lstat(url.path, &s) != 0 {
-      if errno == ENOENT || errno == ENOTDIR { return nil }
+      if errno == ENOENT || errno == ENOTDIR {
+        guard observed?.digest == nil else { throw automaticMismatch(path) }
+        return nil
+      }
       throw invalid
     }
     guard s.st_dev == device else { throw invalid }
     guard s.st_mode & S_IFMT == S_IFREG, s.st_size > 0,
       var change = try candidate(path, s, url: url, force: true)
-    else { return nil }
+    else {
+      guard observed?.digest == nil else { throw automaticMismatch(path) }
+      return nil
+    }
+    if let observed {
+      guard observed.inode == s.st_ino, observed.stamp == change.stamp, observed.digest != nil
+      else { throw automaticMismatch(path) }
+    }
     guard change.metadata.isEmpty else {
       throw Failure(
         L("Este arquivo tem atributos que ficam no Mac. Revise antes de enviar.") + " " + path)
@@ -521,13 +524,20 @@ package actor EditSession {
         throw Failure(L("Sem original verificado. Revise o arquivo manualmente.") + " " + path)
       }
     }
-    let bytes = try fileDigest(url)
+    // Reuse the early digest for a changed file. Staging independently
+    // hashes every byte before journal.beginUpload. For an unchanged file
+    // there will be no stage, so re-read before dropping its queue entry.
+    let bytes = try observed?.digest ?? fileDigest(url)
+    if observed != nil, bytes == previous, try fileDigest(url) != bytes {
+      throw automaticMismatch(path)
+    }
     let after = try info(url)
     guard Stamp(after) == change.stamp, after.st_ino == change.inode else { throw changed }
+    if let observed { try validate(observed, visible: visible) }
     if bytes == previous { return nil }
     change.reviewedContent = bytes
     change.automatic = true
-    change.event = drafts.paths[visible]
+    change.event = observed?.event ?? drafts.paths[visible]
     return change
   }
 
@@ -747,7 +757,9 @@ extension EditSession {
     let expected = try stage(change, url: url, journal: journal)
     // A mismatched stage is salvageable, never eligible for automatic
     // recovery or publication under another name without an explicit review.
-    guard reviewedBytes == Data(expected) else { throw mismatch(change.path) }
+    guard reviewedBytes == Data(expected) else {
+      throw change.automatic ? automaticMismatch(change.path) : mismatch(change.path)
+    }
     try journal.beginUpload(Data(expected))
     do {
       if let reviewed, reviewed.remote != nil {
@@ -761,7 +773,9 @@ extension EditSession {
       try checkShadow()
       // A writer may preserve both timestamp and length while the snapshot
       // is being staged. Reject a mixed snapshot even on coarse exFAT clocks.
-      guard try fileDigest(url) == Data(expected) else { throw mismatch(change.path) }
+      guard try fileDigest(url) == Data(expected) else {
+        throw change.automatic ? automaticMismatch(change.path) : mismatch(change.path)
+      }
       if change.automatic && (drafts.needsReview || drafts.paths[visible] != event) {
         throw changed
       }
@@ -797,25 +811,37 @@ extension EditSession {
 }
 
 func fileDigest(_ url: URL) throws -> Data {
+  try fileDigest(url, accepting: { _ in true })
+}
+
+func fileDigest(_ url: URL, accepting: (stat) throws -> Bool) throws -> Data {
   let fd = Darwin.open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
   guard fd >= 0 else { throw Failure(L("Leitura incompleta.")) }
   defer { close(fd) }
   var info = stat()
-  guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG else {
+  guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, try accepting(info) else {
     throw Failure(L("Leitura incompleta."))
   }
   var hash = SHA256()
   // A single bounded buffer even on long synchronous scans outside a run loop.
   let buffer = UnsafeMutableRawBufferPointer.allocate(byteCount: 1 << 20, alignment: 64)
   defer { buffer.deallocate() }
-  while true {
+  // Never chase an appending writer. Bound the work by the original
+  // size and reject a short or changing file, even on a coarse clock.
+  var remaining = info.st_size
+  while remaining > 0 {
     try Task.checkCancellation()
-    let n = Darwin.read(fd, buffer.baseAddress, buffer.count)
-    if n == 0 { break }
+    let n = Darwin.read(fd, buffer.baseAddress, min(buffer.count, Int(remaining)))
     if n < 0 && errno == EINTR { continue }
     guard n > 0 else { throw Failure(L("Leitura incompleta.")) }
     hash.update(bufferPointer: UnsafeRawBufferPointer(rebasing: buffer[..<n]))
+    remaining -= Int64(n)
   }
+  var after = stat()
+  guard remaining == 0, fstat(fd, &after) == 0,
+    EditSession.Stamp(after) == EditSession.Stamp(info), try accepting(after)
+  else { throw Failure(L("Leitura incompleta.")) }
+  try Task.checkCancellation()
   return Data(hash.finalize())
 }
 

@@ -529,7 +529,12 @@ struct Summary: Identifiable, Codable, Equatable {
       if bridges[id]?.isLocal == true {
         // NSWorkspace may remove the bridge before diskutil exits. Keep
         // the session lock through the final read and atomic state update.
-        let edits = bridges[id]?.edits
+        let bridge = bridges[id]
+        let edits = bridge?.edits
+        let observer = automatic[id]
+        await observer?.beginEjection()
+        defer { observer?.endEjection() }
+        guard mounts[id] == url, bridges[id] === bridge else { return }
         try await Mount.ejectImage(url)
         unmounted(url)
         do { try await edits?.sealAfterEjection(url) } catch {

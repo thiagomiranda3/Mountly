@@ -119,8 +119,12 @@ func verifyEditing(_ account: Account) async throws {
         print("Disk changes edited", changes.map(\.path))
         #expect(Set(changes.map(\.path)) == Set(["original.txt", "Nested/ação.txt"]))
         for change in changes {
-          let event = try #require(try await session.automaticChange(change.path))
+          try session.drafts.register([change.path])
+          let key = try #require(session.drafts.paths[change.path])
+          let witness = try await session.observeDraft(change.path, event: key)
+          let event = try #require(try await session.automaticChange(change.path, observed: witness))
           try await session.publish(event)
+          #expect(session.drafts.paths[change.path] == nil)
         }
         let history = try await session.recoveryCopies()
         try #require(history.count == 3)
@@ -238,12 +242,27 @@ func verifyEditing(_ account: Account) async throws {
           }
         #expect(exact)
         #expect(try Data(contentsOf: offline) == Data("abcdefg".utf8))
+        try await verifyUnchangedDraft(session, original: original, root: point)
         let stamp = try #require(
           try fm.attributesOfItem(atPath: offline.path)[.modificationDate] as? Date)
         try Data("offline".utf8).write(to: offline)
         try fm.setAttributes([.modificationDate: stamp], ofItemAtPath: offline.path)
         let fast = try await session.review()
         #expect(!fast.contains { $0.path == "offline.txt" })
+        try session.drafts.register(["offline.txt"])
+        let first = try #require(session.drafts.paths["offline.txt"])
+        let superseded = try await session.observeDraft("offline.txt", event: first)
+        try session.drafts.register(["offline.txt"])
+        await #expect(throws: Failure.self) {
+          try await session.automaticChange("offline.txt", observed: superseded)
+        }
+        let latest = try #require(session.drafts.paths["offline.txt"])
+        let observed = try await session.observeDraft("offline.txt", event: latest)
+        await #expect(throws: Failure.self) {
+          try await session.automaticChange("original.txt", observed: observed)
+        }
+        let hinted = try await session.review()
+        #expect(hinted.contains { $0.path == "offline.txt" })
         #expect(try await session.automaticChange("offline.txt")?.bytes == 7)
         let exactChanges = try await session.review(compareContent: true)
         #expect(Set(exactChanges.map(\.path)) == ["offline.txt", "changed.txt"])
@@ -254,8 +273,21 @@ func verifyEditing(_ account: Account) async throws {
         await #expect(throws: Failure.self) { try await session.publish(listed) }
         let bound = try #require(try await session.bindForReview(choices).first)
         #expect(bound.reviewedContent == reviewed.reviewedContent)
-        try Data("changed".utf8).write(to: offline)
+        let mutation = try FileHandle(forWritingTo: offline)
+        try mutation.write(contentsOf: Data("changed".utf8))
+        try mutation.synchronize()
+        try mutation.close()
         try fm.setAttributes([.modificationDate: stamp], ofItemAtPath: offline.path)
+        let damagedIdentity = try await session.info(offline)
+        try #require(damagedIdentity.st_ino == observed.inode)
+        try #require(EditSession.Stamp(damagedIdentity) == observed.stamp)
+        // No second FSEvent. The restored timestamp and size are the same
+        // as when the automatic queue first saw "offline".
+        let silent = try #require(try await session.automaticChange("offline.txt", observed: observed))
+        #expect(silent.reviewedContent == reviewed.reviewedContent)
+        await #expect(throws: Failure.self) { try await session.publish(silent) }
+        #expect(session.drafts.paths["offline.txt"] == latest)
+        #expect(try Data(contentsOf: offline) == Data("changed".utf8))
         await #expect(throws: Failure.self) { try await session.publish(reviewed) }
         await #expect(throws: Failure.self) { try await session.publish(bound) }
         await #expect(throws: Failure.self) { try await session.bindForReview([bound]) }
@@ -263,7 +295,9 @@ func verifyEditing(_ account: Account) async throws {
           at: logs.appendingPathComponent(settings.profile.id.uuidString),
           includingPropertiesForKeys: nil
         ).map { try PendingUpload(folder: $0) }.filter { $0.path == "offline.txt" }
-        #expect(invalid.count == 2)
+        #expect(invalid.count == 3)
+        for item in invalid { #expect(try Data(contentsOf: item.file) == Data("changed".utf8)) }
+        print("PASS early event proof, replaced event and same-stamp unannounced edit", settings.profile.kind)
         #expect(invalid.allSatisfy { !$0.canRecover && $0.state == "receiving" })
         print("PASS same-size same-time post-review mutation blocked", settings.profile.kind)
         #expect(try Data(contentsOf: nested) == Data("Hello".utf8))
@@ -429,4 +463,63 @@ func verifySelectiveOffline(_ source: Account) async throws {
   #expect(throws: DecodingError.self) {
     try JSONDecoder().decode(EditCapacity.self, from: Data("32768".utf8))
   }
+}
+
+// A previously published file may still match its earlier digest at the
+// event. A later silent change must not disappear as an unchanged draft.
+private func verifyUnchangedDraft(_ session: EditSession, original: URL, root: URL) async throws {
+  let fm = FileManager.default
+  let path = "original.txt"
+  let saved = try Data(contentsOf: original)
+  let modified = try #require(
+    try fm.attributesOfItem(atPath: original.path)[.modificationDate] as? Date)
+  try session.drafts.register([path])
+  let event = try #require(session.drafts.paths[path])
+  let proof = try await session.observeDraft(path, event: event)
+  #expect(try await session.automaticChange(path, observed: proof) == nil)
+  func replace(_ bytes: Data) throws {
+    let writer = try FileHandle(forWritingTo: original)
+    try writer.write(contentsOf: bytes)
+    try writer.synchronize()
+    try writer.close()
+    try fm.setAttributes([.modificationDate: modified], ofItemAtPath: original.path)
+  }
+  var damaged = saved
+  damaged[0] ^= 1
+  try replace(damaged)
+  let info = try await session.info(original)
+  try #require(info.st_ino == proof.inode && EditSession.Stamp(info) == proof.stamp)
+  await #expect(throws: Failure.self) {
+    try await session.automaticChange(path, observed: proof)
+  }
+  #expect(session.drafts.paths[path] == event)
+  try replace(saved)
+  #expect(try await session.automaticChange(path, observed: proof) == nil)
+  try session.drafts.confirmed(path, event: event)
+
+  let scratch = "ephemeral.txt"
+  let url = root.appendingPathComponent(scratch)
+  try session.drafts.register([scratch])
+  let first = try #require(session.drafts.paths[scratch])
+  let absent = try await session.observeDraft(scratch, event: first)
+  #expect(try await session.automaticChange(scratch, observed: absent) == nil)
+  try Data().write(to: url, options: .withoutOverwriting)
+  let empty = try await session.observeDraft(scratch, event: first)
+  #expect(try await session.automaticChange(scratch, observed: empty) == nil)
+  try saved.write(to: url)
+  for observation in [empty, absent] {
+    await #expect(throws: Failure.self) {
+      try await session.automaticChange(scratch, observed: observation)
+    }
+  }
+  try session.drafts.register([scratch])
+  let last = try #require(session.drafts.paths[scratch])
+  let current = try await session.observeDraft(scratch, event: last)
+  #expect(try await session.automaticChange(scratch, observed: current)?.bytes == Int64(saved.count))
+  try fm.removeItem(at: url)
+  await #expect(throws: Failure.self) {
+    try await session.automaticChange(scratch, observed: current)
+  }
+  try session.drafts.confirmed(scratch, event: last)
+  print("PASS unchanged draft, missing, empty and deleted observations")
 }

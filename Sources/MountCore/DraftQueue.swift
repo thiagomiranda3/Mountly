@@ -34,20 +34,35 @@ package final class DraftQueue: @unchecked Sendable {
 
   // Prune only when an event arrives. Repeated saves of the same path count
   // once, even when they are spread across many FSEvents callbacks.
+  @discardableResult
   package func registerEvents(_ batch: DiskEvents.Batch?, at now: ContinuousClock.Instant = .now)
-    throws
+    throws -> [String: UUID]?
   {
     try lock.withLock {
-      guard let batch else { return try store(nil) }
+      guard let batch else {
+        try store(nil)
+        return nil
+      }
       recent = recent.filter { now - $0.value < .seconds(10) }
       for name in batch.touched { recent[name] = now }
       if recent.count >= 32 || state.burst == true {
         let affected = Set(recent.keys)
         recent.removeAll()
         try store(affected, burst: true)
-      } else if !batch.writes.isEmpty {
-        try store(batch.writes)
+      } else {
+        // A deletion or directory move never nominates an upload. If the
+        // path had already been queued, invalidate its old event so that
+        // a replacement cannot be published on its behalf.
+        let invalidated = batch.touched.filter { state.paths[$0] != nil }
+        let changed = batch.writes.union(invalidated)
+        if !changed.isEmpty { try store(changed) }
       }
+      // Capture only the direct write tokens produced by this batch. A
+      // later deletion may already be durable before the UI receives them.
+      guard !state.gap else { return nil }
+      var nominations = [String: UUID]()
+      for path in batch.writes { nominations[path] = state.paths[path] }
+      return nominations
     }
   }
 

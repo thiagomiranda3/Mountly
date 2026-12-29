@@ -95,6 +95,19 @@
       guard draft.actions.isEmpty, label == L(FinderMark.pending.title)
       else { throw Failure("New draft exposed a remote action or missed pending status") }
       print("PASS Finder pending edit has only local state")
+      guard let initial = session.drafts.paths["Draft.txt"] else {
+        throw Failure("Missing first draft event")
+      }
+      await uploads.beginEjection()
+      try save("Draft.txt", "Updated during ejection")
+      for _ in 0..<50 where session.drafts.paths["Draft.txt"] == initial {
+        try await Task.sleep(for: .milliseconds(100))
+      }
+      uploads.endEjection()
+      guard let final = session.drafts.paths["Draft.txt"], final != initial,
+        model.automaticStatus[id] == .watching(1)
+      else { throw Failure("An unsuccessful eject lost an edit") }
+      print("PASS changed draft retained across refused ejection")
       model.invalidateSessions()
       guard case .paused = model.automaticStatus[id], session.drafts.paths["Draft.txt"] != nil
       else {

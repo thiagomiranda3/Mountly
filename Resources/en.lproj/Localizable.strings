@@ -875,3 +875,4 @@
 "Desativados" = "Disabled";
 "Gerenciar…" = "Manage…";
 "Veja o estado dos arquivos também em Serviços → Ações do Mountly…" = "You can also see file status in Services → Mountly Actions…";
+"O arquivo mudou entre o salvamento e o envio automático. Revise antes de enviar." = "The file changed between saving and automatic upload. Review before uploading.";
