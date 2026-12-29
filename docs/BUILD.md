@@ -50,6 +50,16 @@ MOUNTLY_PATH_TEST=1 MOUNTLY_PATH_MOUNT=1 MOUNTLY_PATH_EDIT=1 \
 
 A primeira etapa testa separadores, listagens Unix, notificações do disco e recuperação. Cada execução dos servidores usa seis pastas de laboratório com nomes repetidos em níveis diferentes, uma pasta e um arquivo iniciados por acento combinante e um arquivo em forma decomposta. O processo Swift copia, grava e renomeia, recusa um diário que aponta para outra grafia e verifica o conteúdo local. Os dois parâmetros opcionais de montagem exercitam o acesso de rede pelo macOS e o disco de edição exFAT com originais offline. Após as ejeções, o processo Python lê diretamente os nomes e os bytes nos servidores e confere também os originais retidos por renomeação.
 
+### Troca de nome após a publicação
+
+```sh
+MOUNTLY_NAME_RACE=1 MOUNTLY_MINIO="$PWD/.build/tools/minio" .build-fixtures/bin/python scripts/fixtures.py
+MOUNTLY_NAME_RACE=1 .build-fixtures/bin/python scripts/fixtures.py
+MOUNTLY_WRITE_COUNTS=1 MOUNTLY_MINIO="$PWD/.build/tools/minio" .build-fixtures/bin/python scripts/fixtures.py
+```
+
+Nos dois primeiros comandos, um processo independente muda a grafia do arquivo ou de uma pasta enquanto o Swift aguarda uma confirmação. O teste exige conflito, confere o diário e lê os nomes e os bytes pela origem após a saída do cliente. Cada execução cobre duas etapas em cada uma das seis conexões. O terceiro comando conta as operações de transporte na criação e substituição de arquivos de 8 KiB na raiz e em três subpastas. A preparação das pastas e a leitura por um segundo cliente ficam fora dos contadores.
+
 ## Bloqueios locais
 
 Com os serviços locais de teste instalados, rode na raiz do projeto.

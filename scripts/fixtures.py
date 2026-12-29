@@ -613,6 +613,8 @@ async def main():
             command += ["--filter", "ftpReadsToEnd"]
         if os.getenv("MOUNTLY_FTP_OPEN_TEST"):
             command += ["--filter", "ftpInitialListing"]
+        if os.getenv("MOUNTLY_WRITE_COUNTS") == "1":
+            command += ["--filter", "writeCounts"]
         if path_test:
             command += ["--filter", "remotePath"]
         if os.getenv("MOUNTLY_CREATE_ROUNDS"):
@@ -621,7 +623,10 @@ async def main():
             command += ["--filter", "integrity"]
         if os.getenv("MOUNTLY_MANAGER_TEST"):
             command = ["scripts/smoke.sh", os.getenv("MOUNTLY_LANG", "pt-BR")]
-        if lab and os.getenv("MOUNTLY_LAB_PAIR") == "1":
+        if os.getenv("MOUNTLY_NAME_RACE") == "1":
+            import spelling_lab
+            result = await spelling_lab.run(base, root, s3, env, command)
+        elif lab and os.getenv("MOUNTLY_LAB_PAIR") == "1":
             result = await version_lab.pair(env)
         elif os.getenv("MOUNTLY_STS_TEST") in ("quick", "wait"):
             assert binary and not alternate, "Use a disposable MinIO"

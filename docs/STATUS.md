@@ -2,6 +2,14 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 51
+
+**[Confirmação do caminho completo](BUILD.md#troca-de-nome-após-a-publicação).** Outra aplicação pode trocar um nome em forma composta pela forma decomposta enquanto o Mountly confere a gravação. A leitura pode devolver os mesmos bytes sob o novo nome. Antes da mudança, 22 de 24 disputas encerraram a operação com sucesso no laboratório com MinIO.
+
+As duas conferências agora comparam o caminho completo com a grafia usada para publicar. Incluem todos os diretórios e a identidade final do arquivo. Os 24 casos passaram tanto com MinIO quanto com Moto, inclusive em nova execução com MinIO sob Thread Sanitizer. Cada conflito preservou a cópia local e o nome escolhido no servidor.
+
+Nos 24 testes de criação e substituição, as compilações 50 e 51 fizeram as mesmas 474 chamadas de transporte, com contagens idênticas por operação. Um arquivo de 8 KiB a três pastas da raiz precisou de 32 chamadas para substituição em FTP, FTPS ou SFTP, 25 em WebDAV e 18 em S3. As suítes locais de 267 testes passaram com e sem Thread Sanitizer.
+
 ### Compilação 50
 
 **[Nomes Unicode na gravação e na recuperação](BUILD.md#nomes-unicode-entre-o-finder-e-o-servidor).** Um acento combinante no início do nome podia se juntar à barra anterior ou ao espaço da listagem Unix. Antes da correção, o laboratório recebeu quatro erros de formato e dois itens ausentes. O código agora separa os caminhos pelos bytes UTF-8 e conserva o nome confirmado no diário de envio.

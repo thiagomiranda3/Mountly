@@ -763,10 +763,10 @@ package final class Storage: @unchecked Sendable {
   /// A cancellation must not suppress cleanup of an acquired claim.
   private func runMutation(
     session: UInt64,
-    _ operation: @escaping @Sendable (Storage, () throws -> Void) throws -> Void
-  ) async throws {
+    _ operation: @escaping @Sendable (Storage, () throws -> Void) throws -> String
+  ) async throws -> String {
     let cancelled = Mutex(false)
-    try await withTaskCancellationHandler {
+    return try await withTaskCancellationHandler {
       try await run { storage in
         try operation(storage) {
           if cancelled.withLock({ $0 }) { throw CancellationError() }
@@ -775,6 +775,21 @@ package final class Storage: @unchecked Sendable {
       }
     } onCancel: {
       cancelled.withLock { $0 = true }
+    }
+  }
+
+  // A Finder lookup accepts canonically equivalent spellings. Confirmation
+  // must instead attest to the exact remote name, including every parent.
+  private func publishedEntry(_ path: String, session: UInt64) async throws -> Entry {
+    try await run { storage in
+      try storage.checkSession(session)
+      storage.clear()
+      guard try storage.canonical(path).utf8.elementsEqual(path.utf8),
+        let entry = try storage.lookup(path), !entry.directory,
+        entry.name.utf8.elementsEqual((path.remoteName ?? "").utf8)
+      else { throw Failure(L("O destino mudou durante o envio."), 412) }
+      try storage.checkSession(session)
+      return entry
     }
   }
 
@@ -862,7 +877,7 @@ package final class Storage: @unchecked Sendable {
     }
     let content = snapshot?.digest
     progress?.step(.checkingDestination).update(0, of: nil)
-    try await runMutation(session: token) { s, beforeWrite in
+    let published = try await runMutation(session: token) { s, beforeWrite in
       s.clear()
       defer { s.clear() }
       try beforeWrite()
@@ -970,6 +985,7 @@ package final class Storage: @unchecked Sendable {
         try s.checkSession(token)
         try s.remote.move(path, target, entry: e) { try s.checkSession(token) }
       }
+      return path
     }
     try checkSession(token)
     guard let content else {
@@ -982,17 +998,20 @@ package final class Storage: @unchecked Sendable {
       try await run { $0.remote.onWriteStage?("verifying") }
     #endif
     // A success status alone does not authorize discarding a journal.
-    let uploaded = try await stat(path)
-    guard !uploaded.directory, try await Data(verifyUpload(path, entry: uploaded)) == content else {
+    let uploaded = try await publishedEntry(published, session: token)
+    guard try await Data(verifyUpload(published, entry: uploaded)) == content else {
       throw Failure(L("O conteúdo enviado não foi confirmado. A cópia local foi preservada."), 502)
     }
-    refresh()
-    guard try await stat(path) == uploaded else {
+    #if DEBUG
+      try await run { $0.remote.onWriteStage?("checkedBytes") }
+    #endif
+    let confirmed = try await publishedEntry(published, session: token)
+    guard confirmed == uploaded, confirmed.etag.utf8.elementsEqual(uploaded.etag.utf8) else {
       throw Failure(L("O destino mudou durante o envio."), 412)
     }
     if case .put(_, let previous) = change,
       let selection = profile.uploadClass(replacing: previous != nil),
-      try await storageClass(path, entry: uploaded) != selection.rawValue
+      try await storageClass(published, entry: uploaded) != selection.rawValue
     {
       throw S3StorageClass.mismatch
     }
