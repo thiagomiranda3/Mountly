@@ -97,12 +97,17 @@ final class ReadMemory: @unchecked Sendable {
 
   /// Reserve both optional range buffers atomically. No active read is ever
   /// interrupted to satisfy a new pool limit. Release on success or failure.
-  func reservePair(_ owner: UUID, budget: Int) -> Bool {
+  func reservePair(_ owner: UUID, budget: Int, unusedOnly: Bool = false) -> Bool {
     lock.withLock {
       let size = 2 * VersionWindow.block
       guard reservations[owner] == nil, normal >= 4 << 20, limit == normal,
         size <= limit - reserved, size <= budget
       else { return false }
+      if unusedOnly
+        && (used > limit - reserved - size || (blocks[owner]?.bytes.count ?? 0) > budget - size)
+      {
+        return false
+      }
       // A speculative second request must not make Finder reread a
       // previously fetched prefix. Let this download continue serially.
       if used > limit - reserved - size, pendingBytes() > limit - reserved - size {

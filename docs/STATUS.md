@@ -2,6 +2,21 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 61
+
+**[Blocos adaptativos na cópia verificada](BUILD.md#custo-e-tráfego-da-cópia-verificada).** O primeiro bloco continua em 128 KiB. Com pelo menos 8 MiB restantes, sem limite de banda e com memória disponível, três blocos rápidos permitem passar a 256 KiB. Uma amostra acima de 32 ms ou pressão de memória desfaz o aumento. A cópia simples só obtém a reserva se puder preservar os dados em cache. A cópia dupla reutiliza a própria reserva. O primeiro bloco gravado já gera uma atualização de progresso em cópias grandes.
+
+O teste local alternou as compilações 60 e 61, otimizadas, com objetos de 32 MiB servidos em loopback por S3 e WebDAV. Foram 96 operações, com 12 amostras de cada cenário em cada compilação, incluindo cancelamentos. A tabela mostra as medianas. A memória corresponde à ocupação do processo Swift no fim da operação, incluindo o próprio teste.
+
+| Cenário | CPU do processo | Duração | Primeiro progresso | Memória |
+| --- | --- | --- | --- | --- |
+| Um destino, 60 | 39,48 ms | 38,00 ms | 22,53 ms | 14.233 KiB |
+| Um destino, 61 | 37,36 ms | 36,88 ms | 1,88 ms | 14.897 KiB |
+| Dois destinos, 60 | 78,30 ms | 42,09 ms | 25,66 ms | 14.657 KiB |
+| Dois destinos, 61 | 71,11 ms | 38,46 ms | 1,95 ms | 15.377 KiB |
+
+Cada operação usou um GET. O cancelamento de um destino da dupla levou 0,42 ms na mediana da compilação 61. Com aviso de pressão simulado, os blocos voltaram a 128 KiB e a reserva foi liberada. No ensaio de latência de 6 ms a cada 64 KiB, os blocos permaneceram em 128 KiB. A suíte passou com 293 testes, incluindo MinIO, Moto e Thread Sanitizer. Esses tempos medem o cliente local e não incluem a latência de um provedor externo.
+
 ### Compilação 60
 
 **[Cópia dupla com um destino lento](BUILD.md#custo-e-tráfego-da-cópia-verificada).** Uma [execução no GitHub](https://github.com/thiagomiranda3/Mountly/actions/runs/52480731963) registrou dois GETs no S3. Um atraso local de 240 ms no fim de um arquivo de 4 MiB reproduziu a segunda leitura, com 631.668 bytes adicionais. O Mountly conserva o trecho final quando cabem até 1,5 MiB, incluindo os blocos em uso, na reserva de 2 MiB do par. A mudança só vale para dois destinos com memória reservada.

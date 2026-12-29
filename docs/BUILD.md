@@ -584,7 +584,7 @@ swift test --filter 'partialCopy|localCopyPreservesReplacedTemporary'
 MOUNTLY_PARTIAL_MIB=64 swift test -c release --filter checkpointWriterResources
 ```
 
-A segunda linha mede a escrita local e a sincronização de 64 MiB por tamanho de bloco, junto com o SHA-256 incremental. Os testes de releitura, retomada e limpeza ficam fora do intervalo medido. `cpu_us` soma o tempo de CPU do processo em modo usuário e sistema. `peak_bytes` é o pico do processo de testes até o fim de cada caso. `peak_delta` indica quanto esse pico aumentou durante a escrita. A transferência normal por streaming entrega blocos a partir de 128 KiB, exceto no fim do arquivo.
+A segunda linha mede a escrita local e a sincronização de 64 MiB por tamanho de bloco, junto com o SHA-256 incremental. Os testes de releitura, retomada e limpeza ficam fora do intervalo medido. `cpu_us` soma o tempo de CPU do processo em modo usuário e sistema. `peak_bytes` é o pico do processo de testes até o fim de cada caso. `peak_delta` indica quanto esse pico aumentou durante a escrita. O streaming começa em 128 KiB, exceto quando faltam menos bytes. Cópias verificadas a partir de 8 MiB podem aumentar o bloco para 256 KiB quando a conexão permanece rápida e há memória livre.
 
 ### Custo e tráfego da cópia verificada
 
@@ -593,8 +593,12 @@ Execute o servidor de teste em loopback com o cliente Swift. O primeiro comando 
 ```sh
 .build-fixtures/bin/python scripts/copy_stream_lab.py --debug
 .build-fixtures/bin/python scripts/copy_stream_lab.py --mib 32 --rounds 4 \
-    --modes solo pair cancel split --kib 64 128 256 512
+    --modes solo pair cancel split --kib 0 64 128 256 512
+.build-fixtures/bin/python scripts/copy_stream_lab.py --debug --mib 16 --modes pressure cancel split
+.build-fixtures/bin/python scripts/copy_stream_lab.py --debug --mib 8 --modes solo pair --delay-ms 6
 ```
+
+O valor `--kib 0` usa a seleção normal de blocos. Os valores fixos servem apenas para comparar configurações na compilação de laboratório. `pressure` reduz o orçamento do processo Swift após 2 MiB e confere o retorno a blocos de 128 KiB depois de 4 MiB. O evento simulado fica restrito ao controlador de leitura do teste.
 
 O servidor atende listagens S3 e WebDAV, exige `If-Match` e registra cada intervalo. O cliente confere o SHA-256 dos arquivos. `startup` atrasa um dos destinos na partida, `late` retém um leitor por 240 ms no fim e `stalled` retém o leitor por 1,1 s no começo. O servidor verifica que o primeiro intervalo de retomada começa no deslocamento observado pelo cliente e que os demais são contíguos. `split` cancela apenas uma das duas cópias.
 

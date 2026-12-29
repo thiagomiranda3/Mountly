@@ -51,19 +51,29 @@ final class ReadPipe: @unchecked Sendable {
   var published: Int64 { condition.withLock { emitted } }
   // Producer only
   private var staging = Data()
+  private let allowance: CopyAllowance?
+  private var window = CopyWindow()
+  private var lastBlock: ContinuousClock.Instant?
   #if MOUNTLY_BENCH
-    private let blockSize: Int = {
-      let kib = ProcessInfo.processInfo.environment["MOUNTLY_COPY_KIB"].flatMap(Int.init) ?? 128
-      return [64, 128, 256, 512].contains(kib) ? kib << 10 : 128 << 10
+    private let fixedBlock: Int? = {
+      guard let kib = ProcessInfo.processInfo.environment["MOUNTLY_COPY_KIB"].flatMap(Int.init),
+        [64, 128, 256, 512].contains(kib)
+      else { return nil }
+      return kib << 10
     }()
-  #else
-    private let blockSize = 128 << 10
   #endif
+  private var blockSize: Int {
+    #if MOUNTLY_BENCH
+      if let fixedBlock { return fixedBlock }
+    #endif
+    return window.block
+  }
   private let expected: Int
   private let paired: Bool
   private(set) var received = 0
   let version: String
-  init(expected: Int, version: String = "", paired: Bool = false) {
+  init(expected: Int, version: String = "", paired: Bool = false, allowance: CopyAllowance? = nil) {
+    self.allowance = allowance
     self.paired = paired
     self.version = version
     self.expected = expected
@@ -162,11 +172,31 @@ final class ReadPipe: @unchecked Sendable {
   func receive(_ bytes: UnsafePointer<UInt8>?, count: Int) -> Bool {
     guard active else { return false }
     guard let bytes else { return true }
-    guard count <= expected - received else { return false }
-    staging.append(bytes, count: count)
-    received += count
-    // Retain the last chunk until libcurl confirms the transfer.
-    if received < expected && staging.count >= blockSize { return emit() }
+    guard count >= 0 && count <= expected - received else { return false }
+    var offset = 0
+    while offset < count {
+      let limit = blockSize
+      if staging.isEmpty {
+        // A libcurl callback can cross a block boundary. Splitting that
+        // input keeps the allocation at the requested capacity.
+        staging = Data(capacity: min(limit, expected - received))
+      }
+      let length = min(limit - staging.count, count - offset)
+      staging.append(bytes.advanced(by: offset), count: length)
+      received += length
+      offset += length
+      // Retain the last block until libcurl confirms the transfer.
+      if received < expected && staging.count == limit {
+        guard emit() else { return false }
+        if let allowance {
+          let now = ContinuousClock.now
+          if let lastBlock {
+            window.observe(lastBlock.duration(to: now), available: allowance.available)
+          }
+          lastBlock = now
+        }
+      }
+    }
     return true
   }
   func finish(_ error: Error? = nil) {
@@ -205,7 +235,7 @@ final class BulkReader: @unchecked Sendable {
   func start(
     account: Account, path: String, entry: Entry, range: Range<Int64>, cloud: Rclone? = nil,
     health: TransportHealth = TransportHealth(), owner: UUID? = nil, generation: UInt64 = 0,
-    companion: CompanionStream? = nil
+    companion: CompanionStream? = nil, allowance: CopyAllowance? = nil
   ) -> StreamTicket? {
     let key =
       entry.versioned && account.profile.kind.web
@@ -222,7 +252,8 @@ final class BulkReader: @unchecked Sendable {
       return key != nil && sharing == key ? current.subscribe() : nil
     }
     let pipe = ReadPipe(
-      expected: range.count, version: entry.versioned ? entry.etag : "", paired: companion != nil)
+      expected: range.count, version: entry.versioned ? entry.etag : "", paired: companion != nil,
+      allowance: allowance)
     ticket = pipe.subscribe()
     if key != nil { companion?.attach(to: pipe) }
     current = pipe
@@ -281,7 +312,7 @@ extension Storage {
 
   func consume(
     _ path: String, entry: Entry, range: Range<Int64>, prepared: StreamTicket? = nil,
-    allowCachedFallback: Bool = true, body: (Data) async throws -> Void
+    allowCachedFallback: Bool = true, managedCopy: Bool = false, body: (Data) async throws -> Void
   ) async throws {
     guard !entry.directory, range.lowerBound >= 0, range.upperBound <= entry.size else {
       throw Failure(L("Intervalo inválido."), 416)
@@ -291,7 +322,8 @@ extension Storage {
     var offset = range.lowerBound
     var stream = prepared
     if stream == nil && range.count >= 2 << 20 {
-      stream = try await openStream(path, entry: entry, range: range, session: token)
+      stream = try await openStream(
+        path, entry: entry, range: range, session: token, managedCopy: managedCopy)
     }
     if let pipe = stream {
       defer { pipe.cancel() }

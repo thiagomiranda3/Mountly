@@ -126,7 +126,7 @@ package final class Storage: @unchecked Sendable {
   package func refresh() { queue.async { self.clear() } }
   func openStream(
     _ path: String, entry: Entry, range: Range<Int64>, session: UInt64,
-    companion: CompanionStream? = nil, verification: Bool = false
+    companion: CompanionStream? = nil, verification: Bool = false, managedCopy: Bool = false
   ) async throws
     -> StreamTicket?
   {
@@ -141,12 +141,21 @@ package final class Storage: @unchecked Sendable {
       }
       try s.checkReadSession(session)
       let cloud = try s.profile.kind.cloud ? s.remote.cloud() : nil
+      let canGrow =
+        (managedCopy || companion != nil) && range.count >= 8 << 20 && s.profile.bandwidth == 0
+        && s.readPolicy.allowsParallel(power: s.reducedPower)
+      let allowance =
+        canGrow
+        ? CopyAllowance(
+          memory: s.memory, owner: s.cacheOwner, budget: s.readPolicy.budget,
+          paired: companion != nil)
+        : nil
       return s.bulk.start(
         account: s.remote.account, path: resolved, entry: entry, range: range, cloud: cloud,
         // A verified upload needs an independent response after publication.
         // No owner key means no subscription in either direction.
         health: s.health, owner: verification ? nil : s.cacheOwner, generation: session,
-        companion: companion)
+        companion: companion, allowance: allowance)
     }
   }
   func stopReading() {

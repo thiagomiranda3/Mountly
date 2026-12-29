@@ -14,6 +14,10 @@ import Testing
     var pending = 0
     var retryOffset: Int64 = 0
     var blocks = 0
+    var prior: Int64 = 0
+    var largest: Int64 = 0
+    var firstSize: Int64 = 0
+    var reduced: Int64 = 0
     var paused = false
   }
 
@@ -49,7 +53,7 @@ import Testing
 
     for name in cases {
       let mode = name.split(separator: "-").first
-      let pair = mode != "solo" && mode != "cancel"
+      let pair = mode != "solo" && mode != "cancel" && mode != "pressure"
       let path = name + ".bin"
       let item = try await storage.stat(path)
       let size = item.size
@@ -59,7 +63,21 @@ import Testing
       let observed = Mutex(CopySample())
       a.control.copyProbe = { [weak control = a.control] pos in
         observed.withLock { state -> Duration? in
-          if state.first == nil { state.first = .now }
+          if state.first == nil {
+            state.first = .now
+            state.firstSize = pos
+          }
+          let count = pos - state.prior
+          state.largest = max(count, state.largest)
+          state.prior = pos
+          if mode == "pressure" {
+            if pos >= 2 << 20 && !state.paused {
+              memory.adjust(.warning)
+              state.paused = true
+            }
+            // Allow the bounded, already delivered blocks to drain.
+            if pos >= 4 << 20 { state.reduced = max(state.reduced, count) }
+          }
           state.blocks += 1
           if state.pending > 0 {
             state.pending -= 1
@@ -120,6 +138,7 @@ import Testing
         try #require(ContinuousClock.now < deadline)
         try await Task.sleep(for: .milliseconds(2))
       }
+      if mode == "pressure" { memory.adjust(.normal) }
       let stats = observed.withLock { $0 }
       let reads = storage.transportHealth.operations["GET", default: 0] - initial
       let stopped = stats.stopped.map { microseconds(stats.finished ?? end, from: $0) } ?? -1
@@ -131,7 +150,8 @@ import Testing
         "COPY_LOAD name=\(name) us=\(elapsed) first_us=\(first) progress_us=\(update)"
           + " cancel_us=\(stopped) blocks=\(stats.blocks) cpu_us=\(after.cpu - before.cpu)"
           + " peak_bytes=\(after.peak) footprint=\(after.memory) read_peak=\(memory.snapshot.peak)"
-          + " gets=\(reads) retry=\(stats.retryOffset) other_us=\(fast)")
+          + " gets=\(reads) retry=\(stats.retryOffset) other_us=\(fast)"
+          + " first_bytes=\(stats.firstSize) largest=\(stats.largest) reduced=\(stats.reduced)")
       if mode == "cancel" || mode == "split" {
         #expect(stats.stopped != nil)
         #expect(!FileManager.default.fileExists(atPath: a.url.path))
@@ -144,6 +164,15 @@ import Testing
         try FileManager.default.removeItem(at: b.url)
       }
       #expect(memory.snapshot.bytes <= memory.snapshot.limit)
+      if mode != "stalled" {
+        #expect(memory.snapshot.bytes == 0)
+      }
+      if env["MOUNTLY_COPY_KIB"] == "0", mode == "pressure" {
+        try #require(size >= 8 << 20)
+        #expect(stats.firstSize == 128 << 10)
+        #expect(stats.largest <= 256 << 10)
+        #expect(stats.reduced == 128 << 10)
+      }
     }
   }
 #endif

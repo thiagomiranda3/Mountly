@@ -290,6 +290,8 @@ Depois de instalar o app, procure **Mountly** nos Atalhos e escolha um volume sa
 
 Em **Arquivos**, escolha **Salvar em dois destinos…** no menu de um arquivo S3 ou WebDAV com versão forte. Selecione dois nomes locais livres. A atividade mostra progresso, pausa e cancelamento separados. Cada destino tem seu próprio ponto de retomada, verificação de conteúdo e publicação sem substituição.
 
+Em cópias verificadas de pelo menos 8 MiB, o Mountly mostra o progresso desde o primeiro bloco. Em transferências rápidas com memória disponível, os blocos podem crescer de 128 para 256 KiB. Com pressão de memória ou queda de velocidade, voltam ao tamanho inicial.
+
 Em duas cópias novas, uma única leitura pode abastecer ambas. Se um destino atrasar demais, o Mountly retoma a partir do intervalo em falta usando a mesma versão. Um ponto de retomada anterior, pressão de memória, economia de bateria ou um limite baixo podem exigir leituras separadas ou execução sequencial. Cada publicação é independente. Confira o resultado de cada destino.
 
 ## Ações do Mountly no Finder

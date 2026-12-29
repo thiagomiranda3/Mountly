@@ -139,7 +139,7 @@ def run(argv, args, kind, kib):
             assert all(i[1] + 1 == j[0] for i, j in zip(ranges[1:], ranges[2:])), ranges
         extra = sum(end - start + 1 for start, end in ranges[1:])
         print(f"{row} protocol={kind} kib={kib} extra={extra} first_range={ranges[1:2]}", flush=True)
-        if mode in ("solo", "pair", "startup", "split", "late"):
+        if mode in ("solo", "pair", "startup", "split", "late", "pressure"):
             assert len(ranges) == 1, (name, ranges)
         if mode == "stalled" and not args.delay_ms:
             assert len(ranges) > 1 and ranges[1][0] == int(sample["retry"]), (row, ranges)
@@ -152,18 +152,20 @@ def main():
     ap.add_argument("--rounds", type=int, default=1)
     ap.add_argument("--delay-ms", type=float, default=0)
     ap.add_argument("--protocols", nargs="+", choices=["s3", "dav"], default=["s3", "dav"])
-    ap.add_argument("--kib", nargs="+", type=int, choices=[64, 128, 256, 512], default=[128])
-    ap.add_argument("--modes", nargs="+", choices=MODES, default=MODES)
+    ap.add_argument("--kib", nargs="+", type=int, choices=[0, 64, 128, 256, 512], default=[0])
+    ap.add_argument("--modes", nargs="+", choices=MODES + ("pressure",), default=MODES)
     ap.add_argument("--debug", action="store_true")
     ap.add_argument("--skip-build", action="store_true")
     args = ap.parse_args()
     assert 4 <= args.mib <= 512 and 1 <= args.rounds <= 50 and 0 <= args.delay_ms <= 250
+    if "pressure" in args.modes:
+        assert args.mib >= 8 and args.kib == [0]
     os.chdir(Path(__file__).resolve().parent.parent)
     argv = ["swift", "test", "-j", "4", "--filter", "streamCopyLaboratory"]
     if not args.debug:
         argv += ["-c", "release", "--scratch-path", ".build/stream-load", "-Xswiftc", "-DMOUNTLY_BENCH"]
     else:
-        assert args.kib == [128]
+        assert args.kib == [0]
     if not args.skip_build:
         subprocess.run(argv, check=True)
     for kind in args.protocols:

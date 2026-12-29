@@ -276,6 +276,9 @@ extension Storage {
       throw Failure(L("Espaço insuficiente no Mac."), 507)
     }
     var last = ContinuousClock.now
+    // Report the first block on a long managed copy without waiting for
+    // the periodic update. Small files still send only their final count.
+    var starting = verifiedCopy && entry.size - pos >= 8 << 20
     await progress(pos, entry.size)
     var lane: VersionLane?
     var window = VersionWindow()
@@ -359,7 +362,10 @@ extension Storage {
         } else {
           opening = nil
         }
-        try await consume(source, entry: entry, range: pos..<entry.size, prepared: opening) {
+        try await consume(
+          source, entry: entry, range: pos..<entry.size, prepared: opening,
+          managedCopy: verifiedCopy && shared == nil
+        ) {
           bytes in
           try control.checkReading()
           if let checkpoint {
@@ -372,7 +378,8 @@ extension Storage {
           #if DEBUG || MOUNTLY_BENCH
             if let delay = probe?(pos) { try await Task.sleep(for: delay) }
           #endif
-          if last.duration(to: .now) >= .milliseconds(200) || pos == entry.size {
+          if starting || last.duration(to: .now) >= .milliseconds(200) || pos == entry.size {
+            starting = false
             await progress(pos, entry.size)
             last = .now
           }
