@@ -440,6 +440,17 @@ async def main():
             for key in ("simple", "large", "move"):
                 s3.put_object(Bucket="mountly-test", Key="metadata/" + key, Body=b"before",
                               Tagging="key=first%20value&project=mountly", **attributes)
+        review_count = int(os.getenv("MOUNTLY_REVIEW_COST", "0"))
+        if review_count:
+            siblings = int(os.getenv("MOUNTLY_REVIEW_SIBLINGS", "8"))
+            assert 1 <= review_count <= 500 and 1 <= siblings <= 5000
+            review_folders = ("review-cost/Flat/", "review-cost/Catalog/Year/Deep/")
+            previous = {}
+            for folder in review_folders:
+                for index in range(siblings):
+                    key = folder + f"prior-{index:04d}"
+                    previous[key] = s3.put_object(
+                        Bucket="mountly-test", Key=key, Body=f"retained-{index}".encode())["ETag"]
         distinct_keys = False
         if os.getenv("MOUNTLY_EXPLORER") == "1":
             # A local MinIO data directory can share APFS's case behavior.
@@ -452,6 +463,9 @@ async def main():
             print("S3 distinct upper/lowercase keys", distinct_keys, flush=True)
             reviewed = {"Inbox/keep": b"prior", "Inbox/CASE": b"prior",
                         "Inbox/Existing/pin": b"prior", "Cafe\u0301/pin": b"prior"}
+            reviewed.update({"Inbox/Existing/large.extra": b"same-prefix", "missing.extra": b"sibling"})
+            if distinct_keys:
+                reviewed.update({"Already/Seen/prior": b"prior", "Existing/Child/prior": b"prior"})
             for name, payload in {**reviewed, "Guard/prior": b"prior", "Anchored/prior": b"prior"}.items():
                 s3.put_object(Bucket="mountly-test", Key="review-upload/" + name, Body=payload)
             for name, payload in [("file", b"first"), ("nested/café", b"second"), ("zero", b"")]:
@@ -632,6 +646,11 @@ async def main():
             command += ["--filter", "ftpReadsToEnd"]
         if os.getenv("MOUNTLY_FTP_OPEN_TEST"):
             command += ["--filter", "ftpInitialListing"]
+        if review_count:
+            command += ["--filter", "reviewedS3Cost"]
+            if os.getenv("MOUNTLY_REVIEW_OPTIMIZED") == "1":
+                command += ["-j", "4", "-c", "release", "-Xswiftc", "-DMOUNTLY_BENCH",
+                            "--scratch-path", ".build/stream-load"]
         if os.getenv("MOUNTLY_WRITE_COUNTS") == "1":
             command += ["--filter", "writeCounts"]
         if path_test:
@@ -767,6 +786,19 @@ async def main():
             assert source["Body"].read() == block
             assert not s3.list_multipart_uploads(Bucket="mountly-copies").get("Uploads")
             print("PASS independent cross-bucket bytes, metadata, source and competing writer", flush=True)
+        if review_count and result == 0:
+            pages = s3.get_paginator("list_objects_v2").paginate(Bucket="mountly-test", Prefix="review-cost/")
+            observed = {item["Key"]: item["ETag"] for page in pages for item in page.get("Contents", [])}
+            expected = {folder + f"new-{index:04d}": f"payload-new-{index:04d}".encode()
+                        for folder in review_folders for index in range(review_count)}
+            assert set(observed) == set(previous) | set(expected)
+            assert all(observed[key] == tag for key, tag in previous.items())
+            for folder in review_folders:
+                for index in {0, siblings // 2, siblings - 1}:
+                    expected[folder + f"prior-{index:04d}"] = f"retained-{index}".encode()
+            for key, body in expected.items():
+                assert s3.get_object(Bucket="mountly-test", Key=key)["Body"].read() == body
+            print(f"PASS reviewed S3 cost, {len(previous)} prior keys and {2 * review_count} new files")
         if os.getenv("MOUNTLY_MANAGER_TEST") == "1" and result == 0:
             prefix = "review-panel/Trabalhos/"
             expected = {name: b"from Mac" for name in (
@@ -786,9 +818,11 @@ async def main():
                         "peer": b"other", "lost": b"local", "marker/": b"other",
                         "after": b"other", "branch/peer": b"other", "CASE": b"other",
                         "pause": b"other", "stop": b"local", "between": b"local",
-                        "different": b"other", "empty-lost/": b""}
+                        "different": b"other", "empty-lost/": b"", "rewritten": b"other"}
             if distinct_keys:
-                expected.update({"alias": b"local", "ALIAS": b"other",
+                expected.update({"ALREADY/peer": b"other", "EXISTING/peer": b"other",
+                                 "Existing/Child/ancestor-after": b"local",
+                                 "alias": b"local", "ALIAS": b"other",
                                  "album/child": b"local", "Album/peer": b"other"})
             prefix = "review-upload/"
             objects = s3.list_objects_v2(Bucket="mountly-test", Prefix=prefix)

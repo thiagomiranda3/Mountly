@@ -249,7 +249,24 @@ final class Remote {
     throws -> ([Entry], String)
   {
     let raw = try p.path(path)
-    let prefix = raw.isEmpty ? "" : raw + "/"
+    return try bucketListing(
+      raw.isEmpty ? "" : raw + "/", token: token, limit: limit,
+      requirePrefix: requirePrefix, flat: flat, exactObject: false)
+  }
+
+  /// An exact-key probe is not a directory page and never enters the cache.
+  func publishedObject(_ path: String) throws -> Entry {
+    guard p.kind == .s3, let name = path.remoteName,
+      let entry = try bucketListing(
+        p.path(path), token: "", limit: 1, requirePrefix: true, flat: true, exactObject: true
+      ).0.first, entry.name.utf8.elementsEqual(name.utf8)
+    else { throw FolderComparison.changed }
+    return entry
+  }
+
+  private func bucketListing(
+    _ prefix: String, token: String, limit: Int?, requirePrefix: Bool, flat: Bool, exactObject: Bool
+  ) throws -> ([Entry], String) {
     var base = p
     base.root = ""
     let endpoint = try base.url("", directory: true)
@@ -259,7 +276,8 @@ final class Remote {
     params.append("prefix=" + escape(prefix))
     let data = try call(endpoint + "?" + params.joined(separator: "&"), listing: true)
     return try Listing.s3(
-      data, prefix: prefix, requirePrefix: requirePrefix, token: token, limit: limit, flat: flat)
+      data, prefix: prefix, requirePrefix: requirePrefix, token: token, limit: limit,
+      flat: flat, exactObject: exactObject)
   }
 
   func catalogBody(_ path: String, keepFree: Int64, check: @escaping () throws -> Void) throws

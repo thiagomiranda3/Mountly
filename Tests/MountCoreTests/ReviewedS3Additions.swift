@@ -3,6 +3,43 @@ import Testing
 
 @testable import MountCore
 
+@Test func reviewedS3ObjectProbeRequiresExactKeyAndIdentity() throws {
+  let prefix = "dir/café"
+  let size = "<Size>0</Size>"
+  let modified = "<LastModified>2026-12-29T00:01:02.125Z</LastModified>"
+  let tag = "<ETag>&quot;e&quot;</ETag>"
+  let good = "<Contents><Key>dir/café</Key>\(size)\(modified)\(tag)</Contents>"
+  func probe(_ text: String) throws -> Entry? {
+    let xml =
+      "<ListBucketResult><Prefix>\(prefix)</Prefix>" + text
+      + "<IsTruncated>true</IsTruncated><NextContinuationToken>more</NextContinuationToken></ListBucketResult>"
+    return try Listing.s3(
+      Data(xml.utf8), prefix: prefix, requirePrefix: true, limit: 1, flat: true, exactObject: true
+    ).0.first
+  }
+  let receipt = try #require(try probe(good))
+  #expect(receipt.name == "café" && receipt.size == 0 && receipt.etag == "\"e\"")
+  #expect(
+    try probe(
+      "<EncodingType>url</EncodingType>"
+        + good.replacingOccurrences(
+          of: "café", with: "caf%C3%A9")) == receipt)
+  for invalid in [
+    "", good + good, good.replacingOccurrences(of: prefix, with: "dir/cafe\u{301}"),
+    good.replacingOccurrences(of: prefix, with: prefix + ".tmp"),
+    good.replacingOccurrences(of: prefix, with: prefix + "/"),
+    good.replacingOccurrences(of: prefix, with: prefix + "/file"),
+    good.replacingOccurrences(of: tag, with: "<ETag>weak</ETag>"),
+    good.replacingOccurrences(of: tag, with: ""),
+    good.replacingOccurrences(of: modified, with: "<LastModified>invalid</LastModified>"),
+    good.replacingOccurrences(of: size, with: ""),
+    good.replacingOccurrences(of: tag, with: tag + tag),
+    "<CommonPrefixes><Prefix>dir/café/</Prefix></CommonPrefixes>",
+  ] {
+    #expect(throws: Failure.self) { try probe(invalid) }
+  }
+}
+
 @Test func reviewedUploadRejectsReplacementAndRedirectedParent() throws {
   let fm = FileManager.default
   let location = try #require(realpath(fm.temporaryDirectory.path, nil))
@@ -158,17 +195,26 @@ func verifyS3Additions(_ account: Account) async throws {
     var events = [
       "cancel", "expired", "changed", "link", "peer", "lost", "marker", "after",
       "branch", "case", "removed", "pause", "stop", "between", "different", "empty-lost",
+      "rewritten", "erased", "missing",
     ]
     if ProcessInfo.processInfo.environment["MOUNTLY_DISTINCT_KEYS"] == "1" {
-      events += ["alias", "parent-alias"]
+      events += ["ancestor-before", "ancestor-after", "alias", "parent-alias"]
     }
     for event in events {
-      let trial = try UploadCase(base, account: account, prefix: event == "removed" ? "Guard" : "")
+      let folder =
+        switch event {
+        case "removed": "Guard"
+        case "ancestor-before": "Already/Seen"
+        case "ancestor-after": "Existing/Child"
+        default: ""
+        }
+      let trial = try UploadCase(base, account: account, prefix: folder)
       let first =
         event == "branch" ? "branch/child" : event == "parent-alias" ? "album/child" : event
       let isMarker = event == "marker" || event == "empty-lost"
       let file = try trial.write(first, isMarker ? nil : original)
-      let two = ["pause", "stop", "between"].contains(event)
+      let two = ["pause", "stop", "between", "rewritten", "erased", "missing", "ancestor-after"]
+        .contains(event)
       if two { try trial.write("z-" + event, original) }
       let control = DownloadControl()
       let review = try await trial.review()
@@ -188,6 +234,22 @@ func verifyS3Additions(_ account: Account) async throws {
           if ["lost", "empty-lost", "different"].contains(event) {
             throw Failure("Lost reply", 502)
           }
+        }
+      }
+      if ["rewritten", "erased", "missing", "ancestor-after"].contains(event) {
+        try await store.observeWriteStages { stage in
+          guard stage == (event == "missing" ? "verifying" : "checkedBytes") else { return }
+          do {
+            let other = Remote(peer)
+            switch event {
+            case "rewritten": try other.call(peer.profile.url(first), upload: alternative)
+            case "ancestor-after":
+              try other.call(
+                peer.profile.url("EXISTING/peer"), headers: ["If-None-Match: *"],
+                upload: alternative)
+            default: try other.call(peer.profile.url(first), method: "DELETE")
+            }
+          } catch { Issue.record(error) }
         }
       }
       if event == "alias" || event == "parent-alias" {
@@ -222,6 +284,10 @@ func verifyS3Additions(_ account: Account) async throws {
                 try Remote(peer).call(
                   peer.profile.url(event == "branch" ? "branch/peer" : "CASE"),
                   headers: ["If-None-Match: *"], upload: alternative)
+              case "ancestor-before":
+                try Remote(peer).call(
+                  peer.profile.url("ALREADY/peer"), headers: ["If-None-Match: *"],
+                  upload: alternative)
               case "removed":
                 try Remote(peer).call(peer.profile.url("Guard/prior"), method: "DELETE")
               default: break
@@ -257,6 +323,10 @@ func verifyS3Additions(_ account: Account) async throws {
         }
       }
       let attempts = store.transportHealth.operations["PUT", default: 0]
+      if event == "ancestor-before" { #expect(attempts == 0) }
+      if ["rewritten", "erased", "missing", "ancestor-after"].contains(event) {
+        #expect(attempts == 1)
+      }
       await #expect(throws: Failure.self) { try await review.send(control: DownloadControl()) }
       #expect(store.transportHealth.operations["PUT", default: 0] == attempts)
       if !isMarker {

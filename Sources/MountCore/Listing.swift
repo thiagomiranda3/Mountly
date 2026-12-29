@@ -127,7 +127,7 @@ enum Listing {
   }
   static func s3(
     _ data: Data, prefix: String, requirePrefix: Bool = false, token: String = "",
-    limit: Int? = nil, flat: Bool = false
+    limit: Int? = nil, flat: Bool = false, exactObject: Bool = false
   ) throws -> ([Entry], String) {
     let xml = try document(data)
     guard let top = xml.rootElement(), top.localName == "ListBucketResult" else {
@@ -166,6 +166,11 @@ enum Listing {
     if let echo = fields["ContinuationToken"], !echo.utf8.elementsEqual(token.utf8) { throw bad }
     let count = contents.count + prefixes.count
     guard fields["StartAfter"]?.isEmpty != false, count <= (limit ?? 1000) else { throw bad }
+    if exactObject {
+      guard flat, token.isEmpty, limit == 1, count == 1, !prefix.hasSuffix("/"),
+        let name = prefix.remoteName, validComponent(name)
+      else { throw bad }
+    }
     if let echo = fields["KeyCount"], Int(echo) != count { throw bad }
     if let echo = fields["MaxKeys"] {
       guard let maximum = Int(echo), maximum >= count else { throw bad }
@@ -200,6 +205,17 @@ enum Listing {
       }
       guard let key = nameField, key.utf8.starts(with: prefix.utf8) else {
         throw Failure(L("Prefixo inesperado."))
+      }
+      if exactObject {
+        // A longer key can be the first result after a concurrent DELETE.
+        // Never accept a sibling, child or a Unicode-equivalent spelling.
+        guard key.utf8.elementsEqual(prefix.utf8), let name = key.remoteName,
+          !dir, let size, let etag, let date
+        else { throw bad }
+        let entry = Entry(name: name, size: size, modified: timestamps.parse(date), etag: etag)
+        guard entry.versioned, entry.modified != .distantPast else { throw bad }
+        entries.append(entry)
+        continue
       }
       if key == prefix {
         // Only an empty directory marker can be hidden. An object named

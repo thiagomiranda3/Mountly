@@ -593,6 +593,17 @@ O teste de integração começa com itens existentes, incluindo um prefixo em Un
 
 Os casos de concorrência incluem uma gravação entre a consulta e o PUT, a remoção do prefixo escolhido, a perda da resposta depois de salvar dados iguais ou diferentes, e a substituição de um arquivo após a leitura de conferência. Cada aprovação tem uma única tentativa. A interrupção deve deixar intactos os objetos já criados e as versões dos outros clientes. O laboratório verifica primeiro se o serviço conserva separadamente `item` e `ITEM`. Em Moto a distinção é obrigatória. Esse caso cobre uma colisão com outro cliente durante a conferência final, tanto na chave quanto no nome de uma pasta. Um MinIO sobre um volume que ignora maiúsculas pode expor um nome só. No teste isolado de origem, até um link que leva ao mesmo arquivo precisa interromper a preparação.
 
+### Custo do envio revisado ao S3
+
+```sh
+MOUNTLY_REVIEW_COST=12 MOUNTLY_REVIEW_SIBLINGS=1010 MOUNTLY_REVIEW_OPTIMIZED=1 \
+  MOUNTLY_MINIO="$PWD/.build/tools/minio" .build-fixtures/bin/python scripts/fixtures.py
+```
+
+O primeiro número define quantos arquivos novos enviar por pasta (1 a 500), o segundo quantos já existem em cada uma (1 a 5.000). O servidor temporário recebe duas pastas com profundidades diferentes. A execução sem `MOUNTLY_REVIEW_OPTIMIZED` usa o build de depuração. `REVIEW_COST` separa a preparação do envio, conta chamadas por operação, bytes do corpo recebidos e enviados, CPU do processo em microssegundos, pico acumulado de RSS em bytes e duração. O tempo de preparar o servidor fica fora dessas medições.
+
+A checagem estabelece um teto de listagens em função da profundidade e das páginas necessárias, exige um PUT e um GET por arquivo novo e recusa tráfego de conteúdo durante a preparação. Um cliente independente percorre todas as páginas, compara as chaves e os ETags anteriores, relê amostras dos originais e verifica todos os bytes novos. O ensaio com `MOUNTLY_EXPLORER=1` também cobre mudanças no ancestral antes do PUT e logo após a leitura de confirmação.
+
 ### Retomada de envios ao S3
 
 Execute `MOUNTLY_EXPLORER=1 MOUNTLY_MINIO="$PWD/.build/tools/minio" .build-fixtures/bin/python scripts/fixtures.py`. Omita `MOUNTLY_MINIO` para repetir com Moto. As cinco origens são SFTP, FTP, FTPS explícito e implícito e WebDAV. Os casos cobrem interrupção antes do PUT, perda da resposta, concorrência, comprovante inesperado e troca de arquivo por uma cópia com os mesmos bytes. Com SFTP o laboratório também repete o PUT por outro cliente com o mesmo ETag e data diferente entre duas execuções. O processo Python verifica de forma independente todas as chaves, os bytes de cada objeto e os originais.

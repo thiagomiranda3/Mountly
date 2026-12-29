@@ -231,11 +231,24 @@ package final class Storage: @unchecked Sendable {
     return (values.requests, values.connected)
   }
   // Darwin may return decomposed names. Resolve each component to the bytes supplied by the server.
-  private func canonical(_ path: String) throws -> String {
-    if let activeCatalog { return try activeCatalog.resolve(path).path }
+  private func canonical(_ path: String, reviewing: Bool = false) throws -> String {
+    if let activeCatalog {
+      guard !reviewing else { throw FolderComparison.changed }
+      return try activeCatalog.resolve(path).path
+    }
     var result = ""
     for name in try pathParts(path) {
       let (entries, index) = try listCanonical(result)
+      if reviewing {
+        // Every component, including the selected destination itself,
+        // must still be unambiguous on a case-insensitive Mac.
+        let folded = TransferPreview.folded(name)
+        guard
+          !entries.contains(where: {
+            !$0.name.utf8.elementsEqual(name.utf8) && TransferPreview.folded($0.name) == folded
+          })
+        else { throw FolderComparison.changed }
+      }
       result = result.appendingRemote(
         index[name].map { entries[$0].name } ?? name.precomposedStringWithCanonicalMapping)
     }
@@ -778,6 +791,12 @@ package final class Storage: @unchecked Sendable {
     return bytes
   }
   func verifyUpload(_ path: String, entry: Entry) async throws -> SHA256.Digest {
+    try await verifyUpload(path, entry: entry, pinnedS3: false)
+  }
+
+  private func verifyUpload(_ path: String, entry: Entry, pinnedS3: Bool) async throws
+    -> SHA256.Digest
+  {
     var hash = SHA256()
     let token = sessionGeneration
     let weak = !entry.versioned && entry.size >= 2 << 20 && profile.kind != .demo
@@ -785,8 +804,17 @@ package final class Storage: @unchecked Sendable {
     if entry.versioned && entry.size > 4 << 20 && profile.kind.web {
       // If Finder owns the stream, use the independent ranged reads below.
       // A warm block or another reader can never attest to the published bytes.
-      fresh = try await openStream(
-        path, entry: entry, range: 0..<entry.size, session: token, independent: true)
+      if pinnedS3 {
+        fresh = try await run { store in
+          try store.checkReadSession(token)
+          return store.bulk.start(
+            account: store.remote.account, path: path, entry: entry, range: 0..<entry.size,
+            health: store.health, generation: token)
+        }
+      } else {
+        fresh = try await openStream(
+          path, entry: entry, range: 0..<entry.size, session: token, independent: true)
+      }
     }
     if weak || fresh != nil {
       var received: Int64 = 0
@@ -809,7 +837,8 @@ package final class Storage: @unchecked Sendable {
       // cancellation can then run during a long verification.
       let data = try await run { s in
         try s.checkSession(token)
-        return try s.remote.read(s.canonical(path), entry: entry, at: start, count: n)
+        let key = try pinnedS3 ? path : s.canonical(path)
+        return try s.remote.read(key, entry: entry, at: start, count: n)
       }
       guard data.count == n else { throw Failure(L("Leitura incompleta.")) }
       try Task.checkCancellation()
@@ -849,11 +878,13 @@ package final class Storage: @unchecked Sendable {
 
   // A Finder lookup accepts canonically equivalent spellings. Confirmation
   // must instead attest to the exact remote name, including every parent.
-  private func publishedEntry(_ path: String, session: UInt64) async throws -> Entry {
+  private func publishedEntry(_ path: String, session: UInt64, reviewing: Bool = false) async throws
+    -> Entry
+  {
     try await run { storage in
       try storage.checkSession(session)
       storage.clear()
-      guard try storage.canonical(path).utf8.elementsEqual(path.utf8),
+      guard try storage.canonical(path, reviewing: reviewing).utf8.elementsEqual(path.utf8),
         let entry = try storage.lookup(path), !entry.directory,
         entry.name.utf8.elementsEqual((path.remoteName ?? "").utf8)
       else { throw Failure(L("O destino mudou durante o envio."), 412) }
@@ -973,7 +1004,10 @@ package final class Storage: @unchecked Sendable {
           }
         }
       }
-      let resolved = try s.initialPath(path, upload: content != nil, check: beforeWrite)
+      let resolved =
+        try reviewedSource == nil
+        ? s.initialPath(path, upload: content != nil, check: beforeWrite)
+        : s.canonical(path, reviewing: true)
       if let reviewedParent {
         // A missing prefix can resolve to the same spelling that a
         // brand new key would get. Require the pre-existing parent too.
@@ -989,10 +1023,9 @@ package final class Storage: @unchecked Sendable {
           let parts = path.remoteParts
           guard depth < parts.count else { throw FolderComparison.changed }
           let name = parts[depth]
-          let siblings = try s.listCanonical(reviewedParent).0
-          let folded = TransferPreview.folded(name)
-          guard !siblings.contains(where: { TransferPreview.folded($0.name) == folded })
-          else { throw FolderComparison.changed }
+          guard try s.listCanonical(reviewedParent).1[name] == nil else {
+            throw FolderComparison.changed
+          }
         }
         if !reviewedParent.isEmpty || (reviewedSource != nil && !s.profile.root.remoteParts.isEmpty)
         {
@@ -1120,14 +1153,31 @@ package final class Storage: @unchecked Sendable {
       try await run { $0.remote.onWriteStage?("verifying") }
     #endif
     // A success status alone does not authorize discarding a journal.
-    let uploaded = try await publishedEntry(published, session: token)
-    guard try await Data(verifyUpload(published, entry: uploaded)) == content else {
+    // The reviewed PUT already used a fresh tree and If-None-Match. Pin
+    // this readback to its exact key and ETag, then walk the whole path
+    // again after the GET before accepting the file or starting another.
+    let pinned = reviewedSource != nil
+    let uploaded: Entry
+    if pinned {
+      uploaded = try await run { store in
+        try store.checkSession(token)
+        let observed = try store.remote.publishedObject(published)
+        guard observed.size == reviewedSource?.size else { throw FolderComparison.changed }
+        try store.checkSession(token)
+        return observed
+      }
+    } else {
+      uploaded = try await publishedEntry(published, session: token)
+    }
+    guard try await Data(verifyUpload(published, entry: uploaded, pinnedS3: pinned)) == content
+    else {
       throw Failure(L("O conteúdo enviado não foi confirmado. A cópia local foi preservada."), 502)
     }
     #if DEBUG
       try await run { $0.remote.onWriteStage?("checkedBytes") }
     #endif
-    let confirmed = try await publishedEntry(published, session: token)
+    let confirmed = try await publishedEntry(
+      published, session: token, reviewing: reviewedSource != nil)
     guard confirmed.matchesExactly(uploaded) else {
       throw Failure(L("O destino mudou durante o envio."), 412)
     }

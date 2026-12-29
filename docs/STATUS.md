@@ -2,6 +2,17 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 75
+
+**[Custo do envio revisado ao S3](BUILD.md#custo-do-envio-revisado-ao-s3).** Com 1.010 arquivos anteriores por pasta e 12 novos de 16 bytes, a versão otimizada reduziu em cerca de 31% os bytes recebidos durante o envio no MinIO local. O custo de preparar a seleção ficou separado. As duas versões fizeram 12 PUTs condicionais e 12 GETs independentes por pasta.
+
+| Destino | Listagens antes → agora | Bytes recebidos antes → agora | Tempo local antes → agora |
+| --- | ---: | ---: | ---: |
+| `Flat` | 126 → 102 | 8.509.190 → 5.829.260 | 3,62 s → 2,55 s |
+| `Catalog/Year/Deep` | 202 → 154 | 9.042.080 → 6.194.288 | 3,61 s → 2,58 s |
+
+Uma consulta de até um objeto fixa a chave e o ETag para a releitura após o envio. O Mountly ainda confere os diretórios antes de criar o objeto, após validar os bytes e ao concluir o lote. Uma exclusão que deixa apenas `nome.extra` na listagem de `nome` interrompe a operação. No Moto, criar `ALREADY` ao lado de `Already` antes do primeiro envio resultou em zero PUTs. Se a grafia concorrente apareceu na leitura de confirmação do primeiro arquivo, o segundo ficou no Mac.
+
 ### Compilação 74
 
 **[Progresso das cópias](BUILD.md#custo-e-tráfego-da-cópia-verificada).** A transferência entrega o contador mais recente sem aguardar o desenho do painel. Cada destino pode ter uma única atualização pendente. O app encerra essa entrega antes de remover a linha e recusa mensagens atrasadas de uma cópia anterior do mesmo volume. Em repouso não há timer para atualizar o progresso.
