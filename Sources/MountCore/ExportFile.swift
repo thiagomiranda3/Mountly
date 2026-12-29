@@ -12,6 +12,7 @@ package struct ExportFile: Sendable {
     enum Point { case creating, writing, publishing, published }
     @TaskLocal static var intercept: (@Sendable (Point, URL) throws -> Void)?
     @TaskLocal static var disableClone = false
+    @TaskLocal static var copied: (@Sendable (Int64) -> Void)?
   #endif
 
   init(_ url: URL, in folder: LocalCopyFolder? = nil) throws {
@@ -126,6 +127,7 @@ package struct ExportFile: Sendable {
 
   func copy(
     from source: URL?, digest: Data, metadata: Bool = false,
+    inspected: EditSession.InspectedFile? = nil,
     recheck: () throws -> Void = {}
   ) throws {
     var input: Int32?
@@ -135,6 +137,7 @@ package struct ExportFile: Sendable {
       let fd = Darwin.open(source.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
       guard fd >= 0 else { throw Self.ioError() }
       input = fd
+      try inspected?.recheck(descriptor: fd)
       var state = stat()
       guard fstat(fd, &state) == 0, state.st_mode & S_IFMT == S_IFREG else {
         throw CopyNode.changed
@@ -147,16 +150,51 @@ package struct ExportFile: Sendable {
       if let input, !cloned {
         let flags = copyfile_flags_t(
           metadata ? (isExFAT ? COPYFILE_DATA | COPYFILE_XATTR : COPYFILE_ALL) : COPYFILE_DATA)
-        guard fcopyfile(input, file.fileDescriptor, nil, flags) == 0 else { throw Self.ioError() }
+        try Self.stream(input, to: file.fileDescriptor, flags: flags)
         if isExFAT && metadata { try Self.copyDates(from: input, to: file.fileDescriptor) }
       }
     } verify: { file in
       guard try fileDigest(descriptor: file.fileDescriptor, accepting: { _ in true }) == digest
       else { throw Failure(L("Arquivo modificado durante a cópia."), 412) }
       if metadata, let input {
-        try MacMetadata.verifyCopy(from: input, to: file.fileDescriptor)
+        try MacMetadata.verifyCopy(
+          from: input, to: file.fileDescriptor, expected: inspected?.attributes)
+        try inspected?.recheck(descriptor: input)
       }
       try recheck()
     }
+  }
+
+  /// The system copies resource forks and tags as well as the main stream.
+  /// Stop between blocks, without waiting for sync and a full second read.
+  private static func stream(_ input: Int32, to output: Int32, flags: copyfile_flags_t) throws {
+    try Task.checkCancellation()
+    guard let state = copyfile_state_alloc() else { throw POSIXError(.ENOMEM) }
+    defer { copyfile_state_free(state) }
+    let callback: copyfile_callback_t = { kind, stage, state, _, _, _ in
+      // CONTINUE on an I/O error asks copyfile to retry the failed write.
+      if stage == COPYFILE_ERR { return COPYFILE_QUIT }
+      #if DEBUG
+        if kind == COPYFILE_COPY_DATA, stage == COPYFILE_PROGRESS, let copied = Self.copied {
+          var bytes: off_t = 0
+          if copyfile_state_get(state, UInt32(COPYFILE_STATE_COPIED), &bytes) == 0 {
+            copied(bytes)
+          }
+        }
+      #endif
+      return Task.isCancelled ? COPYFILE_QUIT : COPYFILE_CONTINUE
+    }
+    // STATUS_CB takes the function pointer itself, not its address.
+    guard
+      copyfile_state_set(
+        state, UInt32(COPYFILE_STATE_STATUS_CB), unsafeBitCast(callback, to: UnsafeRawPointer.self)
+      ) == 0
+    else { throw ioError() }
+    guard fcopyfile(input, output, state, flags) == 0 else {
+      let error = ioError()
+      try Task.checkCancellation()
+      throw error
+    }
+    try Task.checkCancellation()
   }
 }

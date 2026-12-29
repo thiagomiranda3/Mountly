@@ -86,20 +86,31 @@ package struct MacMetadata: OptionSet, Sendable {
     try verifyCopy(from: .path(source), to: .path(copy))
   }
 
-  static func verifyCopy(from source: Int32, to copy: Int32) throws {
-    try verifyCopy(from: .descriptor(source), to: .descriptor(copy))
+  static func verifyCopy(from source: Int32, to copy: Int32, expected: Data? = nil) throws {
+    try verifyCopy(from: .descriptor(source), to: .descriptor(copy), expected: expected)
   }
 
-  private static func verifyCopy(from source: Attributes, to copy: Attributes) throws {
+  private static func verifyCopy(
+    from source: Attributes, to copy: Attributes, expected: Data? = nil
+  )
+    throws
+  {
     let sourceKeys = try names(source)
     let extra = !sourceKeys.contains("com.apple.quarantine")
-    guard try signature(source) == signature(copy, allowingAddedQuarantine: extra) else {
+    let actual = try signature(source)
+    guard expected == nil || actual == expected,
+      try actual == signature(copy, allowingAddedQuarantine: extra)
+    else {
       throw error
     }
   }
 
   static func signature(_ file: URL, allowingAddedQuarantine: Bool = false) throws -> Data {
     try signature(.path(file), allowingAddedQuarantine: allowingAddedQuarantine)
+  }
+
+  static func signature(descriptor: Int32) throws -> Data {
+    try signature(.descriptor(descriptor))
   }
 
   private static func signature(_ file: Attributes, allowingAddedQuarantine: Bool = false) throws

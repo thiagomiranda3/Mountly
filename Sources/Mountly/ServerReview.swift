@@ -253,6 +253,18 @@ struct ServerReview: View {
   }
 }
 
+struct CancelRecovery: View {
+  @ObservedObject var model: Manager
+  let id: UUID
+
+  var body: some View {
+    if let job = model.recoveryJobs[id] {
+      Button(job.isCancelled ? L("Cancelando…") : L("Cancelar")) { model.cancelRecovery(id) }
+        .controlSize(.small).disabled(job.isCancelled)
+    }
+  }
+}
+
 struct RecoveryList: View {
   @ObservedObject var model: Manager
   let session: EditSession
@@ -283,14 +295,12 @@ struct RecoveryList: View {
     }
     let panel = NSSavePanel()
     panel.nameFieldStringValue = item.path.remoteName ?? "Copy"
-    Task {
-      do {
-        try await origin.export(panel, in: model, edits: session, phase: L("Salvando cópia…")) {
-          dest, folder in
-          try await session.exportCopy(item, to: dest, in: folder)
-          NSWorkspace.shared.activateFileViewerSelecting([dest])
-        }
-      } catch is CancellationError {} catch { model.alert = error.localizedDescription }
+    model.runRecovery(id) {
+      try await origin.export(panel, in: model, edits: session, phase: L("Salvando cópia…")) {
+        dest, folder in
+        try await session.exportCopy(item, to: dest, in: folder)
+        NSWorkspace.shared.activateFileViewerSelecting([dest])
+      }
     }
   }
   private func compare(_ item: EditSession.RecoveryCopy, removing: Bool) {
@@ -305,30 +315,28 @@ struct RecoveryList: View {
       ? L(
         "Selecione uma cópia já salva fora dos dados do disco. O Mountly vai conferir os bytes antes de liberar a remoção."
       ) : L("Selecione o arquivo a comparar. A leitura completa pode baixar conteúdo remoto.")
-    Task {
-      do {
-        guard let other = try await model.chooseURL(panel, on: origin.mount) else { return }
-        try origin.requireAvailable(model)
-        guard origin.bridge.edits === session else { return }
-        let phase = L("Comparando versões…")
-        model.working[id] = phase
-        defer { model.working[id] = nil }
-        if removing {
-          let folder = try await origin.checkExport(
-            model, file: other, edits: session, phase: phase, freeName: false)
-          let selected = try await EditSession.RetainedCopy.select(other, in: folder)
-          try origin.requireAvailable(model, working: phase)
-          removal = Removal(origin: origin, item: item, keeping: selected)
-        } else {
-          let result = try await session.compareCopy(item, with: other)
-          try origin.requireAvailable(model, working: phase)
-          inspection = RecoverySheet(source: item.path, chosen: other.path, result: result)
-        }
-      } catch is CancellationError {} catch { model.alert = error.localizedDescription }
+    model.runRecovery(id) {
+      guard let other = try await model.chooseURL(panel, on: origin.mount) else { return }
+      try origin.requireAvailable(model)
+      guard origin.bridge.edits === session else { return }
+      let phase = L("Comparando versões…")
+      model.working[id] = phase
+      defer { if model.unconfirmed[id] == nil { model.working[id] = nil } }
+      if removing {
+        let folder = try await origin.checkExport(
+          model, file: other, edits: session, phase: phase, freeName: false)
+        let selected = try await EditSession.RetainedCopy.select(other, in: folder)
+        try origin.requireAvailable(model, working: phase)
+        removal = Removal(origin: origin, item: item, keeping: selected)
+      } else {
+        let result = try await session.compareCopy(item, with: other)
+        try origin.requireAvailable(model, working: phase)
+        inspection = RecoverySheet(source: item.path, chosen: other.path, result: result)
+      }
     }
   }
 
-  var body: some View {
+  private var choices: some View {
     VStack(alignment: .leading, spacing: 10) {
       HStack {
         icon("chevron.backward", L("Voltar"), back)
@@ -338,9 +346,6 @@ struct RecoveryList: View {
           .disabled(items.isEmpty)
       }
       Button(L("Originais do disco")) { originals = true }
-        .sheet(isPresented: $originals) {
-          OriginalRecoveryView(model: model, session: session, id: id)
-        }
       Text(
         L(
           "Para remover um backup, indique uma cópia independente já salva no Mac. O Mountly confere o conteúdo antes da remoção."
@@ -383,9 +388,21 @@ struct RecoveryList: View {
           }
         }.frame(height: 240)
       }
-      if let message = model.working[id] { Text(message).font(.caption) }
     }
-    .disabled(model.working[id] != nil || model.copies[id] != nil)
+  }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      choices.disabled(
+        model.working[id] != nil || model.copies[id] != nil || model.recoveryJobs[id] != nil)
+      HStack {
+        if let message = model.working[id] { Text(message).font(.caption) }
+        CancelRecovery(model: model, id: id)
+      }
+    }
+    .sheet(isPresented: $originals) {
+      OriginalRecoveryView(model: model, session: session, id: id)
+    }
     .task { await refresh() }
     .sheet(item: $inspection) { $0 }
     .confirmationDialog(
@@ -394,15 +411,13 @@ struct RecoveryList: View {
       titleVisibility: .visible, presenting: removal
     ) { choice in
       Button(L("Mover para o Lixo"), role: .destructive) {
-        Task {
-          do {
-            try choice.origin.requireAvailable(model)
-            guard choice.origin.bridge.edits === session else { return }
-            model.working[id] = L("Comparando versões…")
-            defer { model.working[id] = nil }
-            try await session.trashCopy(choice.item, keeping: choice.keeping)
-            await refresh()
-          } catch is CancellationError {} catch { model.alert = error.localizedDescription }
+        model.runRecovery(id) {
+          try choice.origin.requireAvailable(model)
+          guard choice.origin.bridge.edits === session else { return }
+          model.working[id] = L("Comparando versões…")
+          defer { if model.unconfirmed[id] == nil { model.working[id] = nil } }
+          try await session.trashCopy(choice.item, keeping: choice.keeping)
+          await refresh()
         }
       }
       Button(L("Cancelar"), role: .cancel) {}

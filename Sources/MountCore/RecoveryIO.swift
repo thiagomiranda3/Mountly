@@ -6,6 +6,15 @@ package enum RecoveryIO {
   static let pages = DispatchQueue(label: "Mountly.recovery.pages", qos: .userInitiated)
   static let files = DispatchQueue(label: "Mountly.recovery.files", qos: .userInitiated)
 
+  @concurrent static func readCopy<T: Sendable>(
+    on queue: DispatchQueue, _ body: @Sendable () throws -> T
+  ) async throws -> T {
+    try await withTaskExecutorPreference(queue) {
+      try Task.checkCancellation()
+      return try body()
+    }
+  }
+
   @concurrent static func read<T: Sendable>(_ body: @Sendable () throws -> T) async rethrows -> T {
     try await withTaskExecutorPreference(pages) { try body() }
   }

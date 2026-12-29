@@ -42,7 +42,7 @@ import MountCore
     guard let url = try await model.chooseURL(panel, on: mount) else { return }
     try requireAvailable(model)
     model.working[id] = phase
-    defer { model.working[id] = nil }
+    defer { if model.unconfirmed[id] == nil { model.working[id] = nil } }
     let folder = try await checkExport(model, file: url, edits: edits, phase: phase)
     try await save(url, folder)
   }

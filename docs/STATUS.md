@@ -2,6 +2,14 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 104
+
+**[Cópias de recuperação](BUILD.md#comparação-e-cancelamento-de-cópias-locais).** Antes da remoção, a conferência lê os bytes e os atributos do arquivo aberto na seleção. Uma troca temporária da pasta entre duas consultas pelo nome podia levar o app a conferir outro arquivo. A reprodução com 32 e 1.048.693 bytes falhou nos dois tamanhos antes da correção. Agora preserva os dois backups. Os testes usam uma pasta descartável para simular o Lixo.
+
+As exportações e comparações usam uma fila por sessão de edição. Na reprodução que segurou uma exportação, a consulta local esperou 6,01 s até o teste a liberar. Nas seis rodadas com o executor cooperativo restrito, a consulta de originais e do histórico local terminou entre 0,65 e 0,87 ms com a operação ainda parada. As medições usam um histórico pequeno e nenhum acesso à rede.
+
+É possível cancelar na conexão ou na tela de recuperação. Na cópia sem clone de 16.777.703 bytes, a interrupção no primeiro bloco terminou em 1 MiB, com e sem atributos. A nova tentativa preservou o conteúdo, as etiquetas e o recurso do Mac. O cancelamento depende do retorno das operações do sistema. Uma publicação já visível é preservada.
+
 ### Compilação 103
 
 **[Recuperar a lista de conexões](BUILD.md#recuperação-da-lista-de-conexões).** A seleção do destino, a leitura dos perfis e a cópia do original deixam o menu disponível. A restauração mantém a reserva entre processos durante a conferência final. Se outra operação começar, a revisão mudar ou a cópia for trocada, a lista anterior permanece. A confirmação confere se a reserva ainda protege a pasta do índice e atualiza o índice e as preferências sem suspensão entre as gravações. Os testes em português e inglês recusaram outra pasta com o mesmo índice e preservaram os dois registros.

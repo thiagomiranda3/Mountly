@@ -17,18 +17,16 @@ extension Manager {
       FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
     if let type = UTType(filenameExtension: "aar") { panel.allowedContentTypes = [type] }
     panel.nameFieldStringValue = URL(fileURLWithPath: change.path).lastPathComponent + ".aar"
-    Task {
-      do {
-        try await origin.export(panel, in: self, edits: session, phase: L("Preparando pacote…")) {
-          destination, folder in
-          let archive = try await session.archive(change)
-          try origin.requireAvailable(self, working: L("Preparando pacote…"))
-          working[id] = L("Conferindo pacote…")
-          try await archive.save(to: destination, in: folder)
-          remember(L("Pacote salvo · ") + destination.lastPathComponent)
-          NSWorkspace.shared.activateFileViewerSelecting([destination])
-        }
-      } catch is CancellationError {} catch { alert = error.localizedDescription }
+    runRecovery(id) { [self] in
+      try await origin.export(panel, in: self, edits: session, phase: L("Preparando pacote…")) {
+        destination, folder in
+        let archive = try await session.archive(change)
+        try origin.requireAvailable(self, working: L("Preparando pacote…"))
+        working[id] = L("Conferindo pacote…")
+        try await archive.save(to: destination, in: folder)
+        remember(L("Pacote salvo · ") + destination.lastPathComponent)
+        NSWorkspace.shared.activateFileViewerSelecting([destination])
+      }
     }
   }
 

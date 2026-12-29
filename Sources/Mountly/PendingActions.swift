@@ -4,7 +4,7 @@ import SwiftUI
 extension Manager {
   func canReviewPending(_ id: UUID) -> Bool {
     working[id] == nil && copies[id] == nil && secondaryCopies[id] == nil
-      && transfers[id] == nil && serverJobs[id] == nil
+      && transfers[id] == nil && serverJobs[id] == nil && recoveryJobs[id] == nil
       && profiles.contains { $0.id == id }
   }
 
@@ -20,7 +20,7 @@ extension Manager {
     return Task {
       defer {
         if refresh { refreshPending(id) }
-        working[id] = nil
+        if unconfirmed[id] == nil { working[id] = nil }
       }
       do {
         try Task.checkCancellation()

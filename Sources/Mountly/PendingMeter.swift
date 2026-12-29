@@ -75,6 +75,7 @@
         "COUNT_BURST folders=\(count) events=32 main=\(elapsed) cpu_us=\(work) settled=\(settled) opened=\(Self.opened - opened)"
       )
       try await checkActions(model, slow: slow.id, active: active.id)
+      try await checkRecoveryCancellation(model, slow: slow.id, active: active.id)
       try fm.removeItem(at: folder)
       model.refreshPending()
       try model.remove(slow.id)
@@ -133,6 +134,43 @@
       print(
         "PASS held local action excluded a second operation on that volume, another connection and the menu remained free"
       )
+    }
+
+    @MainActor private static func checkRecoveryCancellation(
+      _ model: Manager, slow: UUID, active: UUID
+    ) async throws {
+      let panel = HeldFilePanel()
+      guard
+        let first = model.runRecovery(
+          slow,
+          operation: {
+            _ = try await model.chooseURL(panel, for: slow)
+            throw Failure("Cancelled selection continued")
+          })
+      else { throw Failure("Could not start recovery") }
+      defer { panel.finish(nil) }
+      try await panel.waitUntilShown()
+      guard model.busy, !model.canReviewPending(slow), model.canReviewPending(active),
+        model.runRecovery(slow, operation: {}) == nil, panel.focuses == 1,
+        model.runPendingAction(slow, status: "Duplicate", operation: {}) == nil,
+        let other = model.runRecovery(active, operation: {})
+      else { throw Failure("Recovery panel lost exclusivity or stopped another volume") }
+      await other.value
+      model.cancelRecovery(active)
+      guard !first.isCancelled, !panel.cancelled else {
+        throw Failure("Cancelled a different disk")
+      }
+      model.cancelRecovery(slow)
+      model.cancelRecovery(slow)
+      guard first.isCancelled, !model.canReviewPending(slow) else {
+        throw Failure("Cancellation released the task before cleanup")
+      }
+      await first.value
+      guard panel.cancelled, model.alert == nil, model.recoveryJobs.isEmpty,
+        model.filePanels[slow] == nil, model.canReviewPending(slow), !model.busy
+      else { throw Failure("Recovery did not relinquish the panel after cancellation") }
+      print(
+        "PASS recovery cancellation retained the panel through cleanup, independent disk available")
     }
 
     @MainActor private static func checkIndicators(

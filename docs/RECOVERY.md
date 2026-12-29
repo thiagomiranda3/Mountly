@@ -14,6 +14,10 @@ Se a contagem mostrar **—** e aparecer **Não foi possível ler a pasta de rec
 
 **No Mac** lista o histórico do disco de edição. Antes de publicar pelo disco de edição, o Mountly conserva a edição preparada e, em uma substituição, o original verificado. Isso vale para envio manual e automático. Essas versões ocupam espaço fora do cache, inclusive quando o envio falha. A limpeza exige uma cópia independente conferida.
 
+Use **Cancelar** na conexão ou na tela de recuperação para interromper uma exportação ou comparação. O Mountly aguarda a operação em curso no sistema e mantém a cópia de recuperação. Se o arquivo salvo já estiver visível, confira-o antes de repetir. Em [exFAT](BUILD.md#exportações-locais-e-arquivos-ocultos-no-exfat), uma interrupção pode deixar o nome reservado por um arquivo oculto. Preserve o original e use um nome novo.
+
+Antes de mover um backup para o Lixo, selecione uma cópia em disco local, fora dos dados da sessão. O Mountly confere os bytes e atributos do arquivo que você escolheu. Se alterar ou substituir a cópia, selecione-a novamente. A remoção fica indisponível enquanto outra operação usa o backup.
+
 Para guardar também rascunhos sem enviá-los, ative **Guardar versões dos rascunhos no Mac** na conexão. O monitor acompanha gravações futuras, inclusive com o servidor desligado. Aguarde o contador de **Histórico local** zerar. Excluir antes de a cópia terminar, pausar, perder eventos ou salvar apenas uma pasta inteira pode deixar uma edição sem versão. Confira o catálogo antes de apagar. Pacotes, arquivos temporários e ocultos ficam de fora. Uma sequência de alterações em massa pausa o monitor para revisão.
 
 Em **No Mac → Originais do disco**, busque pelo nome no índice inicial, inclusive após uma exclusão. A lista exibe até 64 resultados por vez. A exportação exige um original local verificável ou um arquivo vazio do índice. Um arquivo listado mas nunca preparado pode não estar disponível. O app não busca a versão atual no servidor. O arquivo é salvo com nome livre, fora do Mountly. Os blocos que sustentam o disco não são removidos.

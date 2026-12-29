@@ -385,6 +385,7 @@ struct Panel: View {
       if model.shareChecks[id]?.job != nil {
         Button(L("Ver conferência…")) { detail = p }.buttonStyle(.link).font(.caption)
       }
+      CancelRecovery(model: model, id: id)
       if model.indexing.contains(id) {
         Button(L("Cancelar")) { model.cancelIndexing(id) }.controlSize(.small)
       } else if loading {

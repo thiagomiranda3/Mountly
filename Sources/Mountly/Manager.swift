@@ -113,6 +113,43 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
     didSet { indicators.changed() }
   }
   var serverJobs = [UUID: Task<Void, Never>]()
+  @Published private(set) var recoveryJobs = [UUID: Task<Void, Never>]()
+
+  /// The menu can be dismissed or switch sections while a chooser is open.
+  /// Keep the cancel action with its connection until cleanup has finished.
+  @discardableResult
+  func runRecovery(
+    _ id: UUID, failure: (@MainActor (String) -> Void)? = nil,
+    operation: @escaping @MainActor () async throws -> Void
+  ) -> Task<Void, Never>? {
+    guard recoveryJobs[id] == nil else {
+      filePanels[id]?.focusPanel()
+      return nil
+    }
+    guard canReviewPending(id) else { return nil }
+    let task = Task {
+      defer { recoveryJobs[id] = nil }
+      do {
+        try Task.checkCancellation()
+        try await operation()
+      } catch is CancellationError {
+      } catch {
+        if let failure {
+          failure(error.localizedDescription)
+        } else {
+          alert = error.localizedDescription
+        }
+      }
+    }
+    recoveryJobs[id] = task
+    return task
+  }
+
+  func cancelRecovery(_ id: UUID) {
+    guard let job = recoveryJobs[id], !job.isCancelled else { return }
+    objectWillChange.send()
+    job.cancel()
+  }
   @Published var history: [ActivityItem] = []
   @Published private(set) var indexing = Set<UUID>()
   private var mountJobs = [UUID: Task<Void, Never>]()
@@ -156,7 +193,7 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
   private var volumeWork: Bool {
     !working.isEmpty || !unconfirmed.isEmpty || !transfers.isEmpty || !copies.isEmpty
       || !secondaryCopies.isEmpty
-      || copyQueue.next != nil
+      || copyQueue.next != nil || !recoveryJobs.isEmpty
   }
   init() {
     Self.defaults.register(defaults: [
@@ -826,6 +863,7 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
     guard mounts[id] == url else { return }
     reports[id] = nil
     serverJobs[id]?.cancel()
+    cancelRecovery(id)
     shareChecks.removeValue(forKey: id)?.cancel()
     favoriteKeys[id] = nil
     automatic.removeValue(forKey: id)?.stop()

@@ -248,12 +248,16 @@ package actor EditSession {
   private var recentDrafts = [String: (UUID, Data, Data?)]()
   var preparing = false
   var comparing = false
+  // Only allocate a file worker for an editing session that actually
+  // exports or compares recovery data. Listing and sync never wait on it.
+  lazy var recoveryWorker = DispatchQueue(label: "Mountly.recovery.disk", qos: .utility)
+  var recoveryReaders = [URL: Int]()
   var container: String?
   nonisolated var shadow: URL { directory.appendingPathComponent("writes.shadow") }
   var ledger: URL { directory.appendingPathComponent("versions.plist") }
   private var staging: URL { directory.appendingPathComponent("OfflineStaging") }
   var archive: URL { directory.appendingPathComponent("Originals") }
-  var changed: Failure {
+  nonisolated var changed: Failure {
     Failure(L("O arquivo mudou. Revise as alterações novamente."), 412)
   }
   var invalid: Failure { Failure(L("O disco de edição não está disponível.")) }
@@ -978,7 +982,10 @@ func fileDigest(
   var last: ContinuousClock.Instant? = progress != nil || feedback != nil ? .now : nil
   while remaining > 0 {
     try Task.checkCancellation()
-    let n = Darwin.read(fd, buffer.baseAddress, min(buffer.count, Int(remaining)))
+    // A retained descriptor may also serve a preview or a later comparison.
+    // Always hash from zero, leaving the caller's position unchanged.
+    let n = Darwin.pread(
+      fd, buffer.baseAddress, min(buffer.count, Int(remaining)), info.st_size - remaining)
     if n < 0 && errno == EINTR { continue }
     guard n > 0 else { throw Failure(L("Leitura incompleta.")) }
     hash.update(bufferPointer: UnsafeRawBufferPointer(rebasing: buffer[..<n]))

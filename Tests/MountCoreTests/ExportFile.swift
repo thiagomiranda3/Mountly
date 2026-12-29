@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 
 @testable import MountCore
@@ -193,6 +194,68 @@ func connectionRestoreRequiresTheSamePrivateOriginal(_ change: String) async thr
       }
       #expect(try Data(contentsOf: f.source) == f.bytes)
     }
+  }
+
+  @Test func exportRequiresTheSameFileAndTheOriginalAttributes() async throws {
+    let f = try ExportFixture()
+    defer { f.remove() }
+    try AttributeFixture.attach(f.source)
+    let first = try EditSession.InspectedFile(f.source, metadata: true)
+    let dest = try ExportFile(f.url)
+    let fm = FileManager.default
+    let other = f.root.appending(path: "same-data")
+    try fm.copyItem(at: f.source, to: other)
+    #expect(throws: Failure.self) {
+      try dest.copy(from: other, digest: first.digest, metadata: true, inspected: first)
+    }
+    #expect(!fm.fileExists(atPath: f.url.path))
+    let left = try FileHandle(forReadingFrom: f.source)
+    defer { try? left.close() }
+    let right = try FileHandle(forReadingFrom: other)
+    defer { try? right.close() }
+    for file in [f.source, other] {
+      try #require(removexattr(file.path, "org.mountly.example", XATTR_NOFOLLOW) == 0)
+    }
+    try MacMetadata.verifyCopy(from: left.fileDescriptor, to: right.fileDescriptor)
+    #expect(throws: Failure.self) {
+      try MacMetadata.verifyCopy(
+        from: left.fileDescriptor, to: right.fileDescriptor, expected: first.attributes)
+    }
+    #expect(try FileManager.default.contentsOfDirectory(atPath: f.selected.path).isEmpty)
+  }
+
+  @Test(arguments: [true, false])
+  func cancelStreamedExportBeforeTheLastBlock(_ metadata: Bool) async throws {
+    let f = try ExportFixture()
+    defer { f.remove() }
+    let size = (16 << 20) + 487
+    try Data(repeating: 0x7e, count: size).write(to: f.source)
+    if metadata { try AttributeFixture.attach(f.source) }
+    let digest = try fileDigest(f.source)
+    let folder = try await LocalCopyFolder.inspect(f.selected)
+    let bytes = Mutex(Int64(0))
+    let writing = Task {
+      try ExportFile.$disableClone.withValue(true) {
+        try ExportFile.$copied.withValue({ count in
+          bytes.withLock { $0 = max($0, count) }
+          if count > 0 { withUnsafeCurrentTask { $0?.cancel() } }
+        }) {
+          try ExportFile(f.url, in: folder).copy(
+            from: f.source, digest: digest, metadata: metadata)
+        }
+      }
+    }
+    await #expect(throws: CancellationError.self) { try await writing.value }
+    let stopped = bytes.withLock { $0 }
+    print("Cancelled export after", stopped, "of", size, "bytes, metadata", metadata)
+    #expect(stopped > 0 && stopped < size)
+    #expect(try FileManager.default.contentsOfDirectory(atPath: f.selected.path).isEmpty)
+    #expect(try fileDigest(f.source) == digest)
+    try ExportFile.$disableClone.withValue(true) {
+      try ExportFile(f.url, in: folder).copy(from: f.source, digest: digest, metadata: metadata)
+    }
+    #expect(try fileDigest(f.url) == digest)
+    if metadata { try AttributeFixture.verify(f.url) }
   }
 
   @Test func exportPreservesTagsAndForksOnCloneAndStreamedCopy() async throws {

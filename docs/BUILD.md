@@ -909,6 +909,19 @@ Para simular a recuperação do leitor que ficou para trás, use `.build-fixture
 
 `MOUNTLY_EXPLORER=1 .build-fixtures/bin/python scripts/fixtures.py` também passa a pasta selecionada nas cópias em dois destinos por S3 e WebDAV e nos testes de retomada de pastas nos seis modos de acesso do laboratório.
 
+### Comparação e cancelamento de cópias locais
+
+Rode os testes com arquivos descartáveis. A etapa que simula o Lixo move apenas a pasta criada pelo próprio teste. A seleção é validada também depois de conferir os bytes, as etiquetas e o recurso do Mac.
+
+```sh
+swift test --filter 'recoveryExportLetsSession|recoveryInUseRejects|recoverySelectionRejects|recoveryMustRead|recoveryRemovalRequires|recoveryRetained|cancelStreamedExport|exportRequiresTheSame'
+LIBDISPATCH_COOPERATIVE_POOL_STRICT=1 swift test --skip-build --filter 'recoveryExportLetsSession|recoveryInUseRejects'
+```
+
+Enquanto uma exportação está parada, a consulta local precisa terminar antes da liberação do arquivo. Durante a comparação, troque o diretório só no intervalo da leitura. O arquivo selecionado tem o mesmo tamanho e conteúdo diferente do arquivo que aparece em seu lugar. Confira que a cópia de recuperação continua intacta. O teste com atributos recusa uma cópia incompleta, invalida a seleção antiga, cancela a próxima tentativa e só então permite concluir com uma cópia válida.
+
+Depois de compilar, execute `MOUNTLY_COUNT_TEST=2000 scripts/smoke.sh pt-BR` e repita com `en`. A sonda mantém um seletor aberto, confere o bloqueio de ações duplicadas, exercita outra conexão e cancela duas vezes antes de conferir a limpeza.
+
 ### Exportações locais e arquivos ocultos no exFAT
 
 Execute `swift test --filter export` para testar a seleção do diretório, concorrência pelo mesmo nome, cancelamento, troca de temporário e substituição da pasta por link ou diretório antes e depois de publicar. O mesmo grupo compara as etiquetas, o resource fork e os atributos em uma cópia com clonagem permitida e em outra com a clonagem desativada. A saída de um original deve conter só os bytes do arquivo. O ensaio também troca o arquivo que o usuário escolheu manter durante a confirmação de envio da cópia de recuperação para o Lixo.

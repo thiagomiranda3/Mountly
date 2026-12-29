@@ -9,7 +9,7 @@ struct OriginalRecoveryView: View {
   @State private var query = ""
   @State private var names = [String]()
   @State private var message: String?
-  @State private var task: Task<Void, Never>?
+  private var task: Task<Void, Never>? { model.recoveryJobs[id] }
 
   private func export(_ path: String) {
     guard let origin = try? CopyOrigin(model, id: id), origin.bridge.edits === session else {
@@ -17,17 +17,14 @@ struct OriginalRecoveryView: View {
     }
     let panel = NSSavePanel()
     panel.nameFieldStringValue = path.remoteName ?? "Copy"
-    guard task == nil else { return }
-    task = Task {
-      defer { task = nil }
-      do {
-        try await origin.export(panel, in: model, edits: session, phase: L("Salvando cópia…")) {
-          file, folder in
-          try await session.exportOriginal(path, to: file, in: folder)
-          NSWorkspace.shared.activateFileViewerSelecting([file])
-          dismiss()
-        }
-      } catch is CancellationError {} catch { message = error.localizedDescription }
+    model.runRecovery(id, failure: { message = $0 }) {
+      message = nil
+      try await origin.export(panel, in: model, edits: session, phase: L("Salvando cópia…")) {
+        file, folder in
+        try await session.exportOriginal(path, to: file, in: folder)
+        NSWorkspace.shared.activateFileViewerSelecting([file])
+        dismiss()
+      }
     }
   }
 
@@ -61,7 +58,7 @@ struct OriginalRecoveryView: View {
       HStack {
         if task != nil {
           ProgressView().controlSize(.small)
-          Button(L("Cancelar")) { task?.cancel() }
+          CancelRecovery(model: model, id: id)
         }
         Spacer()
         Button(L("Fechar")) { dismiss() }.keyboardShortcut(.cancelAction).disabled(task != nil)
