@@ -316,7 +316,7 @@ Para também ver os ícones quando o macOS permitir, abra **Configurações → 
 | Alteração local para revisar | Existe um rascunho, uma diferença para enviar ou um envio aguardando confirmação. |
 | Original salvo neste Mac | O disco de edição tem o original local. A leitura verifica a integridade dos blocos. Uma edição posterior pode ainda não ter chegado ao servidor. |
 
-Sem indicador, o estado é desconhecido. O ícone não confirma que um arquivo está sincronizado. Uma leitura em cache pode ser descartada e não conta como preparo offline. A extensão acompanha até 256 pedidos recentes por volume em `~/Volumes`. Páginas virtuais de diretórios de rede podem ficar sem ícones para evitar consultar o servidor.
+Sem indicador, o estado é desconhecido. O ícone não confirma que um arquivo está sincronizado. Uma leitura em cache pode ser descartada e não conta como preparo offline. A extensão acompanha até 256 pedidos recentes por volume em `~/Volumes`. Enquanto o app inicia ou reconecta, ela preserva os nomes solicitados em até quatro volumes e dá prioridade às janelas abertas. Ao reconectar, os ícones reaparecem quando o app confirma o estado atual. Páginas virtuais de diretórios de rede podem ficar sem ícones para evitar consultar o servidor.
 
 ## Salvar uma pasta offline
 

@@ -137,6 +137,7 @@ final class MountlyFinderSync: FIFinderSync, NSXPCListenerDelegate, @unchecked S
     }
   }
   private var views = [Data: Volume]()
+  private let pending = PendingIndicators()
 
   func register() {
     let values: [(FinderMark, String, NSColor)] = [
@@ -163,6 +164,7 @@ final class MountlyFinderSync: FIFinderSync, NSXPCListenerDelegate, @unchecked S
     let key = Data(name.utf8)
     let view = views[key] ?? Volume(volumes.appendingPathComponent(name, isDirectory: true))
     view.reset()
+    if let window = pending.take(key) { view.items = window }
     view.connection = connection
     view.id = id
     views[key] = view
@@ -171,7 +173,10 @@ final class MountlyFinderSync: FIFinderSync, NSXPCListenerDelegate, @unchecked S
 
   func disconnect(_ id: UUID) {
     guard let key = views.first(where: { $0.value.id == id })?.key else { return }
-    views.removeValue(forKey: key)?.reset()
+    if let view = views.removeValue(forKey: key) {
+      view.reset()
+      pending.disconnected(key, window: view.items)
+    }
   }
 
   private func split(_ url: URL) -> (String, String)? {
@@ -180,30 +185,19 @@ final class MountlyFinderSync: FIFinderSync, NSXPCListenerDelegate, @unchecked S
     return (String(parts[0]), parts.count == 1 ? "" : String(parts[1]))
   }
 
-  private func window(_ name: String) -> Volume? {
-    guard let volumes else { return nil }
-    let key = Data(name.utf8)
-    if views[key] == nil {
-      // Finder can request icons before the app has acquired its endpoint.
-      // Limit this transient queue even for unrelated folders in ~/Volumes.
-      guard views.values.lazy.filter({ $0.id == nil }).prefix(4).count < 4 else { return nil }
-      let early = Volume(volumes.appendingPathComponent(name, isDirectory: true))
-      views[key] = early
-      Task { @MainActor [weak early] in
-        try? await Task.sleep(for: .seconds(3))
-        if let early, early.id == nil, views[key] === early { views[key] = nil }
-      }
-    }
-    return views[key]
-  }
-
   func enter(_ url: URL) {
     guard let (name, path) = split(url) else { return }
-    window(name)?.items.enter(path)
+    let key = Data(name.utf8)
+    if let view = views[key] { view.items.enter(path) } else { pending.enter(key, path: path) }
   }
 
   func request(_ url: URL) {
-    guard let (name, path) = split(url), !path.isEmpty, let view = window(name) else { return }
+    guard let (name, path) = split(url), !path.isEmpty else { return }
+    let key = Data(name.utf8)
+    guard let view = views[key] else {
+      pending.request(key, path: path)
+      return
+    }
     if let mark = view.items.mark(path) {
       view.set(path, mark)
       return
@@ -213,7 +207,12 @@ final class MountlyFinderSync: FIFinderSync, NSXPCListenerDelegate, @unchecked S
   }
 
   func leave(_ url: URL) {
-    guard let (name, path) = split(url), let view = views[Data(name.utf8)] else { return }
+    guard let (name, path) = split(url) else { return }
+    let key = Data(name.utf8)
+    guard let view = views[key] else {
+      pending.leave(key, path: path)
+      return
+    }
     view.items.leave(path)
     view.changed()
   }

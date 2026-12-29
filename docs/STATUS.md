@@ -2,6 +2,14 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 48
+
+**[Reconexão dos indicadores do Finder](BUILD.md#indicadores-no-finder).** Antes, um pedido de ícone feito durante a abertura podia sumir depois de três segundos, mesmo com a pasta aberta. Agora a extensão preserva os caminhos das pastas observadas e descarta os estados da conexão anterior. A fila atende até quatro volumes em espera, sem temporizador para pastas abertas. Pedidos avulsos expiram em 15 segundos.
+
+- No laboratório, uma conexão anônima levou 2,15 s para entregar a primeira chamada. A resposta chegou em menos de 2 ms após a entrega. Um atraso artificial de 6,2 s antes do envio reproduziu o vencimento do antigo prazo de 5 s. O registro anterior da integração não permite atribuir a falha no GitHub à mesma etapa.
+- Com os prazos separados, 64 conexões consecutivas, incluindo a primeira atrasada, receberam os dois estados esperados. Há ensaios independentes de falta de entrega, falta de resposta, reconexão com nomes idênticos, Unicode, 12 mil solicitações e fechamento de pastas aninhadas.
+- Os 257 testes passaram com servidores locais e com Thread Sanitizer. A extensão permaneceu desativada. A conferência dos ícones em janelas reais do Finder continua em M32.
+
 ### Compilação 47
 
 **[Progresso da preparação no Mac](BUILD.md#indicador-de-preparação-e-envio).** O painel distingue a recepção do Finder, a gravação local, a conferência de conteúdo, a preparação da cópia privada e a consulta ao destino. O resumo de rede começa a medir a velocidade no primeiro corpo enviado. As etapas locais usam os contadores das operações existentes, sem nova leitura ou temporizador. O painel descarta valores atrasados, inclusive após o encerramento.

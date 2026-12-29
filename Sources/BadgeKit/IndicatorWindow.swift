@@ -6,12 +6,15 @@ package struct IndicatorWindow: Sendable {
   private var order = [Data]()
   private var items = [Data: FinderMark]()
   private var observed = Set<Data>()
+  private var observedBytes = 0
   private var bytes = 0
   private var current: VisibleItems?
 
   package init() {}
 
   package var count: Int { items.count }
+  package var observing: Bool { !observed.isEmpty }
+  package var retainedPathBytes: Int { bytes + observedBytes }
   package var pending: Bool { current == nil }
 
   /// Returns the evicted paths whose old badges need clearing.
@@ -38,12 +41,14 @@ package struct IndicatorWindow: Sendable {
 
   package mutating func enter(_ directory: String) {
     if observed.count < VisibleItems.limit, directory.isEmpty || VisibleItems.valid(directory) {
-      observed.insert(Data(directory.utf8))
+      let key = Data(directory.utf8)
+      guard key.count <= VisibleItems.bytes - observedBytes else { return }
+      if observed.insert(key).inserted { observedBytes += key.count }
     }
   }
 
   package mutating func leave(_ directory: String) {
-    observed.remove(Data(directory.utf8))
+    if let key = observed.remove(Data(directory.utf8)) { observedBytes -= key.count }
     let prefix = Data((directory + "/").utf8)
     var remaining = [Data]()
     for key in order {

@@ -7,12 +7,15 @@ Abra o Package.swift com o Xcode 27 ou use o Swift Package Manager pelo Terminal
 ```sh
 scripts/build.sh
 MOUNTLY_INDICATOR_BUNDLE="$PWD/dist/.build.noindex/Mountly.app" swift test --filter finder
+MOUNTLY_XPC_ROUNDS=32 MOUNTLY_XPC_DELAY_MS=6200 swift test --skip-build --filter finderRoundTripsThroughAnonymousXPC
 scripts/smoke.sh pt-BR
 scripts/smoke.sh en
 MOUNTLY_EDIT_SMOKE=1 MOUNTLY_AUTO_SMOKE=1 .build-fixtures/bin/python scripts/network_benchmark.py pt-BR
 ```
 
 O empacotamento verifica o ponto de extensão, a classe principal, as versões, a assinatura e o isolamento. O app encontra o [serviço do Finder Sync](https://developer.apple.com/documentation/findersync/fifindersyncprotocol) no diretório pai local, sem procurar arquivos nos discos. As duas pontas conferem a identidade e o hash do executável emparelhado com [NSXPCConnection](https://developer.apple.com/documentation/foundation/nsxpcconnection/setcodesigningrequirement(_:)). O teste XPC usa uma conexão anônima e os protocolos de produção. Não ativa a extensão nem substitui o ensaio visual.
+
+O segundo teste aguarda 6,2 segundos antes do primeiro envio da primeira rodada, enquanto a extensão simulada guarda duas solicitações. As próximas rodadas usam conexões novas sem atraso artificial. `FINDER_XPC us` registra, em microssegundos desde o início da rodada, o envio, a aceitação, a primeira entrega e a resposta. O teste dá até 15 segundos à abertura e exige a resposta correta em até 5 segundos a partir da entrega. Os limites valem só para o laboratório. A fila mantém até quatro volumes em espera, com até 64 KiB de nomes de arquivos e 64 KiB de nomes de pastas por volume. Os testes verificam reconexão, descarte de respostas antigas, fechamento parcial, pressão e expiração de pedidos sem pasta aberta.
 
 Com a extensão ativada pelo usuário, execute também o roteiro abaixo em um perfil descartável.
 
