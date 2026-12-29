@@ -99,6 +99,10 @@ A mensagem de falha do processo interrompido no ensaio de migração é esperada
 
 O workflow macOS oferece a opção manual **gui** em um runner `xcode-27` com sessão gráfica, MinIO e rclone no PATH. Os eventos de push e pull request mantêm a bateria sem as montagens opcionais. O resultado documentado nesta versão é o da execução local.
 
+### Identificador repetido no WebDAV
+
+Execute `.build-fixtures/bin/python scripts/dav_write_lab.py` em uma sessão gráfica. O laboratório monta um disco de edição e um volume de rede descartáveis. Um segundo escritor altera um byte preservando tamanho, data, inode e ETag. O teste confere o diário e os bytes no servidor, inclusive se o destino mudar de novo após a revisão ou durante o recebimento pelo cliente WebDAV nativo. Registra as requisições e os bytes efetivamente devolvidos. Cada GET durante a publicação leva 80 ms adicionais.
+
 ### Concorrência e falhas de transporte
 
 O comando abaixo repete as falhas de integridade dez vezes com o Thread Sanitizer. Use uma sessão dedicada aos testes. A compilação instrumentada fica em uma pasta separada do app instalado.

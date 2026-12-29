@@ -2,6 +2,14 @@
 
 ## Após a RC3 · 28 de dezembro de 2026
 
+### Compilação 25
+
+**WebDAV com identificador de versão repetido.** Uma substituição de um byte por outro cliente preservou data, tamanho, inode e ETag. Antes da correção, o Mountly adotava o conteúdo modificado como referência e concluía a substituição. O disco de edição agora compara o destino com a última cópia verificada no Mac ou com a versão explicitamente revisada. A verificação completa do servidor lê o conteúdo WebDAV mesmo com ETag igual. No volume de rede, a conferência do destino começa antes de receber a nova gravação.
+
+O [laboratório local](BUILD.md#identificador-repetido-no-webdav) passou três vezes seguidas. Nos três conflitos de cada rodada, houve zero renomeações. A revisão vencida parou antes do PUT. Conferimos a edição local pendente, os bytes finais do outro cliente e os backups das duas versões anteriores. A proteção continua dependendo do servidor entre a última conferência e a execução do MOVE.
+
+Em seis substituições válidas com 80 ms extras por GET e 4.194.177 bytes por arquivo, a duração ficou entre 477 e 494 ms. A leitura de uma referência redundante saiu do caminho. O servidor devolveu 16.776.708 bytes por operação em quatro GETs, ante cinco leituras completas. Permaneceram as leituras do temporário, do destino, do backup e da publicação final. M17 passou com 2.000 operações, 197 disputas, 48 interrupções e nenhuma duplicação de PUT.
+
 ### Compilação 24
 
 **Conferência antecipada do envio automático.** Cada aviso de gravação recebe um identificador persistido antes de avisar a interface. A fila calcula o SHA-256 no início da espera e vincula a leitura ao disco, à sessão, ao caminho, ao identificador do arquivo e ao evento. Nova gravação no mesmo caminho cancela a leitura anterior. Um evento de remoção invalida o envio sem autorizar outro. O reinício perde a autorização automática e conserva os caminhos para revisão.

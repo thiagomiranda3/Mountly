@@ -10,7 +10,7 @@ for tool in "$python" "$minio" "$MOUNTLY_RCLONE"; do
     [[ -x "$tool" ]] || { echo "Missing executable $tool"; exit 2; }
 done
 git cat-file -e 'd33cda4^{commit}'
-unset MOUNTLY_INDICATOR_BUNDLE
+unset MOUNTLY_INDICATOR_BUNDLE MOUNTLY_DAV_WRITE_ROOT MOUNTLY_DAV_WRITE_LAB
 unset MOUNTLY_STS_TEST MOUNTLY_STS_ROOT MOUNTLY_STS_PORT MOUNTLY_STS_REOPEN
 unset MOUNTLY_CLAIM_FOLDER MOUNTLY_CLAIM_STRESS
 unset MOUNTLY_GALLERY_ROOT MOUNTLY_GALLERY_PORT MOUNTLY_GALLERY_COUNT MOUNTLY_GALLERY_SECONDS
@@ -86,6 +86,8 @@ echo "Protocols, disk images, Finder and Quick Look"
 export MOUNTLY_WRITE_DISK_TEST=1
 MOUNTLY_CLAIM_STRESS=12 MOUNTLY_BUCKET_COPY_TEST=1 MOUNTLY_INDEX_TEST=1 MOUNTLY_MINIO="$minio" MOUNTLY_EXPLORER=1 MOUNTLY_METADATA=1 MOUNTLY_VERSIONS=1 MOUNTLY_VERIFY_IMAGE=1 MOUNTLY_LOCAL_TEST=1 \
     MOUNTLY_QUICKLOOK_TEST=1 MOUNTLY_MOUNT_TEST=1 "$python" scripts/fixtures.py
+echo "WebDAV repeated ETag, network write and exact verification traffic"
+"$python" scripts/dav_write_lab.py
 echo "Native Mac metadata and recoverable Finder deletions"
 MOUNTLY_MINIO="$minio" MOUNTLY_MAC_FILE_TEST=1 "$python" scripts/fixtures.py
 MOUNTLY_MINIO="$minio" MOUNTLY_TRASH_TEST=1 "$python" scripts/fixtures.py

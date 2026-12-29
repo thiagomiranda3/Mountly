@@ -155,8 +155,9 @@ extension EditSession {
   /// never an assertion that the server accepted it.
   func retainVersion(
     _ change: Change, staged: URL, digest: Data, priorSaved: Bool
-  ) async throws -> UUID {
+  ) async throws -> (retained: UUID, previous: Data?) {
     let path = change.path
+    var previousDigest: Data?
     var needPrior = change.previous != nil && !priorSaved
     if let revision = revisions[path], let id = revision.retained {
       let folder = recoveryFolder.appendingPathComponent(id.uuidString)
@@ -166,6 +167,7 @@ extension EditSession {
         guard try plainDirectory(recoveryFolder), try plainDirectory(folder),
           try fileDigest(prior) == revision.content
         else { throw changed }
+        previousDigest = revision.content
         needPrior = false
       } else if errno != ENOENT {
         throw changed
@@ -179,7 +181,9 @@ extension EditSession {
       try await preserve(path, source: nil, expected: hash, pinned: available ? pinned : nil)
       storage.refresh()
       guard try await storage.stat(path) == previous else { throw changed }
+      previousDigest = hash
     }
-    return try await preserve(path, source: staged, expected: digest)
+    let retained = try await preserve(path, source: staged, expected: digest)
+    return (retained, previousDigest)
   }
 }

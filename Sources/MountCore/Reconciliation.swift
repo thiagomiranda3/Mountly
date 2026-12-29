@@ -167,7 +167,9 @@ extension EditSession {
       let hash: Data?
       if let server {
         let reference = revisions[path]?.remote ?? originalEntries[path]
-        if server.versioned, server == reference, let common {
+        // A complete WebDAV comparison is explicit. Some servers derive
+        // ETags from inode, length and rounded modification time alone.
+        if storage.profile.kind != .dav, server.versioned, server == reference, let common {
           hash = common
         } else {
           hash = try await Data(storage.verifyUpload(path, entry: server))
@@ -220,7 +222,7 @@ extension EditSession {
     guard let entry = plan.remote else { throw changed }
     storage.refresh()
     guard try await storage.stat(plan.path) == entry else { throw changed }
-    if !entry.versioned {
+    if !entry.versioned || storage.profile.kind == .dav {
       guard try await Data(storage.verifyUpload(plan.path, entry: entry)) == plan.remoteHash else {
         throw changed
       }

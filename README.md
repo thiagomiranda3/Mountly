@@ -76,7 +76,7 @@ Abra os detalhes do volume e use o botão de histórico. **Pendências** reúne 
 ## Receber alterações do servidor
 
 1. Abra **Revisar e enviar… → Uso offline**. Conclua a preparação se houver originais faltando.
-2. Escolha **Servidor → Verificar servidor**. A comparação lê a última referência comum, o disco e o servidor. Pode reler todos os arquivos remotos. A verificação não envia nem substitui documentos.
+2. Escolha **Servidor → Verificar servidor**. A comparação lê a última referência comum, o disco e o servidor. Pode reler todos os arquivos remotos. No WebDAV, a verificação completa lê o conteúdo mesmo se o identificador da versão continuar igual. Alguns servidores repetem o identificador em edições de mesmo tamanho. A verificação não envia nem substitui documentos.
 3. Filtre pelo nome e escolha **Revisar** ao lado de um arquivo. Confira o caminho, a origem da alteração e os tamanhos antes de confirmar. O Mountly confere novamente as versões e pausa o envio automático ao aplicar a escolha.
 4. Verifique novamente ao terminar. A prévia é uma fotografia daquela consulta. Se quiser, ative **Verificar ao montar e reconectar**. A opção vale para a montagem e o comando **Reconectar**. Não há varredura periódica.
 

@@ -299,7 +299,9 @@ package final class Bridge: @unchecked Sendable {
             h["content-length"] != nil || h["transfer-encoding"] != nil
           else { throw Failure(L("Tamanho obrigatório."), 411) }
           let baseline: Data?
-          if let prior, !prior.versioned {
+          // Freeze the DAV precondition before consuming the Mac's PUT.
+          // Some servers reuse the ETag after an in-place replacement.
+          if let prior, !prior.versioned || storage.profile.kind == .dav {
             baseline = try await Data(storage.verifyUpload(path, entry: prior))
           } else {
             baseline = nil

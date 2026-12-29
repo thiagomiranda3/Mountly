@@ -767,7 +767,7 @@ extension EditSession {
       } else {
         try await prepare(change, session: token)
       }
-      let retained = try await retainVersion(
+      let recovery = try await retainVersion(
         change, staged: change.metadata.isEmpty ? journal.file : url, digest: Data(expected),
         priorSaved: reviewed?.difference == .conflict)
       try checkShadow()
@@ -785,9 +785,17 @@ extension EditSession {
         try change.metadata.proof(url) == change.reviewedAttributes
       else { throw changed }
       var prior: Data?
-      if let previous = change.previous, !previous.versioned {
-        prior = try reviewed?.remoteHash ?? baseline(change.path)
-        guard prior != nil else { throw changed }
+      if let previous = change.previous {
+        if !previous.versioned {
+          prior = try reviewed?.remoteHash ?? baseline(change.path)
+          guard prior != nil else { throw changed }
+        } else if storage.profile.kind == .dav {
+          // A server can reuse even a quoted DAV ETag. Compare against
+          // the verified prior bytes retained for this edit. A fresh GET
+          // here could silently adopt a different writer's revision.
+          prior = reviewed?.remoteHash ?? recovery.previous
+          guard prior != nil else { throw changed }
+        }
       }
       guard
         let result = try await storage.apply(
@@ -797,7 +805,7 @@ extension EditSession {
       else { throw changed }
       var updated = revisions
       updated[change.path] = Revision(
-        local: change.stamp, remote: result, content: Data(expected), retained: retained,
+        local: change.stamp, remote: result, content: Data(expected), retained: recovery.retained,
         attributes: change.reviewedAttributes)
       try DiskState.write(updated, to: ledger)
       revisions = updated
