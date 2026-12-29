@@ -192,15 +192,13 @@ def fixture_workspace():
 def configure_ftps(base, auth):
     cert = base / "cert.pem"
     private = base / "key.pem"
-    ssl = (
-        Path(
-            subprocess.check_output(
-                ["brew", "--prefix", "openssl@4"], text=True
-            ).strip()
-        )
-        / "bin"
-        / "openssl"
-    )
+    # The release suite creates dozens of short-lived servers. When the
+    # Homebrew environment is active, use its stable opt link directly.
+    prefix = os.getenv("HOMEBREW_PREFIX")
+    ssl = Path(prefix, "opt/openssl@4/bin/openssl") if prefix else None
+    if not ssl or not ssl.is_absolute() or not ssl.is_file() or not os.access(ssl, os.X_OK):
+        location = subprocess.check_output(["brew", "--prefix", "openssl@4"], text=True)
+        ssl = Path(location.strip(), "bin/openssl")
     subprocess.run(
         [
             ssl,

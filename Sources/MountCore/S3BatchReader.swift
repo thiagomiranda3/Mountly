@@ -1,29 +1,6 @@
 import Foundation
 
 extension S3BatchRecord {
-  package struct Summary: Sendable, Identifiable {
-    package let id: URL
-    package let date: Date
-  }
-
-  /// List metadata on explicit request. Do not open a single object or even
-  /// decode the contents of a batch while displaying the list.
-  @concurrent package static func list(
-    _ id: UUID, base: URL = root
-  ) async throws -> [Summary] {
-    try Task.checkCancellation()
-    let folders = try Journal.pending(id, base: base, includeDates: true)
-    var records = [Summary]()
-    for folder in folders {
-      try Task.checkCancellation()
-      let date = try? folder.resourceValues(forKeys: [.creationDateKey]).creationDate
-      records.append(Summary(id: folder, date: date ?? .distantPast))
-    }
-    return records.sorted {
-      $0.date == $1.date ? $0.id.path < $1.id.path : $0.date > $1.date
-    }
-  }
-
   private static func read<T: Decodable>(
     _ type: T.Type, _ name: String, in folder: URL, maximum: Int
   ) throws -> T {
@@ -195,7 +172,7 @@ extension S3BatchRecord {
       else { throw Self.damaged }
       names.insert(name)
     }
-    let children = try CheckedDirectory(folder, device: node.device).verified()
+    let children = try CheckedDirectory(folder, device: node.device, maxEntries: names.count).verified()
     guard Set(children) == names, ClaimWitness.stillOwns(folder, identity: lock.identity),
       try FolderCopy.info(folder).map(CopyNode.init) == node
     else { throw Self.damaged }

@@ -76,7 +76,7 @@
     async throws
   {
     let id = storage.profile.id
-    guard try await S3BatchRecord.list(id).isEmpty else {
+    guard try await S3BatchRecord.history(id).total == 0 else {
       throw Failure("Completed receipt leaked")
     }
     let store = root.appendingPathComponent("StoppedReceipts")
@@ -96,9 +96,9 @@
       }
       throw Failure("Cancelled batch reported success")
     } catch is CancellationError {}
-    let history = try await S3BatchRecord.list(id, base: store)
-    guard history.count == 1, let summary = history.first else { throw Failure("Missing record") }
-    let record = try await S3BatchRecord.load(summary.id, profile: storage.profile, base: store)
+    let history = try await S3BatchRecord.history(id, base: store)
+    guard history.total == 1, let summary = history.records.first else { throw Failure("Missing record") }
+    let record = try await S3BatchRecord.load(summary, profile: storage.profile, base: store)
     guard record.count == 4, record.confirmed == 1 else { throw Failure("Bad confirmation count") }
     let peer = try Storage(Account(storage.profile, secret: "test-only"))
     let stale = root.appendingPathComponent("other")
@@ -107,7 +107,7 @@
       .put(local.appendingPathComponent(names[1]), nil), to: "Trabalhos/" + names[1])
     try await peer.apply(.put(stale, nil), to: "Trabalhos/" + names[2])
     try capture(
-      S3BatchHistoryView(model: model, storage: storage, records: history), "s3-batch-list")
+      S3BatchHistoryView(model: model, storage: storage, page: history), "s3-batch-list")
     try capture(
       S3BatchDetails(
         model: model, storage: storage, summary: summary, back: {}, reloaded: {},
@@ -124,6 +124,42 @@
       )
       .padding(20).frame(width: 580), "s3-batch-results")
     print("PASS stopped S3 batch, distinct peer uploads, four results, no replay")
+  }
+
+  /// Exercise the list with no connected server or mounted volume.
+  @MainActor func exerciseOfflineS3History(_ model: Manager) async throws {
+    var p = Profile()
+    p.name = "Studio"
+    p.kind = .s3
+    p.host = "127.0.0.1"
+    p.port = 1
+    p.user = "fixture"
+    p.allowPlain = true
+    p.bucket = "unconnected"
+    let storage = try Storage(Account(p, secret: "test-only"))
+    let id = p.id
+    let requests = storage.transportHealth.requests
+    let store = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: store) }
+    let directory = store.appendingPathComponent(id.uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    for _ in 0..<12 {
+      try FileManager.default.createDirectory(
+        at: directory.appendingPathComponent(UUID().uuidString), withIntermediateDirectories: false)
+    }
+    let unknown = directory.appendingPathComponent(".unknown")
+    try Data("do not discard".utf8).write(to: unknown)
+    let first = try await S3BatchRecord.history(id, base: store)
+    let last = try await S3BatchRecord.history(id, index: .max, base: store)
+    guard first.total == 13, first.records.count == 5, first.records.contains(where: { !$0.recognized }),
+      last.index == 2, last.first == 11, last.last == 13, last.records.count == 3,
+      try Data(contentsOf: unknown) == Data("do not discard".utf8),
+      storage.transportHealth.requests == requests
+    else { throw Failure("Local S3 history read beyond selected page or missed a record") }
+    try capture(S3BatchHistoryView(model: model, storage: storage, page: first), "s3-batch-pages")
+    try capture(S3BatchHistoryView(model: model, storage: storage, page: last), "s3-batch-last")
+    guard storage.transportHealth.requests == 0 else { throw Failure("S3 request during rendering") }
+    print("PASS S3 history first and last page of 13 local entries without traffic")
   }
 
   @MainActor private func exerciseReviewMeter(_ model: Manager, storage: Storage, root: URL)

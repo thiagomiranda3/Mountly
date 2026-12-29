@@ -100,25 +100,9 @@ private struct PendingList: View, Equatable {
   }
 
   private func pageControls(_ page: PendingPage) -> some View {
-    HStack {
-      Button {
-        index = page.index - 1
-      } label: {
-        Image(systemName: "chevron.left")
-      }
-      .disabled(page.index == 0)
-      .help(L("Página anterior")).accessibilityLabel(L("Página anterior"))
-      Spacer()
-      Text("\(page.first)–\(page.last) / \(page.total)").monospacedDigit().font(.caption)
-      Spacer()
-      Button {
-        index = page.index + 1
-      } label: {
-        Image(systemName: "chevron.right")
-      }
-      .disabled(page.last >= page.total)
-      .help(L("Próxima página")).accessibilityLabel(L("Próxima página"))
-    }.controlSize(.small)
+    RecoveryPageControls(
+      index: page.index, total: page.total, limit: PendingPage.limit, count: page.rows.count
+    ) { index = $0 }
   }
 
   @ViewBuilder private func pendingRow(_ row: PendingPage.Row) -> some View {

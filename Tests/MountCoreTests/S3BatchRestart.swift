@@ -52,9 +52,9 @@
       return
     }
 
-    let pending = try await S3BatchRecord.list(profile.id, base: base)
+    let pending = try await S3BatchRecord.history(profile.id, base: base).records
     try #require(pending.count == 1)
-    let record = try await S3BatchRecord.load(pending[0].id, profile: profile, base: base)
+    let record = try await S3BatchRecord.load(pending[0], profile: profile, base: base)
     #expect(record.confirmed == 1 && record.count == 5 && record.bytes == 20)
     #expect(record.paths(0..<10) == ["A-sent", "B-unknown", "C-third", "D-later", "Empty/"])
     #expect(storage.transportHealth.requests == 0)
@@ -85,7 +85,7 @@
         }
       }
       #expect(storage.transportHealth.operations["PUT"] == nil)
-      #expect(try await S3BatchRecord.list(profile.id, base: base).count == 1)
+      #expect(try await S3BatchRecord.history(profile.id, base: base).total == 1)
       print("PASS interrupted batch opened with read-only profile, stopped and changed by a peer")
       return
     }
@@ -105,7 +105,7 @@
     }
     #expect(
       storage.transportHealth.operations.keys.allSatisfy { ["GET", "HEAD", "LIST"].contains($0) })
-    #expect(try await S3BatchRecord.list(profile.id, base: base).count == 1)
+    #expect(try await S3BatchRecord.history(profile.id, base: base).total == 1)
     print("PASS interrupted batch opened with read-only profile")
   }
 #endif

@@ -5,19 +5,24 @@ struct S3BatchHistoryView: View {
   let model: Manager
   let storage: Storage
   @Environment(\.dismiss) private var dismiss
-  @State var records: [S3BatchRecord.Summary]?
+  @State var page: S3BatchRecord.HistoryPage?
   @State private var selected: S3BatchRecord.Summary?
   @State private var generation = 0
+  @State private var index = 0
   @State private var failure: String?
 
-  private func reload() {
+  private func request(_ target: Int) {
     selected = nil
-    records = nil
+    page = nil
+    index = target
     failure = nil
     generation &+= 1
   }
 
+  private func reload() { request(page?.index ?? index) }
+
   var body: some View {
+    let revision = generation
     VStack(alignment: .leading, spacing: 14) {
       HStack(spacing: 10) {
         Label(L("Lotes do S3"), systemImage: "list.bullet.rectangle")
@@ -42,12 +47,12 @@ struct S3BatchHistoryView: View {
         .font(.callout).foregroundStyle(.secondary)
         .fixedSize(horizontal: false, vertical: true)
         Group {
-          if let records {
-            if records.isEmpty {
+          if let page {
+            if page.total == 0 {
               ContentUnavailableView(
                 L("Nenhum lote para revisar."), systemImage: "checkmark.circle")
             } else {
-              list(records)
+              list(page.records)
             }
           } else if let failure {
             Text(failure).foregroundStyle(.orange).textSelection(.enabled)
@@ -55,8 +60,14 @@ struct S3BatchHistoryView: View {
             ProgressView().controlSize(.small)
           }
         }.frame(maxWidth: .infinity, minHeight: 215, maxHeight: 215)
-        HStack {
-          Spacer()
+        HStack(spacing: 16) {
+          if let page, page.total > S3BatchRecord.HistoryPage.limit {
+            RecoveryPageControls(
+              index: page.index, total: page.total, limit: S3BatchRecord.HistoryPage.limit,
+              count: page.records.count, select: request)
+          } else {
+            Spacer()
+          }
           Button(L("Fechar")) { dismiss() }.keyboardShortcut(.cancelAction)
         }
       }
@@ -64,36 +75,44 @@ struct S3BatchHistoryView: View {
     .padding(20)
     .frame(width: 580)
     .background(Color(nsColor: .windowBackgroundColor))
-    .task(id: generation) {
-      guard records == nil else { return }
+    .task(id: revision) {
+      guard page == nil else { return }
       do {
-        let all = try await S3BatchRecord.list(storage.profile.id)
+        let next = try await S3BatchRecord.history(storage.profile.id, index: index)
         try Task.checkCancellation()
-        records = all
+        if revision == generation { page = next }
       } catch {
-        if !Task.isCancelled { failure = error.localizedDescription }
+        if !Task.isCancelled, revision == generation { failure = error.localizedDescription }
       }
     }
   }
 
   private func list(_ batches: [S3BatchRecord.Summary]) -> some View {
-    ScrollView {
-      LazyVStack(alignment: .leading, spacing: 9) {
-        ForEach(batches) { row in
-          HStack {
-            Text(
-              row.date == .distantPast
-                ? L("Sem data") : row.date.formatted(date: .abbreviated, time: .standard)
-            )
-            .monospacedDigit()
-            Text(String(row.id.lastPathComponent.prefix(8))).font(.caption.monospaced())
-              .foregroundStyle(.secondary)
-            Spacer()
+    VStack(alignment: .leading, spacing: 8) {
+      ForEach(batches) { row in
+        HStack {
+          Text(
+            row.date == .distantPast
+              ? L("Sem data") : row.date.formatted(date: .abbreviated, time: .standard)
+          ).monospacedDigit()
+          Text(String(row.id.lastPathComponent.prefix(8))).font(.caption.monospaced())
+            .lineLimit(1).foregroundStyle(.secondary).help(row.id.lastPathComponent)
+          Spacer()
+          if row.recognized {
             Button(L("Revisar")) { selected = row }
+          } else {
+            Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
+              .help(L("Registro incompleto.")).accessibilityLabel(L("Registro incompleto."))
+            Button(L("Mostrar no Finder")) {
+              NSWorkspace.shared.activateFileViewerSelecting([row.id])
+            }
           }
-          Divider()
         }
-      }.padding(12)
-    }.background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 9))
+        if row.id != batches.last?.id { Divider() }
+      }
+      Spacer(minLength: 0)
+    }
+    .padding(12)
+    .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 9))
   }
 }

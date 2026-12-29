@@ -251,7 +251,7 @@ func verifyS3Additions(_ account: Account) async throws {
     reader.profile.readOnly = true
     let profile = reader.profile
     let store = try Storage(reader)
-    let ready = try await S3BatchRecord.list(profile.id, base: records)
+    let ready = try await S3BatchRecord.history(profile.id, base: records).records
     if event == "expired" || event == "cancel" {
       #expect(ready.isEmpty)
       return
@@ -295,7 +295,7 @@ func verifyS3Additions(_ account: Account) async throws {
     store.resetSession()
     await #expect(throws: Failure.self) { try await receipt.check(using: store, session: token) }
     #expect(store.transportHealth.requests == requests)
-    #expect(try await S3BatchRecord.list(profile.id, base: records).count == 1)
+    #expect(try await S3BatchRecord.history(profile.id, base: records).total == 1)
   }
 
   private func exerciseUploadRaces(_ base: URL, account: Account) async throws {

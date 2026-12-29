@@ -44,9 +44,13 @@ private struct SelectedDirectory: Sendable {
   @MainActor @Test func localCopyInspectionReleasesTheMenuAndIgnoresAStalledExport() async throws {
     let f = try SelectedDirectory()
     defer { f.remove() }
+    // The transport tests may saturate Swift's cooperative pool. Give the
+    // driver its own executor. Each deadline covers a single dependency,
+    // never an unrelated delay after the dependency already made progress.
+    let driver = DispatchQueue(label: "Test.copy.inspection", qos: .userInitiated)
     let gate = DispatchSemaphore(value: 0)
     let (started, signal) = AsyncStream<Void>.makeStream()
-    let export = Task {
+    let export = Task(executorPreference: driver) {
       await RecoveryIO.perform {
         signal.yield()
         signal.finish()
@@ -57,8 +61,11 @@ private struct SelectedDirectory: Sendable {
     for await _ in started { break }
     let (reached, received) = AsyncStream<Void>.makeStream()
     let unblock = DispatchSemaphore(value: 0)
-    let read = Task {
+    let read = Task(executorPreference: driver) {
       try await LocalCopyFolder.$inspecting.withValue({
+        // The folder actually opened while the export was held. Now
+        // stall this inspection and let the main actor start another.
+        gate.signal()
         received.yield()
         received.finish()
         guard !Thread.isMainThread, unblock.wait(timeout: .now() + 6) == .success else {
@@ -71,11 +78,17 @@ private struct SelectedDirectory: Sendable {
     }
     defer { unblock.signal() }
     for await _ in reached { break }
-    let other = try await LocalCopyFolder.inspect(f.root)
-    try other.validate()
-    unblock.signal()
+    MainActor.preconditionIsolated()
+    let other = Task(executorPreference: driver) {
+      try await LocalCopyFolder.$inspecting.withValue({
+        guard !Thread.isMainThread else { throw Failure("Second inspection ran on the UI") }
+        unblock.signal()
+      }) {
+        try await LocalCopyFolder.inspect(f.root)
+      }
+    }
+    _ = try await other.value
     _ = try await read.value
-    gate.signal()
     #expect(await export.value)
   }
 

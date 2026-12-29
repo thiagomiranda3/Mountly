@@ -44,7 +44,7 @@ func batchRecordConfirmsOnlyAnIntactPrefix(_ acknowledged: Int) async throws {
     do {
       let writer = try S3BatchWriter(selection: selection, digests: digests, base: store)
       defer { writer.finish(complete: false) }
-      let all = try await S3BatchRecord.list(profile.id, base: store)
+      let all = try await S3BatchRecord.history(profile.id, base: store).records
       folder = try #require(all.first?.id)
       await #expect(throws: Failure.self) {
         try await S3BatchRecord.load(folder, profile: profile, base: store)
@@ -106,7 +106,7 @@ func batchRecordConfirmsOnlyAnIntactPrefix(_ acknowledged: Int) async throws {
       try writer.acknowledge(1)
       writer.finish(complete: false)
     }
-    let listed = try await S3BatchRecord.list(profile.id, base: store)
+    let listed = try await S3BatchRecord.history(profile.id, base: store).records
     let folder = try #require(listed.first?.id)
     let opened = try await S3BatchRecord.load(folder, profile: profile, base: store)
     let extra = folder.appendingPathComponent("Notes")
@@ -137,7 +137,7 @@ func batchRecordConfirmsOnlyAnIntactPrefix(_ acknowledged: Int) async throws {
     }
     held.finishReview()
     try opened.moveRecord { url in try fm.moveItem(at: url, to: duplicate) }
-    #expect(try await S3BatchRecord.list(profile.id, base: store).isEmpty)
+    #expect(try await S3BatchRecord.history(profile.id, base: store).records.isEmpty)
     #expect(fm.fileExists(atPath: duplicate.appendingPathComponent(S3BatchRecord.headerFile).path))
     #expect(selection.storage.transportHealth.requests == 0)
   }
@@ -154,7 +154,7 @@ func batchRecordConfirmsOnlyAnIntactPrefix(_ acknowledged: Int) async throws {
     let bytes = Data(repeating: 88, count: 32)
     do {
       let writer = try S3BatchWriter(selection: selection, digests: digests, base: store)
-      let listed = try await S3BatchRecord.list(profile.id, base: store)
+      let listed = try await S3BatchRecord.history(profile.id, base: store).records
       let folder = try #require(listed.first?.id)
       current = folder.appendingPathComponent(S3BatchRecord.confirmations)
       try writer.acknowledge(1)
@@ -163,7 +163,7 @@ func batchRecordConfirmsOnlyAnIntactPrefix(_ acknowledged: Int) async throws {
       #expect(throws: Failure.self) { try writer.acknowledge(2) }
       writer.finish(complete: false)
     }
-    let all = try await S3BatchRecord.list(profile.id, base: store)
+    let all = try await S3BatchRecord.history(profile.id, base: store).records
     try #require(all.count == 1)
     await #expect(throws: Failure.self) {
       try await S3BatchRecord.load(all[0].id, profile: profile, base: store)
@@ -182,14 +182,14 @@ func batchRecordConfirmsOnlyAnIntactPrefix(_ acknowledged: Int) async throws {
     let writer = try S3BatchWriter(selection: selection, digests: digests, base: base)
     try writer.acknowledge(1)
     try writer.acknowledge(2)
-    let list = try await S3BatchRecord.list(profile.id, base: base)
+    let list = try await S3BatchRecord.history(profile.id, base: base).records
     let folder = try #require(list.first?.id)
     let page = folder.appendingPathComponent(S3BatchRecord.pageFile(0))
     let changed = Data("local change".utf8)
     try changed.write(to: page, options: .atomic)
     writer.finish(complete: true)
     #expect(try Data(contentsOf: page) == changed)
-    #expect(try await S3BatchRecord.list(profile.id, base: base).count == 1)
+    #expect(try await S3BatchRecord.history(profile.id, base: base).total == 1)
   }
 }
 
@@ -215,7 +215,7 @@ func batchRecordScale() async throws {
     }
     let marked = ContinuousClock.now
     let written = try ProcessSample()
-    let list = try await S3BatchRecord.list(profile.id, base: base)
+    let list = try await S3BatchRecord.history(profile.id, base: base).records
     let folder = try #require(list.first?.id)
     let opened = try await S3BatchRecord.load(folder, profile: profile, base: base)
     let done = ContinuousClock.now
@@ -247,7 +247,7 @@ private func batchWriterStopsWhenAnAncestorOrTheLockChanges(_ change: BatchChang
     let id = selection.storage.profile.id
     let store = a.deletingLastPathComponent().appendingPathComponent("receipts")
     let writer = try S3BatchWriter(selection: selection, digests: digests, base: store)
-    let all = try await S3BatchRecord.list(id, base: store)
+    let all = try await S3BatchRecord.history(id, base: store).records
     let folder = try #require(all.first?.id)
     let profile = folder.deletingLastPathComponent()
     let witness = folder.appendingPathComponent("writer.lock")
@@ -291,7 +291,7 @@ private func batchWriterStopsWhenAnAncestorOrTheLockChanges(_ change: BatchChang
     let (selection, digests) = try await fixtureSelection(a, b, count: 2)
     let base = a.deletingLastPathComponent().appendingPathComponent("records")
     let writer = try S3BatchWriter(selection: selection, digests: digests, base: base)
-    let list = try await S3BatchRecord.list(selection.storage.profile.id, base: base)
+    let list = try await S3BatchRecord.history(selection.storage.profile.id, base: base).records
     let folder = try #require(list.first?.id)
     let ledger = folder.appendingPathComponent(S3BatchRecord.confirmations)
     for number in 1...2 {
@@ -325,6 +325,120 @@ private func batchWriterStopsWhenAnAncestorOrTheLockChanges(_ change: BatchChang
     let writer = try S3BatchWriter(selection: selection, digests: digests, base: base)
     try writer.acknowledge(1)
     writer.finish(complete: true)
-    #expect(try await S3BatchRecord.list(selection.storage.profile.id, base: base).count == 1)
+    #expect(try await S3BatchRecord.history(selection.storage.profile.id, base: base).total == 1)
   }
 }
+
+@Test func batchHistoryOnlyOpensTheSelectedReceiptAndKeepsUnknownNames() async throws {
+  try await withPreviewPair { a, b in
+    let (selection, digests) = try await fixtureSelection(a, b, count: 3)
+    let profile = selection.storage.profile
+    let base = a.deletingLastPathComponent().appendingPathComponent("receipts")
+    let folder = base.appendingPathComponent(profile.id.uuidString)
+    let fm = FileManager.default
+    typealias History = S3BatchRecord.HistoryPage
+    let empty = try await S3BatchRecord.history(profile.id, index: .max, base: base)
+    #expect(empty.total == 0 && empty.records.isEmpty && empty.first == 0 && empty.last == 0)
+    for _ in 0..<17 {
+      let writer = try S3BatchWriter(selection: selection, digests: digests, base: base)
+      try writer.acknowledge(1)
+      writer.finish(complete: false)
+    }
+    let payload = Data("preserve locally".utf8)
+    let hidden = folder.appendingPathComponent(".oculto")
+    let unusual = folder.appendingPathComponent("lote incompleto")
+    let link = folder.appendingPathComponent(".alias")
+    try payload.write(to: hidden)
+    try payload.write(to: folder.appendingPathComponent(".DS_Store"))
+    try fm.createDirectory(at: unusual, withIntermediateDirectories: false)
+    try fm.createSymbolicLink(at: link, withDestinationURL: b)
+    let known = try Journal.pending(profile.id, base: base)
+    var reference = [(String, Date)]()
+    for url in known {
+      let info = try #require(try FolderCopy.info(url))
+      let time = info.st_birthtimespec
+      let seconds = Double(time.tv_sec) + Double(time.tv_nsec) / 1.0e9
+      reference.append((url.lastPathComponent, Date(timeIntervalSince1970: seconds)))
+    }
+    reference.sort { a, b in
+      if a.1 != b.1 { return a.1 > b.1 }
+      return a.0 < b.0
+    }
+    #expect(reference.count == 20)
+    var summaries = [S3BatchRecord.Summary]()
+    let last = (known.count - 1) / History.limit
+    for index in 0...last {
+      let page = try await S3BatchRecord.history(profile.id, index: index, base: base)
+      #expect(page.index == index && page.total == known.count && page.records.count <= History.limit)
+      #expect(page.first == summaries.count + 1)
+      summaries += page.records
+      #expect(page.last == summaries.count)
+    }
+    #expect(summaries.map { $0.id.lastPathComponent } == reference.map(\.0))
+    #expect(summaries.map(\.date) == reference.map(\.1))
+    #expect(summaries.filter(\.recognized).count == 17)
+    for unknown in summaries where !unknown.recognized {
+      await #expect(throws: Failure.self) {
+        try await S3BatchRecord.load(unknown, profile: profile, base: base)
+      }
+    }
+    let oldest = try await S3BatchRecord.history(profile.id, index: .max, base: base)
+    #expect(oldest.index == last)
+    let newest = try await S3BatchRecord.history(profile.id, index: .min, base: base)
+    #expect(newest.index == 0)
+    let found = summaries.last(where: \.recognized)
+    let receipt = try #require(found)
+    let opened = try await S3BatchRecord.load(receipt, profile: profile, base: base)
+    #expect(opened.confirmed == 1 && opened.count == 4)
+    #expect(try Data(contentsOf: hidden) == payload)
+    #expect(selection.storage.transportHealth.requests == 0)
+  }
+}
+
+@Test func batchHistoryRejectsAReusedNameEvenIfTheNewReceiptIsValid() async throws {
+  try await withPreviewPair { a, b in
+    let (selection, digests) = try await fixtureSelection(a, b, count: 1)
+    let profile = selection.storage.profile
+    let base = a.deletingLastPathComponent().appendingPathComponent("receipts")
+    let kept = a.appendingPathComponent("saved")
+    let fm = FileManager.default
+    let original: S3BatchRecord.Summary
+    do {
+      let writer = try S3BatchWriter(selection: selection, digests: digests, base: base)
+      defer { writer.finish(complete: false) }
+      let page = try await S3BatchRecord.history(profile.id, base: base)
+      original = try #require(page.records.first)
+      await #expect(throws: Failure.self) {
+        try await S3BatchRecord.load(original, profile: profile, base: base)
+      }
+    }
+    try fm.moveItem(at: original.id, to: kept)
+    try fm.createDirectory(at: original.id, withIntermediateDirectories: false)
+    let during = try await S3BatchRecord.history(profile.id, base: base)
+    let stale = try #require(during.records.first)
+    #expect(stale.id == original.id && stale.recognized)
+    try fm.removeItem(at: original.id)
+    try fm.moveItem(at: kept, to: original.id)
+    let record = try await S3BatchRecord.load(original, profile: profile, base: base)
+    #expect(record.count == 2 && record.confirmed == 0)
+    await #expect(throws: Failure.self) {
+      try await S3BatchRecord.load(stale, profile: profile, base: base)
+    }
+    #expect(selection.storage.transportHealth.requests == 0)
+  }
+}
+
+#if DEBUG || MOUNTLY_BENCH
+  @Test func batchHistoryCancelsBeforeOpeningAnObsoletePage() async throws {
+    let base = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let task = Task {
+      try await S3BatchRecord.HistoryPage.$starting.withValue({
+        withUnsafeCurrentTask { $0?.cancel() }
+      }) {
+        try await S3BatchRecord.history(UUID(), base: base)
+      }
+    }
+    await #expect(throws: CancellationError.self) { try await task.value }
+    #expect(!FileManager.default.fileExists(atPath: base.path))
+  }
+#endif

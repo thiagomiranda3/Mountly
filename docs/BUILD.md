@@ -385,6 +385,21 @@ done
 
 Para incluir a montagem da tela e registros com conteúdo, execute `MOUNTLY_PENDING_TEST=1024 scripts/smoke.sh pt-BR`. O relatório `PENDING` inclui a quantidade de registros abertos na primeira página e reabertos durante o progresso de outro volume.
 
+### Histórico local de lotes do S3
+
+`swift test --filter 'batchHistory|batchRecord|prematureCompletion'` exercita páginas com pastas de recibos, itens desconhecidos e um link simbólico. A verificação mantém o gravador aberto, tenta reaproveitar o nome de uma pasta e confere que o conteúdo local e o contador de requisições continuam intactos. Para renderizar a primeira e a última página sem servidor nem montagem, use `MOUNTLY_PENDING_TEST=192 scripts/smoke.sh pt-BR`. `MOUNTLY_MANAGER_TEST=1 MOUNTLY_REVIEW_PROGRESS=1 MOUNTLY_MINIO="$PWD/.build/tools/minio" .build-fixtures/bin/python scripts/fixtures.py` exercita a interface e um lote interrompido em loopback.
+
+Para comparar a seleção de cinco linhas com a lista completa da compilação 95, use processos separados para cada medição. Os relatórios `HISTORY_COST` e `HISTORY_LIST_COST` usam as mesmas unidades e o mesmo número de repetições de `PAGE_COST`. As duas leituras percorrem os metadados do diretório. A seleção mantém os nomes do extremo mais próximo da página e só inspeciona os cinco itens visíveis. O teste cria pastas vazias de nomes aleatórios. O tempo para abrir um lote e verificar seu conteúdo no S3 fica fora da medição.
+
+```sh
+for n in 5000 20000; do
+  for reference in 0 1; do
+    MOUNTLY_HISTORY_COST=$n MOUNTLY_HISTORY_REFERENCE=$reference \
+      swift test -c release -Xswiftc -DMOUNTLY_BENCH --filter batchHistoryCost
+  done
+done
+```
+
 ### Descarte de uma pendência
 
 Execute `swift test --filter 'pendingDiscard|recoveryQueue'`. Os testes substituem a chamada ao Lixo por uma movimentação entre pastas temporárias. Eles mantêm uma gravação em andamento nos seis protocolos, trocam os arquivos e seus diretórios, alteram uma gravação parcial sem mudar o tamanho e restauram a data de modificação. Também mantêm uma operação de arquivo bloqueada até a leitura da página. `MOUNTLY_COUNT_TEST=2000 scripts/smoke.sh pt-BR` verifica na interface que uma ação local em andamento recusa uma segunda ação no mesmo perfil e permite o trabalho em outra conexão.

@@ -58,7 +58,7 @@ struct S3BatchDetails: View {
       .task {
         guard record == nil else { return }
         do {
-          let value = try await S3BatchRecord.load(summary.id, profile: storage.profile)
+          let value = try await S3BatchRecord.load(summary, profile: storage.profile)
           try Task.checkCancellation()
           withReceipt = value.confirmed == value.count
           record = value

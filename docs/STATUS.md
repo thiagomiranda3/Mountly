@@ -2,6 +2,23 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 96
+
+**[Histórico local de lotes do S3](BUILD.md#histórico-local-de-lotes-do-s3).** Cada página mostra cinco registros. A primeira e a última guardam até cinco nomes durante a seleção. Uma página central pode reter cerca de metade dos nomes. A consulta usa metadados locais, permite cancelamento e só abre o conteúdo do lote ao clicar em Revisar. Uma pasta substituída com o mesmo nome exige atualizar a lista. Itens não reconhecidos permanecem acessíveis pelo Finder.
+
+| Pastas | Leitura | Primeira | Central | Última | Cancelamento | Aumento do pico residente |
+|---:|:---|---:|---:|---:|---:|---:|
+| 5.000 | Lista completa | 21,8 ms | 21,5 ms | 21,5 ms | 8,84 ms | 6,03 MB |
+| 5.000 | Por página | 5,7 ms | 7,1 ms | 6,0 ms | 0,09 ms | 0,87 MB |
+| 20.000 | Lista completa | 88,5 ms | 88,4 ms | 88,2 ms | 44,59 ms | 24,36 MB |
+| 20.000 | Por página | 27,0 ms | 32,8 ms | 26,7 ms | 0,13 ms | 1,85 MB |
+
+Ensaio local otimizado em pastas vazias. Cada linha mostra a mediana de três processos, com seis leituras por posição em cada processo e 18 cancelamentos observados. A referência reproduz a seleção da compilação 95 e libera os objetos temporários a cada abertura. O pico considera as três posições em conjunto. O total de CPU para as 18 leituras de 20 mil pastas caiu de 1,60 s para 0,53 s. O volume de metadados lidos ainda cresce com o número de pastas.
+
+O teste de escolha da pasta de destino agora separa duas esperas. Primeiro, uma consulta tem que abrir a pasta enquanto a exportação está parada. Depois, outra consulta precisa avançar com a primeira suspensa. Cada etapa conserva o prazo de seis segundos. Na compilação 94, uma execução no GitHub ultrapassou o limite anterior, que incluía a espera pela retomada das tarefas de teste.
+
+O teste de interface em português e inglês renderizou a primeira e a última página de 13 entradas sem servidor. Não houve requisições. Em 192 pendências de gravação, 16 atualizações de outro volume não reabriram nenhum registro. A suíte passou com MinIO, Moto e Thread Sanitizer. Um teste separado encerrou o processo após o segundo envio e reabriu o lote sem repetir gravações.
+
 ### Compilação 95
 
 **[Fila de cópias e seleções revisadas](BUILD.md#espera-pelo-disco-na-fila-de-cópias).** A fila mantém o item visível e informa que está conferindo o destino. Até o começo da transferência é possível pausar a fila, mudar a ordem e remover o item. Mesmo com o primeiro disco sem responder, o item promovido pode começar. Um erro tardio da consulta anterior não interrompe a nova cópia.
