@@ -290,6 +290,14 @@ Depois de comparar duas pastas, clique em **Simular…**. A janela mostra a orig
 
 Filtre por caminho ou resultado. A lista mostra até 100 itens por página e os totais continuam valendo para a simulação inteira. Se uma listagem falhar, houver mais de 200 mil itens ou mais de 4.096 pastas a percorrer, escolha uma subpasta e tente de novo. **Atualizar** consulta os dois lados novamente.
 
+### Copiar apenas os itens novos
+
+Com a origem em um volume remoto do Mountly e o destino em uma pasta local, **Revisar novos…** reúne os novos itens que correspondem ao filtro em todas as páginas. A revisão mostra os caminhos escolhidos, incluindo as pastas que faltam para chegar a eles, e recalcula o total. Filtrar por `.pdf` pode incluir `Exemplos/Montanha.pdf` e sua pasta sem incluir os demais arquivos de `Exemplos`.
+
+O Mountly consulta novamente os dois lados. Se o servidor não fornecer uma versão forte, **Conferir conteúdo** lê os arquivos afetados para registrar seu SHA-256. Esses arquivos também serão lidos durante a cópia e ao final da verificação. Só **Copiar novos** inicia a gravação. Acompanhe, pause ou cancele em **Transferências**.
+
+A cópia requer espaço livre para todos os arquivos selecionados. Os dados ficam em uma pasta privada no destino até a conferência do lote. Depois, cada nome é criado de forma exclusiva. Se outro aplicativo ocupar um nome nessa etapa, a cópia para e mantém tanto o item concorrente quanto os arquivos concluídos. Atualize a simulação antes de tentar de novo. Uma interrupção abrupta ou uma edição de um temporário pode deixar uma pasta oculta `.Mountly-….partial` para revisão. A cópia filtrada não retoma esses temporários automaticamente.
+
 ## Atalhos do macOS
 
 Depois de instalar o app, procure **Mountly** nos Atalhos e escolha um volume salvo pelo nome. O identificador interno acompanha renomeações do perfil. Uma conexão removida precisa ser selecionada novamente.

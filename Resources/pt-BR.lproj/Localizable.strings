@@ -1023,3 +1023,17 @@
 "Tamanhos diferentes" = "Tamanhos diferentes";
 "Item incompatível" = "Item incompatível";
 "A simulação excedeu o limite. Escolha uma subpasta." = "A simulação excedeu o limite. Escolha uma subpasta.";
+"Nenhum item novo selecionado." = "Nenhum item novo selecionado.";
+"Copiar itens novos" = "Copiar itens novos";
+"Arquivos existentes serão preservados. Se a operação parar, os itens já salvos ficarão no destino." = "Arquivos existentes serão preservados. Se a operação parar, os itens já salvos ficarão no destino.";
+"Sem versão forte, a conferência lê %@ agora e novamente ao final da cópia. Pode haver custos de rede." = "Sem versão forte, a conferência lê %@ agora e novamente ao final da cópia. Pode haver custos de rede.";
+"Copiar novos" = "Copiar novos";
+"Conferindo…" = "Conferindo…";
+"Revisar novos…" = "Revisar novos…";
+"Revisar os novos itens do filtro em todas as páginas" = "Revisar os novos itens do filtro em todas as páginas";
+"Revise os itens novos do filtro antes de confirmar a cópia." = "Revise os itens novos do filtro antes de confirmar a cópia.";
+"1 arquivo" = "1 arquivo";
+"%d arquivos" = "%d arquivos";
+"1 pasta" = "1 pasta";
+"%d pastas" = "%d pastas";
+"1 item analisado" = "1 item analisado";

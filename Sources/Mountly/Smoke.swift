@@ -80,6 +80,43 @@
       guard model.transferPreview == nil,
         try fm.contentsOfDirectory(atPath: target.path).sorted() == old
       else { throw Failure("Preview window retained or files changed") }
+
+      var profile = Profile()
+      profile.name = "Studio"
+      profile.kind = .demo
+      let storage = try Storage(Account(profile))
+      let plan = try await TransferPreview.load(from: .remote(storage, ""), to: .local(target))
+      let picked = try await plan.matching(action: .create, query: "pdf")
+      let selected = try await plan.selectAdditions(picked)
+      let review = try await selected.prepare()
+      guard selected.files == 1, selected.folders == 1, selected.bytes < 1 << 20 else {
+        throw Failure("Unexpected preview filter")
+      }
+      let active = TransferPreviewWindow(model, from: .remote(storage, ""), to: .local(target))
+      active.window.setContentSize(NSSize(width: 640, height: 430))
+      guard let view = active.window.contentView else { throw Failure("Missing actions") }
+      for _ in 0..<80 {
+        view.layoutSubtreeIfNeeded()
+        if findTable(view)?.numberOfRows == plan.items.count { break }
+        try await Task.sleep(for: .milliseconds(25))
+      }
+      try await Task.sleep(for: .milliseconds(100))
+      guard findTable(view)?.numberOfRows == plan.items.count else {
+        throw Failure("Missing filtered download rows")
+      }
+      try savePreview(view, name: "preview-actions")
+      active.window.close()
+      try capture(
+        AdditionReviewView(
+          model: model, plan: plan, matching: picked, selection: selected, review: review),
+        "review-additions")
+      do {
+        try model.startAdditions(review)
+        throw Failure("Detached volume accepted")
+      } catch let issue as Failure where issue.status == 412 {}
+      guard try fm.contentsOfDirectory(atPath: target.path).sorted() == old else {
+        throw Failure("Detached review modified the destination")
+      }
     }
 
     @MainActor private func exercisePreviousRecovery(
@@ -1279,6 +1316,27 @@
         throw Failure("Offline copy failed")
       }
       try FileManager.default.removeItem(at: tempCopy)
+      try FileManager.default.createDirectory(at: tempCopy, withIntermediateDirectories: false)
+      let preview = try await TransferPreview.load(from: .remote(source, ""), to: .local(tempCopy))
+      let filtered = try await preview.matching(action: .create, query: "Leia-me.txt")
+      let additions = try await preview.selectAdditions(filtered)
+      guard additions.count == 1, additions.bytes < 4096 else { throw Failure("Wrong selection") }
+      let reviewed = try await additions.prepare()
+      try model.startAdditions(reviewed)
+      guard let copy = model.copies[ids[0]], copy.indicatorPaths == ["Leia-me.txt"] else {
+        throw Failure("Missing reviewed copy")
+      }
+      do {
+        try model.startAdditions(reviewed)
+        throw Failure("Busy review accepted", 400)
+      } catch let failure as Failure where failure.message == L("Volume ocupado.") {}
+      for _ in 0..<100 where model.busy { try await Task.sleep(for: .milliseconds(50)) }
+      guard try FileManager.default.contentsOfDirectory(atPath: tempCopy.path) == ["Leia-me.txt"],
+        try Data(contentsOf: tempCopy.appendingPathComponent("Leia-me.txt")).count
+          == additions.bytes
+      else { throw Failure("Reviewed copy failed") }
+      try FileManager.default.removeItem(at: tempCopy)
+      print("PASS filtered additions, busy refusal and transfer indicators")
       if let idle = ProcessInfo.processInfo.environment["MOUNTLY_IDLE"].flatMap(Int.init) {
         print("Ready for measurements")
         try await Task.sleep(for: .seconds(idle))

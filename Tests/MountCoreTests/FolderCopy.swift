@@ -3,6 +3,22 @@ import Testing
 
 @testable import MountCore
 
+private actor PreviewProgressSample {
+  private var calls = 0
+  private var position: Int64 = -1
+  func update(_ value: Int64, _ total: Int64) {
+    #expect(value > position && value <= total && total == 80_000)
+    if calls == 0 { #expect(value == 0) }
+    if calls == 1 { #expect(value == 8) }
+    position = value
+    calls += 1
+  }
+  func finish() -> Int {
+    #expect(position == 80_000)
+    return calls
+  }
+}
+
 @Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_BATCH_LAB"] != nil))
 func folderRestart() async throws {
   let env = ProcessInfo.processInfo.environment
@@ -31,6 +47,32 @@ func folderRestart() async throws {
     #expect(await storage.statistics().bytes == 0)
     #expect(try FileManager.default.contentsOfDirectory(atPath: base.path).isEmpty)
     print("PASS preview 10000 files", elapsed)
+    return
+  }
+  if ["changed-tag", "cut-wire", "weak-copy", "weak-final", "new-items"].contains(action) {
+    let plan = try await TransferPreview.load(from: .remote(storage, name), to: .local(base))
+    let selected = try await plan.selectAdditions()
+    let reviewed = try await selected.prepare()
+    if action == "new-items" {
+      let start = ContinuousClock.now
+      let updates = PreviewProgressSample()
+      let initial = try ProcessSample()
+      try await reviewed.copy(control: DownloadControl()) { done, total in
+        await updates.update(done, total)
+      }
+      let elapsed = start.duration(to: .now)
+      let final = try ProcessSample()
+      let calls = await updates.finish()
+      #expect(calls >= 3 && calls <= 3 + Int(elapsed / Duration.milliseconds(150)))
+      print(
+        "PASS reviewed 10000 files", elapsed, "updates", calls, "CPU us", final.cpu - initial.cpu,
+        "RSS delta", final.peak - initial.peak)
+    } else {
+      try #require(plan.files == 16)
+      #expect(selected.weakBytes == (action?.hasPrefix("weak") == true ? 128 : 0))
+      await #expect(throws: Failure.self) { try await reviewed.copy(control: DownloadControl()) }
+      #expect(try FileManager.default.contentsOfDirectory(atPath: base.path).isEmpty)
+    }
     return
   }
   if action == "reject" {

@@ -177,6 +177,22 @@ extension Storage {
     ).stamp
   }
 
+  /// A compared tree is never a resumable workspace. Stage each addition
+  /// under a private directory descriptor and give the caller the exact
+  /// file stamp for its later exclusive rename into the reviewed tree.
+  @concurrent func stageAddition(
+    _ path: String, entry: Entry, at url: URL, in parent: FileHandle,
+    control: DownloadControl, progress: @Sendable (Int64, Int64) async -> Void
+  ) async throws -> (digest: Data, stamp: CopyStamp) {
+    let result = try await transfer(
+      path, to: url, control: control, batchEntry: entry, verifiedCopy: true,
+      captureOriginalHash: true, incoming: true, incomingParent: parent, progress: progress)
+    guard let digest = result.digest,
+      try CopyStamp(at: url.lastPathComponent, in: parent.fileDescriptor) == result.stamp
+    else { throw CopyNode.changed }
+    return (digest, result.stamp)
+  }
+
   /// Return the identity of the file that actually received these bytes,
   /// even when a different file later occupies the same name.
   @concurrent func stageDelivery(
@@ -197,7 +213,8 @@ extension Storage {
     verifiedCopy: Bool = false, captureOriginalHash: Bool = false, version: S3Revision? = nil,
     workspace: URL? = nil, target: BatchTarget? = nil, shared: PairedSource? = nil,
     required: DownloadProof? = nil,
-    incoming: Bool = false, progress: @Sendable (Int64, Int64) async -> Void
+    incoming: Bool = false, incomingParent: FileHandle? = nil,
+    progress: @Sendable (Int64, Int64) async -> Void
   ) async throws -> (digest: Data?, stamp: CopyStamp) {
     #if DEBUG || MOUNTLY_BENCH
       let probe = control.copyProbe
@@ -256,7 +273,8 @@ extension Storage {
     }
     let checkpoint: CopyCheckpoint?
     let stage: CopyStage
-    if required == nil && version == nil && verifiedCopy && profile.kind.web && entry.versioned
+    if !incoming && required == nil && version == nil && verifiedCopy && profile.kind.web
+      && entry.versioned
       && (workspace == nil || entry.size >= 16 << 20)
     {
       let saved = try CopyCheckpoint(
@@ -266,7 +284,7 @@ extension Storage {
       stage = saved.stage
     } else {
       checkpoint = nil
-      stage = try incoming ? CopyStage(exclusive: dest) : CopyStage(in: dir)
+      stage = try incoming ? CopyStage(exclusive: dest, parent: incomingParent) : CopyStage(in: dir)
     }
     var pos = checkpoint?.offset ?? 0
     var hash = SHA256()

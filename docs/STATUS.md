@@ -2,6 +2,14 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 70
+
+**[Copiar apenas os itens novos](../README.md#copiar-apenas-os-itens-novos).** A revisão usa o filtro da prévia inteira. A confirmação começa uma cópia do remoto para uma pasta local, com pausa e cancelamento. Nomes já ocupados ficam intactos. O Mountly confere as versões, os arquivos temporários e a identidade das pastas antes de criar cada nome. A publicação é exclusiva por item. Uma disputa no último instante pode deixar parte do lote concluída.
+
+O [laboratório WebDAV](BUILD.md#retomada-de-pastas) copiou 10 mil arquivos de oito bytes em 4,61 s depois da confirmação em uma execução local. Foram 25 avisos de progresso, um GET por arquivo e oito consultas de listagem desde a simulação. O pico de memória residente do processo de teste cresceu 5,0 MiB na fase de cópia. Os números refletem o servidor no próprio Mac.
+
+A cópia preservou um arquivo local de mesmo tamanho e trouxe uma subpasta com nome acentuado e um arquivo vazio em S3, WebDAV, SFTP, FTP e FTPS explícito e implícito. As interrupções de rede, trocas de versão e mudanças de conteúdo sem variação de tamanho foram recusadas antes da publicação. O teste com um nome ocupado após a última verificação manteve a versão concorrente e o primeiro arquivo já concluído.
+
 ### Compilação 69
 
 **[Prévia de transferência](../README.md#simular-uma-transferência).** A comparação de pastas agora simula a cópia nos dois sentidos. A prévia separa conflitos, itens que já existem e arquivos ainda sem conferência. A busca por caminho roda fora da interface. Fechar a janela interrompe a listagem e libera o resultado.

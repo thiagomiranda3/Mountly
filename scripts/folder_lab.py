@@ -11,9 +11,10 @@ import uuid
 
 def response(name, tag="v1", directory=False):
     kind = "<D:collection/>" if directory else ""
+    validator = f'<D:getetag>"{tag}"</D:getetag>' if tag else ""
     return f"""<D:response><D:href>/{name}</D:href><D:propstat><D:prop>
       <D:resourcetype>{kind}</D:resourcetype><D:getcontentlength>8</D:getcontentlength>
-      <D:getetag>"{tag}"</D:getetag></D:prop>
+      {validator}</D:prop>
       <D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>"""
 
 
@@ -34,8 +35,9 @@ class Batch(BaseHTTPRequestHandler):
             entries = response("Batch/", directory=True)
         elif self.path == "/Batch/":
             entries = "".join(
-                response(f"Batch/{i:08d}", "v2" if i == 9 and self.server.changed else "v1")
-                for i in range(10_000)
+                response(f"Batch/{i:08d}", None if self.server.mode.startswith("weak")
+                         else "v2" if i == 9 and self.server.changed else "v1")
+                for i in range(self.server.size)
             )
         else:
             self.send_error(404)
@@ -47,7 +49,10 @@ class Batch(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
-        if self.headers.get("If-Match") != '"v1"' or self.headers.get("Range") != "bytes=0-7":
+        mode = self.server.mode
+        weak = mode.startswith("weak")
+        expected = None if weak else '"v1"'
+        if self.headers.get("If-Match") != expected or self.headers.get("Range") != "bytes=0-7":
             self.send_error(412)
             return
         item = self.path.split("/")[-1]
@@ -55,9 +60,19 @@ class Batch(BaseHTTPRequestHandler):
         self.send_response(206)
         self.send_header("Content-Length", "8")
         self.send_header("Content-Range", "bytes 0-7/8")
-        self.send_header("ETag", '"v1"')
+        if not weak:
+            self.send_header("ETag", '"v1"')
         self.end_headers()
-        self.wfile.write(item.encode())
+        payload = item.encode()
+        if item == "00000009":
+            if mode == "changed-tag":
+                self.server.changed = True
+            if mode == "cut-wire":
+                payload = payload[:4]
+                self.close_connection = True
+            if weak and self.server.reads[item] >= (2 if mode == "weak-copy" else 3):
+                payload = b"changed!"
+        self.wfile.write(payload)
 
 
 def main():
@@ -65,6 +80,8 @@ def main():
         server.reads = Counter()
         server.methods = Counter()
         server.changed = False
+        server.mode = ""
+        server.size = 10_000
         threading.Thread(target=server.serve_forever, daemon=True).start()
         base = Path(folder)
         env = dict(os.environ, MOUNTLY_BATCH_ID=str(uuid.uuid4()), MOUNTLY_BATCH_LAB=folder,
@@ -86,6 +103,29 @@ def main():
             assert not list(base.iterdir())
             assert server.methods == Counter(PROPFIND=4), server.methods
             print("PASS preview + revalidation, 10000 names, 4 listings, 0 GETs and 0 writes", flush=True)
+            for mode in ("changed-tag", "cut-wire", "weak-copy", "weak-final", "new-items"):
+                server.mode = mode
+                server.size = 10_000 if mode == "new-items" else 16
+                server.changed = False
+                server.reads.clear()
+                server.methods.clear()
+                run(mode)
+                assert set(server.methods) <= {"PROPFIND", "GET"}, server.methods
+                if mode == "new-items":
+                    assert len(list(base.iterdir())) == server.size
+                    assert server.methods == Counter(PROPFIND=8, GET=server.size), server.methods
+                    for i in range(server.size):
+                        item = f"{i:08d}"
+                        assert (base / item).read_bytes() == item.encode()
+                        assert server.reads[item] == 1
+                        (base / item).unlink()
+                else:
+                    expected = {"weak-copy": 2, "weak-final": 3}.get(mode, 1)
+                    assert server.reads["00000009"] >= expected, server.reads
+                assert not list(base.iterdir())
+                print("PASS reviewed copy", mode, dict(server.methods), flush=True)
+            server.mode = ""
+            server.reads.clear()
             run("stop")
             partial, = base.glob("*.batch")
             tree = partial / "contents"

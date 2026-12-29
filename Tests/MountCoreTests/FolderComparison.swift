@@ -64,7 +64,24 @@ func verifyComparison(_ client: Storage, folder: URL) async throws {
   let again = try await FolderComparison.load(source, source)
   let zero = try #require(again.rows.first { $0.id == "zero" })
   #expect(try await again.check(zero) == .identical)
-  print("PASS comparison", client.profile.kind)
+  try FileManager.default.createDirectory(at: fresh, withIntermediateDirectories: false)
+  defer { try? FileManager.default.removeItem(at: fresh) }
+  let kept = fresh.appendingPathComponent("file")
+  try Data("other".utf8).write(to: kept)
+  let contents = try await TransferPreview.load(from: source, to: .local(fresh))
+  let selected = try await contents.selectAdditions()
+  #expect(selected.files == 2 && selected.folders == 1 && selected.bytes == 6)
+  let verified = try await selected.prepare()
+  #expect(try FileManager.default.contentsOfDirectory(atPath: fresh.path) == ["file"])
+  try await verified.copy(control: DownloadControl())
+  #expect(try Data(contentsOf: kept) == Data("other".utf8))
+  #expect(try Data(contentsOf: fresh.appendingPathComponent("nested/café")) == Data("second".utf8))
+  #expect(try Data(contentsOf: fresh.appendingPathComponent("zero")).isEmpty)
+  #expect(
+    try Set(FileManager.default.contentsOfDirectory(atPath: fresh.path)) == [
+      "file", "nested", "zero",
+    ])
+  print("PASS comparison and reviewed additions", client.profile.kind)
 }
 
 @Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_INTERRUPTED_PORT"] != nil))

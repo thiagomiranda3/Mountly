@@ -147,7 +147,11 @@ extension Manager {
     } catch { alert = error.localizedDescription }
   }
   func validateCopyDestination(_ dest: URL) throws {
-    let props = try dest.deletingLastPathComponent().resolvingSymlinksInPath()
+    try validateCopyFolder(dest.deletingLastPathComponent())
+  }
+
+  private func validateCopyFolder(_ folder: URL) throws {
+    let props = try folder.resolvingSymlinksInPath()
       .resourceValues(forKeys: [.volumeIsLocalKey, .volumeURLKey])
     guard props.volumeIsLocal == true, let volume = props.volume else {
       throw Failure(L("Escolha um disco local para a cópia."))
@@ -218,6 +222,23 @@ extension Manager {
           realPath, to: dest, control: control, verifiedCopy: true, version: version,
           progress: report)
       }
+    }
+  }
+
+  func startAdditions(_ review: ReviewedAdditions) throws {
+    let selection = review.selection
+    let storage = selection.storage
+    let id = storage.profile.id
+    guard bridges[id]?.storage === storage, mounts[id] != nil else {
+      throw Failure(L("A pasta mudou. Atualize a comparação."), 412)
+    }
+    guard working[id] == nil, copies[id] == nil, secondaryCopies[id] == nil, transfers[id] == nil
+    else { throw Failure(L("Volume ocupado.")) }
+    try validateCopyFolder(selection.target)
+    let display = L("Copiar itens novos") + " · " + String(selection.count)
+    runCopy(storage, dest: selection.target, display: display, indicators: selection.indicators) {
+      control, progress in
+      try await review.copy(control: control, progress: progress)
     }
   }
 

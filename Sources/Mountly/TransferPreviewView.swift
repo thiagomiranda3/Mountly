@@ -2,6 +2,10 @@ import AppKit
 import MountCore
 import SwiftUI
 
+func previewProgress(_ count: Int) -> String {
+  count == 1 ? L("1 item analisado") : String(format: L("%d itens analisados"), count)
+}
+
 /// Keep a review available while the menu is closed. Closing the window
 /// releases the whole plan and cancels any outstanding listing task.
 @MainActor final class TransferPreviewWindow: NSObject, NSWindowDelegate {
@@ -44,7 +48,7 @@ extension Manager {
 }
 
 struct TransferPreviewView: View {
-  @ObservedObject var model: Manager
+  let model: Manager
   let left: ComparisonFolder, right: ComparisonFolder
   @State var plan: TransferPreview?
   @State private var reverse = false
@@ -81,7 +85,7 @@ struct TransferPreviewView: View {
         }
       }
       if let plan {
-        PreviewResults(plan: plan).id(generation)
+        PreviewResults(model: model, plan: plan).id(generation)
       } else if let issue {
         ContentUnavailableView(
           L("Não foi possível concluir a simulação"),
@@ -91,11 +95,13 @@ struct TransferPreviewView: View {
           ProgressView().controlSize(.small)
           Text(
             processed == 0
-              ? L("Listando pastas…") : String(format: L("%d itens analisados"), processed))
+              ? L("Listando pastas…") : previewProgress(processed))
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
       }
       Label(
-        L("Esta simulação só consulta as listagens. Nenhum arquivo será alterado."),
+        plan?.offersDownload == true
+          ? L("Revise os itens novos do filtro antes de confirmar a cópia.")
+          : L("Esta simulação só consulta as listagens. Nenhum arquivo será alterado."),
         systemImage: "info.circle"
       ).foregroundStyle(.secondary).font(.callout)
     }
@@ -130,7 +136,13 @@ struct TransferPreviewView: View {
 }
 
 struct PreviewResults: View {
+  let model: Manager
   let plan: TransferPreview
+  private struct Request: Identifiable {
+    let id = UUID()
+    let matching: [Int]?
+  }
+  @State private var pending: Request?
   private struct Filter: Equatable {
     var query = ""
     var action: TransferPreview.Action?
@@ -139,6 +151,7 @@ struct PreviewResults: View {
   @State private var filter = Filter()
   @State private var applied = Filter()
   @State private var indices = [Int]()
+  @State private var includesNewItems = false
   @State private var offset = 0
   private let pageSize = 100
 
@@ -189,21 +202,32 @@ struct PreviewResults: View {
             Button(L("Anterior")) { offset -= pageSize }.disabled(offset == 0)
             Button(L("Próxima")) { offset += pageSize }.disabled(offset + pageSize >= count)
           }
+          if plan.offersDownload && (!applied.active || includesNewItems) {
+            Button(L("Revisar novos…")) {
+              pending = Request(matching: applied.active ? indices : nil)
+            }.controlSize(.regular).help(L("Revisar os novos itens do filtro em todas as páginas"))
+          }
         }.controlSize(.small)
       }
+    }
+    .sheet(item: $pending) { request in
+      AdditionReviewView(model: model, plan: plan, matching: request.matching)
+        .presentationSizing(.fitted)
     }
     .task(id: filter) {
       let requested = filter
       if requested == applied { return }
       do {
         if !requested.query.isEmpty { try await Task.sleep(for: .milliseconds(140)) }
-        let values =
+        let result =
           requested.active
-          ? try await plan.matching(action: requested.action, query: requested.query) : []
+          ? try await plan.filtered(action: requested.action, query: requested.query)
+          : (indices: [Int](), includesNewItems: false)
         try Task.checkCancellation()
         guard filter == requested else { return }
         offset = 0
-        indices = values
+        indices = result.indices
+        includesNewItems = result.includesNewItems
         applied = requested
       } catch { return }
     }

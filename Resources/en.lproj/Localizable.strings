@@ -1023,3 +1023,17 @@
 "Tamanhos diferentes" = "Different sizes";
 "Item incompatível" = "Unsupported item";
 "A simulação excedeu o limite. Escolha uma subpasta." = "The preview exceeds the limit. Choose a subfolder.";
+"Nenhum item novo selecionado." = "No new items selected.";
+"Copiar itens novos" = "Copy new items";
+"Arquivos existentes serão preservados. Se a operação parar, os itens já salvos ficarão no destino." = "Existing files will be kept. If the transfer stops, completed items will remain at the destination.";
+"Sem versão forte, a conferência lê %@ agora e novamente ao final da cópia. Pode haver custos de rede." = "Without a strong version, verification reads %@ now and again at the end of the transfer. Network charges may apply.";
+"Copiar novos" = "Copy new items";
+"Conferindo…" = "Verifying…";
+"Revisar novos…" = "Review new items…";
+"Revisar os novos itens do filtro em todas as páginas" = "Review new items matching the filter across all pages";
+"Revise os itens novos do filtro antes de confirmar a cópia." = "Review the new items matching your filter before confirming the copy.";
+"1 arquivo" = "1 file";
+"%d arquivos" = "%d files";
+"1 pasta" = "1 folder";
+"%d pastas" = "%d folders";
+"1 item analisado" = "1 item checked";

@@ -108,8 +108,10 @@ final class CopyStage {
   let url: URL
   private(set) var stamp: CopyStamp
   private let path: String
+  private let parent: FileHandle?
 
-  init(_ file: FileHandle, at url: URL) throws {
+  init(_ file: FileHandle, at url: URL, parent: FileHandle? = nil) throws {
+    self.parent = parent
     self.file = file
     self.url = url
     path = url.path
@@ -122,10 +124,17 @@ final class CopyStage {
       exclusive: directory.appendingPathComponent(".Mountly-\(UUID().uuidString).partial"))
   }
 
-  convenience init(exclusive url: URL) throws {
-    let fd = Darwin.open(url.path, O_RDWR | O_CREAT | O_EXCL | O_APPEND | O_CLOEXEC, 0o600)
+  convenience init(exclusive url: URL, parent: FileHandle? = nil) throws {
+    let flags = O_RDWR | O_CREAT | O_EXCL | O_APPEND | O_CLOEXEC
+    let fd: Int32
+    if let parent {
+      guard validComponent(url.lastPathComponent) else { throw CopyNode.changed }
+      fd = openat(parent.fileDescriptor, url.lastPathComponent, flags, 0o600)
+    } else {
+      fd = Darwin.open(url.path, flags, 0o600)
+    }
     guard fd >= 0 else { throw Failure(L("Não foi possível criar a cópia local.")) }
-    try self.init(FileHandle(fileDescriptor: fd, closeOnDealloc: true), at: url)
+    try self.init(FileHandle(fileDescriptor: fd, closeOnDealloc: true), at: url, parent: parent)
     guard stamp.modified.bytes == 0 else { throw CopyNode.changed }
   }
 
@@ -226,6 +235,10 @@ final class CopyStage {
   func removeIfUnchanged() {
     guard (try? CopyStamp(at: url.path)) == stamp, (try? CopyStamp(file.fileDescriptor)) == stamp
     else { return }
-    _ = unlink(url.path)
+    if let parent {
+      try? stamp.remove(url.lastPathComponent, in: parent.fileDescriptor)
+    } else {
+      _ = unlink(url.path)
+    }
   }
 }

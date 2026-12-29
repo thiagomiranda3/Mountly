@@ -36,7 +36,14 @@ package struct TransferPreview: Sendable {
   private(set) var targets = [String: CopyNode]()
 
   @concurrent package func matching(action: Action?, query: String) async throws -> [Int] {
+    try await filtered(action: action, query: query).indices
+  }
+
+  @concurrent package func filtered(action: Action?, query: String) async throws -> (
+    indices: [Int], includesNewItems: Bool
+  ) {
     var matches = [Int]()
+    var includesNewItems = false
     let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
     for (index, item) in items.enumerated() {
       if index.isMultiple(of: 256) { try Task.checkCancellation() }
@@ -45,10 +52,11 @@ package struct TransferPreview: Sendable {
         || item.otherName?.localizedStandardContains(term) == true
       {
         matches.append(index)
+        if item.action == .create { includesNewItems = true }
       }
     }
     try Task.checkCancellation()
-    return matches
+    return (matches, includesNewItems)
   }
 
   private struct Step {
@@ -179,6 +187,13 @@ package struct TransferPreview: Sendable {
     from source: ComparisonFolder, to destination: ComparisonFolder,
     progress: @Sendable (Int) async -> Void = { _ in }
   ) async throws -> Self {
+    try await load(from: source, to: destination, excluding: nil, progress: progress)
+  }
+
+  private static func load(
+    from source: ComparisonFolder, to destination: ComparisonFolder,
+    excluding workspace: Entry?, progress: @Sendable (Int) async -> Void
+  ) async throws -> Self {
     let a = source.generation
     let b = destination.generation
     let left = try await pinned(source)
@@ -192,9 +207,15 @@ package struct TransferPreview: Sendable {
       let step = pending[cursor]
       cursor += 1
       let (entries, from) = try await read(left, relative: step.relative)
-      let (counterparts, to) =
+      var (counterparts, to) =
         step.destinationPresent
         ? try await read(right, relative: step.relative) : ([], nil)
+      if step.relative.isEmpty, let workspace {
+        guard workspace.directory, case .local = right,
+          let index = counterparts.firstIndex(where: { $0.matchesExactly(workspace) })
+        else { throw FolderComparison.changed }
+        counterparts.remove(at: index)
+      }
       result.roots[step.relative] = from
       result.targets[step.relative] = to
       let comparison = try FolderComparison.merge(left, right, entries, counterparts)
@@ -210,8 +231,33 @@ package struct TransferPreview: Sendable {
   /// Rebuild the view without trusting a previously cached name. A second
   /// plan must agree even on kept files and their exact names.
   @concurrent package func revalidate() async throws {
+    try await revalidate(omitting: nil)
+  }
+
+  // A pause during publication can last hours. Compare all original
+  // remote entries, allowing only the local side of the tree to differ.
+  func revalidateSource() async throws {
     try checkSessions()
     let fresh = try await Self.load(from: source, to: destination)
+    guard fresh.source.label.utf8.elementsEqual(source.label.utf8) else {
+      throw FolderComparison.changed
+    }
+    var before = items.lazy.filter { $0.source != nil }.makeIterator()
+    for item in fresh.items where item.source != nil {
+      try Task.checkCancellation()
+      guard let expected = before.next(), item.id.utf8.elementsEqual(expected.id.utf8),
+        let entry = expected.source, item.source?.matchesExactly(entry) == true
+      else { throw FolderComparison.changed }
+    }
+    guard before.next() == nil else { throw FolderComparison.changed }
+    try checkSessions()
+  }
+
+  // Ignore exactly our private workspace with the expected name,
+  // directory identity and change time.
+  func revalidate(omitting workspace: Entry?) async throws {
+    try checkSessions()
+    let fresh = try await Self.load(from: source, to: destination, excluding: workspace) { _ in }
     guard source.label.utf8.elementsEqual(fresh.source.label.utf8),
       destination.label.utf8.elementsEqual(fresh.destination.label.utf8),
       items.count == fresh.items.count, roots == fresh.roots, targets == fresh.targets
