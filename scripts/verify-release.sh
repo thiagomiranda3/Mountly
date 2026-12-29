@@ -24,7 +24,7 @@ unset MOUNTLY_EXPAND_TEST MOUNTLY_EXPAND_ROOT MOUNTLY_EXPAND_ID MOUNTLY_EXPAND_P
 unset MOUNTLY_MAC_FILE_TEST MOUNTLY_MAC_FILE_ROOT MOUNTLY_TRASH_TEST MOUNTLY_TRASH_POINTS MOUNTLY_TRASH_DAV
 unset MOUNTLY_COLD_FOLDER MOUNTLY_COLD_WAITS
 unset MOUNTLY_LIST_LAB MOUNTLY_LIST_COUNT MOUNTLY_LIST_MOUNT MOUNTLY_LIST_REPEAT
-unset MOUNTLY_LIST_CATALOG MOUNTLY_LIST_COLD MOUNTLY_LIST_SCRATCH MOUNTLY_LIST_CHANGED MOUNTLY_LIST_IDLE
+unset MOUNTLY_LIST_CATALOG MOUNTLY_LIST_FAULTS MOUNTLY_LIST_FALLBACK MOUNTLY_LIST_COLD MOUNTLY_LIST_SCRATCH MOUNTLY_LIST_CHANGED MOUNTLY_LIST_IDLE
 unset MOUNTLY_PACKED_PORT MOUNTLY_PACKED_COUNT MOUNTLY_PACKED_MODE MOUNTLY_PACKED_MOUNT
 unset MOUNTLY_PACKED_SSD MOUNTLY_PACKED_IDLE MOUNTLY_PACKED_FLAT
 unset MOUNTLY_CATALOG_KIND MOUNTLY_CATALOG_PORT MOUNTLY_CATALOG_SHORT MOUNTLY_CATALOG_MOUNT MOUNTLY_CATALOG_COUNT
@@ -64,7 +64,8 @@ scripts/capacity.sh
 "$python" scripts/lifecycle.py
 echo "Interrupted listings, partial responses and verified copies after reconnection"
 "$python" scripts/listing_failures.py --skip-build --mount --delay-ms 80
-"$python" scripts/listing_failures.py --skip-build --mount --catalog --changed --interrupt --cold --count 20053 --delay-ms 40
+"$python" scripts/listing_failures.py --skip-build --mount --catalog --changed --interrupt --cold --item-faults --count 20053 --delay-ms 40
+"$python" scripts/listing_failures.py --skip-build --mount --catalog --changed --cold --fallback --count 8065 --delay-ms 10
 MOUNTLY_COLD_FOLDER=100000 MOUNTLY_COLD_WAITS=0,500,0 swift test --skip-build --filter coldLocalDirectory
 echo "Optimized FTP and WebDAV catalogs with bounded local indexes"
 "$python" scripts/catalog_lab.py --mount --delay-ms 80 --repeat 3

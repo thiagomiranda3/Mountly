@@ -62,7 +62,8 @@ final class Remote {
     _ url: String, method: String = "GET", headers: [String] = [], quote: [String] = [],
     start: Int64 = 0, count: Int = 0, upload: URL? = nil, partOffset: Int64 = 0,
     partSize: Int64 = 0, fullSize: Int64 = -1, pipe: ReadPipe? = nil, version: String? = nil,
-    listing: Bool = false, restoration: Bool = false, catalog: CatalogTransfer? = nil
+    listing: Bool = false, restoration: Bool = false, catalog: CatalogTransfer? = nil,
+    catalogItem: Bool = false
   ) throws -> Data {
     if handle == nil { handle = channel_create() }
     guard let h = handle else { throw Failure(L("Falha ao iniciar o transporte.")) }
@@ -90,6 +91,7 @@ final class Remote {
       h, url, keys?.user ?? p.user, keys?.secret ?? account.secret, sftp ? p.knownFile : "",
       sftp ? p.key : "", region,
       p.kind.protectedFTP ? 1 : 0, Int64(p.bandwidth) * 1024)
+    if catalogItem && sftp { channel_request_file_time(h) }
     var all = headers
     if p.kind == .s3 {
       let token = keys?.token ?? account.token
@@ -140,8 +142,10 @@ final class Remote {
     let started = ContinuousClock.now
     let rc = channel_run(
       h, method, upload?.path ?? "", start, Int64(count), partOffset, partSize,
-      catalog == nil
-        ? (count > 0 ? max(count, 16384) : 32 * 1024 * 1024) : CatalogTransfer.limit + (1 << 20),
+      catalogItem
+        ? 64 << 10
+        : (catalog == nil
+          ? (count > 0 ? max(count, 16384) : 32 * 1024 * 1024) : CatalogTransfer.limit + (1 << 20)),
       &status, &ptr, &size)
     let duration = started.duration(to: .now)
     let metrics = channel_last_metrics(h)
@@ -168,6 +172,9 @@ final class Remote {
       if let error = catalog?.failure {
         if error is CancellationError { outcome = .cancelled }
         throw error
+      }
+      if catalogItem && (rc == 23 || (p.kind.usesFTP && [500, 501, 502, 504].contains(status))) {
+        throw CatalogItem.unsupported
       }
       if rc == 60 && sftp { throw Failure(L("Verifique a identidade SSH em known_hosts."), 403) }
       throw Failure(

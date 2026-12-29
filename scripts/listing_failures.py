@@ -31,6 +31,17 @@ class Series:
         self.seen = []
         self.marker = None
         self.signal = None
+        self.points = []
+        self.fallback = False
+
+    def point(self):
+        value = "current"
+        if self.marker and self.marker.exists():
+            value = self.marker.read_text() or "changed"
+        if self.fallback:
+            value = "fallback"
+        self.points.append(value)
+        return value
 
     def next(self):
         index = len(self.seen)
@@ -50,6 +61,23 @@ def listing_server(handler, plan, text, pause):
         abort_transfer = False
 
         def ftp_LIST(self, path):
+            if os.path.isfile(path):
+                mode = plan.point()
+                time.sleep(pause)
+                if mode == "fallback":
+                    self.respond("502 Individual listing unsupported.")
+                    return
+                row = text[text.rindex(b"-rw-r--r--"):]
+                if mode == "changed":
+                    row = row.replace(b"65536", b"65537", 1)
+                elif mode == "other":
+                    row = row.replace(b"file-", b"else-")
+                elif mode == "torn":
+                    row = row[:-4]
+                elif mode == "duplicate":
+                    row += row
+                self.push_dtp_data(row, isproducer=False, cmd="LIST")
+                return path
             mode = plan.next()
             time.sleep(pause)
             if mode == "complete":
@@ -80,6 +108,8 @@ async def run(base, options):
     last = f"file-{size - 1:06}.txt"
     content = bytes(i % 251 for i in range(65536))
     (root / last).write_bytes(content)
+    modified = (int(time.time()) // 60 - 3) * 60 + 5
+    os.utime(root / last, (modified, modified))
     delay = options.delay_ms / 1000
     rows = io.BytesIO()
     if not options.kind or any(kind in ("FTP", "FTPS", IMPLICIT_FTPS) for kind in options.kind):
@@ -118,6 +148,25 @@ async def run(base, options):
             def format_group(self, gid):
                 return "group"
 
+            async def inspected(self):
+                mode = plans["SFTP"].point()
+                await asyncio.sleep(delay)
+                if mode == "missing":
+                    raise asyncssh.SFTPNoSuchFile("No longer present")
+                return asyncssh.SFTPAttrs(
+                    size=65536 + (mode == "changed"), uid=100, gid=100, permissions=0o100644,
+                    atime=modified, mtime=0 if mode == "fallback" else modified + (mode == "second"))
+
+            def stat(self, path):
+                if path.split(b"/")[-1] == last.encode():
+                    return self.inspected()
+                return super().stat(path)
+
+            def fstat(self, file_obj):
+                if Path(os.fsdecode(file_obj.name)).name == last:
+                    return self.inspected()
+                return super().fstat(file_obj)
+
             async def scandir(self, path):
                 mode = plans["SFTP"].next()
                 await asyncio.sleep(delay)
@@ -130,8 +179,8 @@ async def run(base, options):
                         filename=f"file-{i:06}.txt".encode(),
                         attrs=asyncssh.SFTPAttrs(size=65536 + (mode == "changed" and i == size-1),
                                                  uid=100, gid=100,
-                                                 permissions=0o100644, atime=1730000000,
-                                                 mtime=1730000000))
+                                                 permissions=0o100644, atime=modified,
+                                                 mtime=modified))
 
         key = asyncssh.generate_private_key("ssh-ed25519")
         SSH.expired = base / "expired"
@@ -179,10 +228,20 @@ async def run(base, options):
                 self.wfile.write(data)
 
             def do_PROPFIND(self):
-                if self.path != "/" or self.headers.get("Depth") != "1":
+                one = self.path == "/" + last and self.headers.get("Depth") == "0"
+                if one:
+                    if self.headers.get("If-Match") != '"v1"':
+                        self.send_error(412)
+                        return
+                    mode = plans["WebDAV"].point()
+                    if mode == "fallback":
+                        self.send_error(405)
+                        return
+                elif self.path == "/" and self.headers.get("Depth") == "1":
+                    mode = plans["WebDAV"].next()
+                else:
                     self.send_error(400)
                     return
-                mode = plans["WebDAV"].next()
                 head = b'<d:multistatus xmlns:d="DAV:">'
                 tail = b"</d:multistatus>"
 
@@ -192,6 +251,16 @@ async def run(base, options):
                             f'<d:getcontentlength>65536</d:getcontentlength><d:getetag>"{tag}"</d:getetag>'
                             '</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>').encode()
 
+                if one:
+                    value = row(size-1)
+                    if mode == "other":
+                        value = row(0)
+                    elif mode == "duplicate":
+                        value += value
+                    elif mode == "torn":
+                        mode = "broken-xml"
+                    self.page(head + value + tail, 207, mode)
+                    return
                 if mode not in ("complete", "changed"):
                     self.page(head + b"".join(row(i) for i in range(230)) + tail, 207, mode)
                     return
@@ -272,6 +341,7 @@ async def run(base, options):
             selected = [name for name in selected if name != "S3"]
         assert selected, "No selected protocols"
         for name in selected:
+            plans[name].fallback = options.fallback
             if options.interrupt:
                 plans[name].signal = base / ("request-" + name)
                 plans[name].faults += ("cancel", "session")
@@ -280,6 +350,7 @@ async def run(base, options):
         payload = [dict(kind=name, port=ports[name], faults=plans[name].faults) for name in selected]
         env = dict(os.environ, MOUNTLY_TEST_CA=str(cert), MOUNTLY_TEST_HOSTS=str(known),
                    MOUNTLY_LIST_CATALOG=str(int(options.catalog)), MOUNTLY_LIST_COLD=str(int(options.cold)),
+                   MOUNTLY_LIST_FALLBACK=str(int(options.fallback)), MOUNTLY_LIST_FAULTS=str(int(options.item_faults)),
                    MOUNTLY_LIST_IDLE=str(options.idle), MOUNTLY_LIST_CHANGED=str(int(options.changed)),
                    MOUNTLY_LIST_SCRATCH=str(base),
                    MOUNTLY_LIST_LAB=json.dumps(payload), MOUNTLY_LIST_COUNT=str(size),
@@ -307,7 +378,7 @@ async def run(base, options):
         report = output.decode(errors="replace")
         print(report, flush=True)
         for name in selected:
-            print("SEEN", name, plans[name].seen, flush=True)
+            print("SEEN", name, plans[name].seen, "ITEM", plans[name].points, flush=True)
         if process.returncode:
             raise subprocess.CalledProcessError(process.returncode, cmd)
         for name in selected:
@@ -317,8 +388,22 @@ async def run(base, options):
             assert f"RECOVERED {name} faults={len(plan.faults)} entries={size}" in report
             if name in ("WebDAV", "S3"):
                 assert name in sent_partial and f"REFUSED {name} partial-file " in report
+            targeted = options.catalog and options.count > 4096 and (options.changed or options.cold)
+            if targeted:
+                assert plan.points, "Missing item query " + name
+                if not options.fallback:
+                    assert plan.seen[len(plan.faults):] == ["complete"] * options.repeat, plan.seen
             if options.changed:
-                assert plan.seen[-1] == "changed"
+                if not targeted or options.fallback:
+                    assert plan.seen[-1] == "changed"
+                else:
+                    assert "changed" in plan.points
+            if options.item_faults:
+                faults = ("second", "fallback", "missing") if name == "SFTP" else ("other", "torn", "duplicate")
+                if name == "WebDAV":
+                    faults += ("partial-code", "partial-header", "partial-trailer")
+                for failure in faults:
+                    assert failure in plan.points and f"PASS refused {failure} for {name}" in report
                 assert f"PASS changed catalog during recheck {name}" in report
             if options.mount:
                 assert report.count(f"IMAGE {name} opens=") == options.repeat
@@ -334,6 +419,8 @@ if __name__ == "__main__":
     parser.add_argument("--catalog", action="store_true", help="Use the large catalog on non-S3 protocols")
     parser.add_argument("--interrupt", action="store_true", help="Cancel or invalidate a live listing")
     parser.add_argument("--changed", action="store_true", help="Change metadata on the next refresh")
+    parser.add_argument("--item-faults", action="store_true", help="Return incorrect per-file metadata")
+    parser.add_argument("--fallback", action="store_true", help="Server has no individual metadata support")
     parser.add_argument("--cold", action="store_true", help="Expire directory metadata before copying the file")
     parser.add_argument("--idle", type=int, default=0)
     build = parser.add_mutually_exclusive_group()
@@ -347,6 +434,10 @@ if __name__ == "__main__":
         parser.error("Use --mount and 1–50 repetitions")
     if opts.release and (not opts.kind or any(k in ("FTPS", IMPLICIT_FTPS) for k in opts.kind)):
         parser.error("Choose --kind FTP, SFTP, WebDAV or S3 for release. Use --optimized-lab for FTPS.")
+    if opts.item_faults and (not opts.changed or not opts.cold or opts.fallback or opts.count <= 4096):
+        parser.error("--item-faults requires --changed --cold and more than 4096 entries, without --fallback")
+    if opts.fallback and (not opts.catalog or opts.count <= 4096):
+        parser.error("--fallback requires --catalog and more than 4096 entries")
     if opts.cold and not (opts.mount and opts.catalog):
         parser.error("--cold requires --mount --catalog")
     if ((opts.interrupt or opts.changed or opts.idle) and not opts.catalog) or not 0 <= opts.idle <= 600:

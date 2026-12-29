@@ -313,8 +313,27 @@ private func packedDirectory(_ storage: Storage, root: URL, count: Int, mount: B
       } catch let error as Failure {
         #expect(error.status == 412)
         let after = await storage.statistics()
-        #expect(after.bytes == prior.bytes && after.requests == prior.requests + 1)
+        let extra = env["MOUNTLY_LIST_FALLBACK"] == "1" ? 2 : 1
+        #expect(after.bytes == prior.bytes && after.requests == prior.requests + extra)
         print("PASS changed catalog during recheck \(name)")
+      }
+      if env["MOUNTLY_LIST_FAULTS"] == "1" {
+        var kinds =
+          name == "SFTP" ? ["second", "fallback", "missing"] : ["other", "torn", "duplicate"]
+        if name == "WebDAV" { kinds += ["partial-code", "partial-header", "partial-trailer"] }
+        for fault in kinds {
+          let initial = await storage.statistics()
+          try Data(fault.utf8).write(to: marker, options: .atomic)
+          storage.refresh()
+          do {
+            _ = try await storage.readMounted(last, entry: item, at: 0, count: 65536, image: true)
+            Issue.record("Accepted \(fault) metadata for \(name)")
+          } catch let error as Failure {
+            let after = await storage.statistics()
+            #expect(after.bytes == initial.bytes && after.requests == initial.requests + 1)
+            print("PASS refused \(fault) for \(name) status=\(error.status)")
+          }
+        }
       }
     }
   }

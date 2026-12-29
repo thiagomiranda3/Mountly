@@ -31,6 +31,7 @@ final class DAVListing: NSObject, XMLParserDelegate {
   private let prefix: String
   private let folder: String
   private let remaining: Int?
+  private let requested: String?
   private var names = [String]()
   private var entries = [Entry]()
   private var batches: (([Entry]) throws -> Void)?
@@ -42,7 +43,8 @@ final class DAVListing: NSObject, XMLParserDelegate {
   private let formatter = httpDateFormatter()
   private var times = [String: Date]()
 
-  init(base: URL, folder: String, remaining: Int?) {
+  init(base: URL, folder: String, remaining: Int?, requested: String? = nil) {
+    self.requested = requested
     self.base = base
     let path = base.path(percentEncoded: false)
     prefix = path.hasSuffix("/") ? path : path + "/"
@@ -192,7 +194,15 @@ final class DAVListing: NSObject, XMLParserDelegate {
     guard !escaped.contains("%2F"), !escaped.contains("%2f"),
       var path = escaped.removingPercentEncoding
     else { throw Self.invalid }
-    if path == prefix || (prefix.count > 1 && path == prefix.dropLast()) { return }
+    if path == prefix || (prefix.count > 1 && path == prefix.dropLast()) {
+      guard requested == nil else { throw CatalogItem.changed }
+      return
+    }
+    if let requested {
+      guard entries.isEmpty, !props.collection, path.utf8.elementsEqual((prefix + requested).utf8) else {
+        throw CatalogItem.changed
+      }
+    }
     if path.hasSuffix("/") { path.removeLast() }
     guard path.utf8.starts(with: prefix.utf8) else {
       throw Failure(L("Listagem incompleta ou ambígua."))

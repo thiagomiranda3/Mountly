@@ -161,6 +161,18 @@ static size_t collect(char *p, size_t n, size_t k, void *ctx) {
     if (curl_easy_setopt(c->easy, CURLOPT_##option, value))                    \
       c->invalid = 1;                                                          \
   } while (0)
+void channel_request_file_time(channel *c) { SET(FILETIME, 1L); }
+int channel_file_details(channel *c, int64_t *size, int64_t *modified) {
+  curl_off_t length = -1, seconds = -1;
+  if (curl_easy_getinfo(c->easy, CURLINFO_CONTENT_LENGTH_DOWNLOAD_T, &length) !=
+          CURLE_OK ||
+      curl_easy_getinfo(c->easy, CURLINFO_FILETIME_T, &seconds) != CURLE_OK ||
+      length < 0 || seconds < 0)
+    return 0;
+  *size = length;
+  *modified = seconds;
+  return 1;
+}
 static int report(void *ctx, curl_off_t total, curl_off_t received,
                   curl_off_t length, curl_off_t sent) {
   channel *c = ctx;

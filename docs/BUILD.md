@@ -223,15 +223,16 @@ Execute com os servidores descartáveis de `scripts/listing_failures.py`. O S3 u
 
 ```sh
 lab=.build-fixtures/bin/python
-"$lab" scripts/listing_failures.py --catalog --mount --changed --interrupt --cold --delay-ms 40 --count 20053
+"$lab" scripts/listing_failures.py --catalog --mount --changed --interrupt --cold --item-faults --delay-ms 40 --count 20053
+"$lab" scripts/listing_failures.py --catalog --mount --changed --cold --fallback --delay-ms 10 --count 8065
 "$lab" scripts/listing_failures.py --catalog --mount --kind FTP --release --delay-ms 80 --count 1000000 --idle 60
 "$lab" scripts/listing_failures.py --catalog --mount --kind SFTP --kind WebDAV --release --delay-ms 80 --count 1000000
 "$lab" scripts/listing_failures.py --catalog --mount --kind FTPS --kind FTPS-Implicit --optimized-lab --delay-ms 80 --count 1000000
 ```
 
-A primeira execução simula um corte, um cancelamento e uma troca de sessão com a listagem em andamento. Após remontar, ela verifica cada nome uma única vez, limpa a validade da listagem, copia o último arquivo de 65.536 bytes pelo disco local e confere o destino após ejetar. A última consulta altera o tamanho anunciado ou o ETag e deve impedir uma leitura com metadados antigos. `--cold` força a primeira consulta após o descarte da listagem. Sem essa opção, o ensaio usa uma validade longa para separar o custo da cópia. `--delay-ms` adiciona uma espera no servidor. Não representa a latência de cada pacote.
+A primeira execução simula um corte, um cancelamento e uma troca de sessão com a listagem em andamento. Após remontar, ela verifica cada nome uma única vez, limpa a validade da listagem, copia o último arquivo de 65.536 bytes pelo disco local e confere o destino após ejetar. A última consulta altera o tamanho anunciado ou o ETag e deve impedir uma leitura com metadados antigos. `--item-faults` injeta respostas incorretas para o arquivo consultado, inclusive um segundo diferente durante o mesmo minuto em SFTP. Na segunda execução, `--fallback` exige que o Mountly volte à listagem completa diante de um servidor sem suporte à consulta individual. `--cold` força a primeira consulta após o descarte da listagem. Sem essa opção, o ensaio usa uma validade longa para separar o custo da cópia. `--delay-ms` adiciona uma espera no servidor. Não representa a latência de cada pacote.
 
-`--optimized-lab` usa compilação de testes otimizada em uma pasta separada. A confiança na autoridade certificadora descartável de FTPS fica restrita ao laboratório em loopback. `--release` usa a configuração normal de produção. `swift test --filter 'pagedFTP|pagedDAV|catalogTransferBoundaries'` cobre recortes de linhas, XML, danos em um bloco temporário, nomes repetidos em páginas diferentes e limites de itens.
+`--optimized-lab` usa compilação de testes otimizada em uma pasta separada. A confiança na autoridade certificadora descartável de FTPS fica restrita ao laboratório em loopback. `--release` usa a configuração normal de produção. `swift test --filter 'pagedFTP|pagedDAV|catalogTransferBoundaries|strictSingleCatalogRows|catalogDAVPointQuery|catalogSSHTimeAndSize'` cobre recortes de linhas, XML, danos em um bloco temporário, nomes repetidos em páginas diferentes e limites de itens.
 
 ### Catálogo S3 em disco
 

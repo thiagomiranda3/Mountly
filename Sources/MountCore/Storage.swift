@@ -24,6 +24,10 @@ package final class Storage: @unchecked Sendable {
   private weak var activeCatalog: LargeCatalog?
   private var catalogDates = [String: ContinuousClock.Instant]()
   private var currentDirectory: CatalogRecheck?
+  private var confirmedCatalogFiles = [String: ContinuousClock.Instant]()
+  // Preserve exact seconds for a bounded number of confirmed SFTP files,
+  // including after an idle disconnect. Clear only on a new catalog.
+  private var catalogSeconds = [SHA256.Digest: Int64]()
   private var folders = [String: (ContinuousClock.Instant, [Entry], [String: Int], UInt64?)]()
   private let cacheOwner = UUID()
   private let memory: ReadMemory
@@ -112,6 +116,7 @@ package final class Storage: @unchecked Sendable {
   private func clear() {
     folders.removeAll()
     catalogDates.removeAll()
+    confirmedCatalogFiles.removeAll()
     currentDirectory = nil
     recent = RecentRanges()
     memory.remove(cacheOwner)
@@ -384,6 +389,7 @@ package final class Storage: @unchecked Sendable {
     try await run { storage in
       try storage.checkReadSession(catalog.generation)
       storage.clear()
+      storage.catalogSeconds.removeAll()
       for folder in catalog.folders { storage.catalogDates[folder.path] = folder.listedAt }
       storage.activeCatalog = catalog
     }
@@ -404,21 +410,51 @@ package final class Storage: @unchecked Sendable {
     }
   }
 
-  /// Non-S3 protocols have no portable per-file version query. Respect
-  /// normal listing freshness. Never use the mounted name as proof that
-  /// it is still the same file, or refresh only part of a live folder.
+  /// When the initial listing expires, validate a single known file if
+  /// supported. A success applies only to that path, for at most one TTL.
+  /// When a directory is needed, replace all its earlier point confirmations.
   private func lookupInCatalog(_ path: String, entry: Entry) throws -> Entry? {
     let folder = parent(path)
     if let date = catalogDates[folder], date.duration(to: .now) < listingTTL { return entry }
     catalogDates[folder] = nil
     let token = sessionGeneration
+    let key = profile.kind == .sftp ? SHA256.hash(data: Data(path.utf8)) : nil
+    let previous = key.flatMap { catalogSeconds[$0] }
     let directory: CatalogRecheck
-    if let currentDirectory, currentDirectory.path == folder,
+    if previous == nil, let currentDirectory, currentDirectory.path == folder,
       currentDirectory.date.duration(to: .now) < listingTTL
     {
       directory = currentDirectory
     } else {
       self.currentDirectory = nil
+      if !entry.directory, let activeCatalog, try activeCatalog.folder(folder).count > 4096 {
+        if let stamp = confirmedCatalogFiles[path], stamp.duration(to: .now) < listingTTL {
+          return entry
+        }
+        confirmedCatalogFiles[path] = nil
+        do {
+          let seconds = try remote.confirmCatalogFile(path, expected: entry)
+          try checkReadSession(token)
+          if let previous, seconds != previous { throw CatalogItem.changed }
+          if let key, let seconds, previous == nil {
+            if catalogSeconds.count >= 256, let old = catalogSeconds.keys.first {
+              catalogSeconds[old] = nil
+            }
+            catalogSeconds[key] = seconds
+          }
+          if confirmedCatalogFiles.count >= 256 {
+            confirmedCatalogFiles.removeAll(keepingCapacity: true)
+          }
+          confirmedCatalogFiles[path] = .now
+          return entry
+        } catch CatalogItem.unsupported {
+          try checkReadSession(token)
+          // Once a precise time has been observed, a new minute-level
+          // listing cannot supersede it, even if the name and size match.
+          if previous != nil { throw CatalogItem.changed }
+        }
+      }
+      confirmedCatalogFiles.removeAll()
       let check = { [self] in try checkReadSession(token) }
       let body = try remote.catalogBody(folder, keepFree: catalogReserve, check: check)
       directory = try CatalogRecheck(body, path: folder, keepFree: catalogReserve, check: check)

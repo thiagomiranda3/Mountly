@@ -2,6 +2,24 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 36
+
+**[Reabrir um arquivo depois que a listagem expira](BUILD.md#índice-temporário-em-sftp-ftp-ftps-e-webdav).** Tempo para copiar o último arquivo de 64 KiB pelo caminho montado, com um milhão de arquivos na pasta e a validade da listagem já encerrada. Uma execução local por conexão, com 80 ms de espera por operação de metadados no simulador. O servidor WebDAV também espera antes do GET. No SFTP, a nova medição inclui demora a cada consulta de atributos no servidor. Os dois modos FTPS usaram o laboratório otimizado com certificado descartável.
+
+| Conexão | Relendo a pasta na compilação 35 | Conferindo o arquivo na compilação 36 |
+|---|---:|---:|
+| SFTP | 22,73 s | 250 ms |
+| FTP | 7,25 s | 85 ms |
+| FTPS explícito | sem medição | 90 ms |
+| FTPS implícito | sem medição | 92 ms |
+| WebDAV | 13,41 s | 168 ms |
+
+O custo inicial de enumerar a pasta continua existindo. Após a cópia, em janelas de 60 s por conexão SFTP, FTP e WebDAV, o teste registrou zero pedidos remotos, zero despertares ociosos e 1,9 a 2,3 ms de CPU por janela.
+
+A partir de 4.097 entradas, o Mountly pode pedir [LIST de um arquivo](https://www.rfc-editor.org/rfc/rfc959.html#section-4.1.3) em FTP e FTPS, [PROPFIND com profundidade zero](https://www.rfc-editor.org/rfc/rfc4918.html#section-9.1) em WebDAV ou tamanho e [data de modificação](https://curl.se/libcurl/c/CURLOPT_FILETIME.html) em SFTP. A consulta vale apenas para um arquivo já identificado. Respostas individuais têm limite de 64 KiB. Há até 256 confirmações recentes e até 256 registros de segundos exatos no SFTP. Se a precisão de um registro ainda presente desaparecer, a leitura para. Uma alteração que mantenha os metadados observáveis pode passar despercebida.
+
+O teste com um milhão de arquivos recusou mudanças de tamanho ou versão. Também recusou troca de segundo dentro do mesmo minuto em SFTP, respostas truncadas, nomes inesperados e duplicatas em FTP, FTPS e WebDAV. A bateria com 8.065 entradas cobriu servidores sem consulta individual e exigiu uma nova listagem. Os mesmos cenários passaram com Thread Sanitizer em escala reduzida.
+
 ### Compilação 35
 
 **[Catálogos de leitura nos cinco protocolos de arquivos](BUILD.md#índice-temporário-em-sftp-ftp-ftps-e-webdav).** Uma pasta com um milhão de arquivos por conexão, dividida em 245 grupos no Finder. Execuções locais com 80 ms de espera na listagem. Em WebDAV, o servidor também esperou antes do GET. Os tempos abaixo se referem a uma execução por conexão com a listagem ainda válida. O teste enumerou o conjunto inteiro sem omissões ou repetições, copiou o último arquivo de 64 KiB pelo caminho montado e conferiu o destino após ejetar. O pico de memória residente do processo foi coletado logo após a busca. Os dois ensaios FTPS usaram o mesmo processo de testes otimizado.

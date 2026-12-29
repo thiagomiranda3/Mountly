@@ -353,7 +353,9 @@ Em uma conexão de **Somente leitura**, marque **Montar como disco local** e **�
 
 O Mountly aceita um milhão de itens ao todo, dentro dos mesmos limites de espaço e quantidade de pastas do [índice S3](#catálogos-grandes-no-s3). A resposta de uma pasta deve caber em 512 MiB. As listagens passam por arquivos temporários locais. A montagem e a revisão de uma pasta usam espaço adicional para a resposta e a conferência dos nomes. O índice desaparece ao encerrar o volume.
 
-A busca por nome funciona sem rede. Ao reabrir um arquivo depois que os dados em memória expiram, pode ser preciso listar a pasta inteira novamente. FTP e SFTP não garantem uma versão exclusiva do arquivo. Uma troca que preserve tamanho e data pode ser invisível. No WebDAV o Mountly também confere o ETag quando disponível. Para arquivos importantes, guarde o original e confira a cópia antes de substituir algo.
+A busca por nome funciona sem rede. Quando a listagem expira em uma pasta com mais de 4.096 itens, o Mountly tenta conferir apenas o arquivo aberto. Isso não renova os demais itens da pasta. Se o servidor não oferecer esse recurso ou o nome exigir uma consulta completa, o Mountly volta a listar a pasta. Uma resposta incompatível com o arquivo esperado interrompe a leitura.
+
+FTP e SFTP não garantem uma versão exclusiva do arquivo. Uma troca que preserve tamanho e data pode ser invisível. No WebDAV o Mountly também confere o ETag quando disponível. Para arquivos importantes, guarde o original e confira a cópia antes de substituir algo.
 
 ### Catálogos grandes no S3
 
