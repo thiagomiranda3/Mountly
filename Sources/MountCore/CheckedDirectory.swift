@@ -233,6 +233,21 @@ struct CheckedDirectory {
     var state = stat()
     guard fstat(descriptor, &state) == 0 else { throw incomplete }
     try check(state)
+    try readNames(in: stream) { name, _ in
+      try consume(descriptor, name)
+    }
+    guard fstat(descriptor, &state) == 0 else { throw incomplete }
+    try check(state)
+    guard lstat(url.path, &state) == 0 else { throw incomplete }
+    try check(state)
+    return changed
+  }
+
+  /// Decode one stream without taking ownership. The caller checks directory
+  /// identity and decides whether a second pass is needed. d_type is a hint.
+  static func readNames(
+    in stream: UnsafeMutablePointer<DIR>, visit: (String, UInt8) throws -> Bool
+  ) throws {
     var count = 0
     while true {
       if count.isMultiple(of: 256) { try Task.checkCancellation() }
@@ -249,14 +264,9 @@ struct CheckedDirectory {
         !name.utf8.contains(0), !name.utf8.contains(47)
       else { throw incomplete }
       if name == "." || name == ".." { continue }
-      guard try consume(descriptor, name) else { break }
+      guard try visit(name, row.pointee.d_type) else { break }
       count += 1
     }
     try Task.checkCancellation()
-    guard fstat(descriptor, &state) == 0 else { throw incomplete }
-    try check(state)
-    guard lstat(url.path, &state) == 0 else { throw incomplete }
-    try check(state)
-    return changed
   }
 }

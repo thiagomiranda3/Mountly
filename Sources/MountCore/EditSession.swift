@@ -516,14 +516,14 @@ package actor EditSession {
       session: identity, metadata: try MacMetadata.inspect(url)
     )
   }
-  private func auxiliary(_ name: String) -> Bool {
+  private static func auxiliary(_ name: String) -> Bool {
     [
       ".DS_Store", ".Trashes", ".fseventsd", ".Spotlight-V100", ".TemporaryItems",
       ".DocumentRevisions-V100", ".Trash", ".metadata_never_index", ".VolumeIcon.icns",
       ".com.apple.timemachine.donotpresent",
     ].contains(name) || name.hasPrefix("._")
   }
-  func excluded(_ name: String) -> Bool {
+  static func excluded(_ name: String) -> Bool {
     auxiliary(name) || name.hasPrefix(".~lock.")
   }
 
@@ -535,7 +535,7 @@ package actor EditSession {
         try action(folder)
       }
     #endif
-    return try captured.verifiedForReview(ignoring: auxiliary)
+    return try captured.verifiedForReview(ignoring: Self.auxiliary)
   }
   /// This mode requires the complete offline base at mount time, so a
   /// local save does not have to fetch missing original sectors to snapshot.
@@ -685,7 +685,7 @@ package actor EditSession {
       }
     }
     if let path {
-      guard !path.remoteParts.contains(where: { excluded($0) }) else {
+      guard !path.remoteParts.contains(where: Self.excluded) else {
         throw invalid
       }
       let url = try file(path)
@@ -711,7 +711,7 @@ package actor EditSession {
     let root = try rootURL()
     if let container, let mount,
       try reviewNames(mount).contains(where: {
-        $0 != container && !excluded($0)
+        $0 != container && !Self.excluded($0)
       })
     {
       throw Failure(
@@ -723,7 +723,7 @@ package actor EditSession {
     while let (parent, folder) = pending.popLast() {
       try Task.checkCancellation()
       let names = try reviewNames(folder)
-      for name in names where !excluded(name) {
+      for name in names where !Self.excluded(name) {
         let path = parent.appendingRemote(name)
         let url = folder.appendingPathComponent(name)
         let s = try info(url)
