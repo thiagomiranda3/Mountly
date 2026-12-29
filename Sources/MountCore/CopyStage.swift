@@ -185,12 +185,19 @@ final class CopyStage {
     return try fileDigest(url) { try CopyStamp($0) == self.stamp }
   }
 
-  func publish(to destination: URL, size: Int64, directory: Int32 = AT_FDCWD) throws {
+  func publish(
+    to destination: URL, size: Int64, directory: Int32 = AT_FDCWD, target: BatchTarget? = nil
+  ) throws {
     try validate()
     let name = directory == AT_FDCWD ? url.path : url.lastPathComponent
-    guard stamp.modified.bytes == size, try CopyStamp(file.fileDescriptor) == stamp,
-      renameatx_np(directory, name, AT_FDCWD, destination.path, UInt32(RENAME_EXCL)) == 0
-    else { throw Failure(L("Não foi possível publicar a cópia sem substituir o destino.")) }
+    guard stamp.modified.bytes == size, try CopyStamp(file.fileDescriptor) == stamp else {
+      throw CopyNode.changed
+    }
+    if let target {
+      try target.install(name, in: directory, as: destination)
+    } else if renameatx_np(directory, name, AT_FDCWD, destination.path, UInt32(RENAME_EXCL)) != 0 {
+      throw Failure(L("Não foi possível publicar a cópia sem substituir o destino."))
+    }
   }
 
   func removeIfUnchanged() {

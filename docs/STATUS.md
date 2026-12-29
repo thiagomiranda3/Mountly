@@ -2,6 +2,12 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 58
+
+**[Revisão final da pasta offline](BUILD.md#retomada-de-pastas).** Nos seis transportes, trocar uma subpasta durante o download fazia o arquivo aparecer na nova pasta temporária, apesar da recusa do lote. A cópia agora mantém a pasta original aberta e confirma seu identificador antes de salvar cada arquivo. Depois da leitura local e da nova conferência remota, o Mountly compara um resumo dos metadados locais. Pausar nessa fase exige repetir a revisão.
+
+Os ensaios locais preservaram os arquivos após edição com tamanho e data mantidos, troca por outra cópia dos mesmos bytes, inclusão de nome novo, cancelamento e pausa. O teste de pausa curta contou duas revisões. Passaram as 288 verificações com MinIO e Moto, a rodada com Thread Sanitizer e a retomada de 10 mil arquivos WebDAV.
+
 ### Compilação 57
 
 **[Integridade do lote interrompido](BUILD.md#retomada-de-pastas).** O novo diário vincula o lote ao volume, à pasta de trabalho, às subpastas e ao arquivo de progresso. A troca da área temporária interrompe a atualização dos registros. O Mountly recusa a substituição de registros completos e verifica os itens presentes antes da limpeza. Um lote de versão anterior deve ser preservado se o app recusar a retomada.

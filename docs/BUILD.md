@@ -549,6 +549,8 @@ O gerador em Python monta um plano para dois clientes Swift sobre um bucket loca
 
 Execute `.build-fixtures/bin/python scripts/folder_lab.py`. O teste usa uma pasta temporária e WebDAV em loopback. O primeiro processo Swift termina de propósito no item 8.000. O script confere a interrupção, troca a árvore de arquivos e substitui o diário por uma cópia idêntica. As duas tentativas devem ser recusadas sem nenhum GET adicional. Depois testa uma mudança remota e uma edição local, trunca o último comprovante e verifica os bytes e os GETs do lote retomado. O sucesso é indicado por `PASS 10000 files`. Para a rodada curta dos seis transportes, execute `MOUNTLY_EXPLORER=1 .build-fixtures/bin/python scripts/fixtures.py`.
 
+Os testes `swift test --filter folder` incluem substituição da subpasta entre a abertura e a publicação, outro escritor usando o mesmo nome, alteração com tamanho e data preservados, substituição por conteúdo idêntico, cancelamento e pausa na conferência final. A primeira passagem lê os bytes locais e a segunda compara um resumo dos metadados após a nova listagem remota. A comparação usa dispositivo, identificador, modo, tamanho e datas de criação, modificação e mudança de estado. Um sistema de arquivos com datas de baixa precisão pode ocultar alterações simultâneas. A renomeação exclusiva protege o nome do destino. A leitura de uma árvore inteira não constitui uma transação atômica.
+
 ### Credenciais temporárias em leitura e multipart
 
 Use MinIO local com STS. A verificação de distribuição executa o ensaio rápido. Para esperar a validade mínima de 900 segundos, rode o segundo comando. Os testes usam credenciais descartáveis, não chamam o programa `aws` e não acessam perfis reais.

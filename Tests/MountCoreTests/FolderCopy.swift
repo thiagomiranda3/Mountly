@@ -105,9 +105,30 @@ func verifyFolderCopy(_ account: Account) async throws {
   }
   #expect(try Data(contentsOf: conflict) == Data("other".utf8))
   print("PASS folder resume, account mismatch and exclusive destination", account.profile.kind)
+
+  // The replacement directory belongs to the peer. Refusing the final
+  // rename of the whole tree is too late if it already received files.
+  let switched = dir.appendingPathComponent("switched")
+  let parent = FolderCopy.staging(switched).appendingPathComponent("contents/nested")
+  let prior = dir.appendingPathComponent("prior")
+  await #expect(throws: Failure.self) {
+    try await client.downloadFolder("Batch", to: switched, control: DownloadControl()) { done, _ in
+      guard done == 0 else { return }
+      do {
+        try FileManager.default.moveItem(at: parent, to: prior)
+        try FileManager.default.createDirectory(
+          at: parent, withIntermediateDirectories: false,
+          attributes: [.posixPermissions: 0o700])
+      } catch { Issue.record(error) }
+    }
+  }
+  #expect(!fm.fileExists(atPath: switched.path))
+  #expect(try fm.contentsOfDirectory(atPath: parent.path).isEmpty)
+  #expect(try fm.contentsOfDirectory(atPath: prior.path).isEmpty)
+  print("PASS replaced nested destination preserved", account.profile.kind)
 }
 
-@Test func batchOwnershipAndConflicts() throws {
+@Test func batchOwnershipAndConflicts() async throws {
   let fm = FileManager.default
   let dir = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
   try fm.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -121,7 +142,9 @@ func verifyFolderCopy(_ account: Account) async throws {
   let old = dir.appendingPathComponent("previous")
   try fm.moveItem(at: original.tree, to: old)
   try fm.createDirectory(at: original.tree, withIntermediateDirectories: false)
-  #expect(throws: Failure.self) { try original.publish(dest) }
+  await #expect(throws: Failure.self) {
+    try await original.publish(dest, review: {}, ready: { true })
+  }
   #expect(fm.fileExists(atPath: old.appendingPathComponent("nested").path))
   #expect(!fm.fileExists(atPath: dest.path))
 

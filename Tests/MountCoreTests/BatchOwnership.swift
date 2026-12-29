@@ -98,13 +98,15 @@ func folderRequiresOriginalWorkspaceOnResume(_ name: String) throws {
   #expect(try Data(contentsOf: sample.receipt) == before)
 }
 
-@Test func folderPublicationRequiresOriginalDestination() throws {
+@Test func folderPublicationRequiresOriginalDestination() async throws {
   let sample = try BatchFixture()
   defer { sample.finish() }
   var plan = sample.plan
   plan.files = []
   let batch = try FolderCopy(sample.destination, plan: plan)
-  #expect(throws: Failure.self) { try batch.publish(sample.retained) }
+  await #expect(throws: Failure.self) {
+    try await batch.publish(sample.retained, review: {}, ready: { true })
+  }
   #expect(!sample.manager.fileExists(atPath: sample.retained.path))
   #expect(sample.manager.fileExists(atPath: sample.tree.path))
 }
@@ -121,4 +123,32 @@ func folderRequiresOriginalWorkspaceOnResume(_ name: String) throws {
   #expect(try Data(contentsOf: other) == data)
   #expect(sample.manager.fileExists(atPath: sample.tree.path))
   #expect(sample.manager.fileExists(atPath: sample.receipt.path))
+}
+
+@Test(arguments: ["redirect", "replace", "racingWriter"])
+func folderRequiresTheVerifiedParentOnFilePublication(_ change: String) throws {
+  let sample = try BatchFixture(nested: true)
+  defer { sample.finish() }
+  let batch = try sample.open()
+  let target = try batch.target("sub/data")
+  let incoming = try CopyStage(in: sample.root)
+  let bytes = Data([1])
+  try incoming.append(bytes)
+  let destination = change == "redirect" ? sample.retained : target.url
+  if change == "replace" {
+    try sample.replace(sample.tree.appendingPathComponent("sub"))
+  } else if change == "racingWriter" {
+    try Data([99]).write(to: destination, options: .withoutOverwriting)
+  }
+  #expect(throws: Failure.self) {
+    try incoming.publish(to: destination, size: 1, target: target)
+  }
+  #expect(try Data(contentsOf: incoming.url) == bytes)
+  if change == "racingWriter" {
+    #expect(try Data(contentsOf: destination) == Data([99]))
+  } else {
+    #expect(!sample.manager.fileExists(atPath: destination.path))
+    #expect(!sample.manager.fileExists(atPath: target.url.path))
+    #expect(!sample.manager.fileExists(atPath: sample.retained.appendingPathComponent("data").path))
+  }
 }

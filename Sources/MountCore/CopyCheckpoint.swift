@@ -175,10 +175,10 @@ final class CopyCheckpoint {
     savedStamp = stage.stamp
   }
 
-  func publish(to destination: URL) throws {
+  func publish(to destination: URL, target: BatchTarget? = nil) throws {
     guard durable == entry.size, offset == durable, progress != nil else { throw Self.incompatible }
     try validate()
-    try stage.publish(to: destination, size: entry.size, directory: lockFD)
+    try stage.publish(to: destination, size: entry.size, directory: lockFD, target: target)
   }
 
   func clean(published: Bool = false) {

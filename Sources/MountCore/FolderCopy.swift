@@ -126,7 +126,8 @@ extension Storage {
     for (index, file) in plan.files.enumerated() {
       try await control.checkpoint()
       try checkReadSession(session)
-      let target = batch.tree.appendingPathComponent(file.relative)
+      let anchor = try batch.target(file.relative)
+      let target = anchor.url
       let remotePath = source.appendingRemote(file.relative)
       let proof = try batch.proof(index)
       if let local = try FolderCopy.info(target) {
@@ -153,47 +154,99 @@ extension Storage {
           let digest = try await download(
             remotePath, to: target, control: control,
             batchEntry: file.entry, verifiedCopy: true, captureOriginalHash: true, workspace: work,
+            target: anchor,
             progress: { value, size in
               if value > 0 && value < size { await progress(offset + value, total) }
             })
         else { throw FolderCopy.conflict(file.relative) }
         try batch.record(index, digest)
       }
+      try anchor.validate()
       done += file.entry.size
       await progress(done, total)
     }
-    // Revalidate weak versions by content, not only size and timestamp.
-    for (index, file) in plan.files.enumerated()
-    where !file.entry.versioned && profile.kind != .demo {
+    // Read each file's bytes once. Rechecking only the metadata after
+    // the network work bounds the memory used by the final proof.
+    while true {
+      try await control.checkpoint()
+      let sequence = control.pauseSequence
+      try checkReadSession(session)
+      let reviewed = try await localTree(batch, plan: plan, verify: true, control: control)
+      #if DEBUG
+        control.folderVerificationForTesting()
+      #endif
+      // Revalidate weak versions by content, not only size and timestamp.
+      for (index, file) in plan.files.enumerated()
+      where !file.entry.versioned && profile.kind != .demo {
+        try await control.checkpoint()
+        try checkReadSession(session)
+        let remote = try await Data(
+          verifyUpload(source.appendingRemote(file.relative), entry: file.entry))
+        guard try batch.proof(index) == remote else { throw FolderCopy.conflict(file.relative) }
+      }
+      let latest = try await FolderSnapshot.capture(
+        self, source: source, destination: destination, control: control, selection: selection)
+      guard latest.identity == plan.identity else { throw FolderCopy.conflict(source) }
       try await control.checkpoint()
       try checkReadSession(session)
-      let remote = try await Data(
-        verifyUpload(source.appendingRemote(file.relative), entry: file.entry))
-      guard try batch.proof(index) == remote else { throw FolderCopy.conflict(file.relative) }
+      let published = try await batch.publish(destination) {
+        let final = try await localTree(batch, plan: plan, verify: false, control: control)
+        guard reviewed == final else { throw FolderCopy.conflict(source) }
+      } ready: {
+        try checkReadSession(session)
+        return try control.ready(since: sequence)
+      }
+      if published { return }
+      // A pause may have separated the first proof from the last one by
+      // hours. Rebuild the local and remote evidence after resumption.
     }
-    let latest = try await FolderSnapshot.capture(
-      self, source: source, destination: destination, control: control, selection: selection)
-    guard latest.identity == plan.identity else { throw FolderCopy.conflict(source) }
+  }
+
+  private func localTree(
+    _ batch: FolderCopy, plan: FolderSnapshot, verify: Bool, control: DownloadControl
+  ) async throws -> Data {
+    try batch.validate()
+    var fingerprint = FolderFingerprint()
     var remaining = plan.files.count + plan.directories.count - 1
     for name in plan.directories {
       try await control.checkpoint()
       let dir = name.isEmpty ? batch.tree : batch.tree.appendingPathComponent(name)
-      guard try FolderCopy.info(dir).map({ $0.st_mode & S_IFMT == S_IFDIR }) == true else {
+      guard let local = try FolderCopy.info(dir), local.st_mode & S_IFMT == S_IFDIR else {
         throw FolderCopy.conflict(name)
       }
+      fingerprint.include(local)
       remaining -= try CheckedDirectory(dir).verified().count
     }
-    guard remaining == 0 else { throw FolderCopy.conflict(source) }
+    guard remaining == 0 else { throw FolderCopy.conflict(batch.tree.lastPathComponent) }
     for (index, file) in plan.files.enumerated() {
       try await control.checkpoint()
       let target = batch.tree.appendingPathComponent(file.relative)
-      guard let local = try FolderCopy.info(target), local.st_mode & S_IFMT == S_IFREG,
-        local.st_nlink == 1, local.st_size == file.entry.size,
-        try batch.proof(index) == fileDigest(target)
-      else { throw FolderCopy.conflict(file.relative) }
+      guard let local = try FolderCopy.info(target), local.st_size == file.entry.size else {
+        throw FolderCopy.conflict(file.relative)
+      }
+      let stamp = try CopyStamp(local)
+      fingerprint.include(local)
+      if verify {
+        let digest = try fileDigest(target) { try CopyStamp($0) == stamp }
+        guard try batch.proof(index) == digest else { throw FolderCopy.conflict(file.relative) }
+      }
     }
-    try await control.checkpoint()
-    try checkReadSession(session)
-    try batch.publish(destination)
+    return fingerprint.digest()
   }
+}
+
+/// In-memory only, in plan order. No path or entry array is retained.
+/// Exclude access time because the digest reads can update it.
+private struct FolderFingerprint {
+  private var hash = SHA256()
+  mutating func include(_ s: stat) {
+    var fields = (
+      Int64(s.st_dev), Int64(bitPattern: s.st_ino), Int64(s.st_mode), s.st_size,
+      Int64(s.st_birthtimespec.tv_sec), Int64(s.st_birthtimespec.tv_nsec),
+      Int64(s.st_mtimespec.tv_sec), Int64(s.st_mtimespec.tv_nsec),
+      Int64(s.st_ctimespec.tv_sec), Int64(s.st_ctimespec.tv_nsec)
+    )
+    withUnsafeBytes(of: &fields) { hash.update(bufferPointer: $0) }
+  }
+  func digest() -> Data { Data(hash.finalize()) }
 }

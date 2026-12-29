@@ -6,12 +6,24 @@ import Foundation
 package final class DownloadControl: @unchecked Sendable {
   private let lock = NSLock()
   private var paused = false, cancelled = false
+  private var sequence: UInt64 = 0
   private var waiters = [CheckedContinuation<Void, Never>]()
   package init() {}
   var suspended: Bool { lock.withLock { paused || cancelled } }
   #if DEBUG
     var parkedCount: Int { lock.withLock { waiters.count } }
     private var pauseAfterCheck = false
+    private var folderVerified: (@Sendable (DownloadControl) -> Void)?
+    func observeFolderVerification(_ action: @escaping @Sendable (DownloadControl) -> Void) {
+      lock.withLock { folderVerified = action }
+    }
+    func folderVerificationForTesting() {
+      let observer = lock.withLock {
+        defer { folderVerified = nil }
+        return folderVerified
+      }
+      observer?(self)
+    }
     func suspendAfterVerificationForTesting() { lock.withLock { pauseAfterCheck = true } }
     fileprivate func verifiedSourceForTesting() {
       lock.withLock {
@@ -33,7 +45,20 @@ package final class DownloadControl: @unchecked Sendable {
       if paused { throw Paused() }
     }
   }
-  package func pause() { lock.withLock { paused = true } }
+  var pauseSequence: UInt64 { lock.withLock { sequence } }
+  func ready(since observed: UInt64) throws -> Bool {
+    try Task.checkCancellation()
+    return try lock.withLock {
+      if cancelled { throw CancellationError() }
+      return !paused && sequence == observed
+    }
+  }
+  package func pause() {
+    lock.withLock {
+      if !paused { sequence &+= 1 }
+      paused = true
+    }
+  }
   package func resume() { wake(cancel: false) }
   package func cancel() { wake(cancel: true) }
   private func wake(cancel: Bool) {
@@ -110,13 +135,14 @@ extension Storage {
   @discardableResult @concurrent func download(
     _ path: String, to dest: URL, control: DownloadControl, batchEntry: Entry?,
     verifiedCopy: Bool = false, captureOriginalHash: Bool = false, version: S3Revision? = nil,
-    workspace: URL? = nil, shared: PairedSource? = nil, required: DownloadProof? = nil,
+    workspace: URL? = nil, target: BatchTarget? = nil, shared: PairedSource? = nil,
+    required: DownloadProof? = nil,
     progress: @Sendable (Int64, Int64) async -> Void
   ) async throws -> Data? {
     try await transfer(
       path, to: dest, control: control, batchEntry: batchEntry, verifiedCopy: verifiedCopy,
       captureOriginalHash: captureOriginalHash, version: version, workspace: workspace,
-      shared: shared, required: required, progress: progress
+      target: target, shared: shared, required: required, progress: progress
     ).digest
   }
 
@@ -133,7 +159,8 @@ extension Storage {
   private func transfer(
     _ path: String, to dest: URL, control: DownloadControl, batchEntry: Entry?,
     verifiedCopy: Bool = false, captureOriginalHash: Bool = false, version: S3Revision? = nil,
-    workspace: URL? = nil, shared: PairedSource? = nil, required: DownloadProof? = nil,
+    workspace: URL? = nil, target: BatchTarget? = nil, shared: PairedSource? = nil,
+    required: DownloadProof? = nil,
     incoming: Bool = false, progress: @Sendable (Int64, Int64) async -> Void
   ) async throws -> (digest: Data?, stamp: CopyStamp) {
     var joined = false
@@ -143,6 +170,7 @@ extension Storage {
       throw Failure(L("Escolha um nome novo para a cópia."))
     }
     let resumedBeforeOpening = try await control.waitIfPaused()
+    try target?.validate()
     let token = sessionGeneration
     if let required {
       guard verifiedCopy, batchEntry == nil, shared == nil, version == nil, workspace == nil,
@@ -376,12 +404,12 @@ extension Storage {
     try control.checkCancelled()
     try checkReadSession(token)
     if let checkpoint {
-      try checkpoint.publish(to: dest)
+      try checkpoint.publish(to: dest, target: target)
     } else if incoming {
       try stage.validate()
       guard stage.stamp.modified.bytes == entry.size else { throw CopyNode.changed }
     } else {
-      try stage.publish(to: dest, size: entry.size)
+      try stage.publish(to: dest, size: entry.size, target: target)
     }
     completed = true
     return (captureOriginalHash ? (verified ?? Data(hash.finalize())) : nil, stage.stamp)

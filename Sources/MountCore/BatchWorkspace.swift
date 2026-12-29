@@ -1,6 +1,29 @@
 import CryptoKit
 import Foundation
 
+/// Keep the verified parent open across the transfer. A late replacement
+/// must not receive bytes, even if the entire batch is subsequently refused.
+struct BatchTarget: Sendable {
+  let url: URL
+  fileprivate let directory: FileHandle
+  fileprivate let node: CopyNode
+
+  func validate() throws {
+    let parent = url.deletingLastPathComponent()
+    guard let current = try FolderCopy.info(parent), current.st_mode & S_IFMT == S_IFDIR,
+      current.st_uid == geteuid(), current.st_mode & 0o077 == 0, CopyNode(current) == node
+    else { throw FolderCopy.conflict(parent.lastPathComponent) }
+  }
+
+  func install(_ source: String, in folder: Int32, as destination: URL) throws {
+    try validate()
+    guard url.path.utf8.elementsEqual(destination.path.utf8), let name = url.path.remoteName,
+      validComponent(name),
+      renameatx_np(folder, source, directory.fileDescriptor, name, UInt32(RENAME_EXCL)) == 0
+    else { throw FolderCopy.conflict(destination.lastPathComponent) }
+  }
+}
+
 /// One locked workspace per folder download or cross-server delivery.
 /// The header also identifies the directories and journal on disk. No
 /// pathname from a receipt is ever used as an instruction to create a file.
@@ -154,6 +177,18 @@ final class FolderCopy {
     else { throw Self.conflict(tree.lastPathComponent) }
   }
 
+  func target(_ relative: String) throws -> BatchTarget {
+    try validate()
+    let name = parent(relative)
+    guard let expected = directories[name], !relative.isEmpty,
+      try pathParts(relative).joined(separator: "/").utf8.elementsEqual(relative.utf8)
+    else { throw Self.conflict(relative) }
+    let handle = try Self.child(name, in: directory.fileDescriptor, device: folder.device)
+    guard try Self.node(handle) == expected else { throw Self.conflict(relative) }
+    return BatchTarget(
+      url: tree.appendingPathComponent(relative), directory: handle, node: expected)
+  }
+
   private func receipt(_ index: Int, _ digest: Data) -> Data {
     digest + Data(SHA256.hash(data: identity + Data(String(index).utf8) + digest))
   }
@@ -234,15 +269,24 @@ final class FolderCopy {
     cleanup()
   }
 
-  func publish(_ destination: URL) throws {
+  @discardableResult
+  func publish(
+    _ destination: URL, review: () async throws -> Void, ready: () throws -> Bool
+  ) async throws -> Bool {
     guard destination.path.utf8.elementsEqual(destinationPath.utf8) else {
       throw Self.conflict(destination.lastPathComponent)
     }
+    // Any potentially long journal flush or directory walk must precede
+    // the last file check. Only constant-time guards follow that review.
     try finish()
+    try await review()
+    try validate()
+    guard try ready() else { return false }
     guard
       renameatx_np(
         directory.fileDescriptor, "contents", AT_FDCWD, destination.path, UInt32(RENAME_EXCL)) == 0
     else { throw Self.conflict(destination.lastPathComponent) }
     cleanup()
+    return true
   }
 }
