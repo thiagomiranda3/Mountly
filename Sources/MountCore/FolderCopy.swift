@@ -8,6 +8,9 @@ struct FolderSnapshot {
     let relative: String
     let entry: Entry
   }
+  // This is the exact path returned by the server during the first
+  // listing, including ancestors outside the manifest.
+  var source = ""
   var files = [File]()
   var directories = [""]
   var bytes: Int64 = 0
@@ -25,12 +28,13 @@ struct FolderSnapshot {
         throw FolderCopy.conflict(source)
       }
     }
-    storage.refresh()
     guard !source.isEmpty || selection != nil,
-      try pathParts(source).joined(separator: "/") == source,
-      try await storage.stat(source).directory
+      try pathParts(source).joined(separator: "/").utf8.elementsEqual(source.utf8)
     else { throw Failure(L("Pasta inexistente."), 404) }
+    let (source, directory) = try await storage.resolvedItem(source, fresh: true)
+    guard directory?.directory == true else { throw Failure(L("Pasta inexistente."), 404) }
     var plan = Self()
+    plan.source = source
     var hash = SHA256()
     func bind(_ value: String) {
       hash.update(data: Data(value.utf8))
@@ -116,15 +120,24 @@ extension Storage {
     guard destination.isFileURL, try FolderCopy.info(destination) == nil else {
       throw Failure(L("Escolha um nome novo para a cópia."))
     }
+    var reviewedAt = control.pauseSequence
     let plan = try await FolderSnapshot.capture(
       self, source: source, destination: destination, control: control, selection: selection)
+    let source = plan.source
+    func confirmPlan() async throws {
+      try checkReadSession(session)
+      let current = try await FolderSnapshot.capture(
+        self, source: source, destination: destination, control: control, selection: selection)
+      guard current.identity == plan.identity else { throw FolderCopy.conflict(source) }
+      try checkReadSession(session)
+    }
     try checkReadSession(session)
     let batch = try FolderCopy(destination, plan: plan)
     var done: Int64 = 0
     let total = plan.bytes
     await progress(done, total)
     for (index, file) in plan.files.enumerated() {
-      try await control.checkpoint()
+      reviewedAt = try await control.resumeReview(since: reviewedAt, validate: confirmPlan)
       try checkReadSession(session)
       let anchor = try batch.target(file.relative)
       let target = anchor.url
@@ -184,9 +197,7 @@ extension Storage {
           verifyUpload(source.appendingRemote(file.relative), entry: file.entry))
         guard try batch.proof(index) == remote else { throw FolderCopy.conflict(file.relative) }
       }
-      let latest = try await FolderSnapshot.capture(
-        self, source: source, destination: destination, control: control, selection: selection)
-      guard latest.identity == plan.identity else { throw FolderCopy.conflict(source) }
+      try await confirmPlan()
       try await control.checkpoint()
       try checkReadSession(session)
       let published = try await batch.publish(destination) {

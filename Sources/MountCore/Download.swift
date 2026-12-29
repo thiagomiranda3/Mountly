@@ -81,6 +81,19 @@ package final class DownloadControl: @unchecked Sendable {
   func checkpoint() async throws {
     _ = try await waitIfPaused()
   }
+  /// A short pause may have ended before the task ran again. Re-check
+  /// the remote manifest even when the task never had to park.
+  func resumeReview(since last: UInt64, validate: () async throws -> Void) async throws -> UInt64 {
+    var observed = last
+    while true {
+      try await checkpoint()
+      let current = pauseSequence
+      if current == observed { return current }
+      try await validate()
+      observed = current
+    }
+  }
+
   /// A pause may outlive the reader's listing. Report it so callers
   /// can renew their evidence before the next read or publication.
   fileprivate func waitIfPaused() async throws -> Bool {

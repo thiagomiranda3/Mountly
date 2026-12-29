@@ -20,7 +20,11 @@ import Testing
     for (kind, port) in zip(fixtureProviders, ports) {
       let copying = env["MOUNTLY_NAME_RACE"] == "copy"
       var cases = Array(0..<4)
-      if copying {
+      let folders = env["MOUNTLY_NAME_RACE"] == "folder"
+      if folders {
+        cases = [10, 11, 12, 13, 14, 15, 20, 21]
+        if kind != .s3 { cases += [16, 17, 18, 19, 22, 23] }
+      } else if copying {
         if kind.web { cases.append(contentsOf: 4...7) }
         cases.append(contentsOf: 8...9)
       }
@@ -46,6 +50,11 @@ import Testing
         let store = try Storage(Account(p, secret: "test-only"))
         let data = Data("same content \(i)".utf8)
         let signal = gate.appendingPathComponent("\(kind.rawValue)-\(i)")
+        if folders {
+          try await spellingDuringFolder(
+            store, signal: signal, data: data, index: i, root: root, port: ports[3])
+          continue
+        }
         if copying {
           try await spellingDuringCopy(
             store, signal: signal, path: path, data: data,
@@ -117,6 +126,96 @@ import Testing
         }
         do { try await Task.sleep(for: .milliseconds(10)) } catch { return }
       }
+    }
+  }
+
+  private func spellingDuringFolder(
+    _ storage: Storage, signal: URL, data: Data, index: Int, root: URL, port: Int
+  ) async throws {
+    let dest = root.appendingPathComponent(UUID().uuidString)
+    let source = index.isMultiple(of: 2) ? "café" : "café/inner"
+    let directory = index.isMultiple(of: 2) ? source.decomposedStringWithCanonicalMapping : source
+    let context = "\(storage.profile.kind.rawValue) \(index) \(source)"
+    let control = DownloadControl()
+    let peer = Peer(signal)
+    let selection = (20...21).contains(index) ? ["proof.txt": false] : nil
+    if (16...19).contains(index) || index >= 22 {
+      var p = Profile()
+      p.name = "Recipient"
+      p.kind = .s3
+      p.host = "127.0.0.1"
+      p.user = "fixture"
+      p.allowPlain = true
+      p.bucket = "mountly-test"
+      p.root = "folder-out"
+      p.readOnly = false
+      p.port = port
+      let destination = try Storage(Account(p, secret: "test-only"))
+      let folder = !(18...19).contains(index)
+      let target = "copy-\(storage.profile.kind.rawValue)-\(index)"
+      let review = try await S3Delivery.review(
+        storage, path: folder ? directory : directory + "/proof.txt",
+        folder: folder, to: destination, target: target, base: root)
+      if index < 22 { await peer.move() }
+      do {
+        try await review.run(control: control) { done, _ in
+          if done == 0 && index >= 22 {
+            control.pause()
+            await peer.move()
+            control.resume()
+          }
+        }
+        Issue.record("Delivered renamed source \(context)")
+      } catch let failure as Failure {
+        #expect([404, 412].contains(failure.status), "\(context) \(failure)")
+      }
+      #expect(destination.transportHealth.operations["PUT", default: 0] == 0, "\(context)")
+      #expect(storage.transportHealth.operations["GET", default: 0] == 0, "\(context)")
+      return
+    }
+
+    if index == 10 {
+      let unchanged = root.appendingPathComponent(UUID().uuidString)
+      try await storage.downloadFolder(directory, to: unchanged, control: DownloadControl()) {
+        _, _ in
+      }
+      #expect(try Data(contentsOf: unchanged.appendingPathComponent("proof.txt")) == data)
+    }
+    let partial = FolderCopy.staging(dest).appendingPathComponent("contents/proof.txt")
+    let restart = (14...15).contains(index)
+    let pause = (12...13).contains(index)
+    if restart {
+      let stopping = DownloadControl()
+      await #expect(throws: CancellationError.self) {
+        try await storage.downloadFolder(directory, to: dest, control: stopping) { done, total in
+          if done == total { stopping.cancel() }
+        }
+      }
+      try #require(try Data(contentsOf: partial) == data)
+      await peer.move()
+    }
+    let reader = restart ? try Storage(Account(storage.profile, secret: "test-only")) : storage
+    let before = reader.transportHealth.operations["GET", default: 0]
+    do {
+      try await reader.downloadFolder(
+        directory, to: dest, control: control, selection: selection
+      ) { done, total in
+        if pause && done == 0 {
+          control.pause()
+          await peer.move()
+          control.resume()
+        } else if !restart && !pause && done == total {
+          await peer.move()
+        }
+      }
+      Issue.record("Published renamed batch \(context)")
+    } catch let failure as Failure {
+      #expect([404, 412].contains(failure.status), "\(context) \(failure)")
+    }
+    #expect(!FileManager.default.fileExists(atPath: dest.path), "\(context)")
+    if !pause { #expect((try? Data(contentsOf: partial)) == data, "\(context)") }
+    if restart || pause {
+      #expect(reader.transportHealth.operations["GET", default: 0] == before, "\(context)")
     }
   }
 

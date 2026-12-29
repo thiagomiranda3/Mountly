@@ -2,6 +2,12 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 63
+
+**[Origem de pastas, seleções e envios ao S3](BUILD.md#nome-da-pasta-em-uma-transferência).** O Finder pode informar a mesma letra acentuada com outra sequência de bytes. O Mountly resolve a grafia real na primeira consulta e inclui o caminho completo da origem na identificação do lote. Uma pausa durante a transferência exige nova conferência antes do próximo item, mesmo se o usuário retomar imediatamente.
+
+Antes do ajuste, o laboratório publicou 48 pastas e terminou 10 envios após o servidor mudar a grafia de uma pasta. Uma solicitação inicial válida com nome equivalente também foi recusada. Os 78 cenários de troca passaram com MinIO, Moto e Thread Sanitizer. A rodada de 294 testes e o ensaio WebDAV com interrupção após 8 mil dos 10 mil arquivos também passaram.
+
 ### Compilação 62
 
 **[Retomada do segundo destino](BUILD.md#custo-e-tráfego-da-cópia-verificada).** Na cópia dupla de 16 MiB, uma trava local de 1,1 segundo exigia 17 GETs. O Mountly agora volta a conferir a origem e abre uma leitura condicional no primeiro byte pendente quando a conexão de transferência fica livre. Os testes S3 e WebDAV usaram dois GETs no total, ou três quando a conexão continuou ocupada e foi necessário um intervalo intermediário.

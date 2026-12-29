@@ -7,6 +7,8 @@ from fixture_protocols import DIRECT
 
 
 def paths(number):
+    if number >= 10:
+        return "café/proof.txt" if number % 2 == 0 else "café/inner/proof.txt"
     return "café.txt" if number % 2 == 0 else "café/proof.txt"
 
 
@@ -58,11 +60,16 @@ def verify(root, s3, kind, number):
 async def run(base, root, s3, env, command):
     gate = base / "spelling-events"
     gate.mkdir()
-    copying = env.get("MOUNTLY_NAME_RACE") == "copy"
+    folders = env.get("MOUNTLY_NAME_RACE") == "folder"
+    copying = folders or env.get("MOUNTLY_NAME_RACE") == "copy"
     cases = []
     for kind in DIRECT:
         indices = list(range(8 if copying and kind in ("S3", "WebDAV") else 4))
-        if copying:
+        if folders:
+            indices = [10, 11, 12, 13, 14, 15, 20, 21]
+            if kind != "S3":
+                indices += [16, 17, 18, 19, 22, 23]
+        elif copying:
             indices += [8, 9]
         cases.extend((kind, i) for i in indices)
     for kind, number in cases:
@@ -98,6 +105,11 @@ async def run(base, root, s3, env, command):
     assert not pending
     for kind, number in cases:
         verify(root, s3, kind, number)
+    if folders:
+        published = s3.list_objects_v2(Bucket="mountly-test", Prefix="folder-out/")
+        assert not published.get("Contents"), published.get("Contents")
+        print("PASS folder spelling, pause, reopen, selection and S3 delivery", len(cases), flush=True)
+        return 0
     print("PASS independent filename and parent changes during",
           "copy" if copying else "confirmation", len(cases), flush=True)
     return 0

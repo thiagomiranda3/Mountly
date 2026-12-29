@@ -35,10 +35,10 @@ package struct S3Delivery: Sendable {
       return try await FolderSnapshot.capture(
         origin, source: path, destination: workspace, control: control)
     }
-    origin.refresh()
-    let entry = try await origin.stat(path)
-    guard !entry.directory, entry.size >= 0 else { throw FolderCopy.conflict(path) }
+    let (path, entry) = try await origin.resolvedFile(path, fresh: true)
+    guard entry.size >= 0 else { throw FolderCopy.conflict(path) }
     var value = FolderSnapshot()
+    value.source = path
     value.files = [.init(relative: "", entry: entry)]
     value.bytes = entry.size
     let components = [
@@ -92,7 +92,7 @@ package struct S3Delivery: Sendable {
     try source.checkReadSession(a)
     try destination.checkSession(b)
     return Self(
-      origin: source, destination: destination, path: path, target: target, sourceSession: a,
+      origin: source, destination: destination, path: plan.source, target: target, sourceSession: a,
       destinationSession: b, folder: folder, manifest: plan, workspace: workspace, resuming: resume)
   }
 
@@ -116,17 +116,21 @@ package struct S3Delivery: Sendable {
   private func confirm(_ storage: Storage, _ path: String, _ expected: Entry, _ digest: Data?)
     async throws -> Data
   {
-    storage.refresh()
-    guard try await storage.stat(path).matchesExactly(expected) else {
-      throw FolderCopy.conflict(path)
+    func validateName() async throws {
+      if storage === origin {
+        try await storage.checkCopySource(path, entry: expected)
+      } else {
+        storage.refresh()
+        guard try await storage.stat(path).matchesExactly(expected) else {
+          throw FolderCopy.conflict(path)
+        }
+      }
+      try check()
     }
+    try await validateName()
     let actual = try await Data(storage.verifyUpload(path, entry: expected))
     guard digest == nil || digest == actual else { throw FolderCopy.conflict(path) }
-    storage.refresh()
-    guard try await storage.stat(path).matchesExactly(expected) else {
-      throw FolderCopy.conflict(path)
-    }
-    try check()
+    try await validateName()
     return actual
   }
 
@@ -134,11 +138,16 @@ package struct S3Delivery: Sendable {
     control: DownloadControl,
     progress: @Sendable (Int64, Int64) async -> Void
   ) async throws {
+    func confirmPlan() async throws {
+      try check()
+      let current = try await Self.snapshot(
+        origin, path, folder: folder, workspace: workspace, control: control)
+      guard current.identity == manifest.identity else { throw FolderCopy.conflict(path) }
+      try check()
+    }
     try await control.checkpoint()
-    try check()
-    let current = try await Self.snapshot(
-      origin, path, folder: folder, workspace: workspace, control: control)
-    guard current.identity == manifest.identity else { throw FolderCopy.conflict(path) }
+    var reviewedAt = control.pauseSequence
+    try await confirmPlan()
     let base = workspace.deletingLastPathComponent()
     try FileManager.default.createDirectory(
       at: base, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -158,7 +167,7 @@ package struct S3Delivery: Sendable {
     var done: Int64 = 0
     await progress(0, bytes)
     for (index, file) in manifest.files.enumerated() {
-      try await control.checkpoint()
+      reviewedAt = try await control.resumeReview(since: reviewedAt, validate: confirmPlan)
       try check()
       let src = folder ? path.appendingRemote(file.relative) : path
       let dst = folder ? target.appendingRemote(file.relative) : target
@@ -195,7 +204,11 @@ package struct S3Delivery: Sendable {
       if recorded == nil && (receipt != nil || !file.entry.versioned) {
         try await confirm(origin, src, file.entry, digest)
       }
-      try await control.checkpoint()
+      func confirmItem() async throws {
+        try await confirmPlan()
+        if !file.entry.versioned { try await confirm(origin, src, file.entry, digest) }
+      }
+      reviewedAt = try await control.resumeReview(since: reviewedAt, validate: confirmItem)
       try check()
       try DeliveryReceipt.validate(pending, in: batch)
       guard try anchor.current() == local else { throw FolderCopy.conflict(src) }
@@ -215,6 +228,7 @@ package struct S3Delivery: Sendable {
         }
         confirmed.append(remote)
       } else {
+        reviewedAt = try await control.resumeReview(since: reviewedAt, validate: confirmItem)
         try DeliveryReceipt.validate(pending, in: batch)
         guard recorded == nil, pending?.index == index, let local, try anchor.current() == local
         else { throw FolderCopy.conflict(dst) }
@@ -252,33 +266,36 @@ package struct S3Delivery: Sendable {
       var parents = Set(manifest.files.map { parent($0.relative) })
       for dir in manifest.directories.dropFirst() { parents.insert(parent(dir)) }
       for dir in manifest.directories where !parents.contains(dir) {
-        try await control.checkpoint()
+        reviewedAt = try await control.resumeReview(since: reviewedAt, validate: confirmPlan)
         try check()
         let dst = dir.isEmpty ? target : target.appendingRemote(dir)
         destination.refresh()
         if let existing = try await Self.lookup(destination, dst) {
           guard existing.directory else { throw FolderCopy.conflict(dst) }
         } else {
+          reviewedAt = try await control.resumeReview(since: reviewedAt, validate: confirmPlan)
           try await destination.apply(.mkdir, to: dst, session: destinationSession)
           guard try await destination.stat(dst).directory else { throw FolderCopy.conflict(dst) }
         }
       }
     }
-    let final = try await Self.snapshot(
-      origin, path, folder: folder, workspace: workspace, control: control)
-    guard final.identity == manifest.identity else { throw FolderCopy.conflict(path) }
-    // A previously verified object could have changed while subsequent
-    // files were in flight. Re-list the destination before declaring success.
-    destination.refresh()
-    for (index, file) in manifest.files.enumerated() {
+    // A pause may outlive both listings. Recheck even the first object
+    // before declaring success when it happens during this final pass.
+    while true {
       try await control.checkpoint()
-      try check()
-      let dst = folder ? target.appendingRemote(file.relative) : target
-      let object = try await destination.stat(dst)
-      guard object.matchesExactly(confirmed[index])
-      else {
-        throw FolderCopy.conflict(dst)
+      let sequence = control.pauseSequence
+      try await confirmPlan()
+      destination.refresh()
+      for (index, file) in manifest.files.enumerated() {
+        try await control.checkpoint()
+        try check()
+        let dst = folder ? target.appendingRemote(file.relative) : target
+        let object = try await destination.stat(dst)
+        guard object.matchesExactly(confirmed[index]) else {
+          throw FolderCopy.conflict(dst)
+        }
       }
+      if try control.ready(since: sequence) { break }
     }
     try check()
     try batch.retire()

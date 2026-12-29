@@ -43,6 +43,10 @@ func verifyDelivery(_ account: Account, port: Int) async throws {
   #expect(destination.transportHealth.operations["PUT", default: 0] == calls + 2)
   #expect(try fm.contentsOfDirectory(atPath: base.path).isEmpty)
   await #expect(throws: Failure.self) { try await plan("copy", folder: true) }
+  let named = try await S3Delivery.review(
+    source, path: "Batch/nested/cafe\u{301}", folder: false, to: destination, target: "unicode",
+    base: base)
+  try await named.run(control: DownloadControl()) { _, _ in }
   let changed = try await plan("changed")
   destination.resetSession()
   await #expect(throws: Failure.self) {

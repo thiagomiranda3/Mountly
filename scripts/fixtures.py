@@ -628,7 +628,7 @@ async def main():
             command += ["--filter", "integrity"]
         if os.getenv("MOUNTLY_MANAGER_TEST"):
             command = ["scripts/smoke.sh", os.getenv("MOUNTLY_LANG", "pt-BR")]
-        if os.getenv("MOUNTLY_NAME_RACE") in ("1", "copy"):
+        if os.getenv("MOUNTLY_NAME_RACE") in ("1", "copy", "folder"):
             import spelling_lab
             result = await spelling_lab.run(base, root, s3, env, command)
         elif lab and os.getenv("MOUNTLY_LAB_PAIR") == "1":
@@ -756,7 +756,7 @@ async def main():
                 expected = {"copy/file": b"first", "copy/nested/café": b"second",
                             "copy/zero": b"", "late": b"other", "uncertain": b"first",
                             "replaced-file": b"first", "replaced-receipt": b"first",
-                            "before-send": b"first"}
+                            "before-send": b"first", "unicode": b"second"}
                 if kind == "SFTP":
                     expected.update({"peer/file": b"first", "midway/file": b"other", "midway/nested/café": b"second", "midway/zero": b""})
                 actual = s3.list_objects_v2(Bucket="mountly-test", Prefix=prefix)
