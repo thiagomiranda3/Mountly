@@ -68,9 +68,14 @@ enum Listing {
     var times = [Substring: Date]()
     var rest = text[...]
     while !rest.isEmpty {
-      let end = rest.firstIndex(where: \.isNewline) ?? rest.endIndex
+      // LIST can end with a 226 despite a torn data channel. libcurl
+      // appends a newline to each SFTP record as well. Ignore neither a
+      // short last row nor an unexpected separator inside a filename.
+      guard let end = rest.firstIndex(where: \.isNewline),
+        rest[end] == "\n" || rest[end] == "\r\n"
+      else { throw Failure(L("Listagem incompleta.")) }
       let line = rest[..<end]
-      rest = rest[end...].dropFirst()
+      rest = rest[rest.index(after: end)...]
       if line.isEmpty { continue }
       if line.hasPrefix("total ") || line.first == "l" { continue }
       let bad = Failure(L("Formato de listagem incompatível."))
@@ -115,27 +120,51 @@ enum Listing {
   static func value(_ node: XMLNode, _ key: String) -> String {
     children(node, key).first?.stringValue ?? ""
   }
-  static func s3(_ data: Data, prefix: String, requirePrefix: Bool = false) throws -> (
-    [Entry], String
-  ) {
+  static func s3(
+    _ data: Data, prefix: String, requirePrefix: Bool = false, token: String = "",
+    limit: Int? = nil
+  ) throws -> ([Entry], String) {
     let xml = try document(data)
     guard let top = xml.rootElement(), top.localName == "ListBucketResult" else {
       throw Failure(L("Resposta S3 inválida."))
     }
     var entries = [Entry]()
     let timestamps = S3Timestamps()
-    let contents = children(top, "Contents")
-    let prefixes = children(top, "CommonPrefixes")
-    if requirePrefix && contents.isEmpty && prefixes.isEmpty {
-      throw Failure(L("Item não encontrado."), 404)
+    let bad = Failure(L("Listagem incompleta ou ambígua."))
+    var fields = [String: String]()
+    var contents = [XMLNode](), prefixes = [XMLNode]()
+    for field in top.children ?? [] {
+      guard let key = field.localName else { continue }
+      switch key {
+      case "Contents": contents.append(field)
+      case "CommonPrefixes": prefixes.append(field)
+      case "KeyCount", "Prefix", "Delimiter", "ContinuationToken", "NextContinuationToken",
+        "MaxKeys", "IsTruncated", "EncodingType", "StartAfter":
+        guard fields.updateValue(field.stringValue ?? "", forKey: key) == nil else { throw bad }
+      default: continue
+      }
     }
-    let counts = children(top, "KeyCount")
-    guard
-      counts.isEmpty
-        || (counts.count == 1
-          && Int(counts[0].stringValue ?? "") == contents.count + prefixes.count)
-    else { throw Failure(L("Listagem incompleta ou ambígua.")) }
-    entries.reserveCapacity(contents.count + prefixes.count)
+    // A compatible service may omit echoes. A conflicting echo makes even
+    // an empty, well-formed result unsafe to use as evidence of absence.
+    let encoding = fields["EncodingType"] ?? ""
+    guard encoding.isEmpty || encoding == "url" else { throw bad }
+    func decoded(_ value: String) throws -> String {
+      if encoding.isEmpty { return value }
+      guard let result = value.removingPercentEncoding else { throw bad }
+      return result
+    }
+    if let echo = fields["Prefix"], try !decoded(echo).utf8.elementsEqual(prefix.utf8) {
+      throw bad
+    }
+    if let echo = fields["Delimiter"], try decoded(echo) != "/" { throw bad }
+    if let echo = fields["ContinuationToken"], !echo.utf8.elementsEqual(token.utf8) { throw bad }
+    let count = contents.count + prefixes.count
+    guard fields["StartAfter"]?.isEmpty != false, count <= (limit ?? 1000) else { throw bad }
+    if let echo = fields["KeyCount"], Int(echo) != count { throw bad }
+    if let echo = fields["MaxKeys"] {
+      guard let maximum = Int(echo), maximum >= count else { throw bad }
+    }
+    entries.reserveCapacity(count)
     for n in contents + prefixes {
       let dir = n.localName == "CommonPrefixes"
       var nameField: String?
@@ -148,7 +177,7 @@ enum Listing {
           guard nameField == nil, field.localName == (dir ? "Prefix" : "Key") else {
             throw Failure(L("Listagem incompleta ou ambígua."))
           }
-          nameField = field.stringValue ?? ""
+          nameField = try decoded(field.stringValue ?? "")
         case "Size":
           guard size == nil, let length = Int64(field.stringValue ?? ""), length >= 0 else {
             throw Failure(L("Listagem incompleta ou ambígua."))
@@ -186,13 +215,13 @@ enum Listing {
           name: name, directory: dir, size: size ?? 0, modified: timestamps.parse(date),
           etag: etag ?? ""))
     }
-    let next = value(top, "NextContinuationToken")
-    let truncated = value(top, "IsTruncated")
-    guard children(top, "IsTruncated").count == 1,
-      children(top, "NextContinuationToken").count <= 1,
-      (truncated == "true" && !next.isEmpty) || (truncated == "false" && next.isEmpty)
-    else {
-      throw Failure(L("Listagem incompleta."))
+    let next = fields["NextContinuationToken"] ?? ""
+    let truncated = fields["IsTruncated"]
+    guard (truncated == "true" && !next.isEmpty) || (truncated == "false" && next.isEmpty)
+    else { throw Failure(L("Listagem incompleta.")) }
+    if requirePrefix && count == 0 {
+      guard next.isEmpty else { throw bad }
+      throw Failure(L("Item não encontrado."), 404)
     }
     return (entries, next)
   }

@@ -192,6 +192,25 @@ O segundo comando simula um catálogo S3 de um milhão de chaves e testa a recus
 
 ## Escala, falhas e pacotes
 
+### Listagens interrompidas e primeira abertura de pastas grandes
+
+O primeiro laboratório usa os pré-requisitos das integrações locais e exige uma sessão gráfica para `--mount`. Use o build Debug para os certificados temporários dos dois servidores FTPS. Os serviços escutam apenas em loopback.
+
+```sh
+.build-fixtures/bin/python scripts/listing_failures.py --mount --delay-ms 80
+.build-fixtures/bin/python scripts/listing_failures.py --skip-build --count 100000 --mount --delay-ms 80
+.build-fixtures/bin/python scripts/listing_failures.py --skip-build --count 100000 --kind FTPS --mount --repeat 15
+MOUNTLY_COLD_FOLDER=100000 MOUNTLY_COLD_WAITS=0,500,1000 swift test --filter coldLocalDirectory
+```
+
+O SFTP interrompe a enumeração com erro e fecha a conexão em outra tentativa. FTP e os dois modos FTPS informam uma falha no canal de dados, depois enviam o fim de transferência com sucesso apesar do nome cortado. WebDAV e S3 interrompem o corpo HTTP, devolvem XML incompleto e indicam resposta parcial no status, no cabeçalho ou no fim de uma transferência em blocos. No S3 essas falhas começam na segunda página. O servidor também troca o prefixo, delimitador ou token de continuação. Por fim, cada serviço HTTP responde ao primeiro pedido do arquivo com status 200 e um intervalo incompatível.
+
+Cada listagem recusada precisa deixar o índice vazio. A mesma instância tenta uma operação nova e confere os nomes recebidos. Com `--mount`, o laboratório confere ainda a pasta no volume, copia 64 KiB e compara os bytes depois da ejeção. O teste falha na primeira divergência. As leituras adicionais por `readdir` e `FileManager` servem para registrar a diferença. Nenhuma exclui o erro inicial.
+
+O último comando cria uma imagem local de leitura com nomes sintéticos, sem rede externa. A lista `MOUNTLY_COLD_WAITS` determina o atraso adicional em microssegundos para cada leitura da imagem local em uma montagem. O relatório separa a montagem com conferência e a consulta subsequente pelo `FileManager`.
+
+A verificação considera o [intervalo HTTP](https://www.rfc-editor.org/rfc/rfc9110.html#section-14.4), os [resultados de PROPFIND](https://www.rfc-editor.org/rfc/rfc4918.html#section-9.1), os campos de [ListObjectsV2](https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListObjectsV2.html) e os [cabeçalhos e campos finais na libcurl](https://curl.se/libcurl/c/curl_easy_header.html).
+
 ### Catálogo S3 em disco
 
 O simulador atende apenas em loopback. O ensaio lê as entradas do volume com `readdir` e confere cada número em um mapa de bits, detectando nomes repetidos ou ausentes. O teste compara o conteúdo de dez amostras e copia um arquivo pelo volume. Também baixa uma cópia verificada pelo Mountly. Para a montagem real é necessária uma sessão gráfica do Mac.

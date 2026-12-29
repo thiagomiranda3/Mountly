@@ -295,7 +295,7 @@ extension Storage {
       guard try FolderCopy.info(dir).map({ $0.st_mode & S_IFMT == S_IFDIR }) == true else {
         throw FolderCopy.conflict(name)
       }
-      remaining -= try FileManager.default.contentsOfDirectory(atPath: dir.path).count
+      remaining -= try CheckedDirectory(dir).verified().count
     }
     guard remaining == 0 else { throw FolderCopy.conflict(source) }
     for (index, file) in plan.files.enumerated() {

@@ -81,11 +81,15 @@ package enum Mount {
           }
           throw Failure(L("O macOS não confirmou o disco local."))
         }
-        if let session = bridge.edits {
-          do { try await session.attached(point) } catch {
-            try? await ejectImage(point)
-            throw error
+        do {
+          if let session = bridge.edits {
+            try await session.attached(point)
+          } else {
+            try await bridge.image?.confirmLargeDirectories(at: point)
           }
+        } catch {
+          try? await ejectImage(point)
+          throw error
         }
         return point
       }

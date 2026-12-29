@@ -34,3 +34,4 @@ channel_metrics channel_last_metrics(channel *);
 typedef int (*response_header_fn)(void *, const char *, const char *);
 int channel_visit_response_headers(channel *, response_header_fn, void *);
 int channel_has_version(channel *, const char *);
+int channel_no_content_range(channel *);

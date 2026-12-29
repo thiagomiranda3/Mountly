@@ -76,7 +76,7 @@ extension EditSession {
       } else {
         let url = try parent.isEmpty ? rootURL() : file(parent)
         guard try info(url).st_mode & S_IFMT == S_IFDIR else { throw invalid }
-        entries = try FileManager.default.contentsOfDirectory(atPath: url.path).map { name in
+        entries = try CheckedDirectory(url, device: device).verified().map { name in
           let s = try info(url.appendingPathComponent(name))
           let type = s.st_mode & S_IFMT
           guard type == S_IFDIR || type == S_IFREG else { throw invalid }

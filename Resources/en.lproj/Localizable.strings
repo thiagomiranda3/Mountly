@@ -940,3 +940,5 @@
 "Agrupar pastas acima de 16.384 itens" = "Group folders over 16,384 items";
 "Sem os grupos, o Finder pode demorar para abrir arquivos em pastas grandes." = "Without grouping, Finder may take longer to open files in large folders.";
 "O Finder mostra grupos de até 4.096 itens. Eles também aparecem ao copiar a pasta inteira pelo Finder." = "Finder shows groups of up to 4,096 items. Copying the entire folder in Finder includes these groups.";
+"Resposta parcial inesperada." = "Unexpected partial response.";
+"A pasta mudou ou a leitura ficou incompleta. Confira os arquivos e tente novamente." = "The folder changed or could not be read completely. Check the files and try again.";

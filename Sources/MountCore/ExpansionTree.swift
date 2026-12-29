@@ -33,26 +33,7 @@ struct ExpansionTree {
     // FileManager hides AppleDouble sidecars on exFAT, even when enumerating
     // hidden files. Walk the mounted directory itself so its raw metadata is
     // copied and verified, including sidecars for folders or deleted files.
-    guard let dir = opendir(folder.path) else { throw Self.changed }
-    defer { closedir(dir) }
-    var info = stat()
-    guard fstat(dirfd(dir), &info) == 0, info.st_dev == device else { throw Self.changed }
-    var names = [String]()
-    while true {
-      errno = 0
-      guard let entry = readdir(dir) else {
-        guard errno == 0 else { throw Self.changed }
-        break
-      }
-      let count = Int(entry.pointee.d_namlen)
-      let value = withUnsafeBytes(of: &entry.pointee.d_name) {
-        String(validating: $0.prefix(count), as: UTF8.self)
-      }
-      guard let name = value, name.utf8.count == count, !name.isEmpty,
-        !name.contains("/"), !name.utf8.contains(0)
-      else { throw Self.changed }
-      if name != ".", name != ".." { names.append(name) }
-    }
+    let names = try CheckedDirectory(folder, device: device).verified()
     return names.filter { name in
       // These two databases belong to the *volume*, not the logical files.
       // macOS regenerates them on attach. The saved image retains the old ones.

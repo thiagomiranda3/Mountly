@@ -39,7 +39,7 @@ package enum ComparisonFolder: Sendable {
     case .local(let url):
       let before = try Self.localEntry(url)
       guard before.directory else { throw FolderComparison.changed }
-      let names = try FileManager.default.contentsOfDirectory(atPath: url.path)
+      let names = try CheckedDirectory(url).verified()
       let items = try names.map { name -> Entry in
         try Task.checkCancellation()
         return try Self.localEntry(url.appendingPathComponent(name, isDirectory: false))

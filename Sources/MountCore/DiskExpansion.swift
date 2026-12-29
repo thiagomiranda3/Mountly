@@ -84,7 +84,7 @@ package enum DiskExpansion {
       }
       let directory = s.st_mode & S_IFMT == S_IFDIR
       if directory {
-        let names = try FileManager.default.contentsOfDirectory(atPath: current.path)
+        let names = try CheckedDirectory(current, device: s.st_dev).verified()
         for name in names.sorted(by: { $0.utf8.lexicographicallyPrecedes($1.utf8) }) {
           stack.append(relative.isEmpty ? name : relative + "/" + name)
         }

@@ -177,6 +177,18 @@ final class Remote {
       guard (200..<300).contains(status) else {
         throw Failure(String(format: L("O servidor respondeu HTTP %d."), status), status)
       }
+      // A syntactically valid XML subset must never become an authoritative
+      // directory, version history or multipart inventory.
+      if method == "PROPFIND" || listing {
+        let expected = method == "PROPFIND" ? 207 : 200
+        guard status == expected, channel_no_content_range(h) != 0 else {
+          throw Failure(L("Listagem incompleta."), 502)
+        }
+      } else if (status == 206 && count == 0)
+        || (status != 206 && channel_no_content_range(h) == 0)
+      {
+        throw Failure(L("Resposta parcial inesperada."), 502)
+      }
       if count > 0 && status != 206 && !(status == 200 && start == 0 && size == count) {
         throw Failure(L("Servidor sem leitura parcial."), 502)
       }
@@ -208,7 +220,8 @@ final class Remote {
     if let limit { params.append("max-keys=" + String(limit)) }
     params.append("prefix=" + escape(prefix))
     let data = try call(endpoint + "?" + params.joined(separator: "&"), listing: true)
-    return try Listing.s3(data, prefix: prefix, requirePrefix: requirePrefix)
+    return try Listing.s3(
+      data, prefix: prefix, requirePrefix: requirePrefix, token: token, limit: limit)
   }
 
   func list(_ path: String, imageBudget: Int? = nil) throws -> [Entry] {

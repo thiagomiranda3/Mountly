@@ -7,6 +7,7 @@ final class CatalogNames {
   private let db: OpaquePointer
   private let insert: OpaquePointer
   private let find: OpaquePointer
+  private var remove: OpaquePointer?
   init() throws {
     var connection: OpaquePointer?
     let flags =
@@ -47,7 +48,26 @@ final class CatalogNames {
   deinit {
     sqlite3_finalize(insert)
     sqlite3_finalize(find)
+    sqlite3_finalize(remove)
     sqlite3_close(db)
+  }
+
+  /// Used only when readdir's order differs from the image's physical order.
+  /// A name must consume exactly one expected row, including its case.
+  func consume(_ name: String) throws {
+    if remove == nil {
+      guard
+        sqlite3_prepare_v2(db, "DELETE FROM names WHERE canonical=?", -1, &remove, nil)
+          == SQLITE_OK
+      else { throw CatalogFile.full }
+    }
+    let canonical = name.precomposedStringWithCanonicalMapping
+    let copy = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+    guard let remove, sqlite3_reset(remove) == SQLITE_OK,
+      sqlite3_bind_text(remove, 1, canonical, -1, copy) == SQLITE_OK,
+      sqlite3_step(remove) == SQLITE_DONE
+    else { throw CatalogFile.full }
+    guard sqlite3_changes(db) == 1 else { throw CheckedDirectory.incomplete }
   }
 
   func check(_ name: String, folder: String) throws {

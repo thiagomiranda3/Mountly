@@ -328,6 +328,10 @@ Quando os registros da raiz ultrapassam 256 KiB, o Finder mostra os itens dentro
 
 Por padrão o índice fica na memória enquanto o volume está montado. Para coleções grandes, delimite a pasta ou o prefixo. No modo padrão os limites são 150 mil itens por pasta S3, 200 mil entradas no disco, 4.096 pastas incluindo a raiz, 48 MiB de registros de diretório e 16 TiB de conteúdo. Nomes incompatíveis com exFAT ou que diferem só por maiúsculas podem impedir a montagem. O rótulo exFAT comporta 11 unidades UTF-16. O caminho em `~/Volumes` mantém o nome do perfil. A capacidade e o espaço livre exibidos são virtuais.
 
+Em pastas de leitura com mais de 16.384 entradas, o Mountly confere os nomes visíveis no disco com o índice antes de sinalizar que a montagem terminou. Essa etapa pode aumentar o tempo de montagem. Ela lê apenas os nomes e os metadados. No modo de grupos, vale a quantidade de entradas em cada pasta visível.
+
+Se a listagem vier incompleta, tente novamente após restabelecer a conexão. FTP, FTPS e SFTP precisam entregar cada registro do diretório com fim de linha. O S3 e o WebDAV precisam responder a uma consulta de pasta sem indicar que o corpo é parcial. Um servidor que omite arquivos inteiros e declara sucesso pode ser indistinguível de uma pasta menor. Para cópias importantes, use [**Salvar pasta offline…**](#salvar-uma-pasta-offline) e mantenha a origem até conferir a cópia.
+
 ### Catálogos grandes no S3
 
 Em uma conexão S3, ative **Somente leitura**, **Montar como disco local** e **Índice temporário para catálogos grandes**. A montagem mostra a contagem de itens no menu e pode ser cancelada. O Mountly percorre o prefixo inteiro antes de montar. Isso pode levar minutos e gerar cobranças de listagem. Não precisa baixar o conteúdo dos objetos para listar os nomes.

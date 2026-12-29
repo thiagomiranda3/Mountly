@@ -67,6 +67,16 @@ void channel_expected_etag(channel *c, const char *tag, int required) {
     c->invalid = 1;
 }
 
+// Check the last response only, including trailers once a listing has
+// finished. Any Content-Range contradicts a claimed whole representation.
+int channel_no_content_range(channel *c) {
+  struct curl_header *field = NULL;
+  CURLHcode result =
+      curl_easy_header(c->easy, "Content-Range", 0,
+                       CURLH_HEADER | CURLH_TRAILER, -1, &field);
+  return result == CURLHE_MISSING || result == CURLHE_NOHEADERS;
+}
+
 // Check the response *before* exposing a byte to Finder. An HTTP server
 // ignoring Range must not silently serve the beginning of the wrong extent.
 static int valid_extent(channel *c) {
@@ -88,7 +98,8 @@ static int valid_extent(channel *c) {
     }
   }
   if (status == 200)
-    return c->first == 0 && c->length == c->full;
+    return c->first == 0 && c->length == c->full &&
+           channel_no_content_range(c);
   if (status >= 300)
     return -1;
   struct curl_header *field = NULL;

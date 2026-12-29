@@ -166,6 +166,48 @@ def fixture_workspace():
         shutil.rmtree(folder)
 
 
+def configure_ftps(base, auth):
+    cert = base / "cert.pem"
+    private = base / "key.pem"
+    ssl = (
+        Path(
+            subprocess.check_output(
+                ["brew", "--prefix", "openssl@4"], text=True
+            ).strip()
+        )
+        / "bin"
+        / "openssl"
+    )
+    subprocess.run(
+        [
+            ssl,
+            "req",
+            "-x509",
+            "-newkey",
+            "rsa:2048",
+            "-nodes",
+            "-days",
+            "1",
+            "-subj",
+            "/CN=localhost",
+            "-addext",
+            "subjectAltName=IP:127.0.0.1",
+            "-keyout",
+            private,
+            "-out",
+            cert,
+        ],
+        check=True,
+        stderr=subprocess.DEVNULL,
+    )
+    TLS_FTPHandler.certfile = str(cert)
+    TLS_FTPHandler.keyfile = str(private)
+    TLS_FTPHandler.tls_control_required = True
+    TLS_FTPHandler.tls_data_required = True
+    TLS_FTPHandler.authorizer = auth
+    return cert
+
+
 async def main():
     # Stop the servers before removing their backing files, including when
     # an assertion or subprocess fails and a request thread is still alive.
@@ -202,44 +244,7 @@ async def main():
         auth.add_user("fixture", "test-only", str(root), perm="elradfmw")
         FTPHandler.authorizer = auth
         ftp = FTPServer((host, 0), FixtureFTP)
-        cert = base / "cert.pem"
-        private = base / "key.pem"
-        ssl = (
-            Path(
-                subprocess.check_output(
-                    ["brew", "--prefix", "openssl@4"], text=True
-                ).strip()
-            )
-            / "bin"
-            / "openssl"
-        )
-        subprocess.run(
-            [
-                ssl,
-                "req",
-                "-x509",
-                "-newkey",
-                "rsa:2048",
-                "-nodes",
-                "-days",
-                "1",
-                "-subj",
-                "/CN=localhost",
-                "-addext",
-                "subjectAltName=IP:127.0.0.1",
-                "-keyout",
-                private,
-                "-out",
-                cert,
-            ],
-            check=True,
-            stderr=subprocess.DEVNULL,
-        )
-        TLS_FTPHandler.certfile = str(cert)
-        TLS_FTPHandler.keyfile = str(private)
-        TLS_FTPHandler.tls_control_required = True
-        TLS_FTPHandler.tls_data_required = True
-        TLS_FTPHandler.authorizer = auth
+        cert = configure_ftps(base, auth)
         ftps = FTPServer((host, 0), FixtureFTPS)
         implicit = FTPServer((host, 0), ImplicitFTPS)
         daemon(ftp.serve_forever)
@@ -704,4 +709,5 @@ async def main():
         raise SystemExit(result)
 
 
-asyncio.run(main())
+if __name__ == "__main__":
+    asyncio.run(main())

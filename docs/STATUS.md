@@ -2,6 +2,29 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 33
+
+**[Listagens e primeira abertura de pastas grandes](BUILD.md#listagens-interrompidas-e-primeira-abertura-de-pastas-grandes).** Reproduzimos três falhas durante a preparação do índice. Um servidor FTP que encerrava uma linha no meio de um nome e anunciava sucesso fazia surgir um arquivo chamado `file-0002`. Uma resposta HTTP parcial com XML bem formado deixava o WebDAV apresentar 230 de 3.007 nomes e o S3 mostrar 1.230. Uma segunda página S3 que devolvia outro prefixo, delimitador ou token também era aceita.
+
+O leitor exige o término dos registros de FTP, FTPS e SFTP. Uma resposta HTTP de listagem parcial passa a ser recusada mesmo quando a indicação de intervalo só aparece depois do corpo. O leitor S3 valida as informações de consulta que o servidor devolve. Quando há codificação URL explícita, ele decodifica o nome uma única vez e preserva o token de paginação. Sem essa indicação, os sinais de porcentagem são literais. Nenhuma dessas medidas detecta um servidor que omite registros inteiros sem deixar evidência.
+
+Em uma rodada com 100 mil arquivos por serviço e 80 ms de atraso simulado, os clientes recusaram 21 falhas de listagem e duas respostas de arquivo parciais. Cada instância retomou o acesso mediante uma nova solicitação. SFTP, FTP, FTPS explícito, FTPS implícito, WebDAV e S3 montaram as imagens, conferiram os nomes e entregaram cópias de 64 KiB idênticas à origem após a ejeção.
+
+**Primeira enumeração no Mac.** Antes da correção, o `FileManager` devolveu 71.694 de 100 mil nomes no disco SFTP, sem erro. Faltavam 28.306 nomes consecutivos. Em outra rodada, houve um erro EIO em 15 montagens FTPS. A falha reapareceu na terceira de 36 montagens da imagem gerada em memória, sem servidor remoto. Nas três medições com diagnóstico, a ponte registrou zero falhas e as leituras seguintes conferiram todos os nomes sem novos pedidos à imagem. O teste com espera de até 26 ms por leitura local também passou sem a correção. O teste isolou a primeira enumeração do volume. A causa exata permanece indeterminada.
+
+O Mountly agora lê via `readdir` as pastas de mais de 16.384 entradas na imagem de leitura e exige correspondência com o índice antes de sinalizar a montagem concluída. Nomes fora de ordem são conferidos em tabela temporária. A nova série de 36 montagens encontrou todos os nomes nas 36 primeiras leituras pelo `FileManager`. A repetição de 15 montagens FTPS também passou, incluindo a conferência de cada cópia após a ejeção. Na revisão de alterações, nas comparações, na ampliação e na validação da árvore de destino antes de publicar uma cópia, o app exige duas enumerações locais coincidentes. A proteção vale para essas operações. Aplicativos externos podem consultar o volume de forma independente.
+
+**Custo da conferência em Release.** Os tempos abaixo são medianas de montagens com 100 mil arquivos e 80 ms de atraso em loopback, com o índice já em memória. A última coluna usa a soma dos tempos em cada execução. Foram três montagens de cada serviço na compilação 32 e seis na 33, em momentos distintos. A carga do Mac também pode afetar o resultado.
+
+| Serviço e compilação | Montar | Enumerar | Montar e enumerar |
+| --- | ---: | ---: | ---: |
+| FTP 32 | 780 ms | 580 ms | 1.356 ms |
+| FTP 33 | 1.187 ms | 180 ms | 1.366 ms |
+| WebDAV 32 | 812 ms | 556 ms | 1.358 ms |
+| WebDAV 33 | 1.302 ms | 183 ms | 1.486 ms |
+
+No S3 com um milhão de nomes, a montagem da pasta única levou 6,06 s depois de preparar o índice e a listagem mais 3,45 s. Com 245 grupos, a montagem levou 0,56 s e a enumeração completa 2,09 s. O pico de RSS do processo ficou abaixo de 60 MB nos dois testes. Com datas distintas no índice e grupos, foram 14,86 s de preparação e 16,9 ms para ler as dez amostras, incluindo a cópia de uma delas.
+
 ### Compilação 32
 
 **[Catálogos grandes no S3](../README.md#catálogos-grandes-no-s3).** O disco local de leitura pode guardar o índice em páginas temporárias com verificação SHA-256. A árvore só aparece após a validação do catálogo. Cada grupo é uma pasta virtual no volume. A pesquisa e os favoritos usam os nomes remotos, mesmo com o agrupamento ativo. Para copiar uma pequena seleção pelo menu, o app confirma os arquivos e pastas escolhidos sem repetir a listagem de todos os vizinhos.

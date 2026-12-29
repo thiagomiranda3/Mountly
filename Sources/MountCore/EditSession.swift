@@ -597,7 +597,7 @@ package actor EditSession {
     }
     let root = try rootURL()
     if let container, let mount,
-      try FileManager.default.contentsOfDirectory(atPath: mount.path).contains(where: {
+      try CheckedDirectory(mount, device: device).verified().contains(where: {
         $0 != container && !excluded($0)
       })
     {
@@ -609,7 +609,7 @@ package actor EditSession {
     var result = [Change]()
     while let (parent, folder) = pending.popLast() {
       try Task.checkCancellation()
-      let names = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+      let names = try CheckedDirectory(folder, device: device).verified()
       for name in names where !excluded(name) {
         let path = parent.appendingRemote(name)
         let url = folder.appendingPathComponent(name)

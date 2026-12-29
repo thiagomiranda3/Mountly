@@ -54,7 +54,59 @@ import Testing
 
 @Test func unixListingBudget() throws {
   let row = "-rw-r--r-- 1 user group 42 Dec 16 2025 "
-  let listing = Data(("total 2\r\n" + row + ".\r\n" + row + "a\n\n" + row + " b").utf8)
+  let listing = Data(("total 2\r\n" + row + ".\r\n" + row + "a\n\n" + row + " b\n").utf8)
   #expect(try Listing.unix(listing, remaining: 2).map(\.name) == ["a", " b"])
   #expect(throws: Failure.self) { try Listing.unix(listing, remaining: 1) }
+}
+
+@Test func incompleteUnixNamesNeverBecomeFiles() throws {
+  let prefix = "-rw-r--r-- 1 fixture group 65536 Dec 16 2025 "
+  let good = prefix + "photo-00001.png\r\n"
+  let last = prefix + "  photo-00002.png"
+  for n in 1...last.utf8.count {
+    let bytes = Data(good.utf8) + Data(last.utf8.prefix(n))
+    #expect(throws: Failure.self) { try Listing.unix(bytes) }
+  }
+  for separator in ["\r", "\u{85}", "\u{b}", "\u{c}", "\u{2028}", "\u{2029}"] {
+    let data = Data((good + last + separator + good).utf8)
+    #expect(throws: Failure.self) { try Listing.unix(data) }
+  }
+  for ending in ["\n", "\r\n"] {
+    let data = Data((good + last + ending).utf8)
+    #expect(try Listing.unix(data).map(\.name) == ["photo-00001.png", "  photo-00002.png"])
+  }
+  #expect(try Listing.unix(Data()).isEmpty)
+}
+
+@Test func s3ListingMatchesItsRequest() throws {
+  let prefix = "Café/"
+  func list(_ header: String, _ body: String = "", limit: Int = 1000) throws -> [Entry] {
+    let xml =
+      "<ListBucketResult><IsTruncated>false</IsTruncated>" + header + body + "</ListBucketResult>"
+    return try Listing.s3(Data(xml.utf8), prefix: prefix, token: "opaque%2F", limit: limit).0
+  }
+  let header =
+    "<EncodingType>url</EncodingType><Prefix>Caf%C3%A9%2F</Prefix>"
+    + "<Delimiter>%2F</Delimiter><ContinuationToken>opaque%2F</ContinuationToken>"
+  let rows =
+    "<Contents><Key>Caf%C3%A9%2F100%25%20%252F+.txt</Key><Size>0</Size></Contents>"
+    + "<CommonPrefixes><Prefix>Caf%C3%A9%2Fsub%2F</Prefix></CommonPrefixes>"
+  let entries = try list(header, rows)
+  #expect(entries.map(\.name) == ["100% %2F+.txt", "sub"])
+  #expect(entries.last?.directory == true)
+  let raw = "<Contents><Key>Café/100%20.txt</Key><Size>0</Size></Contents>"
+  #expect(try list("", raw).first?.name == "100%20.txt")
+  #expect(throws: Failure.self) { try list(header, rows, limit: 1) }
+  #expect(throws: Failure.self) { try list(header + "<MaxKeys>1</MaxKeys>", rows) }
+  #expect(throws: Failure.self) {
+    try list(header, rows.replacingOccurrences(of: "%25", with: "%gg"))
+  }
+  for field in [
+    "<EncodingType>other</EncodingType>", "<StartAfter>other</StartAfter>",
+    "<Delimiter>|</Delimiter>", "<Prefix>Cafe\u{301}/</Prefix>", "<Prefix>wrong/</Prefix>",
+    "<ContinuationToken>opaque/</ContinuationToken>",
+    "<Prefix>Café/</Prefix><Prefix>Café/</Prefix>", "<KeyCount>0</KeyCount><KeyCount>0</KeyCount>",
+  ] {
+    #expect(throws: Failure.self) { try list(field) }
+  }
 }

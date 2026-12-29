@@ -274,6 +274,46 @@ package struct LocalImage: Sendable, Codable {
     add(heapByte, bitmap)
     extents = meta.sorted { $0.start < $1.start } + files
   }
+  /// First access to a very large, cold exFAT directory can return an
+  /// incomplete list even when all image requests succeeded. Check the
+  /// mounted names against the immutable image before reporting readiness.
+  @concurrent func confirmLargeDirectories(at point: URL) async throws {
+    let limit = LargeCatalog.directLimit
+    var info = stat()
+    guard lstat(point.path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR else {
+      throw CheckedDirectory.incomplete
+    }
+    let root = container.map { point.appendingPathComponent($0, isDirectory: true) } ?? point
+    if let catalog {
+      for folder in catalog.folders where folder.count > limit && catalog.groups[folder.path] == nil
+      {
+        let path = try catalog.resolve(folder.path).visible
+        let target = path.isEmpty ? root : root.appendingPathComponent(path, isDirectory: true)
+        var page = -1
+        var rows = [Entry]()
+        try CheckedDirectory.confirm(target, device: info.st_dev, count: folder.count) { i in
+          let next = folder.range.lowerBound + i / CatalogCodec.pageSize
+          guard folder.range.contains(next) else { throw CatalogFile.damaged }
+          if next != page {
+            page = next
+            rows = try catalog.entries(page)
+          }
+          let item = i % CatalogCodec.pageSize
+          guard rows.indices.contains(item) else { throw CatalogFile.damaged }
+          return rows[item].name
+        }
+      }
+    } else {
+      for folder in directories where folder.items.count > limit {
+        let target =
+          folder.path.isEmpty ? root : root.appendingPathComponent(folder.path, isDirectory: true)
+        try CheckedDirectory.confirm(target, device: info.st_dev, count: folder.items.count) { i in
+          folder.items[i].name
+        }
+      }
+    }
+  }
+
   // Read-only images already contain the complete tree. Avoid flattening it
   // or listing any remote directory for search, including when offline.
   func searchIndex(_ query: String, skip: Int) throws -> SearchPage {
@@ -310,6 +350,14 @@ package struct LocalImage: Sendable, Codable {
     return items
   }
   #if DEBUG || MOUNTLY_BENCH
+    static func directoryTestImage(_ items: [Entry]) throws -> LocalImage {
+      let root = Directory(
+        path: "", items: items, bytes: items.reduce(96) { $0 + ExFAT.recordSize($1) })
+      return try LocalImage(
+        label: "Fixture", folders: [root], total: items.reduce(0) { $0 + Int($1.size) },
+        entries: items.count, editing: false, capacity: .standard)
+    }
+
     var singleFileExtent: Range<Int>? {
       let files = extents.filter {
         if case .file = $0.source { return true }
