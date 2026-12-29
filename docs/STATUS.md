@@ -2,6 +2,14 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 92
+
+**[Substituições por FTP](BUILD.md#interrupções-durante-uma-substituição-por-ftp).** O servidor de teste confere cada gravação e todos os arquivos que restaram em 30 cenários de desconexão. Quando o servidor já publicou o arquivo, a perda da resposta preserva a edição local para revisão. Quando outro cliente altera a cópia anterior, o Mountly mantém essa versão e o temporário. Os testes passaram em FTP e nas duas modalidades de FTPS, inclusive com Thread Sanitizer.
+
+Uma execução anterior teve erro de recepção no teste com outro escritor. Os registros mostraram a liberação da reserva, mas não identificaram o comando exato em que o cliente perdeu a conexão. As três repetições passaram. O teste agora identifica qual leitura independente falhou e mantém o erro visível.
+
+**Cancelamento de consultas.** Um atraso de 5,3 segundos antes de pedir o cancelamento reproduziu a falha observada no GitHub. O teste agora mede o tempo para entrar e sair da fila separadamente, excluindo o período em que o próprio teste aguarda execução. O prazo continua em cinco segundos por etapa. O ensaio com uma solicitação de cancelamento omitida de propósito falhou dentro desse prazo.
+
 ### Compilação 91
 
 **[Ejeção pelo menu e por Atalhos](BUILD.md#ejeção-durante-uma-edição).** Enquanto a confirmação está aberta, o volume fica reservado. O Mountly desiste se a sessão mudar, uma transferência começar ou chegar uma edição nova, mesmo que a quantidade de arquivos na fila continue igual. Uma gravação local ainda em andamento também impede a confirmação. Uma recusa mantém a observação e permite que o envio pendente prossiga.

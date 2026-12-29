@@ -269,6 +269,9 @@ async def main():
         if os.getenv("MOUNTLY_FTP_OPEN_TEST"):
             from ftp_disconnect import FTPDisconnect
             TransferCounter.disconnects = FTPDisconnect(root)
+        elif os.getenv("MOUNTLY_FTP_STAGE_TEST") == "1":
+            from ftp_staging import StagedDisconnect
+            TransferCounter.disconnects = StagedDisconnect(root)
         ftp = FTPServer((host, 0), FixtureFTP)
         cert = configure_ftps(base, auth)
         ftps = FTPServer((host, 0), FixtureFTPS)
@@ -650,6 +653,8 @@ async def main():
             command += ["--filter", "ftpReadsToEnd"]
         if os.getenv("MOUNTLY_FTP_OPEN_TEST"):
             command += ["--filter", "ftpInitialListing"]
+        if os.getenv("MOUNTLY_FTP_STAGE_TEST") == "1":
+            command += ["--filter", "ftpInterruptedReplacement"]
         if os.getenv("MOUNTLY_REVIEW_MOUNTS"):
             assert os.getenv("MOUNTLY_WRITE_DISK_TEST") == "1"
             command += ["--filter", "editingDirectoryChurn"]

@@ -39,6 +39,14 @@ import Testing
       for event in Event.allCases {
         if event == .early && !kind.usesRename { continue }
         let path = event.rawValue + ".txt"
+        // A lost verification reply must fail this test with enough context
+        // to reproduce it. Do not reconnect or retry the original write.
+        func inspect<T>(_ operation: String, _ action: () throws -> T) throws -> T {
+          do { return try action() } catch {
+            print("Staging check failed", kind, event, operation)
+            throw error
+          }
+        }
         let replace = [
           Event.replace, .backupChanged, .priorMoved, .noReceipt, .placeholder, .reset,
         ].contains(
@@ -73,7 +81,7 @@ import Testing
           try await client.apply(
             .put(journal.file, prior), to: path, expected: proof, journal: journal)
           let reference = try #require(try PendingUpload(folder: folder).locations?.backup)
-          let entries = try direct.list("")
+          let entries = try inspect("list after publication") { try direct.list("") }
           #expect(entries.contains { $0.name == reference && !$0.directory && $0.size == 0 })
           #expect(entries.contains { $0.name == path && $0.size == Int64(mine.count) })
           continue
@@ -124,15 +132,15 @@ import Testing
         let pending = try PendingUpload(folder: folder)
         #expect(try pending.hasVerifiedPayload())
         let names = try #require(pending.locations)
-        let entries = try direct.list("")
+        let entries = try inspect("list after refusal") { try direct.list("") }
         func bytes(_ name: String?) throws -> Data? {
           guard let name, let file = entries.first(where: { $0.name == name }) else { return nil }
           if file.size == 0 { return Data() }
           return try direct.read(name, entry: file, at: 0, count: Int(file.size))
         }
-        let temporary = try bytes(names.temporary)
-        let target = try bytes(path)
-        let backup = try bytes(names.backup)
+        let temporary = try inspect("read stage") { try bytes(names.temporary) }
+        let target = try inspect("read destination") { try bytes(path) }
+        let backup = try inspect("read previous") { try bytes(names.backup) }
         let expected =
           [.reset, .backupChanged, .priorMoved, .noReceipt].contains(event) ? mine : other
         #expect(temporary == expected, "stage \(kind) \(event)")

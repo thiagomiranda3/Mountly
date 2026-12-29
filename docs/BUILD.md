@@ -262,6 +262,12 @@ O primeiro teste avança um relógio simulado por dez segundos e verifica o limi
 
 Os testes de interface em pt-BR e en verificam as etapas, a taxa de rede no painel do volume, o tempo restante e a remoção dos indicadores. O último comando confere o primeiro e o último valor enviados pelo transporte nas seis conexões, incluindo uma troca local durante o multipart S3.
 
+### Interrupções durante uma substituição por FTP
+
+Execute `MOUNTLY_FTP_STAGE_TEST=1 .build-fixtures/bin/python scripts/fixtures.py`. O teste cobre FTP, FTPS explícito e FTPS implícito. Cada protocolo perde a resposta de cada uma das duas renomeações em rodadas distintas. Em outras oito rodadas, um segundo cliente altera a cópia anterior sem mudar o tamanho. O servidor corta a conexão antes de listar ou ler essa cópia, ao verificar se pode restaurá-la, antes ou depois de liberar a reserva e durante a consulta independente do resultado.
+
+A validação exige uma interrupção por cenário. O servidor confere o número e a ordem dos comandos de escrita, os nomes restantes e os bytes. O cliente confere a exportação local e lê novamente os arquivos por uma conexão independente. Adicione `MOUNTLY_THREAD_SANITIZER=1` para exercitar a mesma sequência com o detector de concorrência.
+
 ### Desconexão antes e depois da reserva no FTP
 
 ```sh

@@ -7,9 +7,11 @@ import Testing
 #if DEBUG
   @Test func queuedLookupLeavesNoWorkBehind() async throws {
     let gate = ReadAdmission()
-    // Keep the queue inactive until all tickets are withdrawn. A single
-    // timeout across 64 independent tasks let a busy runner start valid
-    // tickets before the test even had a chance to cancel them.
+    // Keep the volume queue inactive until all tickets are withdrawn.
+    // The cooperative pool also runs mock servers and protocol tests.
+    // Give completion its own executor and time only the withdrawal,
+    // not the delay until the test driver gets a turn to request it.
+    let coordinator = DispatchQueue(label: "Test.admission.completion", qos: .userInitiated)
     let queue = DispatchQueue(label: "Test.stalled", attributes: .initiallyInactive)
     let watchdog = DispatchSource.makeTimerSource()
     watchdog.setEventHandler {
@@ -23,18 +25,26 @@ import Testing
     }
     let calls = Mutex(0)
     for i in 0..<64 {
-      watchdog.schedule(deadline: .now() + 5)
-      defer { watchdog.schedule(deadline: .distantFuture) }
       let (started, signal) = AsyncStream<Void>.makeStream()
-      let task = Task {
-        defer { signal.finish() }
-        return try await Storage.$readEnqueued.withValue({ signal.yield() }) {
+      let task = Task(executorPreference: coordinator) {
+        defer {
+          watchdog.schedule(deadline: .distantFuture)
+          signal.finish()
+        }
+        watchdog.schedule(deadline: .now() + 5)
+        return try await Storage.$readEnqueued.withValue({
+          watchdog.schedule(deadline: .distantFuture)
+          signal.yield()
+        }) {
           try await gate.submit(on: queue, during: gate.position) {
             calls.withLock { $0 += 1 }
           }
         }
       }
-      for await _ in started { break }
+      var received = started.makeAsyncIterator()
+      let enqueued: Void? = await received.next()
+      try #require(enqueued != nil)
+      watchdog.schedule(deadline: .now() + 5)
       if i.isMultiple(of: 2) {
         task.cancel()
         await #expect(throws: CancellationError.self) { try await task.value }
