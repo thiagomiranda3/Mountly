@@ -4,7 +4,7 @@ import Foundation
 
 final class Remote {
   #if DEBUG
-    var onDirectoryPage: (@Sendable (Data) -> Void)?
+    var onDirectoryPage: (@Sendable (Data, [Entry]?, Bool) -> Void)?
     var onWriteStage: (@Sendable (String) -> Void)?
     var beforePublish: (@Sendable (String) throws -> Void)?
   #endif
@@ -277,11 +277,18 @@ final class Remote {
     params.append("prefix=" + escape(prefix))
     let data = try call(endpoint + "?" + params.joined(separator: "&"), listing: true)
     #if DEBUG
-      if !flat { onDirectoryPage?(data) }
+      var decoded: [Entry]?
+      defer {
+        if !flat { onDirectoryPage?(data, decoded, token.isEmpty) }
+      }
     #endif
-    return try Listing.s3(
+    let result = try Listing.s3(
       data, prefix: prefix, requirePrefix: requirePrefix, token: token, limit: limit,
       flat: flat, exactObject: exactObject)
+    #if DEBUG
+      decoded = result.0
+    #endif
+    return result
   }
 
   func catalogBody(_ path: String, keepFree: Int64, check: @escaping () throws -> Void) throws

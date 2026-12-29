@@ -5,27 +5,112 @@ import Testing
 @testable import MountCore
 
 #if DEBUG
-  /// Independent check for the tiny, unescaped ASCII keys in these two
-  /// loopback tests. Count literal tags on failure, without using the XML
-  /// decoder under test, logging object names or saving the response.
+  /// Compare the literal response with the parser independently. The loopback
+  /// lab serves flat, unescaped ASCII names. Retain only one bounded listing
+  /// per operation, then report counts without logging the XML or object names.
   final class LabDirectoryPage: Sendable {
-    private let last = Mutex<Data?>(nil)
+    private struct Page {
+      let data: Data
+      let entries: [Entry]?
+    }
+
+    private let listing = Mutex<[Page]?>(nil)
+
     func attach(_ client: Storage) async throws {
-      try await client.observeDirectoryPages { [self] data in
-        last.withLock { $0 = data.count <= 64 * 1024 ? data : nil }
+      try await client.observeDirectoryPages { [self] data, entries, first in
+        capture(data, entries: entries, first: first)
       }
     }
-    func clear() { last.withLock { $0 = nil } }
-    var counts: String {
-      guard let data = last.withLock({ $0 }), let xml = String(data: data, encoding: .utf8) else {
-        return "unavailable"
+
+    func capture(_ data: Data, entries: [Entry]?, first: Bool) {
+      listing.withLock { pages in
+        if first { pages = [] }
+        guard let count = pages?.count, count < 8, data.count <= 128 << 10,
+          (entries?.count ?? 0) <= 1000
+        else {
+          pages = nil
+          return
+        }
+        pages?.append(Page(data: data, entries: entries))
       }
-      let fields = xml.components(separatedBy: "<Key>").dropFirst()
-      let keys = fields.compactMap { field in
-        field.range(of: "</Key>").map { String(field[..<$0.lowerBound]) }
-      }
-      return "keys=\(keys.count) distinct=\(Set(keys).count)"
     }
+
+    func clear() { listing.withLock { $0 = nil } }
+
+    var counts: String { report?.counts ?? "unavailable" }
+
+    // Only a real byte-identical duplicate on the wire can explain this
+    // specific failure. Never downgrade a decoder mismatch or a generic 409.
+    func explains(_ error: Failure, beforePut: Bool) -> Bool {
+      guard beforePut, error.status == 409, let report, report.identical else { return false }
+      var seen = Set<String>()
+      for key in report.raw where !seen.insert(key).inserted {
+        if error.message == Compatibility.collision(in: "", key, key).message { return true }
+      }
+      return false
+    }
+
+    private var report: (counts: String, raw: [String], identical: Bool)? {
+      guard let pages = listing.withLock({ $0 }), !pages.isEmpty else { return nil }
+      var raw = [String]()
+      var parsed = [String]()
+      var duplicatePages = 0
+      var rejected = false
+      for page in pages {
+        guard let xml = String(data: page.data, encoding: .utf8),
+          !xml.contains("<CommonPrefixes>"), !xml.contains("<EncodingType>url</EncodingType>")
+        else { return nil }
+        let fields = xml.components(separatedBy: "<Key>").dropFirst()
+        let names = fields.compactMap { field -> String? in
+          guard let end = field.range(of: "</Key>") else { return nil }
+          let name = field[..<end.lowerBound]
+          guard name.utf8.allSatisfy({ $0 < 128 }), !name.contains("&"), !name.contains("<")
+          else { return nil }
+          return String(name)
+        }
+        guard names.count == fields.count else { return nil }
+        if names.count != Set(names).count { duplicatePages += 1 }
+        raw += names
+        if let entries = page.entries { parsed += entries.map(\.name) } else { rejected = true }
+      }
+      let wire =
+        "pages=\(pages.count) keys=\(raw.count) distinct=\(Set(raw).count) repeatedPages=\(duplicatePages)"
+      guard !rejected else { return (wire + " parsed=rejected", raw, false) }
+      let counts =
+        wire + " parsed=\(parsed.count) unique=\(Set(parsed).count) identical=\(raw == parsed)"
+      return (counts, raw, raw == parsed)
+    }
+  }
+
+  @Test func labDirectoryTraceDistinguishesParserAndPageDuplicates() {
+    let trace = LabDirectoryPage()
+    let raw = Data("<Key>alpha</Key><Key>beta</Key>".utf8)
+    let a = Entry(name: "alpha")
+    let b = Entry(name: "beta")
+    let duplicate = Compatibility.collision(in: "", "alpha", "alpha")
+    trace.capture(raw, entries: [a, a], first: true)
+    #expect(!trace.explains(duplicate, beforePut: true))
+    #expect(
+      trace.counts == "pages=1 keys=2 distinct=2 repeatedPages=0 parsed=2 unique=1 identical=false")
+    trace.capture(raw, entries: [a, b], first: true)
+    trace.capture(raw, entries: [a, b], first: false)
+    #expect(
+      trace.counts == "pages=2 keys=4 distinct=2 repeatedPages=0 parsed=4 unique=2 identical=true")
+    #expect(trace.explains(duplicate, beforePut: true))
+    #expect(!trace.explains(duplicate, beforePut: false))
+    #expect(!trace.explains(Failure("Different conflict", 409), beforePut: true))
+    #expect(!trace.explains(Compatibility.collision(in: "", "other", "other"), beforePut: true))
+    trace.capture(raw, entries: nil, first: true)
+    #expect(trace.counts == "pages=1 keys=2 distinct=2 repeatedPages=0 parsed=rejected")
+    trace.clear()
+    trace.capture(raw, entries: [a, b], first: false)
+    #expect(trace.counts == "unavailable")
+    for index in 0...9 { trace.capture(raw, entries: [a, b], first: index == 0) }
+    #expect(trace.counts == "unavailable")
+    trace.capture(Data(repeating: 32, count: (128 << 10) + 1), entries: [], first: true)
+    #expect(trace.counts == "unavailable")
+    trace.capture(Data("<Key>escape&amp;me</Key>".utf8), entries: [], first: true)
+    #expect(trace.counts == "unavailable")
   }
 
   private struct LabStep: Decodable, Sendable {
@@ -162,7 +247,9 @@ import Testing
       }
     }
 
-    func duel(_ client: Storage, previous: Entry?, action: LabStep) async throws -> Int {
+    func duel(_ client: Storage, previous: Entry?, action: LabStep, page: LabDirectoryPage)
+      async throws -> Int
+    {
       let body = Data((action.text + String(role)).utf8)
       let journal = try Journal(
         profile: client.profile, path: action.source, size: Int64(body.count),
@@ -174,13 +261,24 @@ import Testing
       let version = previous?.etag ?? "absent"
       try signal("ready", version)
       guard try await wait("ready") == version else { throw Failure("Different starting versions") }
+      // The competing publish may change a directory during the preflight.
+      // Keep the failure and the losing edit. Do not issue a second PUT.
+      page.clear()
+      let attempted = Mutex(false)
+      try await client.interceptPublication { _ in attempted.withLock { $0 = true } }
       let won: Bool
       do {
         try await client.apply(
           .put(journal.file, previous), to: action.source, expected: digest, journal: journal)
         try journal.confirmed()
         won = true
-      } catch let failure as Failure where failure.status == 412 {
+      } catch let failure as Failure {
+        if failure.status != 412 {
+          let beforePut = !attempted.withLock { $0 }
+          guard page.explains(failure, beforePut: beforePut) else { throw failure }
+          try signal("ambiguous")
+          print("REFUSED step=\(step) role=\(role) before PUT \(page.counts)")
+        }
         try journal.record("conflict")
         let pending = try PendingUpload(folder: journal.folder)
         guard try pending.hasVerifiedPayload(), pending.matches(client.profile) else {
@@ -272,12 +370,18 @@ import Testing
       do {
         actor.refresh()
         let previous = try await actor.list("").first { $0.name == name }
+        if env["MOUNTLY_LAB_PREFIX"] != nil {
+          print("LIST step=\(index) role=\(role ?? step.client) \(page.counts)")
+        }
         if let gate, step.op.hasPrefix("race-") {
           try await gate.collide(actor, previous: #require(previous), action: step)
           continue
         }
         if let gate, step.op == "duel" {
-          winners[String(index)] = try await gate.duel(actor, previous: previous, action: step)
+          let fault = role == 1 && index == steps.count - 1 && env["MOUNTLY_LAB_DUPLICATE"] == "1"
+          let writer = fault ? try await client(proxy: true) : actor
+          winners[String(index)] = try await gate.duel(
+            writer, previous: previous, action: step, page: page)
           continue
         }
         try Data((step.text + String(step.client)).utf8).write(to: file)

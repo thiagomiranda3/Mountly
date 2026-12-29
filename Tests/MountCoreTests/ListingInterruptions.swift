@@ -105,7 +105,8 @@ private func checkDuplicateAction(_ mode: String, profile: Profile, root: URL) a
     let lines = failure.localizedDescription.components(separatedBy: "\n")
     #expect(lines.count == 3 && lines[1] == "/slot-08.bin")
     #if DEBUG
-      #expect(page.counts == "keys=4 distinct=3")
+      #expect(
+        page.counts == "pages=1 keys=4 distinct=3 repeatedPages=1 parsed=4 unique=3 identical=true")
     #endif
     let info = await target.statistics()
     #expect(info.requests == 1 && info.entries == 0 && info.bytes == 0)
@@ -147,6 +148,10 @@ func interruptedCatalogRoundTrip() async throws {
     }
     let storage = try Storage(Account(p, secret: "test-only"))
     let last = String(format: "file-%06d.txt", count - 1)
+    #if DEBUG
+      let trace = LabDirectoryPage()
+      if p.kind == .s3 { try await trace.attach(storage) }
+    #endif
     for mode in plan.faults {
       if p.kind == .s3
         && ["duplicate-put", "duplicate-delete", "duplicate-move", "duplicate-copy"].contains(mode)
@@ -181,7 +186,19 @@ func interruptedCatalogRoundTrip() async throws {
         Issue.record(
           "Accepted \(plan.kind) \(mode) rows=\(items.count) last=\(items.last?.name ?? "-")")
       } catch {
-        if mode.hasPrefix("duplicate-") { #expect((error as? Failure)?.status == 409) }
+        if mode.hasPrefix("duplicate-") {
+          #expect((error as? Failure)?.status == 409)
+          #if DEBUG
+            let total = mode == "duplicate-page" ? min(count, 1230) : 4
+            let pages = mode == "duplicate-page" ? 2 : 1
+            let repeated = pages == 1 ? 1 : 0
+            let expected =
+              "pages=\(pages) keys=\(total) distinct=\(total - 1) repeatedPages=\(repeated)"
+              + " parsed=\(total) unique=\(total - 1) identical=true"
+            #expect(trace.counts == expected)
+            print("REFUSED", mode, trace.counts)
+          #endif
+        }
         if mode == "cancel" { #expect(error is CancellationError) }
         if mode == "session" { #expect((error as? Failure)?.status == 502) }
         let info = await storage.statistics()

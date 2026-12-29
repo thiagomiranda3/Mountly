@@ -627,11 +627,23 @@ async def main():
         lab = os.getenv("MOUNTLY_LAB_STEPS")
         if lab:
             import version_lab
+            prefix = os.getenv("MOUNTLY_LAB_PREFIX")
             path, steps = version_lab.plan(
                 s3, base, int(lab), int(os.getenv("MOUNTLY_LAB_SEED", "271828")),
                 collisions=os.getenv("MOUNTLY_LAB_PAIR") == "1",
                 faults=os.getenv("MOUNTLY_LAB_FAULTS") == "1",
+                prefix=int(prefix) if prefix is not None else None,
             )
+            if prefix is not None:
+                import version_faults
+                env["MOUNTLY_LAB_PREFIX"] = prefix
+                if not any(step["op"] in version_faults.FAULTS for step in steps):
+                    env.pop("MOUNTLY_LAB_FAULTS", None)
+            paired = env.get("MOUNTLY_LAB_PAIR") == "1"
+            duplicate = env.get("MOUNTLY_LAB_DUPLICATE") == "1"
+            if duplicate and (not paired or prefix is None or steps[-1]["op"] != "duel"
+                              or env.get("MOUNTLY_LAB_FAULTS") == "1"):
+                raise ValueError("Use a paired prefix ending in a duel with no earlier faults")
             env["MOUNTLY_LAB_PLAN"] = str(path)
             command += ["--filter", "versionLaboratory"]
         if os.getenv("MOUNTLY_THREAD_SANITIZER") == "1":
@@ -901,7 +913,7 @@ async def main():
             print("PASS current bytes unchanged after historical download")
         if lab and result == 0:
             try:
-                version_lab.verify(s3, base, steps)
+                version_lab.verify(s3, base, steps, paired=paired, duplicate=duplicate)
             except Exception as error:
                 print("FAIL version lab", error)
                 result = 1

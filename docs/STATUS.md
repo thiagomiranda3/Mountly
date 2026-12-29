@@ -2,6 +2,14 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Disputa no S3 e testes de responsividade
+
+**[Duplicata no passo 8](BUILD.md#repetir-parte-do-laboratório-e-identificar-uma-duplicata).** Na 12ª repetição de uma série com MinIO local, a resposta XML já continha quatro chaves, três distintas. O decodificador devolveu as quatro na mesma ordem. Isso localiza a duplicata antes da interpretação pelo Mountly. A causa interna do serviço permanece desconhecida.
+
+Nas 40 repetições seguintes, os dois processos preservaram as duas edições em todas as disputas. Em duas repetições com a duplicata provocada antes do envio, o intermediário recebeu apenas uma consulta por disputa. O verificador encontrou as quatro versões e a edição recusada, byte a byte, após o encerramento dos clientes.
+
+**Inspeção de pastas.** O teste que segura uma exportação media também o tempo até o próprio teste voltar a executar. Agora os seis segundos começam quando a outra operação pede para inspecionar a pasta ou consultar os metadados. Se a fila estiver ocupada pelo arquivo grande, o teste continua falhando. Passaram seis rodadas com o conjunto restrito de tarefas cooperativas e a sequência de protocolos da integração contínua no Mac local.
+
 ### Compilação 102
 
 **[Localizar lotes do S3](RECOVERY.md#localizar-registros-depois-de-mudar-ou-excluir-a-conexão).** Após mudar um destino ou remover um perfil, os registros de lote continuam acessíveis pelos ajustes. O aviso informa o código da pasta. A consulta local dispensa montagem e credenciais. O leitor de recibos continua exigindo o destino original. Uma janela de edição desatualizada também deixa de poder remover o perfil modificado em outra janela.

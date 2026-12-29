@@ -174,6 +174,27 @@ func pendingDiscardRejectsChangesAfterPresentation(_ kind: String) async throws 
   try await f.move(row)
 }
 
+/// Start measuring only once the other operation has actually requested the
+/// resource. Under load, resuming the test driver can outlast a disk access.
+struct StalledIO: Sendable {
+  private let requested = DispatchSemaphore(value: 0)
+  private let opened = DispatchSemaphore(value: 0)
+
+  func hold() -> Bool {
+    guard requested.wait(timeout: .now() + 30) == .success else {
+      Issue.record("The test driver never started the competing request")
+      return false
+    }
+    return opened.wait(timeout: .now() + 6) == .success
+  }
+
+  func request() { requested.signal() }
+  func release() {
+    requested.signal()
+    opened.signal()
+  }
+}
+
 @MainActor @Test func recoveryQueueKeepsCancellationAndMetadataIndependent() async throws {
   let f = PendingFixture()
   defer { f.cleanup() }
@@ -186,20 +207,27 @@ func pendingDiscardRejectsChangesAfterPresentation(_ kind: String) async throws 
   await #expect(throws: CancellationError.self) { try await task.value }
   #expect(await Journal.canOpenFolder(f.id, base: f.base))
   #expect(await !Journal.canOpenFolder(UUID(), base: f.base))
-  let gate = DispatchSemaphore(value: 0)
+  let gate = StalledIO()
   let (started, signal) = AsyncStream<Void>.makeStream()
-  let held = Task {
+  let driver = DispatchQueue(label: "Test.recovery.metadata", qos: .userInitiated)
+  let held = Task(executorPreference: driver) {
     await RecoveryIO.perform {
       dispatchPrecondition(condition: .onQueue(RecoveryIO.files))
       signal.yield()
       signal.finish()
-      return gate.wait(timeout: .now() + 6) == .success
+      return gate.hold()
     }
   }
-  for await _ in started { break }
-  let observed = try await f.row()
+  defer { gate.release() }
+  var waiting = started.makeAsyncIterator()
+  _ = await waiting.next(isolation: MainActor.shared)
+  let observed = try await Task(executorPreference: driver) {
+    gate.request()
+    let result = try await f.row()
+    gate.release()
+    return result
+  }.value
   #expect(observed.id == row.id)
-  gate.signal()
   #expect(await held.value)
   try await f.move(row)
 }

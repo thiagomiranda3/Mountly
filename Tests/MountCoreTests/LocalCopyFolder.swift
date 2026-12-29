@@ -48,43 +48,47 @@ private struct SelectedDirectory: Sendable {
     // driver its own executor. Each deadline covers a single dependency,
     // never an unrelated delay after the dependency already made progress.
     let driver = DispatchQueue(label: "Test.copy.inspection", qos: .userInitiated)
-    let gate = DispatchSemaphore(value: 0)
+    let gate = StalledIO()
     let (started, signal) = AsyncStream<Void>.makeStream()
     let export = Task(executorPreference: driver) {
       await RecoveryIO.perform {
         signal.yield()
         signal.finish()
-        return gate.wait(timeout: .now() + 6) == .success
+        return gate.hold()
       }
     }
-    defer { gate.signal() }
-    for await _ in started { break }
+    defer { gate.release() }
+    var waiting = started.makeAsyncIterator()
+    _ = await waiting.next(isolation: MainActor.shared)
     let (reached, received) = AsyncStream<Void>.makeStream()
-    let unblock = DispatchSemaphore(value: 0)
+    let unblock = StalledIO()
     let read = Task(executorPreference: driver) {
       try await LocalCopyFolder.$inspecting.withValue({
         // The folder actually opened while the export was held. Now
         // stall this inspection and let the main actor start another.
-        gate.signal()
+        gate.release()
         received.yield()
         received.finish()
-        guard !Thread.isMainThread, unblock.wait(timeout: .now() + 6) == .success else {
+        guard !Thread.isMainThread, unblock.hold() else {
           throw Failure("Destination inspection stalled the UI")
         }
       }) {
         defer { received.finish() }
+        gate.request()
         return try await f.approval()
       }
     }
-    defer { unblock.signal() }
-    for await _ in reached { break }
+    defer { unblock.release() }
+    var inspecting = reached.makeAsyncIterator()
+    _ = await inspecting.next(isolation: MainActor.shared)
     MainActor.preconditionIsolated()
     let other = Task(executorPreference: driver) {
       try await LocalCopyFolder.$inspecting.withValue({
         guard !Thread.isMainThread else { throw Failure("Second inspection ran on the UI") }
-        unblock.signal()
+        unblock.release()
       }) {
-        try await LocalCopyFolder.inspect(f.root)
+        unblock.request()
+        return try await LocalCopyFolder.inspect(f.root)
       }
     }
     _ = try await other.value

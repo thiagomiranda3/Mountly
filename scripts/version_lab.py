@@ -8,9 +8,11 @@ import random
 BUCKET = "mountly-version-lab"
 
 
-def plan(s3, base, count, seed, collisions=False, faults=False):
+def plan(s3, base, count, seed, collisions=False, faults=False, prefix=None):
     if not 1 <= count <= 50000:
         raise ValueError("MOUNTLY_LAB_STEPS must be between 1 and 50000")
+    if prefix is not None and not 1 <= prefix <= count:
+        raise ValueError("MOUNTLY_LAB_PREFIX must select a nonempty part of the plan")
     s3.create_bucket(Bucket=BUCKET)
     s3.put_bucket_versioning(Bucket=BUCKET, VersioningConfiguration={"Status": "Enabled"})
     assert s3.get_bucket_versioning(Bucket=BUCKET).get("Status") == "Enabled"
@@ -24,7 +26,9 @@ def plan(s3, base, count, seed, collisions=False, faults=False):
         import version_faults
         injected = version_faults.positions(rng, count)
     steps = []
-    for index in range(count):
+    # Fault placement consumes random data based on the full length. Cutting
+    # the length earlier would silently replay a different series of edits.
+    for index in range(prefix if prefix is not None else count):
         present = sorted(active)
         free = sorted(set(names) - active)
         choices = ["update", "reset", "damage", "full", "reopen", "duel"]
@@ -50,28 +54,38 @@ def plan(s3, base, count, seed, collisions=False, faults=False):
                           text=f"{seed}-{index:06d}-" + rng.randbytes(rng.choice([1, 32, 1024])).hex()))
     path = base / "plan.json"
     path.write_text(json.dumps(steps))
-    print(f"Version lab seed={seed} steps={count} operations={dict(Counter(s['op'] for s in steps))}", flush=True)
+    print(f"Version lab seed={seed} steps={len(steps)} planned={count} "
+          f"operations={dict(Counter(s['op'] for s in steps))}", flush=True)
     return path, steps
 
 
-def verify(s3, base, steps):
+def verify(s3, base, steps, *, paired=False, duplicate=False):
     winners = json.loads((base / "winners.json").read_text())
     peer = base / "winners-peer.json"
-    if peer.exists():
+    if paired:
         import sqlite3
         assert winners == json.loads(peer.read_text()), "Writer disagreement"
+        assert set(winners) == {str(i) for i, step in enumerate(steps) if step["op"] == "duel"}
+        ambiguous = set(base.glob("step-*-*-ambiguous"))
+        if duplicate:
+            assert base / f"step-{len(steps)-1}-1-ambiguous" in ambiguous
+        refused = len(ambiguous)
         for index, winner in winners.items():
             step = steps[int(index)]
+            assert winner in (0, 1)
             loser = 1 - winner
+            ambiguous.discard(base / f"step-{index}-{loser}-ambiguous")
             pending = list((base / f"pending-{index}-{loser}").glob("*/*/journal.sqlite"))
             assert len(pending) == 1, "Missing losing writer"
             with sqlite3.connect(pending[0].as_uri() + "?mode=ro", uri=True) as db:
                 assert db.execute("SELECT state,path FROM upload").fetchall() == [("conflict", step["source"])]
             assert pending[0].with_name("upload.data").read_bytes() == (step["text"] + str(loser)).encode()
             assert not list((base / f"pending-{index}-{winner}").glob("*/*/journal.sqlite"))
-        print(f"PASS independent processes, {len(winners)} intact losing edits after exit", flush=True)
-    if any(step["op"] == "tiny" for step in steps):
-        import version_faults
+        assert not ambiguous, "Only a losing writer may refuse an ambiguous preflight"
+        print(f"PASS independent processes, {len(winners)} intact losing edits after exit, "
+              f"{refused} ambiguous listings refused before PUT", flush=True)
+    import version_faults
+    if any(step["op"] in version_faults.FAULTS for step in steps):
         version_faults.verify(base, steps)
     current, history = {}, defaultdict(list)
     deleted = Counter()
@@ -133,10 +147,11 @@ async def pair(env):
 
     root = Path(env["MOUNTLY_LAB_PLAN"]).parent
     mixed = env.get("MOUNTLY_LAB_FAULTS") == "1"
+    duplicate = env.get("MOUNTLY_LAB_DUPLICATE") == "1"
     manager = contextlib.nullcontext(env)
-    if mixed:
+    if mixed or duplicate:
         import version_faults
-        manager = version_faults.environments(env)
+        manager = version_faults.environments(env, duplicate=duplicate)
 
     async def worker(role, settings):
         command = ["swift", "test", "--scratch-path", f".build/version-pair-{role}",

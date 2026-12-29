@@ -716,6 +716,24 @@ MOUNTLY_THREAD_SANITIZER=1 MOUNTLY_MINIO="$PWD/.build/tools/minio" \
 
 O gerador em Python monta um plano para dois clientes Swift sobre um bucket local versionado. O log guarda a semente, a sequência e os vencedores. Repita o comando com a mesma versão do Python, semente e quantidade de passos para reconstruir o plano. O escalonamento das tarefas e os vencedores podem variar. No final o boto3 relê todas as versões e confere os bytes, os marcadores de exclusão, o conjunto atual de arquivos e a ausência de multipart pendente. A falta de espaço é simulada por uma reserva impossível. A troca de sessão ocorre antes da publicação. O ensaio em processos separados cobre outras interrupções de transporte.
 
+### Repetir parte do laboratório e identificar uma duplicata
+
+`MOUNTLY_LAB_PREFIX=9` executa os passos 0 a 8 inclusive. Mantenha a semente, o total planejado e as opções de falha da rodada original. Alterar o total muda também o sorteio de operações. O teste em `scripts/test_version_lab.py` compara os passos e as cargas com o plano inteiro.
+
+Para forçar a duplicata durante a disputa do passo 8, use
+
+```sh
+MOUNTLY_MINIO="$PWD/.build/tools/minio" MOUNTLY_LAB_STEPS=2000 MOUNTLY_LAB_SEED=81173 \
+  MOUNTLY_LAB_PAIR=1 MOUNTLY_LAB_FAULTS=1 MOUNTLY_LAB_PREFIX=9 MOUNTLY_LAB_DUPLICATE=1 \
+  .build-fixtures/bin/python scripts/fixtures.py
+```
+
+Sem `MOUNTLY_LAB_DUPLICATE`, os dois clientes recebem as respostas originais. Com a opção ativa, um intermediário local repete a primeira entrada na resposta da consulta que precede o PUT do segundo cliente. Ele só aceita um GET de listagem. A injeção exige um trecho que termine em disputa e não tenha outra interrupção programada.
+
+Apenas no laboratório de depuração, uma segunda leitura do XML compara a sequência de chaves ASCII com o resultado do decodificador. O diagnóstico exibe contagens, sem guardar a resposta em disco. A comparação fica indisponível acima de oito páginas, de 128 KiB ou de mil entradas por página, ou para nomes fora do formato deste teste.
+
+Uma recusa por duplicata só pode contar como edição perdedora quando as chaves coincidem, a duplicata explica exatamente o erro, o cliente ainda não tentou o PUT e o outro cliente venceu. O verificador ainda exige todas as versões, os bytes do vencedor e a edição recusada no diário depois de encerrar os processos. A verificação de lançamento executa o caso provocado e o plano completo separadamente.
+
 ## Retomada de pastas
 
 Para conferir a prévia, execute `MOUNTLY_PREVIEW_UI=1 scripts/smoke.sh pt-BR` e repita com `en`. O teste abre uma janela com mais de 100 itens, captura dois tamanhos, verifica o limite de 100 linhas na primeira página e fecha a janela. A pasta de destino temporária precisa continuar intacta. O ensaio também exibe o botão para novos itens e a confirmação de um único PDF com sua pasta, excluindo o arquivo virtual de 100 GiB. A versão geral de `scripts/smoke.sh pt-BR` testa a cópia no gerenciador com o volume de demonstração montado, incluindo recusa por volume ocupado. O mesmo ensaio prepara quatro tarefas, troca a ordem, pausa após a primeira, injeta uma criação concorrente, retoma por comando explícito e invalida a sessão de uma cópia em espera. Captura o contador do menu, as páginas, o filtro e uma tarefa que entrou depois de iniciar a fila.
