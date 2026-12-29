@@ -44,7 +44,8 @@ extension Remote {
     }
     if p.kind == .sftp { _ = try sshArgument(path) }
     if p.kind == .dav, let previous { _ = try previous.writeValidator(.dav) }
-    let original = try baseline ?? previous.map { try digest(path, entry: $0) }
+    try check()
+    let original = try baseline ?? previous.map { try digest(path, entry: $0, check: check) }
     let changed = Failure(L("O destino mudou durante o envio."), 412)
     func lookup(_ entries: [Entry], _ key: String) -> Entry? {
       entries.first { $0.name == key }
@@ -59,83 +60,79 @@ extension Remote {
     #if DEBUG
       onWriteStage?("staged")
     #endif
-    let staged: Entry
-    do {
-      let probe =
-        try p.kind == .dav
-        ? lookup(list(folder), temporaryName) : Entry(name: temporaryName, size: bytes)
-      guard let item = probe, !item.directory, item.size == bytes,
-        try digest(temp, entry: item) == content
-      else {
+    try check()
+    // The UUID prevents accidental collisions. It is not proof of ownership.
+    // Leave an unconfirmed stage in place, even on transports with DELETE.
+    let listing = try list(folder)
+    guard lookup(listing, String(name)) == previous,
+      let staged = lookup(listing, temporaryName), !staged.directory, staged.size == bytes
+    else { throw changed }
+    if p.kind == .dav { _ = try staged.writeValidator(.dav) }
+    func verifyStage() throws {
+      try check()
+      guard try digest(temp, entry: staged, check: check) == content else {
         throw Failure(
           L("O conteúdo enviado não foi confirmado. A cópia local foi preservada."), 502)
       }
-      if p.kind == .dav { _ = try item.writeValidator(.dav) }
-      if let previous, try digest(path, entry: previous) != original { throw changed }
-      let listing = try list(folder)
-      guard lookup(listing, String(name)) == previous,
-        let uploaded = lookup(listing, temporaryName),
-        !uploaded.directory, uploaded.size == bytes, p.kind != .dav || uploaded == item
-      else {
-        throw changed
-      }
-      staged = uploaded
       try check()
-    } catch {
-      // On DAV a failed validation may mean the temporary no longer belongs to us.
-      if p.kind.usesRename { try? delete(temp, entry: Entry(name: temp)) }
-      throw error
+    }
+    if let previous {
+      // Do not displace a good original for a known bad upload, even if the
+      // upload could subsequently be repaired or rolled back.
+      try verifyStage()
+      guard try digest(path, entry: previous, check: check) == original else { throw changed }
     }
 
+    // A failed first rename (including a missing reply) does not establish
+    // that any file now occupying the backup name was put there by us.
+    var originalMoved = false
     do {
       if let previous {
+        try check()
         #if DEBUG
           onWriteStage?("moving")
         #endif
         try move(path, backup, entry: previous, check: check)
+        originalMoved = true
         #if DEBUG
           onWriteStage?("moved")
         #endif
-        // A MOVE may change the DAV validator. Read using the backup's
-        // actual version, never the old URL's tag.
-        let backupEntry = try p.kind == .dav ? lookup(list(folder), backupName) : previous
-        guard let saved = backupEntry, !saved.directory,
-          saved.size == previous.size, try digest(backup, entry: saved) == original
-        else { throw changed }
       }
-      let latest = try list(folder)
-      guard lookup(latest, String(name)) == nil, lookup(latest, temporaryName) == staged,
-        previous == nil || lookup(latest, backupName)?.size == previous?.size
-      else { throw changed }
       #if DEBUG
         try beforePublish?(path)
       #endif
       try check()
-      try move(temp, path, entry: staged, check: check)
+      var saved: Entry?
+      if let previous {
+        // MOVE can change the validator. Read the actual backup, then pin
+        // its metadata through the last check before publishing.
+        guard let item = try lookup(list(folder), backupName), !item.directory,
+          item.size == previous.size, try digest(backup, entry: item, check: check) == original
+        else { throw changed }
+        saved = item
+      }
+      // Other programs can reuse length, timestamp and even the DAV ETag
+      // while we are checking the backup. Re-read the staged bytes now.
+      try verifyStage()
+      try move(temp, path, entry: staged, preserving: saved, check: check)
       #if DEBUG
         onWriteStage?("published")
       #endif
     } catch {
-      // A lost reply can mean publication succeeded. Inspect the directory
-      // before restoring the old name, and never overwrite a visible replacement.
-      if let previous, let original, let listing = try? list(folder),
+      // A lost reply can mean publication succeeded. Only restore a verified
+      // original to a vacant name, and never cross a session boundary.
+      if originalMoved, let previous, let original, (try? check()) != nil,
+        let listing = try? list(folder),
         lookup(listing, String(name)) == nil, let saved = lookup(listing, backupName),
         !saved.directory, saved.size == previous.size,
-        (try? digest(backup, entry: saved)) == original,
-        let current = try? list(folder), lookup(current, String(name)) == nil,
-        lookup(current, backupName) == saved
+        (try? digest(backup, entry: saved, check: check)) == original
       {
-        try? move(backup, path, entry: saved)
+        try? move(backup, path, entry: saved, check: check)
       }
       throw Failure(
         L("Publicação sem confirmação. Confira a pasta e a cópia ") + transaction + ".", 502)
     }
-    if previous?.size == 0,
-      let old = try? list(folder).first(where: { $0.name == backupName }),
-      !old.directory, old.size == 0
-    {
-      // macOS creates a zero-byte placeholder before the actual upload.
-      try? delete(backup, entry: old)
-    }
+    // Even an empty backup could be filled between LIST and an unconditional
+    // delete. Keep it under the same recovery policy as all other backups.
   }
 }

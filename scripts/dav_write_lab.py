@@ -106,9 +106,12 @@ def exercise(root):
     assert changed == set(changes) and item.read_bytes() == b"X" + b"C" * (size - 1)
     for phase in ["replace", "again"]:
         reads = [name for method, name in events[phase] if method == "GET"]
-        assert len(reads) == 4 and reads.count("/Proof.bin") == 2
-        assert transferred[phase] == size * 4
+        # One extra stage verification after checking the backup. Servers
+        # may recycle the same validator for two distinct 4 MiB objects.
+        assert len(reads) == 5 and reads.count("/Proof.bin") == 2
+        assert transferred[phase] == size * 5
         assert reads[0].startswith("/Mountly-upload-") and reads[2].startswith("/Mountly-backup-")
+        assert reads[3] == reads[0] and reads[-1] == "/Proof.bin"
     for phase in changes:
         assert not any(m == "MOVE" for m, _ in events[phase])
     backups = sorted(p.read_bytes() for p in remote.glob("Mountly-backup-*"))

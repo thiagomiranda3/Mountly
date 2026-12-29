@@ -92,6 +92,19 @@
           #expect(intact && record.canRecover)
         }
         #expect(await client.statistics().requests == 0)
+        // A session reset after moving the original must leave its claim
+        // for the originating Mac. Simulate the user reviewing it on reopen.
+        if kind.usesRename {
+          if role == "A" {
+            let record = try #require(records.first { $0.path == "reset.txt" })
+            let review = try await client.reviewClaim(record)
+            #expect(review.original == nil && review.backup != nil && review.temporary != nil)
+            try await client.releaseClaim(review)
+            try "ok".write(to: signal("reviewed"), atomically: true, encoding: .utf8)
+          } else {
+            _ = try await wait("reviewed")
+          }
+        }
         let items = try await client.list("")
         #expect(!items.contains { $0.name.hasPrefix("Mountly-lock-") })
         let plan = try await edits.compareServer()
@@ -206,7 +219,22 @@
             if name == "reset.txt" || name == "multipart.txt" {
               #expect(FileManager.default.fileExists(atPath: signal(name + "-reset").path))
             }
-            try await verify(name, name == "lost-reply.txt" ? "writer-A" : "baseline")
+            if (name == "reset.txt" && kind != .s3) || name == "backup-drop.txt" {
+              let records = try FileManager.default.contentsOfDirectory(
+                at: logs, includingPropertiesForKeys: nil
+              ).map { try PendingUpload(folder: $0) }
+              let names = try #require(records.first { $0.path == name }?.locations)
+              let backup = try #require(names.backup)
+              try await verify(backup, "baseline")
+              try await verify(names.temporary, "writer-A")
+              let items = try await client.list("")
+              #expect(!items.contains { $0.name == name })
+              if name == "reset.txt", let claim = names.reservation {
+                #expect(items.contains { $0.name == claim && $0.directory })
+              }
+            } else {
+              try await verify(name, name == "lost-reply.txt" ? "writer-A" : "baseline")
+            }
           }
           try "done".write(to: signal("done"), atomically: true, encoding: .utf8)
         } else {

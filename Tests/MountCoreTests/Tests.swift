@@ -205,15 +205,25 @@ func providers() async throws {
         let written = try await storage.stat("new.txt")
         #expect(written.size == 4)
         if kind.usesRename || kind == .dav {
+          // A preceding native Finder save may have left an empty placeholder
+          // or another backup in this folder. Never pick one by listing order.
+          let existing = try await storage.list("").filter { $0.name.hasPrefix("Mountly-backup-") }
+          let names = Set(existing.map(\.name))
           try Data("updated".utf8).write(to: temp)
           try await storage.apply(.put(temp, written), to: "new.txt")
           let replacement = try await storage.stat("new.txt")
           #expect(replacement.size == 7)
           let backups = try await storage.list("").filter { $0.name.hasPrefix("Mountly-backup-") }
-          let old = try #require(backups.first)
+          let created = backups.filter { !names.contains($0.name) }
+          #expect(existing.allSatisfy { backups.contains($0) })
+          try #require(created.count == 1)
+          let old = try #require(created.first)
+          #expect(old.size == 4 && !old.directory)
           #expect(
             try await storage.read(old.name, entry: old, at: 0, count: 4) == Data("test".utf8))
           try await storage.apply(.delete, to: old.name)
+          let remaining = try await storage.list("").filter { $0.name.hasPrefix("Mountly-backup-") }
+          #expect(remaining.count == existing.count && existing.allSatisfy { remaining.contains($0) })
           await #expect(throws: Failure.self) {
             try await storage.apply(.put(temp, written), to: "new.txt")
           }

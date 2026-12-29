@@ -139,7 +139,7 @@ Em seguida, o laboratório abre outra montagem somente para leitura e compara o 
 
 ### Identificador repetido no WebDAV
 
-Execute `.build-fixtures/bin/python scripts/dav_write_lab.py` em uma sessão gráfica. O laboratório monta um disco de edição e um volume de rede descartáveis. Um segundo escritor altera um byte preservando tamanho, data, inode e ETag. O teste confere o diário e os bytes no servidor, inclusive se o destino mudar de novo após a revisão ou durante o recebimento pelo cliente WebDAV nativo. Registra as requisições e os bytes efetivamente devolvidos. Cada GET durante a publicação leva 80 ms adicionais.
+Execute `.build-fixtures/bin/python scripts/dav_write_lab.py` em uma sessão gráfica. O laboratório monta um disco de edição e um volume de rede descartáveis. Um segundo escritor altera um byte preservando tamanho, data, inode e ETag. O teste confere o diário e os bytes no servidor, inclusive se o destino mudar de novo após a revisão ou durante o recebimento pelo cliente WebDAV nativo. Registra as requisições e os bytes efetivamente devolvidos. Cada GET durante a publicação leva 80 ms adicionais. Uma substituição normal lê cinco vezes o conteúdo, na ordem do temporário, do original, da cópia anterior, do temporário novamente e do resultado final. Uma alteração silenciosa do original deve impedir o primeiro MOVE.
 
 ### Concorrência e falhas de transporte
 
@@ -159,6 +159,8 @@ MOUNTLY_THREAD_SANITIZER=1 MOUNTLY_WRITE_DISK_TEST=1 \
 
 O teste de criação inicia oito clientes com perfis independentes para um caminho novo por protocolo. Exige exatamente um sucesso, sete conflitos e o arquivo completo do vencedor. A bateria inclui cópia S3 divergente, temporário alterado após transferência, edição externa com data e tamanho preservados, respostas HTTP ambíguas, uma cópia sem versão estável, reservas de pastas sobrepostas e atualizações concorrentes da fila persistente. O resultado de uma rodada com detector de corridas se aplica às operações efetivamente executadas.
 
+`MOUNTLY_INTEGRITY_ONLY=1 .build-fixtures/bin/python scripts/fixtures.py` também executa `integrityServerChangesDuringStaging`. Outro cliente troca o temporário por bytes de mesmo tamanho ou maiores, modifica um envio vazio, altera o backup, move o original antes do primeiro comando ou invalida a sessão. A verificação lê os arquivos por uma conexão independente e confere o diário local. Um ensaio adicional usa o servidor para corromper o conteúdo assim que termina o envio em SFTP, FTP e nos dois modos FTPS.
+
 ### Dois processos e falhas durante a publicação
 
 ```sh
@@ -169,7 +171,7 @@ MOUNTLY_TWO_MACS=1 .build-fixtures/bin/python scripts/fixtures.py
 
 Execute em uma sessão gráfica. Cada comando cria servidores descartáveis em loopback, dois processos Swift com diretórios de compilação separados e um disco de edição por cliente e protocolo. Um processo auxiliar pausa apenas seu processo pai de teste com `SIGSTOP` e o libera com `SIGCONT` após a tentativa do outro cliente ou após 20 segundos. A rede do Mac continua ativa. Os pontos de interrupção existem apenas na compilação de depuração.
 
-A bateria exige uma única confirmação nas três disputas programadas por protocolo. Em outro ensaio, o servidor recebe parte do corpo, aguarda o sinal de suspensão do processo e interrompe a conexão antes da retomada. Os testes também invalidam sessões e perdem respostas em dois pontos da troca de nomes SFTP. Depois da ejeção, outros dois processos reabrem os discos, conferem os bytes dos arquivos e diários sem acesso remoto e exercitam **Manter ambas no Mac**. A bateria de lançamento inclui o caso MinIO. Os casos rclone e Moto podem ser repetidos separadamente com os dois últimos comandos.
+A bateria exige uma única confirmação nas três disputas programadas por protocolo. Em outro ensaio, o servidor recebe parte do corpo, aguarda o sinal de suspensão do processo e interrompe a conexão antes da retomada. Os testes também invalidam sessões e perdem respostas em dois pontos da troca de nomes SFTP. Na perda de resposta após mover o original, os bytes devem estar no backup e no envio temporário, sem renomeação adicional. Se a sessão mudar, o ensaio exige a revisão explícita da reserva interrompida em SFTP, FTP e FTPS. Depois da ejeção, outros dois processos reabrem os discos, conferem os bytes dos arquivos e diários sem acesso remoto e exercitam **Manter ambas no Mac**. A bateria de lançamento inclui o caso MinIO. Os casos rclone e Moto podem ser repetidos separadamente com os dois últimos comandos.
 
 ### Perda simulada de gravações locais
 

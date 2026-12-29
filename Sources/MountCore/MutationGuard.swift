@@ -48,7 +48,9 @@ extension Remote {
   // empty directory. A successful MKD alone is insufficient on servers where
   // it is idempotent. Require an uncached listing showing only our claim.
   // Two contenders can both fail safely. Never steal a sleeping peer's claim.
-  func reserveNames(_ paths: [String], owner: UUID? = nil) throws -> [String] {
+  func reserveNames(
+    _ paths: [String], owner: UUID? = nil, check: () throws -> Void = {}
+  ) throws -> [String] {
     guard p.kind.usesRename else { return [] }
     var claims = [String]()
     do {
@@ -58,8 +60,10 @@ extension Remote {
         let marker = WriteLocations.marker(path, claim: owner ?? UUID(), issuer: p.writerCode)
         let folder = parent(path)
         let claim = folder.appendingRemote(marker)
+        try check()
         try mkdir(claim)
         claims.append(claim)
+        try check()
         let visible = try list(folder).filter { $0.name.hasPrefix(prefix) }
         guard visible.count == 1, visible.first?.name == marker, visible.first?.directory == true
         else {
@@ -73,12 +77,12 @@ extension Remote {
       }
       return claims
     } catch {
-      releaseNames(claims)
+      releaseNames(claims, check: check)
       throw error
     }
   }
 
-  func releaseNames(_ claims: [String]) {
+  func releaseNames(_ claims: [String], check: () throws -> Void = {}) {
     // FTP RMD and SFTP rmdir never recurse. On connection loss leave any
     // unresolved marker for manual inspection, never delete a peer's marker.
     guard !claims.isEmpty else { return }
@@ -87,6 +91,8 @@ extension Remote {
     let broken = handle == nil
     defer { if broken { disconnect() } }
     for claim in claims.reversed() {
+      // An expired session must leave the marker for explicit review.
+      guard (try? check()) != nil else { return }
       try? delete(claim, entry: Entry(name: claim, directory: true))
     }
   }

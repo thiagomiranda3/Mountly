@@ -297,7 +297,8 @@ func integrityS3Copy() async throws {
               "RNFR /" + p.path("probe-source"), "RNTO /" + p.path("probe-target"),
             ])
           } else {
-            try probe.move("probe-source", "probe-target", entry: source)
+            try probe.sshCommand(
+              "rename " + probe.sshArgument(source.name) + " " + probe.sshArgument("probe-target"))
           }
         } catch { /* Inspect the resulting bytes independently. */  }
         let current = try await client.stat("probe-target")

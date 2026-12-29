@@ -416,32 +416,55 @@ final class Remote {
       ? [] : ["If-Match: " + (try entry.writeValidator(p.kind))]
     try call(p.url(path, directory: entry.directory), method: "DELETE", headers: headers)
   }
-  func move(_ source: String, _ dest: String, entry: Entry, check: () throws -> Void = {}) throws {
+  /// Check source, target and any retained sibling against uncached
+  /// listings just before the command. This narrows the race on servers
+  /// without compare-and-swap. Never infer absence from a failed SIZE.
+  private func checkRename(
+    _ source: String, _ dest: String, entry: Entry, preserving saved: Entry?,
+    check: () throws -> Void
+  ) throws {
+    try check()
+    let changed = Failure(L("O destino mudou durante o envio."), 412)
+    guard let name = dest.split(separator: "/").last,
+      let from = source.split(separator: "/").last,
+      from.utf8.elementsEqual(entry.name.utf8)
+    else { throw changed }
+    let folded = name.uppercased()
+    let origin = parent(source)
+    let destination = parent(dest)
+    let items = try list(origin)
+    let received = ContinuousClock.now
+    func matches(_ expected: Entry) -> Bool {
+      items.contains { item in
+        item.name.utf8.elementsEqual(expected.name.utf8) && item == expected
+          && item.etag.utf8.elementsEqual(expected.etag.utf8)
+      }
+    }
+    guard matches(entry), saved.map(matches) != false else { throw changed }
+    try check()
+    let target = try origin.utf8.elementsEqual(destination.utf8) ? items : list(destination)
+    guard !target.contains(where: { $0.name.uppercased() == folded }) else { throw changed }
+    try check()
+    guard received.duration(to: .now) < .milliseconds(250) else { throw changed }
+  }
+
+  func move(
+    _ source: String, _ dest: String, entry: Entry, preserving saved: Entry? = nil,
+    check: () throws -> Void = {}
+  ) throws {
     switch p.kind {
     case .ftp, .ftps, .implicitFTPS:
-      // RNTO can replace an existing file on these servers. A cached lookup
-      // or the earlier staging check may predate sleep or a stalled writer.
-      // Never use SIZE failure as proof of absence. Only an uncached complete
-      // directory listing is useful, and even that is not compare-and-swap.
-      guard let name = dest.split(separator: "/").last else {
-        throw Failure(L("Arquivo inválido."))
-      }
-      let folded = name.uppercased()
-      let items = try list(parent(dest))
-      let received = ContinuousClock.now
-      guard !items.contains(where: { $0.name.uppercased() == folded }) else {
-        throw Failure(L("O destino mudou durante o envio."), 412)
-      }
       let commands = try ["RNFR /" + p.path(source), "RNTO /" + p.path(dest)]
-      try check()
-      guard received.duration(to: .now) < .milliseconds(250) else {
-        throw Failure(L("O destino mudou durante o envio."), 412)
-      }
+      try checkRename(source, dest, entry: entry, preserving: saved, check: check)
       try ftpCommand(commands)
-    case .sftp: try sshCommand("rename " + sshArgument(source) + " " + sshArgument(dest))
+    case .sftp:
+      let command = try "rename " + sshArgument(source) + " " + sshArgument(dest)
+      try checkRename(source, dest, entry: entry, preserving: saved, check: check)
+      try sshCommand(command)
     case .dav:
       var headers = ["Destination: " + (try p.url(dest)), "Overwrite: F"]
       if !entry.directory { headers.append("If-Match: " + (try entry.writeValidator(.dav))) }
+      try checkRename(source, dest, entry: entry, preserving: saved, check: check)
       try call(p.url(source), method: "MOVE", headers: headers)
     case .s3:
       guard !entry.directory, entry.versioned else {

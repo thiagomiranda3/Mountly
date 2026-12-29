@@ -841,8 +841,10 @@ package final class Storage: @unchecked Sendable {
           profile: s.profile, path: path, replacing: prior != nil, content: content)
       }
       let targets = reservations.count == 1 ? [path] : try reservations.map { try s.canonical($0) }
-      let claims = try s.remote.reserveNames(targets, owner: names?.claim)
-      defer { s.remote.releaseNames(claims) }
+      let check = { try s.checkSession(token) }
+      let claims = try s.remote.reserveNames(targets, owner: names?.claim, check: check)
+      defer { s.remote.releaseNames(claims, check: check) }
+      try check()
       // The target could have changed while another client was releasing its claim.
       if !claims.isEmpty { s.clear() }
       let current = try s.lookup(path)

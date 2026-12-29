@@ -2,6 +2,16 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 37
+
+**[Gravações em SFTP, FTP, FTPS e WebDAV](BUILD.md#concorrência-e-falhas-de-transporte).** Em um ensaio com servidores locais, um segundo cliente trocou o temporário entre o envio e a publicação. A versão anterior podia remover o temporário alterado ou deixar bytes incorretos no nome de destino até a verificação final. Outra disputa permitia desfazer uma renomeação iniciada pelo segundo cliente. Os testes reproduziram os dois problemas antes das correções.
+
+O Mountly verifica o temporário antes de deslocar o original e novamente após verificar o backup. Confere os nomes e os metadados da origem, da cópia anterior e do destino antes de renomear. Uma falha não autoriza apagar o temporário. As cópias anteriores vazias seguem a mesma regra de preservação das demais. A restauração automática exige confirmação da primeira renomeação, sessão válida, destino livre e conteúdo anterior conferido. Uma troca de sessão deixa a reserva para [revisão explícita](RECOVERY.md#após-suspensão-queda-de-rede-ou-edição-em-outro-mac).
+
+Isso não torna duas renomeações uma operação atômica. Um programa que ignore a reserva pode intervir entre a última conferência e a operação do servidor. Prefira um único escritor por caminho nesses protocolos. O [ensaio WebDAV](BUILD.md#identificador-repetido-no-webdav) com 4.194.177 bytes e 80 ms por GET passou de quatro para cinco leituras na substituição. Em troca, o arquivo temporário precisa corresponder à edição mesmo se o servidor reutilizar o ETag durante a troca.
+
+A suíte com 222 testes passou com os volumes montados e em outra execução com Thread Sanitizer. Dois processos e dois discos de edição por protocolo passaram na disputa, na perda de resposta e na reabertura. A bateria de encerramentos abruptos conferiu 80 pontos nas seis conexões. A rodada S3 com semente `371203` conferiu 2.000 operações, 893 versões, 225 remoções e 15 arquivos ao final. As 199 edições que perderam disputas permaneceram intactas. Foram 48 interrupções sem envio duplicado. Os testes usam servidores descartáveis neste Mac.
+
 ### Compilação 36
 
 **[Reabrir um arquivo depois que a listagem expira](BUILD.md#índice-temporário-em-sftp-ftp-ftps-e-webdav).** Tempo para copiar o último arquivo de 64 KiB pelo caminho montado, com um milhão de arquivos na pasta e a validade da listagem já encerrada. Uma execução local por conexão, com 80 ms de espera por operação de metadados no simulador. O servidor WebDAV também espera antes do GET. No SFTP, a nova medição inclui demora a cada consulta de atributos no servidor. Os dois modos FTPS usaram o laboratório otimizado com certificado descartável.
