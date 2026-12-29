@@ -2,6 +2,12 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 46
+
+**[Recuperação da consulta inicial em FTP e FTPS](BUILD.md#desconexão-antes-e-depois-da-reserva-no-ftp).** Reproduzimos uma interrupção com o mesmo erro de transporte que apareceu na disputa da compilação 45. A causa da queda intermitente original permanece desconhecida. Agora, se a conexão cair ao resolver o caminho antes de qualquer alteração remota, o envio pode consultar o caminho uma segunda vez, com cache limpo. Mudança de sessão e cancelamento interrompem a operação. Nenhum comando de escrita é repetido pelo mecanismo.
+
+Em 24 cenários, o servidor confirmou três recuperações da primeira listagem e três casos de resposta perdida após a publicação. Cada um desses seis casos gerou um único envio e uma única renomeação. Os outros 18 não transmitiram o arquivo. Todas as 21 operações sem confirmação mantiveram uma cópia local exportável. A disputa de oito escritores passou em 60 rodadas por conexão, com um vencedor por rodada e os 2.880 arquivos de entrada intactos.
+
 ### Compilação 45
 
 **[Reserva durante o recebimento e aviso no menu](BUILD.md#recepção-de-um-documento-com-pouco-espaço).** O Finder, o disco de edição e os arquivos Apple Archive usam o mesmo gravador. Se o tamanho for conhecido, ele solicita espaço antes de receber o corpo. Em fluxos de tamanho desconhecido, avança por janelas de 1 MiB, ajustadas ao último espaço disponível. Dados incompletos ficam em recebimento e não iniciam a publicação. O destino precisa continuar sendo o arquivo original do diário.

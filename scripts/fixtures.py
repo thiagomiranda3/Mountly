@@ -62,10 +62,22 @@ class CutUpload:
 
 
 class TransferCounter:
+    disconnects = None
+    lose_acknowledgement = False
+
+    def respond(self, message, *args, **kwargs):
+        if self.lose_acknowledgement:
+            self.lose_acknowledgement = False
+            self.close()
+            return
+        return super().respond(message, *args, **kwargs)
+
     enabled = bool(os.getenv("MOUNTLY_FTP_END_TEST"))
     commands = {}
 
     def process_command(self, cmd, *args, **kwargs):
+        if self.disconnects and self.disconnects.before(self, cmd, args):
+            return
         if self.enabled and cmd in ("USER", "RETR", "ABOR", "REST"):
             row = self.commands.setdefault(self.protocol_name, {})
             row[cmd] = row.get(cmd, 0) + 1
@@ -254,6 +266,9 @@ async def main():
         auth = DummyAuthorizer()
         auth.add_user("fixture", "test-only", str(root), perm="elradfmw")
         FTPHandler.authorizer = auth
+        if os.getenv("MOUNTLY_FTP_OPEN_TEST"):
+            from ftp_disconnect import FTPDisconnect
+            TransferCounter.disconnects = FTPDisconnect(root)
         ftp = FTPServer((host, 0), FixtureFTP)
         cert = configure_ftps(base, auth)
         ftps = FTPServer((host, 0), FixtureFTPS)
@@ -578,6 +593,8 @@ async def main():
             command += ["--filter", "storageClass"]
         if os.getenv("MOUNTLY_FTP_END_TEST"):
             command += ["--filter", "ftpReadsToEnd"]
+        if os.getenv("MOUNTLY_FTP_OPEN_TEST"):
+            command += ["--filter", "ftpInitialListing"]
         if os.getenv("MOUNTLY_CREATE_ROUNDS"):
             command += ["--filter", "integrityRaces"]
         elif os.getenv("MOUNTLY_INTEGRITY_ONLY") == "1":
@@ -620,6 +637,8 @@ async def main():
             if result == 0:
                 p = await asyncio.create_subprocess_exec(*command, env=env)
                 result = await p.wait()
+        if TransferCounter.disconnects and not TransferCounter.disconnects.check():
+            result = 1
         if os.getenv("MOUNTLY_FTP_END_TEST"):
             count = int(os.environ["MOUNTLY_FTP_END_TEST"])
             for mode in ("FTP", "FTPS", IMPLICIT_FTPS):

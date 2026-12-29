@@ -750,6 +750,42 @@ package final class Storage: @unchecked Sendable {
     case recycleS3(String, S3ObjectInfo)
     case trashDAV(String, Entry, restoring: Bool)
   }
+  /// DispatchQueue work cannot see cancellation of the calling Swift task.
+  /// Check through preflight, including after acquiring a temporary claim.
+  /// A cancellation must not suppress cleanup of an acquired claim.
+  private func runMutation(
+    session: UInt64,
+    _ operation: @escaping @Sendable (Storage, () throws -> Void) throws -> Void
+  ) async throws {
+    let cancelled = Mutex(false)
+    try await withTaskCancellationHandler {
+      try await run { storage in
+        try operation(storage) {
+          if cancelled.withLock({ $0 }) { throw CancellationError() }
+          try storage.checkSession(session)
+        }
+      }
+    } onCancel: {
+      cancelled.withLock { $0 = true }
+    }
+  }
+
+  /// Only repeat the read-only name lookup. This runs before writing a
+  /// reservation, temporary file, or other command with side effects.
+  private func initialPath(_ path: String, upload: Bool, check: () throws -> Void) throws -> String
+  {
+    do {
+      return try canonical(path)
+    } catch let error as Failure where error.interrupted && upload && profile.kind.usesFTP {
+      #if DEBUG
+        remote.onWriteStage?("initialListInterrupted")
+      #endif
+      try check()
+      clear()
+      return try canonical(path)
+    }
+  }
+
   @discardableResult
   package func apply(
     _ change: Change, to path: String, expected: Data? = nil, baseline: Data? = nil,
@@ -815,10 +851,10 @@ package final class Storage: @unchecked Sendable {
       snapshot = nil
     }
     let content = snapshot?.digest
-    try await run { s in
+    try await runMutation(session: token) { s, beforeWrite in
       s.clear()
       defer { s.clear() }
-      try s.checkSession(token)
+      try beforeWrite()
       let preflight = content == nil ? nil : ContinuousClock.now
       var publishing: ContinuousClock.Instant?
       defer {
@@ -830,7 +866,8 @@ package final class Storage: @unchecked Sendable {
           }
         }
       }
-      let path = try s.canonical(path)
+      let path = try s.initialPath(path, upload: content != nil, check: beforeWrite)
+      try beforeWrite()
       var names: WriteLocations?
       if let journal, let content, case .put(let file, let prior) = change,
         s.profile.kind.usesRename || s.profile.kind == .dav
@@ -841,13 +878,14 @@ package final class Storage: @unchecked Sendable {
       }
       let targets = reservations.count == 1 ? [path] : try reservations.map { try s.canonical($0) }
       let check = { try s.checkSession(token) }
+      try beforeWrite()
       let claims = try s.remote.reserveNames(targets, owner: names?.claim, check: check)
       defer { s.remote.releaseNames(claims, check: check) }
-      try check()
+      try beforeWrite()
       // The target could have changed while another client was releasing its claim.
       if !claims.isEmpty { s.clear() }
       let current = try s.lookup(path)
-      try s.checkSession(token)
+      try beforeWrite()
       if let ifMatch {
         guard let current, ifMatch == "*" || (current.versioned && current.etag == ifMatch) else {
           throw Failure(L("Destino modificado."), 412)

@@ -173,6 +173,28 @@ Execute em uma sessão gráfica. Cada comando cria servidores descartáveis em l
 
 A bateria exige uma única confirmação nas três disputas programadas por protocolo. Em outro ensaio, o servidor recebe parte do corpo, aguarda o sinal de suspensão do processo e interrompe a conexão antes da retomada. Os testes também invalidam sessões e perdem respostas em dois pontos da troca de nomes SFTP. Na perda de resposta após mover o original, os bytes devem estar no backup e no envio temporário, sem renomeação adicional. Se a sessão mudar, o ensaio exige a revisão explícita da reserva interrompida em SFTP, FTP e FTPS. Depois da ejeção, outros dois processos reabrem os discos, conferem os bytes dos arquivos e diários sem acesso remoto e exercitam **Manter ambas no Mac**. A bateria de lançamento inclui o caso MinIO. Os casos rclone e Moto podem ser repetidos separadamente com os dois últimos comandos.
 
+### Desconexão antes e depois da reserva no FTP
+
+```sh
+MOUNTLY_FTP_OPEN_TEST=1 .build-fixtures/bin/python scripts/fixtures.py
+MOUNTLY_CREATE_ROUNDS=60 MOUNTLY_MINIO="$PWD/.build/tools/minio" .build-fixtures/bin/python scripts/fixtures.py
+```
+
+O primeiro comando repete oito condições em FTP, FTPS explícito e FTPS implícito. O servidor descarta o canal de controle antes de responder à listagem ou depois de executar um comando. Os registros de operações independem do resultado que o aplicativo observa. A bateria exige o número esperado de criações de reserva (MKD), transmissões (STOR) e publicações (RNTO). Confere também o conteúdo final, as reservas restantes e o conteúdo exportado do diário de cada envio interrompido.
+
+| Interrupção | Resultado exigido |
+|---|---|
+| Primeira listagem | Uma nova consulta, um único envio, uma única publicação |
+| Duas listagens seguidas | Parar antes de gravar no servidor |
+| Outro cliente cria o arquivo durante a queda | Manter os bytes do outro cliente e recusar a substituição |
+| Resposta à criação da reserva | Preservar a reserva sem confirmação para revisão e encerrar |
+| Primeira consulta com a reserva criada | Parar e liberar a reserva confirmada, se a sessão ainda for válida |
+| Resposta à publicação | Uma única publicação e diário sem confirmação |
+| Cancelamento antes da nova consulta | Uma listagem e nenhuma alteração no servidor |
+| Troca de sessão antes da nova consulta | Uma listagem e nenhuma alteração no servidor |
+
+O segundo comando repete a disputa pela criação de um arquivo com oito escritores em cada uma das seis modalidades de conexão.
+
 ### Recepção de um documento com pouco espaço
 
 ```sh
