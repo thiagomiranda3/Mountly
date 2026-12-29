@@ -132,6 +132,7 @@ func verifyReconciliation(_ account: Account) async throws {
     func url(_ path: String) -> URL { point.appendingPathComponent(path) }
     do {
       if pass == 0 {
+        if settings.profile.kind == .sftp { try await verifyIncomingOnEditDisk(point) }
         let raw = try FileHandle(forUpdating: url("sectors.bin"))
         try raw.seek(toOffset: (2 << 20) - 3)
         try raw.write(contentsOf: Data("Mountly".utf8))

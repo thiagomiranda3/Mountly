@@ -2,6 +2,23 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 55
+
+**[Proteção de cópias locais e retomadas](BUILD.md#retomada-de-um-arquivo-s3).** O temporário, sua pasta e o registro de progresso são conferidos antes da retomada, atualização e publicação. A troca do registro conserva a versão anterior até o Mountly confirmar o que foi deslocado. A limpeza não deve apagar um novo arquivo que ocupe o mesmo caminho. Um registro antigo sem identidade dos arquivos fica [preservado para revisão](RECOVERY.md#retomar-uma-cópia-offline).
+
+- Os 13 cenários iniciais de troca de arquivos, troca de pasta, edição e cancelamento falharam antes da correção e passaram depois. O teste com encerramento abrupto confirmou a recusa de substituições com conteúdo idêntico. MinIO e Moto reutilizaram respectivamente 16.875.156 e 16.824.240 bytes confirmados.
+- No exFAT, o primeiro bloco alocado pode mudar o identificador de um arquivo que começou vazio. A preparação dentro da pasta privada de edição usa criação exclusiva. A transição exige que o descritor aberto e o nome apontem para o mesmo arquivo, e a instalação confere o SHA-256 do conteúdo. Os testes de dois discos passaram nos seis transportes com MinIO e com Moto. A suíte local de 278 testes e o ensaio de 44 mudanças de nome passaram com e sem Thread Sanitizer.
+
+**Custo da escrita local.** Medianas de nove execuções alternadas por compilação em modo otimizado, com 32 MiB de dados por caso. A medição inclui criação, SHA-256 incremental, gravação e sincronização. Não inclui rede nem a conferência posterior.
+
+| Bloco | CPU na 54 | CPU na 55 | Tempo decorrido na 54 | Tempo decorrido na 55 |
+|---|---:|---:|---:|---:|
+| 16 KiB | 23,71 ms | 33,19 ms | 26,47 ms | 35,86 ms |
+| 128 KiB | 16,38 ms | 17,51 ms | 18,37 ms | 19,56 ms |
+| 1 MiB | 15,32 ms | 15,31 ms | 17,33 ms | 17,34 ms |
+
+A transferência contínua normalmente entrega pelo menos 128 KiB por bloco. Nesse caso, o pico de memória do processo de testes cresceu 48 KiB durante a escrita na compilação 55 e 32 KiB na 54. A medição depende do pico anterior do processo de testes.
+
 ### Compilação 54
 
 **Pedidos de indicadores no Finder.** Os 15 segundos de validade começam na chegada do primeiro pedido sem janela aberta. Uma fila principal ocupada podia atrasar o início da contagem, deixando um caminho antigo aparecer em uma nova sessão. A fila verifica o prazo ao receber outra solicitação e ao entregar os caminhos para o app. A limpeza continua usando um único despertar por conjunto pendente. Janelas abertas não têm temporizador.

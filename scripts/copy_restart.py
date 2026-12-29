@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import plistlib
 import random
+import shutil
 import uuid
 
 
@@ -46,6 +47,22 @@ async def run(base, s3, env):
         assert metadata.read_bytes() == saved and content.read_bytes() == expected
         assert not dest.exists()
 
+    # The exact same bytes in a different file or directory must not give
+    # the next process permission to truncate the unsynchronized suffix.
+    for item in (content, metadata, partial):
+        backup = work / "retained"
+        item.rename(backup)
+        if backup.is_dir():
+            shutil.copytree(backup, item)
+        else:
+            shutil.copy2(backup, item)
+        await reject(original)
+        if item.is_dir():
+            shutil.rmtree(item)
+        else:
+            item.unlink()
+        backup.rename(item)
+    print("PASS restart refused replaced payload, progress file and folder", flush=True)
     # A second writer replaces the object with a same-length version.
     other = bytes([original[0] ^ 1]) + original[1:]
     s3.put_object(**target, Body=other)

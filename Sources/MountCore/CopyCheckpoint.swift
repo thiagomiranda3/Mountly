@@ -10,6 +10,9 @@ final class CopyCheckpoint {
     let size: Int64
     let offset: Int64
     let digest: Data
+    let folder: CopyNode
+    let content: CopyNode
+    let receipt: CopyNode
   }
   static func folder(for destination: URL) -> URL {
     let name = SHA256.hash(data: Data(destination.lastPathComponent.utf8))
@@ -18,23 +21,24 @@ final class CopyCheckpoint {
       ".Mountly-" + name + ".partial", isDirectory: true)
   }
 
-  private let directory: URL
+  private let directoryPath: String
   private let lockFD: Int32
   #if DEBUG
     func duplicateLockForTest() -> Int32 { dup(lockFD) }
   #endif
   private let source: String
   private let entry: Entry
-  private var metadata: URL { directory.appendingPathComponent("progress.plist") }
-  let temp: URL
-  let file: FileHandle
+  private let folder: CopyNode
+  private var progress: CopyProgress?
+  let stage: CopyStage
+  var temp: URL { stage.url }
+  private var file: FileHandle { stage.file }
   private(set) var hash = SHA256()
   private(set) var offset: Int64 = 0
   private var durable: Int64 = 0
+  private var savedStamp: CopyStamp?
 
-  private static var incompatible: Failure {
-    Failure(L("Cópia parcial incompatível ou em uso. Preserve-a e escolha outro nome."), 412)
-  }
+  private static var incompatible: Failure { CopyNode.changed }
 
   init(profile: Profile, path: String, entry: Entry, destination: URL) throws {
     guard profile.kind.web, entry.versioned, entry.size >= 0 else { throw Self.incompatible }
@@ -46,34 +50,32 @@ final class CopyCheckpoint {
     ].joined(separator: "\0")
     source = Data(SHA256.hash(data: Data(identity.utf8))).base64EncodedString()
     self.entry = entry
-    directory = Self.folder(for: destination)
-    temp = directory.appendingPathComponent("content")
+    let directory = Self.folder(for: destination)
+    directoryPath = directory.path
+    let temp = directory.appendingPathComponent("content")
     let created = mkdir(directory.path, 0o700) == 0
     guard created || errno == EEXIST else { throw Self.incompatible }
     let dirFD = Darwin.open(
       directory.path, O_DIRECTORY | O_NOFOLLOW | O_RDONLY | O_NONBLOCK | O_CLOEXEC)
     guard dirFD >= 0 else { throw Self.incompatible }
     var info = stat()
-    guard flock(dirFD, LOCK_EX | LOCK_NB) == 0, fstat(dirFD, &info) == 0,
-      info.st_uid == geteuid(), info.st_mode & 0o077 == 0
-    else {
+    do {
+      guard flock(dirFD, LOCK_EX | LOCK_NB) == 0, fstat(dirFD, &info) == 0,
+        info.st_uid == geteuid(), info.st_mode & 0o077 == 0
+      else { throw Self.incompatible }
+      folder = CopyNode(info)
+      let fd = openat(
+        dirFD, "content",
+        O_RDWR | O_APPEND | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC | (created ? O_CREAT | O_EXCL : 0),
+        0o600)
+      guard fd >= 0 else { throw Self.incompatible }
+      stage = try CopyStage(FileHandle(fileDescriptor: fd, closeOnDealloc: true), at: temp)
+      guard !created || stage.stamp.modified.bytes == 0 else { throw Self.incompatible }
+      lockFD = dirFD
+    } catch {
       close(dirFD)
-      if created { rmdir(directory.path) }
-      throw Self.incompatible
+      throw error
     }
-    let fd = openat(
-      dirFD, "content",
-      O_RDWR | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC | (created ? O_CREAT | O_EXCL : 0), 0o600)
-    guard fd >= 0, fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
-      info.st_nlink == 1, info.st_uid == geteuid()
-    else {
-      if fd >= 0 { close(fd) }
-      close(dirFD)
-      if created { rmdir(directory.path) }
-      throw Self.incompatible
-    }
-    lockFD = dirFD
-    file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
     if created {
       do { try save() } catch {
         clean()
@@ -91,14 +93,32 @@ final class CopyCheckpoint {
     close(lockFD)
   }
 
-  private func restore() throws {
+  private func checkFolder() throws {
     var info = stat()
-    guard lstat(metadata.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
-      info.st_size <= 65536,
-      let record = try? PropertyListDecoder().decode(Record.self, from: Data(contentsOf: metadata)),
-      record.source == source, record.version == Data(entry.etag.utf8),
-      record.size == entry.size, (0...entry.size).contains(record.offset)
+    guard lstat(directoryPath, &info) == 0, info.st_mode & S_IFMT == S_IFDIR,
+      info.st_uid == geteuid(), info.st_mode & 0o077 == 0, CopyNode(info) == folder
     else { throw Self.incompatible }
+  }
+
+  func validate() throws {
+    try checkFolder()
+    try progress?.validate(in: lockFD)
+    try stage.validate()
+  }
+
+  private func restore() throws {
+    try checkFolder()
+    let saved = try CopyProgress.read(in: lockFD)
+    // A legacy receipt did not identify these files. Leave the entire
+    // partial copy intact rather than truncate an unidentified replacement.
+    guard let record = try? PropertyListDecoder().decode(Record.self, from: saved.data),
+      record.folder == folder, record.content == stage.stamp.node,
+      record.receipt == saved.stamp.node,
+      record.source == source, record.version == Data(entry.etag.utf8),
+      record.size == entry.size, (0...entry.size).contains(record.offset),
+      (record.offset...entry.size).contains(stage.stamp.modified.bytes)
+    else { throw Self.incompatible }
+    progress = saved
     while offset < record.offset {
       try Task.checkCancellation()
       let count = Int(min(1 << 20, record.offset - offset))
@@ -110,32 +130,76 @@ final class CopyCheckpoint {
     }
     guard Data(hash.finalize()) == record.digest else { throw Self.incompatible }
     // Discard only bytes beyond a verified checkpoint after a process exit.
-    try file.truncate(atOffset: UInt64(offset))
-    try file.seek(toOffset: UInt64(offset))
+    try validate()
+    if stage.stamp.modified.bytes == offset { savedStamp = stage.stamp }
+    try stage.restorePrefix(offset)
     durable = offset
   }
 
   func append(_ bytes: Data) throws {
     guard Int64(bytes.count) <= entry.size - offset else { throw Self.incompatible }
-    try file.write(contentsOf: bytes)
+    try checkFolder()
+    try progress?.validate(in: lockFD)
+    try stage.append(bytes, contentIn: lockFD)
     hash.update(data: bytes)
     offset += Int64(bytes.count)
     if offset - durable >= 16 << 20 { try save() }
   }
 
   func save() throws {
+    try validate()
+    guard stage.stamp.modified.bytes == offset else { throw Self.incompatible }
+    // Cancellation, publication and an exact checkpoint boundary can all
+    // request the same receipt. The name checks above still run every time.
+    if offset == durable && savedStamp == stage.stamp { return }
     try file.synchronize()
-    let record = Record(
-      source: source, version: Data(entry.etag.utf8), size: entry.size,
-      offset: offset, digest: Data(hash.finalize()))
-    try writeState(record, to: metadata)
+    let digest = Data(hash.finalize())
+    progress = try CopyProgress.write(in: lockFD, replacing: progress) { receipt in
+      let record = Record(
+        source: source, version: Data(entry.etag.utf8), size: entry.size,
+        offset: offset, digest: digest, folder: folder,
+        content: stage.stamp.node, receipt: receipt)
+      let encoder = PropertyListEncoder()
+      encoder.outputFormat = .binary
+      return try encoder.encode(record)
+    } validate: {
+      try checkFolder()
+      try stage.validate()
+    }
     durable = offset
+    savedStamp = stage.stamp
   }
 
-  func clean() {
-    // Do not recursively delete an existing directory.
-    unlinkat(lockFD, "content", 0)
-    unlinkat(lockFD, "progress.plist", 0)
-    rmdir(directory.path)
+  func publish(to destination: URL) throws {
+    guard durable == entry.size, offset == durable, progress != nil else { throw Self.incompatible }
+    try validate()
+    try stage.publish(to: destination, size: entry.size, directory: lockFD)
+  }
+
+  func clean(published: Bool = false) {
+    do {
+      try checkFolder()
+      try progress?.validate(in: lockFD)
+      if published {
+        // The file has already moved out. Never remove a new occupant.
+        var info = stat()
+        guard fstatat(lockFD, "content", &info, AT_SYMLINK_NOFOLLOW) == -1, errno == ENOENT else {
+          return
+        }
+      } else {
+        try stage.validate()
+        guard try CopyStamp(at: "content", in: lockFD) == stage.stamp,
+          unlinkat(lockFD, "content", 0) == 0
+        else { return }
+      }
+      if let progress {
+        try progress.validate(in: lockFD)
+        guard unlinkat(lockFD, CopyProgress.name, 0) == 0 else { return }
+      }
+      try checkFolder()
+      _ = rmdir(directoryPath)
+    } catch {
+      // Leaving a partial directory is safer than removing a changed file.
+    }
   }
 }

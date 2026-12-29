@@ -571,6 +571,15 @@ MOUNTLY_COPY_RESTART=1 .build-fixtures/bin/python scripts/fixtures.py
 
 Execute separadamente para MinIO e Moto. O programa cria um objeto aleatório reproduzível de 20 MiB + 123 bytes. O primeiro processo termina abruptamente após receber os últimos bytes, antes da conferência final. O Python verifica o SHA-256 do trecho sincronizado e o conteúdo privado. Outros processos tentam retomar com a origem alterada, com o prefixo corrompido e com os bytes ainda sem confirmação danificados. Na última tentativa, outro gravador ocupa o destino antes da publicação. O laboratório preserva esse arquivo com outro nome e confirma que a retomada seguinte publica sem tráfego de conteúdo adicional. Ao final, confere os dois arquivos e o objeto remoto byte a byte. O teste cobre encerramento do processo, sem desligar o Mac.
 
+O laboratório também substitui o arquivo de conteúdo, o registro de progresso e a pasta por cópias idênticas, uma de cada vez, antes da retomada. A leitura remota deve continuar zerada e a parte ainda sem confirmação deve permanecer intacta. Para testar a troca durante a própria operação, use os comandos abaixo.
+
+```sh
+swift test --filter 'partialCopy|localCopyPreservesReplacedTemporary'
+MOUNTLY_PARTIAL_MIB=64 swift test -c release --filter checkpointWriterResources
+```
+
+A segunda linha mede a escrita local e a sincronização de 64 MiB por tamanho de bloco, junto com o SHA-256 incremental. Os testes de releitura, retomada e limpeza ficam fora do intervalo medido. `cpu_us` soma o tempo de CPU do processo em modo usuário e sistema. `peak_bytes` é o pico do processo de testes até o fim de cada caso. `peak_delta` indica quanto esse pico aumentou durante a escrita. A transferência normal por streaming entrega blocos a partir de 128 KiB, exceto no fim do arquivo.
+
 ## Cópia nativa pelo Finder
 
 Com MinIO e o ambiente Python de testes, execute o comando abaixo. O laboratório cria apenas dados sintéticos. A cópia usa a área de transferência normal do Finder.

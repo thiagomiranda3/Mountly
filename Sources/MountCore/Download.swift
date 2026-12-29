@@ -113,6 +113,29 @@ extension Storage {
     workspace: URL? = nil, shared: PairedSource? = nil, required: DownloadProof? = nil,
     progress: @Sendable (Int64, Int64) async -> Void
   ) async throws -> Data? {
+    try await transfer(
+      path, to: dest, control: control, batchEntry: batchEntry, verifiedCopy: verifiedCopy,
+      captureOriginalHash: captureOriginalHash, version: version, workspace: workspace,
+      shared: shared, required: required, progress: progress
+    ).digest
+  }
+
+  /// The incoming file is already inside a private, unpublished directory
+  /// on the edit disk. Create that file exclusively and let the coordinated
+  /// installer verify and move it. exFAT cannot do an extra exclusive rename.
+  @concurrent func stageIncoming(_ path: String, in folder: URL) async throws -> CopyStamp {
+    try await transfer(
+      path, to: folder.appendingPathComponent("incoming"), control: DownloadControl(),
+      batchEntry: nil, incoming: true, progress: { _, _ in }
+    ).stamp
+  }
+
+  private func transfer(
+    _ path: String, to dest: URL, control: DownloadControl, batchEntry: Entry?,
+    verifiedCopy: Bool = false, captureOriginalHash: Bool = false, version: S3Revision? = nil,
+    workspace: URL? = nil, shared: PairedSource? = nil, required: DownloadProof? = nil,
+    incoming: Bool = false, progress: @Sendable (Int64, Int64) async -> Void
+  ) async throws -> (digest: Data?, stamp: CopyStamp) {
     var joined = false
     let fm = FileManager.default
     let dir = (workspace ?? dest).deletingLastPathComponent()
@@ -165,8 +188,7 @@ extension Storage {
       else { throw DownloadProof.unavailable }
     }
     let checkpoint: CopyCheckpoint?
-    let file: FileHandle
-    let temp: URL
+    let stage: CopyStage
     if required == nil && version == nil && verifiedCopy && profile.kind.web && entry.versioned
       && (workspace == nil || entry.size >= 16 << 20)
     {
@@ -174,14 +196,10 @@ extension Storage {
         profile: profile, path: source, entry: entry,
         destination: workspace ?? dest)
       checkpoint = saved
-      temp = saved.temp
-      file = saved.file
+      stage = saved.stage
     } else {
       checkpoint = nil
-      temp = dir.appendingPathComponent(".Mountly-\(UUID().uuidString).partial")
-      let fd = Darwin.open(temp.path, O_WRONLY | O_CREAT | O_EXCL, 0o600)
-      guard fd >= 0 else { throw Failure(L("Não foi possível criar a cópia local.")) }
-      file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+      stage = try incoming ? CopyStage(exclusive: dest) : CopyStage(in: dir)
     }
     var pos = checkpoint?.offset ?? 0
     var hash = SHA256()
@@ -189,14 +207,14 @@ extension Storage {
     defer {
       if let checkpoint {
         if completed || checkpoint.offset == 0 {
-          checkpoint.clean()
+          checkpoint.clean(published: completed)
         } else {
           try? checkpoint.save()
         }
       } else if !completed {
-        unlink(temp.path)
+        stage.removeIfUnchanged()
       }
-      try? file.close()
+      try? stage.file.close()
     }
     if let free = try dir.resourceValues(forKeys: [.volumeAvailableCapacityKey])
       .volumeAvailableCapacity, entry.size - pos > Int64(free)
@@ -223,10 +241,13 @@ extension Storage {
         // interactive reads. Sample a large local restore off that queue too.
         let foreground = diskIsReading
         let first = offset == 0 && remaining >= 2 * VersionWindow.block && profile.usesLocalDisk
-        let paired = !foreground && window.allowsPair(
-          remaining: remaining, bandwidth: profile.bandwidth,
-          memoryOK: ReadMemory.shared.permitsParallelRead)
-        let reserved = profile.bandwidth == 0 && (first || foreground || paired) && reserveParallelRead()
+        let paired =
+          !foreground
+          && window.allowsPair(
+            remaining: remaining, bandwidth: profile.bandwidth,
+            memoryOK: ReadMemory.shared.permitsParallelRead)
+        let reserved =
+          profile.bandwidth == 0 && (first || foreground || paired) && reserveParallelRead()
         defer { if reserved { releaseParallelRead() } }
         if reserved {
           if lane == nil { lane = try await acquireVersionLane() }
@@ -265,7 +286,7 @@ extension Storage {
         try control.checkCancelled()
         try checkReadSession(token)
         for bytes in parts {
-          try file.write(contentsOf: bytes)
+          try stage.append(bytes)
           hash.update(data: bytes)
           pos += Int64(bytes.count)
         }
@@ -290,7 +311,7 @@ extension Storage {
           if let checkpoint {
             try checkpoint.append(bytes)
           } else {
-            try file.write(contentsOf: bytes)
+            try stage.append(bytes)
             if verifiedCopy || captureOriginalHash { hash.update(data: bytes) }
           }
           pos += Int64(bytes.count)
@@ -308,30 +329,14 @@ extension Storage {
     }
     try await control.checkpoint()
     lane = nil
-    // Apply a known server mtime through the open descriptor, before the
-    // verified inode/timestamp check. The epoch denotes an unknown date.
-    // Destination filesystems may round or decline timestamps.
-    if verifiedCopy {
-      let seconds = entry.modified.timeIntervalSince1970
-      var info = Darwin.stat()
-      if seconds.isFinite, seconds > 0, seconds < 253_402_300_800,
-        fstat(file.fileDescriptor, &info) == 0
-      {
-        let whole = seconds.rounded(.down)
-        let mtime = timespec(tv_sec: Int(whole), tv_nsec: Int((seconds - whole) * 1e9))
-        _ = futimens(file.fileDescriptor, [info.st_atimespec, mtime])
-      }
-    }
-    if let checkpoint { try checkpoint.save() } else { try file.synchronize() }
+    try checkpoint?.validate()
+    if verifiedCopy { try stage.setModificationDate(entry.modified) }
+    if let checkpoint { try checkpoint.save() } else { try stage.file.synchronize() }
     let verified: Data?
-    var checked = Darwin.stat()
     if verifiedCopy {
-      guard fstat(file.fileDescriptor, &checked) == 0 else {
-        throw Failure(L("Leitura incompleta."))
-      }
       let expected = Data((checkpoint?.hash ?? hash).finalize())
       if let required, expected != required.digest { throw DownloadProof.unavailable }
-      guard try fileDigest(temp) == expected else {
+      guard try stage.digest() == expected else {
         throw Failure(
           L("A cópia local diverge dos dados recebidos. O destino foi preservado."), 412)
       }
@@ -354,7 +359,7 @@ extension Storage {
             try await checkCopySource(source, entry: entry)
           }
           try checkReadSession(token)
-          guard try await Data(verifyUpload(source, entry: entry)) == (verified ?? fileDigest(temp))
+          guard try await Data(verifyUpload(source, entry: entry)) == (verified ?? stage.digest())
           else {
             throw Failure(L("Arquivo modificado durante a cópia."), 412)
           }
@@ -370,25 +375,15 @@ extension Storage {
     try required?.validate()
     try control.checkCancelled()
     try checkReadSession(token)
-    if verifiedCopy {
-      // Ensure the pathname still refers to the exact staged file and refuse
-      // replacement even when the destination appeared during verification.
-      var opened = Darwin.stat()
-      var current = Darwin.stat()
-      guard fstat(file.fileDescriptor, &opened) == 0, lstat(temp.path, &current) == 0,
-        current.st_ino == opened.st_ino, current.st_dev == opened.st_dev,
-        current.st_nlink == 1, current.st_size == entry.size,
-        current.st_mtimespec.tv_sec == checked.st_mtimespec.tv_sec,
-        current.st_mtimespec.tv_nsec == checked.st_mtimespec.tv_nsec,
-        current.st_ctimespec.tv_sec == checked.st_ctimespec.tv_sec,
-        current.st_ctimespec.tv_nsec == checked.st_ctimespec.tv_nsec,
-        renamex_np(temp.path, dest.path, UInt32(RENAME_EXCL)) == 0
-      else { throw Failure(L("Não foi possível publicar a cópia sem substituir o destino.")) }
+    if let checkpoint {
+      try checkpoint.publish(to: dest)
+    } else if incoming {
+      try stage.validate()
+      guard stage.stamp.modified.bytes == entry.size else { throw CopyNode.changed }
     } else {
-      try file.close()
-      try fm.moveItem(at: temp, to: dest)
+      try stage.publish(to: dest, size: entry.size)
     }
     completed = true
-    return captureOriginalHash ? (verified ?? Data(hash.finalize())) : nil
+    return (captureOriginalHash ? (verified ?? Data(hash.finalize())) : nil, stage.stamp)
   }
 }

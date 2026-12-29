@@ -165,7 +165,10 @@ import Testing
               Issue.record("Not paused")
               return
             }
-            try await Task.sleep(for: .milliseconds(5))
+            do { try await Task.sleep(for: .milliseconds(5)) } catch {
+              Issue.record(error)
+              return
+            }
           }
           await peer.move()
         }

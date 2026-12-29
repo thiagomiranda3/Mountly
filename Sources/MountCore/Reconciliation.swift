@@ -320,12 +320,20 @@ extension EditSession {
     try fm.createDirectory(at: work, withIntermediateDirectories: false)
     let next = work.appendingPathComponent("incoming")
     let old = work.appendingPathComponent("original")
-    defer {
-      try? fm.removeItem(at: next)
-      rmdir(work.path)
+    defer { _ = rmdir(work.path) }
+    let incoming = try await storage.stageIncoming(plan.path, in: work)
+    guard try fileDigest(next, accepting: { try CopyStamp($0) == incoming }) == hash else {
+      throw changed
     }
-    try await storage.download(plan.path, to: next, control: DownloadControl()) { _, _ in }
-    guard try fileDigest(next) == hash else { throw changed }
+    defer {
+      // Do not remove a replacement or a late edit after a failed install.
+      if (try? CopyStamp(at: next.path)) == incoming,
+        (try? fileDigest(next, accepting: { try CopyStamp($0) == incoming })) == hash,
+        (try? CopyStamp(at: next.path)) == incoming
+      {
+        _ = unlink(next.path)
+      }
+    }
     if let proof = plan.local {
       try await preserve(plan.path, source: target, expected: proof.hash)
     }
@@ -340,7 +348,7 @@ extension EditSession {
         guard coordinated.standardizedFileURL.path == target.standardizedFileURL.path else {
           throw changed
         }
-        try install(plan, target: target, next: next, old: old, both: both)
+        try install(plan, target: target, next: next, incoming: incoming, old: old, both: both)
       }
     }
     if let coordinationError { throw coordinationError }
@@ -348,7 +356,9 @@ extension EditSession {
     try replacement.get()
   }
 
-  private func install(_ plan: Proposal, target: URL, next: URL, old: URL, both: Bool) throws {
+  private func install(
+    _ plan: Proposal, target: URL, next: URL, incoming: CopyStamp, old: URL, both: Bool
+  ) throws {
     let folder = target.deletingLastPathComponent()
     let fm = FileManager.default
     var fd: Int32 = -1
@@ -359,7 +369,8 @@ extension EditSession {
         throw Failure(L("O arquivo está ocupado ou o destino mudou. Verifique as cópias."))
       }
     }
-    guard try localProof(plan.path) == plan.local else { throw changed }
+    guard try localProof(plan.path) == plan.local, try CopyStamp(at: next.path) == incoming
+    else { throw changed }
     var prior: URL?
     if let proof = plan.local {
       let saved =
@@ -378,7 +389,10 @@ extension EditSession {
         throw error
       }
     }
-    do { try moveExclusive(next, target) } catch {
+    do {
+      guard try CopyStamp(at: next.path) == incoming else { throw changed }
+      try moveExclusive(next, target)
+    } catch {
       if let prior { try? moveExclusive(prior, target) }
       throw error
     }
