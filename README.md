@@ -343,9 +343,17 @@ O Mountly pede [credenciais à CLI](https://docs.aws.amazon.com/cli/latest/refer
 - **Montar automaticamente** aceita Wi-Fi, Ethernet, VPN do sistema conectada ou uma rede que o macOS classifica sem restrição de dados e sem custo elevado. Só identificar uma rede Wi-Fi pelo nome exige permissão de localização. A regra aguarda um segundo de estabilidade e aparece no histórico ao acionar a montagem. Uma ejeção manual permanece válida até a condição deixar de valer e voltar. Mudar de rede preserva os discos já montados. O tipo de rede e o nome do Wi-Fi não autenticam o servidor.
 - **VPN do sistema conectada** considera os serviços VPN, IPSec e L2TP reconhecidos pelo sistema. Interfaces virtuais isoladas não acionam a regra. A opção não escolhe o túnel nem controla a rota. Sair da VPN mantém os discos abertos.
 - **Saúde do volume → Etapas do envio** mostra os tempos médio e máximo da conferência local, reserva e validação, publicação e confirmação remota. Uma tentativa interrompida contribui apenas para as etapas iniciadas.
-- **Ajustes** permite definir o início de sessão, notificações, banda, validade das listagens, leitura antecipada e cache no SSD. A consulta de versões estáveis no GitHub é manual. A interface acompanha o idioma do macOS em português do Brasil ou inglês.
+- **Ajustes** permite definir o início de sessão, notificações, banda, validade das listagens, leitura antecipada e cache no SSD. A consulta de versões estáveis no GitHub é manual por padrão, com [instalação automática opcional](#atualizações). A interface acompanha o idioma do macOS em português do Brasil ou inglês.
 
 <p><img src="docs/images/volume.png" alt="Atividade e controles de sessão por volume" width="368"> &nbsp; <img src="docs/images/transfers.png" alt="Transferências e cópia offline" width="368"></p>
+
+## Atualizações
+
+Em **Ajustes → Avançado**, marque **Instalar versões estáveis ao sair** se quiser atualizar o aplicativo em `~/Applications/Mountly.app`. O Mountly consulta o GitHub ao abrir, no máximo uma vez por dia, sem temporizador em segundo plano. **Verificar atualizações** inicia uma consulta imediata. Desmarcar a opção descarta o pacote preparado.
+
+A instalação automática exige que o repositório público e o proprietário tenham os identificadores originais. A versão precisa ser estável, mais nova e publicada pelo proprietário como [release imutável](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases). O Mountly baixa o DMG da arquitetura atual pela [API de arquivos de release](https://docs.github.com/en/rest/releases/assets), confere o tamanho, o SHA-256 e a assinatura local do aplicativo e compara os arquivos da imagem com a cópia de trabalho. Essa validação depende da confiança no GitHub e na conta do publicador. A assinatura local, sozinha, não identifica o autor.
+
+A troca só acontece ao sair normalmente, sem montagens, transferências ou envios aguardando recuperação. Se a conferência após a troca falhar, o aplicativo tenta reverter a operação. A verificação acontece antes da próxima abertura e não cobre falhas posteriores de execução. A instalação bem-sucedida remove a versão anterior.
 
 ## Como o volume funciona
 

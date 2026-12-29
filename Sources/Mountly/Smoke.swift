@@ -292,6 +292,21 @@
           exit(0)
         }
         if env["MOUNTLY_LIMIT_TEST"] == "1" {
+          guard !model.updates.enabled, !model.updates.checking,
+            !UpdateInstaller.personalInstallation(Bundle.main.bundleURL)
+          else { throw Failure("Updates must be opt-in and restricted to the installed app") }
+          model.updates.launch(model)
+          guard !model.updates.checking else { throw Failure("Unexpected automatic query") }
+          model.updates.setEnabled(true, model: model)
+          guard model.updates.enabled, !model.updates.staging, !model.updates.checking,
+            !model.updates.result.isEmpty
+          else { throw Failure("The preview bundle must defer automatic installation") }
+          try capture(Preferences(model: model, tab: 2), "preferences-updates")
+          model.updates.setEnabled(false, model: model)
+          guard !model.updates.enabled, model.updates.result.isEmpty else {
+            throw Failure("Update opt-out did not reset the state")
+          }
+          print("PASS update defaults, deferred staging and opt-out")
           try await ExpansionProbe.exercise(model)
           exit(0)
         }

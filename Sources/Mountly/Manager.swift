@@ -30,6 +30,7 @@ struct Summary: Identifiable, Codable, Equatable {
 }
 
 @MainActor final class Manager: ObservableObject {
+  let updates = Updates()
   @Published private(set) var profiles: [Summary] = []
   @Published private(set) var mounts: [UUID: URL] = [:]
   @Published var automaticStatus = [UUID: UploadStatus]()

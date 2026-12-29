@@ -31,6 +31,8 @@ A pesquisa cobre dez aplicativos que dão acesso a arquivos remotos pelo Finder 
 
 - **[Classe S3 por conexão](../README.md#classe-de-armazenamento-no-s3)** com política de substituição e consulta sob demanda.
 
+- **[Atualização opcional](../README.md#atualizações)** pelo GitHub com validação da origem, instalação ao sair e reversão se a conferência da troca falhar.
+
 - **[Backup de configurações](../README.md#backup-de-configurações)** com restauração seletiva, revisão de conflitos e reautenticação. A transferência de credenciais e dados de trabalho fica de fora.
 
 - **Transferência entre protocolos** de SFTP, FTP, FTPS e WebDAV para S3 com prévia e retomada. [Cobertura atual](../README.md#copiar-para-s3).

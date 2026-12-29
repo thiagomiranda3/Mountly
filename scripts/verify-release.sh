@@ -11,6 +11,7 @@ for tool in "$python" "$minio" "$MOUNTLY_RCLONE"; do
 done
 git cat-file -e 'd33cda4^{commit}'
 unset MOUNTLY_POWER_PHASE MOUNTLY_POWER_ROOT MOUNTLY_POWER_PROFILE
+unset MOUNTLY_UPDATE_LAB MOUNTLY_UPDATE_VERSION MOUNTLY_RELEASE_FEED
 unset MOUNTLY_EXPAND_TEST MOUNTLY_EXPAND_ROOT MOUNTLY_EXPAND_ID MOUNTLY_EXPAND_PHASE
 unset MOUNTLY_MAC_FILE_TEST MOUNTLY_MAC_FILE_ROOT MOUNTLY_TRASH_TEST MOUNTLY_TRASH_POINTS MOUNTLY_TRASH_DAV
 unset MOUNTLY_CATALOG_KIND MOUNTLY_CATALOG_PORT MOUNTLY_CATALOG_SHORT MOUNTLY_CATALOG_MOUNT MOUNTLY_CATALOG_COUNT
@@ -58,6 +59,7 @@ ditto -x -k dist/Mountly.zip "$scratch/unzip"
 codesign --verify --deep --strict "$scratch/unzip/Mountly.app"
 cmp "$scratch/unzip/Mountly.app/Contents/MacOS/Mountly" dist/.build.noindex/Mountly.app/Contents/MacOS/Mountly
 echo "PASS clean install and archive"
+"$python" scripts/update_lab.py
 echo "Read-only rclone crypt, mounted disk and independent export"
 "$python" scripts/crypt_fixture.py --mount
 "$python" scripts/rclone_write_lab.py

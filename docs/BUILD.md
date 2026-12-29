@@ -202,6 +202,12 @@ MOUNTLY_MINIO="$PWD/.build/tools/minio" MOUNTLY_TRASH_TEST=1 .build-fixtures/bin
 - O transporte de atributos testa os cinco protocolos com um arquivo com nome acentuado. O utilitário `aa` do macOS restaura os cinco pacotes baixados para conferência independente.
 - A retenção exercita o cliente WebDAV do macOS em duas montagens privadas, a troca de versão e uma resposta perdida após MOVE. Os serviços verificam as versões e os nomes finais.
 
+### Verificar a atualização opcional
+
+Execute `scripts/build.sh` e `python3 scripts/update_lab.py` para validar a troca com duas cópias descartáveis. O ensaio altera a versão de uma cópia, assina localmente, gera um DMG e testa divergência de hash, alteração após preparação, falha depois da troca e instalação sem cópia residual. A consulta opcional `MOUNTLY_RELEASE_FEED=1 swift test --filter publicReleaseFeed` só lê os metadados públicos. Ela não instala nada.
+
+Para uma publicação compatível, use uma versão sem sufixo e um número de compilação crescente. Publique, pela conta proprietária, a tag `vX.Y.Z` e o arquivo `Mountly-X.Y.Z-arm64.dmg` ou `Mountly-X.Y.Z-x86_64.dmg` produzido por `scripts/dmg.sh`. A API precisa indicar que a release é imutável e conter o SHA-256 do arquivo. Pré-lançamentos e pacotes sem essas confirmações nunca são instalados pelo verificador.
+
 ## Homebrew experimental
 
 A fórmula em `Formula/mountly.rb` compila o branch main em um Mac com macOS 27 e Xcode 27. A instalação pelo tap ainda precisa de validação em uma máquina limpa. Não há cask publicado no catálogo oficial. Evite abrir duas instalações do Mountly na mesma sessão.

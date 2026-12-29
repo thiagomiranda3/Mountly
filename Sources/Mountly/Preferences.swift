@@ -123,7 +123,7 @@ struct Preferences: View {
         }
       default:
         Form {
-          Versions()
+          Versions(model: model, updates: model.updates)
           Section(L("Backup de configurações")) {
             HStack {
               Button(L("Exportar backup…"), action: exportBackup)

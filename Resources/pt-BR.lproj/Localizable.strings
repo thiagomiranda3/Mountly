@@ -843,3 +843,14 @@
 "Exclusão não confirmada. Confira a origem e a lixeira." = "Exclusão não confirmada. Confira a origem e a lixeira.";
 "A proteção desta conexão bloqueou a exclusão pelo Finder." = "A proteção desta conexão bloqueou a exclusão pelo Finder.";
 "Confirme a versão no painel Arquivos antes de mover para a lixeira." = "Confirme a versão no painel Arquivos antes de mover para a lixeira.";
+"Não foi possível conferir a origem ou a integridade da atualização." = "Não foi possível conferir a origem ou a integridade da atualização.";
+"A atualização requer uma versão mais recente do macOS." = "A atualização requer uma versão mais recente do macOS.";
+"Não foi possível substituir o Mountly. A instalação anterior foi mantida." = "Não foi possível substituir o Mountly. A instalação anterior foi mantida.";
+"Confira as duas versões do aplicativo em " = "Confira as duas versões do aplicativo em ";
+"Atualização adiada. Confira os volumes, as transferências e as pendências." = "Atualização adiada. Confira os volumes, as transferências e as pendências.";
+"Não há pacote imutável verificado para este Mac." = "Não há pacote imutável verificado para este Mac.";
+"Baixando e conferindo a atualização…" = "Baixando e conferindo a atualização…";
+"Pronta para instalar ao sair · " = "Pronta para instalar ao sair · ";
+"Atualização concluída na última saída." = "Atualização concluída na última saída.";
+"Instalar versões estáveis ao sair" = "Instalar versões estáveis ao sair";
+"Para o Mountly em ~/Applications. Ao abrir, consulta o GitHub até uma vez por dia. Instala ao sair sem volumes nem envios pendentes. Desative para descartar a atualização preparada." = "Para o Mountly em ~/Applications. Ao abrir, consulta o GitHub até uma vez por dia. Instala ao sair sem volumes nem envios pendentes. Desative para descartar a atualização preparada.";

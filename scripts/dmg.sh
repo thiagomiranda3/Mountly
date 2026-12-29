@@ -7,11 +7,14 @@ version=$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.pli
 channel=$(plutil -extract MountlyChannel raw "$app/Contents/Info.plist" 2>/dev/null || true)
 if [[ -n "$channel" ]]; then version="$version-$channel"; fi
 out="dist/Mountly-$version-$(uname -m).dmg"
-stage=$(mktemp -d)
-trap 'rm -rf "$stage"' EXIT
+work=$(mktemp -d dist/.build.noindex/package.XXXXXXXX)
+trap 'rm -rf "$work"' EXIT
+stage="$work/Files"
+mkdir "$stage"
 ditto "$app" "$stage/Mountly.app"
 ln -s /Applications "$stage/Applications"
-hdiutil create -ov -volname Mountly -srcfolder "$stage" -format UDZO "$out"
-hdiutil verify "$out"
+diskutil image create from --volumeName Mountly --format UDZO "$stage" "$work/Mountly.dmg"
+hdiutil verify "$work/Mountly.dmg"
+mv -f "$work/Mountly.dmg" "$out"
 shasum -a 256 "$out" > "$out.sha256"
 echo "Built $out"

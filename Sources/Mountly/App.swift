@@ -9,6 +9,11 @@ import UniformTypeIdentifiers
       if CommandLine.arguments.contains("--smoke-test") { return }
     #endif
     NSApp.servicesProvider = self
+    if let model = Self.manager { model.updates.launch(model) }
+  }
+  func applicationWillTerminate(_ notification: Notification) {
+    guard let model = Self.manager else { return }
+    model.updates.finish(model)
   }
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
     guard let model = Self.manager else { return .terminateNow }
@@ -16,8 +21,13 @@ import UniformTypeIdentifiers
       model.alert = L("Aguarde a operação atual terminar.")
       return .terminateCancel
     }
-    if model.mounts.isEmpty { return .terminateNow }
+    if model.mounts.isEmpty && !model.updates.staging { return .terminateNow }
     Task {
+      if model.updates.staging { await model.updates.cancelStaging() }
+      guard !model.busy else {
+        sender.reply(toApplicationShouldTerminate: false)
+        return
+      }
       for id in Array(model.mounts.keys) { await model.eject(id) }
       sender.reply(toApplicationShouldTerminate: model.mounts.isEmpty && !model.busy)
     }

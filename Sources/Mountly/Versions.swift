@@ -1,21 +1,153 @@
+import AppKit
 import Foundation
 import MountCore
 import SwiftUI
 
-/// Explicit check only. Never fetch or execute code, and never open a URL
-/// supplied by release metadata.
-struct Versions: View {
-  struct Release: Decodable {
-    let tag_name: String
-    let prerelease: Bool
-    let draft: Bool
+@MainActor final class Updates: ObservableObject {
+  private enum Key {
+    static let enabled = "automatic-stable-updates"
+    static let lastAttempt = "last-stable-check"
+    static let result = "last-update-result"
   }
-  @State private var checking = false
-  @State private var result = ""
-  private static let installed =
-    Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
-  private static let channel = Bundle.main.infoDictionary?["MountlyChannel"] as? String ?? ""
+  static let installed = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
+  static let channel = Bundle.main.infoDictionary?["MountlyChannel"] as? String ?? ""
   static var label: String { installed + (channel.isEmpty ? "" : "-" + channel) }
+
+  @Published private(set) var enabled = Manager.defaults.bool(forKey: Key.enabled)
+  @Published private(set) var result = Manager.defaults.string(forKey: Key.result) ?? ""
+  @Published private(set) var checking = false
+  private var job: Task<Void, Never>?
+  private var prepared: UpdateInstaller?
+  private(set) var staging = false
+  private var terminating = false
+
+  // No timers, launch items or helper daemon. Checks are opt-in and run
+  // only at launch (once per day), or on a deliberate click.
+  func launch(_ model: Manager) {
+    guard enabled else { return }
+    let now = Date().timeIntervalSince1970
+    let previous = Manager.defaults.double(forKey: Key.lastAttempt)
+    guard now < previous || now - previous >= 24 * 3600 else { return }
+    check(model, automatic: true)
+  }
+
+  func setEnabled(_ newValue: Bool, model: Manager) {
+    enabled = newValue
+    Manager.defaults.set(newValue, forKey: Key.enabled)
+    if newValue {
+      check(model, automatic: true)
+    } else {
+      job?.cancel()
+      prepared?.discard()
+      prepared = nil
+      result = ""
+      Manager.defaults.removeObject(forKey: Key.result)
+    }
+  }
+
+  private func ready(_ model: Manager) -> Bool {
+    guard !model.busy, model.mounts.isEmpty, model.bridges.isEmpty, model.serverJobs.isEmpty,
+      model.secondaryCopies.isEmpty, model.pending.values.allSatisfy({ $0 == 0 }),
+      UpdateInstaller.personalInstallation(Bundle.main.bundleURL),
+      UpdateInstaller.journalsClear(Journal.root)
+    else { return false }
+    let running = NSRunningApplication.runningApplications(
+      withBundleIdentifier: "io.github.thiagomiranda3.Mountly")
+    return !running.contains(where: { $0.processIdentifier != getpid() })
+  }
+
+  func check(_ model: Manager, automatic: Bool) {
+    guard !terminating, !checking, !automatic || enabled else { return }
+    if automatic && !ready(model) {
+      result = L("Atualização adiada. Confira os volumes, as transferências e as pendências.")
+      return
+    }
+    if enabled {
+      Manager.defaults.set(Date().timeIntervalSince1970, forKey: Key.lastAttempt)
+    }
+    checking = true
+    result = ""
+    job = Task {
+      defer {
+        staging = false
+        checking = false
+        job = nil
+      }
+      do {
+        let found = try await ReleaseCatalog.check(automatic: automatic)
+        try Task.checkCancellation()
+        guard let offer = found else {
+          result = L("Nenhuma versão estável publicada.")
+          return
+        }
+        guard offer.version.newer(than: Self.installed, channel: Self.channel) else {
+          result = L("Nenhuma versão estável mais recente.")
+          return
+        }
+        result = L("Nova versão disponível · ") + offer.version.description
+        guard enabled, !terminating else { return }
+        guard let package = offer.package else {
+          result += "\n" + L("Não há pacote imutável verificado para este Mac.")
+          return
+        }
+        guard ready(model) else {
+          result +=
+            "\n" + L("Atualização adiada. Confira os volumes, as transferências e as pendências.")
+          return
+        }
+        staging = true
+        result = L("Baixando e conferindo a atualização…")
+        let next = try await UpdateInstaller.prepare(package, target: Bundle.main.bundleURL)
+        try Task.checkCancellation()
+        guard enabled, !terminating else {
+          next.discard()
+          return
+        }
+        prepared?.discard()
+        prepared = next
+        result = L("Pronta para instalar ao sair · ") + offer.version.description
+      } catch is CancellationError {
+      } catch {
+        if !Task.isCancelled { result = error.localizedDescription }
+      }
+    }
+  }
+
+  /// Wait for the read-only image to detach before allowing a quit during
+  /// staging. A user quit never waits for a new update to download.
+  func cancelStaging() async {
+    terminating = true
+    job?.cancel()
+    await job?.value
+    terminating = false
+  }
+
+  func finish(_ model: Manager) {
+    terminating = true
+    job?.cancel()
+    guard let prepared else { return }
+    defer {
+      prepared.discard()
+      self.prepared = nil
+    }
+    guard enabled, ready(model) else {
+      Manager.defaults.removeObject(forKey: Key.lastAttempt)
+      return
+    }
+    do {
+      try prepared.commit()
+      Manager.defaults.set(L("Atualização concluída na última saída."), forKey: Key.result)
+    } catch {
+      Manager.defaults.set(error.localizedDescription, forKey: Key.result)
+      Manager.defaults.removeObject(forKey: Key.lastAttempt)
+    }
+  }
+}
+
+struct Versions: View {
+  @ObservedObject var model: Manager
+  @ObservedObject var updates: Updates
+  static var label: String { Updates.label }
   var body: some View {
     Section(L("Atualizações")) {
       HStack {
@@ -26,45 +158,26 @@ struct Versions: View {
           }
         }
         Spacer()
-        Button(checking ? L("Consultando…") : L("Verificar atualizações")) { check() }.disabled(
-          checking)
+        Button(updates.checking ? L("Consultando…") : L("Verificar atualizações")) {
+          updates.check(model, automatic: false)
+        }.disabled(updates.checking)
       }
-      if !result.isEmpty { Text(result).foregroundStyle(.secondary) }
+      Toggle(
+        L("Instalar versões estáveis ao sair"),
+        isOn: Binding(
+          get: { updates.enabled }, set: { updates.setEnabled($0, model: model) })
+      )
+      .disabled(!UpdateInstaller.personalInstallation(Bundle.main.bundleURL))
+      Text(
+        L(
+          "Para o Mountly em ~/Applications. Ao abrir, consulta o GitHub até uma vez por dia. Instala ao sair sem volumes nem envios pendentes. Desative para descartar a atualização preparada."
+        )
+      )
+      .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+      if !updates.result.isEmpty { Text(updates.result).foregroundStyle(.secondary) }
       Link(
         L("Ver versões no GitHub"),
         destination: URL(string: "https://github.com/thiagomiranda3/Mountly/releases")!)
-    }
-  }
-  private func check() {
-    checking = true
-    result = ""
-    Task {
-      defer { checking = false }
-      do {
-        let url = URL(
-          string: "https://api.github.com/repos/thiagomiranda3/Mountly/releases?per_page=20")!
-        let session = URLSession(configuration: .ephemeral)
-        defer { session.invalidateAndCancel() }
-        let (data, response) = try await session.data(
-          for: URLRequest(url: url, timeoutInterval: 12))
-        guard (response as? HTTPURLResponse)?.statusCode == 200, data.count < 4 << 20 else {
-          throw Failure(L("Falha ao consultar o GitHub."))
-        }
-        let versions = try JSONDecoder().decode([Release].self, from: data)
-        let available = versions.filter {
-          !$0.draft && !$0.prerelease && $0.tag_name.wholeMatch(of: /v\d+\.\d+\.\d+/) != nil
-        }.map { String($0.tag_name.dropFirst()) }.max {
-          $0.compare($1, options: .numeric) == .orderedAscending
-        }
-        if let available {
-          result =
-            available.compare(Self.installed, options: .numeric) == .orderedDescending
-              || (available == Self.installed && !Self.channel.isEmpty)
-            ? L("Nova versão disponível · ") + available : L("Nenhuma versão estável mais recente.")
-        } else {
-          result = L("Nenhuma versão estável publicada.")
-        }
-      } catch { result = error.localizedDescription }
     }
   }
 }

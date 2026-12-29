@@ -843,3 +843,14 @@
 "Exclusão não confirmada. Confira a origem e a lixeira." = "Deletion unconfirmed. Check the original and the trash.";
 "A proteção desta conexão bloqueou a exclusão pelo Finder." = "Protection for this connection blocked deletion in Finder.";
 "Confirme a versão no painel Arquivos antes de mover para a lixeira." = "Review the version in Files before moving it to the trash.";
+"Não foi possível conferir a origem ou a integridade da atualização." = "Could not verify the source or integrity of this update.";
+"A atualização requer uma versão mais recente do macOS." = "This update requires a newer version of macOS.";
+"Não foi possível substituir o Mountly. A instalação anterior foi mantida." = "Could not replace Mountly. The previous installation has been kept.";
+"Confira as duas versões do aplicativo em " = "Check both versions of the app in ";
+"Atualização adiada. Confira os volumes, as transferências e as pendências." = "Update deferred. Check volumes, transfers and pending uploads.";
+"Não há pacote imutável verificado para este Mac." = "There is no verified immutable package for this Mac.";
+"Baixando e conferindo a atualização…" = "Downloading and checking the update…";
+"Pronta para instalar ao sair · " = "Ready to install on quit · ";
+"Atualização concluída na última saída." = "Update completed when you last quit.";
+"Instalar versões estáveis ao sair" = "Install stable releases on quit";
+"Para o Mountly em ~/Applications. Ao abrir, consulta o GitHub até uma vez por dia. Instala ao sair sem volumes nem envios pendentes. Desative para descartar a atualização preparada." = "For Mountly in ~/Applications. Checks GitHub on launch up to once a day. Installs on quit with no mounted volumes or pending uploads. Turn off to discard the prepared update.";
