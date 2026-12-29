@@ -137,15 +137,17 @@ extension Manager {
     copies[id] = CopyJob(
       id: id, path: display, control: control, total: selection.bytes,
       indicatorPaths: selection.items.prefix(256).map(\.key))
+    let updates = copyUpdates(id, control: control)
     Task {
       defer {
-        copies[id] = nil
-        working[id] = nil
+        updates.finish()
+        if copies[id]?.control === control {
+          copies[id] = nil
+          working[id] = nil
+        }
       }
       do {
-        try await review.send(control: control) { [self] done, total in
-          await updateCopy(id, done, total)
-        }
+        try await review.send(control: control, progress: updates.report)
         remember(L("Envio confirmado") + " · " + profile.name)
       } catch is CancellationError {
         remember(L("Cópia cancelada · ") + profile.name)

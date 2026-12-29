@@ -2,9 +2,42 @@
   import MountCore
   import SwiftUI
 
+  @MainActor private func exerciseCopyCounters(_ model: Manager) async throws {
+    let id = UUID()
+    let first = DownloadControl()
+    let second = DownloadControl()
+    let next = DownloadControl()
+    defer {
+      model.copies[id] = nil
+      model.secondaryCopies[id] = nil
+    }
+    model.copies[id] = CopyJob(id: id, path: "first", control: first)
+    model.secondaryCopies[id] = CopyJob(id: id, path: "second", control: second)
+    let left = model.copyUpdates(id, control: first)
+    let right = model.copyUpdates(id, control: second, secondary: true)
+    left.report(4, 10)
+    right.report(12, 20)
+    await withCheckedContinuation { ready in DispatchQueue.main.async { ready.resume() } }
+    guard model.copies[id]?.done == 4, model.secondaryCopies[id]?.done == 12 else {
+      throw Failure("Misdirected progress")
+    }
+    left.report(10, 10)
+    right.report(20, 20)
+    model.copies[id] = CopyJob(id: id, path: "next", control: next)
+    left.finish()
+    right.finish()
+    left.report(15, 15)
+    await withCheckedContinuation { ready in DispatchQueue.main.async { ready.resume() } }
+    guard model.copies[id]?.done == 0, model.secondaryCopies[id]?.done == 20 else {
+      throw Failure("A late counter reached a replacement job")
+    }
+    print("PASS independent progress and rejected late UI counters")
+  }
+
   @MainActor func exerciseCopyQueue(_ model: Manager, source: Storage, under root: URL) async throws
   {
     let fm = FileManager.default
+    try await exerciseCopyCounters(model)
     let volume = source.profile.id
     func task(_ name: String) async throws -> QueuedAdditions {
       let target = root.appendingPathComponent(name)

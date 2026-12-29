@@ -336,19 +336,19 @@ extension Manager {
     let control = DownloadControl()
     let receipt = storage.profile.kind == .crypt ? storage.profile.name : dest.lastPathComponent
     copies[id] = CopyJob(id: id, path: display, control: control, indicatorPaths: indicators)
+    let updates = copyUpdates(id, control: control)
     Task {
       var completed = false
       defer {
-        copies[id] = nil
+        updates.finish()
+        if copies[id]?.control === control { copies[id] = nil }
         if let queued {
           copyQueue.finish(queued, completed: completed)
           advanceCopyQueue()
         }
       }
       do {
-        try await perform(control) { [self] done, total in
-          await self.updateCopy(id, done, total)
-        }
+        try await perform(control, updates.report)
         completed = true
         remember(L("Cópia verificada e salva · ") + receipt)
       } catch is CancellationError {
@@ -365,13 +365,15 @@ extension Manager {
     let name = bridges[id]?.storage.profile.name ?? ""
     copies[id] = CopyJob(id: id, path: L("Uso offline") + " · " + name, control: control,
       indicatorPaths: Array((selection ?? []).prefix(256)))
+    let updates = copyUpdates(id, control: control)
     Task {
-      defer { copies[id] = nil }
+      defer {
+        updates.finish()
+        if copies[id]?.control === control { copies[id] = nil }
+      }
       do {
-        try await session.prepareOffline(selection: selection, control: control) {
-          [weak self] done, total in
-          await self?.updateCopy(id, done, total)
-        }
+        try await session.prepareOffline(
+          selection: selection, control: control, progress: updates.report)
         remember(
           (selection == nil ? L("Disponível offline") : L("Originais selecionados no Mac")) + " · "
             + name)
@@ -383,8 +385,19 @@ extension Manager {
       }
     }
   }
-  func updateCopy(_ id: UUID, _ done: Int64, _ total: Int64, secondary: Bool = false) {
-    guard var job = secondary ? secondaryCopies[id] : copies[id] else { return }
+  func copyUpdates(_ id: UUID, control: DownloadControl, secondary: Bool = false) -> CopyUpdates {
+    CopyUpdates { [weak self, weak control] done, total in
+      guard let self, let control else { return }
+      self.updateCopy(id, done, total, control: control, secondary: secondary)
+    }
+  }
+
+  private func updateCopy(
+    _ id: UUID, _ done: Int64, _ total: Int64, control: DownloadControl, secondary: Bool
+  ) {
+    guard var job = secondary ? secondaryCopies[id] : copies[id],
+      job.control === control, job.outcome == nil
+    else { return }
     if job.total == total && job.done == done { return }
     if done < total && job.done > 0 && job.lastRefresh.duration(to: .now) < .milliseconds(150) {
       return

@@ -77,12 +77,15 @@ extension Manager {
     guard copies[id] == nil, working[id] == nil else { throw Failure(L("Volume ocupado.")) }
     let control = DownloadControl()
     copies[id] = CopyJob(id: id, path: source, control: control)
-    defer { copies[id] = nil }
+    let updates = copyUpdates(id, control: control)
+    defer {
+      updates.finish()
+      if copies[id]?.control === control { copies[id] = nil }
+    }
     let path = try await bridge.remotePath(source)
     copies[id]?.indicatorPaths = [path]
-    try await bridge.storage.download(path, to: dest, control: control, verifiedCopy: true) {
-      [self] done, total in await self.updateCopy(id, done, total)
-    }
+    try await bridge.storage.download(
+      path, to: dest, control: control, verifiedCopy: true, progress: updates.report)
     let receipt = bridge.storage.profile.kind == .crypt ? bridge.storage.profile.name : name
     remember(L("Cópia verificada e salva · ") + receipt)
     return dest

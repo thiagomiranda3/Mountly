@@ -650,9 +650,11 @@ O servidor atende listagens S3 e WebDAV, exige `If-Match` e registra cada interv
 
 Para testar a fila de cópias quando outra tarefa ocupa o executor cooperativo, rode o teste abaixo. Em `worker` o primeiro destino aguarda uma confirmação de 60 ms. Enquanto isso, outra tarefa síncrona ocupa o executor por 400 ms. Mesmo sob essa carga, o servidor de teste deve observar um único GET de conteúdo para os dois destinos, sem repetições. O cenário `stalled` cobre uma gravação realmente demorada e admite retomada por versão.
 
+O caso `interface` simula o painel ocupado por 400 ms no primeiro progresso positivo. O tempo `us` mede a cópia até a conclusão dos dois leitores, sem incluir a espera pela renderização do último valor. O teste também exige que o último valor entregue ao painel coincida com o tamanho final. O servidor conta os pedidos e os bytes extras. Para esses dois cenários use ao menos 8 MiB e deixe o atraso do servidor em zero.
+
 ```sh
 LIBDISPATCH_COOPERATIVE_POOL_STRICT=1 .build-fixtures/bin/python scripts/copy_stream_lab.py \
-  --debug --mib 8 --modes worker --rounds 3
+  --debug --mib 8 --modes worker interface --rounds 3
 ```
 
 Em `COPY_LOAD`, `us` mede a duração. `first_us` marca o primeiro bloco gravado e `progress_us` o primeiro progresso positivo entregue à interface. `cancel_us` mede até o retorno do destino cancelado. `cpu_us` soma usuário e sistema. `footprint` mostra a memória do processo no fim da operação, `peak_bytes` o maior RSS desde o início do processo Swift e `read_peak` o maior uso contabilizado pelo controlador de leitura. São métricas distintas. `gets` mede requisições de dados e `extra` os bytes pedidos após a leitura inicial. A opção `--delay-ms` acrescenta latência por bloco de 64 KiB servido. As medidas locais não representam o tempo de uma conexão pela internet.

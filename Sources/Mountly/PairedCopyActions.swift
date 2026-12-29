@@ -41,21 +41,26 @@ extension Manager {
     }
     copies[id] = job(0)
     secondaryCopies[id] = job(1)
+    let updates = destinations.enumerated().map { index, value in
+      copyUpdates(id, control: value.control, secondary: index == 1)
+    }
     Task {
       defer {
-        secondaryCopies[id] = nil
-        copies[id] = nil
+        for report in updates { report.finish() }
+        if secondaryCopies[id]?.control === destinations[1].control { secondaryCopies[id] = nil }
+        if copies[id]?.control === destinations[0].control { copies[id] = nil }
       }
       do {
         let outcomes = try await storage.downloadPair(
           path, entry: entry, first: destinations[0], second: destinations[1]
-        ) { [self] index, done, total in
-          await updateCopy(id, done, total, secondary: index == 1)
+        ) { index, done, total in
+          updates[index].report(done, total)
         } completed: { [self] index, result in
           await MainActor.run {
-            if index == 0 {
+            updates[index].finish()
+            if index == 0, copies[id]?.control === destinations[index].control {
               copies[id]?.outcome = result
-            } else {
+            } else if index == 1, secondaryCopies[id]?.control === destinations[index].control {
               secondaryCopies[id]?.outcome = result
             }
           }

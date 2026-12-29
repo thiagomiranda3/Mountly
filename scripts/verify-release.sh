@@ -65,7 +65,7 @@ MOUNTLY_SNAPSHOT_MIB=32 swift test --skip-build --filter snapshotResources
 MOUNTLY_PARTIAL_MIB=32 swift test --skip-build --filter checkpointWriterResources
 echo "Paired copies with startup skew, tail delays, cancellation and range recovery"
 "$python" scripts/copy_stream_lab.py --debug --skip-build
-LIBDISPATCH_COOPERATIVE_POOL_STRICT=1 "$python" scripts/copy_stream_lab.py --debug --skip-build --mib 8 --modes worker
+LIBDISPATCH_COOPERATIVE_POOL_STRICT=1 "$python" scripts/copy_stream_lab.py --debug --skip-build --mib 8 --modes worker interface
 "$python" scripts/copy_stream_lab.py --debug --skip-build --mib 16 --modes pressure cancel split busy changed refused cut paused stopped
 echo "FTP complete reads and session reuse"
 MOUNTLY_FTP_END_TEST=80 "$python" scripts/fixtures.py

@@ -73,12 +73,14 @@ extension Manager {
         else { return }
         let control = DownloadControl()
         copies[id] = CopyJob(id: id, path: path + " → " + target.name, control: control)
-        defer { copies[id] = nil }
+        let updates = copyUpdates(id, control: control)
+        defer {
+          updates.finish()
+          if copies[id]?.control === control { copies[id] = nil }
+        }
         working[id] = L("Copiando e verificando no S3…")
         working[target.id] = working[id]
-        try await plan.run(control: control) { [self] sent, total in
-          await self.updateCopy(id, sent, total)
-        }
+        try await plan.run(control: control, progress: updates.report)
         remember(L("Cópia confirmada") + " · " + target.name + "/" + dest)
         alert = L("Cópia confirmada") + " · " + dest
       } catch is CancellationError {

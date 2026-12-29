@@ -124,6 +124,15 @@ import Testing
       let start = ContinuousClock.now
       let before = try ProcessSample()
       let initial = storage.transportHealth.operations["GET", default: 0]
+      let displayed = Mutex<Int64>(0)
+      let draw: @MainActor @Sendable (Int64, Int64) -> Void = { done, total in
+        let first = displayed.withLock { prior in
+          defer { prior = done }
+          return prior == 0 && done > 0
+        }
+        if first { usleep(400_000) }
+      }
+      let updates = CopyUpdates(draw)
       let progress: @Sendable (Int, Int64, Int64) async -> Void = { index, done, total in
         guard index == 0 else { return }
         if done > 0 {
@@ -132,6 +141,7 @@ import Testing
             sample.progress = .now
             return true
           }
+          if mode == "interface" { updates.report(done, total) }
           if first && mode == "worker" {
             // Model an asynchronous checkpoint that completes independently
             // of unrelated blocking work on Swift's global executor.
@@ -175,6 +185,10 @@ import Testing
       }
       let end = ContinuousClock.now
       let after = try ProcessSample()
+      if mode == "interface" {
+        await updates.finish()
+        #expect(displayed.withLock { $0 } == size)
+      }
       if mode == "worker" {
         let task = try #require(blocker.withLock { $0 })
         await task.value

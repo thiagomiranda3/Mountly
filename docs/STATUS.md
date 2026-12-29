@@ -2,6 +2,12 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 74
+
+**[Progresso das cópias](BUILD.md#custo-e-tráfego-da-cópia-verificada).** A transferência entrega o contador mais recente sem aguardar o desenho do painel. Cada destino pode ter uma única atualização pendente. O app encerra essa entrega antes de remover a linha e recusa mensagens atrasadas de uma cópia anterior do mesmo volume. Em repouso não há timer para atualizar o progresso.
+
+No laboratório local com um arquivo de 8 MiB, aguardar uma resposta da interface durante 400 ms provocou um segundo GET de 7,5 MiB. Em oito rodadas por protocolo com o executor restrito, S3 e WebDAV pediram o arquivo uma vez por par de destinos, com os dois SHA-256 conferidos. O teste do painel em português e inglês também verificou uma troca de tarefa com progresso antigo pendente.
+
 ### Compilação 73
 
 **[Envio dos itens novos ao S3](../README.md#enviar-apenas-os-itens-novos-ao-s3).** Depois de comparar uma pasta local com um volume S3 gravável, a simulação permite conferir uma seleção antes de enviar. O destino recebe uma criação condicional por chave. O Mountly confere o conteúdo e a identidade do destino, inclusive ao retomar depois de uma pausa. Um erro interrompe o lote e exige uma nova revisão.
