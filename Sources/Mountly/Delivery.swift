@@ -4,7 +4,7 @@ import MountCore
 extension Manager {
   func deliveryTargets(from id: UUID) -> [Summary] {
     guard let source = bridges[id], source.edits == nil,
-      [.sftp, .ftp, .ftps, .dav].contains(source.storage.profile.kind)
+      (source.storage.profile.kind.usesRename || source.storage.profile.kind == .dav)
     else { return [] }
     return profiles.filter { item in
       guard let output = bridges[item.id] else { return false }

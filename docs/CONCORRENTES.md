@@ -8,6 +8,8 @@ A pesquisa cobre dez aplicativos que dão acesso a arquivos remotos pelo Finder 
 
 ## Acompanhamento após a pesquisa
 
+- **[FTPS implícito](../README.md#escolher-o-modo-ftps)** disponível como protocolo separado, com gravação opcional. O macsh também oferece os dois modos de negociação TLS. Os [testes de integração](BUILD.md#ftps-explícito-e-implícito) incluem os dois modos.
+
 - **[Serviço no Finder](../README.md#ações-do-mountly-no-finder)** para salvar uma cópia verificada ou preparar conteúdo offline. A demonstração passou pelo menu do aplicativo instalado e a cópia local permaneceu íntegra depois da ejeção.
 - **[Navegação e cópia](STATUS.md#compilação-19)** medidas pelo Finder e pelo Quick Look com discos locais. A leitura S3 reaproveita o caminho e a versão já conhecidos. O agrupamento de pedidos contíguos respeita um limite compartilhado entre discos.
 - **[Volumes criptografados](../README.md#volumes-rclone-crypt)** com remotos crypt já configurados no rclone. Leitura sob demanda e recuperação pelo cliente externo. Uma corrida de publicação no [WebDAV de teste](BUILD.md#remotos-do-rclone) impediu liberar a escrita genérica.
@@ -113,7 +115,7 @@ São propostas para avaliação. Os números M indicam dependências ou trabalho
 
 ### O que adiaria
 
-- **Novos protocolos de escrita.** Priorizar os cinco adaptadores diretos. Validar o comportamento de cada provedor quando o conteúdo muda antes de habilitar escrita via rclone. FTPS implícito e SharePoint podem entrar conforme a demanda real.
+- **Novos protocolos de escrita.** Priorizar os cinco adaptadores diretos. Validar o comportamento de cada provedor quando o conteúdo muda antes de habilitar escrita via rclone. Avaliar SharePoint conforme a demanda real.
 - **Espelhamento contínuo, conta central e terminal embutido.** Para este uso, o ganho é menor do que fixar uma pasta offline, receber um aviso de conflito e recuperar uma edição pelo menu.
 - **Substituir o modo local por File Provider ou FSKit.** Antes de qualquer mudança, exigir um teste de compatibilidade com os apps que consultam as propriedades do volume e repetir as medições de repouso e recuperação.
 

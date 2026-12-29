@@ -3,6 +3,7 @@
 import asyncio
 import os
 from pathlib import Path
+from fixture_protocols import DIRECT
 import shutil
 import signal
 import sys
@@ -59,7 +60,7 @@ async def proxy(reader, writer, port, kind):
 
 
 async def run_peers(root, s3, env):
-    for kind in ["SFTP", "FTP", "FTPS", "WebDAV", "S3"]:
+    for kind in DIRECT:
         folder = root / ("Peers-" + kind)
         folder.mkdir()
         names = ["edit.txt", "reset.txt", "cut.txt", "late.txt"]
@@ -118,7 +119,7 @@ async def run_peers(root, s3, env):
     control = None
     complete = all(
         (work / (kind + "-" + role + "-reopened")).exists()
-        for kind in ["SFTP", "FTP", "FTPS", "WebDAV", "S3"]
+        for kind in DIRECT
         for role in "AB"
     )
     shutil.rmtree(work)

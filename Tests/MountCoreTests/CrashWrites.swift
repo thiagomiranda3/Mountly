@@ -13,7 +13,7 @@
     let folder = URL(fileURLWithPath: try #require(env["MOUNTLY_CRASH_DIR"]))
     let stop = try #require(env["MOUNTLY_CRASH_POINT"])
     let kind = try #require(Provider(rawValue: env["MOUNTLY_CRASH_KIND"] ?? ""))
-    let kinds: [Provider] = [.sftp, .ftp, .dav, .s3, .ftps]
+    let kinds = fixtureProviders
     let index = try #require(kinds.firstIndex(of: kind))
     let ports = try #require(env["MOUNTLY_TEST_PORTS"]).split(separator: ",")
     try #require(ports.count == kinds.count)

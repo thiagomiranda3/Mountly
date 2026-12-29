@@ -604,13 +604,21 @@ struct Editor: View {
             } else {
               TextField(kind == .s3 ? "Access key ID" : L("Usuário"), text: $account.profile.user)
               SecureField(
-                kind == .s3 ? "Secret access key" : L("Senha ou frase da chave"),
+                kind == .s3 ? "Secret access key"
+                  : kind == .sftp ? L("Senha ou frase da chave") : L("Senha"),
                 text: $account.secret)
               if kind == .s3 { SecureField(L("Token de sessão (opcional)"), text: $account.token) }
             }
             if kind == .sftp {
               pathField(L("Caminho da chave privada (opcional)"), $account.profile.key)
               pathField(L("known_hosts (padrão ~/.ssh/known_hosts)"), $account.profile.known)
+            }
+            if kind.protectedFTP {
+              Text(
+                kind == .implicitFTPS
+                  ? L("O TLS começa ao conectar. A porta padrão é 990.")
+                  : L("O servidor recebe o pedido de TLS antes do login. A porta padrão é 21.")
+              ).font(.caption).foregroundStyle(.secondary)
             }
             if kind == .ftp {
               Toggle(
@@ -629,7 +637,7 @@ struct Editor: View {
                 }
               if !account.profile.readOnly {
                 Text(
-                  kind == .ftp || kind == .ftps
+                  kind.usesFTP
                     ? L(
                       "Use apenas um escritor por pasta. O FTP pode sobrescrever um arquivo criado por outro cliente entre a última consulta e a publicação. Para pastas compartilhadas, mantenha Somente leitura."
                     )

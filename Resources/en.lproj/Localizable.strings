@@ -902,3 +902,8 @@
 "Conferindo conteúdo…" = "Verifying contents…";
 "Uma montagem de conferência não pôde ser limpa. Confira os volumes de rede no Mac." = "A verification mount could not be cleaned up. Check the network volumes on this Mac.";
 "Ver conferência…" = "View comparison…";
+"FTPS explícito" = "Explicit FTPS";
+"FTPS implícito" = "Implicit FTPS";
+"O TLS começa ao conectar. A porta padrão é 990." = "TLS starts immediately upon connection. The default port is 990.";
+"O servidor recebe o pedido de TLS antes do login. A porta padrão é 21." = "The server receives the TLS request before login. The default port is 21.";
+"Senha" = "Password";

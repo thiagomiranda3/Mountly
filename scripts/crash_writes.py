@@ -5,6 +5,7 @@ import json
 import uuid
 import sys
 from pathlib import Path
+from fixture_protocols import DIRECT, RENAME
 
 
 async def worker(env, *, build=False):
@@ -38,7 +39,7 @@ async def run(root, s3, env):
     await worker(dict(env, MOUNTLY_CLAIM_CHECK="held", MOUNTLY_REOPEN_STATE="prepare"), build=True)
     build = True
     count = 0
-    for kind in ("SFTP", "FTP", "FTPS", "WebDAV", "S3"):
+    for kind in DIRECT:
         stages = ["before", "receiving", "durable", "uploading"]
         if kind != "S3":
             stages += ["staging", "staged", "moving", "moved"]
@@ -58,7 +59,7 @@ async def run(root, s3, env):
                 path.write_bytes(original)
             settings = dict(env, MOUNTLY_CRASH_DIR=str(work), MOUNTLY_CRASH_ID=str(uuid.uuid4()),
                             MOUNTLY_CRASH_KIND=kind, MOUNTLY_CRASH_POINT=step)
-            if kind in ("SFTP", "FTP", "FTPS") and step == "staged":
+            if kind in RENAME and step == "staged":
                 suspended = dict(settings, MOUNTLY_CLAIM_PYTHON=sys.executable,
                                  MOUNTLY_CLAIM_WATCH=str(Path(__file__).with_name("two_macs.py").resolve()))
                 writing = asyncio.create_task(worker(suspended))

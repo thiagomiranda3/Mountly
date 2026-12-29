@@ -10,7 +10,7 @@ func verifiedCopyRestart() async throws {
   let base = URL(filePath: try #require(env["MOUNTLY_COPY_ROOT"]), directoryHint: .isDirectory)
   let dest = base.appendingPathComponent("result.bin")
   let ports = env["MOUNTLY_TEST_PORTS"]?.split(separator: ",").compactMap { Int($0) } ?? []
-  try #require(ports.count == 5)
+  try #require(ports.count == fixtureProviders.count)
   var p = Profile()
   p.name = "Copy restart"
   p.id = try #require(UUID(uuidString: env["MOUNTLY_COPY_ID"] ?? ""))

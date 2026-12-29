@@ -14,7 +14,7 @@ func integrityRaces() async throws {
   let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
   try fm.createDirectory(at: root, withIntermediateDirectories: false)
   defer { try? fm.removeItem(at: root) }
-  for (kind, port) in zip([Provider.sftp, .ftp, .dav, .s3, .ftps], ports) {
+  for (kind, port) in zip(fixtureProviders, ports) {
     do {
       var p = Profile()
       p.name = "Integrity"
@@ -261,7 +261,7 @@ func integrityS3Copy() async throws {
     let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try fm.createDirectory(at: root, withIntermediateDirectories: false)
     defer { try? fm.removeItem(at: root) }
-    for (kind, port) in zip([Provider.sftp, .ftp, .dav, .s3, .ftps], ports) {
+    for (kind, port) in zip(fixtureProviders, ports) {
       var p = Profile()
       p.kind = kind
       p.name = "External"
@@ -291,7 +291,7 @@ func integrityS3Copy() async throws {
         try probe.call(p.url("probe-target"), upload: outside)
         let source = try #require(try probe.list("").first { $0.name == "probe-source" })
         do {
-          if kind == .ftp || kind == .ftps {
+          if kind.usesFTP {
             // Raw capability probe on two synthetic, disposable files only.
             try probe.ftpCommand([
               "RNFR /" + p.path("probe-source"), "RNTO /" + p.path("probe-target"),

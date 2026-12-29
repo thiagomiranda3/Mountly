@@ -89,7 +89,7 @@ final class Remote {
     channel_config(
       h, url, keys?.user ?? p.user, keys?.secret ?? account.secret, sftp ? p.knownFile : "",
       sftp ? p.key : "", region,
-      p.kind == .ftps ? 1 : 0, Int64(p.bandwidth) * 1024)
+      p.kind.protectedFTP ? 1 : 0, Int64(p.bandwidth) * 1024)
     var all = headers
     if p.kind == .s3 {
       let token = keys?.token ?? account.token
@@ -340,7 +340,7 @@ final class Remote {
   func mkdir(_ path: String) throws {
     switch p.kind {
     case .dav: try call(p.url(path, directory: true), method: "MKCOL")
-    case .ftp, .ftps: try ftpCommand(["MKD /" + p.path(path)])
+    case .ftp, .ftps, .implicitFTPS: try ftpCommand(["MKD /" + p.path(path)])
     case .sftp: try sshCommand("mkdir " + sshArgument(path))
     case .s3:
       let empty = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -355,7 +355,7 @@ final class Remote {
       try deleteS3(path, entry: entry, check: check)
       return
     }
-    if p.kind == .ftp || p.kind == .ftps {
+    if p.kind.usesFTP {
       try ftpCommand([(entry.directory ? "RMD /" : "DELE /") + p.path(path)])
       return
     }
@@ -370,7 +370,7 @@ final class Remote {
   }
   func move(_ source: String, _ dest: String, entry: Entry, check: () throws -> Void = {}) throws {
     switch p.kind {
-    case .ftp, .ftps:
+    case .ftp, .ftps, .implicitFTPS:
       // RNTO can replace an existing file on these servers. A cached lookup
       // or the earlier staging check may predate sleep or a stalled writer.
       // Never use SIZE failure as proof of absence. Only an uncached complete

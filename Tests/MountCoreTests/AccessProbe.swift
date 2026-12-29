@@ -9,7 +9,7 @@ func accessProbe() async throws {
     ProcessInfo.processInfo.environment["MOUNTLY_TEST_PORTS"]?.split(separator: ",").compactMap {
       Int($0)
     } ?? []
-  try #require(ports.count == 5)
+  try #require(ports.count == fixtureProviders.count)
   let fm = FileManager.default
   let folder = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
   try fm.createDirectory(at: folder, withIntermediateDirectories: false)

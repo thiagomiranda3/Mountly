@@ -56,9 +56,8 @@ func finderTrashLaboratory() async throws {
     try await unversioned.deleteFromFinder(
       "no-history.txt", ifMatch: unsafe.etag, versions: FinderVersions())
   }
-  for (kind, port) in zip(
-    [Provider.sftp, .ftp, .dav, .ftps], [ports[0], ports[1], ports[2], ports[4]])
-  {
+  try #require(ports.count == fixtureProviders.count)
+  for (kind, port) in zip(fixtureProviders, ports) where kind != .s3 {
     let client = try make(kind, port: #require(Int(port)))
     let witness = FinderVersions()
     let entry = try await client.stat("unsafe.txt")

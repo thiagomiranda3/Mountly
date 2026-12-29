@@ -2,6 +2,14 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 30
+
+**[FTPS implícito](../README.md#escolher-o-modo-ftps).** Os perfis anteriores continuam no modo explícito. O novo modo negocia TLS ao conectar, antes da saudação do servidor. As duas opções exigem TLS também no canal de dados. Cada uma tem uma identificação própria nos modelos, favoritos e registros de recuperação. Mesmo com o mesmo servidor, porta e identificador local, tentar recuperar uma pendência com o outro modo resultou em zero pedidos de rede.
+
+O [laboratório FTPS](BUILD.md#ftps-explícito-e-implícito) exigiu TLS nos dois canais. Sem o certificado de teste, o processo separado tentou uma negociação por servidor e não chegou a enviar o nome de usuário. Com o certificado, o novo modo passou na leitura do disco local, na edição, na transferência para o S3 e na restauração de atributos do Mac com o utilitário `aa`. Os testes de dois processos preservaram as alterações e reabriram cinco diários de FTPS implícito depois das interrupções.
+
+A [rodada de encerramento forçado](BUILD.md#encerramento-durante-a-gravação) passou em 80 pontos, incluindo 14 no novo modo. O teste de renomeação direta demonstrou que os três servidores da família FTP permitem substituir um nome ocupado. A conferência de destino preservou o conteúdo do outro escritor nos cenários ensaiados. Ainda existe um intervalo entre a conferência e a publicação em que um cliente externo pode alterar o destino.
+
 ### Compilação 29
 
 **Leitura do disco durante a recuperação de versões S3.** Um pedido de 1 MiB na fila do volume podia bloquear a abertura de outro arquivo. O histórico agora usa a conexão auxiliar existente para a primeira amostra grande no modo local e durante as leituras do disco. Pode retomar o paralelismo 300 ms após a última leitura, respeitando os limites de banda, memória, energia e conexões. Não há temporizador para essa decisão. Ao pausar, o app termina de gravar os blocos recebidos no temporário e libera a conexão e a reserva de memória antes de aguardar.

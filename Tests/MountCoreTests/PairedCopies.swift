@@ -11,7 +11,7 @@ func twoExplicitDestinations() async throws {
   defer { try? fm.removeItem(at: root) }
   let ports = try #require(
     ProcessInfo.processInfo.environment["MOUNTLY_TEST_PORTS"]?.split(separator: ","))
-  try #require(ports.count == 5)
+  try #require(ports.count == fixtureProviders.count)
   var expected = Data()
   let block = Data((0...255).map { UInt8($0) })
   for _ in 0..<(16 << 10) { expected.append(block) }

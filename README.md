@@ -327,7 +327,8 @@ O índice ocupa memória enquanto o volume está montado. Para coleções grande
 | SFTP | Porta 22, usuário, senha ou caminho absoluto de uma chave privada. O arquivo `known_hosts` precisa conter a identidade verificada do servidor. | Listagens Unix em UTF-8. Links simbólicos não aparecem. Ao substituir um arquivo não vazio, guarda um backup no servidor. |
 | S3 | Região, bucket, chave de acesso, segredo e token de sessão opcional. Para AWS deixe o endpoint vazio. Para serviços compatíveis use o host da API e a região do provedor. | Acesso HTTPS por caminho, listagem paginada por prefixo, leituras parciais, escrita condicional e multipart. Não move diretórios. Compatibilidade com cada serviço comercial ainda requer validação. |
 | WebDAV | HTTPS, porta 443 por padrão, usuário e pasta remota. | Requer Depth 1 e intervalos HTTP. A escrita usa um temporário, ETag, MOVE condicional e `Overwrite: F`. Sem essas operações, o envio pode ficar pendente. |
-| FTPS | TLS explícito, porta 21 por padrão. | Certificado válido obrigatório. Escrita opcional via envio temporário e renomeação. |
+| FTPS explícito | Porta 21 por padrão. O cliente solicita TLS antes do login. | Certificado válido obrigatório. Escrita opcional via envio temporário e renomeação. |
+| FTPS implícito | Porta 990 por padrão. O TLS começa assim que a conexão é aberta. | Certificado válido obrigatório. A proteção de dados e os limites da renomeação são os mesmos do FTPS explícito. |
 | FTP | Porta 21, habilitação explícita de tráfego sem criptografia. | Escrita opcional. Credenciais e dados trafegam em claro. Prefira FTPS ou SFTP. |
 | SMB | Servidor e nome do compartilhamento. Porta padrão 445. | O macOS cuida da autenticação. Para um compartilhamento público, **Conectar como convidado** pede uma sessão separada sem solicitar uma conta. |
 | NFS | Servidor e caminho exportado, inclusive `/` quando o servidor exporta a raiz. Porta padrão 2049. | Em NFSv3 por TCP, preencha **Porta de montagem (v3)** apenas se precisar indicar a porta do `mountd`. Pode ser diferente da porta NFS. Sem esse campo, o macOS escolhe o serviço de montagem. |
@@ -385,6 +386,12 @@ A troca só acontece ao sair normalmente, sem montagens, transferências ou envi
 A extensão [FSKit](https://developer.apple.com/documentation/fskit) de leitura também compila. A versão com extensão requer assinatura, perfis de provisionamento, grupo de Chaves compartilhado e ativação da extensão. A montagem direta em `/Volumes` permanece experimental e sem validação em máquina provisionada. Veja [compilação e distribuição](docs/BUILD.md).
 
 Em SMB e NFS, o painel solicita ao macOS a montagem e a ejeção diretamente. A ponte, o diário de gravação, as cópias offline pelo painel e os limites de banda do Mountly não se aplicam a esses volumes. Valide o acesso no seu servidor antes de habilitar gravação. Se o Finder acusar falha após uma queda, mantenha a cópia local. Confira o destino antes de reenviar. Nos [testes de interrupção](docs/STATUS.md#compilação-27), o servidor SMB recebeu o arquivo inteiro mesmo quando o macOS informou falha ao sincronizar.
+
+#### Escolher o modo FTPS
+
+Use **Adicionar conexão → Protocolo** e escolha o modo informado pelo administrador do servidor. Você pode ajustar a porta em ambos. Perfis salvos como **FTPS** continuam no modo explícito. O Mountly exige TLS tanto para os comandos quanto para os dados. Se a conexão falhar, ele não tenta outro modo. Para usar outro modo, crie uma conexão separada. As pendências continuam vinculadas ao destino e ao protocolo originais.
+
+Em FTP e nos dois modos FTPS, prefira **Somente leitura** se outros clientes também gravam na pasta. Entre a última consulta ao destino e a renomeação, outro cliente pode criar ou trocar o arquivo. O protocolo do servidor pode permitir a substituição.
 
 #### Conferir uma cópia em SMB ou NFS
 

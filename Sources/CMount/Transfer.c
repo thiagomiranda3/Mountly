@@ -206,7 +206,8 @@ void channel_config(channel *c, const char *url, const char *user,
     SET(USE_SSL, (long)CURLUSESSL_ALL);
 #ifdef DEBUG
   if (tls && getenv("MOUNTLY_TEST_CA") &&
-      strncmp(url, "ftp://127.0.0.1:", 16) == 0)
+      (strncmp(url, "ftp://127.0.0.1:", 16) == 0 ||
+       strncmp(url, "ftps://127.0.0.1:", 17) == 0))
     SET(CAINFO, getenv("MOUNTLY_TEST_CA"));
 #endif
 }

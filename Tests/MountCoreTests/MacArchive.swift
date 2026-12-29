@@ -47,8 +47,8 @@ func macArchiveLaboratory() async throws {
     ofItemAtPath: input.path)
   let archive = try await MacArchive.prepare(input)
   let journal = root.appendingPathComponent("Pending")
-  try #require(ports.count == 5)
-  for (kind, port) in zip([Provider.sftp, .ftp, .dav, .s3, .ftps], ports) {
+  try #require(ports.count == fixtureProviders.count)
+  for (kind, port) in zip(fixtureProviders, ports) {
     var p = Profile()
     p.kind = kind
     p.name = "Archive " + kind.rawValue

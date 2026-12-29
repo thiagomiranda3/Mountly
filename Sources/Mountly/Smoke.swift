@@ -335,8 +335,8 @@
           let hosts = env["MOUNTLY_TEST_HOSTS"]
         {
           let ports = values.split(separator: ",").compactMap { Int($0) }
-          guard ports.count == 5 else { throw Failure("Invalid fixture ports") }
-          let kinds: [Provider] = [.sftp, .ftp, .dav, .s3, .ftps]
+          let kinds: [Provider] = [.sftp, .ftp, .dav, .s3, .ftps, .implicitFTPS]
+          guard ports.count == kinds.count else { throw Failure("Invalid fixture ports") }
           for (kind, port) in zip(kinds, ports) {
             var p = Profile()
             p.kind = kind
@@ -788,7 +788,7 @@
       try model.remove(stub.id)
       guard restored.secret == fake.secret else { throw Failure("Keychain roundtrip") }
       try capture(Panel(model: model), "empty")
-      for kind in [Provider.sftp, .dav, .ftp, .ftps, .s3, .nfs, .smb] {
+      for kind in [Provider.sftp, .dav, .ftp, .ftps, .implicitFTPS, .s3, .nfs, .smb] {
         var profile = Profile()
         profile.port = kind.port
         profile.kind = kind
@@ -819,6 +819,9 @@
               try capture(details, "share-difference")
               model.shareChecks[native.id] = nil
             }
+          }
+          if kind.protectedFTP && width == 368 {
+            try capture(editor(false), kind == .implicitFTPS ? "implicit-ftps" : "ftps")
           }
           if kind == .sftp && width == 368 {
             try capture(editor(false), "edit")

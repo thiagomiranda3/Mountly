@@ -229,7 +229,7 @@
     }
     let role = try #require(peerEnv["MOUNTLY_PEER"])
     let root = URL(fileURLWithPath: try #require(peerEnv["MOUNTLY_PEERS"]))
-    for (kind, port) in zip([Provider.sftp, .ftp, .dav, .s3, .ftps], ports) {
+    for (kind, port) in zip(fixtureProviders, ports) {
       var p = Profile()
       p.name = "Peers-" + role + "-" + String(p.id.uuidString.prefix(8))
       p.kind = kind

@@ -59,7 +59,7 @@ package struct S3Delivery: Sendable {
     _ source: Storage, path: String, folder: Bool,
     to destination: Storage, target: String, base: URL? = nil
   ) async throws -> Self {
-    guard [.sftp, .ftp, .ftps, .dav].contains(source.profile.kind), !source.profile.writableDisk,
+    guard source.profile.kind.usesRename || source.profile.kind == .dav, !source.profile.writableDisk,
       destination.profile.kind == .s3, destination.profile.canWrite,
       !destination.profile.usesLocalDisk,
       !path.isEmpty, !target.isEmpty, try pathParts(path).joined(separator: "/") == path,

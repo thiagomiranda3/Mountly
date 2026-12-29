@@ -902,3 +902,8 @@
 "Conferindo conteúdo…" = "Conferindo conteúdo…";
 "Uma montagem de conferência não pôde ser limpa. Confira os volumes de rede no Mac." = "Uma montagem de conferência não pôde ser limpa. Confira os volumes de rede no Mac.";
 "Ver conferência…" = "Ver conferência…";
+"FTPS explícito" = "FTPS explícito";
+"FTPS implícito" = "FTPS implícito";
+"O TLS começa ao conectar. A porta padrão é 990." = "O TLS começa ao conectar. A porta padrão é 990.";
+"O servidor recebe o pedido de TLS antes do login. A porta padrão é 21." = "O servidor recebe o pedido de TLS antes do login. A porta padrão é 21.";
+"Senha" = "Senha";

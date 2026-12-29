@@ -5,6 +5,7 @@ from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from interrupted_reads import InterruptedReads, ReadServer
 from two_macs import interrupt, run_peers
+from fixture_protocols import DIRECT, FILES, IMPLICIT_FTPS
 import asyncssh, boto3
 from pyftpdlib.authorizers import DummyAuthorizer
 from pyftpdlib.handlers import FTPHandler, TLS_FTPHandler
@@ -54,13 +55,15 @@ class CutUpload:
         if data.startswith(b"fixture-interrupt-upload"):
             self.file_obj.write(data[:32])
             self.file_obj.flush()
-            kind = "FTPS" if isinstance(self.cmd_channel, TLS_FTPHandler) else "FTP"
+            kind = self.cmd_channel.protocol_name
             interrupt(kind, self.cmd_channel.close)
             return b""
         return data
 
 
 class FixtureFTP(FTPHandler):
+    protocol_name = "FTP"
+
     class dtp_handler(CutUpload, FTPHandler.dtp_handler):
         pass
 
@@ -69,11 +72,37 @@ class FixtureFTP(FTPHandler):
 
 
 class FixtureFTPS(TLS_FTPHandler):
+    protocol_name = "FTPS"
+    login_attempts = 0
+    handshakes = 0
+
+    def process_command(self, cmd, *args, **kwargs):
+        if cmd == "USER":
+            type(self).login_attempts += 1
+        super().process_command(cmd, *args, **kwargs)
+
+    def secure_connection(self, context):
+        type(self).handshakes += 1
+        super().secure_connection(context)
+
     class dtp_handler(CutUpload, TLS_FTPHandler.dtp_handler):
         pass
 
     def on_file_received(self, file):
         alter_staging(file)
+
+
+class ImplicitFTPS(FixtureFTPS):
+    """Send the greeting only after the TLS handshake. No AUTH upgrade."""
+    protocol_name = IMPLICIT_FTPS
+    login_attempts = 0
+    handshakes = 0
+
+    def handle(self):
+        self.secure_connection(self.ssl_context)
+
+    def handle_ssl_established(self):
+        super().handle()
 
 
 class FaultServer(asyncssh.SFTPServer):
@@ -212,6 +241,7 @@ async def main():
         TLS_FTPHandler.tls_data_required = True
         TLS_FTPHandler.authorizer = auth
         ftps = FTPServer((host, 0), FixtureFTPS)
+        implicit = FTPServer((host, 0), ImplicitFTPS)
         daemon(ftp.serve_forever)
         app = WsgiDAVApp(
             {
@@ -389,7 +419,7 @@ async def main():
             for number in range(63):
                 s3.put_object(Bucket="mountly-test",
                               Key=f"pick/{number:03d}/child/file", Body=b"data")
-        for kind in ["SFTP", "FTP", "FTPS", "WebDAV", "S3"]:
+        for kind in DIRECT:
             (root / ("External-" + kind)).mkdir()
             folder = root / ("Integrity-" + kind)
             folder.mkdir()
@@ -407,7 +437,7 @@ async def main():
                 ("nota.txt", b"extra"),
             ]:
                 s3.put_object(Bucket="mountly-test", Key=f"prefix/Selective/{relative}", Body=contents)
-            for kind in ["SFTP", "FTP", "FTPS", "WebDAV", "S3"]:
+            for kind in DIRECT:
                 race = root / ("Clients-" + kind)
                 race.mkdir()
                 (race / "shared.txt").write_bytes(b"original")
@@ -474,11 +504,14 @@ async def main():
         daemon(interrupted.serve_forever)
         services.callback(interrupted.server_close)
         services.callback(interrupted.shutdown)
+        ports = {"SFTP": ssh.get_port(), "FTP": ftp.socket.getsockname()[1],
+                 "WebDAV": dav.bind_addr[1], "S3": sp, "FTPS": ftps.socket.getsockname()[1],
+                 IMPLICIT_FTPS: implicit.socket.getsockname()[1]}
         env = dict(
             os.environ,
             MOUNTLY_INTERRUPTED_PORT=str(interrupted.server_port),
             MOUNTLY_READER_BARRIER=str(interrupted.read_barrier),
-            MOUNTLY_TEST_PORTS=f"{ssh.get_port()},{ftp.socket.getsockname()[1]},{dav.bind_addr[1]},{sp},{ftps.socket.getsockname()[1]}",
+            MOUNTLY_TEST_PORTS=",".join(str(ports[name]) for name in DIRECT),
             MOUNTLY_TEST_CA=str(cert),
             MOUNTLY_TEST_EXPIRY=str(SSH.expired),
             MOUNTLY_TEST_KEY=str(client_file),
@@ -563,6 +596,19 @@ async def main():
             if result == 0:
                 p = await asyncio.create_subprocess_exec(*command, env=env)
                 result = await p.wait()
+        if result == 0 and os.getenv("MOUNTLY_FTPS_CHECK") == "1":
+            handlers = (FixtureFTPS, ImplicitFTPS)
+            assert all(c.login_attempts > 0 for c in handlers)
+            previous = [(c.handshakes, c.login_attempts) for c in handlers]
+            untrusted = dict(env, MOUNTLY_UNTRUSTED_FTPS="1")
+            del untrusted["MOUNTLY_TEST_CA"]
+            reject = await asyncio.create_subprocess_exec(
+                "swift", "test", "--skip-build", "--filter", "rejectUntrustedFTPS", env=untrusted)
+            assert await reject.wait() == 0
+            for handler, (handshakes, attempts) in zip(handlers, previous):
+                assert handler.handshakes == handshakes + 1
+                assert handler.login_attempts == attempts
+                print("PASS", handler.protocol_name, "untrusted certificate rejected before login")
         if finder_lab and result == 0:
             for mode in finder_modes:
                 key = f"probe/{mode}/{mode}.bin"
@@ -593,7 +639,7 @@ async def main():
             print("PASS independent cross-bucket bytes, metadata, source and competing writer", flush=True)
         if (os.getenv("MOUNTLY_EXPLORER") == "1" and result == 0 and not lab
                 and not any(os.getenv(k) for k in ("MOUNTLY_MANAGER_TEST", "MOUNTLY_TWO_MACS", "MOUNTLY_SYNC_ONLY", "MOUNTLY_INTEGRITY_ONLY"))):
-            for kind in ("SFTP", "FTP", "FTPS", "WebDAV"):
+            for kind in FILES:
                 prefix = f"delivery/{kind}/"
                 expected = {"copy/file": b"first", "copy/nested/café": b"second",
                             "copy/zero": b"", "late": b"other", "uncertain": b"first"}

@@ -66,7 +66,7 @@ python3 -m venv .build-fixtures
 MOUNTLY_MOUNT_TEST=1 MOUNTLY_QUICKLOOK_TEST=1 .build-fixtures/bin/python scripts/fixtures.py
 ```
 
-- O teste simples não exige rede nem montagem. A suíte de integração abre servidores efêmeros em loopback, usa dados de teste, gera as chaves temporárias e executa os clientes SFTP, FTP, FTPS, WebDAV e S3. O certificado da fixture FTPS só é aceito pelo cliente em Debug para loopback.
+- O teste simples não exige rede nem montagem. A suíte de integração abre servidores efêmeros em loopback, usa dados de teste, gera as chaves temporárias e executa os clientes SFTP, FTP, FTPS explícito, FTPS implícito, WebDAV e S3. O certificado da fixture FTPS só é aceito pelo cliente em Debug para loopback.
 - `MOUNTLY_LOCAL_TEST=1` acrescenta a montagem por imagem exFAT. O teste valida a classificação local, a proteção de escrita, a leitura de arquivos do servidor e a ejeção do dispositivo. Em escala, use `MOUNTLY_LOCAL_STREAM=1` para incluir a leitura sequencial de 128 MiB. No teste de repouso, omita `MOUNTLY_BENCH_LOCAL` para comparar com o modo de rede.
 - A variável `MOUNTLY_MOUNT_TEST` habilita montagens reais pelo cliente WebDAV do sistema. Execute em uma sessão gráfica do macOS. Com MOUNTLY_QUICKLOOK_TEST, o qlmanage também gera uma miniatura do PDF de demonstração. A suíte desmonta os volumes ao terminar.
 - O script de interface compila uma cópia de depuração com preferências isoladas, testa credenciais descartáveis nas Chaves, monta dois perfis de demonstração e confere edição, ejeção e a janela de ajustes. As renderizações das views ficam em `.build/views`. O teste não automatiza cliques na barra do sistema.
@@ -92,12 +92,18 @@ Para validar também os links temporários, acrescente `MOUNTLY_LINK_TEST=1` com
 | `MOUNTLY_BUCKET_COPY_TEST=1 .build-fixtures/bin/python scripts/fixtures.py` | Dois buckets em Moto. Defina `MOUNTLY_MINIO` para repetir com MinIO. Inclui interferência na última etapa e verificação independente por boto3. |
 | `MOUNTLY_EDIT_SMOKE=1 MOUNTLY_DRAFT_HISTORY_TEST=1 .build-fixtures/bin/python scripts/network_benchmark.py pt-BR` | Desliga o servidor, monta offline, grava duas versões, apaga o arquivo e compara as duas exportações. Exige zero requisições e nenhuma publicação. |
 | `MOUNTLY_WRITE_DISK_TEST=1 MOUNTLY_SYNC_ONLY=1 .build-fixtures/bin/python scripts/fixtures.py` | Concilia duas montagens independentes de cada protocolo. O S3 usa Moto por padrão. Use `MOUNTLY_MINIO` ou `MOUNTLY_S3_SERVER` com o executável do rclone para os outros serviços |
-| `MOUNTLY_MANAGER_TEST=1 MOUNTLY_LANG=en MOUNTLY_WRITE_DISK_TEST=1 .build-fixtures/bin/python scripts/fixtures.py` | Envio automático, reconexão, conflito e resolução pelo modelo do painel nos cinco protocolos. O SFTP rejeita temporariamente a senha durante o ensaio. Também aceita `pt-BR` |
+| `MOUNTLY_MANAGER_TEST=1 MOUNTLY_LANG=en MOUNTLY_WRITE_DISK_TEST=1 .build-fixtures/bin/python scripts/fixtures.py` | Envio automático, reconexão, conflito e resolução pelo modelo do painel nas seis conexões de teste. O SFTP rejeita temporariamente a senha durante o ensaio. Também aceita `pt-BR` |
 | `scripts/verify-release.sh` | Inclui os testes acima, montagem local e de rede, imagens, interface nos dois idiomas, instalação temporária sem abrir outra instância, comparação dos executáveis, verificação da assinatura, ZIP, DMG e SHA-256 |
 
 A mensagem de falha do processo interrompido no ensaio de migração é esperada somente se o script confirmar a gravação da marca e a reabertura. O resultado final esperado é `PASS release checks`. Os testes de sessão emitem notificações dentro do processo e invalidam conexões. Não colocam o Mac para dormir nem alteram a rede do usuário.
 
 O workflow macOS oferece a opção manual **gui** em um runner `xcode-27` com sessão gráfica, MinIO e rclone no PATH. Os eventos de push e pull request mantêm a bateria sem as montagens opcionais. O resultado documentado nesta versão é o da execução local.
+
+### FTPS explícito e implícito
+
+Execute `MOUNTLY_FTPS_CHECK=1 MOUNTLY_WRITE_DISK_TEST=1 MOUNTLY_LOCAL_TEST=1 MOUNTLY_MOUNT_TEST=1 MOUNTLY_EXPLORER=1 .build-fixtures/bin/python scripts/fixtures.py` em uma sessão gráfica. O laboratório usa servidores separados em loopback. Ambos exigem TLS para o controle e para a transferência de dados. No modo implícito, o servidor só envia a saudação depois da negociação TLS. O certificado temporário é específico para 127.0.0.1. Um processo separado tenta listar os dois servidores sem a autoridade de teste. O controlador exige uma tentativa de TLS por servidor e nenhuma tentativa de login nesse processo.
+
+O cliente usa os [dois modos FTPS da libcurl](https://everything.curl.dev/ftp/ftps.html), com a opção [CURLUSESSL_ALL](https://curl.se/libcurl/c/CURLOPT_USE_SSL.html). O endereço de FTP explícito conserva a porta 21 e o comando de negociação. No modo implícito, o esquema é `ftps://` e a porta padrão é 990. Os testes verificam ainda as portas alternativas, caminhos absolutos, importação em leitura e recusa de reenvio depois de trocar o modo mantendo o mesmo servidor e a mesma porta.
 
 ### Compartilhamentos nativos
 
@@ -159,7 +165,7 @@ MOUNTLY_MINIO="$PWD/.build/tools/minio" MOUNTLY_CRASH_WRITES=1 .build-fixtures/b
 MOUNTLY_INDEX_TEST=1 .build-fixtures/bin/python scripts/fixtures.py
 ```
 
-O primeiro comando encerra um cliente de teste em 14 pontos de cada substituição SFTP, FTP, FTPS e WebDAV e em dez pontos no S3. O processo de teste conduz as transições reais do diário e chama a publicação de `Storage`. Um segundo processo abre a pendência sem montar o volume. O Python confere os bytes exportados, original, backup, temporário, reserva e versões do MinIO conforme a etapa. As reservas de escritas interrompidas permanecem intocadas até descartar o servidor de teste. O caso anterior ao diário mantém o arquivo de entrada sob controle do teste. A interrupção de processo não simula a perda de energia do computador.
+O primeiro comando encerra um cliente de teste em 14 pontos de cada substituição SFTP, FTP, FTPS explícito, FTPS implícito e WebDAV e em dez pontos no S3. O processo de teste conduz as transições reais do diário e chama a publicação de `Storage`. Um segundo processo abre a pendência sem montar o volume. O Python confere os bytes exportados, original, backup, temporário, reserva e versões do MinIO conforme a etapa. As reservas de escritas interrompidas permanecem intocadas até descartar o servidor de teste. O caso anterior ao diário mantém o arquivo de entrada sob controle do teste. A interrupção de processo não simula a perda de energia do computador.
 
 O segundo comando simula um catálogo S3 de um milhão de chaves e testa a recusa de montagem antes de expor um índice parcial. Também é possível explorar páginas de 60 itens depois da recusa.
 
@@ -251,7 +257,7 @@ MOUNTLY_MINIO="$PWD/.build/tools/minio" MOUNTLY_TRASH_TEST=1 .build-fixtures/bin
 ```
 
 - A ampliação encerra um processo deliberadamente antes da troca. Outro processo monta o disco ampliado sem credencial válida. O verificador externo compara os arquivos internos do disco anterior e todos os objetos S3. Com 257 GiB livres, a rotina também amplia de 64 para 128 GiB e confere novamente as duas cópias anteriores.
-- O transporte de atributos testa os cinco protocolos com um arquivo com nome acentuado. O utilitário `aa` do macOS restaura os cinco pacotes baixados para conferência independente.
+- O transporte de atributos testa as seis conexões com um arquivo com nome acentuado. O utilitário `aa` do macOS restaura os seis pacotes baixados para conferência independente.
 - A retenção exercita o cliente WebDAV do macOS em duas montagens privadas, a troca de versão e uma resposta perdida após MOVE. Os serviços verificam as versões e os nomes finais.
 
 ### Verificar a atualização opcional

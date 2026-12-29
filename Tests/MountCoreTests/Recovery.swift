@@ -160,7 +160,7 @@ func restartVerifiedCopy() throws {
 @Test func pendingRemoteNames() throws {
   let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: root) }
-  for kind in [Provider.sftp, .ftp, .ftps, .dav] {
+  for kind in [Provider.sftp, .ftp, .ftps, .implicitFTPS, .dav] {
     var p = Profile()
     p.kind = kind
     p.readOnly = false

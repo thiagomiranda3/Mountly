@@ -110,7 +110,7 @@ func verifyReconciliation(_ account: Account) async throws {
   }
   let external = Data("external".utf8)
   let mine = Data("my draft".utf8)
-  if [.ftp, .ftps, .sftp].contains(settings.profile.kind) {
+  if settings.profile.kind.usesRename {
     let stress = Int(ProcessInfo.processInfo.environment["MOUNTLY_CLAIM_STRESS"] ?? "") ?? 1
     for _ in 0..<min(max(1, stress), 100) {
       await #expect(throws: CancellationError.self) {

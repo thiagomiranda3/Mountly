@@ -5,6 +5,7 @@ package enum Provider: String, Codable, CaseIterable, Identifiable, Sendable {
   case sftp = "SFTP"
   case s3 = "S3"
   case ftps = "FTPS"
+  case implicitFTPS = "FTPS-Implicit"
   case ftp = "FTP"
   case dav = "WebDAV"
   case smb = "SMB"
@@ -20,7 +21,9 @@ package enum Provider: String, Codable, CaseIterable, Identifiable, Sendable {
     self == .drive || self == .dropbox || self == .onedrive || self == .crypt
   }
   package var web: Bool { self == .s3 || self == .dav }
-  package var usesRename: Bool { self == .sftp || self == .ftp || self == .ftps }
+  package var protectedFTP: Bool { self == .ftps || self == .implicitFTPS }
+  package var usesFTP: Bool { self == .ftp || protectedFTP }
+  package var usesRename: Bool { self == .sftp || usesFTP }
   package var writable: Bool { web || usesRename || native }
   package var port: Int {
     switch self {
@@ -28,6 +31,7 @@ package enum Provider: String, Codable, CaseIterable, Identifiable, Sendable {
     case .nfs: 2049
     case .sftp: 22
     case .ftps, .ftp: 21
+    case .implicitFTPS: 990
     default: 443
     }
   }
@@ -119,7 +123,7 @@ package struct Profile: Identifiable, Codable, Sendable, Equatable {
       ? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".ssh/known_hosts")
         .path : known
   }
-  package var title: String { kind == .s3 ? "S3 · " + bucket : kind.rawValue }
+  package var title: String { kind == .s3 ? "S3 · " + bucket : kind.label }
   package var canWrite: Bool { kind.writable && !readOnly }
   package var endpoint: String { kind == .s3 && host.isEmpty ? "s3.\(region).amazonaws.com" : host }
   package func validate() throws {
@@ -190,12 +194,12 @@ package struct Profile: Identifiable, Codable, Sendable, Equatable {
     let scheme =
       kind.web
       ? ((allowPlain && ["127.0.0.1", "localhost"].contains(endpoint)) ? "http" : "https")
-      : (kind == .sftp ? "sftp" : "ftp")
+      : (kind == .sftp ? "sftp" : (kind == .implicitFTPS ? "ftps" : "ftp"))
     var parts = try pathParts(path(relative))
     if kind == .s3 { parts.insert(bucket, at: 0) }
     var url =
       "\(scheme)://\(endpoint)" + (port == kind.port && scheme != "http" ? "" : ":\(port)") + "/"
-    if scheme == "ftp" { url += "/" }
+    if kind.usesFTP { url += "/" }
     url += parts.map(escape).joined(separator: "/")
     if directory && !url.hasSuffix("/") { url += "/" }
     return url
@@ -300,5 +304,12 @@ package func L(_ key: String) -> String {
   Bundle.main.localizedString(forKey: key, value: key, table: nil)
 }
 extension Provider {
-  package var label: String { self == .demo ? L("Demonstração") : rawValue }
+  package var label: String {
+    switch self {
+    case .demo: L("Demonstração")
+    case .ftps: L("FTPS explícito")
+    case .implicitFTPS: L("FTPS implícito")
+    default: rawValue
+    }
+  }
 }

@@ -3,12 +3,13 @@ import asyncio
 import subprocess
 import unicodedata
 from pathlib import Path
+from fixture_protocols import DIRECT
 
 
 async def run(base, root, s3, env):
     work = base / "MacFiles"
     work.mkdir(mode=0o700)
-    servers = ("SFTP", "FTP", "FTPS", "WebDAV", "S3")
+    servers = DIRECT
     for kind in servers:
         if kind != "S3":
             (root / ("Portable-" + kind)).mkdir()

@@ -3,6 +3,9 @@ import Testing
 
 @testable import MountCore
 
+// Same order as DIRECT in scripts/fixture_protocols.py.
+let fixtureProviders: [Provider] = [.sftp, .ftp, .dav, .s3, .ftps, .implicitFTPS]
+
 @Test func demo() async throws {
   var p = Profile()
   p.kind = .demo
@@ -29,8 +32,8 @@ func providers() async throws {
   guard let ports = env["MOUNTLY_TEST_PORTS"]?.split(separator: ",").compactMap({ Int($0) }) else {
     return
   }
-  try #require(ports.count == 5)
-  for (kind, port) in zip([Provider.sftp, .ftp, .dav, .s3, .ftps], ports) {
+  try #require(ports.count == fixtureProviders.count)
+  for (kind, port) in zip(fixtureProviders, ports) {
     do {
       var p = Profile()
       p.kind = kind

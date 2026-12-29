@@ -10,7 +10,7 @@ import Testing
 func finderCopyTrial() async throws {
   let env = ProcessInfo.processInfo.environment
   let ports = env["MOUNTLY_TEST_PORTS"]?.split(separator: ",").compactMap { Int($0) } ?? []
-  try #require(ports.count == 5)
+  try #require(ports.count == fixtureProviders.count)
   let root = URL(fileURLWithPath: try #require(env["MOUNTLY_FINDER_DIRECTORY"]), isDirectory: true)
   let tag = String(UUID().uuidString.prefix(6))
   let fm = FileManager.default

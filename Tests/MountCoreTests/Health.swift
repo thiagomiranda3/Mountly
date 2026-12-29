@@ -200,7 +200,7 @@ func measuredWebDAVDelay() async throws {
   profile.volumeMemory = .disabled
   let ports = try #require(
     ProcessInfo.processInfo.environment["MOUNTLY_TEST_PORTS"]?.split(separator: ","))
-  try #require(ports.count == 5)
+  try #require(ports.count == fixtureProviders.count)
   profile.port = try #require(Int(ports[2]))
   let storage = try Storage(Account(profile))
   let path = "Measurement.bin"
