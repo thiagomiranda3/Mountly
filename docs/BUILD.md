@@ -254,13 +254,19 @@ Para testar a cópia local sem abrir janelas, execute `swift test --filter 'expo
 
 O teste também atrasa a leitura de uma conexão, abre outra consulta e inicia uma montagem concorrente pelo app Atalhos. A janela de edição atrasada deve perder a validade. O próprio teste cancela a montagem. Confira `PASS held editor, competing mount, shortcut cancellation and no disk`. Em seguida outra instância modifica o destino. Tanto a leitura quanto a exportação iniciadas com a revisão anterior precisam falhar.
 
-Execute ainda `MOUNTLY_BACKUP_TEST=1 scripts/smoke.sh pt-BR` para testar restauração e favoritos, `MOUNTLY_RULES_TEST=1 scripts/smoke.sh pt-BR` para reconexão e ejeção manual e `swift test --filter 'portableSettings|cancelledSettingsExport'` para portabilidade, cancelamento e recusa de sobrescrita.
+Execute ainda `MOUNTLY_BACKUP_TEST=1 scripts/smoke.sh pt-BR` para testar restauração e favoritos e `swift test --filter 'portableSettings|cancelledSettingsExport'` para portabilidade, cancelamento e recusa de sobrescrita.
 
 O ensaio usa perfis de demonstração, preferências descartáveis e uma pasta temporária por processo. Ele encerra o gravador com `_exit(77)` após registrar a intenção, após alterar o perfil e após atualizar as preferências. O processo principal verifica que o bloqueio foi liberado e confere o resultado depois de restaurar e reabrir a lista. A simulação usa uma gravação local no lugar de uma operação real nas Chaves. A passagem normal de credenciais pelas Chaves é coberta pelo teste de interface padrão com uma conta temporária.
 
 Também são verificadas listas antigas, inválidas, com campos futuros ou identificadores repetidos, exclusão ou criação interrompida, alteração da cópia antes de confirmar, duas instâncias e uma mudança de destino sem mudança de nome. As capturas `profile-recovery.png` e `profile-protected.png` ficam em `.build/views/<idioma>`. A suíte Swift testa os limites de tamanho, as permissões, os vínculos entre arquivos e a soma de verificação.
 
 O teste também suspende uma consulta à conta de demonstração. Outra instância precisa conseguir ler e gravar enquanto a primeira aguarda. A resposta anterior deve ser recusada se o destino mudar. A consulta cancelada não pode atualizar o perfil.
+
+### Regras de montagem no menu
+
+`MOUNTLY_RULE_CAPTIONS=1 scripts/smoke.sh pt-BR` verifica as mensagens do painel sem montar discos. Simula rotas incompatíveis e ambíguas, verifica que o nome da rede fica fora dos textos e confere a liberação dos observadores. Os exemplos de mensagens sobre permissão usam dados simulados.
+
+`MOUNTLY_RULES_TEST=1 scripts/smoke.sh pt-BR` simula as condições de rede e monta discos reais de demonstração. A primeira consulta de um perfil é adiada até o usuário montar e ejetar. O teste confirma que a resposta não desfaz a ejeção, que a regra volta a montar após sair da rede e retornar e que a saída da VPN mantém o disco aberto. Troque `pt-BR` por `en` para verificar o inglês.
 
 ### FTPS explícito e implícito
 

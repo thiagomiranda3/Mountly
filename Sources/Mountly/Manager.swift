@@ -175,6 +175,9 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
   #endif
   var ruleEvaluation: Task<Void, Never>?
   var matchingNetworks = Set<UUID>()
+  @Published var networkDecisions = [UUID: RuleNotice]()
+  // The trigger at attachment time, never a claim about the current route.
+  private(set) var automaticTriggers = [UUID: String]()
   var sessionEvents: SessionEvents?
   private var observer: AnyCancellable?
   private var cacheArrival: AnyCancellable?
@@ -282,6 +285,7 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
     refreshPending()
     // Rebuilding the list must not itself attach a volume.
     matchingNetworks = Set(profiles.lazy.filter { $0.auto && $0.conditional == true }.map(\.id))
+    networkDecisions.removeAll()
     configureWiFi()
   }
   func runProfileRecovery(_ action: @escaping @MainActor (ProfileList) async throws -> Void) {
@@ -381,6 +385,7 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
     }
     profiles = next
     refreshPending(p.id)
+    if networkDecisions[p.id] != nil { networkDecisions[p.id] = nil }
     issues[p.id] = nil
     saveWarnings[p.id] = nil
     if p.kind != .crypt, restoreFavorites, let restoring, restoring.matches(p) {
@@ -426,6 +431,7 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
     issues[id] = nil
     saveWarnings[id] = nil
     profiles = next
+    if networkDecisions[id] != nil { networkDecisions[id] = nil }
     prunePending()
     // Keep the activity history intact if the Keychain refuses deletion.
     do { try FileHistory.clear(profileID: id) } catch {
@@ -493,6 +499,13 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
         try Task.checkCancellation()
         guard mounts[id] == nil, unconfirmed[id] == nil else { throw Failure(L("Volume ocupado.")) }
         let requested = account.profile
+        defer {
+          if !interactive && !shortcut && requested.conditionalMount && mounts[id] != nil {
+            let trigger = requested.automaticTrigger
+            automaticTriggers[id] = trigger
+            remember(L("Regra de montagem") + " · " + summary.name + " · " + trigger)
+          }
+        }
         indexing.remove(id)
         working[id] = L("Montando…")
         guard
@@ -866,6 +879,15 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
 
   private func unmounted(_ id: UUID, _ url: URL, preserving pending: Mount.Unconfirmed? = nil) {
     guard mounts[id] == url else { return }
+    // A user can mount and eject before the first path or Keychain
+    // evaluation returns. Treat the current rule as consumed until a
+    // subsequent evaluation observes that it no longer matches.
+    if networkDecisions[id] == nil || networkDecisions[id] == .unreadable,
+      profiles.contains(where: { $0.id == id && $0.auto && $0.conditional == true })
+    {
+      matchingNetworks.insert(id)
+    }
+    automaticTriggers[id] = nil
     reports[id] = nil
     serverJobs[id]?.cancel()
     if recoveryJobs[id]?.requiresMount == true { cancelRecovery(id) }

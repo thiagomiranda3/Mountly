@@ -2,6 +2,12 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 110
+
+**[M53 · Montagem por rede](BUILD.md#regras-de-montagem-no-menu).** O menu explica por que uma conexão aguarda, por exemplo, uma VPN do sistema ou a identificação do Wi-Fi. Depois de montar, a linha mostra qual regra acionou o volume. A informação registra o momento da montagem e continua igual se a VPN cair. O histórico inclui condições combinadas e omite o nome da rede. Abrir o menu reutiliza a decisão já tomada.
+
+Reproduzimos uma montagem indesejada ao ejetar manualmente antes da primeira avaliação da rede. A condição agora precisa deixar de valer e voltar para acionar o disco novamente. Conferimos 1.600 combinações de condições e o comportamento de discos de demonstração com mudanças de rede simuladas. Os testes dispensam acesso à localização e um túnel real.
+
 ### M143 · Investigação do FTP após a compilação 109
 
 A [bateria de substituições](BUILD.md#interrupções-durante-uma-substituição-por-ftp) agora cobre 48 quedas em FTP, FTPS explícito e FTPS implícito. As 18 novas falhas atingem o cliente que havia enviado o original. Mesmo quando ele recebe todos os dados e perde apenas a confirmação final, a leitura falha e a sessão é descartada. A edição local continuou exportável. Nos três modos, o servidor preservou o temporário e a cópia alterada por outro cliente, sem repetir a gravação.

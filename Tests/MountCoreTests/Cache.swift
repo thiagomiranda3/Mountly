@@ -204,6 +204,40 @@ import Testing
   #expect(memory.snapshot.bytes == 0 && memory.snapshot.peak <= 512 << 10)
 }
 
+@Test func automaticMountReasonsFollowEveryNetworkRule() {
+  let name = "Café"
+  var p = Profile()
+  for auto in [false, true] {
+    p.auto = auto
+    for required in [nil, name] {
+      p.wifi = required
+      for rule in [nil] + MountNetwork.allCases.map(Optional.some) {
+        p.networkRule = rule
+        let unconditional = required == nil && rule == nil
+        #expect(
+          p.automaticMountDecision(nil)
+            == (!auto ? .manual : unconditional ? .allowed : .unavailable))
+        for mask in 0..<16 {
+          let wlan = mask & 1 != 0, wired = mask & 2 != 0
+          let standard = mask & 4 != 0, connected = mask & 8 != 0
+          for ssid in [nil, "", "Cafe\u{301}", "Other", name] {
+            let path = NetworkConditions(
+              wireless: wlan, ethernet: wired, standard: standard, ssid: ssid, vpn: connected)
+            let interface = wlan != wired
+            let named = required == nil || (wlan && ssid?.utf8.elementsEqual(name.utf8) == true)
+            let matches =
+              (rule != .wireless || wlan) && (rule != .ethernet || wired)
+              && (rule != .standard || standard) && (rule != .vpn || connected)
+            let expected = auto && (unconditional || (interface && named && matches))
+            #expect(p.allowsAutomaticMount(path) == expected)
+            #expect((p.automaticMountDecision(path) == .allowed) == expected)
+          }
+        }
+      }
+    }
+  }
+}
+
 @Test func automaticNetworkRules() throws {
   var p = Profile()
   let wifi = NetworkConditions(wireless: true, ethernet: false, standard: true, ssid: "Café")
@@ -217,12 +251,16 @@ import Testing
   p.networkRule = .wireless
   #expect(p.allowsAutomaticMount(hidden) && !p.allowsAutomaticMount(cable))
   #expect(!p.allowsAutomaticMount(ambiguous) && !p.allowsAutomaticMount(nil))
+  #expect(p.automaticMountDecision(ambiguous) == .ambiguous)
+  #expect(p.automaticMountDecision(cable) == .wireless)
   p.networkRule = .ethernet
   #expect(p.allowsAutomaticMount(cable) && !p.allowsAutomaticMount(wifi))
+  #expect(p.automaticMountDecision(wifi) == .ethernet)
   p.networkRule = .vpn
   let vpn = NetworkConditions(
     wireless: true, ethernet: false, standard: true, ssid: "Café", vpn: true)
   #expect(!p.allowsAutomaticMount(nil) && !p.allowsAutomaticMount(wifi))
+  #expect(p.automaticMountDecision(wifi) == .vpn)
   #expect(p.allowsAutomaticMount(vpn))
   p.wifi = "Other"
   #expect(!p.allowsAutomaticMount(vpn))
@@ -231,12 +269,15 @@ import Testing
   p.wifi = nil
   p.networkRule = .standard
   #expect(!p.allowsAutomaticMount(metered))
+  #expect(p.automaticMountDecision(metered) == .standard)
   #expect(p.allowsAutomaticMount(wifi) && p.allowsAutomaticMount(cable))
   p.wifi = "Café"
   #expect(!p.allowsAutomaticMount(cable) && !p.allowsAutomaticMount(hidden))
   #expect(p.allowsAutomaticMount(wifi) && !p.allowsAutomaticMount(metered))
   p.wifi = "Cafe\u{301}"
   #expect(!p.allowsAutomaticMount(wifi))
+  #expect(p.automaticMountDecision(hidden) == .missingName)
+  #expect(p.automaticMountDecision(wifi) == .otherNetwork)
   let restored = try JSONDecoder().decode(Profile.self, from: JSONEncoder().encode(p))
   #expect(restored.networkRule == .standard && restored.conditionalMount)
 }

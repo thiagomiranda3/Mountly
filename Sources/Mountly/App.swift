@@ -369,6 +369,12 @@ struct Panel: View {
       }.disabled(
         model.working[id] != nil || model.unconfirmed[id] != nil
           || (!mounted && model.profileIssue != nil))
+      if let reason = model.ruleCaption(p) {
+        Label(reason, systemImage: "network")
+          .font(.caption).foregroundStyle(.secondary)
+          .fixedSize(horizontal: false, vertical: true)
+          .accessibilityLabel(L("Regra de montagem") + " · " + reason)
+      }
       if writable && mounted {
         AutomaticControls(model: model, id: id).font(.caption).controlSize(.small)
           .disabled(model.working[id] != nil)

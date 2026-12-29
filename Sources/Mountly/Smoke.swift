@@ -581,78 +581,12 @@
           }
           exit(0)
         }
+        if env["MOUNTLY_RULE_CAPTIONS"] == "1" {
+          try await RuleProbe.run(model)
+          exit(0)
+        }
         if env["MOUNTLY_RULES_TEST"] == "1" {
-          let wireless = NetworkConditions(
-            wireless: true, ethernet: false, standard: true, ssid: nil)
-          let wired = NetworkConditions(wireless: false, ethernet: true, standard: true, ssid: nil)
-          var p = Profile()
-          p.kind = .demo
-          p.localDisk = true
-          p.name = "Rule-" + String(p.id.uuidString.prefix(6))
-          p.auto = true
-          p.networkRule = .ethernet
-          ids.append(p.id)
-          model.simulatedNetwork = wireless
-          try model.save(Account(p))
-          try capture(
-            Editor(model: model, account: Account(p), close: {}).frame(width: 368), "network-rule")
-          func connect(_ state: NetworkConditions) {
-            model.simulatedNetwork = state
-            model.scheduleNetworkRules()
-          }
-          func settle() async throws {
-            try await Task.sleep(for: .milliseconds(1400))
-            for _ in 0..<200 where model.busy { try await Task.sleep(for: .milliseconds(100)) }
-          }
-          for _ in 0..<20 {
-            connect(wired)
-            connect(wireless)
-          }
-          try await settle()
-          guard model.mounts.isEmpty, model.wifi == nil else {
-            throw Failure("Transient route mounted")
-          }
-          connect(wired)
-          try await settle()
-          guard model.mounts[p.id] != nil else { throw Failure("Wired mount missing") }
-          await model.eject(p.id)
-          connect(wired)
-          try await settle()
-          guard model.mounts.isEmpty else { throw Failure("Eject was ignored") }
-          connect(wireless)
-          try await settle()
-          connect(wired)
-          try await settle()
-          guard let live = model.mounts[p.id] else { throw Failure("Rule did not rearm") }
-          connect(wireless)
-          try await settle()
-          guard model.mounts[p.id] == live else {
-            throw Failure("Network change ejected an open disk")
-          }
-          await model.eject(p.id)
-          try model.remove(p.id)
-          p.networkRule = .vpn
-          try model.save(Account(p))
-          let tunnel = NetworkConditions(
-            wireless: true, ethernet: false, standard: true, ssid: nil, vpn: true)
-          connect(tunnel)
-          connect(wireless)
-          try await settle()
-          guard model.mounts.isEmpty, model.wifi == nil, model.vpn != nil else {
-            throw Failure("VPN monitor or transient rule")
-          }
-          connect(tunnel)
-          try await settle()
-          guard let active = model.mounts[p.id] else { throw Failure("Missing VPN mount") }
-          connect(wireless)
-          try await settle()
-          guard model.mounts[p.id] == active else { throw Failure("VPN loss ejected volume") }
-          await model.eject(p.id)
-          try model.remove(p.id)
-          guard model.vpn == nil else { throw Failure("Unneeded VPN monitor") }
-          print("PASS VPN rule, transient change, disconnection and observer release")
-          print(
-            "PASS network rule flapping, no SSID request, manual eject, rearm and no forced eject")
+          try await RuleProbe.exerciseMounts(model, ids: &ids)
           exit(0)
         }
         if env["MOUNTLY_BACKUP_TEST"] == "1" {
