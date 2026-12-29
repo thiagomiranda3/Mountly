@@ -145,7 +145,7 @@ import Testing
 }
 
 @Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_POWER_ROOT"] != nil))
-func unlinkedUploadLimitedSpace() throws {
+func unlinkedUploadLimitedSpace() async throws {
   let env = ProcessInfo.processInfo.environment
   let root = URL(filePath: try #require(env["MOUNTLY_POWER_ROOT"]))
   let disk = root.appendingPathComponent("disk", isDirectory: true)
@@ -184,4 +184,61 @@ func unlinkedUploadLimitedSpace() throws {
   #expect(try file.read(upToCount: marker.count) == marker)
   #expect(try file.seekToEnd() == free - (32 << 20))
   print("PASS snapshot fallback across volumes and insufficient headroom with original intact")
+  // Each fits individually. Two outstanding snapshots must not spend the
+  // same free space twice or consume the journal's 64 MiB headroom.
+  let length = (free - (32 << 20)) / 2
+  try file.truncate(atOffset: length)
+  var snapshots = try await withThrowingTaskGroup(of: UploadSnapshot?.self) { group in
+    for _ in 0..<2 {
+      group.addTask {
+        do { return try UploadSnapshot(source, directory: test) } catch let error as Failure
+          where error.status == 507
+        { return nil }
+      }
+    }
+    var held = [UploadSnapshot]()
+    for try await snapshot in group {
+      if let snapshot { held.append(snapshot) }
+    }
+    return held
+  }
+  try #require(statfs(disk.path, &fs) == 0)
+  let remaining = UInt64(fs.f_bavail) * UInt64(fs.f_bsize)
+  print(
+    "STAGE pressure initial", free, "per-file", length, "active", snapshots.count, "remaining",
+    remaining)
+  #expect(snapshots.count == 1)
+  #expect(remaining >= 64 << 20)
+  let digest = try #require(snapshots.first?.digest)
+  snapshots.removeAll()
+  for cancel in [false, true] {
+    let attempt = Task.detached {
+      let name = test.appendingPathComponent(UUID().uuidString).path
+      let fd = Darwin.open(name, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0o600)
+      try #require(fd >= 0)
+      defer { close(fd) }
+      try #require(unlink(name) == 0)
+      try SnapshotSpace.copy(fd, bytes: Int64(length)) {
+        let written = marker.withUnsafeBytes { Darwin.write(fd, $0.baseAddress, $0.count) }
+        try #require(written == marker.count)
+        if cancel {
+          withUnsafeCurrentTask { $0?.cancel() }
+          try Task.checkCancellation()
+        }
+        throw POSIXError(.EIO)
+      }
+    }
+    do {
+      try await attempt.value
+      Issue.record("Unexpected simulated write success")
+    } catch is CancellationError where cancel {
+    } catch let error as POSIXError where !cancel && error.code == .EIO {
+    }
+    let retry = try UploadSnapshot(source, directory: test)
+    #expect(retry.digest == digest)
+  }
+  print("PASS reserved space reusable after completion, cancellation and write failure")
+  #expect(try fm.contentsOfDirectory(atPath: test.path).isEmpty)
+  try file.seek(toOffset: 0)
+  #expect(try file.read(upToCount: marker.count) == marker)
 }

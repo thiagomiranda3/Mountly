@@ -2,6 +2,19 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 44
+
+**[Espaço temporário para envios simultâneos](BUILD.md#espaço-para-envios-simultâneos).** Duas cópias sem clonagem podiam contar com os mesmos blocos livres. No volume HFS+ de teste, sobraram 33.550.336 bytes antes da correção e 115.056.640 depois. Um dos dois pedidos foi recusado com 507. Após conclusão, cancelamento ou falha de escrita, uma nova tentativa passou.
+
+| Preparação local de 256 MiB por envio | Tempo | Bytes privados dos temporários | Aumento do máximo de RSS |
+|---|---:|---:|---:|
+| 1 clone APFS | 127 ms | 0 | 48 KiB |
+| 1 cópia | 423 ms | 268.435.456 | 272 KiB |
+| 4 clones APFS | 208 ms | 0 | 3.088 KiB |
+| 4 cópias | 669 ms | 1.073.741.824 | 896 KiB |
+
+Uma execução otimizada, sem rede, com a mesma origem. Os máximos são cumulativos no processo de teste. A medição de memória física antes e depois das quatro clonagens passou de 13.042.408 a 16.204.520 bytes. Os dez descritores foram fechados e os conteúdos conferiram com o original. Se os blocos compartilhados forem alterados, os clones podem passar a ocupar mais espaço.
+
 ### Compilação 43
 
 **[Reutilização da sessão de controle no FTP e no FTPS](BUILD.md#leituras-até-o-fim-no-ftp-e-ftps).** Uma faixa limitada faz a [libcurl encerrar a transferência com ABOR](https://github.com/curl/curl/blob/master/lib/ftp.c) e descartar a sessão de controle. Para um intervalo que termina no último byte conhecido, o Mountly solicita o arquivo inteiro ou [indica apenas o início](https://curl.se/libcurl/c/CURLOPT_RESUME_FROM_LARGE.html). O receptor mantém o limite de bytes e rejeita um tamanho incompatível. Uma leitura no meio continua limitada às posições solicitadas.

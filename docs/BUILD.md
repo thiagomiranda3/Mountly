@@ -173,6 +173,17 @@ Execute em uma sessão gráfica. Cada comando cria servidores descartáveis em l
 
 A bateria exige uma única confirmação nas três disputas programadas por protocolo. Em outro ensaio, o servidor recebe parte do corpo, aguarda o sinal de suspensão do processo e interrompe a conexão antes da retomada. Os testes também invalidam sessões e perdem respostas em dois pontos da troca de nomes SFTP. Na perda de resposta após mover o original, os bytes devem estar no backup e no envio temporário, sem renomeação adicional. Se a sessão mudar, o ensaio exige a revisão explícita da reserva interrompida em SFTP, FTP e FTPS. Depois da ejeção, outros dois processos reabrem os discos, conferem os bytes dos arquivos e diários sem acesso remoto e exercitam **Manter ambas no Mac**. A bateria de lançamento inclui o caso MinIO. Os casos rclone e Moto podem ser repetidos separadamente com os dois últimos comandos.
 
+### Espaço para envios simultâneos
+
+```sh
+MOUNTLY_SNAPSHOT_MIB=256 swift test -c release --filter snapshotResources
+.build-fixtures/bin/python scripts/power_cut.py
+```
+
+O primeiro ensaio conserva abertos um e quatro arquivos temporários da mesma origem, primeiro permitindo clonagem e depois forçando cópias completas. Confere o SHA-256 de cada temporário, o arquivo de origem, o fechamento dos descritores e a ausência de arquivos extras. Mede tempo, CPU, memória física e máximo de RSS do processo. Em volumes compatíveis, [atributos estendidos de volume](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/man/man2/getattrlist.2) permitem conferir a identidade dos clones e a alocação privada. Os valores de tempo variam com a máquina e não são limites de aprovação. Use de 1 a 1.024 MiB, com espaço para seis vezes o tamanho e 1 GiB de folga.
+
+No disco HFS+ descartável de 192 MiB do segundo teste, dois temporários cabem separadamente, mas juntos invadiriam a margem de 64 MiB. Só um pode prosseguir. O teste tenta novamente após conclusão, cancelamento e erro de escrita. O Mountly usa [F_PREALLOCATE](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/man/man2/fcntl.2) quando disponível e controla reservas ainda não visíveis por dispositivo dentro do processo. Outros programas podem continuar consumindo espaço.
+
 ### Leituras até o fim no FTP e FTPS
 
 Execute `MOUNTLY_FTP_END_TEST=80 .build-fixtures/bin/python scripts/fixtures.py`. O ensaio abre uma sessão por modalidade e alterna entre arquivo completo e trecho final. O cliente compara todos os bytes. Cada servidor exige um único login, uma transferência por leitura, uma retomada a cada duas leituras e nenhum comando de interrupção. A contagem aceita de 1 a 500 leituras por modalidade.

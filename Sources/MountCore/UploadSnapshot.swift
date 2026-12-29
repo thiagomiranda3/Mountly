@@ -12,7 +12,6 @@ final class UploadSnapshot: Sendable {
   static var changed: Failure {
     Failure(L("O conteúdo da pendência mudou. Use a exportação local para revisar."), 412)
   }
-  private static var noSpace: Failure { Failure(L("Espaço insuficiente no Mac."), 507) }
 
   init(_ source: URL, directory: URL = .temporaryDirectory, allowClone: Bool = true) throws {
     try Task.checkCancellation()
@@ -26,13 +25,13 @@ final class UploadSnapshot: Sendable {
     size = before.st_size
 
     let dir = Darwin.open(directory.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
-    guard dir >= 0 else { throw Self.noSpace }
+    guard dir >= 0 else { throw SnapshotSpace.full }
     defer { close(dir) }
     var info = stat()
     var volume = statfs()
     guard fstat(dir, &info) == 0, info.st_uid == geteuid(), fstatfs(dir, &volume) == 0,
       volume.f_flags & UInt32(MNT_LOCAL) != 0
-    else { throw Self.noSpace }
+    else { throw SnapshotSpace.full }
 
     let name = ".Mountly-" + UUID().uuidString + ".upload"
     let flags = O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK
@@ -46,17 +45,17 @@ final class UploadSnapshot: Sendable {
       if fd < 0 { _ = unlinkat(dir, name, 0) }
     } else {
       cloned = false
-      // No clone support or a different filesystem. Reserve headroom for
-      // the recoverable journal, then copy with a bounded buffer.
-      guard volume.f_bsize > 0, volume.f_bavail > 0,
-        UInt64(volume.f_bavail) > (UInt64(size) + (64 << 20)) / UInt64(volume.f_bsize)
-      else { throw Self.noSpace }
       fd = openat(dir, name, O_CREAT | O_EXCL | O_RDWR | flags, 0o600)
     }
-    guard fd >= 0 else { throw Self.noSpace }
+    guard fd >= 0 else { throw SnapshotSpace.full }
     file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-    guard unlinkat(dir, name, 0) == 0 else { throw Self.noSpace }
-    if !cloned { try Self.copy(input, to: fd, count: size) }
+    guard unlinkat(dir, name, 0) == 0 else { throw SnapshotSpace.full }
+    if !cloned {
+      let count = before.st_size
+      try SnapshotSpace.copy(fd, bytes: count) {
+        try Self.copy(input, to: fd, count: count)
+      }
+    }
     digest = try fileDigest(descriptor: fd) { frozen in
       frozen.st_size == before.st_size && frozen.st_nlink == 0
     }
@@ -81,7 +80,7 @@ final class UploadSnapshot: Sendable {
       while offset < bytes {
         let written = Darwin.write(output, buffer.baseAddress?.advanced(by: offset), bytes - offset)
         if written < 0 && errno == EINTR { continue }
-        guard written > 0 else { throw noSpace }
+        guard written > 0 else { throw SnapshotSpace.full }
         offset += written
       }
       remaining -= Int64(bytes)
