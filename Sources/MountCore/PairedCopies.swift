@@ -15,6 +15,12 @@ struct PairedSource: Sendable {
 /// checkpoint and is ready to drain. Publishing a callback or waiting for a
 /// paused reader must not hold a server's read lock before the first byte.
 actor PairGate {
+  // One reader may be writing or syncing a checkpoint while its peer is
+  // draining a bounded pipe. Keep unrelated synchronous Swift work out of
+  // the timing that decides when a reader must resume over the network.
+  static let transfers = DispatchQueue(
+    label: "Mountly.copies", qos: .utility, attributes: .concurrent,
+    autoreleaseFrequency: .workItem)
   private var opening: Task<[StreamTicket?], Error>?
   private var finished = Set<Int>()
   private var preparing: Task<Void, Never>?
@@ -26,9 +32,11 @@ actor PairGate {
       // turns before the other. Let the second reader release the first
       // immediately. Bound this wait if the other is paused or on slow I/O.
       // This wait holds neither the network transport nor a read buffer.
-      let ready = Task<Void, Never> { try? await Task.sleep(for: .milliseconds(150)) }
+      let ready = Task<Void, Never>(executorPreference: Self.transfers) {
+        try? await Task.sleep(for: .milliseconds(150))
+      }
       preparing = ready
-      opening = Task {
+      opening = Task(executorPreference: Self.transfers) {
         await ready.value
         let companion = CompanionStream()
         let first = try await reader.owner.openStream(
@@ -110,7 +118,7 @@ extension Storage {
         let dest = endpoints[i]
         let source = PairedSource(
           owner: self, path: path, entry: entry, session: generation, gate: gate, index: i)
-        group.addTask {
+        group.addTask(executorPreference: PairGate.transfers) {
           let outcome: CopyResult
           do {
             let digest = try await self.download(

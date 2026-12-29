@@ -26,6 +26,8 @@ jobs:
         if: inputs.gui != true
         run: |
           swift test
+          LIBDISPATCH_COOPERATIVE_POOL_STRICT=1 swift test --skip-build \
+            --filter 'metadataPaddingIsIndependentOfRemoteObjects|pairedTailUsesOnlyTheReservedAllowance|abortWhenBackpressured|streamSplitsUnevenCallbacks'
           plutil -lint Resources/*/*.strings
           scripts/recovery.sh
           scripts/build.sh

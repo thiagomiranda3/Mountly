@@ -167,7 +167,7 @@ def run(argv, args, kind, kib):
                 assert all(i[1] + 1 == j[0] for i, j in zip(ranges[1:], ranges[2:])), ranges
         extra = sum(end - start + 1 for start, end in ranges[1:])
         print(f"{row} protocol={kind} kib={kib} extra={extra} first_range={ranges[1:2]}", flush=True)
-        if mode in ("solo", "pair", "startup", "split", "late", "pressure"):
+        if mode in ("solo", "pair", "startup", "split", "late", "pressure", "worker"):
             assert len(ranges) == 1, (name, ranges)
         if mode == "stopped":
             assert len(ranges) == 1, (name, ranges)
@@ -193,12 +193,12 @@ def main():
     ap.add_argument("--delay-ms", type=float, default=0)
     ap.add_argument("--protocols", nargs="+", choices=["s3", "dav"], default=["s3", "dav"])
     ap.add_argument("--kib", nargs="+", type=int, choices=[0, 64, 128, 256, 512], default=[0])
-    ap.add_argument("--modes", nargs="+", choices=MODES + RECOVERY + ("pressure",), default=MODES)
+    ap.add_argument("--modes", nargs="+", choices=MODES + RECOVERY + ("pressure", "worker"), default=MODES)
     ap.add_argument("--debug", action="store_true")
     ap.add_argument("--skip-build", action="store_true")
     args = ap.parse_args()
     assert 4 <= args.mib <= 512 and 1 <= args.rounds <= 50 and 0 <= args.delay_ms <= 250
-    if "busy" in args.modes:
+    if "busy" in args.modes or "worker" in args.modes:
         assert args.mib >= 8 and not args.delay_ms
     if "pressure" in args.modes:
         assert args.mib >= 8 and args.kib == [0]

@@ -2,6 +2,16 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 72
+
+**[Leituras com o executor do Swift ocupado](BUILD.md#concorrência-e-falhas-de-transporte).** Uma consulta síncrona de atributos ao volume podia ocupar o último trabalhador disponível enquanto o macOS esperava a resposta do próprio Mountly. O servidor WebDAV e o de imagens agora usam uma fila concorrente compartilhada do sistema, inclusive ao agrupar leituras. O app não cria uma thread dedicada por disco nem consulta os volumes em intervalos fixos.
+
+O teste sem montagem esgotou o prazo de três segundos na compilação 70 e passou em 75 ms na corrigida. Cinco rodadas no mesmo Mac com a restrição ativa passaram com os dois tipos de volume e a verificação do sistema de arquivos. Cada rodada terminou entre 1,17 e 1,53 s. Os tempos incluem anexar e ejetar os dispositivos de teste.
+
+Na cópia de 128 MiB a partir da imagem montada, a mediana de três leituras foi de 752 ms, ante 756 ms na compilação 70. O servidor local simulou 10 ms de espera. Com oito volumes e 16 MiB por volume, a reserva máxima em uso passou de 24 MiB para 2 MiB sob pressão crítica simulada, sem repetir bytes nem deixar lacunas. São medidas de laboratório, com compilação de depuração.
+
+Ao copiar para dois destinos, um atraso no executor também podia levar a uma retomada desnecessária pela rede. A [simulação com 8 MiB](BUILD.md#custo-e-tráfego-da-cópia-verificada) repetiu 7,5 MiB na compilação 70. Na 72, as doze execuções de depuração entre S3 e WebDAV pediram o conteúdo uma vez por par. Os leitores de uma cópia dupla usam uma fila compartilhada com prioridade de utilitário. Os limites de memória e o prazo para aguardar um leitor lento foram mantidos.
+
 ### Compilação 71
 
 **[Fila de cópias](../README.md#ordenar-cópias-na-fila).** As revisões dos novos arquivos de um volume remoto para uma pasta local agora podem aguardar na fila de Transferências. Há busca, reordenação, remoção e pausa após o item atual. A execução só vale para as tarefas presentes ao clicar em **Iniciar fila**.

@@ -108,16 +108,28 @@ func verifyImage() async throws {
   let bridge = try await Bridge.local(Storage(Account(p)))
   defer { bridge.stop() }
   let url = try await bridge.start().appendingPathComponent("Mountly.dmg")
-  let proc = Process()
-  let pipe = Pipe()
-  proc.executableURL = URL(filePath: "/usr/sbin/diskutil")
-  proc.arguments = ["image", "attach", "--readOnly", "--noMount", "--plist", url.absoluteString]
-  proc.standardOutput = pipe
-  proc.standardError = FileHandle.nullDevice
-  try proc.run()
-  let data = pipe.fileHandleForReading.readDataToEndOfFile()
-  proc.waitUntilExit()
-  try #require(proc.terminationStatus == 0)
+  // The OS reads the image from this process. Do not occupy a Swift worker
+  // waiting for the diskutil pipe while the server is handling those reads.
+  let data: Data = try await withCheckedThrowingContinuation { result in
+    DispatchQueue.global(qos: .utility).async {
+      result.resume(
+        with: Result {
+          let proc = Process()
+          let pipe = Pipe()
+          proc.executableURL = URL(filePath: "/usr/sbin/diskutil")
+          proc.arguments = [
+            "image", "attach", "--readOnly", "--noMount", "--plist", url.absoluteString,
+          ]
+          proc.standardOutput = pipe
+          proc.standardError = FileHandle.nullDevice
+          try proc.run()
+          let data = pipe.fileHandleForReading.readDataToEndOfFile()
+          proc.waitUntilExit()
+          guard proc.terminationStatus == 0 else { throw Failure("diskutil image attach") }
+          return data
+        })
+    }
+  }
   let response =
     try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
   let entities = response?["system-entities"] as? [[String: Any]]

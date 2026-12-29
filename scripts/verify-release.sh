@@ -49,7 +49,10 @@ trap 'rm -rf "$scratch"' EXIT
 echo "Unit and recovery"
 swift test
 LIBDISPATCH_COOPERATIVE_POOL_STRICT=1 swift test --skip-build \
-  --filter 'pairedTailUsesOnlyTheReservedAllowance|abortWhenBackpressured|streamSplitsUnevenCallbacks'
+  --filter 'pairedTailUsesOnlyTheReservedAllowance|abortWhenBackpressured|streamSplitsUnevenCallbacks|metadataPaddingIsIndependentOfRemoteObjects'
+echo "On-demand disk image and WebDAV under cooperative pool pressure"
+LIBDISPATCH_COOPERATIVE_POOL_STRICT=1 MOUNTLY_MOUNT_TEST=1 MOUNTLY_LOCAL_TEST=1 MOUNTLY_VERIFY_IMAGE=1 \
+  swift test --skip-build --filter '^(.*\.)?(mountedVolume|verifyImage|localDisk)\('
 MOUNTLY_XPC_ROUNDS=32 MOUNTLY_XPC_DELAY_MS=6200 swift test --skip-build --filter finderRoundTripsThroughAnonymousXPC
 xcrun swiftc -O -whole-module-optimization -parse-as-library -package-name Mountly -swift-version 6 \
     Sources/BadgeKit/*.swift scripts/finder_load.swift -o "$scratch/finder-load"
@@ -62,6 +65,7 @@ MOUNTLY_SNAPSHOT_MIB=32 swift test --skip-build --filter snapshotResources
 MOUNTLY_PARTIAL_MIB=32 swift test --skip-build --filter checkpointWriterResources
 echo "Paired copies with startup skew, tail delays, cancellation and range recovery"
 "$python" scripts/copy_stream_lab.py --debug --skip-build
+LIBDISPATCH_COOPERATIVE_POOL_STRICT=1 "$python" scripts/copy_stream_lab.py --debug --skip-build --mib 8 --modes worker
 "$python" scripts/copy_stream_lab.py --debug --skip-build --mib 16 --modes pressure cancel split busy changed refused cut paused stopped
 echo "FTP complete reads and session reuse"
 MOUNTLY_FTP_END_TEST=80 "$python" scripts/fixtures.py

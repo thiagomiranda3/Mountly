@@ -25,6 +25,12 @@ package struct UploadEvent: Sendable {
 
 /// User-session compatibility transport for the native macOS WebDAV client.
 package final class Bridge: @unchecked Sendable {
+  // A synchronous read of a mounted volume can occupy a worker from
+  // Swift's cooperative pool while the kernel waits for this very process.
+  // Service the volume independently, without a resident thread per disk.
+  static let requests = DispatchQueue(
+    label: "Mountly.filesystem", qos: .userInitiated, attributes: .concurrent,
+    autoreleaseFrequency: .workItem)
   package let storage: Storage
   let pages = FolderPages()
   let image: LocalImage?
@@ -89,7 +95,7 @@ package final class Bridge: @unchecked Sendable {
         return
       }
       conn.start(queue: .global(qos: .userInitiated))
-      Task { await self.serve(conn) }
+      Task(executorPreference: Self.requests) { await self.serve(conn) }
     }
     return try await withCheckedThrowingContinuation { continuation in
       listener.stateUpdateHandler = { [weak self] state in

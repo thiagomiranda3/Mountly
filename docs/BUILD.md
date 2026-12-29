@@ -210,6 +210,14 @@ Execute `.build-fixtures/bin/python scripts/dav_write_lab.py` em uma sessão gr�
 
 Use `LIBDISPATCH_COOPERATIVE_POOL_STRICT=1 swift test --skip-build` após compilar os testes para reproduzir pressão no executor de tarefas. Os produtores de bytes simulam chamadas síncronas da rede em uma fila separada. Se o produtor bloquear a última tarefa disponível aguardando o consumidor, a leitura nunca termina. A verificação de lançamento repete os três testes desse fluxo com a restrição ativa.
 
+O processo que consulta um volume também pode ser quem precisa responder ao macOS. Para testar esse ciclo sem deixar um volume preso em caso de regressão, `metadataPaddingIsIndependentOfRemoteObjects` pede os bytes de um arquivo da imagem enquanto o leitor espera de forma síncrona, com prazo de três segundos. O GitHub executa esse teste com o limite de concorrência. Para reproduzir a segunda etapa em uma sessão gráfica, rode os comandos abaixo em ordem. O segundo monta dois volumes de demonstração somente para leitura e verifica uma terceira imagem sem montá-la.
+
+```sh
+LIBDISPATCH_COOPERATIVE_POOL_STRICT=1 swift test --filter metadataPaddingIsIndependentOfRemoteObjects
+LIBDISPATCH_COOPERATIVE_POOL_STRICT=1 MOUNTLY_MOUNT_TEST=1 MOUNTLY_LOCAL_TEST=1 MOUNTLY_VERIFY_IMAGE=1 \
+  swift test --skip-build --filter '^(.*\.)?(mountedVolume|verifyImage|localDisk)\('
+```
+
 O comando abaixo repete as falhas de integridade dez vezes com o Thread Sanitizer. Use uma sessão dedicada aos testes. A compilação instrumentada fica em uma pasta separada do app instalado.
 
 ```sh
@@ -627,6 +635,13 @@ Execute o servidor de teste em loopback com o cliente Swift. O primeiro comando 
 O valor `--kib 0` usa a seleção normal de blocos. Os valores fixos servem apenas para comparar configurações na compilação de laboratório. `pressure` reduz o orçamento do processo Swift após 2 MiB e confere o retorno a blocos de 128 KiB depois de 4 MiB. O evento simulado fica restrito ao controlador de leitura do teste.
 
 O servidor atende listagens S3 e WebDAV, exige `If-Match` e registra cada intervalo. O cliente confere o SHA-256 dos arquivos. `startup` atrasa um dos destinos na partida, `late` retém um leitor por 240 ms no fim e `stalled` retém o leitor por 1,1 s no começo. O servidor verifica que o primeiro intervalo de retomada começa no deslocamento observado pelo cliente e que os demais são contíguos. `split` cancela apenas uma das duas cópias.
+
+Para testar a fila de cópias quando outra tarefa ocupa o executor cooperativo, rode o teste abaixo. Em `worker` o primeiro destino aguarda uma confirmação de 60 ms. Enquanto isso, outra tarefa síncrona ocupa o executor por 400 ms. Mesmo sob essa carga, o servidor de teste deve observar um único GET de conteúdo para os dois destinos, sem repetições. O cenário `stalled` cobre uma gravação realmente demorada e admite retomada por versão.
+
+```sh
+LIBDISPATCH_COOPERATIVE_POOL_STRICT=1 .build-fixtures/bin/python scripts/copy_stream_lab.py \
+  --debug --mib 8 --modes worker --rounds 3
+```
 
 Em `COPY_LOAD`, `us` mede a duração. `first_us` marca o primeiro bloco gravado e `progress_us` o primeiro progresso positivo entregue à interface. `cancel_us` mede até o retorno do destino cancelado. `cpu_us` soma usuário e sistema. `footprint` mostra a memória do processo no fim da operação, `peak_bytes` o maior RSS desde o início do processo Swift e `read_peak` o maior uso contabilizado pelo controlador de leitura. São métricas distintas. `gets` mede requisições de dados e `extra` os bytes pedidos após a leitura inicial. A opção `--delay-ms` acrescenta latência por bloco de 64 KiB servido. As medidas locais não representam o tempo de uma conexão pela internet.
 

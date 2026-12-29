@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 
 @testable import MountCore
@@ -97,5 +98,27 @@ private func localImage() async throws -> Bridge {
   try #require(first >= width)
   let gap = try await bytes(first - width, count: width)
   #expect(gap.allSatisfy { $0 == 0 })
-  #expect(try await bytes(first, count: Demo.hello.count) == Demo.hello)
+  // Request the actual file, not just zeroes or metadata. This must reach
+  // DiskReads even when the sole cooperative worker is waiting on the volume.
+  var request = URLRequest(
+    url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 4)
+  request.setValue("bytes=\(first)-\(first + Demo.hello.count - 1)", forHTTPHeaderField: "Range")
+  try requireSynchronousRead(request, from: session)
+}
+
+// Simulate a synchronous system call without a mount or an unbounded kernel
+// wait. Run with LIBDISPATCH_COOPERATIVE_POOL_STRICT=1 to catch starvation.
+private func requireSynchronousRead(_ request: URLRequest, from session: URLSession) throws {
+  let done = DispatchSemaphore(value: 0)
+  let matched = Mutex(false)
+  let task = session.dataTask(with: request) { data, response, error in
+    defer { done.signal() }
+    guard error == nil, (response as? HTTPURLResponse)?.statusCode == 206 else { return }
+    matched.withLock { $0 = data == Demo.hello }
+  }
+  defer { task.cancel() }
+  task.resume()
+  let result = done.wait(timeout: .now() + 3)
+  try #require(result == .success, "The image server waited for its own reader")
+  #expect(matched.withLock { $0 })
 }

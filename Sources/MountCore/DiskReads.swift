@@ -108,25 +108,23 @@ actor DiskReads {
               forImage && count == 2 << 20 && entry.versioned
               && recentBurst?.continues(request) == true
               && storage.readBatchLimit >= 8 << 20 && storage.imageReadLimit == count
-            Task {
-              // DiskImages often dispatches four ranges together. Only
-              // after seeing a slow concurrent batch, allow its siblings
-              // to arrive before committing a request to the transport.
-              if delay && pending.count < 4 {
-                try? await Task.sleep(for: .microseconds(700), tolerance: .microseconds(100))
-              }
-              await drain()
-            }
+            // Unstructured tasks do not inherit the serving executor.
+            Task(executorPreference: Bridge.requests) { await self.drain(afterDelay: delay) }
           }
         }
       }
     } onCancel: {
       storage.endSequence()
-      Task { await self.cancel(id) }
+      Task(executorPreference: Bridge.requests) { await self.cancel(id) }
     }
   }
 
-  private func drain() async {
+  private func drain(afterDelay delay: Bool) async {
+    // DiskImages often dispatches four ranges together. Only after observing
+    // a slow concurrent batch give the other requests time to arrive.
+    if delay && pending.count < 4 {
+      try? await Task.sleep(for: .microseconds(700), tolerance: .microseconds(100))
+    }
     defer { draining = false }
     while !pending.isEmpty {
       let first = pending.removeFirst()

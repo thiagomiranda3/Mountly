@@ -66,6 +66,7 @@ import Testing
       let a = CopyDestination(root.appendingPathComponent(name + "-a"))
       let b = CopyDestination(root.appendingPathComponent(name + "-b"))
       let observed = Mutex(CopySample())
+      let blocker = Mutex<Task<Void, Never>?>(nil)
       a.control.copyProbe = { [weak control = a.control] pos in
         observed.withLock { state -> Duration? in
           if state.first == nil {
@@ -126,7 +127,26 @@ import Testing
       let progress: @Sendable (Int, Int64, Int64) async -> Void = { index, done, total in
         guard index == 0 else { return }
         if done > 0 {
-          observed.withLock { if $0.progress == nil { $0.progress = .now } }
+          let first = observed.withLock { sample in
+            guard sample.progress == nil else { return false }
+            sample.progress = .now
+            return true
+          }
+          if first && mode == "worker" {
+            // Model an asynchronous checkpoint that completes independently
+            // of unrelated blocking work on Swift's global executor.
+            blocker.withLock { task in
+              task = Task.detached {
+                try? await Task.sleep(for: .milliseconds(20))
+                usleep(400_000)
+              }
+            }
+            await withCheckedContinuation { done in
+              DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + .milliseconds(60)) {
+                done.resume()
+              }
+            }
+          }
         } else if mode == "startup" {
           try? await Task.sleep(for: .milliseconds(60))
         }
@@ -155,6 +175,10 @@ import Testing
       }
       let end = ContinuousClock.now
       let after = try ProcessSample()
+      if mode == "worker" {
+        let task = try #require(blocker.withLock { $0 })
+        await task.value
+      }
       let deadline = ContinuousClock.now.advanced(by: .seconds(5))
       while await storage.statistics().streaming {
         try #require(ContinuousClock.now < deadline)
