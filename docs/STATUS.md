@@ -2,6 +2,12 @@
 
 ## Após a RC3 · 28 de dezembro de 2026
 
+### Compilação 21
+
+**Reabertura do disco de edição.** A validação da compilação 20 registrou uma falha ao cancelar a primeira montagem e abrir em seguida o mesmo perfil SFTP. Um teste determinístico reproduziu a recusa com um descritor duplicado. Outro reproduziu o efeito no controle dos uploads multipart do S3. Não há evidência de que o servidor tenha causado a falha. A nova versão encerra explicitamente a reserva local ao concluir a operação, inclusive se a abertura falhar antes de criar a ponte. A troca de arquivos revisados e o envio de um disco à Lixeira também liberam o bloqueio antes de fechar o descritor.
+
+Os dois testes de regressão passaram após a correção. [Um segundo processo](BUILD.md#bloqueios-locais) confirmou que não consegue assumir a sessão nem o upload durante a operação. Após a liberação, ele assume a reserva mesmo com uma referência duplicada ainda aberta. Enquanto o outro processo detém a reserva, o Mountly recusa uma nova operação.
+
 ### Compilação 20
 
 **Falhas em ⌘V.** [Quatro casos no Finder](BUILD.md#falhas-de-cópia-no-finder) com arquivos sintéticos. O destino foi conferido após ejetar a origem. A ponte sabe quais bytes entregou ao sistema. Apenas o laboratório externo teve acesso ao destino de ⌘V.

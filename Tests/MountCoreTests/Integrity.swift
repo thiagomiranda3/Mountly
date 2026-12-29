@@ -535,5 +535,6 @@ private func verifyClaimRecovery(_ p: Profile, client: Storage, root: URL) async
     try await checkpoint("released")
     withExtendedLifetime(review) {}
     print("PASS independent owner, active writer and reviewer cannot overlap")
+    try await observeIndependentEditLocks(in: folder, checkpoint: checkpoint)
   }
 #endif

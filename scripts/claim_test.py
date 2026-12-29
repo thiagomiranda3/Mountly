@@ -45,8 +45,21 @@ def trial(folder):
             wait("released")
             fcntl.flock(owner, fcntl.LOCK_EX | fcntl.LOCK_NB)
             release("released")
-            if child.wait(timeout=30):
-                raise AssertionError("Claim test failed")
+        for start, key, pattern in (("editing", "edit", "*/session.lock"),
+                                    ("uploading", "upload", "upload.data")):
+            wait(start)
+            target, = folder.glob(pattern)
+            with target.open("rb+") as owner:
+                expect_busy(owner)
+                release(start)
+                wait(key + "Released")
+                fcntl.flock(owner, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                release(key + "Released")
+                wait(key + "Blocked")
+                fcntl.flock(owner, fcntl.LOCK_UN)
+                release(key + "Blocked")
+        if child.wait(timeout=30):
+            raise AssertionError("Claim test failed")
     finally:
         if child.poll() is None:
             child.terminate()

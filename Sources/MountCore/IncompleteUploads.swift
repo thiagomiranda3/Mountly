@@ -36,13 +36,13 @@ package struct IncompletePage: Sendable {
 struct MultipartRecord: Codable, Equatable {
   let target: String
   let upload: String
-  static func lock(_ file: URL) -> FileHandle? {
+  static func lock(_ file: URL) -> ExclusiveLease? {
     let fd = Darwin.open(file.path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_EXLOCK | O_CLOEXEC)
     guard fd >= 0 else { return nil }
-    return FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+    return ExclusiveLease(fd)
   }
   static func attach(_ profile: Profile, path: String, file: URL, upload: String) throws
-    -> FileHandle?
+    -> ExclusiveLease?
   {
     guard file.lastPathComponent == "upload.data" else { return nil }
     let folder = file.deletingLastPathComponent()
@@ -165,7 +165,7 @@ extension Remote {
     let parts = try parts(item, check: check)
     for folder in journals where MultipartRecord.matches(folder, item: item, profile: p) {
       let handle = MultipartRecord.lock(folder.appendingPathComponent("upload.data"))
-      defer { try? handle?.close() }
+      defer { handle?.finish() }
       return UploadReview(
         upload: item, parts: parts, origin: handle == nil ? .active : .pending, journal: folder)
     }
@@ -176,7 +176,7 @@ extension Remote {
     guard p.canWrite, review.origin == .pending, let folder = review.journal,
       let handle = MultipartRecord.lock(folder.appendingPathComponent("upload.data"))
     else { throw IncompleteUpload.invalid }
-    defer { try? handle.close() }
+    defer { handle.finish() }
     try check()
     guard MultipartRecord.matches(folder, item: item, profile: p),
       try PendingUpload(folder: folder).hasVerifiedPayload(),

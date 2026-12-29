@@ -111,10 +111,13 @@ func verifyReconciliation(_ account: Account) async throws {
   let external = Data("external".utf8)
   let mine = Data("my draft".utf8)
   if [.ftp, .ftps, .sftp].contains(settings.profile.kind) {
-    await #expect(throws: CancellationError.self) {
-      _ = try await Bridge.editing(
-        Storage(settings), base: root, journals: root.appendingPathComponent("Journal"),
-        approve: { _, _ in false })
+    let stress = Int(ProcessInfo.processInfo.environment["MOUNTLY_CLAIM_STRESS"] ?? "") ?? 1
+    for _ in 0..<min(max(1, stress), 100) {
+      await #expect(throws: CancellationError.self) {
+        _ = try await Bridge.editing(
+          Storage(settings), base: root, journals: root.appendingPathComponent("Journal"),
+          approve: { _, _ in false })
+      }
     }
     let snapshot = root.appendingPathComponent(settings.profile.id.uuidString)
       .appendingPathComponent("base.plist")

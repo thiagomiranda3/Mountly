@@ -1,3 +1,4 @@
+import CMount
 import CryptoKit
 import Foundation
 
@@ -10,8 +11,15 @@ extension Bridge {
     progress: @Sendable (Int64, Int64) async -> Void = { _, _ in }
   ) async throws -> Bridge {
     let session = try EditSession(storage: storage, base: base, journals: journals)
-    let image = try await session.open(approve: approve, progress: progress)
-    return try Bridge(storage, image: image, edits: session, journalRoot: journals)
+    do {
+      let image = try await session.open(approve: approve, progress: progress)
+      return try Bridge(storage, image: image, edits: session, journalRoot: journals)
+    } catch {
+      // No bridge escaped. Cancellation must allow immediate retry even
+      // when the failed asynchronous frame has not been collected yet.
+      session.abandonOpening()
+      throw error
+    }
   }
 }
 
@@ -117,7 +125,7 @@ package actor EditSession {
       folder.appendingPathComponent("session.lock").path,
       O_RDWR | O_EXLOCK | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC)
     guard fd >= 0 else { throw Failure(L("Disco de edição em uso ou indisponível.")) }
-    defer { close(fd) }
+    defer { claim_unlock_and_close(fd) }
     _ = try priorPoint(in: folder)
     try FileManager.default.trashItem(at: folder, resultingItemURL: nil)
   }
@@ -159,7 +167,13 @@ package actor EditSession {
   package nonisolated let drafts: DraftQueue
   let identity = UUID()
   let storage: Storage, journals: URL, directory: URL
-  private let lock: FileHandle
+  private nonisolated let lock: ExclusiveLease
+  fileprivate nonisolated func abandonOpening() { lock.finish() }
+  #if DEBUG
+    nonisolated func duplicateSessionLock() -> Int32 {
+      lock.duplicateForTest()
+    }
+  #endif
   private var mount: URL?
   private var device: dev_t?
   private(set) var sealed = true
@@ -200,7 +214,7 @@ package actor EditSession {
       directory.appendingPathComponent("session.lock").path,
       O_RDWR | O_CREAT | O_EXLOCK | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC, 0o600)
     guard fd >= 0 else { throw Failure(L("Disco de edição em uso ou indisponível.")) }
-    lock = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+    lock = ExclusiveLease(fd)
     drafts = try DraftQueue(directory)
   }
   enum ExpansionView { case source, newMap, verification }

@@ -1,3 +1,4 @@
+import CMount
 import CryptoKit
 import Foundation
 
@@ -349,9 +350,9 @@ extension EditSession {
     let folder = target.deletingLastPathComponent()
     let fm = FileManager.default
     var fd: Int32 = -1
-    defer { if fd >= 0 { close(fd) } }
+    defer { if fd >= 0 { claim_unlock_and_close(fd) } }
     if plan.local != nil {
-      fd = Darwin.open(target.path, O_RDONLY | O_NOFOLLOW | O_EXLOCK | O_NONBLOCK)
+      fd = Darwin.open(target.path, O_RDONLY | O_NOFOLLOW | O_EXLOCK | O_NONBLOCK | O_CLOEXEC)
       guard fd >= 0 else {
         throw Failure(L("O arquivo está ocupado ou o destino mudou. Verifique as cópias."))
       }

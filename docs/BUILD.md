@@ -2,6 +2,19 @@
 
 Abra o Package.swift com o Xcode 27 ou use o Swift Package Manager pelo Terminal. O target Mountly é o app e VolumeExtension é a extensão FSKit. O script de empacotamento monta os bundles com Info.plist, ícone, bibliotecas e assinaturas.
 
+## Bloqueios locais
+
+Com os serviços locais de teste instalados, rode na raiz do projeto.
+
+```sh
+swift test
+.build-fixtures/bin/python scripts/claim_test.py
+MOUNTLY_CLAIM_STRESS=32 MOUNTLY_WRITE_DISK_TEST=1 MOUNTLY_SYNC_ONLY=1 \
+  MOUNTLY_MINIO="$PWD/.build/tools/minio" .build-fixtures/bin/python scripts/fixtures.py
+```
+
+O primeiro ensaio com dois processos usa apenas arquivos temporários. Verifica reserva do escritor, revisão, disco de edição e controle de upload em partes. O segundo repete o cancelamento da preparação inicial nos protocolos sem versão forte antes de comparar e reabrir discos. A liberação deve acontecer no fim da operação e preservar a exclusão mútua mesmo quando outro processo já assumiu o arquivo.
+
 ## Remotos do rclone
 
 Com o rclone disponível em `.build/tools/rclone` ou em `MOUNTLY_RCLONE`, execute na raiz do projeto com o ambiente de testes instalado.

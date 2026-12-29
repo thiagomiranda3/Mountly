@@ -70,7 +70,7 @@ func abandonedParts() async throws {
   let active = try review(local)
   #expect(active.origin == .active)
   #expect(throws: Failure.self) { try remote.abortReviewed(active, check: {}) }
-  try handle.close()
+  handle.finish()
   let unknown = try review(other)
   #expect(unknown.origin == .unknown && unknown.bytes == 7)
   #expect(throws: Failure.self) { try remote.abortReviewed(unknown, check: {}) }
@@ -83,7 +83,7 @@ func abandonedParts() async throws {
   try payload.write(to: journal.file)
   let lease = try #require(MultipartRecord.lock(journal.file))
   #expect(throws: Failure.self) { try remote.abortReviewed(plan, check: {}) }
-  try lease.close()
+  lease.finish()
   try remote.abortReviewed(plan, check: {})
   #expect(try PendingUpload(folder: journal.folder).hasVerifiedPayload())
   print(
