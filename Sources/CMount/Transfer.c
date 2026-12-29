@@ -124,9 +124,16 @@ static size_t collect(char *p, size_t n, size_t k, void *ctx) {
     return len;
   }
   if (c->size + len > c->cap) {
-    size_t cap = (c->size + len) * 2;
-    if (cap > c->limit)
-      cap = c->limit;
+    // The caller already supplied a bounded range. Once the response
+    // headers match, reserve that exact extent to avoid reallocating and
+    // copying multi-MiB buffers on every small callback. Never trust a
+    // server-supplied size or preallocate for a directory listing.
+    const size_t needed = c->size + len;
+    size_t cap = needed > c->limit / 2 ? c->limit : needed * 2;
+    if (!c->size && c->length > 0 && c->length <= (8 << 20) &&
+        (size_t)c->length >= needed && (size_t)c->length <= c->limit) {
+      cap = (size_t)c->length;
+    }
     void *data = realloc(c->data, cap);
     if (!data)
       return 0;

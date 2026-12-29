@@ -12,6 +12,7 @@ final class ReadMemory: @unchecked Sendable {
     let size: Int64
     let offset: Int64
     let bytes: Data
+    let received = ContinuousClock.now
     var access: UInt64
     // Only unfinished speculative windows have priority. No timer is scheduled.
     var pendingUntil: ContinuousClock.Instant?
@@ -19,6 +20,7 @@ final class ReadMemory: @unchecked Sendable {
       pendingUntil.map { $0 > now } ?? false
     }
   }
+  let transfers: ImageTransfers
   private let lock = NSLock()
   private let normal: Int
   private var limit: Int, used = 0, peak = 0
@@ -28,6 +30,7 @@ final class ReadMemory: @unchecked Sendable {
   private var reserved = 0
   private let source: DispatchSourceMemoryPressure?
   init(bytes: Int, observePressure: Bool = false) {
+    transfers = ImageTransfers(bytes: bytes)
     normal = max(0, bytes)
     limit = normal
     source =
@@ -53,6 +56,7 @@ final class ReadMemory: @unchecked Sendable {
       }
       trim(to: max(0, limit - reserved))
     }
+    transfers.adjust(event)
   }
   private func trim(to target: Int) {
     guard used > target else { return }
@@ -147,11 +151,12 @@ final class ReadMemory: @unchecked Sendable {
   /// contiguous prefix of the same pinned version. Never join across a gap.
   func get(
     _ owner: UUID, path: String, entry: Entry, at: Int64, count: Int,
-    allowPrefix: Bool = false
+    allowPrefix: Bool = false, since: ContinuousClock.Instant? = nil
   ) -> Data? {
     guard count > 0, at >= 0 else { return nil }
     let hit: Block? = lock.withLock {
       guard let block = blocks[owner], block.size == entry.size,
+        since.map({ block.received >= $0 }) ?? true,
         block.path.utf8.elementsEqual(path.utf8), block.version.utf8.elementsEqual(entry.etag.utf8),
         block.offset >= 0, at >= block.offset,
         Int(at - block.offset) < block.bytes.count,

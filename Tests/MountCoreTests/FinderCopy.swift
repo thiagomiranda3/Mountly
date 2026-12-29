@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 
 @testable import MountCore
@@ -198,6 +199,21 @@ func largeCopyTrial() async throws {
   let ahead = Int(env["MOUNTLY_LARGE_AHEAD"] ?? "512") ?? 512
   let storage = try Storage(
     Account(p, secret: "test-only"), blockKiB: ahead, cache: BlockCache(root: root))
+  #if DEBUG || MOUNTLY_BENCH
+    let requests = Mutex([[Int64]]())
+    let clock = ContinuousClock.now
+    if env["MOUNTLY_TRACE_DISK"] == "1" {
+      storage.readActivity.observeRequests { interval in
+        let elapsed = clock.duration(to: .now).components
+        let us = elapsed.seconds * 1_000_000 + elapsed.attoseconds / 1_000_000_000_000
+        requests.withLock { values in
+          if values.count < 4096 {
+            values.append([us, interval.lowerBound, interval.upperBound])
+          }
+        }
+      }
+    }
+  #endif
   let target = root.appendingPathComponent("sample.bin")
   let catalog = env["MOUNTLY_LARGE_CATALOG"] == "1"
   if catalog {
@@ -212,7 +228,62 @@ func largeCopyTrial() async throws {
   }
   let start = ContinuousClock.now
   let native = env["MOUNTLY_LARGE_MODE"] == "finder"
-  if native || env["MOUNTLY_LARGE_MODE"] == "disk" {
+  if env["MOUNTLY_LARGE_MODE"] == "burst" {
+    #if DEBUG || MOUNTLY_BENCH
+      let parallel = Int(env["MOUNTLY_LARGE_VOLUMES"] ?? "1") ?? 0
+      try #require((1...24).contains(parallel))
+      let pressure = env["MOUNTLY_LARGE_PRESSURE"] ?? "normal"
+      if pressure != "normal" {
+        _ = Storage.benchmarkPressure(pressure)
+      }
+      defer { if pressure != "normal" { _ = Storage.benchmarkPressure("normal") } }
+      var bridges = [Bridge]()
+      defer { for bridge in bridges { bridge.stop() } }
+      var jobs = [[String: Any]]()
+      for index in 0..<parallel {
+        let client: Storage
+        if index == 0 {
+          client = storage
+        } else {
+          var copy = p
+          copy.id = UUID()
+          client = try Storage(
+            Account(copy, secret: "test-only"), blockKiB: ahead, cache: BlockCache(root: root))
+        }
+        let bridge = try await Bridge.local(client)
+        bridges.append(bridge)
+        let span = try #require(bridge.image?.singleFileExtent)
+        // The mounted catalog must still serve exact S3 keys and validators
+        // when all cached listings have been evicted.
+        client.refresh()
+        let url = try await bridge.start().appendingPathComponent("Mountly.dmg")
+        jobs.append([
+          "path": url.path, "port": try #require(url.port),
+          "offset": span.lowerBound, "length": span.count,
+        ])
+      }
+      let receipt = root.appendingPathComponent("burst.json")
+      try JSONSerialization.data(withJSONObject: jobs).write(to: receipt, options: .atomic)
+      let deadline = ContinuousClock.now + .seconds(300)
+      while !FileManager.default.fileExists(atPath: root.appendingPathComponent("finish").path) {
+        try #require(ContinuousClock.now < deadline)
+        try await Task.sleep(for: .milliseconds(100))
+      }
+      var content: Int64 = 0
+      for bridge in bridges {
+        let measured = await bridge.storage.statistics()
+        content += measured.bytes
+        #expect(measured.volumeBytes <= measured.volumeLimit)
+      }
+      let usage = storage.imageTransfers.usage
+      #expect(usage.active == 0 && usage.waiting == 0)
+      #expect(usage.peak <= usage.limit)
+      print("BURST volumes", parallel, "transfer", content, "pressure", pressure,
+            "peak active", usage.peak, "limit", usage.limit)
+    #else
+      throw Failure("Test-only burst mode")
+    #endif
+  } else if native || env["MOUNTLY_LARGE_MODE"] == "disk" {
     let bridge = try await Bridge.local(storage)
     let point = try await Mount.attach(bridge, base: root)
     do {
@@ -252,6 +323,13 @@ func largeCopyTrial() async throws {
       "sample.bin", to: target, control: DownloadControl(), verifiedCopy: true
     ) { _, _ in }
   }
+  #if DEBUG || MOUNTLY_BENCH
+    if env["MOUNTLY_TRACE_DISK"] == "1" {
+      let trace = requests.withLock { $0 }
+      try JSONEncoder().encode(trace).write(
+        to: root.appendingPathComponent("ranges.json"), options: .withoutOverwriting)
+    }
+  #endif
   var usage = rusage()
   try #require(getrusage(RUSAGE_SELF, &usage) == 0)
   let stats = await storage.statistics()

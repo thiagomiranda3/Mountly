@@ -5,13 +5,23 @@ import Foundation
 actor DiskReads {
   typealias Fetch = @Sendable (Storage, String, Entry, Int, Int) async throws -> Data
   private let fetch: Fetch
+  private let forImage: Bool
   init(
-    fetch: @escaping Fetch = { storage, path, entry, offset, count in
-      try await storage.read(
-        path, entry: entry, at: Int64(offset), count: count, checkVersion: true)
-    }
-  ) { self.fetch = fetch }
+    forImage: Bool = false,
+    fetch: Fetch? = nil
+  ) {
+    self.forImage = forImage
+    self.fetch =
+      fetch ?? { storage, path, entry, offset, count in
+        try await storage.readMounted(
+          path, entry: entry, at: Int64(offset), count: count, image: forImage)
+      }
+  }
 
+  struct Fragment: Sendable {
+    let data: Data
+    let reservation: ImageTransfers.Reservation?
+  }
   private struct Read {
     let id: UInt64
     let storage: Storage
@@ -19,7 +29,7 @@ actor DiskReads {
     let path: String
     let entry: Entry
     let offset: Int, count: Int
-    let continuation: CheckedContinuation<Data, Error>
+    let continuation: CheckedContinuation<Fragment, Error>
     var end: Int { offset + count }
     func matches(_ other: Read) -> Bool {
       storage === other.storage && generation == other.generation && entry == other.entry
@@ -33,6 +43,20 @@ actor DiskReads {
   private var readers = [Read]()
   private var activeRange: Range<Int>?
   private var draining = false
+  private struct Burst {
+    let owner: ObjectIdentifier
+    let session: UInt64
+    let path: String
+    let version: String
+    let expires: ContinuousClock.Instant
+
+    func continues(_ read: Read) -> Bool {
+      expires > .now && owner == ObjectIdentifier(read.storage) && session == read.generation
+        && path.utf8.elementsEqual(read.path.utf8)
+        && version.utf8.elementsEqual(read.entry.etag.utf8)
+    }
+  }
+  private var recentBurst: Burst?
   private var originals: URL?
   private var sealed = true
   private var offlineOnly = false
@@ -53,7 +77,17 @@ actor DiskReads {
   func get(_ storage: Storage, path: String, entry: Entry, offset: Int, count: Int) async throws
     -> Data
   {
+    try await fragment(storage, path: path, entry: entry, offset: offset, count: count).data
+  }
+
+  func fragment(_ storage: Storage, path: String, entry: Entry, offset: Int, count: Int)
+    async throws
+    -> Fragment
+  {
     try Task.checkCancellation()
+    guard offset >= 0, count > 0, count <= 16 << 20,
+      !entry.directory, Int64(offset) <= entry.size, Int64(count) <= entry.size - Int64(offset)
+    else { throw Failure(L("Intervalo inválido."), 416) }
     guard waiting < 256 else { throw Failure(L("Leitura incompleta."), 503) }
     nextID &+= 1
     let id = nextID
@@ -70,7 +104,19 @@ actor DiskReads {
           pending.append(request)
           if !draining {
             draining = true
-            Task { await drain() }
+            let delay =
+              forImage && count == 2 << 20 && entry.versioned
+              && recentBurst?.continues(request) == true
+              && storage.readBatchLimit >= 8 << 20 && storage.imageReadLimit == count
+            Task {
+              // DiskImages often dispatches four ranges together. Only
+              // after seeing a slow concurrent batch, allow its siblings
+              // to arrive before committing a request to the transport.
+              if delay && pending.count < 4 {
+                try? await Task.sleep(for: .microseconds(700), tolerance: .microseconds(100))
+              }
+              await drain()
+            }
           }
         }
       }
@@ -99,6 +145,14 @@ actor DiskReads {
         readers.append(next)
       }
       do {
+        let ticket: ImageTransfers.Reservation?
+        if forImage && end - start >= 256 << 10 {
+          ticket = try await storage.imageTransfers.reserve(end - start)
+          guard !readers.isEmpty else { continue }
+          try storage.checkReadSession(first.generation)
+        } else {
+          ticket = nil
+        }
         let data: Data
         if let originals,
           let local = try EditSession.original(
@@ -111,14 +165,41 @@ actor DiskReads {
             throw Failure(L("Cópia local incompleta."))
           }
           activeRange = start..<end
+          let measure =
+            forImage && first.count == 2 << 20 && limit >= 8 << 20
+            && first.entry.versioned && storage.imageReadLimit == first.count
+          let began: ContinuousClock.Instant? = measure ? .now : nil
           data = try await fetch(storage, first.path, first.entry, start, end - start)
+          if let began {
+            let now = ContinuousClock.now
+            if now - began >= .milliseconds(8),
+              end - start > first.count
+                || pending.contains(where: {
+                  $0.count == first.count && $0.matches(first) && abs($0.offset - start) < limit
+                })
+            {
+              recentBurst = Burst(
+                owner: ObjectIdentifier(storage), session: first.generation, path: first.path,
+                version: first.entry.etag, expires: now + .seconds(2))
+            } else if now - began < .milliseconds(8) {
+              recentBurst = nil
+            }
+          }
         }
         guard data.count == end - start else { throw Failure(L("Leitura incompleta."), 502) }
         for r in readers {
           let base = data.startIndex + (r.offset - start)
-          r.continuation.resume(
-            returning: r.offset == start && r.end == end
-              ? data : data.subdata(in: base..<(base + r.count)))
+          let bytes: Data
+          if r.offset == start && r.end == end {
+            bytes = data
+          } else if forImage && r.count >= 1 << 20 && data.count <= 8 << 20 {
+            // The image transport can send a slice with a nonzero startIndex.
+            // Keep small reads independent to avoid pinning a large parent.
+            bytes = data[base..<(base + r.count)]
+          } else {
+            bytes = data.subdata(in: base..<(base + r.count))
+          }
+          r.continuation.resume(returning: Fragment(data: bytes, reservation: ticket))
         }
       } catch { for r in readers { r.continuation.resume(throwing: error) } }
       activeRange = nil

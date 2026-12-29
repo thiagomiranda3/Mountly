@@ -23,6 +23,7 @@ package final class Storage: @unchecked Sendable {
   private var folders = [String: (ContinuousClock.Instant, [Entry], [String: Int], UInt64?)]()
   private let cacheOwner = UUID()
   private let memory: ReadMemory
+  var imageTransfers: ImageTransfers { memory.transfers }
   private var memoryHits = 0, diskHits = 0, listingHits = 0
   private var ahead = ReadAhead()
   private var recent = RecentRanges()
@@ -33,11 +34,21 @@ package final class Storage: @unchecked Sendable {
   private var reducedPower: Bool { power?.limited == true }
   // Coalescing covers actual readers, not speculative bytes. On a custom
   // budget, never grow a batch beyond that limit or split a required read.
-  var readBatchLimit: Int {
+  var readBatchLimit: Int { batchLimit(power: reducedPower) }
+  func batchLimit(power: Bool) -> Int {
     let base = profile.bandwidth == 0 ? 8 << 20 : 1 << 20
     let custom = (profile.volumeMemory ?? .automatic) != .automatic
     let ceiling = custom ? min(base, readPolicy.budget) : base
-    return memory.permitsParallelRead && !reducedPower ? ceiling : min(ceiling, 1 << 20)
+    return memory.permitsParallelRead && !power ? ceiling : min(ceiling, 1 << 20)
+  }
+  // DiskImages sends adjacent 2 MiB reads on distinct connections. Dividing
+  // each in half interleaves their first halves and creates artificial holes.
+  // Preserve the system's demand when resource limits allow it.
+  var imageReadLimit: Int {
+    guard readPolicy.adaptive, profile.kind.web, profile.readOnly, !cache.enabled else {
+      return 1 << 20
+    }
+    return min(2 << 20, max(1 << 20, readBatchLimit))
   }
   private let pressure: DispatchSourceMemoryPressure?
   package convenience init(
@@ -210,9 +221,9 @@ package final class Storage: @unchecked Sendable {
     if let hit = cached(path) { return hit }
     return try listCanonical(canonical(path))
   }
+  private var listingTTL: Duration { .seconds(profile.ttl > 0 ? profile.ttl : 15) }
   private func cached(_ path: String) -> ([Entry], [String: Int])? {
-    let ttl = profile.ttl > 0 ? profile.ttl : 15
-    if let cached = folders[path], cached.0.duration(to: .now) < .seconds(ttl) {
+    if let cached = folders[path], cached.0.duration(to: .now) < listingTTL {
       listingHits += 1
       return (cached.1, cached.2)
     }
@@ -409,6 +420,18 @@ package final class Storage: @unchecked Sendable {
   package func read(_ path: String, entry: Entry, at: Int64, count: Int, checkVersion: Bool = false)
     async throws -> Data
   {
+    try await readRange(
+      path, entry: entry, at: at, count: count, checkVersion: checkVersion, image: false)
+  }
+  func readMounted(_ path: String, entry: Entry, at: Int64, count: Int, image: Bool)
+    async throws -> Data
+  {
+    try await readRange(
+      path, entry: entry, at: at, count: count, checkVersion: true, image: image)
+  }
+  private func readRange(
+    _ path: String, entry: Entry, at: Int64, count: Int, checkVersion: Bool, image: Bool
+  ) async throws -> Data {
     guard at >= 0, count >= 0, count <= 16 << 20, !entry.directory else {
       throw Failure(L("Intervalo inválido."), 416)
     }
@@ -418,7 +441,25 @@ package final class Storage: @unchecked Sendable {
     let token = sessionGeneration
     let bytes: Data = try await run { s in
       try s.checkReadSession(token)
-      if checkVersion, try s.lookup(path) != entry {
+      // A read-only exFAT image already contains S3's exact key bytes.
+      // Its conditional GET validates the ETag, range and object size.
+      // Do not re-list an entire directory just to resolve a thumbnail.
+      // Require a new GET on expiry even if a hot block is still in RAM.
+      let ssd = s.cache.enabled
+      let pinned = image && s.profile.usesLocalDisk && s.profile.readOnly
+        && s.profile.kind == .s3 && entry.versioned && !ssd
+      if pinned {
+        let parts = try pathParts(path)
+        guard parts.last?.utf8.elementsEqual(entry.name.utf8) == true,
+          parts.joined(separator: "/").utf8.elementsEqual(path.utf8)
+        else { throw Failure(L("Caminho inválido."), 400) }
+        if let (items, index) = s.cached(parent(path)) {
+          guard let i = index[entry.name], items[i] == entry,
+            items[i].name.utf8.elementsEqual(entry.name.utf8),
+            items[i].etag.utf8.elementsEqual(entry.etag.utf8)
+          else { throw Failure(L("Arquivo modificado. Remonte o disco local."), 412) }
+        }
+      } else if checkVersion, try s.lookup(path) != entry {
         throw Failure(L("Arquivo modificado. Remonte o disco local."), 412)
       }
       let reusable = entry.versioned || s.profile.kind == .demo
@@ -427,8 +468,12 @@ package final class Storage: @unchecked Sendable {
       let space = s.memory.capacity(s.cacheOwner, budget: s.readPolicy.budget)
       let ceiling = s.readPolicy.ceiling(
         power: s.reducedPower, pressure: space.pressure, room: space.room)
+      // A full DiskImages burst already carries the contiguous demand.
+      // Prefetching past a partial batch could cross a hole or repeat
+      // another reader's bytes when the remaining connections arrive.
+      let demandOnly = image && n >= 2 << 20 && s.readPolicy.adaptive
       let planned =
-        reusable
+        reusable && !demandOnly
         ? prediction.observe(
           path: path, entry: entry, at: at, count: n,
           ceiling: ceiling, adaptive: s.readPolicy.adaptive) : n
@@ -436,7 +481,7 @@ package final class Storage: @unchecked Sendable {
       if reusable,
         let cached = s.memory.get(
           s.cacheOwner, path: path, entry: entry, at: at, count: n,
-          allowPrefix: !s.cache.enabled && entry.versioned)
+          allowPrefix: !ssd && entry.versioned, since: pinned ? .now - s.listingTTL : nil)
       {
         s.memoryHits += 1
         if cached.count == n {
@@ -451,9 +496,9 @@ package final class Storage: @unchecked Sendable {
       let missingAt = at + Int64(prefix.count)
       let missing = n - prefix.count
       let length = planned - prefix.count
-      let canonical = try s.canonical(path)
+      let canonical = try pinned ? path : s.canonical(path)
       let cacheKey =
-        prefix.isEmpty && s.cache.enabled
+        prefix.isEmpty && ssd
         ? BlockCache.key(profile: s.profile, path: canonical, entry: entry, at: at, count: length)
         : nil
       let data: Data

@@ -1,6 +1,6 @@
 # Mountly · Análise da concorrência no macOS
 
-27 de dezembro de 2026 · [Mountly 1.0.0-rc.3](../README.md) · [Backlog até M65](BACKLOG.md)
+27 de dezembro de 2026 · [Mountly 1.0.0-rc.3](../README.md) · [Backlog](BACKLOG.md)
 
 **Recomendação.** Preservar o disco local ejetável. Concentrar a 1.0 em demonstrar que uma edição pode ser recuperada e que uma cópia terminou corretamente. Depois, diminuir o trabalho para abrir só uma pasta de um bucket grande, encontrá-la sem internet e mantê-la disponível offline.
 
@@ -8,6 +8,8 @@ A pesquisa cobre dez aplicativos que dão acesso a arquivos remotos pelo Finder 
 
 ## Acompanhamento após a pesquisa
 
+- **[Serviço no Finder](../README.md#ações-do-mountly-no-finder)** para salvar uma cópia verificada ou preparar conteúdo offline. A demonstração passou pelo menu do aplicativo instalado e a cópia local permaneceu íntegra depois da ejeção.
+- **[Navegação e cópia](STATUS.md#compilação-19)** medidas pelo Finder e pelo Quick Look com discos locais. A leitura S3 reaproveita o caminho e a versão já conhecidos. O agrupamento de pedidos contíguos respeita um limite compartilhado entre discos.
 - **[Volumes criptografados](../README.md#volumes-rclone-crypt)** com remotos crypt já configurados no rclone. Leitura sob demanda e recuperação pelo cliente externo. Uma corrida de publicação no [WebDAV de teste](BUILD.md#remotos-do-rclone) impediu liberar a escrita genérica.
 - **[Dois destinos](../README.md#salvar-em-dois-destinos)** para uma mesma leitura verificada e **[cópia entre buckets](../README.md#copiar-entre-buckets)** no mesmo serviço S3. Cada destino recebe uma conferência independente.
 - **[Histórico opcional por arquivo](../README.md#consultar-o-histórico-de-um-arquivo)** com filtro por revisão. O disco de edição também pode reter rascunhos locais sem enviar nada ao servidor.

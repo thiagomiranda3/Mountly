@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 
 @testable import MountCore
@@ -137,4 +138,222 @@ func verifySharedRanges(_ source: Account? = nil) async throws {
   await #expect(throws: Failure.self) { try await third.value }
   #expect(try await fourth.value == Data(repeating: 1, count: 8))
   #expect(await gate.calls == 4)
+}
+
+private func imageProfile() -> Profile {
+  var p = Profile()
+  p.name = "Image ranges"
+  p.bucket = "image-reads"
+  p.kind = .s3
+  p.user = "fixture"
+  p.host = "127.0.0.1"
+  p.port = 12345
+  p.allowPlain = true
+  p.localDisk = true
+  return p
+}
+
+@Test func imageBurstBudgets() throws {
+  let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: root) }
+  let ssd = BlockCache(root: root)
+  let unit = 1 << 20
+  let memory = ReadMemory(bytes: 8 * unit)
+  func store(_ p: Profile, _ window: Int = 0) throws -> Storage {
+    try Storage(Account(p, secret: "test"), blockKiB: window, cache: ssd, memory: memory)
+  }
+  let p = imageProfile()
+  let client = try store(p)
+  #expect(client.readBatchLimit == 8 * unit)
+  #expect(client.imageReadLimit == 2 * unit)
+  #expect(client.batchLimit(power: true) == unit)
+  for event: DispatchSource.MemoryPressureEvent in [.warning, .critical] {
+    memory.adjust(event)
+    #expect(client.imageReadLimit == unit)
+    #expect(client.readBatchLimit == unit)
+    memory.adjust(.normal)
+    #expect(client.imageReadLimit == 2 * unit)
+  }
+  #expect(try store(p, 512).imageReadLimit == unit)
+  var changed = p
+  changed.kind = .dav
+  #expect(try store(changed).imageReadLimit == 2 * unit)
+  changed.kind = .ftp
+  #expect(try store(changed).imageReadLimit == unit)
+  changed = p
+  changed.localDisk = false
+  #expect(try store(changed).imageReadLimit == unit)
+  changed = p
+  changed.bandwidth = 64
+  #expect(try store(changed).imageReadLimit == unit)
+  changed = p
+  changed.readOnly = false
+  changed.localEdits = true
+  #expect(try store(changed).imageReadLimit == unit)
+  for budget in VolumeMemory.allCases where budget != .automatic {
+    changed = p
+    changed.volumeMemory = budget
+    let custom = try store(changed)
+    #expect(custom.readBatchLimit <= budget.bytes)
+    #expect(custom.imageReadLimit == (budget.bytes < 2 * unit ? unit : 2 * unit))
+  }
+  ssd.configure(bytes: 8 * unit)
+  #expect(client.imageReadLimit == unit)
+  ssd.configure(bytes: 0)
+  #expect(client.imageReadLimit == 2 * unit)
+}
+
+@Test func pinnedMemoryAgeIsIndependentOfAccess() throws {
+  let memory = ReadMemory(bytes: 65536)
+  let owner = UUID()
+  let entry = Entry(name: "x", size: 16, etag: "\"abc\"")
+  let bytes = Data(repeating: 3, count: 16)
+  let before = ContinuousClock.now
+  memory.put(owner, path: "x", entry: entry, at: 0, bytes: bytes)
+  let since = ContinuousClock.now + .milliseconds(1)
+  #expect(memory.get(owner, path: "x", entry: entry, at: 0, count: 16, since: before) == bytes)
+  #expect(memory.get(owner, path: "x", entry: entry, at: 0, count: 16, since: since) == nil)
+  #expect(
+    memory.get(
+      owner, path: "x", entry: entry, at: 8, count: 16, allowPrefix: true, since: since) == nil)
+}
+
+@Test func imageReadsNeverCrossHoles() async throws {
+  let unit = 1 << 20
+  let client = try Storage(
+    Account(imageProfile(), secret: "fixture"), blockKiB: 0,
+    memory: ReadMemory(bytes: 8 * unit))
+  let file = Entry(name: "x", size: Int64(24 * unit), etag: "\"v\"")
+  let stored = Mutex([Range<Int>]())
+  let gate = Gate()
+  let reads = DiskReads(forImage: true) { _, _, _, start, length in
+    stored.withLock { $0.append(start..<(start + length)) }
+    await gate.arrive()
+    var data = Data()
+    for i in stride(from: start, to: start + length, by: unit) {
+      data.append(Data(repeating: UInt8(i / unit), count: unit))
+    }
+    return data
+  }
+  defer { Task { await gate.release() } }
+  func read(_ start: Int) -> Task<Data, Error> {
+    Task {
+      try await reads.get(client, path: "x", entry: file, offset: start * unit, count: 2 * unit)
+    }
+  }
+  let first = read(22)
+  try await until { await gate.calls == 1 }
+  let starts = [6, 0, 4, 2, 10, 12, 18]
+  var active = [Task<Data, Error>]()
+  for offset in starts {
+    active.append(read(offset))
+    let expected = active.count + 1
+    try await until { await reads.waiting == expected }
+  }
+  let cancelled = read(8)
+  try await until { await reads.waiting == 9 }
+  cancelled.cancel()
+  await #expect(throws: CancellationError.self) { try await cancelled.value }
+  await gate.release()
+  let head = try await first.value
+  #expect(head.first == 22 && head.last == 23)
+  for (task, offset) in zip(active, starts) {
+    let bytes = try await task.value
+    #expect(bytes.count == 2 * unit)
+    #expect(bytes.first == UInt8(offset) && bytes.last == UInt8(offset + 1))
+    #expect(bytes[bytes.startIndex + unit] == UInt8(offset + 1))
+  }
+  let ranges = stored.withLock { $0 }
+  let expected = [22..<24, 0..<8, 10..<14, 18..<20].map {
+    ($0.lowerBound * unit)..<($0.upperBound * unit)
+  }
+  #expect(ranges == expected)
+  for (start, length) in [(-1, 1), (Int.max, 1), (0, -1), (0, Int.max), (24 * unit - 1, 2)] {
+    await #expect(throws: Failure.self) {
+      try await reads.get(client, path: "x", entry: file, offset: start, count: length)
+    }
+  }
+  #expect(await reads.waiting == 0)
+  #expect(await gate.calls == 4)
+}
+
+@Test func imageTransferBackpressureAndCancellation() async throws {
+  let unit = 1 << 20
+  let memory = ReadMemory(bytes: 24 * unit)
+  let pool = memory.transfers
+  var holding: ImageTransfers.Reservation? = try await pool.reserve(8 * unit)
+  memory.adjust(.critical)
+  let oversized = Task { try await pool.reserve(8 * unit) }
+  try await until { pool.usage.waiting == 1 }
+  let cancelled = Task { try await pool.reserve(unit) }
+  try await until { pool.usage.waiting == 2 }
+  cancelled.cancel()
+  await #expect(throws: CancellationError.self) { try await cancelled.value }
+  #expect(pool.usage.waiting == 1 && pool.usage.active == 8 * unit)
+  let next = Task { try await pool.reserve(unit) }
+  try await until { pool.usage.waiting == 2 }
+  try #require(holding != nil)
+  holding = nil
+  // A queued request larger than the new limit may only run alone.
+  try await until { pool.usage.waiting == 1 && pool.usage.active == 8 * unit }
+  memory.adjust(.normal)
+  try await until { pool.usage.waiting == 0 && pool.usage.active == 9 * unit }
+  withExtendedLifetime(try await (oversized.value, next.value)) {
+    #expect(pool.usage.peak == 9 * unit)
+  }
+}
+
+@Test func queuedImageReadRespectsConnectionReset() async throws {
+  let unit = 1 << 20
+  let memory = ReadMemory(bytes: 8 * unit)
+  let client = try Storage(
+    Account(imageProfile(), secret: "fixture"), blockKiB: 0, memory: memory)
+  let pool = memory.transfers
+  let file = Entry(name: "x", size: Int64(8 * unit), etag: "\"v1\"")
+  let fetched = Mutex(0)
+  let reads = DiskReads(forImage: true) { _, _, _, _, count in
+    fetched.withLock { $0 += 1 }
+    return Data(repeating: 5, count: count)
+  }
+  var holding: ImageTransfers.Reservation? = try await pool.reserve(8 * unit)
+  let job = Task { try await reads.get(client, path: "x", entry: file, offset: 0, count: unit) }
+  try await until { pool.usage.waiting == 1 }
+  client.resetSession()
+  try #require(holding != nil)
+  holding = nil
+  await #expect(throws: Failure.self) { try await job.value }
+  try await until { pool.usage.active == 0 && pool.usage.waiting == 0 }
+  #expect(fetched.withLock { $0 } == 0)
+  do {
+    let response = try await reads.fragment(client, path: "x", entry: file, offset: 0, count: unit)
+    withExtendedLifetime(response.reservation) {
+      #expect(pool.usage.active == unit)
+      #expect(response.data.first == 5)
+    }
+  }
+  try await until { pool.usage.active == 0 && pool.usage.waiting == 0 }
+  #expect(fetched.withLock { $0 } == 1)
+}
+
+@Test func imageReservationStress() async throws {
+  let pool = ImageTransfers(bytes: 16 << 20)
+  let unit = 1 << 20
+  for round in 0..<12 {
+    let tasks = (0..<100).map { i in
+      Task {
+        let n = ((i + round) % 8 + 1) * unit
+        let permit = try await pool.reserve(n)
+        await Task.yield()
+        withExtendedLifetime(permit) {
+          #expect(pool.usage.active >= n)
+        }
+      }
+    }
+    for (i, job) in tasks.enumerated() where i % 3 == 0 { job.cancel() }
+    for job in tasks {
+      do { try await job.value } catch is CancellationError {}
+    }
+    #expect(pool.usage.active == 0 && pool.usage.waiting == 0)
+    #expect(pool.usage.peak <= pool.usage.limit)
+  }
 }

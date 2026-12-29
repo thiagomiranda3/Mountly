@@ -52,7 +52,7 @@ package struct LocalImage: Sendable, Codable {
     let start: Int, end: Int
     let source: Source
   }
-  private let reads = DiskReads()
+  private let reads = DiskReads(forImage: true)
   private let directories: [Directory]
   private let extents: [Extent]
   let size: Int
@@ -224,12 +224,21 @@ package struct LocalImage: Sendable, Codable {
     }
     return items
   }
+  #if DEBUG || MOUNTLY_BENCH
+    var singleFileExtent: Range<Int>? {
+      let files = extents.filter { if case .file = $0.source { return true }; return false }
+      guard files.count == 1, let file = files.first else { return nil }
+      return file.start..<file.end
+    }
+  #endif
+
   private struct Delivery {
     struct Segment {
       let path: String
       let offset: Int
       let count: Int
     }
+    var reservation: ImageTransfers.Reservation?
     var first: Segment?
     var more = [Segment]()
     mutating func add(_ path: String, at offset: Int, count: Int) {
@@ -276,8 +285,14 @@ package struct LocalImage: Sendable, Codable {
         let directory = directories[folder]
         let item = directory.items[index]
         let path = directory.path.appendingRemote(item.name)
-        part = try await reads.get(
+        let fragment = try await reads.fragment(
           storage, path: path, entry: item, offset: offset, count: end - cursor)
+        part = fragment.data
+        // A direct slice stays alive through the send. Mixed ranges
+        // copy into a small local buffer and never nest reservations.
+        if cursor == range.lowerBound && end == range.upperBound {
+          delivery.reservation = fragment.reservation
+        }
         try storage.checkReadSession(token)
         delivery.add(path, at: offset, count: part.count)
       }
@@ -305,17 +320,22 @@ extension LocalImage {
       throw Failure(L("Intervalo inválido."), 416)
     }
     let range = try Bridge.range(header, size: Int64(size))
+    #if DEBUG || MOUNTLY_BENCH
+      storage.readActivity.requested(range)
+    #endif
     fields["Content-Range"] = "bytes \(range.lowerBound)-\(range.upperBound-1)/\(size)"
     let token = storage.sessionGeneration
     var at = Int(range.lowerBound)
     while at < Int(range.upperBound) {
-      let end = min(at + (1 << 20), Int(range.upperBound))
+      let end = min(at + storage.imageReadLimit, Int(range.upperBound))
       var delivery = Delivery()
       let part = try await read(at..<end, from: storage, delivery: &delivery)
       try storage.checkReadSession(token)
       if !io.sent { try await io.respond(206, fields, length: range.count) }
       try await io.send(part)
-      delivery.record(on: storage.readActivity)
+      withExtendedLifetime(delivery.reservation) {
+        delivery.record(on: storage.readActivity)
+      }
       at = end
     }
   }

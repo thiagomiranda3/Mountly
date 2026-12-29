@@ -340,6 +340,33 @@ O laboratório cria 36 segundos de vídeo sintético em 720p a 24 quadros por se
 
 O JSON opcional só cria arquivos novos. `demand` guarda os intervalos entregues à montagem e `origin` os intervalos pedidos ao servidor. `extra` conta os bytes distintos pedidos à origem que ficaram sem uso. `repeated` soma os bytes pedidos mais de uma vez. `tail` mede os bytes adicionais observados depois do retorno da operação local. A taxa em uma leitura completa usa bytes distintos e inclui o processamento do AVFoundation. Evite `--skip-build` após alterar o código.
 
+### Miniaturas e navegação no Finder
+
+Com os mesmos pré-requisitos do ensaio de vídeo, execute o laboratório abaixo. Ele usa uma origem S3 local que exige intervalo e ETag, com um volume exFAT visível e outro oculto. Cada um tem 12 mil arquivos no catálogo, além de texto, PDF, PNG e vídeo sintéticos na raiz.
+
+```sh
+python3 scripts/finder_gallery.py --seconds 2400 --json /tmp/mountly-gallery.json
+```
+
+Deixe os volumes em repouso durante 20 minutos. Confira o estado com `mdutil -s` nos pontos de montagem sem mudar as preferências do Spotlight. Com ⌘⇧G no Finder, abra cada caminho exibido em `GALLERY`. Pressione espaço em cada arquivo. Durante o vídeo, avance 15 segundos e confira que a reprodução continua. Abra `Catalog`, verifique a contagem na barra de estado, faça uma prévia de `00000.png` e vá ao fim da lista. O último arquivo deve ser `11999.bin`. Feche as abas e deixe o ensaio terminar. A leitura automática de miniaturas varia com os caches e a visualização do Finder.
+
+Com `--probe --seconds 120`, o ensaio lê amostras dos dois discos após a validade de 15 segundos do catálogo. Confere os bytes com a fonte e exige que cada página tenha sido pedida uma única vez. Execute essa verificação separadamente da medição de repouso acima.
+
+No final, a origem e o cliente devem concordar sobre os bytes. O relatório separa vídeo entregue, bytes adicionais e intervalos repetidos. Só o laboratório amostra contadores. Ele descarta as pastas temporárias após a ejeção. Não salve documentos nelas.
+
+### Leituras simultâneas da imagem
+
+O ensaio abre a mesma ponte de imagem local usada pelo macOS, sem montar no Finder. Cada volume tem uma sessão própria. O cliente envia quatro pedidos de 2 MiB em ordem variável, grava a primeira cópia em APFS e confere as outras ao recebê-las. A origem mede requisições, posições e bytes. O teste exige uma listagem por volume e exatamente os bytes solicitados. Com `--faults`, verifica também que uma troca de versão, uma resposta sem ETag, uma versão incorreta e um tamanho divergente são recusados antes da entrega.
+
+```sh
+python3 scripts/large_copy.py --release --bursts --faults --ahead 0 --delay-ms 24
+python3 scripts/large_copy.py --release --skip-build --bursts --ahead 0 --volumes 24 --bytes 16777216 --delay-ms 24
+python3 scripts/large_copy.py --release --skip-build --bursts --ahead 0 --volumes 8 --bytes 33554432 --delay-ms 24 --pressure critical
+python3 scripts/large_copy.py --release --skip-build --finder --ahead 0 --bytes 268435456 --delay-ms 24
+```
+
+`--pressure` afeta apenas o processo Swift de teste. Compare janelas trocando `--ahead 0` por `--ahead 512`. Para a última linha, siga o roteiro de duas colagens. O JSON opcional registra até 4.096 intervalos de cada lado da ponte. Ele serve para confrontar lacunas e repetições. No Finder, os pedidos podem incluir setores de metadados da imagem. Evite `--skip-build` após editar o código.
+
 ### Cópia grande e janela adaptativa
 
 O ensaio cria uma origem S3 simplificada em loopback e grava uma cópia temporária no Mac. Reserve o tamanho escolhido mais 12 GiB livres. O padrão é 128 MiB. Execute uma variante por vez. O ensaio de 50 GB grava 50 bilhões de bytes por execução.

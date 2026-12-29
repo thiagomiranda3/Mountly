@@ -71,8 +71,7 @@ class VideoOrigin(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
 
-def trial(folder, args):
-    video = folder / "sample.mp4"
+def make_video(video):
     # Fixed synthetic motion. No library, screenshots, personal video or audio.
     subprocess.run([
         "ffmpeg", "-nostdin", "-loglevel", "error", "-f", "lavfi", "-i",
@@ -80,6 +79,11 @@ def trial(folder, args):
         "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-g", "24",
         "-b:v", "12M", "-maxrate", "12M", "-bufsize", "12M", "-movflags", "+faststart", video,
     ], check=True)
+
+
+def trial(folder, args):
+    video = folder / "sample.mp4"
+    make_video(video)
     names = {f"{ahead}-{mode}": uuid.uuid4().hex + ".mp4"
              for ahead in args.ahead for mode in args.modes}
     (folder / "files.json").write_text(json.dumps(names))

@@ -1,5 +1,8 @@
 """Exercise one large read from a disposable ranged S3 origin on loopback."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
+import http.client
+import json
 import os
 from pathlib import Path
 import random
@@ -21,6 +24,10 @@ CUT = (32 << 20) + 123
 def block(number):
     # Each MiB has a distinct label. A swapped or repeated range is observable.
     return number.to_bytes(8, "big") + SEED[8:]
+
+
+class FixtureServer(ThreadingHTTPServer):
+    request_queue_size = 128
 
 
 class Origin(BaseHTTPRequestHandler):
@@ -71,6 +78,29 @@ class Origin(BaseHTTPRequestHandler):
             self.send_error(412)
             return
         with self.server.lock:
+            fault = self.server.fault
+            if fault:
+                self.server.probes += 1
+        if fault:
+            if fault == "changed":
+                self.send_error(412)
+                return
+            self.send_response(206)
+            if fault != "missing":
+                self.send_header("ETag", '"fixture-2"' if fault == "wrong" else '"fixture-1"')
+            total = size + int(fault == "size")
+            self.send_header("Content-Range", f"bytes {first}-{last}/{total}")
+            self.send_header("Content-Length", str(last + 1 - first))
+            self.send_header("Connection", "close")
+            self.end_headers()
+            try:
+                self.wfile.write(b"X" * (last + 1 - first))
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            return
+        with self.server.lock:
+            if len(self.server.trace) < 4096:
+                self.server.trace.append([round(time.monotonic() - self.server.started, 5), first, last + 1])
             self.server.calls += 1
             self.server.requested += last + 1 - first
             if self.server.calls <= 3:
@@ -93,6 +123,89 @@ class Origin(BaseHTTPRequestHandler):
             pos += length
         with self.server.lock:
             self.server.sent += pos - first
+
+
+def replay_bursts(root, server, process, faults, timeout):
+    """Replay four simultaneous, adjacent 2 MiB disk reads against the loopback
+    bridge. The order changes on every burst. Nothing touches Finder or a user mount."""
+    deadline = time.monotonic() + timeout
+    receipt = root / "burst.json"
+    while not receipt.is_file():
+        if process.poll() is not None:
+            raise RuntimeError(f"Fixture quit before the first range: {process.returncode}")
+        if time.monotonic() >= deadline:
+            raise RuntimeError("Missing local fixture")
+        time.sleep(.05)
+    jobs = json.loads(receipt.read_text())
+    width = 2 * BLOCK
+    total = server.length
+    if len(jobs) != server.volumes:
+        raise RuntimeError("Missing fixture volume")
+    for job in jobs:
+        if not (0 < total == job["length"] <= 2**30 and job["offset"] > 0 and 0 < job["port"] < 65536
+                and re.fullmatch(r"/[\da-f-]{36}/Mountly\.dmg", job["path"])):
+            raise RuntimeError("Invalid fixture receipt")
+    fd = os.open(root / "sample.bin", os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+
+    def read_one(item, expected=206):
+        volume, pos = item
+        job = jobs[volume]
+        length = min(total - pos, width if expected == 206 else 4096)
+        conn = http.client.HTTPConnection("127.0.0.1", port=job["port"], timeout=30)
+        try:
+            first = job["offset"] + pos
+            last = first + length - 1
+            conn.request("GET", job["path"], headers={"Range": f"bytes={first}-{last}"})
+            reply = conn.getresponse()
+            if reply.status != expected:
+                raise RuntimeError(f"Range at {pos}: HTTP {reply.status}, expected {expected}")
+            if expected != 206:
+                if reply.read(1):
+                    raise RuntimeError("Bridge exposed bytes after a version error")
+                return
+            if (not reply.getheader("Content-Range", "").startswith(f"bytes {first}-{last}/")
+                    or int(reply.getheader("Content-Length", 0)) != length):
+                raise RuntimeError(f"Invalid response extent at {pos}")
+            payload = reply.read(length + 1)
+            if len(payload) != length:
+                raise RuntimeError(f"Incomplete transfer at {pos}")
+            if volume == 0:
+                if os.pwrite(fd, payload, pos) != length:
+                    raise RuntimeError("Incomplete fixture write")
+            else:
+                view = memoryview(payload)
+                for i in range(0, length, BLOCK):
+                    if view[i:i+BLOCK] != block((pos+i)//BLOCK)[:length-i]:
+                        raise RuntimeError(f"Volume {volume} differs at {pos+i}")
+        finally:
+            conn.close()
+
+    try:
+        begin = time.monotonic()
+        # Finder can schedule any of these connections first.
+        order = random.Random(3745)
+        with ThreadPoolExecutor(max_workers=4 * len(jobs)) as pool:
+            for low in range(0, total, width * 4):
+                if low == width * 4 and faults:
+                    try:
+                        for case in ("changed", "wrong", "missing", "size"):
+                            with server.lock:
+                                server.fault = case
+                            read_one((0, low), 412 if case == "changed" else 502)
+                    finally:
+                        with server.lock:
+                            server.fault = None
+                    if server.probes != 4:
+                        raise RuntimeError("Expected one conditional GET per rejected range")
+                    print("PASS changed, mismatched or missing tag and wrong size exposed no bytes")
+                requests = [(i, pos) for i in range(len(jobs))
+                            for pos in range(low, min(total, low + width * 4), width)]
+                order.shuffle(requests)
+                list(pool.map(read_one, requests))
+        print("BURST all ranges", round(time.monotonic() - begin, 4), "seconds", flush=True)
+    finally:
+        os.close(fd)
+        (root / "finish").touch(exist_ok=True)
 
 
 def finder_done(folder, server, stop):
@@ -174,17 +287,30 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--bytes", type=int, default=128 << 20)
     method = parser.add_mutually_exclusive_group()
+    method.add_argument("--bursts", action="store_true",
+                        help="replay groups of four 2 MiB reads through the local image")
     method.add_argument("--mounted", action="store_true")
     method.add_argument("--finder", action="store_true",
                         help="wait for real Finder copies to Cold and Warm before verifying both")
+    parser.add_argument("--json", help="write summary and the first 4096 request ranges to a new file")
     parser.add_argument("--release", action="store_true", help="build the optimized test executable")
     parser.add_argument("--skip-build", action="store_true")
     parser.add_argument("--ahead", type=int, choices=[0, 64, 256, 512, 1024, 2048, 4096], default=512)
     parser.add_argument("--delay-ms", type=int, default=0, choices=range(0, 501), metavar="0..500")
+    parser.add_argument("--volumes", type=int, choices=range(1, 25), default=1, metavar="1..24")
+    parser.add_argument("--pressure", choices=("normal", "warning", "critical"), default="normal")
+    parser.add_argument("--faults", action="store_true",
+                        help="reject interrupted versions during a burst replay")
     parser.add_argument("--catalog", action="store_true",
                         help="add 24 folders, truncate the first continuation, then remount")
     args = parser.parse_args()
-    if args.finder:
+    if args.bursts and (args.bytes > (1 << 30) or args.catalog):
+        parser.error("bursts supports one file up to 1 GiB")
+    if not args.bursts and (args.volumes != 1 or args.pressure != "normal"):
+        parser.error("--volumes and --pressure require --bursts")
+    if args.faults and (not args.bursts or args.bytes <= 8 << 20):
+        parser.error("--faults requires --bursts and more than 8 MiB")
+    if args.finder or args.bursts:
         args.mounted = True
     if args.catalog and not args.mounted:
         parser.error("--catalog requires --mounted")
@@ -196,7 +322,11 @@ def main():
     try:
         if shutil.disk_usage(work).free < args.bytes * (2 if args.finder else 1) + (12 << 30):
             raise RuntimeError("Not enough free space for the trial and reserve")
-        with ThreadingHTTPServer(("127.0.0.1", 0), Origin) as server:
+        with FixtureServer(("127.0.0.1", 0), Origin) as server:
+            server.volumes = args.volumes
+            server.trace = []
+            server.fault = None
+            server.probes = 0
             server.length = args.bytes
             server.lock = threading.Lock()
             server.started = time.monotonic()
@@ -216,16 +346,28 @@ def main():
             worker.start()
             try:
                 env = dict(os.environ, MOUNTLY_LARGE_ROOT=work,
+                           MOUNTLY_TRACE_DISK="1" if args.json else "0",
+                           MOUNTLY_LARGE_VOLUMES=str(args.volumes), MOUNTLY_LARGE_PRESSURE=args.pressure,
                            MOUNTLY_LARGE_CATALOG="1" if args.catalog else "0",
                            MOUNTLY_LARGE_PORT=str(server.server_port), MOUNTLY_LARGE_AHEAD=str(args.ahead),
-                           MOUNTLY_LARGE_MODE="finder" if args.finder else "disk" if args.mounted else "verified")
+                           MOUNTLY_LARGE_MODE="burst" if args.bursts else "finder" if args.finder else "disk" if args.mounted else "verified")
                 command = ["swift", "test", "--filter", "largeCopyTrial"]
                 if args.release:
-                    command.extend(["-c", "release", "--scratch-path", ".build/media-rc",
+                    command.extend(["-c", "release", "--scratch-path", ".build/native-rc",
                                     "-Xswiftc", "-DMOUNTLY_BENCH"])
                 if args.skip_build:
                     command.append("--skip-build")
-                subprocess.run(command, env=env, check=True)
+                if args.bursts:
+                    process = subprocess.Popen(command, env=env)
+                    try:
+                        replay_bursts(root, server, process, args.faults, timeout=180)
+                    finally:
+                        (root / "finish").touch(exist_ok=True)
+                        process.wait(timeout=60)
+                    if process.returncode:
+                        raise RuntimeError("Bridge fixture failed")
+                else:
+                    subprocess.run(command, env=env, check=True)
             finally:
                 stop.set()
                 if monitor:
@@ -236,18 +378,29 @@ def main():
             if server.cut_listing or server.lists < 51:
                 raise RuntimeError("Missed interrupted listing or incomplete remount")
             print("PASS interrupted catalog recovery", server.lists, "pages")
+        if args.bursts:
+            expected = args.bytes * args.volumes
+            if server.sent != expected or server.requested != expected or server.lists != args.volumes:
+                raise RuntimeError(f"Repeated transfer or catalog: {server.sent} bytes, {server.lists} lists")
+            print("PASS one listing per volume, zero repeated bytes, zero gaps")
         if server.interrupt and (server.calls != 2 or server.sent != args.bytes):
             raise RuntimeError("Unexpected resume or extra bytes")
         if any(p.is_mount() for p in root.glob("Large-*")):
             raise RuntimeError("Fixture is still mounted")
         for name in (("Cold", "Warm") if args.finder else ("",)):
             verify(root / name / "sample.bin", args.bytes)
+        if args.json:
+            trace = root / "ranges.json"
+            disk = json.loads(trace.read_text()) if trace.exists() else None
+            with open(args.json, "x") as report:
+                json.dump(dict(length=args.bytes, requests=server.calls, bytes=server.sent,
+                               lists=server.lists, disk=disk, trace=server.trace, delay=args.delay_ms), report)
         print("PASS origin", server.calls, "GETs", server.sent, "content bytes")
         success = True
     finally:
         entries = list(root.glob("Large-*"))
         if args.finder:
-            entries.extend(p for p in root.iterdir() if p.name not in ("Cold", "Warm", "finish", ".DS_Store"))
+            entries.extend(p for p in root.iterdir() if p.name not in ("Cold", "Warm", "finish", "ranges.json", ".DS_Store"))
             entries.extend(p for p in root.glob("*/*") if p.name not in ("sample.bin", ".DS_Store"))
         if entries or (args.finder and not success):
             print("Preserved test directory", root)

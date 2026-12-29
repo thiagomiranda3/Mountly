@@ -2,6 +2,52 @@
 
 ## Após a RC3 · 28 de dezembro de 2026
 
+### Compilação 19
+
+**Serviço instalado.** Na compilação 18 instalada em `~/Applications`, reabrir o Mountly no Finder exibiu os ajustes. Por **Mostrar conexões**, montamos a demonstração. O Finder identificou o disco como externo e o sistema registrou exFAT local somente leitura. Pelo menu **Finder → Serviços → Mountly Actions…**, salvamos `Leia-me.txt` em uma pasta APFS vazia. A comparação com a origem montada e a comparação independente dos 75 bytes após a ejeção passaram. Removemos a conexão de teste.
+
+**Cópias pelo Finder.** Na [mesma sequência de duas colagens](BUILD.md#duas-cópias-grandes-pelo-finder), o disco exFAT de leitura serviu 256 MiB por cópia. O servidor S3 sintético em loopback acrescentou 24 ms por requisição. Os dois processos de teste usaram Swift otimizado e janela adaptativa, sem cache SSD. Os tempos vão da primeira observação do prefixo no destino à detecção dos bytes finais. O monitor amostra de 100 em 100 ms. Após a ejeção, a conferência independente validou cada byte.
+
+| Medida | Antes | Com agrupamento e orçamento compartilhado |
+| --- | ---: | ---: |
+| GETs de conteúdo nas duas colagens | 454 | 66 |
+| Páginas de listagem | 3 | 1 |
+| Dados transferidos | 512 MiB | 512 MiB |
+| Primeira cópia | 6,422 s | 1,240 s |
+| Segunda cópia | 6,669 s | 1,255 s |
+| Pico de RSS do processo de teste | 63,27 MiB | 87,83 MiB |
+
+O macOS pediu trechos de 2 MiB em conexões distintas e fora de ordem. Dividir cada trecho antes de agrupá-los criava lacunas. Agora o modo adaptativo mantém o pedido original quando os limites permitem. Após observar leituras simultâneas lentas, espera até a janela nominal de 700 µs pelos vizinhos. Reúne até 8 MiB contíguos da mesma sessão, caminho e versão. As fatias grandes podem compartilhar o mesmo bloco até o envio. A mudança troca mais memória durante uma cópia isolada por menos viagens à origem.
+
+**Vários volumes.** No [ensaio de leituras simultâneas](BUILD.md#leituras-simultâneas-da-imagem) em depuração, 24 volumes leram 16 MiB cada. Antes do orçamento compartilhado, o pico de RSS foi 238,62 MiB em 0,728 s. Com o limite, 137,66 MiB em 0,874 s. O orçamento representa os trechos grandes em trânsito. A memória total inclui o Swift, o transporte e os buffers do macOS.
+
+| Ensaio otimizado | Atraso | Tempo | GETs | Pico de RSS |
+| --- | ---: | ---: | ---: | ---: |
+| 1 × 256 MiB, adaptativa | 0 ms | 0,177 s | 81 | 70,25 MiB |
+| 1 × 256 MiB, adaptativa | 12 ms | 0,843 s | 33 | 86,25 MiB |
+| 1 × 256 MiB, fixa de 512 KiB | 12 ms | 4,385 s | 230 | 60,23 MiB |
+| 1 × 128 MiB, alerta simulado | 24 ms | 4,449 s | 128 | 55,73 MiB |
+| 8 × 32 MiB, pressão normal | 24 ms | 0,614 s | 74 | 117,88 MiB |
+| 8 × 32 MiB, pressão crítica simulada | 24 ms | 4,100 s | 256 | 63,44 MiB |
+| 24 × 16 MiB, pressão normal | 24 ms | 0,838 s | 115 | 137,34 MiB |
+
+Cada volume listou a origem uma vez. O ensaio esvaziou a listagem após construir o disco. A soma de bytes solicitados e a de bytes recebidos corresponderam ao tamanho de cada conjunto. Em uma execução separada, uma resposta 412, ETag ausente, ETag alterada e tamanho total incorreto foram recusados sem expor bytes. A leitura da versão correta terminou e a cópia final passou na comparação. Doze testes de leituras e concorrência passaram com Thread Sanitizer. Os tempos medem o laboratório local e variam com a ordem e o escalonamento dos pedidos.
+
+**Galeria do Finder.** No [ensaio de 40 minutos](BUILD.md#miniaturas-e-navegação-no-finder), antes da otimização da listagem S3, cada volume recebeu 13 páginas para montar o catálogo. Nos 20 minutos iniciais sem interação, nenhum deles leu conteúdo. O Finder mostrou 12.000 itens em cada pasta, de `00000.png` a `11999.bin`. O Quick Look abriu PNG, PDF e texto. O vídeo de 36 segundos avançou 15 segundos e continuou reproduzindo nos dois discos. A abertura das pastas gerou miniaturas por iniciativa do sistema.
+
+| Contadores acumulados | Oculto | Visível |
+| --- | ---: | ---: |
+| Páginas de listagem | 41 | 28 |
+| GETs de conteúdo | 299 | 162 |
+| Bytes remotos | 50.109.665 | 30.442.552 |
+| Vídeo recebido e não solicitado pelo disco | 0 | 0 |
+| Bytes de vídeo repetidos | 81.920 | 0 |
+| RAM de blocos após repouso | 0 | 0 |
+
+Os tempos de exibição, a posição do salto e o estado das miniaturas variaram. Os números não permitem atribuir a diferença ao modo oculto. Nos últimos 15 minutos não houve novas consultas. `mdutil -s` informou indexação desativada no visível e estado desconhecido no oculto. Mantivemos a configuração do Spotlight. Os contadores do cliente e da origem coincidiram e a ejeção dos dois discos terminou normalmente.
+
+Após a otimização, o roteiro com `--probe` leu sete arquivos por disco, inclusive no início, no meio e no fim do catálogo. Mesmo passados 17 segundos, além da validade da listagem, cada disco continuou com 13 páginas e fez sete GETs. A leitura dos prefixos e a comparação com as referências locais levaram 122 ms no oculto e 91 ms no visível.
+
 ### Compilação 18
 
 **Reserva local.** Sob concorrência, a primeira revisão em SFTP podia deixar uma reserva ocupada para a seguinte. Reproduzimos o efeito mantendo outro descritor da mesma abertura. O último dono do escritor agora libera o bloqueio antes de fechar o descritor e a revisão encerra a própria reserva uma única vez. O ensaio de 100 ciclos por protocolo passou em SFTP, FTP e FTPS. Um segundo processo confirmou a exclusão mútua durante a escrita e a revisão e o acesso imediato depois delas. A liberação de marcadores remotos continua exigindo verificação e confirmação.

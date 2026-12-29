@@ -45,10 +45,17 @@ package final class ReadActivity: Sendable {
     var nextNotice: ContinuousClock.Instant?
     #if DEBUG || MOUNTLY_BENCH
       var probe: (@Sendable (String, Int64, Int) -> Void)?
+      var request: (@Sendable (Range<Int64>) -> Void)?
     #endif
   }
   private let state = Mutex(State())
   #if DEBUG || MOUNTLY_BENCH
+    func observeRequests(_ body: @escaping @Sendable (Range<Int64>) -> Void) {
+      state.withLock { $0.request = body }
+    }
+    func requested(_ interval: Range<Int64>) {
+      state.withLock { $0.request }?(interval)
+    }
     func observeRanges(_ body: (@Sendable (String, Int64, Int) -> Void)?) {
       state.withLock { $0.probe = body }
     }
