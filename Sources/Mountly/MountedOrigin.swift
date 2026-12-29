@@ -68,7 +68,14 @@ extension Manager {
   /// an existing chooser instead of queuing a second one for this mount.
   func chooseURL(_ panel: any MountFilePanel, on origin: MountedOrigin) async throws -> URL? {
     try origin.requireMounted(self)
-    let id = origin.id
+    guard let response = try await chooseURL(panel, for: origin.id) else { return nil }
+    try origin.requireMounted(self)
+    return response
+  }
+
+  /// An interrupted upload may also be recovered without a mount.
+  func chooseURL(_ panel: any MountFilePanel, for id: UUID) async throws -> URL? {
+    try Task.checkCancellation()
     if let current = filePanels[id] {
       current.focusPanel()
       return nil
@@ -81,8 +88,6 @@ extension Manager {
       Task { @MainActor [weak panel] in panel?.cancelPanel() }
     }
     try Task.checkCancellation()
-    guard let response else { return nil }
-    try origin.requireMounted(self)
     return response
   }
 

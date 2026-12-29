@@ -30,7 +30,7 @@ enum ProfileLookup {
     return try SettingsArchive(connections: records, performance: settings)
   }
 
-  @concurrent static func save(_ archive: SettingsArchive, to file: URL) async throws {
+  @concurrent static func save(_ archive: SettingsArchive, to file: ExportFile) async throws {
     try await withTaskExecutorPreference(DispatchQueue.global(qos: .utility)) {
       try Task.checkCancellation()
       try archive.save(file)

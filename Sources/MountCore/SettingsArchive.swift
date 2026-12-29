@@ -125,22 +125,17 @@ package struct SettingsArchive: Codable, Sendable {
     return try read(data)
   }
   package func save(_ url: URL) throws {
-    guard url.isFileURL else { throw Self.invalid }
+    try save(ExportFile(url))
+  }
+
+  package func save(_ target: ExportFile) throws {
     let data = try encoded()
-    let temp = url.deletingLastPathComponent().appendingPathComponent(
-      ".Mountly-" + UUID().uuidString)
-    let fd = Darwin.open(temp.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
-    guard fd >= 0 else { throw Self.invalid }
-    let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-    defer {
-      try? file.close()
-      unlink(temp.path)
+    try target.publish(requiredBytes: Int64(data.count)) { file, _ in
+      try file.write(contentsOf: data)
+    } verify: { file in
+      guard let copy = try file.read(upToCount: Self.maxBytes + 1), copy == data,
+        try Self.read(copy).digest() == digest()
+      else { throw Self.invalid }
     }
-    try file.write(contentsOf: data)
-    try file.synchronize()
-    guard try Self.open(temp).digest() == digest() else { throw Self.invalid }
-    try Task.checkCancellation()
-    guard renamex_np(temp.path, url.path, UInt32(RENAME_EXCL)) == 0
-    else { throw Failure(L("Escolha um nome novo para a cópia.")) }
   }
 }

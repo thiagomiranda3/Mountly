@@ -17,20 +17,18 @@ extension Manager {
       FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
     if let type = UTType(filenameExtension: "aar") { panel.allowedContentTypes = [type] }
     panel.nameFieldStringValue = URL(fileURLWithPath: change.path).lastPathComponent + ".aar"
-    guard panel.runModal() == .OK, let destination = panel.url, ready() else { return }
-    working[id] = L("Preparando pacote…")
     Task {
-      defer { working[id] = nil }
       do {
-        try await origin.checkExport(
-          self, file: destination, edits: session, phase: L("Preparando pacote…"))
-        let archive = try await session.archive(change)
-        try origin.requireAvailable(self, working: L("Preparando pacote…"))
-        working[id] = L("Conferindo pacote…")
-        try await archive.save(to: destination)
-        remember(L("Pacote salvo · ") + destination.lastPathComponent)
-        NSWorkspace.shared.activateFileViewerSelecting([destination])
-      } catch { alert = error.localizedDescription }
+        try await origin.export(panel, in: self, edits: session, phase: L("Preparando pacote…")) {
+          destination, folder in
+          let archive = try await session.archive(change)
+          try origin.requireAvailable(self, working: L("Preparando pacote…"))
+          working[id] = L("Conferindo pacote…")
+          try await archive.save(to: destination, in: folder)
+          remember(L("Pacote salvo · ") + destination.lastPathComponent)
+          NSWorkspace.shared.activateFileViewerSelecting([destination])
+        }
+      } catch is CancellationError {} catch { alert = error.localizedDescription }
     }
   }
 
@@ -41,14 +39,14 @@ extension Manager {
     func ready() -> Bool {
       bridges[id] === bridge && working[id] == nil && copies[id] == nil
     }
-    guard ready() else { return false }
+    guard ready(), let origin = try? CopyOrigin(self, id: id) else { return false }
     let panel = NSOpenPanel()
     panel.canChooseFiles = true
     panel.canChooseDirectories = false
     panel.allowsMultipleSelection = false
     panel.resolvesAliases = false
     panel.title = L("Enviar pacote do Mac…")
-    guard panel.runModal() == .OK, let source = panel.url, ready() else { return false }
+    guard let source = try? await chooseURL(panel, on: origin.mount), ready() else { return false }
     let dialog = NSAlert()
     dialog.messageText = L("Enviar um arquivo com os atributos do Mac?")
     dialog.informativeText =
@@ -59,7 +57,9 @@ extension Manager {
       )
     dialog.addButton(withTitle: L("Cancelar"))
     dialog.addButton(withTitle: L("Enviar pacote"))
-    guard dialog.runModal() == .alertSecondButtonReturn, ready() else { return false }
+    guard dialog.runModal() == .alertSecondButtonReturn, ready(),
+      (try? origin.requireAvailable(self)) != nil
+    else { return false }
     working[id] = L("Preparando pacote…")
     defer {
       working[id] = nil

@@ -61,31 +61,21 @@ extension EditSession {
     else { throw changed }
   }
 
-  package func exportCopy(_ item: RecoveryCopy, to dest: URL) throws {
+  package func exportCopy(_ item: RecoveryCopy, to dest: URL, in folder: LocalCopyFolder? = nil)
+    throws
+  {
     try checkCopy(item)
-    guard dest.isFileURL, !FileManager.default.fileExists(atPath: dest.path) else {
-      throw Failure(L("Escolha um nome novo para a cópia."))
-    }
+    let target = try ExportFile(dest, in: folder)
     let attrs = try MacMetadata.signature(item.url)
     guard try fileDigest(item.url) == item.digest,
       item.attributes == nil || item.attributes == attrs
     else { throw changed }
-    let temp = dest.deletingLastPathComponent().appendingPathComponent(
-      ".Mountly-" + UUID().uuidString + ".partial")
-    try FileManager.default.copyItem(at: item.url, to: temp)
-    do {
-      try durable(temp, item.digest)
-      try MacMetadata.verifyCopy(from: item.url, to: temp)
+    try target.copy(from: item.url, digest: item.digest, metadata: true) {
       guard try MacMetadata.signature(item.url) == attrs else { throw changed }
       try checkCopy(item)
-      try Task.checkCancellation()
-      try moveExclusive(temp, dest)
-      storage.fileHistory.record(
-        .export, .local, path: item.path, version: item.digest.base64EncodedString())
-    } catch {
-      try? FileManager.default.removeItem(at: temp)
-      throw error
     }
+    storage.fileHistory.record(
+      .export, .local, path: item.path, version: item.digest.base64EncodedString())
   }
 
   package func compareCopy(_ item: RecoveryCopy, with url: URL) throws -> RecoveryComparison {
@@ -120,7 +110,9 @@ extension EditSession {
     return result
   }
 
-  package func trashCopy(_ item: RecoveryCopy, keeping url: URL) throws {
+  package func trashCopy(_ item: RecoveryCopy, keeping selected: RetainedCopy) throws {
+    try selected.validate()
+    let url = selected.url
     let result = try requireIndependentCopy(item, keeping: url)
     try checkCopy(item)
     let fm = FileManager.default
@@ -132,6 +124,7 @@ extension EditSession {
     try Task.checkCancellation()
     try result.backup.recheck(item.url)
     try result.other.recheck(url)
+    try selected.validate()
     try fm.trashItem(at: item.id, resultingItemURL: nil)
   }
 

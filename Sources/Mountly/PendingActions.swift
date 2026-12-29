@@ -8,7 +8,7 @@ extension Manager {
       && profiles.contains { $0.id == id }
   }
 
-  /// Recheck after any modal panel, then reserve this volume before
+  /// Recheck after any panel, then reserve this volume before
   /// yielding the main actor. Other volumes keep making progress.
   @discardableResult
   func runPendingAction(
@@ -43,15 +43,36 @@ extension Manager {
     }
   }
 
+  func savePending(
+    _ panel: any MountFilePanel, id: UUID, on origin: MountedOrigin? = nil,
+    phase: String = L("Salvando cópia local"),
+    operation: @escaping @MainActor (URL, LocalCopyFolder) async throws -> Void
+  ) {
+    guard let profile = profiles.first(where: { $0.id == id }) else { return }
+    Task {
+      do {
+        try origin?.requireMounted(self)
+        guard let url = try await chooseURL(panel, for: id), profiles.contains(profile) else {
+          return
+        }
+        try origin?.requireMounted(self)
+        runPendingAction(id, status: phase) { [self] in
+          let folder = try await validateCopyDestination(url, freeName: true)
+          guard profiles.contains(profile) else { return }
+          try origin?.requireMounted(self)
+          try await operation(url, folder)
+        }
+      } catch is CancellationError {} catch { alert = error.localizedDescription }
+    }
+  }
+
   func export(_ record: PendingUpload, id: UUID) {
     guard canReviewPending(id) else { return }
     let panel = NSSavePanel()
     panel.nameFieldStringValue = record.path.remoteName ?? L("Recuperado")
     if record.state == "receiving" { panel.nameFieldStringValue += ".partial" }
-    guard panel.runModal() == .OK, let url = panel.url else { return }
-    runPendingAction(id, status: L("Salvando cópia local")) { [self] in
-      try await validateCopyDestination(url)
-      let confirmed = try await RecoveryIO.perform { try record.export(to: url) }
+    savePending(panel, id: id) { [self] url, folder in
+      let confirmed = try await RecoveryIO.perform { try record.export(to: url, in: folder) }
       if !confirmed {
         alert = L("Cópia salva para revisão. A pendência está incompleta ou diverge do registro.")
       }
@@ -64,10 +85,8 @@ extension Manager {
     panel.nameFieldStringValue = (payload.name ?? L("Recuperado")) + ".partial"
     panel.message = L(
       "Salve em um local novo. Os dados podem estar incompletos. Nada será enviado ou removido.")
-    guard panel.runModal() == .OK, let destination = panel.url else { return }
-    runPendingAction(id, status: L("Salvando cópia local")) { [self] in
-      try await validateCopyDestination(destination)
-      if try await payload.save(to: destination) {
+    savePending(panel, id: id) { [self] destination, folder in
+      if try await payload.save(to: destination, in: folder) {
         alert = L(
           "A cópia corresponde aos bytes preparados. Não foi possível confirmar o envio pelo diário."
         )

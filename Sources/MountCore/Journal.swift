@@ -245,37 +245,28 @@ package struct PendingUpload: Sendable, Identifiable, Equatable {
   }
   /// Even a damaged or partial upload can contain irreplaceable work. Copy it
   /// faithfully but report whether it matches a confirmed journal digest.
-  @discardableResult package func export(to url: URL) throws -> Bool {
-    let initial = try Self.copyPayload(file, to: url)
+  @discardableResult package func export(to url: URL, in folder: LocalCopyFolder? = nil) throws
+    -> Bool
+  {
+    let initial = try Self.copyPayload(file, to: url, in: folder)
     return proof != nil && content == initial.digest && state != "receiving"
       && (try? PendingUpload(folder: id)) == self
   }
 
-  static func copyPayload(_ file: URL, to url: URL) throws -> EditSession.InspectedFile {
+  static func copyPayload(
+    _ file: URL, to url: URL, in folder: LocalCopyFolder?
+  ) throws -> EditSession.InspectedFile {
+    let target = try ExportFile(url, in: folder)
     let parent = url.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL
     let source = file.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL
     guard parent.path != source.path, parent.path.relativeLocalPath(to: source.path + "/") == nil,
-      url.isFileURL, !FileManager.default.fileExists(atPath: url.path)
+      url.isFileURL
     else {
       throw Failure(L("Escolha um nome novo para a cópia."))
     }
     let initial = try EditSession.InspectedFile(file)
-    let temp = url.deletingLastPathComponent().appendingPathComponent(
-      ".Mountly-" + UUID().uuidString + ".partial")
-    try FileManager.default.copyItem(at: file, to: temp)
-    defer { unlink(temp.path) }
-    let handle = try FileHandle(forWritingTo: temp)
-    defer { try? handle.close() }
-    try RecoverySync.commit(handle.fileDescriptor)
-    let stored = try EditSession.InspectedFile(temp)
-    guard stored.digest == initial.digest else {
-      throw Failure(L("Arquivo modificado durante a cópia."), 412)
-    }
-    try Task.checkCancellation()
-    try initial.recheck(file)
-    try stored.recheck(temp)
-    guard renamex_np(temp.path, url.path, UInt32(RENAME_EXCL)) == 0 else {
-      throw Failure(L("Não foi possível publicar a cópia sem substituir o destino."))
+    try target.copy(from: file, digest: initial.digest, metadata: true) {
+      try initial.recheck(file)
     }
     return initial
   }

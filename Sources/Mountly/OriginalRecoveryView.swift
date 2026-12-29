@@ -17,20 +17,16 @@ struct OriginalRecoveryView: View {
     }
     let panel = NSSavePanel()
     panel.nameFieldStringValue = path.remoteName ?? "Copy"
-    guard panel.runModal() == .OK, let file = panel.url, model.working[id] == nil,
-      model.copies[id] == nil, model.bridges[id]?.edits === session
-    else { return }
-    model.working[id] = L("Salvando cópia…")
+    guard task == nil else { return }
     task = Task {
-      defer {
-        model.working[id] = nil
-        task = nil
-      }
+      defer { task = nil }
       do {
-        try await origin.checkExport(model, file: file, edits: session, phase: L("Salvando cópia…"))
-        try await session.exportOriginal(path, to: file)
-        NSWorkspace.shared.activateFileViewerSelecting([file])
-        dismiss()
+        try await origin.export(panel, in: model, edits: session, phase: L("Salvando cópia…")) {
+          file, folder in
+          try await session.exportOriginal(path, to: file, in: folder)
+          NSWorkspace.shared.activateFileViewerSelecting([file])
+          dismiss()
+        }
       } catch is CancellationError {} catch { message = error.localizedDescription }
     }
   }

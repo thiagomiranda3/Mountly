@@ -78,8 +78,10 @@ extension Preferences {
     wifi.sizeToFit()
     save.accessoryView = wifi
     runBackup(save) { url in
-      let archive = try await model.archive(includeNetworks: wifi.state == .on)
-      try await ProfileLookup.save(archive, to: url)
+      let includeNetworks = wifi.state == .on
+      let target = try await ExportFile.inspect(url)
+      let archive = try await model.archive(includeNetworks: includeNetworks)
+      try await ProfileLookup.save(archive, to: target)
       backupMessage = L("Backup salvo e conferido.")
     }
   }

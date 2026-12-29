@@ -187,28 +187,11 @@ package final class MacArchive: Sendable {
 
   /// A new local name only. Verify the destination filesystem's copy, even
   /// if FileManager was able to use a clone instead of copying the bytes.
-  @concurrent package func save(to destination: URL) async throws {
-    guard destination.isFileURL, validComponent(destination.lastPathComponent) else {
-      throw Self.invalid
-    }
-    let dir = destination.deletingLastPathComponent()
-    let privateDir = dir.appendingPathComponent(".Mountly-" + UUID().uuidString + ".partial")
-    try FileManager.default.createDirectory(
-      at: privateDir, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
-    let temporary = privateDir.appendingPathComponent("archive.tmp")
-    defer {
-      unlink(temporary.path)
-      rmdir(privateDir.path)
-    }
-    try FileManager.default.copyItem(at: file, to: temporary)
-    guard try fileDigest(temporary) == digest else { throw Self.invalid }
-    let fd = Darwin.open(temporary.path, O_WRONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
-    guard fd >= 0 else { throw Self.invalid }
-    defer { close(fd) }
-    try RecoverySync.commit(fd)
-    try Task.checkCancellation()
-    guard renamex_np(temporary.path, destination.path, UInt32(RENAME_EXCL)) == 0
-    else { throw Failure(L("Não foi possível publicar a cópia sem substituir o destino.")) }
+  @concurrent package func save(
+    to destination: URL, in folder: LocalCopyFolder? = nil
+  ) async throws {
+    let target = try ExportFile(destination, in: folder)
+    try target.copy(from: file, digest: digest)
   }
 
   func stage(_ journal: Journal, progress: UploadReporter? = nil) throws {

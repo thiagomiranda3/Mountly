@@ -885,6 +885,14 @@ Para simular a recuperação do leitor que ficou para trás, use `.build-fixture
 
 `MOUNTLY_EXPLORER=1 .build-fixtures/bin/python scripts/fixtures.py` também passa a pasta selecionada nas cópias em dois destinos por S3 e WebDAV e nos testes de retomada de pastas nos seis modos de acesso do laboratório.
 
+### Exportações locais e arquivos ocultos no exFAT
+
+Execute `swift test --filter export` para testar a seleção do diretório, concorrência pelo mesmo nome, cancelamento, troca de temporário e substituição da pasta por link ou diretório antes e depois de publicar. O mesmo grupo compara as etiquetas, o resource fork e os atributos em uma cópia com clonagem permitida e em outra com a clonagem desativada. A saída de um original deve conter só os bytes do arquivo. O ensaio também troca o arquivo que o usuário escolheu manter durante a confirmação de envio da cópia de recuperação para o Lixo.
+
+Execute `.build-fixtures/bin/python scripts/copy_volume.py` para o teste com imagens montadas. Além das duas imagens APFS descritas abaixo, ele cria uma imagem exFAT de 128 MiB. O processo termina abruptamente após gravar 128 KiB em um arquivo reservado. Outro processo, após ejeção e remontagem, compara o original, o arquivo parcial, a cópia completa e uma nova tentativa com nome diferente. A etapa inclui verificação de etiquetas e resource fork, concorrência por nome, cancelamento, espaço insuficiente e recusa de um arquivo auxiliar órfão. O teste mantém os arquivos em imagens descartáveis e acompanha o `Per-task.ledger`.
+
+No Mac ensaiado, o exFAT devolveu `ENOTSUP` para `RENAME_EXCL` e links físicos. Por isso essas exportações usam `openat` com `O_CREAT | O_EXCL` e mantêm `UF_HIDDEN` durante a gravação e a conferência. Esse fluxo dá visibilidade no Finder após a conferência, sem garantir invisibilidade para outros processos. Uma interrupção pode deixar o nome reservado. O teste encerra o processo com o volume ainda montado. Não simula a remoção física de um disco com escritas pendentes.
+
 ### Retomada após ejetar o destino
 
 Execute `.build-fixtures/bin/python scripts/copy_volume.py`. O teste cria duas imagens APFS de 128 MiB, salva um prefixo e ejeta a primeira imagem. Em seguida, copia os arquivos parciais para a segunda imagem e exige a recusa da retomada. Com a segunda imagem ainda montada, reconecta a primeira em outro caminho e confere o novo número de dispositivo. A retomada deve aproveitar apenas o prefixo confirmado, publicar todos os bytes e remover a pasta parcial original. O script ejeta ambas as imagens ao terminar.

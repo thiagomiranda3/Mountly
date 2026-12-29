@@ -8,7 +8,7 @@ extension EditSession {
     package let checksum: String
     let digest: Data
     private let identity: Identity
-    private struct Identity: Equatable, Sendable {
+    struct Identity: Equatable, Sendable {
       let stamp: Stamp
       let device: dev_t
       let inode: ino_t
@@ -19,6 +19,10 @@ extension EditSession {
         guard url.isFileURL, lstat(url.path, &s) == 0, s.st_mode & S_IFMT == S_IFREG else {
           throw Failure(L("Selecione um arquivo."))
         }
+        self.init(s)
+      }
+
+      init(_ s: stat) {
         device = s.st_dev
         inode = s.st_ino
         stamp = Stamp(s)
@@ -63,5 +67,46 @@ extension EditSession {
     package let other: InspectedFile
     package let sameAttributes: Bool
     package var identical: Bool { backup.digest == other.digest }
+  }
+
+  /// Bind the independent file before the confirmation dialog. Even a
+  /// byte-identical replacement is not the file selected by the user.
+  package struct RetainedCopy: Sendable {
+    package let url: URL
+    private let folder: LocalCopyFolder
+    private let file: FileHandle
+    private let identity: InspectedFile.Identity
+
+    @concurrent package static func select(_ url: URL, in folder: LocalCopyFolder) async throws
+      -> Self
+    {
+      try await withTaskExecutorPreference(DispatchQueue.global(qos: .utility)) {
+        try Task.checkCancellation()
+        try folder.requireParent(of: url)
+        let fd = openat(
+          folder.handle.fileDescriptor, url.lastPathComponent,
+          O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC)
+        guard fd >= 0 else { throw Failure(L("Selecione um arquivo.")) }
+        let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        var state = stat()
+        guard fstat(fd, &state) == 0, state.st_mode & S_IFMT == S_IFREG else {
+          throw Failure(L("Selecione um arquivo."))
+        }
+        let result = Self(url: url, folder: folder, file: file, identity: .init(state))
+        try result.validate()
+        return result
+      }
+    }
+
+    func validate() throws {
+      try Task.checkCancellation()
+      try folder.requireParent(of: url)
+      var state = stat()
+      guard fstat(file.fileDescriptor, &state) == 0, identity == InspectedFile.Identity(state),
+        fstatat(folder.handle.fileDescriptor, url.lastPathComponent, &state, AT_SYMLINK_NOFOLLOW)
+          == 0,
+        state.st_mode & S_IFMT == S_IFREG, identity == InspectedFile.Identity(state)
+      else { throw Failure(L("Arquivo modificado durante a cópia."), 412) }
+    }
   }
 }

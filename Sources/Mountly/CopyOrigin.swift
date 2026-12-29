@@ -34,18 +34,32 @@ import MountCore
     else { throw Failure(L("Volume ocupado.")) }
   }
 
-  func checkExport(
-    _ model: Manager, file: URL, edits: EditSession, phase: String
+  func export(
+    _ panel: any MountFilePanel, in model: Manager, edits: EditSession, phase: String,
+    save: @MainActor (URL, LocalCopyFolder) async throws -> Void
   ) async throws {
+    try requireAvailable(model)
+    guard let url = try await model.chooseURL(panel, on: mount) else { return }
+    try requireAvailable(model)
+    model.working[id] = phase
+    defer { model.working[id] = nil }
+    let folder = try await checkExport(model, file: url, edits: edits, phase: phase)
+    try await save(url, folder)
+  }
+
+  func checkExport(
+    _ model: Manager, file: URL, edits: EditSession, phase: String, freeName: Bool = true
+  ) async throws -> LocalCopyFolder {
     try requireAvailable(model, working: phase)
     guard bridge.edits === edits else {
       throw Failure(L("A pasta mudou. Atualize a comparação."), 412)
     }
-    try await model.validateCopyDestination(file)
+    let folder = try await model.validateCopyDestination(file, freeName: freeName)
     try requireAvailable(model, working: phase)
     guard bridge.edits === edits else {
       throw Failure(L("A pasta mudou. Atualize a comparação."), 412)
     }
+    return folder
   }
 
   func approve(_ model: Manager, file: URL, freeName: Bool = false) async throws -> CopyApproval {

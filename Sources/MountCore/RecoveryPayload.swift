@@ -95,15 +95,17 @@ package struct RecoveryPayload: Sendable {
     }
   }
 
-  @concurrent package func save(to destination: URL) async throws -> Bool {
-    try await RecoveryIO.perform { try saveCopy(to: destination) }
+  @concurrent package func save(
+    to destination: URL, in parent: LocalCopyFolder? = nil
+  ) async throws -> Bool {
+    try await RecoveryIO.perform { try saveCopy(to: destination, in: parent) }
   }
 
-  private func saveCopy(to destination: URL) throws -> Bool {
+  private func saveCopy(to destination: URL, in parent: LocalCopyFolder?) throws -> Bool {
     try Task.checkCancellation()
     let observed = try Self(folder: folder, profile: profile)
     let initial = try PendingUpload.copyPayload(
-      folder.appending(path: "upload.data"), to: destination)
+      folder.appending(path: "upload.data"), to: destination, in: parent)
     guard let proof, proof == observed.proof, initial.bytes == proof.count,
       initial.digest == proof.digest, let after = try? Self(folder: folder, profile: profile)
     else { return false }

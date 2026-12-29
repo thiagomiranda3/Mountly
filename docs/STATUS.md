@@ -2,6 +2,12 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 101
+
+**[Exportações locais](BUILD.md#exportações-locais-e-arquivos-ocultos-no-exfat).** A pasta fica aberta desde a validação do destino para salvar originais, cópias de recuperação, pendências, pacotes do Mac e backups das configurações. Os painéis de seleção permitem continuar usando as outras conexões. A confirmação para enviar uma cópia ao Lixo acompanha também a identidade do arquivo que será mantido.
+
+O ensaio trocou a pasta por outra ou por um link em quatro etapas, inclusive após publicar. Em uma disputa simultânea por um nome, só um arquivo foi publicado, com os bytes do vencedor. APFS e exFAT preservaram 2.097.289 bytes, etiquetas, atributos e o resource fork. Após interromper o processo e remontar o exFAT, a cópia parcial ficou oculta. A nova tentativa usou outro nome. [Como localizar uma cópia interrompida](../README.md#salvar-uma-cópia-de-recuperação).
+
 ### Compilação 100
 
 **[Abertura das conexões](BUILD.md#recuperação-da-lista-de-conexões).** As consultas à lista local e às Chaves durante a montagem, a edição e a exploração passam para segundo plano. A configuração precisa continuar válida ao terminar a leitura e, no disco local, depois da preparação do catálogo. O Mountly também confere a conexão antes da troca na ampliação, ao comparar uma cópia em SMB ou NFS e ao avaliar as regras de rede.

@@ -281,11 +281,8 @@ extension Manager {
     save.message = L(
       "Escolha um nome novo. O Mountly vai conferir a cópia do servidor com o SHA-256 registrado antes do envio. A pendência e o servidor ficarão intactos."
     )
-    guard save.runModal() == .OK, let dest = save.url, bridges[id]?.storage === storage
-    else { return }
-    runPendingAction(id, status: L("Verificando pendência…")) { [self] in
-      try origin.requireAvailable(self, working: L("Verificando pendência…"))
-      let folder = try await validateCopyDestination(dest)
+    savePending(save, id: id, on: origin.mount, phase: L("Verificando pendência…")) {
+      [self] dest, folder in
       try origin.requireAvailable(self, working: L("Verificando pendência…"))
       let approval = CopyApproval(dest, in: folder, from: storage, generation: origin.generation)
       startPreviousCopy(storage, record: record, dest: dest, approval: approval)

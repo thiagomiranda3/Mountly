@@ -98,6 +98,12 @@ Na revisão manual, só os arquivos selecionados são lidos por inteiro antes de
 
 Abra os detalhes do volume e use o botão de histórico. **Pendências** reúne os envios interrompidos. **No Mac** aparece no disco de edição e permite comparar e exportar versões locais. Em **Versões no S3**, informe o caminho relativo, inclusive de um objeto excluído. A listagem só começa ao solicitar a consulta. Recupere para um nome novo e confira os arquivos antes de substituir qualquer versão.
 
+### Salvar uma cópia de recuperação
+
+Escolha um nome novo fora dos volumes do Mountly. Ao salvar uma pendência, um original do disco, uma cópia de recuperação ou um pacote do Mac, o app mantém aberta a pasta selecionada. Se o caminho passar a apontar para outra pasta, confira a pasta original antes de repetir. Uma cópia já publicada pode estar lá. Para mover uma cópia de recuperação para o Lixo, mantenha o arquivo escolhido para a conferência no mesmo lugar até o fim.
+
+No APFS, o arquivo aparece com o nome escolhido depois da verificação. No exFAT, o app reserva o nome e mantém a gravação oculta no Finder enquanto confere o conteúdo. Programas que leem arquivos ocultos já podem enxergá-la. Aguarde a confirmação. Se a exportação parar, **preserve o original** e use **⇧⌘.** no Finder para inspecionar arquivos ocultos. Uma cópia interrompida pode ocupar o nome. Tente de novo com outro nome e confira os bytes antes de descartar qualquer arquivo.
+
 ## Receber alterações do servidor
 
 1. Abra **Revisar e enviar… → Uso offline**. Conclua a preparação se houver originais faltando.

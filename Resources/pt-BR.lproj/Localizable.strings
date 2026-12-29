@@ -1138,3 +1138,4 @@
 "A sessão local já foi iniciada." = "A sessão local já foi iniciada.";
 "O serviço local demorou para iniciar. Tente novamente." = "O serviço local demorou para iniciar. Tente novamente.";
 "Abrindo conexão…" = "Abrindo conexão…";
+"Cópia exFAT não confirmada. Preserve o original. Confira o nome escolhido no Finder, inclusive entre os arquivos ocultos (⇧⌘.)." = "Cópia exFAT não confirmada. Preserve o original. Confira o nome escolhido no Finder, inclusive entre os arquivos ocultos (⇧⌘.).";

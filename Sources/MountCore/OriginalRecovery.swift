@@ -22,39 +22,25 @@ extension EditSession {
 
   /// Export the initial server bytes, not the latest revision and not an
   /// inferred reconstruction from shadow sectors. Never fetch a missing base.
-  package func exportOriginal(_ path: String, to dest: URL) throws {
+  package func exportOriginal(_ path: String, to dest: URL, in folder: LocalCopyFolder? = nil)
+    throws
+  {
     guard sealed, !comparing, !preparing, !publishing, let entry = originalEntries[path],
       !entry.directory, entry.size >= 0, try pathParts(path).joined(separator: "/") == path
     else { throw unavailableOriginal }
-    let fm = FileManager.default
-    guard dest.isFileURL, !fm.fileExists(atPath: dest.path) else {
-      throw Failure(L("Escolha um nome novo para a cópia."))
-    }
-    let temp = dest.deletingLastPathComponent().appendingPathComponent(
-      ".Mountly-" + UUID().uuidString + ".partial")
+    let target = try ExportFile(dest, in: folder)
     let expected: Data
+    let source: URL?
     if entry.size == 0 {
       expected = Data(SHA256.hash(data: Data()))
-      try Data().write(to: temp, options: .withoutOverwriting)
+      source = nil
     } else {
       let pinned = Self.savedFile(archive, path)
-      guard fm.fileExists(atPath: pinned.path) else { throw unavailableOriginal }
+      guard FileManager.default.fileExists(atPath: pinned.path) else { throw unavailableOriginal }
       expected = try OriginalIntegrity.digest(pinned, size: entry.size, sealed: true)
-      try Task.checkCancellation()
-      guard
-        copyfile(
-          pinned.path, temp.path, nil,
-          copyfile_flags_t(COPYFILE_DATA | COPYFILE_EXCL | COPYFILE_NOFOLLOW)) == 0
-      else {
-        let code = errno
-        if code != EEXIST { try? fm.removeItem(at: temp) }
-        throw NSError(domain: NSPOSIXErrorDomain, code: Int(code))
-      }
+      source = pinned
     }
-    defer { try? fm.removeItem(at: temp) }
-    try durable(temp, expected)
-    try Task.checkCancellation()
-    try moveExclusive(temp, dest)
+    try target.copy(from: source, digest: expected)
     storage.fileHistory.record(.export, .local, path: path, version: expected.base64EncodedString())
   }
 }

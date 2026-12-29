@@ -12,12 +12,36 @@ package struct MacMetadata: OptionSet, Sendable {
   private static var error: Failure {
     Failure(L("Não foi possível verificar os atributos do Mac. Preserve o arquivo local."))
   }
-  private static func names(_ file: URL) throws -> [String] {
-    let size = listxattr(file.path, nil, 0, XATTR_NOFOLLOW)
+  private enum Attributes {
+    case path(URL)
+    case descriptor(Int32)
+
+    func list(_ buffer: UnsafeMutablePointer<CChar>?, _ size: Int) -> Int {
+      switch self {
+      case let .path(file): listxattr(file.path, buffer, size, XATTR_NOFOLLOW)
+      case let .descriptor(fd): flistxattr(fd, buffer, size, 0)
+      }
+    }
+
+    func read(
+      _ name: String, _ buffer: UnsafeMutableRawPointer? = nil, _ size: Int = 0,
+      _ offset: UInt32 = 0
+    ) -> Int {
+      switch self {
+      case let .path(file): getxattr(file.path, name, buffer, size, offset, XATTR_NOFOLLOW)
+      case let .descriptor(fd): fgetxattr(fd, name, buffer, size, offset, 0)
+      }
+    }
+  }
+
+  private static func names(_ file: URL) throws -> [String] { try names(.path(file)) }
+
+  private static func names(_ file: Attributes) throws -> [String] {
+    let size = file.list(nil, 0)
     guard size >= 0, size <= 1 << 20 else { throw error }
     guard size > 0 else { return [] }
     var buffer = [CChar](repeating: 0, count: size)
-    let count = listxattr(file.path, &buffer, size, XATTR_NOFOLLOW)
+    let count = file.list(&buffer, size)
     guard count == size, buffer.last == 0 else { throw error }
     return try buffer.split(separator: 0).map { bytes in
       guard let name = String(validating: bytes.map { UInt8(bitPattern: $0) }, as: UTF8.self)
@@ -59,6 +83,14 @@ package struct MacMetadata: OptionSet, Sendable {
   /// Keep it on disk and in the stored proof. Permit only an *addition*
   /// while comparing the source with the freshly staged destination.
   static func verifyCopy(from source: URL, to copy: URL) throws {
+    try verifyCopy(from: .path(source), to: .path(copy))
+  }
+
+  static func verifyCopy(from source: Int32, to copy: Int32) throws {
+    try verifyCopy(from: .descriptor(source), to: .descriptor(copy))
+  }
+
+  private static func verifyCopy(from source: Attributes, to copy: Attributes) throws {
     let sourceKeys = try names(source)
     let extra = !sourceKeys.contains("com.apple.quarantine")
     guard try signature(source) == signature(copy, allowingAddedQuarantine: extra) else {
@@ -67,6 +99,12 @@ package struct MacMetadata: OptionSet, Sendable {
   }
 
   static func signature(_ file: URL, allowingAddedQuarantine: Bool = false) throws -> Data {
+    try signature(.path(file), allowingAddedQuarantine: allowingAddedQuarantine)
+  }
+
+  private static func signature(_ file: Attributes, allowingAddedQuarantine: Bool = false) throws
+    -> Data
+  {
     func list() throws -> [String] {
       try names(file).sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) }
     }
@@ -75,7 +113,7 @@ package struct MacMetadata: OptionSet, Sendable {
     for name in keys {
       if allowingAddedQuarantine && name == "com.apple.quarantine" { continue }
       try Task.checkCancellation()
-      let length = getxattr(file.path, name, nil, 0, 0, XATTR_NOFOLLOW)
+      let length = file.read(name)
       let fork = name == "com.apple.ResourceFork"
       guard length >= 0, length <= (fork ? Int(UInt32.max) : 16 << 20) else { throw error }
       hash.update(data: Data(name.utf8))
@@ -89,13 +127,13 @@ package struct MacMetadata: OptionSet, Sendable {
         while offset < length {
           try Task.checkCancellation()
           let count = min(length - offset, buffer.count)
-          let n = getxattr(file.path, name, buffer.baseAddress, count, UInt32(offset), XATTR_NOFOLLOW)
+          let n = file.read(name, buffer.baseAddress, count, UInt32(offset))
           guard n == count else { throw error }
           hash.update(bufferPointer: UnsafeRawBufferPointer(rebasing: buffer[..<n]))
           offset += n
         }
       }
-      guard getxattr(file.path, name, nil, 0, 0, XATTR_NOFOLLOW) == length else { throw error }
+      guard file.read(name) == length else { throw error }
     }
     if !keys.isEmpty {
       guard try list().map({ Data($0.utf8) }) == keys.map({ Data($0.utf8) }) else { throw error }

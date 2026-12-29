@@ -1,58 +1,36 @@
 import Foundation
 
-/// Open the selected directory on a utility worker and hold it only while
-/// the copy is being prepared or transferred. A matching path by itself
-/// is insufficient after a panel, a network request or a disk remount.
-package struct LocalCopyFolder: Sendable {
+/// The open directory is the authority for creation, publication and cleanup.
+/// A selection may also be on a network share for a settings backup.
+struct SelectedDirectory: Sendable {
   private let selected: URL
   let handle: FileHandle
   let node: CopyNode
-  package let volumePath: String
-
-  #if DEBUG
-    @TaskLocal package static var inspecting: (@Sendable () throws -> Void)?
-  #endif
 
   static var changed: Failure {
     Failure(L("A pasta de destino mudou. Escolha a pasta novamente."), 412)
   }
 
-  @concurrent package static func inspect(
-    _ folder: URL, freeName: String? = nil
-  ) async throws -> Self {
-    try await withTaskExecutorPreference(DispatchQueue.global(qos: .utility)) {
-      try Task.checkCancellation()
-      guard folder.isFileURL, !folder.path.utf8.contains(0) else { throw changed }
-      // Finder can return a path through a symlink. Follow it once, then
-      // require the open directory and the visible path to stay identical.
-      let fd = Darwin.open(folder.path, O_RDONLY | O_DIRECTORY | O_NONBLOCK | O_CLOEXEC)
-      guard fd >= 0 else { throw changed }
-      let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-      var state = stat()
-      guard fstat(fd, &state) == 0, state.st_mode & S_IFMT == S_IFDIR else { throw changed }
-      #if DEBUG
-        try inspecting?()
-      #endif
-      try Task.checkCancellation()
-      var resolved = folder.resolvingSymlinksInPath()
-      resolved.removeAllCachedResourceValues()
-      let props = try resolved.resourceValues(forKeys: [.volumeIsLocalKey, .volumeURLKey])
-      guard props.volumeIsLocal == true, let volume = props.volume else {
-        throw Failure(L("Escolha um disco local para a cópia."))
-      }
-      let result = Self(
-        selected: folder, handle: handle, node: CopyNode(state),
-        volumePath: volume.standardizedFileURL.path)
-      try result.validate()
-      guard stat(resolved.path, &state) == 0, CopyNode(state) == result.node else { throw changed }
-      if let freeName {
-        guard validComponent(freeName), fstatat(fd, freeName, &state, AT_SYMLINK_NOFOLLOW) != 0,
-          errno == ENOENT
-        else { throw Failure(L("Escolha um nome novo para a cópia.")) }
-      }
-      try Task.checkCancellation()
-      return result
-    }
+  init(_ folder: URL) throws {
+    guard folder.isFileURL, !folder.path.utf8.contains(0) else { throw Self.changed }
+    // Finder can return a path through a symlink. Follow it once, then
+    // require the open directory and the visible path to stay identical.
+    let fd = Darwin.open(folder.path, O_RDONLY | O_DIRECTORY | O_NONBLOCK | O_CLOEXEC)
+    guard fd >= 0 else { throw Self.changed }
+    let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+    var state = stat()
+    guard fstat(fd, &state) == 0, state.st_mode & S_IFMT == S_IFDIR else { throw Self.changed }
+    self.selected = folder
+    self.handle = handle
+    node = CopyNode(state)
+  }
+
+  func requireFree(_ name: String) throws {
+    var state = stat()
+    guard validComponent(name),
+      fstatat(handle.fileDescriptor, name, &state, AT_SYMLINK_NOFOLLOW) != 0,
+      errno == ENOENT
+    else { throw Failure(L("Escolha um nome novo para a cópia.")) }
   }
 
   func validate() throws {
@@ -68,6 +46,55 @@ package struct LocalCopyFolder: Sendable {
     else { throw Self.changed }
     try validate()
   }
+}
+
+/// Open the selected directory on a utility worker and hold it only while
+/// the copy is being prepared or transferred. A matching path by itself
+/// is insufficient after a panel, a network request or a disk remount.
+package struct LocalCopyFolder: Sendable {
+  let directory: SelectedDirectory
+  var handle: FileHandle { directory.handle }
+  var node: CopyNode { directory.node }
+  package let volumePath: String
+
+  #if DEBUG
+    @TaskLocal package static var inspecting: (@Sendable () throws -> Void)?
+  #endif
+
+  static var changed: Failure {
+    SelectedDirectory.changed
+  }
+
+  @concurrent package static func inspect(
+    _ folder: URL, freeName: String? = nil
+  ) async throws -> Self {
+    try await withTaskExecutorPreference(DispatchQueue.global(qos: .utility)) {
+      try Task.checkCancellation()
+      let directory = try SelectedDirectory(folder)
+      var state = stat()
+      #if DEBUG
+        try inspecting?()
+      #endif
+      try Task.checkCancellation()
+      var resolved = folder.resolvingSymlinksInPath()
+      resolved.removeAllCachedResourceValues()
+      let props = try resolved.resourceValues(forKeys: [.volumeIsLocalKey, .volumeURLKey])
+      guard props.volumeIsLocal == true, let volume = props.volume else {
+        throw Failure(L("Escolha um disco local para a cópia."))
+      }
+      let result = Self(
+        directory: directory,
+        volumePath: volume.standardizedFileURL.path)
+      try result.validate()
+      guard stat(resolved.path, &state) == 0, CopyNode(state) == result.node else { throw changed }
+      if let freeName { try directory.requireFree(freeName) }
+      try Task.checkCancellation()
+      return result
+    }
+  }
+
+  func validate() throws { try directory.validate() }
+  func requireParent(of child: URL) throws { try directory.requireParent(of: child) }
 
   /// Route the creation and opening of a resume directory through the
   /// same parent, even if another directory appears under the old path.

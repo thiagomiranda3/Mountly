@@ -259,12 +259,15 @@ struct RecoveryList: View {
   let id: UUID
   let back: () -> Void
   @State var items = [EditSession.RecoveryCopy]()
-  @State private var selected: EditSession.RecoveryCopy?
-  @State private var keeping: URL?
+  private struct Removal {
+    let origin: CopyOrigin
+    let item: EditSession.RecoveryCopy
+    let keeping: EditSession.RetainedCopy
+  }
+  @State private var removal: Removal?
   @State private var inspection: RecoverySheet?
   @State private var originals = false
   @State private var query = ""
-  @State private var removing = false
   @State private var loading = false
 
   private func refresh() async {
@@ -280,18 +283,20 @@ struct RecoveryList: View {
     }
     let panel = NSSavePanel()
     panel.nameFieldStringValue = item.path.remoteName ?? "Copy"
-    guard panel.runModal() == .OK, let dest = panel.url, model.working[id] == nil else { return }
-    model.working[id] = L("Salvando cópia…")
     Task {
-      defer { model.working[id] = nil }
       do {
-        try await origin.checkExport(model, file: dest, edits: session, phase: L("Salvando cópia…"))
-        try await session.exportCopy(item, to: dest)
-        NSWorkspace.shared.activateFileViewerSelecting([dest])
-      } catch { model.alert = error.localizedDescription }
+        try await origin.export(panel, in: model, edits: session, phase: L("Salvando cópia…")) {
+          dest, folder in
+          try await session.exportCopy(item, to: dest, in: folder)
+          NSWorkspace.shared.activateFileViewerSelecting([dest])
+        }
+      } catch is CancellationError {} catch { model.alert = error.localizedDescription }
     }
   }
   private func compare(_ item: EditSession.RecoveryCopy, removing: Bool) {
+    guard let origin = try? CopyOrigin(model, id: id), origin.bridge.edits === session else {
+      return
+    }
     let panel = NSOpenPanel()
     panel.allowsMultipleSelection = false
     panel.resolvesAliases = false
@@ -300,20 +305,26 @@ struct RecoveryList: View {
       ? L(
         "Selecione uma cópia já salva fora dos dados do disco. O Mountly vai conferir os bytes antes de liberar a remoção."
       ) : L("Selecione o arquivo a comparar. A leitura completa pode baixar conteúdo remoto.")
-    guard panel.runModal() == .OK, let other = panel.url, model.working[id] == nil else { return }
-    if removing {
-      selected = item
-      keeping = other
-      self.removing = true
-      return
-    }
-    model.working[id] = L("Comparando versões…")
     Task {
-      defer { model.working[id] = nil }
       do {
-        let result = try await session.compareCopy(item, with: other)
-        inspection = RecoverySheet(source: item.path, chosen: other.path, result: result)
-      } catch { model.alert = error.localizedDescription }
+        guard let other = try await model.chooseURL(panel, on: origin.mount) else { return }
+        try origin.requireAvailable(model)
+        guard origin.bridge.edits === session else { return }
+        let phase = L("Comparando versões…")
+        model.working[id] = phase
+        defer { model.working[id] = nil }
+        if removing {
+          let folder = try await origin.checkExport(
+            model, file: other, edits: session, phase: phase, freeName: false)
+          let selected = try await EditSession.RetainedCopy.select(other, in: folder)
+          try origin.requireAvailable(model, working: phase)
+          removal = Removal(origin: origin, item: item, keeping: selected)
+        } else {
+          let result = try await session.compareCopy(item, with: other)
+          try origin.requireAvailable(model, working: phase)
+          inspection = RecoverySheet(source: item.path, chosen: other.path, result: result)
+        }
+      } catch is CancellationError {} catch { model.alert = error.localizedDescription }
     }
   }
 
@@ -378,27 +389,25 @@ struct RecoveryList: View {
     .task { await refresh() }
     .sheet(item: $inspection) { $0 }
     .confirmationDialog(
-      L("Mover esta cópia de recuperação para o Lixo?"), isPresented: $removing,
-      titleVisibility: .visible
-    ) {
+      L("Mover esta cópia de recuperação para o Lixo?"),
+      isPresented: Binding(get: { removal != nil }, set: { if !$0 { removal = nil } }),
+      titleVisibility: .visible, presenting: removal
+    ) { choice in
       Button(L("Mover para o Lixo"), role: .destructive) {
-        guard let selected, let keeping, model.working[id] == nil,
-          let origin = try? CopyOrigin(model, id: id), origin.bridge.edits === session
-        else { return }
-        model.working[id] = L("Comparando versões…")
         Task {
-          defer { model.working[id] = nil }
           do {
-            try await origin.checkExport(
-              model, file: keeping, edits: session, phase: L("Comparando versões…"))
-            try await session.trashCopy(selected, keeping: keeping)
+            try choice.origin.requireAvailable(model)
+            guard choice.origin.bridge.edits === session else { return }
+            model.working[id] = L("Comparando versões…")
+            defer { model.working[id] = nil }
+            try await session.trashCopy(choice.item, keeping: choice.keeping)
             await refresh()
-          } catch { model.alert = error.localizedDescription }
+          } catch is CancellationError {} catch { model.alert = error.localizedDescription }
         }
       }
       Button(L("Cancelar"), role: .cancel) {}
-    } message: {
-      Text((selected?.path ?? "") + "\n" + L("Manter") + " · " + (keeping?.path ?? ""))
+    } message: { choice in
+      Text(choice.item.path + "\n" + L("Manter") + " · " + choice.keeping.url.path)
     }
   }
 }
