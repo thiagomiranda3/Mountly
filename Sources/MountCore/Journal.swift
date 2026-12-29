@@ -337,7 +337,7 @@ package struct WriteLocations: Codable, Sendable {
   static func prefix(_ path: String) -> String {
     let name = path.remoteName ?? ""
     let folded = name.uppercased().precomposedStringWithCanonicalMapping
-    let hash = SHA256.hash(data: Data(folded.utf8)).map { String(format: "%02x", $0) }.joined()
+    let hash = lowerHex(SHA256.hash(data: Data(folded.utf8)))
     return "Mountly-lock-" + hash + "-"
   }
 }

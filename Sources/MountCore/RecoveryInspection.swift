@@ -45,7 +45,7 @@ extension EditSession {
         digest = try fileDigest(url)
         text = nil
       }
-      checksum = digest.map { String(format: "%02x", $0) }.joined()
+      checksum = lowerHex(digest)
       try recheck(url)
     }
     func recheck(_ url: URL) throws {

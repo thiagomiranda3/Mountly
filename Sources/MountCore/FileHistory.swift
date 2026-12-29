@@ -152,8 +152,7 @@ package final class FileHistory: Sendable {
       // Retain only a scoped reference to an observed version.
       let fingerprint: String?
       if let version, !version.isEmpty, result == .local || result == .confirmed {
-        fingerprint = SHA256.hash(data: Data((scope + "\0" + version).utf8)).prefix(8)
-          .map { String(format: "%02x", $0) }.joined()
+        fingerprint = lowerHex(SHA256.hash(data: Data((scope + "\0" + version).utf8)).prefix(8))
       } else {
         fingerprint = nil
       }

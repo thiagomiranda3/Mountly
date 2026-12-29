@@ -16,8 +16,7 @@ final class CopyCheckpoint {
     let receipt: CopyNode
   }
   static func folder(for destination: URL) -> URL {
-    let name = SHA256.hash(data: Data(destination.lastPathComponent.utf8))
-      .map { String(format: "%02x", $0) }.joined()
+    let name = lowerHex(SHA256.hash(data: Data(destination.lastPathComponent.utf8)))
     return destination.deletingLastPathComponent().appendingPathComponent(
       ".Mountly-" + name + ".partial", isDirectory: true)
   }

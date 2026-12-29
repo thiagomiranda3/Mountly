@@ -124,6 +124,12 @@ MOUNTLY_MOUNT_TEST=1 MOUNTLY_QUICKLOOK_TEST=1 .build-fixtures/bin/python scripts
 - `scripts/benchmark.sh 1800` usa uma compilação otimizada instrumentada para medir repouso de 1, 5 e 10 volumes sintéticos durante 30 minutos por cenário. Aguarde a conclusão para a ejeção automática. O primeiro argumento é o tempo de cada amostra em segundos.
 - O Xcode pode abrir o pacote diretamente. Para conferir o comportamento de LSUIElement, use o bundle gerado com o script de build.
 
+### Chaves e blocos do cache de leitura
+
+Execute `MOUNTLY_BLOCK_TRIAL=1 swift test -c release --filter measureBlockCache`. O ensaio usa uma pasta temporária e uma reserva de 128 MiB. Cada rodada mede a geração de 20 mil chaves e depois a gravação, a releitura conferida e a limpeza de lotes de 512 blocos de 4 KiB, 64 de 512 KiB e 16 de 4 MiB. Os tempos são em microssegundos por lote. A geração das chaves fica fora dos tempos de disco.
+
+Para comparar o custo no mesmo Mac, alterne a versão de referência e a nova, usando `--skip-build` após compilar cada uma. A medição não envolve rede. As leituras podem se beneficiar do cache de páginas do sistema.
+
 ## Validar uma candidata a lançamento
 
 Use uma sessão gráfica de macOS 27, o ambiente Python acima, o histórico Git completo da 0.7.0 e dois executáveis locais, MinIO e rclone. A bateria monta e ejeta volumes descartáveis, grava arquivos de teste, usa as Chaves com identidades efêmeras e exige acesso ao Finder e ao Quick Look. Os servidores escutam apenas em loopback. Não rode a suíte em paralelo com outra cópia que utilize os mesmos artefatos de compilação.

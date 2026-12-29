@@ -21,7 +21,7 @@ package final class BlockCache: @unchecked Sendable {
   private let maxEntries = 8192
   init(root: URL) { self.root = root }
   private static func digest(_ bytes: Data) -> String {
-    SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+    lowerHex(SHA256.hash(data: bytes))
   }
   private static func checksum(_ bytes: Data, key: String) -> SHA256.Digest {
     var hash = SHA256()

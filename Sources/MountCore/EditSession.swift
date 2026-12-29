@@ -24,14 +24,7 @@ extension Bridge {
 }
 
 private func digest(_ data: Data) -> String {
-  let hex = Array("0123456789abcdef".utf8)
-  var bytes = [UInt8]()
-  bytes.reserveCapacity(64)
-  for byte in SHA256.hash(data: data) {
-    bytes.append(hex[Int(byte >> 4)])
-    bytes.append(hex[Int(byte & 15)])
-  }
-  return String(decoding: bytes, as: UTF8.self)
+  lowerHex(SHA256.hash(data: data))
 }
 func writeState<T: Encodable>(_ state: T, to url: URL) throws {
   let encoder = PropertyListEncoder()

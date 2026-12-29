@@ -14,7 +14,7 @@ package struct ShareVerification: Sendable {
         path, noLinks: true, progress: progress,
         accepting: { FileStamp($0) == stamp })
       try stamp.recheck(path)
-      checksum = hash.map { String(format: "%02x", $0) }.joined()
+      checksum = lowerHex(hash)
     }
   }
   package let local: Sample

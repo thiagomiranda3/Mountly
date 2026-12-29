@@ -2,6 +2,12 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 66
+
+**[Custo de uma chave de cache](BUILD.md#chaves-e-blocos-do-cache-de-leitura).** A conversão de bytes em texto hexadecimal passou a usar uma única tabela. O mesmo código atende nomes do cache, pastas de cópia, registros de edição e conferência dos dados. O teste de compatibilidade compara os 256 valores de byte e o nome completo de um bloco com acentos em duas formas de Unicode.
+
+No mesmo Mac, 12 lotes de 20 mil chaves por versão, alternados entre as duas compilações otimizadas, deram mediana de 21,37 µs por chave na 65 e 1,21 µs na 66. O ensaio de leitura em disco mede separadamente o tempo de recuperar e conferir os dados. A mediana para 64 leituras de 512 KiB foi de 17,45 ms e 17,47 ms. A melhora é específica da preparação da chave. As rodadas de 298 testes passaram com MinIO e Thread Sanitizer.
+
 ### Compilação 65
 
 **[Retomada de pastas vazias no S3](RECOVERY.md#retomar-uma-transferência-para-s3).** O Mountly registra cada tentativa antes de criar o marcador e confirma o objeto pelo caminho exato, tamanho zero, ETag, data e ID de versão quando disponível. Uma pasta removida após a tentativa não é recriada na retomada. Em cada gravação de uma entrega dentro de uma pasta existente, uma consulta de até uma chave confirma que o prefixo ainda contém um objeto atual. Outro cliente ainda pode agir no intervalo entre a consulta e a criação condicional.
