@@ -9,6 +9,10 @@ minio="${MOUNTLY_MINIO:-$PWD/.build/tools/minio}"
 for tool in "$python" "$minio" "$MOUNTLY_RCLONE"; do
     [[ -x "$tool" ]] || { echo "Missing executable $tool"; exit 2; }
 done
+if [[ -z "${MOUNTLY_TEST_WATCH_ACTIVE:-}" ]]; then
+    exec "$python" scripts/test_resources.py -- /bin/bash scripts/verify-release.sh "$@"
+fi
+"$python" scripts/test_resource_watch.py
 git cat-file -e 'd33cda4^{commit}'
 unset MOUNTLY_UNTRUSTED_FTPS MOUNTLY_FTPS_CHECK MOUNTLY_TEST_CA
 unset MOUNTLY_HISTORY_LOAD_ROOT MOUNTLY_HISTORY_LOAD_PORT MOUNTLY_HISTORY_LOAD_MODE MOUNTLY_HISTORY_LOAD_BLOCKS

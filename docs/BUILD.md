@@ -2,6 +2,22 @@
 
 Abra o Package.swift com o Xcode 27 ou use o Swift Package Manager pelo Terminal. O target Mountly é o app, FinderExtension fornece os indicadores opcionais e VolumeExtension é a extensão FSKit. O script de empacotamento monta os bundles com Info.plist, ícone, bibliotecas e assinaturas.
 
+## Acompanhamento de baterias longas no Mac
+
+Os scripts de verificação da versão, estresse, interface, protocolos e benchmark registram a coluna `cur inuse` de `Per-task.ledger` e de `proc_task` do `zprint`. Há uma leitura no início, outra a cada 30 segundos enquanto o teste roda e uma final. Um teste chamado por outro usa o mesmo monitor. As linhas `[mountly-tests]` saem em stderr. A versão instalada não consulta esses contadores.
+
+Para consultar uma vez ou acompanhar outro comando, use
+
+```sh
+python3 scripts/test_resources.py
+python3 scripts/test_resources.py -- swift test
+python3 scripts/test_resource_watch.py
+```
+
+Em uma sessão longa com muitas montagens, houve falhas de criação de processos e uma leitura de 17.068 registros, mesmo com baixa pressão de memória. Após reiniciar o Mac, a leitura caiu para 1.151. Essas observações são globais. Não identificam o responsável pelo crescimento nem estabelecem um limite universal do macOS.
+
+O monitor emite um aviso a partir de 8.000 registros, de uma alta de 1.024 desde o início ou de uma alta de 512 com quatro leituras crescentes. A partir de 12.000, destaca a proximidade da faixa em que houve problemas. São sinais para acompanhar o Mac e avisar quem o usa com antecedência. A contagem pode variar com outros processos. Uma leitura ausente aparece como desconhecida. Os avisos mantêm a execução dos testes sem cota de ciclos e deixam a decisão de reiniciar o Mac com o usuário.
+
 ## Indicadores no Finder
 
 ```sh

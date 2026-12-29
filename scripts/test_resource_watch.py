@@ -1,0 +1,99 @@
+"""Exercise resource warnings without mounting disks or stressing the kernel."""
+
+from contextlib import redirect_stderr
+import errno
+from io import StringIO
+import os
+from pathlib import Path
+import subprocess
+import sys
+import threading
+import unittest
+from unittest.mock import patch
+
+from test_resources import ACTIVE, Trend, parse_zprint, sample, watching
+
+
+ROW = "Per-task.ledger             1568  0K   0K    0   0   17068   0K    0\n"
+
+
+class ResourceWatchTests(unittest.TestCase):
+    def test_real_layout(self):
+        other = "proc_task  3728   0K   0K    0   0   1050   0K    0\n"
+        self.assertEqual(parse_zprint("zone name\n" + other + ROW), (17068, 1050))
+        self.assertEqual(parse_zprint(ROW.replace("17068", "1151")), (1151, None))
+
+    def test_unknown_is_not_zero(self):
+        for invalid in ("", "Per-thread.ledger 1 0K 0K 0 0 300", ROW + ROW,
+                        ROW.replace("17068", "0"), ROW.replace("17068", "-")):
+            with self.assertRaises(ValueError):
+                parse_zprint(invalid)
+        log = StringIO()
+        data = Trend()
+        with redirect_stderr(log):
+            sample(data, "start", lambda: (2400, None))
+            sample(data, "during", lambda: parse_zprint(""))
+            sample(data, "end", lambda: (2450, None))
+        self.assertIn("level=unknown", log.getvalue())
+        self.assertIn("delta=+50 peak=2450", log.getvalue())
+
+    def test_sustained_and_absolute_notices(self):
+        series = Trend()
+        for n in [1100, 1300, 1550]:
+            self.assertIn("level=ok", series.observe(n, 900))
+        self.assertIn("level=watch", series.observe(1670, 900))
+        self.assertIn("level=ok", series.observe(1250, 900))
+        self.assertIn("level=watch", series.observe(2300, 900))
+        self.assertIn("level=watch", Trend().observe(8000, 850))
+        log = StringIO()
+        with redirect_stderr(log):
+            sample(Trend(), "start", lambda: (17068, 1050))
+        self.assertIn("level=high", log.getvalue())
+        self.assertIn("ALERT", log.getvalue())
+
+    def test_eagain_and_enomem(self):
+        for code in (errno.EAGAIN, errno.ENOMEM):
+            def fail():
+                raise OSError(code, "synthetic")
+            log = StringIO()
+            with redirect_stderr(log):
+                sample(Trend(), "start", fail)
+            self.assertIn(f"errno={code}", log.getvalue())
+            self.assertNotIn("synthetic", log.getvalue())
+
+    def test_nested_run_and_exception_leave_no_worker(self):
+        seen = threading.Event()
+        def read():
+            if threading.current_thread().name == "mountly-test-resources":
+                seen.set()
+            return 1151, 880
+        log = StringIO()
+        with patch.dict(os.environ, {}), redirect_stderr(log):
+            os.environ.pop(ACTIVE, None)
+            with self.assertRaisesRegex(RuntimeError, "fixture failure"):
+                with watching(interval=0.01, read=read):
+                    with watching(read=lambda: self.fail("extra sampler")):
+                        self.assertTrue(seen.wait(3))
+                        raise RuntimeError("fixture failure")
+            self.assertNotIn(ACTIVE, os.environ)
+        self.assertNotIn("mountly-test-resources", [t.name for t in threading.enumerate()])
+        self.assertEqual(log.getvalue().count(" start "), 1)
+        self.assertIn(" during ", log.getvalue())
+        self.assertEqual(log.getvalue().count(" end "), 1)
+
+    def test_wrapper_preserves_child_status_and_stdout(self):
+        script = Path(__file__).with_name("test_resources.py")
+        env = dict(os.environ)
+        env.pop(ACTIVE, None)
+        result = subprocess.run(
+            [sys.executable, str(script), "--", sys.executable, "-c",
+             "print('fixture'); raise SystemExit(37)"],
+            capture_output=True, text=True, env=env, timeout=20,
+        )
+        self.assertEqual(result.returncode, 37)
+        self.assertEqual(result.stdout, "fixture\n")
+        self.assertIn(" end ", result.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

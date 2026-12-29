@@ -1,6 +1,9 @@
 #!/bin/bash
 set -eu
 cd "$(dirname "$0")/.."
+if [[ -z "${MOUNTLY_TEST_WATCH_ACTIVE:-}" ]]; then
+    exec /usr/bin/python3 scripts/test_resources.py -- /bin/bash scripts/smoke.sh "$@"
+fi
 swift build
 . scripts/test-bundle.sh
 mountly_test_bundle Preview .build/debug/Mountly

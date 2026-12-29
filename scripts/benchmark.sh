@@ -1,6 +1,9 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+if [[ -z "${MOUNTLY_TEST_WATCH_ACTIVE:-}" ]]; then
+    exec /usr/bin/python3 scripts/test_resources.py -- /bin/bash scripts/benchmark.sh "$@"
+fi
 tag="${MOUNTLY_BENCH_TAG:-}"
 [[ "$tag" =~ ^[a-zA-Z0-9_-]*$ ]] || exit 2
 log=".build/bench$tag.log"
