@@ -44,8 +44,16 @@
         to: source.appendingPathComponent(
           "Projeto de demonstração com caminho longo e documentação.pdf"))
       for index in 0..<135 {
-        try Data(count: 16 << 10).write(to: source.appendingPathComponent("2026/IMG-\(index).png"))
+        let path = "2026/IMG-\(index).png"
+        try Data(count: 16 << 10).write(to: source.appendingPathComponent(path))
+        if index < 120 {
+          try Data(repeating: index < 112 ? 1 : 0, count: 16 << 10).write(
+            to: target.appendingPathComponent(path))
+        }
       }
+      let readme = Data(
+        "Bem-vindo ao Mountly!\nEste volume de demonstração funciona sem internet.\n".utf8)
+      try readme.write(to: target.appendingPathComponent("Leia-me.txt"))
       let old = try fm.contentsOfDirectory(atPath: target.path).sorted()
       let controller = TransferPreviewWindow(model, from: .local(source), to: .local(target))
       model.transferPreview = controller
@@ -81,11 +89,64 @@
         try fm.contentsOfDirectory(atPath: target.path).sorted() == old
       else { throw Failure("Preview window retained or files changed") }
 
+      let content = try await TransferPreview.load(from: .local(source), to: .local(target))
+      let group = try await content.matching(action: .unchecked, query: "2026/")
+      let files = try await content.selectContents(group)
+      guard files.count == 120, files.bytes == 120 * 32 * 1024, files.remoteBytes == 0 else {
+        throw Failure("Wrong content selection")
+      }
+      try capture(
+        ContentReviewView(plan: content, matching: group, batch: files), "contents-review")
+      try capture(
+        ContentReviewView(
+          plan: content, matching: group, batch: files,
+          sample: .reading(number: 82, path: "2026/IMG-81.png", bytes: 2654208)),
+        "contents-progress")
+      let report = try await files.check()
+      guard report.count(.identical) == 8, report.count(.different) == 112,
+        report.count(.uncertain) == 0
+      else { throw Failure("Wrong comparison result") }
+      try capture(
+        ContentReviewView(
+          plan: content, matching: nil, report: report, outcome: report.firstOutcome),
+        "contents-report")
+      let returning = NSHostingView(
+        rootView: PreviewResults(model: model, plan: content, lastCheck: report)
+          .frame(width: 600, height: 330)
+          .background(Color(nsColor: .windowBackgroundColor)))
+      let previewHost = NSWindow(
+        contentRect: NSRect(origin: .zero, size: returning.fittingSize), styleMask: [.titled],
+        backing: .buffered, defer: false)
+      previewHost.isReleasedWhenClosed = false
+      previewHost.contentView = returning
+      defer { previewHost.close() }
+      for _ in 0..<80 {
+        returning.layoutSubtreeIfNeeded()
+        if findTable(returning)?.numberOfRows == 100 { break }
+        try await Task.sleep(for: .milliseconds(25))
+      }
+      guard findTable(returning)?.numberOfRows == 100 else {
+        throw Failure("Returning to the preview lost its rows")
+      }
+      try await Task.sleep(for: .milliseconds(100))
+      returning.layoutSubtreeIfNeeded()
+      guard let table = findTable(returning), table.rows(in: table.visibleRect).length > 0 else {
+        throw Failure("Preview table has no visible content")
+      }
+      try savePreview(returning, name: "contents-return")
+      try await content.revalidate()
+
       var profile = Profile()
       profile.name = "Studio"
       profile.kind = .demo
       let storage = try Storage(Account(profile))
       let plan = try await TransferPreview.load(from: .remote(storage, ""), to: .local(target))
+      let checked = try await plan.selectContents()
+      guard checked.count == 1, checked.remoteBytes == 0,
+        try await checked.check().count(.identical) == 1
+      else {
+        throw Failure("Demo verification read unexpected files")
+      }
       let picked = try await plan.matching(action: .create, query: "pdf")
       let selected = try await plan.selectAdditions(picked)
       let review = try await selected.prepare()
@@ -376,7 +437,7 @@
         let env = ProcessInfo.processInfo.environment
         if env["MOUNTLY_PREVIEW_UI"] == "1" {
           try await previewFixture(model)
-          print("PASS comparison preview, two pages, window sizes, close and no disk changes")
+          print("PASS preview, two pages, 120 filtered reads, results, close and no disk changes")
           exit(0)
         }
         if env["MOUNTLY_CACHE_UI"] == "1" {

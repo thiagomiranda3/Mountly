@@ -45,17 +45,28 @@ struct ComparisonPair: Sendable {
       try checkParent()
     }
 
-    func digest() async throws -> Data {
+    func digest(observe: (@Sendable (Int64) -> Void)?) async throws -> Data {
       try checkParent()
       let hash: Data
       switch folder {
       case .local(let url):
-        hash = try fileDigest(url.appendingPathComponent(entry.name), noLinks: true) { state in
+        let report: (@Sendable (Double) -> Void)?
+        if let observe {
+          report = { fraction in
+            guard fraction >= 0, fraction < 1 else { return }
+            observe(Int64(fraction * Double(entry.size)))
+          }
+        } else {
+          report = nil
+        }
+        hash = try fileDigest(
+          url.appendingPathComponent(entry.name), noLinks: true, progress: report
+        ) { state in
           ComparisonFolder.localEntry(entry.name, state).matchesExactly(entry)
         }
       case .remote(let storage, let path):
         hash = try await storage.comparisonDigest(
-          path.appendingRemote(entry.name), entry: entry, session: generation)
+          path.appendingRemote(entry.name), entry: entry, session: generation, observe: observe)
       }
       try checkParent()
       return hash
@@ -66,21 +77,44 @@ struct ComparisonPair: Sendable {
   let target: File
 
   func identical() async throws -> Bool {
+    let result = try await compare(inBatch: false)
+    guard result != .uncertain else { throw FolderComparison.changed }
+    return result == .identical
+  }
+
+  /// A batch checks the whole tree before and after all reads. Local
+  /// descriptors and remote sessions still need checking on each access.
+  func compare(
+    inBatch: Bool, progress: (@Sendable (Int64) -> Void)? = nil
+  ) async throws -> ContentReport.Outcome {
     try source.checkParent()
     try target.checkParent()
-    guard source.entry.size == target.entry.size else { throw FolderComparison.changed }
-    try await source.validate()
-    let left = try await source.digest()
-    try await target.validate()
-    let right = try await target.digest()
-    // Without a strong version, bracket the opposite read. Repeating
-    // the first read immediately would miss a same-stamp edit on that
-    // side while the other server is still returning its bytes.
-    if target.repeated, try await target.digest() != right { throw FolderComparison.changed }
-    if source.repeated, try await source.digest() != left { throw FolderComparison.changed }
-    try await target.validate()
-    try await source.validate()
+    let size = source.entry.size
+    guard size == target.entry.size else { throw FolderComparison.changed }
+    if progress != nil { _ = try cost() }
+    func digest(_ file: File, _ pass: Int64) async throws -> Data {
+      guard let progress else { return try await file.digest(observe: nil) }
+      let start = pass * size
+      let hash = try await file.digest { bytes in progress(start + bytes) }
+      progress(start + size)
+      return hash
+    }
+    if !inBatch { try await source.validate() }
+    let left = try await digest(source, 0)
+    if !inBatch { try await target.validate() }
+    let right = try await digest(target, 1)
+    // Bracket the opposite read without increasing the request count.
+    // Read the entire pair before classifying a weak result as uncertain.
+    var stable = true
+    if target.repeated, try await digest(target, 2) != right { stable = false }
+    if source.repeated, try await digest(source, target.repeated ? 3 : 2) != left { stable = false }
+    if !inBatch {
+      try await target.validate()
+      try await source.validate()
+    }
+    try source.checkParent()
     try target.checkParent()
-    return left == right
+    if !stable { return .uncertain }
+    return left == right ? .identical : .different
   }
 }

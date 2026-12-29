@@ -796,25 +796,38 @@ package final class Storage: @unchecked Sendable {
 
   // The caller has checked the raw path against a complete listing.
   // Never resolve another spelling while fetching a comparison range.
-  func comparisonDigest(_ path: String, entry: Entry, session: UInt64) async throws -> Data {
+  func comparisonDigest(
+    _ path: String, entry: Entry, session: UInt64, observe: (@Sendable (Int64) -> Void)? = nil
+  ) async throws -> Data {
     try checkReadSession(session)
     let parts = try pathParts(path)
     guard !entry.directory, entry.size >= 0,
       parts.last?.utf8.elementsEqual(entry.name.utf8) == true,
       parts.joined(separator: "/").utf8.elementsEqual(path.utf8)
     else { throw FolderComparison.changed }
-    return try await Data(readback(path, entry: entry, exactPath: true, session: session))
+    return try await Data(
+      readback(path, entry: entry, exactPath: true, session: session, observe: observe))
   }
 
   private func readback(
     _ path: String, entry: Entry, exactPath: Bool, session token: UInt64,
-    progress: UploadReporter? = nil
+    progress: UploadReporter? = nil, observe: (@Sendable (Int64) -> Void)? = nil
   ) async throws
     -> SHA256.Digest
   {
     var hash = SHA256()
     let weak = !entry.versioned && entry.size >= 2 << 20 && profile.kind != .demo
     var fresh: StreamTicket?
+    var last: ContinuousClock.Instant? = observe == nil ? nil : .now
+    func advanced(_ bytes: Int64) {
+      progress?.reading(bytes, of: entry.size)
+      if let previous = last, bytes != entry.size,
+        previous.duration(to: .now) >= .milliseconds(180)
+      {
+        last = .now
+        observe?(bytes)
+      }
+    }
     progress?.reading(0, of: entry.size)
     if (entry.versioned && entry.size > 4 << 20 && profile.kind.web) || (weak && exactPath) {
       // If Finder owns the stream, use the independent ranged reads below.
@@ -840,7 +853,7 @@ package final class Storage: @unchecked Sendable {
         try checkSession(token)
         hash.update(data: chunk)
         received += Int64(chunk.count)
-        progress?.reading(received, of: entry.size)
+        advanced(received)
       }
       try checkSession(token)
       guard received == entry.size else { throw Failure(L("Leitura incompleta."), 502) }
@@ -864,7 +877,7 @@ package final class Storage: @unchecked Sendable {
       try Task.checkCancellation()
       hash.update(data: data)
       offset += Int64(n)
-      progress?.reading(offset, of: entry.size)
+      advanced(offset)
     }
     try checkSession(token)
     return hash.finalize()

@@ -2,6 +2,14 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 79
+
+**[Conferência em lote](../README.md#conferir-o-conteúdo-de-várias-páginas).** Um filtro local reuniu 206 dos 207 arquivos elegíveis em três páginas. A comparação encontrou 103 conteúdos diferentes e 103 iguais. A leitura do filtro no painel separou 112 diferentes e oito iguais em português e inglês.
+
+No WebDAV de teste, dois diretórios com 101 arquivos cada exigiram uma listagem por lado na simulação, outra antes da leitura e uma terceira ao terminar. A seleção consultou apenas os índices em memória. Cada arquivo de cinco bytes com identificador forte exigiu um GET. Com identificador fraco foram duas leituras de cada lado. Uma alteração de mesmo tamanho e data ficou sem confirmação. Cancelamento, falha no segundo GET, erro na última listagem e troca de arquivo durante a conferência impediram a emissão do relatório.
+
+A conferência não bloqueia os arquivos nos dois computadores. O relatório registra uma observação e seu horário. Os fluxos de cópia continuam fazendo suas próprias verificações.
+
 ### Compilação 78
 
 **[Comparação pelo conteúdo](BUILD.md#integridade-da-comparação-de-pastas).** A lupa conserva a identidade das pastas e a sessão de cada lado desde a listagem. O teste com alteração WebDAV de mesmo tamanho e data devolvia igualdade porque as duas leituras da origem terminavam antes de começar a leitura do destino. Agora a segunda leitura da origem ocorre ao final. A comparação exige a mesma grafia remota e recusa troca de pasta, mesmo se o arquivo mantiver o inode.

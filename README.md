@@ -285,10 +285,18 @@ Depois de comparar duas pastas, clique em **Simular…**. A janela mostra a orig
 
 - **Novos** são arquivos e pastas que faltam no destino. Só esses arquivos entram na soma **A copiar**.
 - **Manter** inclui as pastas em comum e os itens exclusivos do destino. A simulação preserva toda a árvore de uma pasta exclusiva do destino sem abrir suas subpastas.
-- **Não conferidos** são arquivos com mesmo nome e tamanho. A lupa da comparação permite conferir o conteúdo.
+- **Não conferidos** são arquivos com mesmo nome e tamanho. Use a lupa para uma comparação individual ou confira o filtro inteiro na simulação.
 - **Conflitos** incluem tipos ou tamanhos diferentes, grafias que podem colidir e links na origem. A prévia não desce por uma pasta em conflito.
 
 Filtre por caminho ou resultado. A lista mostra até 100 itens por página e os totais continuam valendo para a simulação inteira. Se uma listagem falhar, houver mais de 200 mil itens ou mais de 4.096 pastas a percorrer, escolha uma subpasta e tente de novo. **Atualizar** consulta os dois lados novamente.
+
+### Conferir o conteúdo de várias páginas
+
+Em **Simular…**, filtre os caminhos e clique em **Conferir conteúdo…**. A revisão reúne todos os arquivos de mesmo nome e tamanho que correspondem ao filtro, inclusive os das próximas páginas. Confira a lista e a estimativa antes de iniciar a leitura. **Via Mountly** estima os dados lidos pelos adaptadores remotos. O total considera os dois lados e as releituras de arquivos sem um identificador forte de versão. As listagens, falhas e outras pastas do Finder também podem gerar tráfego.
+
+Clique em **Conferir conteúdo** para comparar o SHA-256 dos arquivos. O resultado separa **Idênticos**, **Diferentes** e **Sem confirmação**. Esta última categoria indica conteúdo que mudou entre leituras. A conferência considera os dados do arquivo. Datas, permissões e atributos do Finder ficam fora dessa comparação.
+
+Se uma pasta mudar, a conexão falhar ou você cancelar, o Mountly descarta o resultado parcial. Use **Última conferência** para reabrir o último relatório concluído e conferir seu horário sem baixar os dados novamente. O relatório vale para os arquivos lidos naquele momento e fica em memória até outra conferência, uma atualização, uma inversão ou o fechamento da simulação. Conferir nunca grava, exclui ou autoriza substituições.
 
 ### Copiar apenas os itens novos
 

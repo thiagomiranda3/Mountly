@@ -40,10 +40,10 @@ package struct TransferPreview: Sendable {
   }
 
   @concurrent package func filtered(action: Action?, query: String) async throws -> (
-    indices: [Int], includesNewItems: Bool
+    indices: [Int], includesNewItems: Bool, includesUnchecked: Bool
   ) {
     var matches = [Int]()
-    var includesNewItems = false
+    var includesNewItems = false, includesUnchecked = false
     let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
     for (index, item) in items.enumerated() {
       if index.isMultiple(of: 256) { try Task.checkCancellation() }
@@ -53,10 +53,11 @@ package struct TransferPreview: Sendable {
       {
         matches.append(index)
         if item.action == .create { includesNewItems = true }
+        if item.action == .unchecked { includesUnchecked = true }
       }
     }
     try Task.checkCancellation()
-    return (matches, includesNewItems)
+    return (matches, includesNewItems, includesUnchecked)
   }
 
   private struct Step {

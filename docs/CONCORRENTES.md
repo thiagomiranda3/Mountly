@@ -45,7 +45,7 @@ A pesquisa cobre dez aplicativos que dão acesso a arquivos remotos pelo Finder 
 
 - **Transferência entre protocolos** de SFTP, FTP, FTPS e WebDAV para S3 com prévia e retomada. [Cobertura atual](../README.md#copiar-para-s3).
 
-- **Comparação visual de pastas** disponível no painel, com verificação de conteúdo opcional. A [simulação](../README.md#simular-uma-transferência) inclui filtros, revisão dos itens novos para o Mac e [envio dos novos itens ao S3](../README.md#enviar-apenas-os-itens-novos-ao-s3). A sincronização contínua entre destinos segue em aberto. [Como usar](../README.md#comparar-pastas).
+- **Comparação visual de pastas** disponível no painel, com verificação de conteúdo opcional. A [simulação](../README.md#simular-uma-transferência) inclui filtros, [conferência de conteúdo em todas as páginas](../README.md#conferir-o-conteúdo-de-várias-páginas), revisão dos itens novos para o Mac e [envio dos novos itens ao S3](../README.md#enviar-apenas-os-itens-novos-ao-s3). A sincronização contínua entre destinos segue em aberto. [Como usar](../README.md#comparar-pastas).
 
 - **Cópia recursiva retomável** para uma pasta local nova, com conferência por arquivo e retomada após encerramento. [Como usar](../README.md#salvar-uma-pasta-offline).
 

@@ -141,8 +141,11 @@ struct PreviewResults: View {
   private struct Request: Identifiable {
     let id = UUID()
     let matching: [Int]?
+    var checking = false
+    var previous: ContentReport?
   }
   @State private var pending: Request?
+  @State var lastCheck: ContentReport?
   private struct Filter: Equatable {
     var query = ""
     var action: TransferPreview.Action?
@@ -152,6 +155,7 @@ struct PreviewResults: View {
   @State private var applied = Filter()
   @State private var indices = [Int]()
   @State private var includesNewItems = false
+  @State private var includesUnchecked = false
   @State private var offset = 0
   private let pageSize = 100
 
@@ -186,6 +190,13 @@ struct PreviewResults: View {
           Text(L("Não conferidos")).tag(TransferPreview.Action.unchecked as TransferPreview.Action?)
           Text(L("Manter")).tag(TransferPreview.Action.preserve as TransferPreview.Action?)
         }.frame(width: 220)
+        if let lastCheck {
+          Button {
+            pending = Request(matching: nil, previous: lastCheck)
+          } label: {
+            Label(L("Última conferência"), systemImage: "clock.arrow.circlepath")
+          }.controlSize(.small).help(L("Reabrir o último resultado sem ler novamente os arquivos"))
+        }
       }
       if filter != applied {
         ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -202,6 +213,12 @@ struct PreviewResults: View {
             Button(L("Anterior")) { offset -= pageSize }.disabled(offset == 0)
             Button(L("Próxima")) { offset += pageSize }.disabled(offset + pageSize >= count)
           }
+          if applied.active ? includesUnchecked : plan.unchecked > 0 {
+            Button(L("Conferir conteúdo…")) {
+              pending = Request(matching: applied.active ? indices : nil, checking: true)
+            }.controlSize(.regular).help(
+              L("Conferir arquivos de mesmo nome e tamanho em todas as páginas do filtro"))
+          }
           if (plan.offersDownload || plan.offersS3Upload) && (!applied.active || includesNewItems) {
             Button(L("Revisar novos…")) {
               pending = Request(matching: applied.active ? indices : nil)
@@ -211,7 +228,15 @@ struct PreviewResults: View {
       }
     }
     .sheet(item: $pending) { request in
-      if plan.offersS3Upload {
+      if let previous = request.previous {
+        ContentReviewView(
+          plan: plan, matching: nil, report: previous, outcome: previous.firstOutcome
+        )
+        .presentationSizing(.fitted)
+      } else if request.checking {
+        ContentReviewView(plan: plan, matching: request.matching, completed: { lastCheck = $0 })
+          .presentationSizing(.fitted)
+      } else if plan.offersS3Upload {
         S3AdditionReviewView(model: model, plan: plan, matching: request.matching)
           .presentationSizing(.fitted)
       } else {
@@ -227,12 +252,13 @@ struct PreviewResults: View {
         let result =
           requested.active
           ? try await plan.filtered(action: requested.action, query: requested.query)
-          : (indices: [Int](), includesNewItems: false)
+          : (indices: [Int](), includesNewItems: false, includesUnchecked: false)
         try Task.checkCancellation()
         guard filter == requested else { return }
         offset = 0
         indices = result.indices
         includesNewItems = result.includesNewItems
+        includesUnchecked = result.includesUnchecked
         applied = requested
       } catch { return }
     }

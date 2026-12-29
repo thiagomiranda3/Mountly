@@ -3,7 +3,7 @@ import Testing
 
 @testable import MountCore
 
-private func withPreviewPair(_ operation: (URL, URL) async throws -> Void) async throws {
+func withPreviewPair(_ operation: (URL, URL) async throws -> Void) async throws {
   let fm = FileManager.default
   let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
   defer { try? fm.removeItem(at: root) }
