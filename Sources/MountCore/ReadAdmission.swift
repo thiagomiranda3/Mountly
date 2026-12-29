@@ -19,6 +19,7 @@ final class ReadAdmission: Sendable {
   private typealias Pending = @Sendable (Turn) -> Void
   private struct State {
     var upload: UploadReads?
+    var running = 0
     var waiting: [ObjectIdentifier: Pending] = [:]
   }
   private let state = Mutex(State())
@@ -43,8 +44,42 @@ final class ReadAdmission: Sendable {
     for finish in pending.values { finish(.reconsider) }
   }
 
-  private func take(_ token: Ticket) -> Pending? {
-    state.withLock { $0.waiting.removeValue(forKey: ObjectIdentifier(token)) }
+  /// Reserve and enqueue a direct turn under the same lock as publication.
+  /// Otherwise a writer could overtake a reader between the idle check and
+  /// dispatch. Only a busy queue needs a redirectable cancellation ticket.
+  func execute<T: Sendable>(
+    on queue: DispatchQueue, ifBusy fallback: T? = nil,
+    _ work: @escaping @Sendable () throws -> T
+  ) async throws -> T {
+    try Task.checkCancellation()
+    return try await withCheckedThrowingContinuation { continuation in
+      let queued = state.withLock { value in
+        if fallback != nil && (value.running != 0 || value.upload != nil || !value.waiting.isEmpty)
+        {
+          return false
+        }
+        value.running += 1
+        queue.async { [self] in
+          let result = Result { try work() }
+          completed()
+          continuation.resume(with: result)
+        }
+        return true
+      }
+      if !queued, let fallback { continuation.resume(returning: fallback) }
+    }
+  }
+
+  private func completed() {
+    state.withLock { $0.running -= 1 }
+  }
+
+  private func take(_ token: Ticket, starting: Bool = false) -> Pending? {
+    state.withLock {
+      let request = $0.waiting.removeValue(forKey: ObjectIdentifier(token))
+      if starting && request != nil { $0.running += 1 }
+      return request
+    }
   }
 
   func submit<T: Sendable>(
@@ -57,7 +92,9 @@ final class ReadAdmission: Sendable {
         let finish: Pending = { turn in
           switch turn {
           case .start:
-            continuation.resume(with: Result { .value(try body()) })
+            let result: Result<Outcome<T>, Error> = Result { .value(try body()) }
+            self.completed()
+            continuation.resume(with: result)
           case .reconsider:
             continuation.resume(returning: .reconsider)
           case .cancel:
@@ -75,7 +112,7 @@ final class ReadAdmission: Sendable {
         } else {
           // The dispatch block retains only this small ticket and the gate.
           // A canceled request releases its captures even on a stalled queue.
-          queue.async { [self] in take(token)?(.start) }
+          queue.async { [self] in take(token, starting: true)?(.start) }
           #if DEBUG
             Storage.readEnqueued?()
           #endif

@@ -2,6 +2,12 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 82
+
+**[Busca em Arquivos e cancelamento](BUILD.md#busca-e-cancelamento-da-fila).** Em cada um dos seis protocolos, foi possível pesquisar outra pasta e a pasta em publicação e calcular o caminho mostrado pelo Finder enquanto o envio permanecia retido. Uma busca que entrou na fila de um volume somente leitura também pode ser cancelada. Com um GET do WebDAV bloqueado, o ensaio descartou dois grupos de 32 consultas, um deles com troca de sessão. A fila não iniciou nenhuma consulta descartada após a liberação. A primeira nova busca fez exatamente uma requisição.
+
+A fila só registra uma consulta para redirecionamento quando já há trabalho em curso. Em seis rodadas alternadas com 60 mil pares de consulta de metadados e leitura de nove bytes por modalidade, as medianas foram 13,62 µs na fila comum e 14,35 µs com navegação. Os 720 mil pares usaram apenas o cache. O ensaio rodou em modo otimizado durante outras verificações locais. Ele mede o custo das chamadas internas e não estabelece um prazo para a interface ou para a rede.
+
 ### Compilação 81
 
 **[Navegar durante o envio](BUILD.md#navegação-durante-envios).** O ensaio segura o envio no servidor local e tenta abrir outro arquivo pelo mesmo volume. Na versão anterior, consultar e listar a outra pasta esperou os dois segundos do limite interno nos seis protocolos. A primeira tentativa de correção ainda deixava uma leitura anterior à publicação presa na fila. O teste agora coloca essa consulta explicitamente entre a preparação e o envio. Quando a fila muda, apenas leituras ainda sem execução podem escolher um canal diferente. Cancelar uma consulta na fila ou trocar a sessão a libera sem esperar pelo envio.

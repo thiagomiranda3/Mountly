@@ -53,7 +53,9 @@ extension Storage {
   @concurrent package func search(_ directory: String, query: String, skip: Int = 0) async throws
     -> SearchPage
   {
-    try await Self.filtered(list(directory), query: query, skip: skip)
+    let items = try await finderList(directory)
+    try Task.checkCancellation()
+    return try Self.filtered(items, query: query, skip: skip)
   }
   static func filtered(_ items: [Entry], query: String, skip: Int) throws -> SearchPage {
     let limit = 60

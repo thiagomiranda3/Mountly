@@ -121,8 +121,16 @@ package final class Storage: @unchecked Sendable {
     display: ((UploadReads) -> T?)? = nil,
     _ operation: @escaping @Sendable (Storage) throws -> T
   ) async throws -> T {
-    guard browsing, profile.canWrite else { return try await run(operation) }
+    guard browsing else { return try await run(operation) }
     let session = sessionGeneration
+    let attempt: ReadAdmission.Outcome<T> = try await run(ifBusy: .reconsider) { store in
+      try store.checkReadSession(session)
+      return .value(try operation(store))
+    }
+    if case .value(let result) = attempt {
+      try checkReadSession(session)
+      return result
+    }
     while true {
       try Task.checkCancellation()
       try checkReadSession(session)
@@ -173,16 +181,12 @@ package final class Storage: @unchecked Sendable {
     idle?.schedule(deadline: .now() + Double(idleSeconds), repeating: .never)
   }
 
-  private func run<T: Sendable>(_ operation: @escaping @Sendable (Storage) throws -> T) async throws
-    -> T
-  {
-    try Task.checkCancellation()
-    return try await withCheckedThrowingContinuation { continuation in
-      queue.async { [self] in
-        let result = Result { try operation(self) }
-        scheduleIdle()
-        continuation.resume(with: result)
-      }
+  private func run<T: Sendable>(
+    ifBusy fallback: T? = nil, _ operation: @escaping @Sendable (Storage) throws -> T
+  ) async throws -> T {
+    try await foreground.execute(on: queue, ifBusy: fallback) { [self] in
+      defer { scheduleIdle() }
+      return try operation(self)
     }
   }
   #if DEBUG
@@ -710,20 +714,34 @@ package final class Storage: @unchecked Sendable {
     }
   }
   func visiblePath(_ path: String, pages: FolderPages) async throws -> String {
-    try await run { store in
-      var visible = ""
-      var real = ""
-      for name in try pathParts(path) {
-        let (items, index) = try store.listCanonical(real)
-        guard let i = index[name] else { throw Failure(L("Item não encontrado."), 404) }
-        if items.count > FolderPages.limit {
-          visible = visible.appendingRemote(pages.name(i - i % FolderPages.size, items.count))
+    let session = sessionGeneration
+    var visible = ""
+    var real = ""
+    for name in try pathParts(path) {
+      // Resolve synthetic pages against the same directory Finder sees.
+      // A temporary or claim must not shift an item into another page.
+      let folder = real
+      let (item, i, count): (Entry, Int, Int) = try await runRead(
+        folder, browsing: true,
+        display: { window in
+          guard let items = window.listing(folder),
+            let position = items.firstIndex(where: { $0.name == name })
+          else { return nil }
+          return (items[position], position, items.count)
         }
-        real = real.appendingRemote(items[i].name)
-        visible = visible.appendingRemote(items[i].name)
+      ) { store in
+        let (items, index) = try store.listCanonical(folder)
+        guard let i = index[name] else { throw Failure(L("Item não encontrado."), 404) }
+        return (items[i], i, items.count)
       }
-      return visible
+      try checkReadSession(session)
+      if count > FolderPages.limit {
+        visible = visible.appendingRemote(pages.name(i - i % FolderPages.size, count))
+      }
+      real = real.appendingRemote(item.name)
+      visible = visible.appendingRemote(item.name)
     }
+    return visible
   }
   // Resolve Darwin's spelling and the corresponding entry on the same
   // volume queue turn. A subsequent operation must match both exactly.

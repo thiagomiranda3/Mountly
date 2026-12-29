@@ -14,7 +14,7 @@ permissions:
 jobs:
   test:
     runs-on: xcode-27
-    timeout-minutes: 25
+    timeout-minutes: ${{ inputs.gui && 60 || 25 }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -36,7 +36,11 @@ jobs:
         run: |
           python3 -m venv .build-fixtures
           .build-fixtures/bin/python -m pip install -r scripts/requirements.txt
-          if [[ "$RUN_GUI" != true ]]; then .build-fixtures/bin/python scripts/fixtures.py; fi
+          if [[ "$RUN_GUI" != true ]]; then
+            .build-fixtures/bin/python scripts/fixtures.py
+            MOUNTLY_RESPONSIVE=1 .build-fixtures/bin/python scripts/fixtures.py
+            MOUNTLY_RESPONSIVE=1 MOUNTLY_RESPONSIVE_RESET=1 .build-fixtures/bin/python scripts/fixtures.py
+          fi
           MOUNTLY_LAB_STEPS=45 MOUNTLY_LAB_SEED=271828 .build-fixtures/bin/python scripts/fixtures.py
         env:
           RUN_GUI: ${{ inputs.gui }}

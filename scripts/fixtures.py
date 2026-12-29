@@ -658,6 +658,13 @@ async def main():
             if os.getenv("MOUNTLY_REVIEW_OPTIMIZED") == "1":
                 command += ["-j", "4", "-c", "release", "-Xswiftc", "-DMOUNTLY_BENCH",
                             "--scratch-path", ".build/stream-load"]
+        if os.getenv("MOUNTLY_PANEL_QUEUE") == "1":
+            command += ["--filter", "dropQueuedPanelReads"]
+        if os.getenv("MOUNTLY_LOOKUP_COST"):
+            command += ["--filter", "cachedLookupCost"]
+            if os.getenv("MOUNTLY_LOOKUP_RELEASE") == "1":
+                command += ["-j", "4", "-c", "release", "-Xswiftc", "-DMOUNTLY_BENCH",
+                            "--scratch-path", ".build/stream-load"]
         if responsive:
             command += ["--filter", "readDuringUpload"]
         if os.getenv("MOUNTLY_WRITE_COUNTS") == "1":

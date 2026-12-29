@@ -625,6 +625,17 @@ O teste coloca uma leitura na fila durante a verificação inicial e segura o en
 
 O segundo comando troca a sessão com uma leitura do próprio arquivo ainda na fila e antes de liberar o escritor. O teste exige que o Mountly recuse as duas listagens antigas, preserve a edição para exportação e não publique o arquivo final. Um cliente Python confere os bytes remotos. Remova `MOUNTLY_MINIO` para repetir com Moto ou acrescente `MOUNTLY_THREAD_SANITIZER=1` para procurar disputas de acesso à memória.
 
+### Busca e cancelamento da fila
+
+```sh
+MOUNTLY_PANEL_QUEUE=1 .build-fixtures/bin/python scripts/fixtures.py
+MOUNTLY_LOOKUP_COST=12000 MOUNTLY_LOOKUP_RELEASE=1 MOUNTLY_MINIO="$PWD/.build/tools/minio" .build-fixtures/bin/python scripts/fixtures.py
+```
+
+O primeiro comando retém um GET de um volume WebDAV somente leitura e enfileira consultas no painel. O teste espera que cada busca tenha entrado na fila antes de cancelá-la. Uma variante também troca a sessão. Os contadores exigem que nenhuma consulta antiga chegue ao servidor após a liberação, e que a próxima busca faça uma única requisição.
+
+O segundo comando alterna a ordem das modalidades durante seis rodadas. Cada par faz uma consulta dos metadados e lê nove bytes do mesmo arquivo. `LOOKUP_COST` registra tempo decorrido e de CPU por par em nanossegundos, memória e pico do processo em bytes. `net` precisa ficar em zero após o aquecimento. Para aumentar a amostra, altere `MOUNTLY_LOOKUP_COST` para o número de pares por modalidade e por rodada, de 100 a 200 mil.
+
 ### Recuperação de um lote do Mac para o S3
 
 ```sh

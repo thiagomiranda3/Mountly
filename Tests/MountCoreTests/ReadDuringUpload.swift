@@ -180,6 +180,13 @@ import Testing
         #expect(sameFolder.map(\.name) == ["keep.txt"])
         let names = try await client.finderList("").map(\.name)
         #expect(Set(names) == ["Incoming", "Viewing", "Large"])
+        let stable = try await client.search("Incoming", query: "KEEP")
+        try #require(!expired.withLock { $0 }, "Panel search waited for publication")
+        #expect(stable.entries.map(\.name) == ["keep.txt"] && stable.total == 1)
+        let result = try await client.search("Viewing", query: "note")
+        #expect(result.entries.map(\.name) == ["note.txt"])
+        let revealed = try await client.visiblePath("Viewing/note.txt", pages: FolderPages())
+        #expect(revealed == "Viewing/note.txt")
         let start = ContinuousClock.now
         let directory = try await client.stat("Viewing", browsing: true)
         #expect(directory.directory)
