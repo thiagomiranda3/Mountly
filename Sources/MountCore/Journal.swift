@@ -26,6 +26,7 @@ package struct Journal: Sendable {
   }()
   package let folder: URL, file: URL
   let files: JournalFiles
+  let expectedBytes: Int64?
   // A stopped or sleeping process still owns this advisory lock.
   private let writer: ClaimWitness?
   fileprivate static func seal(
@@ -40,6 +41,8 @@ package struct Journal: Sendable {
   package init(profile: Profile, path: String, size: Int64?, version: String, base: URL = root)
     throws
   {
+    guard (size ?? 0) >= 0 else { throw Failure(L("Requisição inválida."), 400) }
+    expectedBytes = size
     let fm = FileManager.default
     folder = base.appendingPathComponent(profile.id.uuidString).appendingPathComponent(
       UUID().uuidString)
@@ -52,8 +55,8 @@ package struct Journal: Sendable {
       let free =
         try folder.resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity
         ?? 0
-      guard free > 64 << 20, (size ?? 0) < Int64(free) - (64 << 20) else {
-        throw Failure(L("Espaço insuficiente no Mac."), 507)
+      guard free > StagingSpace.margin, (size ?? 0) < Int64(free - StagingSpace.margin) else {
+        throw StagingSpace.full
       }
       writer = profile.kind.usesRename ? try ClaimWitness(folder: folder, create: true) : nil
       if writer != nil { try files.remember("writer.lock") }

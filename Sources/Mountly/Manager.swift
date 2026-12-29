@@ -70,6 +70,12 @@ struct Summary: Identifiable, Codable, Equatable {
     }
   }
   @Published private(set) var issues: [UUID: String] = [:]
+  private struct SaveWarning {
+    let path: String
+    let issue: String
+    let time = ContinuousClock.now
+  }
+  private var saveWarnings = [UUID: SaveWarning]()
   @Published private(set) var transfers: [UUID: String] = [:]
   @Published var alert: String?
   private(set) var pendingGeneration: UInt64 = 0
@@ -244,6 +250,7 @@ struct Summary: Identifiable, Codable, Equatable {
     }
     profiles = next
     issues[p.id] = nil
+    saveWarnings[p.id] = nil
     if p.kind != .crypt, restoreFavorites, let restoring, restoring.matches(p) {
       Self.defaults.set(restoring.favorites, forKey: p.favoritesKey)
     }
@@ -278,6 +285,8 @@ struct Summary: Identifiable, Codable, Equatable {
       }
     }
     favoriteKeys[id] = nil
+    issues[id] = nil
+    saveWarnings[id] = nil
     profiles = next
     // Keep the activity history intact if the Keychain refuses deletion.
     do { try FileHistory.clear(profileID: id) } catch {
@@ -321,6 +330,7 @@ struct Summary: Identifiable, Codable, Equatable {
     guard mounts[id] == nil, working[id] == nil else { return }
     working[id] = L("Montando…")
     issues[id] = nil
+    saveWarnings[id] = nil
     mountJobs[id] = Task { [self] in
       defer {
         working[id] = nil
@@ -478,7 +488,7 @@ struct Summary: Identifiable, Codable, Equatable {
     do {
       bridge.storage.resetSession()
       _ = try await bridge.storage.list("")
-      issues[id] = nil
+      issues[id] = saveWarnings[id]?.issue
       if bridge.edits != nil && Self.defaults.bool(forKey: "compare-" + id.uuidString) {
         Task { @MainActor in self.verifyServer(id) }
       }
@@ -486,6 +496,28 @@ struct Summary: Identifiable, Codable, Equatable {
       if bridges[id] === bridge { issues[id] = error.localizedDescription }
     }
   }
+  private func saveWarning(_ id: UUID, path: String, error: String, refused: Bool) {
+    let advice =
+      refused
+      ? L("Salve uma cópia local antes de fechar o arquivo.")
+      : L("Um envio falhou. Consulte as pendências.")
+    let issue = L("Falha ao salvar. ") + error + (refused ? " " + advice : "")
+    // A single failed flush can generate multiple identical PUT requests.
+    if let prior = saveWarnings[id], prior.path == path, prior.issue == issue,
+      issues[id] == issue, prior.time.duration(to: .now) < .seconds(2)
+    {
+      return
+    }
+    saveWarnings[id] = SaveWarning(path: path, issue: issue)
+    issues[id] = issue
+    if let name = path.split(separator: "/").last {
+      remember(L("Falha ao enviar · ") + String(name))
+    } else {
+      remember(issue)
+    }
+    notify("Mountly", refused ? L("O envio não começou.") + " " + advice : advice)
+  }
+
   func changed(_ id: UUID, _ event: UploadEvent) {
     let name = String(event.path.split(separator: "/").last ?? "")
     switch event.stage {
@@ -509,12 +541,16 @@ struct Summary: Identifiable, Codable, Equatable {
     case .confirmed:
       uploads[id]?[event.id] = nil
       remember(L("Enviado · ") + name)
+      if let warning = saveWarnings[id], warning.path == event.path {
+        if issues[id] == warning.issue { issues[id] = nil }
+        saveWarnings[id] = nil
+      }
       refreshPending()
+    case .refused(let error):
+      saveWarning(id, path: event.path, error: error, refused: true)
     case .failed(let error):
       uploads[id]?[event.id] = nil
-      issues[id] = L("Falha ao salvar. ") + error
-      remember(L("Falha ao enviar · ") + name)
-      notify("Mountly", L("Um envio falhou. Consulte as pendências."))
+      saveWarning(id, path: event.path, error: error, refused: false)
       refreshPending()
     }
     if case .sending = event.stage {} else { indicators.changed(id) }
@@ -683,7 +719,8 @@ struct Summary: Identifiable, Codable, Equatable {
       rmdir(url.path)
     }
     mounts[id] = nil
-    issues[id] = nil
+    // The macOS WebDAV client can eject itself immediately after a failed save.
+    issues[id] = saveWarnings[id]?.issue
     refreshPending()
   }
   private let cacheQueue = DispatchQueue(label: "Mountly.cache", qos: .utility)

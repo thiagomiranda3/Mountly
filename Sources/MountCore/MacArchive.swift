@@ -214,14 +214,7 @@ package final class MacArchive: Sendable {
   func stage(_ journal: Journal) throws {
     let input = try FileHandle(forReadingFrom: file)
     defer { try? input.close() }
-    let fd = Darwin.open(journal.file.path, O_WRONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
-    guard fd >= 0 else { throw Self.invalid }
-    let output = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-    defer { try? output.close() }
-    var info = stat()
-    guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1,
-      info.st_size == 0
-    else { throw Self.invalid }
+    let output = try JournalWriter(journal)
     var remaining = size
     while remaining > 0 {
       try Task.checkCancellation()
@@ -231,7 +224,7 @@ package final class MacArchive: Sendable {
       remaining -= Int64(data.count)
     }
     guard (try input.read(upToCount: 1) ?? Data()).isEmpty else { throw Self.invalid }
-    try output.close()
+    try output.finish()
     guard try fileDigest(journal.file) == digest else { throw Self.invalid }
   }
 }

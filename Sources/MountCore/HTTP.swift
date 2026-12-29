@@ -69,8 +69,33 @@ final class HTTP {
       || ((version == "HTTP/1.1" || version == "HTTP/1.0") && header == "keep-alive")
   }
 
+  /// Parse once, before accepting the request or opening a staging file.
+  /// nil length always denotes a chunked body. A bodyless method has size zero.
+  struct Body {
+    let size: Int64?
+
+    init(_ fields: [String: String], upload: Bool) throws {
+      let missing = Failure(L("Tamanho obrigatório."), 411)
+      let invalid = Failure(L("Requisição inválida."), 400)
+      if upload && fields["content-range"] != nil { throw missing }
+      if let encoding = fields["transfer-encoding"] {
+        guard encoding.lowercased() == "chunked", fields["content-length"] == nil
+        else { throw invalid }
+        size = nil
+      } else if let text = fields["content-length"] {
+        guard text.utf8.allSatisfy({ $0 >= 48 && $0 <= 57 }), let count = Int64(text) else {
+          throw invalid
+        }
+        size = count
+      } else {
+        if upload { throw missing }
+        size = 0
+      }
+    }
+  }
+
   @discardableResult
-  func consume(_ fields: [String: String], to file: FileHandle?) async throws -> Data {
+  func consume(_ body: Body, to file: JournalWriter?) async throws -> Data {
     var hash = SHA256()
     func drain(_ count: Int) async throws {
       var remaining = count
@@ -86,17 +111,15 @@ final class HTTP {
         remaining -= n
       }
     }
-    if let encoding = fields["transfer-encoding"] {
-      guard encoding.lowercased() == "chunked", fields["content-length"] == nil else { throw bad }
+    if let size = body.size {
+      try await drain(Int(size))
+    } else {
       while true {
         guard let n = Int(try await line(), radix: 16), n >= 0 else { throw bad }
         try await drain(n)
         guard try await line().isEmpty else { throw bad }
         if n == 0 { break }
       }
-    } else {
-      guard let count = Int(fields["content-length"] ?? "0"), count >= 0 else { throw bad }
-      try await drain(count)
     }
     return file == nil ? Data() : Data(hash.finalize())
   }

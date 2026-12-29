@@ -46,6 +46,7 @@ final class JournalFiles: Sendable {
   private struct State: Sendable {
     var entries = [String: File]()
     var verified: (File, Data)?
+    var writerClaimed = false
   }
 
   private let folder: URL
@@ -127,6 +128,30 @@ final class JournalFiles: Sendable {
       candidate.node == state.withLock({ $0.entries[Self.data]?.node })
     else { throw Self.changed }
     return candidate
+  }
+
+  /// Claim only the original empty file. Never reopen or truncate a replacement.
+  func destination(_ source: URL) throws -> FileHandle {
+    let original = try stagedFile(source)
+    let fd = Darwin.open(source.path, O_WRONLY | O_CLOEXEC | O_NONBLOCK | O_NOFOLLOW)
+    guard fd >= 0 else { throw Self.changed }
+    let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+    var info = stat()
+    guard fstat(fd, &info) == 0, info.st_size == 0, try File(info) == original else {
+      throw Self.changed
+    }
+    try state.withLock {
+      guard !$0.writerClaimed, $0.entries[Self.data] == original else { throw Self.changed }
+      $0.writerClaimed = true
+    }
+    return file
+  }
+
+  func checkDestination(_ source: URL, fd: Int32, count: Int64) throws {
+    var info = stat()
+    guard fstat(fd, &info) == 0, info.st_size == count,
+      try File(info) == stagedFile(source)
+    else { throw Self.changed }
   }
 
   func verifiedDigest(_ source: URL) throws -> Data {

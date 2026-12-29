@@ -238,6 +238,37 @@
       guard NSApp.activationPolicy() == .accessory else { throw Failure("Dock icon enabled") }
       #if DEBUG
         let env = ProcessInfo.processInfo.environment
+        if env["MOUNTLY_RECEIVER_UI"] == "1" {
+          var p = Profile()
+          p.kind = .demo
+          p.name = "Studio"
+          try model.save(Account(p))
+          let path = "Drafts/Original.bin"
+          let reason = L("Espaço insuficiente no Mac.")
+          for _ in 0..<2 {
+            model.changed(p.id, UploadEvent(id: UUID(), path: path, stage: .refused(reason)))
+          }
+          let advice = L("Salve uma cópia local antes de fechar o arquivo.")
+          guard let issue = model.issues[p.id], issue.contains(advice), issue.contains(reason),
+            model.history.count == 1, model.history.first?.text.hasSuffix("Original.bin") == true,
+            model.transfers[p.id] == nil
+          else { throw Failure("Missing or duplicate refusal message") }
+          try capture(Panel(model: model), "upload-refused")
+          model.changed(p.id, UploadEvent(id: UUID(), path: "Other.bin", stage: .confirmed))
+          guard model.issues[p.id] == issue else { throw Failure("Cleared an unrelated warning") }
+          model.changed(p.id, UploadEvent(id: UUID(), path: path, stage: .confirmed))
+          guard model.issues[p.id] == nil else { throw Failure("Stale refusal") }
+          let event = UUID()
+          model.changed(p.id, UploadEvent(id: event, path: path, stage: .receiving))
+          model.changed(p.id, UploadEvent(id: event, path: path, stage: .failed(reason)))
+          guard let saved = model.issues[p.id], !saved.contains(advice),
+            model.transfers[p.id] == nil, model.uploads[p.id]?.isEmpty == true
+          else { throw Failure("Incorrect pending warning") }
+          print(
+            "PASS rejected before staging, deduplicated, saved locally, confirmed and pending states"
+          )
+          exit(0)
+        }
         if let count = env["MOUNTLY_PENDING_TEST"].flatMap(Int.init) {
           try await PendingMeter.run(model, count: count)
           exit(0)

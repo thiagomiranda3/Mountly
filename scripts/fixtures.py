@@ -578,7 +578,9 @@ async def main():
             command += ["--filter", "storageClass"]
         if os.getenv("MOUNTLY_FTP_END_TEST"):
             command += ["--filter", "ftpReadsToEnd"]
-        if os.getenv("MOUNTLY_INTEGRITY_ONLY") == "1":
+        if os.getenv("MOUNTLY_CREATE_ROUNDS"):
+            command += ["--filter", "integrityRaces"]
+        elif os.getenv("MOUNTLY_INTEGRITY_ONLY") == "1":
             command += ["--filter", "integrity"]
         if os.getenv("MOUNTLY_MANAGER_TEST"):
             command = ["scripts/smoke.sh", os.getenv("MOUNTLY_LANG", "pt-BR")]

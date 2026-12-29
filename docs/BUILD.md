@@ -173,6 +173,23 @@ Execute em uma sessão gráfica. Cada comando cria servidores descartáveis em l
 
 A bateria exige uma única confirmação nas três disputas programadas por protocolo. Em outro ensaio, o servidor recebe parte do corpo, aguarda o sinal de suspensão do processo e interrompe a conexão antes da retomada. Os testes também invalidam sessões e perdem respostas em dois pontos da troca de nomes SFTP. Na perda de resposta após mover o original, os bytes devem estar no backup e no envio temporário, sem renomeação adicional. Se a sessão mudar, o ensaio exige a revisão explícita da reserva interrompida em SFTP, FTP e FTPS. Depois da ejeção, outros dois processos reabrem os discos, conferem os bytes dos arquivos e diários sem acesso remoto e exercitam **Manter ambas no Mac**. A bateria de lançamento inclui o caso MinIO. Os casos rclone e Moto podem ser repetidos separadamente com os dois últimos comandos.
 
+### Recepção de um documento com pouco espaço
+
+```sh
+swift test --filter journalWriter
+.build-fixtures/bin/python scripts/power_cut.py
+.build-fixtures/bin/python scripts/finder_space.py
+MOUNTLY_RECEIVER_UI=1 scripts/smoke.sh pt-BR
+MOUNTLY_RECEIVER_UI=1 scripts/smoke.sh en
+MOUNTLY_CREATE_ROUNDS=30 MOUNTLY_MINIO="$PWD/.build/tools/minio" .build-fixtures/bin/python scripts/fixtures.py
+```
+
+As provas de recepção cobrem corpos HTTP completos, tamanho declarado, envio em partes, cancelamento, substituição do arquivo de trabalho e dois gravadores. O disco HFS+ de 192 MiB de `power_cut.py` também recebe até 140 blocos de 1 MiB sem tamanho anunciado. Uma recusa por falta de espaço precisa conservar os blocos já aceitos para exportação, com o estado de recebimento incompleto. Os testes também exigem que uma reserva em aberto limite as cópias privadas do mesmo dispositivo e seja liberada ao fechar.
+
+`finder_space.py` usa o cliente WebDAV do macOS, um servidor local e um segundo disco de teste, que deixa cerca de 66 MiB livres. Tenta gravar 8 MiB sobre um arquivo de 128 KiB e verifica o erro no cliente, os eventos do Mountly e os pedidos no servidor. A saída precisa manter o arquivo original e zero pedidos de alteração. O cliente pode desmontar o volume por conta própria. Os ensaios de interface distinguem uma recusa anterior à criação da pendência de uma interrupção durante a gravação e agrupam avisos repetidos da mesma tentativa.
+
+A última linha repete a disputa por criação com oito clientes no mesmo processo para cada uma das seis conexões. Use de 1 a 200 rodadas. Cada rodada usa um nome novo, confere todos os arquivos de origem, exige um vencedor com os bytes corretos e confirma a recusa de remoção e renomeação com uma versão desatualizada.
+
 ### Espaço para envios simultâneos
 
 ```sh

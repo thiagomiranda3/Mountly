@@ -2,6 +2,16 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 45
+
+**[Reserva durante o recebimento e aviso no menu](BUILD.md#recepção-de-um-documento-com-pouco-espaço).** O Finder, o disco de edição e os arquivos Apple Archive usam o mesmo gravador. Se o tamanho for conhecido, ele solicita espaço antes de receber o corpo. Em fluxos de tamanho desconhecido, avança por janelas de 1 MiB, ajustadas ao último espaço disponível. Dados incompletos ficam em recebimento e não iniciam a publicação. O destino precisa continuar sendo o arquivo original do diário.
+
+No teste sem tamanho anunciado, a versão anterior escreveu 140 MiB e deixou 49.754.112 bytes livres. Com a correção, foram aceitos 123 MiB e recusado o próximo bloco, com mais de 64 MiB livres. A exportação dos 123 MiB correspondeu byte a byte à entrada. Também foram exercitados dois gravadores, uma cópia concorrente, cancelamento, troca de caminho, conteúdo excedente e fechamento prematuro.
+
+O cliente WebDAV do macOS sinalizou falha ao tentar salvar 8 MiB e ejetou o volume de teste. O servidor conservou o documento de 128 KiB sem receber pedidos de alteração. O menu manteve um aviso para salvar uma cópia local mesmo depois da ejeção. Uma gravação bem-sucedida do mesmo arquivo remove o aviso. A interface foi exercitada nos dois idiomas.
+
+Em uma execução ampla, uma conexão FTPS caiu antes do registro da reserva e a disputa de criação terminou sem vencedor. A bateria repetida passou e o teste isolado com 30 rodadas por modalidade confirmou 180 vencedores e os 1.440 arquivos de origem intactos. A falha intermitente motivou um teste separado de desconexão em etapas específicas.
+
 ### Compilação 44
 
 **[Espaço temporário para envios simultâneos](BUILD.md#espaço-para-envios-simultâneos).** Duas cópias sem clonagem podiam contar com os mesmos blocos livres. No volume HFS+ de teste, sobraram 33.550.336 bytes antes da correção e 115.056.640 depois. Um dos dois pedidos foi recusado com 507. Após conclusão, cancelamento ou falha de escrita, uma nova tentativa passou.

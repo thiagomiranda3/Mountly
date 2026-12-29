@@ -660,8 +660,7 @@ extension EditSession {
     guard fstat(fd, &s) == 0, s.st_dev == device, (s.st_mode & S_IFMT) == S_IFREG,
       s.st_ino == change.inode, Stamp(s) == change.stamp
     else { throw changed }
-    let output = try FileHandle(forWritingTo: journal.file)
-    defer { try? output.close() }
+    let output = try JournalWriter(journal)
     var hash = SHA256()
     var received: Int64 = 0
     while let part = try input.read(upToCount: 1 << 20), !part.isEmpty {
@@ -671,7 +670,7 @@ extension EditSession {
       try output.write(contentsOf: part)
       hash.update(data: part)
     }
-    try output.synchronize()
+    try output.finish()
     let after = try info(url)
     guard received == change.bytes, after.st_ino == s.st_ino, Stamp(after) == change.stamp else {
       throw changed

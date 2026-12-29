@@ -218,7 +218,7 @@ func unlinkedUploadLimitedSpace() async throws {
       try #require(fd >= 0)
       defer { close(fd) }
       try #require(unlink(name) == 0)
-      try SnapshotSpace.copy(fd, bytes: Int64(length)) {
+      try StagingSpace.copy(fd, bytes: Int64(length)) {
         let written = marker.withUnsafeBytes { Darwin.write(fd, $0.baseAddress, $0.count) }
         try #require(written == marker.count)
         if cancel {
@@ -241,4 +241,65 @@ func unlinkedUploadLimitedSpace() async throws {
   #expect(try fm.contentsOfDirectory(atPath: test.path).isEmpty)
   try file.seek(toOffset: 0)
   #expect(try file.read(upToCount: marker.count) == marker)
+  // Bound the stream even before a client supplies a final chunk.
+  var profile = Profile()
+  profile.kind = .s3
+  profile.name = "Limited space"
+  profile.bucket = "mountly-test"
+  // Both requests pass their initial check before either starts writing.
+  func fixed() throws -> Journal {
+    try Journal(profile: profile, path: "fixed", size: Int64(length), version: "", base: test)
+  }
+  let first = try fixed()
+  let second = try fixed()
+  let active = try JournalWriter(first)
+  try active.write(contentsOf: marker)
+  do {
+    _ = try JournalWriter(second)
+    Issue.record("Admitted two receivers for the same blocks")
+  } catch let error as Failure where error.status == 507 {
+    #expect(try Data(contentsOf: second.file).isEmpty)
+  }
+  do {
+    _ = try UploadSnapshot(source, directory: test)
+    Issue.record("Admitted a snapshot for the receiver's blocks")
+  } catch let error as Failure where error.status == 507 {
+  }
+  active.close()
+  #expect(try Data(contentsOf: first.file) == marker)
+  let retry = try JournalWriter(fixed())
+  retry.close()
+  print("PASS concurrent fixed sizes and private copies respect outstanding writers")
+
+  let journal = try Journal(profile: profile, path: "stream", size: nil, version: "", base: test)
+  let output = try JournalWriter(journal)
+  var received = 0
+  var blocked = false
+  do {
+    for i in 0..<140 {
+      try output.write(contentsOf: Data(repeating: UInt8(i), count: 1 << 20))
+      received += 1
+    }
+  } catch let error as Failure where error.status == 507 {
+    blocked = true
+  }
+  output.close()
+  try #require(statfs(disk.path, &fs) == 0)
+  let after = UInt64(fs.f_bavail) * UInt64(fs.f_bsize)
+  print("STAGE stream accepted MiB", received, "remaining", after, "blocked", blocked)
+  #expect(blocked && received > 0)
+  #expect(after >= 64 << 20)
+  let pending = try PendingUpload(folder: journal.folder)
+  #expect(pending.state == "receiving")
+  let backup = root.appendingPathComponent(UUID().uuidString)
+  defer { try? fm.removeItem(at: backup) }
+  #expect(try !pending.export(to: backup))
+  let reader = try FileHandle(forReadingFrom: backup)
+  defer { try? reader.close() }
+  for i in 0..<received {
+    let bytes = try reader.read(upToCount: 1 << 20)
+    try #require(bytes == Data(repeating: UInt8(i), count: 1 << 20))
+  }
+  #expect(try (reader.read(upToCount: 1) ?? Data()).isEmpty)
+  print("PASS exported every accepted byte of the incomplete stream")
 }

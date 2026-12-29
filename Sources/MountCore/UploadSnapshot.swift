@@ -25,13 +25,13 @@ final class UploadSnapshot: Sendable {
     size = before.st_size
 
     let dir = Darwin.open(directory.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
-    guard dir >= 0 else { throw SnapshotSpace.full }
+    guard dir >= 0 else { throw StagingSpace.full }
     defer { close(dir) }
     var info = stat()
     var volume = statfs()
     guard fstat(dir, &info) == 0, info.st_uid == geteuid(), fstatfs(dir, &volume) == 0,
       volume.f_flags & UInt32(MNT_LOCAL) != 0
-    else { throw SnapshotSpace.full }
+    else { throw StagingSpace.full }
 
     let name = ".Mountly-" + UUID().uuidString + ".upload"
     let flags = O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK
@@ -47,12 +47,12 @@ final class UploadSnapshot: Sendable {
       cloned = false
       fd = openat(dir, name, O_CREAT | O_EXCL | O_RDWR | flags, 0o600)
     }
-    guard fd >= 0 else { throw SnapshotSpace.full }
+    guard fd >= 0 else { throw StagingSpace.full }
     file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-    guard unlinkat(dir, name, 0) == 0 else { throw SnapshotSpace.full }
+    guard unlinkat(dir, name, 0) == 0 else { throw StagingSpace.full }
     if !cloned {
       let count = before.st_size
-      try SnapshotSpace.copy(fd, bytes: count) {
+      try StagingSpace.copy(fd, bytes: count) {
         try Self.copy(input, to: fd, count: count)
       }
     }
@@ -80,7 +80,7 @@ final class UploadSnapshot: Sendable {
       while offset < bytes {
         let written = Darwin.write(output, buffer.baseAddress?.advanced(by: offset), bytes - offset)
         if written < 0 && errno == EINTR { continue }
-        guard written > 0 else { throw SnapshotSpace.full }
+        guard written > 0 else { throw StagingSpace.full }
         offset += written
       }
       remaining -= Int64(bytes)

@@ -66,43 +66,56 @@ func integrityRaces() async throws {
       for (i, source) in inputs.enumerated() {
         try Data(repeating: UInt8(i), count: 65536).write(to: source)
       }
-      let clients = try inputs.map { _ in
-        p.id = UUID()
-        return try Storage(Account(p, secret: "test-only"))
-      }
-      let winners = await withTaskGroup(of: Int?.self, returning: [Int].self) { group in
-        for (i, source) in inputs.enumerated() {
-          group.addTask {
-            do {
-              try await clients[i].apply(.put(source, nil), to: "race.dat")
-              return i
-            } catch let error as Failure where error.status == 412 { return nil } catch {
-              Issue.record(error, "Unexpected create failure")
-              return nil
+      let rounds = fixtureEnv["MOUNTLY_CREATE_ROUNDS"].flatMap(Int.init) ?? 1
+      try #require((1...200).contains(rounds))
+      for iteration in 0..<rounds {
+        let path = iteration == 0 ? "race.dat" : "race-\(iteration).dat"
+        let clients = try inputs.map { _ in
+          p.id = UUID()
+          return try Storage(Account(p, secret: "test-only"))
+        }
+        let winners = await withTaskGroup(of: Int?.self, returning: [Int].self) { group in
+          for (i, source) in inputs.enumerated() {
+            group.addTask {
+              do {
+                try await clients[i].apply(.put(source, nil), to: path)
+                return i
+              } catch let error as Failure where error.status == 412 { return nil } catch {
+                Issue.record(
+                  error, "Unexpected create failure on \(kind) #\(iteration), writer \(i)")
+                return nil
+              }
             }
           }
+          var successes = [Int]()
+          for await value in group { if let value { successes.append(value) } }
+          return successes
         }
-        var successes = [Int]()
-        for await value in group { if let value { successes.append(value) } }
-        return successes
+        for (index, source) in inputs.enumerated() {
+          let unchanged =
+            try Data(contentsOf: source) == Data(repeating: UInt8(index), count: 65536)
+          #expect(unchanged, "lost input \(index) on \(kind)")
+        }
+        #expect(winners.count == 1, "winning writers on \(kind) #\(iteration)")
+        client.refresh()
+        let current = try await client.stat(path)
+        let bytes = try await client.read(path, entry: current, at: 0, count: 65536)
+        if let first = winners.first {
+          let correct = bytes == Data(repeating: UInt8(first), count: 65536)
+          #expect(correct)
+        }
+        await #expect(throws: Failure.self) {
+          try await client.apply(.move("stale-\(iteration).dat"), to: path, ifMatch: "\"stale\"")
+        }
+        await #expect(throws: Failure.self) {
+          try await client.apply(.delete, to: path, ifMatch: "\"stale\"")
+        }
+        client.refresh()
+        #expect(try await client.stat(path) == current)
+        print(
+          "Concurrent creates", kind, winners.count, "intact inputs", inputs.count, "round",
+          iteration)
       }
-      #expect(winners.count == 1, "winning writers on \(kind)")
-      client.refresh()
-      let current = try await client.stat("race.dat")
-      let bytes = try await client.read("race.dat", entry: current, at: 0, count: 65536)
-      if let first = winners.first {
-        let correct = bytes == Data(repeating: UInt8(first), count: 65536)
-        #expect(correct)
-      }
-      await #expect(throws: Failure.self) {
-        try await client.apply(.move("wrong.dat"), to: "race.dat", ifMatch: "\"stale\"")
-      }
-      await #expect(throws: Failure.self) {
-        try await client.apply(.delete, to: "race.dat", ifMatch: "\"stale\"")
-      }
-      client.refresh()
-      #expect(try await client.stat("race.dat") == current)
-      print("Concurrent creates", kind, winners.count)
     } catch { Issue.record(error, "provider \(kind)") }
   }
 }

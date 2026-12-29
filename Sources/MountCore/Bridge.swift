@@ -6,6 +6,7 @@ package struct UploadEvent: Sendable {
     case receiving
     case sending(Int64, Int64)
     case confirmed
+    case refused(String)
     case failed(String)
     case retaining
     case retained(String)
@@ -14,6 +15,12 @@ package struct UploadEvent: Sendable {
   package let id: UUID
   package let path: String
   package let stage: Stage
+
+  package init(id: UUID, path: String, stage: Stage) {
+    self.id = id
+    self.path = path
+    self.stage = stage
+  }
 }
 
 /// User-session compatibility transport for the native macOS WebDAV client.
@@ -150,6 +157,7 @@ package final class Bridge: @unchecked Sendable {
     let io = HTTP(conn)
     let requestID = UUID()
     var uploadPath = ""
+    var pendingCreated = false
     var activeRead: (path: String, session: UInt64)?
     defer { conn.cancel() }
     do {
@@ -182,12 +190,15 @@ package final class Bridge: @unchecked Sendable {
       if !["PROPFIND", "GET", "HEAD"].contains(request.method), pages.contains(visible) {
         throw Failure(L("Somente leitura."), 403)
       }
+      if request.method == "PUT" { uploadPath = visible }
+      let body = try HTTP.Body(h, upload: request.method == "PUT")
       let result = try await resolve(visible)
       let path = result.path
-      if h["expect"]?.lowercased() == "100-continue" {
-        try await io.send(Data("HTTP/1.1 100 Continue\r\n\r\n".utf8))
+      let expectsContinue = h["expect"]?.lowercased() == "100-continue"
+      if request.method != "PUT" {
+        if expectsContinue { try await io.send(Data("HTTP/1.1 100 Continue\r\n\r\n".utf8)) }
+        try await io.consume(body, to: nil)
       }
-      if request.method != "PUT" { try await io.consume(h, to: nil) }
       switch request.method {
       case "PROPFIND":
         let generation = storage.sessionGeneration
@@ -291,6 +302,7 @@ package final class Bridge: @unchecked Sendable {
           try await locks.release(path, h["lock-token"])
           try await io.respond(204)
         case "PUT":
+          uploadPath = path
           let token = storage.sessionGeneration
           try await locks.check(path, h["if"])
           let prior: Entry?
@@ -301,9 +313,6 @@ package final class Bridge: @unchecked Sendable {
           if let expected = h["if-match"], expected != prior?.etag {
             throw Failure(L("Conflito."), 412)
           }
-          guard h["content-range"] == nil,
-            h["content-length"] != nil || h["transfer-encoding"] != nil
-          else { throw Failure(L("Tamanho obrigatório."), 411) }
           let baseline: Data?
           // Freeze the DAV precondition before consuming the Mac's PUT.
           // Some servers reuse the ETag after an in-place replacement.
@@ -313,16 +322,16 @@ package final class Bridge: @unchecked Sendable {
             baseline = nil
           }
           let journal = try Journal(
-            profile: storage.profile, path: path, size: h["content-length"].flatMap(Int64.init),
+            profile: storage.profile, path: path, size: body.size,
             version: prior?.etag ?? "", base: journalRoot)
-          uploadPath = path
+          pendingCreated = true
           events(UploadEvent(id: requestID, path: path, stage: .receiving))
-          let file = try FileHandle(forWritingTo: journal.file)
-          let expected = try await io.consume(h, to: file)
-          try file.synchronize()
-          try file.close()
+          let file = try JournalWriter(journal)
+          if expectsContinue { try await io.send(Data("HTTP/1.1 100 Continue\r\n\r\n".utf8)) }
+          let expected = try await io.consume(body, to: file)
+          try file.finish()
           try journal.beginUpload(expected)
-          let size = Int64(try journal.file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0)
+          let size = file.count
           let report: @Sendable (Int64) -> Void = { [events] bytes in
             events(UploadEvent(id: requestID, path: path, stage: .sending(bytes, size)))
           }
@@ -385,8 +394,10 @@ package final class Bridge: @unchecked Sendable {
         storage.readActivity.failed(activeRead.path, error: error)
       }
       if io.method == "PUT" {
-        events(
-          UploadEvent(id: requestID, path: uploadPath, stage: .failed(error.localizedDescription)))
+        let stage: UploadEvent.Stage =
+          pendingCreated
+          ? .failed(error.localizedDescription) : .refused(error.localizedDescription)
+        events(UploadEvent(id: requestID, path: uploadPath, stage: stage))
       }
       if !io.sent { try? await io.respond(status) }
     }
