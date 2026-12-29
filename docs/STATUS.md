@@ -2,6 +2,18 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 43
+
+**[Reutilização da sessão de controle no FTP e no FTPS](BUILD.md#leituras-até-o-fim-no-ftp-e-ftps).** Uma faixa limitada faz a [libcurl encerrar a transferência com ABOR](https://github.com/curl/curl/blob/master/lib/ftp.c) e descartar a sessão de controle. Para um intervalo que termina no último byte conhecido, o Mountly solicita o arquivo inteiro ou [indica apenas o início](https://curl.se/libcurl/c/CURLOPT_RESUME_FROM_LARGE.html). O receptor mantém o limite de bytes e rejeita um tamanho incompatível. Uma leitura no meio continua limitada às posições solicitadas.
+
+| 80 leituras por conexão | Antes | Depois | Logins antes e depois | Comandos ABOR antes e depois |
+|---|---:|---:|---:|---:|
+| FTP | 185 ms | 45 ms | 80 → 1 | 80 → 0 |
+| FTPS explícito | 270 ms | 109 ms | 80 → 1 | 80 → 0 |
+| FTPS implícito | 212 ms | 77 ms | 80 → 1 | 80 → 0 |
+
+Tempos de uma execução em loopback com arquivo de 16 bytes, alternando leituras completas e a partir do sexto byte. Medem o custo de abrir e fechar sessões. Na repetição com 500 leituras por modalidade, os servidores contaram 500 RETR, 250 REST, um USER e zero ABOR por modalidade. As 1.500 respostas tiveram os bytes esperados.
+
 ### Compilação 42
 
 **[Origem estável até a última parte](BUILD.md#troca-da-origem-durante-o-envio).** No MinIO de laboratório, uma troca depois da conferência de conteúdo podia fazer o S3 publicar outra revisão. A releitura final detectava o problema tarde demais. Em FTP, FTPS, WebDAV e SFTP, a divergência impedia publicar o temporário. Agora os protocolos leem do mesmo arquivo privado que forneceu o SHA-256. O envio usa um descritor aberto mesmo se o caminho original for substituído. Em APFS, o Mountly tenta clonar os blocos. A alternativa usa blocos de 256 KiB e dispensa manter o arquivo inteiro na memória.

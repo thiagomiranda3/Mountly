@@ -61,7 +61,18 @@ class CutUpload:
         return data
 
 
-class FixtureFTP(FTPHandler):
+class TransferCounter:
+    enabled = bool(os.getenv("MOUNTLY_FTP_END_TEST"))
+    commands = {}
+
+    def process_command(self, cmd, *args, **kwargs):
+        if self.enabled and cmd in ("USER", "RETR", "ABOR", "REST"):
+            row = self.commands.setdefault(self.protocol_name, {})
+            row[cmd] = row.get(cmd, 0) + 1
+        super().process_command(cmd, *args, **kwargs)
+
+
+class FixtureFTP(TransferCounter, FTPHandler):
     protocol_name = "FTP"
 
     class dtp_handler(CutUpload, FTPHandler.dtp_handler):
@@ -71,7 +82,7 @@ class FixtureFTP(FTPHandler):
         alter_staging(file)
 
 
-class FixtureFTPS(TLS_FTPHandler):
+class FixtureFTPS(TransferCounter, TLS_FTPHandler):
     protocol_name = "FTPS"
     login_attempts = 0
     handshakes = 0
@@ -565,6 +576,8 @@ async def main():
             command += ["--filter", "abandonedParts"]
         if os.getenv("MOUNTLY_CLASS_TEST") == "1":
             command += ["--filter", "storageClass"]
+        if os.getenv("MOUNTLY_FTP_END_TEST"):
+            command += ["--filter", "ftpReadsToEnd"]
         if os.getenv("MOUNTLY_INTEGRITY_ONLY") == "1":
             command += ["--filter", "integrity"]
         if os.getenv("MOUNTLY_MANAGER_TEST"):
@@ -605,6 +618,14 @@ async def main():
             if result == 0:
                 p = await asyncio.create_subprocess_exec(*command, env=env)
                 result = await p.wait()
+        if os.getenv("MOUNTLY_FTP_END_TEST"):
+            count = int(os.environ["MOUNTLY_FTP_END_TEST"])
+            for mode in ("FTP", "FTPS", IMPLICIT_FTPS):
+                row = TransferCounter.commands.get(mode, {})
+                print("FTP_EOF", mode, row, flush=True)
+                if (row.get("ABOR", 0) or row.get("USER") != 1
+                        or row.get("RETR") != count or row.get("REST", 0) != count // 2):
+                    result = 1
         if result == 0 and os.getenv("MOUNTLY_FTPS_CHECK") == "1":
             handlers = (FixtureFTPS, ImplicitFTPS)
             assert all(c.login_attempts > 0 for c in handlers)

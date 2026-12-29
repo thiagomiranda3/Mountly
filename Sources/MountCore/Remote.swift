@@ -146,9 +146,11 @@ final class Remote {
     let started = ContinuousClock.now
     // A snapshot must never fall back to reopening a changed source path.
     let sourcePath = snapshot == nil ? (upload?.path ?? "") : ""
+    let ftpToEnd = p.kind.usesFTP && method == "GET" && upload == nil && count > 0
+      && fullSize >= Int64(count) && start == fullSize - Int64(count)
     let rc = channel_run(
       h, method, sourcePath, snapshot?.descriptor ?? -1,
-      start, Int64(count), partOffset, partSize,
+      start, Int64(count), ftpToEnd ? 1 : 0, partOffset, partSize,
       catalogItem
         ? 64 << 10
         : (catalog == nil
@@ -313,6 +315,9 @@ final class Remote {
     }
   }
   func read(_ path: String, entry: Entry, at: Int64, count: Int) throws -> Data {
+    guard at >= 0, count >= 0, entry.size >= Int64(count), at <= entry.size - Int64(count)
+    else { throw Failure(L("Leitura incompleta. Atualize a pasta."), 502) }
+    guard count > 0 else { return Data() }
     if p.kind.cloud {
       requests += 1
       let started = ContinuousClock.now

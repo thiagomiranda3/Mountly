@@ -20,9 +20,9 @@ int channel_file_details(channel *, int64_t *size, int64_t *modified);
 void channel_expected_etag(channel *, const char *, int required);
 int channel_run(channel *, const char *method, const char *upload,
                 int snapshot_fd, int64_t offset, int64_t count,
-                int64_t upload_offset,
-                int64_t upload_count, size_t limit, long *status,
-                unsigned char **output, size_t *size);
+                int ftp_to_end, int64_t upload_offset, int64_t upload_count,
+                size_t limit, long *status, unsigned char **output,
+                size_t *size);
 const char *channel_error(int);
 const char *channel_etag(channel *);
 int helper_run(char *const argv[], char *const envp[], size_t limit,

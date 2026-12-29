@@ -18,6 +18,7 @@ unset MOUNTLY_STS_TEST MOUNTLY_STS_ROOT MOUNTLY_STS_PORT MOUNTLY_STS_REOPEN
 unset MOUNTLY_CLAIM_FOLDER MOUNTLY_CLAIM_STRESS
 unset MOUNTLY_GALLERY_ROOT MOUNTLY_GALLERY_PORT MOUNTLY_GALLERY_COUNT MOUNTLY_GALLERY_SECONDS
 unset MOUNTLY_MEDIA_ROOT MOUNTLY_MEDIA_PORT
+unset MOUNTLY_FTP_END_TEST
 unset MOUNTLY_POWER_PHASE MOUNTLY_POWER_ROOT MOUNTLY_POWER_PROFILE
 unset MOUNTLY_UPDATE_LAB MOUNTLY_UPDATE_VERSION MOUNTLY_RELEASE_FEED
 unset MOUNTLY_EXPAND_TEST MOUNTLY_EXPAND_ROOT MOUNTLY_EXPAND_ID MOUNTLY_EXPAND_PHASE
@@ -43,6 +44,8 @@ swift test
 "$python" scripts/claim_test.py
 scripts/recovery.sh
 "$python" scripts/power_cut.py
+echo "FTP complete reads and session reuse"
+MOUNTLY_FTP_END_TEST=80 "$python" scripts/fixtures.py
 "$python" scripts/large_copy.py
 echo "Foreground reads during S3 version recovery, pause and failed ranges"
 "$python" scripts/history_load.py --skip-build --blocks 8 --mib-s 0 --delay-ms 25 \

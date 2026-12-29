@@ -173,6 +173,12 @@ Execute em uma sessão gráfica. Cada comando cria servidores descartáveis em l
 
 A bateria exige uma única confirmação nas três disputas programadas por protocolo. Em outro ensaio, o servidor recebe parte do corpo, aguarda o sinal de suspensão do processo e interrompe a conexão antes da retomada. Os testes também invalidam sessões e perdem respostas em dois pontos da troca de nomes SFTP. Na perda de resposta após mover o original, os bytes devem estar no backup e no envio temporário, sem renomeação adicional. Se a sessão mudar, o ensaio exige a revisão explícita da reserva interrompida em SFTP, FTP e FTPS. Depois da ejeção, outros dois processos reabrem os discos, conferem os bytes dos arquivos e diários sem acesso remoto e exercitam **Manter ambas no Mac**. A bateria de lançamento inclui o caso MinIO. Os casos rclone e Moto podem ser repetidos separadamente com os dois últimos comandos.
 
+### Leituras até o fim no FTP e FTPS
+
+Execute `MOUNTLY_FTP_END_TEST=80 .build-fixtures/bin/python scripts/fixtures.py`. O ensaio abre uma sessão por modalidade e alterna entre arquivo completo e trecho final. O cliente compara todos os bytes. Cada servidor exige um único login, uma transferência por leitura, uma retomada a cada duas leituras e nenhum comando de interrupção. A contagem aceita de 1 a 500 leituras por modalidade.
+
+Na bateria comum, `integrityFTPChangedSizeAtEnd` usa uma listagem desatualizada com um byte a mais ou a menos. O cliente deve recusar tanto a leitura completa quanto o trecho final. Também verifica a próxima leitura correta, um intervalo intermediário e que uma leitura vazia dispensa a rede.
+
 ### Troca da origem durante o envio
 
 Rode `MOUNTLY_INTEGRITY_ONLY=1 .build-fixtures/bin/python scripts/fixtures.py` com o Python do ambiente de teste e repita com `MOUNTLY_MINIO`. O teste `integrityPublishFromSnapshot` altera a origem depois da preparação. No S3, substitui o arquivo por outro, altera um byte no próprio arquivo e modifica a segunda parte após concluir a primeira, em ensaios separados. Em SFTP, FTP, FTPS e WebDAV, altera os dados imediatamente antes do envio temporário. Um cliente novo confere o conteúdo integral do destino e o teste confere também a nova edição local.

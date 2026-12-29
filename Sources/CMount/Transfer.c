@@ -247,9 +247,9 @@ void channel_header(channel *c, const char *v) { append(c, &c->headers, v); }
 void channel_quote(channel *c, const char *v) { append(c, &c->quote, v); }
 int channel_run(channel *c, const char *method, const char *upload,
                 int snapshot_fd, int64_t offset, int64_t count,
-                int64_t upload_offset,
-                int64_t upload_count, size_t limit, long *status,
-                unsigned char **output, size_t *size) {
+                int ftp_to_end, int64_t upload_offset, int64_t upload_count,
+                size_t limit, long *status, unsigned char **output,
+                size_t *size) {
   c->limit = limit;
   c->first = offset;
   c->length = count;
@@ -262,7 +262,18 @@ int channel_run(channel *c, const char *method, const char *upload,
   }
   SET(HTTPHEADER, c->headers);
   SET(QUOTE, c->quote);
-  if (count > 0) {
+  if (ftp_to_end) {
+    // A bounded FTP range forces libcurl to ABOR, then discard the control
+    // connection. For a suffix, request REST and let the server finish RETR.
+    // Keep the byte limit even if the server changed the file since LIST.
+    if (count <= 0 || offset < 0 || (uint64_t)count > limit)
+      c->invalid = 1;
+    else {
+      c->limit = (size_t)count;
+      if (offset)
+        SET(RESUME_FROM_LARGE, (curl_off_t)offset);
+    }
+  } else if (count > 0) {
     char range[80];
     snprintf(range, sizeof(range), "%lld-%lld", (long long)offset,
              (long long)(offset + count - 1));
