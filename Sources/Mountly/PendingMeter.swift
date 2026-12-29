@@ -1,8 +1,10 @@
 #if DEBUG
   import MountCore
   import SwiftUI
+  import Synchronization
 
   enum PendingMeter {
+    @TaskLocal static var readingIndicators: (@Sendable () throws -> Void)?
     @MainActor static var rendered = 0
     @MainActor static func waitForRows(after: Int, view: NSView) async throws {
       let limit = ContinuousClock.now + .seconds(6)
@@ -133,6 +135,51 @@
       )
     }
 
+    @MainActor private static func checkIndicators(
+      _ profile: Profile, count: Int
+    ) async throws {
+      let storage = try Storage(Account(profile, secret: "test-only"))
+      let reader = FinderIndicators()
+      let requests = await storage.statistics().requests
+      let scans = Mutex(0)
+      let instance = UUID()
+      func read(_ id: UUID) async throws {
+        _ = try await reader.journal(
+          storage, instance: id, generation: storage.sessionGeneration, count: count)
+      }
+      let markRead: @Sendable () throws -> Void = {
+        guard !Thread.isMainThread else { throw Failure("Read indicators on main thread") }
+        scans.withLock { $0 += 1 }
+      }
+      try await $readingIndicators.withValue(markRead) {
+        try await read(instance)
+        try await read(instance)
+        reader.pendingChanged([UUID()])
+        try await read(instance)
+        guard scans.withLock({ $0 }) == 1 else { throw Failure("Reopened a cached preview") }
+        storage.resetSession()
+        try await read(instance)
+        let replacement = UUID()
+        try await read(replacement)
+        reader.pendingChanged([profile.id])
+        try await read(replacement)
+        guard scans.withLock({ $0 }) == 4 else { throw Failure("Reused stale indicators") }
+      }
+      reader.pendingChanged([profile.id])
+      do {
+        let interrupt: @Sendable () -> Void = { storage.resetSession() }
+        try await $readingIndicators.withValue(interrupt) {
+          try await read(instance)
+        }
+        throw Failure("Accepted a preview from a previous session")
+      } catch let error as Failure where error.status == 502 {}
+      guard await storage.statistics().requests == requests else {
+        throw Failure("Finder preview fetched remote data")
+      }
+      print(
+        "PASS Finder indicators reused locally, invalidated on session, remount and journal change")
+    }
+
     @MainActor static func run(_ model: Manager, count: Int) async throws {
       let fm = FileManager.default
       var p = Profile()
@@ -156,6 +203,7 @@
           profile: p, path: "Projeto-\(i)/Documento de teste \(i).txt", size: 5, version: "")
         try Data("local".utf8).write(to: job.file)
       }
+      try await checkIndicators(p, count: count)
       model.applyPending([.init(id, count)])
       let previous = rendered
       let initial = Self.opened

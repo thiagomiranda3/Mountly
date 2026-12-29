@@ -2,6 +2,19 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 99
+
+**[Indicadores de pendências no Finder](BUILD.md#pendências-nos-indicadores-do-finder).** O leitor para após 512 entradas, descarta a resposta se a pasta for substituída e só reutiliza os avisos da mesma montagem e sessão. A verificação de um registro acontece em segundo plano. A tela de recuperação e as operações que modificam dados continuam considerando todas as pendências.
+
+| Pastas | Seleção anterior | Seleção atual | Aumento do pico residente anterior | Aumento atual |
+|---:|---:|---:|---:|---:|
+| 5.000 | 10,87 ms | 1,28 ms | 6,77 MB | 0,46 MB |
+| 20.000 | 46,26 ms | 1,26 ms | 23,43 MB | 0,44 MB |
+
+Medianas locais de três processos por configuração, com 11 leituras por processo e ordem alternada. O ensaio otimizado isola a seleção dos nomes em diretórios vazios. A verificação de conteúdo em SQLite foi testada separadamente com conflito, gravação incompleta, outro destino, interrupção e reconexão.
+
+**[Início da conexão local](BUILD.md#início-da-conexão-local).** A espera pela porta local aceita cancelamento e expira em dez segundos. A abertura conclui uma vez, mesmo quando a resposta chega durante o encerramento. O prazo é descartado na abertura e não afeta as transferências. O teste em memória passou por 800 disputas com Thread Sanitizer e outras 2.500 no modo otimizado.
+
 ### Compilação 98
 
 **[Montagem interrompida e ejeção](BUILD.md#perda-de-resposta-ao-montar-e-ejetar).** O Mountly distingue uma ferramenta que não chegou a iniciar de uma operação sem resposta. Se a imagem local já montou, a recuperação exige a mesma origem, o dispositivo correto e, nos discos de edição, o mesmo arquivo de alterações. Uma montagem WebDAV precisa corresponder ao endereço local da sessão e ao modo de escrita.

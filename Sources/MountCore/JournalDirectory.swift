@@ -99,6 +99,56 @@ extension Journal {
     return count
   }
 
+  static let finderLimit = 512
+
+  /// Keep Finder's existing display budget without materializing URLs
+  /// for every upload. Absence from this preview never authorizes a write.
+  static func previewForFinder(
+    _ id: UUID, base: URL = root, visit: (URL) throws -> Void
+  ) throws {
+    try Task.checkCancellation()
+    let directory = base.appendingPathComponent(id.uuidString, isDirectory: true)
+    guard let rootInfo = try checkedDirectory(at: base.path),
+      let folderInfo = try checkedDirectory(at: directory.path)
+    else { return }
+    var visited = 0
+    try CheckedDirectory.preview(directory, initial: folderInfo) { name in
+      try Task.checkCancellation()
+      guard pendingItem(name, in: directory) else { return true }
+      try visit(directory.appendingPathComponent(name, isDirectory: true))
+      visited += 1
+      return visited < finderLimit
+    }
+    guard let current = try checkedDirectory(at: base.path), CopyNode(current) == CopyNode(rootInfo)
+    else { throw unavailable }
+  }
+
+  /// A single row in a healthy journal is small. Keep anomalously large
+  /// or redirected databases out of badge requests. They stay available
+  /// to manual recovery and still count as pending for every safety check.
+  package static func finderMarks(
+    _ storage: Storage, generation: UInt64, base: URL = root,
+    report: (String, Bool) -> Void
+  ) throws {
+    let profile = storage.profile
+    try storage.checkSession(generation)
+    guard profile.canWrite else { return }
+    try previewForFinder(profile.id, base: base) { folder in
+      try storage.checkSession(generation)
+      var info = stat()
+      guard lstat(folder.path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR,
+        info.st_uid == geteuid(),
+        lstat(folder.appendingPathComponent("journal.sqlite", isDirectory: false).path, &info) == 0,
+        info.st_mode & S_IFMT == S_IFREG, info.st_uid == geteuid(),
+        info.st_size > 0, info.st_size <= 1 << 20,
+        let item = try? PendingUpload(folder: folder), item.path.utf8.count <= 4096,
+        item.matches(profile)
+      else { return }
+      report(item.path, item.state == "conflict")
+    }
+    try storage.checkSession(generation)
+  }
+
   package static func pending(
     _ id: UUID, base: URL = root, includeDates: Bool = false
   ) throws -> [URL] {

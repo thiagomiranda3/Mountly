@@ -62,6 +62,7 @@ extension Manager {
   func invalidateSessions() {
     dropQueuedCopies()
     for bridge in bridges.values { bridge.storage.resetSession() }
+    indicators.pendingChanged(Array(bridges.keys))
     for uploads in automatic.values { uploads.sessionChanged() }
   }
   func copyLocation(_ id: UUID) {

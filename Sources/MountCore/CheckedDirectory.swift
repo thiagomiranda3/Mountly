@@ -167,6 +167,17 @@ struct CheckedDirectory {
   ) throws -> Bool {
     try scanEntries(url, expecting: identity, forReview: forReview) { _, name in
       try consume(name)
+      return true
+    }
+  }
+
+  /// Display-only traversal. Even a short prefix must end with the same
+  /// directory at both the descriptor and the original path.
+  static func preview(
+    _ url: URL, initial: stat, visit: (String) throws -> Bool
+  ) throws {
+    try scanEntries(url, expecting: Identity(initial), forReview: false) { _, name in
+      try visit(name)
     }
   }
 
@@ -197,12 +208,13 @@ struct CheckedDirectory {
       var item = stat()
       guard fstatat(fd, name, &item, AT_SYMLINK_NOFOLLOW) == 0 else { throw incomplete }
       try consume(name, item)
+      return true
     }
   }
 
   @discardableResult private static func scanEntries(
     _ url: URL, expecting identity: Identity, forReview: Bool,
-    consume: (Int32, String) throws -> Void
+    consume: (Int32, String) throws -> Bool
   ) throws -> Bool {
     var changed = false
     func check(_ state: stat) throws {
@@ -237,7 +249,7 @@ struct CheckedDirectory {
         !name.utf8.contains(0), !name.utf8.contains(47)
       else { throw incomplete }
       if name == "." || name == ".." { continue }
-      try consume(descriptor, name)
+      guard try consume(descriptor, name) else { break }
       count += 1
     }
     try Task.checkCancellation()

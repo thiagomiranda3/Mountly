@@ -1135,3 +1135,5 @@
 "A pasta de destino mudou. Escolha a pasta novamente." = "The destination folder changed. Choose the folder again.";
 "Primeira página" = "First page";
 "Última página" = "Last page";
+"A sessão local já foi iniciada." = "The local session has already started.";
+"O serviço local demorou para iniciar. Tente novamente." = "The local service took too long to start. Try again.";

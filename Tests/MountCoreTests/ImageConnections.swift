@@ -16,6 +16,7 @@ private func localImage() async throws -> Bridge {
 @Test func imageConnectionsReuseReadsAndRetireOnEject() async throws {
   let bridge = try await localImage()
   let url = try await bridge.start().appendingPathComponent("Mountly.dmg")
+  await #expect(throws: Failure.self) { try await bridge.start() }
   let clients = try #require(bridge.imageConnections)
   defer { bridge.stop() }
   let configuration = URLSessionConfiguration.ephemeral

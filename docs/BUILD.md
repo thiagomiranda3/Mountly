@@ -186,6 +186,12 @@ O workflow macOS oferece a opção manual **gui** em um runner `xcode-27` com se
 
 `MOUNTLY_WRITE_DISK_TEST=1 .build-fixtures/bin/python scripts/fixtures.py` monta os discos temporários, envia uma edição conferida, ejeta e reabre sem acesso ao servidor. Exige recusa de referências erradas e aceita conteúdo correto nas quatro modalidades. Depois altera o conteúdo mantendo tamanho, horário e identificador do arquivo e tenta publicar o material aprovado. Confere as pendências e exige zero requisições da conexão offline. `MOUNTLY_EDIT_SMOKE=1 .build-fixtures/bin/python scripts/network_benchmark.py pt-BR` também passa pelo gerenciador do app. Repita com `en`.
 
+### Início da conexão local
+
+Execute `swift test --filter 'listenerStartup|imageConnectionsReuseReadsAndRetireOnEject'`. A espera termina assim que o serviço local recebe a porta. O teste cobre cancelamento antes e durante a abertura, interrupção pelo app, porta ausente, falha de rede e ausência de resposta. O prazo de dez segundos se aplica apenas à abertura da porta local. Depois disso o temporizador é descartado. Uma segunda tentativa de iniciar o mesmo serviço deve preservar a conexão que já atende o volume.
+
+Para observar as corridas com o Thread Sanitizer, execute `swift test --sanitize=thread --filter listenerStartup`. O teste em memória combina cem vezes o encerramento, o cancelamento e o aviso de que a porta está pronta.
+
 ### Perda de resposta ao montar e ejetar
 
 Em uma sessão gráfica, com MinIO e o ambiente de testes preparados, execute na raiz do projeto
@@ -415,6 +421,22 @@ Para conferir o indicador do Finder em uma montagem de teste, execute `MOUNTLY_E
 Execute `MOUNTLY_ADMISSION_COST=5000 swift test --filter pendingAdmission`. O teste compara seis séries de 32 verificações por método, alternando a ordem em uma pasta de recuperação temporária. Verifica também mudança entre as passagens, cancelamento, redirecionamento da pasta e o tratamento de `.DS_Store`. O objetivo é interromper a procura no primeiro indício de pendência. A ausência exige uma leitura completa e estável.
 
 O ensaio `MOUNTLY_EDIT_SMOKE=1 MOUNTLY_AUTO_SMOKE=1 .build-fixtures/bin/python scripts/network_benchmark.py pt-BR` suspende o retorno da leitura e provoca uma troca de sessão, uma segunda gravação e uma operação em primeiro plano. Verifica no SFTP local os bytes publicados e os arquivos que devem continuar apenas no disco. Com `MOUNTLY_WRITE_DISK_TEST=1` e os servidores de teste, o disco remontado recusa uma sessão antiga e uma pendência anterior sem criar outro diário. O ensaio então guarda os registros fora da fila e repete a alteração com mesmo tamanho e data para exercitar a conferência dos bytes.
+
+### Pendências nos indicadores do Finder
+
+Execute `swift test --filter finderPreview` para conferir o limite de 512 entradas, a troca de pasta no último item, o cancelamento, a troca de sessão e registros que pertencem a outro destino. O indicador ignora bancos de dados com mais de 1 MiB e caminhos com mais de 4.096 bytes. Todos os registros continuam na contagem e na recuperação manual. A prévia nunca decide se um envio ou uma exclusão são seguros.
+
+Para medir apenas a seleção das pastas, use a referência `1` para listar tudo antes do corte e `0` para parar na entrada 512. Cada processo mede 11 leituras da mesma pasta temporária. O ensaio de interface com registros SQLite é separado.
+
+```sh
+for n in 5000 20000; do
+  for reference in 0 1; do
+    MOUNTLY_FINDER_PENDING_COST=$n MOUNTLY_FINDER_PENDING_REFERENCE=$reference \
+      swift test -c release -Xswiftc -DMOUNTLY_BENCH --filter finderPreviewCost
+  done
+done
+MOUNTLY_PENDING_TEST=192 scripts/smoke.sh pt-BR
+```
 
 ### Páginas de recuperação
 

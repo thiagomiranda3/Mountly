@@ -14,17 +14,31 @@ import MountCore
   }
   private var views: [UUID: Channel] = [:]
   private var tokens: [AnyCancellable] = []
-  private var pending: [UUID: FinderMarks] = [:]
+  private struct Preview {
+    let instance: UUID
+    let generation: UInt64
+    let marks: FinderMarks
+  }
+  private var pending: [UUID: Preview] = [:]
   private var epochs = [UUID: UUID]()
 
-  func journal(_ profile: Profile, count: Int) async -> FinderMarks {
-    guard count > 0 else { return FinderMarks() }
-    if let known = pending[profile.id] { return known }
+  func journal(_ storage: Storage, instance: UUID, generation: UInt64, count: Int)
+    async throws -> FinderMarks
+  {
+    let profile = storage.profile
+    guard count > 0, profile.canWrite else { return FinderMarks() }
+    if let known = pending[profile.id],
+      known.instance == instance, known.generation == generation
+    {
+      return known.marks
+    }
     let last = epochs[profile.id] ?? UUID()
     epochs[profile.id] = last
-    guard let value = try? await Self.readJournal(profile) else { return FinderMarks() }
-    guard last == epochs[profile.id], !Task.isCancelled else { return FinderMarks() }
-    pending[profile.id] = value
+    let value = try await Self.readJournal(storage, generation: generation)
+    try Task.checkCancellation()
+    guard last == epochs[profile.id], storage.sessionGeneration == generation
+    else { throw FinderSelection.invalid }
+    pending[profile.id] = Preview(instance: instance, generation: generation, marks: value)
     return value
   }
 
@@ -39,6 +53,12 @@ import MountCore
   /// LaunchServices can start Finder Sync after the mount, or restart it
   /// after a Finder relaunch. Reconnect on an event, never on a polling loop.
   func sync(_ model: Manager) {
+    // A Services-menu request can populate the preview even when the
+    // optional Finder extension is disabled and there is no channel.
+    for id in epochs.keys where model.mounts[id] == nil {
+      epochs[id] = nil
+      pending[id] = nil
+    }
     for id in views.keys where views[id]?.bridge !== model.bridges[id] || model.mounts[id] == nil {
       views.removeValue(forKey: id)?.stop()
       epochs[id] = nil

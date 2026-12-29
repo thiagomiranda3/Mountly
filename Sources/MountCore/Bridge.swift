@@ -47,6 +47,7 @@ package final class Bridge: @unchecked Sendable {
     return try await Bridge(storage, image: LocalImage.build(storage, progress: progress))
   }
   private let listener: NWListener
+  private let startup = ListenerStartup()
   private let password = UUID().uuidString + UUID().uuidString
   func credentialFile() throws -> FileHandle {
     let path = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).path
@@ -91,33 +92,36 @@ package final class Bridge: @unchecked Sendable {
     listener = try NWListener(using: params)
   }
   package func start() async throws -> URL {
-    listener.newConnectionHandler = { [weak self] conn in
-      guard let self else {
-        conn.cancel()
-        return
-      }
-      conn.start(queue: .global(qos: .userInitiated))
-      Task(executorPreference: Self.requests) { await self.serve(conn) }
-    }
-    return try await withCheckedThrowingContinuation { continuation in
-      listener.stateUpdateHandler = { [weak self] state in
-        guard let self else { return }
-        switch state {
-        case .ready:
-          listener.stateUpdateHandler = nil
-          continuation.resume(
-            returning: URL(string: "http://127.0.0.1:\(listener.port! .rawValue)\(route)/")!)
-        case .failed(let error):
-          listener.stateUpdateHandler = nil
-          continuation.resume(throwing: error)
-        default: break
+    let port = try await startup.port(
+      start: { signal in
+        listener.newConnectionHandler = { [weak self] conn in
+          guard let self else {
+            conn.cancel()
+            return
+          }
+          conn.start(queue: .global(qos: .userInitiated))
+          Task(executorPreference: Self.requests) { await self.serve(conn) }
         }
-      }
-      listener.start(queue: DispatchQueue(label: "Mountly.local"))
-    }
+        listener.stateUpdateHandler = { [weak listener] state in
+          switch state {
+          case .ready:
+            signal.yield(listener?.port?.rawValue ?? 0)
+            signal.finish()
+          case .failed(let error):
+            signal.finish(throwing: error)
+          case .cancelled:
+            signal.finish(throwing: CancellationError())
+          default: return
+          }
+          listener?.stateUpdateHandler = nil
+        }
+        listener.start(queue: DispatchQueue(label: "Mountly.local"))
+      }, cancel: { listener.cancel() })
+    return URL(string: "http://127.0.0.1:\(port)\(route)/")!
   }
   deinit { stop() }
   package func stop() {
+    startup.stop()
     listener.cancel()
     imageConnections?.stop()
     storage.stopReading()

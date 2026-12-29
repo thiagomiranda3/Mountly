@@ -1135,3 +1135,5 @@
 "A pasta de destino mudou. Escolha a pasta novamente." = "A pasta de destino mudou. Escolha a pasta novamente.";
 "Primeira página" = "Primeira página";
 "Última página" = "Última página";
+"A sessão local já foi iniciada." = "A sessão local já foi iniciada.";
+"O serviço local demorou para iniciar. Tente novamente." = "O serviço local demorou para iniciar. Tente novamente.";

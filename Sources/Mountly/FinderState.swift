@@ -5,15 +5,21 @@ import MountCore
 /// No FileManager queries against the mount, remote stats or cache promotion.
 extension Manager {
   func finderState(_ id: UUID, bridge: Bridge, paths: [String]) async throws -> [FinderMark] {
-    let profile = bridge.storage.profile
-    guard bridges[id] === bridge, mounts[id] != nil, profile.id == id,
+    try Task.checkCancellation()
+    let storage = bridge.storage
+    let generation = storage.sessionGeneration
+    let journal = pendingGeneration(id)
+    guard bridges[id] === bridge, let instance = mountInstances[id], storage.profile.id == id,
       paths.count <= VisibleItems.limit
     else { throw FinderSelection.invalid }
 
-    let known = await indicators.journal(profile, count: pending[id] ?? 0)
+    let known = try await indicators.journal(
+      storage, instance: instance, generation: generation, count: pending[id] ?? 0)
     let originals = await bridge.edits?.savedOriginals(paths) ?? []
     try Task.checkCancellation()
-    guard bridges[id] === bridge, mounts[id] != nil else { throw FinderSelection.invalid }
+    guard bridges[id] === bridge, mountInstances[id] == instance, pendingGeneration(id) == journal,
+      storage.sessionGeneration == generation
+    else { throw FinderSelection.invalid }
     var states = FinderMarks()
     for path in originals { states[path] = .offline }
     for job in [copies[id], secondaryCopies[id]].compactMap({ $0 }) where job.indicating {
@@ -67,13 +73,18 @@ extension CopyJob {
 }
 
 extension FinderIndicators {
-  @concurrent static func readJournal(_ profile: Profile) async throws -> FinderMarks {
-    var states = FinderMarks()
-    for folder in try Journal.pending(profile.id).prefix(512) {
-      if Task.isCancelled { break }
-      guard let item = try? PendingUpload(folder: folder), item.matches(profile) else { continue }
-      states[item.path] = item.state == "conflict" ? .conflict : .pending
+  @concurrent static func readJournal(_ storage: Storage, generation: UInt64) async throws
+    -> FinderMarks
+  {
+    try await withTaskExecutorPreference(DispatchQueue.global(qos: .utility)) {
+      #if DEBUG
+        try PendingMeter.readingIndicators?()
+      #endif
+      var states = FinderMarks()
+      try Journal.finderMarks(storage, generation: generation) { path, conflict in
+        states[path] = conflict ? .conflict : .pending
+      }
+      return states
     }
-    return states
   }
 }
