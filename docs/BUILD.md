@@ -173,6 +173,12 @@ Execute em uma sessão gráfica. Cada comando cria servidores descartáveis em l
 
 A bateria exige uma única confirmação nas três disputas programadas por protocolo. Em outro ensaio, o servidor recebe parte do corpo, aguarda o sinal de suspensão do processo e interrompe a conexão antes da retomada. Os testes também invalidam sessões e perdem respostas em dois pontos da troca de nomes SFTP. Na perda de resposta após mover o original, os bytes devem estar no backup e no envio temporário, sem renomeação adicional. Se a sessão mudar, o ensaio exige a revisão explícita da reserva interrompida em SFTP, FTP e FTPS. Depois da ejeção, outros dois processos reabrem os discos, conferem os bytes dos arquivos e diários sem acesso remoto e exercitam **Manter ambas no Mac**. A bateria de lançamento inclui o caso MinIO. Os casos rclone e Moto podem ser repetidos separadamente com os dois últimos comandos.
 
+### Alterações locais durante a confirmação
+
+`swift test --filter confirmationPreserves` troca a pasta, altera o arquivo com o mesmo tamanho e a mesma data, adiciona atributos e entradas ocultas, altera comprovantes e cria links. `swift test --filter confirmationRemovesOnly` exige a limpeza do caso normal.
+
+O teste `integrityLateLocalEditAfterPublication` em `scripts/fixtures.py` faz uma nova edição local antes da confirmação final. Um segundo cliente confere o arquivo do servidor. A cópia local deve conter a edição posterior e continuar exportável. Nenhuma operação de rede é permitida durante a limpeza.
+
 ### Pasta de recuperação indisponível
 
 Execute `MOUNTLY_DIRECTORY_TEST=1 scripts/smoke.sh pt-BR` e repita com `en`. O ensaio cria um perfil de demonstração com um diário oculto pelo Finder e um arquivo `.DS_Store`. Só a pasta descartável desse perfil em `TestPending` perde acesso durante o teste. A exclusão deve falhar enquanto o diário estiver presente, inclusive com a pasta inacessível. Ao restaurar o acesso, o ensaio exige o mesmo perfil, os bytes originais e a contagem correta.

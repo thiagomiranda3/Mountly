@@ -60,7 +60,8 @@ package struct RecoveryPayload: Sendable {
     let saved = Receipt(
       profile: profile, folder: id, path: record.path, count: info.st_size,
       digest: digest)
-    try DiskState.write(saved, to: record.id.appending(path: receipt), durable: true)
+    try DiskState.write(
+      saved, to: record.id.appending(path: receipt), durable: true, exclusive: true)
     try RecoverySync.directory(root)
   }
 

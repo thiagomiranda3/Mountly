@@ -343,7 +343,7 @@ final class Remote {
   }
   func put(
     _ path: String, source: URL, previous: Entry?, content: Data, baseline: Data?,
-    transaction: UUID? = nil,
+    transaction: UUID? = nil, journalFiles: JournalFiles? = nil,
     recordOriginal: (Int64, Data) throws -> Void = { _, _ in },
     check: () throws -> Void
   ) throws {
@@ -369,7 +369,7 @@ final class Remote {
         try multipart(
           dest, source: .file(source), length: length, condition: match, path: path,
           metadata: metadata, headers: headers,
-          previous: previous, check: check)
+          previous: previous, journalFiles: journalFiles, check: check)
       } else {
         #if DEBUG
           try beforePublish?(path)
@@ -589,7 +589,8 @@ extension Remote {
 
   @discardableResult private func multipart(
     _ dest: String, source: MultipartSource, length: Int64, condition: String, path: String,
-    metadata: S3Metadata?, headers: [String], previous: Entry?, check: () throws -> Void
+    metadata: S3Metadata?, headers: [String], previous: Entry?,
+    journalFiles: JournalFiles? = nil, check: () throws -> Void
   ) throws -> String {
     let minimum: Int64
     switch source {
@@ -614,6 +615,7 @@ extension Remote {
     if case .file(let file) = source {
       lease = try MultipartRecord.attach(
         p, path: path, file: file, upload: Listing.value(top, "UploadId"))
+      if lease != nil { try journalFiles?.remember("multipart.plist") }
     }
     var xml = "<CompleteMultipartUpload>"
     var offset: Int64 = 0

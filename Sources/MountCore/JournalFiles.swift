@@ -1,0 +1,169 @@
+import Foundation
+import Synchronization
+
+/// One writer's inventory, shared by copies of the live Journal. It is never
+/// reconstructed from a folder after a crash. A fresh process can only review
+/// the recovered files, never automatically remove them.
+final class JournalFiles: Sendable {
+  private static var changed: Failure {
+    Failure(L("A pendência mudou. Confira os dados novamente."), 412)
+  }
+  private struct Node: Sendable, Equatable {
+    let device: dev_t
+    let inode: ino_t
+    let born: Int
+    let nanos: Int
+    init(_ info: stat) {
+      device = info.st_dev
+      inode = info.st_ino
+      born = info.st_birthtimespec.tv_sec
+      nanos = info.st_birthtimespec.tv_nsec
+    }
+  }
+
+  private struct File: Sendable, Equatable {
+    let node: Node
+    let stamp: EditSession.Stamp
+    let changed: Int
+    let nanos: Int
+    init(_ info: stat) throws {
+      guard info.st_mode & S_IFMT == S_IFREG, info.st_uid == geteuid(), info.st_nlink == 1
+      else { throw JournalFiles.changed }
+      node = Node(info)
+      stamp = EditSession.Stamp(info)
+      changed = info.st_ctimespec.tv_sec
+      nanos = info.st_ctimespec.tv_nsec
+    }
+    init(at path: String, in directory: Int32 = AT_FDCWD) throws {
+      var info = stat()
+      guard fstatat(directory, path, &info, AT_SYMLINK_NOFOLLOW) == 0 else {
+        throw JournalFiles.changed
+      }
+      try self.init(info)
+    }
+  }
+
+  private struct State: Sendable {
+    var entries = [String: File]()
+    var verified: (File, Data)?
+  }
+
+  private let folder: URL
+  private let directory: Node
+  private let state = Mutex(State())
+  private static let data = "upload.data"
+  private static let sql = "journal.sqlite"
+
+  init(_ folder: URL) throws {
+    self.folder = folder
+    var info = stat()
+    guard lstat(folder.path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR,
+      info.st_uid == geteuid()
+    else { throw Self.changed }
+    directory = Node(info)
+  }
+
+  private func checkFolder() throws {
+    try Journal.checkDirectory(folder)
+    var info = stat()
+    guard lstat(folder.path, &info) == 0, Node(info) == directory else { throw Self.changed }
+  }
+
+  func create(_ name: String) throws {
+    try checkFolder()
+    let path = folder.appendingPathComponent(name).path
+    let fd = Darwin.open(path, O_CREAT | O_EXCL | O_RDWR | O_NOFOLLOW | O_CLOEXEC, 0o600)
+    guard fd >= 0 else { throw Failure(L("Falha ao reservar espaço."), 507) }
+    defer { close(fd) }
+    var info = stat()
+    guard fstat(fd, &info) == 0, try File(info) == File(at: path) else { throw Self.changed }
+    let file = try File(info)
+    state.withLock { $0.entries[name] = file }
+  }
+
+  /// Receipts are installed exclusively and registered by their producer.
+  func remember(_ name: String) throws {
+    try checkFolder()
+    let file = try File(at: folder.appendingPathComponent(name).path)
+    try state.withLock {
+      guard $0.entries[name] == nil else { throw Self.changed }
+      $0.entries[name] = file
+    }
+  }
+
+  func database() throws -> String {
+    try checkFolder()
+    guard let parent = realpath(folder.path, nil) else { throw Self.changed }
+    defer { free(parent) }
+    let path = String(cString: parent) + "/" + Self.sql
+    guard try File(at: path) == state.withLock({ $0.entries[Self.sql] }) else { throw Self.changed }
+    return path
+  }
+
+  func databaseUpdated() throws {
+    let file = try File(at: folder.appendingPathComponent(Self.sql).path)
+    try state.withLock {
+      guard $0.entries[Self.sql]?.node == file.node else { throw Self.changed }
+      $0.entries[Self.sql] = file
+    }
+  }
+
+  /// Reuse the staging pass. In the usual path, cleanup needs metadata only,
+  /// even for a multi-gigabyte upload.
+  func verifiedDigest(_ source: URL) throws -> Data {
+    try checkFolder()
+    let candidate = try File(at: source.path)
+    guard
+      source.standardizedFileURL.path
+        == folder.appendingPathComponent(Self.data).standardizedFileURL.path,
+      candidate.node == state.withLock({ $0.entries[Self.data]?.node })
+    else { throw Self.changed }
+    let content = try fileDigest(source) { try File($0) == candidate }
+    guard try File(at: source.path) == candidate else { throw Self.changed }
+    state.withLock { $0.verified = (candidate, content) }
+    return content
+  }
+
+  /// A changed or extra file leaves the whole confirmed journal for review.
+  /// Never turn a cleanup problem into a request to repeat a completed PUT.
+  func removeIfUnchanged(payload: Data?) {
+    do {
+      try checkFolder()
+      let fd = Darwin.open(folder.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+      guard fd >= 0 else { return }
+      defer { close(fd) }
+      var info = stat()
+      guard fstat(fd, &info) == 0, Node(info) == directory else { return }
+      let saved = state.withLock { $0 }
+      var files = saved.entries
+      let names = try CheckedDirectory(folder, device: directory.device).verified()
+      guard Set(names) == Set(files.keys) else { return }
+      if let payload {
+        let current = try File(at: Self.data, in: fd)
+        guard current.node == files[Self.data]?.node else { return }
+        if let (observed, digest) = saved.verified {
+          // Even identical data may now carry a new tag or resource fork.
+          guard observed == current, digest == payload else { return }
+        } else {
+          guard try verifiedDigest(folder.appendingPathComponent(Self.data)) == payload else {
+            return
+          }
+        }
+        files[Self.data] = current
+      }
+      for name in names {
+        guard try File(at: name, in: fd) == files[name] else { return }
+      }
+      try checkFolder()
+      // Never recursively delete an entry. An unexpected file arriving after
+      // enumeration will survive and prevent rmdir from succeeding.
+      for name in names.sorted(by: { $0 == Self.data && $1 != Self.data }) {
+        guard try File(at: name, in: fd) == files[name], unlinkat(fd, name, 0) == 0 else { return }
+      }
+      try checkFolder()
+      _ = rmdir(folder.path)
+    } catch {
+      // Confirmed journals are surfaced by the same recovery UI.
+    }
+  }
+}

@@ -25,6 +25,7 @@ extension Journal {
     let receipt = PreviousReceipt(transaction: transaction, edit: edit, size: size, digest: digest)
     try DiskState.write(
       receipt, to: PreviousReceipt.location(folder), durable: true, exclusive: true)
+    try files.remember("previous.plist")
   }
 }
 

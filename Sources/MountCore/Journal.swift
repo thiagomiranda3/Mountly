@@ -25,6 +25,7 @@ package struct Journal: Sendable {
     return URL.applicationSupportDirectory.appendingPathComponent("Mountly/Pending")
   }()
   package let folder: URL, file: URL
+  let files: JournalFiles
   // A stopped or sleeping process still owns this advisory lock.
   private let writer: ClaimWitness?
   fileprivate static func seal(
@@ -46,6 +47,7 @@ package struct Journal: Sendable {
     try fm.createDirectory(
       at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
     file = folder.appendingPathComponent("upload.data")
+    files = try JournalFiles(folder)
     do {
       let free =
         try folder.resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity
@@ -54,16 +56,17 @@ package struct Journal: Sendable {
         throw Failure(L("Espaço insuficiente no Mac."), 507)
       }
       writer = profile.kind.usesRename ? try ClaimWitness(folder: folder, create: true) : nil
+      if writer != nil { try files.remember("writer.lock") }
+      try files.create("journal.sqlite")
+      try files.create("upload.data")
       let target = profile.recoveryTarget(path)
       let proof = Self.seal(
         folder, state: "receiving", path: path, version: version, target: target, content: "")
       try update(
         "INSERT INTO upload VALUES(1,?1,?2,?3,?4,NULL,?5)",
         ["receiving", path, version, target, proof])
-      guard fm.createFile(atPath: file.path, contents: nil, attributes: [.posixPermissions: 0o600])
-      else { throw Failure(L("Falha ao reservar espaço."), 507) }
     } catch {
-      try? fm.removeItem(at: folder)
+      files.removeIfUnchanged(payload: nil)
       throw error
     }
   }
@@ -87,7 +90,10 @@ package struct Journal: Sendable {
     else {
       throw Failure(L("Registro incompleto."))
     }
-    if let digest { try RecoveryPayload.seal(prior, digest: digest) }
+    if let digest {
+      try RecoveryPayload.seal(prior, digest: digest)
+      try files.remember("payload.plist")
+    }
     let content = (digest ?? prior.content)?.base64EncodedString() ?? ""
     let next = Self.seal(
       folder, state: state, path: prior.path, version: prior.version,
@@ -98,6 +104,11 @@ package struct Journal: Sendable {
   }
 
   private func update(_ sql: String, _ values: [String]) throws {
+    try execute(sql, values, at: files.database())
+    try files.databaseUpdated()
+  }
+
+  private func execute(_ sql: String, _ values: [String], at path: String) throws {
     var db: OpaquePointer?
     var statement: OpaquePointer?
     defer {
@@ -105,7 +116,7 @@ package struct Journal: Sendable {
       sqlite3_close(db)
     }
     let failure = Failure(L("Não foi possível atualizar o diário de recuperação."), 507)
-    guard sqlite3_open(folder.appendingPathComponent("journal.sqlite").path, &db) == SQLITE_OK,
+    guard sqlite3_open_v2(path, &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_NOFOLLOW, nil) == SQLITE_OK,
       sqlite3_exec(
         db,
         "PRAGMA fullfsync=ON; PRAGMA synchronous=EXTRA; CREATE TABLE IF NOT EXISTS upload (id INTEGER PRIMARY KEY, state TEXT, path TEXT, version TEXT, target TEXT, content TEXT, proof TEXT NOT NULL)",
@@ -122,10 +133,10 @@ package struct Journal: Sendable {
   }
   package func confirmed() throws {
     try record("confirmed")
-    guard try PendingUpload(folder: folder).state == "confirmed" else {
-      throw Failure(L("Registro incompleto."))
-    }
-    try FileManager.default.removeItem(at: folder)
+    let final = try PendingUpload(folder: folder)
+    guard final.state == "confirmed" else { throw Failure(L("Registro incompleto.")) }
+    guard let digest = final.sealedUpload else { return }
+    files.removeIfUnchanged(payload: digest)
   }
 }
 
@@ -340,6 +351,7 @@ extension Journal {
       claim: profile.kind.usesRename ? UUID() : nil, replacing: replacing,
       witness: writer?.identity, issuer: profile.kind.usesRename ? profile.writerCode : nil)
     try DiskState.write(names, to: url, durable: true, exclusive: true)
+    try files.remember("locations.plist")
     return names
   }
 }

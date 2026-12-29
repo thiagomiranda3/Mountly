@@ -76,7 +76,9 @@ func providers() async throws {
         try await client.apply(.move("moved"), to: "move")
         try await verifyServerCopy(client, account: Account(scoped, secret: "test-only"))
       }
-      let storage = try Storage(Account(p, secret: "test-only"), idleSeconds: 1)
+      // Cache hit assertions use the production timeout. A busy Swift test pool
+      // can suspend this task for more than a second between consecutive reads.
+      let storage = try Storage(Account(p, secret: "test-only"))
       if env["MOUNTLY_EXPLORER"] == "1" {
         let source = Account(p, secret: "test-only")
         try await verifyFolderCopy(source)
@@ -308,18 +310,23 @@ func providers() async throws {
           try await storage.apply(.delete, to: item.name)
         }
       }
-      let measured = await storage.statistics()
+      // Exercise expiry in a separate session with a deliberately short timer.
+      let idle = try Storage(Account(p, secret: "test-only"), idleSeconds: 1)
+      _ = try await idle.stat(file.name)
+      let measured = await idle.statistics()
+      #expect(measured.connected && measured.entries > 0 && measured.requests == 1)
       try await Task.sleep(for: .milliseconds(600))
-      let middle = await storage.statistics()
+      let middle = await idle.statistics()
       #expect(measured.requests == middle.requests)
       try await Task.sleep(for: .milliseconds(650))
-      #expect(try await storage.metrics().1 == false)
-      let cold = await storage.statistics()
+      #expect(try await idle.metrics().1 == false)
+      let cold = await idle.statistics()
       #expect(cold.entries == 0 && cold.requests == measured.requests)
-      _ = try await storage.list("")
-      storage.resetSession()
-      #expect(await storage.statistics().connected == false)
-      #expect(try await storage.stat(file.name).size == 16)
+      _ = try await idle.list("")
+      #expect(await idle.statistics().requests == measured.requests + 1)
+      idle.resetSession()
+      #expect(await idle.statistics().connected == false)
+      #expect(try await idle.stat(file.name).size == 16)
     } catch { Issue.record("Falha \(kind): \(error)") }
   }
 }

@@ -2,6 +2,12 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 41
+
+**[Conferência antes da limpeza local](RECOVERY.md#recuperação-por-volume).** A remoção recursiva de uma pendência confirmada apagou uma edição tardia e seis arquivos extras em [testes de laboratório](BUILD.md#alterações-locais-durante-a-confirmação). Agora o gravador registra a pasta, os arquivos e os comprovantes que criou. Ele compara o conjunto e a identidade dos itens antes da remoção individual. Uma divergência deixa a pendência para revisão. A verificação usa os metadados associados à leitura de preparação para evitar uma segunda leitura completa no caminho normal.
+
+Um cliente independente leu os bytes enviados enquanto o diário continuou com a alteração local em SFTP, FTP, FTPS explícito e implícito, WebDAV e S3. A confirmação não gerou novo envio. Alterar a origem antes da transmissão é um caso separado, acompanhado em M86.
+
 ### Compilação 40
 
 **[Aviso de pasta de recuperação indisponível](RECOVERY.md#recuperação-por-volume).** Ao retirar o acesso à pasta de um perfil de demonstração, a versão anterior informou zero pendências e permitiu excluir a conexão. A nova versão preservou o perfil, contou também os diários ocultos pelo Finder e distinguiu o primeiro uso de uma pasta inacessível. Os Atalhos informam a falha. A exclusão, a ejeção por atalho e o envio automático exigem que o app consiga conferir a fila.

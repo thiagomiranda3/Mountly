@@ -257,7 +257,7 @@ extension Storage {
       try checkSession(token)
     } catch {
       // The upload has not started and the source is untouched.
-      try? FileManager.default.removeItem(at: journal.folder)
+      journal.files.removeIfUnchanged(payload: archive.digest)
       throw error
     }
     try journal.beginUpload(archive.digest)

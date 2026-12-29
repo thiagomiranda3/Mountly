@@ -52,7 +52,7 @@ struct MultipartRecord: Codable, Equatable {
     guard let handle = lock(file) else { throw IncompleteUpload.invalid }
     try DiskState.write(
       Self(target: profile.recoveryTarget(path), upload: upload),
-      to: folder.appendingPathComponent("multipart.plist"))
+      to: folder.appendingPathComponent("multipart.plist"), durable: true, exclusive: true)
     return handle
   }
   static func matches(_ folder: URL, item: IncompleteUpload, profile: Profile) -> Bool {

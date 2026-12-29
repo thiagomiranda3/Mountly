@@ -808,7 +808,7 @@ package final class Storage: @unchecked Sendable {
       defer { health.recordPhase(.staging, started.duration(to: .now)) }
       // The expected digest comes from the receiving stream or the user's
       // reviewed snapshot. Validate the staged file before any remote mutation.
-      let staged = try fileDigest(file)
+      let staged = try journal?.files.verifiedDigest(file) ?? fileDigest(file)
       guard expected == nil || expected == staged else {
         throw Failure(L("O conteúdo da pendência mudou. Use a exportação local para revisar."), 412)
       }
@@ -864,7 +864,7 @@ package final class Storage: @unchecked Sendable {
         defer { s.remote.track(nil) }
         try s.remote.put(
           path, source: file, previous: previous, content: content, baseline: baseline,
-          transaction: names?.transaction,
+          transaction: names?.transaction, journalFiles: journal?.files,
           recordOriginal: { size, digest in
             guard let journal else { return }
             guard let names else { throw Failure(L("Registro incompleto.")) }
