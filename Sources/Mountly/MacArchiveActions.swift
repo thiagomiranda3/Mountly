@@ -64,7 +64,7 @@ extension Manager {
     working[id] = L("Preparando pacote…")
     defer {
       working[id] = nil
-      refreshPending()
+      refreshPending(id)
     }
     do {
       let archive = try await MacArchive.prepare(source)

@@ -43,7 +43,7 @@ extension Manager {
     Task {
       defer {
         working[id] = nil
-        refreshPending()
+        refreshPending(id)
       }
       do {
         if action == .send, let size = item.localSize {

@@ -46,6 +46,7 @@
       let finder = dir.appendingPathComponent(".DS_Store")
       try Data("finder".utf8).write(to: finder, options: .withoutOverwriting)
       model.refreshPending()
+      await model.waitForPending()
       func removalRefused() throws {
         do { try model.remove(id) } catch { return }
         throw Failure("Unreadable or nonempty journal allowed profile removal")
@@ -57,12 +58,14 @@
       try removalRefused()
       try await denyAccess(dir, id: id) {
         model.refreshPending()
+        await model.waitForPending()
         guard model.pendingCount(id) == nil, model.unavailableJournals.contains(id),
           model.shortcutStatus(id) == L("Não foi possível ler a pasta de recuperação.")
         else { throw Failure("Inaccessible journal reported as empty") }
         try removalRefused()
       }
       model.refreshPending()
+      await model.waitForPending()
       guard model.pendingCount(id) == 1, model.profiles.contains(where: { $0.id == id }),
         try Data(contentsOf: item.file) == edit,
         try PendingUpload(folder: item.folder).path == "important.txt"
@@ -70,6 +73,7 @@
       try removalRefused()
       try fm.removeItem(at: item.folder)
       model.refreshPending()
+      await model.waitForPending()
       guard model.pendingCount(id) == 0 else { throw Failure("Finder metadata blocked cleanup") }
       try model.remove(id)
       try fm.removeItem(at: finder)
@@ -100,6 +104,7 @@
       uploads.pause()
       try await denyAccess(folder.deletingLastPathComponent(), id: id) {
         model.refreshPending()
+        await model.waitForPending()
         uploads.start()
         let reason = L("Não foi possível ler a pasta de recuperação.")
         guard model.automaticStatus[id] == .paused(reason), model.pendingCount(id) == nil
@@ -107,6 +112,7 @@
         try await snapshot(model, bridge: bridge, name: "pending-inaccessible")
       }
       model.refreshPending()
+      await model.waitForPending()
       uploads.start()
       guard model.pendingCount(id) == 1,
         model.automaticStatus[id] == .paused(L("Resolva as pendências antes de retomar.")),

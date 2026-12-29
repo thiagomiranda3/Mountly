@@ -465,7 +465,7 @@ extension Manager {
         throw Failure(L("A pendência mudou. Confira os dados novamente."))
       }
       try FileManager.default.trashItem(at: record.id, resultingItemURL: nil)
-      refreshPending()
+      refreshPending(id)
     } catch { alert = error.localizedDescription }
   }
 }

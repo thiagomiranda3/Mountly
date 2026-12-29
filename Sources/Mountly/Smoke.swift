@@ -196,6 +196,7 @@
         // The fixture closed its connection without acknowledging the rename.
       }
       model.refreshPending()
+      await model.waitForPending()
       let entries = try Journal.pending(id)
       guard entries.count == 1, let folder = entries.first,
         let bridge = model.bridges[id],
@@ -228,6 +229,7 @@
       else { throw Failure("Local edit lost after access was restored") }
       try FileManager.default.removeItem(at: folder)
       model.refreshPending()
+      await model.waitForPending()
       print("PASS previous version from a real pending SFTP upload, no network on disclosure, local edit unchanged")
     }
 
@@ -515,6 +517,10 @@
           print(
             "PASS rejected before staging, deduplicated, saved locally, confirmed and pending states"
           )
+          exit(0)
+        }
+        if let count = env["MOUNTLY_COUNT_TEST"].flatMap(Int.init) {
+          try await PendingMeter.burst(model, count: count)
           exit(0)
         }
         if let count = env["MOUNTLY_PENDING_TEST"].flatMap(Int.init) {
@@ -1034,6 +1040,7 @@
             }
             try FileManager.default.removeItem(at: record)
             model.refreshPending()
+            await model.waitForPending()
             print("PASS • offline upload paused, local recovery, no replay")
           }
           await model.eject(p.id)

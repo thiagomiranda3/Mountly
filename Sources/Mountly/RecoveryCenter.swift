@@ -6,11 +6,15 @@ struct PendingRows: View {
   let id: UUID
 
   var body: some View {
-    PendingList(
-      model: model, id: id, storage: model.bridges[id]?.storage,
-      generation: model.pendingGeneration, working: model.working[id] != nil,
-      copying: model.copies[id] != nil, uploading: model.transfers[id] != nil
-    ).equatable()
+    if model.pendingCount(id) == nil && !model.unavailableJournals.contains(id) {
+      ProgressView().controlSize(.small).accessibilityLabel(L("Carregando pendências…"))
+    } else {
+      PendingList(
+        model: model, id: id, storage: model.bridges[id]?.storage,
+        generation: model.pendingGeneration(id), working: model.working[id] != nil,
+        copying: model.copies[id] != nil, uploading: model.transfers[id] != nil
+      ).equatable()
+    }
   }
 }
 
@@ -64,7 +68,7 @@ private struct PendingList: View, Equatable {
         Button(L("Abrir pasta de recuperação")) { model.pendingFolder(id) }
         Spacer()
         Button {
-          model.refreshPending()
+          model.refreshPending(id)
         } label: {
           Image(systemName: "arrow.clockwise")
         }
@@ -175,6 +179,7 @@ struct RecoveryCenter: View {
   let bridge: Bridge
   let back: () -> Void
   @State private var section = 0
+  @State private var choseSection = false
   @State private var activities = false
   @State private var batches = false
   @State private var path = ""
@@ -194,7 +199,15 @@ struct RecoveryCenter: View {
             }
         }
       }
-      Picker(L("Recuperação"), selection: $section) {
+      Picker(
+        L("Recuperação"),
+        selection: Binding(
+          get: { section },
+          set: {
+            section = $0; choseSection = true
+          }
+        )
+      ) {
         Text(L("Pendências") + " (" + (model.pendingCount(id).map(String.init) ?? "—") + ")").tag(0)
         if bridge.edits != nil { Text(L("No Mac")).tag(1) }
         if hasS3 { Text(L("Versões no S3")).tag(2) }
@@ -225,8 +238,10 @@ struct RecoveryCenter: View {
           }.padding(.trailing, 4)
         }.frame(height: 240)
       }
-    }.onAppear {
-      model.refreshPending()
+    }.task(id: ObjectIdentifier(bridge.storage)) {
+      model.refreshPending(id)
+      await model.waitForPending()
+      guard !Task.isCancelled, !choseSection, model.bridges[id] === bridge else { return }
       if bridge.edits != nil && model.pendingCount(id) == 0 { section = 1 }
     }
   }

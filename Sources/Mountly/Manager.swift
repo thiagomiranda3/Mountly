@@ -78,12 +78,10 @@ struct Summary: Identifiable, Codable, Equatable {
   private var saveWarnings = [UUID: SaveWarning]()
   @Published private(set) var transfers: [UUID: String] = [:]
   @Published var alert: String?
-  private(set) var pendingGeneration: UInt64 = 0
-  @Published var pending: [UUID: Int] = [:] {
-    didSet {
-      pendingGeneration &+= 1
-      indicators.pendingChanged()
-    }
+  @Published private(set) var pending: [UUID: Int] = [:]
+  private var pendingGenerations = [UUID: UInt64]()
+  private lazy var pendingCounts = PendingCounts { [weak self] values in
+    self?.applyPending(values)
   }
   @Published var copyQueue = CopyQueue()
   @Published var secondaryCopies: [UUID: CopyJob] = [:] {
@@ -156,18 +154,48 @@ struct Summary: Identifiable, Codable, Equatable {
     for p in profiles where p.auto && p.conditional != true { mount(p, interactive: false) }
   }
   private(set) var unavailableJournals = Set<UUID>()
+  func pendingGeneration(_ id: UUID) -> UInt64 { pendingGenerations[id, default: 0] }
   func pendingCount(_ id: UUID) -> Int? {
-    unavailableJournals.contains(id) ? nil : pending[id, default: 0]
+    if let count = pending[id] { return count }
+    return unavailableJournals.contains(id) || pendingCounts.isLoading(id) ? nil : 0
   }
-  func refreshPending() {
-    var unavailable = Set<UUID>()
-    var counts = [UUID: Int]()
-    for profile in profiles {
-      do { counts[profile.id] = try Journal.pending(profile.id).count }
-      catch { unavailable.insert(profile.id) }
+
+  // This is a display cache only. Never use these counts to authorize
+  // changing a profile, ejecting a volume or sending another file.
+  func refreshPending(_ id: UUID? = nil) {
+    if let id {
+      guard profiles.contains(where: { $0.id == id }) else { return }
+      pendingCounts.request([id])
+    } else {
+      pendingCounts.request(Set(profiles.map(\.id)))
     }
-    unavailableJournals = unavailable
-    pending = counts
+  }
+  func waitForPending() async { await pendingCounts.wait() }
+
+  func applyPending(_ values: [PendingCounts.Total]) {
+    var next = pending
+    for item in values {
+      pendingGenerations[item.id, default: 0] &+= 1
+      if item.count == nil {
+        unavailableJournals.insert(item.id)
+      } else {
+        unavailableJournals.remove(item.id)
+      }
+      next[item.id] = item.count
+    }
+    pending = next
+    indicators.pendingChanged(values.map(\.id))
+  }
+
+  private func prunePending() {
+    let retained = Set(profiles.map(\.id))
+    pendingCounts.retain(retained)
+    let obsolete = pendingGenerations.keys.filter { !retained.contains($0) }
+    guard !obsolete.isEmpty else { return }
+    for id in obsolete { pendingGenerations[id] = nil }
+    unavailableJournals.formIntersection(retained)
+    pending = pending.filter { retained.contains($0.key) }
+    indicators.pendingChanged(obsolete)
   }
   var canReloadProfiles: Bool {
     !busy && mounts.isEmpty && secondaryCopies.isEmpty && serverJobs.isEmpty
@@ -183,6 +211,7 @@ struct Summary: Identifiable, Codable, Equatable {
     reports = [:]
     favoriteKeys = [:]
     alert = nil
+    prunePending()
     refreshPending()
     // Rebuilding the list must not itself attach a volume.
     matchingNetworks = Set(profiles.lazy.filter { $0.auto && $0.conditional == true }.map(\.id))
@@ -253,6 +282,7 @@ struct Summary: Identifiable, Codable, Equatable {
       }
     }
     profiles = next
+    refreshPending(p.id)
     issues[p.id] = nil
     saveWarnings[p.id] = nil
     if p.kind != .crypt, restoreFavorites, let restoring, restoring.matches(p) {
@@ -292,6 +322,7 @@ struct Summary: Identifiable, Codable, Equatable {
     issues[id] = nil
     saveWarnings[id] = nil
     profiles = next
+    prunePending()
     // Keep the activity history intact if the Keychain refuses deletion.
     do { try FileHistory.clear(profileID: id) } catch {
       alert = L("Conexão removida. Não foi possível limpar o histórico local.")
@@ -549,13 +580,13 @@ struct Summary: Identifiable, Codable, Equatable {
         if issues[id] == warning.issue { issues[id] = nil }
         saveWarnings[id] = nil
       }
-      refreshPending()
+      refreshPending(id)
     case .refused(let error):
       saveWarning(id, path: event.path, error: error, refused: true)
     case .failed(let error):
       uploads[id]?[event.id] = nil
       saveWarning(id, path: event.path, error: error, refused: false)
-      refreshPending()
+      refreshPending(id)
     }
     indicators.changed(id)
     updateTransferSummary(id)
@@ -727,7 +758,7 @@ struct Summary: Identifiable, Codable, Equatable {
     mounts[id] = nil
     // The macOS WebDAV client can eject itself immediately after a failed save.
     issues[id] = saveWarnings[id]?.issue
-    refreshPending()
+    refreshPending(id)
   }
   private let cacheQueue = DispatchQueue(label: "Mountly.cache", qos: .utility)
   func selectCacheFolder(_ location: CacheLocation?, mib: Int) throws {
@@ -834,7 +865,7 @@ extension Manager {
         indexing.remove(id)
         mountJobs[id] = nil
         working[id] = nil
-        refreshPending()
+        refreshPending(id)
       }
       do {
         var credentials = try account(for: summary)

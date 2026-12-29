@@ -38,7 +38,7 @@ import SwiftUI
       pause(L("Resolva as pendências antes de retomar."))
     } catch {
       pause(error.localizedDescription)
-      model?.refreshPending()
+      model?.refreshPending(id)
     }
     return false
   }
@@ -253,7 +253,7 @@ import SwiftUI
       // only while nothing has been staged or sent.
       if !historyOnly, !publishing, !session.drafts.needsReview,
         session.drafts.paths[path] != queued.event { return }
-      model.refreshPending()
+      model.refreshPending(id)
       guard token == generation, model.automatic[id] === self else { return }
       pause(error.localizedDescription)
       model.notify(

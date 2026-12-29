@@ -22,6 +22,71 @@
         + Int(usage.ru_utime.tv_usec + usage.ru_stime.tv_usec)
     }
 
+    @MainActor static func burst(_ model: Manager, count: Int) async throws {
+      let fm = FileManager.default
+      var slow = Profile()
+      slow.kind = .demo
+      slow.name = "Pending demo"
+      var active = Profile()
+      active.kind = .demo
+      active.name = "Active demo"
+      let root = Journal.root
+      let folder = root.appendingPathComponent(slow.id.uuidString)
+      guard root.lastPathComponent == "TestPending", (1...10_000).contains(count),
+        !fm.fileExists(atPath: folder.path),
+        root.deletingLastPathComponent().standardizedFileURL.path
+          == EditSession.root.standardizedFileURL.path
+      else { throw Failure("Missing isolated pending directory") }
+      try model.save(Account(slow))
+      try model.save(Account(active))
+      try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+      defer { try? fm.removeItem(at: folder) }
+      // Count only. The menu must not open one database per record.
+      for _ in 0..<count {
+        guard mkdir(folder.appendingPathComponent(UUID().uuidString).path, 0o700) == 0 else {
+          throw Failure("Could not prepare pending count")
+        }
+      }
+      model.refreshPending()
+      await model.waitForPending()
+      guard model.pendingCount(slow.id) == count, model.pendingCount(active.id) == 0 else {
+        throw Failure("Stale initial count")
+      }
+      let stable = model.pendingGeneration(slow.id)
+      let delivered = model.pendingGeneration(active.id)
+      let start = ContinuousClock.now
+      let initial = cpu()
+      let opened = Self.opened
+      for i in 0..<32 {
+        model.changed(active.id, UploadEvent(id: UUID(), path: "file-\(i)", stage: .confirmed))
+      }
+      let elapsed = start.duration(to: .now)
+      let work = cpu() - initial
+      await model.waitForPending()
+      let settled = start.duration(to: .now)
+      guard model.pendingGeneration(slow.id) == stable,
+        model.pendingGeneration(active.id) == delivered + 1,
+        model.pendingCount(slow.id) == count, model.pendingCount(active.id) == 0,
+        opened == Self.opened
+      else { throw Failure("Unexpected work after a burst") }
+      print(
+        "COUNT_BURST folders=\(count) events=32 main=\(elapsed) cpu_us=\(work) settled=\(settled) opened=\(Self.opened - opened)"
+      )
+      try fm.removeItem(at: folder)
+      model.refreshPending()
+      try model.remove(slow.id)
+      try model.remove(active.id)
+      await model.waitForPending()
+      guard model.pending[slow.id] == nil, model.pending[active.id] == nil,
+        model.pendingGeneration(slow.id) == 0, model.pendingGeneration(active.id) == 0
+      else {
+        throw Failure("Removed profile reappeared")
+      }
+      print(
+        "PASS one scan for 32 completed writes, unrelated volume unchanged and removed profiles retired"
+      )
+    }
+
     @MainActor static func run(_ model: Manager, count: Int) async throws {
       let fm = FileManager.default
       var p = Profile()
@@ -45,7 +110,7 @@
           profile: p, path: "Projeto-\(i)/Documento de teste \(i).txt", size: 5, version: "")
         try Data("local".utf8).write(to: job.file)
       }
-      model.pending[id] = count
+      model.applyPending([.init(id, count)])
       let previous = rendered
       let initial = Self.opened
       let began = ContinuousClock.now
@@ -82,10 +147,22 @@
       guard listed == min(count, PendingPage.limit), extra == 0 else {
         throw Failure("Redraw reopened a pending journal")
       }
+      let peer = UUID()
+      let old = model.pendingGeneration(id)
+      for n in 1...16 {
+        model.applyPending([.init(peer, n)])
+        view.layoutSubtreeIfNeeded()
+        await Task.yield()
+      }
+      try await Task.sleep(for: .milliseconds(80))
+      guard model.pendingGeneration(id) == old, Self.opened == initial + listed else {
+        throw Failure("A different profile reopened the current page")
+      }
+      print("PASS no pending files reopened during 16 updates to another volume")
       try savePreview(view, name: "pending-page")
       let reload = rendered
       // The folder count can stay the same while a record changes.
-      model.pending[id] = count
+      model.applyPending([.init(id, count)])
       try await waitForRows(after: reload, view: view)
       guard Self.opened == initial + 2 * listed else {
         throw Failure("Expected exactly one reload of the visible page")

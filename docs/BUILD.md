@@ -343,6 +343,8 @@ A bateria de interface com `MOUNTLY_MANAGER_TEST=1` também testa essa condiçã
 
 Depois de compilar o aplicativo, execute `MOUNTLY_PENDING_TEST=192 MOUNTLY_PENDING_IDLE=60 scripts/smoke.sh pt-BR`. O ensaio cria diários reais em uma pasta descartável e mede a apresentação da primeira página, 12 redesenhos e o repouso. `MOUNTLY_PENDING_TEST=1024 scripts/smoke.sh en` aumenta a fila. As verificações exigem zero reaberturas durante o progresso e a leitura de uma única página quando o usuário atualiza a lista. `swift test --filter recoveryPagesPreserveAllFolders` confere a paginação com uma pendência ilegível e uma última página removida.
 
+O mesmo teste confere que 16 atualizações de outra conexão não reabrem os arquivos visíveis. Use `MOUNTLY_COUNT_TEST=5000 scripts/smoke.sh pt-BR` para simular 32 confirmações sucessivas em um perfil enquanto outro tem 5 mil pastas de recuperação. O relatório `COUNT_BURST` separa o tempo na fila da interface (`main`) do tempo até a conclusão da atualização (`settled`). A versão de depuração usa pastas temporárias e também remove um perfil antes de receber o resultado. Para testar uma segunda solicitação durante uma leitura suspensa, mudanças na pasta e arquivos desconhecidos, execute `swift test --filter 'pendingTotal|coalescedPendingCounts'`.
+
 ### Perda simulada de gravações locais
 
 `.build-fixtures/bin/python scripts/power_cut.py` cria uma imagem HFS+ descartável de 192 MiB e oito pendências. Encerra o gravador depois de preparar os bytes, ejeta e remonta o disco. Em outra montagem, simula o desaparecimento e a gravação incompleta do diário, alteração e truncamento dos dados, perda do comprovante, recebimento incompleto e uma transação SQLite interrompida. Um caso íntegro serve como controle.

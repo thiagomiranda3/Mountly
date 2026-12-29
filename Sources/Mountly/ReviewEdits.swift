@@ -31,7 +31,7 @@ extension Manager {
     var sent = [String]()
     defer {
       working[id] = nil
-      refreshPending()
+      refreshPending(id)
     }
     do {
       for (i, change) in changes.enumerated() {

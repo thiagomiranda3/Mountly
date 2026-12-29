@@ -2,6 +2,14 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 86
+
+**Menu e recuperação durante uma sequência de envios.** Antes, cada confirmação enumerava as pastas de todas as conexões na fila da interface. A contagem agora acontece em segundo plano. O Mountly agrupa pedidos que chegam juntos e atualiza só o volume afetado. Se um novo pedido chegar durante a leitura, o resultado antigo é descartado. Um perfil removido não reaparece quando a contagem termina.
+
+Em um [ensaio local](BUILD.md) com 5 mil pastas de recuperação em uma conexão e 32 confirmações seguidas em outra, o tempo ocupado na fila da interface caiu de 513 ms para 2,9 ms. Duas execuções terminaram a atualização em 15,3 e 19,5 ms, incluindo a espera pela contagem. O teste mede o processamento dos eventos simulados, sem rede nem renderização do Finder.
+
+Na janela com 192 pendências, a primeira página abriu 12 registros. Nenhum foi reaberto durante 12 redesenhos ou 16 atualizações em outra conexão. Em 10 s de repouso não houve leitura de diário. A contagem serve para exibição. Antes de uma ação que exige a ausência de pendências, o aplicativo ainda consulta o disco diretamente. Uma pasta sem acesso não é tratada como vazia.
+
 ### Compilação 85
 
 **[Recibos do envio em lote ao S3](BUILD.md#recuperação-de-um-lote-do-mac-para-o-s3).** A seleção sintética tem 200 mil itens, com 199.999 confirmações e um marcador pendente. Quatro rodadas locais por versão alternaram a ordem dos executáveis de depuração. O tempo mediano para registrar as confirmações caiu 34%. Os valores não incluem rede nem envio de objetos.

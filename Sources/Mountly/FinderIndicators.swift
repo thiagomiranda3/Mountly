@@ -15,22 +15,25 @@ import MountCore
   private var views: [UUID: Channel] = [:]
   private var tokens: [AnyCancellable] = []
   private var pending: [UUID: FinderMarks] = [:]
-  private var epoch = UUID()
+  private var epochs = [UUID: UUID]()
 
   func journal(_ profile: Profile, count: Int) async -> FinderMarks {
     guard count > 0 else { return FinderMarks() }
     if let known = pending[profile.id] { return known }
-    let last = epoch
+    let last = epochs[profile.id] ?? UUID()
+    epochs[profile.id] = last
     guard let value = try? await Self.readJournal(profile) else { return FinderMarks() }
-    guard last == epoch, !Task.isCancelled else { return FinderMarks() }
+    guard last == epochs[profile.id], !Task.isCancelled else { return FinderMarks() }
     pending[profile.id] = value
     return value
   }
 
-  func pendingChanged() {
-    epoch = UUID()
-    pending.removeAll()
-    changed()
+  func pendingChanged(_ ids: [UUID]) {
+    for id in ids {
+      epochs[id] = nil
+      pending[id] = nil
+      changed(id)
+    }
   }
 
   /// LaunchServices can start Finder Sync after the mount, or restart it
@@ -38,12 +41,13 @@ import MountCore
   func sync(_ model: Manager) {
     for id in views.keys where views[id]?.bridge !== model.bridges[id] || model.mounts[id] == nil {
       views.removeValue(forKey: id)?.stop()
+      epochs[id] = nil
       pending[id] = nil
     }
     if model.mounts.isEmpty {
       tokens.removeAll()
       pending.removeAll()
-      epoch = UUID()
+      epochs.removeAll()
       return
     }
     guard Self.available else { return }

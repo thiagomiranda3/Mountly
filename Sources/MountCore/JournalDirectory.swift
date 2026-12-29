@@ -45,6 +45,26 @@ extension Journal {
     guard try present(directory) else { throw unavailable }
   }
 
+  private static func regularMetadata(_ item: URL) -> Bool {
+    var info = stat()
+    return lstat(item.path, &info) == 0 && info.st_mode & S_IFMT == S_IFREG
+  }
+
+  /// Only for the menu. Destructive actions and automatic publishing
+  /// still inspect the actual journal independently of displayed totals.
+  static func displayCount(_ id: UUID, base: URL = root) throws -> Int {
+    let directory = base.appendingPathComponent(id.uuidString, isDirectory: true)
+    guard let rootInfo = try checkedDirectory(at: base.path),
+      let folderInfo = try checkedDirectory(at: directory.path)
+    else { return 0 }
+    let count = try CheckedDirectory.count(directory, initial: folderInfo) { name in
+      name != ".DS_Store" || !regularMetadata(directory.appendingPathComponent(name))
+    }
+    guard let current = try checkedDirectory(at: base.path), CopyNode(current) == CopyNode(rootInfo)
+    else { throw unavailable }
+    return count
+  }
+
   package static func pending(
     _ id: UUID, base: URL = root, includeDates: Bool = false
   ) throws -> [URL] {
@@ -57,8 +77,7 @@ extension Journal {
       // Ignore only Finder's own regular metadata file.
       return files.filter { item in
         guard item.lastPathComponent == ".DS_Store" else { return true }
-        var info = stat()
-        return lstat(item.path, &info) != 0 || info.st_mode & S_IFMT != S_IFREG
+        return !regularMetadata(item)
       }
     } catch { throw unavailable }
   }

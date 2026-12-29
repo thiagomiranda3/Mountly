@@ -129,6 +129,17 @@ struct CheckedDirectory {
     guard index == count else { throw incomplete }
   }
 
+  /// A single pass for display-only counts. The observer may decline
+  /// an entry without storing the entire list. This does not provide the
+  /// two-pass proof of membership required by verified().
+  static func count(
+    _ url: URL, initial: stat, including: (String) -> Bool
+  ) throws -> Int {
+    var result = 0
+    try scan(url, expecting: Identity(initial)) { if including($0) { result += 1 } }
+    return result
+  }
+
   @discardableResult private static func scan(
     _ url: URL, expecting identity: Identity, forReview: Bool = false,
     consume: (String) throws -> Void
