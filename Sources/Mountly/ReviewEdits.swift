@@ -78,6 +78,19 @@ struct ReviewEdits: View {
   @State private var confirm = false
   @State private var approved = [EditSession.Change]()
   private var busy: Bool { scanning || model.working[id] != nil || model.copies[id] != nil }
+  private func selectedEdit() async throws -> String? {
+    guard !busy else { return nil }
+    scanning = true
+    defer { scanning = false }
+    let origin = try CopyOrigin(model, id: id)
+    guard origin.bridge.edits === session, let chosen = try await model.choosePath(origin.mount)
+    else { return nil }
+    let path = try await origin.bridge.remotePath(chosen)
+    try origin.requireMounted(model)
+    guard origin.bridge.edits === session else { return nil }
+    return path
+  }
+
   private func refresh(_ selected: String? = nil, exact: Bool = false) async {
     guard !busy, model.bridges[id]?.edits === session else { return }
     scanning = true
@@ -219,16 +232,15 @@ struct ReviewEdits: View {
         Button(L("Revisar alterações")) { Task { await refresh() } }
         Spacer()
         Button(L("Escolher arquivo…")) {
-          do {
-            if let chosen = try model.choosePath(id) {
-              Task {
-                do {
-                  guard let bridge = model.bridges[id], bridge.edits === session else { return }
-                  await refresh(try await bridge.remotePath(chosen))
-                } catch { model.alert = error.localizedDescription }
-              }
-            }
-          } catch { model.alert = error.localizedDescription }
+          guard comparison == nil else { return }
+          comparison = Task {
+            defer { comparison = nil }
+            do {
+              guard let path = try await selectedEdit() else { return }
+              try Task.checkCancellation()
+              await refresh(path)
+            } catch is CancellationError {} catch { model.alert = error.localizedDescription }
+          }
         }
       }.disabled(busy)
       if !changes.isEmpty {

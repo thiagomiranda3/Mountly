@@ -11,7 +11,7 @@ import MountCore
   private var unsupported = false
   var canReview: Bool { error == Self.invalid && record != nil && !unsupported }
   var canExport: Bool { error == Self.invalid && original != nil }
-  private static var mismatch: Failure {
+  static var mismatch: Failure {
     Failure(L("A conexão mudou. Abra novamente os detalhes antes de continuar."))
   }
   private(set) var error: String?
@@ -94,6 +94,24 @@ import MountCore
   func check() throws {
     if let error { throw Failure(error) }
     try checkOriginal()
+  }
+
+  /// A local commit may have replaced the record during the disk read.
+  /// Refuse the obsolete operation without marking the newer list broken.
+  func checkForRead() async throws {
+    try Task.checkCancellation()
+    if let error { throw Failure(error) }
+    try checkPreferences()
+    let expected = record
+    let unchanged = try await ProfileLookup.current(expected, in: folder)
+    try Task.checkCancellation()
+    if let error { throw Failure(error) }
+    guard expected == record else { throw Self.mismatch }
+    try checkPreferences()
+    guard unchanged else {
+      error = Self.changed
+      throw Failure(Self.changed)
+    }
   }
 
   private func commit(_ data: Data, summaries: [Summary]) {

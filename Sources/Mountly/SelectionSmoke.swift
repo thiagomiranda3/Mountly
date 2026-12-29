@@ -1,0 +1,185 @@
+#if DEBUG
+  import AppKit
+  import MountCore
+
+  /// No system panel or real clipboard is shown by the test.
+  @MainActor private final class HeldFilePanel: MountFilePanel {
+    private let start = AsyncStream<Void>.makeStream()
+    private var reply: CheckedContinuation<URL?, Never>?
+    private(set) var focuses = 0
+    private(set) var cancelled = false
+
+    func selectedURL() async -> URL? {
+      let limit = Task {
+        try await Task.sleep(for: .seconds(12))
+        finish(nil)
+      }
+      defer { limit.cancel() }
+      return await withCheckedContinuation {
+        reply = $0
+        start.continuation.yield()
+        start.continuation.finish()
+      }
+    }
+    func waitUntilShown() async throws {
+      let signal = start.continuation
+      let limit = Task {
+        try await Task.sleep(for: .seconds(12))
+        signal.finish()
+      }
+      defer { limit.cancel() }
+      for await _ in start.stream { return }
+      throw Failure("Panel never opened")
+    }
+    func focusPanel() { focuses += 1 }
+    func cancelPanel() {
+      cancelled = true
+      finish(nil)
+    }
+    func finish(_ url: URL?) {
+      let continuation = reply
+      reply = nil
+      continuation?.resume(returning: url)
+    }
+  }
+
+  @MainActor private func checkPanels(
+    _ model: Manager, id: UUID, other: UUID, summary: Summary
+  ) async throws {
+    let origin = try MountedOrigin(model, id: id)
+    let independent = try MountedOrigin(model, id: other)
+    let panel = HeldFilePanel()
+    let second = HeldFilePanel()
+    let first = Task { try await model.chooseURL(panel, on: origin) }
+    let concurrent = Task { try await model.chooseURL(second, on: independent) }
+    defer {
+      panel.finish(nil)
+      second.finish(nil)
+      first.cancel()
+      concurrent.cancel()
+    }
+    try await panel.waitUntilShown()
+    try await second.waitUntilShown()
+    guard model.filePanels.count == 2,
+      try await model.chooseURL(HeldFilePanel(), on: origin) == nil, panel.focuses == 1
+    else { throw Failure("Duplicate file panel was not focused") }
+    first.cancel()
+    do {
+      _ = try await first.value
+      throw Failure("Ignored chooser cancellation")
+    } catch is CancellationError {}
+    guard panel.cancelled, model.filePanels[id] == nil, !second.cancelled else {
+      throw Failure("Closed the wrong panel")
+    }
+    second.finish(independent.root)
+    guard try await concurrent.value == independent.root, model.filePanels.isEmpty else {
+      throw Failure("Independent panel lost its selection")
+    }
+
+    let stale = HeldFilePanel()
+    let operation = Task { try await model.chooseURL(stale, on: origin) }
+    defer {
+      stale.finish(nil)
+      operation.cancel()
+    }
+    try await stale.waitUntilShown()
+    try await model.shortcutEject(id)
+    guard stale.cancelled, try await operation.value == nil, model.filePanels.isEmpty else {
+      throw Failure("Ejected volume left a dialog open")
+    }
+    try await model.mountFromShortcut(summary)
+    let replacement = try MountedOrigin(model, id: id)
+    guard (try? origin.requireMounted(model)) == nil, replacement.root == origin.root,
+      try await Mount.isMounted(replacement.root), try await Mount.isMounted(independent.root)
+    else { throw Failure("Missing replacement disk") }
+    await model.receivedUnmount(origin.root)
+    try replacement.requireMounted(model)
+    try independent.requireMounted(model)
+    print(
+      "PASS two independent file panels, duplicate focus, cancellation, eject and delayed notification"
+    )
+  }
+
+  private enum DuringPathLookup: CaseIterable { case cancel, reset, remount }
+
+  @MainActor func exerciseFileSelection(_ model: Manager, id: UUID, other: UUID) async throws {
+    let path = "Leia-me.txt"
+    let folder = "Exemplos"
+    guard let item = model.profiles.first(where: { $0.id == id }), let outside = model.mounts[other]
+    else { throw Failure("Missing volume") }
+    try await checkPanels(model, id: id, other: other, summary: item)
+    let origin = try MountedOrigin(model, id: id)
+    let file = origin.root.appendingPathComponent(path, isDirectory: false)
+    let directory = origin.root.appendingPathComponent(folder, isDirectory: true)
+    let otherFile = outside.appendingPathComponent(path, isDirectory: false)
+    for invalid in [origin.root, directory, otherFile] {
+      if (try? await origin.selectedPath(invalid, in: model)) != nil {
+        throw Failure("Accepted a directory or a file from a different mount")
+      }
+    }
+    guard try await origin.selectedPath(file, in: model) == path else {
+      throw Failure("Chooser changed the filename")
+    }
+
+    let board = NSPasteboard.withUniqueName()
+    defer { board.releaseGlobally() }
+    let previous = "Unrelated clipboard contents"
+    guard board.setString(previous, forType: .string) else { throw Failure("No test pasteboard") }
+    let testLink = URL(string: "https://example.invalid/test")!
+
+    for change in DuringPathLookup.allCases {
+      let copy = try CopyOrigin(model, id: id)
+      let current = copy.mount
+      let selected = current.root.appendingPathComponent(path, isDirectory: false)
+      let (started, notify) = AsyncStream<Void>.makeStream()
+      let gate = DispatchSemaphore(value: 0)
+      let attempt = Task {
+        defer { notify.finish() }
+        return try await FinderSelection.$inspecting.withValue({
+          notify.yield()
+          guard !Thread.isMainThread, gate.wait(timeout: .now() + 15) == .success else {
+            throw Failure("Source lookup blocked the main actor or timed out")
+          }
+        }) { try await current.selectedPath(selected, in: model) }
+      }
+      defer {
+        attempt.cancel()
+        gate.signal()
+      }
+      var reached = false
+      for await _ in started {
+        reached = true
+        break
+      }
+      guard reached, await model.shortcutStatus(other) == L("Montado"),
+        try await MountedOrigin(model, id: other).selectedPath(otherFile, in: model) == path
+      else { throw Failure("Independent path lookup blocked") }
+      switch change {
+      case .cancel: attempt.cancel()
+      case .reset: copy.bridge.storage.resetSession()
+      case .remount:
+        try await model.shortcutEject(id)
+        try await model.mountFromShortcut(item)
+      }
+      gate.signal()
+      do {
+        _ = try await attempt.value
+        throw Failure("Accepted obsolete file selection")
+      } catch is CancellationError where change == .cancel {
+      } catch let error as Failure where change != .cancel && error.status == 412 {}
+      if change != .cancel {
+        do {
+          try await model.publishLink(
+            testLink, profile: copy.bridge.storage.profile,
+            from: current, to: board)
+          throw Failure("Published link for an obsolete mount")
+        } catch let error as Failure where error.status == 412 {}
+      }
+      guard board.string(forType: .string) == previous else {
+        throw Failure("Unexpected clipboard change")
+      }
+    }
+    print(
+      "PASS selectable files, other mount, stalled lookup, reset, cancel and same-profile remount")
+  }
+#endif

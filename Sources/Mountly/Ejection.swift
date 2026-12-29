@@ -39,6 +39,7 @@ enum EjectionNotice: Equatable {
   let bridge: Bridge?
   let observer: AutomaticUploads?
   let phase = L("Conferindo o volume…")
+  private let instance: UUID?
   private let session: UInt64?
   private let status: UploadStatus?
   private let events: UUID?
@@ -52,6 +53,7 @@ enum EjectionNotice: Equatable {
     self.url = url
     bridge = model.bridges[id]
     observer = model.automatic[id]
+    instance = model.mountInstances[id]
     session = bridge?.storage.sessionGeneration
     status = model.automaticStatus[id]
     events = observer?.generation
@@ -60,7 +62,8 @@ enum EjectionNotice: Equatable {
   }
 
   var mounted: Bool {
-    model.mounts[id] == url && model.bridges[id] === bridge && model.shareChecks[id] === share
+    model.mountInstances[id] == instance && model.mounts[id] == url
+      && model.bridges[id] === bridge && model.shareChecks[id] === share
   }
 
   func requireIdle() throws {

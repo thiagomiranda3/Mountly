@@ -93,6 +93,52 @@
         "PASS abrupt process exit " + phase.rawValue + ", released lock, recovered and reopened")
     }
 
+    /// Simulate a slow Keychain call without loading or changing a real secret.
+    static func exerciseReads(
+      _ first: Manager, _ second: Manager, summary: Summary, update: Account
+    ) async throws {
+      let gate = DispatchSemaphore(value: 0)
+      let (ready, notify) = AsyncStream<Void>.makeStream()
+      let held = Task {
+        defer { notify.finish() }
+        return try await ProfileLookup.$reading.withValue({
+          notify.yield()
+          guard !Thread.isMainThread, gate.wait(timeout: .now() + 12) == .success else {
+            throw Failure("Profile read stalled the main actor")
+          }
+        }) { try await first.accountForRead(summary) }
+      }
+      defer {
+        held.cancel()
+        gate.signal()
+      }
+      var arrived = false
+      for await _ in ready { arrived = true; break }
+      guard arrived,
+        try await second.accountForRead(summary).profile.catalogRevision == summary.revision
+      else { throw Failure("Other account could not open") }
+      let cancelled = Task {
+        try await ProfileLookup.$reading.withValue({
+          withUnsafeCurrentTask { $0?.cancel() }
+        }) { try await second.accountForRead(summary) }
+      }
+      do {
+        _ = try await cancelled.value
+        throw Failure("Read ignored cancellation")
+      } catch is CancellationError {}
+      try second.save(update)
+      gate.signal()
+      do {
+        _ = try await held.value
+        throw Failure("Stale profile returned after another app changed it")
+      } catch let failure as Failure where failure.message == first.profileIssue {}
+      guard first.profileIssue != nil, second.profileIssue == nil,
+        let updated = second.profiles.first,
+        try await second.accountForRead(updated).profile.host == update.profile.host
+      else { throw Failure("Failed to reopen the current account after a stale read") }
+      print("PASS held account, independent open, cancellation and stale reader")
+    }
+
     static func run(_ model: Manager, capture: (Manager, String) throws -> Void) async throws {
       let args = CommandLine.arguments
       if let i = args.firstIndex(of: "--profile-stop"), i + 2 < args.count,
@@ -179,7 +225,7 @@
       guard prefs.data(forKey: "profiles") == expected, prefs.data(forKey: key) == saved,
         prefs.object(forKey: secondKey) == nil
       else { throw Failure("Concurrent modification") }
-      try second.save(update)
+      try await exerciseReads(model, second, summary: first, update: update)
       try refuses("two editors for same name") { try second.save(editor) }
       try refuses("old account") { _ = try second.account(for: first) }
       try refuses("old removal") { try model.remove(a.id) }

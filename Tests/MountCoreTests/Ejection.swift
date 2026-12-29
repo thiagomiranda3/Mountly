@@ -3,6 +3,22 @@ import Testing
 
 @testable import MountCore
 
+@Test func mountTableDistinguishesAPathFromAnAttachedVolume() async throws {
+  let root = URL(filePath: "/", directoryHint: .isDirectory)
+  let missing = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
+  let other = URL(string: "https://example.invalid/")!
+  let long = root.appendingPathComponent(String(repeating: "a", count: 4096), isDirectory: true)
+  #expect(try await Mount.isMounted(root))
+  #expect(try await !Mount.isMounted(missing))
+  #expect(throws: POSIXError.self) { try MountTable.contains(other) }
+  #expect(throws: POSIXError.self) { try MountTable.contains(long) }
+  let cancelled = Task {
+    withUnsafeCurrentTask { $0?.cancel() }
+    return try await Mount.isMounted(root)
+  }
+  await #expect(throws: CancellationError.self) { try await cancelled.value }
+}
+
 #if DEBUG
   @Test @MainActor func ejectionCheckRefusesADraftDuringEventDelivery() async throws {
     guard ProcessInfo.processInfo.environment["MOUNTLY_EJECTION_EVENTS"] == "1" else { return }

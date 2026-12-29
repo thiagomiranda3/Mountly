@@ -120,51 +120,68 @@ extension Manager {
     history.insert(ActivityItem(text: text), at: 0)
     if history.count > 30 { history.removeLast() }
   }
-  func choosePath(_ id: UUID) throws -> String? {
-    guard let base = mounts[id] else { throw Failure(L("Monte o volume primeiro.")) }
-    let picker = NSOpenPanel()
-    picker.directoryURL = base
-    picker.message = L("Escolha um arquivo neste volume.")
-    guard picker.runModal() == .OK, let url = picker.url else { return nil }
-    let prefix = base.resolvingSymlinksInPath().standardizedFileURL.pathComponents
-    let all = url.resolvingSymlinksInPath().standardizedFileURL.pathComponents
-    guard all.starts(with: prefix), all.count > prefix.count else {
-      throw Failure(L("Escolha um arquivo do volume selecionado."))
-    }
-    return all.dropFirst(prefix.count).joined(separator: "/")
-  }
   func presign(_ summary: Summary, source: String? = nil) {
     let id = summary.id
     do {
-      guard summary.kind == .s3, let path = try source ?? choosePath(id), working[id] == nil else {
-        return
-      }
-      let dialog = NSAlert()
-      dialog.messageText = L("Copiar link temporário do S3?")
-      dialog.informativeText =
-        L(
-          "Quem tiver o link poderá baixar o arquivo por até 15 minutos. O link ficará na área de transferência. Requer AWS CLI."
-        )
-      dialog.addButton(withTitle: L("Copiar link"))
-      dialog.addButton(withTitle: L("Cancelar"))
-      guard dialog.runModal() == .alertFirstButtonReturn, working[id] == nil else { return }
-      let account = try account(for: summary)
-      working[id] = L("Gerando link…")
+      guard summary.kind == .s3, working[id] == nil else { return }
+      let origin = try MountedOrigin(self, id: id)
       Task {
-        defer { working[id] = nil }
         do {
-          let storage = try bridges[id]?.storage ?? Storage(account)
-          let realPath = source != nil ? path : try await bridges[id]?.remotePath(path) ?? path
-          let link = try await account.link(storage.filePath(realPath))
-          NSPasteboard.general.clearContents()
-          guard NSPasteboard.general.setString(link.absoluteString, forType: .string) else {
-            throw Failure(L("Não foi possível copiar o link."))
+          try origin.requireMounted(self)
+          let path: String
+          if let source {
+            path = source
+          } else {
+            guard let selected = try await choosePath(origin) else { return }
+            path = selected
           }
+          guard working[id] == nil else { throw Failure(L("Volume ocupado.")) }
+          let dialog = NSAlert()
+          dialog.messageText = L("Copiar link temporário do S3?")
+          dialog.informativeText = L(
+            "Quem tiver o link poderá baixar o arquivo por até 15 minutos. O link ficará na área de transferência. Requer AWS CLI."
+          )
+          dialog.addButton(withTitle: L("Copiar link"))
+          dialog.addButton(withTitle: L("Cancelar"))
+          guard dialog.runModal() == .alertFirstButtonReturn else { return }
+          try origin.requireMounted(self)
+          guard working[id] == nil else { throw Failure(L("Volume ocupado.")) }
+          let phase = L("Gerando link…")
+          working[id] = phase
+          defer { if working[id] == phase { working[id] = nil } }
+          let account = try await accountForRead(summary)
+          try origin.requireMounted(self)
+          let storage = try origin.bridge?.storage ?? Storage(account)
+          guard storage.profile.favoritesKey == account.profile.favoritesKey
+          else { throw ProfileList.mismatch }
+          let realPath = source != nil ? path : try await origin.bridge?.remotePath(path) ?? path
+          try origin.requireMounted(self)
+          let key = try await storage.filePath(realPath)
+          try origin.requireMounted(self)
+          let link = try await account.link(key)
+          try await publishLink(link, profile: account.profile, from: origin, to: .general)
           remember(L("Link temporário copiado"))
-        } catch { alert = error.localizedDescription }
+        } catch is CancellationError {} catch { alert = error.localizedDescription }
       }
     } catch { alert = error.localizedDescription }
   }
+
+  func publishLink(
+    _ link: URL, profile: Profile, from origin: MountedOrigin, to board: NSPasteboard
+  ) async throws {
+    try origin.requireMounted(self)
+    try await checkProfilesForRead()
+    try origin.requireMounted(self)
+    guard profile.kind == .s3, origin.id == profile.id,
+      favoriteKeys[origin.id] == profile.favoritesKey,
+      profiles.first(where: { $0.id == origin.id })?.matches(profile) == true
+    else { throw ProfileList.mismatch }
+    board.clearContents()
+    guard board.setString(link.absoluteString, forType: .string) else {
+      throw Failure(L("Não foi possível copiar o link."))
+    }
+  }
+
   func copyOffline(
     _ id: UUID, source: String? = nil, version: S3Revision? = nil, folder: Bool = false,
     selection: [String: Bool]? = nil
@@ -172,36 +189,21 @@ extension Manager {
     do {
       let origin = try CopyOrigin(self, id: id)
       try origin.requireAvailable(self)
-      guard let path = try source ?? choosePath(id) else { return }
-      try origin.requireAvailable(self)
-      let storage = origin.bridge.storage
-      let save = NSSavePanel()
-      save.directoryURL = URL.downloadsDirectory
-      save.nameFieldStringValue = path.remoteName ?? L("Arquivo")
-      save.message = L("Salve uma cópia independente em uma pasta local. Escolha um nome novo.")
-      if let version {
-        let name = save.nameFieldStringValue as NSString
-        let ext = name.pathExtension
-        save.nameFieldStringValue =
-          name.deletingPathExtension + "-"
-          + String(Int(version.entry.modified.timeIntervalSince1970))
-          + (ext.isEmpty ? "" : "." + ext)
-      } else if folder {
-        if selection != nil { save.nameFieldStringValue = L("Seleção do Finder") }
-        save.message = L(
-          "Escolha um nome novo para a pasta. Para retomar, use o mesmo nome e local. A pasta só aparecerá após a conferência de todos os arquivos."
-        )
-      } else if storage.profile.kind.web {
-        save.message = L(
-          "Escolha um nome novo. Para retomar uma cópia interrompida, escolha a mesma pasta e o mesmo nome."
-        )
-      }
-      if storage.profile.kind == .crypt {
-        save.message += " " + L("A cópia e os arquivos temporários no destino ficarão sem criptografia.")
-      }
-      guard save.runModal() == .OK, let dest = save.url else { return }
       Task {
         do {
+          try origin.requireAvailable(self)
+          let path: String
+          if let source {
+            path = source
+          } else {
+            guard let selected = try await choosePath(origin.mount) else { return }
+            path = selected
+          }
+          try origin.requireAvailable(self)
+          let save = offlinePanel(
+            origin.bridge.storage, path: path, version: version, folder: folder,
+            selection: selection)
+          guard let dest = try await chooseURL(save, on: origin.mount) else { return }
           try await startCopy(
             origin, path: path, dest: dest, fromPicker: source == nil, version: version,
             folder: folder, selection: selection)
@@ -209,6 +211,38 @@ extension Manager {
       }
     } catch { alert = error.localizedDescription }
   }
+
+  private func offlinePanel(
+    _ storage: Storage, path: String, version: S3Revision?, folder: Bool, selection: [String: Bool]?
+  ) -> NSSavePanel {
+    let save = NSSavePanel()
+    save.directoryURL = URL.downloadsDirectory
+    save.nameFieldStringValue = path.remoteName ?? L("Arquivo")
+    save.message = L("Salve uma cópia independente em uma pasta local. Escolha um nome novo.")
+    if let version {
+      let name = save.nameFieldStringValue as NSString
+      let ext = name.pathExtension
+      save.nameFieldStringValue =
+        name.deletingPathExtension + "-"
+        + String(Int(version.entry.modified.timeIntervalSince1970))
+        + (ext.isEmpty ? "" : "." + ext)
+    } else if folder {
+      if selection != nil { save.nameFieldStringValue = L("Seleção do Finder") }
+      save.message = L(
+        "Escolha um nome novo para a pasta. Para retomar, use o mesmo nome e local. A pasta só aparecerá após a conferência de todos os arquivos."
+      )
+    } else if storage.profile.kind.web {
+      save.message = L(
+        "Escolha um nome novo. Para retomar uma cópia interrompida, escolha a mesma pasta e o mesmo nome."
+      )
+    }
+    if storage.profile.kind == .crypt {
+      save.message +=
+        " " + L("A cópia e os arquivos temporários no destino ficarão sem criptografia.")
+    }
+    return save
+  }
+
   func startCopy(
     _ origin: CopyOrigin, path: String, dest: URL, fromPicker: Bool = false,
     version: S3Revision? = nil, folder: Bool = false, selection: [String: Bool]? = nil

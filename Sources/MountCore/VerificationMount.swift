@@ -34,15 +34,9 @@ struct VerificationMount: Sendable {
 
   // The query must not touch an unresponsive network share at login.
   private func identify() throws -> Identity? {
-    let n = getfsstat(nil, 0, MNT_NOWAIT)
-    guard n >= 0, n <= 8192 else { throw Self.unavailable }
-    var entries = Array(repeating: statfs(), count: Int(n) + 8)
-    let count = entries.withUnsafeMutableBytes {
-      getfsstat($0.bindMemory(to: statfs.self).baseAddress, Int32($0.count), MNT_NOWAIT)
-    }
-    guard count >= 0, count < entries.count else { throw Self.unavailable }
+    guard let entries = try? MountTable.entries() else { throw Self.unavailable }
     let requested = point.path.utf8
-    for fs in entries.prefix(Int(count)) {
+    for fs in entries {
       let matched = withUnsafeBytes(of: fs.f_mntonname) {
         $0.prefix(while: { $0 != 0 }).elementsEqual(requested)
       }

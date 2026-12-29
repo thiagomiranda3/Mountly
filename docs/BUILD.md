@@ -170,6 +170,14 @@ O workflow macOS oferece a opção manual **gui** em um runner `xcode-27` com se
 
 `MOUNTLY_WRITE_DISK_TEST=1 .build-fixtures/bin/python scripts/fixtures.py` monta os discos temporários, envia uma edição conferida, ejeta e reabre sem acesso ao servidor. Exige recusa de referências erradas e aceita conteúdo correto nas quatro modalidades. Depois altera o conteúdo mantendo tamanho, horário e identificador do arquivo e tenta publicar o material aprovado. Confere as pendências e exige zero requisições da conexão offline. `MOUNTLY_EDIT_SMOKE=1 .build-fixtures/bin/python scripts/network_benchmark.py pt-BR` também passa pelo gerenciador do app. Repita com `en`.
 
+### Seleção de arquivos e remontagem
+
+Execute `swift test --filter mountTableDistinguishes` para testar a leitura da tabela de volumes, o cancelamento e a recusa de caminhos inválidos. Em uma sessão gráfica, execute `scripts/smoke.sh pt-BR` e `scripts/smoke.sh en`. Os dois discos de demonstração pertencem ao próprio teste.
+
+O teste usa painéis simulados para atrasar a resposta. Abre um em cada disco, repete a solicitação no primeiro, cancela e ejeta. Em seguida, remonta no mesmo caminho e entrega à mão o aviso da montagem anterior. Ambos os discos devem continuar acessíveis. Uma ejeção externa de verdade deve retirar apenas o disco ejetado.
+
+Com uma leitura de metadados suspensa, o segundo disco deve responder e localizar outro arquivo. Uma troca de sessão ou uma remontagem invalida a seleção anterior. A tentativa de publicar um link de exemplo usa uma área de transferência privada e precisa preservar o conteúdo anterior. A simulação não gera um link da AWS.
+
 ### Recuperação da lista de conexões
 
 Após gerar o app com `scripts/build.sh`, execute em uma sessão gráfica do Mac.
@@ -182,6 +190,8 @@ MOUNTLY_PROFILE_TEST=1 scripts/smoke.sh en
 O ensaio usa perfis de demonstração, preferências descartáveis e uma pasta temporária por processo. Ele encerra o gravador com `_exit(77)` após registrar a intenção, após alterar o perfil e após atualizar as preferências. O processo principal verifica que o bloqueio foi liberado e confere o resultado depois de restaurar e reabrir a lista. A simulação usa uma gravação local no lugar de uma operação real nas Chaves. A passagem normal de credenciais pelas Chaves é coberta pelo teste de interface padrão com uma conta temporária.
 
 Também são verificadas listas antigas, inválidas, com campos futuros ou identificadores repetidos, exclusão ou criação interrompida, alteração da cópia antes de confirmar, duas instâncias e uma mudança de destino sem mudança de nome. As capturas `profile-recovery.png` e `profile-protected.png` ficam em `.build/views/<idioma>`. A suíte Swift testa os limites de tamanho, as permissões, os vínculos entre arquivos e a soma de verificação.
+
+O teste também suspende uma consulta à conta de demonstração. Outra instância precisa conseguir ler e gravar enquanto a primeira aguarda. A resposta anterior deve ser recusada se o destino mudar. A consulta cancelada não pode atualizar o perfil.
 
 ### FTPS explícito e implícito
 

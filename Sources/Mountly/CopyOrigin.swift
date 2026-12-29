@@ -5,28 +5,23 @@ import MountCore
 /// filesystem lookup must finish against the bridge and session it started
 /// with. Check busy state separately so queueing during another copy works.
 @MainActor struct CopyOrigin {
-  let id: UUID
+  let mount: MountedOrigin
+  var id: UUID { mount.id }
   let bridge: Bridge
   let generation: UInt64
-  private let point: URL
 
   init(_ model: Manager, id: UUID) throws {
-    guard let bridge = model.bridges[id], let point = model.mounts[id] else {
+    let mount = try MountedOrigin(model, id: id)
+    guard let bridge = mount.bridge, let generation = mount.generation else {
       throw Failure(L("Monte o volume primeiro."))
     }
-    self.id = id
+    self.mount = mount
     self.bridge = bridge
-    self.point = point
-    generation = bridge.storage.sessionGeneration
+    self.generation = generation
   }
 
   func requireMounted(_ model: Manager) throws {
-    try Task.checkCancellation()
-    guard model.bridges[id] === bridge, model.mounts[id] == point,
-      bridge.storage.sessionGeneration == generation
-    else {
-      throw Failure(L("A sessão mudou. Reinicie a leitura para conferir a versão do arquivo."), 412)
-    }
+    try mount.requireMounted(model)
   }
 
   func requireAvailable(

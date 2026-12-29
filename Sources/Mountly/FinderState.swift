@@ -47,7 +47,13 @@ extension Manager {
 
   func finderSummary(_ batch: FinderSelection.Batch) async throws -> String {
     let first = batch.first
+    guard first.generation == first.bridge.storage.sessionGeneration else {
+      throw FinderSelection.invalid
+    }
     let marks = try await finderState(first.id, bridge: first.bridge, paths: Array(batch.paths))
+    guard first.generation == first.bridge.storage.sessionGeneration else {
+      throw FinderSelection.invalid
+    }
     let counts = Dictionary(grouping: marks, by: { $0 }).mapValues(\.count)
     return FinderMark.allCases.reversed().compactMap { mark in
       guard let count = counts[mark] else { return nil }

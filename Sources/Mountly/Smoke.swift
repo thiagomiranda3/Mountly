@@ -1323,6 +1323,7 @@
         print("PASS Shortcuts profile, mount, status, verified copy and busy disk")
         #if DEBUG
           try await exerciseCopyInspection(model, id: ids[1], other: ids[0], root: folder)
+          try await exerciseFileSelection(model, id: ids[1], other: ids[0])
         #endif
       }
       do {
@@ -1501,7 +1502,9 @@
       for _ in 0..<50 where model.mounts[ids[0]] != nil {
         try await Task.sleep(for: .milliseconds(100))
       }
-      guard model.mounts[ids[0]] == nil, model.mounts[ids[1]] != nil else {
+      guard model.mounts[ids[0]] == nil, model.mounts[ids[1]] != nil,
+        try await !Mount.isMounted(url)
+      else {
         throw Failure("External eject failed")
       }
       guard let demo = model.profiles.first else { throw Failure("Missing profile") }

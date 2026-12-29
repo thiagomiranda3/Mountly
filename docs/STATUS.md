@@ -2,6 +2,14 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 97
+
+**[Seleção de arquivos e remontagem](BUILD.md#seleção-de-arquivos-e-remontagem).** Cada disco pode ter um painel de seleção aberto. Repetir a ação traz o painel existente para frente. Ejetar fecha o painel daquele disco. As consultas de metadados para cópia, link S3 e revisão de edições saem da fila principal. O programa confere a montagem e a sessão após a espera.
+
+O link S3 usa uma leitura assíncrona do perfil e das Chaves. Uma mudança de destino ou sessão impede a publicação na área de transferência. O aviso externo de ejeção agora exige que a pasta tenha saído da tabela de volumes e que a montagem ainda seja a mesma. Essa verificação só ocorre quando chega um aviso referente a um disco do Mountly.
+
+O teste com dois volumes de demonstração passou em português e inglês para cancelamento, escolha em paralelo, reconexão, ejeção e remontagem. A consulta de perfil simulada também passou nos dois idiomas. A revisão posterior acrescentou uma entrega atrasada do aviso. Na suíte local do Swift Testing, 289 testes passaram e 97 condicionais foram pulados tanto em série quanto em paralelo. A rodada paralela incluiu um evento de gravação durante a conferência para ejeção.
+
 ### Compilação 96
 
 **[Histórico local de lotes do S3](BUILD.md#histórico-local-de-lotes-do-s3).** Cada página mostra cinco registros. A primeira e a última guardam até cinco nomes durante a seleção. Uma página central pode reter cerca de metade dos nomes. A consulta usa metadados locais, permite cancelamento e só abre o conteúdo do lote ao clicar em Revisar. Uma pasta substituída com o mesmo nome exige atualizar a lista. Itens não reconhecidos permanecem acessíveis pelo Finder.

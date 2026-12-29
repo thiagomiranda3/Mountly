@@ -18,6 +18,7 @@ struct FinderSelection: Sendable {
 
   let id: UUID
   let bridge: Bridge
+  let generation: UInt64
   let path: String
   let directory: Bool
   let indexed: Bool
@@ -83,7 +84,7 @@ struct FinderSelection: Sendable {
       try Task.checkCancellation()
       let item = index == 0 ? first : try await resolve(url, root: root, bridge: bridge)
       indexed = indexed && item.indexed
-      guard let name = item.path.remoteName,
+      guard item.generation == first.generation, let name = item.path.remoteName,
         parent.appendingRemote(name).utf8.elementsEqual(item.path.utf8),
         names.updateValue(item.directory, forKey: name) == nil
       else { throw invalid }
@@ -91,30 +92,65 @@ struct FinderSelection: Sendable {
     return Batch(first: first, parent: parent, names: names, indexed: indexed)
   }
 
+  struct LocalItem: Sendable {
+    let relative: String
+    let directory: Bool
+  }
+
+  #if DEBUG
+    @TaskLocal static var inspecting: (@Sendable () throws -> Void)?
+  #endif
+
+  /// Neither an open panel nor a Finder service can assume the same disk
+  /// still occupies a given path. Inspect the mount on a blocking worker.
+  @concurrent static func localItem(_ file: URL, root: URL) async throws -> LocalItem {
+    try await withTaskExecutorPreference(DispatchQueue.global(qos: .utility)) {
+      try Task.checkCancellation()
+      let prefix = root.pathComponents
+      let parts = file.pathComponents
+      guard root.isFileURL, file.isFileURL, file.query == nil, file.fragment == nil,
+        file.host == nil || file.host == "" || file.host == "localhost",
+        parts.count > prefix.count, parts.starts(with: prefix)
+      else { throw invalid }
+      let relative = parts.dropFirst(prefix.count).joined(separator: "/")
+      guard try pathParts(relative).joined(separator: "/").utf8.elementsEqual(relative.utf8)
+      else { throw invalid }
+
+      #if DEBUG
+        try inspecting?()
+      #endif
+      try Task.checkCancellation()
+      var mount = stat()
+      var info = stat()
+      guard lstat(root.path, &mount) == 0, mount.st_mode & S_IFMT == S_IFDIR,
+        lstat(root.deletingLastPathComponent().path, &info) == 0, mount.st_dev != info.st_dev
+      else { throw invalid }
+      var current = root.path
+      for part in parts.dropFirst(prefix.count) {
+        try Task.checkCancellation()
+        current += "/" + part
+        guard lstat(current, &info) == 0, info.st_dev == mount.st_dev,
+          [S_IFDIR, S_IFREG].contains(info.st_mode & S_IFMT)
+        else { throw invalid }
+      }
+      // A canonically equivalent spelling can identify a different path.
+      if !current.utf8.elementsEqual(file.path.utf8) {
+        var actual = stat()
+        guard lstat(file.path, &actual) == 0, info.st_dev == actual.st_dev,
+          info.st_ino == actual.st_ino
+        else { throw invalid }
+      }
+      try Task.checkCancellation()
+      return LocalItem(relative: relative, directory: info.st_mode & S_IFMT == S_IFDIR)
+    }
+  }
+
   @concurrent static func resolve(_ selection: URL, root: URL, bridge: Bridge) async throws -> Self
   {
-    let prefix = root.pathComponents
-    let components = selection.pathComponents
-    guard root.isFileURL, selection.isFileURL, components.count > prefix.count,
-      components.starts(with: prefix)
-    else { throw invalid }
-    let relative = components.dropFirst(prefix.count).joined(separator: "/")
-    guard try pathParts(relative).joined(separator: "/") == relative else { throw invalid }
-    var info = stat()
-    var outside = stat()
-    guard lstat(root.path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR,
-      lstat(root.deletingLastPathComponent().path, &outside) == 0,
-      info.st_dev != outside.st_dev
-    else { throw invalid }
-    let device = info.st_dev
-    var current = root
-    for part in components.dropFirst(prefix.count) {
-      current.appendPathComponent(part)
-      guard lstat(current.path, &info) == 0, info.st_dev == device,
-        [S_IFDIR, S_IFREG].contains(info.st_mode & S_IFMT)
-      else { throw invalid }
-    }
-    let path = try await bridge.remotePath(relative)
+    let generation = bridge.storage.sessionGeneration
+    let local = try await localItem(selection, root: root)
+    guard bridge.storage.sessionGeneration == generation else { throw invalid }
+    let path = try await bridge.remotePath(local.relative)
     guard !path.isEmpty else { throw invalid }
     // A new edit or a local rename can have a draft, but it does not
     // necessarily denote a remote item. Offer status only for that batch.
@@ -123,9 +159,11 @@ struct FinderSelection: Sendable {
       indexed = (try? await bridge.finderPath(path)) != nil
       try Task.checkCancellation()
     }
+    try Task.checkCancellation()
+    guard generation == bridge.storage.sessionGeneration else { throw invalid }
     return Self(
-      id: bridge.storage.profile.id, bridge: bridge, path: path,
-      directory: info.st_mode & S_IFMT == S_IFDIR, indexed: indexed)
+      id: bridge.storage.profile.id, bridge: bridge, generation: generation, path: path,
+      directory: local.directory, indexed: indexed)
   }
 }
 
@@ -142,9 +180,12 @@ extension AppDelegate {
           url.pathComponents.starts(with: $0.value.pathComponents)
         }), let bridge = model.bridges[id]
       else { throw FinderSelection.invalid }
+      let origin = try CopyOrigin(model, id: id)
       Task {
         do {
+          try origin.requireMounted(model)
           let selection = try await FinderSelection.batch(urls, root: root, bridge: bridge)
+          try origin.requireMounted(model)
           try await model.offerActions(selection)
         } catch {
           NSApp.activate()
@@ -157,7 +198,8 @@ extension AppDelegate {
 
 extension Manager {
   private func checkSelection(_ item: FinderSelection) throws {
-    guard bridges[item.id] === item.bridge else { throw FinderSelection.invalid }
+    guard bridges[item.id] === item.bridge, item.generation == item.bridge.storage.sessionGeneration
+    else { throw FinderSelection.invalid }
     guard working[item.id] == nil, copies[item.id] == nil, transfers[item.id] == nil else {
       throw Failure(L("Aguarde a operação atual terminar."))
     }
@@ -166,7 +208,8 @@ extension Manager {
   func offerActions(_ batch: FinderSelection.Batch) async throws {
     let item = batch.first
     let summary = try await finderSummary(batch)
-    guard bridges[item.id] === item.bridge else { throw FinderSelection.invalid }
+    guard bridges[item.id] === item.bridge, item.generation == item.bridge.storage.sessionGeneration
+    else { throw FinderSelection.invalid }
     let profile = item.bridge.storage.profile
     let alert = NSAlert()
     alert.messageText = profile.name

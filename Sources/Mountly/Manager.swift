@@ -6,7 +6,7 @@ import MountCore
 import SwiftUI
 import UserNotifications
 
-struct Summary: Identifiable, Codable, Equatable {
+struct Summary: Identifiable, Codable, Equatable, Sendable {
   let id: UUID, name: String, kind: Provider, auto: Bool, readOnly: Bool
   let conditional: Bool?
   let namedWiFi: Bool?
@@ -55,8 +55,17 @@ struct Summary: Identifiable, Codable, Equatable {
   }
   @Published private(set) var profileIssue: String?
   @Published private(set) var profiles: [Summary] = []
+  private(set) var mountInstances = [UUID: UUID]()
+  var filePanels = [UUID: any MountFilePanel]()
   @Published private(set) var mounts: [UUID: URL] = [:] {
-    didSet { indicators.sync(self) }
+    didSet {
+      for id in oldValue.keys where oldValue[id] != mounts[id] {
+        mountInstances[id] = nil
+        filePanels.removeValue(forKey: id)?.cancelPanel()
+      }
+      for (id, point) in mounts where oldValue[id] != point { mountInstances[id] = UUID() }
+      indicators.sync(self)
+    }
   }
   @Published var automaticStatus = [UUID: UploadStatus]()
   var automatic = [UUID: AutomaticUploads]()
@@ -155,7 +164,7 @@ struct Summary: Identifiable, Codable, Equatable {
       guard let url = notification.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL else {
         return
       }
-      Task { @MainActor in self?.unmounted(url) }
+      Task { @MainActor in await self?.receivedUnmount(url) }
     }
     configureCache(Self.defaults.integer(forKey: "diskMiB"))
     refreshPending()
@@ -238,6 +247,13 @@ struct Summary: Identifiable, Codable, Equatable {
   func checkProfileList() throws {
     defer { if profileIssue != profileList.error { profileIssue = profileList.error } }
     try profileList.check()
+  }
+
+  func checkProfilesForRead() async throws {
+    let list = profileList
+    defer { if profileIssue != profileList.error { profileIssue = profileList.error } }
+    try await list.checkForRead()
+    guard list === profileList else { throw ProfileList.mismatch }
   }
   func save(
     _ account: Account, restoring: SettingsArchive.Connection? = nil, restoreFavorites: Bool = false
@@ -679,7 +695,7 @@ struct Summary: Identifiable, Codable, Equatable {
         // the session lock through the final read and atomic state update.
         let edits = check.bridge?.edits
         try await Mount.ejectImage(url)
-        if check.mounted { unmounted(url) }
+        if check.mounted { unmounted(id, url) }
         do { try await edits?.sealAfterEjection(url) } catch {
           alert =
             L(
@@ -688,7 +704,7 @@ struct Summary: Identifiable, Codable, Equatable {
         }
       } else {
         try await Mount.detach(url)
-        if check.mounted { unmounted(url) }
+        if check.mounted { unmounted(id, url) }
       }
     } catch {
       if check.mounted { issues[id] = error.localizedDescription }
@@ -696,12 +712,20 @@ struct Summary: Identifiable, Codable, Equatable {
     }
   }
 
-  private func unmounted(_ url: URL) {
-    guard
-      let id = mounts.first(where: {
-        $0.value.standardizedFileURL.path == url.standardizedFileURL.path
-      })?.key
+  // Workspace can deliver a previous disk's notification after the same
+  // profile has been remounted. A URL alone is not proof of an ejection.
+  func receivedUnmount(_ url: URL) async {
+    let path = url.standardizedFileURL.path
+    guard let (id, point) = mounts.first(where: { $0.value.standardizedFileURL.path == path }),
+      let instance = mountInstances[id],
+      (try? await Mount.isMounted(point)) == false,
+      mountInstances[id] == instance, mounts[id] == point
     else { return }
+    unmounted(id, point)
+  }
+
+  private func unmounted(_ id: UUID, _ url: URL) {
+    guard mounts[id] == url else { return }
     reports[id] = nil
     serverJobs[id]?.cancel()
     shareChecks.removeValue(forKey: id)?.cancel()
