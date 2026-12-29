@@ -531,7 +531,7 @@ final class Remote {
   /// without compare-and-swap. Never infer absence from a failed SIZE.
   private func checkRename(
     _ source: String, _ dest: String, entry: Entry, preserving saved: Entry?,
-    check: () throws -> Void
+    editor: EditorSignal?, check: () throws -> Void
   ) throws {
     try check()
     let changed = Failure(L("O destino mudou durante o envio."), 412)
@@ -544,6 +544,7 @@ final class Remote {
     let destination = parent(dest)
     let items = try list(origin)
     let received = ContinuousClock.now
+    if let editor, editor.present(in: items) { throw editor }
     func matches(_ expected: Entry) -> Bool {
       items.contains { item in
         item.name.utf8.elementsEqual(expected.name.utf8) && item == expected
@@ -560,21 +561,21 @@ final class Remote {
 
   func move(
     _ source: String, _ dest: String, entry: Entry, preserving saved: Entry? = nil,
-    check: () throws -> Void = {}
+    editor: EditorSignal? = nil, check: () throws -> Void = {}
   ) throws {
     switch p.kind {
     case .ftp, .ftps, .implicitFTPS:
       let commands = try ["RNFR /" + p.path(source), "RNTO /" + p.path(dest)]
-      try checkRename(source, dest, entry: entry, preserving: saved, check: check)
+      try checkRename(source, dest, entry: entry, preserving: saved, editor: editor, check: check)
       try ftpCommand(commands)
     case .sftp:
       let command = try "rename " + sshArgument(source) + " " + sshArgument(dest)
-      try checkRename(source, dest, entry: entry, preserving: saved, check: check)
+      try checkRename(source, dest, entry: entry, preserving: saved, editor: editor, check: check)
       try sshCommand(command)
     case .dav:
       var headers = ["Destination: " + (try p.url(dest)), "Overwrite: F"]
       if !entry.directory { headers.append("If-Match: " + (try entry.writeValidator(.dav))) }
-      try checkRename(source, dest, entry: entry, preserving: saved, check: check)
+      try checkRename(source, dest, entry: entry, preserving: saved, editor: editor, check: check)
       try call(p.url(source), method: "MOVE", headers: headers)
     case .s3:
       guard !entry.directory, entry.versioned else {

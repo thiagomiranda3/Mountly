@@ -144,7 +144,7 @@ extension Journal {
         let item = try? PendingUpload(folder: folder), item.path.utf8.count <= 4096,
         item.matches(profile)
       else { return }
-      report(item.path, item.state == "conflict")
+      report(item.path, item.state == "conflict" || item.possibleEdit)
     }
     try storage.checkSession(generation)
   }

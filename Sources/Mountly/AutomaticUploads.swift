@@ -346,6 +346,7 @@ struct AutomaticControls: View {
           Button(L("Pausar")) { model.automatic[id]?.pause() }
         }
       case .paused(let reason):
+        let needsReview = !local && (model.pending[id] ?? 0) > 0
         VStack(alignment: .leading, spacing: 3) {
           HStack {
             Label(
@@ -355,8 +356,13 @@ struct AutomaticControls: View {
               .orange)
             Spacer()
             Button(L("Retomar")) { model.automatic[id]?.start() }
+              .disabled(needsReview)
           }
           if let reason { Text(reason).fixedSize(horizontal: false, vertical: true) }
+          if needsReview && reason != L("Resolva as pendências antes de retomar.") {
+            Text(L("Resolva as pendências antes de retomar.")).foregroundStyle(.secondary)
+              .fixedSize(horizontal: false, vertical: true)
+          }
         }
       }
     }

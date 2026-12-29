@@ -83,6 +83,8 @@ extension Remote {
     // The UUID prevents accidental collisions. It is not proof of ownership.
     // Leave an unconfirmed stage in place, even on transports with DELETE.
     let listing = try list(folder)
+    let editor = EditorSignal(path, profile: p)
+    if let editor, editor.present(in: listing) { throw editor }
     guard lookup(listing, name) == previous,
       let staged = lookup(listing, temporaryName), !staged.directory, staged.size == bytes
     else { throw changed }
@@ -115,7 +117,7 @@ extension Remote {
         #if DEBUG
           onWriteStage?("moving")
         #endif
-        try move(path, backup, entry: previous, check: check)
+        try move(path, backup, entry: previous, editor: editor, check: check)
         originalMoved = true
         #if DEBUG
           onWriteStage?("moved")
@@ -137,7 +139,7 @@ extension Remote {
       // Other programs can reuse length, timestamp and even the DAV ETag
       // while we are checking the backup. Re-read the staged bytes now.
       try verifyStage()
-      try move(temp, path, entry: staged, preserving: saved, check: check)
+      try move(temp, path, entry: staged, preserving: saved, editor: editor, check: check)
       #if DEBUG
         onWriteStage?("published")
       #endif
@@ -152,8 +154,12 @@ extension Remote {
       {
         try? move(backup, path, entry: saved, check: check)
       }
+      let marker = error as? EditorSignal
+      if let marker, !originalMoved { throw marker }
+      let warning = marker.map { $0.conflict.message + "\n" } ?? ""
       throw Failure(
-        L("Publicação sem confirmação. Confira a pasta e a cópia ") + transaction + ".", 502)
+        warning + L("Publicação sem confirmação. Confira a pasta e a cópia ") + transaction + ".",
+        502)
     }
     // Even an empty backup could be filled between LIST and an unconditional
     // delete. Keep it under the same recovery policy as all other backups.

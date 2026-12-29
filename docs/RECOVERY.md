@@ -99,6 +99,13 @@ Depois da RC3, **Enviar com novo nome** exige que o perfil montado corresponda a
 
 **O servidor respondeu, mas o envio ficou sem confirmação** — a partir da RC2, o app relê o destino e confere os bytes antes de concluir o envio. Uma interrupção nessa releitura pode ocorrer depois de o servidor ter aceitado todos os dados. Salve a cópia do diário fora do volume e compare as versões. Quando forem iguais, confirme a versão comum e confira a pendência antes de descartá-la. Não repita automaticamente a operação.
 
+### Possível edição simultânea
+
+1. Se aparecer **Envio pausado por possível edição simultânea**, mantenha o documento salvo no disco de edição e abra **Ver pendências**. Em **Ações**, use **Salvar cópia** para guardar o conteúdo em outra pasta do Mac.
+2. Confirme se alguém ainda está editando o documento. Um editor pode deixar um marcador após uma falha. O nome abreviado também pode corresponder a outro arquivo. Evite apagar ou renomear os marcadores.
+3. Se precisar compartilhar sua versão, escolha **Enviar com novo nome…** na conexão original. O Mountly confere os bytes e cria uma cópia independente. A pendência continua disponível para revisão. Só a descarte depois de verificar a cópia.
+4. Se também houver um aviso de publicação sem confirmação, confira o destino e a versão anterior conforme o roteiro abaixo. Uma troca de nomes pode ter começado antes de o sinal aparecer.
+
 ### Após suspensão, queda de rede ou edição em outro Mac
 
 1. Pause o envio automático nos dois Macs. Preserve a edição de cada disco e exporte os envios pendentes para uma pasta local fora das montagens. Confira o arquivo no servidor a partir de uma listagem nova. A perda da resposta pode ocorrer depois da gravação.

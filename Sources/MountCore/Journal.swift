@@ -83,7 +83,7 @@ package struct Journal: Sendable {
     try transition("uploading", digest: digest)
   }
   package func record(_ state: String) throws {
-    guard ["confirmed", "unconfirmed", "conflict"].contains(state) else {
+    guard ["confirmed", "unconfirmed", "conflict", "editing"].contains(state) else {
       throw Failure(L("Registro incompleto."))
     }
     try transition(state, digest: nil)
@@ -160,6 +160,7 @@ package struct PendingUpload: Sendable, Identifiable, Equatable {
     switch state {
     case "receiving": L("Parcial · envio interrompido")
     case "conflict": L("Conflito com a versão remota")
+    case "editing": L("Envio pausado por possível edição simultânea")
     case "confirmed": L("Confirmado · limpeza pendente")
     default: L("Sem confirmação do servidor")
     }
@@ -277,7 +278,10 @@ extension PendingUpload {
     guard canRecover, let content, proof != nil else { return false }
     return try fileDigest(file) == content
   }
-  package var needsReview: Bool { ["conflict", "unconfirmed", "uploading"].contains(state) }
+  package var possibleEdit: Bool { state == "editing" }
+  package var needsReview: Bool {
+    possibleEdit || ["conflict", "unconfirmed", "uploading"].contains(state)
+  }
   package var canRecover: Bool { needsReview && target != nil && content?.count == 32 }
   func sameTarget(_ profile: Profile) -> Bool {
     canRecover && target == profile.recoveryTarget(path)

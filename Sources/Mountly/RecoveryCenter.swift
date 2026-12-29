@@ -113,6 +113,14 @@ private struct PendingList: View, Equatable {
           Text(record.path).lineLimit(1).truncationMode(.middle)
             .help(Text(verbatim: record.path))
           Text(record.description).font(.caption).foregroundStyle(.secondary)
+          if record.possibleEdit && row.canSend {
+            Text(
+              L(
+                "Confira se o documento ainda está aberto. Em Ações, salve uma cópia ou envie com outro nome."
+              )
+            )
+            .font(.caption).fixedSize(horizontal: false, vertical: true)
+          }
           if let names = row.names {
             DisclosureGroup(L("Localizar no servidor")) {
               RecoveryLocations(names: names)

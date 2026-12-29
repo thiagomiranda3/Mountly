@@ -1342,6 +1342,9 @@ package final class Storage: @unchecked Sendable {
       }
       let path = resolved
       try beforeWrite()
+      // The first fresh listing precedes even a remote name reservation.
+      let editor = content == nil ? nil : EditorSignal(path, profile: s.profile)
+      try editor?.check(s.folders[parent(path)])
       var names: WriteLocations?
       if let journal {
         guard let content, case .put(let file, let prior) = change, file == journal.file,
@@ -1373,6 +1376,7 @@ package final class Storage: @unchecked Sendable {
       try beforeWrite()
       if !singleUpload && !claims.isEmpty { s.clear() }
       let current = try s.lookup(path)
+      try editor?.check(s.folders[parent(path)])
       try beforeWrite()
       if let ifMatch {
         guard let current, ifMatch == "*" || (current.versioned && current.etag == ifMatch) else {

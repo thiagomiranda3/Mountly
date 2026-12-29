@@ -716,6 +716,8 @@ async def main():
             command += ["--filter", "ftpInitialListing"]
         if os.getenv("MOUNTLY_FTP_STAGE_TEST") == "1":
             command += ["--filter", "ftpInterruptedReplacement"]
+        if os.getenv("MOUNTLY_EDITOR_SIGNALS") == "1":
+            command += ["--filter", "serverEditorSignals"]
         reuse_rounds = os.getenv("MOUNTLY_FTP_REUSE_ROUNDS")
         if reuse_rounds is not None:
             reuse_rounds = int(reuse_rounds)

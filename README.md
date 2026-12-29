@@ -141,6 +141,8 @@ Se quiser proteger também os rascunhos, com o envio automático desligado, ativ
 4. Use **Pausar** antes de fazer edições privadas. A pausa vale até retomar ou remontar. **Retomar** acompanha gravações futuras. Edições feitas na pausa e itens ainda na fila ao pausar ou ejetar ficam disponíveis para revisão manual. Para desativar permanentemente, desmarque a opção no perfil.
 5. Se o indicador mostrar uma falha, confira **Transferências** e **Revisar e enviar…**. Resolva as pendências antes de retomar. Não há repetição automática de um envio sem confirmação.
 
+**Possível edição simultânea.** Antes da publicação no disco de edição, o Mountly procura na pasta remota nomes temporários usados por Word, Excel, PowerPoint e LibreOffice. Se houver um sinal compatível, preserva sua edição e pausa o envio automático. Um marcador pode estar desatualizado ou corresponder a mais de um documento. Confira as [opções de recuperação](docs/RECOVERY.md#possível-edição-simultânea) antes de retomar.
+
 <img src="docs/images/automatic.png" alt="Envio automático pausado com duas alterações para revisão" width="368">
 
 Antes de publicar automaticamente, o disco preserva a edição preparada e, quando há substituição, a versão anterior verificada. Essas cópias ficam no Mac mesmo se o arquivo for apagado no Finder. Uma cópia local pode corresponder a uma tentativa que falhou. Ela não comprova a publicação. O histórico usa espaço fora do cache e pode ser revisado em **Recuperação**. Se faltar espaço, o envio para antes de substituir o arquivo remoto.

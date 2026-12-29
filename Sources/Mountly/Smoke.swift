@@ -329,6 +329,60 @@
       }
       print("PASS 2 MiB disk upload, monotone progress, speed, ETA, verification and cleanup")
     }
+    @MainActor private func exerciseEditorSignal(
+      _ model: Manager, _ id: UUID, _ point: URL, _ session: EditSession, trigger: String
+    ) async throws {
+      guard let uploads = model.automatic[id], let storage = model.bridges[id]?.storage,
+        model.automaticStatus[id] == .watching(0)
+      else { throw Failure("No automatic observer") }
+      let name = "Document.docx"
+      let file = point.appendingPathComponent(name)
+      guard try Data(contentsOf: file) == Data("original".utf8) else {
+        throw Failure("Wrong document")
+      }
+      // Another client starts editing only after the disk has been prepared.
+      let ready = URL(fileURLWithPath: trigger)
+      try Data().write(to: ready, options: .withoutOverwriting)
+      for _ in 0..<100 where FileManager.default.fileExists(atPath: trigger) {
+        try await Task.sleep(for: .milliseconds(50))
+      }
+      guard !FileManager.default.fileExists(atPath: trigger) else { throw Failure("No marker") }
+      let edit = Data("my edit!".utf8)
+      try edit.write(to: file, options: .atomic)
+      for _ in 0..<180 {
+        if case .paused = model.automaticStatus[id], !model.busy { break }
+        try await Task.sleep(for: .milliseconds(100))
+      }
+      model.refreshPending(id)
+      await model.waitForPending()
+      let page = try await PendingPage.load(id: id, profile: storage.profile, index: 0)
+      guard case .paused(let reason) = model.automaticStatus[id],
+        reason?.contains(name) == true, model.pending[id] == 1, page.total == 1,
+        let row = page.rows.first, row.canSend, let record = row.record,
+        record.possibleEdit, record.path == name, try Data(contentsOf: record.file) == edit,
+        try Data(contentsOf: file) == edit, session.drafts.paths[name] != nil
+      else { throw Failure("The editing warning or pending copy is missing") }
+      try capture(
+        AutomaticControls(model: model, id: id).padding().frame(width: 368), "editor-warning")
+      uploads.start()
+      guard case .paused = model.automaticStatus[id] else { throw Failure("Unreviewed retry") }
+      let copy = try await record.recover(using: storage, approved: storage.currentSession)
+      guard copy != name, try Data(contentsOf: record.file) == edit else {
+        throw Failure("Recovery changed the pending document")
+      }
+      // Only this private smoke profile is disposable.
+      try await model.ejectChecked(id, confirm: { _ in true })
+      guard model.mounts[id] == nil,
+        record.id.deletingLastPathComponent().lastPathComponent == id.uuidString,
+        try PendingUpload(folder: record.id) == record
+      else { throw Failure("Recovery changed during ejection") }
+      try FileManager.default.removeItem(at: record.id)
+      try FileManager.default.removeItem(at: EditSession.directory(id))
+      try model.remove(id)
+      print(
+        "PASS paused at editor marker, sealed journal, no replay, explicit recovery under new name")
+    }
+
     @MainActor private func exerciseAutomatic(
       _ model: Manager, _ id: UUID, _ point: URL, _ session: EditSession
     ) async throws {
@@ -864,7 +918,7 @@
           p.user = "fixture"
           p.readOnly = false
           p.localEdits = true
-          let automatic = env["MOUNTLY_AUTO_SMOKE"] == "1"
+          let automatic = env["MOUNTLY_AUTO_SMOKE"] == "1" || env["MOUNTLY_EDITOR_SMOKE"] == "1"
           let testProgress = env["MOUNTLY_PROGRESS_TEST"] == "1" && !automatic
           if testProgress { p.bandwidth = 768 }
           p.autoUpload = automatic
@@ -906,6 +960,10 @@
             model.prepareOffline(session, id: p.id)
             for _ in 0..<200 where model.busy { try await Task.sleep(for: .milliseconds(100)) }
             guard try await session.offlinePlan().ready else { throw Failure("Preparation failed") }
+            if env["MOUNTLY_EDITOR_SMOKE"] == "1", let trigger = env["MOUNTLY_EDITOR_TRIGGER"] {
+              try await exerciseEditorSignal(model, p.id, point, session, trigger: trigger)
+              exit(0)
+            }
             if p.historyOnly { model.automatic[p.id]?.pause() }
             if testProgress { try await exerciseProgress(model, p.id, point, session) }
             if automatic {

@@ -46,7 +46,13 @@ async def main():
             )
             env.setdefault("MOUNTLY_BENCH_COUNTS", "1")
             editing = os.environ.get("MOUNTLY_EDIT_SMOKE") == "1"
+            editor = os.environ.get("MOUNTLY_EDITOR_SMOKE") == "1"
             flag = base / "disconnect"
+            trigger = base / "editor"
+            if editor:
+                assert editing
+                env["MOUNTLY_EDITOR_TRIGGER"] = str(trigger)
+                (root / "Document.docx").write_bytes(b"original")
             if editing:
                 (root / "Untouched.bin").write_bytes(bytes([42]) * (1 << 20))
                 env["MOUNTLY_STOP_TEST_SERVER"] = str(flag)
@@ -57,12 +63,23 @@ async def main():
             )
             if editing:
                 while proc.returncode is None and not flag.exists():
+                    if editor and trigger.exists():
+                        with (root / "~$cument.docx").open("xb") as stream:
+                            stream.write(b"independent owner")
+                        trigger.unlink()
                     await asyncio.sleep(0.05)
                 if flag.exists():
                     server.close()
                     await server.wait_closed()
                     flag.unlink()
             result = await proc.wait()
+            if editor and not result:
+                assert (root / "Document.docx").read_bytes() == b"original"
+                assert (root / "~$cument.docx").read_bytes() == b"independent owner"
+                assert [f.read_bytes() for f in root.glob("Mountly-recovered-*.docx")] == [b"my edit!"]
+                assert not list(root.glob("Mountly-backup-*"))
+                print("PASS original, untouched editor marker and single independent copy", flush=True)
+                return result
             if editing and not result:
                 assert (root / "Hello.txt").read_bytes() == b"updated locally"
                 assert not (root / "Draft.txt").exists()

@@ -1174,3 +1174,7 @@
 "A sessão mudou durante a montagem. Reconecte o volume." = "A sessão mudou durante a montagem. Reconecte o volume.";
 "A sessão mudou. Atualize a pasta para continuar." = "A sessão mudou. Atualize a pasta para continuar.";
 "A sessão mudou. Confira os dados antes de confirmar novamente." = "A sessão mudou. Confira os dados antes de confirmar novamente.";
+"Possível edição em outro dispositivo · " = "Possível edição em outro dispositivo · ";
+"Há um marcador de edição na pasta remota. Ele pode ser antigo ou pertencer a outro documento. Confira com quem está editando ou salve uma cópia com outro nome." = "Há um marcador de edição na pasta remota. Ele pode ser antigo ou pertencer a outro documento. Confira com quem está editando ou salve uma cópia com outro nome.";
+"Envio pausado por possível edição simultânea" = "Envio pausado por possível edição simultânea";
+"Confira se o documento ainda está aberto. Em Ações, salve uma cópia ou envie com outro nome." = "Confira se o documento ainda está aberto. Em Ações, salve uma cópia ou envie com outro nome.";

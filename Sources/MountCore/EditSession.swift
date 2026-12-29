@@ -946,6 +946,11 @@ extension EditSession {
         attributes: change.reviewedAttributes)
       try DiskState.write(updated, to: ledger)
       revisions = updated
+    } catch let signal as EditorSignal {
+      // This is only raised before moving the original. A lost reply or
+      // a rollback still needs the usual unconfirmed-publication review.
+      try? journal.record("editing")
+      throw signal.conflict
     } catch {
       try? journal.record((error as? Failure)?.status == 412 ? "conflict" : "unconfirmed")
       throw error

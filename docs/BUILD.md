@@ -548,6 +548,18 @@ Em cinco dos pontos por protocolo com troca de nomes, o processo reaberto també
 
 O segundo comando simula um catálogo S3 de um milhão de chaves e testa a recusa de montagem antes de expor um índice parcial. Também é possível explorar páginas de 60 itens depois da recusa.
 
+### Avisos de edição simultânea
+
+```sh
+swift test --filter editorMarkersUseOnlySiblingNames
+MOUNTLY_MINIO="$PWD/.build/tools/minio" MOUNTLY_EDITOR_SIGNALS=1 .build-fixtures/bin/python scripts/fixtures.py
+MOUNTLY_EDIT_SMOKE=1 MOUNTLY_EDITOR_SMOKE=1 .build-fixtures/bin/python scripts/network_benchmark.py pt-BR
+```
+
+O segundo comando usa clientes separados sem montagem. O primeiro prepara uma edição do mesmo tamanho que o original. O segundo cria um marcador depois da primeira consulta. Os seis protocolos diretos testam nomes do Word, Excel e LibreOffice e um documento independente. Os cinco que usam renomeação também recebem marcadores antes e depois do primeiro deslocamento do original. O cliente externo verifica os bytes finais. Repita com `MOUNTLY_THREAD_SANITIZER=1` ou sem `MOUNTLY_MINIO` para exercitar o Moto.
+
+O terceiro comando monta um disco de edição SFTP e prepara os originais. O servidor cria o marcador e o cliente salva uma alteração local. Confira a pausa, a pendência legível, a recusa de repetição automática, uma única cópia com novo nome e a ejeção. Repita com `en` no lugar de `pt-BR`.
+
 ### Verificação em dois Macs
 
 1. Crie em cada provedor um destino descartável com um documento, uma subpasta vazia e um arquivo de 4 MiB. Use um perfil separado por Mac. Desative o envio automático e prepare os dois discos offline.

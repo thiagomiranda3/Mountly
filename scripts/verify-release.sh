@@ -32,6 +32,7 @@ unset MOUNTLY_GALLERY_ROOT MOUNTLY_GALLERY_PORT MOUNTLY_GALLERY_COUNT MOUNTLY_GA
 unset MOUNTLY_MEDIA_ROOT MOUNTLY_MEDIA_PORT
 unset MOUNTLY_FTP_END_TEST MOUNTLY_CREATE_ROUNDS MOUNTLY_FTP_OPEN_TEST MOUNTLY_FTP_STAGE_TEST
 unset MOUNTLY_FTP_REUSE_ROUNDS
+unset MOUNTLY_EDITOR_SIGNALS MOUNTLY_EDITOR_SMOKE MOUNTLY_EDITOR_TRIGGER
 unset MOUNTLY_RULE_CAPTIONS
 unset MOUNTLY_POWER_PHASE MOUNTLY_POWER_ROOT MOUNTLY_POWER_PROFILE
 unset MOUNTLY_UPDATE_LAB MOUNTLY_UPDATE_VERSION MOUNTLY_RELEASE_FEED
@@ -97,6 +98,7 @@ MOUNTLY_FTP_END_TEST=80 "$python" scripts/fixtures.py
 MOUNTLY_FTP_OPEN_TEST=1 "$python" scripts/fixtures.py
 MOUNTLY_FTP_STAGE_TEST=1 "$python" scripts/fixtures.py
 MOUNTLY_FTP_REUSE_ROUNDS=8 "$python" scripts/fixtures.py
+MOUNTLY_MINIO="$minio" MOUNTLY_EDITOR_SIGNALS=1 "$python" scripts/fixtures.py
 MOUNTLY_PATH_TEST=1 MOUNTLY_PATH_MOUNT=1 MOUNTLY_PATH_EDIT=1 MOUNTLY_MINIO="$minio" "$python" scripts/fixtures.py
 MOUNTLY_NAME_RACE=1 MOUNTLY_MINIO="$minio" "$python" scripts/fixtures.py
 MOUNTLY_NAME_RACE=copy MOUNTLY_MINIO="$minio" "$python" scripts/fixtures.py
@@ -258,5 +260,6 @@ for lang in pt-BR en; do
     cp ".build/views/$lang/review.png" ".build/views/$lang/manual.png"
     MOUNTLY_EDIT_SMOKE=1 MOUNTLY_DRAFT_HISTORY_TEST=1 "$python" scripts/network_benchmark.py "$lang"
     MOUNTLY_EDIT_SMOKE=1 MOUNTLY_AUTO_SMOKE=1 "$python" scripts/network_benchmark.py "$lang"
+    MOUNTLY_EDIT_SMOKE=1 MOUNTLY_EDITOR_SMOKE=1 "$python" scripts/network_benchmark.py "$lang"
 done
 echo "PASS release checks"

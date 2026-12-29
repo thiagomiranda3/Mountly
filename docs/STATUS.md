@@ -2,6 +2,12 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 119
+
+**[M10 · Possível edição simultânea](BUILD.md#avisos-de-edição-simultânea).** Dois clientes no mesmo Mac simularam um envio pendente enquanto um editor criava um marcador no servidor. Antes da mudança, os 28 envios prosseguiram. A nova verificação conservou o original, a edição e o marcador em todos os cenários e permitiu publicar os seis documentos independentes. Um sinal já presente na primeira listagem do destino interrompeu cada tentativa com uma única consulta, antes da reserva, do temporário e da transferência. Em FTP, nas duas variantes de FTPS, SFTP e WebDAV, a verificação inclui as listagens anteriores às trocas de nome. Depois de mover o original, permanece o aviso de operação sem confirmação.
+
+A detecção consulta os nomes já listados para publicar no disco de edição. Ela considera a [abreviação de nomes pelo Word](https://support.microsoft.com/en-au/word/the-document-is-locked-for-editing-by-another-user-error-message-when-you-try-to-open-a-document-in), as [variantes para arquivos do Office](https://github.com/LibreOffice/core/blob/master/svl/source/misc/msodocumentlockfile.cxx) e a combinação de [prefixo](https://github.com/LibreOffice/core/blob/master/svl/source/misc/documentlockfile.cxx) e [sufixo](https://github.com/LibreOffice/core/blob/master/svl/source/misc/lockfilecommon.cxx) do LibreOffice. A verificação não precisa ler o conteúdo dos marcadores e não cria consultas periódicas. Editores podem ocultar ou omitir esses arquivos e o estado pode mudar depois da listagem. As verificações de versão e conteúdo continuam obrigatórias.
+
 ### Compilação 118
 
 **[M35 · Abrir a próxima pasta com o servidor antigo travado](BUILD.md#consultas-durante-a-troca-de-sessão).** A sessão encerrada já descartava a resposta. Nos 48 casos iniciais a fila continuou ocupada durante os 250 ms em que o teste reteve os dados. O volume agora avisa as leituras em andamento, inclusive na conexão auxiliar cedida durante um envio. A fila responsável verifica a sessão antes de interromper cada leitura. As gravações, comandos, verificações de conteúdo e fluxos com controle próprio ficam fora dessa interrupção.
