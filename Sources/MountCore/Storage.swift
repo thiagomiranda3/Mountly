@@ -72,7 +72,12 @@ package final class Storage: @unchecked Sendable {
   // each in half interleaves their first halves and creates artificial holes.
   // Preserve the system's demand when resource limits allow it.
   var imageReadLimit: Int {
-    guard readPolicy.adaptive, profile.kind.web, profile.readOnly, !cache.enabled else {
+    // SFTP can serve the whole requested interval in one open. Its
+    // unversioned entries still cannot join a transfer in progress or
+    // populate the read-ahead cache.
+    guard readPolicy.adaptive, profile.kind.web || profile.kind == .sftp,
+      profile.readOnly, !cache.enabled
+    else {
       return 1 << 20
     }
     return min(2 << 20, max(1 << 20, readBatchLimit))

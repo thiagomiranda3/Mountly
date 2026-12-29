@@ -2,6 +2,24 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 122
+
+**[M12 e M45 · Leitura pelo disco SFTP](BUILD.md#repouso-após-ler-um-arquivo).** No modo automático, o disco local somente para leitura pode manter inteiro um pedido de 2 MiB do macOS. Dividir pedidos simultâneos em duas metades criava lacunas na fila. Agora o Mountly pode atender até 8 MiB contíguos por abertura quando o orçamento permite. Cada trecho tem um leitor esperando. Em SFTP sem versão forte o Mountly continua sem antecipar conteúdo, sem guardar esses bytes para leituras futuras e sem incluir um novo leitor numa transferência já iniciada.
+
+Com o mesmo processo no M3 Max, alternei quatro leituras com janela fixa de 512 KiB e quatro no modo automático. Cada uma montou um disco oculto em loopback, leu 128 MiB e conferiu o SHA-256. Com 15 ms de atraso por abertura do arquivo no servidor SFTP, as medianas foram de 3,012 s e 1,518 s. A CPU do Mountly passou de 556 para 491 ms. O servidor registrou de 114 a 119 aberturas com a janela fixa e de 32 a 33 no modo automático. As medianas de dados repetidos no servidor foram de 3,35 e 0,99 MiB. Em todos os casos o Mountly recebeu exatamente 134.217.728 bytes.
+
+Em uma segunda série de oito cópias sem o atraso adicional, a mediana de duração passou de 1,049 s para 0,962 s e a de CPU, de 502 para 482 ms. Esta série usou intervalos curtos entre as montagens para medir a leitura. As conexões podiam continuar abertas nesses intervalos.
+
+O maior custo físico do processo na primeira série foi de 33,27 MiB. Após os 35 s de espera por montagem, a memória ficou entre 24,38 e 25,08 MiB. Nos 68,2 s da última janela, a CPU consumiu 0,0016% de um núcleo. Nas oito janelas não houve requisição remota, conexão SSH, bloco em cache, leitura de disco ou escrita física ou lógica do app.
+
+Em oito execuções alternadas, uma por processo, comparei as compilações 121 e 122, ambas no modo automático com 15 ms por abertura. A mediana passou de 2,941 s para 1,476 s e o tempo de CPU do app, de 517 para 483 ms. O pico físico mediano do processo subiu de 27,71 para 33,66 MiB. A 122 terminou mais cedo, consumiu menos CPU e atingiu um pico maior nos quatro pares. Esses números incluem a verificação externa no tempo total e valem para o servidor local de teste.
+
+A [bateria com quatro leitores SFTP](BUILD.md#falhas-de-leitura-sftp) encerrou a transferência sem entregar nenhum dos quatro trechos quando o arquivo terminou cedo, o servidor omitiu um byte, uma resposta intermediária veio curta, a conexão caiu ou a sessão foi trocada. O cancelamento de um leitor permitiu entregar os outros três. Cada nova tentativa abriu o arquivo uma vez e conferiu os oito blocos. Os contadores registraram uma falha por transferência interrompida pelo serviço, nenhuma por troca de sessão ou cancelamento e zero falhas consecutivas após a recuperação.
+
+Os 460 testes gerais passaram. Oito testes de leitura e orçamento passaram também com o executor cooperativo restrito e com Thread Sanitizer. A bateria inclui pedidos fora de ordem, cancelamento no meio da sequência e dois leitores pedindo o mesmo intervalo SFTP em momentos distintos.
+
+Na [medição de consultas em cache](BUILD.md#busca-e-cancelamento-da-fila), os 144 mil pares de consulta de atributos e leitura de nove bytes dispensaram o acesso à rede. As medianas de seis rodadas de 12 mil pares foram de 15,04 µs na fila normal e 15,08 µs no caminho de navegação.
+
 ### Compilação 121
 
 **[M143 · Resposta de conclusão antecipada em FTP](BUILD.md#desconexão-antes-e-depois-da-reserva-no-ftp).** Na execução do GitHub da compilação 119, a conexão que enviou o original recebeu a confirmação. Uma conexão nova, aberta para consultar o nome antes de editar, recebeu `200` após `TYPE` e `226` antes de o servidor processar `LIST`. A consulta falhou sem dados. O log não estabelece por que o servidor enviou a resposta nessa ordem.

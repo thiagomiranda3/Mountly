@@ -27,17 +27,41 @@ class SSH(asyncssh.SSHServer):
 class SFTP(asyncssh.SFTPServer):
     opens = 0
     delay = 0
+    tracing = False
+    traces = []
 
     async def open(self, path, pflags, attrs):
         SFTP.opens += 1
+        if self.tracing:
+            started = time.clock_gettime_ns(time.CLOCK_MONOTONIC_RAW)
         if SFTP.delay:
             await asyncio.sleep(SFTP.delay)
-        return super().open(path, pflags, attrs)
+        handle = super().open(path, pflags, attrs)
+        if self.tracing and path.rsplit(b"/", 1)[-1] == b"Fixture.bin":
+            if not hasattr(self, "ranges"):
+                self.ranges = {}
+            self.ranges[handle] = spans = []
+            SFTP.traces.append((started, spans))
+        return handle
+
+    def close(self, file_obj):
+        if self.tracing and hasattr(self, "ranges"):
+            self.ranges.pop(file_obj, None)
+        return super().close(file_obj)
 
     def read(self, file_obj, offset, size):
-        if not os.environ.get("MOUNTLY_BENCH_READ_MIB"):
+        data = super().read(file_obj, offset, size)
+        if not self.tracing:
             print(time.strftime("%H:%M:%S"), "file read", offset, size, flush=True)
-        return super().read(file_obj, offset, size)
+        elif data and hasattr(self, "ranges") and file_obj in self.ranges:
+            # Retain contiguous intervals, never payloads or filenames.
+            spans = self.ranges[file_obj]
+            end = offset + len(data)
+            if spans and spans[-1][1] == offset:
+                spans[-1] = (spans[-1][0], end)
+            else:
+                spans.append((offset, end))
+        return data
 
     def scandir(self, path):
         print(time.strftime("%H:%M:%S"), "scandir", flush=True)
@@ -77,6 +101,7 @@ async def main():
                 if (not 1 <= int(mib) <= 1024 or editing or env.get("MOUNTLY_BENCH_EDIT") == "1"
                         or any(n != "1" for n in env["MOUNTLY_BENCH_COUNTS"].split(","))):
                     raise ValueError("Use 1...1024 MiB with one read-only volume per cycle")
+                SFTP.tracing = True
                 digest = hashlib.sha256()
                 with (root / "Fixture.bin").open("xb") as f:
                     for i in range(int(mib)):
@@ -115,8 +140,13 @@ async def main():
                 from idle_report import require_released
                 require_released("SSH", env, SSH.spans)
             if not result and mib:
-                if not SFTP.opens:
-                    raise RuntimeError("Missing SFTP open for the mounted file")
+                from idle_report import bench_log, read_coverage
+                rows = read_coverage(bench_log(env), SFTP.traces, int(mib) << 20)
+                if len(rows) != len(env["MOUNTLY_BENCH_COUNTS"].split(",")) or len(SFTP.traces) != SFTP.opens:
+                    raise RuntimeError("Unexpected SFTP open or missing trial")
+                for i, (opens, served, repeated, delivered) in enumerate(rows, 1):
+                    print("SSH_READ", i, "opens", opens, "served", served,
+                          "repeated", repeated, "received", delivered, flush=True)
                 print("SSH_TOTAL", "opens", SFTP.opens, "delay_ms", delay,
                       "connections", len(SSH.spans), flush=True)
             if editor and not result:

@@ -130,12 +130,46 @@ def idle_connections(log, spans):
     return rows
 
 
-def require_released(kind, env, spans):
+def bench_log(env):
     tag = env.get("MOUNTLY_BENCH_TAG", "")
     if not re.fullmatch(r"[a-zA-Z0-9_-]*", tag):
         raise ValueError("Invalid benchmark tag")
     log = Path(__file__).resolve().parents[1] / ".build" / f"bench{tag}.log"
-    verify_released(kind, log.read_text(), spans, len(env["MOUNTLY_BENCH_COUNTS"].split(",")))
+    return log.read_text()
+
+
+def require_released(kind, env, spans):
+    verify_released(kind, bench_log(env), spans, len(env["MOUNTLY_BENCH_COUNTS"].split(",")))
+
+
+def read_coverage(log, traces, length):
+    """Count the bytes read at the origin, including data ahead of a requested range."""
+    idle_connections(log, [])  # Check ordering and duration of every window.
+    idle = [row.split() for row in log.splitlines() if row.startswith("IDLE ")]
+    loads = [row.split() for row in log.splitlines() if row.startswith("LOAD ")]
+    if not loads or len(idle) != len(loads) or length < 1:
+        raise ValueError("Missing mounted read or idle window")
+    reports = []
+    previous = consumed = 0
+    for fields, load in zip(idle, loads):
+        i = fields.index("window")
+        start, end = map(int, fields[i+1:i+3])
+        files = [ranges for tick, ranges in traces if previous <= tick < start]
+        consumed += len(files)
+        previous = end + 1
+        delivered = int(load[load.index("bytes")+1])
+        cursor = served = 0
+        for low, high in sorted(span for ranges in files for span in ranges):
+            if not 0 <= low < high <= length or low > cursor:
+                raise ValueError("Invalid interval or gap in mounted file")
+            served += high - low
+            cursor = max(cursor, high)
+        if cursor != length or not length <= delivered <= served:
+            raise ValueError("Incomplete or inconsistent mounted read")
+        reports.append((len(files), served, served - length, delivered))
+    if consumed != len(traces):
+        raise ValueError("Unexpected open outside a mounted read")
+    return reports
 
 
 def verify_released(kind, log, spans, expected):

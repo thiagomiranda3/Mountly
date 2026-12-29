@@ -26,6 +26,7 @@ unset MOUNTLY_NAME_RACE MOUNTLY_SPELLING_GATE MOUNTLY_MARKER_VERSIONS
 unset MOUNTLY_WRITE_COUNTS MOUNTLY_WRITE_BYTES MOUNTLY_WRITE_PROOFS MOUNTLY_WRITE_DELAY_MS
 unset MOUNTLY_PROOF_MEMORY MOUNTLY_INSPECT_POOL
 unset MOUNTLY_SHARED_READ_DELAY_MS
+unset MOUNTLY_SFTP_RANGES MOUNTLY_SFTP_RANGE_PORT
 unset MOUNTLY_XPC_DELAY_MS MOUNTLY_XPC_ROUNDS MOUNTLY_PATH_TEST MOUNTLY_PATH_MOUNT MOUNTLY_PATH_EDIT
 unset MOUNTLY_INDICATOR_BUNDLE MOUNTLY_DAV_WRITE_ROOT MOUNTLY_DAV_WRITE_LAB
 unset MOUNTLY_STS_TEST MOUNTLY_STS_ROOT MOUNTLY_STS_PORT MOUNTLY_STS_REOPEN
@@ -97,6 +98,7 @@ MOUNTLY_SNAPSHOT_MIB=32 swift test --skip-build --filter snapshotResources
 MOUNTLY_PARTIAL_MIB=32 swift test --skip-build --filter checkpointWriterResources
 echo "Paired copies with startup skew, tail delays, cancellation and range recovery"
 MOUNTLY_SHARED_READ_DELAY_MS=135 MOUNTLY_MINIO="$minio" "$python" scripts/fixtures.py
+LIBDISPATCH_COOPERATIVE_POOL_STRICT=1 "$python" scripts/sftp_ranges.py --skip-build
 "$python" scripts/copy_stream_lab.py --debug --skip-build
 LIBDISPATCH_COOPERATIVE_POOL_STRICT=1 "$python" scripts/copy_stream_lab.py --debug --skip-build --mib 8 --modes worker interface
 "$python" scripts/copy_stream_lab.py --debug --skip-build --mib 16 --modes pressure cancel split busy changed refused cut paused stopped
@@ -177,6 +179,21 @@ codesign --verify --deep --strict "$scratch/unzip/Mountly.app"
 cmp "$scratch/unzip/Mountly.app/Contents/MacOS/Mountly" dist/.build.noindex/Mountly.app/Contents/MacOS/Mountly
 echo "PASS clean install and archive"
 "$python" scripts/update_lab.py
+echo "Read through hidden disks and release idle S3 and SFTP sessions"
+(
+    export MOUNTLY_BENCH_COUNTS=1 MOUNTLY_BENCH_CYCLES=1 MOUNTLY_BENCH_LOCAL=1 MOUNTLY_BENCH_HIDDEN=1
+    export MOUNTLY_BENCH_READ_MIB=64 MOUNTLY_BENCH_WARMUP=35
+    export MOUNTLY_BENCH_REQUIRE_QUIET=1 MOUNTLY_BENCH_REQUIRE_RELEASED=1
+    for lab in idle_s3 network_benchmark; do
+        report="$scratch/$lab.log"
+        if ! MOUNTLY_BENCH_TAG="Release_$lab" "$python" "scripts/$lab.py" 8 >"$report" 2>&1; then
+            tail -n 30 "$report" >&2
+            exit 1
+        fi
+        grep -E '^(LOAD |(SSH|S3)_(READ|IDLE|TOTAL) )' "$report"
+        "$python" scripts/idle_report.py "$report" --released --cycles 1 --volumes 1 --final-seconds 8 --json
+    done
+)
 echo "Read-only rclone crypt, mounted disk and independent export"
 "$python" scripts/crypt_fixture.py --mount
 "$python" scripts/rclone_write_lab.py

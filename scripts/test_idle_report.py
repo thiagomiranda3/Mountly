@@ -4,7 +4,7 @@ from contextlib import redirect_stdout
 from io import StringIO
 import unittest
 
-from idle_report import idle_connections, parse, verify_released
+from idle_report import idle_connections, parse, read_coverage, verify_released
 
 
 START = "START 1 automatic 0 cycle 1 pressure system pool 33554432 duration 5\n"
@@ -21,6 +21,24 @@ ROW = (BASE + "io 1 2 3 connected 0 0 cache 0 0 peak 9800 window 2000000000 7200
 
 
 class IdleReportTests(unittest.TestCase):
+    def test_actual_bytes_at_the_server_include_overlapping_reads(self):
+        cycle = "LOAD 0.1 seconds requests 2 bytes 100 cpu_us 50 window_KiB 0\n" + ROW
+        second = cycle.replace("2000000000 7200000000", "9000000000 14200000000")
+        traces = [(50, [(60, 100)]), (130, [(0, 25), (25, 75)]), (8_000_000_000, [(0, 100)])]
+        self.assertEqual(read_coverage(cycle + second, traces, 100),
+                         [(2, 115, 15, 100), (1, 100, 0, 100)])
+        for ranges in [[(0, 49), (50, 100), (10, 11)], [(0, 101)], [(0, 99)], [(-1, 100)], []]:
+            with self.subTest(ranges=ranges), self.assertRaises(ValueError):
+                read_coverage(cycle, [(100, ranges)], 100)
+        for stamp in [2_000_000_000, 3_000_000_000, 7_200_000_000, 19_000_000_000]:
+            with self.assertRaises(ValueError):
+                read_coverage(cycle + second, traces + [(stamp, [])], 100)
+        for received in (99, 116):
+            with self.subTest(received=received), self.assertRaises(ValueError):
+                read_coverage(cycle.replace("bytes 100", f"bytes {received}"), traces[:2], 100)
+        with self.assertRaises(ValueError):
+            read_coverage(ROW, traces, 100)
+
     def test_process_totals_and_old_logs(self):
         old, = parse(VM + START + BASE + TAIL)
         self.assertNotIn("channels", old["START"])

@@ -127,6 +127,8 @@ São propostas para avaliação. Os números M indicam dependências ou trabalho
 
 O [histórico de medições](STATUS.md) registra, com dez discos SFTP de edição ociosos, 0,66 s de CPU acumulada, memória física de 25,2 para 24,4 MiB e nenhuma leitura ou listagem SFTP em cerca de 31 minutos. Foi uma compilação instrumentada do ciclo 1.0, anterior aos últimos ajustes, com originais pequenos. O resultado cobre o processo medido e não demonstra ausência de qualquer tráfego do macOS.
 
+A [revisão de consumo](STATUS.md#compilação-120) separa o custo físico do aplicativo e o dos processos do macOS que atendem aos discos locais. O [ensaio de leitura e repouso](BUILD.md#repouso-após-ler-um-arquivo) verifica também as conexões pelo lado do servidor. Em SFTP é possível comparar os bytes repetidos na origem com o conteúdo que chega ao aplicativo.
+
 Para uma comparação prática, começar com Mountain Duck, CloudMounter e Rclone UI. Usar o mesmo Mac, servidor, conjunto de arquivos e condições de rede. Registrar versão, modo, auxiliares ativos e o que foi baixado na preparação. Separar cache frio e quente. Repetir cada carga ao menos cinco vezes e publicar mediana e intervalo. Registrar funções indisponíveis em cada modo à parte.
 
 | Cenário | Medidas que importam |

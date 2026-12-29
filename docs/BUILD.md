@@ -734,6 +734,25 @@ Com as dependências e o pacote de teste preparados, execute os dois ensaios em 
 
 Para repetir quatro vezes no mesmo processo, use `MOUNTLY_BENCH_COUNTS=1,1,1,1` e `--cycles 4`. A coluna `peak` acumula o maior valor desde a abertura do processo. Em SFTP, `MOUNTLY_BENCH_OPEN_MS=15` acrescenta 15 ms a cada abertura do arquivo no servidor. O parâmetro opcional `MOUNTLY_BENCH_WINDOWS=512,0,0,512` alterna a janela fixa de 512 KiB e a leitura automática nas quatro montagens. O tempo em `LOAD` inclui a verificação externa. `cpu_us` acompanha só o processo do Mountly. Não use esses ensaios para estimar a taxa de uma ligação pela internet.
 
+O relatório `SSH_READ` conta as aberturas do arquivo e soma os intervalos efetivamente lidos no servidor SFTP em cada montagem. `served` inclui dados que a biblioteca SSH pode pedir à frente. `repeated` mede quantos bytes foram servidos mais de uma vez. `received` conta o conteúdo que chegou ao Mountly. O ensaio rejeita lacunas, leituras fora do arquivo e aberturas sem uma cópia correspondente. Os totais não incluem o custo dos cabeçalhos de rede.
+
+A verificação de versão em `scripts/verify-release.sh` faz uma leitura de 64 MiB em cada serviço e exige 8 s de repouso após os 35 s de espera. O teste falha se o conteúdo não conferir, faltar uma amostra, houver tráfego remoto ou restarem conexões ou blocos em cache. Os tempos de leitura, CPU e memória ficam no relatório para comparar entre execuções.
+
+### Falhas de leitura SFTP
+
+Execute com a biblioteca SSH de teste instalada. Este ensaio usa o caminho de leitura do disco com quatro consumidores, sem criar um volume.
+
+```sh
+.build-fixtures/bin/python scripts/sftp_ranges.py
+LIBDISPATCH_COOPERATIVE_POOL_STRICT=1 .build-fixtures/bin/python scripts/sftp_ranges.py --skip-build
+.build-fixtures/bin/python scripts/sftp_ranges.py --sanitize thread
+.build-fixtures/bin/python scripts/sftp_ranges.py --sanitize address
+```
+
+Quatro pedidos fora de ordem de 2 MiB devem formar uma única leitura de 8 MiB. O servidor local simula fim do arquivo logo no início ou após 17 bytes, ausência do último byte, desconexão aos 3 MiB e uma pausa durante a troca de sessão. Nenhum dos quatro consumidores pode receber um trecho da resposta interrompida. Em outro ensaio um leitor cancela durante a pausa e os outros três devem receber seus intervalos completos. A cada rodada, confira a liberação do orçamento de memória, a abertura independente seguinte e o conteúdo de cada bloco.
+
+Uma sétima variação encurta a resposta de um único pedido SFTP no meio do intervalo e mantém o arquivo completo para os demais. A biblioteca SSH pode falhar ou completar a leitura. Se entregar algum trecho ao disco, os quatro precisam corresponder exatamente à sequência original de blocos. O painel deve contar uma falha por transferência rejeitada pelo transporte e zerar a série na recuperação. Cancelar um leitor e descartar uma sessão antiga não são falhas do servidor.
+
 ### Repouso após montagens repetidas
 
 Execute `swift test --filter 'imageDeadlines|imageIdleClients|imageConnectionsReuse'`. O primeiro teste usa conexões sem rede e adianta a verificação do prazo de inatividade. Os outros usam a imagem local por HTTP, contam conexões e verificam o encerramento ocioso sem fazer outro pedido. A margem para entrega do temporizador pertence ao teste. O prazo da imagem continua em cinco segundos.

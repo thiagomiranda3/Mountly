@@ -219,7 +219,20 @@ private func imageProfile() -> Profile {
   return p
 }
 
-@Test func imageBurstBudgets() throws {
+private func localReadProfile(_ kind: Provider, in root: URL) throws -> Profile {
+  var p = imageProfile()
+  p.kind = kind
+  if kind == .sftp {
+    let known = root.appendingPathComponent("known_hosts")
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    try Data().write(to: known)
+    p.known = known.path
+  }
+  return p
+}
+
+@Test(arguments: [Provider.s3, .dav, .sftp])
+func imageBurstBudgets(kind: Provider) throws {
   let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: root) }
   let ssd = BlockCache(root: root)
@@ -228,7 +241,7 @@ private func imageProfile() -> Profile {
   func store(_ p: Profile, _ window: Int = 0) throws -> Storage {
     try Storage(Account(p, secret: "test"), blockKiB: window, cache: ssd, memory: memory)
   }
-  let p = imageProfile()
+  let p = try localReadProfile(kind, in: root)
   let client = try store(p)
   #expect(client.readBatchLimit == 8 * unit)
   #expect(client.imageReadLimit == 2 * unit)
@@ -242,10 +255,10 @@ private func imageProfile() -> Profile {
   }
   #expect(try store(p, 512).imageReadLimit == unit)
   var changed = p
-  changed.kind = .dav
-  #expect(try store(changed).imageReadLimit == 2 * unit)
-  changed.kind = .ftp
-  #expect(try store(changed).imageReadLimit == unit)
+  for other in [Provider.ftp, .ftps, .implicitFTPS] {
+    changed.kind = other
+    #expect(try store(changed).imageReadLimit == unit)
+  }
   changed = p
   changed.localDisk = false
   #expect(try store(changed).imageReadLimit == unit)
@@ -269,6 +282,37 @@ private func imageProfile() -> Profile {
   #expect(client.imageReadLimit == 2 * unit)
 }
 
+@Test func sftpImageDoesNotShareAnUnversionedReadInProgress() async throws {
+  let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: root) }
+  let client = try Storage(
+    Account(localReadProfile(.sftp, in: root), secret: "fixture"), blockKiB: 0,
+    cache: BlockCache(root: root), memory: ReadMemory(bytes: 8 << 20))
+  let length = 2 << 20
+  let file = Entry(name: "x", size: Int64(4 * length))
+  try #require(!file.versioned)
+  let gate = Gate()
+  let reads = DiskReads(forImage: true) { _, _, _, start, count in
+    #expect(start == length && count == length)
+    await gate.arrive()
+    return Data(repeating: UInt8(await gate.calls), count: count)
+  }
+  defer { Task { await gate.release() } }
+  func read() -> Task<Data, Error> {
+    Task {
+      try await reads.get(client, path: "x", entry: file, offset: length, count: length)
+    }
+  }
+  let first = read()
+  try await until { await gate.calls == 1 }
+  let next = read()
+  try await until { await reads.waiting == 2 }
+  await gate.release()
+  #expect(try await first.value == Data(repeating: 1, count: length))
+  #expect(try await next.value == Data(repeating: 2, count: length))
+  #expect(await gate.calls == 2)
+}
+
 @Test func pinnedMemoryAgeIsIndependentOfAccess() throws {
   let memory = ReadMemory(bytes: 65536)
   let owner = UUID()
@@ -284,12 +328,16 @@ private func imageProfile() -> Profile {
       owner, path: "x", entry: entry, at: 8, count: 16, allowPrefix: true, since: since) == nil)
 }
 
-@Test func imageReadsNeverCrossHoles() async throws {
+@Test(arguments: [Provider.s3, .sftp])
+func imageReadsNeverCrossHoles(kind: Provider) async throws {
+  let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: root) }
   let unit = 1 << 20
   let client = try Storage(
-    Account(imageProfile(), secret: "fixture"), blockKiB: 0,
-    memory: ReadMemory(bytes: 8 * unit))
-  let file = Entry(name: "x", size: Int64(24 * unit), etag: "\"v\"")
+    Account(localReadProfile(kind, in: root), secret: "fixture"), blockKiB: 0,
+    cache: BlockCache(root: root), memory: ReadMemory(bytes: 8 * unit))
+  let file = Entry(name: "x", size: Int64(24 * unit), etag: kind == .s3 ? "\"v\"" : "")
+  #expect(file.versioned == (kind == .s3))
   let stored = Mutex([Range<Int>]())
   let gate = Gate()
   let reads = DiskReads(forImage: true) { _, _, _, start, length in
