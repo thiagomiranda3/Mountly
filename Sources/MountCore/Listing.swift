@@ -127,7 +127,7 @@ enum Listing {
   }
   static func s3(
     _ data: Data, prefix: String, requirePrefix: Bool = false, token: String = "",
-    limit: Int? = nil
+    limit: Int? = nil, flat: Bool = false
   ) throws -> ([Entry], String) {
     let xml = try document(data)
     guard let top = xml.rootElement(), top.localName == "ListBucketResult" else {
@@ -161,7 +161,8 @@ enum Listing {
     if let echo = fields["Prefix"], try !decoded(echo).utf8.elementsEqual(prefix.utf8) {
       throw bad
     }
-    if let echo = fields["Delimiter"], try decoded(echo) != "/" { throw bad }
+    if flat && !prefixes.isEmpty { throw bad }
+    if let echo = fields["Delimiter"], try decoded(echo) != (flat ? "" : "/") { throw bad }
     if let echo = fields["ContinuationToken"], !echo.utf8.elementsEqual(token.utf8) { throw bad }
     let count = contents.count + prefixes.count
     guard fields["StartAfter"]?.isEmpty != false, count <= (limit ?? 1000) else { throw bad }

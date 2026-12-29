@@ -131,6 +131,49 @@ package struct S3Delivery: Sendable {
     return actual
   }
 
+  private var emptyLeaves: [String] {
+    guard folder else { return [] }
+    var parents = Set(manifest.files.map { parent($0.relative) })
+    for dir in manifest.directories.dropFirst() { parents.insert(parent(dir)) }
+    return manifest.directories.filter { !parents.contains($0) }
+  }
+
+  private func marker(_ dst: String) async throws -> Data {
+    guard try await Self.lookup(destination, dst)?.directory == true else {
+      throw FolderCopy.conflict(dst)
+    }
+    return try await destination.markerProof(dst, session: destinationSession)
+  }
+
+  private func deliverMarker(
+    _ dst: String, in batch: FolderCopy, index: Int, review: () async throws -> Void
+  ) async throws {
+    let position = count + 2 * index
+    let intent = Data(SHA256.hash(data: Data(("Mountly create marker\0" + dst).utf8)))
+    destination.refresh()
+    if let started = try batch.proof(position) {
+      // A missing marker after an interruption can also be a deletion
+      // by another client. Never issue a second PUT on that path.
+      guard started == intent else { throw FolderCopy.conflict(dst) }
+    } else {
+      guard try await Self.lookup(destination, dst) == nil else { throw FolderCopy.conflict(dst) }
+      try await review()
+      try batch.record(position, intent)
+      try batch.flush(durable: true)
+      try check()
+      try await destination.apply(
+        .mkdir, to: dst, session: destinationSession, reviewedParent: parent(target))
+    }
+    let stamp = try await marker(dst)
+    try check()
+    if let prior = try batch.proof(position + 1) {
+      guard prior == stamp else { throw FolderCopy.conflict(dst) }
+    } else {
+      try batch.record(position + 1, stamp)
+      try batch.flush(durable: true)
+    }
+  }
+
   @concurrent package func run(
     control: DownloadControl,
     progress: @Sendable (Int64, Int64) async -> Void
@@ -155,15 +198,17 @@ package struct S3Delivery: Sendable {
     if !resuming, try await Self.lookup(destination, target) != nil {
       throw FolderCopy.conflict(target)
     }
+    let leaves = emptyLeaves
+    let format = leaves.isEmpty ? "Mountly delivery 3\0" : "Mountly delivery 4\0"
     var ledger = manifest
     // The workspace name comes from the requested path. Bind the actual
     // resolved destination too, so a restart cannot adopt a renamed prefix.
     ledger.identity = Data(
       SHA256.hash(
         data:
-          Data("Mountly delivery 3\0".utf8) + manifest.identity + Data(target.utf8)))
+          Data(format.utf8) + manifest.identity + Data(target.utf8)))
     ledger.directories = [""]
-    let batch = try FolderCopy(workspace, plan: ledger)
+    let batch = try FolderCopy(workspace, plan: ledger, emptyFolders: leaves.count)
     var pending = try DeliveryReceipt.read(in: batch, count: count)
     var confirmed = [Entry]()
     var done: Int64 = 0
@@ -264,27 +309,12 @@ package struct S3Delivery: Sendable {
       done += file.entry.size
       await progress(done, bytes)
     }
-    var leaves = [String]()
-    if folder {
-      // Only empty leaves need explicit S3 directory markers.
-      var parents = Set(manifest.files.map { parent($0.relative) })
-      for dir in manifest.directories.dropFirst() { parents.insert(parent(dir)) }
-      for dir in manifest.directories where !parents.contains(dir) {
+    for (index, dir) in leaves.enumerated() {
+      reviewedAt = try await control.resumeReview(since: reviewedAt, validate: confirmPlan)
+      try check()
+      try await deliverMarker(Self.key(target, dir), in: batch, index: index) {
         reviewedAt = try await control.resumeReview(since: reviewedAt, validate: confirmPlan)
         try check()
-        let dst = Self.key(target, dir)
-        leaves.append(dir)
-        destination.refresh()
-        if let existing = try await Self.lookup(destination, dst) {
-          guard existing.directory else { throw FolderCopy.conflict(dst) }
-        } else {
-          reviewedAt = try await control.resumeReview(since: reviewedAt, validate: confirmPlan)
-          try await destination.apply(
-            .mkdir, to: dst, session: destinationSession, reviewedParent: parent(target))
-          guard try await Self.lookup(destination, dst)?.directory == true else {
-            throw FolderCopy.conflict(dst)
-          }
-        }
       }
     }
     #if DEBUG
@@ -307,11 +337,11 @@ package struct S3Delivery: Sendable {
           throw FolderCopy.conflict(dst)
         }
       }
-      for dir in leaves {
+      for (index, dir) in leaves.enumerated() {
         try await control.checkpoint()
         try check()
         let dst = Self.key(target, dir)
-        guard try await Self.lookup(destination, dst)?.directory == true else {
+        guard try await marker(dst) == batch.proof(count + 2 * index + 1) else {
           throw FolderCopy.conflict(dst)
         }
       }

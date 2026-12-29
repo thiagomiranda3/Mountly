@@ -57,6 +57,8 @@ Na compilação 59, o comprovante identifica o arquivo temporário, o lote e o p
 
 A partir da compilação 64, a retomada também verifica a grafia do destino informada pelo servidor. Se o prefixo original sumir ou mudar de nome, confira as chaves no bucket antes de repetir a cópia. O S3 representa pastas por prefixos e pode não distinguir um prefixo removido de outro recriado com o mesmo nome.
 
+A compilação 65 registra a tentativa antes de criar cada pasta vazia. Se a resposta se perder, a retomada consulta o objeto de zero bytes terminado em `/` e compara sua versão com o comprovante, quando disponível. Se ele não existir, o app não consegue distinguir uma falha antes do envio de uma remoção pelo outro cliente. Confira o destino e repita com um nome novo. Um arquivo no mesmo prefixo não comprova a criação da pasta. Sem ID de versão, uma recriação com o mesmo ETag, tamanho e data pode ser indistinguível da original. Para uma transferência com pastas vazias iniciada em versão anterior à 65, use outro nome de destino.
+
 Uma pasta de transferência anterior à compilação 64, um arquivo sem comprovante ou a substituição de arquivos de trabalho podem impedir a retomada. Preserve o conteúdo de `~/Library/Application Support/Mountly/Transfers`, inclusive os itens ocultos. Confira o que já existe no S3 e, se necessário, escolha outro nome no destino. Não basta copiar um comprovante de outro lote. O Mountly não remove objetos que já chegaram ao S3 quando interrompe o restante da transferência.
 
 ## Recuperar uma pendência depois de editar o perfil

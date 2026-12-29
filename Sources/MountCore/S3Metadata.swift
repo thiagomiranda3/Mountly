@@ -53,7 +53,8 @@ struct S3Metadata: Equatable {
       guard
         S3Metadata.fields.contains(key) || key.hasPrefix("x-amz-meta-")
           || [
-            "etag", "content-length", "x-amz-restore", "x-amz-archive-status", "x-amz-missing-meta",
+            "etag", "content-length", "last-modified", "x-amz-restore", "x-amz-archive-status",
+            "x-amz-missing-meta",
             "x-amz-version-id", "x-amz-server-side-encryption",
           ]
           .contains(key)

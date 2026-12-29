@@ -251,6 +251,8 @@ Monte uma conexão S3 de rede com gravação habilitada. No painel **Arquivos** 
 
 O conteúdo passa pelo Mac, um arquivo por vez. A conferência pode exigir uma segunda leitura da origem e sempre relê o objeto enviado. Isso consome tráfego, requisições e possível espaço faturável. Cada objeto é criado condicionalmente e fica disponível ao terminar o envio. O lote inteiro não é atômico. A origem é preservada. O app não replica permissões, etiquetas ou timestamps do sistema de origem.
 
+Uma pasta vazia gera um objeto de zero bytes com nome terminado em `/`. Se esse objeto sumir após uma tentativa de criação, a retomada para e preserva o que já chegou. [Veja como conferir o destino](docs/RECOVERY.md#retomar-uma-transferência-para-s3).
+
 Para retomar uma interrupção, use as mesmas conexões e caminhos. O Mountly confere novamente as versões e os arquivos que já chegaram. Se outra pessoa ocupar ou alterar o destino, preserve o trabalho e escolha outro nome. Pausar e cancelar aguardam o envio em curso. Os objetos já publicados ficam no S3. O diário e eventuais cópias temporárias ficam em `~/Library/Application Support/Mountly/Transfers` até a conclusão, sem criptografia adicional. Não há envio automático após reiniciar.
 
 O Mountly vincula o comprovante ao arquivo temporário e registra a versão observada no S3. A compilação 64 também exige que a pasta de destino mantenha a grafia confirmada na revisão. Comprovantes de versões anteriores podem exigir outro nome de destino. Se o Mountly recusar uma retomada, [preserve a pasta de trabalho e confira o destino](docs/RECOVERY.md#retomar-uma-transferência-para-s3).

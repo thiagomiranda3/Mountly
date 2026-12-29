@@ -22,16 +22,28 @@ def contents(s3, prefix):
 
 
 def move(s3, prefix, case):
-    if case == 36:
+    if case in (36, 41, 42):
         return
     if case == 38:
         s3.delete_object(Bucket=BUCKET, Key=prefix + PARENT + "sentinel")
         assert not contents(s3, prefix)
         return
-    if case == 37:
+    if case in (43, 44):
+        marker = dict(Bucket=BUCKET, Key=prefix + PARENT + "inbox/")
+        if case == 44:
+            previous = s3.head_object(**marker)["VersionId"]
+        current = s3.put_object(**marker, Body=b"")
+        if case == 44:
+            assert current["VersionId"] != previous
+        return
+    if case in (37, 39, 40):
         marker = prefix + PARENT + "inbox/"
         assert read(s3, marker) == b""
         s3.delete_object(Bucket=BUCKET, Key=marker)
+        if case == 39:
+            s3.put_object(Bucket=BUCKET, Key=marker + "peer", Body=b"external")
+        if case == 40:
+            s3.put_object(Bucket=BUCKET, Key=marker, Body=b"changed")
         return
     original = contents(s3, prefix + PARENT)
     expected = {"sentinel": b"keep"}
@@ -59,8 +71,11 @@ async def run(base, root, s3, env, command):
     folder = root / "DeliveryChecks" / "source"
     (folder / "empty").mkdir(parents=True)
     (folder / "proof.txt").write_bytes(PAYLOAD)
+    versioned = env.get("MOUNTLY_MARKER_VERSIONS") == "1"
+    if versioned:
+        s3.put_bucket_versioning(Bucket=BUCKET, VersioningConfiguration={"Status": "Enabled"})
     cases = {f"{kind}-{case}": (f"delivery-checks/{kind}/{case}/", case)
-             for kind in FILES for case in range(30, 39)}
+             for kind in FILES for case in range(30, 45 if versioned else 44)}
     for prefix, _ in cases.values():
         s3.put_object(Bucket=BUCKET, Key=prefix + PARENT + "sentinel", Body=b"keep")
     pending = dict(cases)
@@ -82,12 +97,16 @@ async def run(base, root, s3, env, command):
         return proc.returncode
     assert not pending, pending
     for prefix, case in cases.values():
-        active = PARENT if case in (36, 37) else RENAMED
+        active = PARENT if case == 36 or case == 37 or case >= 39 else RENAMED
         expected = {} if case == 38 else {active + "sentinel": b"keep"}
         if case == 35:
             expected[active + "inbox/proof.txt"] = PAYLOAD
         if case == 36:
             expected[active + "inbox"] = PAYLOAD
+        if case == 39:
+            expected[active + "inbox/peer"] = b"external"
+        if case in (40, 42, 43, 44):
+            expected[active + "inbox/"] = b"changed" if case == 40 else b""
         actual = contents(s3, prefix)
         assert actual == expected, (prefix, actual, expected)
     assert (folder / "proof.txt").read_bytes() == PAYLOAD

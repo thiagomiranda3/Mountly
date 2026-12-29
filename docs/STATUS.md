@@ -2,6 +2,12 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 65
+
+**[Retomada de pastas vazias no S3](RECOVERY.md#retomar-uma-transferência-para-s3).** O Mountly registra cada tentativa antes de criar o marcador e confirma o objeto pelo caminho exato, tamanho zero, ETag, data e ID de versão quando disponível. Uma pasta removida após a tentativa não é recriada na retomada. Em cada gravação de uma entrega dentro de uma pasta existente, uma consulta de até uma chave confirma que o prefixo ainda contém um objeto atual. Outro cliente ainda pode agir no intervalo entre a consulta e a criação condicional.
+
+Antes da correção, uma pasta excluída reapareceu na segunda tentativa. Um objeto de terceiro também bastava para confirmar uma pasta sem o marcador. O Moto com versionamento continuou anunciando um prefixo sem chaves atuais e o app chegou a escrever nele. Depois do ajuste, passaram [70 cenários sem versionamento e 75 com versionamento](BUILD.md#retomada-de-envios-ao-s3), inclusive com Thread Sanitizer. Os 296 testes passaram com MinIO, Moto e Thread Sanitizer.
+
 ### Compilação 64
 
 **[Destino da cópia para o S3](BUILD.md#retomada-de-envios-ao-s3).** O Mountly mantém a grafia efetiva da pasta escolhida durante a revisão e no diário do lote. Antes de criar um objeto ou uma pasta vazia, o cliente confirma o caminho exato e a presença da pasta de destino original. A revisão final inclui as pastas vazias. Uma operação interrompida em uma versão anterior pode exigir [um novo nome de destino](RECOVERY.md#retomar-uma-transferência-para-s3).

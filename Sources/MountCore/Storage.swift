@@ -348,6 +348,29 @@ package final class Storage: @unchecked Sendable {
       try store.remote.restore(info, days: days, tier: tier) { try store.checkSession(token) }
     }
   }
+  // A directory in ListObjects can be an implicit CommonPrefix created
+  // by an unrelated object. Confirm the exact, zero-length marker via HEAD.
+  func markerProof(_ path: String, session: UInt64) async throws -> Data {
+    let result = try await run { storage in
+      try storage.checkSession(session)
+      let remote = storage.remote
+      guard remote.p.kind == .s3, !path.isEmpty else { throw FolderCopy.conflict(path) }
+      try remote.call(remote.p.url(path, directory: true), method: "HEAD")
+      guard let handle = remote.handle else { throw S3Metadata.unavailable }
+      let fields = try S3Metadata.response(handle, expected: nil, inspectOnly: true)
+      guard let tag = fields["etag"], Entry(name: path, etag: tag).versioned,
+        fields["content-length"] == "0"
+      else { throw FolderCopy.conflict(path) }
+      let stamp = [
+        "Mountly S3 marker", path, tag, fields["last-modified"] ?? "",
+        fields["x-amz-version-id"] ?? "",
+      ]
+      return Data(SHA256.hash(data: Data(stamp.joined(separator: "\0").utf8)))
+    }
+    try checkSession(session)
+    return result
+  }
+
   package func storageClass(_ path: String, entry: Entry) async throws -> String {
     try await objectInfo(path, entry: entry).storageClass
   }
@@ -915,6 +938,12 @@ package final class Storage: @unchecked Sendable {
           reviewedParent.isEmpty || path.utf8.starts(with: (reviewedParent + "/").utf8),
           try s.lookup(reviewedParent)?.directory == true
         else { throw Failure(L("O destino mudou durante o envio."), 412) }
+        if !reviewedParent.isEmpty {
+          // Versioned providers can keep advertising a CommonPrefix after
+          // its last live key disappeared. Ask for one actual object.
+          _ = try s.remote.bucketPage(
+            reviewedParent, token: "", limit: 1, requirePrefix: true, flat: true)
+        }
       }
       let path = resolved
       try beforeWrite()

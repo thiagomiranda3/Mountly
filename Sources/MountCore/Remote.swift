@@ -242,7 +242,10 @@ final class Remote {
     return response
   }
 
-  func bucketPage(_ path: String, token: String, limit: Int? = nil, requirePrefix: Bool = false)
+  func bucketPage(
+    _ path: String, token: String, limit: Int? = nil, requirePrefix: Bool = false,
+    flat: Bool = false
+  )
     throws -> ([Entry], String)
   {
     let raw = try p.path(path)
@@ -250,13 +253,13 @@ final class Remote {
     var base = p
     base.root = ""
     let endpoint = try base.url("", directory: true)
-    var params = ["delimiter=%2F", "list-type=2"]
+    var params = flat ? ["list-type=2"] : ["delimiter=%2F", "list-type=2"]
     if !token.isEmpty { params.insert("continuation-token=" + escape(token), at: 0) }
     if let limit { params.append("max-keys=" + String(limit)) }
     params.append("prefix=" + escape(prefix))
     let data = try call(endpoint + "?" + params.joined(separator: "&"), listing: true)
     return try Listing.s3(
-      data, prefix: prefix, requirePrefix: requirePrefix, token: token, limit: limit)
+      data, prefix: prefix, requirePrefix: requirePrefix, token: token, limit: limit, flat: flat)
   }
 
   func catalogBody(_ path: String, keepFree: Int64, check: @escaping () throws -> Void) throws
@@ -411,8 +414,11 @@ final class Remote {
     case .sftp: try sshCommand("mkdir " + sshArgument(path))
     case .s3:
       let empty = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-      try Data().write(to: empty)
+      try Data().write(to: empty, options: .withoutOverwriting)
       defer { try? FileManager.default.removeItem(at: empty) }
+      #if DEBUG
+        try beforePublish?(path)
+      #endif
       try call(p.url(path, directory: true), headers: ["If-None-Match: *"], upload: empty)
     default: throw Failure(L("Somente leitura."), 403)
     }

@@ -97,18 +97,21 @@ final class FolderCopy {
     return CopyNode(info)
   }
 
-  init(_ destination: URL, plan: FolderSnapshot) throws {
+  init(_ destination: URL, plan: FolderSnapshot, emptyFolders: Int = 0) throws {
     guard destination.isFileURL, try Self.info(destination) == nil else {
       throw Failure(L("Escolha um nome novo para a cópia."))
     }
     destinationPath = destination.path
     root = Self.staging(destination)
     tree = root.appendingPathComponent("contents", isDirectory: true)
-    count = plan.files.count
     let error = Self.conflict(destination.lastPathComponent)
     guard plan.identity.count == Self.headerSize, plan.directories.first == "",
-      count <= 200_000, plan.directories.count <= 200_001
+      (0...200_000).contains(emptyFolders), plan.files.count <= 200_000 - emptyFolders,
+      plan.directories.count <= 200_001
     else { throw error }
+    // S3 needs two additional durable records per empty leaf. The first
+    // fences an uncertain PUT, the second pins the acknowledged object.
+    count = plan.files.count + 2 * emptyFolders
     let fresh = mkdir(root.path, 0o700) == 0
     guard fresh || errno == EEXIST else { throw error }
     let fd = Darwin.open(root.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
