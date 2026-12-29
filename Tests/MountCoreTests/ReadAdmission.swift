@@ -7,13 +7,24 @@ import Testing
 #if DEBUG
   @Test func queuedLookupLeavesNoWorkBehind() async throws {
     let gate = ReadAdmission()
-    let wait = DispatchSemaphore(value: 0)
-    let queue = DispatchQueue(label: "Test.stalled")
-    queue.async {
-      if wait.wait(timeout: .now() + 5) == .timedOut { Issue.record("Cancellation stalled") }
+    // Keep the queue inactive until all tickets are withdrawn. A single
+    // timeout across 64 independent tasks let a busy runner start valid
+    // tickets before the test even had a chance to cancel them.
+    let queue = DispatchQueue(label: "Test.stalled", attributes: .initiallyInactive)
+    let watchdog = DispatchSource.makeTimerSource()
+    watchdog.setEventHandler {
+      Issue.record("A ticket did not complete while the queue was inactive")
+      queue.activate()
+    }
+    watchdog.activate()
+    defer {
+      watchdog.cancel()
+      queue.activate()
     }
     let calls = Mutex(0)
     for i in 0..<64 {
+      watchdog.schedule(deadline: .now() + 5)
+      defer { watchdog.schedule(deadline: .distantFuture) }
       let (started, signal) = AsyncStream<Void>.makeStream()
       let task = Task {
         defer { signal.finish() }
@@ -35,7 +46,8 @@ import Testing
         }
       }
     }
-    wait.signal()
+    watchdog.cancel()
+    queue.activate()
     let final = try await gate.submit(on: queue, during: gate.position) { calls.withLock { $0 } }
     guard case .value(let count) = final else {
       Issue.record("Queue did not drain")
