@@ -241,3 +241,11 @@ Os testes físicos pendentes de M10 e M11 continuam como critérios para a vers�
 - [x] **M123 · Conferir o conteúdo de um filtro inteiro da simulação.** [Seleção, estimativa e relatório por resultado](STATUS.md#compilação-79) em todas as páginas. A simulação inicial continua sem baixar conteúdo. Cancelar descarta os resultados parciais e reabrir o último relatório dispensa novas leituras.
 - [x] **M124 · Revisar lotes S3 interrompidos.** [Registro e conferência após reinício](STATUS.md#compilação-80) com quatro resultados, perfil somente leitura, verificação independente de versões e nova aprovação obrigatória antes de outro envio.
 - [x] **M125 · Evitar falsas falhas ao revisar um disco recém-montado.** [Releitura limitada após mudança de auxiliares do Mac](STATUS.md#compilação-77), sem aceitar troca de pasta, arquivo de usuário novo ou removido nem marcador de editor criado durante a leitura.
+
+## Responsividade durante a sincronização
+
+- [x] **M126 · Navegar em um volume durante um envio.** [Leitura concorrente sob demanda](STATUS.md#compilação-81) para outros arquivos. Preservar a fila do arquivo em publicação, manter a visualização da pasta, limitar leitores e invalidar a sessão após uma interrupção.
+- [x] **M127 · Cancelar consultas ainda na fila.** [Cancelamento durante a publicação](STATUS.md#compilação-81), inclusive se a leitura entrou na fila durante a verificação inicial. A consulta cancelada não inicia uma requisição de rede tardia.
+- [ ] **M128 · Diminuir o custo de cada recibo de lote.** Medir o custo das verificações locais de diretório e de reserva. Conservar a proteção contra links, diretórios substituídos e alterações do registro.
+- [ ] **M129 · Medir o custo e ampliar o cancelamento de consultas.** Avaliar filas congestionadas nos volumes somente leitura e nas operações do painel. Comparar o custo das consultas em cache e conferir a interrupção antes de iniciar um pedido de rede.
+- [ ] **M130 · Manter os detalhes do volume disponíveis durante uma transferência.** Evitar a espera pelo fim de uma gravação para mostrar os contadores, sem consultar o servidor nem fazer leituras periódicas.

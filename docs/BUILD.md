@@ -612,6 +612,19 @@ Os casos de concorrência incluem uma gravação entre a consulta e o PUT, a rem
 
 Para observar o envio multipart, execute `MOUNTLY_REVIEW_PROGRESS=1 MOUNTLY_MANAGER_TEST=1 MOUNTLY_MINIO="$PWD/.build/tools/minio" .build-fixtures/bin/python scripts/fixtures.py`. Repita com `MOUNTLY_LANG=en`. A conexão de teste usa um limite de 4 MiB/s e o arquivo tem 16 MiB mais cinco bytes. Confira em `.build/views/pt-BR` ou `.build/views/en` a amostra de preparação `s3-source-progress.png` e as capturas da transferência real `s3-sending.png` e `s3-readback.png`. A verificação exige progresso parcial nas duas direções e uma única conclusão após a leitura. O servidor é conferido por outro cliente.
 
+### Navegação durante envios
+
+Em um Mac com os servidores descartáveis do projeto, rode os dois cenários separadamente.
+
+```sh
+MOUNTLY_MINIO="$PWD/.build/tools/minio" MOUNTLY_RESPONSIVE=1 MOUNTLY_RESPONSIVE_MOUNT=1 .build-fixtures/bin/python scripts/fixtures.py
+MOUNTLY_MINIO="$PWD/.build/tools/minio" MOUNTLY_RESPONSIVE=1 MOUNTLY_RESPONSIVE_RESET=1 .build-fixtures/bin/python scripts/fixtures.py
+```
+
+O teste coloca uma leitura na fila durante a verificação inicial e segura o envio logo após a primeira parte do S3 ou a transferência para o nome temporário em SFTP, FTP, FTPS explícito e implícito e WebDAV. O primeiro comando monta volumes descartáveis pelo WebDAV nativo do macOS. `MOUNTED_READ` mede a listagem da outra pasta, a abertura e leitura do arquivo e a listagem da pasta em gravação. `DURING_UPLOAD` mede chamadas internas em separado. Sem `MOUNTLY_RESPONSIVE_MOUNT` essas consultas começam com o canal auxiliar frio. A condição de aprovação exige que terminem com o envio ainda retido. A abertura do próprio destino deve aguardar a publicação. O teste também lê outro arquivo na mesma pasta e um fluxo de 2 MiB mais 7 bytes.
+
+O segundo comando troca a sessão com uma leitura do próprio arquivo ainda na fila e antes de liberar o escritor. O teste exige que o Mountly recuse as duas listagens antigas, preserve a edição para exportação e não publique o arquivo final. Um cliente Python confere os bytes remotos. Remova `MOUNTLY_MINIO` para repetir com Moto ou acrescente `MOUNTLY_THREAD_SANITIZER=1` para procurar disputas de acesso à memória.
+
 ### Recuperação de um lote do Mac para o S3
 
 ```sh

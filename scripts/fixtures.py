@@ -500,6 +500,10 @@ async def main():
                         target = root / folder / name
                         target.parent.mkdir(parents=True, exist_ok=True)
                         target.write_bytes(payload)
+        responsive = os.getenv("MOUNTLY_RESPONSIVE") == "1"
+        if responsive:
+            import responsiveness
+            responsiveness.prepare(root, s3)
         for kind in DIRECT:
             (root / ("External-" + kind)).mkdir()
             folder = root / ("Integrity-" + kind)
@@ -654,6 +658,8 @@ async def main():
             if os.getenv("MOUNTLY_REVIEW_OPTIMIZED") == "1":
                 command += ["-j", "4", "-c", "release", "-Xswiftc", "-DMOUNTLY_BENCH",
                             "--scratch-path", ".build/stream-load"]
+        if responsive:
+            command += ["--filter", "readDuringUpload"]
         if os.getenv("MOUNTLY_WRITE_COUNTS") == "1":
             command += ["--filter", "writeCounts"]
         if path_test:
@@ -711,6 +717,8 @@ async def main():
             if result == 0:
                 p = await asyncio.create_subprocess_exec(*command, env=env)
                 result = await p.wait()
+        if responsive and result == 0:
+            responsiveness.verify(root, s3)
         if path_test and result == 0:
             expected = dict(originals)
             expected["Docs/\u0301note.txt"] = b"updated document"

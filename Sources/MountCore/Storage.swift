@@ -7,7 +7,9 @@ package final class Storage: @unchecked Sendable {
   package let profile: Profile
   package let fileHistory: FileHistory
   private let queue = DispatchQueue(label: "Mountly.volume", qos: .userInitiated)
-  private let health = TransportHealth()
+  private let health: TransportHealth
+  private let foreground = ReadAdmission()
+  private let auxiliary: AuxiliaryRead?
   let billingStart = Mutex<(Date, VolumeHealth)?>(nil)
   package var transportHealth: VolumeHealth { health.snapshot }
   package var memoryPressure: Bool {
@@ -21,7 +23,7 @@ package final class Storage: @unchecked Sendable {
   var diskIsReading: Bool { versionTraffic.withLock { $0.needsQueue() } }
   let networkReads = DiskReads()
   package let readActivity = ReadActivity()
-  private let idle: DispatchSourceTimer
+  private let idle: DispatchSourceTimer?
   private weak var activeCatalog: LargeCatalog?
   private var catalogDates = [String: ContinuousClock.Instant]()
   private var currentDirectory: CatalogRecheck?
@@ -76,6 +78,8 @@ package final class Storage: @unchecked Sendable {
     // profile validation must not leave an inactive source to deallocate.
     pressure = observePressure ? DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical]) : nil
     idle = DispatchSource.makeTimerSource(queue: queue)
+    auxiliary = nil
+    health = TransportHealth()
     self.profile = account.profile
     self.fileHistory = FileHistory(account.profile)
     self.memory = memory
@@ -84,15 +88,91 @@ package final class Storage: @unchecked Sendable {
     self.idleSeconds = max(1, idleSeconds)
     readPolicy = ReadPolicy(account.profile, blockKiB: blockKiB)
     power = account.profile.saveBattery == true ? PowerEvents.observe() : nil
-    idle.setEventHandler { [weak self] in
+    idle?.setEventHandler { [weak self] in
       self?.clear()
       self?.readActivity.retire(unlessNewerThan: .now - .seconds(4))
       self?.remote.disconnect()
     }
-    idle.activate()
+    idle?.activate()
     pressure?.setEventHandler { [weak self] in self?.refresh() }
     pressure?.resume()
   }
+  // A concurrent reader owns a separate transport and a private listing
+  // cache. No idle timer, pressure source, file history or power observer is
+  // created. The volume's normal idle policy never touches a live writer.
+  private init?(reading source: Storage) {
+    guard let permit = AuxiliaryRead(source.profile) else { return nil }
+    auxiliary = permit
+    profile = source.profile
+    fileHistory = source.fileHistory
+    memory = source.memory
+    cache = source.cache
+    readPolicy = source.readPolicy
+    power = source.power
+    health = source.health
+    remote = Remote(source.remote.account, health: source.health)
+    idleSeconds = 0
+    idle = nil
+    pressure = nil
+  }
+
+  private func runRead<T: Sendable>(
+    _ path: String, browsing: Bool, directoryInfo: Bool = false,
+    display: ((UploadReads) -> T?)? = nil,
+    _ operation: @escaping @Sendable (Storage) throws -> T
+  ) async throws -> T {
+    guard browsing, profile.canWrite else { return try await run(operation) }
+    let session = sessionGeneration
+    while true {
+      try Task.checkCancellation()
+      try checkReadSession(session)
+      let window = foreground.current
+      if let window {
+        try checkReadSession(window.session)
+        if let saved = display?(window) {
+          try checkReadSession(session)
+          return saved
+        }
+      }
+      let lane =
+        window.flatMap { auxiliaryReader($0, path: path, directoryInfo: directoryInfo) } ?? self
+      let turn = try await foreground.submit(on: lane.queue, during: window) { [self] in
+        try checkReadSession(session)
+        if lane === self {
+          defer { scheduleIdle() }
+          return try operation(self)
+        }
+        let calls = lane.remote.requests
+        let bytes = lane.remote.readBytes
+        defer {
+          versionTraffic.withLock {
+            $0.requests += lane.remote.requests - calls
+            $0.bytes += lane.remote.readBytes - bytes
+          }
+        }
+        return try operation(lane)
+      }
+      if case .value(let result) = turn {
+        try checkReadSession(session)
+        return result
+      }
+    }
+  }
+
+  private func auxiliaryReader(
+    _ window: UploadReads, path: String, directoryInfo: Bool
+  ) -> Storage? {
+    guard profile.bandwidth == 0, memory.permitsParallelRead,
+      readPolicy.allowsParallel(power: reducedPower),
+      window.allows(path, directoryInfo: directoryInfo)
+    else { return nil }
+    return window.connection(create: { Storage(reading: self) })
+  }
+
+  private func scheduleIdle() {
+    idle?.schedule(deadline: .now() + Double(idleSeconds), repeating: .never)
+  }
+
   private func run<T: Sendable>(_ operation: @escaping @Sendable (Storage) throws -> T) async throws
     -> T
   {
@@ -100,12 +180,13 @@ package final class Storage: @unchecked Sendable {
     return try await withCheckedThrowingContinuation { continuation in
       queue.async { [self] in
         let result = Result { try operation(self) }
-        self.idle.schedule(deadline: .now() + Double(self.idleSeconds), repeating: .never)
+        scheduleIdle()
         continuation.resume(with: result)
       }
     }
   }
   #if DEBUG
+    @TaskLocal static var readEnqueued: (@Sendable () -> Void)?
     func observeWriteStages(_ hook: @escaping @Sendable (String) -> Void) async throws {
       try await run { $0.remote.onWriteStage = hook }
     }
@@ -123,11 +204,18 @@ package final class Storage: @unchecked Sendable {
     memory.remove(cacheOwner)
     ahead = ReadAhead()
   }
-  func endSequence() { queue.async { self.ahead = ReadAhead() } }
-  package func refresh() { queue.async { self.clear() } }
+  func endSequence() {
+    foreground.current?.currentReader?.endSequence()
+    queue.async { self.ahead = ReadAhead() }
+  }
+  package func refresh() {
+    foreground.current?.currentReader?.refresh()
+    queue.async { self.clear() }
+  }
   func openStream(
     _ path: String, entry: Entry, range: Range<Int64>, session: UInt64,
-    companion: CompanionStream? = nil, independent: Bool = false, managedCopy: Bool = false
+    companion: CompanionStream? = nil, independent: Bool = false, managedCopy: Bool = false,
+    browsing: Bool = false
   ) async throws
     -> StreamTicket?
   {
@@ -136,12 +224,12 @@ package final class Storage: @unchecked Sendable {
         || (profile.kind.web
           && (independent || companion != nil || !entry.versioned || !cache.enabled))
     else { return nil }
-    return try await run { s in
+    return try await runRead(path, browsing: browsing) { [self] s in
       let resolved = try s.canonical(path)
       guard let current = try s.lookup(resolved), current == entry else {
         throw Failure(L("Destino modificado."), 412)
       }
-      try s.checkReadSession(session)
+      try checkReadSession(session)
       let cloud = try s.profile.kind.cloud ? s.remote.cloud() : nil
       let canGrow =
         (managedCopy || companion != nil) && range.count >= 8 << 20 && s.profile.bandwidth == 0
@@ -149,15 +237,20 @@ package final class Storage: @unchecked Sendable {
       let allowance =
         canGrow
         ? CopyAllowance(
-          memory: s.memory, owner: s.cacheOwner, budget: s.readPolicy.budget,
+          memory: memory, owner: cacheOwner, budget: readPolicy.budget,
           paired: companion != nil)
         : nil
-      return s.bulk.start(
-        account: s.remote.account, path: resolved, entry: entry, range: range, cloud: cloud,
-        // Verification and a recovering reader require their own response.
-        // No owner key means no subscription in either direction.
-        health: s.health, owner: independent ? nil : s.cacheOwner, generation: session,
-        companion: companion, allowance: allowance)
+      // Register the stream on the real volume, atomically with the
+      // generation check. A reset must see and retire every old stream.
+      return try generation.withLock { current in
+        guard current == session else { throw Self.readSessionChanged }
+        return bulk.start(
+          account: s.remote.account, path: resolved, entry: entry, range: range, cloud: cloud,
+          // Verification and a recovering reader require their own response.
+          // No owner key means no subscription in either direction.
+          health: health, owner: independent ? nil : cacheOwner, generation: session,
+          companion: companion, allowance: allowance)
+      }
     }
   }
   func stopReading() {
@@ -173,10 +266,11 @@ package final class Storage: @unchecked Sendable {
       throw Failure(L("A sessão mudou. Confira o servidor antes de retomar o envio."), 502)
     }
   }
+  private static var readSessionChanged: Failure {
+    Failure(L("A sessão mudou. Reinicie a leitura para conferir a versão do arquivo."), 502)
+  }
   func checkReadSession(_ token: UInt64) throws {
-    guard token == sessionGeneration else {
-      throw Failure(L("A sessão mudou. Reinicie a leitura para conferir a versão do arquivo."), 502)
-    }
+    guard token == sessionGeneration else { throw Self.readSessionChanged }
   }
   package func resetSession() {
     // Queue the eviction before any reader can observe the new generation.
@@ -187,9 +281,10 @@ package final class Storage: @unchecked Sendable {
         self.clear()
         self.readActivity.retire()
         self.remote.disconnect()
-        self.idle.schedule(deadline: .distantFuture)
+        self.idle?.schedule(deadline: .distantFuture)
       }
     }
+    foreground.sessionChanged()
   }
 
   // A snapshot is observational. It never starts a session or extends its life.
@@ -289,6 +384,13 @@ package final class Storage: @unchecked Sendable {
     folders[path] = (.now, values, index, nil)
     return (values, index)
   }
+  private func cachedEntry(_ path: String) -> Entry? {
+    guard let leaf = path.remoteName, let listing = folders[parent(path)],
+      let position = listing.2[leaf]
+    else { return nil }
+    return listing.1[position]
+  }
+
   private func lookup(_ path: String) throws -> Entry? {
     if path.isEmpty { return .root }
     if let activeCatalog {
@@ -583,6 +685,14 @@ package final class Storage: @unchecked Sendable {
   package func list(_ path: String) async throws -> [Entry] {
     try await run { try $0.listing(path).0 }
   }
+
+  /// This listing is display-only. Synchronization, deletion proofs and
+  /// publication must still go through their own serialized preflight.
+  func finderList(_ path: String) async throws -> [Entry] {
+    try await runRead(path, browsing: true, display: { $0.listing(path) }) {
+      try $0.listing(path).0
+    }
+  }
   // FSKit asks for one directory buffer at a time. Compute the directory
   // verifier once per listing instead of hashing every name on every page.
   package func snapshot(_ path: String) async throws -> ([Entry], UInt64) {
@@ -636,17 +746,24 @@ package final class Storage: @unchecked Sendable {
   package func filePath(_ path: String) async throws -> String {
     try await resolvedFile(path).path
   }
-  package func stat(_ path: String) async throws -> Entry {
-    try await run { store in
+  package func stat(_ path: String, browsing: Bool = false) async throws -> Entry {
+    try Task.checkCancellation()
+    if browsing && path.isEmpty { return .root }
+    return try await runRead(
+      path, browsing: browsing, directoryInfo: true, display: { $0.info(path) }
+    ) { store in
       guard let e = try store.lookup(path) else { throw Failure(L("Item não encontrado."), 404) }
       return e
     }
   }
-  package func read(_ path: String, entry: Entry, at: Int64, count: Int, checkVersion: Bool = false)
-    async throws -> Data
+  package func read(
+    _ path: String, entry: Entry, at: Int64, count: Int, checkVersion: Bool = false,
+    browsing: Bool = false
+  ) async throws -> Data
   {
     try await readRange(
-      path, entry: entry, at: at, count: count, checkVersion: checkVersion, image: false)
+      path, entry: entry, at: at, count: count, checkVersion: checkVersion, image: false,
+      browsing: browsing)
   }
   func readMounted(_ path: String, entry: Entry, at: Int64, count: Int, image: Bool)
     async throws -> Data
@@ -655,10 +772,11 @@ package final class Storage: @unchecked Sendable {
     if track { versionTraffic.withLock { $0.beginRead() } }
     defer { if track { versionTraffic.withLock { $0.endRead() } } }
     return try await readRange(
-      path, entry: entry, at: at, count: count, checkVersion: true, image: image)
+      path, entry: entry, at: at, count: count, checkVersion: true, image: image, browsing: true)
   }
   private func readRange(
-    _ path: String, entry: Entry, at: Int64, count: Int, checkVersion: Bool, image: Bool
+    _ path: String, entry: Entry, at: Int64, count: Int, checkVersion: Bool, image: Bool,
+    browsing: Bool = false
   ) async throws -> Data {
     guard at >= 0, count >= 0, count <= 16 << 20, !entry.directory else {
       throw Failure(L("Intervalo inválido."), 416)
@@ -667,8 +785,8 @@ package final class Storage: @unchecked Sendable {
     defer { if Task.isCancelled { endSequence() } }
     let n = min(count, Int(entry.size - at))
     let token = sessionGeneration
-    let bytes: Data = try await run { s in
-      try s.checkReadSession(token)
+    let bytes: Data = try await runRead(path, browsing: browsing) { [self] s in
+      try checkReadSession(token)
       // A read-only exFAT image already contains S3's exact key bytes.
       // Its conditional GET validates the ETag, range and object size.
       // Do not re-list an entire directory just to resolve a thumbnail.
@@ -1024,6 +1142,9 @@ package final class Storage: @unchecked Sendable {
     let content = snapshot?.digest
     progress?.step(.checkingDestination).update(0, of: nil)
     let published = try await runMutation(session: token) { s, beforeWrite in
+      #if DEBUG
+        if snapshot != nil { s.remote.onWriteStage?("preflight") }
+      #endif
       s.clear()
       defer { s.clear() }
       try beforeWrite()
@@ -1118,6 +1239,20 @@ package final class Storage: @unchecked Sendable {
           throw Failure(L("Destino modificado."), 412)
         }
         publishing = .now
+        let folder = parent(path)
+        let browsing = UploadReads(
+          path, session: token, directory: folder,
+          entries: s.folders[folder]?.1, claim: claims.first?.remoteName,
+          folderInfo: s.cachedEntry(folder))
+        s.foreground.set(browsing)
+        defer {
+          s.foreground.set(nil)
+          // Finish tearing down on the auxiliary queue, never while
+          // holding a lock or the writer's connection.
+          if let reader = browsing.currentReader {
+            reader.queue.async { reader.remote.disconnect() }
+          }
+        }
         s.remote.track(progress?.sender(size: snapshot.size))
         defer { s.remote.track(nil) }
         try s.remote.put(

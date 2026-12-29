@@ -47,22 +47,16 @@ struct RangeTraffic {
 }
 
 final class VersionLane: @unchecked Sendable {
-  private static let active = Mutex<Set<String>>([])
-  private let key: String
+  private let permit: AuxiliaryRead
   private let remote: Remote
   private let queue = DispatchQueue(label: "Mountly.version", qos: .utility)
 
   init?(account: Account, health: TransportHealth) {
     let p = account.profile
-    let key = p.endpoint.lowercased() + ":" + String(p.port)
-    guard p.kind == .s3, p.bandwidth == 0,
-      Self.active.withLock({ $0.count < 2 && $0.insert(key).inserted })
-    else { return nil }
-    self.key = key
+    guard p.kind == .s3, let permit = AuxiliaryRead(p) else { return nil }
+    self.permit = permit
     remote = Remote(account, health: health)
   }
-
-  deinit { _ = Self.active.withLock { $0.remove(key) } }
 
   func read(_ version: S3Revision, offset: Int64, count: Int) async throws -> Data {
     try await withCheckedThrowingContinuation { continuation in

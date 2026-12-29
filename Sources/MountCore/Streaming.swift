@@ -308,12 +308,12 @@ extension Storage {
       return try await networkReads.get(
         self, path: path, entry: entry, offset: Int(at), count: count)
     }
-    return try await read(path, entry: entry, at: at, count: count)
+    return try await read(path, entry: entry, at: at, count: count, browsing: true)
   }
 
   func consume(
     _ path: String, entry: Entry, range: Range<Int64>, prepared: StreamTicket? = nil,
-    allowCachedFallback: Bool = true, copyControl: DownloadControl? = nil,
+    allowCachedFallback: Bool = true, copyControl: DownloadControl? = nil, browsing: Bool = false,
     body: (Data) async throws -> Void
   ) async throws {
     guard !entry.directory, range.lowerBound >= 0, range.upperBound <= entry.size else {
@@ -331,7 +331,8 @@ extension Storage {
     var stream = prepared
     if stream == nil && range.count >= 2 << 20 {
       stream = try await openStream(
-        path, entry: entry, range: range, session: token, managedCopy: copyControl != nil)
+        path, entry: entry, range: range, session: token, managedCopy: copyControl != nil,
+        browsing: browsing)
     }
     func drain(_ pipe: StreamTicket) async throws {
       defer { pipe.cancel() }
@@ -375,7 +376,8 @@ extension Storage {
       // Longer competing streams must retry when the bulk lane is free.
       guard range.count <= 16 << 20 else { throw Failure(L("Leitura incompleta."), 503) }
       let data = try await read(
-        path, entry: entry, at: range.lowerBound, count: range.count, checkVersion: true)
+        path, entry: entry, at: range.lowerBound, count: range.count, checkVersion: true,
+        browsing: browsing)
       guard data.count == range.count else { throw Failure(L("Leitura incompleta."), 502) }
       try Task.checkCancellation()
       try checkReadSession(token)

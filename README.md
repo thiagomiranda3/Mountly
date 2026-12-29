@@ -518,6 +518,10 @@ A troca só acontece ao sair normalmente, sem montagens, transferências ou envi
 
 **Volume de rede** usa o cliente WebDAV do macOS com uma ponte Swift em `127.0.0.1`, autenticada por sessão. Cada volume tem sua própria fila, conexão e cache. Os volumes aparecem em `~/Volumes/<nome>` e o sistema os identifica como **volumes de rede**. Apps que exigem armazenamento local podem recusá-los. O cliente do sistema pode materializar arquivos inteiros em cache, mesmo quando o adaptador sabe ler por intervalo.
 
+Enquanto o Mountly publica um arquivo, você pode navegar em outras pastas e abrir outros arquivos no mesmo volume. A pasta que recebe o envio pode mostrar a última listagem completa até a publicação terminar. O acesso ao próprio arquivo em gravação aguarda a operação. O servidor e o Finder ainda podem manter suas próprias filas.
+
+O canal extra de leitura só abre sob demanda. O Mountly mantém a fila normal se houver limite de banda, pouca memória, economia de energia ativa ou outro leitor ocupando a vaga. A confirmação dos envios e as decisões de sincronização continuam consultando o servidor de forma independente. [Ensaios com volumes montados](docs/BUILD.md#navegação-durante-envios).
+
 A extensão [FSKit](https://developer.apple.com/documentation/fskit) de leitura também compila. A versão com extensão requer assinatura, perfis de provisionamento, grupo de Chaves compartilhado e ativação da extensão. A montagem direta em `/Volumes` permanece experimental e sem validação em máquina provisionada. Veja [compilação e distribuição](docs/BUILD.md).
 
 Em SMB e NFS, o painel solicita ao macOS a montagem e a ejeção diretamente. A ponte, o diário de gravação, as cópias offline pelo painel e os limites de banda do Mountly não se aplicam a esses volumes. Valide o acesso no seu servidor antes de habilitar gravação. Se o Finder acusar falha após uma queda, mantenha a cópia local. Confira o destino antes de reenviar. Nos [testes de interrupção](docs/STATUS.md#compilação-27), o servidor SMB recebeu o arquivo inteiro mesmo quando o macOS informou falha ao sincronizar.

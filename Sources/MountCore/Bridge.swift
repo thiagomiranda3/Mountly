@@ -193,12 +193,14 @@ package final class Bridge: @unchecked Sendable {
         return
       }
       let visible = try parse(request.target)
-      if !["PROPFIND", "GET", "HEAD"].contains(request.method), pages.contains(visible) {
+      let browsing = ["PROPFIND", "GET", "HEAD"].contains(request.method)
+      if !browsing, pages.contains(visible) {
         throw Failure(L("Somente leitura."), 403)
       }
       if request.method == "PUT" { uploadPath = visible }
       let body = try HTTP.Body(h, upload: request.method == "PUT")
-      let result = try await resolve(visible)
+      let readSession = storage.sessionGeneration
+      let result = try await resolve(visible, browsing: browsing)
       let path = result.path
       let expectsContinue = h["expect"]?.lowercased() == "100-continue"
       if request.method != "PUT" {
@@ -207,9 +209,13 @@ package final class Bridge: @unchecked Sendable {
       }
       switch request.method {
       case "PROPFIND":
-        let generation = storage.sessionGeneration
+        let generation = readSession
         let e: Entry
-        if let page = result.page { e = page } else { e = try await storage.stat(path) }
+        if let page = result.page {
+          e = page
+        } else {
+          e = try await storage.stat(path, browsing: true)
+        }
         let formatter = httpDateFormatter()
         var xml = "<?xml version=\"1.0\" encoding=\"utf-8\"?><D:multistatus xmlns:D=\"DAV:\">"
         xml += properties(visible, e, formatter)
@@ -219,19 +225,22 @@ package final class Bridge: @unchecked Sendable {
           if let slice = result.items {
             children = Array(slice)
           } else {
-            children = pages.entries(try await storage.list(path))
+            children = pages.entries(try await storage.finderList(path))
           }
         }
+        try storage.checkReadSession(generation)
         let stream = children.count > 512
         if stream { try await io.startListing() }
         for child in children {
           versions?.observe(path.appendingRemote(child.name), child, session: generation)
           xml += properties(visible.appendingRemote(child.name), child, formatter)
           if stream && xml.utf8.count >= 65536 {
+            try storage.checkReadSession(generation)
             try await io.chunk(xml)
             xml.removeAll(keepingCapacity: true)
           }
         }
+        try storage.checkReadSession(generation)
         xml += "</D:multistatus>"
         if stream {
           try await io.chunk(xml)
@@ -241,9 +250,14 @@ package final class Bridge: @unchecked Sendable {
             207, ["Content-Type": "application/xml; charset=utf-8"], Data(xml.utf8))
         }
       case "GET", "HEAD":
-        let token = storage.sessionGeneration
+        let token = readSession
         let e: Entry
-        if let page = result.page { e = page } else { e = try await storage.stat(path) }
+        if let page = result.page {
+          e = page
+        } else {
+          e = try await storage.stat(path, browsing: true)
+        }
+        try storage.checkReadSession(token)
         var fields = [
           "Accept-Ranges": "bytes", "Content-Type": "application/octet-stream",
           "Last-Modified": httpDateFormatter().string(from: e.modified),
@@ -271,7 +285,8 @@ package final class Bridge: @unchecked Sendable {
             start = Int64(initial.count)
           }
           var delivered = start
-          try await storage.consume(path, entry: e, range: start..<range.upperBound) { data in
+          try await storage.consume(path, entry: e, range: start..<range.upperBound, browsing: true)
+          { data in
             try storage.checkReadSession(token)
             let probe = !io.sent && start == 0 && range.count >= 2 << 20 && !e.versioned
             if !io.sent { try await io.respond(status, fields, length: range.count) }

@@ -2,6 +2,25 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 81
+
+**[Navegar durante o envio](BUILD.md#navegação-durante-envios).** O ensaio segura o envio no servidor local e tenta abrir outro arquivo pelo mesmo volume. Na versão anterior, consultar e listar a outra pasta esperou os dois segundos do limite interno nos seis protocolos. A primeira tentativa de correção ainda deixava uma leitura anterior à publicação presa na fila. O teste agora coloca essa consulta explicitamente entre a preparação e o envio. Quando a fila muda, apenas leituras ainda sem execução podem escolher um canal diferente. Cancelar uma consulta na fila ou trocar a sessão a libera sem esperar pelo envio.
+
+O laboratório montou 60 volumes no macOS em dez rodadas, cinco com MinIO e cinco com Moto. Em todas elas, a enumeração da pasta vizinha, a leitura do arquivo e a enumeração da pasta em publicação terminaram antes de liberar o envio. A mediana dessas três operações juntas ficou em 17,65 ms, com máximo de 56,15 ms. As medições usam a ponte montada pelo cliente WebDAV do macOS em loopback. A latência de um servidor externo e o tempo de desenho do Finder ficam fora desse resultado.
+
+| Origem | Montagens | Mediana | Máximo |
+| --- | ---: | ---: | ---: |
+| SFTP | 10 | 19,72 ms | 56,15 ms |
+| FTP | 10 | 14,11 ms | 19,85 ms |
+| WebDAV | 10 | 13,44 ms | 34,59 ms |
+| S3 | 10 | 14,95 ms | 16,94 ms |
+| FTPS explícito | 10 | 19,58 ms | 41,23 ms |
+| FTPS implícito | 10 | 18,90 ms | 25,11 ms |
+
+- A consulta do próprio arquivo esperou pela publicação. A pasta em gravação manteve a listagem anterior, sem a reserva do escritor. A sincronização continua fazendo as próprias verificações.
+- O leitor extra abre sob demanda. Ele divide com a recuperação de versões o limite de um por servidor e porta, até dois no processo, e respeita memória, energia e banda. A conexão pertence a uma única publicação. Ao terminar, ela fecha na própria fila.
+- A troca de sessão interrompeu as seis publicações antes do nome final. O teste exportou os bytes locais e conferiu o conteúdo do servidor de forma independente. A suíte inclui uma disputa entre 1.024 consultas, mudanças de fila e cancelamentos, testes com execução cooperativa restrita e Thread Sanitizer.
+
 ### Compilação 80
 
 **[Lotes interrompidos no S3](BUILD.md#recuperação-de-um-lote-do-mac-para-o-s3).** O laboratório encerrou o primeiro processo entre a publicação do segundo arquivo e a verificação. Depois de mover a origem, três processos reabriram o registro. Os testes em MinIO e Moto distinguiram dados confirmados, iguais sem recibo, ausentes e diferentes. Cancelamento e criação de arquivo durante a conferência impediram um relatório parcial. Um cliente Python verificou os históricos e os dados de origem. O painel em português e inglês leu 24 bytes dos 32 aprovados e identificou um item de cada grupo.

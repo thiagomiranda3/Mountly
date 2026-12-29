@@ -35,7 +35,7 @@ extension Bridge {
     var page: Entry?
     var items: ArraySlice<Entry>?
   }
-  func resolve(_ visible: String) async throws -> Resolution {
+  func resolve(_ visible: String, browsing: Bool = false) async throws -> Resolution {
     guard pages.contains(visible) else { return Resolution(path: visible) }
     var result = Resolution(path: "")
     for part in try pathParts(visible) {
@@ -47,7 +47,9 @@ extension Bridge {
         result.items = nil
         result.path = result.path.appendingRemote(part)
       } else if part.hasPrefix(pages.prefix) {
-        let directory = try await storage.list(result.path)
+        let directory =
+          try await browsing
+          ? storage.finderList(result.path) : storage.list(result.path)
         result.items = try pages.page(part, items: directory)
         result.page = Entry(name: part, directory: true)
       } else {

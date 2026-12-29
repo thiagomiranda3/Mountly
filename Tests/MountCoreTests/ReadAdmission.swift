@@ -1,0 +1,81 @@
+import Foundation
+import Synchronization
+import Testing
+
+@testable import MountCore
+
+#if DEBUG
+  @Test func queuedLookupLeavesNoWorkBehind() async throws {
+    let gate = ReadAdmission()
+    let wait = DispatchSemaphore(value: 0)
+    let queue = DispatchQueue(label: "Test.stalled")
+    queue.async {
+      if wait.wait(timeout: .now() + 5) == .timedOut { Issue.record("Cancellation stalled") }
+    }
+    let calls = Mutex(0)
+    for i in 0..<64 {
+      let (started, signal) = AsyncStream<Void>.makeStream()
+      let task = Task {
+        defer { signal.finish() }
+        return try await Storage.$readEnqueued.withValue({ signal.yield() }) {
+          try await gate.submit(on: queue, during: nil) {
+            calls.withLock { $0 += 1 }
+          }
+        }
+      }
+      for await _ in started { break }
+      if i.isMultiple(of: 2) {
+        task.cancel()
+        await #expect(throws: CancellationError.self) { try await task.value }
+      } else {
+        gate.sessionChanged()
+        guard case .reconsider = try await task.value else {
+          Issue.record("Request ran after reset")
+          continue
+        }
+      }
+    }
+    wait.signal()
+    let final = try await gate.submit(on: queue, during: nil) { calls.withLock { $0 } }
+    guard case .value(let count) = final else {
+      Issue.record("Queue did not drain")
+      return
+    }
+    #expect(count == 0)
+  }
+#endif
+
+@Test func queuedLookupRacesHaveOneOwner() async throws {
+  let gate = ReadAdmission()
+  let upload = UploadReads("target", session: 1, directory: "", entries: [], claim: nil)
+  let queue = DispatchQueue(label: "Test.admission")
+  let ran = Mutex(Set<Int>())
+  try await withThrowingTaskGroup(of: Void.self) { group in
+    for i in 0..<1024 {
+      group.addTask {
+        let task = Task {
+          try await gate.submit(on: queue, during: gate.current) {
+            ran.withLock { $0.insert(i).inserted }
+          }
+        }
+        if i.isMultiple(of: 3) { task.cancel() }
+        if i.isMultiple(of: 5) { gate.set(i.isMultiple(of: 2) ? upload : nil) }
+        do {
+          switch try await task.value {
+          case .reconsider: #expect(!ran.withLock { $0.contains(i) })
+          case .value(let first): #expect(first && ran.withLock { $0.contains(i) })
+          }
+        } catch is CancellationError {
+          #expect(!ran.withLock { $0.contains(i) })
+        }
+      }
+      if i >= 32 { _ = try await group.next() }
+    }
+    try await group.waitForAll()
+  }
+  let status = try await gate.submit(on: queue, during: gate.current) { 42 }
+  guard case .value(42) = status else {
+    Issue.record("The next reader failed")
+    return
+  }
+}
