@@ -17,6 +17,8 @@ O empacotamento verifica o ponto de extensão, a classe principal, as versões, 
 
 O segundo teste aguarda 6,2 segundos antes do primeiro envio da primeira rodada, enquanto a extensão simulada guarda duas solicitações. As próximas rodadas usam conexões novas sem atraso artificial. `FINDER_XPC us` registra, em microssegundos desde o início da rodada, o envio, a aceitação, a primeira entrega e a resposta. O teste dá até 15 segundos à abertura e exige a resposta correta em até 5 segundos a partir da entrega. Os limites valem só para o laboratório. A fila mantém até quatro volumes em espera, com até 64 KiB de nomes de arquivos e 64 KiB de nomes de pastas por volume. Os testes verificam reconexão, descarte de respostas antigas, fechamento parcial, pressão e expiração de pedidos sem pasta aberta.
 
+Para exercitar a fila de caminhos antes da conexão com o app, use `swift test --filter finderPending`. O teste com prazo zero mantém a fila principal ocupada até a entrega e a reabertura. O teste com prazo de 30 ms aguarda o temporizador e verifica se o descarte poupou as janelas abertas.
+
 Com a extensão ativada pelo usuário, execute também o roteiro abaixo em um perfil descartável.
 
 1. Monte um volume de edição com originais sob demanda. Abra dois diretórios com arquivos de mesmo nome no Finder. Repita em um diálogo de abertura.

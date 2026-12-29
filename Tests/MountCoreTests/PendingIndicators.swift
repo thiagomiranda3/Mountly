@@ -90,27 +90,46 @@ import Testing
   #expect(bounded.retainedPathBytes > 120 << 10)
 }
 
-@Test @MainActor func finderPendingExpiresOnlyUnobservedPaths() async throws {
-  let queue = PendingIndicators(lifetime: .milliseconds(30))
-  let idle = Data("Old".utf8)
-  let open = Data("Open".utf8)
-  let reused = Data("New".utf8)
-  for key in [idle, open, reused] { queue.request(key, path: "a") }
-  #expect(queue.expiring == 3)
-  queue.enter(open, path: "")
-  _ = queue.take(reused)
-  queue.enter(reused, path: "")
-  queue.request(reused, path: "b")
-  #expect(queue.expiring == 1)
-  let end = ContinuousClock.now.advanced(by: .seconds(3))
-  while queue.expiring > 0, ContinuousClock.now < end {
-    try await Task.sleep(for: .milliseconds(10))
-  }
-  #expect(queue.expiring == 0)
-  #expect(queue.count == 2)
-  #expect(queue.take(idle) == nil)
-  var window = try #require(queue.take(reused))
-  #expect(window.snapshot().paths == ["b"])
-  queue.leave(open, path: "")
-  #expect(queue.count == 0)
+// Do not yield the actor. Reconnection can run before a scheduled
+// expiry task even starts, for instance after the Mac wakes up.
+@Test @MainActor func finderPendingExpiresBeforeMainActorCanRunItsTimer() throws {
+  let queue = PendingIndicators(lifetime: .zero)
+  let key = Data("Reconnected".utf8)
+  queue.request(key, path: "stale")
+  #expect(queue.take(key) == nil)
+  queue.request(key, path: "old")
+  queue.enter(key, path: "")
+  queue.request(key, path: "new")
+  var current = try #require(queue.take(key))
+  #expect(current.snapshot().paths == ["new"])
+  queue.enter(key, path: "")
+  queue.request(key, path: "observed")
+  var observed = try #require(queue.take(key))
+  #expect(observed.snapshot().paths == ["observed"])
 }
+
+#if DEBUG
+  @Test(.timeLimit(.minutes(1))) @MainActor func finderPendingExpiresOnlyUnobservedPaths()
+    async throws
+  {
+    let queue = PendingIndicators(lifetime: .milliseconds(30))
+    let idle = Data("Old".utf8)
+    let open = Data("Open".utf8)
+    let reused = Data("New".utf8)
+    for key in [idle, open, reused] { queue.request(key, path: "a") }
+    #expect(queue.expiring == 3)
+    queue.enter(open, path: "")
+    _ = queue.take(reused)
+    queue.enter(reused, path: "")
+    queue.request(reused, path: "b")
+    #expect(queue.expiring == 1)
+    await queue.waitForExpiry(idle)
+    #expect(queue.expiring == 0)
+    #expect(queue.count == 2)
+    #expect(queue.take(idle) == nil)
+    var window = try #require(queue.take(reused))
+    #expect(window.snapshot().paths == ["b"])
+    queue.leave(open, path: "")
+    #expect(queue.count == 0)
+  }
+#endif

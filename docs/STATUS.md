@@ -2,6 +2,12 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 54
+
+**Pedidos de indicadores no Finder.** Os 15 segundos de validade começam na chegada do primeiro pedido sem janela aberta. Uma fila principal ocupada podia atrasar o início da contagem, deixando um caminho antigo aparecer em uma nova sessão. A fila verifica o prazo ao receber outra solicitação e ao entregar os caminhos para o app. A limpeza continua usando um único despertar por conjunto pendente. Janelas abertas não têm temporizador.
+
+O teste impede que a fila principal execute o temporizador antes da reconexão. Antes da correção, o cliente recebeu o pedido vencido e carregou um caminho antigo na janela nova. Depois, os dois casos passaram. O teste do temporizador aguarda a conclusão da tarefa real. A suíte passou com 269 testes e o ensaio local completou 128 trocas XPC, com 6,2 segundos de espera inicial. O ensaio usa uma conexão anônima de laboratório e não habilita a extensão no Finder do usuário.
+
 ### Compilação 53
 
 **[Cópias com mudança de nome na origem](BUILD.md#troca-de-nome-durante-a-cópia).** O Mountly fixa a grafia do caminho completo na abertura do arquivo. Quando a transferência volta de uma pausa, confere a origem antes de continuar a leitura. Se a pausa acontecer na verificação final, a conferência é repetida antes de publicar no destino.
