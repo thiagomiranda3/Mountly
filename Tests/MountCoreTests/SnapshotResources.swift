@@ -4,30 +4,6 @@ import Testing
 
 @testable import MountCore
 
-private struct Sample {
-  let cpu: Int64
-  let peak: Int64
-  let memory: UInt64
-
-  init() throws {
-    var info = rusage_info_v4()
-    var usage = rusage()
-    let result = withUnsafeMutablePointer(to: &info) { pointer in
-      pointer.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) {
-        proc_pid_rusage(getpid(), RUSAGE_INFO_V4, $0)
-      }
-    }
-    guard result == 0, getrusage(RUSAGE_SELF, &usage) == 0 else {
-      throw Failure("Snapshot resource sampling failed")
-    }
-    cpu =
-      Int64(usage.ru_utime.tv_sec + usage.ru_stime.tv_sec) * 1_000_000
-      + Int64(usage.ru_utime.tv_usec + usage.ru_stime.tv_usec)
-    peak = Int64(usage.ru_maxrss)
-    memory = info.ri_phys_footprint
-  }
-}
-
 private struct HeldFile {
   let fd: Int32
   let device: dev_t
@@ -93,7 +69,7 @@ func snapshotResources() async throws {
   for n in [1, 4] {
     for clone in [true, false] {
       let calls = Mutex(0)
-      let before = try Sample()
+      let before = try ProcessSample()
       let started = ContinuousClock.now
       var jobs = try await withThrowingTaskGroup(of: UploadSnapshot.self) { group in
         for _ in 0..<n {
@@ -110,7 +86,7 @@ func snapshotResources() async throws {
       let wall = microseconds(started.duration(to: .now))
       let events = calls.withLock { $0 }
       #expect(events <= n * Int(wall / 250_000))
-      let after = try Sample()
+      let after = try ProcessSample()
       #expect(jobs.count == n)
       #expect(jobs.allSatisfy { $0.size == Int64(mib) << 20 && $0.digest == digest })
       let saved = try jobs.map { try HeldFile($0.descriptor) }
@@ -138,11 +114,11 @@ func snapshotResources() async throws {
 func uploadReporterCost() throws {
   let events = Mutex(0)
   let stream = UploadReporter { _ in events.withLock { $0 += 1 } }.step(.receiving)
-  let before = try Sample()
+  let before = try ProcessSample()
   let start = ContinuousClock.now
   for i: Int64 in 1...1_000_000 { stream.update(i << 17, of: nil) }
   let elapsed = microseconds(start.duration(to: .now))
-  let after = try Sample()
+  let after = try ProcessSample()
   let count = events.withLock { $0 }
   print(
     "REPORT ticks=1000000 cpu_us=\(after.cpu-before.cpu) elapsed_us=\(elapsed) callbacks=\(count)")

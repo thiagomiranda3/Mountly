@@ -2,6 +2,12 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 60
+
+**[Cópia dupla com um destino lento](BUILD.md#custo-e-tráfego-da-cópia-verificada).** Uma [execução no GitHub](https://github.com/thiagomiranda3/Mountly/actions/runs/52480731963) registrou dois GETs no S3. Um atraso local de 240 ms no fim de um arquivo de 4 MiB reproduziu a segunda leitura, com 631.668 bytes adicionais. O Mountly conserva o trecho final quando cabem até 1,5 MiB, incluindo os blocos em uso, na reserva de 2 MiB do par. A mudança só vale para dois destinos com memória reservada.
+
+A bateria de 70 cópias e cancelamentos em S3 e WebDAV conferiu o conteúdo e os intervalos. O caso de atraso no fim passou com uma única leitura. Na interrupção de 1,1 s no início, o outro destino terminou primeiro e a retomada solicitou o trecho pendente. As 290 verificações passaram com MinIO, Moto e Thread Sanitizer.
+
 ### Compilação 59
 
 **[Comprovantes de cópia para o S3](RECOVERY.md#retomar-uma-transferência-para-s3).** As cinco origens reproduziram o descarte indevido de arquivos que ocuparam os nomes de trabalho. A nova operação cria o comprovante de forma exclusiva antes do PUT, confere a identidade dos dois arquivos mesmo após reiniciar e sincroniza o diário antes da limpeza. Um lote antigo ou um arquivo temporário sem comprovação fica preservado para revisão.

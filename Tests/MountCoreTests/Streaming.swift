@@ -358,3 +358,44 @@ func concurrentNetworkReads() async throws {
   }
   await #expect(throws: CancellationError.self) { try await last.value }
 }
+
+@Test(arguments: [false, true])
+func pairedTailUsesOnlyTheReservedAllowance(_ fits: Bool) async throws {
+  let block = 128 << 10
+  let count = fits ? 12 : 13
+  let pipe = ReadPipe(expected: count * block, version: "\"pair\"", paired: true)
+  let fast = try #require(pipe.subscribe())
+  let slow = try #require(pipe.subscribe())
+  defer { pipe.cancel() }
+  let feeder = Task.detached {
+    for index in 0..<count {
+      let data = Data(repeating: UInt8(index), count: block)
+      if !data.withUnsafeBytes({
+        pipe.receive($0.bindMemory(to: UInt8.self).baseAddress, count: $0.count)
+      }) {
+        return false
+      }
+    }
+    pipe.finish()
+    return true
+  }
+  var drained = 0
+  for try await data in fast.stream {
+    #expect(data == Data(repeating: UInt8(drained), count: block))
+    drained += 1
+    fast.acknowledge(data)
+  }
+  #expect(await feeder.value)
+  #expect(drained == count)
+  // The second reader deliberately waits until the first is finished.
+  var held = 0
+  do {
+    for try await data in slow.stream {
+      #expect(data == Data(repeating: UInt8(held), count: block))
+      held += 1
+      slow.acknowledge(data)
+    }
+    #expect(fits)
+  } catch { #expect(!fits) }
+  #expect(held == (fits ? count : 4))
+}

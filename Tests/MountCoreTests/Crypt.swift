@@ -79,7 +79,7 @@ import Testing
     for try await bytes in pipe.stream {
       #expect(bytes == expected[cursor..<(cursor + bytes.count)])
       cursor += bytes.count
-      pipe.acknowledge()
+      pipe.acknowledge(bytes)
     }
     #expect(cursor == expected.count - 19 && bulk.totals.0 == 1)
     if env["MOUNTLY_CRYPT_MOUNT"] == "1" {

@@ -1,0 +1,149 @@
+import Foundation
+import Synchronization
+import Testing
+
+@testable import MountCore
+
+#if DEBUG || MOUNTLY_BENCH
+  private struct CopySample {
+    var first: ContinuousClock.Instant?
+    var progress: ContinuousClock.Instant?
+    var stopped: ContinuousClock.Instant?
+    var finished: ContinuousClock.Instant?
+    var fastFinished: ContinuousClock.Instant?
+    var pending = 0
+    var retryOffset: Int64 = 0
+    var blocks = 0
+    var paused = false
+  }
+
+  private func microseconds(_ t: ContinuousClock.Instant?, from start: ContinuousClock.Instant)
+    -> Int64
+  {
+    guard let t else { return -1 }
+    let span = start.duration(to: t).components
+    return span.seconds * 1_000_000 + span.attoseconds / 1_000_000_000_000
+  }
+
+  /// The Python peer counts ranges independently and checks the exact offset
+  /// of recovery. This process only measures the client, never the HTTP server.
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_COPY_SERVER"] != nil))
+  func streamCopyLaboratory() async throws {
+    let env = ProcessInfo.processInfo.environment
+    let port = try #require(env["MOUNTLY_COPY_SERVER"].flatMap(Int.init))
+    let cases = try #require(env["MOUNTLY_COPY_SCENARIOS"]).split(separator: ",").map(String.init)
+    let expected = try #require(env["MOUNTLY_COPY_HASH"].flatMap { Data(base64Encoded: $0) })
+    let root = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: root) }
+    var profile = Profile()
+    profile.name = "Stream"
+    profile.kind = env["MOUNTLY_COPY_KIND"] == "s3" ? .s3 : .dav
+    profile.host = "127.0.0.1"
+    profile.allowPlain = true
+    profile.port = port
+    profile.user = "fixture"
+    if profile.kind == .s3 { profile.bucket = "mountly-test" }
+    let memory = ReadMemory(bytes: 8 << 20)
+    let storage = try Storage(Account(profile, secret: "test-only"), memory: memory)
+
+    for name in cases {
+      let mode = name.split(separator: "-").first
+      let pair = mode != "solo" && mode != "cancel"
+      let path = name + ".bin"
+      let item = try await storage.stat(path)
+      let size = item.size
+      try #require(item.versioned && size >= 4 << 20)
+      let a = CopyDestination(root.appendingPathComponent(name + "-a"))
+      let b = CopyDestination(root.appendingPathComponent(name + "-b"))
+      let observed = Mutex(CopySample())
+      a.control.copyProbe = { [weak control = a.control] pos in
+        observed.withLock { state -> Duration? in
+          if state.first == nil { state.first = .now }
+          state.blocks += 1
+          if state.pending > 0 {
+            state.pending -= 1
+            if state.pending == 0 { state.retryOffset = pos }
+          }
+          guard !state.paused else { return nil }
+          if mode == "late" && pos >= size - (1 << 20) {
+            state.paused = true
+            return .milliseconds(240)
+          }
+          if mode == "stalled" && pos >= 256 << 10 {
+            state.paused = true
+            // The pipe caps this reader at four unacknowledged blocks,
+            // including the current one. The next three are still queued.
+            state.pending = 3
+            return .milliseconds(1100)
+          }
+          if (mode == "cancel" || mode == "split") && pos >= 256 << 10 {
+            state.paused = true
+            state.stopped = .now
+            control?.cancel()
+          }
+          return nil
+        }
+      }
+      let start = ContinuousClock.now
+      let before = try ProcessSample()
+      let initial = storage.transportHealth.operations["GET", default: 0]
+      let progress: @Sendable (Int, Int64, Int64) async -> Void = { index, done, total in
+        guard index == 0 else { return }
+        if done > 0 {
+          observed.withLock { if $0.progress == nil { $0.progress = .now } }
+        } else if mode == "startup" {
+          try? await Task.sleep(for: .milliseconds(60))
+        }
+      }
+      if pair {
+        let saved = try await storage.downloadPair(
+          path, entry: item, first: a, second: b, progress: progress
+        ) { index, _ in
+          observed.withLock { sample in
+            if index == 0 { sample.finished = .now } else { sample.fastFinished = .now }
+          }
+        }
+        try #require(saved == (mode == "split" ? [.cancelled, .saved] : [.saved, .saved]))
+      } else {
+        do {
+          try await storage.download(path, to: a.url, control: a.control, verifiedCopy: true) {
+            await progress(0, $0, $1)
+          }
+          #expect(mode != "cancel")
+        } catch is CancellationError { try #require(mode == "cancel") }
+      }
+      let end = ContinuousClock.now
+      let after = try ProcessSample()
+      let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+      while await storage.statistics().streaming {
+        try #require(ContinuousClock.now < deadline)
+        try await Task.sleep(for: .milliseconds(2))
+      }
+      let stats = observed.withLock { $0 }
+      let reads = storage.transportHealth.operations["GET", default: 0] - initial
+      let stopped = stats.stopped.map { microseconds(stats.finished ?? end, from: $0) } ?? -1
+      let fast = microseconds(stats.fastFinished, from: start)
+      let elapsed = microseconds(end, from: start)
+      let first = microseconds(stats.first, from: start)
+      let update = microseconds(stats.progress, from: start)
+      print(
+        "COPY_LOAD name=\(name) us=\(elapsed) first_us=\(first) progress_us=\(update)"
+          + " cancel_us=\(stopped) blocks=\(stats.blocks) cpu_us=\(after.cpu - before.cpu)"
+          + " peak_bytes=\(after.peak) footprint=\(after.memory) read_peak=\(memory.snapshot.peak)"
+          + " gets=\(reads) retry=\(stats.retryOffset) other_us=\(fast)")
+      if mode == "cancel" || mode == "split" {
+        #expect(stats.stopped != nil)
+        #expect(!FileManager.default.fileExists(atPath: a.url.path))
+      } else {
+        try #require(try fileDigest(a.url) == expected)
+        try FileManager.default.removeItem(at: a.url)
+      }
+      if pair {
+        try #require(try fileDigest(b.url) == expected)
+        try FileManager.default.removeItem(at: b.url)
+      }
+      #expect(memory.snapshot.bytes <= memory.snapshot.limit)
+    }
+  }
+#endif

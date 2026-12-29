@@ -25,11 +25,12 @@ struct StreamTicket: Sendable {
   let pipe: ReadPipe
   let id: Int
   func cancel() { pipe.detach(id) }
-  func acknowledge() { pipe.acknowledge(id) }
+  func acknowledge(_ bytes: Data) { pipe.acknowledge(id, bytes: bytes.count) }
 }
 
 /// The GCD producer can queue two chunks ahead of the fastest reader.
 /// A slow reader can lag by two more before it switches to checked ranges.
+/// A bounded final tail may fit entirely in an explicit pair's reservation.
 final class ReadPipe: @unchecked Sendable {
   static let receiver: receive_fn = { context, ptr, len in
     guard let context else { return 0 }
@@ -40,6 +41,7 @@ final class ReadPipe: @unchecked Sendable {
   private struct Reader {
     let output: Output
     var queued = 0
+    var acknowledged: Int64 = 0
   }
   private let condition = NSCondition()
   private var readers: [Int: Reader] = [:]
@@ -49,6 +51,14 @@ final class ReadPipe: @unchecked Sendable {
   var published: Int64 { condition.withLock { emitted } }
   // Producer only
   private var staging = Data()
+  #if MOUNTLY_BENCH
+    private let blockSize: Int = {
+      let kib = ProcessInfo.processInfo.environment["MOUNTLY_COPY_KIB"].flatMap(Int.init) ?? 128
+      return [64, 128, 256, 512].contains(kib) ? kib << 10 : 128 << 10
+    }()
+  #else
+    private let blockSize = 128 << 10
+  #endif
   private let expected: Int
   private let paired: Bool
   private(set) var received = 0
@@ -93,12 +103,22 @@ final class ReadPipe: @unchecked Sendable {
     }
     reader?.output.finish(throwing: CancellationError())
   }
-  fileprivate func acknowledge(_ id: Int) {
+  fileprivate func acknowledge(_ id: Int, bytes: Int) {
     condition.withLock {
       readers[id]?.queued -= 1
+      readers[id]?.acknowledged += Int64(bytes)
       condition.signal()
     }
   }
+  private func lagging(_ reader: Reader) -> Bool {
+    guard reader.queued >= 4 else { return false }
+    // Delivery queues share the underlying Data. Include both the queued
+    // and future bytes, even the block currently being written. Only an
+    // explicit pair owns the 2 MiB reservation. Leave 512 KiB of headroom.
+    let tail = Int64(expected) - reader.acknowledged
+    return !paired || tail > 1536 << 10
+  }
+
   private func emit() -> Bool {
     condition.lock()
     while !completed && !aborted && readers.values.allSatisfy({ $0.queued >= 2 }) {
@@ -108,9 +128,9 @@ final class ReadPipe: @unchecked Sendable {
     // delivery even on a fast disk. Wait for an acknowledgement at the
     // existing limit without growing the buffer. A genuinely slow reader
     // still detaches and resumes conditionally from its own exact offset.
-    if paired && readers.values.contains(where: { $0.queued >= 4 }) {
+    if paired && readers.values.contains(where: lagging) {
       let until = Date().addingTimeInterval(0.150)
-      while !completed && !aborted && readers.values.contains(where: { $0.queued >= 4 }) {
+      while !completed && !aborted && readers.values.contains(where: lagging) {
         if !condition.wait(until: until) { break }
       }
     }
@@ -121,7 +141,7 @@ final class ReadPipe: @unchecked Sendable {
     var targets = [(Int, Output)]()
     var delayed = [Output]()
     for (id, reader) in readers {
-      if reader.queued >= 4 {
+      if lagging(reader) {
         delayed.append(reader.output)
         readers[id] = nil
       } else {
@@ -146,7 +166,7 @@ final class ReadPipe: @unchecked Sendable {
     staging.append(bytes, count: count)
     received += count
     // Retain the last chunk until libcurl confirms the transfer.
-    if received < expected && staging.count >= 128 << 10 { return emit() }
+    if received < expected && staging.count >= blockSize { return emit() }
     return true
   }
   func finish(_ error: Error? = nil) {
@@ -283,7 +303,7 @@ extension Storage {
             try Task.checkCancellation()
             try await body(part)
             offset += Int64(part.count)
-            pipe.acknowledge()
+            pipe.acknowledge(part)
           }
           try Task.checkCancellation()
         } onCancel: {

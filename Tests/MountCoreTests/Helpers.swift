@@ -117,7 +117,7 @@ func rcloneFixture() async throws {
   for try await data in pipe.stream {
     #expect(data.first == UInt8(truncatingIfNeeded: pos))
     pos += data.count
-    pipe.acknowledge()
+    pipe.acknowledge(data)
   }
   #expect(pos == remote.size - 19)
   #expect(lane.totals.0 == 1)

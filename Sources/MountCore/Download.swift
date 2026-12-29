@@ -10,6 +10,14 @@ package final class DownloadControl: @unchecked Sendable {
   private var waiters = [CheckedContinuation<Void, Never>]()
   package init() {}
   var suspended: Bool { lock.withLock { paused || cancelled } }
+  #if DEBUG || MOUNTLY_BENCH
+    typealias CopyProbe = @Sendable (Int64) -> Duration?
+    private var testProbe: CopyProbe?
+    var copyProbe: CopyProbe? {
+      get { lock.withLock { testProbe } }
+      set { lock.withLock { testProbe = newValue } }
+    }
+  #endif
   #if DEBUG
     var parkedCount: Int { lock.withLock { waiters.count } }
     private var pauseAfterCheck = false
@@ -178,6 +186,9 @@ extension Storage {
     required: DownloadProof? = nil,
     incoming: Bool = false, progress: @Sendable (Int64, Int64) async -> Void
   ) async throws -> (digest: Data?, stamp: CopyStamp) {
+    #if DEBUG || MOUNTLY_BENCH
+      let probe = control.copyProbe
+    #endif
     var joined = false
     let fm = FileManager.default
     let dir = (workspace ?? dest).deletingLastPathComponent()
@@ -358,6 +369,9 @@ extension Storage {
             if verifiedCopy || captureOriginalHash { hash.update(data: bytes) }
           }
           pos += Int64(bytes.count)
+          #if DEBUG || MOUNTLY_BENCH
+            if let delay = probe?(pos) { try await Task.sleep(for: delay) }
+          #endif
           if last.duration(to: .now) >= .milliseconds(200) || pos == entry.size {
             await progress(pos, entry.size)
             last = .now
