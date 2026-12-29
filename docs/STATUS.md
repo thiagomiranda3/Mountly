@@ -2,6 +2,22 @@
 
 ## Após a RC3 · 28 de dezembro de 2026
 
+### Compilação 23
+
+**Reutilização de conexões locais.** Ao listar cem mil nomes no disco virtual, a ponte anterior abria uma conexão por requisição. Uma sequência de testes com o cliente nativo e os servidores locais acumulou 16.891 conexões de loopback em `TIME_WAIT`. Ocorreram falhas na montagem, listagem e cópia. Outro teste local simultâneo também falhou ao conectar. As contagens do sistema incluem outros processos. Nenhum parâmetro de rede do Mac foi alterado.
+
+A ponte passou a reutilizar a mesma conexão HTTP para até 256 pedidos de leitura de uma imagem de disco, sempre validando cada pedido. O cliente pode pedir o fechamento. Há um limite de 128 conexões simultâneas por volume. A espera pelo próximo cabeçalho expira após cinco segundos. Um corpo em transferência não sofre esse limite. A ejeção fecha as conexões. A ponte WebDAV de compatibilidade mantém uma requisição por conexão.
+
+O teste direto leu 261 respostas em duas conexões, conferiu os setores, confirmou liberação no repouso e reconectou. A [rodada de catálogos](BUILD.md) usou 80 ms de latência adicionada à listagem, 100 mil arquivos e uma cópia de 64 KiB conferida após ejetar. Cada execução abaixo repete a montagem com o catálogo já carregado. Tempos e picos de memória são medianas apenas das execuções concluídas.
+
+| Protocolo e ponte | Sucessos | Abrir diretório | Pico do processo |
+| --- | ---: | ---: | ---: |
+| FTP anterior | 15/24 | 947 ms | 120,9 MiB |
+| FTP com reutilização | 24/24 | 461 ms | 104,5 MiB |
+| WebDAV com reutilização | 24/24 | 460 ms | 127,8 MiB |
+
+Todas as 48 montagens com reutilização fizeram 2.383 pedidos em 14 conexões locais, com até seis abertas ao mesmo tempo. O limite de regressão é verificado em cada tentativa. O resultado mede a listagem no disco, sem equivalência com a velocidade de um servidor na internet.
+
 ### Compilação 22
 
 **[Estado dos arquivos no Finder](../README.md#estado-dos-arquivos-no-finder).** Ações do Mountly mostra as contagens de cinco estados e de itens sem indicador. O teste em português e inglês confirmou mudança de estado durante uma cópia e ao pausar, no disco local e na ponte de rede, sem requisições adicionais para calcular o estado. Um rascunho novo em SFTP mostrou a pendência e não ofereceu ações sobre o servidor.

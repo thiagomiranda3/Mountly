@@ -63,6 +63,9 @@ func protocolCatalog() async throws {
         "Catalog disk \(p.kind) warm mount=\(start.duration(to: mounted)) directory=\(mounted.duration(to: enumerated)) copy=\(enumerated.duration(to: .now)) peak=\(peak())"
       )
     } catch { Issue.record(error) }
+    if let stats = bridge.imageConnections?.statistics {
+      print("Image sessions \(p.kind) opened=\(stats.accepted) requests=\(stats.requests) eligible=\(stats.eligible) peak=\(stats.peak)")
+    }
     try await Mount.ejectImage(disk)
     rmdir(disk.path)
     defer { try? fm.removeItem(at: destination) }

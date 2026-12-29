@@ -21,6 +21,7 @@ package final class Bridge: @unchecked Sendable {
   package let storage: Storage
   let pages = FolderPages()
   let image: LocalImage?
+  let imageConnections: ImageConnections?
   package let edits: EditSession?
   package let openedAt = Date()
   package var isLocal: Bool { image != nil }
@@ -62,6 +63,7 @@ package final class Bridge: @unchecked Sendable {
       storage.profile.protectFinderDeletes == true && storage.profile.kind.web && image == nil
       ? FinderVersions() : nil
     self.image = image
+    imageConnections = image == nil ? nil : ImageConnections()
     self.edits = edits
     self.events = events
     self.journalRoot = journalRoot
@@ -100,6 +102,7 @@ package final class Bridge: @unchecked Sendable {
   deinit { stop() }
   package func stop() {
     listener.cancel()
+    imageConnections?.stop()
     storage.stopReading()
   }
   private func parse(_ target: String) throws -> String {
@@ -117,6 +120,26 @@ package final class Bridge: @unchecked Sendable {
       return name
     }.joined(separator: "/")
   }
+  private func serveImage(_ io: HTTP, image: LocalImage, clients: ImageConnections) async throws {
+    guard clients.accept(io.conn) else { return }
+    defer { clients.remove(io.conn) }
+    for index in 0..<ImageConnections.limit {
+      let request = try await io.headers()
+      io.sent = false
+      let fields = request.fields
+      guard let port = listener.port, fields["host"] == "127.0.0.1:\(port.rawValue)",
+        fields["origin"] == nil, fields["sec-fetch-site"] == nil,
+        request.target == route + "/Mountly.dmg" else {
+        throw Failure(L("Acesso recusado."), 403)
+      }
+      io.reusable = index + 1 < ImageConnections.limit && io.canReuse(fields)
+      guard clients.received(io.conn, reusable: io.reusable) else { return }
+      try await image.serve(io, headers: fields, storage: storage)
+      guard io.reusable else { return }
+      clients.next(io.conn)
+    }
+  }
+
   private func serve(_ conn: NWConnection) async {
     let io = HTTP(conn)
     let requestID = UUID()
@@ -124,18 +147,15 @@ package final class Bridge: @unchecked Sendable {
     var activeRead: (path: String, session: UInt64)?
     defer { conn.cancel() }
     do {
+      if let image, let imageConnections {
+        try await serveImage(io, image: image, clients: imageConnections)
+        return
+      }
       let request = try await io.headers()
       let h = request.fields
       guard let port = listener.port, h["host"] == "127.0.0.1:\(port.rawValue)", h["origin"] == nil,
         h["sec-fetch-site"] == nil
       else { throw Failure(L("Acesso recusado."), 403) }
-      if let image {
-        guard request.target == route + "/Mountly.dmg" else {
-          throw Failure(L("Acesso recusado."), 403)
-        }
-        try await image.serve(io, headers: h, storage: storage)
-        return
-      }
       guard
         h["authorization"] == "Basic " + Data(("mountly:" + password).utf8).base64EncodedString()
       else {

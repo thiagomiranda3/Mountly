@@ -50,7 +50,7 @@ fi
 scripts/capacity.sh
 "$python" scripts/lifecycle.py
 echo "Optimized FTP and WebDAV catalogs with bounded local indexes"
-"$python" scripts/catalog_lab.py --mount --delay-ms 80
+"$python" scripts/catalog_lab.py --mount --delay-ms 80 --repeat 3
 "$python" scripts/catalog_lab.py --short --delay-ms 80 --skip-build
 echo "Release build"
 scripts/build.sh

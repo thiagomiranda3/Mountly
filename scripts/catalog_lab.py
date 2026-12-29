@@ -3,6 +3,7 @@ import argparse
 from contextlib import ExitStack
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import os
+import re
 from pathlib import Path
 import subprocess
 import tempfile
@@ -84,15 +85,24 @@ def measure(root, args):
             env = dict(os.environ, MOUNTLY_CATALOG_KIND=kind, MOUNTLY_CATALOG_PORT=str(port),
                        MOUNTLY_CATALOG_COUNT=str(args.count), MOUNTLY_CATALOG_MOUNT=str(int(args.mount)),
                        MOUNTLY_CATALOG_SHORT=str(int(args.short)))
-            command = ["swift", "test", "-c", "release", "--filter", "protocolCatalog"]
-            if args.skip_build:
-                command.append("--skip-build")
-            result = subprocess.run(command, env=env, timeout=480, stdout=subprocess.PIPE,
-                                    stderr=subprocess.STDOUT, text=True)
-            print(result.stdout, flush=True)
-            result.check_returncode()
-            args.skip_build = True
-            assert "PASS catalog" in result.stdout
+            for iteration in range(args.repeat):
+                print(f"Catalog {kind} trial {iteration + 1}/{args.repeat}", flush=True)
+                command = ["swift", "test", "-c", "release", "--filter", "protocolCatalog"]
+                if args.skip_build:
+                    command.append("--skip-build")
+                result = subprocess.run(command, env=env, timeout=480, stdout=subprocess.PIPE,
+                                        stderr=subprocess.STDOUT, text=True)
+                print(result.stdout, flush=True)
+                result.check_returncode()
+                args.skip_build = True
+                assert "PASS catalog" in result.stdout
+                if args.mount and not args.short:
+                    sessions = re.search(r"Image sessions \w+ opened=(\d+) requests=(\d+)", result.stdout)
+                    assert sessions, "Missing local bridge measurements"
+                    opened, requests = map(int, sessions.groups())
+                    # Stop a regression before a repeated mount can fill the local port range.
+                    assert opened <= max(32, requests // 8), "Disk image connections not reused"
+            print(f"PASS catalog repetitions {kind} {args.repeat}", flush=True)
 
 
 if __name__ == "__main__":
@@ -101,9 +111,12 @@ if __name__ == "__main__":
     parser.add_argument("--delay-ms", type=int, default=0)
     parser.add_argument("--kind", choices=["FTP", "WebDAV"])
     parser.add_argument("--mount", action="store_true")
+    parser.add_argument("--repeat", type=int, default=1)
     parser.add_argument("--short", action="store_true")
     parser.add_argument("--skip-build", action="store_true")
     options = parser.parse_args()
+    if not 1 <= options.repeat <= 50:
+        parser.error("use 1 to 50 trials")
     if not 4096 < options.count <= 100000 or not 0 <= options.delay_ms <= 2000:
         parser.error("use 4097 to 100000 entries and 0 to 2000 ms")
     with tempfile.TemporaryDirectory(prefix="mountly-list-") as base:

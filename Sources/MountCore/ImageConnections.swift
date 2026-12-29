@@ -1,0 +1,125 @@
+import Foundation
+import Network
+
+/// HTTP/1.1 connections to DiskImages. One shared deadline per volume and
+/// bounded reuse. The network WebDAV client keeps its one-request contract.
+final class ImageConnections: @unchecked Sendable {
+  struct Counts: Sendable {
+    var accepted = 0
+    var requests = 0
+    var eligible = 0
+    var live = 0
+    var peak = 0
+  }
+
+  private struct Client {
+    let connection: NWConnection
+    var deadline: DispatchTime?
+  }
+
+  static let limit = 256
+  static let idleSeconds = 5
+  private let lock = NSLock()
+  private let timer = DispatchSource.makeTimerSource(queue: .global(qos: .utility))
+  private var armed = false
+  private var stopped = false
+  private var counts = Counts()
+  private var clients = [ObjectIdentifier: Client]()
+
+  init() {
+    timer.setEventHandler { [weak self] in self?.expire() }
+    timer.activate()
+  }
+  deinit { stop() }
+
+  var statistics: Counts { lock.withLock { counts } }
+
+  /// Account for incomplete headers too. A cancelled client can hold at most
+  /// one slot until the header timeout. Response bodies have no idle timer.
+  func accept(_ connection: NWConnection) -> Bool {
+    lock.withLock {
+      guard !stopped, clients.count < 128 else { return false }
+      clients[ObjectIdentifier(connection)] = Client(connection: connection)
+      counts.accepted += 1
+      counts.live = clients.count
+      counts.peak = max(counts.peak, clients.count)
+      waitForHeader(connection)
+      return true
+    }
+  }
+
+  private func waitForHeader(_ connection: NWConnection) {
+    let deadline = DispatchTime.now() + .seconds(Self.idleSeconds)
+    clients[ObjectIdentifier(connection)]?.deadline = deadline
+    if !armed {
+      timer.schedule(deadline: deadline, leeway: .milliseconds(100))
+      armed = true
+    }
+  }
+
+  func next(_ connection: NWConnection) {
+    lock.withLock { if !stopped { waitForHeader(connection) } }
+  }
+
+  func received(_ connection: NWConnection, reusable: Bool) -> Bool {
+    lock.withLock {
+      let id = ObjectIdentifier(connection)
+      guard !stopped, clients[id] != nil else { return false }
+      clients[id]?.deadline = nil
+      counts.requests += 1
+      if reusable { counts.eligible += 1 }
+      return true
+    }
+  }
+
+  func remove(_ connection: NWConnection) {
+    lock.withLock {
+      clients[ObjectIdentifier(connection)] = nil
+      counts.live = clients.count
+      if clients.isEmpty, armed {
+        timer.schedule(deadline: .distantFuture)
+        armed = false
+      }
+    }
+  }
+
+  private func expire() {
+    let expired: [NWConnection] = lock.withLock {
+      guard !stopped else { return [] }
+      armed = false
+      let now = DispatchTime.now()
+      var next: DispatchTime?
+      var expired = [NWConnection]()
+      for (key, client) in clients {
+        guard let deadline = client.deadline else { continue }
+        if deadline <= now {
+          expired.append(client.connection)
+          clients[key] = nil
+        } else {
+          next = min(next ?? deadline, deadline)
+        }
+      }
+      counts.live = clients.count
+      if let next {
+        timer.schedule(deadline: next, leeway: .milliseconds(100))
+        armed = true
+      }
+      return expired
+    }
+    for connection in expired { connection.cancel() }
+  }
+
+  func stop() {
+    let active: [NWConnection] = lock.withLock {
+      guard !stopped else { return [] }
+      stopped = true
+      armed = false
+      timer.cancel()
+      let active = clients.values.map(\.connection)
+      clients.removeAll()
+      counts.live = 0
+      return active
+    }
+    for connection in active { connection.cancel() }
+  }
+}

@@ -2,10 +2,12 @@ import CryptoKit
 import Foundation
 import Network
 
-/// A single request, then Connection: close. Never accumulate a file body in memory.
+/// Stream bodies directly. Only validated, bodyless disk-image requests opt into reuse.
 final class HTTP {
   let conn: NWConnection
   var buffer = Data(), sent = false, method = ""
+  var reusable = false
+  private var version = ""
   let bad = Failure(L("Requisição inválida."), 400)
   init(_ conn: NWConnection) { self.conn = conn }
   func send(_ data: Data) async throws {
@@ -44,6 +46,7 @@ final class HTTP {
     let words = try await line().split(separator: " ")
     guard words.count == 3 else { throw bad }
     method = String(words[0])
+    version = String(words[2])
     var fields = [String: String]()
     for _ in 0..<128 {
       let text = try await line()
@@ -56,6 +59,15 @@ final class HTTP {
     }
     throw bad
   }
+  func canReuse(_ fields: [String: String]) -> Bool {
+    guard method == "HEAD" || method == "GET", fields["transfer-encoding"] == nil,
+      fields["expect"] == nil, fields["upgrade"] == nil, (fields["content-length"] ?? "0") == "0"
+    else { return false }
+    let header = fields["connection"]?.lowercased()
+    return (version == "HTTP/1.1" && header == nil)
+      || ((version == "HTTP/1.1" || version == "HTTP/1.0") && header == "keep-alive")
+  }
+
   @discardableResult
   func consume(_ fields: [String: String], to file: FileHandle?) async throws -> Data {
     var hash = SHA256()
@@ -108,8 +120,10 @@ final class HTTP {
         200: "OK", 201: "Created", 204: "No Content", 206: "Partial Content", 207: "Multi-Status",
         404: "Not Found",
       ][code] ?? "Error"
+    let persistence = reusable && (200...299).contains(code)
+      ? "keep-alive\r\nKeep-Alive: timeout=\(ImageConnections.idleSeconds)" : "close"
     var head =
-      "HTTP/1.1 \(code) \(reason)\r\nConnection: close\r\nContent-Length: \(length ?? data.count)\r\n"
+      "HTTP/1.1 \(code) \(reason)\r\nConnection: \(persistence)\r\nContent-Length: \(length ?? data.count)\r\n"
     for (key, value) in headers where value.rangeOfCharacter(from: .controlCharacters) == nil {
       head += "\(key): \(value)\r\n"
     }
