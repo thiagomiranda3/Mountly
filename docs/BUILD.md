@@ -612,6 +612,21 @@ Os casos de concorrência incluem uma gravação entre a consulta e o PUT, a rem
 
 Para observar o envio multipart, execute `MOUNTLY_REVIEW_PROGRESS=1 MOUNTLY_MANAGER_TEST=1 MOUNTLY_MINIO="$PWD/.build/tools/minio" .build-fixtures/bin/python scripts/fixtures.py`. Repita com `MOUNTLY_LANG=en`. A conexão de teste usa um limite de 4 MiB/s e o arquivo tem 16 MiB mais cinco bytes. Confira em `.build/views/pt-BR` ou `.build/views/en` a amostra de preparação `s3-source-progress.png` e as capturas da transferência real `s3-sending.png` e `s3-readback.png`. A verificação exige progresso parcial nas duas direções e uma única conclusão após a leitura. O servidor é conferido por outro cliente.
 
+### Recuperação de um lote do Mac para o S3
+
+```sh
+swift test --filter 'batchRecord|batchWriter'
+MOUNTLY_BATCH_RESTART=1 MOUNTLY_MINIO="$PWD/.build/tools/minio" .build-fixtures/bin/python scripts/fixtures.py
+MOUNTLY_BATCH_RESTART=1 .build-fixtures/bin/python scripts/fixtures.py
+MOUNTLY_BATCH_SCALE=200000 swift test -j 4 --filter batchRecordScale
+```
+
+O ensaio encerra o processo logo depois do segundo PUT e antes de seu recibo. O cliente Python move a origem, cria objetos concorrentes, troca o primeiro arquivo e remove o segundo. Três processos reabrem o registro com o perfil somente leitura. O último cancela uma consulta e repete com uma criação concorrente durante a validação final. O verificador independente compara as versões, os marcadores de remoção e os arquivos locais. Só a gravação do outro cliente pode aparecer no histórico.
+
+O ensaio de escala cria uma seleção sintética de chaves curtas, com um marcador no fim. Ele mede a preparação, a gravação de todas as confirmações menos uma e a reabertura em processo ainda com a seleção original em memória. A pasta temporária não contém dados do usuário. O teste recusa qualquer consulta à rede. O parâmetro aceita de dois a 200 mil itens.
+
+O teste de painel da seção anterior cancela depois do primeiro arquivo e usa outro cliente para publicar dois objetos. As capturas `s3-batch-list.png`, `s3-batch-review.png` e `s3-batch-results.png` permitem conferir o relatório nos dois idiomas.
+
 ### Custo do envio revisado ao S3
 
 ```sh

@@ -318,6 +318,21 @@ Use uma conexão S3 em **modo de rede com escrita**. Compare a pasta do volume c
 
 A proteção depende de o servidor respeitar [criações condicionais no S3](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes.html), inclusive ao concluir um multipart. A condição vale para uma chave por vez. Não há transação para a árvore inteira nem bloqueio de outras chaves. Se outro cliente ocupar uma chave ou a resposta se perder, o lote para. Quando possível, o Mountly consulta o objeto para informar se os bytes conferem. Mesmo conteúdo não comprova qual cliente o publicou. **Atualize** a simulação e use a lupa para conferir objetos que já existem antes de autorizar outro lote.
 
+### Conferir um lote interrompido no S3
+
+Se **Enviar novos** parar, monte a mesma conexão e abra **Recuperação → Lotes do S3…**. A revisão também funciona em modo somente leitura. Selecione a data e clique em **Revisar** para ver os caminhos previstos e quais têm recibo local. Nenhuma consulta ao S3 começa nessa etapa.
+
+**Consultar o S3** confere os nomes antes e depois de reler o conteúdo. A estimativa considera os dados dos arquivos. O serviço também pode cobrar pelas consultas. A pasta do Mac pode estar desconectada. A referência é o conteúdo aprovado antes do envio.
+
+| Resultado | Como interpretar |
+| --- | --- |
+| Confirmados | O Mac registrou a confirmação e os dados conferem. |
+| Sem recibo | O conteúdo confere, mas o registro não prova quem o enviou. |
+| Ausentes | O caminho faltava nas duas listagens. |
+| Diferentes | O conteúdo ou tipo atual difere do aprovado. |
+
+A revisão preserva o servidor. Para enviar o que falta, faça uma nova simulação. O registro guarda caminhos, tamanhos, resumos de conteúdo e confirmações no Mac. Ele não contém uma cópia dos arquivos. Conserve a origem. Consulte as [instruções de recuperação](docs/RECOVERY.md#conferir-um-lote-enviado-do-mac-ao-s3) para localizar ou descartar o registro.
+
 ### Ordenar cópias na fila
 
 Na revisão dos itens novos para o Mac, escolha **Pôr na fila** para deixar uma cópia preparada. O número no botão **Transferências** indica quantas aguardam. A fila pode reunir destinos diferentes. Duas tarefas que usariam a mesma pasta ou pastas contidas uma na outra precisam ser feitas em rodadas separadas, com nova revisão.

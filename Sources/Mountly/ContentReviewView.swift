@@ -29,7 +29,11 @@ struct ContentReviewView: View {
       } else if let report {
         results(report)
       } else if let batch {
-        if let sample { progress(sample, batch) } else { review(batch) }
+        if let sample {
+          ReviewReadProgress(sample: sample, count: batch.count, total: batch.bytes)
+        } else {
+          review(batch)
+        }
       } else {
         ProgressView().controlSize(.small).frame(maxWidth: .infinity)
       }
@@ -78,15 +82,11 @@ struct ContentReviewView: View {
     }
   }
 
-  private func size(_ bytes: Int64) -> String {
-    bytes == 0 ? "0 B" : ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
-  }
-
   @ViewBuilder private func review(_ batch: ContentBatch) -> some View {
     HStack(spacing: 18) {
       metric(L("Arquivos"), batch.count.formatted())
-      metric(L("Leitura estimada"), size(batch.bytes))
-      metric(L("Via Mountly"), size(batch.remoteBytes))
+      metric(L("Leitura estimada"), readSize(batch.bytes))
+      metric(L("Via Mountly"), readSize(batch.remoteBytes))
     }
     ReviewPathPage(count: batch.count, paths: batch.paths)
     Text(
@@ -106,30 +106,6 @@ struct ContentReviewView: View {
       Text(label).font(.callout).foregroundStyle(.secondary)
       Text(value).font(.headline.monospacedDigit())
     }.frame(maxWidth: .infinity, alignment: .leading)
-  }
-
-  private func progress(_ sample: ContentBatch.Progress, _ batch: ContentBatch) -> some View {
-    VStack(alignment: .leading, spacing: 9) {
-      switch sample {
-      case .starting, .validating:
-        HStack {
-          ProgressView().controlSize(.small)
-          Text(sample == .starting ? L("Listando pastas…") : L("Revalidando as pastas…"))
-        }
-      case .reading(let number, let path, let bytes):
-        HStack {
-          Text("\(number) / \(batch.count)")
-          Spacer()
-          Text(size(bytes) + " / " + size(batch.bytes)).foregroundStyle(.secondary)
-        }.font(.callout.monospacedDigit())
-        ProgressView(
-          value: batch.bytes > 0
-            ? Double(bytes) / Double(batch.bytes) : Double(number - 1) / Double(batch.count)
-        )
-        .accessibilityLabel(L("Conferindo conteúdo…"))
-        Text(path).lineLimit(1).truncationMode(.middle).help(path)
-      }
-    }.frame(maxWidth: .infinity, minHeight: 70, alignment: .leading)
   }
 
   @ViewBuilder private func results(_ report: ContentReport) -> some View {
@@ -191,5 +167,43 @@ struct ReviewPathPage: View {
         Button(L("Próxima")) { offset = end }.disabled(end == count)
       }.controlSize(.small).opacity(count > pageSize ? 1 : 0).accessibilityHidden(count <= pageSize)
     }.font(.callout)
+  }
+}
+
+func readSize(_ bytes: Int64) -> String {
+  bytes == 0 ? "0 B" : ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+}
+
+struct ReviewReadProgress: View {
+  let sample: ContentBatch.Progress
+  let count: Int
+  let total: Int64?
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 9) {
+      switch sample {
+      case .starting, .validating:
+        HStack {
+          ProgressView().controlSize(.small)
+          Text(sample == .starting ? L("Listando pastas…") : L("Revalidando as pastas…"))
+        }
+      case .reading(let number, let path, let bytes):
+        HStack {
+          Text("\(number) / \(count)")
+          Spacer()
+          Text(
+            total.map { readSize(bytes) + " / " + readSize($0) }
+              ?? String(format: L("%@ lidos"), readSize(bytes))
+          ).foregroundStyle(.secondary)
+        }.font(.callout.monospacedDigit())
+        let value =
+          if let total, total > 0 { Double(bytes) / Double(total) } else {
+            Double(number - 1) / Double(count)
+          }
+        ProgressView(value: value)
+          .accessibilityLabel(L("Conferindo conteúdo…"))
+        Text(path).lineLimit(1).truncationMode(.middle).help(path)
+      }
+    }.frame(maxWidth: .infinity, minHeight: 70, alignment: .leading)
   }
 }

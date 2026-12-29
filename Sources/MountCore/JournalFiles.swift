@@ -92,6 +92,38 @@ final class JournalFiles: Sendable {
     }
   }
 
+  /// Append only to the original empty file. Never truncate an intervening
+  /// replacement or register it as eligible for automatic cleanup.
+  func appendOnly(_ name: String) throws -> FileHandle {
+    try create(name)
+    let path = folder.appendingPathComponent(name).path
+    let fd = Darwin.open(path, O_WRONLY | O_APPEND | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
+    guard fd >= 0 else { throw Self.changed }
+    let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+    var info = stat()
+    guard fstat(fd, &info) == 0, info.st_size == 0,
+      try File(info) == state.withLock({ $0.entries[name] })
+    else { throw Self.changed }
+    return handle
+  }
+
+  func append(_ bytes: Data, to handle: FileHandle, named name: String, at offset: Int64) throws {
+    try checkFolder()
+    var info = stat()
+    let fd = handle.fileDescriptor
+    let path = folder.appendingPathComponent(name).path
+    guard let expected = state.withLock({ $0.entries[name] }),
+      fstat(fd, &info) == 0, info.st_size == offset, try File(info) == expected,
+      try File(at: path) == expected
+    else { throw Self.changed }
+    try handle.write(contentsOf: bytes)
+    guard fstat(fd, &info) == 0, info.st_size == offset + Int64(bytes.count),
+      try File(info).node == expected.node, try File(at: path) == File(info)
+    else { throw Self.changed }
+    let updated = try File(info)
+    state.withLock { $0.entries[name] = updated }
+  }
+
   func database() throws -> String {
     try checkFolder()
     guard let parent = realpath(folder.path, nil) else { throw Self.changed }

@@ -51,7 +51,9 @@ struct S3AdditionReviewView: View {
                 "Só o conteúdo dos arquivos será enviado. Os itens existentes serão preservados. A conferência relê os dados no S3 e pode gerar custos."
               ))
             Text(
-              L("Pausar ou cancelar aguarda o item em curso. O que já foi enviado permanece no S3.")
+              L(
+                "Pausar ou cancelar aguarda o item em curso. Se o lote parar, consulte Recuperação → Lotes do S3."
+              )
             )
           }
           .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -153,13 +155,16 @@ extension Manager {
         }
       }
       do {
-        try await review.send(control: control, observe: updates.submit)
+        try await review.send(
+          control: control, recordingAt: S3BatchRecord.root, observe: updates.submit)
         remember(L("Envio confirmado") + " · " + profile.name)
       } catch is CancellationError {
         remember(L("Cópia cancelada · ") + profile.name)
       } catch {
         remember(L("Falha na cópia · ") + profile.name)
-        alert = error.localizedDescription + " " + L("Confira o destino antes de repetir a cópia.")
+        alert =
+          error.localizedDescription + " "
+          + L("Antes de enviar de novo, confira o destino em Recuperação → Lotes do S3.")
       }
     }
   }

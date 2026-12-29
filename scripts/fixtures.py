@@ -686,6 +686,10 @@ async def main():
         elif os.getenv("MOUNTLY_EXPAND_TEST") == "1":
             import expansion_lab
             result = await expansion_lab.run(base, s3, env)
+        elif os.getenv("MOUNTLY_BATCH_RESTART") == "1":
+            assert not alternate, "Use disposable MinIO or Moto"
+            import review_restart
+            result = await review_restart.run(base, s3, env)
         elif os.getenv("MOUNTLY_COPY_RESTART") == "1":
             import copy_restart
             result = await copy_restart.run(base, s3, env)
@@ -806,7 +810,9 @@ async def main():
             prefix = "review-panel/Trabalhos/"
             expected = {name: b"from Mac" for name in (
                 "Fotos/Ateliê.jpg", "Cartaz.pdf", "Fotos/01.jpg", "Fotos/02.jpg", "Resumo.txt", "outro.txt")}
-            expected.update({"Fotos/Arquivo/": b"", "existente.txt": b"original"})
+            expected.update({"Fotos/Arquivo/": b"", "existente.txt": b"original",
+                             "A-Projeto.pdf": b"reviewed", "B-Proposta.pdf": b"reviewed",
+                             "C-Resumo.pdf": b"modified"})
             if os.getenv("MOUNTLY_REVIEW_PROGRESS") == "1":
                 expected["Progresso.bin"] = b"C" * ((16 << 20) + 5)
             actual = s3.list_objects_v2(Bucket="mountly-test", Prefix=prefix)

@@ -49,6 +49,16 @@ O arquivo `content` nessa pasta pode estar incompleto. Para liberar espaço, dep
 
 Essas verificações se aplicam à cópia iniciada pelo Mountly. Na cópia comum com ⌘C e ⌘V o Finder controla o destino. O Mountly não pode confirmar o conteúdo final apenas pelos bytes lidos no volume.
 
+## Conferir um lote enviado do Mac ao S3
+
+O comando **Enviar novos** registra o lote antes da primeira gravação. Em caso de falha, cancelamento ou encerramento inesperado, preserve a pasta original. Monte a mesma conexão e abra **Recuperação → Lotes do S3… → Revisar**. Veja os caminhos com e sem recibo e o horário do lote. A leitura dos registros é local. Os caminhos dos objetos são relativos ao destino mostrado na janela. A barra ao final de um caminho indica um marcador de pasta vazia.
+
+Para conferir o estado do bucket agora, clique em **Consultar o S3**. O Mountly compara os bytes com os resumos SHA-256 aprovados antes da gravação. Uma interrupção pode ter ocorrido depois de o servidor aceitar o objeto, antes de o Mac guardar a confirmação. Um arquivo de outro cliente com os mesmos dados também pode aparecer em **Sem recibo**. Para pastas vazias a revisão confere a presença de um marcador de tamanho zero. A presença de arquivos dentro da pasta não basta.
+
+Se a conta, o endereço do serviço, o bucket ou o prefixo mudaram, confira a configuração original. Se o registro estiver ocupado, aguarde o término do envio. Uma leitura incompleta, troca de sessão ou alteração observada durante a consulta impede a conclusão do relatório. Em caso de dúvida, preserve os originais e consulte o histórico do bucket. A revisão nunca repete gravações. Para autorizar outro envio, [simule novamente](../README.md#enviar-apenas-os-itens-novos-ao-s3).
+
+Os registros ficam em `~/Library/Application Support/Mountly/S3Batches/<identificador da conexão>/`. Contêm os caminhos, horário, tamanhos, resumos e recibos. O conteúdo dos arquivos e as credenciais ficam fora do registro. Um lote concluído remove apenas os arquivos de controle que o próprio envio criou e que permaneceram intactos. Para localizar um registro, use **Registro local → Mostrar registro no Finder**. Depois de conferir o resultado, escolha **Mover para o Lixo…** e confirme. Se a pasta tiver mudado ou contiver outros arquivos, preserve-a para revisão manual.
+
 ## Retomar uma transferência para S3
 
 Após uma interrupção em **Copiar para S3**, confira no bucket quais objetos chegaram e repita a ação com os mesmos perfis e caminhos. A origem continua no servidor. Se o S3 recebeu o arquivo mas a confirmação se perdeu, o Mountly verifica os bytes do objeto antes de considerar o envio concluído. Se o objeto continua ausente e há um comprovante válido, o app tenta criá-lo sem substituir outro objeto.

@@ -16,6 +16,8 @@ func reviewedS3Cost() async throws {
   let local = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
   try fm.createDirectory(at: local, withIntermediateDirectories: false)
   defer { try? fm.removeItem(at: local) }
+  let records = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+  defer { try? fm.removeItem(at: records) }
   var bytes: Int64 = 0
   for i in 0..<count {
     let name = String(format: "new-%04d", i)
@@ -79,7 +81,7 @@ func reviewedS3Cost() async throws {
     let preview = try await TransferPreview.load(from: .local(local), to: .remote(storage, folder))
     let prepared = try await preview.selectS3Additions().prepare()
     try measure("prepare")
-    try await prepared.send(control: DownloadControl())
+    try await prepared.send(control: DownloadControl(), recordingAt: records)
     try measure("send")
   }
 }

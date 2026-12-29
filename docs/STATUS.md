@@ -2,6 +2,24 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 80
+
+**[Lotes interrompidos no S3](BUILD.md#recuperação-de-um-lote-do-mac-para-o-s3).** O laboratório encerrou o primeiro processo entre a publicação do segundo arquivo e a verificação. Depois de mover a origem, três processos reabriram o registro. Os testes em MinIO e Moto distinguiram dados confirmados, iguais sem recibo, ausentes e diferentes. Cancelamento e criação de arquivo durante a conferência impediram um relatório parcial. Um cliente Python verificou os históricos e os dados de origem. O painel em português e inglês leu 24 bytes dos 32 aprovados e identificou um item de cada grupo.
+
+Com 1.010 objetos anteriores em cada pasta, o envio dos 12 novos arquivos manteve as contagens da compilação 75. Foram 102 listagens na pasta rasa e 154 na profunda, com 12 PUTs e 12 GETs em cada uma. O registro permanece local.
+
+**Custo do registro.** Uma seleção sintética de 200 mil itens, com nomes curtos, ocupou 21.108.437 bytes em 394 arquivos de controle, sem contar metadados do sistema de arquivos. Ensaio de desenvolvimento no mesmo Mac, com a seleção em memória até o fim. Os tempos e o pico de memória incluem custos do processo de teste. As duas execuções usaram os mesmos dados e produziram os mesmos resultados.
+
+| Medida | Primeira execução | Após limitar temporários e validar os caminhos uma vez |
+| --- | ---: | ---: |
+| Gravar o plano no disco | 3,74 s | 4,33 s |
+| Registrar 199.999 confirmações | 9,74 s | 9,89 s |
+| Reabrir e conferir | 2,05 s | 1,48 s |
+| Pico de memória residente do processo | 358 MB | 207 MB |
+| Memória física do processo após gravar | 227 MB | 96 MB |
+
+A redução de memória aparece durante a gravação das confirmações. As medições isoladas não demonstram melhora de velocidade de gravação. O ensaio de escala exclui rede e arquivos reais do usuário.
+
 ### Compilação 79
 
 **[Conferência em lote](../README.md#conferir-o-conteúdo-de-várias-páginas).** Um filtro local reuniu 206 dos 207 arquivos elegíveis em três páginas. A comparação encontrou 103 conteúdos diferentes e 103 iguais. A leitura do filtro no painel separou 112 diferentes e oito iguais em português e inglês.

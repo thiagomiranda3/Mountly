@@ -176,6 +176,7 @@ struct RecoveryCenter: View {
   let back: () -> Void
   @State private var section = 0
   @State private var activities = false
+  @State private var batches = false
   @State private var path = ""
   @State private var history: String?
   private var id: UUID { bridge.storage.profile.id }
@@ -183,8 +184,16 @@ struct RecoveryCenter: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 10) {
-      Button(L("Atividades por arquivo")) { activities = true }
-        .sheet(isPresented: $activities) { FileHistoryView(log: bridge.storage.fileHistory) }
+      HStack {
+        Button(L("Atividades por arquivo")) { activities = true }
+          .sheet(isPresented: $activities) { FileHistoryView(log: bridge.storage.fileHistory) }
+        if hasS3 {
+          Button(L("Lotes do S3…")) { batches = true }
+            .sheet(isPresented: $batches) {
+              S3BatchHistoryView(model: model, storage: bridge.storage).presentationSizing(.fitted)
+            }
+        }
+      }
       Picker(L("Recuperação"), selection: $section) {
         Text(L("Pendências") + " (" + (model.pendingCount(id).map(String.init) ?? "—") + ")").tag(0)
         if bridge.edits != nil { Text(L("No Mac")).tag(1) }

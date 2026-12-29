@@ -55,21 +55,7 @@ package final class ReviewedS3Additions: Sendable {
     // Check the exact name and all ancestors. One fresh listing per
     // directory also catches new case aliases without scanning all
     // siblings again for every uploaded file.
-    var groups = [String: [String: String]]()
-    for key in completed.keys {
-      try Task.checkCancellation()
-      var path = key
-      while let leaf = path.remoteName {
-        let parent = path.remoteParent
-        let folded = TransferPreview.folded(leaf)
-        if let prior = groups[parent]?[folded] {
-          guard prior.utf8.elementsEqual(leaf.utf8) else { throw FolderComparison.changed }
-          break
-        }
-        groups[parent, default: [:]][folded] = leaf
-        path = parent
-      }
-    }
+    let groups = try S3ReviewTree(completed.keys).groups
     storage.refresh()
     for (parent, children) in groups {
       try await control.checkpoint()
@@ -161,7 +147,7 @@ package final class ReviewedS3Additions: Sendable {
   }
 
   @concurrent package func send(
-    control: DownloadControl,
+    control: DownloadControl, recordingAt base: URL,
     progress: @Sendable (Int64, Int64) async -> Void = { _, _ in },
     observe: (@Sendable (S3ReviewProgress) -> Void)? = nil
   ) async throws {
@@ -178,6 +164,9 @@ package final class ReviewedS3Additions: Sendable {
     var sequence = control.pauseSequence
     try selection.checkVolume()
     try await plan.revalidate()
+    let writer = try S3BatchWriter(selection: selection, digests: digests, base: base)
+    var complete = false
+    defer { writer.finish(complete: complete) }
     var missing = Set(selection.items.lazy.filter(\.directory).map(\.key))
     var completed = [String: Result]()
     var done: Int64 = 0
@@ -207,6 +196,7 @@ package final class ReviewedS3Additions: Sendable {
       completed[item.key] = try await publish(
         item, under: parent, control: control,
         reporter: item.directory ? nil : step.reporter(observe))
+      try writer.acknowledge(completed.count)
       if item.directory { missing.remove(item.key) } else { done += item.size }
       try plan.checkSessions()
       _ = try selection.original(item)
@@ -225,6 +215,7 @@ package final class ReviewedS3Additions: Sendable {
       sequence = control.pauseSequence
       try await confirm(completed, control: control)
     } while try !control.ready(since: sequence)
+    complete = true
     await progress(done, total)
   }
 }

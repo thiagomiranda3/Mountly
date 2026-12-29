@@ -108,6 +108,7 @@ func verifyS3Additions(_ account: Account) async throws {
   let base = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
   try fm.createDirectory(at: base, withIntermediateDirectories: false)
   defer { try? fm.removeItem(at: base) }
+  let records = base.appendingPathComponent("Batches", isDirectory: true)
   let trial = try UploadCase(base, account: account, prefix: "Inbox")
   let storage = trial.destination
   let large = Data(repeating: 70, count: (16 << 20) + 5)
@@ -156,10 +157,11 @@ func verifyS3Additions(_ account: Account) async throws {
   #expect(storage.transportHealth.operations["GET", default: 0] == 0)
   let remoteProgress = Mutex([S3ReviewProgress]())
   try await reviewed.send(
-    control: DownloadControl(),
+    control: DownloadControl(), recordingAt: records,
     observe: { sample in
       remoteProgress.withLock { $0.append(sample) }
     })
+  #expect(try Journal.pending(storage.profile.id, base: records).isEmpty)
   let published = remoteProgress.withLock { $0 }
   #expect(published.last == .checkingBatch)
   var prior: Int64 = 0
@@ -197,7 +199,9 @@ func verifyS3Additions(_ account: Account) async throws {
   #expect(prior == selected.bytes && n == 5)
   #expect(try Data(contentsOf: trial.folder.appendingPathComponent("keep")) == local)
   let writes = storage.transportHealth.operations["PUT", default: 0]
-  await #expect(throws: Failure.self) { try await reviewed.send(control: DownloadControl()) }
+  await #expect(throws: Failure.self) {
+    try await reviewed.send(control: DownloadControl(), recordingAt: records)
+  }
   #expect(storage.transportHealth.operations["PUT", default: 0] == writes)
   let again = try await trial.preview()
   let remaining = try await again.selectS3Additions()
@@ -213,7 +217,7 @@ func verifyS3Additions(_ account: Account) async throws {
   let rooted = try await rootless.review()
   let peer = rootless.account
   await #expect(throws: Failure.self) {
-    try await rooted.send(control: DownloadControl()) { _, _ in
+    try await rooted.send(control: DownloadControl(), recordingAt: records) { _, _ in
       do { try Remote(peer).call(peer.profile.url("prior"), method: "DELETE") } catch {
         Issue.record(error)
       }
@@ -221,12 +225,12 @@ func verifyS3Additions(_ account: Account) async throws {
   }
   let top = try UploadCase(base, account: account, prefix: "")
   try top.write("root-new", local)
-  try await top.review().send(control: DownloadControl())
+  try await top.review().send(control: DownloadControl(), recordingAt: records)
   let decomposed = try UploadCase(base, account: account, prefix: "Café")
   try decomposed.write("visita", local)
   let checked = try await decomposed.review()
   #expect(checked.selection.prefix.utf8.elementsEqual("Cafe\u{301}".utf8))
-  try await checked.send(control: DownloadControl())
+  try await checked.send(control: DownloadControl(), recordingAt: records)
 
   #if DEBUG
     try await exerciseUploadRaces(base, account: account)
@@ -236,6 +240,60 @@ func verifyS3Additions(_ account: Account) async throws {
 }
 
 #if DEBUG
+  private func checkBatchRecord(
+    _ event: String, records: URL, first: String, two: Bool, account: Account
+  ) async throws {
+    var reader = account
+    reader.profile.readOnly = true
+    let profile = reader.profile
+    let store = try Storage(reader)
+    let ready = try await S3BatchRecord.list(profile.id, base: records)
+    if event == "expired" || event == "cancel" {
+      #expect(ready.isEmpty)
+      return
+    }
+    try #require(ready.count == 1)
+    let folder = ready[0].id
+    let receipt = try await S3BatchRecord.load(folder, profile: profile, base: records)
+    try #require(receipt.count == (two ? 2 : 1))
+    #expect(
+      receipt.confirmed
+        == (["after", "pause", "stop", "between", "alias", "parent-alias"].contains(event) ? 1 : 0),
+      "Event \(event)")
+    #expect(store.transportHealth.operations.isEmpty)
+    let token = store.sessionGeneration
+    if ["case", "marker", "alias", "parent-alias", "ancestor-before", "ancestor-after"].contains(
+      event)
+    {
+      await #expect(throws: Failure.self) { try await receipt.check(using: store, session: token) }
+    } else {
+      let result = try await receipt.check(using: store, session: token)
+      let expected: S3BatchReport.Outcome =
+        switch event {
+        case "stop", "between": .confirmed
+        case "lost", "empty-lost": .unconfirmed
+        case "pause", "after", "peer", "different", "rewritten": .different
+        default: .missing
+        }
+      let relative = receipt.prefix.appendingRemote(first) + (event == "empty-lost" ? "/" : "")
+      #expect(result.paths(expected, 0..<2).contains(relative), "Event \(event)")
+      if two { #expect(result.paths(.missing, 0..<2).contains("z-" + event), "Event \(event)") }
+      let count = S3BatchReport.Outcome.allCases.reduce(0) { $0 + result.count($1) }
+      #expect(count == receipt.count && result.received <= receipt.bytes)
+      if event == "lost" {
+        #expect(result.received == 5)
+        #expect(store.transportHealth.operations["GET"] == 1)
+      }
+    }
+    #expect(
+      store.transportHealth.operations.keys.allSatisfy { ["GET", "LIST", "HEAD"].contains($0) })
+    let requests = store.transportHealth.requests
+    store.resetSession()
+    await #expect(throws: Failure.self) { try await receipt.check(using: store, session: token) }
+    #expect(store.transportHealth.requests == requests)
+    #expect(try await S3BatchRecord.list(profile.id, base: records).count == 1)
+  }
+
   private func exerciseUploadRaces(_ base: URL, account: Account) async throws {
     let fm = FileManager.default
     let original = Data("local".utf8)
@@ -253,6 +311,7 @@ func verifyS3Additions(_ account: Account) async throws {
       events += ["ancestor-before", "ancestor-after", "alias", "parent-alias"]
     }
     for event in events {
+      let records = base.appendingPathComponent("Batches-" + event, isDirectory: true)
       let folder =
         switch event {
         case "removed": "Guard"
@@ -321,7 +380,7 @@ func verifyS3Additions(_ account: Account) async throws {
         }
       }
       do {
-        try await review.send(control: control) { done, _ in
+        try await review.send(control: control, recordingAt: records) { done, _ in
           let fm = FileManager.default
           do {
             if done == 0 {
@@ -374,12 +433,16 @@ func verifyS3Additions(_ account: Account) async throws {
           #expect(store.transportHealth.operations["GET"] == 1)
         }
       }
+      try await checkBatchRecord(
+        event, records: records, first: first, two: two, account: peer)
       let attempts = store.transportHealth.operations["PUT", default: 0]
       if event == "ancestor-before" { #expect(attempts == 0) }
       if ["rewritten", "erased", "missing", "ancestor-after"].contains(event) {
         #expect(attempts == 1)
       }
-      await #expect(throws: Failure.self) { try await review.send(control: DownloadControl()) }
+      await #expect(throws: Failure.self) {
+        try await review.send(control: DownloadControl(), recordingAt: records)
+      }
       #expect(store.transportHealth.operations["PUT", default: 0] == attempts)
       if !isMarker {
         #expect(

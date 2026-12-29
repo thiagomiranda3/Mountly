@@ -55,6 +55,7 @@
     guard !model.busy, model.issues[id] == nil,
       model.history.first?.text == L("Envio confirmado") + " · " + profile.name
     else { throw Failure("Unconfirmed S3 transfer \(model.alert ?? "")") }
+    try await exerciseBatchHistory(model, storage: bridge.storage, root: base)
     if profile.bandwidth == 4096 {
       try await exerciseReviewMeter(model, storage: bridge.storage, root: base)
     }
@@ -69,6 +70,60 @@
     } catch let error as Failure where error.status == 412 {}
     try model.remove(id)
     print("PASS reviewed S3 upload, pause, busy guard and stale approval")
+  }
+
+  @MainActor private func exerciseBatchHistory(_ model: Manager, storage: Storage, root: URL)
+    async throws
+  {
+    let id = storage.profile.id
+    guard try await S3BatchRecord.list(id).isEmpty else {
+      throw Failure("Completed receipt leaked")
+    }
+    let store = root.appendingPathComponent("StoppedReceipts")
+    let local = root.appendingPathComponent("Lote")
+    try FileManager.default.createDirectory(at: local, withIntermediateDirectories: false)
+    let names = ["A-Projeto.pdf", "B-Proposta.pdf", "C-Resumo.pdf", "D-Notas.pdf"]
+    for name in names {
+      try Data("reviewed".utf8).write(to: local.appendingPathComponent(name))
+    }
+    let preview = try await TransferPreview.load(
+      from: .local(local), to: .remote(storage, "Trabalhos"))
+    let ready = try await preview.selectS3Additions().prepare()
+    let control = DownloadControl()
+    do {
+      try await ready.send(control: control, recordingAt: store) { done, total in
+        if done > 0 && done < total { control.cancel() }
+      }
+      throw Failure("Cancelled batch reported success")
+    } catch is CancellationError {}
+    let history = try await S3BatchRecord.list(id, base: store)
+    guard history.count == 1, let summary = history.first else { throw Failure("Missing record") }
+    let record = try await S3BatchRecord.load(summary.id, profile: storage.profile, base: store)
+    guard record.count == 4, record.confirmed == 1 else { throw Failure("Bad confirmation count") }
+    let peer = try Storage(Account(storage.profile, secret: "test-only"))
+    let stale = root.appendingPathComponent("other")
+    try Data("modified".utf8).write(to: stale)
+    try await peer.apply(
+      .put(local.appendingPathComponent(names[1]), nil), to: "Trabalhos/" + names[1])
+    try await peer.apply(.put(stale, nil), to: "Trabalhos/" + names[2])
+    try capture(
+      S3BatchHistoryView(model: model, storage: storage, records: history), "s3-batch-list")
+    try capture(
+      S3BatchDetails(
+        model: model, storage: storage, summary: summary, back: {}, reloaded: {},
+        record: record
+      ).padding(20).frame(width: 580), "s3-batch-review")
+    let result = try await record.check(using: storage, session: storage.sessionGeneration)
+    guard S3BatchReport.Outcome.allCases.allSatisfy({ result.count($0) == 1 }),
+      result.received == 24, result.paths(.unconfirmed, 0..<10) == ["Trabalhos/" + names[1]]
+    else { throw Failure("Unconfirmed upload not distinguished") }
+    try capture(
+      S3BatchDetails(
+        model: model, storage: storage, summary: summary, back: {}, reloaded: {},
+        record: record, report: result, outcome: .unconfirmed
+      )
+      .padding(20).frame(width: 580), "s3-batch-results")
+    print("PASS stopped S3 batch, distinct peer uploads, four results, no replay")
   }
 
   @MainActor private func exerciseReviewMeter(_ model: Manager, storage: Storage, root: URL)
