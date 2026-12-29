@@ -53,13 +53,18 @@ func folderRestart() async throws {
     let plan = try await TransferPreview.load(from: .remote(storage, name), to: .local(base))
     let selected = try await plan.selectAdditions()
     let reviewed = try await selected.prepare()
+    let queued = try await reviewed.queued()
     if action == "new-items" {
+      #expect(queued.payloadSize == 32)
+      print("PASS queued manifest bytes", queued.payloadSize)
       let start = ContinuousClock.now
       let updates = PreviewProgressSample()
       let initial = try ProcessSample()
-      try await reviewed.copy(control: DownloadControl()) { done, total in
-        await updates.update(done, total)
-      }
+      try await queued.copy(
+        using: storage, control: DownloadControl(),
+        progress: { done, total in
+          await updates.update(done, total)
+        })
       let elapsed = start.duration(to: .now)
       let final = try ProcessSample()
       let calls = await updates.finish()
@@ -70,7 +75,9 @@ func folderRestart() async throws {
     } else {
       try #require(plan.files == 16)
       #expect(selected.weakBytes == (action?.hasPrefix("weak") == true ? 128 : 0))
-      await #expect(throws: Failure.self) { try await reviewed.copy(control: DownloadControl()) }
+      await #expect(throws: Failure.self) {
+        try await queued.copy(using: storage, control: DownloadControl())
+      }
       #expect(try FileManager.default.contentsOfDirectory(atPath: base.path).isEmpty)
     }
     return

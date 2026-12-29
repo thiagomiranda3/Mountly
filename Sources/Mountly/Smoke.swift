@@ -3,7 +3,7 @@
   import SwiftUI
   import MountCore
 
-  @MainActor private func capture(_ view: some View, _ name: String) throws {
+  @MainActor func capture(_ view: some View, _ name: String) throws {
     guard ProcessInfo.processInfo.environment["MOUNTLY_RENDER"] != nil else { return }
     let host = NSHostingView(rootView: view.background(Color(nsColor: .windowBackgroundColor)))
     host.frame.size = host.fittingSize
@@ -1337,6 +1337,10 @@
       else { throw Failure("Reviewed copy failed") }
       try FileManager.default.removeItem(at: tempCopy)
       print("PASS filtered additions, busy refusal and transfer indicators")
+      #if DEBUG
+        try await exerciseCopyQueue(model, source: source, under: tempCopy)
+        try FileManager.default.removeItem(at: tempCopy)
+      #endif
       if let idle = ProcessInfo.processInfo.environment["MOUNTLY_IDLE"].flatMap(Int.init) {
         print("Ready for measurements")
         try await Task.sleep(for: .seconds(idle))

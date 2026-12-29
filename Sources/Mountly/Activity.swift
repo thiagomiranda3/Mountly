@@ -242,6 +242,63 @@ extension Manager {
     }
   }
 
+  func enqueue(_ ticket: QueuedAdditions) throws {
+    guard let storage = bridges[ticket.volume]?.storage, ticket.matches(storage),
+      mounts[ticket.volume] != nil
+    else {
+      throw Failure(L("A pasta mudou. Atualize a comparação."), 412)
+    }
+    try validateCopyFolder(ticket.target)
+    try copyQueue.append(ticket)
+    remember(L("Adicionado à fila") + " · " + ticket.name)
+  }
+
+  func startCopyQueue() {
+    copyQueue.start()
+    advanceCopyQueue()
+  }
+
+  func dropQueuedCopies(_ volume: UUID? = nil) {
+    guard !copyQueue.isEmpty else { return }
+    if copyQueue.invalidate(volume) > 0 {
+      remember(L("A sessão mudou. Revise as cópias removidas da fila."))
+    }
+  }
+
+  private func advanceCopyQueue() {
+    guard let ticket = copyQueue.next else { return }
+    let id = ticket.volume
+    guard let storage = bridges[id]?.storage, mounts[id] != nil, ticket.matches(storage) else {
+      dropQueuedCopies(id)
+      return
+    }
+    do {
+      guard working[id] == nil, copies[id] == nil, secondaryCopies[id] == nil,
+        transfers[id] == nil
+      else { throw Failure(L("Volume ocupado.")) }
+      try validateCopyFolder(ticket.target)
+    } catch {
+      copyQueue.pause()
+      alert = L("Fila pausada.") + " " + error.localizedDescription
+      return
+    }
+    guard copyQueue.claim(ticket.id) else { return }
+    let display = L("Copiar itens novos") + " · " + String(ticket.files + ticket.folders)
+    runCopy(storage, dest: ticket.target, display: display, indicators: [], queued: ticket.id) {
+      [self] control, progress in
+      try await ticket.copy(
+        using: storage, control: control,
+        ready: { [weak self] paths in
+          await self?.setQueueIndicators(ticket.id, volume: id, paths: paths)
+        }, progress: progress)
+    }
+  }
+
+  private func setQueueIndicators(_ ticket: UUID, volume: UUID, paths: [String]) {
+    guard copyQueue.active?.id == ticket else { return }
+    copies[volume]?.indicatorPaths = paths
+  }
+
   func savePrevious(_ record: PendingUpload, id: UUID) {
     guard let storage = bridges[id]?.storage, copies[id] == nil, transfers[id] == nil,
       working[id] == nil, record.canSavePrevious(using: storage.profile)
@@ -271,7 +328,7 @@ extension Manager {
 
   private typealias CopyProgress = @Sendable (Int64, Int64) async -> Void
   private func runCopy(
-    _ storage: Storage, dest: URL, display: String, indicators: [String],
+    _ storage: Storage, dest: URL, display: String, indicators: [String], queued: UUID? = nil,
     perform: @escaping @MainActor (DownloadControl, @escaping CopyProgress) async throws -> Void
   ) {
     let id = storage.profile.id
@@ -280,16 +337,24 @@ extension Manager {
     let receipt = storage.profile.kind == .crypt ? storage.profile.name : dest.lastPathComponent
     copies[id] = CopyJob(id: id, path: display, control: control, indicatorPaths: indicators)
     Task {
-      defer { copies[id] = nil }
+      var completed = false
+      defer {
+        copies[id] = nil
+        if let queued {
+          copyQueue.finish(queued, completed: completed)
+          advanceCopyQueue()
+        }
+      }
       do {
         try await perform(control) { [self] done, total in
           await self.updateCopy(id, done, total)
         }
+        completed = true
         remember(L("Cópia verificada e salva · ") + receipt)
       } catch is CancellationError {
         remember(L("Cópia cancelada · ") + receipt)
       } catch {
-        alert = error.localizedDescription
+        alert = (queued == nil ? "" : L("Fila pausada.") + " ") + error.localizedDescription
         remember(L("Falha na cópia · ") + receipt)
       }
     }

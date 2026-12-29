@@ -85,6 +85,7 @@ struct Summary: Identifiable, Codable, Equatable {
       indicators.pendingChanged()
     }
   }
+  @Published var copyQueue = CopyQueue()
   @Published var secondaryCopies: [UUID: CopyJob] = [:] {
     didSet { indicators.copiesChanged(oldValue, secondaryCopies) }
   }
@@ -714,6 +715,7 @@ struct Summary: Identifiable, Codable, Equatable {
     favoriteKeys[id] = nil
     automatic.removeValue(forKey: id)?.stop()
     automaticStatus[id] = nil
+    dropQueuedCopies(id)
     copies[id]?.control.cancel()
     secondaryCopies[id]?.control.cancel()
     if let bridge = bridges.removeValue(forKey: id) {

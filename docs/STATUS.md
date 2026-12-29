@@ -2,6 +2,14 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 71
+
+**[Fila de cópias](../README.md#ordenar-cópias-na-fila).** As revisões dos novos arquivos de um volume remoto para uma pasta local agora podem aguardar na fila de Transferências. Há busca, reordenação, remoção e pausa após o item atual. A execução só vale para as tarefas presentes ao clicar em **Iniciar fila**.
+
+A fila conserva um resumo da listagem e referências fracas à conexão. Ao iniciar cada tarefa, o Mountly relê as duas árvores e confere as grafias, versões e a identidade das pastas. No [ensaio de 10 mil arquivos](BUILD.md#retomada-de-pastas) com versão forte e seleção completa, o resumo da listagem ocupou 32 bytes, além dos dados fixos da tarefa. O ensaio manteve as oito consultas de listagem e um GET por arquivo. Seleções parciais guardam índices e arquivos sem versão forte também guardam os resumos de conteúdo.
+
+Em uma sessão de teste com dois volumes, a fila respeitou a ordem, a pausa e o volume ocupado. Uma criação concorrente preservou os bytes locais e impediu o início da tarefa seguinte. A fila voltou a executar após o comando explícito.
+
 ### Compilação 70
 
 **[Copiar apenas os itens novos](../README.md#copiar-apenas-os-itens-novos).** A revisão usa o filtro da prévia inteira. A confirmação começa uma cópia do remoto para uma pasta local, com pausa e cancelamento. Nomes já ocupados ficam intactos. O Mountly confere as versões, os arquivos temporários e a identidade das pastas antes de criar cada nome. A publicação é exclusiva por item. Uma disputa no último instante pode deixar parte do lote concluída.

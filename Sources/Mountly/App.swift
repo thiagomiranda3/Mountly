@@ -139,7 +139,17 @@ struct Panel: View {
         Spacer()
         icon("square.and.arrow.down", L("Importar modelo de conexão"), loadTemplate)
           .disabled(model.profileIssue != nil)
+        let queued = model.copyQueue.waiting.count
         icon("arrow.up.arrow.down", L("Transferências")) { activity = true }
+          .overlay(alignment: .topTrailing) {
+            if queued > 0 {
+              Text(String(queued)).font(.system(size: 9, weight: .semibold).monospacedDigit())
+                .padding(.horizontal, 3).frame(minWidth: 14, minHeight: 14)
+                .foregroundStyle(.white).background(Color.accentColor, in: Capsule())
+                .offset(x: 7, y: -4).allowsHitTesting(false).accessibilityHidden(true)
+            }
+          }
+          .accessibilityValue(queued == 0 ? "" : L("Na fila") + " " + String(queued))
         if let closePanel {
           icon("xmark.circle", L("Fechar"), closePanel)
         } else {
@@ -394,7 +404,10 @@ struct Panel: View {
             }
           }
         }
-        if model.transfers.isEmpty && model.copies.isEmpty {
+        if !model.copyQueue.isEmpty {
+          CopyQueueSection(model: model)
+        }
+        if model.transfers.isEmpty && model.copies.isEmpty && model.copyQueue.isEmpty {
           Text(L("Nenhuma transferência gerenciada pelo Mountly.")).foregroundStyle(.secondary)
         }
         VStack(spacing: 0) {

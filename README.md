@@ -298,6 +298,17 @@ O Mountly consulta novamente os dois lados. Se o servidor não fornecer uma vers
 
 A cópia requer espaço livre para todos os arquivos selecionados. Os dados ficam em uma pasta privada no destino até a conferência do lote. Depois, cada nome é criado de forma exclusiva. Se outro aplicativo ocupar um nome nessa etapa, a cópia para e mantém tanto o item concorrente quanto os arquivos concluídos. Atualize a simulação antes de tentar de novo. Uma interrupção abrupta ou uma edição de um temporário pode deixar uma pasta oculta `.Mountly-….partial` para revisão. A cópia filtrada não retoma esses temporários automaticamente.
 
+### Ordenar cópias na fila
+
+Na revisão dos itens novos, escolha **Pôr na fila** para deixar uma cópia preparada. O número no botão **Transferências** indica quantas aguardam. A fila pode reunir destinos diferentes. Duas tarefas que usariam a mesma pasta ou pastas contidas uma na outra precisam ser feitas em rodadas separadas, com nova revisão.
+
+- Use as setas para trocar a ordem e o × para retirar uma tarefa. Filtre por nome do volume ou caminho. Limpe o filtro para ordenar ou iniciar.
+- **Iniciar fila** executa uma tarefa de cada vez na ordem escolhida, incluindo todas as páginas. Itens adicionados depois aguardam um novo início.
+- **Pausar fila** deixa a cópia atual terminar. Para interrompê-la, use os controles da transferência em andamento.
+- Se o volume estiver ocupado, a tarefa fica na fila. Se uma cópia falhar ou for cancelada, a fila para. Confira o que já foi salvo e revise essa cópia de novo.
+
+A fila não faz consultas periódicas nem grava aprovações no disco. A troca de sessão ou a ejeção de um volume retira suas tarefas. Sair do Mountly limpa a fila. Até 32 tarefas podem aguardar ou estar em execução, com um limite conjunto de 8 MiB para seleções e comprovantes.
+
 ## Atalhos do macOS
 
 Depois de instalar o app, procure **Mountly** nos Atalhos e escolha um volume salvo pelo nome. O identificador interno acompanha renomeações do perfil. Uma conexão removida precisa ser selecionada novamente.

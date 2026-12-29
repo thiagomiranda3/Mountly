@@ -60,6 +60,7 @@ extension Manager {
     }
   }
   func invalidateSessions() {
+    dropQueuedCopies()
     for bridge in bridges.values { bridge.storage.resetSession() }
     for uploads in automatic.values { uploads.sessionChanged() }
   }

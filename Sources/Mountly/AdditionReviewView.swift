@@ -13,6 +13,7 @@ struct AdditionReviewView: View {
   @State private var page = 0
   @State private var issue: String?
   @State private var authorized = false
+  @State private var enqueueing = false
   @State private var checked = 0
   private let pageSize = 6
 
@@ -70,7 +71,12 @@ struct AdditionReviewView: View {
         Button(L("Cancelar")) { dismiss() }.keyboardShortcut(.cancelAction)
         Spacer()
         if issue == nil {
-          if let review {
+          if enqueueing {
+            ProgressView().controlSize(.small)
+          } else if let review {
+            Button(L("Pôr na fila")) { enqueueing = true }
+              .help(
+                L("Inicie a fila em Transferências. As cópias pendentes valem só nesta sessão."))
             Button(L("Copiar novos")) {
               do {
                 try model.startAdditions(review)
@@ -91,6 +97,18 @@ struct AdditionReviewView: View {
     .padding(20)
     .frame(width: 460)
     .background(Color(nsColor: .windowBackgroundColor))
+    .task(id: enqueueing) {
+      guard enqueueing, let review else { return }
+      do {
+        let ticket = try await review.queued()
+        try Task.checkCancellation()
+        try model.enqueue(ticket)
+        dismiss()
+        model.transferPreview?.window.close()
+      } catch {
+        if !Task.isCancelled { issue = error.localizedDescription }
+      }
+    }
     .task(id: authorized) {
       guard review == nil else { return }
       do {

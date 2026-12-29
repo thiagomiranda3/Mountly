@@ -48,11 +48,11 @@ extension TransferPreview {
 
 /// Only metadata until the user explicitly authorizes reading weak versions.
 package struct AdditionSelection: Sendable {
-  fileprivate let plan: TransferPreview
+  let plan: TransferPreview
   package let storage: Storage
   package let source: String
   package let target: URL
-  fileprivate let indices: [Int]
+  let indices: [Int]
   package let folders: Int
   package let bytes: Int64
   package let weakBytes: Int64
@@ -89,7 +89,7 @@ package struct AdditionSelection: Sendable {
 
 package struct ReviewedAdditions: Sendable {
   package let selection: AdditionSelection
-  fileprivate let weak: [Int: Data]
+  let weak: [Int: Data]
 
   /// A weak timestamp cannot vouch for bytes. Compare a fresh read at
   /// review, the actual transfer and an independent read before release.
@@ -110,12 +110,20 @@ package struct ReviewedAdditions: Sendable {
     control: DownloadControl,
     progress: @Sendable (Int64, Int64) async -> Void = { _, _ in }
   ) async throws {
+    let sequence = control.pauseSequence
+    try await control.checkpoint()
+    try await selection.plan.revalidate()
+    try await publish(control: control, since: sequence, progress: progress)
+  }
+
+  fileprivate func publish(
+    control: DownloadControl, since sequence: UInt64,
+    progress: @Sendable (Int64, Int64) async -> Void
+  ) async throws {
     let plan = selection.plan
     let storage = selection.storage
     let total = selection.bytes
-    var reviewedAt = control.pauseSequence
-    try await control.checkpoint()
-    try await plan.revalidate()
+    var reviewedAt = sequence
     try await control.checkpoint()
     try plan.checkSessions()
     var batch = try AdditionWorkspace(plan, at: selection.target, bytes: total)
@@ -176,5 +184,21 @@ package struct ReviewedAdditions: Sendable {
       try batch.publish(index, plan.items[index])
     }
     await progress(done, total)
+  }
+}
+
+extension QueuedAdditions {
+  @concurrent package func copy(
+    using storage: Storage, control: DownloadControl,
+    ready: @Sendable ([String]) async -> Void = { _ in },
+    progress: @Sendable (Int64, Int64) async -> Void = { _, _ in }
+  ) async throws {
+    let sequence = control.pauseSequence
+    try await control.checkpoint()
+    // Restoring the review already fetched and verified both trees.
+    let review = try await restore(using: storage)
+    try await control.checkpoint()
+    await ready(review.selection.indicators)
+    try await review.publish(control: control, since: sequence, progress: progress)
   }
 }
