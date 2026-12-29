@@ -60,11 +60,15 @@ final class Remote {
   @discardableResult
   func call(
     _ url: String, method: String = "GET", headers: [String] = [], quote: [String] = [],
-    start: Int64 = 0, count: Int = 0, upload: URL? = nil, partOffset: Int64 = 0,
+    start: Int64 = 0, count: Int = 0, upload: URL? = nil, snapshot: UploadSnapshot? = nil,
+    partOffset: Int64 = 0,
     partSize: Int64 = 0, fullSize: Int64 = -1, pipe: ReadPipe? = nil, version: String? = nil,
     listing: Bool = false, restoration: Bool = false, catalog: CatalogTransfer? = nil,
     catalogItem: Bool = false
   ) throws -> Data {
+    if let snapshot {
+      guard upload != nil, snapshot.descriptor >= 0 else { throw UploadSnapshot.changed }
+    }
     if handle == nil { handle = channel_create() }
     guard let h = handle else { throw Failure(L("Falha ao iniciar o transporte.")) }
     let sftp = p.kind == .sftp
@@ -138,10 +142,13 @@ final class Remote {
     } else if p.kind.web && count > 0 {
       channel_reader(h, nil, nil, fullSize)
     }
-    defer { withExtendedLifetime((pipe, catalog)) {} }
+    defer { withExtendedLifetime((pipe, catalog, snapshot)) {} }
     let started = ContinuousClock.now
+    // A snapshot must never fall back to reopening a changed source path.
+    let sourcePath = snapshot == nil ? (upload?.path ?? "") : ""
     let rc = channel_run(
-      h, method, upload?.path ?? "", start, Int64(count), partOffset, partSize,
+      h, method, sourcePath, snapshot?.descriptor ?? -1,
+      start, Int64(count), partOffset, partSize,
       catalogItem
         ? 64 << 10
         : (catalog == nil
@@ -342,7 +349,7 @@ final class Remote {
     try call(p.url("", directory: true), method: "HEAD", quote: [command])
   }
   func put(
-    _ path: String, source: URL, previous: Entry?, content: Data, baseline: Data?,
+    _ path: String, source: URL, previous: Entry?, snapshot: UploadSnapshot, baseline: Data?,
     transaction: UUID? = nil, journalFiles: JournalFiles? = nil,
     recordOriginal: (Int64, Data) throws -> Void = { _, _ in },
     check: () throws -> Void
@@ -350,15 +357,14 @@ final class Remote {
     let dest = try p.url(path)
     if p.kind.usesRename || p.kind == .dav {
       try stagedPut(
-        path, source: source, previous: previous, content: content, baseline: baseline,
+        path, source: source, previous: previous, snapshot: snapshot, baseline: baseline,
         transaction: transaction ?? UUID(), recordOriginal: recordOriginal, check: check
       )
     } else {
       try check()
       let match =
         try previous.map { "If-Match: " + (try $0.writeValidator(p.kind)) } ?? "If-None-Match: *"
-      let length =
-        try FileManager.default.attributesOfItem(atPath: source.path)[.size] as? Int64 ?? 0
+      let length = snapshot.size
       let metadata =
         try p.kind == .s3 ? previous.map { try s3Metadata(dest, matching: $0.etag) } : nil
       let selection = p.uploadClass(replacing: previous != nil)
@@ -367,7 +373,7 @@ final class Remote {
       try check()
       if p.kind == .s3 && length >= 16 << 20 {
         try multipart(
-          dest, source: .file(source), length: length, condition: match, path: path,
+          dest, source: .file(source, snapshot), length: length, condition: match, path: path,
           metadata: metadata, headers: headers,
           previous: previous, journalFiles: journalFiles, check: check)
       } else {
@@ -375,7 +381,7 @@ final class Remote {
           try beforePublish?(path)
         #endif
         try check()
-        try call(dest, headers: [match] + headers, upload: source)
+        try call(dest, headers: [match] + headers, upload: source, snapshot: snapshot)
         #if DEBUG
           onWriteStage?("published")
         #endif
@@ -583,7 +589,7 @@ extension Remote {
   }
 
   private enum MultipartSource {
-    case file(URL)
+    case file(URL, UploadSnapshot)
     case object(String, Entry, Remote)
   }
 
@@ -612,7 +618,7 @@ extension Remote {
       if !published { _ = try? call(dest + "?" + query, method: "DELETE") }
       lease?.finish()
     }
-    if case .file(let file) = source {
+    if case .file(let file, _) = source {
       lease = try MultipartRecord.attach(
         p, path: path, file: file, upload: Listing.value(top, "UploadId"))
       if lease != nil { try journalFiles?.remember("multipart.plist") }
@@ -626,10 +632,13 @@ extension Remote {
       let part = dest + "?partNumber=" + String(number) + "&" + query
       let tag: String
       switch source {
-      case .file(let file):
-        try call(part, upload: file, partOffset: offset, partSize: size)
+      case .file(let file, let snapshot):
+        try call(part, upload: file, snapshot: snapshot, partOffset: offset, partSize: size)
         guard let handle else { throw Failure(L("Sessão indisponível.")) }
         tag = String(cString: channel_etag(handle))
+        #if DEBUG
+          if number == 1 { onWriteStage?("firstPart") }
+        #endif
       case .object(let original, let entry, let input):
         let key = try ("/" + input.p.bucket + "/" + input.p.path(original)).split(separator: "/")
           .map {

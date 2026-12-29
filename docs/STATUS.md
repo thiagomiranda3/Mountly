@@ -2,6 +2,12 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 42
+
+**[Origem estável até a última parte](BUILD.md#troca-da-origem-durante-o-envio).** No MinIO de laboratório, uma troca depois da conferência de conteúdo podia fazer o S3 publicar outra revisão. A releitura final detectava o problema tarde demais. Em FTP, FTPS, WebDAV e SFTP, a divergência impedia publicar o temporário. Agora os protocolos leem do mesmo arquivo privado que forneceu o SHA-256. O envio usa um descritor aberto mesmo se o caminho original for substituído. Em APFS, o Mountly tenta clonar os blocos. A alternativa usa blocos de 256 KiB e dispensa manter o arquivo inteiro na memória.
+
+Um segundo cliente conferiu a revisão aprovada em oito cenários, inclusive após a primeira parte do multipart. O Mac preservou os bytes alterados. As duas alternativas funcionaram com arquivos vazios, pequenos e maiores que o buffer. Um volume HFS+ descartável de 192 MiB confirmou também a recusa por falta de espaço e a preservação do original.
+
 ### Compilação 41
 
 **[Conferência antes da limpeza local](RECOVERY.md#recuperação-por-volume).** A remoção recursiva de uma pendência confirmada apagou uma edição tardia e seis arquivos extras em [testes de laboratório](BUILD.md#alterações-locais-durante-a-confirmação). Agora o gravador registra a pasta, os arquivos e os comprovantes que criou. Ele compara o conjunto e a identidade dos itens antes da remoção individual. Uma divergência deixa a pendência para revisão. A verificação usa os metadados associados à leitura de preparação para evitar uma segunda leitura completa no caminho normal.

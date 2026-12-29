@@ -43,6 +43,8 @@ def test(root):
     subprocess.run(["hdiutil", "create", "-size", "192m", "-volname", "MountlyCrashTest",
                     "-fs", "HFS+", root / "state.dmg"], check=True)
     with attached(root):
+        subprocess.run(["swift", "test", "--filter", "unlinkedUploadLimitedSpace"],
+                       env=env, check=True, timeout=300)
         stage = subprocess.run(command, env=dict(env, MOUNTLY_POWER_PHASE="stage"), timeout=300,
                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         if stage.returncode == 0 or not (root / "map.json").exists():

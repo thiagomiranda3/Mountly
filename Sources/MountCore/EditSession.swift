@@ -830,6 +830,13 @@ func fileDigest(
   let fd = Darwin.open(url.path, O_RDONLY | links | O_NONBLOCK | O_CLOEXEC)
   guard fd >= 0 else { throw Failure(L("Leitura incompleta.")) }
   defer { close(fd) }
+  return try fileDigest(descriptor: fd, progress: progress, accepting: accepting)
+}
+
+func fileDigest(
+  descriptor fd: Int32, progress: (@Sendable (Double) -> Void)? = nil,
+  accepting: (stat) throws -> Bool
+) throws -> Data {
   var info = stat()
   guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, try accepting(info) else {
     throw Failure(L("Leitura incompleta."))

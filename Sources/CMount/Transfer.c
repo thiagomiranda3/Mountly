@@ -1,5 +1,7 @@
 #include "CMount.h"
 #include <curl/curl.h>
+#include <fcntl.h>
+#include <unistd.h>
 #include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
@@ -244,7 +246,8 @@ static void append(channel *c, struct curl_slist **list, const char *v) {
 void channel_header(channel *c, const char *v) { append(c, &c->headers, v); }
 void channel_quote(channel *c, const char *v) { append(c, &c->quote, v); }
 int channel_run(channel *c, const char *method, const char *upload,
-                int64_t offset, int64_t count, int64_t upload_offset,
+                int snapshot_fd, int64_t offset, int64_t count,
+                int64_t upload_offset,
                 int64_t upload_count, size_t limit, long *status,
                 unsigned char **output, size_t *size) {
   c->limit = limit;
@@ -266,10 +269,24 @@ int channel_run(channel *c, const char *method, const char *upload,
     SET(RANGE, range);
   }
   FILE *f = NULL;
-  if (*upload) {
-    f = fopen(upload, "rb");
+  if (snapshot_fd >= 0 || *upload) {
+    if (snapshot_fd >= 0) {
+      // The caller owns the unlinked snapshot. Each request has its own
+      // FILE and explicitly seeks, including the first multipart request.
+      int fd = fcntl(snapshot_fd, F_DUPFD_CLOEXEC, 0);
+      if (fd >= 0) {
+        f = fdopen(fd, "rb");
+        if (!f)
+          close(fd);
+      }
+    } else {
+      f = fopen(upload, "rb");
+    }
     struct stat st;
-    if (!f || fstat(fileno(f), &st))
+    if (!f || fstat(fileno(f), &st) || !S_ISREG(st.st_mode) ||
+        upload_offset < 0 || upload_count < 0 || upload_offset > st.st_size ||
+        (upload_offset != 0 && upload_count == 0) ||
+        upload_count > st.st_size - upload_offset)
       c->invalid = 1;
     else {
       if (fseeko(f, upload_offset, SEEK_SET))

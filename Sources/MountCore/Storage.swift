@@ -802,20 +802,19 @@ package final class Storage: @unchecked Sendable {
     }
     let ticket = try MutationGuard.shared.reserve(profile, paths)
     defer { MutationGuard.shared.release(ticket) }
-    let content: Data?
+    let snapshot: UploadSnapshot?
     if case .put(let file, _) = change {
       let started = ContinuousClock.now
       defer { health.recordPhase(.staging, started.duration(to: .now)) }
       // The expected digest comes from the receiving stream or the user's
       // reviewed snapshot. Validate the staged file before any remote mutation.
-      let staged = try journal?.files.verifiedDigest(file) ?? fileDigest(file)
-      guard expected == nil || expected == staged else {
-        throw Failure(L("O conteúdo da pendência mudou. Use a exportação local para revisar."), 412)
-      }
-      content = staged
+      let staged = try journal?.files.snapshot(file) ?? UploadSnapshot(file)
+      guard expected == nil || expected == staged.digest else { throw UploadSnapshot.changed }
+      snapshot = staged
     } else {
-      content = nil
+      snapshot = nil
     }
+    let content = snapshot?.digest
     try await run { s in
       s.clear()
       defer { s.clear() }
@@ -856,14 +855,14 @@ package final class Storage: @unchecked Sendable {
       }
       switch change {
       case .put(let file, let previous):
-        guard let content, previous == current, current?.directory != true else {
+        guard let snapshot, let content, previous == current, current?.directory != true else {
           throw Failure(L("Destino modificado."), 412)
         }
         publishing = .now
         s.remote.track(progress)
         defer { s.remote.track(nil) }
         try s.remote.put(
-          path, source: file, previous: previous, content: content, baseline: baseline,
+          path, source: file, previous: previous, snapshot: snapshot, baseline: baseline,
           transaction: names?.transaction, journalFiles: journal?.files,
           recordOriginal: { size, digest in
             guard let journal else { return }

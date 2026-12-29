@@ -1,0 +1,187 @@
+import Foundation
+import Testing
+
+@testable import MountCore
+
+#if DEBUG
+  /// Change the private staging file after its digest was approved. The server
+  /// must still receive the approved revision, including across S3 part boundaries.
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_TEST_PORTS"] != nil))
+  func integrityPublishFromSnapshot() async throws {
+    let env = ProcessInfo.processInfo.environment
+    let ports = try #require(env["MOUNTLY_TEST_PORTS"]).split(separator: ",").compactMap { Int($0) }
+    try #require(ports.count == fixtureProviders.count)
+    let fm = FileManager.default
+    let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try fm.createDirectory(at: root, withIntermediateDirectories: false)
+    defer { try? fm.removeItem(at: root) }
+    let original = root.appendingPathComponent("initial")
+    try Data("original".utf8).write(to: original)
+    for (kind, port) in zip(fixtureProviders, ports) {
+      var p = Profile()
+      p.kind = kind
+      p.name = "Verified snapshot"
+      p.host = "127.0.0.1"
+      p.port = port
+      p.user = "fixture"
+      p.allowPlain = true
+      p.readOnly = false
+      p.known = try #require(env["MOUNTLY_TEST_HOSTS"])
+      p.root = "External-" + kind.rawValue
+      if kind == .s3 {
+        p.bucket = "mountly-test"
+        p.root = "prefix/" + p.root
+      } else {
+        try Remote(Account(p, secret: "test-only")).mkdir("VerifiedSnapshot")
+      }
+      p.root = p.root.appendingRemote("VerifiedSnapshot")
+      let account = Account(p, secret: "test-only")
+      for mode in kind == .s3 ? ["replace", "in-place", "multipart"] : ["in-place"] {
+        let storage = try Storage(account)
+        let path = mode + ".dat"
+        _ = try await storage.apply(.put(original, nil), to: path)
+        let prior = try await storage.stat(path)
+        let count = mode == "multipart" ? (16 << 20) + 13 : 65536
+        let job = try Journal(
+          profile: p, path: path, size: Int64(count), version: prior.etag, base: root)
+        let approved = Data(repeating: 65, count: count)
+        try approved.write(to: job.file)
+        let digest = try fileDigest(job.file)
+        try job.beginUpload(digest)
+        let offset: UInt64 = mode == "multipart" ? (9 << 20) : 16
+        let corrupt: @Sendable () throws -> Void = {
+          if mode == "replace" {
+            try Data(repeating: 66, count: count).write(to: job.file, options: .atomic)
+          } else {
+            let handle = try FileHandle(forUpdating: job.file)
+            defer { try? handle.close() }
+            try handle.seek(toOffset: offset)
+            try handle.write(contentsOf: Data([66]))
+          }
+        }
+        if kind == .s3 && mode != "multipart" {
+          try await storage.interceptPublication { _ in try corrupt() }
+        } else {
+          try await storage.observeWriteStages { stage in
+            if stage == (mode == "multipart" ? "firstPart" : "staging") { try? corrupt() }
+          }
+        }
+        var succeeded = false
+        do {
+          try await storage.apply(.put(job.file, prior), to: path, expected: digest, journal: job)
+          succeeded = true
+          try job.confirmed()
+        } catch {
+          print("Snapshot publication failed", kind, mode, error)
+        }
+        let second = try Storage(account)
+        let current = try await second.stat(path)
+        let actual = try await Data(second.verifyUpload(path, entry: current))
+        let matches = actual == digest
+        let originalIntact = try actual == fileDigest(original)
+        print(
+          "SNAPSHOT", kind, mode, "success", succeeded, "approved", matches, "original",
+          originalIntact)
+        #expect(matches && succeeded, "Unexpected bytes on \(kind) after \(mode)")
+        let local = try #require(try? Data(contentsOf: job.file))
+        #expect(local.count == count && local[Int(offset)] == 66)
+        #expect(try PendingUpload(folder: job.folder).state == "confirmed")
+      }
+    }
+  }
+#endif
+
+@Test func unlinkedUploadSnapshotSurvivesSourceChanges() throws {
+  let fm = FileManager.default
+  let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  try fm.createDirectory(at: root, withIntermediateDirectories: false)
+  defer { try? fm.removeItem(at: root) }
+  let source = root.appendingPathComponent("stage")
+  for bytes in [0, 1, (3 << 20) + 7] {
+    let original = Data(repeating: 0x31, count: bytes)
+    for clone in [true, false] {
+      try original.write(to: source)
+      let expected = try fileDigest(source)
+      let snap = try UploadSnapshot(source, directory: root, allowClone: clone)
+      #expect(snap.size == Int64(bytes))
+      #expect(snap.digest == expected)
+      if !clone { #expect(!snap.cloned) }
+      #expect(try fm.contentsOfDirectory(atPath: root.path) == ["stage"])
+      try Data("another".utf8).write(to: source)
+      try fm.removeItem(at: source)
+      #expect(try fm.contentsOfDirectory(atPath: root.path).isEmpty)
+      var info = stat()
+      #expect(fstat(snap.descriptor, &info) == 0)
+      #expect(info.st_nlink == 0)
+      #expect(fcntl(snap.descriptor, F_GETFD) & FD_CLOEXEC != 0)
+      #expect(lseek(snap.descriptor, 0, SEEK_SET) == 0)
+      let final = try fileDigest(descriptor: snap.descriptor) { _ in true }
+      #expect(final == expected)
+      if bytes > 1 { print("PASS private upload snapshot", snap.cloned ? "clone" : "copy", bytes) }
+    }
+  }
+}
+
+@Test func unlinkedUploadSnapshotRefusesInvalidInputs() async throws {
+  let fm = FileManager.default
+  let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  try fm.createDirectory(at: root, withIntermediateDirectories: false)
+  defer { try? fm.removeItem(at: root) }
+  let source = root.appendingPathComponent("file")
+  let link = root.appendingPathComponent("link")
+  let approved = Data("verified".utf8)
+  try approved.write(to: source)
+  try fm.createSymbolicLink(at: link, withDestinationURL: source)
+  #expect(throws: Failure.self) { try UploadSnapshot(link, directory: root) }
+  #expect(throws: Failure.self) { try UploadSnapshot(root, directory: root) }
+  #expect(throws: Failure.self) { try UploadSnapshot(source, directory: source) }
+  let task = Task {
+    withUnsafeCurrentTask { $0?.cancel() }
+    return try UploadSnapshot(source, directory: root)
+  }
+  await #expect(throws: CancellationError.self) { try await task.value }
+  #expect(try Data(contentsOf: source) == approved)
+  #expect(try fm.contentsOfDirectory(atPath: root.path).count == 2)
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_POWER_ROOT"] != nil))
+func unlinkedUploadLimitedSpace() throws {
+  let env = ProcessInfo.processInfo.environment
+  let root = URL(filePath: try #require(env["MOUNTLY_POWER_ROOT"]))
+  let disk = root.appendingPathComponent("disk", isDirectory: true)
+  var host = stat()
+  var target = stat()
+  var fs = statfs()
+  try #require(lstat(root.path, &host) == 0 && lstat(disk.path, &target) == 0)
+  try #require(host.st_dev != target.st_dev && target.st_mode & S_IFMT == S_IFDIR)
+  try #require(statfs(disk.path, &fs) == 0 && fs.f_bsize > 0)
+  let free = UInt64(fs.f_bavail) * UInt64(fs.f_bsize)
+  try #require(free > 80 << 20 && free < 256 << 20)
+  let fm = FileManager.default
+  let test = disk.appendingPathComponent(UUID().uuidString, isDirectory: true)
+  let source = root.appendingPathComponent(UUID().uuidString)
+  try fm.createDirectory(at: test, withIntermediateDirectories: false)
+  defer {
+    try? fm.removeItem(at: source)
+    try? fm.removeItem(at: test)
+  }
+  let marker = Data("original".utf8)
+  try marker.write(to: source, options: .withoutOverwriting)
+  let snap = try UploadSnapshot(source, directory: test)
+  #expect(!snap.cloned)
+  #expect(try snap.digest == fileDigest(source))
+  let file = try FileHandle(forUpdating: source)
+  // This sparse file fits, but would consume the journal reserve.
+  try file.truncate(atOffset: free - (32 << 20))
+  defer { try? file.close() }
+  var status = 0
+  do { _ = try UploadSnapshot(source, directory: test) } catch let error as Failure {
+    status = error.status
+  }
+  #expect(status == 507)
+  #expect(try fm.contentsOfDirectory(atPath: test.path).isEmpty)
+  try file.seek(toOffset: 0)
+  #expect(try file.read(upToCount: marker.count) == marker)
+  #expect(try file.seekToEnd() == free - (32 << 20))
+  print("PASS snapshot fallback across volumes and insufficient headroom with original intact")
+}

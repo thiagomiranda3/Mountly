@@ -110,7 +110,15 @@ final class JournalFiles: Sendable {
 
   /// Reuse the staging pass. In the usual path, cleanup needs metadata only,
   /// even for a multi-gigabyte upload.
-  func verifiedDigest(_ source: URL) throws -> Data {
+  func snapshot(_ source: URL) throws -> UploadSnapshot {
+    let candidate = try stagedFile(source)
+    let snapshot = try UploadSnapshot(source)
+    guard try File(at: source.path) == candidate else { throw Self.changed }
+    state.withLock { $0.verified = (candidate, snapshot.digest) }
+    return snapshot
+  }
+
+  private func stagedFile(_ source: URL) throws -> File {
     try checkFolder()
     let candidate = try File(at: source.path)
     guard
@@ -118,6 +126,11 @@ final class JournalFiles: Sendable {
         == folder.appendingPathComponent(Self.data).standardizedFileURL.path,
       candidate.node == state.withLock({ $0.entries[Self.data]?.node })
     else { throw Self.changed }
+    return candidate
+  }
+
+  func verifiedDigest(_ source: URL) throws -> Data {
+    let candidate = try stagedFile(source)
     let content = try fileDigest(source) { try File($0) == candidate }
     guard try File(at: source.path) == candidate else { throw Self.changed }
     state.withLock { $0.verified = (candidate, content) }

@@ -26,7 +26,7 @@ extension Remote {
   /// This is not compare-and-swap. Keep the replaced file on the server, even when
   /// another writer preserved the timestamp and length. Never replay a failed rename.
   func stagedPut(
-    _ path: String, source: URL, previous: Entry?, content: Data, baseline: Data?,
+    _ path: String, source: URL, previous: Entry?, snapshot: UploadSnapshot, baseline: Data?,
     transaction id: UUID,
     recordOriginal: (Int64, Data) throws -> Void,
     check: () throws -> Void
@@ -39,8 +39,9 @@ extension Remote {
     let backupName = "Mountly-backup-" + transaction
     let temp = folder.appendingRemote(temporaryName)
     let backup = folder.appendingRemote(backupName)
-    let bytes = try FileManager.default.attributesOfItem(atPath: source.path)[.size] as? Int64
-    guard let bytes, let name = path.split(separator: "/").last else {
+    let bytes = snapshot.size
+    let content = snapshot.digest
+    guard let name = path.split(separator: "/").last else {
       throw Failure(L("Arquivo inválido."))
     }
     if p.kind == .sftp { _ = try sshArgument(path) }
@@ -57,7 +58,9 @@ extension Remote {
     #if DEBUG
       onWriteStage?("staging")
     #endif
-    try call(p.url(temp), headers: p.kind == .dav ? ["If-None-Match: *"] : [], upload: source)
+    try call(
+      p.url(temp), headers: p.kind == .dav ? ["If-None-Match: *"] : [],
+      upload: source, snapshot: snapshot)
     #if DEBUG
       onWriteStage?("staged")
     #endif

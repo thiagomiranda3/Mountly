@@ -173,6 +173,12 @@ Execute em uma sessão gráfica. Cada comando cria servidores descartáveis em l
 
 A bateria exige uma única confirmação nas três disputas programadas por protocolo. Em outro ensaio, o servidor recebe parte do corpo, aguarda o sinal de suspensão do processo e interrompe a conexão antes da retomada. Os testes também invalidam sessões e perdem respostas em dois pontos da troca de nomes SFTP. Na perda de resposta após mover o original, os bytes devem estar no backup e no envio temporário, sem renomeação adicional. Se a sessão mudar, o ensaio exige a revisão explícita da reserva interrompida em SFTP, FTP e FTPS. Depois da ejeção, outros dois processos reabrem os discos, conferem os bytes dos arquivos e diários sem acesso remoto e exercitam **Manter ambas no Mac**. A bateria de lançamento inclui o caso MinIO. Os casos rclone e Moto podem ser repetidos separadamente com os dois últimos comandos.
 
+### Troca da origem durante o envio
+
+Rode `MOUNTLY_INTEGRITY_ONLY=1 .build-fixtures/bin/python scripts/fixtures.py` com o Python do ambiente de teste e repita com `MOUNTLY_MINIO`. O teste `integrityPublishFromSnapshot` altera a origem depois da preparação. No S3, substitui o arquivo por outro, altera um byte no próprio arquivo e modifica a segunda parte após concluir a primeira, em ensaios separados. Em SFTP, FTP, FTPS e WebDAV, altera os dados imediatamente antes do envio temporário. Um cliente novo confere o conteúdo integral do destino e o teste confere também a nova edição local.
+
+`swift test --filter unlinkedUploadSnapshot` exercita a clonagem e força a alternativa com cópia. A mesma bateria verifica a remoção do nome temporário, o cancelamento e a recusa de links. Em `scripts/power_cut.py`, o teste `unlinkedUploadLimitedSpace` usa um volume HFS+ de 192 MiB para exercitar a cópia entre volumes e a reserva de 64 MiB. O arquivo esparso fica na pasta descartável do ensaio, sem preencher o disco do Mac.
+
 ### Alterações locais durante a confirmação
 
 `swift test --filter confirmationPreserves` troca a pasta, altera o arquivo com o mesmo tamanho e a mesma data, adiciona atributos e entradas ocultas, altera comprovantes e cria links. `swift test --filter confirmationRemovesOnly` exige a limpeza do caso normal.
