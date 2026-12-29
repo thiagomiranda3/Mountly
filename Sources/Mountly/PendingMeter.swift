@@ -101,7 +101,7 @@
         let task = model.runPendingAction(
           slow, status: "Test pending action",
           operation: {
-            try await RecoveryIO.perform {
+            try await RecoveryIO.perform(for: slow) {
               ready.yield()
               ready.finish()
               guard release.wait(timeout: .now() + 10) == .success else {
@@ -114,7 +114,13 @@
       for await _ in entered { break }
       guard !model.canReviewPending(slow), model.canReviewPending(active),
         model.runPendingAction(slow, status: "Duplicate", operation: {}) == nil,
-        let other = model.runPendingAction(active, status: "Independent", operation: {})
+        let other = model.runPendingAction(
+          active, status: "Independent",
+          operation: {
+            try await RecoveryIO.perform(for: active) {
+              try Task.checkCancellation()
+            }
+          })
       else { throw Failure("Recovery action missed or blocked another connection") }
       await other.value
       guard !model.canReviewPending(slow), model.canReviewPending(active) else {
@@ -172,6 +178,25 @@
       else { throw Failure("Recovery did not relinquish the panel after cancellation") }
       print(
         "PASS recovery cancellation retained the panel through cleanup, independent disk available")
+      let destination = HeldFilePanel()
+      defer { destination.finish(nil) }
+      guard
+        let task = model.savePending(
+          destination, id: slow,
+          operation: { _, _ in
+            throw Failure("A cancelled export should not open a file")
+          })
+      else { throw Failure("Could not start a pending export") }
+      try await destination.waitUntilShown()
+      guard model.recoveryJobs[slow]?.requiresMount == false, model.busy,
+        model.canReviewPending(active), !model.canReviewPending(slow)
+      else { throw Failure("A local pending export requires a mounted volume") }
+      model.cancelRecovery(slow)
+      await task.value
+      guard destination.cancelled, model.alert == nil, model.filePanels.isEmpty,
+        model.recoveryJobs.isEmpty, model.canReviewPending(slow), !model.busy
+      else { throw Failure("Pending export cancellation left work behind") }
+      print("PASS pending export cancelled while unmounted, no work or panel retained")
     }
 
     @MainActor private static func checkIndicators(

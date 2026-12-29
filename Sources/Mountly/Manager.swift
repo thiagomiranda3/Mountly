@@ -113,13 +113,18 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
     didSet { indicators.changed() }
   }
   var serverJobs = [UUID: Task<Void, Never>]()
-  @Published private(set) var recoveryJobs = [UUID: Task<Void, Never>]()
+  struct RecoveryJob {
+    let task: Task<Void, Never>
+    let requiresMount: Bool
+    var isCancelled: Bool { task.isCancelled }
+  }
+  @Published private(set) var recoveryJobs = [UUID: RecoveryJob]()
 
   /// The menu can be dismissed or switch sections while a chooser is open.
   /// Keep the cancel action with its connection until cleanup has finished.
   @discardableResult
   func runRecovery(
-    _ id: UUID, failure: (@MainActor (String) -> Void)? = nil,
+    _ id: UUID, requiresMount: Bool = true, failure: (@MainActor (String) -> Void)? = nil,
     operation: @escaping @MainActor () async throws -> Void
   ) -> Task<Void, Never>? {
     guard recoveryJobs[id] == nil else {
@@ -141,14 +146,14 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
         }
       }
     }
-    recoveryJobs[id] = task
+    recoveryJobs[id] = RecoveryJob(task: task, requiresMount: requiresMount)
     return task
   }
 
   func cancelRecovery(_ id: UUID) {
     guard let job = recoveryJobs[id], !job.isCancelled else { return }
     objectWillChange.send()
-    job.cancel()
+    job.task.cancel()
   }
   @Published var history: [ActivityItem] = []
   @Published private(set) var indexing = Set<UUID>()
@@ -863,7 +868,7 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
     guard mounts[id] == url else { return }
     reports[id] = nil
     serverJobs[id]?.cancel()
-    cancelRecovery(id)
+    if recoveryJobs[id]?.requiresMount == true { cancelRecovery(id) }
     shareChecks.removeValue(forKey: id)?.cancel()
     favoriteKeys[id] = nil
     automatic.removeValue(forKey: id)?.stop()

@@ -11,7 +11,8 @@ struct PendingRows: View {
     } else {
       PendingList(
         model: model, id: id, storage: model.bridges[id]?.storage,
-        generation: model.pendingGeneration(id), working: model.working[id] != nil,
+        generation: model.pendingGeneration(id),
+        working: model.working[id] != nil || model.recoveryJobs[id] != nil,
         copying: model.copies[id] != nil || model.secondaryCopies[id] != nil,
         uploading: model.transfers[id] != nil
       ).equatable()
@@ -215,6 +216,11 @@ struct RecoveryCenter: View {
           TextField(L("Caminho relativo do arquivo"), text: $path)
             .textFieldStyle(.roundedBorder).onSubmit { showVersions() }
           Button(L("Consultar versões")) { showVersions() }.disabled(path.isEmpty)
+        }
+      } else if model.recoveryJobs[id] != nil {
+        HStack {
+          if let phase = model.working[id] { Text(phase).font(.caption) }
+          CancelRecovery(model: model, id: id)
         }
       } else if model.transfers[id] != nil || model.working[id] != nil {
         Text(L("Volume ocupado.")).foregroundStyle(.secondary)

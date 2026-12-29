@@ -3,8 +3,12 @@ import SwiftUI
 
 extension Manager {
   func canReviewPending(_ id: UUID) -> Bool {
+    recoveryJobs[id] == nil && pendingAvailable(id)
+  }
+
+  private func pendingAvailable(_ id: UUID) -> Bool {
     working[id] == nil && copies[id] == nil && secondaryCopies[id] == nil
-      && transfers[id] == nil && serverJobs[id] == nil && recoveryJobs[id] == nil
+      && transfers[id] == nil && serverJobs[id] == nil
       && profiles.contains { $0.id == id }
   }
 
@@ -43,26 +47,27 @@ extension Manager {
     }
   }
 
+  @discardableResult
   func savePending(
     _ panel: any MountFilePanel, id: UUID, on origin: MountedOrigin? = nil,
     phase: String = L("Salvando cópia local"),
     operation: @escaping @MainActor (URL, LocalCopyFolder) async throws -> Void
-  ) {
-    guard let profile = profiles.first(where: { $0.id == id }) else { return }
-    Task {
-      do {
-        try origin?.requireMounted(self)
-        guard let url = try await chooseURL(panel, for: id), profiles.contains(profile) else {
-          return
-        }
-        try origin?.requireMounted(self)
-        runPendingAction(id, status: phase) { [self] in
-          let folder = try await validateCopyDestination(url, freeName: true)
-          guard profiles.contains(profile) else { return }
-          try origin?.requireMounted(self)
-          try await operation(url, folder)
-        }
-      } catch is CancellationError {} catch { alert = error.localizedDescription }
+  ) -> Task<Void, Never>? {
+    guard let profile = profiles.first(where: { $0.id == id }) else { return nil }
+    return runRecovery(id, requiresMount: origin != nil) { [self] in
+      try origin?.requireMounted(self)
+      guard let url = try await chooseURL(panel, for: id), profiles.contains(profile) else {
+        return
+      }
+      try origin?.requireMounted(self)
+      guard pendingAvailable(id) else { throw Failure(L("Volume ocupado.")) }
+      working[id] = phase
+      defer { if working[id] == phase { working[id] = nil } }
+      let folder = try await validateCopyDestination(url, freeName: true)
+      try Task.checkCancellation()
+      guard profiles.contains(profile), working[id] == phase else { return }
+      try origin?.requireMounted(self)
+      try await operation(url, folder)
     }
   }
 
@@ -72,7 +77,9 @@ extension Manager {
     panel.nameFieldStringValue = record.path.remoteName ?? L("Recuperado")
     if record.state == "receiving" { panel.nameFieldStringValue += ".partial" }
     savePending(panel, id: id) { [self] url, folder in
-      let confirmed = try await RecoveryIO.perform { try record.export(to: url, in: folder) }
+      let confirmed = try await RecoveryIO.perform(for: id) {
+        try record.export(to: url, in: folder)
+      }
       if !confirmed {
         alert = L("Cópia salva para revisão. A pendência está incompleta ou diverge do registro.")
       }

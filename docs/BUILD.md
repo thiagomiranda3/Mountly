@@ -909,6 +909,15 @@ Para simular a recuperação do leitor que ficou para trás, use `.build-fixture
 
 `MOUNTLY_EXPLORER=1 .build-fixtures/bin/python scripts/fixtures.py` também passa a pasta selecionada nas cópias em dois destinos por S3 e WebDAV e nos testes de retomada de pastas nos seis modos de acesso do laboratório.
 
+### Pendências em conexões diferentes
+
+```sh
+swift test --filter 'independentPendingExport|recoveryTurns|pendingExportWaiter|pendingMetadata|recoveryQueueKeeps'
+MOUNTLY_COUNT_TEST=2000 scripts/smoke.sh pt-BR
+```
+
+O primeiro teste segura uma gravação e só a libera depois que outra conexão salvar sua cópia. Verifique os dois conteúdos finais. Os demais cobrem uma leitura de metadados parada, 48 pedidos na mesma fila com 16 cancelamentos e 512 pedidos distribuídos por 17 perfis, incluindo falhas. O teste do menu cancela a escolha da pasta com o volume ejetado e confere o encerramento da tarefa e do painel. Repita com `en`.
+
 ### Páginas das cópias locais
 
 ```sh

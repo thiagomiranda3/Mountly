@@ -51,7 +51,7 @@ private struct SelectedDirectory: Sendable {
     let gate = StalledIO()
     let (started, signal) = AsyncStream<Void>.makeStream()
     let export = Task(executorPreference: driver) {
-      await RecoveryIO.perform {
+      try await RecoveryIO.perform(for: UUID()) {
         signal.yield()
         signal.finish()
         return gate.hold()
@@ -93,7 +93,7 @@ private struct SelectedDirectory: Sendable {
     }
     _ = try await other.value
     _ = try await read.value
-    #expect(await export.value)
+    #expect(try await export.value)
   }
 
   @Test func localCopyCanceledOrReplacedDuringInspection() async throws {

@@ -18,6 +18,8 @@ O histórico mostra até 12 itens por página, começando pelas pastas de cópia
 
 Use **Cancelar** na conexão ou na tela de recuperação para interromper uma exportação ou comparação. O Mountly aguarda a operação em curso no sistema e mantém a cópia de recuperação. Se o arquivo salvo já estiver visível, confira-o antes de repetir. Em [exFAT](BUILD.md#exportações-locais-e-arquivos-ocultos-no-exfat), uma interrupção pode deixar o nome reservado por um arquivo oculto. Preserve o original e use um nome novo.
 
+Você também pode cancelar ao escolher o destino de uma pendência. A exportação dos dados locais funciona com o volume ejetado. Para buscar a versão anterior no servidor, mantenha o volume montado. Enquanto uma conexão aguarda o disco, é possível consultar e salvar pendências de outras conexões.
+
 Antes de mover um backup para o Lixo, selecione uma cópia em disco local, fora dos dados da sessão. O Mountly confere os bytes e atributos do arquivo que você escolheu. Se alterar ou substituir a cópia, selecione-a novamente. A remoção fica indisponível enquanto outra operação usa o backup.
 
 Para guardar também rascunhos sem enviá-los, ative **Guardar versões dos rascunhos no Mac** na conexão. O monitor acompanha gravações futuras, inclusive com o servidor desligado. Aguarde o contador de **Histórico local** zerar. Excluir antes de a cópia terminar, pausar, perder eventos ou salvar apenas uma pasta inteira pode deixar uma edição sem versão. Confira o catálogo antes de apagar. Pacotes, arquivos temporários e ocultos ficam de fora. Uma sequência de alterações em massa pausa o monitor para revisão.

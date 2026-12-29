@@ -2,6 +2,12 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 106
+
+**[Recuperação simultânea em conexões diferentes](BUILD.md#pendências-em-conexões-diferentes).** Com a primeira gravação local parada, a exportação de outra conexão antes aguardava o fim do bloqueio de seis segundos. Em oito rodadas com o executor cooperativo restrito, a segunda terminou em 24 a 56 ms com a primeira ainda parada. O ensaio usa duas pendências pequenas em uma pasta temporária.
+
+As operações de arquivo seguem em ordem por conexão, com até três em paralelo. A leitura das páginas usa uma fila separada para até quatro conexões. Ambas trabalham sob demanda. O cancelamento retira um pedido da fila mesmo se a gravação em andamento continuar parada. A opção de cancelar acompanha a exportação desde a escolha da pasta.
+
 ### Compilação 105
 
 **[Histórico local por página](BUILD.md#páginas-das-cópias-locais).** A abertura lê os atributos das pastas em lote e confere até 12 registros por página. A busca e o cálculo de tamanho percorrem o histórico sob demanda. A conferência ocorre fora da sessão de edição e da fila de exportação. A tela indica separadamente os registros danificados ou ambíguos, sem oferecer sua remoção.

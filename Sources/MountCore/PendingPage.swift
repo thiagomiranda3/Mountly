@@ -60,7 +60,7 @@ package struct PendingPage: Sendable {
   @concurrent package static func load(
     id: UUID, profile: Profile?, index: Int, base: URL = Journal.root
   ) async throws -> PendingPage {
-    try await RecoveryIO.read {
+    try await RecoveryIO.read(for: id) {
       try readPage(id: id, profile: profile, index: index, base: base)
     }
   }

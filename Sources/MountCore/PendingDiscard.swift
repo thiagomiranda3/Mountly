@@ -25,11 +25,11 @@ extension Journal {
   /// Revealing an unreadable directory in its parent must not require
   /// materializing thousands of sibling URLs or following redirects.
   package static func canOpenFolder(_ id: UUID, base: URL = root) async -> Bool {
-    await RecoveryIO.read {
+    (try? await RecoveryIO.read(for: id) {
       let parent = base.appendingPathComponent(id.uuidString, isDirectory: true)
       return (try? checkedDirectory(at: base.path)) != nil
         && (try? checkedDirectory(at: parent.path)) != nil
-    }
+    }) ?? false
   }
 }
 
@@ -139,7 +139,7 @@ extension PendingPage.Row {
     guard let record, let selection else {
       throw Failure(L("A pendência mudou. Confira os dados novamente."), 412)
     }
-    try await RecoveryIO.perform {
+    try await RecoveryIO.perform(for: profile) {
       try selection.move(record, id: profile, base: base, using: move)
     }
   }

@@ -9,7 +9,7 @@ struct OriginalRecoveryView: View {
   @State private var query = ""
   @State private var names = [String]()
   @State private var message: String?
-  private var task: Task<Void, Never>? { model.recoveryJobs[id] }
+  private var task: Task<Void, Never>? { model.recoveryJobs[id]?.task }
 
   private func export(_ path: String) {
     guard let origin = try? CopyOrigin(model, id: id), origin.bridge.edits === session else {

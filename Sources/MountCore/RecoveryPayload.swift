@@ -98,7 +98,7 @@ package struct RecoveryPayload: Sendable {
   @concurrent package func save(
     to destination: URL, in parent: LocalCopyFolder? = nil
   ) async throws -> Bool {
-    try await RecoveryIO.perform { try saveCopy(to: destination, in: parent) }
+    try await RecoveryIO.perform(for: profile) { try saveCopy(to: destination, in: parent) }
   }
 
   private func saveCopy(to destination: URL, in parent: LocalCopyFolder?) throws -> Bool {

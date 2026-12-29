@@ -211,7 +211,7 @@ struct StalledIO: Sendable {
   let (started, signal) = AsyncStream<Void>.makeStream()
   let driver = DispatchQueue(label: "Test.recovery.metadata", qos: .userInitiated)
   let held = Task(executorPreference: driver) {
-    await RecoveryIO.perform {
+    try await RecoveryIO.perform(for: f.id) {
       dispatchPrecondition(condition: .onQueue(RecoveryIO.files))
       signal.yield()
       signal.finish()
@@ -228,7 +228,7 @@ struct StalledIO: Sendable {
     return result
   }.value
   #expect(observed.id == row.id)
-  #expect(await held.value)
+  #expect(try await held.value)
   try await f.move(row)
 }
 
