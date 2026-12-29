@@ -4,19 +4,22 @@ import Testing
 @testable import MountCore
 
 #if DEBUG
-  private func interruptBeforeRetry(_ client: Storage, job: Journal, digest: Data, cancel: Bool)
+  private func interruptBeforeRetry(
+    _ client: Storage, cancel: Bool, marker: String = "initialListInterrupted",
+    _ operation: @escaping @Sendable () async throws -> Void
+  )
     async throws
   {
     let resume = DispatchSemaphore(value: 0)
     let (observed, signal) = AsyncStream<Void>.makeStream()
     try await client.observeWriteStages { stage in
-      guard stage == "initialListInterrupted" else { return }
+      guard stage == marker else { return }
       signal.yield()
       if resume.wait(timeout: .now() + 10) == .timedOut { Issue.record("Gate timed out") }
     }
     let request = Task {
       defer { signal.finish() }
-      try await client.apply(.put(job.file, nil), to: "sample.bin", expected: digest, journal: job)
+      try await operation()
     }
     var paused = false
     for await _ in observed {
@@ -40,7 +43,10 @@ import Testing
     for (kind, port) in zip(fixtureProviders, ports) where kind.usesFTP {
       for mode in [
         "first", "repeat", "changed", "claim", "reserved", "published", "cancel", "session",
-        "during", "later", "competing",
+        "during", "later", "competing", "early226", "twice226", "refused", "list226",
+        "image226", "snapshot226", "visible226", "finder226", "cancel226", "session226",
+        "direct226", "prepare226", "reserved226",
+        "staged226",
       ] {
         var p = Profile()
         p.kind = kind
@@ -53,6 +59,68 @@ import Testing
         p.root = "Opening-" + kind.rawValue + "-" + mode
         let client = try Storage(Account(p, secret: "test-only"))
         let path = "sample.bin"
+        if mode == "direct226" {
+          let remote = Remote(Account(p, secret: "test-only"))
+          #expect(throws: Failure.self) { try remote.list("") }
+          #expect(remote.requests == 1 && remote.handle == nil)
+          continue
+        }
+        let recovered = [
+          "early226", "list226", "finder226", "image226", "snapshot226", "visible226",
+        ].contains(mode)
+        if recovered || ["twice226", "refused", "cancel226", "session226"].contains(mode) {
+          do {
+            let existing: Entry
+            switch mode {
+            case "list226":
+              let values = try await client.list("")
+              existing = try #require(values.first)
+            case "finder226":
+              let values = try await client.finderList("")
+              existing = try #require(values.first)
+            case "image226":
+              let values = try await client.imageEntries("", remaining: 1)
+              existing = try #require(values.first)
+            case "snapshot226":
+              let (values, _) = try await client.snapshot("")
+              existing = try #require(values.first)
+            case "visible226":
+              let shown = try await client.visiblePath(path, pages: FolderPages())
+              #expect(shown == path)
+              existing = try await client.stat(path)
+            case "cancel226", "session226":
+              try await interruptBeforeRetry(
+                client, cancel: mode == "cancel226", marker: "directoryListInterrupted"
+              ) {
+                _ = try await client.stat(path)
+              }
+              Issue.record("Retried despite cancellation or a new session")
+              continue
+            default:
+              existing = try await client.stat(path)
+            }
+            #expect(recovered && existing.size == 13 && existing.name == path)
+            #expect(try await client.stat(path).size == 13)
+          } catch is CancellationError {
+            #expect(mode == "cancel226")
+          } catch let failure as Failure {
+            #expect(!recovered && mode != "cancel226")
+            #expect(failure.status == 502)
+            #expect(failure.interrupted == (mode == "twice226"))
+            if mode == "twice226" {
+              #expect(failure.message == L("Listagem incompleta."))
+            }
+            if mode == "session226" {
+              #expect(failure.message == Storage.readSessionChanged.message)
+            }
+          }
+          let sample = await client.statistics()
+          #expect(sample.requests == (recovered || mode == "twice226" ? 2 : 1))
+          #expect(sample.entries == (recovered ? 1 : 0))
+          if !recovered { #expect(!sample.connected) }
+          #expect(client.activeReservations == 0)
+          continue
+        }
         let job = try Journal(
           profile: p, path: path, size: Int64(data.count), version: "", base: root)
         let writer = try JournalWriter(job)
@@ -63,16 +131,20 @@ import Testing
         do {
           if mode == "cancel" || mode == "session" {
             try await interruptBeforeRetry(
-              client, job: job, digest: digest, cancel: mode == "cancel")
+              client, cancel: mode == "cancel"
+            ) {
+              try await client.apply(.put(job.file, nil), to: path, expected: digest, journal: job)
+            }
           } else {
             try await client.apply(.put(job.file, nil), to: path, expected: digest, journal: job)
           }
-          #expect(mode == "first", "Unexpected confirmation on \(kind) \(mode)")
+          #expect(
+            mode == "first" || mode == "prepare226", "Unexpected confirmation on \(kind) \(mode)")
           try job.confirmed()
         } catch {
           let failure = error as? Failure
           print("FTP result", kind, mode, error.localizedDescription)
-          #expect(mode != "first", "Lost safe initial listing on \(kind)")
+          #expect(mode != "first" && mode != "prepare226", "Lost safe initial listing on \(kind)")
           #expect((mode == "cancel") == (error is CancellationError))
           if mode == "session" {
             #expect(failure?.status == 502 && failure?.interrupted == false)

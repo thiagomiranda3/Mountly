@@ -780,6 +780,31 @@ package final class Storage: @unchecked Sendable {
       return page
     }
   }
+  // Only directory queries opt in. Leave the serial queue before
+  // retrying so the Swift task can observe cancellation and a waiting
+  // writer can run. Never re-enter a write or verification operation.
+  private func directoryRead<T: Sendable>(
+    _ path: String, browsing: Bool = false, directoryInfo: Bool = false,
+    session expected: UInt64? = nil,
+    display: ((UploadReads) -> T?)? = nil,
+    cachedDisplay: ((DirectoryCache.Listing) throws -> T)? = nil,
+    _ operation: @escaping @Sendable (Storage) throws -> T
+  ) async throws -> T {
+    let session = expected ?? sessionGeneration
+    func query() async throws -> T {
+      try await runRead(
+        path, browsing: browsing, directoryInfo: directoryInfo, session: session,
+        display: display, cachedDisplay: cachedDisplay, operation)
+    }
+    do {
+      return try await query()
+    } catch let error as Failure where error.interruption == .prematureFTPList {
+      try Task.checkCancellation()
+      try checkReadSession(session)
+      return try await query()
+    }
+  }
+
   /// Only for traversal from the root through names returned by the server.
   /// Their exact spelling is already known, even after a parent cache eviction.
   func imageEntries(_ path: String, remaining: Int, session: UInt64? = nil) async throws -> [Entry]
@@ -787,7 +812,7 @@ package final class Storage: @unchecked Sendable {
     guard remaining >= 0 else {
       throw Compatibility.failure(L("Limite de 200.000 itens no disco."), at: path)
     }
-    return try await readOnly(session: session) { storage in
+    return try await directoryRead(path, session: session) { storage in
       let entries = try storage.listCanonical(path, imageBudget: remaining).0
       guard entries.count <= remaining else {
         throw Compatibility.failure(L("Limite de 200.000 itens no disco."), at: path)
@@ -797,13 +822,13 @@ package final class Storage: @unchecked Sendable {
   }
 
   package func list(_ path: String, session: UInt64? = nil) async throws -> [Entry] {
-    try await readOnly(session: session) { try $0.listing(path).0 }
+    try await directoryRead(path, session: session) { try $0.listing(path).0 }
   }
 
   /// This listing is display-only. Synchronization, deletion proofs and
   /// publication must still go through their own serialized preflight.
   func finderList(_ path: String) async throws -> [Entry] {
-    try await runRead(
+    try await directoryRead(
       path, browsing: true, display: { $0.listing(path) }, cachedDisplay: { $0.entries }
     ) {
       try $0.listing(path).0
@@ -812,7 +837,7 @@ package final class Storage: @unchecked Sendable {
   // FSKit asks for one directory buffer at a time. Compute the directory
   // verifier once per listing instead of hashing every name on every page.
   package func snapshot(_ path: String) async throws -> ([Entry], UInt64) {
-    try await readOnly { volume in
+    try await directoryRead(path) { volume in
       let values = try volume.listing(path).0
       if let verifier = volume.folders[path]?.verifier { return (values, verifier) }
       var hash = Hasher()
@@ -833,8 +858,8 @@ package final class Storage: @unchecked Sendable {
       // Resolve synthetic pages against the same directory Finder sees.
       // A temporary or claim must not shift an item into another page.
       let folder = real
-      let (item, i, count): (Entry, Int, Int) = try await runRead(
-        folder, browsing: true,
+      let (item, i, count): (Entry, Int, Int) = try await directoryRead(
+        folder, browsing: true, session: session,
         display: { window in
           guard let items = window.listing(folder),
             let position = items.firstIndex(where: { $0.name == name })
@@ -887,7 +912,7 @@ package final class Storage: @unchecked Sendable {
   {
     try Task.checkCancellation()
     if browsing && path.isEmpty { return .root }
-    return try await runRead(
+    return try await directoryRead(
       path, browsing: browsing, directoryInfo: true, session: session, display: { $0.info(path) },
       cachedDisplay: { listing in
         guard let leaf = path.remoteName, let i = listing.index[leaf] else {

@@ -40,10 +40,17 @@ package enum Provider: String, Codable, CaseIterable, Identifiable, Sendable {
 package struct Failure: LocalizedError, Sendable {
   package let message: String
   package let status: Int
-  let interrupted: Bool
+  enum Interruption: Sendable { case transport, prematureFTPList }
+  let interruption: Interruption?
+  var interrupted: Bool { interruption != nil }
   package var errorDescription: String? { message }
+  init(prematureFTPList message: String) {
+    self.message = message
+    status = 502
+    interruption = .prematureFTPList
+  }
   package init(_ message: String, _ status: Int = 500, interrupted: Bool = false) {
-    self.interrupted = interrupted
+    self.interruption = interrupted ? .transport : nil
     self.message = message
     self.status = status
   }

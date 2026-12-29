@@ -116,6 +116,8 @@ class TransferCounter:
             row = self.commands.setdefault(self.protocol_name, {})
             row[cmd] = row.get(cmd, 0) + 1
         super().process_command(cmd, *args, **kwargs)
+        if cmd == "TYPE" and self.disconnects and hasattr(self.disconnects, "after_type"):
+            self.disconnects.after_type(self)
 
 
 class FixtureFTP(TransferCounter, FTPHandler):

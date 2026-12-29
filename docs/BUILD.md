@@ -364,7 +364,7 @@ MOUNTLY_FTP_OPEN_TEST=1 .build-fixtures/bin/python scripts/fixtures.py
 MOUNTLY_CREATE_ROUNDS=60 MOUNTLY_MINIO="$PWD/.build/tools/minio" .build-fixtures/bin/python scripts/fixtures.py
 ```
 
-O primeiro comando repete onze condições em FTP, FTPS explícito e FTPS implícito. O servidor descarta o canal de controle antes de responder à listagem ou depois de executar um comando. Os registros de operações independem do resultado que o aplicativo observa. A bateria exige o número esperado de criações de reserva (MKD), transmissões (STOR) e publicações (RNTO). Confere também o conteúdo final, as reservas restantes e o conteúdo exportado do diário de cada envio interrompido.
+O primeiro comando repete 25 condições em FTP, FTPS explícito e FTPS implícito. O servidor descarta o canal de controle antes de responder à listagem ou depois de executar um comando. Os registros de operações independem do resultado que o aplicativo observa. A bateria exige o número esperado de criações de reserva (MKD), transmissões (STOR) e publicações (RNTO). Confere também o conteúdo final, as reservas restantes e o conteúdo exportado do diário de cada envio interrompido.
 
 | Interrupção | Resultado exigido |
 |---|---|
@@ -379,6 +379,18 @@ O primeiro comando repete onze condições em FTP, FTPS explícito e FTPS implí
 | Destino criado durante a reserva | Verificar a reserva e o novo destino na mesma listagem e não enviar o arquivo |
 | Destino criado durante a transmissão | Manter os bytes do outro cliente, o temporário e o diário, sem publicar |
 | Reserva concorrente na primeira consulta após MKD | Deixar a reserva do outro cliente e remover apenas a própria |
+
+Os 14 casos restantes incluem uma resposta de conclusão [226](https://www.rfc-editor.org/rfc/rfc959) injetada logo após a confirmação do tipo, antes de o servidor processar o primeiro `LIST`. O [erro 19 do libcurl](https://curl.se/libcurl/c/libcurl-errors.html) também pode aparecer com uma recusa. O teste compara o [código retornado pelo servidor](https://curl.se/libcurl/c/CURLINFO_RESPONSE_CODE.html), os bytes recebidos e a quantidade de conexões.
+
+| Sinal observado | Resultado exigido |
+|---|---|
+| Conclusão adiantada na consulta de um nome, na listagem normal ou do Finder, na montagem local, no instantâneo da pasta ou na tradução de caminho | Reconectar uma vez, retornar o arquivo do outro cliente e conservar apenas a listagem válida |
+| Duas conclusões adiantadas | Encerrar sem cache nem conexão ativa após duas tentativas |
+| Acesso recusado com 550 | Uma consulta, sem nova tentativa |
+| Cancelamento ou troca de sessão entre as tentativas | Nenhuma segunda conexão |
+| Inspeção direta de uma operação | Nenhuma repetição |
+| Pré-condição inicial de envio | Renovar somente a consulta, enviar e publicar uma vez |
+| Resposta adiantada após a reserva ou após o envio | Nenhuma repetição, manter a edição recuperável e não publicar |
 
 O segundo comando repete a disputa pela criação de um arquivo com oito escritores em cada uma das seis modalidades de conexão.
 

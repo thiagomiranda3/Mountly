@@ -2,6 +2,14 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 121
+
+**[M143 · Resposta de conclusão antecipada em FTP](BUILD.md#desconexão-antes-e-depois-da-reserva-no-ftp).** Na execução do GitHub da compilação 119, a conexão que enviou o original recebeu a confirmação. Uma conexão nova, aberta para consultar o nome antes de editar, recebeu `200` após `TYPE` e `226` antes de o servidor processar `LIST`. A consulta falhou sem dados. O log não estabelece por que o servidor enviou a resposta nessa ordem.
+
+O laboratório reproduziu a sequência nos três modos de FTP. O libcurl indicou erro 19 tanto nessa situação quanto ao receber uma recusa 550. A correção usa a combinação de erro 19, resposta 226 e zero bytes em uma listagem comum. O canal falho é descartado. A consulta de pasta pode recomeçar uma vez depois de conferir a sessão e o cancelamento. O caminho de envio já autorizava uma segunda consulta inicial antes de reservar o nome. Nada reexecuta a gravação.
+
+Os 75 casos de abertura passaram em execução normal, com o conjunto de tarefas cooperativas restrito e com o Thread Sanitizer. Os 48 cortes durante a substituição passaram também com o verificador de concorrência. Houve 96 substituições adicionais com outra conexão encerrando uma leitura parcial. O servidor confirmou a reutilização da sessão original nas 96 inspeções de resultado. Em 80 leituras até o fim por modalidade, cada servidor registrou um único login. Os 458 testes da suíte geral e os 12 de integridade com MinIO também passaram.
+
 ### Compilação 120
 
 **[M12 · Revisão de desempenho](BUILD.md#medir-o-aplicativo-instalado).** Mac com M3 Max, 36 GiB, macOS 27.2.1 e Swift 6.4.4. Observei o aplicativo instalado sem discos montados, com o menu fechado. Em 720,07 s a compilação 112 gastou 140 ms de CPU. Em 1.200,14 s a 116 gastou 53 ms, ou 0,0044% de um núcleo. Na segunda janela o custo físico foi de 18,44 a 18,50 MiB, com dez despertares por interrupção, zero despertares do pacote e zero bytes de leitura ou escrita em disco. São janelas diferentes, com outras tarefas no Mac. A diferença de CPU entre elas não demonstra ganho de velocidade.

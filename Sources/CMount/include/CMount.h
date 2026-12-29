@@ -20,6 +20,7 @@ void channel_wake(channel *);
 typedef int (*receive_fn)(void *, const unsigned char *, size_t);
 void channel_reader(channel *, receive_fn, void *, int64_t);
 int channel_interrupted(int);
+int channel_ftp_premature_list(int, long);
 void channel_request_file_time(channel *);
 int channel_file_details(channel *, int64_t *size, int64_t *modified);
 void channel_expected_etag(channel *, const char *, int required);

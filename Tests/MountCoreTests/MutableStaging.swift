@@ -93,7 +93,13 @@ import Testing
           try direct.call(p.url(path), upload: original)
         }
         let client = try Storage(account)
-        let prior = replace ? try await client.stat(path) : nil
+        let prior: Entry?
+        do {
+          prior = replace ? try await client.stat(path) : nil
+        } catch {
+          print("Staging check failed", kind, event, index, "initial lookup")
+          throw error
+        }
         let journal = try Journal(
           profile: p, path: path, size: Int64(mine.count), version: prior?.etag ?? "", base: root)
         try mine.write(to: journal.file)

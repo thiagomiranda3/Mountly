@@ -115,6 +115,12 @@ int channel_interrupted(int error) {
     return 0;
   }
 }
+// A generic RETR failure also covers a denied LIST (e.g. 550).
+// Only the caller knows that this was a plain LIST with no data.
+int channel_ftp_premature_list(int error, long status) {
+  return error == CURLE_FTP_COULDNT_RETR_FILE && status == 226;
+}
+
 void channel_expected_etag(channel *c, const char *tag, int required) {
   c->require_etag = required;
   free(c->expected_etag);
