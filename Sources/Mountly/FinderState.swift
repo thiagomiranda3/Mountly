@@ -61,9 +61,9 @@ extension CopyJob {
 }
 
 extension FinderIndicators {
-  @concurrent static func readJournal(_ profile: Profile) async -> FinderMarks {
+  @concurrent static func readJournal(_ profile: Profile) async throws -> FinderMarks {
     var states = FinderMarks()
-    for folder in Journal.pending(profile.id).prefix(512) {
+    for folder in try Journal.pending(profile.id).prefix(512) {
       if Task.isCancelled { break }
       guard let item = try? PendingUpload(folder: folder), item.matches(profile) else { continue }
       states[item.path] = item.state == "conflict" ? .conflict : .pending

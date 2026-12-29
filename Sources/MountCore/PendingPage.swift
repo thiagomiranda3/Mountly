@@ -55,17 +55,7 @@ package struct PendingPage: Sendable {
   ) async throws -> PendingPage {
     try Task.checkCancellation()
     guard profile == nil || profile?.id == id else { throw Failure(L("Pendência incompatível.")) }
-    let dir = base.appendingPathComponent(id.uuidString, isDirectory: true)
-    var info = stat()
-    guard lstat(dir.path, &info) == 0 else {
-      if errno == ENOENT { return PendingPage(rows: [], index: 0, total: 0) }
-      throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
-    }
-    guard info.st_mode & S_IFMT == S_IFDIR, info.st_uid == geteuid() else {
-      throw Failure(L("Pendência incompatível."))
-    }
-    let folders = try FileManager.default.contentsOfDirectory(
-      at: dir, includingPropertiesForKeys: [.creationDateKey], options: .skipsHiddenFiles)
+    let folders = try Journal.pending(id, base: base, includeDates: true)
     // Use a stable tie-breaker when multiple uploads started together.
     var ordered = [(url: URL, created: Date)]()
     ordered.reserveCapacity(folders.count)

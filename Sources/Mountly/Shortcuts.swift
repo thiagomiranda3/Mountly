@@ -40,7 +40,10 @@ struct VolumeQuery: EntityQuery {
 extension Manager {
   func shortcutStatus(_ id: UUID) -> String {
     if let state = working[id] { return state }
-    if !Journal.pending(id).isEmpty { return L("Há arquivos locais pendentes.") }
+    guard let folders = try? Journal.pending(id) else {
+      return L("Não foi possível ler a pasta de recuperação.")
+    }
+    if !folders.isEmpty { return L("Há arquivos locais pendentes.") }
     if copies[id] != nil || transfers[id] != nil { return L("Transferência em andamento") }
     if issues[id] != nil { return L("Verifique o volume no Mountly.") }
     return mounts[id] != nil ? L("Montado") : L("Desmontado")
@@ -52,7 +55,7 @@ extension Manager {
     }
     guard mounts[id] != nil else { return }
     let drafts = bridges[id]?.edits?.drafts
-    guard Journal.pending(id).isEmpty, drafts?.needsReview != true,
+    guard try Journal.pending(id).isEmpty, drafts?.needsReview != true,
       drafts?.paths.isEmpty != false
     else { throw Failure(L("Há arquivos locais pendentes.")) }
     if case .watching(let count) = automaticStatus[id], count > 0 {

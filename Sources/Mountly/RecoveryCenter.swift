@@ -84,7 +84,12 @@ private struct PendingList: View, Equatable {
         #endif
       } catch is CancellationError {
       } catch {
-        if !Task.isCancelled { failed = request }
+        if !Task.isCancelled {
+          failed = request
+          #if DEBUG
+            PendingMeter.rendered += 1
+          #endif
+        }
       }
     }
   }
@@ -181,7 +186,7 @@ struct RecoveryCenter: View {
       Button(L("Atividades por arquivo")) { activities = true }
         .sheet(isPresented: $activities) { FileHistoryView(log: bridge.storage.fileHistory) }
       Picker(L("Recuperação"), selection: $section) {
-        Text(L("Pendências") + " (\(model.pending[id] ?? 0))").tag(0)
+        Text(L("Pendências") + " (" + (model.pendingCount(id).map(String.init) ?? "—") + ")").tag(0)
         if bridge.edits != nil { Text(L("No Mac")).tag(1) }
         if hasS3 { Text(L("Versões no S3")).tag(2) }
       }.pickerStyle(.segmented).labelsHidden()
@@ -201,7 +206,7 @@ struct RecoveryCenter: View {
         }
       } else if model.transfers[id] != nil || model.working[id] != nil {
         Text(L("Volume ocupado.")).foregroundStyle(.secondary)
-      } else if (model.pending[id] ?? 0) == 0 {
+      } else if model.pendingCount(id) == 0 {
         Label(L("Nenhuma pendência neste volume."), systemImage: "checkmark.circle")
           .foregroundStyle(.secondary)
       } else {
@@ -213,7 +218,7 @@ struct RecoveryCenter: View {
       }
     }.onAppear {
       model.refreshPending()
-      if bridge.edits != nil && (model.pending[id] ?? 0) == 0 { section = 1 }
+      if bridge.edits != nil && model.pendingCount(id) == 0 { section = 1 }
     }
   }
 

@@ -21,7 +21,7 @@ import MountCore
     guard count > 0 else { return FinderMarks() }
     if let known = pending[profile.id] { return known }
     let last = epoch
-    let value = await Self.readJournal(profile)
+    guard let value = try? await Self.readJournal(profile) else { return FinderMarks() }
     guard last == epoch, !Task.isCancelled else { return FinderMarks() }
     pending[profile.id] = value
     return value

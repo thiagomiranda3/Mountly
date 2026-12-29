@@ -37,7 +37,7 @@
         // The fixture closed its connection without acknowledging the rename.
       }
       model.refreshPending()
-      let entries = Journal.pending(id)
+      let entries = try Journal.pending(id)
       guard entries.count == 1, let folder = entries.first,
         let bridge = model.bridges[id],
         folder.deletingLastPathComponent().deletingLastPathComponent().standardizedFileURL.path
@@ -49,14 +49,7 @@
         try Data(contentsOf: record.file) == edited
       else { throw Failure("Invalid previous receipt after disconnect") }
       let count = await bridge.storage.statistics().requests
-      let before = PendingMeter.rendered
-      let host = NSHostingView(rootView:
-        RecoveryCenter(model: model, bridge: bridge, back: {}).padding(16).frame(width: 368)
-          .background(Color(nsColor: .windowBackgroundColor)))
-      host.frame.size = host.fittingSize
-      host.layoutSubtreeIfNeeded()
-      try await PendingMeter.waitForRows(after: before, view: host)
-      try savePreview(host, name: "previous-version")
+      try await DirectoryProbe.snapshot(model, bridge: bridge, name: "previous-version")
       guard await bridge.storage.statistics().requests == count else {
         throw Failure("Reading pending rows contacted the remote server")
       }
@@ -71,6 +64,9 @@
         try PendingUpload(folder: folder) == record,
         try Data(contentsOf: record.file) == edited
       else { throw Failure("Previous version failed independent verification") }
+      try await DirectoryProbe.checkAutomatic(model, bridge: bridge, id: id, folder: folder)
+      guard try PendingUpload(folder: folder) == record, try Data(contentsOf: record.file) == edited
+      else { throw Failure("Local edit lost after access was restored") }
       try FileManager.default.removeItem(at: folder)
       model.refreshPending()
       print("PASS previous version from a real pending SFTP upload, no network on disclosure, local edit unchanged")
@@ -244,6 +240,10 @@
         let env = ProcessInfo.processInfo.environment
         if let count = env["MOUNTLY_PENDING_TEST"].flatMap(Int.init) {
           try await PendingMeter.run(model, count: count)
+          exit(0)
+        }
+        if env["MOUNTLY_DIRECTORY_TEST"] == "1" {
+          try await DirectoryProbe.run(model)
           exit(0)
         }
         if env["MOUNTLY_PROFILE_TEST"] == "1" {
@@ -709,7 +709,7 @@
                 throw Failure("Exported a different revision")
               }
             }
-            guard await disk.storage.statistics().requests == 0, Journal.pending(p.id).isEmpty,
+            guard await disk.storage.statistics().requests == 0, try Journal.pending(p.id).isEmpty,
               session.drafts.paths[name] != nil
             else { throw Failure("Local history contacted the server") }
             let events = try await disk.storage.fileHistory.items()
@@ -733,7 +733,7 @@
               if case .paused = model.automaticStatus[p.id] { break }
               try await Task.sleep(for: .milliseconds(100))
             }
-            let pending = Journal.pending(p.id)
+            let pending = try Journal.pending(p.id)
             guard case .paused = model.automaticStatus[p.id], pending.count == 1,
               let record = pending.first,
               try Data(contentsOf: PendingUpload(folder: record).file)

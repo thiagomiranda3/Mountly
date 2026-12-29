@@ -37,7 +37,7 @@ struct VolumeDetails: View {
         if recovery {
           RecoveryCenter(model: model, bridge: bridge) { recovery = false }
         } else if health {
-          VolumeHealthView(storage: bridge.storage, pending: model.pending[id] ?? 0) {
+          VolumeHealthView(storage: bridge.storage, pending: model.pendingCount(id)) {
             model.pendingFolder(id)
           }
         } else if let edits = bridge.edits {

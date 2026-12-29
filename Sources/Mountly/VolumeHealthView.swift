@@ -3,7 +3,7 @@ import SwiftUI
 
 struct VolumeHealthView: View {
   let storage: Storage
-  let pending: Int
+  let pending: Int?
   let showPending: () -> Void
   @State private var sample: VolumeHealth
   @State private var reservations: Int
@@ -12,7 +12,7 @@ struct VolumeHealthView: View {
   @State private var pricing = false
   @State private var pressure = false
 
-  init(storage: Storage, pending: Int, showPending: @escaping () -> Void) {
+  init(storage: Storage, pending: Int?, showPending: @escaping () -> Void) {
     self.storage = storage
     self.pending = pending
     self.showPending = showPending
@@ -66,7 +66,7 @@ struct VolumeHealthView: View {
       if storage.profile.kind.usesRename {
         metric(L("Código da conexão"), storage.profile.writerCode)
       }
-      metric(L("Pendências"), pending.formatted())
+      metric(L("Pendências"), pending?.formatted() ?? L("Indisponível"))
       metric(
         L("Livre no Mac"),
         free.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) } ?? "—")
@@ -116,7 +116,7 @@ struct VolumeHealthView: View {
         ByteCountFormatter.string(fromByteCount: sample.downloaded, countStyle: .file))
       metric(
         L("Enviado"), ByteCountFormatter.string(fromByteCount: sample.uploaded, countStyle: .file))
-      if pending > 0 {
+      if pending != 0 {
         Button(L("Abrir pasta de recuperação"), action: showPending)
       } else if sample.consecutiveFailures > 0 {
         Text(L("Verifique a conexão antes de tentar novamente.")).font(.caption).foregroundStyle(

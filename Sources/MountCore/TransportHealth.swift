@@ -142,7 +142,7 @@ final class TransportHealth: Sendable {
 
 extension VolumeHealth {
   // Deliberately accept only enum and numeric values for the clipboard report.
-  package func report(_ kind: Provider, reservations: Int, pending: Int, freeBytes: Int64?)
+  package func report(_ kind: Provider, reservations: Int, pending: Int?, freeBytes: Int64?)
     -> String
   {
     var lines = [
@@ -152,7 +152,7 @@ extension VolumeHealth {
       "first_byte_us=" + (firstByteUS.map(String.init) ?? "-"),
       "failures=\(failures)", "consecutive_failures=\(consecutiveFailures)",
       "received_bytes=\(downloaded)", "sent_bytes=\(uploaded)",
-      "local_reservations=\(reservations)", "pending=\(pending)",
+      "local_reservations=\(reservations)", "pending=" + (pending.map(String.init) ?? "-"),
       "free_local_bytes=" + (freeBytes.map(String.init) ?? "-"),
     ]
     for (name, count) in operations.sorted(by: { $0.key < $1.key }) {

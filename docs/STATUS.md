@@ -2,6 +2,12 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 40
+
+**[Aviso de pasta de recuperação indisponível](RECOVERY.md#recuperação-por-volume).** Ao retirar o acesso à pasta de um perfil de demonstração, a versão anterior informou zero pendências e permitiu excluir a conexão. A nova versão preservou o perfil, contou também os diários ocultos pelo Finder e distinguiu o primeiro uso de uma pasta inacessível. Os Atalhos informam a falha. A exclusão, a ejeção por atalho e o envio automático exigem que o app consiga conferir a fila.
+
+O [teste de interface](BUILD.md#pasta-de-recuperação-indisponível) repetiu o cenário em português e inglês, inclusive com uma gravação SFTP sem confirmação. O envio permaneceu pausado e a consulta local não fez requisições ao servidor. Após a recuperação do acesso, a fila voltou a mostrar a edição com os mesmos bytes.
+
 ### Compilação 39
 
 **[Pendências por página](RECOVERY.md#recuperação-por-volume).** Com 192 pendências SQLite, a lista antiga abriu 384 diários ao aparecer e mais 2.304 em 12 atualizações de progresso. O novo painel abriu 12 diários e manteve a página em memória durante as 12 atualizações. A leitura ocorre fora da thread da interface e dispensa releitura quando mudam apenas os bytes transferidos. O teste também exigiu que uma atualização explícita relesse a página inteira quando o total não mudou.

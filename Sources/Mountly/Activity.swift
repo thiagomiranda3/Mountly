@@ -294,10 +294,11 @@ extension Manager {
     dialog.addButton(withTitle: L("Cancelar"))
     dialog.addButton(withTitle: L("Mover para o Lixo"))
     guard dialog.runModal() == .alertSecondButtonReturn, transfers[id] == nil, working[id] == nil,
-      copies[id] == nil, Journal.pending(id).contains(record.id)
+      copies[id] == nil
     else { return }
     do {
-      guard try PendingUpload(folder: record.id) == record else {
+      guard try Journal.pending(id).contains(record.id),
+        try PendingUpload(folder: record.id) == record else {
         throw Failure(L("A pendência mudou. Confira os dados novamente."))
       }
       try FileManager.default.trashItem(at: record.id, resultingItemURL: nil)

@@ -145,9 +145,19 @@ struct Summary: Identifiable, Codable, Equatable {
     configureWiFi()
     for p in profiles where p.auto && p.conditional != true { mount(p, interactive: false) }
   }
+  private(set) var unavailableJournals = Set<UUID>()
+  func pendingCount(_ id: UUID) -> Int? {
+    unavailableJournals.contains(id) ? nil : pending[id, default: 0]
+  }
   func refreshPending() {
-    pending = Dictionary(
-      uniqueKeysWithValues: profiles.map { ($0.id, Journal.pending($0.id).count) })
+    var unavailable = Set<UUID>()
+    var counts = [UUID: Int]()
+    for profile in profiles {
+      do { counts[profile.id] = try Journal.pending(profile.id).count }
+      catch { unavailable.insert(profile.id) }
+    }
+    unavailableJournals = unavailable
+    pending = counts
   }
   var canReloadProfiles: Bool {
     !busy && mounts.isEmpty && secondaryCopies.isEmpty && serverJobs.isEmpty
@@ -189,7 +199,7 @@ struct Summary: Identifiable, Codable, Equatable {
     let p = account.profile
     if restoring != nil {
       guard !profiles.contains(where: { $0.id == p.id }), !EditSession.exists(p.id),
-        Journal.pending(p.id).isEmpty
+        try Journal.pending(p.id).isEmpty
       else { throw Failure(L("Este nome já está em uso.")) }
     }
     try p.validate()
@@ -249,7 +259,7 @@ struct Summary: Identifiable, Codable, Equatable {
       throw Failure(
         L("Há um disco de edição salvo. Preserve seus arquivos e remova o disco primeiro."))
     }
-    guard mounts[id] == nil, working[id] == nil, Journal.pending(id).isEmpty else {
+    guard mounts[id] == nil, working[id] == nil, try Journal.pending(id).isEmpty else {
       throw Failure(L("Ejete e resolva as pendências antes de excluir."))
     }
     _ = try account(for: current)
@@ -591,7 +601,12 @@ struct Summary: Identifiable, Codable, Equatable {
   }
 
   func pendingFolder(_ id: UUID) {
-    NSWorkspace.shared.open(Journal.root.appendingPathComponent(id.uuidString))
+    let folder = Journal.root.appendingPathComponent(id.uuidString)
+    if (try? Journal.pending(id)) == nil {
+      NSWorkspace.shared.activateFileViewerSelecting([folder])
+    } else {
+      NSWorkspace.shared.open(folder)
+    }
   }
   func eject(_ id: UUID) async {
     guard let url = mounts[id], working[id] == nil else { return }
@@ -610,9 +625,11 @@ struct Summary: Identifiable, Codable, Equatable {
       dialog.addButton(withTitle: L("Ejetar"))
       guard dialog.runModal() == .alertSecondButtonReturn, working[id] == nil else { return }
     }
-    if !Journal.pending(id).isEmpty {
+    let empty = try? Journal.pending(id).isEmpty
+    if empty != true {
       let dialog = NSAlert()
-      dialog.messageText = L("Há arquivos locais pendentes.")
+      dialog.messageText = empty == nil
+        ? L("Não foi possível ler a pasta de recuperação.") : L("Há arquivos locais pendentes.")
       dialog.informativeText = L("Ejetar preserva as cópias pendentes neste Mac.")
       dialog.addButton(withTitle: L("Cancelar"))
       dialog.addButton(withTitle: L("Ejetar"))

@@ -346,7 +346,11 @@ struct Panel: View {
         Button(L("Cancelar")) { model.cancelIndexing(id) }.controlSize(.small)
       }
       if let message = model.issues[id] { Text(message).font(.caption).foregroundStyle(.orange) }
-      if let pending = model.pending[id], pending > 0 {
+      if model.unavailableJournals.contains(id) {
+        Button { activity = true } label: {
+          Label(L("Não foi possível ler a pasta de recuperação."), systemImage: "exclamationmark.triangle")
+        }.buttonStyle(.link).font(.caption).foregroundStyle(.orange)
+      } else if let pending = model.pending[id], pending > 0 {
         Button(L("Ver pendências") + " (\(pending))") { activity = true }.buttonStyle(.link).font(
           .caption)
       }
@@ -415,7 +419,7 @@ struct Panel: View {
               }
             }
           }
-          if let n = model.pending[p.id], n > 0, model.transfers[p.id] == nil {
+          if model.pendingCount(p.id) != 0, model.transfers[p.id] == nil {
             Text(p.name).font(.headline)
             PendingRows(model: model, id: p.id)
           }

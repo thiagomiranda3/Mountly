@@ -42,8 +42,9 @@ package struct Journal: Sendable {
     let fm = FileManager.default
     folder = base.appendingPathComponent(profile.id.uuidString).appendingPathComponent(
       UUID().uuidString)
+    try Self.prepareDirectory(for: profile.id, base: base)
     try fm.createDirectory(
-      at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+      at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
     file = folder.appendingPathComponent("upload.data")
     do {
       let free =
@@ -126,11 +127,6 @@ package struct Journal: Sendable {
     }
     try FileManager.default.removeItem(at: folder)
   }
-  package static func pending(_ id: UUID) -> [URL] {
-    (try? FileManager.default.contentsOfDirectory(
-      at: root.appendingPathComponent(id.uuidString), includingPropertiesForKeys: nil,
-      options: .skipsHiddenFiles)) ?? []
-  }
 }
 
 package struct PendingUpload: Sendable, Identifiable, Equatable {
@@ -161,6 +157,7 @@ package struct PendingUpload: Sendable, Identifiable, Equatable {
     let incomplete = Failure(L("Registro incompleto."))
     // SQLite NOFOLLOW checks every component. macOS can hand us a temporary
     // directory under /var, which is a symlink to /private/var.
+    try Journal.checkDirectory(folder)
     guard let parent = realpath(folder.path, nil) else { throw incomplete }
     defer { free(parent) }
     let database = String(cString: parent) + "/journal.sqlite"

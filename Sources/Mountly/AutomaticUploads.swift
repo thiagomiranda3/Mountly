@@ -31,14 +31,23 @@ import SwiftUI
       : L("Eventos incompletos. Revise as alterações manualmente.")
   }
 
+  private func canPublish() -> Bool {
+    if historyOnly { return true }
+    do {
+      if try Journal.pending(id).isEmpty { return true }
+      pause(L("Resolva as pendências antes de retomar."))
+    } catch {
+      pause(error.localizedDescription)
+      model?.refreshPending()
+    }
+    return false
+  }
+
   func start() {
     guard let model, model.automatic[id] === self, !active, !running,
       let point = model.mounts[id], let drafts = model.bridges[id]?.edits?.drafts
     else { return }
-    guard historyOnly || Journal.pending(id).isEmpty else {
-      pause(L("Resolva as pendências antes de retomar."))
-      return
-    }
+    guard canPublish() else { return }
     guard !drafts.needsReview else {
       pause(reviewReason(drafts))
       return
@@ -187,10 +196,7 @@ import SwiftUI
       schedule()
       return
     }
-    guard historyOnly || Journal.pending(id).isEmpty else {
-      pause(L("Resolva as pendências antes de retomar."))
-      return
-    }
+    guard canPublish() else { return }
     guard !session.drafts.needsReview else {
       pause(reviewReason(session.drafts))
       return
