@@ -238,7 +238,7 @@ struct Summary: Identifiable, Codable, Equatable {
     let p = account.profile
     if restoring != nil {
       guard !profiles.contains(where: { $0.id == p.id }), !EditSession.exists(p.id),
-        try Journal.pending(p.id).isEmpty
+        try !Journal.hasPending(p.id)
       else { throw Failure(L("Este nome já está em uso.")) }
     }
     try p.validate()
@@ -300,7 +300,7 @@ struct Summary: Identifiable, Codable, Equatable {
       throw Failure(
         L("Há um disco de edição salvo. Preserve seus arquivos e remova o disco primeiro."))
     }
-    guard mounts[id] == nil, working[id] == nil, try Journal.pending(id).isEmpty else {
+    guard mounts[id] == nil, working[id] == nil, try !Journal.hasPending(id) else {
       throw Failure(L("Ejete e resolva as pendências antes de excluir."))
     }
     _ = try account(for: current)
@@ -621,8 +621,10 @@ struct Summary: Identifiable, Codable, Equatable {
 
   private func updateTransferSummary(_ id: UUID) {
     let states = uploads[id] ?? [:]
+    let finished = states.isEmpty && transfers[id] != nil
     transfers[id] =
       states.count > 1 ? String(states.count) + L(" envios") : states.values.first?.status
+    if finished { automatic[id]?.schedule() }
   }
   func notify(_ title: String, _ message: String) {
     guard Self.defaults.bool(forKey: "notifications") else { return }

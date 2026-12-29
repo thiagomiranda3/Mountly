@@ -50,6 +50,40 @@ extension Journal {
     return lstat(item.path, &info) == 0 && info.st_mode & S_IFMT == S_IFREG
   }
 
+  private static func pendingItem(_ name: String, in directory: URL) -> Bool {
+    name != ".DS_Store" || !regularMetadata(directory.appendingPathComponent(name))
+  }
+
+  /// Check live state, never the UI count. Stop on the first candidate
+  /// without creating URLs or fetching attributes for the other journals.
+  package static func hasPending(_ id: UUID, base: URL = root) throws -> Bool {
+    try Task.checkCancellation()
+    let directory = base.appendingPathComponent(id.uuidString, isDirectory: true)
+    guard let rootInfo = try checkedDirectory(at: base.path) else { return false }
+    if let folderInfo = try checkedDirectory(at: directory.path),
+      try CheckedDirectory.contains(
+        directory, initial: folderInfo,
+        matching: {
+          pendingItem($0, in: directory)
+        })
+    {
+      return true
+    }
+    guard let now = try checkedDirectory(at: base.path),
+      CopyNode(now) == CopyNode(rootInfo)
+    else { throw unavailable }
+    return false
+  }
+
+  @concurrent package static func inspectPending(_ id: UUID, base: URL = root) async throws -> Bool
+  {
+    // Neither a large recovery page nor a long-running local export should
+    // hold up this short check.
+    try await withTaskExecutorPreference(DispatchQueue.global(qos: .utility)) {
+      try hasPending(id, base: base)
+    }
+  }
+
   /// Only for the menu. Destructive actions and automatic publishing
   /// still inspect the actual journal independently of displayed totals.
   static func displayCount(_ id: UUID, base: URL = root) throws -> Int {
@@ -58,7 +92,7 @@ extension Journal {
       let folderInfo = try checkedDirectory(at: directory.path)
     else { return 0 }
     let count = try CheckedDirectory.count(directory, initial: folderInfo) { name in
-      name != ".DS_Store" || !regularMetadata(directory.appendingPathComponent(name))
+      pendingItem(name, in: directory)
     }
     guard let current = try checkedDirectory(at: base.path), CopyNode(current) == CopyNode(rootInfo)
     else { throw unavailable }
@@ -76,8 +110,7 @@ extension Journal {
       // User-hidden journals still own the only local copy of some edits.
       // Ignore only Finder's own regular metadata file.
       return files.filter { item in
-        guard item.lastPathComponent == ".DS_Store" else { return true }
-        return !regularMetadata(item)
+        item.lastPathComponent != ".DS_Store" || !regularMetadata(item)
       }
     } catch { throw unavailable }
   }

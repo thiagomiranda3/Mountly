@@ -2,6 +2,14 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 89
+
+**[Envio automático](BUILD.md#pendências-antes-do-envio-automático).** A consulta ao diário de recuperação roda em segundo plano antes de cada envio. O volume continua livre e o evento permanece na fila enquanto a resposta não chega. Se o usuário salvar outra versão, pausar o envio, trocar de sessão ou iniciar uma operação no volume, o resultado antigo não autoriza uma gravação. A observação da pasta começa sem uma espera assíncrona que possa perder o primeiro evento.
+
+A consulta termina ao encontrar a primeira pendência. Para confirmar que uma pasta existente está vazia, o Mountly faz duas passagens e verifica a identidade do diretório. Em uma pasta local com 5 mil registros, a mediana de seis séries de 32 consultas passou de 414 ms para 1,66 ms. Esse ensaio mede só a procura local, sem rede.
+
+Em SFTP, FTP, WebDAV, S3 e nas duas modalidades de FTPS, chamar diretamente o núcleo com um conflito anterior podia criar mais um registro antes de recusar o envio. O núcleo agora confere a sessão e o diário antes de preparar a cópia. Os testes confirmaram a preservação da edição, do conflito anterior e da fila, sem requisições ao servidor.
+
 ### Compilação 88
 
 **[Listagem ambígua no S3](BUILD.md#listagens-interrompidas-e-primeira-abertura-de-pastas-grandes).** Na verificação da compilação 85, dois processos encontraram uma listagem com nome repetido no passo 8. O Mountly interrompeu a operação. A origem ainda não foi determinada. A mensagem agora mostra o caminho uma única vez e orienta a atualizar a pasta. O teste de depuração registra contagens da resposta no caso de nova falha.

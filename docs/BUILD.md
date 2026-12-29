@@ -345,6 +345,12 @@ Depois de compilar o aplicativo, execute `MOUNTLY_PENDING_TEST=192 MOUNTLY_PENDI
 
 O mesmo teste confere que 16 atualizações de outra conexão não reabrem os arquivos visíveis. Use `MOUNTLY_COUNT_TEST=5000 scripts/smoke.sh pt-BR` para simular 32 confirmações sucessivas em um perfil enquanto outro tem 5 mil pastas de recuperação. O relatório `COUNT_BURST` separa o tempo na fila da interface (`main`) do tempo até a conclusão da atualização (`settled`). A versão de depuração usa pastas temporárias e também remove um perfil antes de receber o resultado. Para testar uma segunda solicitação durante uma leitura suspensa, mudanças na pasta e arquivos desconhecidos, execute `swift test --filter 'pendingTotal|coalescedPendingCounts'`.
 
+### Pendências antes do envio automático
+
+Execute `MOUNTLY_ADMISSION_COST=5000 swift test --filter pendingAdmission`. O teste compara seis séries de 32 verificações por método, alternando a ordem em uma pasta de recuperação temporária. Verifica também mudança entre as passagens, cancelamento, redirecionamento da pasta e o tratamento de `.DS_Store`. O objetivo é interromper a procura no primeiro indício de pendência. A ausência exige uma leitura completa e estável.
+
+O ensaio `MOUNTLY_EDIT_SMOKE=1 MOUNTLY_AUTO_SMOKE=1 .build-fixtures/bin/python scripts/network_benchmark.py pt-BR` suspende o retorno da leitura e provoca uma troca de sessão, uma segunda gravação e uma operação em primeiro plano. Verifica no SFTP local os bytes publicados e os arquivos que devem continuar apenas no disco. Com `MOUNTLY_WRITE_DISK_TEST=1` e os servidores de teste, o disco remontado recusa uma sessão antiga e uma pendência anterior sem criar outro diário. O ensaio então guarda os registros fora da fila e repete a alteração com mesmo tamanho e data para exercitar a conferência dos bytes.
+
 ### Descarte de uma pendência
 
 Execute `swift test --filter 'pendingDiscard|recoveryQueue'`. Os testes substituem a chamada ao Lixo por uma movimentação entre pastas temporárias. Eles mantêm uma gravação em andamento nos seis protocolos, trocam os arquivos e seus diretórios, alteram uma gravação parcial sem mudar o tamanho e restauram a data de modificação. Também mantêm uma operação de arquivo bloqueada até a leitura da página. `MOUNTLY_COUNT_TEST=2000 scripts/smoke.sh pt-BR` verifica na interface que uma ação local em andamento recusa uma segunda ação no mesmo perfil e permite o trabalho em outra conexão.

@@ -16,6 +16,9 @@ import SwiftUI
   private var due = [String: Pending]()
   private var checking: (path: String, task: Task<Void, Never>)?
   private var timer: Task<Void, Never>?
+  #if DEBUG
+    var afterPendingCheck: (@MainActor (String) async -> Void)?
+  #endif
   private var running = false
   private var ejecting = false
   private var active: Bool { stream != nil }
@@ -31,10 +34,12 @@ import SwiftUI
       : L("Eventos incompletos. Revise as alterações manualmente.")
   }
 
-  private func canPublish() -> Bool {
+  // Starting observation must not introduce a suspension point before the
+  // FSEvents subscription. This local check stops at the first pending item.
+  private func canStart() -> Bool {
     if historyOnly { return true }
     do {
-      if try Journal.pending(id).isEmpty { return true }
+      if try !Journal.hasPending(id) { return true }
       pause(L("Resolva as pendências antes de retomar."))
     } catch {
       pause(error.localizedDescription)
@@ -47,7 +52,7 @@ import SwiftUI
     guard let model, model.automatic[id] === self, !active, !running,
       let point = model.mounts[id], let drafts = model.bridges[id]?.edits?.drafts
     else { return }
-    guard canPublish() else { return }
+    guard canStart() else { return }
     guard !drafts.needsReview else {
       pause(reviewReason(drafts))
       return
@@ -171,39 +176,75 @@ import SwiftUI
       .min { $0.value.deadline < $1.value.deadline }
   }
 
+  private var available: Bool {
+    guard active, !ejecting, !running, let model, model.automatic[id] === self else { return false }
+    return model.working[id] == nil && model.copies[id] == nil && model.transfers[id] == nil
+  }
+
   // One wake-up for the earliest file, never a polling loop. Later writes
   // postpone that path only. Jobs deferred by a foreground operation are
   // resumed by Manager when that operation finishes.
   func schedule() {
-    guard active, !ejecting, !running, timer == nil, !due.isEmpty, let model,
-      model.working[id] == nil, model.copies[id] == nil,
-      let next = nextReady?.value.deadline
+    guard timer == nil, !due.isEmpty, available, let next = nextReady?.value.deadline
     else { return }
+    let token = generation
     timer = Task { [weak self] in
       do { try await Task.sleep(until: next, clock: .continuous) } catch { return }
-      guard let self, !Task.isCancelled else { return }
-      self.timer = nil
+      guard let self, !Task.isCancelled, token == self.generation else { return }
       await self.sendNext()
     }
   }
 
   private func sendNext() async {
-    guard active, !ejecting, !running, let model, model.automatic[id] === self,
-      model.working[id] == nil, model.copies[id] == nil,
-      let session = model.bridges[id]?.edits
-    else { return }
+    // Keep the existing timer task as the sole owner during the disk read.
+    // Do not mark the volume busy or consume the event before the read returns.
+    guard available, let model, let bridge = model.bridges[id], let session = bridge.edits else {
+      timer = nil
+      return
+    }
     guard let (path, queued) = nextReady, queued.deadline <= .now else {
+      timer = nil
       schedule()
       return
     }
-    guard canPublish() else { return }
+    let token = generation
+    let epoch = bridge.storage.sessionGeneration
+    if !historyOnly {
+      let issue: String?
+      do {
+        issue =
+          try await Journal.inspectPending(id) ? L("Resolva as pendências antes de retomar.") : nil
+      } catch { issue = error.localizedDescription }
+      #if DEBUG
+        await afterPendingCheck?(path)
+      #endif
+      // stop() and beginEjection() cancel the old timer. A new task may
+      // already own the next deadline by the time this result arrives.
+      guard !Task.isCancelled, token == generation else { return }
+      timer = nil
+      guard available, model.bridges[id] === bridge else { return }
+      guard bridge.storage.sessionGeneration == epoch else {
+        sessionChanged()
+        return
+      }
+      guard due[path]?.event == queued.event else {
+        schedule()
+        return
+      }
+      if let issue {
+        pause(issue)
+        model.refreshPending(id)
+        return
+      }
+    } else {
+      timer = nil
+    }
     guard !session.drafts.needsReview else {
       pause(reviewReason(session.drafts))
       return
     }
     running = true
     due[path] = nil
-    let token = generation
     model.working[id] = L("Verificando edição…")
     defer {
       running = false
@@ -229,8 +270,13 @@ import SwiftUI
         throw Failure(L("Eventos incompletos. Revise as alterações manualmente."))
       }
       let result = try await session.automaticChange(path, observed: observed)
-      guard token == generation, due[path] == nil, model.bridges[id]?.edits === session,
-        session.drafts.paths[path] == event else {
+      guard token == generation, due[path] == nil, model.bridges[id] === bridge,
+        model.automatic[id] === self, session.drafts.paths[path] == event
+      else {
+        return
+      }
+      guard bridge.storage.sessionGeneration == epoch else {
+        sessionChanged()
         return
       }
       guard !session.drafts.needsReview else {
@@ -245,7 +291,7 @@ import SwiftUI
       model.working[id] = L("Enviando…")
       publishing = true
       try await model.sendingEdit(id, path: change.path, size: change.bytes) { report in
-        try await session.publish(change, progress: report)
+        try await session.publish(change, progress: report, session: epoch)
       }
       model.remember(L("Envio automático") + " · " + change.path)
     } catch {

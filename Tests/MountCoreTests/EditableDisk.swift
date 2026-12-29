@@ -292,6 +292,34 @@ func verifyEditing(_ account: Account) async throws {
         // as when the automatic queue first saw "offline".
         let silent = try #require(try await session.automaticChange("offline.txt", observed: observed))
         #expect(silent.reviewedContent == reviewed.reviewedContent)
+        // The previous boot left a real conflict. Even after the UI has
+        // admitted the event the actor must not stage a second automatic
+        // upload with an unresolved journal for this profile.
+        let stored = try Journal.pending(settings.profile.id, base: logs)
+        let oldSession = client.sessionGeneration
+        client.resetSession()
+        do {
+          try await session.publish(silent, session: oldSession)
+          Issue.record("Used a replacement session for an old automatic edit")
+        } catch let rejection as Failure { #expect(rejection.status == 502) }
+        #expect(try Set(Journal.pending(settings.profile.id, base: logs)) == Set(stored))
+        try #require(!stored.isEmpty)
+        do {
+          try await session.publish(silent)
+          Issue.record("Published over an unresolved journal")
+        } catch let rejection as Failure {
+          #expect(rejection.status == 412)
+          #expect(rejection.localizedDescription == L("Resolva as pendências antes de retomar."))
+        }
+        let remaining = try Journal.pending(settings.profile.id, base: logs)
+        try #require(Set(remaining) == Set(stored))
+        #expect(session.drafts.paths["offline.txt"] == latest)
+        #expect(await client.statistics().requests == 0)
+        // Preserve the fixtures outside the active queue and repeat the
+        // original same-stamp test, this time exercising the staging path.
+        try fm.moveItem(at: logs, to: root.appendingPathComponent("preserved-queue"))
+        print(
+          "PASS automatic preflight preserved unresolved journal and draft", settings.profile.kind)
         await #expect(throws: Failure.self) { try await session.publish(silent) }
         #expect(session.drafts.paths["offline.txt"] == latest)
         #expect(try Data(contentsOf: offline) == Data("changed".utf8))

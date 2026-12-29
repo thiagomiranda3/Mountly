@@ -132,6 +132,24 @@ struct CheckedDirectory {
     guard index == count else { throw incomplete }
   }
 
+  private enum Match: Error { case found }
+
+  /// A single unexpected entry forbids an action. Proving absence requires
+  /// two complete passes over the same directory, as in verified().
+  static func contains(
+    _ url: URL, initial: stat, matching predicate: (String) -> Bool
+  ) throws -> Bool {
+    let identity = try Identity(initial)
+    do {
+      for _ in 0..<2 {
+        try scan(url, expecting: identity) { name in
+          if predicate(name) { throw Match.found }
+        }
+      }
+      return false
+    } catch Match.found { return true }
+  }
+
   /// A single pass for display-only counts. The observer may decline
   /// an entry without storing the entire list. This does not provide the
   /// two-pass proof of membership required by verified().

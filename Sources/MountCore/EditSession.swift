@@ -740,13 +740,15 @@ extension EditSession {
   }
   /// Explicit, individually confirmed publications. A rename creates a new
   /// remote path. No local deletion generates a remote delete.
-  package func publish(_ change: Change, progress: UploadReporter? = nil) async throws {
+  package func publish(
+    _ change: Change, progress: UploadReporter? = nil, session: UInt64? = nil
+  ) async throws {
     guard !publishing, !preparing, !comparing, change.session == identity,
       change.previous == (revisions[change.path]?.remote ?? originalEntries[change.path])
     else { throw changed }
     publishing = true
     defer { publishing = false }
-    try await commit(change, replacing: nil, progress: progress)
+    try await commit(change, replacing: nil, progress: progress, session: session)
   }
   func visiblePath(_ path: String) -> String { container.map { $0.appendingRemote(path) } ?? path }
 
@@ -765,13 +767,20 @@ extension EditSession {
   }
 
   func commit(
-    _ change: Change, replacing reviewed: Proposal?, progress: UploadReporter?
+    _ change: Change, replacing reviewed: Proposal?, progress: UploadReporter?,
+    session: UInt64? = nil
   ) async throws {
-    let token = storage.sessionGeneration
+    let token = session ?? storage.sessionGeneration
+    try storage.checkSession(token)
     let visible = visiblePath(change.path)
     let event = drafts.paths[visible]
     guard let reviewedBytes = change.reviewedContent else { throw changed }
-    if change.automatic && (drafts.needsReview || event != change.event) { throw changed }
+    if change.automatic {
+      guard !drafts.needsReview, event == change.event else { throw changed }
+      guard try !Journal.hasPending(storage.profile.id, base: journals) else {
+        throw Failure(L("Resolva as pendências antes de retomar."), 412)
+      }
+    }
     let url = try file(change.path)
     guard Stamp(try info(url)) == change.stamp,
       try MacMetadata.inspect(url) == change.metadata,

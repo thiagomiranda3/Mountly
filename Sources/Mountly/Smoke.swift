@@ -336,6 +336,8 @@
       func save(_ name: String, _ value: String) throws {
         try Data(value.utf8).write(to: point.appendingPathComponent(name), options: .atomic)
       }
+      let obsolete = AdmissionPause(uploads, path: "Draft.txt")
+      defer { obsolete.release() }
       try save("Draft.txt", "Stay here")
       for _ in 0..<30 where model.automaticStatus[id] == .watching(0) {
         try await Task.sleep(for: .milliseconds(100))
@@ -363,6 +365,11 @@
         model.automaticStatus[id] == .watching(1)
       else { throw Failure("An unsuccessful eject lost an edit") }
       print("PASS changed draft retained across refused ejection")
+      let initialRequests = await bridge.storage.statistics().requests
+      try await obsolete.wait()
+      guard model.working[id] == nil, model.transfers[id] == nil else {
+        throw Failure("Checking a pending journal occupied the volume")
+      }
       model.invalidateSessions()
       guard case .paused = model.automaticStatus[id], session.drafts.paths["Draft.txt"] != nil
       else {
@@ -371,6 +378,8 @@
       try save("Paused.txt", "paused")
       try await Task.sleep(for: .milliseconds(500))
       uploads.start()
+      let replaced = AdmissionPause(uploads, path: "Hello.txt")
+      defer { replaced.release() }
       try save(".hidden", "hidden")
       try save("temporary.tmp", "temp")
       try save("empty.txt", "")
@@ -379,14 +388,40 @@
       try save("Hello.txt", "first")
       try await Task.sleep(for: .milliseconds(700))
       try save("Hello.txt", "second")
-      try await Task.sleep(for: .milliseconds(700))
+      try await obsolete.finish()
+      try await replaced.wait()
+      guard let earlier = session.drafts.paths["Hello.txt"],
+        model.working[id] == nil, model.transfers[id] == nil,
+        await bridge.storage.statistics().requests == initialRequests
+      else { throw Failure("An obsolete preflight reached the server") }
       try save("Hello.txt", "last version")
+      for _ in 0..<60 where session.drafts.paths["Hello.txt"] == earlier {
+        try await Task.sleep(for: .milliseconds(100))
+      }
+      guard let latest = session.drafts.paths["Hello.txt"], latest != earlier else {
+        throw Failure("Did not receive a newer edit during preflight")
+      }
+      try await replaced.finish()
+      guard session.drafts.paths["Hello.txt"] == latest else {
+        throw Failure("Old preflight consumed the replacement event")
+      }
+      let foreground = AdmissionPause(uploads, path: "New.txt")
+      defer { foreground.release() }
       try save("New.txt", "new file")
       model.working[id] = "Testing foreground operation"
       try await Task.sleep(for: .seconds(4))
       guard model.history.filter({ $0.text.hasPrefix(L("Envio automático") + " · ") }).isEmpty
       else { throw Failure("Overlapped foreground work") }
       model.working[id] = nil
+      try await foreground.wait()
+      model.working[id] = "Foreground during preflight"
+      try await foreground.finish()
+      guard model.working[id] == "Foreground during preflight",
+        session.drafts.paths["New.txt"] != nil, model.transfers[id] == nil
+      else { throw Failure("Pending check overtook foreground work") }
+      uploads.afterPendingCheck = nil
+      model.working[id] = nil
+      print("PASS held preflight kept the volume responsive across session reset, new save and foreground work")
       for _ in 0..<120 {
         if model.automaticStatus[id] == .watching(0) && !model.busy { break }
         try await Task.sleep(for: .milliseconds(100))
