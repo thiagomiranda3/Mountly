@@ -8,6 +8,8 @@ A pesquisa cobre dez aplicativos que dão acesso a arquivos remotos pelo Finder 
 
 ## Acompanhamento após a pesquisa
 
+- **[Índice de um milhão de objetos S3](STATUS.md#compilação-32)** com pesquisa sem rede e agrupamento opcional de pastas no disco de leitura. Para começar por um subconjunto pequeno, a escolha do prefixo continua evitando a listagem completa do bucket.
+
 - **[FTPS implícito](../README.md#escolher-o-modo-ftps)** disponível como protocolo separado, com gravação opcional. O macsh também oferece os dois modos de negociação TLS. Os [testes de integração](BUILD.md#ftps-explícito-e-implícito) incluem os dois modos.
 
 - **[Serviço no Finder](../README.md#ações-do-mountly-no-finder)** para salvar uma cópia verificada ou preparar conteúdo offline. A demonstração passou pelo menu do aplicativo instalado e a cópia local permaneceu íntegra depois da ejeção.

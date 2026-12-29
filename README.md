@@ -326,7 +326,18 @@ No disco de leitura, o ícone ⓘ abre **Remontar**. Feche os arquivos em uso an
 
 Quando os registros da raiz ultrapassam 256 KiB, o Finder mostra os itens dentro de uma pasta virtual **Arquivos**. Essa pasta evita que a verificação inicial do macOS expire. O navegador do painel usa os caminhos originais.
 
-O índice ocupa memória enquanto o volume está montado. Para coleções grandes, delimite a pasta ou o prefixo. Os limites são 200 mil entradas, 4.096 pastas incluindo a raiz, 48 MiB de registros de diretório e 16 TiB de conteúdo. Nomes incompatíveis com exFAT ou que diferem só por maiúsculas podem impedir a montagem. O rótulo exFAT comporta 11 unidades UTF-16. O caminho em `~/Volumes` mantém o nome do perfil. A capacidade e o espaço livre exibidos são virtuais.
+Por padrão o índice fica na memória enquanto o volume está montado. Para coleções grandes, delimite a pasta ou o prefixo. No modo padrão os limites são 150 mil itens por pasta S3, 200 mil entradas no disco, 4.096 pastas incluindo a raiz, 48 MiB de registros de diretório e 16 TiB de conteúdo. Nomes incompatíveis com exFAT ou que diferem só por maiúsculas podem impedir a montagem. O rótulo exFAT comporta 11 unidades UTF-16. O caminho em `~/Volumes` mantém o nome do perfil. A capacidade e o espaço livre exibidos são virtuais.
+
+### Catálogos grandes no S3
+
+Em uma conexão S3, ative **Somente leitura**, **Montar como disco local** e **Índice temporário para catálogos grandes**. A montagem mostra a contagem de itens no menu e pode ser cancelada. O Mountly percorre o prefixo inteiro antes de montar. Isso pode levar minutos e gerar cobranças de listagem. Não precisa baixar o conteúdo dos objetos para listar os nomes.
+
+- **No Finder**, pastas com mais de 16.384 itens aparecem divididas em grupos de até 4.096 itens. Os grupos existem apenas no Mac. A busca do Mountly e os favoritos usam o caminho original do S3. Cada grupo pode mudar ao remontar se houver inclusões ou exclusões.
+- **Para manter os caminhos**, desative **Agrupar pastas acima de 16.384 itens**. Isso pode aumentar o tempo para abrir arquivos. O Finder mantém os grupos ao copiar a pasta inteira com o agrupamento ativo. Copiar um arquivo individual entrega o arquivo com seu nome original.
+- **No Mac**, os dados do índice temporário ficam em páginas verificadas em disco. O app reserva no mínimo 1 GiB de espaço livre e respeita a reserva maior configurada para o cache. O índice admite até 1 GiB e a conferência dos nomes de uma pasta usa até 512 MiB temporários adicionais. O espaço é liberado ao encerrar a sessão. A busca no índice não consulta o servidor.
+- **O limite é de um milhão de entradas** no total. O volume admite até 4.096 pastas reais incluindo a raiz, 40 mil páginas de listagem, 240 MiB de registros por pasta, 256 MiB no conjunto e 16 TiB de conteúdo. Cada arquivo precisa de um ETag forte. Uma resposta incompleta, uma versão ausente ou dois nomes incompatíveis com o mesmo volume interrompem a montagem sem publicar um índice parcial.
+
+A lista reflete as respostas recebidas durante a montagem. O S3 pode mudar entre páginas. Para ler, o app usa a chave original e condiciona os pedidos à versão indexada. Nesse modo as leituras do volume usam o cache de memória e dispensam o cache persistente de conteúdo. Remonte para atualizar os nomes e as versões. Os limites da [cópia de pastas](#salvar-uma-pasta-offline) continuam valendo.
 
 ## Conexões
 

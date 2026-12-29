@@ -98,6 +98,11 @@ package struct Profile: Identifiable, Codable, Sendable, Equatable {
   package var s3Class: S3StorageClass?
   package var changeClassOnReplacement: Bool?
   package var localDisk: Bool?
+  package var largeCatalog: Bool?
+  package var groupLargeFolders: Bool?
+  package var usesLargeCatalog: Bool {
+    kind == .s3 && readOnly && localDisk == true && largeCatalog == true
+  }
   package var hideLocalDisk: Bool?
   package var localEdits: Bool?
   package var editCapacity: EditCapacity?

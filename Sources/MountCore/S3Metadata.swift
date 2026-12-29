@@ -156,6 +156,18 @@ extension Remote {
     try call(url, method: "DELETE", headers: ["If-Match: " + tag])
   }
 
+  func confirmCatalogObject(_ path: String, entry: Entry) throws {
+    guard p.usesLargeCatalog, !entry.directory, entry.versioned,
+      try pathParts(path).last?.utf8.elementsEqual(entry.name.utf8) == true
+    else { throw S3Metadata.unavailable }
+    try call(p.url(path), method: "HEAD", headers: ["If-Match: " + entry.etag])
+    guard let handle else { throw S3Metadata.unavailable }
+    let fields = try S3Metadata.response(handle, expected: entry.etag, inspectOnly: true)
+    guard fields["content-length"] == String(entry.size) else {
+      throw Failure(L("Arquivo modificado. Remonte o disco local."), 412)
+    }
+  }
+
   func objectInfo(_ path: String, entry: Entry) throws -> S3ObjectInfo {
     guard p.kind == .s3, !entry.directory, entry.versioned, !path.isEmpty,
       try pathParts(path).joined(separator: "/") == path

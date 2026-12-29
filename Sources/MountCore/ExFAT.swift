@@ -21,6 +21,9 @@ enum ExFAT {
   static let table = upper.withUnsafeBytes { Data($0) }  // macOS runs little-endian
   private static let tableSum = table.reduce(UInt32(0), rotate)
   private static let forbidden = CharacterSet(charactersIn: "\"*/:<>?\\|")
+  static func foldedName(_ name: String) -> String {
+    String(decoding: name.utf16.map { upper[Int($0)] }, as: UTF16.self)
+  }
   static func validate(_ items: [Entry], in folder: String = "") throws {
     if let first = items.first, try pathParts(folder).count >= 128 {
       throw Compatibility.failure(
@@ -37,7 +40,7 @@ enum ExFAT {
         throw Compatibility.failure(
           L("Nome ou tamanho incompatível com exFAT."), at: folder.appendingRemote(name))
       }
-      let key = String(decoding: name.utf16.map { upper[Int($0)] }, as: UTF16.self)
+      let key = foldedName(name)
       if let prior = names.updateValue(index, forKey: key) {
         throw Compatibility.collision(in: folder, items[prior].name, name)
       }

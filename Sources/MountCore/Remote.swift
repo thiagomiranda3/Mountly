@@ -195,7 +195,9 @@ final class Remote {
     return response
   }
 
-  func bucketPage(_ path: String, token: String, limit: Int? = nil) throws -> ([Entry], String) {
+  func bucketPage(_ path: String, token: String, limit: Int? = nil, requirePrefix: Bool = false)
+    throws -> ([Entry], String)
+  {
     let raw = try p.path(path)
     let prefix = raw.isEmpty ? "" : raw + "/"
     var base = p
@@ -206,7 +208,7 @@ final class Remote {
     if let limit { params.append("max-keys=" + String(limit)) }
     params.append("prefix=" + escape(prefix))
     let data = try call(endpoint + "?" + params.joined(separator: "&"), listing: true)
-    return try Listing.s3(data, prefix: prefix)
+    return try Listing.s3(data, prefix: prefix, requirePrefix: requirePrefix)
   }
 
   func list(_ path: String, imageBudget: Int? = nil) throws -> [Entry] {

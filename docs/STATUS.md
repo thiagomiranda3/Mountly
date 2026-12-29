@@ -2,6 +2,25 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 32
+
+**[Catálogos grandes no S3](../README.md#catálogos-grandes-no-s3).** O disco local de leitura pode guardar o índice em páginas temporárias com verificação SHA-256. A árvore só aparece após a validação do catálogo. Cada grupo é uma pasta virtual no volume. A pesquisa e os favoritos usam os nomes remotos, mesmo com o agrupamento ativo. Para copiar uma pequena seleção pelo menu, o app confirma os arquivos e pastas escolhidos sem repetir a listagem de todos os vizinhos.
+
+No [laboratório local](BUILD.md#catálogo-s3-em-disco) com um milhão de objetos sintéticos, o índice usou 137.888.890 bytes temporários além da tabela de conferência dos nomes. Foram 1.000 pedidos de listagem e nenhum download de conteúdo para enumerar o volume. Em três execuções com agrupamento, as medianas foram 13,72 s para preparar o índice, 0,55 s para anexar o disco e 2,08 s para verificar todos os nomes. A busca pelo último nome levou cerca de 160 ms.
+
+| Um milhão de nomes | Pasta única, duas execuções | 245 grupos, três execuções |
+| --- | ---: | ---: |
+| Enumerar todos os nomes | 5,00 a 5,04 s | 2,05 a 2,09 s |
+| Ler dez amostras e copiar uma delas | 34,83 a 34,95 s | 16 a 20 ms |
+| Pedidos locais à imagem até concluir as leituras | 304.767 | 25.143 a 25.256 |
+| Pico de RSS do processo de teste | 59,9 a 60,0 MB | 59,9 a 60,1 MB |
+
+O ensaio usou o volume exFAT do macOS montado em modo oculto, com enumeração por `readdir` e cópia por `FileManager`. O tempo de leitura inclui a resolução dos caminhos. As dez amostras incluíam um arquivo vazio e somaram 133.031 bytes. O RSS inclui o processo de teste em Release. A tabela usa respostas sem datas e sem atraso injetado. Não mede a interface do Finder, a memória do kernel ou uma rede comercial.
+
+Com 100 mil datas distintas no formato UTC de segundos inteiros, o tempo mediano de preparação em três rodadas caiu de 7,62 para 1,56 s. As datas com fração não nula mantêm o leitor anterior para preservar os valores dos índices existentes. Em outro ensaio com um milhão de objetos, cache SSD configurado e 60 s sem uso, o processo consumiu 2,1 ms de CPU sem pedidos remotos nem despertares do pacote registrados. Com um milhão de datas distintas, a preparação levou 15,50 s e a enumeração 2,22 s. A segunda janela de repouso mediu 3,4 ms de CPU em 60 s, também sem pedidos ao S3 ou despertares registrados.
+
+O teste de intervalos leu o endereço de cada arquivo nos registros exFAT entregues pela ponte. Conferiu leituras integrais e parciais sobre mais de um arquivo, fim de página, arquivos vazios e preenchimento com zeros. Entre as falhas simuladas, o app recusou página truncada, contagem divergente, cursor repetido, colisões e mudança de sessão. Três alterações na confirmação final de uma cópia verificada impediram a publicação no destino.
+
 ### Compilação 31
 
 **[Proteção da lista de conexões](../README.md#recuperar-a-lista-de-conexões).** Reproduzimos duas perdas de configuração com preferências descartáveis. Ao salvar uma conexão, uma lista ilegível era substituída. Duas instâncias também podiam gravar versões incompatíveis. O menu agora bloqueia essas alterações e mantém a ejeção disponível.

@@ -25,9 +25,11 @@ package final class Bridge: @unchecked Sendable {
   package let edits: EditSession?
   package let openedAt = Date()
   package var isLocal: Bool { image != nil }
-  package static func local(_ storage: Storage) async throws -> Bridge {
+  package static func local(_ storage: Storage, progress: (@Sendable (Int) async -> Void)? = nil)
+    async throws -> Bridge
+  {
     if storage.profile.writableDisk { return try await editing(storage) }
-    return try await Bridge(storage, image: LocalImage.build(storage))
+    return try await Bridge(storage, image: LocalImage.build(storage, progress: progress))
   }
   private let listener: NWListener
   private let password = UUID().uuidString + UUID().uuidString
@@ -129,13 +131,13 @@ package final class Bridge: @unchecked Sendable {
       let fields = request.fields
       guard let port = listener.port, fields["host"] == "127.0.0.1:\(port.rawValue)",
         fields["origin"] == nil, fields["sec-fetch-site"] == nil,
-        request.target == route + "/Mountly.dmg" else {
+        request.target == route + "/Mountly.dmg"
+      else {
         throw Failure(L("Acesso recusado."), 403)
       }
       io.reusable = index + 1 < ImageConnections.limit && io.canReuse(fields)
       guard clients.received(io.conn, reusable: io.reusable) else { return }
-      do { try await image.serve(io, headers: fields, storage: storage) }
-      catch {
+      do { try await image.serve(io, headers: fields, storage: storage) } catch {
         clients.failed(error)
         throw error
       }

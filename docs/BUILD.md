@@ -192,6 +192,23 @@ O segundo comando simula um catálogo S3 de um milhão de chaves e testa a recus
 
 ## Escala, falhas e pacotes
 
+### Catálogo S3 em disco
+
+O simulador atende apenas em loopback. O ensaio lê as entradas do volume com `readdir` e confere cada número em um mapa de bits, detectando nomes repetidos ou ausentes. O teste compara o conteúdo de dez amostras e copia um arquivo pelo volume. Também baixa uma cópia verificada pelo Mountly. Para a montagem real é necessária uma sessão gráfica do Mac.
+
+```sh
+.build-fixtures/bin/python scripts/large_catalog.py --count 1000000 --mount --repeat 3
+.build-fixtures/bin/python scripts/large_catalog.py --skip-build --count 1000000 --mount --flat
+.build-fixtures/bin/python scripts/large_catalog.py --skip-build --count 1000000 --mount --idle 60 --ssd
+.build-fixtures/bin/python scripts/large_catalog.py --skip-build --count 100000 --distinct-dates --delay-ms 30
+.build-fixtures/bin/python scripts/large_catalog.py --skip-build --tree
+.build-fixtures/bin/python scripts/large_catalog.py --skip-build --faults
+```
+
+`--flat` conserva uma única pasta grande. `--ssd` configura o cache persistente de conteúdo para verificar a independência do índice. `--tree` monta um volume vazio e uma árvore com grupos, chaves Unicode e uma pasta vazia. Também lê diretamente da imagem os endereços exFAT e confere pedidos que abrangem dois arquivos, espaço de preenchimento e páginas distintas. `--faults` injeta corte de página, cursor repetido, colisão, contagem divergente, falta de versão, cancelamento, mudança de sessão e alterações do objeto durante o download. Os testes Swift também corrompem uma página local em Debug.
+
+O índice usa [ListObjectsV2](https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListObjectsV2.html). As operações sobre uma seleção conferem os arquivos com [HeadObject](https://docs.aws.amazon.com/AmazonS3/latest/API/API_HeadObject.html). Para verificar nomes, o Mountly limita o [cache da tabela temporária](https://www.sqlite.org/pragma.html#pragma_cache_spill). A geometria segue a [especificação do exFAT](https://learn.microsoft.com/en-us/windows/win32/fileio/exfat-specification).
+
 ### Catálogos grandes
 
 Os comandos abaixo geram diretórios com 100 mil entradas. Os dois primeiros usam FTP e WebDAV em loopback. O modo `--short` simula espaço para somente mais 4.096 entradas no índice e verifica que o catálogo incompleto não ficou em cache.

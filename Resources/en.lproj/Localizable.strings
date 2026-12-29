@@ -928,3 +928,15 @@
 "Restaurar lista" = "Restore list";
 "Não há uma lista verificada para recuperar automaticamente." = "No verified list is available for automatic recovery.";
 "Conexão removida. Não foi possível limpar o histórico local." = "Connection removed. Could not clear local history.";
+"O índice temporário foi alterado. Remonte o volume." = "The temporary index changed. Remount the volume.";
+"Não há espaço suficiente para o índice temporário." = "There is not enough space for the temporary index.";
+"O catálogo excede o limite de um milhão de itens." = "The catalog exceeds one million items.";
+"A pasta excede o limite de 240 MiB de metadados." = "The folder exceeds the 240 MiB metadata limit.";
+"O catálogo excede o limite de 256 MiB de metadados." = "The catalog exceeds the 256 MiB metadata limit.";
+"O servidor não identificou a versão deste arquivo." = "The server did not identify this file’s version.";
+"Índice temporário para catálogos grandes" = "Temporary index for large catalogs";
+"Até um milhão de itens. Usa espaço temporário no Mac e confere a versão dos arquivos. A montagem pode levar alguns minutos." = "Up to one million items. Uses temporary storage on your Mac and checks file versions. Mounting may take several minutes.";
+"Itens" = "Items";
+"Agrupar pastas acima de 16.384 itens" = "Group folders over 16,384 items";
+"Sem os grupos, o Finder pode demorar para abrir arquivos em pastas grandes." = "Without grouping, Finder may take longer to open files in large folders.";
+"O Finder mostra grupos de até 4.096 itens. Eles também aparecem ao copiar a pasta inteira pelo Finder." = "Finder shows groups of up to 4,096 items. Copying the entire folder in Finder includes these groups.";

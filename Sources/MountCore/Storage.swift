@@ -21,6 +21,7 @@ package final class Storage: @unchecked Sendable {
   let networkReads = DiskReads()
   package let readActivity = ReadActivity()
   private let idle: DispatchSourceTimer
+  private weak var activeCatalog: LargeCatalog?
   private var folders = [String: (ContinuousClock.Instant, [Entry], [String: Int], UInt64?)]()
   private let cacheOwner = UUID()
   private let memory: ReadMemory
@@ -211,6 +212,7 @@ package final class Storage: @unchecked Sendable {
   }
   // Darwin may return decomposed names. Resolve each component to the bytes supplied by the server.
   private func canonical(_ path: String) throws -> String {
+    if let activeCatalog { return try activeCatalog.resolve(path).path }
     var result = ""
     for name in try pathParts(path) {
       let (entries, index) = try listCanonical(result)
@@ -256,6 +258,16 @@ package final class Storage: @unchecked Sendable {
   }
   private func lookup(_ path: String) throws -> Entry? {
     if path.isEmpty { return .root }
+    if let activeCatalog {
+      let value = try activeCatalog.resolve(path)
+      // The mounted tree is a snapshot, not proof that an object is still current.
+      if value.entry.directory {
+        _ = try remote.bucketPage(value.path, token: "", limit: 1, requirePrefix: true)
+      } else {
+        try remote.confirmCatalogObject(value.path, entry: value.entry)
+      }
+      return value.entry
+    }
     let (values, index) = try listing(parent(path))
     guard let name = path.split(separator: "/").last, let i = index[String(name)] else {
       return nil
@@ -360,6 +372,32 @@ package final class Storage: @unchecked Sendable {
   func versionData(_ version: S3Revision, offset: Int64, count: Int) async throws -> Data {
     try await run { try $0.remote.versionData(version, offset: offset, count: count) }
   }
+  var catalogReserve: Int64 { cache.reservedSpace }
+  func useCatalog(_ catalog: LargeCatalog) async throws {
+    try await run { storage in
+      try storage.checkReadSession(catalog.generation)
+      storage.folders.removeAll()
+      storage.activeCatalog = catalog
+    }
+  }
+  /// A single non-authoritative page. Changes to the session invalidate the
+  /// entire build, including a change during the final request.
+  func catalogPage(_ folder: String, cursor: String, count: Int, generation: UInt64)
+    async throws -> ([Entry], String)
+  {
+    guard profile.usesLargeCatalog, (1...1000).contains(count) else {
+      throw Failure(L("Operação indisponível."), 405)
+    }
+    return try await run { storage in
+      try storage.checkReadSession(generation)
+      let page = try storage.remote.bucketPage(folder, token: cursor, limit: count)
+      try storage.checkReadSession(generation)
+      guard page.0.count <= count, page.1.utf8.count <= 8192 else {
+        throw Failure(L("Listagem incompleta ou ambígua."))
+      }
+      return page
+    }
+  }
   /// Only for traversal from the root through names returned by the server.
   /// Their exact spelling is already known, even after a parent cache eviction.
   func imageEntries(_ path: String, remaining: Int) async throws -> [Entry] {
@@ -456,7 +494,10 @@ package final class Storage: @unchecked Sendable {
       // Its conditional GET validates the ETag, range and object size.
       // Do not re-list an entire directory just to resolve a thumbnail.
       // Require a new GET on expiry even if a hot block is still in RAM.
-      let ssd = s.cache.enabled
+      // Large catalog lookups cannot refresh a multi-million item folder.
+      // Pin the object's version with the same conditional GET as a disk
+      // without a persistent cache. A cache hit must not waive that check.
+      let ssd = s.cache.enabled && !(image && s.profile.usesLargeCatalog)
       let pinned = image && s.profile.usesLocalDisk && s.profile.readOnly
         && s.profile.kind == .s3 && entry.versioned && !ssd
       if pinned {

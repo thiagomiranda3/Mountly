@@ -60,11 +60,17 @@ extension Bridge {
   /// pages require a listing to resolve safely, so leave them unmarked.
   package func indicatorPath(_ visible: String) -> String? {
     guard let parts = try? pathParts(visible), !parts.isEmpty,
-      parts.joined(separator: "/").utf8.elementsEqual(visible.utf8) else { return nil }
+      parts.joined(separator: "/").utf8.elementsEqual(visible.utf8)
+    else { return nil }
     if let container = image?.container {
-      guard parts.count > 1, parts.first?.utf8.elementsEqual(container.utf8) == true else { return nil }
-      return parts.dropFirst().joined(separator: "/")
+      guard parts.count > 1, parts.first?.utf8.elementsEqual(container.utf8) == true else {
+        return nil
+      }
+      let path = parts.dropFirst().joined(separator: "/")
+      if let catalog = image?.catalog { return catalog.ungroup(path) }
+      return path
     }
+    if let catalog = image?.catalog { return catalog.ungroup(visible) }
     return image == nil && pages.contains(visible) ? nil : visible
   }
 
@@ -81,8 +87,11 @@ extension Bridge {
         guard parts.first == container, parts.count > 1 else {
           throw Failure(L("Selecione um arquivo."))
         }
-        return parts.dropFirst().joined(separator: "/")
+        let path = parts.dropFirst().joined(separator: "/")
+        if let catalog = image.catalog { return try await catalog.remotePath(path) }
+        return path
       }
+      if let catalog = image.catalog { return try await catalog.remotePath(visible) }
       return visible
     }
     let result = try await resolve(visible)

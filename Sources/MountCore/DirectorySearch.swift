@@ -91,9 +91,16 @@ extension Bridge {
   /// search results and copy operations always refer to the real server.
   @concurrent package func finderPath(_ path: String) async throws -> String {
     if let image {
-      guard let name = try pathParts(path).last,
-        try image.list(parent(path)).contains(where: { $0.name == name })
-      else { throw Failure(L("Item não encontrado."), 404) }
+      guard let name = try pathParts(path).last else {
+        throw Failure(L("Item não encontrado."), 404)
+      }
+      if let catalog = image.catalog {
+        let visible = try catalog.resolve(path).visible
+        return image.container?.appendingRemote(visible) ?? visible
+      }
+      guard try image.list(parent(path)).contains(where: { $0.name == name }) else {
+        throw Failure(L("Item não encontrado."), 404)
+      }
       return image.container?.appendingRemote(path) ?? path
     }
     return try await storage.visiblePath(path, pages: pages)
@@ -101,6 +108,7 @@ extension Bridge {
   @concurrent package func search(_ directory: String, query: String, skip: Int = 0) async throws
     -> SearchPage
   {
+    if let catalog = image?.catalog { return try catalog.search(query, in: directory, skip: skip) }
     if let image { return try Storage.filtered(image.list(directory), query: query, skip: skip) }
     return try await storage.search(directory, query: query, skip: skip)
   }

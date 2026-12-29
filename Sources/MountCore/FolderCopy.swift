@@ -45,10 +45,30 @@ struct FolderSnapshot {
       let folder = plan.directories[cursor]
       cursor += 1
       let remote = folder.isEmpty ? source : source.appendingRemote(folder)
-      var items = try await storage.list(remote)
-      if folder.isEmpty, let selection {
-        items = items.filter { selection[$0.name] == $0.directory }
-        guard items.count == selection.count else { throw FolderCopy.conflict(source) }
+      let items: [Entry]
+      if folder.isEmpty, let selection, storage.profile.usesLargeCatalog {
+        // Never re-list a million siblings for a small Finder selection.
+        // Reconfirm the selected objects and prefixes directly. Descendants
+        // still need a complete, fresh listing for the folder manifest.
+        guard selection.count <= 200_000 else { throw FolderCopy.conflict(source) }
+        var picked = [Entry]()
+        for (name, directory) in selection {
+          try await control.checkpoint()
+          let item = try await storage.stat(remote.appendingRemote(name))
+          guard item.name == name, item.directory == directory else {
+            throw FolderCopy.conflict(source)
+          }
+          picked.append(item)
+        }
+        items = picked
+      } else {
+        let listed = try await storage.list(remote)
+        if folder.isEmpty, let selection {
+          items = listed.filter { selection[$0.name] == $0.directory }
+          guard items.count == selection.count else { throw FolderCopy.conflict(source) }
+        } else {
+          items = listed
+        }
       }
       guard items.count + plan.files.count + plan.directories.count <= 200_001 else {
         throw Failure(L("Escolha uma subpasta ou use o modo de rede."))

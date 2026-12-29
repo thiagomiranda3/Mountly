@@ -282,6 +282,10 @@
           try capture(BackupReview(model: model, archive: archive), "backup")
           var s3 = Profile()
           s3.kind = .s3
+          s3.localDisk = true
+          s3.largeCatalog = true
+          try capture(
+            LargeCatalogOption(profile: .constant(s3)).padding().frame(width: 335), "catalog")
           s3.s3Class = .intelligent
           try capture(
             S3ClassPicker(profile: .constant(s3)).padding().frame(width: 333), "storage-class")

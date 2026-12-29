@@ -47,6 +47,8 @@ package struct LocalImage: Sendable, Codable {
   private enum Source: Sendable, Codable {
     case metadata(Data)
     case file(Int, Int)
+    case indexPage(Int)
+    case filePage(Int, Int)
   }
   private struct Extent: Sendable, Codable {
     let start: Int, end: Int
@@ -54,14 +56,49 @@ package struct LocalImage: Sendable, Codable {
   }
   private let reads = DiskReads(forImage: true)
   private let directories: [Directory]
+  private(set) var catalog: LargeCatalog?
+  private var spilled = [CatalogFile.Slice]()
+  package func encode(to encoder: Encoder) throws {
+    // Temporary file offsets are valid only during this read-only mount.
+    guard catalog == nil else { throw Self.limitError }
+    var values = encoder.container(keyedBy: CodingKeys.self)
+    try values.encode(directories, forKey: .directories)
+    try values.encode(extents, forKey: .extents)
+    try values.encode(size, forKey: .size)
+    try values.encodeIfPresent(container, forKey: .container)
+  }
   private let extents: [Extent]
   let size: Int
   let container: String?
   private static let limitError = Failure(
     L("Índice local muito grande. Escolha uma subpasta ou use o modo de rede."))
-  @concurrent static func build(_ storage: Storage) async throws -> LocalImage {
+  @concurrent static func build(
+    _ storage: Storage, progress: (@Sendable (Int) async -> Void)? = nil
+  ) async throws -> LocalImage {
     guard !storage.profile.canWrite || storage.profile.writableDisk else {
       throw Failure(L("Somente leitura."), 403)
+    }
+    if storage.profile.usesLargeCatalog {
+      let catalog = try await LargeCatalog.build(storage, progress: progress)
+      var layout = [Directory]()
+      var extra = 0
+      for folder in catalog.folders {
+        if let groups = catalog.groups[folder.path] {
+          let items = groups.map(\.entry)
+          let bytes = items.reduce(folder.path.isEmpty ? 96 : 0) { $0 + ExFAT.recordSize($1) }
+          layout.append(Directory(path: folder.path, items: items, bytes: bytes))
+          layout += groups.map { Directory(path: $0.id, items: [], bytes: $0.bytes) }
+          extra += groups.count
+        } else {
+          layout.append(Directory(path: folder.path, items: [], bytes: folder.bytes))
+        }
+      }
+      let image = try LocalImage(
+        label: storage.profile.name, folders: layout, total: catalog.bytes,
+        entries: catalog.count + extra, editing: false, capacity: .standard, catalog: catalog)
+      try Task.checkCancellation()
+      try await storage.useCatalog(catalog)
+      return image
     }
     var pending = [""]
     var folders = [Directory]()
@@ -106,8 +143,9 @@ package struct LocalImage: Sendable, Codable {
   }
   private init(
     label: String, folders: [Directory], total: Int, entries: Int, editing: Bool,
-    capacity: EditCapacity, savedContainer: String? = nil
+    capacity: EditCapacity, savedContainer: String? = nil, catalog: LargeCatalog? = nil
   ) throws {
+    self.catalog = catalog
     // The OS probes the root one sector per HTTP request. A large root
     // can exceed the attach timeout. Put it behind one contiguous directory.
     container = savedContainer ?? (folders[0].bytes > 256 << 10 ? L("Arquivos") : nil)
@@ -162,14 +200,57 @@ package struct LocalImage: Sendable, Codable {
       var data =
         i == 0
         ? ExFAT.header(label: label, bitmapBytes: bitmapBytes, upcase: upcase) : Data()
+      if let catalog, let range = catalog.pageRanges[folder.path] {
+        guard let start = starts[folder.path]?.0 else { throw Self.limitError }
+        var location = position(start)
+        let beginning = location
+        for page in range {
+          try Task.checkCancellation()
+          let pageStart = position(dataCluster)
+          for item in try catalog.entries(page) {
+            if item.directory {
+              guard
+                let (child, length) = starts[catalog.pages[page].folder.appendingRemote(item.name)]
+              else {
+                throw Self.limitError
+              }
+              ExFAT.append(item, first: child, bytes: length, to: &data)
+            } else {
+              let n = Int(item.size)
+              ExFAT.append(item, first: n == 0 ? 0 : dataCluster, bytes: n, to: &data)
+              dataCluster += blocks(n)
+            }
+          }
+          if pageStart < position(dataCluster) {
+            files.append(
+              Extent(start: pageStart, end: position(dataCluster), source: .filePage(page, block)))
+          }
+          meta.append(
+            Extent(start: location, end: location + data.count, source: .indexPage(spilled.count)))
+          spilled.append(try catalog.file.append(data))
+          location += data.count
+          data.removeAll(keepingCapacity: true)
+        }
+        // The root's header is reserved at scan time. A large root lives
+        // under the container, which owns the actual header in that case.
+        if !data.isEmpty {
+          add(location, data)
+          location += data.count
+        }
+        let reserved = i != 0 && folder.path.isEmpty ? 96 : 0
+        guard max(32, location - beginning + reserved) == folder.bytes else {
+          throw Self.limitError
+        }
+        continue
+      }
       data.reserveCapacity(folder.bytes)
       for (j, item) in folder.items.enumerated() {
         if j.isMultiple(of: 512) { try Task.checkCancellation() }
         if item.directory {
-          guard
-            let (first, length) = starts[
-              folder.path == "/" ? "" : folder.path.appendingRemote(item.name)]
-          else {
+          let child =
+            catalog?.groups[folder.path]?[j].id
+            ?? (folder.path == "/" ? "" : folder.path.appendingRemote(item.name))
+          guard let (first, length) = starts[child] else {
             throw Self.limitError
           }
           ExFAT.append(item, first: first, bytes: length, to: &data)
@@ -196,6 +277,7 @@ package struct LocalImage: Sendable, Codable {
   // Read-only images already contain the complete tree. Avoid flattening it
   // or listing any remote directory for search, including when offline.
   func searchIndex(_ query: String, skip: Int) throws -> SearchPage {
+    if let catalog { return try catalog.search(query, skip: skip) }
     let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !term.isEmpty else { return SearchPage(entries: [], more: false, total: 0) }
     let includePath = term.contains("/")
@@ -221,6 +303,7 @@ package struct LocalImage: Sendable, Codable {
       parents: parents)
   }
   func list(_ path: String) throws -> [Entry] {
+    guard catalog == nil else { throw Self.limitError }
     guard let items = directories.first(where: { $0.path == path })?.items else {
       throw Failure(L("Item não encontrado."), 404)
     }
@@ -228,7 +311,10 @@ package struct LocalImage: Sendable, Codable {
   }
   #if DEBUG || MOUNTLY_BENCH
     var singleFileExtent: Range<Int>? {
-      let files = extents.filter { if case .file = $0.source { return true }; return false }
+      let files = extents.filter {
+        if case .file = $0.source { return true }
+        return false
+      }
       guard files.count == 1, let file = files.first else { return nil }
       return file.start..<file.end
     }
@@ -254,6 +340,63 @@ package struct LocalImage: Sendable, Codable {
         activity.received(part.path, at: Int64(part.offset), count: part.count)
       }
     }
+  }
+
+  private func fragment(
+    _ item: Entry, in folder: String, offset: Int, count: Int, direct: Bool,
+    storage: Storage, token: UInt64, delivery: inout Delivery
+  ) async throws -> Data {
+    let path = folder.appendingRemote(item.name)
+    let fragment: DiskReads.Fragment
+    do {
+      fragment = try await reads.fragment(
+        storage, path: path, entry: item, offset: offset, count: count)
+    } catch {
+      if storage.sessionGeneration == token {
+        storage.readActivity.failed(storage.profile.kind == .crypt ? nil : path, error: error)
+      }
+      throw error
+    }
+    // A direct slice stays alive through the send. Mixed ranges
+    // copy into a small local buffer and never nest reservations.
+    if direct { delivery.reservation = fragment.reservation }
+    try storage.checkReadSession(token)
+    guard fragment.data.count == count else { throw Failure(L("Leitura incompleta."), 502) }
+    delivery.add(path, at: offset, count: count)
+    return fragment.data
+  }
+
+  /// A page covers the allocated clusters of at most 256 objects. Never
+  /// request end-of-cluster padding from the service or deliver another key's bytes.
+  private func filePage(
+    _ page: Int, block: Int, range: Range<Int>, direct: Bool,
+    storage: Storage, token: UInt64, delivery: inout Delivery
+  ) async throws -> Data {
+    guard let catalog, catalog.pages.indices.contains(page), block > 0 else {
+      throw Self.limitError
+    }
+    let folder = catalog.pages[page].folder
+    var start = 0
+    var result = Data()
+    for item in try catalog.entries(page) where !item.directory && item.size > 0 {
+      let length = Int(item.size)
+      let next = start + ((length + block - 1) / block) * block
+      if start >= range.upperBound { break }
+      let first = max(range.lowerBound, start)
+      let last = min(range.upperBound, start + length)
+      if first < last {
+        let single = first == range.lowerBound && last == range.upperBound
+        let bytes = try await fragment(
+          item, in: folder, offset: first - start, count: last - first,
+          direct: direct && single, storage: storage, token: token, delivery: &delivery)
+        if single { return bytes }
+        if result.isEmpty { result = Data(count: range.count) }
+        result.replaceSubrange((first - range.lowerBound)..<(last - range.lowerBound), with: bytes)
+      }
+      start = next
+    }
+    guard start >= range.upperBound else { throw CatalogFile.damaged }
+    return result.isEmpty ? Data(count: range.count) : result
   }
 
   private func read(
@@ -283,28 +426,23 @@ package struct LocalImage: Sendable, Codable {
       switch extent.source {
       case .metadata(let data):
         part = data.subdata(in: offset..<(end - extent.start))
+      case .indexPage(let i):
+        guard let catalog, spilled.indices.contains(i) else { throw Self.limitError }
+        let data = try catalog.file.read(spilled[i])
+        guard data.count == extent.end - extent.start else { throw CatalogFile.damaged }
+        part = data.subdata(in: offset..<(end - extent.start))
+      case .filePage(let page, let block):
+        part = try await filePage(
+          page, block: block, range: offset..<(end - extent.start),
+          direct: cursor == range.lowerBound && end == range.upperBound,
+          storage: storage, token: token, delivery: &delivery)
       case .file(let folder, let index):
         let directory = directories[folder]
-        let item = directory.items[index]
-        let path = directory.path.appendingRemote(item.name)
-        let fragment: DiskReads.Fragment
-        do {
-          fragment = try await reads.fragment(
-            storage, path: path, entry: item, offset: offset, count: end - cursor)
-        } catch {
-          if storage.sessionGeneration == token {
-            storage.readActivity.failed(storage.profile.kind == .crypt ? nil : path, error: error)
-          }
-          throw error
-        }
-        part = fragment.data
-        // A direct slice stays alive through the send. Mixed ranges
-        // copy into a small local buffer and never nest reservations.
-        if cursor == range.lowerBound && end == range.upperBound {
-          delivery.reservation = fragment.reservation
-        }
-        try storage.checkReadSession(token)
-        delivery.add(path, at: offset, count: part.count)
+        part = try await fragment(
+          directory.items[index], in: directory.path,
+          offset: offset, count: end - cursor,
+          direct: cursor == range.lowerBound && end == range.upperBound,
+          storage: storage, token: token, delivery: &delivery)
       }
       guard part.count == end - cursor else { throw Failure(L("Leitura incompleta."), 502) }
       if cursor == range.lowerBound && end == range.upperBound { return part }

@@ -12,6 +12,8 @@ package struct SettingsArchive: Codable, Sendable {
     package let networkRule: MountNetwork?
     package let wifi: String?
     let local: Bool
+    let largeCatalog: Bool?
+    let groupLargeFolders: Bool?
     package var name: String { template.name }
     package var location: String {
       let target = template.kind == .s3 ? template.bucket : template.server
@@ -26,6 +28,8 @@ package struct SettingsArchive: Codable, Sendable {
       networkRule = profile.networkRule
       wifi = includeNetworks && profile.wifiRequired ? profile.wifi : nil
       local = profile.usesLocalDisk
+      largeCatalog = profile.usesLargeCatalog ? true : nil
+      groupLargeFolders = profile.usesLargeCatalog ? profile.groupLargeFolders : nil
     }
     package func draft() throws -> Account {
       var account = try ConnectionTemplate.read(template.encoded())
@@ -46,6 +50,9 @@ package struct SettingsArchive: Codable, Sendable {
       account.profile.wifi = wifi
       account.profile.networkRule = networkRule
       account.profile.localDisk = local && !p.kind.native
+      guard largeCatalog != true || (local && p.kind == .s3) else { throw SettingsArchive.invalid }
+      account.profile.largeCatalog = largeCatalog
+      if largeCatalog == true { account.profile.groupLargeFolders = groupLargeFolders }
       return account
     }
     package func matches(_ restored: Profile) -> Bool {

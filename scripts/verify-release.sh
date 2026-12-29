@@ -22,6 +22,8 @@ unset MOUNTLY_POWER_PHASE MOUNTLY_POWER_ROOT MOUNTLY_POWER_PROFILE
 unset MOUNTLY_UPDATE_LAB MOUNTLY_UPDATE_VERSION MOUNTLY_RELEASE_FEED
 unset MOUNTLY_EXPAND_TEST MOUNTLY_EXPAND_ROOT MOUNTLY_EXPAND_ID MOUNTLY_EXPAND_PHASE
 unset MOUNTLY_MAC_FILE_TEST MOUNTLY_MAC_FILE_ROOT MOUNTLY_TRASH_TEST MOUNTLY_TRASH_POINTS MOUNTLY_TRASH_DAV
+unset MOUNTLY_PACKED_PORT MOUNTLY_PACKED_COUNT MOUNTLY_PACKED_MODE MOUNTLY_PACKED_MOUNT
+unset MOUNTLY_PACKED_SSD MOUNTLY_PACKED_IDLE MOUNTLY_PACKED_FLAT
 unset MOUNTLY_CATALOG_KIND MOUNTLY_CATALOG_PORT MOUNTLY_CATALOG_SHORT MOUNTLY_CATALOG_MOUNT MOUNTLY_CATALOG_COUNT
 unset MOUNTLY_CRYPT_FIXTURE MOUNTLY_CRYPT_MOUNT MOUNTLY_LAB_FAULTS
 unset MOUNTLY_COPY_RESTART MOUNTLY_COPY_PHASE
@@ -60,6 +62,11 @@ scripts/capacity.sh
 echo "Optimized FTP and WebDAV catalogs with bounded local indexes"
 "$python" scripts/catalog_lab.py --mount --delay-ms 80 --repeat 3
 "$python" scripts/catalog_lab.py --short --delay-ms 80 --skip-build
+echo "S3 disk-backed catalogs, grouped names, selections and version changes"
+"$python" scripts/large_catalog.py --skip-build --mount --count 20053 --distinct-dates --ssd
+"$python" scripts/large_catalog.py --skip-build --mount --count 20053 --flat
+"$python" scripts/large_catalog.py --skip-build --tree
+"$python" scripts/large_catalog.py --skip-build --faults
 echo "Release build"
 scripts/build.sh
 MOUNTLY_INDICATOR_BUNDLE="$PWD/dist/.build.noindex/Mountly.app" swift test --filter finderIndicatorPackageHasMatchingPairedExecutables

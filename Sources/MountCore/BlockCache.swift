@@ -81,6 +81,7 @@ package final class BlockCache: @unchecked Sendable {
     }
   }
   package var byteCount: Int { lock.withLock { used } }
+  var reservedSpace: Int64 { lock.withLock { reserve } }
   var enabled: Bool { lock.withLock { maxBytes > 0 } }
   private func evict(to limit: Int, items: Int? = nil) {
     let cap = items ?? maxEntries

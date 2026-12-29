@@ -371,7 +371,9 @@ struct Summary: Identifiable, Codable, Equatable {
                 await self?.updatePreparation(id, done, total)
               })
           } else {
-            bridge = try await Bridge.local(storage)
+            bridge = try await Bridge.local(storage) { [weak self] count in
+              await self?.catalogProgress(id, count)
+            }
           }
           try Task.checkCancellation()
           indexing.remove(id)
@@ -409,6 +411,10 @@ struct Summary: Identifiable, Codable, Equatable {
         notify(summary.name, L("Não foi possível montar o volume."))
       }
     }
+  }
+  private func catalogProgress(_ id: UUID, _ count: Int) {
+    guard indexing.contains(id), mountJobs[id]?.isCancelled != true else { return }
+    working[id] = L("Indexando…") + " " + count.formatted()
   }
   private func updatePreparation(_ id: UUID, _ done: Int64, _ total: Int64) {
     guard indexing.contains(id) else { return }

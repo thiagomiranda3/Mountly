@@ -1,5 +1,35 @@
 import Foundation
 
+/// Keep existing fractional dates exactly as stored in old disk indexes.
+/// UTC object timestamps at whole-second precision can use the value parser.
+private final class S3Timestamps {
+  private let seconds = Date.ISO8601FormatStyle(includingFractionalSeconds: false)
+  private let zero = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+  private lazy var legacy = ISO8601DateFormatter()
+  private lazy var fractional: ISO8601DateFormatter = {
+    let format = ISO8601DateFormatter()
+    format.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    return format
+  }()
+  private var previous: (String, Date)?
+  func parse(_ text: String?) -> Date {
+    guard let text, !text.isEmpty else { return .distantPast }
+    if let previous, previous.0 == text { return previous.1 }
+    let size = text.utf8.count
+    let modernUTC = (size == 20 && text.hasSuffix("Z")) || (size == 24 && text.hasSuffix(".000Z"))
+    let date: Date
+    if modernUTC, text.hasPrefix("20"), text.utf8.dropFirst(17).first ?? 255 < 54,
+      let parsed = try? (size == 20 ? seconds : zero).parse(text)
+    {
+      date = parsed
+    } else {
+      date = fractional.date(from: text) ?? legacy.date(from: text) ?? .distantPast
+    }
+    previous = (text, date)
+    return date
+  }
+}
+
 enum Listing {
   static func checked(_ entries: [Entry], in folder: String = "") throws -> [Entry] {
     var names = Set<String>()
@@ -85,36 +115,76 @@ enum Listing {
   static func value(_ node: XMLNode, _ key: String) -> String {
     children(node, key).first?.stringValue ?? ""
   }
-  static func s3(_ data: Data, prefix: String) throws -> ([Entry], String) {
+  static func s3(_ data: Data, prefix: String, requirePrefix: Bool = false) throws -> (
+    [Entry], String
+  ) {
     let xml = try document(data)
     guard let top = xml.rootElement(), top.localName == "ListBucketResult" else {
       throw Failure(L("Resposta S3 inválida."))
     }
     var entries = [Entry]()
-    let basic = ISO8601DateFormatter()
-    let iso = ISO8601DateFormatter()
-    iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    for n in children(top, "Contents") + children(top, "CommonPrefixes") {
+    let timestamps = S3Timestamps()
+    let contents = children(top, "Contents")
+    let prefixes = children(top, "CommonPrefixes")
+    if requirePrefix && contents.isEmpty && prefixes.isEmpty {
+      throw Failure(L("Item não encontrado."), 404)
+    }
+    let counts = children(top, "KeyCount")
+    guard
+      counts.isEmpty
+        || (counts.count == 1
+          && Int(counts[0].stringValue ?? "") == contents.count + prefixes.count)
+    else { throw Failure(L("Listagem incompleta ou ambígua.")) }
+    entries.reserveCapacity(contents.count + prefixes.count)
+    for n in contents + prefixes {
       let dir = n.localName == "CommonPrefixes"
-      let key = value(n, dir ? "Prefix" : "Key")
-      guard key.utf8.starts(with: prefix.utf8) else { throw Failure(L("Prefixo inesperado.")) }
+      var nameField: String?
+      var size: Int64?
+      var date: String?
+      var etag: String?
+      for field in n.children ?? [] {
+        switch field.localName {
+        case "Key", "Prefix":
+          guard nameField == nil, field.localName == (dir ? "Prefix" : "Key") else {
+            throw Failure(L("Listagem incompleta ou ambígua."))
+          }
+          nameField = field.stringValue ?? ""
+        case "Size":
+          guard size == nil, let length = Int64(field.stringValue ?? ""), length >= 0 else {
+            throw Failure(L("Listagem incompleta ou ambígua."))
+          }
+          size = length
+        case "LastModified":
+          guard date == nil else { throw Failure(L("Listagem incompleta ou ambígua.")) }
+          date = field.stringValue ?? ""
+        case "ETag":
+          guard etag == nil else { throw Failure(L("Listagem incompleta ou ambígua.")) }
+          etag = field.stringValue ?? ""
+        default: continue
+        }
+      }
+      guard let key = nameField, key.utf8.starts(with: prefix.utf8) else {
+        throw Failure(L("Prefixo inesperado."))
+      }
       if key == prefix {
         // Only an empty directory marker can be hidden. An object named
         // like a folder may contain real bytes that DELETE would discard.
-        guard !prefix.isEmpty, !dir, value(n, "Size") == "0" else {
+        guard !prefix.isEmpty, !dir, size == 0 else {
           throw Failure(L("Listagem incompleta ou ambígua."))
         }
         continue
       }
       var name = String(decoding: key.utf8.dropFirst(prefix.utf8.count), as: UTF8.self)
-      if dir && name.hasSuffix("/") { name.removeLast() }
-      guard dir || Int64(value(n, "Size")) != nil else { throw Failure(L("Listagem incompleta.")) }
-      let date = value(n, "LastModified")
+      if dir {
+        guard name.hasSuffix("/") else { throw Failure(L("Listagem incompleta.")) }
+        name.removeLast()
+      } else if size == nil {
+        throw Failure(L("Listagem incompleta."))
+      }
       entries.append(
         Entry(
-          name: name, directory: dir, size: Int64(value(n, "Size")) ?? 0,
-          modified: iso.date(from: date) ?? basic.date(from: date) ?? .distantPast,
-          etag: value(n, "ETag")))
+          name: name, directory: dir, size: size ?? 0, modified: timestamps.parse(date),
+          etag: etag ?? ""))
     }
     let next = value(top, "NextContinuationToken")
     let truncated = value(top, "IsTruncated")

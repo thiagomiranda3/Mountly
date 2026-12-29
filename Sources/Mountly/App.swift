@@ -448,6 +448,41 @@ struct Panel: View {
   .buttonStyle(.plain).help(label).accessibilityLabel(label)
 }
 
+struct LargeCatalogOption: View {
+  @Binding var profile: Profile
+  var body: some View {
+    VStack(alignment: .leading, spacing: 5) {
+      Toggle(
+        L("Índice temporário para catálogos grandes"),
+        isOn: Binding(
+          get: { profile.largeCatalog == true },
+          set: { profile.largeCatalog = $0 ? true : nil }))
+      if profile.largeCatalog == true {
+        Toggle(
+          L("Agrupar pastas acima de 16.384 itens"),
+          isOn: Binding(
+            get: { profile.groupLargeFolders != false },
+            set: { profile.groupLargeFolders = $0 ? nil : false })
+        ).controlSize(.small)
+        Text(
+          profile.groupLargeFolders == false
+            ? L("Sem os grupos, o Finder pode demorar para abrir arquivos em pastas grandes.")
+            : L(
+              "O Finder mostra grupos de até 4.096 itens. Eles também aparecem ao copiar a pasta inteira pelo Finder."
+            )
+        )
+        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        Text(
+          L(
+            "Até um milhão de itens. Usa espaço temporário no Mac e confere a versão dos arquivos. A montagem pode levar alguns minutos."
+          )
+        )
+        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+      }
+    }
+  }
+}
+
 struct Editor: View {
   @ObservedObject var model: Manager
   @State var account: Account
@@ -828,6 +863,9 @@ struct Editor: View {
             }
           }
           if account.profile.usesLocalDisk {
+            if kind == .s3 && account.profile.readOnly {
+              LargeCatalogOption(profile: $account.profile)
+            }
             Toggle(
               L("Ocultar o disco na barra lateral do Finder"),
               isOn: Binding(
