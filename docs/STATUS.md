@@ -2,6 +2,19 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 49
+
+**[Custo local dos indicadores](BUILD.md#custo-da-rolagem).** A validação percorre o nome uma vez. A fila circular libera os nomes removidos sem deslocar até 255 outras entradas. A extensão distingue a barra de uma marca de combinação no início do nome seguinte, mesmo quando o Swift mostra os dois como um único caractere.
+
+| Fila de indicadores | Itens por execução | Compilação 48 | Compilação 49 | Redução |
+| --- | ---: | ---: | ---: | ---: |
+| Nomes curtos | 12.000 | 461 ns | 249 ns | 46,0% |
+| Vários idiomas | 12.000 | 957 ns | 439 ns | 54,1% |
+| 120 pastas | 2.000 | 10.647 ns | 4.572 ns | 57,1% |
+| Próximos a 4 KiB | 1.000 | 28.043 ns | 15.574 ns | 44,5% |
+
+Tempos de CPU por pedido em modo otimizado. Mediana de cinco execuções alternadas em cada versão, cada uma com cinco amostras. Os resultados de validação, resolução e ocupação final coincidiram nos 12 casos. O teste de ordem comparou 8.192 pedidos com uma fila simples, incluindo as remoções dos ícones já exibidos. A validação também foi comparada com a anterior em 2.744 combinações e nos limites de tamanho e profundidade. O ensaio não mede a velocidade de desenho do Finder.
+
 ### Compilação 48
 
 **[Reconexão dos indicadores do Finder](BUILD.md#indicadores-no-finder).** Antes, um pedido de ícone feito durante a abertura podia sumir depois de três segundos, mesmo com a pasta aberta. Agora a extensão preserva os caminhos das pastas observadas e descarta os estados da conexão anterior. A fila atende até quatro volumes em espera, sem temporizador para pastas abertas. Pedidos avulsos expiram em 15 segundos.

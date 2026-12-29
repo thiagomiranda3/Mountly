@@ -33,6 +33,91 @@ import Testing
   #expect(activity.interruption?.matches("Outra/café") == false)
 }
 
+@Test func finderVolumeNamesAndFilesSplitOnUTF8Separators() throws {
+  let folder = URL(filePath: "/tmp/Volumes", directoryHint: .isDirectory)
+  for leaf in ["\u{301}cafe", "\u{FE0F}foto", "\u{200D}x", "cafe\u{301}"] {
+    let path = "Demo/" + leaf
+    let url = folder.appendingPathComponent(path, isDirectory: false)
+    let result = try #require(FinderRoots.location(url, to: folder))
+    #expect(result.volume == "Demo")
+    #expect(result.path.utf8.elementsEqual(leaf.utf8))
+    #expect(!FinderRoots.validVolume(path))
+    #expect(FinderRoots.validVolume(leaf))
+  }
+  let base = try #require(
+    FinderRoots.location(folder.appendingPathComponent("Demo", isDirectory: true), to: folder))
+  #expect(base.volume == "Demo" && base.path.isEmpty)
+  #expect(!FinderRoots.validVolume(String(repeating: "á", count: 128)))
+}
+
+@Test func finderScrollingKeepsByteOrderAndClearsEvictedBadges() throws {
+  var view = IndicatorWindow()
+  var expected = [Data]()
+  var visible = Set<Data>()
+  var bytes = 0
+  for i in 0..<8192 {
+    let folder = i.isMultiple(of: 2) ? "café/" : "cafe\u{301}/"
+    let size = (i / 512).isMultiple(of: 2) ? 8 : (i * 193) % 3900
+    let path = folder + String(repeating: "x", count: size) + String(i / 2)
+    let key = Data(path.utf8)
+    var clear = [Data]()
+    while expected.count == VisibleItems.limit || bytes + key.count > VisibleItems.bytes {
+      let old = expected.removeFirst()
+      if visible.remove(old) != nil { clear.append(old) }
+      bytes -= old.count
+    }
+    bytes += key.count
+    expected.append(key)
+    let removed = view.request(path).map { Data($0.utf8) }
+    if removed != clear {
+      Issue.record("Eviction order changed at \(i)")
+      return
+    }
+    if i.isMultiple(of: 113) || i == 8191 {
+      #expect(view.retainedPathBytes == bytes)
+      let state = view.snapshot()
+      #expect(state.paths.map { Data($0.utf8) } == expected)
+      let reply = try #require(state.response(Array(repeating: .transfer, count: expected.count)))
+      #expect(view.update(reply).count == expected.count - visible.count)
+      visible = Set(expected)
+      #expect(view.request(path).isEmpty)
+      #expect(!view.pending)
+    }
+  }
+  view.leave("café")
+  expected.removeAll { $0.starts(with: "café/".utf8) }
+  #expect(view.snapshot().paths.map { Data($0.utf8) } == expected)
+  #expect(view.reset().map { Data($0.utf8) } == expected)
+}
+
+@Test func finderIndicatorValidationMatchesTheByteReference() {
+  func reference(_ path: String) -> Bool {
+    let parts = path.utf8.split(separator: 47, omittingEmptySubsequences: false)
+    return (1...4096).contains(path.utf8.count) && parts.count <= 128 && !path.utf8.contains(0)
+      && parts.allSatisfy {
+        !$0.isEmpty && !$0.elementsEqual(".".utf8) && !$0.elementsEqual("..".utf8)
+      }
+  }
+  let words = [
+    "", ".", "..", "...", "a", "a.", ".a", "\u{301}", "..\u{301}", "/a", "x/", "a\0b", "東京", "é",
+  ]
+  for a in words {
+    for b in words {
+      for c in words {
+        let path = a + "/" + b + "/" + c
+        #expect(VisibleItems.valid(path) == reference(path))
+      }
+    }
+  }
+  for n in [127, 128, 129, 4095, 4096, 4097] {
+    for path in [
+      Array(repeating: "x", count: n).joined(separator: "/"), String(repeating: "z", count: n),
+    ] {
+      #expect(VisibleItems.valid(path) == reference(path))
+    }
+  }
+}
+
 @Test func finderIndicatorEnvelopeRejectsUnsafeOrUnboundedQueries() throws {
   for path in [
     "", ".", "..", ".//", "a/../b", "/a", "a//b", "a/.", "a/", "a/\0a",

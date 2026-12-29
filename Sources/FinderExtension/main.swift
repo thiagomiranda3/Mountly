@@ -180,9 +180,8 @@ final class MountlyFinderSync: FIFinderSync, NSXPCListenerDelegate, @unchecked S
   }
 
   private func split(_ url: URL) -> (String, String)? {
-    guard let volumes, let path = FinderRoots.relative(url, to: volumes) else { return nil }
-    let parts = path.split(separator: "/", maxSplits: 1)
-    return (String(parts[0]), parts.count == 1 ? "" : String(parts[1]))
+    guard let volumes else { return nil }
+    return FinderRoots.location(url, to: volumes)
   }
 
   func enter(_ url: URL) {

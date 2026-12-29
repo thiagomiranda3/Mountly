@@ -45,6 +45,9 @@ trap 'rm -rf "$scratch"' EXIT
 echo "Unit and recovery"
 swift test
 MOUNTLY_XPC_ROUNDS=32 MOUNTLY_XPC_DELAY_MS=6200 swift test --skip-build --filter finderRoundTripsThroughAnonymousXPC
+xcrun swiftc -O -whole-module-optimization -parse-as-library -package-name Mountly -swift-version 6 \
+    Sources/BadgeKit/*.swift scripts/finder_load.swift -o "$scratch/finder-load"
+"$scratch/finder-load"
 "$python" scripts/claim_test.py
 scripts/recovery.sh
 "$python" scripts/power_cut.py

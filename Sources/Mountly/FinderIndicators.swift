@@ -74,7 +74,7 @@ import MountCore
       isDirectory: true)
     for (id, url) in model.mounts where views[id] == nil {
       guard let bridge = model.bridges[id], let name = FinderRoots.relative(url, to: volumes),
-        !name.contains("/")
+        FinderRoots.validVolume(name)
       else { continue }
       let channel = Channel(model: model, id: id, bridge: bridge)
       views[id] = channel

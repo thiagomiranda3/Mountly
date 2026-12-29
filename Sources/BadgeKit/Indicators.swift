@@ -42,11 +42,29 @@ package struct VisibleItems: Codable, Sendable {
   package let paths: [String]
 
   package static func valid(_ path: String) -> Bool {
-    let parts = path.utf8.split(separator: 47, omittingEmptySubsequences: false)
-    return (1...4096).contains(path.utf8.count) && parts.count <= 128 && !path.utf8.contains(0)
-      && parts.allSatisfy {
-        !$0.isEmpty && !$0.elementsEqual(".".utf8) && !$0.elementsEqual("..".utf8)
+    guard (1...4096).contains(path.utf8.count) else { return false }
+    var text = path
+    return text.withUTF8 { bytes in
+      // Check all components in a single pass, without an array of slices.
+      func component(_ start: Int, _ end: Int) -> Bool {
+        guard start < end else { return false }
+        if end - start > 2 || bytes[start] != 46 { return true }
+        return end - start == 2 && bytes[start + 1] != 46
       }
+      var start = 0
+      var count = 1
+      for i in bytes.indices {
+        switch bytes[i] {
+        case 0: return false
+        case 47:
+          guard count < 128, component(start, i) else { return false }
+          count += 1
+          start = i + 1
+        default: break
+        }
+      }
+      return component(start, bytes.count)
+    }
   }
 
   package init(_ paths: [String]) {
@@ -96,6 +114,26 @@ package struct VisibleItems: Codable, Sendable {
 /// Use complete path components. Do not standardize paths through the file
 /// system, resolve symlinks, or query attributes on a mounted volume here.
 package enum FinderRoots {
+  package static func validVolume(_ name: String) -> Bool {
+    name.utf8.count <= 255 && !name.utf8.contains(47) && VisibleItems.valid(name)
+  }
+
+  package static func location(_ url: URL, to root: URL) -> (volume: String, path: String)? {
+    guard let path = relative(url, to: root) else { return nil }
+    // A combining mark at the start of a filename can join the preceding
+    // slash in a Swift Character. File separators are bytes.
+    let bytes = path.utf8
+    guard let slash = bytes.firstIndex(of: 47) else {
+      return bytes.count <= 255 ? (path, "") : nil
+    }
+    let name = bytes[..<slash]
+    guard name.count <= 255 else { return nil }
+    return (
+      String(decoding: name, as: UTF8.self),
+      String(decoding: bytes[bytes.index(after: slash)...], as: UTF8.self)
+    )
+  }
+
   package static func relative(_ url: URL, to root: URL) -> String? {
     guard url.isFileURL, root.isFileURL, url.host?.isEmpty != false,
       url.query == nil, url.fragment == nil
@@ -136,7 +174,7 @@ package final class IndicatorViewReceiver: NSObject, IndicatorView, Sendable {
   }
 
   package func activate(_ name: String) {
-    guard name.utf8.count <= 255, VisibleItems.valid(name), !name.contains("/") else { return }
+    guard FinderRoots.validVolume(name) else { return }
     ready(name)
   }
   package func apply(_ data: Data) {

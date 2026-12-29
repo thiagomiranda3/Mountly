@@ -3,7 +3,31 @@ import Foundation
 /// One window per volume. Keep only recent requests and never retain state
 /// for an unbounded folder when the user scrolls through a large catalogue.
 package struct IndicatorWindow: Sendable {
-  private var order = [Data]()
+  // Logical indices always start at zero. Reuse slots on scroll without
+  // shifting all 256 Data values, and immediately release evicted names.
+  private struct Order: RandomAccessCollection {
+    private var keys = [Data]()
+    private var head = 0
+    let startIndex = 0
+    private(set) var endIndex = 0
+    subscript(_ i: Int) -> Data { keys[(head + i) % VisibleItems.limit] }
+
+    mutating func append(_ key: Data) {
+      let slot = (head + endIndex) % VisibleItems.limit
+      if slot == keys.count { keys.append(key) } else { keys[slot] = key }
+      endIndex += 1
+    }
+
+    mutating func pop() -> Data {
+      let key = keys[head]
+      keys[head] = Data()
+      head = (head + 1) % VisibleItems.limit
+      endIndex -= 1
+      return key
+    }
+  }
+
+  private var order = Order()
   private var items = [Data: FinderMark]()
   private var observed = Set<Data>()
   private var observedBytes = 0
@@ -24,7 +48,7 @@ package struct IndicatorWindow: Sendable {
     if items[key] != nil { return [] }
     var clear = [String]()
     while items.count >= VisibleItems.limit || bytes + key.count > VisibleItems.bytes {
-      let old = order.removeFirst()
+      let old = order.pop()
       if items.removeValue(forKey: old) != FinderMark.none {
         clear.append(String(decoding: old, as: UTF8.self))
       }
@@ -50,7 +74,7 @@ package struct IndicatorWindow: Sendable {
   package mutating func leave(_ directory: String) {
     if let key = observed.remove(Data(directory.utf8)) { observedBytes -= key.count }
     let prefix = Data((directory + "/").utf8)
-    var remaining = [Data]()
+    var remaining = Order()
     for key in order {
       let parent = key.lastIndex(of: 47).map { Data(key[..<$0]) } ?? Data()
       if (directory.isEmpty || key.starts(with: prefix)) && !observed.contains(parent) {

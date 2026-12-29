@@ -25,6 +25,19 @@ Com a extensão ativada pelo usuário, execute também o roteiro abaixo em um pe
 4. Gere uma falha de leitura do lado da origem, descarte o aviso, feche a pasta e ejete o disco. Confira a remoção dos indicadores. Remonte com o mesmo nome e verifique que nenhum estado antigo reaparece.
 5. Role 12 mil itens, compare requisições com e sem extensão, feche as janelas e observe o repouso. Separe as requisições do Finder e suas miniaturas das leituras do app. Registre versão do sistema, memória e CPU da extensão e do app.
 
+### Custo da rolagem
+
+Para medir somente a resolução local de URLs, a validação dos nomes e a fila de indicadores, execute na raiz do projeto.
+
+```sh
+mkdir -p .build
+xcrun swiftc -O -whole-module-optimization -parse-as-library -package-name Mountly -swift-version 6 \
+    Sources/BadgeKit/*.swift scripts/finder_load.swift -o ".build/finder-load"
+".build/finder-load"
+```
+
+O programa prepara as entradas antes da medição, aquece cada caso uma vez e imprime a mediana de cinco amostras de CPU por chamada. Os quatro grupos têm nomes curtos, caracteres de vários idiomas, 120 diretórios aninhados e nomes sintéticos próximos ao limite de 4 KiB. Nenhum arquivo é aberto por meio das URLs de teste. Os tempos não incluem o desenho dos ícones, a comunicação com o app ou o Finder.
+
 ## Bloqueios locais
 
 Com os serviços locais de teste instalados, rode na raiz do projeto.
