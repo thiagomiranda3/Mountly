@@ -68,3 +68,17 @@ import Testing
   #expect(try Data(contentsOf: file) == data)
   #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path) == ["config.json"])
 }
+
+@Test func cancelledSettingsExportLeavesNoFile() async throws {
+  let root = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+  let fm = FileManager.default
+  try fm.createDirectory(at: root, withIntermediateDirectories: false)
+  defer { try? fm.removeItem(at: root) }
+  let archive = try SettingsArchive(connections: [], performance: SettingsArchive.defaults)
+  let run = Task {
+    withUnsafeCurrentTask { $0?.cancel() }
+    try archive.save(root.appendingPathComponent("settings.json", isDirectory: false))
+  }
+  await #expect(throws: CancellationError.self) { try await run.value }
+  #expect(try fm.contentsOfDirectory(atPath: root.path).isEmpty)
+}

@@ -9,18 +9,31 @@ struct BackupFile: Identifiable {
 }
 
 extension Manager {
-  func archive(includeNetworks: Bool) throws -> SettingsArchive {
-    try checkProfileList()
-    let records = try profiles.map { summary in
-      let profile = try account(for: summary).profile
+  func archive(includeNetworks: Bool) async throws -> SettingsArchive {
+    // Check the complete list once at either end. Re-reading it around
+    // every account makes an export of n connections quadratic.
+    let source = profileList
+    let selected = profiles
+    try await checkProfilesForRead()
+    guard source === profileList, selected == profiles else { throw ProfileList.mismatch }
+    var records = [SettingsArchive.Connection]()
+    for summary in selected {
+      let demo = summary.kind == .demo ? Self.defaults.data(forKey: summary.id.uuidString) : nil
+      let profile = try await ProfileLookup.account(summary, demo: demo).profile
+      try Task.checkCancellation()
+      guard source === profileList, summary.matches(profile) else { throw ProfileList.mismatch }
       let paths = Self.defaults.stringArray(forKey: profile.favoritesKey) ?? []
-      return SettingsArchive.Connection(profile, favorites: paths, includeNetworks: includeNetworks)
+      records.append(
+        SettingsArchive.Connection(profile, favorites: paths, includeNetworks: includeNetworks))
     }
     var settings = SettingsArchive.defaults
     for key in SettingsArchive.defaults.keys where Self.defaults.object(forKey: key) != nil {
       settings[key] = Self.defaults.integer(forKey: key)
     }
-    return try SettingsArchive(connections: records, performance: settings)
+    let result = try await ProfileLookup.archive(records, settings)
+    try await checkProfilesForRead()
+    guard source === profileList, selected == profiles else { throw ProfileList.mismatch }
+    return result
   }
 
   func applyPerformance(_ archive: SettingsArchive) {
@@ -32,6 +45,27 @@ extension Manager {
 }
 
 extension Preferences {
+  private func runBackup(
+    _ panel: NSSavePanel, action: @escaping @MainActor (URL) async throws -> Void
+  ) {
+    guard backupJob == nil else { return }
+    backupMessage = ""
+    backupJob = Task { @MainActor in
+      defer { backupJob = nil }
+      let choice = await withTaskCancellationHandler {
+        if Task.isCancelled { return nil as URL? }
+        return await panel.selectedURL()
+      } onCancel: {
+        Task { @MainActor in panel.cancelPanel() }
+      }
+      guard let choice, !Task.isCancelled else { return }
+      do {
+        try await action(choice)
+      } catch is CancellationError {
+      } catch { backupMessage = error.localizedDescription }
+    }
+  }
+
   func exportBackup() {
     let save = NSSavePanel()
     save.nameFieldStringValue = "Mountly-backup.json"
@@ -43,22 +77,21 @@ extension Preferences {
       checkboxWithTitle: L("Incluir nomes das redes Wi-Fi"), target: nil, action: nil)
     wifi.sizeToFit()
     save.accessoryView = wifi
-    guard save.runModal() == .OK, let url = save.url else { return }
-    do {
-      let archive = try model.archive(includeNetworks: wifi.state == .on)
-      try archive.save(url)
+    runBackup(save) { url in
+      let archive = try await model.archive(includeNetworks: wifi.state == .on)
+      try await ProfileLookup.save(archive, to: url)
       backupMessage = L("Backup salvo e conferido.")
-    } catch { backupMessage = error.localizedDescription }
+    }
   }
   func chooseBackup() {
     let open = NSOpenPanel()
     open.allowedContentTypes = [.json]
     open.allowsMultipleSelection = false
-    guard open.runModal() == .OK, let url = open.url else { return }
-    do {
-      backup = BackupFile(archive: try SettingsArchive.open(url))
-      backupMessage = ""
-    } catch { backupMessage = error.localizedDescription }
+    runBackup(open) { url in
+      let archive = try await ProfileLookup.loadBackup(url)
+      try Task.checkCancellation()
+      backup = BackupFile(archive: archive)
+    }
   }
 }
 

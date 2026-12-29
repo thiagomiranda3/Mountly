@@ -499,7 +499,7 @@
           try capture(CacheSettings(model: model, diskMiB: 512, pending: review), "cache-review")
           let selected = try review.create()
           try model.selectCacheFolder(selected, mib: 512)
-          let saved = try model.archive(includeNetworks: false)
+          let saved = try await model.archive(includeNetworks: false)
           let body = String(decoding: try saved.encoded(), as: UTF8.self)
           guard model.cacheFolder == .custom(selected), CacheFolder.read() == .custom(selected),
             !body.contains("Studio SSD"), !body.contains(CacheFolder.key),
@@ -668,7 +668,8 @@
           other.kind = .demo
           try model.save(Account(other))
           ids.append(other.id)
-          let archive = try SettingsArchive.read(model.archive(includeNetworks: false).encoded())
+          let archive = try await SettingsArchive.read(
+            model.archive(includeNetworks: false).encoded())
           guard archive.connections.count == 2, let record = archive.connections.first else {
             throw Failure("Missing archive settings")
           }

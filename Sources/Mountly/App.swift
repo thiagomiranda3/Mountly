@@ -88,6 +88,12 @@ struct Panel: View {
   @State private var activity = false
   @State private var detail: Summary?
   @State private var remount: Summary?
+  private struct Opening: Identifiable {
+    let id = UUID()
+    let summary: Summary
+    let browse: Bool
+  }
+  @State private var opening: Opening?
   var body: some View {
     Group {
       if let editing {
@@ -95,7 +101,11 @@ struct Panel: View {
       } else if let exploring {
         RemoteExplorer(storage: exploring, choosingProfile: true, back: { self.exploring = nil }) {
           path in
-          let original = try model.account(for: Summary(exploring.profile))
+          let session = exploring.sessionGeneration
+          let original = try await model.accountForUnmountedProfile(Summary(exploring.profile))
+          guard self.exploring === exploring, session == exploring.sessionGeneration else {
+            throw CancellationError()
+          }
           var current = original.profile
           current.readOnly = true
           guard current == exploring.profile else { throw Failure(L("Destino modificado.")) }
@@ -107,7 +117,13 @@ struct Panel: View {
       } else if activity {
         transfers
       } else {
-        home
+        home.task(id: opening?.id) { [opening] in
+          if let opening { await open(opening) }
+        }
+        .onDisappear { opening = nil }
+        .onChange(of: opening.flatMap { model.working[$0.summary.id] } != nil) { _, busy in
+          if busy { opening = nil }
+        }
       }
     }.frame(width: 368).fixedSize(horizontal: false, vertical: true)
       .onAppear { model.refreshPending() }
@@ -233,10 +249,27 @@ struct Panel: View {
     } catch { model.alert = error.localizedDescription }
   }
   func edit(_ p: Summary) {
-    do { editing = try model.account(for: p) } catch { model.alert = error.localizedDescription }
+    opening = Opening(summary: p, browse: false)
+  }
+
+  private func open(_ request: Opening) async {
+    guard opening?.id == request.id else { return }
+    defer { if opening?.id == request.id { opening = nil } }
+    do {
+      let account = try await model.accountForUnmountedProfile(request.summary)
+      guard opening?.id == request.id, editing == nil, exploring == nil, detail == nil,
+        !activity, remount == nil
+      else { return }
+      if request.browse { exploring = try account.browser() } else { editing = account }
+    } catch is CancellationError {
+    } catch {
+      if opening?.id == request.id, !Task.isCancelled { model.alert = error.localizedDescription }
+    }
   }
   func row(_ p: Summary) -> some View {
     let id = p.id
+    let loading = opening?.summary.id == id
+    let openingStatus = loading ? L("Abrindo conexão…") : nil
     let mounted = model.mounts[id] != nil
     let local = mounted ? model.bridges[id]?.isLocal == true : p.localDisk == true
     let writable = mounted ? model.bridges[id]?.edits != nil : p.editingDisk == true
@@ -252,7 +285,7 @@ struct Panel: View {
               Text(p.name).lineLimit(1).font(.headline)
               Text(
                 p.kind.label + " · "
-                  + (model.working[id] ?? model.transfers[id]
+                  + (model.working[id] ?? openingStatus ?? model.transfers[id]
                     ?? (mounted
                       ? (writable
                         ? L("Disco local · edição") : local ? L("Disco local") : L("Montado"))
@@ -283,9 +316,7 @@ struct Panel: View {
               Button(L("Montar")) { model.mount(p) }
               if !p.kind.native && p.kind != .demo {
                 Button(L("Explorar sem montar")) {
-                  do { exploring = try model.account(for: p).browser() } catch {
-                    model.alert = error.localizedDescription
-                  }
+                  opening = Opening(summary: p, browse: true)
                 }
               }
               if !p.kind.native && p.kind != .crypt {
@@ -356,6 +387,8 @@ struct Panel: View {
       }
       if model.indexing.contains(id) {
         Button(L("Cancelar")) { model.cancelIndexing(id) }.controlSize(.small)
+      } else if loading {
+        Button(L("Cancelar")) { opening = nil }.controlSize(.small)
       }
       if let message = model.issues[id] { Text(message).font(.caption).foregroundStyle(.orange) }
       if model.unconfirmed[id] != nil {

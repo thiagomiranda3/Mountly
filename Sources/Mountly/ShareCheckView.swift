@@ -21,6 +21,7 @@ import SwiftUI
   @Published var phase: ShareVerification.Phase?
   private var token = UUID()
   @Published var cancelling = false
+  @Published private(set) var choosing = false
 
   func cancel() {
     guard let job else { return }
@@ -29,7 +30,13 @@ import SwiftUI
   }
 
   func pick(_ server: Bool, model: Manager, id: UUID) {
-    guard let volume = model.mounts[id], job == nil else { return }
+    guard let origin = try? MountedOrigin(model, id: id), model.shareChecks[id] === self,
+      job == nil
+    else { return }
+    if choosing {
+      model.filePanels[id]?.focusPanel()
+      return
+    }
     let panel = NSOpenPanel()
     panel.message =
       server
@@ -37,24 +44,32 @@ import SwiftUI
     panel.allowsMultipleSelection = false
     panel.canChooseDirectories = false
     panel.resolvesAliases = false
-    panel.directoryURL = server ? volume : FileManager.default.homeDirectoryForCurrentUser
-    guard panel.runModal() == .OK, let file = panel.url, volume == model.mounts[id] else { return }
-    error = nil
-    result = nil
-    if server {
-      remote = nil
+    panel.directoryURL = server ? origin.root : FileManager.default.homeDirectoryForCurrentUser
+    choosing = true
+    Task { [self] in
+      defer { choosing = false }
       do {
-        _ = try ShareVerification.relative(file, under: volume)
-        remote = file
+        guard let file = try await model.chooseURL(panel, on: origin),
+          model.shareChecks[id] === self, job == nil
+        else { return }
+        error = nil
+        result = nil
+        if server {
+          remote = nil
+          _ = try ShareVerification.relative(file, under: origin.root)
+          remote = file
+        } else {
+          local = file
+        }
+      } catch is CancellationError {
       } catch { self.error = error.localizedDescription }
-    } else {
-      local = file
     }
   }
 
   func compare(model: Manager, summary: Summary) {
     let id = summary.id
-    guard let remote, let local, let volume = model.mounts[id], job == nil, model.working[id] == nil
+    guard let remote, let local, let origin = try? MountedOrigin(model, id: id),
+      model.shareChecks[id] === self, !choosing, job == nil, model.working[id] == nil
     else { return }
     result = nil
     error = nil
@@ -70,16 +85,17 @@ import SwiftUI
         model.working[id] = nil
       }
       do {
-        let profile = try model.account(for: summary).profile
+        let profile = try await model.accountForRead(summary).profile
+        try origin.requireMounted(model)
         let checked = try await ShareVerification.compare(
-          profile: profile, on: volume, file: remote, with: local
+          profile: profile, on: origin.root, file: remote, with: local
         ) { step in
           Task { @MainActor in
             if self.token == key { self.phase = step }
           }
         }
-        try Task.checkCancellation()
-        guard model.mounts[id] == volume else { return }
+        try origin.requireMounted(model)
+        guard model.shareChecks[id] === self else { return }
         result = Report(
           local: (checked.local.bytes, checked.local.checksum),
           remote: (checked.remote.bytes, checked.remote.checksum))
@@ -139,7 +155,8 @@ struct ShareCheckView: View {
         Button(check.result == nil ? L("Conferir conteúdo") : L("Conferir novamente")) {
           check.compare(model: model, summary: summary)
         }
-        .disabled(check.remote == nil || check.local == nil || model.working[id] != nil)
+        .disabled(
+          check.choosing || check.remote == nil || check.local == nil || model.working[id] != nil)
       }
     }
   }

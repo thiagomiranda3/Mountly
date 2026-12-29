@@ -378,11 +378,22 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
     return value
   }
   func mountFromShortcut(_ summary: Summary) async throws {
+    try Task.checkCancellation()
     let id = summary.id
     guard working[id] == nil else { throw Failure(L("Volume ocupado.")) }
     if mounts[id] != nil { return }
     mount(summary, interactive: false, shortcut: true)
-    await mountJobs[id]?.value
+    if let job = mountJobs[id] {
+      await withTaskCancellationHandler {
+        await job.value
+      } onCancel: {
+        Task { @MainActor [weak self] in
+          guard let self, self.mountJobs[id] == job else { return }
+          self.cancelIndexing(id)
+        }
+      }
+    }
+    try Task.checkCancellation()
     guard mounts[id] != nil else {
       throw Failure(issues[id] ?? L("Monte manualmente para autorizar a cópia dos originais."))
     }
@@ -393,7 +404,8 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
   ) {
     let id = summary.id
     guard mounts[id] == nil, working[id] == nil, unconfirmed[id] == nil else { return }
-    working[id] = L("Montando…")
+    working[id] = L("Abrindo conexão…")
+    indexing.insert(id)
     issues[id] = nil
     saveWarnings[id] = nil
     mountJobs[id] = Task { [self] in
@@ -403,7 +415,12 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
         indexing.remove(id)
       }
       do {
-        var account = try account(for: summary)
+        var account = try await accountForRead(summary)
+        try Task.checkCancellation()
+        guard mounts[id] == nil, unconfirmed[id] == nil else { throw Failure(L("Volume ocupado.")) }
+        let requested = account.profile
+        indexing.remove(id)
+        working[id] = L("Montando…")
         guard
           interactive || (shortcut && !account.profile.conditionalMount)
             || permitsAutomaticMount(account.profile)
@@ -474,7 +491,9 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
             DispatchQueue.main.async { self?.changed(id, event) }
           }
         }
-        try Task.checkCancellation()
+        // Building the catalog or preparing originals may take long enough
+        // for another instance to replace this connection.
+        try await requireCurrentProfile(requested)
         guard
           interactive || (shortcut && !account.profile.conditionalMount)
             || permitsAutomaticMount(account.profile)
@@ -904,10 +923,14 @@ extension Manager {
         refreshPending(id)
       }
       do {
-        var credentials = try account(for: summary)
+        var credentials = try await accountForRead(summary)
+        try Task.checkCancellation()
+        let requested = credentials.profile
         let receipt = try await DiskExpansion.run(credentials, to: capacity) { [weak self] step in
           try Task.checkCancellation()
-          await self?.expanding(id, step)
+          guard let self else { throw CancellationError() }
+          if step == .replacing { try await self.requireCurrentProfile(requested) }
+          await self.expanding(id, step)
         }
         working[id] = nil
         credentials.profile.editCapacity = capacity

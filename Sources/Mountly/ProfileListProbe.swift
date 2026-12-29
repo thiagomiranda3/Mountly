@@ -93,29 +93,88 @@
         "PASS abrupt process exit " + phase.rawValue + ", released lock, recovered and reopened")
     }
 
-    /// Simulate a slow Keychain call without loading or changing a real secret.
+    /// Only demo data passes through this gate. Use the real profile file
+    /// and concurrent lookup while simulating a Keychain delay.
+    @MainActor private struct Delayed<Value: Sendable> {
+      let job: Task<Value, Error>
+      let ready: AsyncStream<Void>
+      let release: DispatchSemaphore
+
+      init(_ operation: @escaping @MainActor @Sendable () async throws -> Value) {
+        let gate = DispatchSemaphore(value: 0)
+        let (events, notify) = AsyncStream<Void>.makeStream()
+        release = gate
+        ready = events
+        job = Task {
+          defer { notify.finish() }
+          let pause: @Sendable () throws -> Void = {
+            notify.yield()
+            guard !Thread.isMainThread, gate.wait(timeout: .now() + 12) == .success else {
+              throw Failure("Profile read stalled the main actor")
+            }
+          }
+          return try await ProfileLookup.$reading.withValue(pause) { try await operation() }
+        }
+      }
+      func wait() async throws {
+        for await _ in ready { return }
+        throw Failure("Lookup bypassed the profile reader")
+      }
+      func finish() {
+        job.cancel()
+        release.signal()
+      }
+    }
+
+    private static func exerciseCancellation(_ model: Manager, _ summary: Summary) async throws {
+      let id = summary.id
+      let opening = Delayed { try await model.accountForUnmountedProfile(summary) }
+      defer { opening.finish() }
+      try await opening.wait()
+      let mount = Delayed { try await model.mountFromShortcut(summary) }
+      defer { mount.finish() }
+      try await mount.wait()
+      guard model.indexing.contains(id), model.mounts[id] == nil else {
+        throw Failure("Connection was not reserved during lookup")
+      }
+      opening.release.signal()
+      do {
+        _ = try await opening.job.value
+        throw Failure("Opened a stale editor after mounting began")
+      } catch let error as Failure where error.message == L("Volume ocupado.") {}
+      mount.job.cancel()
+      let deadline = ContinuousClock.now + .seconds(3)
+      while model.working[id] != L("Cancelando…"), ContinuousClock.now < deadline {
+        try await Task.sleep(for: .milliseconds(5))
+      }
+      guard model.working[id] == L("Cancelando…") else {
+        model.cancelIndexing(id)
+        throw Failure("Shortcut did not cancel the profile lookup")
+      }
+      mount.release.signal()
+      do {
+        try await mount.job.value
+        throw Failure("Cancelled shortcut mounted a disk")
+      } catch is CancellationError {}
+      guard model.mounts[id] == nil, model.working[id] == nil, model.bridges[id] == nil,
+        model.unconfirmed[id] == nil, !model.indexing.contains(id), model.issues[id] == nil
+      else { throw Failure("Cancelled mount left a reservation") }
+      print("PASS held editor, competing mount, shortcut cancellation and no disk")
+    }
+
     static func exerciseReads(
       _ first: Manager, _ second: Manager, summary: Summary, update: Account
     ) async throws {
-      let gate = DispatchSemaphore(value: 0)
-      let (ready, notify) = AsyncStream<Void>.makeStream()
-      let held = Task {
-        defer { notify.finish() }
-        return try await ProfileLookup.$reading.withValue({
-          notify.yield()
-          guard !Thread.isMainThread, gate.wait(timeout: .now() + 12) == .success else {
-            throw Failure("Profile read stalled the main actor")
-          }
-        }) { try await first.accountForRead(summary) }
-      }
+      try await exerciseCancellation(first, summary)
+      let held = Delayed { try await first.accountForRead(summary) }
+      let backup = Delayed { try await first.archive(includeNetworks: false) }
       defer {
-        held.cancel()
-        gate.signal()
+        held.finish()
+        backup.finish()
       }
-      var arrived = false
-      for await _ in ready { arrived = true; break }
-      guard arrived,
-        try await second.accountForRead(summary).profile.catalogRevision == summary.revision
+      try await held.wait()
+      try await backup.wait()
+      guard try await second.accountForRead(summary).profile.catalogRevision == summary.revision
       else { throw Failure("Other account could not open") }
       let cancelled = Task {
         try await ProfileLookup.$reading.withValue({
@@ -127,9 +186,15 @@
         throw Failure("Read ignored cancellation")
       } catch is CancellationError {}
       try second.save(update)
-      gate.signal()
+      backup.release.signal()
       do {
-        _ = try await held.value
+        _ = try await backup.job.value
+        throw Failure("Created a backup with a superseded connection")
+      } catch let failure as Failure where failure.message == first.profileIssue {}
+      print("PASS refused stale backup after a second instance changed the connection")
+      held.release.signal()
+      do {
+        _ = try await held.job.value
         throw Failure("Stale profile returned after another app changed it")
       } catch let failure as Failure where failure.message == first.profileIssue {}
       guard first.profileIssue != nil, second.profileIssue == nil,
@@ -190,7 +255,9 @@
         prefs.set(data, forKey: "profiles")
         let broken = Manager()
         try refuses("write over unreadable preferences") { try broken.save(Account(b)) }
-        try refuses("empty backup") { _ = try broken.archive(includeNetworks: false) }
+        guard (try? await broken.archive(includeNetworks: false)) == nil else {
+          throw Failure("Exported an empty backup from damaged preferences")
+        }
         try refuses("remove") { try broken.remove(a.id) }
         guard broken.profileIssue != nil, broken.profiles.isEmpty, broken.profileList.canExport,
           !broken.profileList.canReview, prefs.data(forKey: "profiles") == data,

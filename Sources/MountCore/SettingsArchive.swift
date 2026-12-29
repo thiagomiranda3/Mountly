@@ -138,8 +138,9 @@ package struct SettingsArchive: Codable, Sendable {
     }
     try file.write(contentsOf: data)
     try file.synchronize()
-    guard try Self.open(temp).digest() == digest(),
-      renamex_np(temp.path, url.path, UInt32(RENAME_EXCL)) == 0
+    guard try Self.open(temp).digest() == digest() else { throw Self.invalid }
+    try Task.checkCancellation()
+    guard renamex_np(temp.path, url.path, UInt32(RENAME_EXCL)) == 0
     else { throw Failure(L("Escolha um nome novo para a cópia.")) }
   }
 }

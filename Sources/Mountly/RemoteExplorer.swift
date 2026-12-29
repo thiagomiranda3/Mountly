@@ -6,7 +6,7 @@ struct RemoteExplorer: View {
   let storage: Storage
   let choosingProfile: Bool
   let back: () -> Void
-  let choose: (String) throws -> Void
+  let choose: @MainActor (String) async throws -> Void
   private struct Request: Equatable {
     var path = ""
     var cursors = [""]
@@ -16,6 +16,7 @@ struct RemoteExplorer: View {
   @State private var loaded: Request?
   @State private var result: BrowsePage?
   @State private var error: String?
+  @State private var choosing = false
   private var root: String {
     [storage.profile.root, request.path].filter { !$0.isEmpty }.joined(separator: "/")
   }
@@ -39,7 +40,7 @@ struct RemoteExplorer: View {
           storage.refresh()
           request = Request(path: request.path, reload: request.reload + 1)
         }
-      }
+      }.disabled(choosing)
       Group {
         if let error {
           Text(error).foregroundStyle(.orange)
@@ -73,7 +74,7 @@ struct RemoteExplorer: View {
         } else {
           ProgressView().controlSize(.small)
         }
-      }.frame(maxWidth: .infinity).frame(height: 238)
+      }.frame(maxWidth: .infinity).frame(height: 238).disabled(choosing)
       HStack {
         Button(L("Anterior")) { request.cursors.removeLast() }.disabled(request.cursors.count < 2)
         Spacer()
@@ -82,7 +83,7 @@ struct RemoteExplorer: View {
         Button(L("Próxima")) {
           if let cursor = result?.next { request.cursors.append(cursor) }
         }.disabled(loaded != request || result?.next == nil)
-      }.controlSize(.small)
+      }.controlSize(.small).disabled(choosing)
       Divider()
       Text(
         choosingProfile
@@ -91,13 +92,28 @@ struct RemoteExplorer: View {
       )
       .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       Button {
-        do { try choose(request.path) } catch { self.error = error.localizedDescription }
+        choosing = true
       } label: {
-        Text(choosingProfile ? L("Criar perfil desta pasta…") : L("Usar esta pasta"))
+        Text(
+          choosing
+            ? L("Abrindo conexão…")
+            : (choosingProfile ? L("Criar perfil desta pasta…") : L("Usar esta pasta"))
+        )
           .frame(maxWidth: .infinity)
       }.buttonStyle(.borderedProminent)
-        .disabled(request.path.isEmpty || loaded != request || error != nil)
+        .disabled(choosing || request.path.isEmpty || loaded != request || error != nil)
     }.padding(16)
+      .task(id: choosing) {
+        guard choosing else { return }
+        defer { choosing = false }
+        do {
+          try Task.checkCancellation()
+          try await choose(request.path)
+        } catch is CancellationError {
+        } catch {
+          if !Task.isCancelled { self.error = error.localizedDescription }
+        }
+      }
       .task(id: request) { [request] in
         error = nil
         result = nil

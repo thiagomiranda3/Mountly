@@ -2,6 +2,14 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 100
+
+**[Abertura das conexões](BUILD.md#recuperação-da-lista-de-conexões).** As consultas à lista local e às Chaves durante a montagem, a edição e a exploração passam para segundo plano. A configuração precisa continuar válida ao terminar a leitura e, no disco local, depois da preparação do catálogo. O Mountly também confere a conexão antes da troca na ampliação, ao comparar uma cópia em SMB ou NFS e ao avaliar as regras de rede.
+
+Uma leitura atrasada foi interrompida por uma tentativa concorrente de montagem. O cancelamento por Atalhos liberou a conexão antes de montar. A simulação com duas instâncias recusou a exportação quando a outra instância alterou o destino. O backup das configurações confere a lista inteira no início e no fim da operação e valida cada perfil. Os testes em português e inglês usam preferências descartáveis.
+
+Salvar e remover conexões continuam usando a transação exclusiva da lista de perfis. As operações de consulta liberam o menu enquanto aguardam o disco ou as Chaves.
+
 ### Compilação 99
 
 **[Indicadores de pendências no Finder](BUILD.md#pendências-nos-indicadores-do-finder).** O leitor para após 512 entradas, descarta a resposta se a pasta for substituída e só reutiliza os avisos da mesma montagem e sessão. A verificação de um registro acontece em segundo plano. A tela de recuperação e as operações que modificam dados continuam considerando todas as pendências.

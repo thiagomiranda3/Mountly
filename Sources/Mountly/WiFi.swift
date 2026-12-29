@@ -99,7 +99,9 @@ extension Manager {
       guard let self, !Task.isCancelled else { return }
       for summary in candidates {
         do {
-          let profile = try self.account(for: summary).profile
+          try Task.checkCancellation()
+          let profile = try await self.accountForRead(summary).profile
+          try Task.checkCancellation()
           guard self.permitsAutomaticMount(profile) else {
             self.matchingNetworks.remove(summary.id)
             continue
@@ -112,7 +114,12 @@ extension Manager {
             L("Regra de montagem") + " · " + summary.name + " · "
               + (profile.networkRule?.title ?? L("Rede Wi-Fi configurada")))
           self.mount(summary, interactive: false)
-        } catch { self.alert = error.localizedDescription }
+        } catch is CancellationError {
+          return
+        } catch {
+          guard !Task.isCancelled else { return }
+          self.alert = error.localizedDescription
+        }
       }
     }
   }

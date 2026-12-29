@@ -24,6 +24,7 @@ struct Preferences: View {
   @State var tab = 0
   @State var backupMessage = ""
   @State var backup: BackupFile?
+  @State var backupJob: Task<Void, Never>?
   @State private var showCacheFolder = false
   @State private var clearing = false
   var body: some View {
@@ -154,6 +155,12 @@ struct Preferences: View {
             HStack {
               Button(L("Exportar backup…"), action: exportBackup)
               Button(L("Restaurar backup…"), action: chooseBackup)
+            }.disabled(backupJob != nil)
+            if let backupJob {
+              HStack {
+                ProgressView().controlSize(.small)
+                Button(L("Cancelar")) { backupJob.cancel() }
+              }
             }
             if !backupMessage.isEmpty { Text(backupMessage).font(.caption) }
           }

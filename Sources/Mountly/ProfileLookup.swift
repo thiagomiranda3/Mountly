@@ -23,6 +23,27 @@ enum ProfileLookup {
     }
   }
 
+  @concurrent static func archive(
+    _ records: [SettingsArchive.Connection], _ settings: [String: Int]
+  ) async throws -> SettingsArchive {
+    try Task.checkCancellation()
+    return try SettingsArchive(connections: records, performance: settings)
+  }
+
+  @concurrent static func save(_ archive: SettingsArchive, to file: URL) async throws {
+    try await withTaskExecutorPreference(DispatchQueue.global(qos: .utility)) {
+      try Task.checkCancellation()
+      try archive.save(file)
+    }
+  }
+
+  @concurrent static func loadBackup(_ file: URL) async throws -> SettingsArchive {
+    try await withTaskExecutorPreference(DispatchQueue.global(qos: .utility)) {
+      try Task.checkCancellation()
+      return try SettingsArchive.open(file)
+    }
+  }
+
   @concurrent static func current(_ expected: ConnectionRecord?, in folder: URL) async throws
     -> Bool
   {
@@ -34,6 +55,27 @@ enum ProfileLookup {
 }
 
 extension Manager {
+  func requireCurrentProfile(_ profile: Profile) async throws {
+    try await checkProfilesForRead()
+    try Task.checkCancellation()
+    guard profiles.first(where: { $0.id == profile.id })?.matches(profile) == true else {
+      throw ProfileList.mismatch
+    }
+  }
+
+  /// Editing and creating a scoped connection both start from the same
+  /// unmounted profile. A mount can begin while Keychain is responding.
+  func accountForUnmountedProfile(_ summary: Summary) async throws -> Account {
+    func available() -> Bool {
+      mounts[summary.id] == nil && working[summary.id] == nil && unconfirmed[summary.id] == nil
+    }
+    guard available() else { throw Failure(L("Volume ocupado.")) }
+    let account = try await accountForRead(summary)
+    try Task.checkCancellation()
+    guard available() else { throw Failure(L("Volume ocupado.")) }
+    return account
+  }
+
   func accountForRead(_ summary: Summary) async throws -> Account {
     let expected = profileList
     try await checkProfilesForRead()

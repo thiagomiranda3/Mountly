@@ -228,6 +228,10 @@ MOUNTLY_PROFILE_TEST=1 scripts/smoke.sh pt-BR
 MOUNTLY_PROFILE_TEST=1 scripts/smoke.sh en
 ```
 
+O teste também atrasa a leitura de uma conexão, abre outra consulta e inicia uma montagem concorrente pelo app Atalhos. A janela de edição atrasada deve perder a validade. O próprio teste cancela a montagem. Confira `PASS held editor, competing mount, shortcut cancellation and no disk`. Em seguida outra instância modifica o destino. Tanto a leitura quanto a exportação iniciadas com a revisão anterior precisam falhar.
+
+Execute ainda `MOUNTLY_BACKUP_TEST=1 scripts/smoke.sh pt-BR` para testar restauração e favoritos, `MOUNTLY_RULES_TEST=1 scripts/smoke.sh pt-BR` para reconexão e ejeção manual e `swift test --filter 'portableSettings|cancelledSettingsExport'` para portabilidade, cancelamento e recusa de sobrescrita.
+
 O ensaio usa perfis de demonstração, preferências descartáveis e uma pasta temporária por processo. Ele encerra o gravador com `_exit(77)` após registrar a intenção, após alterar o perfil e após atualizar as preferências. O processo principal verifica que o bloqueio foi liberado e confere o resultado depois de restaurar e reabrir a lista. A simulação usa uma gravação local no lugar de uma operação real nas Chaves. A passagem normal de credenciais pelas Chaves é coberta pelo teste de interface padrão com uma conta temporária.
 
 Também são verificadas listas antigas, inválidas, com campos futuros ou identificadores repetidos, exclusão ou criação interrompida, alteração da cópia antes de confirmar, duas instâncias e uma mudança de destino sem mudança de nome. As capturas `profile-recovery.png` e `profile-protected.png` ficam em `.build/views/<idioma>`. A suíte Swift testa os limites de tamanho, as permissões, os vínculos entre arquivos e a soma de verificação.
