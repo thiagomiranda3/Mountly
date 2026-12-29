@@ -6,6 +6,7 @@ from pathlib import Path
 from interrupted_reads import InterruptedReads, ReadServer
 from two_macs import interrupt, run_peers
 from fixture_protocols import DIRECT, FILES, IMPLICIT_FTPS, quoted_validators
+from ftp_staging import MutableTrace, StagedDisconnect
 import asyncssh, boto3
 from pyftpdlib.authorizers import DummyAuthorizer
 from pyftpdlib.handlers import FTPHandler, TLS_FTPHandler
@@ -76,19 +77,37 @@ class CutUpload:
 
 class TransferCounter:
     disconnects = None
+    trace = MutableTrace()
+    stage_channel = None
+    stage_inspection = None
     lose_acknowledgement = False
+    lose_transfer_reply = None
 
     def respond(self, message, *args, **kwargs):
+        if self.stage_channel and message[:3].isdigit():
+            self.trace.record(self, message[:3])
+        if self.lose_transfer_reply is not None and message.startswith("226 "):
+            self.lose_transfer_reply.append("after-data")
+            self.lose_transfer_reply = None
+            self.close()
+            return
         if self.lose_acknowledgement:
             self.lose_acknowledgement = False
             self.close()
             return
         return super().respond(message, *args, **kwargs)
 
+    def on_disconnect(self):
+        if self.stage_channel:
+            self.trace.record(self, "closed")
+        return super().on_disconnect()
+
     enabled = bool(os.getenv("MOUNTLY_FTP_END_TEST"))
     commands = {}
 
     def process_command(self, cmd, *args, **kwargs):
+        if self.stage_channel or cmd in ("CWD", "ABOR"):
+            self.trace.command(self, cmd, args)
         if WRITE_DELAY and cmd == "RETR":
             time.sleep(WRITE_DELAY)
         if self.disconnects and self.disconnects.before(self, cmd, args):
@@ -289,7 +308,6 @@ async def main():
             from ftp_disconnect import FTPDisconnect
             TransferCounter.disconnects = FTPDisconnect(root)
         elif os.getenv("MOUNTLY_FTP_STAGE_TEST") == "1":
-            from ftp_staging import StagedDisconnect
             TransferCounter.disconnects = StagedDisconnect(root)
         ftp = FTPServer((host, 0), FixtureFTP)
         cert = configure_ftps(base, auth)
@@ -686,6 +704,12 @@ async def main():
             command += ["--filter", "ftpInitialListing"]
         if os.getenv("MOUNTLY_FTP_STAGE_TEST") == "1":
             command += ["--filter", "ftpInterruptedReplacement"]
+        reuse_rounds = os.getenv("MOUNTLY_FTP_REUSE_ROUNDS")
+        if reuse_rounds is not None:
+            reuse_rounds = int(reuse_rounds)
+            if not 1 <= reuse_rounds <= 500:
+                raise ValueError("FTP reuse count outside 1...500")
+            command += ["--filter", "integrityServerChangesDuringStaging"]
         if os.getenv("MOUNTLY_REVIEW_MOUNTS"):
             assert os.getenv("MOUNTLY_WRITE_DISK_TEST") == "1"
             command += ["--filter", "editingDirectoryChurn"]
@@ -800,6 +824,8 @@ async def main():
                 assert actual == expected, (kind, actual)
                 print("PASS independent Unicode paths, bytes and original", kind, flush=True)
         if TransferCounter.disconnects and not TransferCounter.disconnects.check():
+            result = 1
+        if not TransferCounter.trace.check(root, reuse_rounds, result != 0):
             result = 1
         if os.getenv("MOUNTLY_FTP_END_TEST"):
             count = int(os.environ["MOUNTLY_FTP_END_TEST"])

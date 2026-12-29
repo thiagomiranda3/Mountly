@@ -1,23 +1,101 @@
 """Keep a server-side record of the actual effects of interrupted FTP replacements."""
 
+from collections import Counter, defaultdict, deque
+from itertools import count
 from pathlib import Path
 
 from fixture_protocols import IMPLICIT_FTPS
 
 
+class MutableTrace:
+    """Bounded control-channel history for the mutable staging fixture only."""
+
+    def __init__(self):
+        self.channels = count(1)
+        self.history = defaultdict(lambda: deque(maxlen=96))
+        self.reads = defaultdict(Counter)
+        self.aborts = Counter()
+        self.sequences = Counter()
+
+    def command(self, handler, command, args):
+        if command == "ABOR" and not handler.stage_channel:
+            self.aborts[handler.protocol_name] += 1
+        if command == "CWD" and args:
+            folder = Path(args[0]).name
+            if folder == "Integrity-Mutable" or folder.startswith("Integrity-Mutable-"):
+                if not handler.stage_channel:
+                    handler.stage_channel = next(self.channels)
+        if not handler.stage_channel:
+            return
+        # Record only command names, file roles and numeric replies. Avoid
+        # paths, passive ports, command parameters and session secrets.
+        if command not in StagedDisconnect.protocol_commands | {
+            "CWD", "EPSV", "PASV", "ABOR", "REST", "TYPE", "SIZE", "QUIT"
+        }:
+            return
+        event = command
+        if command in ("STOR", "RETR", "SIZE", "RNFR", "RNTO") and args:
+            name = Path(args[0]).name
+            role = ("stage" if name.startswith("Mountly-upload-") else
+                    "backup" if name.startswith("Mountly-backup-") else "target")
+            event += "-" + role
+            if command == "STOR" and name == "backupChanged.txt":
+                handler.stage_inspection = []
+        if handler.stage_inspection is not None and command in ("LIST", "RETR"):
+            self.reads[handler.protocol_name][event] += 1
+            handler.stage_inspection.append(event)
+            if handler.stage_inspection == ["LIST", "RETR-stage", "RETR-backup"]:
+                self.sequences[handler.protocol_name] += 1
+        self.record(handler, event)
+
+    def record(self, handler, event):
+        self.history[handler.protocol_name].append(f"{handler.stage_channel}/{event}")
+
+    def check(self, root, rounds, failed):
+        if rounds is not None:
+            for mode in StagedDisconnect.modes:
+                actual = self.reads[mode]
+                expected = Counter({"LIST": rounds, "RETR-stage": rounds, "RETR-backup": rounds})
+                verified = 0
+                for index in range(rounds):
+                    folder = root / ("External-" + mode) / ("Integrity-Mutable-" + str(index))
+                    if not folder.is_dir():
+                        break
+                    files = list(folder.iterdir())
+                    uploads = [p for p in files if p.match("Mountly-upload-*.partial")]
+                    backups = [p for p in files if p.match("Mountly-backup-*")]
+                    if (len(files) != 2 or len(uploads) != 1 or len(backups) != 1
+                            or uploads[0].read_bytes() != b"my-edit!"
+                            or backups[0].read_bytes() != b"external"):
+                        break
+                    verified += 1
+                print("FTP_REUSE", mode, dict(actual), "same_control", self.sequences[mode],
+                      "other_aborts", self.aborts[mode], "verified", verified, flush=True)
+                failed |= (actual != expected or self.sequences[mode] != rounds
+                           or verified != rounds)
+        if failed:
+            for mode, events in self.history.items():
+                print("FTP_CONTROL", mode, *events.copy(), flush=True)
+        return not failed
+
+
 class StagedDisconnect:
     modes = ("FTP", "FTPS", IMPLICIT_FTPS)
+    reused = ("reusedList", "reusedStage", "reusedBackup",
+              "receiptList", "receiptStage", "receiptBackup")
     cases = ("moved", "published", "backupList", "backupRead", "rollbackList",
-             "rollbackRead", "unlock", "released", "inspect", "inspectRead")
+             "rollbackRead", "unlock", "released", "inspect", "inspectRead") + reused
     protocol_commands = {"LIST", "MKD", "STOR", "RNFR", "RNTO", "RMD", "RETR", "DELE", "APPE"}
 
     def __init__(self, root):
         self.scenarios = {}
+        self.inspections = {}
         for mode in self.modes:
             for case in self.cases:
                 folder = root / f"Interruption-{mode}-{case}"
                 folder.mkdir()
-                (folder / "sample.txt").write_bytes(b"baseline")
+                if case not in self.reused:
+                    (folder / "sample.txt").write_bytes(b"baseline")
                 self.scenarios[folder.resolve()] = (mode, case, [], [])
 
     def before(self, handler, command, args):
@@ -41,6 +119,29 @@ class StagedDisconnect:
             handler.lose_acknowledgement = True
             return False
 
+        if case in self.reused:
+            # Use an opaque identifier for the control channel, even when
+            # the OS happens to reuse a port. Do not retain the connection.
+            if command == "STOR" and commands.count("STOR") == 1:
+                handler.initial_load = (mode, case)
+                self.inspections[mode, case] = []
+            if "RMD" not in commands or command not in ("LIST", "RETR"):
+                return False
+            step = ("List" if command == "LIST" else
+                    "Stage" if path.name.startswith("Mountly-upload-") else
+                    "Backup" if path.name.startswith("Mountly-backup-") else "Other")
+            same = getattr(handler, "initial_load", None) == (mode, case)
+            self.inspections[mode, case].append(step if same else "new-control")
+            if case == "receipt" + step:
+                # Deliver the entire data channel, including its EOF.
+                # Do not cut the 125/150 preliminary response.
+                handler.lose_transfer_reply = faults
+                return False
+            if case == "reused" + step:
+                faults.append("before-" + step)
+                handler.close()
+                return True
+            return False
         if commands.count("STOR") != 2:
             return False
         # The second upload is a different client changing the displaced
@@ -78,7 +179,13 @@ class StagedDisconnect:
             elif case != "moved":
                 expected.append("STOR")
             expected.append("RMD")
-            ok = (len(faults) == 1 and mutations == expected
+            reused_ok = True
+            if case in self.reused:
+                expected.insert(0, "STOR")
+                steps = ["List", "Stage", "Backup"]
+                through = next(i for i, step in enumerate(steps) if case.endswith(step))
+                reused_ok = self.inspections.get((mode, case)) == steps[:through + 1]
+            ok = (reused_ok and len(faults) == 1 and mutations == expected
                   and len(backups) == 1
                   and backups[0].read_bytes() == (
                       b"baseline" if case in ("moved", "published") else b"external")
@@ -93,5 +200,5 @@ class StagedDisconnect:
             passed = passed and ok
             print("FTP_STAGE", mode, case, faults, mutations, "ok", ok, flush=True)
             if not ok:
-                print("FTP_STAGE_SEQUENCE", commands, flush=True)
+                print("FTP_STAGE_SEQUENCE", commands, self.inspections.get((mode, case)), flush=True)
         return passed

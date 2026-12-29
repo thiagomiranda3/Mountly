@@ -7,9 +7,17 @@ import Testing
   private enum StageDrop: String, CaseIterable {
     case moved, published, backupList, backupRead, rollbackList, rollbackRead
     case unlock, released, inspect, inspectRead
+    case reusedList, reusedStage, reusedBackup, receiptList, receiptStage, receiptBackup
 
     var externalChange: Bool { self != .moved && self != .published }
-    var dropInspection: Bool { self == .inspect || self == .inspectRead }
+    var reuseWriter: Bool {
+      switch self {
+      case .reusedList, .reusedStage, .reusedBackup, .receiptList, .receiptStage, .receiptBackup:
+        true
+      default: false
+      }
+    }
+    var dropInspection: Bool { reuseWriter || self == .inspect || self == .inspectRead }
   }
 
   @Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_FTP_STAGE_TEST"] == "1"))
@@ -23,6 +31,8 @@ import Testing
     let peer = root.appendingPathComponent("peer")
     let external = Data("external".utf8)
     try external.write(to: peer)
+    let original = root.appendingPathComponent("original")
+    try Data("baseline".utf8).write(to: original)
     let mine = Data("my-edit!".utf8)
     let path = "sample.txt"
     for (kind, port) in zip(fixtureProviders, ports) where kind.usesFTP {
@@ -37,6 +47,10 @@ import Testing
         p.readOnly = false
         p.root = "Interruption-\(kind.rawValue)-\(event.rawValue)"
         let account = Account(p, secret: "test-only")
+        let inspector = Remote(account)
+        // Match the independent client in integrityServerChangesDuringStaging.
+        // Its control connection sits idle across both intervening writers.
+        if event.reuseWriter { try inspector.call(p.url(path), upload: original) }
         let client = try Storage(account)
         let previous = try await client.stat(path)
         let journal = try Journal(
@@ -76,13 +90,14 @@ import Testing
         // Interruption while checking the result is not a reason to issue
         // another write. Only a fresh read is allowed in this test.
         if event.dropInspection {
-          let inspector = Remote(account)
           do {
             let files = try inspector.list("")
-            if event == .inspectRead {
-              let item = try #require(files.first { $0.name == backup })
-              _ = try inspector.read(backup, entry: item, at: 0, count: Int(item.size))
+            func read(_ name: String) throws -> Data {
+              let item = try #require(files.first { $0.name == name })
+              return try inspector.read(name, entry: item, at: 0, count: Int(item.size))
             }
+            if event.reuseWriter { #expect(try read(names.temporary) == mine) }
+            if event.reuseWriter || event == .inspectRead { _ = try read(backup) }
             Issue.record("Inspection accepted a lost response on \(kind) \(event)")
           } catch let failure as Failure {
             #expect(failure.interrupted)

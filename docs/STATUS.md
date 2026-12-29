@@ -2,6 +2,12 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### M143 · Investigação do FTP após a compilação 109
+
+A [bateria de substituições](BUILD.md#interrupções-durante-uma-substituição-por-ftp) agora cobre 48 quedas em FTP, FTPS explícito e FTPS implícito. As 18 novas falhas atingem o cliente que havia enviado o original. Mesmo quando ele recebe todos os dados e perde apenas a confirmação final, a leitura falha e a sessão é descartada. A edição local continuou exportável. Nos três modos, o servidor preservou o temporário e a cópia alterada por outro cliente, sem repetir a gravação.
+
+Sem quedas injetadas, cada modalidade passou por 48 substituições e outras 48 com Thread Sanitizer, sempre com uma leitura parcial em paralelo. O servidor confirmou as 288 sequências de listagem e leitura na conexão original e os bytes dos 288 pares de arquivos. A causa do erro espontâneo segue em investigação. Os novos registros ficam restritos ao laboratório.
+
 ### Compilação 109
 
 **[M45 · Leitores com ritmos diferentes](BUILD.md#pausas-em-leituras-compartilhadas).** Durante a execução simultânea dos testes de protocolo, uma consulta de 256 KiB seguida de uma de 4 MiB precisou de cinco GETs e recebeu 6.684.672 bytes. O conteúdo estava correto. O leitor que ficou para trás precisou buscar o restante separadamente.

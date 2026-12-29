@@ -343,9 +343,13 @@ Os testes de interface em pt-BR e en verificam as etapas, a taxa de rede no pain
 
 ### Interrupções durante uma substituição por FTP
 
-Execute `MOUNTLY_FTP_STAGE_TEST=1 .build-fixtures/bin/python scripts/fixtures.py`. O teste cobre FTP, FTPS explícito e FTPS implícito. Cada protocolo perde a resposta de cada uma das duas renomeações em rodadas distintas. Em outras oito rodadas, um segundo cliente altera a cópia anterior sem mudar o tamanho. O servidor corta a conexão antes de listar ou ler essa cópia, ao verificar se pode restaurá-la, antes ou depois de liberar a reserva e durante a consulta independente do resultado.
+Execute `MOUNTLY_FTP_STAGE_TEST=1 .build-fixtures/bin/python scripts/fixtures.py`. São 16 casos por protocolo, em FTP, FTPS explícito e FTPS implícito. Dois perdem a resposta de uma renomeação. Em outros oito, um segundo cliente altera a cópia anterior sem mudar o tamanho. O servidor corta a conexão antes de listar ou ler essa cópia, ao verificar se pode restaurá-la, antes ou depois de liberar a reserva e durante a consulta independente do resultado.
 
-A validação exige uma interrupção por cenário. O servidor confere o número e a ordem dos comandos de escrita, os nomes restantes e os bytes. O cliente confere a exportação local e lê novamente os arquivos por uma conexão independente. Adicione `MOUNTLY_THREAD_SANITIZER=1` para exercitar a mesma sequência com o detector de concorrência.
+Nos seis casos restantes, o cliente que enviou o original consulta o resultado pela mesma conexão de controle, depois que outros dois clientes enviam a edição e alteram a cópia anterior. Para cada operação (listar, ler o temporário e ler a cópia anterior), o servidor encerra a conexão antes de iniciar os dados ou suprime a resposta final `226` depois de enviar todos os bytes. O teste exige uma interrupção por cenário. O servidor confere a ordem e o número de comandos de escrita, os nomes restantes e os bytes. O cliente confere a exportação local e usa outra conexão para verificar o resultado.
+
+Para reproduzir a sequência sem injetar quedas, execute `MOUNTLY_FTP_REUSE_ROUNDS=48 .build-fixtures/bin/python scripts/fixtures.py`. Cada rodada inclui uma leitura parcial por outro cliente durante a inspeção. `FTP_REUSE` informa quantas sequências usaram a mesma conexão, quantos comandos de interrupção o outro cliente enviou e quantos pares de arquivos passaram na comparação independente. Adicione `MOUNTLY_THREAD_SANITIZER=1` a qualquer ensaio para ativar o detector de concorrência.
+
+Quando a bateria falha, procure `Staging check failed` e `FTP_CONTROL`. Este último mostra até 96 eventos recentes por modalidade na pasta de teste, com identificador local da sessão, comando, função do arquivo e código de resposta. Os argumentos dos comandos e os textos das respostas ficam fora desse resumo. Os registros habituais do servidor de teste continuam separados.
 
 ### Desconexão antes e depois da reserva no FTP
 

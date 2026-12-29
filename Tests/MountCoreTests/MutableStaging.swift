@@ -4,6 +4,17 @@ import Testing
 @testable import MountCore
 
 #if DEBUG
+  // A separate connection in the original run was finishing a bounded
+  // range while the client checked the outcome of the refused replacement.
+  @concurrent private func unrelatedFTPRange(_ parent: Profile) async throws {
+    var p = parent
+    p.root = ""
+    let client = Remote(Account(p, secret: "test-only"))
+    let item = Entry(name: "Ação 1.txt", size: 16)
+    let bytes = try client.read(item.name, entry: item, at: 5, count: 4)
+    #expect(bytes == Data("5678".utf8))
+  }
+
   /// A second program need not respect our lock or our UUIDs. Check the remote
   /// bytes independently of Mountly's caches and preserve the local journal.
   @Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_TEST_PORTS"] != nil))
@@ -15,6 +26,12 @@ import Testing
     let env = ProcessInfo.processInfo.environment
     let ports = try #require(env["MOUNTLY_TEST_PORTS"]).split(separator: ",").compactMap { Int($0) }
     try #require(ports.count == fixtureProviders.count)
+    var rounds: Int?
+    if let requested = env["MOUNTLY_FTP_REUSE_ROUNDS"] {
+      let count = try #require(Int(requested))
+      try #require((1...500).contains(count))
+      rounds = count
+    }
     let fm = FileManager.default
     let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try fm.createDirectory(at: root, withIntermediateDirectories: false)
@@ -23,6 +40,7 @@ import Testing
     let original = root.appendingPathComponent("before")
     try before.write(to: original)
     for (kind, port) in zip(fixtureProviders, ports) where kind.usesRename || kind == .dav {
+      if rounds != nil && !kind.usesFTP { continue }
       var p = Profile()
       p.kind = kind
       p.name = "Mutable stage"
@@ -33,17 +51,22 @@ import Testing
       p.readOnly = false
       p.known = try #require(env["MOUNTLY_TEST_HOSTS"])
       p.root = "External-" + kind.rawValue
-      try Remote(Account(p, secret: "test-only")).mkdir("Integrity-Mutable")
-      p.root = p.root.appendingRemote("Integrity-Mutable")
-      let account = Account(p, secret: "test-only")
-      for event in Event.allCases {
+      let parent = p
+      let events = rounds.map { Array(repeating: Event.backupChanged, count: $0) } ?? Event.allCases
+      for (index, event) in events.enumerated() {
+        let group = rounds == nil ? "Integrity-Mutable" : "Integrity-Mutable-\(index)"
+        if index == 0 || rounds != nil {
+          try Remote(Account(parent, secret: "test-only")).mkdir(group)
+        }
+        p.root = parent.root.appendingRemote(group)
+        let account = Account(p, secret: "test-only")
         if event == .early && !kind.usesRename { continue }
         let path = event.rawValue + ".txt"
         // A lost verification reply must fail this test with enough context
         // to reproduce it. Do not reconnect or retry the original write.
         func inspect<T>(_ operation: String, _ action: () throws -> T) throws -> T {
           do { return try action() } catch {
-            print("Staging check failed", kind, event, operation)
+            print("Staging check failed", kind, event, index, operation)
             throw error
           }
         }
@@ -132,7 +155,14 @@ import Testing
         let pending = try PendingUpload(folder: folder)
         #expect(try pending.hasVerifiedPayload())
         let names = try #require(pending.locations)
-        let entries = try inspect("list after refusal") { try direct.list("") }
+        let entries: [Entry]
+        if rounds != nil {
+          async let otherRead: Void = unrelatedFTPRange(parent)
+          entries = try inspect("list after refusal") { try direct.list("") }
+          try await otherRead
+        } else {
+          entries = try inspect("list after refusal") { try direct.list("") }
+        }
         func bytes(_ name: String?) throws -> Data? {
           guard let name, let file = entries.first(where: { $0.name == name }) else { return nil }
           if file.size == 0 { return Data() }
@@ -165,7 +195,7 @@ import Testing
           #expect(target == nil, "destination \(kind) \(event)")
         }
       }
-      print("Checked staged file identity", kind)
+      print("Checked staged file identity", kind, events.count)
     }
   }
 #endif
