@@ -147,7 +147,10 @@ class InterruptedReads(BaseHTTPRequestHandler):
         if retire:
             with (self.server.read_barrier / (name + ".wire")).open("a", encoding="ascii") as log:
                 log.write(self.command + " " + self.headers.get("Range", "-") + "\n")
-            if (name == "retire-head") == (self.command == "HEAD"):
+            if name.startswith("retire-pair-"):
+                start = self.headers["Range"].removeprefix("bytes=").split("-")[0]
+                self.hold_response(name + "-" + start)
+            elif (name == "retire-head") == (self.command == "HEAD"):
                 self.hold_response(name)
         if self.command == "GET":
             match = re.fullmatch(r"bytes=(\d+)-(\d+)", self.headers.get("Range", ""))

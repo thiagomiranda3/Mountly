@@ -9,6 +9,7 @@
 
 struct channel {
   CURL *easy;
+  CURLM *multi;
   struct curl_slist *headers, *quote;
   unsigned char *data;
   size_t size, cap, limit;
@@ -39,6 +40,8 @@ void channel_free(channel *c) {
   if (!c)
     return;
   curl_easy_cleanup(c->easy);
+  if (c->multi)
+    curl_multi_cleanup(c->multi);
   curl_slist_free_all(c->headers);
   curl_slist_free_all(c->quote);
   free(c->expected_etag);
@@ -223,6 +226,10 @@ void channel_config(channel *c, const char *url, const char *user,
     SET(PASSWORD, password);
   }
   if (*region) {
+    // Keep a single connection pool for this S3 channel across listings,
+    // history and normal traffic. Only the owning queue manages the pool.
+    if (!c->multi)
+      c->multi = curl_multi_init();
     char scope[160];
     snprintf(scope, sizeof(scope), "aws:amz:%s:s3", region);
     SET(AWS_SIGV4, scope);
@@ -254,6 +261,45 @@ static void append(channel *c, struct curl_slist **list, const char *v) {
 }
 void channel_header(channel *c, const char *v) { append(c, &c->headers, v); }
 void channel_quote(channel *c, const char *v) { append(c, &c->quote, v); }
+void channel_wake(channel *c) {
+  // curl_multi_wakeup is thread-safe, even for a wake just before poll.
+  // Registration keeps the channel alive until all wakers release it.
+  if (c->multi)
+    curl_multi_wakeup(c->multi);
+}
+
+// One easy handle per serial channel, as before. Let libcurl choose its
+// network deadlines. A wake only asks the queue to check cancellation.
+// No polling thread, no cross-thread close and no replay on a multi error.
+static CURLcode perform(channel *c) {
+  if (!c->multi)
+    return curl_easy_perform(c->easy);
+  if (curl_multi_add_handle(c->multi, c->easy) != CURLM_OK)
+    return CURLE_FAILED_INIT;
+  CURLcode result = CURLE_FAILED_INIT;
+  int active = 0;
+  for (;;) {
+    if (c->stop && c->stop(c->stop_context)) {
+      result = CURLE_ABORTED_BY_CALLBACK;
+      break;
+    }
+    if (curl_multi_perform(c->multi, &active) != CURLM_OK)
+      break;
+    if (!active) {
+      int remaining;
+      CURLMsg *msg = curl_multi_info_read(c->multi, &remaining);
+      if (msg && msg->msg == CURLMSG_DONE && msg->easy_handle == c->easy)
+        result = msg->data.result;
+      break;
+    }
+    if (curl_multi_poll(c->multi, NULL, 0, 90000, NULL) != CURLM_OK)
+      break;
+  }
+  if (curl_multi_remove_handle(c->multi, c->easy) != CURLM_OK)
+    return CURLE_FAILED_INIT;
+  return result;
+}
+
 int channel_run(channel *c, const char *method, const char *upload,
                 int snapshot_fd, int64_t offset, int64_t count,
                 int ftp_to_end, int64_t upload_offset, int64_t upload_count,
@@ -331,7 +377,7 @@ int channel_run(channel *c, const char *method, const char *upload,
     SET(NOBODY, 1L);
   else if (*method && strcmp(method, "GET"))
     SET(CUSTOMREQUEST, method);
-  CURLcode rc = c->invalid ? CURLE_FAILED_INIT : curl_easy_perform(c->easy);
+  CURLcode rc = c->invalid ? CURLE_FAILED_INIT : perform(c);
   if (f)
     fclose(f);
   curl_easy_getinfo(c->easy, CURLINFO_RESPONSE_CODE, status);

@@ -31,6 +31,10 @@ func historyUnderLoad() async throws {
   if mode == "serial" { try #require(held != nil) }
   defer { withExtendedLifetime(held) {} }
   let storage = try Storage(account, blockKiB: 0, cache: BlockCache(root: root))
+  if mode == "transport" {
+    try await historyConnections(storage, blocks: n)
+    return
+  }
   let bridge = try await Bridge.local(storage)
   let point = try await Mount.attach(bridge, base: root)
   do {
@@ -142,4 +146,43 @@ private func elapsedMS(since start: ContinuousClock.Instant) -> Double {
   demand.endRead(now: now + .seconds(2))
   #expect(demand.needsQueue(now: now + .milliseconds(2299)))
   #expect(!demand.needsQueue(now: now + .milliseconds(2300)))
+}
+
+/// A warm listing, a version HEAD, alternating 1 MiB ranges on the
+/// existing two queues and a final uncached listing. No mounting or writes.
+private func historyConnections(_ storage: Storage, blocks: Int) async throws {
+  let first = try await storage.list("")
+  let entry = Entry(name: "archive.bin", size: (Int64(blocks) << 20) + 317, etag: "\"snapshot\"")
+  let revision = S3Revision(
+    id: "specific", path: entry.name, deleted: false, latest: false, entry: entry,
+    target: storage.profile.recoveryTarget(entry.name))
+  let read = VersionRead(
+    revision, on: storage, generation: storage.sessionGeneration, control: DownloadControl())
+  let lane = try #require(try await storage.acquireVersionLane())
+  let start = try CatalogIdle()
+  let begin = ContinuousClock.now
+  _ = try await storage.versionData(read, offset: 0, count: 0)
+  var high = start.memory
+  for block in 0...blocks {
+    let offset = Int64(block) << 20
+    let n = block == blocks ? 317 : (1 << 20)
+    let data: Data
+    if block.isMultiple(of: 2) {
+      data = try await storage.versionData(read, offset: offset, count: n)
+    } else {
+      data = try await storage.extraRange(read, offset: offset, count: n, lane: lane)
+    }
+    try #require(data == Data(repeating: UInt8(truncatingIfNeeded: block), count: n))
+    high = try max(high, CatalogIdle().memory)
+  }
+  storage.refresh()
+  let last = try await storage.list("")
+  #expect(first == last && first.count == 17)
+  let finished = try CatalogIdle()
+  let stats = await storage.statistics()
+  #expect(!stats.streaming && stats.bytes == entry.size)
+  #expect(stats.requests == blocks + 4)
+  print(
+    "VERSION_CHANNEL ms=\(elapsedMS(since: begin)) cpu_us=\(finished.cpu - start.cpu)",
+    "memory_delta=\(high - start.memory) requests=\(stats.requests)")
 }

@@ -115,5 +115,71 @@
       #expect(stats.requests - before.requests == 1 + expected.split(separator: "\n").count)
       #expect(stats.bytes - before.bytes == 4096)
     }
+    let repetitions = Int(env["MOUNTLY_VERSION_RACES"] ?? "") ?? 6
+    try #require(repetitions > 0)
+    let lane = try #require(try await client.acquireVersionLane())
+    var slowest = Duration.zero
+    for round in 0..<repetitions {
+      let item = revision("retire-pair-\(round)")
+      let control = DownloadControl()
+      let read = VersionRead(
+        item, on: client, generation: client.sessionGeneration, control: control)
+      let before = await client.statistics()
+      let completed = Mutex(0)
+      let size = VersionWindow.block
+      let names = [item.path + "-0", item.path + "-\(size)"]
+      defer {
+        for name in names { try? Data().write(to: root.appending(path: name)) }
+      }
+      let first = Task {
+        defer { completed.withLock { $0 += 1 } }
+        return try await client.versionData(read, offset: 0, count: size)
+      }
+      let second = Task {
+        defer { completed.withLock { $0 += 1 } }
+        return try await client.extraRange(read, offset: Int64(size), lane: lane)
+      }
+      let limit = ContinuousClock.now.advanced(by: .seconds(10))
+      for name in names {
+        while !fm.fileExists(atPath: root.appending(path: name + ".started").path) {
+          try #require(ContinuousClock.now < limit)
+          try await Task.sleep(for: .milliseconds(2))
+        }
+      }
+      #expect(control.versionWaiters.count == 2 && client.versionWaiters.count == 2)
+      let begin = ContinuousClock.now
+      switch round % 3 {
+      case 0: control.cancel()
+      case 1: client.resetSession()
+      default:
+        // Several racing requests may arrive while the old handles are
+        // being detached on their own queues.
+        await withTaskGroup(of: Void.self) { group in
+          for _ in 0..<4 {
+            group.addTask { control.cancel() }
+            group.addTask { client.resetSession() }
+          }
+        }
+      }
+      while completed.withLock({ $0 < 2 }), begin.duration(to: .now) < .seconds(4) {
+        try await Task.sleep(for: .milliseconds(1))
+      }
+      slowest = max(slowest, begin.duration(to: .now))
+      try #require(completed.withLock { $0 == 2 })
+      for task in [first, second] {
+        do {
+          _ = try await task.value
+          Issue.record("Read completed on a retired connection")
+        } catch is CancellationError { #expect(round % 3 != 1) } catch let failure as Failure {
+          #expect(round % 3 != 0 && failure.status == 502)
+        }
+      }
+      #expect(control.versionWaiters.count == 0 && client.versionWaiters.count == 0)
+      let after = await client.statistics()
+      #expect(after.requests == before.requests + 2 && after.bytes == before.bytes)
+      #expect(!after.streaming)
+      control.cancel()
+    }
+    print("PASS retired both historical reads", repetitions, "pairs, slowest", slowest)
   }
 #endif

@@ -1149,6 +1149,12 @@ Execute `MOUNTLY_VERSION_RETIRE=1 .build-fixtures/bin/python scripts/fixtures.py
 
 A leitura interrompida e uma nova leitura de 4 KiB precisam terminar antes da resposta antiga. A janela de quatro segundos serve para detectar travamento local e terminar o teste com diagnóstico. O simulador registra os intervalos efetivamente recebidos. Comparamos esse registro com as estatísticas do volume e procuramos destino parcial, reserva de memória ou operação ainda ativa. Execute também com `MOUNTLY_THREAD_SANITIZER=1` e, em outra rodada, com `LIBDISPATCH_COOPERATIVE_POOL_STRICT=1`.
 
+O mesmo teste bloqueia em paralelo dois trechos do mesmo objeto. Confere que os dois pedidos já estão no servidor, alterna cancelamento, reconexão e ações simultâneas e contabiliza a liberação dos dois canais. Use `MOUNTLY_VERSION_RACES=128 MOUNTLY_VERSION_RETIRE=1 .build-fixtures/bin/python scripts/fixtures.py` para 128 pares. A resposta fica retida até o fim de cada caso.
+
+### Reutilização das conexões S3
+
+`python3 scripts/history_load.py --mode transport --blocks 64 --delay-ms 0 --mib-s 0` testa a fila de metadados e a auxiliar sem montar. A origem usa HTTP/1.1 e conta as conexões no servidor. O teste lista a raiz, consulta uma versão, alterna leituras nas duas filas, confere cada byte e atualiza a listagem. São 65 intervalos em 64 MiB e 317 bytes, uma consulta de versão e duas listagens. Exigimos 68 requisições e exatamente duas conexões. O tempo, a CPU e a variação máxima amostrada da memória física do processo são medidos a partir da primeira listagem concluída. A amostra inclui a conferência das leituras.
+
 ### Histórico S3 durante leituras do disco
 
 O teste usa uma origem sintética em loopback. Cada execução monta um disco local oculto e abre 16 arquivos distintos de 64 KiB com uma pausa de 40 ms entre leituras. O servidor aplica o atraso antes da resposta e divide a banda informada entre as conexões. A versão histórica tem um bloco de 1 MiB por unidade de `--blocks` mais 317 bytes. O controlador confere todos os bytes do resultado e todos os intervalos pedidos, inclusive os 317 bytes finais. Use `--trace` para obter os tempos individuais em milissegundos.

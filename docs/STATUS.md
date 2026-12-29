@@ -2,6 +2,16 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 117
+
+**[M29 e M35 · Interromper duas leituras simultâneas](BUILD.md#interromper-leituras-do-histórico-s3).** A recuperação do histórico S3 agora usa [curl_multi_wakeup](https://curl.se/libcurl/c/curl_multi_wakeup.html) para avisar a fila que está esperando a rede. A própria fila confere o cancelamento e a sessão antes de encerrar a transferência. O aviso só fica registrado durante a leitura. Nenhum monitor é executado em repouso.
+
+Com os cabeçalhos retidos, os cinco casos da compilação 116 demoraram cerca de um segundo. No primeiro ensaio da 117, a interrupção e a nova leitura de 4 KiB terminaram em 71 a 76 ms. O servidor leva pelo menos 60 ms para atender essa segunda leitura. Em 128 pares de intervalos bloqueados, o encerramento dos dois pedidos levou até 2,2 ms, sem incluir a leitura seguinte. Também testamos 96 pares no executor restrito e 96 com Thread Sanitizer.
+
+**[Conexões e memória](BUILD.md#reutilização-das-conexões-s3).** As duas compilações usaram duas conexões e fizeram as mesmas 68 requisições. Para 64 MiB e 317 bytes, três leituras da 116 levaram 35,5 a 37,2 ms e seis da 117 levaram 29,5 a 37,8 ms. A variação máxima amostrada de memória ficou perto de 4,1 MiB na 116 e entre 2 e 4,1 MiB na 117. As faixas se sobrepõem.
+
+**[Disco montado](BUILD.md#histórico-s3-durante-leituras-do-disco).** Com 60 ms de atraso e 16 MiB/s compartilhados em loopback, a mediana das leituras de 16 arquivos de 64 KiB foi 71,6 ms sem recuperação, 165,9 ms em série e 71,7 ms no modo automático. A recuperação de 32 MiB e 317 bytes passou de 5,83 para 4,03 s entre os dois modos, com 49 GETs em cada. Os casos de queda, pausa, troca de sessão, cancelamento e versão divergente foram repetidos no primeiro e no terceiro trecho. Faltam medições em enlaces reais.
+
 ### Compilação 116
 
 **[M29 e M35 · Histórico S3 interrompido](BUILD.md#interromper-leituras-do-histórico-s3).** No laboratório, o servidor reteve a resposta da consulta de versão ou do primeiro trecho de 1 MiB. Antes da correção, todos os cinco testes alcançaram o limite de quatro segundos. No canal auxiliar saiu uma segunda requisição mesmo depois da mudança de sessão.

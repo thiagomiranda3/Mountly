@@ -21,6 +21,7 @@ package final class Storage: @unchecked Sendable {
   private let bulk = BulkReader()
   var bulkAvailable: Bool { bulk.available }
   private let versionTraffic = Mutex(RangeTraffic())
+  let versionWaiters = VersionWaiters()
   var diskIsReading: Bool { versionTraffic.withLock { $0.needsQueue() } }
   let networkReads = DiskReads()
   private struct RangeQueue: Sendable {
@@ -360,6 +361,7 @@ package final class Storage: @unchecked Sendable {
         self.idle?.schedule(deadline: .distantFuture)
       }
     }
+    versionWaiters.wake()
     foreground.sessionChanged()
     let queues = rangeQueues.withLock { $0.compactMap(\.value) }
     if !queues.isEmpty {

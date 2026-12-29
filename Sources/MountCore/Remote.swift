@@ -196,6 +196,7 @@ final class Remote {
     let sourcePath = snapshot == nil ? (upload?.path ?? "") : ""
     let ftpToEnd = p.kind.usesFTP && method == "GET" && upload == nil && count > 0
       && fullSize >= Int64(count) && start == fullSize - Int64(count)
+    versionRead?.begin(h)
     let rc = channel_run(
       h, method, sourcePath, snapshot?.descriptor ?? -1,
       start, Int64(count), ftpToEnd ? 1 : 0, partOffset, partSize,
@@ -204,6 +205,7 @@ final class Remote {
         : (catalog == nil
           ? (count > 0 ? max(count, 16384) : 32 * 1024 * 1024) : CatalogTransfer.limit + (1 << 20)),
       &status, &ptr, &size)
+    versionRead?.end(h)
     let duration = started.duration(to: .now)
     let metrics = channel_last_metrics(h)
     let operation = TransportHealth.Operation(

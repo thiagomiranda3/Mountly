@@ -33,6 +33,7 @@ class Link(ThreadingHTTPServer):
         self.next_chunk = 0
         self.foreground = threading.Event()
         self.versions = []
+        self.addresses = set()
         self.live = []
         self.pairs = self.active = 0
         self.heads = 0
@@ -78,6 +79,9 @@ class Origin(BaseHTTPRequestHandler):
 
     def do_GET(self):
         s = self.server
+        if s.mode == "transport":
+            with s.lock:
+                s.addresses.add(self.client_address)
         if self.path.startswith(f"/{LABEL}/?"):
             return self.listing()
         historical = self.path == f"/{LABEL}/archive.bin?versionId=specific"
@@ -140,6 +144,13 @@ class Origin(BaseHTTPRequestHandler):
                     stop = first + 14777
                     self.close_connection = True
                 s.deliver(self.wfile, bytes([byte]) * (stop - first))
+        except (BrokenPipeError, ConnectionResetError):
+            if not historical or head or s.mode not in ("reset", "cancel"):
+                raise
+            # The client closed an in-flight historical range. A second
+            # member of the pair may also have been active at cancellation.
+            self.close_connection = True
+            print("Observed interrupted historical connection", s.mode, first, flush=True)
         finally:
             if not head and historical:
                 with s.lock:
@@ -162,6 +173,13 @@ def trial(args, mode, build):
                            MOUNTLY_HISTORY_LOAD_PORT=str(server.server_port),
                            MOUNTLY_HISTORY_LOAD_BLOCKS=str(args.blocks), MOUNTLY_HISTORY_LOAD_MODE=mode)
                 subprocess.run(cmd, env=env, check=True)
+                if mode == "transport":
+                    assert server.listings == 2 and server.heads == 1 and not server.live
+                    assert server.versions == [
+                        (i * MIB, min((i + 1) * MIB, server.size)) for i in range(args.blocks + 1)]
+                    assert len(server.addresses) == 2, server.addresses
+                    print("PASS two persistent connections, all historical ranges, no extra calls", flush=True)
+                    return
                 if mode in FAILURES:
                     expected = [(i * MIB, (i + 1) * MIB) for i in range(args.after + 1)]
                     assert sorted(server.versions) == expected and server.heads == 1
@@ -217,7 +235,7 @@ def main():
     parser.add_argument("--delay-ms", type=int, default=60)
     parser.add_argument("--mib-s", type=int, default=16, help="shared MiB per second, 0 for unlimited")
     parser.add_argument("--blocks", type=int, default=32)
-    parser.add_argument("--mode", choices=["idle", "serial", "auto", "priority", "limited", "compact", "pause", *FAILURES], action="append")
+    parser.add_argument("--mode", choices=["transport", "idle", "serial", "auto", "priority", "limited", "compact", "pause", *FAILURES], action="append")
     parser.add_argument("--after", type=int, choices=[0, 2], default=0,
                         help="gate the first or third range for pause and failure trials")
     parser.add_argument("--release", action="store_true")
