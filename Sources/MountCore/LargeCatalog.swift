@@ -1,7 +1,7 @@
 import CryptoKit
 import Foundation
 
-/// Immutable, read-only S3 namespace. Keep just a page map and the directory
+/// Immutable, read-only remote namespace. Keep just a page map and the directory
 /// tree in RAM. Only a complete build may be handed to DiskImages.
 final class LargeCatalog: Sendable {
   struct Folder: Sendable {
@@ -9,6 +9,7 @@ final class LargeCatalog: Sendable {
     let bytes: Int
     let range: Range<Int>
     let count: Int
+    let listedAt: ContinuousClock.Instant?
   }
   struct Page: Sendable {
     let slice: CatalogFile.Slice
@@ -18,6 +19,15 @@ final class LargeCatalog: Sendable {
     let last: String
     let directoryBytes: Int
     let longestName: Int
+    static func write(_ items: [Entry], folder: String, to file: CatalogFile) throws -> Page {
+      let slice = try file.append(CatalogCodec.pack(items))
+      let keys = items.lazy.map(\.name)
+      guard let first = keys.min(), let last = keys.max() else { throw CatalogFile.damaged }
+      return Page(
+        slice: slice, folder: folder, count: items.count, first: first, last: last,
+        directoryBytes: items.reduce(0) { $0 + ExFAT.recordSize($1) },
+        longestName: keys.map { $0.utf8.count }.max() ?? 0)
+    }
   }
   // Only the Finder sees these groups. Their internal paths start with a
   // slash, which cannot be the first byte of a canonical remote path.
@@ -236,37 +246,18 @@ final class LargeCatalog: Sendable {
       var directoryBytes = path.isEmpty ? 96 : 0
       func flush() throws {
         guard !buffer.isEmpty else { return }
-        let slice = try scratch.append(CatalogCodec.pack(buffer))
-        let keys = buffer.lazy.map(\.name)
-        guard let first = keys.min(), let last = keys.max() else { throw CatalogFile.damaged }
-        pages.append(
-          Page(
-            slice: slice, folder: path, count: buffer.count, first: first, last: last,
-            directoryBytes: buffer.reduce(0) { $0 + ExFAT.recordSize($1) },
-            longestName: keys.map { $0.utf8.count }.max() ?? 0))
+        pages.append(try Page.write(buffer, folder: path, to: scratch))
         buffer.removeAll(keepingCapacity: true)
       }
-      repeat {
-        try Task.checkCancellation()
-        requests += 1
-        guard requests <= 40_000 else { throw Failure(L("Listagem incompleta ou ambígua.")) }
-        if requests.isMultiple(of: 8) { try scratch.checkSpace() }
-        let (items, next) = try await storage.catalogPage(
-          path, cursor: cursor,
-          count: min(1000, limit - count + 1), generation: generation)
-        if !next.isEmpty {
-          guard tokens.insert(SHA256.hash(data: Data(next.utf8))).inserted else {
-            throw Failure(L("Página repetida."))
-          }
-          if names == nil { names = try CatalogNames() }
-        }
-        cursor = next
+      func collect(_ items: [Entry]) throws {
         guard count + items.count <= limit else {
           throw Compatibility.failure(
             L("O catálogo excede o limite de um milhão de itens."), at: path, network: false)
         }
-        _ = try Listing.checked(items, in: path)
-        try ExFAT.validate(items, in: path)
+        if storage.profile.kind == .s3 {
+          _ = try Listing.checked(items, in: path)
+          try ExFAT.validate(items, in: path)
+        }
         for (i, item) in items.enumerated() {
           if i.isMultiple(of: 128) { try Task.checkCancellation() }
           try names?.check(item.name, folder: path)
@@ -282,7 +273,7 @@ final class LargeCatalog: Sendable {
             }
             pending.append(child)
           } else {
-            guard item.versioned else {
+            guard storage.profile.kind != .s3 || item.versioned else {
               throw Compatibility.failure(
                 L("O servidor não identificou a versão deste arquivo."),
                 at: path.appendingRemote(item.name))
@@ -306,17 +297,51 @@ final class LargeCatalog: Sendable {
           buffer.append(item)
           if buffer.count == CatalogCodec.pageSize { try flush() }
         }
+      }
+      let listedAt: ContinuousClock.Instant?
+      if storage.profile.kind == .s3 {
+        listedAt = nil
+        repeat {
+          try Task.checkCancellation()
+          requests += 1
+          guard requests <= 40_000 else { throw Failure(L("Listagem incompleta ou ambígua.")) }
+          if requests.isMultiple(of: 8) { try scratch.checkSpace() }
+          let (items, next) = try await storage.catalogPage(
+            path, cursor: cursor,
+            count: min(1000, limit - count + 1), generation: generation)
+          if !next.isEmpty {
+            guard tokens.insert(SHA256.hash(data: Data(next.utf8))).inserted else {
+              throw Failure(L("Página repetida."))
+            }
+            if names == nil { names = try CatalogNames() }
+          }
+          cursor = next
+          try collect(items)
+          if let progress, lastReport.duration(to: .now) >= .milliseconds(350) {
+            await progress(count)
+            lastReport = .now
+          }
+        } while !cursor.isEmpty
+      } else {
+        let response = try await storage.catalogBody(path, generation: generation)
+        listedAt = .now
+        try response.pages(
+          in: path, limit: limit - count,
+          check: {
+            try Task.checkCancellation()
+            try storage.checkReadSession(generation)
+          }, append: collect)
         if let progress, lastReport.duration(to: .now) >= .milliseconds(350) {
           await progress(count)
           lastReport = .now
         }
-      } while !cursor.isEmpty
+      }
       try flush()
       metadata += directoryBytes
       folders.append(
         Folder(
           path: path, bytes: max(32, directoryBytes), range: start..<pages.count,
-          count: count - priorCount))
+          count: count - priorCount, listedAt: listedAt))
     }
     await progress?(count)
     try Task.checkCancellation()

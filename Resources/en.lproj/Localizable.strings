@@ -964,3 +964,5 @@
 "SHA-256 do original" = "Original SHA-256 checksum";
 "Conferir e enviar…" = "Check and upload…";
 "O conteúdo selecionado corresponde à referência." = "The selected content matches the reference.";
+"A listagem da pasta excede 512 MiB. Escolha uma subpasta." = "The folder listing exceeds 512 MiB. Choose a subfolder.";
+"Até um milhão de itens. Usa espaço temporário no Mac. Reabrir um arquivo pode exigir uma nova leitura da pasta no servidor." = "Up to one million items. Uses temporary disk space on this Mac. Reopening a file may require listing the folder again on the server.";

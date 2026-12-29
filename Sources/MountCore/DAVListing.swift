@@ -33,6 +33,7 @@ final class DAVListing: NSObject, XMLParserDelegate {
   private let remaining: Int?
   private var names = [String]()
   private var entries = [Entry]()
+  private var batches: (([Entry]) throws -> Void)?
   private var issue: Error?
   private var success = false, hasProperties = false, sawResponse = false
   private var status: String?, href: String?
@@ -54,7 +55,13 @@ final class DAVListing: NSObject, XMLParserDelegate {
     guard !data.contains(0), data.range(of: Data("<!DOCTYPE".utf8)) == nil else {
       throw Failure(L("XML inválido."))
     }
-    let parser = XMLParser(data: data)
+    try parse(XMLParser(data: data), batches: nil)
+    return try Listing.checked(entries, in: folder)
+  }
+
+  func parse(_ parser: XMLParser, batches: (([Entry]) throws -> Void)?) throws {
+    self.batches = batches
+    defer { self.batches = nil }
     parser.shouldProcessNamespaces = true
     parser.shouldResolveExternalEntities = false
     parser.externalEntityResolvingPolicy = .never
@@ -62,7 +69,7 @@ final class DAVListing: NSObject, XMLParserDelegate {
     let ok = parser.parse()
     if let issue { throw issue }
     guard ok, parser.parserError == nil, sawResponse, names.isEmpty else { throw Self.invalid }
-    return try Listing.checked(entries, in: folder)
+    if let batches, !entries.isEmpty { try batches(entries) }
   }
 
   private func stop(_ parser: XMLParser, _ error: Error) {
@@ -209,5 +216,9 @@ final class DAVListing: NSObject, XMLParserDelegate {
       Entry(
         name: name, directory: props.collection, size: length ?? 0,
         modified: modified, etag: props.etag ?? ""))
+    if let batches, entries.count == CatalogCodec.pageSize {
+      try batches(entries)
+      entries.removeAll(keepingCapacity: true)
+    }
   }
 }

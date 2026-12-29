@@ -217,6 +217,22 @@ O último comando cria uma imagem local de leitura com nomes sintéticos, sem re
 
 A verificação considera o [intervalo HTTP](https://www.rfc-editor.org/rfc/rfc9110.html#section-14.4), os [resultados de PROPFIND](https://www.rfc-editor.org/rfc/rfc4918.html#section-9.1), os campos de [ListObjectsV2](https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListObjectsV2.html) e os [cabeçalhos e campos finais na libcurl](https://curl.se/libcurl/c/curl_easy_header.html).
 
+### Índice temporário em SFTP, FTP, FTPS e WebDAV
+
+Execute com os servidores descartáveis de `scripts/listing_failures.py`. O S3 usa o laboratório próprio abaixo.
+
+```sh
+lab=.build-fixtures/bin/python
+"$lab" scripts/listing_failures.py --catalog --mount --changed --interrupt --cold --delay-ms 40 --count 20053
+"$lab" scripts/listing_failures.py --catalog --mount --kind FTP --release --delay-ms 80 --count 1000000 --idle 60
+"$lab" scripts/listing_failures.py --catalog --mount --kind SFTP --kind WebDAV --release --delay-ms 80 --count 1000000
+"$lab" scripts/listing_failures.py --catalog --mount --kind FTPS --kind FTPS-Implicit --optimized-lab --delay-ms 80 --count 1000000
+```
+
+A primeira execução simula um corte, um cancelamento e uma troca de sessão com a listagem em andamento. Após remontar, ela verifica cada nome uma única vez, limpa a validade da listagem, copia o último arquivo de 65.536 bytes pelo disco local e confere o destino após ejetar. A última consulta altera o tamanho anunciado ou o ETag e deve impedir uma leitura com metadados antigos. `--cold` força a primeira consulta após o descarte da listagem. Sem essa opção, o ensaio usa uma validade longa para separar o custo da cópia. `--delay-ms` adiciona uma espera no servidor. Não representa a latência de cada pacote.
+
+`--optimized-lab` usa compilação de testes otimizada em uma pasta separada. A confiança na autoridade certificadora descartável de FTPS fica restrita ao laboratório em loopback. `--release` usa a configuração normal de produção. `swift test --filter 'pagedFTP|pagedDAV|catalogTransferBoundaries'` cobre recortes de linhas, XML, danos em um bloco temporário, nomes repetidos em páginas diferentes e limites de itens.
+
 ### Catálogo S3 em disco
 
 O simulador atende apenas em loopback. O ensaio lê as entradas do volume com `readdir` e confere cada número em um mapa de bits, detectando nomes repetidos ou ausentes. O teste compara o conteúdo de dez amostras e copia um arquivo pelo volume. Também baixa uma cópia verificada pelo Mountly. Para a montagem real é necessária uma sessão gráfica do Mac.

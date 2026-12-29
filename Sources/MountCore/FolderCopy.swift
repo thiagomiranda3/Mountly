@@ -47,9 +47,9 @@ struct FolderSnapshot {
       let remote = folder.isEmpty ? source : source.appendingRemote(folder)
       let items: [Entry]
       if folder.isEmpty, let selection, storage.profile.usesLargeCatalog {
-        // Never re-list a million siblings for a small Finder selection.
-        // Reconfirm the selected objects and prefixes directly. Descendants
-        // still need a complete, fresh listing for the folder manifest.
+        // Avoid materializing a million siblings for a small Finder selection.
+        // S3 checks individual objects. Other providers revalidate the
+        // directory in pages. Descendants still require a fresh manifest.
         guard selection.count <= 200_000 else { throw FolderCopy.conflict(source) }
         var picked = [Entry]()
         for (name, directory) in selection {

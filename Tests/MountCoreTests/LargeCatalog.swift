@@ -97,8 +97,18 @@ import Testing
   p.localDisk = false
   #expect(!p.usesLargeCatalog)
   p.localDisk = true
-  p.kind = .dav
-  #expect(!p.usesLargeCatalog)
+  for kind in Provider.allCases {
+    p.kind = kind
+    #expect(p.usesLargeCatalog == [.s3, .sftp, .ftp, .ftps, .implicitFTPS, .dav].contains(kind))
+    if p.usesLargeCatalog {
+      let current = SettingsArchive.Connection(p, favorites: [], includeNetworks: false)
+      let draft = try current.draft().profile
+      #expect(draft.usesLargeCatalog && draft.groupLargeFolders == false && draft.kind == kind)
+    }
+    p.readOnly = false
+    #expect(!p.usesLargeCatalog)
+    p.readOnly = true
+  }
 }
 
 private func mixedCatalog(_ storage: Storage, scratch: URL) async throws {
@@ -207,7 +217,7 @@ private func catalogBoundaries(_ storage: Storage) async throws {
   print("PASS mixed image ranges, zero padding and page boundaries")
 }
 
-private struct CatalogIdle {
+struct CatalogIdle {
   let cpu: Int64
   let memory: UInt64
   let wakeups: UInt64
@@ -230,7 +240,10 @@ private struct CatalogIdle {
   }
 }
 
-private func verifyItems(in directories: [URL], count: Int) throws {
+func verifyItems(in directories: [URL], count: Int, listing: Bool = false) throws {
+  let prefix = Array((listing ? "file-" : "k-").utf8)
+  let suffix = Array((listing ? ".txt" : ".bin").utf8)
+  let end = prefix.count + (listing ? 6 : 7)
   var found = [UInt8](repeating: 0, count: (count + 7) / 8)
   var total = 0
   for directory in directories {
@@ -245,11 +258,11 @@ private func verifyItems(in directories: [URL], count: Int) throws {
       let length = Int(entry.pointee.d_namlen)
       let value = try withUnsafeBytes(of: &entry.pointee.d_name) { bytes -> Int in
         if length <= 2 && bytes[0] == 46 { return -1 }
-        guard length == 13, bytes[0] == 107, bytes[1] == 45,
-          bytes[9..<13].elementsEqual(".bin".utf8)
+        guard length == end + 4, bytes.prefix(prefix.count).elementsEqual(prefix),
+          bytes[end..<length].elementsEqual(suffix)
         else { throw Failure("Unexpected file name in catalog") }
         var n = 0
-        for byte in bytes[2..<9] {
+        for byte in bytes[prefix.count..<end] {
           guard (48...57).contains(byte) else { throw Failure("Malformed number in catalog") }
           n = n * 10 + Int(byte - 48)
         }

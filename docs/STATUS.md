@@ -2,6 +2,24 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 35
+
+**[Catálogos de leitura nos cinco protocolos de arquivos](BUILD.md#índice-temporário-em-sftp-ftp-ftps-e-webdav).** Uma pasta com um milhão de arquivos por conexão, dividida em 245 grupos no Finder. Execuções locais com 80 ms de espera na listagem. Em WebDAV, o servidor também esperou antes do GET. Os tempos abaixo se referem a uma execução por conexão com a listagem ainda válida. O teste enumerou o conjunto inteiro sem omissões ou repetições, copiou o último arquivo de 64 KiB pelo caminho montado e conferiu o destino após ejetar. O pico de memória residente do processo foi coletado logo após a busca. Os dois ensaios FTPS usaram o mesmo processo de testes otimizado.
+
+| Conexão | Criar índice | Buscar pelo nome | Montar no Mac | Enumerar | Copiar | Pico até a busca |
+|---|---:|---:|---:|---:|---:|---:|
+| FTP | 9,13 s | 159 ms | 0,63 s | 2,28 s | 3,2 ms | 55,7 MiB |
+| FTPS explícito | 9,05 s | 159 ms | 0,55 s | 2,20 s | 4,3 ms | 57,3 MiB |
+| FTPS implícito | 9,09 s | 159 ms | 0,57 s | 2,08 s | 3,5 ms | 62,9 MiB |
+| WebDAV | 15,55 s | 167 ms | 0,50 s | 2,15 s | 87,1 ms | 53,8 MiB |
+| SFTP | 19,06 s | 156 ms | 0,58 s | 2,24 s | 5,3 ms | 56,0 MiB |
+
+Em FTP, a medição de um minuto de repouso registrou zero requisições, zero despertares do processador e 2,1 ms de CPU no processo do teste. O índice montado ocupou 131 MB em disco, ou 135 MB para WebDAV. As respostas completas passaram por arquivos locais sem nome, em blocos verificados de 256 KiB. Uma resposta de pasta pode ocupar até 512 MiB temporários adicionais.
+
+Sem a listagem em memória, o custo para reabrir o último arquivo subiu para 22,73 s em SFTP, 7,25 s em FTP e 13,41 s em WebDAV. A conexão refez a consulta de um milhão de itens e buscou apenas os 65.536 bytes de conteúdo solicitados. A medição usa `--cold`.
+
+Na rodada com 20.053 arquivos, a interrupção da conexão, uma sessão invalidada durante a consulta, cancelamento e alteração posterior de tamanho ou ETag impediram o uso de uma listagem incompleta ou obsoleta. O Thread Sanitizer passou nos 218 testes e no ensaio separado com discos, descarte da lista e as cinco conexões. O volume continua representando a árvore encontrada ao montar. Uma mudança sem diferença de metadados em protocolos sem versões ainda pode passar despercebida.
+
 ### Compilação 34
 
 **[Conferir a edição com o original](../README.md#conferir-a-edição-com-o-original).** O envio manual pode comparar os arquivos selecionados com um original independente, uma pasta, um SHA-256 ou uma lista de somas. O verificador lê os originais em blocos de até 1 MiB e guarda apenas as somas dos itens marcados. Uma lista incompleta, cancelamento ou mudança do original durante a leitura impede a confirmação.

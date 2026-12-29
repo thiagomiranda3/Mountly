@@ -62,7 +62,7 @@ final class Remote {
     _ url: String, method: String = "GET", headers: [String] = [], quote: [String] = [],
     start: Int64 = 0, count: Int = 0, upload: URL? = nil, partOffset: Int64 = 0,
     partSize: Int64 = 0, fullSize: Int64 = -1, pipe: ReadPipe? = nil, version: String? = nil,
-    listing: Bool = false, restoration: Bool = false
+    listing: Bool = false, restoration: Bool = false, catalog: CatalogTransfer? = nil
   ) throws -> Data {
     if handle == nil { handle = channel_create() }
     guard let h = handle else { throw Failure(L("Falha ao iniciar o transporte.")) }
@@ -125,17 +125,24 @@ final class Remote {
     if p.kind.web, let expected = pipe?.version ?? version, !expected.isEmpty {
       channel_expected_etag(h, expected, 1)
     }
-    if let pipe {
+    if let catalog {
+      guard pipe == nil, upload == nil, count == 0, listing,
+        (p.kind == .dav && method == "PROPFIND") || (p.kind.usesRename && method == "GET")
+      else { throw Failure(L("Operação indisponível."), 405) }
+      channel_reader(h, CatalogTransfer.receiver, Unmanaged.passUnretained(catalog).toOpaque(), -1)
+    } else if let pipe {
       channel_reader(
         h, ReadPipe.receiver, Unmanaged.passUnretained(pipe).toOpaque(), p.kind.web ? fullSize : -1)
     } else if p.kind.web && count > 0 {
       channel_reader(h, nil, nil, fullSize)
     }
-    defer { withExtendedLifetime(pipe) {} }
+    defer { withExtendedLifetime((pipe, catalog)) {} }
     let started = ContinuousClock.now
     let rc = channel_run(
       h, method, upload?.path ?? "", start, Int64(count), partOffset, partSize,
-      count > 0 ? max(count, 16384) : 32 * 1024 * 1024, &status, &ptr, &size)
+      catalog == nil
+        ? (count > 0 ? max(count, 16384) : 32 * 1024 * 1024) : CatalogTransfer.limit + (1 << 20),
+      &status, &ptr, &size)
     let duration = started.duration(to: .now)
     let metrics = channel_last_metrics(h)
     let operation = TransportHealth.Operation(
@@ -158,6 +165,10 @@ final class Remote {
       // Retire broken sessions. The next user request may reconnect, but a
       // failed publication is never automatically replayed.
       disconnect()
+      if let error = catalog?.failure {
+        if error is CancellationError { outcome = .cancelled }
+        throw error
+      }
       if rc == 60 && sftp { throw Failure(L("Verifique a identidade SSH em known_hosts."), 403) }
       throw Failure(
         String(cString: channel_error(rc)), rc == 78 ? 404 : 502,
@@ -193,6 +204,7 @@ final class Remote {
         throw Failure(L("Servidor sem leitura parcial."), 502)
       }
     }
+    try catalog?.complete(count:size)
     // Flush the last sample even on a fast transfer. A completed body
     // still needs server-side checks and the final content comparison.
     if upload != nil, method != "POST", let progress {
@@ -224,6 +236,20 @@ final class Remote {
       data, prefix: prefix, requirePrefix: requirePrefix, token: token, limit: limit)
   }
 
+  func catalogBody(_ path: String, keepFree: Int64, check: @escaping () throws -> Void) throws
+    -> CatalogBody
+  {
+    guard p.usesLargeCatalog, p.kind != .s3 else { throw Failure(L("Operação indisponível."), 405) }
+    let endpoint = try p.url(path, directory: true)
+    let dav = p.kind == .dav
+    guard let url = URL(string: endpoint) else { throw Failure(L("Caminho inválido."), 400) }
+    try check()
+    let transfer = try CatalogTransfer(base: dav ? url : nil, keepFree: keepFree, check: check)
+    try call(
+      endpoint, method: dav ? "PROPFIND" : "GET", headers: dav ? ["Depth: 1"] : [], listing: true,
+      catalog: transfer)
+    return try transfer.body()
+  }
   func list(_ path: String, imageBudget: Int? = nil) throws -> [Entry] {
     switch p.kind {
     case .drive, .dropbox, .onedrive, .crypt:

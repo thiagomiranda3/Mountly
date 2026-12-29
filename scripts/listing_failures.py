@@ -3,6 +3,7 @@ import argparse
 import asyncio
 from contextlib import ExitStack
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import io
 import json
 import os
 from pathlib import Path
@@ -28,11 +29,19 @@ class Series:
     def __init__(self, *faults):
         self.faults = faults
         self.seen = []
+        self.marker = None
+        self.signal = None
 
     def next(self):
         index = len(self.seen)
         value = self.faults[index] if index < len(self.faults) else "complete"
+        if self.marker and self.marker.exists():
+            value = "changed"
         self.seen.append(value)
+        if self.signal and value in ("cancel", "session"):
+            self.signal.with_suffix("." + value).touch()
+            time.sleep(0.35)
+            return "complete"
         return value
 
 
@@ -45,6 +54,9 @@ def listing_server(handler, plan, text, pause):
             time.sleep(pause)
             if mode == "complete":
                 data = text
+            elif mode == "changed":
+                last = text.rindex(b"65536")
+                data = text[:last] + b"65537" + text[last+5:]
             else:
                 data = text[:text.index(b"file-000230") + 9]
             self.abort_transfer = mode == "abort"
@@ -69,8 +81,11 @@ async def run(base, options):
     content = bytes(i % 251 for i in range(65536))
     (root / last).write_bytes(content)
     delay = options.delay_ms / 1000
-    rows = b"".join(f"-rw-r--r-- 1 user group 65536 Dec 16 2025 file-{n:06}.txt\r\n".encode()
-                    for n in range(size))
+    rows = io.BytesIO()
+    if not options.kind or any(kind in ("FTP", "FTPS", IMPLICIT_FTPS) for kind in options.kind):
+        for n in range(size):
+            rows.write(f"-rw-r--r-- 1 user group 65536 Dec 16 2025 file-{n:06}.txt\r\n".encode())
+    rows = rows.getvalue()
     auth = DummyAuthorizer()
     auth.add_user("fixture", "test-only", str(root), perm="elr")
     FixtureFTP.authorizer = auth
@@ -107,13 +122,14 @@ async def run(base, options):
                 mode = plans["SFTP"].next()
                 await asyncio.sleep(delay)
                 for i in range(size):
-                    if i == 230 and mode != "complete":
+                    if i == 230 and mode not in ("complete", "changed"):
                         if mode == "disconnect":
                             self.connection.abort()
                         raise asyncssh.SFTPFailure("Interrupted directory read")
                     yield asyncssh.SFTPName(
                         filename=f"file-{i:06}.txt".encode(),
-                        attrs=asyncssh.SFTPAttrs(size=65536, uid=100, gid=100,
+                        attrs=asyncssh.SFTPAttrs(size=65536 + (mode == "changed" and i == size-1),
+                                                 uid=100, gid=100,
                                                  permissions=0o100644, atime=1730000000,
                                                  mtime=1730000000))
 
@@ -167,13 +183,35 @@ async def run(base, options):
                     self.send_error(400)
                     return
                 mode = plans["WebDAV"].next()
-                limit = size if mode == "complete" else 230
-                data = b'<d:multistatus xmlns:d="DAV:">' + b"".join(
-                    (f'<d:response><d:href>/file-{i:06}.txt</d:href><d:propstat><d:prop>'
-                     '<d:getcontentlength>65536</d:getcontentlength><d:getetag>"v1"</d:getetag>'
-                     '</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>').encode()
-                    for i in range(limit)) + b"</d:multistatus>"
-                self.page(data, 207, mode)
+                head = b'<d:multistatus xmlns:d="DAV:">'
+                tail = b"</d:multistatus>"
+
+                def row(i):
+                    tag = "v2" if i == size-1 and mode == "changed" else "v1"
+                    return (f'<d:response><d:href>/file-{i:06}.txt</d:href><d:propstat><d:prop>'
+                            f'<d:getcontentlength>65536</d:getcontentlength><d:getetag>"{tag}"</d:getetag>'
+                            '</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>').encode()
+
+                if mode not in ("complete", "changed"):
+                    self.page(head + b"".join(row(i) for i in range(230)) + tail, 207, mode)
+                    return
+                interrupted = plans["WebDAV"].seen[-1] in ("cancel", "session")
+                try:
+                    self.complete_listing(head, tail, row)
+                except (BrokenPipeError, ConnectionResetError):
+                    if not interrupted:
+                        raise
+
+            def complete_listing(self, head, tail, row):
+                time.sleep(delay)
+                self.send_response(207)
+                self.send_header("Content-Length", str(len(head)+len(row(0))*size+len(tail)))
+                self.send_header("Content-Type", "application/xml")
+                self.end_headers()
+                self.wfile.write(head)
+                for start in range(0, size, 2048):
+                    self.wfile.write(b"".join(row(i) for i in range(start, min(start+2048, size))))
+                self.wfile.write(tail)
 
             def do_GET(self):
                 url = urlsplit(self.path)
@@ -230,12 +268,31 @@ async def run(base, options):
         cleanup.callback(server.shutdown)
         ports["S3"] = ports["WebDAV"] = server.server_port
         selected = [name for name in DIRECT if name in ports and (not options.kind or name in options.kind)]
+        if options.catalog:
+            selected = [name for name in selected if name != "S3"]
         assert selected, "No selected protocols"
+        for name in selected:
+            if options.interrupt:
+                plans[name].signal = base / ("request-" + name)
+                plans[name].faults += ("cancel", "session")
+            if options.changed:
+                plans[name].marker = base / ("changed-" + name)
         payload = [dict(kind=name, port=ports[name], faults=plans[name].faults) for name in selected]
         env = dict(os.environ, MOUNTLY_TEST_CA=str(cert), MOUNTLY_TEST_HOSTS=str(known),
+                   MOUNTLY_LIST_CATALOG=str(int(options.catalog)), MOUNTLY_LIST_COLD=str(int(options.cold)),
+                   MOUNTLY_LIST_IDLE=str(options.idle), MOUNTLY_LIST_CHANGED=str(int(options.changed)),
+                   MOUNTLY_LIST_SCRATCH=str(base),
                    MOUNTLY_LIST_LAB=json.dumps(payload), MOUNTLY_LIST_COUNT=str(size),
                    MOUNTLY_LIST_REPEAT=str(options.repeat), MOUNTLY_LIST_MOUNT=str(int(options.mount)))
         cmd = ["swift", "test", "-j", "4", "--filter", "interruptedCatalogRoundTrip"]
+        if options.release:
+            cmd.extend(["-c", "release"])
+        if options.thread_sanitizer:
+            cmd.extend(["--scratch-path", ".build/tsan-rc", "--sanitize=thread"])
+        if options.optimized_lab:
+            # Retain only the debug loopback trust store for isolated FTPS.
+            # Never inject a lab CA into the installed app or the release build.
+            cmd.extend(["--scratch-path", ".build/catalog-optimized", "-Xswiftc", "-O", "-Xcc", "-O2"])
         if options.skip_build:
             cmd.append("--skip-build")
         process = await asyncio.create_subprocess_exec(
@@ -260,6 +317,9 @@ async def run(base, options):
             assert f"RECOVERED {name} faults={len(plan.faults)} entries={size}" in report
             if name in ("WebDAV", "S3"):
                 assert name in sent_partial and f"REFUSED {name} partial-file " in report
+            if options.changed:
+                assert plan.seen[-1] == "changed"
+                assert f"PASS changed catalog during recheck {name}" in report
             if options.mount:
                 assert report.count(f"IMAGE {name} opens=") == options.repeat
         print("PASS interrupted listings", ",".join(selected), size, options.delay_ms, flush=True)
@@ -271,12 +331,29 @@ if __name__ == "__main__":
     parser.add_argument("--delay-ms", type=int, default=0)
     parser.add_argument("--kind", choices=DIRECT, action="append")
     parser.add_argument("--mount", action="store_true")
+    parser.add_argument("--catalog", action="store_true", help="Use the large catalog on non-S3 protocols")
+    parser.add_argument("--interrupt", action="store_true", help="Cancel or invalidate a live listing")
+    parser.add_argument("--changed", action="store_true", help="Change metadata on the next refresh")
+    parser.add_argument("--cold", action="store_true", help="Expire directory metadata before copying the file")
+    parser.add_argument("--idle", type=int, default=0)
+    build = parser.add_mutually_exclusive_group()
+    build.add_argument("--release", action="store_true")
+    build.add_argument("--thread-sanitizer", action="store_true")
+    build.add_argument("--optimized-lab", action="store_true")
     parser.add_argument("--repeat", type=int, default=1, help="mount and verify the same catalog again")
     parser.add_argument("--skip-build", action="store_true")
     opts = parser.parse_args()
     if not 1 <= opts.repeat <= 50 or (opts.repeat > 1 and not opts.mount):
         parser.error("Use --mount and 1–50 repetitions")
-    if not 2001 <= opts.count <= 100000 or not 0 <= opts.delay_ms <= 500:
-        parser.error("Use 2001–100000 files and 0–500 ms delay")
+    if opts.release and (not opts.kind or any(k in ("FTPS", IMPLICIT_FTPS) for k in opts.kind)):
+        parser.error("Choose --kind FTP, SFTP, WebDAV or S3 for release. Use --optimized-lab for FTPS.")
+    if opts.cold and not (opts.mount and opts.catalog):
+        parser.error("--cold requires --mount --catalog")
+    if ((opts.interrupt or opts.changed or opts.idle) and not opts.catalog) or not 0 <= opts.idle <= 600:
+        parser.error("--interrupt, --changed and --idle 0–600 require --catalog")
+    if opts.catalog and opts.kind and "S3" in opts.kind:
+        parser.error("Use large_catalog.py to exercise S3")
+    if not 2001 <= opts.count <= (1000000 if opts.catalog else 100000) or not 0 <= opts.delay_ms <= 500:
+        parser.error("Use 2001–100000 files (1000000 with --catalog) and 0–500 ms delay")
     with tempfile.TemporaryDirectory(prefix="mountly-lists-") as scratch:
         asyncio.run(run(Path(scratch), opts))

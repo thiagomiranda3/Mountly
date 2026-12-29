@@ -473,9 +473,13 @@ struct LargeCatalogOption: View {
         )
         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         Text(
-          L(
-            "Até um milhão de itens. Usa espaço temporário no Mac e confere a versão dos arquivos. A montagem pode levar alguns minutos."
-          )
+          profile.kind == .s3
+            ? L(
+              "Até um milhão de itens. Usa espaço temporário no Mac e confere a versão dos arquivos. A montagem pode levar alguns minutos."
+            )
+            : L(
+              "Até um milhão de itens. Usa espaço temporário no Mac. Reabrir um arquivo pode exigir uma nova leitura da pasta no servidor."
+            )
         )
         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       }
@@ -863,7 +867,7 @@ struct Editor: View {
             }
           }
           if account.profile.usesLocalDisk {
-            if kind == .s3 && account.profile.readOnly {
+            if kind.supportsLargeCatalog && account.profile.readOnly {
               LargeCatalogOption(profile: $account.profile)
             }
             Toggle(

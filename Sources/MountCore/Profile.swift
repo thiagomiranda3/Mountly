@@ -23,6 +23,7 @@ package enum Provider: String, Codable, CaseIterable, Identifiable, Sendable {
   package var web: Bool { self == .s3 || self == .dav }
   package var protectedFTP: Bool { self == .ftps || self == .implicitFTPS }
   package var usesFTP: Bool { self == .ftp || protectedFTP }
+  package var supportsLargeCatalog: Bool { web || usesRename }
   package var usesRename: Bool { self == .sftp || usesFTP }
   package var writable: Bool { web || usesRename || native }
   package var port: Int {
@@ -101,7 +102,7 @@ package struct Profile: Identifiable, Codable, Sendable, Equatable {
   package var largeCatalog: Bool?
   package var groupLargeFolders: Bool?
   package var usesLargeCatalog: Bool {
-    kind == .s3 && readOnly && localDisk == true && largeCatalog == true
+    kind.supportsLargeCatalog && readOnly && localDisk == true && largeCatalog == true
   }
   package var hideLocalDisk: Bool?
   package var localEdits: Bool?

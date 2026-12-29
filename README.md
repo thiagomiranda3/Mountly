@@ -347,6 +347,14 @@ Em pastas de leitura com mais de 16.384 entradas, o Mountly confere os nomes vis
 
 Se a listagem vier incompleta, tente novamente após restabelecer a conexão. FTP, FTPS e SFTP precisam entregar cada registro do diretório com fim de linha. O S3 e o WebDAV precisam responder a uma consulta de pasta sem indicar que o corpo é parcial. Um servidor que omite arquivos inteiros e declara sucesso pode ser indistinguível de uma pasta menor. Para cópias importantes, use [**Salvar pasta offline…**](#salvar-uma-pasta-offline) e mantenha a origem até conferir a cópia.
 
+### Catálogos grandes em SFTP, FTP, FTPS e WebDAV
+
+Em uma conexão de **Somente leitura**, marque **Montar como disco local** e **Índice temporário para catálogos grandes**. A opção de agrupamento distribui as pastas acima de 16.384 nomes em grupos de até 4.096 arquivos ou subpastas. Só o Finder vê essa divisão. Ao copiar a pasta inteira pelo Finder, os grupos vão junto. Desative o agrupamento para manter os caminhos.
+
+O Mountly aceita um milhão de itens ao todo, dentro dos mesmos limites de espaço e quantidade de pastas do [índice S3](#catálogos-grandes-no-s3). A resposta de uma pasta deve caber em 512 MiB. As listagens passam por arquivos temporários locais. A montagem e a revisão de uma pasta usam espaço adicional para a resposta e a conferência dos nomes. O índice desaparece ao encerrar o volume.
+
+A busca por nome funciona sem rede. Ao reabrir um arquivo depois que os dados em memória expiram, pode ser preciso listar a pasta inteira novamente. FTP e SFTP não garantem uma versão exclusiva do arquivo. Uma troca que preserve tamanho e data pode ser invisível. No WebDAV o Mountly também confere o ETag quando disponível. Para arquivos importantes, guarde o original e confira a cópia antes de substituir algo.
+
 ### Catálogos grandes no S3
 
 Em uma conexão S3, ative **Somente leitura**, **Montar como disco local** e **Índice temporário para catálogos grandes**. A montagem mostra a contagem de itens no menu e pode ser cancelada. O Mountly percorre o prefixo inteiro antes de montar. Isso pode levar minutos e gerar cobranças de listagem. Não precisa baixar o conteúdo dos objetos para listar os nomes.

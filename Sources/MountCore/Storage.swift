@@ -22,6 +22,8 @@ package final class Storage: @unchecked Sendable {
   package let readActivity = ReadActivity()
   private let idle: DispatchSourceTimer
   private weak var activeCatalog: LargeCatalog?
+  private var catalogDates = [String: ContinuousClock.Instant]()
+  private var currentDirectory: CatalogRecheck?
   private var folders = [String: (ContinuousClock.Instant, [Entry], [String: Int], UInt64?)]()
   private let cacheOwner = UUID()
   private let memory: ReadMemory
@@ -109,6 +111,8 @@ package final class Storage: @unchecked Sendable {
   deinit { memory.remove(cacheOwner) }
   private func clear() {
     folders.removeAll()
+    catalogDates.removeAll()
+    currentDirectory = nil
     recent = RecentRanges()
     memory.remove(cacheOwner)
     ahead = ReadAhead()
@@ -260,6 +264,9 @@ package final class Storage: @unchecked Sendable {
     if path.isEmpty { return .root }
     if let activeCatalog {
       let value = try activeCatalog.resolve(path)
+      if profile.kind != .s3 {
+        return try lookupInCatalog(value.path, entry: value.entry)
+      }
       // The mounted tree is a snapshot, not proof that an object is still current.
       if value.entry.directory {
         _ = try remote.bucketPage(value.path, token: "", limit: 1, requirePrefix: true)
@@ -376,16 +383,64 @@ package final class Storage: @unchecked Sendable {
   func useCatalog(_ catalog: LargeCatalog) async throws {
     try await run { storage in
       try storage.checkReadSession(catalog.generation)
-      storage.folders.removeAll()
+      storage.clear()
+      for folder in catalog.folders { storage.catalogDates[folder.path] = folder.listedAt }
       storage.activeCatalog = catalog
     }
   }
+  func catalogBody(_ path: String, generation: UInt64) async throws -> CatalogBody {
+    let cancelled = Mutex(false)
+    return try await withTaskCancellationHandler {
+      try await run { storage in
+        let response = try storage.remote.catalogBody(path, keepFree: storage.catalogReserve) {
+          if cancelled.withLock({ $0 }) { throw CancellationError() }
+          try storage.checkReadSession(generation)
+        }
+        try storage.checkReadSession(generation)
+        return response
+      }
+    } onCancel: {
+      cancelled.withLock { $0 = true }
+    }
+  }
+
+  /// Non-S3 protocols have no portable per-file version query. Respect
+  /// normal listing freshness. Never use the mounted name as proof that
+  /// it is still the same file, or refresh only part of a live folder.
+  private func lookupInCatalog(_ path: String, entry: Entry) throws -> Entry? {
+    let folder = parent(path)
+    if let date = catalogDates[folder], date.duration(to: .now) < listingTTL { return entry }
+    catalogDates[folder] = nil
+    let token = sessionGeneration
+    let directory: CatalogRecheck
+    if let currentDirectory, currentDirectory.path == folder,
+      currentDirectory.date.duration(to: .now) < listingTTL
+    {
+      directory = currentDirectory
+    } else {
+      self.currentDirectory = nil
+      let check = { [self] in try checkReadSession(token) }
+      let body = try remote.catalogBody(folder, keepFree: catalogReserve, check: check)
+      directory = try CatalogRecheck(body, path: folder, keepFree: catalogReserve, check: check)
+      try check()
+      currentDirectory = directory
+    }
+    let fresh = try directory.find(entry.name)
+    try checkReadSession(token)
+    guard let fresh else { return nil }
+    guard fresh.name.utf8.elementsEqual(entry.name.utf8),
+      fresh.directory == entry.directory,
+      fresh.directory || (fresh == entry && fresh.etag.utf8.elementsEqual(entry.etag.utf8))
+    else { throw Failure(L("Arquivo modificado. Remonte o disco local."), 412) }
+    return fresh
+  }
+
   /// A single non-authoritative page. Changes to the session invalidate the
   /// entire build, including a change during the final request.
   func catalogPage(_ folder: String, cursor: String, count: Int, generation: UInt64)
     async throws -> ([Entry], String)
   {
-    guard profile.usesLargeCatalog, (1...1000).contains(count) else {
+    guard profile.usesLargeCatalog, profile.kind == .s3, (1...1000).contains(count) else {
       throw Failure(L("Operação indisponível."), 405)
     }
     return try await run { storage in

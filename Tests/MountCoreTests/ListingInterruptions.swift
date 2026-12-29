@@ -95,19 +95,54 @@ func interruptedCatalogRoundTrip() async throws {
     if p.kind == .s3 { p.bucket = "listing-test" }
     p.localDisk = true
     p.hideLocalDisk = true
+    let packed = env["MOUNTLY_LIST_CATALOG"] == "1"
+    if packed {
+      p.largeCatalog = true
+      p.ttl = 3600
+    }
     let storage = try Storage(Account(p, secret: "test-only"))
     let last = String(format: "file-%06d.txt", count - 1)
     for mode in plan.faults {
       do {
+        if packed {
+          if ["cancel", "session"].contains(mode) {
+            let marker = URL(fileURLWithPath: try #require(env["MOUNTLY_LIST_SCRATCH"]))
+              .appending(path: "request-\(plan.kind).\(mode)")
+            let job = Task { try await LargeCatalog.build(storage) }
+            for _ in 0..<1000 where !fm.fileExists(atPath: marker.path) {
+              try await Task.sleep(for: .milliseconds(10))
+            }
+            guard fm.fileExists(atPath: marker.path) else {
+              job.cancel()
+              _ = try? await job.value
+              Issue.record("The listing did not reach the server")
+              return
+            }
+            if mode == "cancel" { job.cancel() } else { storage.resetSession() }
+            _ = try await job.value
+          } else {
+            _ = try await LargeCatalog.build(storage)
+          }
+          Issue.record("Accepted an incomplete packed catalog")
+          continue
+        }
         let items = try await storage.imageEntries("", remaining: 200_000)
         Issue.record(
           "Accepted \(plan.kind) \(mode) rows=\(items.count) last=\(items.last?.name ?? "-")")
       } catch {
+        if mode == "cancel" { #expect(error is CancellationError) }
+        if mode == "session" { #expect((error as? Failure)?.status == 502) }
         let info = await storage.statistics()
         #expect(info.entries == 0 && info.bytes == 0)
         print("REFUSED \(plan.kind) \(mode) error=\(error.localizedDescription)")
       }
       storage.refresh()
+    }
+    if packed {
+      try await packedDirectory(
+        storage, root: root, count: count, mount: mount, trials: repeatMounts)
+      print("RECOVERED \(plan.kind) faults=\(plan.faults.count) entries=\(count)")
+      continue
     }
     let start = ContinuousClock.now
     let items = try await storage.list("")
@@ -166,5 +201,121 @@ func interruptedCatalogRoundTrip() async throws {
     print(
       "RECOVERED \(plan.kind) faults=\(plan.faults.count) entries=\(count) list=\(start.duration(to:enumerated)) open=\(enumerated.duration(to:.now))"
     )
+  }
+}
+
+private func packedDirectory(_ storage: Storage, root: URL, count: Int, mount: Bool, trials: Int)
+  async throws
+{
+  let name = storage.profile.kind.rawValue
+  let fm = FileManager.default
+  let last = String(format: "file-%06d.txt", count - 1)
+  let expected = Data((0..<65536).map { UInt8($0 % 251) })
+  let env = ProcessInfo.processInfo.environment
+  for trial in 1...trials {
+    let base = try CatalogIdle()
+    let start = ContinuousClock.now
+    let bridge = try await Bridge.local(storage)
+    defer { bridge.stop() }
+    let built = ContinuousClock.now
+    let catalog = try #require(bridge.image?.catalog)
+    let size = try catalog.file.byteCount
+    let stats = await storage.statistics()
+    let result = try await bridge.searchIndex(last)
+    let visible = try await bridge.finderPath(last)
+    #expect(try await bridge.remotePath(visible) == last)
+    #expect(result.entries.map(\.name) == [last])
+    #expect(stats.entries == 0 && catalog.count == count)
+    if count > LargeCatalog.directLimit { try #require(catalog.groups[""] != nil) }
+    let item = try #require(result.entries.first)
+    var usage = rusage()
+    _ = getrusage(RUSAGE_SELF, &usage)
+    print(
+      "CAT \(name) items=\(count) build=\(start.duration(to:built)) search=\(built.duration(to:.now)) file=\(size) base=\(base.memory) peak=\(usage.ru_maxrss)"
+    )
+    #expect(await storage.statistics().requests == stats.requests)
+    if storage.profile.kind.web && trial == 1 {
+      do {
+        _ = try await storage.read(last, entry: item, at: 0, count: 65536)
+        Issue.record("Accepted partial data")
+      } catch let error as Failure {
+        #expect(error.status == 502)
+        print("REFUSED \(name) partial-file error=\(error.localizedDescription)")
+      }
+    }
+    if mount {
+      let attach = ContinuousClock.now
+      let point = try await Mount.attach(bridge)
+      let mounted = ContinuousClock.now
+      let copy = root.appending(path: "\(name)-\(trial).copy")
+      do {
+        let origin = point.appending(path: visible)
+        let directory = origin.deletingLastPathComponent()
+        var directories = [directory]
+        if let groups = catalog.groups[""] {
+          let parent = directory.deletingLastPathComponent()
+          let found = try fm.contentsOfDirectory(atPath: parent.path)
+          #expect(Set(found) == Set(groups.map { $0.entry.name }))
+          directories = groups.map { parent.appending(path: $0.entry.name) }
+        }
+        let before = await storage.statistics()
+        try verifyItems(in: directories, count: count, listing: true)
+        let listed = ContinuousClock.now
+        let after = await storage.statistics()
+        #expect(before.requests == after.requests && before.bytes == after.bytes)
+        let cold = env["MOUNTLY_LIST_COLD"] == "1"
+        if cold { storage.refresh() }
+        try fm.copyItem(at: origin, to: copy)
+        let completed = ContinuousClock.now
+        let health = try #require(bridge.imageConnections?.statistics)
+        #expect(health.failed == 0 && health.lastStatus == nil)
+        let memory = try CatalogIdle().memory
+        let refreshed = await storage.statistics()
+        if cold {
+          #expect(refreshed.requests >= after.requests + 2)
+          print(
+            "COLD \(name) requests=\(refreshed.requests-after.requests) bytes=\(refreshed.bytes-after.bytes)"
+          )
+        }
+        print(
+          "IMAGE \(name) opens=\(health.accepted) mount=\(attach.duration(to:mounted)) list=\(mounted.duration(to:listed)) copy=\(listed.duration(to:completed)) memory=\(memory)"
+        )
+        if let delay = env["MOUNTLY_LIST_IDLE"].flatMap(Int.init), delay > 0 {
+          try await Task.sleep(for: .seconds(2))
+          let initial = await storage.statistics()
+          let atRest = try CatalogIdle()
+          try await Task.sleep(for: .seconds(delay))
+          let end = try CatalogIdle()
+          let final = await storage.statistics()
+          #expect(initial.requests == final.requests && initial.bytes == final.bytes)
+          print(
+            "IDLE \(name) seconds=\(delay) requests=\(final.requests-initial.requests) cpu_us=\(end.cpu-atRest.cpu) memory=\(atRest.memory)...\(end.memory) wakeups=\(end.wakeups-atRest.wakeups)"
+          )
+        }
+      } catch { Issue.record(error) }
+      try await Mount.ejectImage(point)
+      rmdir(point.path)
+      #expect(try Data(contentsOf: copy) == expected)
+    } else {
+      #expect(
+        try await storage.readMounted(last, entry: item, at: 0, count: 65536, image: true)
+          == expected)
+    }
+    if trial == trials && env["MOUNTLY_LIST_CHANGED"] == "1" {
+      let prior = await storage.statistics()
+      let marker = URL(fileURLWithPath: try #require(env["MOUNTLY_LIST_SCRATCH"]))
+        .appending(path: "changed-" + name)
+      try Data().write(to: marker, options: .withoutOverwriting)
+      storage.refresh()
+      do {
+        _ = try await storage.readMounted(last, entry: item, at: 0, count: 65536, image: true)
+        Issue.record("Expected stale catalog refusal")
+      } catch let error as Failure {
+        #expect(error.status == 412)
+        let after = await storage.statistics()
+        #expect(after.bytes == prior.bytes && after.requests == prior.requests + 1)
+        print("PASS changed catalog during recheck \(name)")
+      }
+    }
   }
 }

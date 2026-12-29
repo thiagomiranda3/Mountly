@@ -50,7 +50,9 @@ package struct SettingsArchive: Codable, Sendable {
       account.profile.wifi = wifi
       account.profile.networkRule = networkRule
       account.profile.localDisk = local && !p.kind.native
-      guard largeCatalog != true || (local && p.kind == .s3) else { throw SettingsArchive.invalid }
+      guard largeCatalog != true || (local && p.kind.supportsLargeCatalog && p.readOnly) else {
+        throw SettingsArchive.invalid
+      }
       account.profile.largeCatalog = largeCatalog
       if largeCatalog == true { account.profile.groupLargeFolders = groupLargeFolders }
       return account

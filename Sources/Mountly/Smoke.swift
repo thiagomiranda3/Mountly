@@ -286,6 +286,10 @@
           s3.largeCatalog = true
           try capture(
             LargeCatalogOption(profile: .constant(s3)).padding().frame(width: 335), "catalog")
+          var ftp = s3
+          ftp.kind = .ftp
+          try capture(
+            LargeCatalogOption(profile: .constant(ftp)).padding().frame(width: 335), "catalog-ftp")
           s3.s3Class = .intelligent
           try capture(
             S3ClassPicker(profile: .constant(s3)).padding().frame(width: 333), "storage-class")

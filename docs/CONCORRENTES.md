@@ -8,6 +8,8 @@ A pesquisa cobre dez aplicativos que dão acesso a arquivos remotos pelo Finder 
 
 ## Acompanhamento após a pesquisa
 
+- **[Catálogos de um milhão de arquivos em SFTP, FTP, FTPS e WebDAV](STATUS.md#compilação-35)** com pesquisa no índice sem rede e consulta sob demanda ao servidor. A divisão opcional em grupos no Finder também se aplica a essas conexões.
+
 - **[Índice de um milhão de objetos S3](STATUS.md#compilação-32)** com pesquisa sem rede e agrupamento opcional de pastas no disco de leitura. Para começar por um subconjunto pequeno, a escolha do prefixo continua evitando a listagem completa do bucket.
 
 - **[FTPS implícito](../README.md#escolher-o-modo-ftps)** disponível como protocolo separado, com gravação opcional. O macsh também oferece os dois modos de negociação TLS. Os [testes de integração](BUILD.md#ftps-explícito-e-implícito) incluem os dois modos.
