@@ -632,54 +632,6 @@ struct Summary: Identifiable, Codable, Equatable {
     UNUserNotificationCenter.current().add(
       UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
   }
-  func export(_ record: PendingUpload) {
-    let panel = NSSavePanel()
-    panel.nameFieldStringValue = record.path.remoteName ?? L("Recuperado")
-    if record.state == "receiving" { panel.nameFieldStringValue += ".partial" }
-    guard panel.runModal() == .OK, let url = panel.url else { return }
-    Task {
-      do {
-        try validateCopyDestination(url)
-        let confirmed = try await Task.detached { try record.export(to: url) }.value
-        if !confirmed {
-          alert = L("Cópia salva para revisão. A pendência está incompleta ou diverge do registro.")
-        }
-      } catch {
-        alert = error.localizedDescription
-      }
-    }
-  }
-  func salvage(_ payload: RecoveryPayload) {
-    let panel = NSSavePanel()
-    panel.nameFieldStringValue = (payload.name ?? L("Recuperado")) + ".partial"
-    panel.message = L(
-      "Salve em um local novo. Os dados podem estar incompletos. Nada será enviado ou removido.")
-    guard panel.runModal() == .OK, let destination = panel.url else { return }
-    do { try validateCopyDestination(destination) } catch {
-      alert = error.localizedDescription
-      return
-    }
-    Task {
-      do {
-        if try await payload.save(to: destination) {
-          alert = L(
-            "A cópia corresponde aos bytes preparados. Não foi possível confirmar o envio pelo diário."
-          )
-        } else {
-          alert = L("Cópia salva para revisão. A pendência está incompleta ou diverge do registro.")
-        }
-      } catch { alert = error.localizedDescription }
-    }
-  }
-
-  func pendingFolder(_ id: UUID) {
-    let folder = Journal.root.appendingPathComponent(id.uuidString)
-    if (try? Journal.pending(id)) == nil {
-      NSWorkspace.shared.activateFileViewerSelecting([folder])
-    } else {
-      NSWorkspace.shared.open(folder)
-    }
-  }
   func eject(_ id: UUID) async {
     guard let url = mounts[id], working[id] == nil else { return }
     if transfers[id] != nil || copies[id] != nil {

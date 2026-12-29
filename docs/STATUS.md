@@ -2,6 +2,14 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 87
+
+**Recuperação sem bloquear o menu.** A leitura das páginas e o trabalho com os arquivos usam filas separadas, acionadas sob demanda. A lista registra a identidade das pastas e dos arquivos sem ler o conteúdo de cada envio. Em uma execução local com 1.024 registros, a primeira página abriu 12 em 56 ms. A opção de abrir a pasta de recuperação deixou de enumerar os registros.
+
+Antes de mover uma pendência para o Lixo, o Mountly reserva o registro, verifica novamente as pastas, o diário, os recibos e os dados. Para um envio com resumo SHA-256, confere também o conteúdo. Um arquivo parcial ainda não tem essa garantia. Nesse caso o Mountly verifica a identidade, o tamanho e as datas de modificação dos dados e dos metadados. Uma gravação ativa, uma troca, um vínculo adicional ou um arquivo desconhecido impedem a movimentação. O [ensaio de descarte](BUILD.md#descarte-de-uma-pendência) substitui o Lixo por outra pasta temporária.
+
+**Teste de cancelamento.** No GitHub, o teste liberou a fila após cinco segundos enquanto ainda criava as 64 solicitações. Com um atraso local de 98 ms entre tentativas, o mesmo problema apareceu. O teste agora mantém a fila inativa até a última retirada e verifica o prazo de cada pedido. Com o atraso injetado, a execução levou 6,75 s e nenhuma das leituras retiradas chegou a rodar.
+
 ### Compilação 86
 
 **Menu e recuperação durante uma sequência de envios.** Antes, cada confirmação enumerava as pastas de todas as conexões na fila da interface. A contagem agora acontece em segundo plano. O Mountly agrupa pedidos que chegam juntos e atualiza só o volume afetado. Se um novo pedido chegar durante a leitura, o resultado antigo é descartado. Um perfil removido não reaparece quando a contagem termina.

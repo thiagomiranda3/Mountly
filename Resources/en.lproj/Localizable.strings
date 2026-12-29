@@ -1120,3 +1120,4 @@
 "Recebidos pela conexão" = "Received over the connection";
 "Enviados pela conexão" = "Sent over the connection";
 "Os valores incluem apenas operações concluídas. Os demais contadores aparecerão quando a conexão estiver livre." = "Only completed operations are included. The other counters will appear when the connection is free.";
+"Verificando pendência…" = "Checking pending upload…";

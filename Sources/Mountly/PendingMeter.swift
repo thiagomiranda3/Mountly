@@ -72,6 +72,7 @@
       print(
         "COUNT_BURST folders=\(count) events=32 main=\(elapsed) cpu_us=\(work) settled=\(settled) opened=\(Self.opened - opened)"
       )
+      try await checkActions(model, slow: slow.id, active: active.id)
       try fm.removeItem(at: folder)
       model.refreshPending()
       try model.remove(slow.id)
@@ -84,6 +85,51 @@
       }
       print(
         "PASS one scan for 32 completed writes, unrelated volume unchanged and removed profiles retired"
+      )
+    }
+
+    @MainActor private static func checkActions(_ model: Manager, slow: UUID, active: UUID)
+      async throws
+    {
+      let (entered, ready) = AsyncStream<Void>.makeStream()
+      let release = DispatchSemaphore(value: 0)
+      guard
+        let task = model.runPendingAction(
+          slow, status: "Test pending action",
+          operation: {
+            try await RecoveryIO.perform {
+              ready.yield()
+              ready.finish()
+              guard release.wait(timeout: .now() + 10) == .success else {
+                throw Failure("Recovery blocked the menu")
+              }
+            }
+          })
+      else { throw Failure("Pending action refused") }
+      defer { release.signal() }
+      for await _ in entered { break }
+      guard !model.canReviewPending(slow), model.canReviewPending(active),
+        model.runPendingAction(slow, status: "Duplicate", operation: {}) == nil,
+        let other = model.runPendingAction(active, status: "Independent", operation: {})
+      else { throw Failure("Recovery action missed or blocked another connection") }
+      await other.value
+      guard !model.canReviewPending(slow), model.canReviewPending(active) else {
+        throw Failure("Another volume ended a recovery action")
+      }
+      let marker = UUID()
+      model.changed(active, UploadEvent(id: marker, path: "local", stage: .receiving))
+      guard !model.canReviewPending(active) else {
+        throw Failure("Discard accepted an active writer")
+      }
+      model.changed(active, UploadEvent(id: marker, path: "local", stage: .confirmed))
+      await model.waitForPending()
+      release.signal()
+      await task.value
+      guard model.alert == nil, model.canReviewPending(slow), model.canReviewPending(active) else {
+        throw Failure("Recovery did not release the volume")
+      }
+      print(
+        "PASS held local action excluded a second operation on that volume, another connection and the menu remained free"
       )
     }
 

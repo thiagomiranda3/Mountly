@@ -11,6 +11,7 @@ package struct PendingPage: Sendable {
   package struct Row: Identifiable, Sendable {
     package let id: URL
     package let record: PendingUpload?
+    let selection: PendingDiscard?
     package let names: WriteLocations?
     package let payload: RecoveryPayload?
     package let canSend: Bool
@@ -22,7 +23,9 @@ package struct PendingPage: Sendable {
       #if DEBUG
         PendingPage.opens.withLock { $0 += 1 }
       #endif
+      let captured = try? PendingDiscard(folder)
       if let item = try? PendingUpload(folder: folder) {
+        selection = captured
         record = item
         names = item.locations
         payload = nil
@@ -30,6 +33,7 @@ package struct PendingPage: Sendable {
         canSavePrevious = names?.backup != nil && profile.map(item.canSavePrevious(using:)) == true
         warn = item.needsReview && (!item.canRecover || (profile != nil && !canSend))
       } else {
+        selection = nil
         record = nil
         names = nil
         payload = try? RecoveryPayload(folder: folder, profile: id)
@@ -53,6 +57,14 @@ package struct PendingPage: Sendable {
   @concurrent package static func load(
     id: UUID, profile: Profile?, index: Int, base: URL = Journal.root
   ) async throws -> PendingPage {
+    try await RecoveryIO.read {
+      try readPage(id: id, profile: profile, index: index, base: base)
+    }
+  }
+
+  private static func readPage(id: UUID, profile: Profile?, index: Int, base: URL) throws
+    -> PendingPage
+  {
     try Task.checkCancellation()
     guard profile == nil || profile?.id == id else { throw Failure(L("Pendência incompatível.")) }
     let folders = try Journal.pending(id, base: base, includeDates: true)

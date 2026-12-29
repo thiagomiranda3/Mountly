@@ -8,24 +8,13 @@ final class JournalFiles: Sendable {
   private static var changed: Failure {
     Failure(L("A pendência mudou. Confira os dados novamente."), 412)
   }
-  private struct Node: Sendable, Equatable {
-    let device: dev_t
-    let inode: ino_t
-    let born: Int
-    let nanos: Int
-    init(_ info: stat) {
-      device = info.st_dev
-      inode = info.st_ino
-      born = info.st_birthtimespec.tv_sec
-      nanos = info.st_birthtimespec.tv_nsec
-    }
-  }
+  private typealias Node = CopyNode
 
   /// Cache path construction, never the result of access checks. A
   /// different parent can still contain the original child directory.
-  private struct Directory: Sendable {
+  struct Directory: Sendable {
     let path: String
-    let node: Node
+    let node: CopyNode
 
     init(_ folder: URL) throws {
       path = folder.path
@@ -40,8 +29,8 @@ final class JournalFiles: Sendable {
     }
   }
 
-  private struct File: Sendable, Equatable {
-    let node: Node
+  struct File: Sendable, Equatable {
+    let node: CopyNode
     let stamp: EditSession.Stamp
     let changed: Int
     let nanos: Int

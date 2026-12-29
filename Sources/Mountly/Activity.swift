@@ -170,11 +170,27 @@ extension Manager {
   }
 
   func validateCopyFolder(_ folder: URL) throws {
+    try checkCopyVolume(Self.copyVolume(folder))
+  }
+
+  func checkRecoveryDestination(_ destination: URL) async throws {
+    let volume = try await RecoveryIO.perform {
+      try Self.copyVolume(destination.deletingLastPathComponent())
+    }
+    try Task.checkCancellation()
+    try checkCopyVolume(volume)
+  }
+
+  private nonisolated static func copyVolume(_ folder: URL) throws -> URL {
     let props = try folder.resolvingSymlinksInPath()
       .resourceValues(forKeys: [.volumeIsLocalKey, .volumeURLKey])
     guard props.volumeIsLocal == true, let volume = props.volume else {
       throw Failure(L("Escolha um disco local para a cópia."))
     }
+    return volume
+  }
+
+  private func checkCopyVolume(_ volume: URL) throws {
     guard
       !mounts.values.contains(where: {
         $0.standardizedFileURL.path == volume.standardizedFileURL.path
@@ -319,22 +335,23 @@ extension Manager {
   }
 
   func savePrevious(_ record: PendingUpload, id: UUID) {
-    guard let storage = bridges[id]?.storage, copies[id] == nil, transfers[id] == nil,
-      working[id] == nil, record.canSavePrevious(using: storage.profile)
-    else { return }
+    // The page provided the preview. savePrevious checks the live receipt
+    // again off the main actor before contacting the remote.
+    guard let storage = bridges[id]?.storage, canReviewPending(id) else { return }
     let save = NSSavePanel()
     save.directoryURL = URL.downloadsDirectory
     save.nameFieldStringValue = L("Anterior") + " - " + (record.path as NSString).lastPathComponent
     save.message = L(
       "Escolha um nome novo. O Mountly vai conferir a cópia do servidor com o SHA-256 registrado antes do envio. A pendência e o servidor ficarão intactos."
     )
-    guard save.runModal() == .OK, let dest = save.url, bridges[id]?.storage === storage,
-      copies[id] == nil, transfers[id] == nil, working[id] == nil
+    guard save.runModal() == .OK, let dest = save.url, bridges[id]?.storage === storage
     else { return }
-    do {
-      try validateCopyDestination(dest)
+    runPendingAction(id, status: L("Verificando pendência…")) { [self] in
+      try await checkRecoveryDestination(dest)
+      guard bridges[id]?.storage === storage, transfers[id] == nil, copies[id] == nil
+      else { return }
       startPreviousCopy(storage, record: record, dest: dest)
-    } catch { alert = error.localizedDescription }
+    }
   }
 
   func startPreviousCopy(_ storage: Storage, record: PendingUpload, dest: URL) {
@@ -429,7 +446,7 @@ extension Manager {
   }
   func recover(_ record: PendingUpload, id: UUID) {
     guard let storage = bridges[id]?.storage, storage.profile.canWrite,
-      transfers[id] == nil, working[id] == nil, record.matches(storage.profile)
+      canReviewPending(id), record.matches(storage.profile)
     else { return }
     let dialog = NSAlert()
     dialog.messageText = L("Enviar como uma nova cópia?")
@@ -439,35 +456,15 @@ extension Manager {
       )
     dialog.addButton(withTitle: L("Enviar cópia"))
     dialog.addButton(withTitle: L("Cancelar"))
-    guard dialog.runModal() == .alertFirstButtonReturn, transfers[id] == nil, working[id] == nil
+    guard dialog.runModal() == .alertFirstButtonReturn, bridges[id]?.storage === storage
     else { return }
-    working[id] = L("Recuperando…")
-    Task {
-      defer { working[id] = nil }
-      do {
-        let path = try await record.recover(using: storage)
-        remember(L("Recuperado · ") + path)
-      } catch { alert = error.localizedDescription }
+    runPendingAction(id, status: L("Recuperando…")) { [self] in
+      guard bridges[id]?.storage === storage else { return }
+      let path = try await record.recover(using: storage)
+      remember(L("Recuperado · ") + path)
     }
   }
-  func discard(_ record: PendingUpload, id: UUID) {
-    let dialog = NSAlert()
-    dialog.messageText = L("Mover esta pendência para o Lixo?")
-    dialog.informativeText = L("Verifique se você já salvou o conteúdo de ") + record.path + "."
-    dialog.addButton(withTitle: L("Cancelar"))
-    dialog.addButton(withTitle: L("Mover para o Lixo"))
-    guard dialog.runModal() == .alertSecondButtonReturn, transfers[id] == nil, working[id] == nil,
-      copies[id] == nil
-    else { return }
-    do {
-      guard try Journal.pending(id).contains(record.id),
-        try PendingUpload(folder: record.id) == record else {
-        throw Failure(L("A pendência mudou. Confira os dados novamente."))
-      }
-      try FileManager.default.trashItem(at: record.id, resultingItemURL: nil)
-      refreshPending(id)
-    } catch { alert = error.localizedDescription }
-  }
+
 }
 
 struct CopyProgress: View {

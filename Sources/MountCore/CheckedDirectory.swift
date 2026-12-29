@@ -36,7 +36,7 @@ struct CheckedDirectory {
   private let names: [String]
   private let drifted: Bool
 
-  init(_ url: URL, device: dev_t? = nil, forReview: Bool = false) throws {
+  init(_ url: URL, device: dev_t? = nil, forReview: Bool = false, maxEntries: Int = .max) throws {
     try Task.checkCancellation()
     self.url = url
     var initial = stat()
@@ -45,7 +45,10 @@ struct CheckedDirectory {
     else { throw Self.incomplete }
     identity = try Identity(initial)
     var rows = [String]()
-    drifted = try Self.scan(url, expecting: identity, forReview: forReview) { rows.append($0) }
+    drifted = try Self.scan(url, expecting: identity, forReview: forReview) {
+      guard rows.count < maxEntries else { throw Self.incomplete }
+      rows.append($0)
+    }
     names = rows
   }
 

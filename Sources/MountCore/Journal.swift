@@ -30,6 +30,7 @@ package struct Journal: Sendable {
   let destination: String
   // A stopped or sleeping process still owns this advisory lock.
   private let writer: ClaimWitness?
+  private let localWriter: ExclusiveLease
   fileprivate static func seal(
     _ folder: URL, state: String, path: String, version: String, target: String, content: String
   ) -> String {
@@ -54,6 +55,7 @@ package struct Journal: Sendable {
     file = folder.appendingPathComponent("upload.data")
     files = try JournalFiles(folder)
     do {
+      localWriter = try Self.lease(folder)
       let free =
         try folder.resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity
         ?? 0

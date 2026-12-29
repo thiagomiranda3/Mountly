@@ -96,6 +96,11 @@ package struct RecoveryPayload: Sendable {
   }
 
   @concurrent package func save(to destination: URL) async throws -> Bool {
+    try await RecoveryIO.perform { try saveCopy(to: destination) }
+  }
+
+  private func saveCopy(to destination: URL) throws -> Bool {
+    try Task.checkCancellation()
     let observed = try Self(folder: folder, profile: profile)
     let initial = try PendingUpload.copyPayload(
       folder.appending(path: "upload.data"), to: destination)

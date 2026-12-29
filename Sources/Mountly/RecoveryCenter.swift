@@ -12,7 +12,8 @@ struct PendingRows: View {
       PendingList(
         model: model, id: id, storage: model.bridges[id]?.storage,
         generation: model.pendingGeneration(id), working: model.working[id] != nil,
-        copying: model.copies[id] != nil, uploading: model.transfers[id] != nil
+        copying: model.copies[id] != nil || model.secondaryCopies[id] != nil,
+        uploading: model.transfers[id] != nil
       ).equatable()
     }
   }
@@ -139,7 +140,7 @@ private struct PendingList: View, Equatable {
         }
         Spacer()
         Menu(L("Ações")) {
-          Button(L("Salvar cópia")) { model.export(record) }
+          Button(L("Salvar cópia")) { model.export(record, id: id) }
           if row.canSavePrevious {
             Button(L("Salvar versão anterior…")) { model.savePrevious(record, id: id) }
               .disabled(copying || uploading)
@@ -150,9 +151,14 @@ private struct PendingList: View, Equatable {
             }
             Button(L("Enviar com novo nome…")) { model.recover(record, id: id) }
           }
-          Button(L("Mover para o Lixo…")) { model.discard(record, id: id) }
-            .disabled(copying || uploading)
-        }.fixedSize().disabled(working)
+          if row.canDiscard {
+            Button(L("Mover para o Lixo…")) { model.discard(row, id: id) }
+          } else {
+            Button(L("Mostrar no Finder")) {
+              NSWorkspace.shared.activateFileViewerSelecting([row.id])
+            }
+          }
+        }.fixedSize().disabled(working || copying || uploading)
       }
     } else {
       VStack(alignment: .leading) {
@@ -163,8 +169,8 @@ private struct PendingList: View, Equatable {
         .font(.caption).foregroundStyle(.orange)
         if let payload = row.payload {
           Text(payload.label).font(.caption).lineLimit(1).truncationMode(.middle)
-          Button(L("Salvar dados recuperáveis…")) { model.salvage(payload) }
-            .buttonStyle(.link).disabled(working || uploading)
+          Button(L("Salvar dados recuperáveis…")) { model.salvage(payload, id: id) }
+            .buttonStyle(.link).disabled(working || copying || uploading)
         }
         Button(L("Mostrar no Finder")) {
           NSWorkspace.shared.activateFileViewerSelecting([row.id])
@@ -258,7 +264,7 @@ struct RecoveryCenter: View {
 extension Manager {
   func reviewClaim(_ record: PendingUpload, id: UUID) {
     guard let storage = bridges[id]?.storage, record.matches(storage.profile),
-      transfers[id] == nil, working[id] == nil, copies[id] == nil
+      canReviewPending(id)
     else { return }
     working[id] = L("Verificando reserva…")
     Task {
