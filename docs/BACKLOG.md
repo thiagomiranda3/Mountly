@@ -49,7 +49,8 @@ P0 cobre a segurança da escrita bidirecional. P1 bloqueia a versão estável. P
 - [x] **M10 · Escrita em compartilhamentos nativos.** [SMB e NFSv3](STATUS.md#compilação-27) passaram pela interrupção de transporte durante gravação em servidores locais, com conferência após remontar e no servidor. No SMB, o Mac sinalizou falha mesmo com todos os bytes no servidor.
 - [x] **M10 · Conferência após escrita incerta.** [Conferir uma cópia](../README.md#conferir-uma-cópia-em-smb-ou-nfs) abre outra montagem, compara o conteúdo em leitura e preserva os dois arquivos. [Testes em SMB e NFSv3](STATUS.md#compilação-28) cobrem interrupção, cancelamento, divergência e saída abrupta.
 - [ ] **M10 · Outros adaptadores.** Repetir em equipamento NAS com autenticação e em NFSv4. Validar a expiração de acesso e leituras interrompidas com contas de teste de Google Drive, Dropbox e OneDrive.
-- [ ] **M11 · Retorno à rede.** Suspender e acordar o Mac com arquivos abertos, trocar de rede e testar um destino que reaparece com estado antigo. Confirmar que o diário permite exportar os bytes antes de qualquer nova tentativa.
+- [x] **M11 · Retorno com estado antigo no laboratório.** [Três processos e seis protocolos](BUILD.md#retorno-com-uma-versão-anterior) comprovam a exportação offline antes de qualquer novo envio. Uma troca de sessão invalida a confirmação de envio de nova cópia e a revisão de uma reserva.
+- [ ] **M11 · Retorno à rede em campo.** Suspender e acordar o Mac com arquivos abertos, trocar de rede e repetir o caso do destino com estado antigo. Confirmar em dois Macs a exportação antes de qualquer nova tentativa.
 
 ## Depois da 1.0 · P2
 

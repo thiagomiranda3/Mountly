@@ -36,7 +36,9 @@ import Testing
     #expect(other.favoritesKey != profile.favoritesKey)
     #expect(!pending.matches(other))
     let storage = try Storage(Account(other, secret: "test-only"))
-    await #expect(throws: Failure.self) { try await pending.recover(using: storage) }
+    await #expect(throws: Failure.self) {
+      try await pending.recover(using: storage, approved: storage.currentSession)
+    }
     #expect(await storage.statistics().requests == 0)
     #expect(try Data(contentsOf: journal.file) == Data("copy".utf8))
   }

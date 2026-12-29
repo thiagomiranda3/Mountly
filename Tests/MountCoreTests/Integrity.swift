@@ -456,8 +456,20 @@ private func verifyClaimRecovery(_ p: Profile, client: Storage, root: URL) async
   let old = try await client.reviewClaim(item)
   try remote.call(p.url(path), upload: item.file)
   await #expect(throws: Failure.self) { try await client.releaseClaim(old) }
+  let approved = try await client.reviewClaim(item)
+  #expect(approved.hasOriginal)
+  // A remount has the same profile and can start on the same generation.
+  let replacement = try Storage(Account(p, secret: "test-only"))
+  try #require(replacement.sessionGeneration == client.sessionGeneration)
+  await #expect(throws: Failure.self) { try await replacement.releaseClaim(approved) }
+  #expect(await replacement.statistics().requests == 0)
+  try #require(try remote.list("").map(\.name).contains(claim))
+  client.resetSession()
+  let before = await client.statistics().requests
+  await #expect(throws: Failure.self) { try await client.releaseClaim(approved) }
+  #expect(await client.statistics().requests == before)
+  try #require(try remote.list("").map(\.name).contains(claim))
   let final = try await client.reviewClaim(item)
-  #expect(final.hasOriginal)
   try await client.releaseClaim(final)
   #expect(try !remote.list("").map(\.name).contains(claim))
   #expect(try remote.digest(path, entry: Entry(name: path, size: Int64(local.count))) == fileDigest(item.file))

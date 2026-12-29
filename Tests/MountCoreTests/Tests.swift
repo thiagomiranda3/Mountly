@@ -239,7 +239,9 @@ func providers() async throws {
             profile: p, path: "new.txt", size: 4, version: "", base: recoveryRoot)
           try Data("copy".utf8).write(to: journal.file)
           let incomplete = try PendingUpload(folder: journal.folder)
-          await #expect(throws: Failure.self) { try await incomplete.recover(using: storage) }
+          await #expect(throws: Failure.self) {
+            try await incomplete.recover(using: storage, approved: storage.currentSession)
+          }
           try journal.beginUpload(fileDigest(journal.file))
           try journal.record("unconfirmed")
           let pending = try PendingUpload(folder: journal.folder)
@@ -247,10 +249,13 @@ func providers() async throws {
           var changed = p
           changed.root = "other-prefix"
           let redirected = try Storage(Account(changed, secret: "test-only"))
-          await #expect(throws: Failure.self) { try await pending.recover(using: redirected) }
+          await #expect(throws: Failure.self) {
+            try await pending.recover(using: redirected, approved: redirected.currentSession)
+          }
           #expect(await redirected.statistics().requests == 0)
           #expect(try await redirected.list("").isEmpty)
-          let recovered = try await pending.recover(using: storage)
+          let recovered = try await pending.recover(
+            using: storage, approved: storage.currentSession)
           let copy = try await storage.stat(recovered)
           #expect(
             try await storage.read(recovered, entry: copy, at: 0, count: 4) == Data("copy".utf8))

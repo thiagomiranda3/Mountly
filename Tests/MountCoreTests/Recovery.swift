@@ -94,14 +94,18 @@ func recoveryProcess() throws {
       try await storage.apply(.put(journal.file, nil), to: "new.txt", expected: originalDigest)
     }
     #expect(await storage.statistics().requests == 0)
-    await #expect(throws: Failure.self) { try await record.recover(using: storage) }
+    await #expect(throws: Failure.self) {
+      try await record.recover(using: storage, approved: storage.currentSession)
+    }
     let destination = root.appendingPathComponent(UUID().uuidString)
     try record.export(to: destination)
     #expect(try Data(contentsOf: destination) == bytes)
   }
   try Data("copy".utf8).write(to: journal.file)
   try journal.record("confirmed")
-  await #expect(throws: Failure.self) { try await record.recover(using: storage) }
+  await #expect(throws: Failure.self) {
+    try await record.recover(using: storage, approved: storage.currentSession)
+  }
   #expect(await storage.statistics().requests == 0)
 }
 

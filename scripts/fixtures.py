@@ -789,6 +789,10 @@ async def main():
         elif os.getenv("MOUNTLY_COPY_RESTART") == "1":
             import copy_restart
             result = await copy_restart.run(base, s3, env)
+        elif os.getenv("MOUNTLY_OLDER_ORIGIN") == "1":
+            assert not alternate, "Use disposable MinIO or Moto"
+            import older_origin
+            result = await older_origin.run(base, root, s3, env, command)
         elif os.getenv("MOUNTLY_CRASH_WRITES") == "1":
             import crash_writes
             result = await crash_writes.run(root, s3, env)

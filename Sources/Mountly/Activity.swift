@@ -385,6 +385,7 @@ extension Manager {
     guard let storage = bridges[id]?.storage, storage.profile.canWrite,
       canReviewPending(id), record.matches(storage.profile)
     else { return }
+    let approval = storage.currentSession
     let dialog = NSAlert()
     dialog.messageText = L("Enviar como uma nova cópia?")
     dialog.informativeText =
@@ -397,7 +398,7 @@ extension Manager {
     else { return }
     runPendingAction(id, status: L("Recuperando…")) { [self] in
       guard bridges[id]?.storage === storage else { return }
-      let path = try await record.recover(using: storage)
+      let path = try await record.recover(using: storage, approved: approval)
       remember(L("Recuperado · ") + path)
     }
   }

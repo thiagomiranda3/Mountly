@@ -102,7 +102,9 @@ import Testing
         let item = try #require(item)
         #expect(try !item.hasVerifiedPayload())
         let client = try Storage(Account(p))
-        await #expect(throws: Failure.self) { try await item.recover(using: client) }
+        await #expect(throws: Failure.self) {
+          try await item.recover(using: client, approved: client.currentSession)
+        }
         #expect(await client.statistics().requests == 0)
       } else {
         #expect(item == nil)

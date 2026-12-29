@@ -517,6 +517,16 @@ Execute `swift test --filter 'pendingDiscard|recoveryQueue'`. Os testes substitu
 
 Na terceira montagem, outro processo exporta os oito arquivos e compara os dados preservados com os encontrados em disco. O teste exige que as duas edições divergentes sejam recusadas sem requisições e que os bytes de todos os diários, comprovantes e arquivos permaneçam intactos. O teste modela os efeitos de escritas perdidas. A ejeção é controlada e não mede o comportamento elétrico de um SSD ou controlador.
 
+### Retorno com uma versão anterior
+
+`MOUNTLY_OLDER_ORIGIN=1 .build-fixtures/bin/python scripts/fixtures.py` usa Moto. Para repetir com MinIO, acrescente `MOUNTLY_MINIO="$PWD/.build/tools/minio"` antes do comando. São três processos Swift por execução. Os servidores do laboratório são descartáveis e usam a interface local.
+
+1. Substituir 64 KiB em SFTP, FTP, WebDAV, S3 e nos dois modos FTPS. Invalidar a sessão depois da publicação, antes de conferir os bytes. O controlador Python confere que a edição chegou aos seis servidores e recoloca o conteúdo anterior. Nos cinco servidores com arquivos, manter tamanho e data de modificação da edição. No S3, manter as três versões.
+2. Reabrir o diário e exportar os bytes originais da edição sem nenhuma requisição ao servidor. Comparar a exportação com a entrada e verificar que os destinos permanecem inalterados.
+3. Ler os bytes antigos do servidor. Simular outra montagem do perfil e uma troca de sessão entre confirmação e envio. As duas ações antigas devem falhar antes do acesso remoto. Confirmar de novo e conferir uma única cópia nova, o original, as versões S3, a pendência e uma segunda exportação.
+
+Para repetir a mesma troca antes de liberar uma reserva abandonada, execute `MOUNTLY_CREATE_ROUNDS=2 MOUNTLY_CLAIM_STRESS=4 .build-fixtures/bin/python scripts/fixtures.py`. A pasta de reserva vazia precisa continuar no servidor até uma nova revisão no SFTP, FTP e nos dois modos FTPS.
+
 ### Encerramento durante a gravação
 
 ```bash

@@ -27,6 +27,7 @@ unset MOUNTLY_XPC_DELAY_MS MOUNTLY_XPC_ROUNDS MOUNTLY_PATH_TEST MOUNTLY_PATH_MOU
 unset MOUNTLY_INDICATOR_BUNDLE MOUNTLY_DAV_WRITE_ROOT MOUNTLY_DAV_WRITE_LAB
 unset MOUNTLY_STS_TEST MOUNTLY_STS_ROOT MOUNTLY_STS_PORT MOUNTLY_STS_REOPEN
 unset MOUNTLY_CLAIM_FOLDER MOUNTLY_CLAIM_STRESS
+unset MOUNTLY_OLDER_ORIGIN MOUNTLY_RETURN_DIR MOUNTLY_RETURN_PHASE
 unset MOUNTLY_GALLERY_ROOT MOUNTLY_GALLERY_PORT MOUNTLY_GALLERY_COUNT MOUNTLY_GALLERY_SECONDS
 unset MOUNTLY_MEDIA_ROOT MOUNTLY_MEDIA_PORT
 unset MOUNTLY_FTP_END_TEST MOUNTLY_CREATE_ROUNDS MOUNTLY_FTP_OPEN_TEST MOUNTLY_FTP_STAGE_TEST
@@ -213,6 +214,8 @@ MOUNTLY_MINIO="$minio" MOUNTLY_COPY_RESTART=1 "$python" scripts/fixtures.py
 "$python" scripts/copy_volume.py
 "$python" scripts/cache_volume.py
 "$python" scripts/folder_lab.py
+echo "Old bytes after reconnect, offline exports and explicit recovery in a fresh session"
+MOUNTLY_MINIO="$minio" MOUNTLY_OLDER_ORIGIN=1 "$python" scripts/fixtures.py
 echo "Process exits at journal, publication and verification boundaries"
 MOUNTLY_MINIO="$minio" MOUNTLY_CRASH_WRITES=1 "$python" scripts/fixtures.py
 echo "Mixed interruptions with independent writers and version accounting"

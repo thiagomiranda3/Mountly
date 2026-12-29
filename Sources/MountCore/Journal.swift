@@ -286,20 +286,23 @@ extension PendingUpload {
   package func matches(_ profile: Profile) -> Bool {
     profile.canWrite && sameTarget(profile)
   }
-  @concurrent package func recover(using storage: Storage) async throws -> String {
+  @concurrent package func recover(using storage: Storage, approved: Storage.Session) async throws
+    -> String
+  {
+    try storage.checkSession(approved)
     guard matches(storage.profile), let content, try PendingUpload(folder: id) == self,
       try pathParts(path).joined(separator: "/") == path, !path.isEmpty,
       try file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]).isRegularFile
         == true,
       try file.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink == false
     else { throw Failure(L("Pendência incompatível.")) }
-    let token = storage.sessionGeneration
     // Storage.apply validates the staged bytes before its first remote operation.
     let ext = (path as NSString).pathExtension
     let copy = parent(path).appendingRemote(
       "Mountly-recovered-" + UUID().uuidString
         + (ext.isEmpty || ext.utf8.count > 32 ? "" : "." + ext))
-    try await storage.apply(.put(file, nil), to: copy, expected: content, session: token)
+    try await storage.apply(
+      .put(file, nil), to: copy, expected: content, session: approved.generation)
     return copy
   }
 }

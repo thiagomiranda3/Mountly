@@ -14,7 +14,7 @@ package final class Storage: @unchecked Sendable {
   let billingStart = Mutex<(Date, VolumeHealth)?>(nil)
   package var transportHealth: VolumeHealth { health.snapshot }
   package var memoryPressure: Bool {
-    memory.capacity(cacheOwner, budget: readPolicy.budget).pressure
+    memory.capacity(instanceID, budget: readPolicy.budget).pressure
   }
   package var activeReservations: Int { MutationGuard.shared.count(for: profile) }
   private let remote: Remote
@@ -47,7 +47,7 @@ package final class Storage: @unchecked Sendable {
   // including after an idle disconnect. Clear only on a new catalog.
   private var catalogSeconds = [SHA256.Digest: Int64]()
   private let folders = DirectoryCache()
-  private let cacheOwner = UUID()
+  private let instanceID = UUID()
   private let memory: ReadMemory
   var imageTransfers: ImageTransfers { memory.transfers }
   private var memoryHits = 0, diskHits = 0
@@ -262,14 +262,14 @@ package final class Storage: @unchecked Sendable {
       try await run { $0.remote.beforePublish = hook }
     }
   #endif
-  deinit { memory.remove(cacheOwner) }
+  deinit { memory.remove(instanceID) }
   private func clear(scheduled: Bool = false) {
     folders.removeAll(scheduled: scheduled)
     catalogDates.removeAll()
     confirmedCatalogFiles.removeAll()
     currentDirectory = nil
     recent = RecentRanges()
-    memory.remove(cacheOwner)
+    memory.remove(instanceID)
     ahead = ReadAhead()
   }
   func endSequence() {
@@ -306,7 +306,7 @@ package final class Storage: @unchecked Sendable {
       let allowance =
         canGrow
         ? CopyAllowance(
-          memory: memory, owner: cacheOwner, budget: readPolicy.budget,
+          memory: memory, owner: instanceID, budget: readPolicy.budget,
           paired: companion != nil)
         : nil
       // Register the stream on the real volume, atomically with the
@@ -317,7 +317,7 @@ package final class Storage: @unchecked Sendable {
           account: s.remote.account, path: resolved, entry: entry, range: range, cloud: cloud,
           // Verification and a recovering reader require their own response.
           // No owner key means no subscription in either direction.
-          health: health, owner: independent ? nil : cacheOwner, generation: session,
+          health: health, owner: independent ? nil : instanceID, generation: session,
           companion: companion, allowance: allowance)
       }
     }
@@ -330,10 +330,23 @@ package final class Storage: @unchecked Sendable {
   // Invalidate in the caller, without waiting for that call or closing its handle.
   private let generation = Mutex<UInt64>(0)
   package var sessionGeneration: UInt64 { generation.withLock { $0 } }
+  /// A decision made in a dialog belongs to both the mount and the
+  /// connection on which it was made. Remounts can reuse generation zero.
+  package struct Session: Sendable, Equatable {
+    fileprivate let owner: UUID
+    let generation: UInt64
+  }
+  package var currentSession: Session {
+    Session(owner: instanceID, generation: sessionGeneration)
+  }
+  private static var writeSessionChanged: Failure {
+    Failure(L("A sessão mudou. Confira o servidor antes de retomar o envio."), 502)
+  }
+  func checkSession(_ approved: Session) throws {
+    guard approved == currentSession else { throw Self.writeSessionChanged }
+  }
   func checkSession(_ token: UInt64) throws {
-    guard token == sessionGeneration else {
-      throw Failure(L("A sessão mudou. Confira o servidor antes de retomar o envio."), 502)
-    }
+    guard token == sessionGeneration else { throw Self.writeSessionChanged }
   }
   static var readSessionChanged: Failure {
     Failure(L("A sessão mudou. Reinicie a leitura para conferir a versão do arquivo."), 502)
@@ -376,7 +389,7 @@ package final class Storage: @unchecked Sendable {
     let directories = folders.totals
     let extra = versionTraffic.withLock { $0 }
     let pool = memory.snapshot
-    let local = memory.capacity(cacheOwner, budget: readPolicy.budget)
+    let local = memory.capacity(instanceID, budget: readPolicy.budget)
     let limited = reducedPower
     return Statistics(
       requests: remote.requests + totals.0 + extra.requests,
@@ -613,9 +626,9 @@ package final class Storage: @unchecked Sendable {
   }
   func reserveParallelRead() -> Bool {
     readPolicy.allowsParallel(power: reducedPower)
-      && memory.reservePair(cacheOwner, budget: readPolicy.budget)
+      && memory.reservePair(instanceID, budget: readPolicy.budget)
   }
-  func releaseParallelRead() { memory.releasePair(cacheOwner) }
+  func releaseParallelRead() { memory.releasePair(instanceID) }
 
   func acquireVersionLane() async throws -> VersionLane? {
     try await run { s in VersionLane(account: s.remote.account, health: s.health) }
@@ -928,7 +941,7 @@ package final class Storage: @unchecked Sendable {
       let reusable = entry.versioned || s.profile.kind == .demo
       var prediction = s.ahead
       s.ahead = ReadAhead()
-      let space = s.memory.capacity(s.cacheOwner, budget: s.readPolicy.budget)
+      let space = s.memory.capacity(s.instanceID, budget: s.readPolicy.budget)
       let ceiling = s.readPolicy.ceiling(
         power: s.reducedPower, pressure: space.pressure, room: space.room)
       // A full DiskImages burst already carries the contiguous demand.
@@ -943,7 +956,7 @@ package final class Storage: @unchecked Sendable {
       var prefix = Data()
       if reusable,
         let cached = s.memory.get(
-          s.cacheOwner, path: path, entry: entry, at: at, count: n,
+          s.instanceID, path: path, entry: entry, at: at, count: n,
           allowPrefix: !ssd && entry.versioned, since: pinned ? .now - s.listingTTL : nil)
       {
         s.memoryHits += 1
@@ -1009,7 +1022,7 @@ package final class Storage: @unchecked Sendable {
         && (!s.readPolicy.adaptive || length <= 512 << 10 || length > missing)
       {
         s.memory.put(
-          s.cacheOwner, path: path, entry: entry, at: missingAt, bytes: data,
+          s.instanceID, path: path, entry: entry, at: missingAt, bytes: data,
           budget: s.readPolicy.budget, requested: missing)
       }
       if prefix.isEmpty { return data.prefix(n) }
@@ -1494,6 +1507,8 @@ extension Storage {
   private func checkClaim(_ item: PendingUpload, releasing review: ClaimReview?) async throws
     -> ClaimReview
   {
+    let approval = review?.session ?? currentSession
+    try checkSession(approval)
     guard item.matches(profile), profile.kind.usesRename,
       let locations = item.locations, let claim = locations.reservation,
       let witness = locations.witness, locations.issuer == profile.writerCode,
@@ -1501,7 +1516,7 @@ extension Storage {
       try pathParts(item.path).joined(separator: "/") == item.path,
       !item.path.isEmpty
     else { throw ClaimWitness.uncertain }
-    let token = sessionGeneration
+    let token = approval.generation
     let ticket = try MutationGuard.shared.reserve(profile, [item.path, claim])
     defer { MutationGuard.shared.release(ticket) }
     let lock = try ClaimWitness(folder: item.id, create: false)
@@ -1536,7 +1551,7 @@ extension Storage {
       let result = ClaimReview(
         item: item, marker: claim, owner: s.profile.writerCode, directory: owned,
         original: lookup(item.path), backup: lookup(locations.backup),
-        temporary: lookup(locations.temporary), generation: token)
+        temporary: lookup(locations.temporary), session: approval)
       try s.checkSession(token)
       guard let review else { return result }
       guard review == result, try PendingUpload(folder: item.id) == item,

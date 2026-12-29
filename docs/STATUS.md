@@ -2,6 +2,12 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 114
+
+**[M11 · Retorno com uma versão anterior](BUILD.md#retorno-com-uma-versão-anterior).** O Mountly podia criar uma cópia de recuperação depois de uma reconexão ocorrida com o diálogo aberto ou a operação na fila. O teste reproduziu a criação nos seis protocolos. Agora a confirmação identifica a montagem e a sessão desde a abertura do diálogo. Se uma delas mudar, o envio é recusado antes da primeira requisição. A liberação de uma reserva abandonada também exige uma nova revisão após remontar ou reconectar.
+
+No laboratório, cada um dos seis servidores recebeu os 64 KiB da edição. A sessão caiu antes da conferência e o destino voltou a mostrar o conteúdo antigo. Em um segundo processo, os bytes da edição foram exportados sem acesso remoto. Um terceiro processo confirmou a recusa da decisão antiga, criou uma cópia com uma decisão nova e exportou a pendência novamente. Os arquivos originais permaneceram intactos e as três versões da chave S3 continuaram disponíveis em MinIO e Moto. A suspensão física e a troca de rede entre dois Macs continuam pendentes.
+
 ### Compilação 113
 
 **[M35 · Leituras simultâneas durante a troca de sessão](BUILD.md#busca-e-cancelamento-da-fila).** As respostas eram conferidas antes da entrega ao sistema de arquivos, mas 64 leitores de dois trechos continuavam esperando um servidor bloqueado. Ao liberar a resposta, a fila ainda iniciava uma busca desnecessária. Agora a mudança de sessão dispensa os leitores antigos, preserva outros volumes e impede que um pedido antigo adote a nova sessão. Se o último leitor desiste, a tarefa retira o pedido de memória ou de acesso à conexão que ainda estiver na fila.
