@@ -5,10 +5,26 @@ import Synchronization
 /// UI is busy, never a backlog of tasks or an outstanding timer per volume.
 /// The caller owns one instance per destination and closes it on every exit.
 package final class LatestUpdate<Value: Sendable>: Sendable {
-  private struct State {
-    var pending: Value?
-    var closed = false
-    var next: DispatchTime?
+  struct State {
+    private var pending: Value?
+    private var closed = false
+    private var next: DispatchTime?
+
+    mutating func submit(_ value: Value) -> (schedule: Bool, next: DispatchTime?) {
+      guard !closed else { return (false, nil) }
+      let first = pending == nil
+      pending = value
+      return (first, next)
+    }
+
+    mutating func take(
+      closing: Bool, spacing: Int, now: @autoclosure () -> DispatchTime
+    ) -> Value? {
+      if closing { closed = true }
+      if !closed, spacing > 0 { next = now() + .milliseconds(spacing) }
+      defer { pending = nil }
+      return pending
+    }
   }
   private let state = Mutex(State())
   private let spacing: Int
@@ -22,12 +38,7 @@ package final class LatestUpdate<Value: Sendable>: Sendable {
   }
 
   package func submit(_ value: Value) {
-    let (schedule, next) = state.withLock { state -> (Bool, DispatchTime?) in
-      guard !state.closed else { return (false, nil) }
-      let first = state.pending == nil
-      state.pending = value
-      return (first, state.next)
-    }
+    let (schedule, next) = state.withLock { $0.submit(value) }
     guard schedule else { return }
     if let next, next > .now() {
       DispatchQueue.main.asyncAfter(deadline: next) { [weak self] in self?.drain(closing: false) }
@@ -41,12 +52,7 @@ package final class LatestUpdate<Value: Sendable>: Sendable {
   @MainActor package func finish() { drain(closing: true) }
 
   @MainActor private func drain(closing: Bool) {
-    let sample = state.withLock { state in
-      if closing { state.closed = true }
-      if !state.closed, spacing > 0 { state.next = .now() + .milliseconds(spacing) }
-      defer { state.pending = nil }
-      return state.pending
-    }
+    let sample = state.withLock { $0.take(closing: closing, spacing: spacing, now: .now()) }
     if let sample { deliver(sample) }
   }
 }

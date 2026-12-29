@@ -114,16 +114,39 @@ private func recorder(start: ContinuousClock.Instant = .now)
   #expect(events.withLock { $0 } == expected)
 }
 
+// A slow CI worker can release the main actor more than five seconds
+// after a delivery. Check the deadline with explicit monotonic instants.
+@Test func reviewProgressSpacingUsesActualDeliveryTime() {
+  var state = LatestUpdate<Int>.State()
+  let first = DispatchTime(uptimeNanoseconds: 123)
+  let initial = state.submit(0)
+  #expect(initial.schedule && initial.next == nil)
+  #expect(state.take(closing: false, spacing: 5000, now: first) == 0)
+  let pending = state.submit(1)
+  #expect(pending.schedule && pending.next == first + .seconds(5))
+  let newer = state.submit(2)
+  #expect(!newer.schedule && newer.next == pending.next)
+  let late = first + .seconds(13)
+  #expect(state.take(closing: false, spacing: 5000, now: late) == 2)
+  let next = state.submit(3)
+  #expect(next.schedule && next.next == late + .seconds(5))
+  #expect(state.take(closing: true, spacing: 5000, now: late) == 3)
+  #expect(!state.submit(4).schedule)
+  #expect(state.take(closing: false, spacing: 5000, now: late + .seconds(5)) == nil)
+}
+
 @Test @MainActor func reviewProgressSpacingFlushesLatestSampleOnly() async {
   let events = Mutex([Int]())
   let updates = LatestUpdate<Int>(spacingMS: 5000) { value in events.withLock { $0.append(value) } }
   updates.submit(0)
   await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } }
+  // Keep the actor until finish. A scheduled callback cannot run before
+  // the synchronous flush, even if the burst spans the whole interval.
   for i in 1...100_000 { updates.submit(i) }
-  await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } }
   #expect(events.withLock { $0 } == [0])
   updates.finish()
   updates.submit(100_001)
   updates.finish()
+  await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } }
   #expect(events.withLock { $0 } == [0, 100_000])
 }
