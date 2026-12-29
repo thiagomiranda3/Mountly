@@ -11,6 +11,8 @@ for tool in "$python" "$minio" "$MOUNTLY_RCLONE"; do
 done
 git cat-file -e 'd33cda4^{commit}'
 unset MOUNTLY_STS_TEST MOUNTLY_STS_ROOT MOUNTLY_STS_PORT MOUNTLY_STS_REOPEN
+unset MOUNTLY_CLAIM_FOLDER MOUNTLY_CLAIM_STRESS
+unset MOUNTLY_GALLERY_ROOT MOUNTLY_GALLERY_PORT MOUNTLY_GALLERY_COUNT MOUNTLY_GALLERY_SECONDS
 unset MOUNTLY_MEDIA_ROOT MOUNTLY_MEDIA_PORT
 unset MOUNTLY_POWER_PHASE MOUNTLY_POWER_ROOT MOUNTLY_POWER_PROFILE
 unset MOUNTLY_UPDATE_LAB MOUNTLY_UPDATE_VERSION MOUNTLY_RELEASE_FEED
@@ -28,6 +30,7 @@ scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 echo "Unit and recovery"
 swift test
+"$python" scripts/claim_test.py
 scripts/recovery.sh
 "$python" scripts/power_cut.py
 "$python" scripts/large_copy.py
@@ -73,7 +76,7 @@ echo "Read-only rclone crypt, mounted disk and independent export"
 "$python" scripts/rclone_write_lab.py
 echo "Protocols, disk images, Finder and Quick Look"
 export MOUNTLY_WRITE_DISK_TEST=1
-MOUNTLY_BUCKET_COPY_TEST=1 MOUNTLY_INDEX_TEST=1 MOUNTLY_MINIO="$minio" MOUNTLY_EXPLORER=1 MOUNTLY_METADATA=1 MOUNTLY_VERSIONS=1 MOUNTLY_VERIFY_IMAGE=1 MOUNTLY_LOCAL_TEST=1 \
+MOUNTLY_CLAIM_STRESS=12 MOUNTLY_BUCKET_COPY_TEST=1 MOUNTLY_INDEX_TEST=1 MOUNTLY_MINIO="$minio" MOUNTLY_EXPLORER=1 MOUNTLY_METADATA=1 MOUNTLY_VERSIONS=1 MOUNTLY_VERIFY_IMAGE=1 MOUNTLY_LOCAL_TEST=1 \
     MOUNTLY_QUICKLOOK_TEST=1 MOUNTLY_MOUNT_TEST=1 "$python" scripts/fixtures.py
 echo "Native Mac metadata and recoverable Finder deletions"
 MOUNTLY_MINIO="$minio" MOUNTLY_MAC_FILE_TEST=1 "$python" scripts/fixtures.py

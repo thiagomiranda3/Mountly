@@ -1,5 +1,7 @@
+import CMount
 import CryptoKit
 import Foundation
+import Synchronization
 
 extension Profile {
   // Opaque per-profile code. No hostname, login or hardware identity on the server.
@@ -40,7 +42,21 @@ struct ClaimWitness: Sendable {
     Failure(L("Reserva ausente, ocupada ou de origem incerta. Preserve os arquivos e confira o servidor."), 412)
   }
   let identity: Identity
-  private let handle: FileHandle
+  // All copies of a writer own one lease. A review can end early, while
+  // the writer releases only on destruction of the last logical owner.
+  private final class Lease: Sendable {
+    let descriptor: Mutex<Int32>
+    init(_ fd: Int32) { descriptor = Mutex(fd) }
+    func finish() {
+      descriptor.withLock { fd in
+        guard fd >= 0 else { return }
+        claim_unlock_and_close(fd)
+        fd = -1
+      }
+    }
+    deinit { finish() }
+  }
+  private let handle: Lease
   private let reviewing: Bool
   private static func file(_ folder: URL) -> URL { folder.appendingPathComponent("writer.lock") }
   init(folder: URL, create: Bool) throws {
@@ -60,7 +76,7 @@ struct ClaimWitness: Sendable {
       }
       throw Self.uncertain
     }
-    let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+    let file = Lease(fd)
     var info = stat()
     guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
       info.st_dev == dir.st_dev, info.st_nlink == 1, info.st_uid == geteuid()
@@ -68,14 +84,19 @@ struct ClaimWitness: Sendable {
     identity = Identity(info, volume: uuid)
     handle = file
     reviewing = !create
-    if create { try file.synchronize() }
+    if create { try RecoverySync.commit(fd) }
   }
   // Only the shorter-lived *review* belongs to the caller of checkClaim.
   // Close before it hands control back, even if a worker still holds a copy.
   func finishReview() {
-    if reviewing { try? handle.close() }
+    if reviewing { handle.finish() }
   }
 
+  #if DEBUG
+    func duplicateForTest() -> Int32 {
+      handle.descriptor.withLock { fd in fcntl(fd, F_DUPFD_CLOEXEC, 0) }
+    }
+  #endif
   static func stillOwns(_ folder: URL, identity: Identity) -> Bool {
     var info = stat()
     return lstat(Self.file(folder).path, &info) == 0 && info.st_nlink == 1

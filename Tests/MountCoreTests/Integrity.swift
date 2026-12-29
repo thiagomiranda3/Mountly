@@ -470,3 +470,70 @@ private func verifyClaimRecovery(_ p: Profile, client: Storage, root: URL) async
   #expect(next.identity == retained.identity)
   withExtendedLifetime(retained) {}
 }
+
+#if DEBUG
+  @Test func reviewEndsEvenWhenAnOpenDescriptionHasAnotherReference() throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    // Keep a second descriptor for the same open description. Its existence
+    // alone does not extend the lifetime of the last logical writer.
+    let writerReference: Int32
+    do {
+      let writer = try ClaimWitness(folder: folder, create: true)
+      writerReference = writer.duplicateForTest()
+      try #require(writerReference >= 0)
+      writer.finishReview()
+      #expect(throws: Failure.self) { try ClaimWitness(folder: folder, create: false) }
+      withExtendedLifetime(writer) {}
+    }
+    defer { close(writerReference) }
+    let review = try ClaimWitness(folder: folder, create: false)
+    let reference = review.duplicateForTest()
+    try #require(reference >= 0)
+    defer { close(reference) }
+    #expect(throws: Failure.self) { try ClaimWitness(folder: folder, create: false) }
+    review.finishReview()
+    let next = try ClaimWitness(folder: folder, create: false)
+    review.finishReview()
+    #expect(throws: Failure.self) { try ClaimWitness(folder: folder, create: false) }
+    #expect(next.identity == review.identity)
+    next.finishReview()
+  }
+#endif
+
+#if DEBUG
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_CLAIM_FOLDER"] != nil))
+  func independentClaimObserver() async throws {
+    let path = try #require(ProcessInfo.processInfo.environment["MOUNTLY_CLAIM_FOLDER"])
+    let folder = URL(filePath: path, directoryHint: .isDirectory)
+    try #require(folder.lastPathComponent.hasPrefix("mountly-leases-"))
+    func checkpoint(_ name: String) async throws {
+      try Data().write(to: folder.appendingPathComponent(name), options: .withoutOverwriting)
+      let deadline = ContinuousClock.now + .seconds(15)
+      while !FileManager.default.fileExists(atPath: folder.appendingPathComponent(name + ".go").path) {
+        try #require(ContinuousClock.now < deadline)
+        try await Task.sleep(for: .milliseconds(25))
+      }
+    }
+    let retained: Int32
+    do {
+      let writer = try ClaimWitness(folder: folder, create: true)
+      retained = writer.duplicateForTest()
+      try #require(retained >= 0)
+      writer.finishReview()
+      try await checkpoint("writing")
+      withExtendedLifetime(writer) {}
+    }
+    defer { close(retained) }
+    try await checkpoint("between")
+    #expect(throws: Failure.self) { try ClaimWitness(folder: folder, create: false) }
+    try await checkpoint("blocked")
+    let review = try ClaimWitness(folder: folder, create: false)
+    try await checkpoint("reviewing")
+    review.finishReview()
+    try await checkpoint("released")
+    withExtendedLifetime(review) {}
+    print("PASS independent owner, active writer and reviewer cannot overlap")
+  }
+#endif

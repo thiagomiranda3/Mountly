@@ -1,6 +1,7 @@
 #include <sqlite3.h>
 #include <stddef.h>
 #include <stdint.h>
+void claim_unlock_and_close(int fd);
 typedef struct channel channel;
 channel *channel_create(void);
 void channel_free(channel *);
