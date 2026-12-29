@@ -788,8 +788,9 @@
       try model.remove(stub.id)
       guard restored.secret == fake.secret else { throw Failure("Keychain roundtrip") }
       try capture(Panel(model: model), "empty")
-      for kind in [Provider.sftp, .dav, .ftp, .ftps, .s3] {
+      for kind in [Provider.sftp, .dav, .ftp, .ftps, .s3, .nfs, .smb] {
         var profile = Profile()
+        profile.port = kind.port
         profile.kind = kind
         for width in [CGFloat(335), 368] {
           func editor(_ expanded: Bool) -> some View {
@@ -800,6 +801,9 @@
           let large = NSHostingView(rootView: editor(true)).fittingSize
           guard small.height == large.height, small.height > 0 else {
             throw Failure("Unstable connection limits layout for " + kind.rawValue)
+          }
+          if kind.native && width == 368 {
+            try capture(editor(false), kind == .nfs ? "nfs" : "smb")
           }
           if kind == .sftp && width == 368 {
             try capture(editor(false), "edit")

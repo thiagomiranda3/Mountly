@@ -7,6 +7,8 @@ package struct ConnectionTemplate: Codable, Sendable {
   let name: String, kind: Provider, server: String, port: Int, root: String, bucket: String,
     region: String
   let ttl: Int, bandwidth: Int
+  let nfsMountPort: Int?
+  let smbGuest: Bool?
 
   package init(_ p: Profile) {
     format = 1
@@ -14,6 +16,8 @@ package struct ConnectionTemplate: Codable, Sendable {
     kind = p.kind
     server = p.kind.cloud ? "" : p.host
     port = p.port
+    nfsMountPort = p.kind == .nfs ? p.nfsMountPort : nil
+    smbGuest = p.kind == .smb && p.smbGuest == true ? true : nil
     root = p.kind == .crypt ? "" : p.root
     bucket = p.kind == .s3 ? p.bucket : ""
     region = p.kind == .s3 ? p.region : "us-east-1"
@@ -30,6 +34,8 @@ package struct ConnectionTemplate: Codable, Sendable {
       t.format == 1, t.kind != .crypt || (t.root.isEmpty && t.server.isEmpty),
       validComponent(t.name), t.server.utf8.count <= 253, t.root.utf8.count <= 4096,
       t.server.isEmpty || t.server.wholeMatch(of: /[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*/) != nil,
+      t.smbGuest != true || t.kind == .smb,
+      t.nfsMountPort.map({ t.kind == .nfs && (1...65535).contains($0) }) ?? true,
       (1...65535).contains(t.port) || (t.port == 0 && (t.kind.cloud || t.kind == .demo))
     else { throw Failure(L("Modelo de conexão inválido.")) }
     _ = try pathParts(t.root)
@@ -38,6 +44,8 @@ package struct ConnectionTemplate: Codable, Sendable {
     p.kind = t.kind
     p.host = t.kind.cloud ? "" : t.server
     p.port = t.port
+    p.nfsMountPort = t.nfsMountPort
+    p.smbGuest = t.smbGuest
     p.root = t.root
     if t.kind == .s3 {
       p.bucket = t.bucket

@@ -12,11 +12,37 @@ import Testing
   p.port = 445
   p.root = "My Documents"
   #expect(try p.shareURL().absoluteString == "smb://server.local/My%20Documents")
+  p.smbGuest = true
+  let guest = try ConnectionTemplate.read(ConnectionTemplate(p).encoded()).profile
+  #expect(guest.smbGuest == true && guest.user.isEmpty)
+  #expect(try guest.shareURL().user == nil && guest.shareURL().password == nil)
+  p.smbGuest = nil
   p.root = "data/users"
   #expect(throws: Failure.self) { try p.shareURL() }
   p.kind = .nfs
   p.port = 2049
   #expect(try p.shareURL().absoluteString == "nfs://server.local/data/users")
+  p.port = 32049
+  p.root = "data:/test?#"
+  let custom = try p.shareURL()
+  #expect(custom.path == "/data:/test?#")
+  #expect(custom.port == 32049 && custom.query == "options=port:32049")
+  p.nfsMountPort = 38113
+  #expect(try p.shareURL().query == "options=port:32049,mountport:38113,vers:3,tcp")
+  p.root = "/"
+  #expect(try p.shareURL().path == "/")
+  let template = try ConnectionTemplate(p).encoded()
+  let restored = try ConnectionTemplate.read(template).profile
+  #expect(try restored.shareURL() == p.shareURL())
+  #expect(restored.readOnly)
+  for port in [0, -1, 65536, Int.max] {
+    p.nfsMountPort = port
+    #expect(throws: Failure.self) { try p.shareURL() }
+    #expect(throws: Failure.self) { try ConnectionTemplate.read(ConnectionTemplate(p).encoded()) }
+  }
+  p.nfsMountPort = nil
+  p.root = ""
+  #expect(throws: Failure.self) { try p.shareURL() }
   p.root = "../invalid"
   #expect(throws: Failure.self) { try p.shareURL() }
   for kind in [Provider.smb, .nfs] {

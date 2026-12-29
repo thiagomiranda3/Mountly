@@ -84,6 +84,8 @@ package struct Profile: Identifiable, Codable, Sendable, Equatable {
     key = "", known = ""
   package var kind: Provider = .sftp
   package var port = 22
+  package var nfsMountPort: Int?
+  package var smbGuest: Bool?
   package var auto = false, readOnly = true, allowPlain = false
   package var awsProfile: String?
   package var s3Class: S3StorageClass?
@@ -131,6 +133,10 @@ package struct Profile: Identifiable, Codable, Sendable, Equatable {
     if let wifi, wifi.utf8.count > 32 || wifi.rangeOfCharacter(from: .controlCharacters) != nil {
       throw Failure(L("Revise o nome da rede Wi-Fi."))
     }
+    if smbGuest == true && kind != .smb { throw Failure(L("Protocolo incompatível.")) }
+    if let nfsMountPort, kind != .nfs || !(1...65535).contains(nfsMountPort) {
+      throw Failure(L("A porta de montagem NFSv3 deve estar entre 1 e 65535."))
+    }
     if kind == .demo { return }
     guard (0...86400).contains(ttl), (0...10_485_760).contains(bandwidth) else {
       throw Failure(L("Revise os limites de cache e transferência."))
@@ -155,7 +161,7 @@ package struct Profile: Identifiable, Codable, Sendable, Equatable {
     else { throw Failure(L("Informe o host sem protocolo e uma porta válida.")) }
     let parts = try pathParts(root)
     if kind.native {
-      guard !parts.isEmpty, kind != .smb || parts.count == 1 else {
+      guard kind == .smb ? parts.count == 1 : (!parts.isEmpty || root == "/") else {
         throw Failure(L("Informe o compartilhamento SMB ou o caminho exportado por NFS."))
       }
       return

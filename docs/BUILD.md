@@ -99,6 +99,17 @@ A mensagem de falha do processo interrompido no ensaio de migração é esperada
 
 O workflow macOS oferece a opção manual **gui** em um runner `xcode-27` com sessão gráfica, MinIO e rclone no PATH. Os eventos de push e pull request mantêm a bateria sem as montagens opcionais. O resultado documentado nesta versão é o da execução local.
 
+### Compartilhamentos nativos
+
+Em uma sessão gráfica do Mac, use as dependências dos testes locais. O servidor [rclone serve nfs](https://rclone.org/commands/rclone_serve_nfs/) usa portas distintas para montar e ler o volume no ensaio. Para SMB, o executável opcional é o [portable-smb-server 0.4.2](https://github.com/fiddyschmitt/portable-smb-server/tree/107bb541fbb1c5e848c1b4ebb28f22117c17d523), compilado separadamente com Go. Ambos servem apenas dados temporários em `127.0.0.1`. Nenhum servidor acompanha o app.
+
+```sh
+MOUNTLY_RCLONE="$(command -v rclone)" .build-fixtures/bin/python scripts/native_shares.py --kind nfs
+MOUNTLY_SMB_SERVER="$(command -v portable-smb-server)" .build-fixtures/bin/python scripts/native_shares.py --kind smb --drop-kib 3072
+```
+
+O parâmetro `--drop-kib` aceita 64 a 8.000. O teste interrompe uma conexão com o servidor temporário durante a escrita, aceita reconexões depois de 1,25 s e observa a resposta à sincronização. Não reenvia o arquivo em caso de resposta incerta. Compara os dados após remontar em leitura e novamente no servidor. Uma resposta de sucesso com conteúdo diferente falha no teste, assim como uma resposta incerta sem confirmação independente. A verificação completa inclui NFS e executa também SMB se o servidor estiver em `.build/tools/portable-smb-server` ou for indicado pela variável `MOUNTLY_SMB_SERVER`.
+
 ### Identificador repetido no WebDAV
 
 Execute `.build-fixtures/bin/python scripts/dav_write_lab.py` em uma sessão gráfica. O laboratório monta um disco de edição e um volume de rede descartáveis. Um segundo escritor altera um byte preservando tamanho, data, inode e ETag. O teste confere o diário e os bytes no servidor, inclusive se o destino mudar de novo após a revisão ou durante o recebimento pelo cliente WebDAV nativo. Registra as requisições e os bytes efetivamente devolvidos. Cada GET durante a publicação leva 80 ms adicionais.

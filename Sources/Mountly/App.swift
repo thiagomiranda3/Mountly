@@ -496,10 +496,33 @@ struct Editor: View {
           }
           if kind.native {
             TextField(L("Servidor"), text: $account.profile.host)
-            TextField(L("Porta"), value: $account.profile.port, format: .number.grouping(.never))
+            if kind == .nfs {
+              HStack(alignment: .top, spacing: 10) {
+                VStack(alignment: .leading, spacing: 4) {
+                  Text(L("Porta NFS")).font(.caption)
+                  TextField(L("Porta NFS"), value: $account.profile.port,
+                    format: .number.grouping(.never))
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                  Text(L("Porta de montagem (v3)")).font(.caption)
+                  TextField(L("Automática"), value: $account.profile.nfsMountPort,
+                    format: .number.grouping(.never))
+                    .accessibilityLabel(L("Porta de montagem NFSv3 (opcional)"))
+                }
+              }
+              Text(L("Deixe a porta de montagem vazia para o Mac localizar o serviço automaticamente."))
+                .font(.caption).foregroundStyle(.secondary)
+            } else {
+              TextField(L("Porta"), value: $account.profile.port, format: .number.grouping(.never))
+            }
             TextField(
               kind == .smb ? L("Compartilhamento") : L("Caminho exportado"),
               text: $account.profile.root)
+            if kind == .smb {
+              Toggle(L("Conectar como convidado"), isOn: Binding(
+                get: { account.profile.smbGuest == true },
+                set: { account.profile.smbGuest = $0 ? true : nil }))
+            }
             Toggle(L("Somente leitura"), isOn: $account.profile.readOnly)
             Text(
               L(

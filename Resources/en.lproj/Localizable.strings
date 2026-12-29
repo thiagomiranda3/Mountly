@@ -876,3 +876,11 @@
 "Gerenciar…" = "Manage…";
 "Veja o estado dos arquivos também em Serviços → Ações do Mountly…" = "You can also see file status in Services → Mountly Actions…";
 "O arquivo mudou entre o salvamento e o envio automático. Revise antes de enviar." = "The file changed between saving and automatic upload. Review before uploading.";
+"A porta de montagem NFSv3 deve estar entre 1 e 65535." = "The NFSv3 mount port must be between 1 and 65535.";
+"Porta de montagem NFSv3 (opcional)" = "NFSv3 mount port (optional)";
+"Porta de montagem (v3)" = "Mount port (v3)";
+"Porta NFS" = "NFS port";
+"Automática" = "Automatic";
+"Conectar como convidado" = "Connect as guest";
+"Deixe a porta de montagem vazia para o Mac localizar o serviço automaticamente." = "Leave the mount port blank to let your Mac find the service automatically.";
+"O Mac não abriu uma montagem separada para conferência." = "Your Mac could not open a separate mount for verification.";

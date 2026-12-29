@@ -10,6 +10,7 @@ for tool in "$python" "$minio" "$MOUNTLY_RCLONE"; do
     [[ -x "$tool" ]] || { echo "Missing executable $tool"; exit 2; }
 done
 git cat-file -e 'd33cda4^{commit}'
+unset MOUNTLY_NATIVE_ROOT MOUNTLY_NATIVE_PORT MOUNTLY_NATIVE_SHARE MOUNTLY_NATIVE_KIND MOUNTLY_NATIVE_MOUNT_PORT
 unset MOUNTLY_INDICATOR_BUNDLE MOUNTLY_DAV_WRITE_ROOT MOUNTLY_DAV_WRITE_LAB
 unset MOUNTLY_STS_TEST MOUNTLY_STS_ROOT MOUNTLY_STS_PORT MOUNTLY_STS_REOPEN
 unset MOUNTLY_CLAIM_FOLDER MOUNTLY_CLAIM_STRESS
@@ -82,6 +83,14 @@ echo "PASS clean install and archive"
 echo "Read-only rclone crypt, mounted disk and independent export"
 "$python" scripts/crypt_fixture.py --mount
 "$python" scripts/rclone_write_lab.py
+echo "Native NFS mount, connection loss and independent server read"
+"$python" scripts/native_shares.py --kind nfs
+if [[ -x "${MOUNTLY_SMB_SERVER:-$PWD/.build/tools/portable-smb-server}" ]]; then
+    echo "Native SMB guest mount without stored credentials"
+    "$python" scripts/native_shares.py --kind smb
+else
+    echo "SKIP optional native SMB lab (set MOUNTLY_SMB_SERVER)"
+fi
 echo "Protocols, disk images, Finder and Quick Look"
 export MOUNTLY_WRITE_DISK_TEST=1
 MOUNTLY_CLAIM_STRESS=12 MOUNTLY_BUCKET_COPY_TEST=1 MOUNTLY_INDEX_TEST=1 MOUNTLY_MINIO="$minio" MOUNTLY_EXPLORER=1 MOUNTLY_METADATA=1 MOUNTLY_VERSIONS=1 MOUNTLY_VERIFY_IMAGE=1 MOUNTLY_LOCAL_TEST=1 \

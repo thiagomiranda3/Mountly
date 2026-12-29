@@ -876,3 +876,11 @@
 "Gerenciar…" = "Gerenciar…";
 "Veja o estado dos arquivos também em Serviços → Ações do Mountly…" = "Veja o estado dos arquivos também em Serviços → Ações do Mountly…";
 "O arquivo mudou entre o salvamento e o envio automático. Revise antes de enviar." = "O arquivo mudou entre o salvamento e o envio automático. Revise antes de enviar.";
+"A porta de montagem NFSv3 deve estar entre 1 e 65535." = "A porta de montagem NFSv3 deve estar entre 1 e 65535.";
+"Porta de montagem NFSv3 (opcional)" = "Porta de montagem NFSv3 (opcional)";
+"Porta de montagem (v3)" = "Porta de montagem (v3)";
+"Porta NFS" = "Porta NFS";
+"Automática" = "Automática";
+"Conectar como convidado" = "Conectar como convidado";
+"Deixe a porta de montagem vazia para o Mac localizar o serviço automaticamente." = "Deixe a porta de montagem vazia para o Mac localizar o serviço automaticamente.";
+"O Mac não abriu uma montagem separada para conferência." = "O Mac não abriu uma montagem separada para conferência.";

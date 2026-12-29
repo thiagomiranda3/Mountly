@@ -2,6 +2,14 @@
 
 ## Após a RC3 · 28 de dezembro de 2026
 
+### Compilação 27
+
+**SMB e NFS no cliente nativo.** Uma URL NFS com porta alternativa somente no endereço falhou com erro 61 no servidor de teste. A porta agora também segue nas opções de montagem que o [cliente NFS da Apple](https://github.com/apple-oss-distributions/NFS/blob/93733ffccece4daee73bf6306b291d1ae69130c0/NFSPlugin/NFSMount.c) entrega ao `mount_nfs`. Em NFSv3 é possível configurar uma porta TCP distinta para o `mountd`. O SMB oferece acesso explícito como convidado em uma sessão separada. Os modelos guardam essas opções e continuam importados em leitura.
+
+O [laboratório de compartilhamentos](BUILD.md#compartilhamentos-nativos) usou NetFS, [rclone 1.76.1](https://rclone.org/commands/rclone_serve_nfs/) e [portable-smb-server 0.4.2](https://github.com/fiddyschmitt/portable-smb-server/tree/107bb541fbb1c5e848c1b4ebb28f22117c17d523), com arquivos descartáveis e tráfego limitado ao loopback. Interrompemos a conexão durante a atualização de 8.388.921 bytes e rejeitamos reconexões por 1,25 s. A conferência após ejetar e remontar em leitura e a leitura direta do servidor coincidiram. As tentativas de criar arquivos em somente leitura foram recusadas.
+
+No NFSv3, `fsync` terminou após 11 a 12 segundos nas primeiras duas execuções. No SMB, cortes após aproximadamente 64, 256, 3.072, 6.144 e 8.000 KiB produziram `ENXIO` durante `fsync`. Mesmo assim, o servidor tinha todos os bytes novos nas cinco execuções. O teste não repetiu a gravação. Uma falha comunicada pelo cliente pode deixar o resultado incerto. O ensaio não garante a recuperação com outro NAS, queda prolongada ou reinício físico.
+
 ### Compilação 26
 
 **Listagem do disco local.** Em uma verificação completa posterior aos ensaios da compilação 23, o macOS devolveu EIO ao enumerar a pasta virtual de um catálogo WebDAV. Foram registradas 14 conexões e 2.382 pedidos locais. Não foi possível atribuir essa falha ao esgotamento de portas. As 240 tentativas seguintes, incluindo sobreposição com outras montagens e 40 com troca de conexão a cada 24 pedidos, passaram sem reproduzir o erro.
