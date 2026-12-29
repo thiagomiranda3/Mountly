@@ -16,6 +16,7 @@ package final class Storage: @unchecked Sendable {
   package var activeReservations: Int { MutationGuard.shared.count(for: profile) }
   private let remote: Remote
   private let bulk = BulkReader()
+  var bulkAvailable: Bool { bulk.available }
   private let versionTraffic = Mutex(RangeTraffic())
   var diskIsReading: Bool { versionTraffic.withLock { $0.needsQueue() } }
   let networkReads = DiskReads()
@@ -126,13 +127,14 @@ package final class Storage: @unchecked Sendable {
   package func refresh() { queue.async { self.clear() } }
   func openStream(
     _ path: String, entry: Entry, range: Range<Int64>, session: UInt64,
-    companion: CompanionStream? = nil, verification: Bool = false, managedCopy: Bool = false
+    companion: CompanionStream? = nil, independent: Bool = false, managedCopy: Bool = false
   ) async throws
     -> StreamTicket?
   {
     guard
       profile.kind.cloud || profile.kind.usesRename
-        || (profile.kind.web && (verification || companion != nil || !entry.versioned || !cache.enabled))
+        || (profile.kind.web
+          && (independent || companion != nil || !entry.versioned || !cache.enabled))
     else { return nil }
     return try await run { s in
       let resolved = try s.canonical(path)
@@ -152,9 +154,9 @@ package final class Storage: @unchecked Sendable {
         : nil
       return s.bulk.start(
         account: s.remote.account, path: resolved, entry: entry, range: range, cloud: cloud,
-        // A verified upload needs an independent response after publication.
+        // Verification and a recovering reader require their own response.
         // No owner key means no subscription in either direction.
-        health: s.health, owner: verification ? nil : s.cacheOwner, generation: session,
+        health: s.health, owner: independent ? nil : s.cacheOwner, generation: session,
         companion: companion, allowance: allowance)
     }
   }
@@ -730,7 +732,7 @@ package final class Storage: @unchecked Sendable {
       // If Finder owns the stream, use the independent ranged reads below.
       // A warm block or another reader can never attest to the published bytes.
       fresh = try await openStream(
-        path, entry: entry, range: 0..<entry.size, session: token, verification: true)
+        path, entry: entry, range: 0..<entry.size, session: token, independent: true)
     }
     if weak || fresh != nil {
       var received: Int64 = 0

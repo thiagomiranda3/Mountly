@@ -399,3 +399,28 @@ func pairedTailUsesOnlyTheReservedAllowance(_ fits: Bool) async throws {
   } catch { #expect(!fits) }
   #expect(held == (fits ? count : 4))
 }
+
+@Test(arguments: [true, false])
+func cancellationBeforeStartReleasesPairedReader(_ paused: Bool) async throws {
+  let pipe = ReadPipe(expected: 8 << 20, version: "\"pair\"", paired: true)
+  let ticket = try #require(pipe.subscribe())
+  let control = DownloadControl()
+  var p = Profile()
+  p.name = "Local"
+  p.kind = .demo
+  let store = try Storage(Account(p))
+  let entry = Entry(name: "file", size: 8 << 20, etag: "\"pair\"")
+  if paused { control.pause() } else { control.cancel() }
+  do {
+    try await store.consume(
+      "file", entry: entry, range: 0..<entry.size, prepared: ticket, copyControl: control
+    ) { _ in
+      Issue.record("An inactive reader received bytes")
+    }
+    Issue.record("Inactive reader completed")
+  } catch {
+    if !paused { #expect(error is CancellationError) }
+  }
+  #expect(!pipe.active)
+  control.cancel()
+}

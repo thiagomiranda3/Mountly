@@ -17,6 +17,8 @@ from urllib.parse import urlsplit
 
 BLOCK = 64 << 10
 TAG = '"sample-v1"'
+RECOVERY = ("busy", "changed", "cut", "refused", "paused", "stopped")
+CUT_BYTES = (512 << 10) + 17
 MODES = ("solo", "pair", "startup", "late", "stalled", "cancel", "split")
 
 
@@ -86,20 +88,42 @@ class Source(BaseHTTPRequestHandler):
             self.send_error(416)
             return
         self.server.requests[name].append((start, end))
+        mode = name.split("-")[0]
+        if start and mode == "busy" and len(self.server.requests[name]) == 2:
+            # Force one bounded range while the bulk reader still owns
+            # the connection. Let it drain before completing this range.
+            ready, drained = self.server.barriers[name]
+            ready.set()
+            if not drained.wait(timeout=8):
+                self.server.errors.append(name)
+            time.sleep(0.15)
+        if start and mode == "refused":
+            self.send_error(412)
+            return
         self.send_response(206)
         self.send_header("Content-Length", str(end - start + 1))
         self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
-        self.send_header("ETag", TAG)
+        self.send_header("ETag", '"sample-v2"' if start and mode == "changed" else TAG)
         self.end_headers()
+        if start and mode == "cut" and len(self.server.requests[name]) == 2:
+            # Interrupt only the first continuation. The next GET must
+            # resume from the exact byte, including the incomplete block.
+            self.close_connection = True
+            end = min(end, start + CUT_BYTES - 1)
         pos = start
         try:
             while pos <= end:
                 data = chunk(pos // BLOCK)[pos % BLOCK:][:end - pos + 1]
                 self.wfile.write(data)
                 pos += len(data)
+                if mode == "busy" and not start and pos == 2 << 20:
+                    if not self.server.barriers[name][0].wait(timeout=8):
+                        self.server.errors.append(name)
                 if self.server.delay:
                     time.sleep(self.server.delay)
-        except (ConnectionError, BrokenPipeError):
+            if mode == "busy" and not start:
+                self.server.barriers[name][1].set()
+        except ConnectionError:
             self.close_connection = True
 
 
@@ -113,6 +137,8 @@ def run(argv, args, kind, kib):
         peer.size = size
         peer.delay = args.delay_ms / 1000
         peer.requests = {name: [] for name in cases}
+        peer.errors = []
+        peer.barriers = {name: (threading.Event(), threading.Event()) for name in cases}
         env["MOUNTLY_COPY_SERVER"] = str(peer.server_port)
         thread = threading.Thread(target=peer.serve_forever, args=(0.02,), daemon=True)
         thread.start()
@@ -125,6 +151,7 @@ def run(argv, args, kind, kib):
     if result.returncode:
         print(result.stdout[-2600:])
         result.check_returncode()
+    assert not peer.errors, peer.errors
     rows = [line for line in result.stdout.splitlines() if line.startswith("COPY_LOAD ")]
     assert len(rows) == len(cases), result.stdout[-900:]
     for name, row in zip(cases, rows):
@@ -136,14 +163,27 @@ def run(argv, args, kind, kib):
         assert int(sample["gets"]) == len(ranges), (row, ranges)
         if len(ranges) > 1:
             assert ranges[1][0] > 0 and ranges[-1][1] == size - 1, (name, ranges)
-            assert all(i[1] + 1 == j[0] for i, j in zip(ranges[1:], ranges[2:])), ranges
+            if mode != "cut":
+                assert all(i[1] + 1 == j[0] for i, j in zip(ranges[1:], ranges[2:])), ranges
         extra = sum(end - start + 1 for start, end in ranges[1:])
         print(f"{row} protocol={kind} kib={kib} extra={extra} first_range={ranges[1:2]}", flush=True)
         if mode in ("solo", "pair", "startup", "split", "late", "pressure"):
             assert len(ranges) == 1, (name, ranges)
-        if mode == "stalled" and not args.delay_ms:
-            assert len(ranges) > 1 and ranges[1][0] == int(sample["retry"]), (row, ranges)
+        if mode == "stopped":
+            assert len(ranges) == 1, (name, ranges)
+        if mode in ("stalled",) + RECOVERY and not args.delay_ms:
             assert int(sample["other_us"]) < int(sample["us"]), row
+            offset = int(sample["retry"])
+            assert offset > 0, row
+            if mode == "stopped":
+                continue
+            expected = [(offset, size - 1)]
+            if mode == "busy":
+                end = offset + (1 << 20)
+                expected = [(offset, end - 1), (end, size - 1)]
+            if mode == "cut":
+                expected.append((offset + CUT_BYTES, size - 1))
+            assert ranges[1:] == expected, (name, ranges[:4], expected)
 
 
 def main():
@@ -153,11 +193,13 @@ def main():
     ap.add_argument("--delay-ms", type=float, default=0)
     ap.add_argument("--protocols", nargs="+", choices=["s3", "dav"], default=["s3", "dav"])
     ap.add_argument("--kib", nargs="+", type=int, choices=[0, 64, 128, 256, 512], default=[0])
-    ap.add_argument("--modes", nargs="+", choices=MODES + ("pressure",), default=MODES)
+    ap.add_argument("--modes", nargs="+", choices=MODES + RECOVERY + ("pressure",), default=MODES)
     ap.add_argument("--debug", action="store_true")
     ap.add_argument("--skip-build", action="store_true")
     args = ap.parse_args()
     assert 4 <= args.mib <= 512 and 1 <= args.rounds <= 50 and 0 <= args.delay_ms <= 250
+    if "busy" in args.modes:
+        assert args.mib >= 8 and not args.delay_ms
     if "pressure" in args.modes:
         assert args.mib >= 8 and args.kib == [0]
     os.chdir(Path(__file__).resolve().parent.parent)

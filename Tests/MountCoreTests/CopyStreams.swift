@@ -53,6 +53,11 @@ import Testing
 
     for name in cases {
       let mode = name.split(separator: "-").first
+      let interrupted = ["stalled", "busy", "changed", "cut", "refused", "paused", "stopped"]
+        .contains(
+          String(mode ?? ""))
+      let shouldFail = mode == "changed" || mode == "refused"
+      let cancelled = mode == "split" || mode == "stopped"
       let pair = mode != "solo" && mode != "cancel" && mode != "pressure"
       let path = name + ".bin"
       let item = try await storage.stat(path)
@@ -81,14 +86,26 @@ import Testing
           state.blocks += 1
           if state.pending > 0 {
             state.pending -= 1
-            if state.pending == 0 { state.retryOffset = pos }
+            if state.pending == 0 {
+              state.retryOffset = pos
+              if mode == "stopped" {
+                state.stopped = .now
+                control?.cancel()
+              } else if mode == "paused", let control {
+                control.pause()
+                Task {
+                  try? await Task.sleep(for: .milliseconds(100))
+                  control.resume()
+                }
+              }
+            }
           }
           guard !state.paused else { return nil }
           if mode == "late" && pos >= size - (1 << 20) {
             state.paused = true
             return .milliseconds(240)
           }
-          if mode == "stalled" && pos >= 256 << 10 {
+          if interrupted && pos >= 256 << 10 {
             state.paused = true
             // The pipe caps this reader at four unacknowledged blocks,
             // including the current one. The next three are still queued.
@@ -122,7 +139,12 @@ import Testing
             if index == 0 { sample.finished = .now } else { sample.fastFinished = .now }
           }
         }
-        try #require(saved == (mode == "split" ? [.cancelled, .saved] : [.saved, .saved]))
+        if shouldFail {
+          try #require(saved.count == 2 && saved[1] == .saved)
+          if case .failed = saved[0] {} else { Issue.record("Published changed copy") }
+        } else {
+          try #require(saved == (cancelled ? [.cancelled, .saved] : [.saved, .saved]))
+        }
       } else {
         do {
           try await storage.download(path, to: a.url, control: a.control, verifiedCopy: true) {
@@ -152,8 +174,8 @@ import Testing
           + " peak_bytes=\(after.peak) footprint=\(after.memory) read_peak=\(memory.snapshot.peak)"
           + " gets=\(reads) retry=\(stats.retryOffset) other_us=\(fast)"
           + " first_bytes=\(stats.firstSize) largest=\(stats.largest) reduced=\(stats.reduced)")
-      if mode == "cancel" || mode == "split" {
-        #expect(stats.stopped != nil)
+      if mode == "cancel" || cancelled || shouldFail {
+        if !shouldFail { #expect(stats.stopped != nil) }
         #expect(!FileManager.default.fileExists(atPath: a.url.path))
       } else {
         try #require(try fileDigest(a.url) == expected)
@@ -164,7 +186,7 @@ import Testing
         try FileManager.default.removeItem(at: b.url)
       }
       #expect(memory.snapshot.bytes <= memory.snapshot.limit)
-      if mode != "stalled" {
+      if !interrupted {
         #expect(memory.snapshot.bytes == 0)
       }
       if env["MOUNTLY_COPY_KIB"] == "0", mode == "pressure" {

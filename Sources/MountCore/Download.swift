@@ -46,7 +46,7 @@ package final class DownloadControl: @unchecked Sendable {
     try Task.checkCancellation()
     if lock.withLock({ cancelled }) { throw CancellationError() }
   }
-  fileprivate func checkReading() throws {
+  func checkReading() throws {
     try Task.checkCancellation()
     try lock.withLock {
       if cancelled { throw CancellationError() }
@@ -109,7 +109,7 @@ package final class DownloadControl: @unchecked Sendable {
 private struct Paused: Error {}
 
 extension Storage {
-  private func checkCopySource(_ source: String, entry: Entry, fresh: Bool = true) async throws {
+  func checkCopySource(_ source: String, entry: Entry, fresh: Bool = true) async throws {
     let current = try await resolvedFile(source, fresh: fresh)
     guard current.path.utf8.elementsEqual(source.utf8), current.entry.matchesExactly(entry) else {
       throw Failure(L("Arquivo modificado durante a cópia."), 412)
@@ -364,7 +364,7 @@ extension Storage {
         }
         try await consume(
           source, entry: entry, range: pos..<entry.size, prepared: opening,
-          managedCopy: verifiedCopy && shared == nil
+          copyControl: verifiedCopy ? control : nil
         ) {
           bytes in
           try control.checkReading()

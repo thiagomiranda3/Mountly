@@ -231,6 +231,7 @@ final class BulkReader: @unchecked Sendable {
   var totals: (Int, Int64, Bool) {
     lock.withLock { (calls, bytes + (current?.published ?? 0), current != nil) }
   }
+  var available: Bool { lock.withLock { current == nil } }
   func stop() { lock.withLock { current }?.cancel() }
   func start(
     account: Account, path: String, entry: Entry, range: Range<Int64>, cloud: Rclone? = nil,
@@ -312,7 +313,8 @@ extension Storage {
 
   func consume(
     _ path: String, entry: Entry, range: Range<Int64>, prepared: StreamTicket? = nil,
-    allowCachedFallback: Bool = true, managedCopy: Bool = false, body: (Data) async throws -> Void
+    allowCachedFallback: Bool = true, copyControl: DownloadControl? = nil,
+    body: (Data) async throws -> Void
   ) async throws {
     guard !entry.directory, range.lowerBound >= 0, range.upperBound <= entry.size else {
       throw Failure(L("Intervalo inválido."), 416)
@@ -320,12 +322,18 @@ extension Storage {
     if range.isEmpty { return }
     let token = sessionGeneration
     var offset = range.lowerBound
+    // A pause or cancellation can arrive while the gate is opening the
+    // paired stream. Release this ticket even if we never enter drain().
+    do { try copyControl?.checkReading() } catch {
+      prepared?.cancel()
+      throw error
+    }
     var stream = prepared
     if stream == nil && range.count >= 2 << 20 {
       stream = try await openStream(
-        path, entry: entry, range: range, session: token, managedCopy: managedCopy)
+        path, entry: entry, range: range, session: token, managedCopy: copyControl != nil)
     }
-    if let pipe = stream {
+    func drain(_ pipe: StreamTicket) async throws {
       defer { pipe.cancel() }
       do {
         try checkReadSession(token)
@@ -342,13 +350,22 @@ extension Storage {
           pipe.cancel()
         }
         guard offset == range.upperBound else { throw Failure(L("Leitura incompleta."), 502) }
+        try checkReadSession(token)
+      } catch {
+        try checkReadSession(token)
+        throw error
+      }
+    }
+    var behind = false
+    if let pipe = stream {
+      do {
+        try await drain(pipe)
+        return
       } catch is ReaderBehind {
         guard allowCachedFallback, entry.versioned, profile.kind.web else {
           throw Failure(L("Leitura incompleta."), 502)
         }
-      } catch {
-        try checkReadSession(token)
-        throw error
+        behind = prepared != nil
       }
     }
     try checkReadSession(token)
@@ -365,7 +382,23 @@ extension Storage {
       try await body(data)
     } else {
       while offset < range.upperBound {
+        try Task.checkCancellation()
+        try copyControl?.checkReading()
         try checkReadSession(token)
+        // A paired reader may need to catch up after a local stall. Keep
+        // making progress with bounded ranges while the other reader is
+        // active. Once free, use a single conditional GET for the suffix.
+        if behind, let copyControl, range.upperBound - offset >= 2 << 20, bulkAvailable {
+          try await checkCopySource(path, entry: entry)
+          try copyControl.checkReading()
+          try checkReadSession(token)
+          if let next = try await openStream(
+            path, entry: entry, range: offset..<range.upperBound, session: token, independent: true
+          ) {
+            try await drain(next)
+            return
+          }
+        }
         let length = min(
           offset == range.lowerBound ? 256 << 10 : 1 << 20, Int(range.upperBound - offset))
         let data = try await networkRead(path, entry: entry, at: offset, count: length)

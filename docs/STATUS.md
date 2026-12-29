@@ -2,6 +2,12 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 62
+
+**[Retomada do segundo destino](BUILD.md#custo-e-tráfego-da-cópia-verificada).** Na cópia dupla de 16 MiB, uma trava local de 1,1 segundo exigia 17 GETs. O Mountly agora volta a conferir a origem e abre uma leitura condicional no primeiro byte pendente quando a conexão de transferência fica livre. Os testes S3 e WebDAV usaram dois GETs no total, ou três quando a conexão continuou ocupada e foi necessário um intervalo intermediário.
+
+A interrupção no meio de um bloco na retomada exigiu um terceiro GET no deslocamento exato. Um ETag diferente e uma resposta 412 impediram a publicação do destino afetado. Cancelar antes de retomar evitou uma nova leitura. A outra cópia permaneceu íntegra. Passaram 294 testes em MinIO, Moto e Thread Sanitizer.
+
 ### Compilação 61
 
 **[Blocos adaptativos na cópia verificada](BUILD.md#custo-e-tráfego-da-cópia-verificada).** O primeiro bloco continua em 128 KiB. Com pelo menos 8 MiB restantes, sem limite de banda e com memória disponível, três blocos rápidos permitem passar a 256 KiB. Uma amostra acima de 32 ms ou pressão de memória desfaz o aumento. A cópia simples só obtém a reserva se puder preservar os dados em cache. A cópia dupla reutiliza a própria reserva. O primeiro bloco gravado já gera uma atualização de progresso em cópias grandes.
