@@ -2,6 +2,12 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 64
+
+**[Destino da cópia para o S3](BUILD.md#retomada-de-envios-ao-s3).** O Mountly mantém a grafia efetiva da pasta escolhida durante a revisão e no diário do lote. Antes de criar um objeto ou uma pasta vazia, o cliente confirma o caminho exato e a presença da pasta de destino original. A revisão final inclui as pastas vazias. Uma operação interrompida em uma versão anterior pode exigir [um novo nome de destino](RECOVERY.md#retomar-uma-transferência-para-s3).
+
+Os testes reproduziram envio para um prefixo renomeado, recriação de prefixo removido e confirmação incorreta de uma pasta vazia que outro cliente havia apagado. Após o ajuste, os 45 cenários passaram com MinIO, Moto e Thread Sanitizer. Um segundo cliente conferiu as chaves e os bytes. Os 295 testes passaram com MinIO e Thread Sanitizer.
+
 ### Compilação 63
 
 **[Origem de pastas, seleções e envios ao S3](BUILD.md#nome-da-pasta-em-uma-transferência).** O Finder pode informar a mesma letra acentuada com outra sequência de bytes. O Mountly resolve a grafia real na primeira consulta e inclui o caminho completo da origem na identificação do lote. Uma pausa durante a transferência exige nova conferência antes do próximo item, mesmo se o usuário retomar imediatamente.

@@ -104,7 +104,7 @@ import Testing
 
   // Share one rendezvous across both destinations. No transfer can publish
   // its file before the peer has finished changing the source name.
-  private actor Peer {
+  actor SpellingPeer {
     private let signal: URL
     private var started = false
     init(_ signal: URL) { self.signal = signal }
@@ -137,7 +137,7 @@ import Testing
     let directory = index.isMultiple(of: 2) ? source.decomposedStringWithCanonicalMapping : source
     let context = "\(storage.profile.kind.rawValue) \(index) \(source)"
     let control = DownloadControl()
-    let peer = Peer(signal)
+    let peer = SpellingPeer(signal)
     let selection = (20...21).contains(index) ? ["proof.txt": false] : nil
     if (16...19).contains(index) || index >= 22 {
       var p = Profile()
@@ -224,7 +224,7 @@ import Testing
     data: Data, index: Int, root: URL
   ) async throws {
     let dest = root.appendingPathComponent(UUID().uuidString)
-    let peer = Peer(signal)
+    let peer = SpellingPeer(signal)
     let entry = try await storage.stat(path)
     let context = "\(storage.profile.kind.rawValue) / \(index)"
     try #require(entry.size == data.count)

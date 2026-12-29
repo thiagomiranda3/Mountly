@@ -55,7 +55,9 @@ Após uma interrupção em **Copiar para S3**, confira no bucket quais objetos c
 
 Na compilação 59, o comprovante identifica o arquivo temporário, o lote e o próprio comprovante. Cada registro de envio confirmado também leva em conta a chave, a data informada pelo S3, o tamanho, o ETag e o resumo dos bytes. Uma alteração que preserve todos esses campos pode ser indistinguível do envio original. Para recuperar versões antigas, consulte o histórico do bucket se o versionamento estiver ativo.
 
-Uma pasta anterior à compilação 59, um arquivo sem comprovante ou a substituição de arquivos de trabalho podem impedir a retomada. Preserve o conteúdo de `~/Library/Application Support/Mountly/Transfers`, inclusive os itens ocultos. Confira o que já existe no S3 e, se necessário, escolha outro nome no destino. Não basta copiar um comprovante de outro lote. O Mountly não remove objetos que já chegaram ao S3 quando interrompe o restante da transferência.
+A partir da compilação 64, a retomada também verifica a grafia do destino informada pelo servidor. Se o prefixo original sumir ou mudar de nome, confira as chaves no bucket antes de repetir a cópia. O S3 representa pastas por prefixos e pode não distinguir um prefixo removido de outro recriado com o mesmo nome.
+
+Uma pasta de transferência anterior à compilação 64, um arquivo sem comprovante ou a substituição de arquivos de trabalho podem impedir a retomada. Preserve o conteúdo de `~/Library/Application Support/Mountly/Transfers`, inclusive os itens ocultos. Confira o que já existe no S3 e, se necessário, escolha outro nome no destino. Não basta copiar um comprovante de outro lote. O Mountly não remove objetos que já chegaram ao S3 quando interrompe o restante da transferência.
 
 ## Recuperar uma pendência depois de editar o perfil
 

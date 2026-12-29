@@ -68,6 +68,7 @@ MOUNTLY_PATH_TEST=1 MOUNTLY_PATH_MOUNT=1 MOUNTLY_PATH_EDIT=1 MOUNTLY_MINIO="$min
 MOUNTLY_NAME_RACE=1 MOUNTLY_MINIO="$minio" "$python" scripts/fixtures.py
 MOUNTLY_NAME_RACE=copy MOUNTLY_MINIO="$minio" "$python" scripts/fixtures.py
 MOUNTLY_NAME_RACE=folder MOUNTLY_MINIO="$minio" "$python" scripts/fixtures.py
+MOUNTLY_NAME_RACE=delivery MOUNTLY_MINIO="$minio" "$python" scripts/fixtures.py
 MOUNTLY_WRITE_COUNTS=1 MOUNTLY_MINIO="$minio" "$python" scripts/fixtures.py
 MOUNTLY_CREATE_ROUNDS=8 MOUNTLY_MINIO="$minio" "$python" scripts/fixtures.py
 "$python" scripts/large_copy.py

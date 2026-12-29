@@ -559,6 +559,8 @@ Execute `MOUNTLY_NAME_RACE=folder MOUNTLY_MINIO="$PWD/.build/tools/minio" .build
 
 Execute `MOUNTLY_EXPLORER=1 MOUNTLY_MINIO="$PWD/.build/tools/minio" .build-fixtures/bin/python scripts/fixtures.py`. Omita `MOUNTLY_MINIO` para repetir com Moto. As cinco origens são SFTP, FTP, FTPS explícito e implícito e WebDAV. Os casos cobrem interrupção antes do PUT, perda da resposta, concorrência, comprovante inesperado e troca de arquivo por uma cópia com os mesmos bytes. Com SFTP o laboratório também repete o PUT por outro cliente com o mesmo ETag e data diferente entre duas execuções. O processo Python verifica de forma independente todas as chaves, os bytes de cada objeto e os originais.
 
+Para testar a pasta de destino, execute `MOUNTLY_NAME_RACE=delivery MOUNTLY_MINIO="$PWD/.build/tools/minio" .build-fixtures/bin/python scripts/fixtures.py`. Um segundo cliente muda a grafia do prefixo, remove o último objeto da pasta de destino ou exclui o marcador de pasta vazia antes da verificação final. Os 45 cenários incluem reabertura depois de um envio interrompido e um caso válido com o nome fornecido pelo Finder em NFD e a pasta no S3 em NFC. O segundo cliente confere todas as chaves e seus bytes.
+
 ### Credenciais temporárias em leitura e multipart
 
 Use MinIO local com STS. A verificação de distribuição executa o ensaio rápido. Para esperar a validade mínima de 900 segundos, rode o segundo comando. Os testes usam credenciais descartáveis, não chamam o programa `aws` e não acessam perfis reais.

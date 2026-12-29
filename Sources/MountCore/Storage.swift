@@ -828,7 +828,7 @@ package final class Storage: @unchecked Sendable {
   package func apply(
     _ change: Change, to path: String, expected: Data? = nil, baseline: Data? = nil,
     ifMatch: String? = nil, session: UInt64? = nil, journal: Journal? = nil,
-    progress: UploadReporter? = nil
+    progress: UploadReporter? = nil, reviewedParent: String? = nil
   ) async throws -> Entry? {
     guard profile.canWrite, !path.isEmpty, try pathParts(path).joined(separator: "/") == path else {
       throw Failure(L("Somente leitura."), 403)
@@ -907,7 +907,16 @@ package final class Storage: @unchecked Sendable {
           }
         }
       }
-      let path = try s.initialPath(path, upload: content != nil, check: beforeWrite)
+      let resolved = try s.initialPath(path, upload: content != nil, check: beforeWrite)
+      if let reviewedParent {
+        // A missing prefix can resolve to the same spelling that a
+        // brand new key would get. Require the pre-existing parent too.
+        guard s.profile.kind == .s3, resolved.utf8.elementsEqual(path.utf8),
+          reviewedParent.isEmpty || path.utf8.starts(with: (reviewedParent + "/").utf8),
+          try s.lookup(reviewedParent)?.directory == true
+        else { throw Failure(L("O destino mudou durante o envio."), 412) }
+      }
+      let path = resolved
       try beforeWrite()
       var names: WriteLocations?
       if let journal {

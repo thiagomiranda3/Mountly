@@ -628,7 +628,10 @@ async def main():
             command += ["--filter", "integrity"]
         if os.getenv("MOUNTLY_MANAGER_TEST"):
             command = ["scripts/smoke.sh", os.getenv("MOUNTLY_LANG", "pt-BR")]
-        if os.getenv("MOUNTLY_NAME_RACE") in ("1", "copy", "folder"):
+        if os.getenv("MOUNTLY_NAME_RACE") == "delivery":
+            import delivery_lab
+            result = await delivery_lab.run(base, root, s3, env, command)
+        elif os.getenv("MOUNTLY_NAME_RACE") in ("1", "copy", "folder"):
             import spelling_lab
             result = await spelling_lab.run(base, root, s3, env, command)
         elif lab and os.getenv("MOUNTLY_LAB_PAIR") == "1":
