@@ -2,6 +2,12 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 90
+
+**[Avisos de edição](BUILD.md#avisos-durante-uma-gravação-lenta).** O menu e os indicadores do Finder podem consultar a última lista de avisos enquanto uma nova edição é registrada. Confirmar que um arquivo continua igual e marcar avisos como vistos gravam em segundo plano. Se a fila mudou, o painel mantém os avisos abertos e pede uma nova conferência. Um erro de gravação suspende o envio automático.
+
+No teste com uma gravação retida, a consulta usada pela interface antes esperava até o limite de dois segundos. Agora ela retornou em menos de 1 ms enquanto a gravação ainda estava parada. A medida cobre somente a leitura da fila. Em um disco montado com SFTP local, um segundo salvamento manteve o indicador de edição pendente mesmo após a confirmação da lista antiga.
+
 ### Compilação 89
 
 **[Envio automático](BUILD.md#pendências-antes-do-envio-automático).** A consulta ao diário de recuperação roda em segundo plano antes de cada envio. O volume continua livre e o evento permanece na fila enquanto a resposta não chega. Se o usuário salvar outra versão, pausar o envio, trocar de sessão ou iniciar uma operação no volume, o resultado antigo não autoriza uma gravação. A observação da pasta começa sem uma espera assíncrona que possa perder o primeiro evento.

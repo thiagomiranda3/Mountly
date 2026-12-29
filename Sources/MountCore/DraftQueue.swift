@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// Persistent review hints, never a source of automatic upload authority.
 /// A later event must survive confirmation of an older transfer.
@@ -7,16 +8,32 @@ package final class DraftQueue: @unchecked Sendable {
     var paths = [String: UUID]()
     var gap = false
     var burst: Bool?
+
+    func snapshot(_ revision: UUID) -> Review {
+      Review(revision: revision, paths: paths, needsReview: gap, massChanges: burst == true)
+    }
   }
   private var state: State
-  private var revision = UUID()
+  private var revision: UUID
   package struct Review: Sendable {
     fileprivate let revision: UUID
     package let paths: [String: UUID]
+    package let needsReview: Bool
+    package let massChanges: Bool
   }
-  package var review: Review {
-    lock.withLock { Review(revision: revision, paths: state.paths) }
+
+  // Never hold this lock across file I/O. A display read can see the
+  // previous revision while a write is underway. The writer and all
+  // decisions about a file still use the authoritative lock below.
+  private let displayed: Mutex<Review>
+  package var review: Review { displayed.withLock { $0 } }
+
+  private func refreshDisplay() {
+    revision = UUID()
+    let snapshot = state.snapshot(revision)
+    displayed.withLock { $0 = snapshot }
   }
+
   private var recent = [String: ContinuousClock.Instant]()
   private let file: URL
   private let lock = NSLock()
@@ -27,6 +44,8 @@ package final class DraftQueue: @unchecked Sendable {
     } else {
       state = State()
     }
+    revision = UUID()
+    displayed = Mutex(state.snapshot(revision))
   }
   package var paths: [String: UUID] { lock.withLock { state.paths } }
   package var needsReview: Bool { lock.withLock { state.gap } }
@@ -70,8 +89,19 @@ package final class DraftQueue: @unchecked Sendable {
     try lock.withLock { try store(paths) }
   }
 
+  #if DEBUG
+    @TaskLocal static var beforePersist: (@Sendable () throws -> Void)?
+  #endif
+
+  private func persist(_ value: State) throws {
+    #if DEBUG
+      try Self.beforePersist?()
+    #endif
+    try DiskState.write(value, to: file)
+  }
+
   private func store(_ paths: Set<String>?, burst: Bool = false) throws {
-    revision = UUID()
+    defer { refreshDisplay() }
     var next = state
     if burst {
       next.burst = true
@@ -89,28 +119,51 @@ package final class DraftQueue: @unchecked Sendable {
       next.gap = true
     }
     // If persistence fails, prevent any further automatic sends in memory.
-    do { try DiskState.write(next, to: file) } catch {
+    do { try persist(next) } catch {
       state.gap = true
       throw error
     }
     state = next
   }
   package func confirmed(_ path: String, event: UUID?) throws {
-    try lock.withLock {
-      guard let event, state.paths[path] == event else { return }
-      var next = state
-      next.paths[path] = nil
-      try DiskState.write(next, to: file)
-      state = next
+    try lock.withLock { try remove(path, event: event) }
+  }
+
+  private func remove(_ path: String, event: UUID?) throws {
+    guard let event, state.paths[path] == event else { return }
+    var next = state
+    next.paths[path] = nil
+    try persist(next)
+    state = next
+    refreshDisplay()
+  }
+
+  @concurrent package func confirmUnchanged(_ path: String, event: UUID) async throws {
+    try await withTaskExecutorPreference(DispatchQueue.global(qos: .utility)) {
+      try lock.withLock {
+        try Task.checkCancellation()
+        guard !state.gap else { return }
+        try remove(path, event: event)
+      }
     }
   }
-  package func clearReviewed(_ snapshot: Review) throws {
+
+  @concurrent package func markReviewed(_ snapshot: Review) async throws -> Bool {
+    try await withTaskExecutorPreference(DispatchQueue.global(qos: .utility)) {
+      try clearReviewed(snapshot)
+    }
+  }
+
+  @discardableResult
+  package func clearReviewed(_ snapshot: Review) throws -> Bool {
     try lock.withLock {
-      guard revision == snapshot.revision, state.paths == snapshot.paths else { return }
-      try DiskState.write(State(), to: file)
+      try Task.checkCancellation()
+      guard revision == snapshot.revision, state.paths == snapshot.paths else { return false }
+      try persist(State())
       state = State()
-      revision = UUID()
       recent.removeAll()
+      refreshDisplay()
+      return true
     }
   }
 }

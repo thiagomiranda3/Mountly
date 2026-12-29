@@ -345,6 +345,12 @@ Depois de compilar o aplicativo, execute `MOUNTLY_PENDING_TEST=192 MOUNTLY_PENDI
 
 O mesmo teste confere que 16 atualizações de outra conexão não reabrem os arquivos visíveis. Use `MOUNTLY_COUNT_TEST=5000 scripts/smoke.sh pt-BR` para simular 32 confirmações sucessivas em um perfil enquanto outro tem 5 mil pastas de recuperação. O relatório `COUNT_BURST` separa o tempo na fila da interface (`main`) do tempo até a conclusão da atualização (`settled`). A versão de depuração usa pastas temporárias e também remove um perfil antes de receber o resultado. Para testar uma segunda solicitação durante uma leitura suspensa, mudanças na pasta e arquivos desconhecidos, execute `swift test --filter 'pendingTotal|coalescedPendingCounts'`.
 
+### Avisos durante uma gravação lenta
+
+Execute `LIBDISPATCH_COOPERATIVE_POOL_STRICT=1 swift test --filter draftPresentation`. O teste segura uma gravação até que a interface leia a revisão anterior e só então libera a operação. O limite de dois segundos serve para detectar bloqueio. As outras verificações simulam falha de persistência, cancelamento, eventos em lote e confirmação de uma revisão antiga, inclusive depois de reabrir a fila.
+
+Para conferir o indicador do Finder em uma montagem de teste, execute `MOUNTLY_EDIT_SMOKE=1 MOUNTLY_AUTO_SMOKE=1 .build-fixtures/bin/python scripts/network_benchmark.py pt-BR`. O ensaio usa um servidor SFTP local e consulta o estado calculado pelo Mountly. Não é necessário ativar a extensão no Finder.
+
 ### Pendências antes do envio automático
 
 Execute `MOUNTLY_ADMISSION_COST=5000 swift test --filter pendingAdmission`. O teste compara seis séries de 32 verificações por método, alternando a ordem em uma pasta de recuperação temporária. Verifica também mudança entre as passagens, cancelamento, redirecionamento da pasta e o tratamento de `.DS_Store`. O objetivo é interromper a procura no primeiro indício de pendência. A ausência exige uma leitura completa e estável.

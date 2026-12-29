@@ -28,7 +28,7 @@ import SwiftUI
     historyOnly = model.bridges[id]?.storage.profile.historyOnly == true
   }
 
-  private func reviewReason(_ drafts: DraftQueue) -> String {
+  private func reviewReason(_ drafts: DraftQueue.Review) -> String {
     drafts.massChanges
       ? L("Muitas alterações em poucos segundos. Confira os caminhos na fila para revisão.")
       : L("Eventos incompletos. Revise as alterações manualmente.")
@@ -53,8 +53,9 @@ import SwiftUI
       let point = model.mounts[id], let drafts = model.bridges[id]?.edits?.drafts
     else { return }
     guard canStart() else { return }
-    guard !drafts.needsReview else {
-      pause(reviewReason(drafts))
+    let current = drafts.review
+    guard !current.needsReview else {
+      pause(reviewReason(current))
       return
     }
     let token = UUID()
@@ -65,12 +66,15 @@ import SwiftUI
         let batch: [String: UUID]?
         do { batch = try drafts.registerEvents(paths) } catch { batch = nil }
         Task { @MainActor in
-          guard let self, self.generation == token else { return }
-          self.model?.indicators.changed(self.id)
-          if drafts.needsReview {
-            self.pause(self.reviewReason(drafts))
+          guard let self, self.generation == token, let model = self.model,
+            model.bridges[self.id]?.edits?.drafts === drafts
+          else { return }
+          model.indicators.changed(self.id)
+          let latest = drafts.review
+          if latest.needsReview {
+            self.pause(self.reviewReason(latest))
           } else if batch?.isEmpty != true {
-            self.receive(batch)
+            self.receive(batch, current: latest.paths)
           }
         }
       }
@@ -124,14 +128,12 @@ import SwiftUI
       model?.automaticStatus[id] = .watching(due.count)
     }
   }
-  private func receive(_ paths: [String: UUID]?) {
+  private func receive(_ paths: [String: UUID]?, current events: [String: UUID]) {
     guard active else { return }
     guard let paths else {
       pause(L("Eventos incompletos. Revise as alterações manualmente."))
       return
     }
-    guard let drafts = model?.bridges[id]?.edits?.drafts else { return }
-    let events = drafts.paths
     let time = ContinuousClock.now + .seconds(3)
     for (path, event) in paths {
       guard events[path] == event, due[path]?.event != event else { continue }
@@ -239,8 +241,11 @@ import SwiftUI
     } else {
       timer = nil
     }
-    guard !session.drafts.needsReview else {
-      pause(reviewReason(session.drafts))
+    // These snapshots only filter work. The edit session validates the
+    // actual event, file and journal before it can prepare a publication.
+    let before = session.drafts.review
+    guard !before.needsReview else {
+      pause(reviewReason(before))
       return
     }
     running = true
@@ -265,13 +270,14 @@ import SwiftUI
         return
       }
       let event = queued.event
-      guard session.drafts.paths[path] == event else { return }
+      guard before.paths[path] == event else { return }
       guard let observed = try queued.observed?.get() else {
         throw Failure(L("Eventos incompletos. Revise as alterações manualmente."))
       }
       let result = try await session.automaticChange(path, observed: observed)
+      let current = session.drafts.review
       guard token == generation, due[path] == nil, model.bridges[id] === bridge,
-        model.automatic[id] === self, session.drafts.paths[path] == event
+        model.automatic[id] === self, current.paths[path] == event
       else {
         return
       }
@@ -279,13 +285,12 @@ import SwiftUI
         sessionChanged()
         return
       }
-      guard !session.drafts.needsReview else {
-        pause(reviewReason(session.drafts))
+      guard !current.needsReview else {
+        pause(reviewReason(current))
         return
       }
       guard let change = result else {
-        try session.drafts.confirmed(path, event: event)
-        model.indicators.changed(id)
+        try await session.drafts.confirmUnchanged(path, event: event)
         return
       }
       model.working[id] = L("Enviando…")
@@ -297,8 +302,12 @@ import SwiftUI
     } catch {
       // A newer event owns this path. Ignore the superseded observation
       // only while nothing has been staged or sent.
-      if !historyOnly, !publishing, !session.drafts.needsReview,
-        session.drafts.paths[path] != queued.event { return }
+      let current = session.drafts.review
+      if !historyOnly, !publishing, !current.needsReview,
+        current.paths[path] != queued.event
+      {
+        return
+      }
       model.refreshPending(id)
       guard token == generation, model.automatic[id] === self else { return }
       pause(error.localizedDescription)

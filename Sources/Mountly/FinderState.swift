@@ -22,7 +22,7 @@ extension Manager {
     if let uploads = uploads[id] {
       for job in uploads.values { states[job.path] = .transfer }
     }
-    let drafts = bridge.edits?.drafts.paths ?? [:]
+    let drafts = bridge.edits?.drafts.review.paths ?? [:]
     let failure = bridge.storage.readActivity.interruption
     for path in paths {
       states[path] = known[path]

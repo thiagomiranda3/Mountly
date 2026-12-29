@@ -352,7 +352,8 @@
       guard draft.actions.isEmpty, label == L(FinderMark.pending.title)
       else { throw Failure("New draft exposed a remote action or missed pending status") }
       print("PASS Finder pending edit has only local state")
-      guard let initial = session.drafts.paths["Draft.txt"] else {
+      let previousReview = session.drafts.review
+      guard let initial = previousReview.paths["Draft.txt"] else {
         throw Failure("Missing first draft event")
       }
       await uploads.beginEjection()
@@ -364,7 +365,12 @@
       guard let final = session.drafts.paths["Draft.txt"], final != initial,
         model.automaticStatus[id] == .watching(1)
       else { throw Failure("An unsuccessful eject lost an edit") }
+      guard try await !session.drafts.markReviewed(previousReview),
+        session.drafts.review.paths["Draft.txt"] == final,
+        try await model.finderSummary(draft) == L(FinderMark.pending.title)
+      else { throw Failure("Stale review dismissed a later edit in Finder") }
       print("PASS changed draft retained across refused ejection")
+      print("PASS obsolete acknowledgement kept the latest draft and Finder state")
       let initialRequests = await bridge.storage.statistics().requests
       try await obsolete.wait()
       guard model.working[id] == nil, model.transfers[id] == nil else {
@@ -454,7 +460,9 @@
         }
         try FileManager.default.removeItem(at: url)
       }
-      try session.drafts.clearReviewed(session.drafts.review)
+      guard try await session.drafts.markReviewed(session.drafts.review),
+        !session.drafts.review.needsReview, session.drafts.review.paths.isEmpty
+      else { throw Failure("Couldn't acknowledge the mass change") }
       print("PASS • mass change pause, review, preserved local imports")
       uploads.pause()
       for name in ["Paused.txt", ".hidden", "temporary.tmp", "empty.txt", "New.txt"] {
@@ -1050,7 +1058,9 @@
             else { throw Failure("Wrong activity after remount") }
             print("PASS searchable local and confirmed history survives remount")
             monitor.pause()
-            try session.drafts.clearReviewed(session.drafts.review)
+            guard try await session.drafts.markReviewed(session.drafts.review) else {
+              throw Failure("Couldn't acknowledge local history")
+            }
             print("PASS offline event history, deletion, two exports, no upload or network access")
           }
           if automatic {

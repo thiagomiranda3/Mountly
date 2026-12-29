@@ -63,6 +63,7 @@ struct ReviewEdits: View {
   @State var changes = [EditSession.Change]()
   @State var page = 0
   @State private var draftList = false
+  @State private var draftListChanged = false
   @State private var comparison: Task<Void, Never>?
   @State var selection = Set<String>()
   @State var reference = ReferenceChoice.current
@@ -175,28 +176,35 @@ struct ReviewEdits: View {
     VStack(alignment: .leading, spacing: 10) {
       let snapshot = session.drafts.review
       let events = snapshot.paths
-      if session.drafts.massChanges {
+      if snapshot.massChanges {
         Text(L("Envio pausado. Revise o disco inteiro. A lista inclui até 512 caminhos."))
           .font(.caption).foregroundStyle(.orange)
       }
-      if !events.isEmpty || session.drafts.needsReview {
+      if !events.isEmpty || snapshot.needsReview {
         DisclosureGroup(
           L("Fila para revisão") + " · " + String(events.count), isExpanded: $draftList
         ) {
+          if draftListChanged {
+            Text(L("A fila mudou. Confira os avisos mais recentes.")).foregroundStyle(.orange)
+          }
           ScrollView {
-            VStack(alignment: .leading) {
+            LazyVStack(alignment: .leading) {
               ForEach(events.keys.sorted(), id: \.self) { path in Text(path).lineLimit(1).help(path)
               }
             }.frame(maxWidth: .infinity, alignment: .leading)
           }.frame(maxHeight: 70)
           Button(L("Marcar avisos como vistos")) {
-            do {
-              try session.drafts.clearReviewed(snapshot)
-              draftList = false
-              model.objectWillChange.send()
-            } catch { model.alert = error.localizedDescription }
+            guard model.bridges[id]?.edits === session else { return }
+            model.runPendingAction(id, status: L("Atualizando avisos…")) {
+              guard model.bridges[id]?.edits === session else { return }
+              let cleared = try await session.drafts.markReviewed(snapshot)
+              guard model.bridges[id]?.edits === session else { return }
+              draftListChanged = !cleared
+              if cleared { draftList = false }
+            }
           }.disabled(busy)
         }.font(.caption)
+          .onChange(of: draftList) { _, _ in draftListChanged = false }
       }
       Text(
         model.automatic[id]?.historyOnly == false
