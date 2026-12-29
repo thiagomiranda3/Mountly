@@ -32,7 +32,91 @@ private struct ExportFixture: Sendable {
   func remove() { try? FileManager.default.removeItem(at: root) }
 }
 
+@Test(arguments: [0, 1, 65536, 65537, 1_048_683])
+func exportedConnectionListChecksEveryByteAndOriginalLocation(_ size: Int) async throws {
+  let f = try ExportFixture()
+  defer { f.remove() }
+  let bytes = Data(repeating: 0x41, count: size)
+  let folder = try await LocalCopyFolder.inspect(f.selected)
+  let saved = try await ConnectionRecord.ExportedOriginal.save(bytes, to: f.url, in: folder)
+  var state = stat()
+  try #require(lstat(f.url.path, &state) == 0)
+  #expect(state.st_mode & 0o077 == 0 && state.st_uid == getuid())
+  #expect(try Data(contentsOf: f.url) == bytes)
+  try await saved.verify(bytes)
+  try saved.validate()
+  var other = bytes
+  if other.isEmpty { other.append(1) } else { other[other.count - 1] = 0 }
+  await #expect(throws: Failure.self) { try await saved.verify(other) }
+  await #expect(throws: Failure.self) {
+    try await ConnectionRecord.ExportedOriginal.save(other, to: f.url, in: folder)
+  }
+  try f.replace(link: size.isMultiple(of: 2))
+  try bytes.write(to: f.url, options: .withoutOverwriting)
+  #expect(throws: Failure.self) { try saved.validate() }
+  await #expect(throws: Failure.self) { try await saved.verify(bytes) }
+  #expect(try Data(contentsOf: f.moved.appending(path: f.url.lastPathComponent)) == bytes)
+  #expect(try Data(contentsOf: f.url) == bytes)
+}
+
+@Test(arguments: ["permissions", "link", "replace", "truncate", "symlink"])
+func connectionRestoreRequiresTheSamePrivateOriginal(_ change: String) async throws {
+  let f = try ExportFixture()
+  defer { f.remove() }
+  let folder = try await LocalCopyFolder.inspect(f.selected)
+  let fm = FileManager.default
+  let kept = f.root.appending(path: "kept")
+  let bytes = Data("not necessarily JSON".utf8)
+  let saved = try await ConnectionRecord.ExportedOriginal.save(bytes, to: f.url, in: folder)
+  switch change {
+  case "permissions": try #require(chmod(f.url.path, 0o644) == 0)
+  case "link": try fm.linkItem(at: f.url, to: kept)
+  case "truncate": try Data().write(to: f.url)
+  default:
+    try fm.moveItem(at: f.url, to: kept)
+    if change == "replace" {
+      try bytes.write(to: f.url, options: .withoutOverwriting)
+      try #require(chmod(f.url.path, 0o600) == 0)
+    } else {
+      try fm.createSymbolicLink(at: f.url, withDestinationURL: kept)
+    }
+  }
+  #expect(throws: Failure.self) { try saved.validate() }
+  await #expect(throws: Failure.self) { try await saved.verify(bytes) }
+}
+
 #if DEBUG
+  @Test func connectionOriginalRequiresPrivacyBeforeWriting() async throws {
+    let f = try ExportFixture()
+    defer { f.remove() }
+    let folder = try await LocalCopyFolder.inspect(f.selected)
+    await ExportFile.$intercept.withValue({ at, url in
+      guard at == .writing else { return }
+      #expect(!Thread.isMainThread)
+      try #require(chmod(url.path, 0o644) == 0)
+    }) {
+      await #expect(throws: Failure.self) {
+        try await ConnectionRecord.ExportedOriginal.save(f.bytes, to: f.url, in: folder)
+      }
+    }
+    #expect(try FileManager.default.contentsOfDirectory(atPath: f.selected.path).isEmpty)
+  }
+
+  @Test func connectionExportCancellationDoesNotPublish() async throws {
+    let f = try ExportFixture()
+    defer { f.remove() }
+    let folder = try await LocalCopyFolder.inspect(f.selected)
+    let job = Task {
+      try await ExportFile.$intercept.withValue({ at, _ in
+        if at == .publishing { withUnsafeCurrentTask { $0?.cancel() } }
+      }) {
+        try await ConnectionRecord.ExportedOriginal.save(f.bytes, to: f.url, in: folder)
+      }
+    }
+    await #expect(throws: CancellationError.self) { try await job.value }
+    #expect(try FileManager.default.contentsOfDirectory(atPath: f.selected.path).isEmpty)
+  }
+
   @Test func exportRejectsExchangedParentsAtEveryBoundary() async throws {
     for point in [ExportFile.Point.creating, .writing, .publishing, .published] {
       for link in [true, false] {

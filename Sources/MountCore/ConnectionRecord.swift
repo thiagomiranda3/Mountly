@@ -40,13 +40,33 @@ package struct ConnectionRecord: Codable, Equatable, Sendable {
     try DiskState.write(self, to: Self.file(in: folder), durable: true)
   }
 
-  package static func synchronizeExport(_ fd: Int32, parent: URL) throws {
-    try RecoverySync.commit(fd)
-    try RecoverySync.directory(parent)
+  package struct Reservation: Sendable {
+    fileprivate let lease: ExclusiveLease
+    package func validate(in folder: URL) throws {
+      guard lease.holdsDirectory(at: folder.path) else {
+        throw Failure(L("A lista de conexões mudou. Recarregue para usar a versão mais recente."))
+      }
+    }
+    package func finish() { lease.finish() }
+  }
+
+  /// Recovery re-reads the reviewed accounts while excluding other editors.
+  /// The nonblocking lease can cross suspension points without tying up a thread.
+  @concurrent package static func reserve(in folder: URL) async throws -> Reservation {
+    try await withTaskExecutorPreference(DispatchQueue.global(qos: .userInitiated)) {
+      try Task.checkCancellation()
+      return try acquire(in: folder)
+    }
   }
 
   /// Serialize app instances without a process, timer or descriptor at rest.
   package static func locked<T>(in folder: URL, _ operation: () throws -> T) throws -> T {
+    let reservation = try acquire(in: folder)
+    defer { reservation.finish() }
+    return try operation()
+  }
+
+  private static func acquire(in folder: URL) throws -> Reservation {
     try FileManager.default.createDirectory(
       at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
     let fd = open(
@@ -56,10 +76,10 @@ package struct ConnectionRecord: Codable, Equatable, Sendable {
       throw Failure(L("Não foi possível reservar a lista para edição. Tente novamente."))
     }
     let lease = ExclusiveLease(fd)
-    defer { lease.finish() }
     guard fstat(fd, &info) == 0, info.st_uid == getuid(), info.st_mode & 0o077 == 0 else {
+      lease.finish()
       throw Failure(L("Não foi possível abrir os perfis salvos."))
     }
-    return try operation()
+    return Reservation(lease: lease)
   }
 }

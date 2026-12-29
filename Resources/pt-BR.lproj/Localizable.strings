@@ -1151,3 +1151,5 @@
 "Salvar novo destino" = "Salvar novo destino";
 "Os registros de lotes permanecem no Mac. Para localizá-los, abra Dados locais → Lotes do S3 neste Mac nos ajustes. As confirmações valem apenas para o destino original." = "Os registros de lotes permanecem no Mac. Para localizá-los, abra Dados locais → Lotes do S3 neste Mac nos ajustes. As confirmações valem apenas para o destino original.";
 "Pasta" = "Pasta";
+"A cópia da lista mudou. Salve o original novamente antes de restaurar." = "A cópia da lista mudou. Salve o original novamente antes de restaurar.";
+"Escolha uma pasta local que permita salvar a lista com acesso privado." = "Escolha uma pasta local que permita salvar a lista com acesso privado.";

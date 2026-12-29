@@ -2,6 +2,12 @@
 
 ## Após a RC3 · 29 de dezembro de 2026
 
+### Compilação 103
+
+**[Recuperar a lista de conexões](BUILD.md#recuperação-da-lista-de-conexões).** A seleção do destino, a leitura dos perfis e a cópia do original deixam o menu disponível. A restauração mantém a reserva entre processos durante a conferência final. Se outra operação começar, a revisão mudar ou a cópia for trocada, a lista anterior permanece. A confirmação confere se a reserva ainda protege a pasta do índice e atualiza o índice e as preferências sem suspensão entre as gravações. Os testes em português e inglês recusaram outra pasta com o mesmo índice e preservaram os dois registros.
+
+O Mountly confere as permissões antes de escrever e mantém o arquivo e a pasta abertos até terminar. A comparação lê no máximo 64 KiB por vez. Nos cinco casos de tamanho, de zero a 1.048.683 bytes, a comparação em blocos reduziu a mediana de 734 para 135 ms em três execuções locais com compilação de depuração e concorrência restrita. O tempo inclui a preparação dos arquivos, a troca de pasta e todas as verificações do teste.
+
 ### Disputa no S3 e testes de responsividade
 
 **[Duplicata no passo 8](BUILD.md#repetir-parte-do-laboratório-e-identificar-uma-duplicata).** Na 12ª repetição de uma série com MinIO local, a resposta XML já continha quatro chaves, três distintas. O decodificador devolveu as quatro na mesma ordem. Isso localiza a duplicata antes da interpretação pelo Mountly. A causa interna do serviço permanece desconhecida.

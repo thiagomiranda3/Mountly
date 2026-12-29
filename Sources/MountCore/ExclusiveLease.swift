@@ -16,6 +16,16 @@ final class ExclusiveLease: Sendable {
   }
   deinit { finish() }
 
+  func holdsDirectory(at path: String) -> Bool {
+    descriptor.withLock { fd in
+      var held = stat()
+      var visible = stat()
+      return fd >= 0 && fstat(fd, &held) == 0 && lstat(path, &visible) == 0
+        && held.st_mode & S_IFMT == S_IFDIR && visible.st_mode & S_IFMT == S_IFDIR
+        && held.st_dev == visible.st_dev && held.st_ino == visible.st_ino
+    }
+  }
+
   #if DEBUG
     func duplicateForTest() -> Int32 {
       descriptor.withLock { fd in fcntl(fd, F_DUPFD_CLOEXEC, 0) }

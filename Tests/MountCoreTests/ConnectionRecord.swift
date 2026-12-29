@@ -49,6 +49,31 @@ import Testing
   #expect(throws: Failure.self) { try ConnectionRecord.read(in: folder) }
 }
 
+@Test func connectionRecoveryReservationRequiresTheHeldFolder() async throws {
+  let fm = FileManager.default
+  let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? fm.removeItem(at: root) }
+  let folder = root.appending(path: "Connections.noindex")
+  let moved = root.appending(path: "held")
+  let record = ConnectionRecord(current: Data("unchanged".utf8))
+  let held = try await ConnectionRecord.reserve(in: folder)
+  defer { held.finish() }
+  try held.validate(in: folder)
+  try record.save(in: folder)
+  await #expect(throws: Failure.self) { try await ConnectionRecord.reserve(in: folder) }
+  try fm.moveItem(at: folder, to: moved)
+  try fm.createSymbolicLink(at: folder, withDestinationURL: moved)
+  #expect(throws: Failure.self) { try held.validate(in: folder) }
+  try fm.removeItem(at: folder)
+  try ConnectionRecord.locked(in: folder) { try record.save(in: folder) }
+  #expect(try ConnectionRecord.read(in: folder) == record)
+  #expect(throws: Failure.self) { try held.validate(in: folder) }
+  try held.validate(in: moved)
+  held.finish()
+  #expect(throws: Failure.self) { try held.validate(in: moved) }
+  try ConnectionRecord.locked(in: moved) {}
+}
+
 @Test func connectionRevisionIsNotARemoteIdentity() throws {
   var profile = Profile()
   profile.kind = .s3

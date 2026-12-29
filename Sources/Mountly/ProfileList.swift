@@ -4,6 +4,7 @@ import MountCore
 /// Snapshot the exact list the editor opened. No passwords, session tokens
 /// or keychain contents are copied into the list or the writer lock.
 @MainActor final class ProfileList {
+  let recoveryPanelID = UUID()
   private let defaults: UserDefaults
   private let folder: URL
   private var original: Data?
@@ -11,13 +12,13 @@ import MountCore
   private var unsupported = false
   var canReview: Bool { error == Self.invalid && record != nil && !unsupported }
   var canExport: Bool { error == Self.invalid && original != nil }
-  static var mismatch: Failure {
+  nonisolated static var mismatch: Failure {
     Failure(L("A conexão mudou. Abra novamente os detalhes antes de continuar."))
   }
   private(set) var error: String?
   private(set) var summaries = [Summary]()
 
-  private static var invalid: String {
+  nonisolated private static var invalid: String {
     L("A lista de conexões não pôde ser lida por inteiro. Preserve o original antes de restaurar.")
   }
   private static var changed: String {
@@ -59,7 +60,7 @@ import MountCore
     } catch { self.error = Self.invalid }
   }
 
-  private static func decode(_ data: Data) throws -> [Summary] {
+  nonisolated private static func decode(_ data: Data) throws -> [Summary] {
     let list = try JSONDecoder().decode([Summary].self, from: data)
     var ids = Set<UUID>()
     var names = Set<String>()
@@ -159,85 +160,104 @@ import MountCore
     }
   }
 
-  /// Explicit user action only. Never enumerate the Keychain. Read the
-  /// exact IDs in the sealed menu, never IDs from a damaged preference.
-  func review() throws -> [Summary] {
-    try checkOriginal()
-    guard canReview, let record else { throw Self.mismatch }
-    let before = try record.current.map(Self.decode) ?? []
-    let after = try record.preparing.map(Self.decode) ?? before
+  struct ReviewPlan: Sendable {
+    let rows: [Summary]
+    let old: [UUID: Summary]
+    let new: [UUID: Summary]
+    let preparing: Bool
+  }
+
+  @concurrent private static func plan(_ expected: ConnectionRecord) async throws -> ReviewPlan {
+    try Task.checkCancellation()
+    let before = try expected.current.map(Self.decode) ?? []
+    let after = try expected.preparing.map(Self.decode) ?? before
     let old = Dictionary(uniqueKeysWithValues: before.map { ($0.id, $0) })
-    let new = Dictionary(uniqueKeysWithValues: after.map { ($0.id, $0) })
-    var selected = [Summary]()
-    for row in before + after.filter({ old[$0.id] == nil }) {
-      let profile: Profile?
-      if row.kind == .demo {
-        profile = try defaults.object(forKey: row.id.uuidString).map {
-          guard let data = $0 as? Data else { throw Self.mismatch }
-          return try JSONDecoder().decode(Profile.self, from: data)
+    return ReviewPlan(
+      rows: before + after.filter { old[$0.id] == nil }, old: old,
+      new: Dictionary(uniqueKeysWithValues: after.map { ($0.id, $0) }),
+      preparing: expected.preparing != nil)
+  }
+
+  @concurrent private static func encodedList(_ reviewed: [Summary]) async throws -> Data {
+    try Task.checkCancellation()
+    let data = try JSONEncoder().encode(reviewed)
+    guard try decode(data) == reviewed else { throw Self.mismatch }
+    return data
+  }
+
+  /// The initial review and the check under the writer lease read the
+  /// same sealed IDs. A damaged preference never supplies a Keychain ID.
+  func review() async throws -> [Summary] {
+    try Task.checkCancellation()
+    try checkPreferences()
+    guard canReview, let expected = record else { throw Self.mismatch }
+    let plan = try await Self.plan(expected)
+    try await checkReview(expected)
+    func demos() throws -> [UUID: Data] {
+      var result = [UUID: Data]()
+      for row in plan.rows where row.kind == .demo {
+        if let item = defaults.object(forKey: row.id.uuidString) {
+          guard let data = item as? Data else { throw Self.mismatch }
+          result[row.id] = data
         }
-      } else {
-        profile = try Account.savedProfile(row.id)
       }
-      guard let profile else {
-        // Only a staged creation or deletion can explain an absent item.
-        guard record.preparing != nil, old[row.id] == nil || new[row.id] == nil else {
-          throw Self.mismatch
-        }
-        continue
-      }
-      let saved = Summary(profile)
-      guard saved.id == row.id, saved.kind == row.kind,
-        old[row.id]?.matches(profile) == true || new[row.id]?.matches(profile) == true
-      else { throw Self.mismatch }
-      selected.append(saved)
+      return result
     }
+    let local = try demos()
+    let selected = try await ProfileLookup.recover(plan, demos: local)
+    try await checkReview(expected)
+    guard try demos() == local else { throw Self.mismatch }
     return selected
   }
 
-  func exportOriginal(to url: URL) throws {
+  private func checkReview(_ expected: ConnectionRecord) async throws {
+    let same = try await ProfileLookup.current(expected, in: folder)
+    try Task.checkCancellation()
     try checkPreferences()
-    var fs = statfs()
-    guard canExport, let original, url.isFileURL,
-      statfs(url.deletingLastPathComponent().path, &fs) == 0, fs.f_flags & UInt32(MNT_LOCAL) != 0
-    else { throw Failure(L("Escolha uma pasta local para guardar a lista original.")) }
-    let fd = open(url.path, O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
-    guard fd >= 0 else { throw Failure(L("Escolha um nome novo para a cópia.")) }
-    let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-    defer { try? file.close() }
-    try file.write(contentsOf: original)
-    try ConnectionRecord.synchronizeExport(fd, parent: url.deletingLastPathComponent())
-    try file.seek(toOffset: 0)
-    guard try file.readToEnd() ?? Data() == original else { throw Self.mismatch }
+    guard canReview, record == expected else { throw Self.mismatch }
+    if !same {
+      error = Self.changed
+      throw Failure(Self.changed)
+    }
   }
 
-  func restore(_ reviewed: [Summary], preserving file: URL?) throws {
-    try ConnectionRecord.locked(in: folder) {
-      guard try review() == reviewed else { throw Self.mismatch }
-      if let original {
-        guard let file, file.isFileURL else { throw Self.mismatch }
-        // The user may replace or move the export before confirming.
-        let fd = open(file.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
-        guard fd >= 0 else { throw Self.mismatch }
-        let input = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-        defer { try? input.close() }
-        var info = stat()
-        var fs = statfs()
-        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_uid == getuid(),
-          info.st_mode & 0o077 == 0, info.st_nlink == 1, info.st_size == original.count,
-          fstatfs(fd, &fs) == 0, fs.f_flags & UInt32(MNT_LOCAL) != 0,
-          try input.readToEnd() ?? Data() == original
-        else { throw Self.mismatch }
-      }
-      let data = try JSONEncoder().encode(reviewed)
-      try checkOriginal()
-      let valid = try Self.decode(data)
-      try ConnectionRecord(current: data).save(in: folder)
-      defaults.set(data, forKey: "profiles")
-      original = data
-      record = ConnectionRecord(current: data)
-      summaries = valid
-      error = nil
+  func exportOriginal(to url: URL, in destination: LocalCopyFolder) async throws
+    -> ConnectionRecord.ExportedOriginal
+  {
+    try checkPreferences()
+    guard canExport, let original else { throw Self.mismatch }
+    let saved = try await ConnectionRecord.ExportedOriginal.save(original, to: url, in: destination)
+    try Task.checkCancellation()
+    try checkPreferences()
+    guard canExport, self.original == original else { throw Self.mismatch }
+    return saved
+  }
+
+  func restore(
+    _ reviewed: [Summary], preserving copy: ConnectionRecord.ExportedOriginal?,
+    beforeCommit: () throws -> Void = {}
+  ) async throws {
+    let data = try await Self.encodedList(reviewed)
+    let reservation = try await ConnectionRecord.reserve(in: folder)
+    defer { reservation.finish() }
+    if let original {
+      guard let copy else { throw Self.mismatch }
+      try await copy.verify(original)
+    } else if copy != nil {
+      throw Self.mismatch
     }
+    guard try await review() == reviewed else { throw Self.mismatch }
+    try Task.checkCancellation()
+    try beforeCommit()
+    try checkOriginal()
+    try copy?.validate()
+    try reservation.validate(in: folder)
+    // Keep the final index/preference update together on the main actor.
+    try ConnectionRecord(current: data).save(in: folder)
+    defaults.set(data, forKey: "profiles")
+    original = data
+    record = ConnectionRecord(current: data)
+    summaries = reviewed
+    error = nil
   }
 }

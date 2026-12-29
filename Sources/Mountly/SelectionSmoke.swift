@@ -3,7 +3,7 @@
   import MountCore
 
   /// No system panel or real clipboard is shown by the test.
-  @MainActor private final class HeldFilePanel: MountFilePanel {
+  @MainActor final class HeldFilePanel: MountFilePanel {
     private let start = AsyncStream<Void>.makeStream()
     private var reply: CheckedContinuation<URL?, Never>?
     private(set) var focuses = 0

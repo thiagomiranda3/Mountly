@@ -23,6 +23,39 @@ enum ProfileLookup {
     }
   }
 
+  @concurrent static func recover(
+    _ plan: ProfileList.ReviewPlan, demos: [UUID: Data]
+  ) async throws -> [Summary] {
+    try await withTaskExecutorPreference(DispatchQueue.global(qos: .userInitiated)) {
+      try Task.checkCancellation()
+      #if DEBUG
+        try reading?()
+      #endif
+      var selected = [Summary]()
+      for row in plan.rows {
+        try Task.checkCancellation()
+        let profile: Profile?
+        if row.kind == .demo {
+          profile = try demos[row.id].map { try JSONDecoder().decode(Profile.self, from: $0) }
+        } else {
+          profile = try Account.savedProfile(row.id)
+        }
+        guard let profile else {
+          guard plan.preparing, plan.old[row.id] == nil || plan.new[row.id] == nil else {
+            throw ProfileList.mismatch
+          }
+          continue
+        }
+        let saved = Summary(profile)
+        guard saved.id == row.id, saved.kind == row.kind,
+          plan.old[row.id]?.matches(profile) == true || plan.new[row.id]?.matches(profile) == true
+        else { throw ProfileList.mismatch }
+        selected.append(saved)
+      }
+      return selected
+    }
+  }
+
   @concurrent static func archive(
     _ records: [SettingsArchive.Connection], _ settings: [String: Int]
   ) async throws -> SettingsArchive {

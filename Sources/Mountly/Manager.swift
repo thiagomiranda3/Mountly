@@ -150,7 +150,10 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
     #endif
     return .standard
   }()
-  var busy: Bool {
+  @Published private(set) var profileRecovery: Task<Void, Never>?
+  var busy: Bool { profileRecovery != nil || volumeWork }
+
+  private var volumeWork: Bool {
     !working.isEmpty || !unconfirmed.isEmpty || !transfers.isEmpty || !copies.isEmpty
       || !secondaryCopies.isEmpty
       || copyQueue.next != nil
@@ -220,7 +223,7 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
     indicators.pendingChanged(obsolete)
   }
   var canReloadProfiles: Bool {
-    !busy && mounts.isEmpty && secondaryCopies.isEmpty && serverJobs.isEmpty
+    !volumeWork && mounts.isEmpty && secondaryCopies.isEmpty && serverJobs.isEmpty
   }
   func reloadProfiles() throws {
     guard canReloadProfiles else {
@@ -239,12 +242,36 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
     matchingNetworks = Set(profiles.lazy.filter { $0.auto && $0.conditional == true }.map(\.id))
     configureWiFi()
   }
-  func restoreProfiles(_ reviewed: [Summary], preserving file: URL?) throws {
-    guard canReloadProfiles else {
-      throw Failure(L("Ejete os volumes e aguarde as transferências."))
+  func runProfileRecovery(_ action: @escaping @MainActor (ProfileList) async throws -> Void) {
+    guard profileRecovery == nil else { return }
+    let list = profileList
+    profileRecovery = Task {
+      defer {
+        if profileIssue != profileList.error { profileIssue = profileList.error }
+        profileRecovery = nil
+      }
+      do {
+        try Task.checkCancellation()
+        guard profileList === list else { throw ProfileList.mismatch }
+        try await action(list)
+      } catch is CancellationError {
+      } catch { alert = error.localizedDescription }
     }
+  }
+
+  func restoreProfiles(
+    _ reviewed: [Summary], preserving copy: ConnectionRecord.ExportedOriginal?
+  ) async throws {
+    let list = profileList
+    func requireAvailable() throws {
+      guard profileList === list else { throw ProfileList.mismatch }
+      guard canReloadProfiles else {
+        throw Failure(L("Ejete os volumes e aguarde as transferências."))
+      }
+    }
+    try requireAvailable()
     defer { if profileIssue != profileList.error { profileIssue = profileList.error } }
-    try profileList.restore(reviewed, preserving: file)
+    try await list.restore(reviewed, preserving: copy, beforeCommit: requireAvailable)
     try reloadProfiles()
     try checkProfileList()
   }

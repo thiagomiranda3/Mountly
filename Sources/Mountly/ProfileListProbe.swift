@@ -8,6 +8,13 @@
       throw Failure("Unexpected success: " + label)
     }
 
+    private static func refusesAsync(_ label: String, _ action: () async throws -> Void)
+      async throws
+    {
+      do { try await action() } catch { return }
+      throw Failure("Unexpected success: " + label)
+    }
+
     private enum Phase: String, CaseIterable { case prepared, saved, preferences }
 
     private static func fixture(_ id: UUID) -> (String, UserDefaults, URL) {
@@ -79,12 +86,13 @@
         throw Failure("Crash probe failed")
       }
       let interrupted = ProfileList(defaults: prefs, folder: folder)
-      let review = try interrupted.review()
+      let review = try await interrupted.review()
       guard review.count == 1, review.first?.name == (phase == .prepared ? "Before" : "After")
       else { throw Failure("Unexpected credential revision at " + phase.rawValue) }
       let file = folder.appendingPathComponent("original.json")
-      try interrupted.exportOriginal(to: file)
-      try interrupted.restore(review, preserving: file)
+      let destination = try await LocalCopyFolder.inspect(folder)
+      let saved = try await interrupted.exportOriginal(to: file, in: destination)
+      try await interrupted.restore(review, preserving: saved)
       let read = ProfileList(defaults: prefs, folder: folder)
       guard read.error == nil, read.summaries == review else {
         throw Failure("Restored index mismatch")
@@ -124,6 +132,42 @@
         job.cancel()
         release.signal()
       }
+    }
+
+    private static func exerciseRecoveryPanel(
+      _ model: Manager, destination: URL
+    ) async throws {
+      let panel = HeldFilePanel()
+      defer { panel.finish(nil) }
+      let alert = model.alert
+      model.runProfileRecovery { list in
+        _ = try await model.saveProfileOriginal(list, choosing: panel)
+      }
+      try await panel.waitUntilShown()
+      guard let job = model.profileRecovery, model.busy,
+        model.filePanels[model.profileList.recoveryPanelID] === panel
+      else { throw Failure("The recovery panel was not reserved") }
+      model.runProfileRecovery { _ in throw Failure("Duplicate recovery task") }
+      guard model.profileRecovery == job else { throw Failure("Replaced the open request") }
+      job.cancel()
+      await job.value
+      guard panel.cancelled, model.filePanels.isEmpty, model.profileRecovery == nil,
+        !model.busy, model.alert == alert
+      else { throw Failure("Canceling the recovery panel left work behind") }
+
+      let pending = HeldFilePanel()
+      defer { pending.finish(nil) }
+      let list = model.profileList
+      let waiting = Task { try await model.saveProfileOriginal(list, choosing: pending) }
+      try await pending.waitUntilShown()
+      try model.reloadProfiles()
+      pending.finish(destination)
+      try await refusesAsync("obsolete recovery panel") { _ = try await waiting.value }
+      guard model.filePanels.isEmpty, !FileManager.default.fileExists(atPath: destination.path)
+      else { throw Failure("Obsolete selection produced a file") }
+      print(
+        "PASS nonblocking recovery panel, duplicate action, cancellation and ignored late selection"
+      )
     }
 
     private static func exerciseCancellation(_ model: Manager, _ summary: Summary) async throws {
@@ -321,38 +365,112 @@
       try prepared.save(in: folder)
       let interrupted = Manager()
       guard interrupted.profileIssue != nil, interrupted.profileList.canReview,
-        try interrupted.profileList.review() == [current]
+        try await interrupted.profileList.review() == [current]
       else { throw Failure("Lost pre-commit") }
       try capture(interrupted, "profile-recovery")
       prefs.set(try encoder.encode(draft), forKey: key)
-      let selected = try interrupted.profileList.review()
+      let selected = try await interrupted.profileList.review()
       guard selected == [next] else { throw Failure("Lost post-commit") }
       let export = root.appendingPathComponent("list.json")
-      try interrupted.profileList.exportOriginal(to: export)
-      try refuses("overwrite existing export") {
-        try interrupted.profileList.exportOriginal(to: export)
+      try await exerciseRecoveryPanel(interrupted, destination: export)
+      let destination = try await interrupted.validateCopyDestination(export, freeName: true)
+      let damaged = try await interrupted.profileList.exportOriginal(to: export, in: destination)
+      try await refusesAsync("overwrite existing export") {
+        _ = try await interrupted.profileList.exportOriginal(to: export, in: destination)
       }
-      try refuses("missing copy") { try interrupted.restoreProfiles(selected, preserving: nil) }
-      try refuses("old review") { try interrupted.restoreProfiles([current], preserving: export) }
+      try await refusesAsync("missing copy") {
+        try await interrupted.restoreProfiles(selected, preserving: nil)
+      }
+      try await refusesAsync("old review") {
+        try await interrupted.restoreProfiles([current], preserving: damaged)
+      }
       try bad.write(to: export)
-      try refuses("damaged original") {
-        try interrupted.restoreProfiles(selected, preserving: export)
+      try await refusesAsync("damaged original") {
+        try await interrupted.restoreProfiles(selected, preserving: damaged)
       }
       try before.write(to: export)
+      try await refusesAsync("rewritten with identical bytes") {
+        try await interrupted.restoreProfiles(selected, preserving: damaged)
+      }
+
+      let secondExport = root.appendingPathComponent("saved.json")
+      let savedCopy = try await interrupted.profileList.exportOriginal(
+        to: secondExport, in: destination)
+      let busy = Delayed {
+        try await interrupted.restoreProfiles(selected, preserving: savedCopy)
+      }
+      defer { busy.finish() }
+      try await busy.wait()
       interrupted.working[a.id] = "test"
       try refuses("reload while busy") { try interrupted.reloadProfiles() }
-      try refuses("restore while busy") {
-        try interrupted.restoreProfiles(selected, preserving: export)
+      try refuses("second writer during review") { try ConnectionRecord.locked(in: folder) {} }
+      busy.release.signal()
+      try await refusesAsync("became busy during final review") { try await busy.job.value }
+      try await refusesAsync("restore while busy") {
+        try await interrupted.restoreProfiles(selected, preserving: savedCopy)
       }
       interrupted.working[a.id] = nil
+      let interruptedReview = Delayed {
+        try await interrupted.restoreProfiles(selected, preserving: savedCopy)
+      }
+      defer { interruptedReview.finish() }
+      try await interruptedReview.wait()
+      interruptedReview.job.cancel()
+      interruptedReview.release.signal()
+      do {
+        try await interruptedReview.job.value
+        throw Failure("Canceled restoration committed preferences")
+      } catch is CancellationError {}
+      try ConnectionRecord.locked(in: folder) {}
+
+      let replaced = Delayed {
+        try await interrupted.restoreProfiles(selected, preserving: savedCopy)
+      }
+      defer { replaced.finish() }
+      try await replaced.wait()
+      try fm.moveItem(at: secondExport, to: root.appendingPathComponent("kept.json"))
+      try before.write(to: secondExport, options: .withoutOverwriting)
+      try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: secondExport.path)
+      replaced.release.signal()
+      try await refusesAsync("replaced during review") { try await replaced.job.value }
+      let validFile = root.appendingPathComponent("restored.json")
+      let retained = try await interrupted.profileList.exportOriginal(
+        to: validFile, in: destination)
+      let reloaded = Delayed {
+        try await interrupted.restoreProfiles(selected, preserving: retained)
+      }
+      defer { reloaded.finish() }
+      try await reloaded.wait()
+      try interrupted.reloadProfiles()
+      reloaded.release.signal()
+      try await refusesAsync("stale review after reload") { try await reloaded.job.value }
+      // Another writer can acquire a different directory at the old
+      // path. Identical record bytes do not transfer our reservation.
+      let exchanged = Delayed {
+        try await interrupted.restoreProfiles(selected, preserving: retained)
+      }
+      defer { exchanged.finish() }
+      try await exchanged.wait()
+      let moved = root.appendingPathComponent("held-index")
+      try fm.moveItem(at: folder, to: moved)
+      try ConnectionRecord.locked(in: folder) { try prepared.save(in: folder) }
+      exchanged.release.signal()
+      try await refusesAsync("index directory replaced during review") {
+        try await exchanged.job.value
+      }
+      try ConnectionRecord.locked(in: moved) {}
+      print("PASS rejected an identical index under another writer's reservation")
+      print(
+        "PASS recovery remained responsive, rejected replacement, reload, competing edit and cancellation"
+      )
       guard prefs.data(forKey: "profiles") == before,
         try ConnectionRecord.read(in: folder) == prepared
       else {
         throw Failure("Original changed before confirmation")
       }
-      try interrupted.restoreProfiles(selected, preserving: export)
+      try await interrupted.restoreProfiles(selected, preserving: retained)
       guard interrupted.profileIssue == nil, interrupted.profiles == [next],
-        interrupted.mounts.isEmpty, !interrupted.busy, try Data(contentsOf: export) == before,
+        interrupted.mounts.isEmpty, !interrupted.busy, try Data(contentsOf: validFile) == before,
         try interrupted.account(for: next).profile == draft
       else { throw Failure("Restoration changed the account") }
       print(
@@ -366,33 +484,41 @@
       try ConnectionRecord(current: original, preparing: encode([next, Summary(b)])).save(
         in: folder)
       let add = Manager()
-      guard try add.profileList.review() == [next] else { throw Failure("Phantom connection") }
+      guard try await add.profileList.review() == [next] else {
+        throw Failure("Phantom connection")
+      }
       prefs.set(try encoder.encode(b), forKey: secondKey)
-      guard try add.profileList.review() == [next, Summary(b)] else {
+      guard try await add.profileList.review() == [next, Summary(b)] else {
         throw Failure("Lost addition")
       }
       prefs.removeObject(forKey: secondKey)
       try ConnectionRecord(current: original, preparing: encode([])).save(in: folder)
       let deletion = Manager()
-      guard try deletion.profileList.review() == [next] else { throw Failure("Premature deletion") }
+      guard try await deletion.profileList.review() == [next] else {
+        throw Failure("Premature deletion")
+      }
       prefs.removeObject(forKey: key)
-      guard try deletion.profileList.review().isEmpty else { throw Failure("Resurrected deletion") }
+      guard try await deletion.profileList.review().isEmpty else {
+        throw Failure("Resurrected deletion")
+      }
       try committed?.save(in: folder)
       prefs.set(bad, forKey: "profiles")
       let corrupt = Manager()
-      try refuses("unexpected absent account") { _ = try corrupt.profileList.review() }
+      try await refusesAsync("unexpected absent account") {
+        _ = try await corrupt.profileList.review()
+      }
       prefs.set(actual, forKey: key)
-      try refuses("rolled back account") { _ = try corrupt.profileList.review() }
+      try await refusesAsync("rolled back account") { _ = try await corrupt.profileList.review() }
       prefs.set(try encoder.encode(draft), forKey: key)
-      guard try corrupt.profileList.review() == [next] else {
+      guard try await corrupt.profileList.review() == [next] else {
         throw Failure("Missing reconstruction")
       }
       prefs.removeObject(forKey: "profiles")
-      try refuses("preferences changed after review") {
-        try corrupt.restoreProfiles([next], preserving: export)
+      try await refusesAsync("preferences changed after review") {
+        try await corrupt.restoreProfiles([next], preserving: retained)
       }
       let missing = Manager()
-      try missing.restoreProfiles([next], preserving: nil)
+      try await missing.restoreProfiles([next], preserving: nil)
       try refuses("foreign write during keychain call") {
         try missing.profileList.replace([next, Summary(b)]) { prefs.set(bad, forKey: "profiles") }
       }
@@ -403,8 +529,8 @@
       try bad.write(to: marker)
       let poisoned = Manager()
       let final = root.appendingPathComponent("damaged.json")
-      try poisoned.profileList.exportOriginal(to: final)
-      try refuses("damaged receipt") { _ = try poisoned.profileList.review() }
+      _ = try await poisoned.profileList.exportOriginal(to: final, in: destination)
+      try await refusesAsync("damaged receipt") { _ = try await poisoned.profileList.review() }
       try refuses("damaged receipt overwritten") { try poisoned.save(Account(b)) }
       guard try Data(contentsOf: final) == bad, try Data(contentsOf: marker) == bad,
         prefs.data(forKey: "profiles") == bad

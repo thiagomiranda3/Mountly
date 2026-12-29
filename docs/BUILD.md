@@ -228,6 +228,10 @@ MOUNTLY_PROFILE_TEST=1 scripts/smoke.sh pt-BR
 MOUNTLY_PROFILE_TEST=1 scripts/smoke.sh en
 ```
 
+A recuperação simula um seletor de arquivo aberto enquanto o menu responde a outros comandos. O teste cancela a escolha, tenta iniciá-la duas vezes e troca a lista antes da resposta. A seguir, retém a leitura final dos perfis durante uma nova operação, um cancelamento, uma recarga e a troca do arquivo por outro com os mesmos bytes. As recusas precisam manter as preferências e o índice anterior, liberar a reserva e permitir nova restauração.
+
+Para testar a cópia local sem abrir janelas, execute `swift test --filter 'exportedConnectionList|connectionRestoreRequires|connectionOriginalRequires|connectionExportCancellation'`. Os casos incluem pasta substituída, links, alteração no último byte, cópia vazia e permissões abertas antes da primeira escrita.
+
 O teste também atrasa a leitura de uma conexão, abre outra consulta e inicia uma montagem concorrente pelo app Atalhos. A janela de edição atrasada deve perder a validade. O próprio teste cancela a montagem. Confira `PASS held editor, competing mount, shortcut cancellation and no disk`. Em seguida outra instância modifica o destino. Tanto a leitura quanto a exportação iniciadas com a revisão anterior precisam falhar.
 
 Execute ainda `MOUNTLY_BACKUP_TEST=1 scripts/smoke.sh pt-BR` para testar restauração e favoritos, `MOUNTLY_RULES_TEST=1 scripts/smoke.sh pt-BR` para reconexão e ejeção manual e `swift test --filter 'portableSettings|cancelledSettingsExport'` para portabilidade, cancelamento e recusa de sobrescrita.
