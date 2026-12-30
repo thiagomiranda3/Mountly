@@ -159,6 +159,29 @@ Para o [Google Drive](https://rclone.org/drive/#drive-readonly), o aplicativo so
 
 A configuração começa vazia e recebe [criptografia do rclone](https://rclone.org/commands/rclone_config_encryption_set/) antes do login. O [comando de senha](https://rclone.org/docs/#password-command-spaceseplist) recebe a chave por um canal privado de entrada. A consulta de identidade lê apenas a configuração isolada na memória. Não herda cookies, não aceita redirecionamentos e limita a resposta a 32 KiB. O rclone pode renovar a autorização e substituir o arquivo. O Mountly só assume a nova versão após abrir com a mesma chave e verificar se o arquivo permaneceu estável.
 
+## Editor de conexões e teste S3
+
+Execute na raiz do repositório. Os servidores escutam apenas no endereço local e usam contas descartáveis. Os ensaios não montam volumes e não precisam de um serviço em nuvem.
+
+```sh
+swift test --filter 'destinationChange|pendingAdmission|s3Preset|s3Manual|s3Editor'
+.build-fixtures/bin/python scripts/s3_connection.py --configuration release --count 100000 --delay-ms 20
+MOUNTLY_EDITOR_SERVERS=1 .build-fixtures/bin/python scripts/fixtures.py
+MOUNTLY_EDITOR_SERVERS=1 MOUNTLY_MINIO="$PWD/.build/tools/minio" .build-fixtures/bin/python scripts/fixtures.py
+MOUNTLY_EDITOR_SERVERS=1 MOUNTLY_S3_SERVER="$PWD/.build/tools/rclone" .build-fixtures/bin/python scripts/fixtures.py
+for lang in pt-BR en; do
+    MOUNTLY_CONNECTION_EDITOR=1 scripts/smoke.sh "$lang"
+    MOUNTLY_PROFILE_TEST=1 scripts/smoke.sh "$lang"
+    MOUNTLY_LIMIT_TEST=1 scripts/smoke.sh "$lang"
+done
+```
+
+O servidor de medição compara a consulta com `max-keys=1` e a listagem completa nas mesmas condições. Conta requisições, bytes de XML e páginas. O cliente mede tempo, CPU e crescimento do pico de memória do processo. A consulta curta ocorre primeiro. O pico da segunda operação mede o acréscimo sobre a marca anterior. Para repetir sem compilar, use `--skip-build` com a mesma configuração. A latência simulada vale para cada página. Os tempos dependem do Mac e do servidor.
+
+O ensaio inclui prefixos com espaços, acentos e sinais, XML incompleto, resposta de outro bucket, redirecionamento, tamanho acima do limite de 64 KiB, cursor inconsistente, conexão interrompida e cancelamento durante uma espera. Depois de cancelar, o servidor verifica o fechamento do socket e uma segunda sessão do mesmo perfil continua lendo. Uma consulta parcial nunca alimenta o índice da pasta.
+
+O laboratório de protocolos usa SFTP, FTP, WebDAV e FTPS explícito e implícito, além de S3 em Moto, MinIO ou rclone. O teste de interface usa o painel oculto de 335 e 368 pontos. Verifica o descarte de credenciais no formulário, a preservação do rascunho ao cancelar, a repetição rápida de consultas, uma resposta tardia, uma falha e o cancelamento ao fechar. O teste de perfis verifica bytes distintos no caminho, a sobrevivência de `writes.shadow` sem índice e uma publicação pendente. A preparação da release verifica no AppKit os nomes dos símbolos usados pelos controles e pela extensão do Finder.
+
 ## Onde ficam os arquivos da compilação
 
 O script `scripts/build.sh` gera o aplicativo em `dist/.build.noindex/Mountly.app` para evitar um segundo resultado no Spotlight. O ZIP, o DMG e o arquivo de verificação continuam em `dist/`. Para uso diário, abra a cópia instalada por `scripts/install.sh` em `~/Applications/Mountly.app`.

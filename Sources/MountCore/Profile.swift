@@ -159,7 +159,7 @@ package struct Profile: Identifiable, Codable, Sendable, Equatable {
     return true
   }
 
-  package var endpoint: String { kind == .s3 && host.isEmpty ? "s3.\(region).amazonaws.com" : host }
+  package var endpoint: String { kind == .s3 && host.isEmpty ? Self.amazonEndpoint(region) : host }
   package static func validName(_ name: String) -> Bool {
     validComponent(name) && !name.hasPrefix(".") && !name.contains(":")
       && name == name.trimmingCharacters(in: .whitespacesAndNewlines) && name.utf8.count <= 100

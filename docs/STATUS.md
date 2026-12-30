@@ -2,6 +2,23 @@
 
 ## Após a RC4 · 29 de dezembro de 2026
 
+### Compilação 128
+
+**[M162 · Prévia e teste do destino S3](../README.md#configurar-um-serviço-s3).** A configuração oferece Amazon S3, Cloudflare R2, Backblaze B2 e Wasabi. A prévia mostra endereço, região, bucket e prefixo. Trocar de servidor, região, porta ou forma de autenticação limpa as credenciais no mesmo passo que modifica o formulário, desliga a montagem automática e volta a somente leitura. Cancelar preserva a configuração original. A opção manual continua disponível.
+
+**Proteção das alterações locais.** Reproduzimos uma troca indevida entre dois caminhos visualmente iguais com bytes diferentes. A gravação do perfil agora usa a mesma identificação da recuperação. Dentro do bloqueio da lista de conexões, antes de alterar o registro ou as credenciais salvas, o Mountly verifica se há envios pendentes, um disco de edição ou arquivos que sobraram sem o índice. A simulação com `writes.shadow` preservou os dados mesmo sem `base.plist`. Renomear o volume ou atualizar um segredo para o mesmo destino continua permitido. A prévia de lotes S3 mantém o fluxo de confirmação separado.
+
+**[Custo do teste](BUILD.md#editor-de-conexões-e-teste-s3).** Três execuções em Release, 100 mil objetos e 20 ms de atraso local por página. Tempos e aumentos do pico de memória do processo são medianas. A consulta curta foi medida primeiro.
+
+| Operação | Consultas | XML recebido | Tempo | CPU | Aumento do pico |
+|---|---:|---:|---:|---:|---:|
+| Listagem completa anterior | 100 | 10.924.040 bytes | 3,78 s | 839 ms | 65,7 MiB |
+| Teste de leitura do editor | 1 | 337 bytes | 33,7 ms | 4,7 ms | 6,4 MiB |
+
+A consulta ficou restrita ao prefixo, sem download dos objetos e sem escrita. O cancelamento fechou a conexão bloqueada, e outra sessão do mesmo perfil continuou lendo. Uma resposta com o nome de outro bucket passou a ser rejeitada também nas listagens normais. O laboratório local passou com Moto, MinIO e rclone para S3, além de SFTP, FTP, FTPS explícito e implícito e WebDAV. Não foram usadas contas comerciais.
+
+**Interface.** O símbolo de explorar pastas faltava no sistema. A pasta voltou a aparecer e a preparação da release verifica os símbolos no AppKit. A repetição rápida de um teste podia deixar o botão ocupado sem iniciar a nova consulta. O botão agora inicia a tarefa diretamente. Em português e inglês, 24 sequências em janelas ocultas de 335 e 368 pontos confirmaram a repetição, o descarte de respostas antigas e o cancelamento ao fechar. Passaram 504 testes padrão e 60 cenários de expansão de limites.
+
 ### Compilação 127
 
 **[M161 · Primeiro login pela interface](BUILD.md#login-guiado-sem-contas-reais).** O fluxo experimental para Google Drive e OneDrive abre uma janela independente da barra de menus. A confirmação mostra o endereço devolvido pelo provedor. O Mountly confere a identidade antes de trocar as credenciais e preserva a configuração anterior até a gravação nas Chaves. Um perfil de subpasta exige autorização independente da mesma conta.

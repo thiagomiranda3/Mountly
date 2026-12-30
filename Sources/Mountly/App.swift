@@ -558,8 +558,8 @@ struct Editor: View {
   @ObservedObject var model: Manager
   @State var account: Account
   let close: () -> Void
-  @State private var testID: UUID?
-  private var testing: Bool { testID != nil }
+  @State private var testTask: Task<Void, Never>?
+  private var testing: Bool { testTask != nil }
   @State private var confirm = false
   @State private var originalDestination: S3BatchRecord.Destination?
   @State private var checkingBatches: S3BatchRecord.Destination?
@@ -570,16 +570,31 @@ struct Editor: View {
   var signIn: ((Account) -> Void)? = nil
   #if DEBUG
     var probe: ExpansionProbe?
+    @Environment(\.connectionProbe) private var connectionProbe
   #endif
   @State private var status: String?
   @State private var success = false
   @State private var browser: Storage?
+  @State private var setup: S3Setup?
   @State private var choosingRemote: UUID?
   private var needsRemote: Bool {
     choosingRemote != nil || account.requiredCloudAddress != nil
   }
   var body: some View {
-    if let browser {
+    if let setup {
+      S3SetupView(profile: account.profile, draft: setup, cancel: { self.setup = nil }) {
+        endpoint in
+        do {
+          try account.applyS3Endpoint(endpoint)
+          if restoring?.matches(account.profile) != true { restoreFavorites = false }
+          status = nil
+        } catch {
+          success = false
+          status = error.localizedDescription
+        }
+        self.setup = nil
+      }
+    } else if let browser {
       RemoteExplorer(
         model: model, storage: browser, choosingProfile: false, back: { self.browser = nil }
       ) {
@@ -677,37 +692,8 @@ struct Editor: View {
                 horizontal: false, vertical: true)
             }
           } else if kind != .demo {
-            if kind == .s3 {
-              Toggle(
-                L("Usar perfil da AWS CLI"),
-                isOn: Binding(
-                  get: { account.profile.awsProfile != nil },
-                  set: { enabled in
-                    account.profile.awsProfile = enabled ? "default" : nil
-                    account.profile.user = ""
-                    account.secret = ""
-                    account.token = ""
-                    if enabled {
-                      account.profile.host = ""
-                      account.profile.port = 443
-                      account.profile.allowPlain = false
-                    }
-                  }))
-            }
-            if account.profile.awsProfile == nil {
-              HStack {
-                TextField(
-                  kind == .s3 ? L("Endpoint (vazio para AWS)") : L("Servidor"),
-                  text: $account.profile.host)
-                TextField(
-                  L("Porta"), value: $account.profile.port, format: .number.grouping(.never)
-                )
-                .frame(width: 66)
-              }
-            }
-            if kind == .s3 {
-              TextField(L("Região"), text: $account.profile.region)
-              TextField("Bucket", text: $account.profile.bucket)
+            ServerAddressFields(account: $account) {
+              setup = S3Setup(matching: account.profile) ?? S3Setup(.aws)
             }
             folderField(kind)
             if account.profile.awsProfile != nil {
@@ -1022,7 +1008,12 @@ struct Editor: View {
       .scrollBounceBehavior(.basedOnSize)
       .fixedSize(horizontal: false, vertical: true)
       #if DEBUG
-        .onAppear { probe?.expanded = $advanced }
+        .onAppear {
+          probe?.expanded = $advanced
+          connectionProbe?.form(
+            account: $account, status: $status, running: $testTask,
+            start: startTesting, cancel: cancelEditing)
+        }
       #endif
       .transaction(value: advanced) {
         $0.animation = nil
@@ -1031,21 +1022,11 @@ struct Editor: View {
       if let status { Text(status).foregroundStyle(success ? Color.green : .orange).font(.callout) }
       HStack {
         Button(
-          testing ? L("Testando…") : (kind.native ? L("Validar endereço") : L("Testar conexão"))
-        ) {
-          status = nil
-          testID = UUID()
-        }.disabled(testing || needsRemote)
+          testing ? L("Testando…") : (kind.native ? L("Validar endereço") : L("Testar conexão")),
+          action: startTesting
+        ).disabled(testing || needsRemote)
         Spacer()
-        Button(L("Cancelar")) {
-          if testing {
-            testID = nil
-          } else if choosingRemote != nil {
-            choosingRemote = nil
-          } else {
-            close()
-          }
-        }.keyboardShortcut(.cancelAction)
+        Button(L("Cancelar"), action: cancelEditing).keyboardShortcut(.cancelAction)
         Button(L("Salvar")) {
           guard !testing, !needsRemote else { return }
           if editing, let next = S3BatchRecord.Destination(account.profile),
@@ -1065,12 +1046,9 @@ struct Editor: View {
         }
       }
       .onDisappear {
-        testID = nil
+        stopTesting()
         checkingBatches = nil
         confirmDestination = nil
-      }
-      .task(id: testID) { [testID, account] in
-        if let testID { await test(account, id: testID) }
       }
       .task(id: checkingBatches) {
         guard let requested = checkingBatches else { return }
@@ -1085,12 +1063,6 @@ struct Editor: View {
           restoreFavorites = false
         }
         status = nil
-        if old.endpoint != new.endpoint || old.port != new.port {
-          account.secret = ""
-          account.token = ""
-          account.profile.key = ""
-          if new.kind == .s3 && new.awsProfile == nil { account.profile.user = "" }
-        }
       }.onChange(of: account.secret) { status = nil }.onChange(of: account.token) { status = nil }
       .confirmationDialog(
         L("Remover este perfil e suas credenciais?"), isPresented: $confirm
@@ -1223,7 +1195,7 @@ struct Editor: View {
       TextField(
         kind == .s3 ? L("Prefixo (opcional)") : L("Pasta remota (opcional)"),
         text: $account.profile.root)
-      icon("folder.badge.magnifyingglass", L("Explorar sem montar")) {
+      icon("folder", L("Explorar sem montar")) {
         do { browser = try account.browser() } catch {
           success = false
           status = error.localizedDescription
@@ -1231,10 +1203,43 @@ struct Editor: View {
       }
     }
   }
-  private func test(_ draft: Account, id: UUID) async {
+  private func cancelEditing() {
+    if testing {
+      stopTesting()
+    } else if choosingRemote != nil {
+      choosingRemote = nil
+    } else {
+      close()
+    }
+  }
+
+  private func startTesting() {
+    guard !testing, !needsRemote else { return }
+    status = nil
+    // Consecutive retries can land in one SwiftUI update. Start the actual
+    // request in the button action so rendering cannot coalesce it away.
+    testTask = Task { [account] in
+      guard !Task.isCancelled else { return }
+      await test(account)
+    }
+  }
+
+  private func stopTesting() {
+    testTask?.cancel()
+    testTask = nil
+  }
+
+  private func check(_ draft: Account) async throws -> ConnectionResult {
+    #if DEBUG
+      if let connectionProbe { return try await connectionProbe.test() }
+    #endif
+    return try await draft.testConnection()
+  }
+
+  private func test(_ draft: Account) async {
     let result: (Bool, String)
     do {
-      switch try await draft.testConnection() {
+      switch try await check(draft) {
       case .nativeAddress:
         result = (true, L("Endereço válido. Monte o volume para testar a conexão."))
       case .available:
@@ -1262,8 +1267,9 @@ struct Editor: View {
       }
       result = (false, message)
     }
-    guard !Task.isCancelled, testID == id else { return }
-    testID = nil
+    // Cancellation and publishing this result both run on the main actor.
+    guard !Task.isCancelled else { return }
+    testTask = nil
     success = result.0
     status = result.1
   }

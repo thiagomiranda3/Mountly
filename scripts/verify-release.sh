@@ -17,6 +17,7 @@ fi
 "$python" scripts/test_observe_images.py
 xcrun swiftc -typecheck -swift-version 6 -warnings-as-errors scripts/observe_app.swift
 "$python" scripts/test_version_lab.py
+xcrun swift -swift-version 6 -warnings-as-errors scripts/check_symbols.swift Sources/Mountly/*.swift Sources/FinderExtension/*.swift
 git cat-file -e 'd33cda4^{commit}'
 unset MOUNTLY_UNTRUSTED_FTPS MOUNTLY_FTPS_CHECK MOUNTLY_TEST_CA
 unset MOUNTLY_HISTORY_LOAD_ROOT MOUNTLY_HISTORY_LOAD_PORT MOUNTLY_HISTORY_LOAD_MODE MOUNTLY_HISTORY_LOAD_BLOCKS
@@ -75,11 +76,15 @@ unset MOUNTLY_LAB_PREFIX MOUNTLY_LAB_DUPLICATE
 unset MOUNTLY_DIRECTORY_TEST MOUNTLY_PENDING_TEST MOUNTLY_PENDING_IDLE MOUNTLY_PROFILE_TEST MOUNTLY_RULES_TEST MOUNTLY_LAB_PAIR MOUNTLY_LAB_ROLE MOUNTLY_INDEX_TEST MOUNTLY_CRASH_WRITES MOUNTLY_CRASH_DIR MOUNTLY_REOPEN_STATE MOUNTLY_TWO_MACS MOUNTLY_PEER MOUNTLY_EDIT_SMOKE MOUNTLY_AUTO_SMOKE MOUNTLY_DRAFT_HISTORY_TEST MOUNTLY_WRITE_DISK_TEST
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
-unset MOUNTLY_S3_PROBE_PORT MOUNTLY_S3_PROBE_COUNT MOUNTLY_S3_CANCEL_SIGNAL
+unset MOUNTLY_EDITOR_SERVERS MOUNTLY_CONNECTION_EDITOR MOUNTLY_S3_PROBE_PORT MOUNTLY_S3_PROBE_COUNT MOUNTLY_S3_CANCEL_SIGNAL
 unset MOUNTLY_EJECTION_EVENTS MOUNTLY_MOUNT_OUTCOMES MOUNTLY_EDIT_OUTCOME
 echo "Unit and recovery"
 MOUNTLY_EJECTION_EVENTS=1 swift test
 "$python" scripts/s3_connection.py --skip-build
+echo "Connection editor with all direct protocols over loopback"
+MOUNTLY_EDITOR_SERVERS=1 "$python" scripts/fixtures.py
+MOUNTLY_EDITOR_SERVERS=1 MOUNTLY_MINIO="$minio" "$python" scripts/fixtures.py
+MOUNTLY_EDITOR_SERVERS=1 MOUNTLY_S3_SERVER="$MOUNTLY_RCLONE" "$python" scripts/fixtures.py
 LIBDISPATCH_COOPERATIVE_POOL_STRICT=1 MOUNTLY_INSPECT_POOL=1 swift test --skip-build \
     --filter localCopyInspectionDeliversWhileCooperativePoolIsBusy
 MOUNTLY_MOUNT_OUTCOMES=1 swift test --skip-build --filter mountHelperConfirmsLostReplies
@@ -283,6 +288,7 @@ for lang in pt-BR en; do
     MOUNTLY_LIMIT_TEST=1 scripts/smoke.sh "$lang"
     MOUNTLY_REMOTE_CHOICES=1 scripts/smoke.sh "$lang"
     MOUNTLY_CLOUD_LOGIN=1 scripts/smoke.sh "$lang"
+    MOUNTLY_CONNECTION_EDITOR=1 scripts/smoke.sh "$lang"
     MOUNTLY_CACHE_UI=1 scripts/smoke.sh "$lang"
     MOUNTLY_PREVIEW_UI=1 scripts/smoke.sh "$lang"
     scripts/smoke.sh "$lang"

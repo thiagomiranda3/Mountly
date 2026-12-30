@@ -500,6 +500,25 @@ A lista reflete as respostas recebidas durante a montagem. O S3 pode mudar entre
 | Google Drive, Dropbox e OneDrive | Instale o rclone. Clique em **Escolher…** ou digite o remoto sem dois-pontos. Para o Drive e o OneDrive há também um [login experimental](#entrar-pelo-navegador). | Somente leitura. Invoca rclone para listar ou ler. Cada processo termina ao concluir a operação. Requer configuração que dispense interação no terminal. |
 | Demonstração | Dispensa rede e conta. | Texto, PDF e arquivo virtual de 100 GiB. Evite copiar o arquivo inteiro para o disco. |
 
+### Configurar um serviço S3
+
+A partir da compilação 128, em **Nova conexão → S3 → Configurar serviço S3…**, escolha o serviço e confira os dados no painel do provedor.
+
+| Serviço | O que informar |
+|---|---|
+| [Amazon S3](https://docs.aws.amazon.com/general/latest/gr/s3.html) | A região do bucket, como `sa-east-1` para São Paulo. O campo de endpoint fica vazio e o Mountly usa o endereço regional. |
+| [Cloudflare R2](https://developers.cloudflare.com/r2/api/s3/api/) | O ID da conta e a [jurisdição do bucket](https://developers.cloudflare.com/r2/reference/data-location/). A região é `auto`. |
+| [Backblaze B2](https://www.backblaze.com/docs/cloud-storage-call-the-s3-compatible-api) | O código da região no endpoint do bucket, por exemplo `us-east-005`. |
+| [Wasabi](https://docs.wasabi.com/docs/what-are-the-service-urls-for-wasabi-s-different-storage-regions) | A região do bucket, por exemplo `us-east-1`. |
+
+<img src="docs/images/s3-endpoint.png" alt="Prévia do endereço regional de um bucket em São Paulo" width="330">
+
+**Aplicar** preenche o formulário com HTTPS na porta 443 sem consultar o serviço. Para outro servidor, digite o host manualmente. Ao alterar o servidor, a região, a porta ou o modo de autenticação, informe as credenciais novamente. O formulário volta para somente leitura e desativa a montagem automática. Confira o bucket e o prefixo, que permanecem no formulário. **Cancelar** na prévia preserva o rascunho. Apenas **Salvar** altera a conexão.
+
+Use **Testar conexão** para conferir a leitura. O Mountly pede [uma página com no máximo uma entrada](https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListObjectsV2.html) no prefixo escolhido. Uma resposta vazia pode indicar uma pasta vazia ou um prefixo incorreto. O teste não baixa os objetos, não verifica permissão de gravação e não monta o volume. A leitura exige suporte a `ListObjectsV2` e ao formato de URL com o bucket no caminho. As predefinições ajudam a preencher o endereço. A disponibilidade de versões, escrita condicional e demais operações depende do serviço.
+
+Se há um disco de edição salvo ou envios pendentes do destino anterior, crie outra conexão para manter os dois destinos separados.
+
 ### Escolher um remoto do rclone
 
 Na compilação 126 ou posterior, abra **Nova conexão**, selecione Google Drive, Dropbox, OneDrive ou rclone crypt e clique em **Escolher…**. O Mountly pede ao rclone os nomes configurados neste Mac e mostra os compatíveis com o provedor. Se houver mais de cinco opções, digite parte do nome para filtrar a lista ou passe para a próxima página.
@@ -534,7 +553,7 @@ Use **Nova conexão → rclone crypt**. Configure primeiro o [remoto crypt](http
 
 ### Perfil da AWS CLI
 
-Em S3, ative **Usar perfil da AWS CLI**, escolha o nome do perfil e informe região, bucket e conta de 12 dígitos. Faça login na AWS CLI v2 antes de montar. O modo exige o endpoint regional padrão em HTTPS e a mesma conta para o perfil e o proprietário do bucket. Use chaves configuradas manualmente para endpoints personalizados.
+Em S3, ative **AWS CLI**, escolha o nome do perfil e informe região, bucket e conta de 12 dígitos. Faça login na AWS CLI v2 antes de montar. O modo exige o endpoint regional padrão em HTTPS e a mesma conta para o perfil e o proprietário do bucket. Use chaves configuradas manualmente para endpoints personalizados.
 
 O Mountly pede [credenciais à CLI](https://docs.aws.amazon.com/cli/latest/reference/configure/export-credentials.html) sob demanda, confere a [identidade no STS](https://docs.aws.amazon.com/cli/latest/reference/sts/get-caller-identity.html) e envia a [conta esperada do bucket](https://docs.aws.amazon.com/AmazonS3/latest/userguide/bucket-owner-condition.html) nas operações diretas. Mantém as chaves na memória da sessão, sem gravá-las na configuração. Nos últimos 90 segundos de validade, a próxima operação pede credenciais novas. Sem prazo informado, a sessão é reavaliada após 15 minutos de uso. Se a conta mudar ou o login expirar, revise as pendências antes de enviar novamente.
 
