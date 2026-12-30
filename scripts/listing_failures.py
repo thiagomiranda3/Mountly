@@ -76,15 +76,20 @@ class Series:
         return value
 
 
+# Let each path exercise its own transport while the old connection
+# stays silent. Only the session-reads fixture serves these files.
+SILENT = {"silent.bin": (".silent", ".resume"), "file-000000.txt": (".buffer", ".release")}
+
+
 def listing_server(handler, plan, text, pause):
     class Interrupt(handler):
         abort_transfer = False
 
         def ftp_RETR(self, path):
-            if plan.signal and Path(path).name == "silent.bin":
+            if plan.signal and Path(path).name in SILENT:
                 self.respond("150 Opening data connection.")
                 print("SILENT_RETR", self.protocol_name, self.remote_port, flush=True)
-                plan.signal.with_suffix(".silent").touch()
+                plan.signal.with_suffix(SILENT[Path(path).name][0]).touch()
                 return
             return super().ftp_RETR(path)
 
@@ -137,6 +142,8 @@ async def run(base, options):
     content = bytes(i % 251 for i in range(65536))
     (root / last).write_bytes(content)
     if options.session_reads:
+        (root / "file-000000.txt").write_bytes(content)
+        (root / "file-000001.txt").write_bytes(content)
         (root / "silent.bin").write_bytes(content)
         (root / "recovered.bin").write_bytes(content)
     modified = (int(time.time()) // 60 - 3) * 60 + 5
@@ -174,11 +181,13 @@ async def run(base, options):
 
         class Files(asyncssh.SFTPServer):
             async def open(self, path, pflags, attrs):
-                if options.session_reads and path.split(b"/")[-1] == b"silent.bin":
+                name = path.split(b"/")[-1].decode("ascii", errors="replace")
+                if options.session_reads and name in SILENT:
                     signal = plans["SFTP"].signal
-                    signal.with_suffix(".silent").touch()
+                    marker, release = SILENT[name]
+                    signal.with_suffix(marker).touch()
                     deadline = time.monotonic() + 8
-                    while not signal.with_suffix(".resume").exists() and time.monotonic() < deadline:
+                    while not signal.with_suffix(release).exists() and time.monotonic() < deadline:
                         await asyncio.sleep(0.01)
                 return super().open(path, pflags, attrs)
 
@@ -346,7 +355,8 @@ async def run(base, options):
 
             def do_GET(self):
                 url = urlsplit(self.path)
-                if options.session_reads and url.path in ("/recovered.bin", "/listing-test/recovered.bin"):
+                file = url.path.split("/")[-1]
+                if options.session_reads and file in ("recovered.bin", "file-000001.txt"):
                     if self.headers.get("If-Match") != '"v1"' or self.headers.get("Range") != "bytes=0-65535":
                         self.send_error(412)
                         return
@@ -357,12 +367,13 @@ async def run(base, options):
                     self.end_headers()
                     self.wfile.write(content)
                     return
-                if options.session_reads and url.path in ("/silent.bin", "/listing-test/silent.bin"):
-                    name = "WebDAV" if url.path == "/silent.bin" else "S3"
+                if options.session_reads and file in SILENT:
+                    name = "WebDAV" if url.path == "/" + file else "S3"
                     signal = plans[name].signal
-                    signal.with_suffix(".silent").touch()
+                    marker, release = SILENT[file]
+                    signal.with_suffix(marker).touch()
                     deadline = time.monotonic() + 8
-                    while not signal.with_suffix(".resume").exists() and time.monotonic() < deadline:
+                    while not signal.with_suffix(release).exists() and time.monotonic() < deadline:
                         time.sleep(0.01)
                     self.close_connection = True
                     return
@@ -496,6 +507,7 @@ async def run(base, options):
             if options.session_reads:
                 assert f"SILENT_BULK {name} " in report, name
                 assert f"FRESH_BULK {name} 65536" in report, name
+                assert f"FRESH_BUFFER {name} 65536" in report, name
                 assert all(f"INTERRUPTED {name} {fault} true " in report for fault in plan.faults)
                 if "late-reuse" in plan.faults:
                     assert plan.reused, f"{name} did not reuse the listing connection"

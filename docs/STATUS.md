@@ -2,6 +2,12 @@
 
 ## RC8 · Em desenvolvimento
 
+### Compilação 158
+
+**[M189 · Interromper a leitura de um arquivo pequeno](../README.md#interromper-uma-transferência-em-andamento).** No WebDAV local, com o primeiro bloco retido, a cópia de 4 MiB respondeu a Pausar e Cancelar em 6 ms. A de 128 KiB e 7 bytes continuava bloqueada após 2 segundos. Com a alteração, ambas liberaram a conexão em cerca de 5,5 ms no mesmo ensaio, com amostragem a cada 5 ms. Na bateria simultânea de 600 testes, a cópia menor levou 102 ms. O sinal acompanha só o pedido afetado. Quando uma cópia saiu de uma leitura compartilhada, o outro leitor recebeu os 113 bytes da faixa escolhida com uma única requisição.
+
+Na [bateria dos seis protocolos](BUILD.md#cancelamento-antes-do-primeiro-bloco), o intervalo entre o cancelamento e a leitura completa de outro arquivo de 65.536 bytes foi de 0,7 a 9,1 ms no primeiro ensaio local. O servidor manteve o pedido anterior sem resposta até a verificação dos bytes. As medidas não incluem os tempos de rede de serviços externos.
+
 ### Compilação 157
 
 **[M188 · Salvar a versão do servidor em outro arquivo](../README.md#salvar-a-versão-do-servidor-sem-mexer-no-rascunho).** A lista de diferenças em Uso offline permite obter uma cópia separada sem preparar o restante do disco. Se a comparação já leu o conteúdo, o resumo SHA-256 acompanha a seleção. Nos demais casos o Mountly pede duas leituras independentes do arquivo não vazio. A autorização é válida somente para a montagem, sessão, arquivo e pasta escolhidos. O conteúdo local temporário passa por outra conferência antes da publicação exclusiva.

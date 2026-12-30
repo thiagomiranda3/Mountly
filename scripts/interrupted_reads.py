@@ -34,6 +34,8 @@ FILES = (
     "group-panel-reset", "group-panel-cancel", "group-native-cancel", "group-offline-reader",
     "group-offline-limit", "group-offline-sleep", "group-offline-busy",
     "group-copy-cancel", "group-copy-pause", "group-copy-fast",
+    "group-copy-buffer-shared",
+    "group-copy-buffer-cancel", "group-copy-buffer-pause", "group-copy-buffer-fast",
     "long",
     "small",
     "video",
@@ -47,6 +49,10 @@ SIZES = {
     "group-offline-limit": 128 * 1024 + 7,
     "group-offline-sleep": 128 * 1024 + 7,
     "group-offline-busy": 128 * 1024 + 7,
+    "group-copy-buffer-shared": 128 * 1024 + 7,
+    "group-copy-buffer-cancel": 128 * 1024 + 7,
+    "group-copy-buffer-pause": 128 * 1024 + 7,
+    "group-copy-buffer-fast": 128 * 1024 + 7,
 }
 
 

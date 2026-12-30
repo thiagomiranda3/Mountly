@@ -522,7 +522,7 @@ swift test --filter 'independentCopiesCanRetire|sharedReaderSurvives'
 LIBDISPATCH_COOPERATIVE_POOL_STRICT=1 .build-fixtures/bin/python scripts/listing_failures.py --thread-sanitizer --session-reads
 ```
 
-O servidor retém o primeiro pedido a `silent.bin`. O teste exige o encerramento do canal anterior e uma leitura completa de `recovered.bin` antes de liberar a resposta atrasada. Compare `SILENT_BULK` com `FRESH_BULK` em cada protocolo. Os ensaios com o servidor WebDAV de `scripts/fixtures.py` também mostram `SILENT_COPY` para a tarefa e `SILENT_FREE` para a conexão. Os dois tempos partem do comando de pausa ou cancelamento. O teste consulta o estado a cada 5 ms.
+O servidor retém o primeiro pedido a `silent.bin`. O teste exige o encerramento do canal anterior e uma leitura completa de `recovered.bin` antes de liberar a resposta atrasada. Compare `SILENT_BULK` com `FRESH_BULK` em cada protocolo. Após a listagem completa, o primeiro arquivo fica sem resposta durante o cancelamento e a leitura do segundo. `FRESH_BUFFER` informa o tempo de cancelamento e o tempo total até a conferência do novo arquivo de 65.536 bytes. Os ensaios com o servidor WebDAV de `scripts/fixtures.py` também mostram `SILENT_COPY` para a tarefa e `SILENT_FREE` para a conexão. Os dois tempos partem do comando de pausa ou cancelamento. O teste consulta o estado a cada 5 ms.
 
 ### Interrupções durante uma substituição por FTP
 

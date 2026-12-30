@@ -159,6 +159,7 @@ package final class Storage: @unchecked Sendable {
     // result. A late 404 must not establish absence in a new session.
     Result {
       try checkReadSession(session)
+      try control?.checkCancelled()
       let previous = lane.remote.readSession
       lane.remote.readSession = ReadSession(owner: self, generation: session, control: control)
       defer { lane.remote.readSession = previous }
@@ -172,16 +173,31 @@ package final class Storage: @unchecked Sendable {
     try await runRead("", browsing: false, session: session, operation)
   }
 
+  /// Cancellation of the awaiting task cannot reach a synchronous
+  /// DispatchQueue turn by itself. Scope this signal to the one physical
+  /// request, including when DiskReads coalesces several logical readers.
+  private func bufferedRead<T: Sendable>(
+    _ path: String, browsing: Bool, session: UInt64,
+    _ operation: @escaping @Sendable (Storage) throws -> T
+  ) async throws -> T {
+    let stop = DownloadControl()
+    return try await withTaskCancellationHandler {
+      try await runRead(path, browsing: browsing, session: session, stop: stop, operation)
+    } onCancel: {
+      stop.cancel()
+    }
+  }
+
   private func runRead<T: Sendable>(
     _ path: String, browsing: Bool, directoryInfo: Bool = false, session expected: UInt64? = nil,
-    display: ((UploadReads) -> T?)? = nil,
+    stop: DownloadControl? = nil, display: ((UploadReads) -> T?)? = nil,
     cachedDisplay: ((DirectoryCache.Listing) throws -> T)? = nil,
     _ operation: @escaping @Sendable (Storage) throws -> T
   ) async throws -> T {
     let session = expected ?? sessionGeneration
     let attempt: ReadAdmission.Outcome<Result<T, Error>> = try await run(ifBusy: .reconsider) {
       store in
-      .value(store.readTurn(session, on: store, operation))
+      .value(store.readTurn(session, on: store, control: stop, operation))
     }
     if case .value(let result) = attempt {
       try checkReadSession(session)
@@ -218,9 +234,9 @@ package final class Storage: @unchecked Sendable {
       ) { [self] in
         if lane === self {
           defer { scheduleIdle() }
-          return readTurn(session, on: self, operation)
+          return readTurn(session, on: self, control: stop, operation)
         }
-        return countAuxiliary(lane.remote) { readTurn(session, on: lane, operation) }
+        return countAuxiliary(lane.remote) { readTurn(session, on: lane, control: stop, operation) }
       }
       if case .value(let result) = turn {
         try checkReadSession(session)
@@ -291,7 +307,7 @@ package final class Storage: @unchecked Sendable {
   func directDAVRead(
     _ path: String, entry: Entry, range: Range<Int64>, browsing: Bool, session: UInt64
   ) async throws -> Data {
-    try await runRead(path, browsing: browsing, session: session) { lane in
+    try await bufferedRead(path, browsing: browsing, session: session) { lane in
       let resolved = try lane.canonical(path)
       guard try lane.lookup(resolved) == entry else { throw Failure(L("Destino modificado."), 412) }
       return try lane.remote.read(resolved, entry: entry, at: range.lowerBound, count: range.count)
@@ -1149,7 +1165,7 @@ package final class Storage: @unchecked Sendable {
     defer { if Task.isCancelled { endSequence() } }
     let n = min(count, Int(entry.size - at))
     let token = session ?? sessionGeneration
-    let bytes: Data = try await runRead(path, browsing: browsing, session: token) { s in
+    let bytes: Data = try await bufferedRead(path, browsing: browsing, session: token) { s in
       // A read-only exFAT image already contains S3's exact key bytes.
       // Its conditional GET validates the ETag, range and object size.
       // Do not re-list an entire directory just to resolve a thumbnail.

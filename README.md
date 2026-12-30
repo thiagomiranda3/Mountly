@@ -454,7 +454,9 @@ Se a parte salva não conferir, o Mountly interrompe a operação e preserva o p
 
 A partir da compilação 156, uma cópia gerenciada que usa o canal de transferência aceita **Pausar** ou **Cancelar cópia** mesmo quando o servidor demora para enviar o primeiro bloco. Se dois destinos compartilham uma leitura, o outro continua recebendo os dados. Quando todos saem, o Mountly libera a conexão. Uma pausa curta também exige que a cópia volte pelas verificações de retomada.
 
-Aguarde a confirmação no painel antes de ejetar o volume. Uma consulta de metadados, uma leitura pequena ou uma etapa de gravação já iniciada pode levar mais tempo. Para cancelar um arraste ou uma colagem, use a janela de transferência do Finder.
+A partir da compilação 158, os mesmos controles interrompem a leitura inicial de um arquivo pequeno, inclusive em SFTP, FTP e FTPS. O Finder pode continuar usando um trecho solicitado em comum.
+
+Aguarde a confirmação no painel antes de ejetar o volume. Uma consulta de metadados, uma conferência final ou uma etapa de gravação já iniciada pode levar mais tempo. Para cancelar um arraste ou uma colagem, use a janela de transferência do Finder.
 
 ## Ações do Mountly no Finder
 

@@ -391,10 +391,56 @@ func interruptedCatalogRoundTrip() async throws {
       let actual = try await storage.read(last, entry: leaf, at: 0, count: 65536)
       #expect(actual == expected)
     }
+    if plan.faults.contains("late-list") {
+      try await cancelSilentBuffer(
+        storage, stalled: items[0], next: items[1], expected: expected,
+        in: URL(fileURLWithPath: try #require(env["MOUNTLY_LIST_SCRATCH"])))
+    }
     print(
       "RECOVERED \(plan.kind) faults=\(plan.faults.count) entries=\(count) list=\(start.duration(to:enumerated)) open=\(enumerated.duration(to:.now))"
     )
   }
+}
+
+// Exercise the ordinary buffered read turn, including the shared
+// network reader for S3. The first response stays blocked while a
+// second file is fetched through the very same Storage.
+private func cancelSilentBuffer(
+  _ storage: Storage, stalled: Entry, next: Entry, expected: Data, in base: URL
+) async throws {
+  let kind = storage.profile.kind.rawValue
+  let marker = base.appending(path: "request-\(kind).buffer")
+  let release = base.appending(path: "request-\(kind).release")
+  let control = DownloadControl()
+  let task = Task {
+    try await storage.consume(
+      stalled.name, entry: stalled, range: 0..<stalled.size, copyControl: control,
+      singleDAV: true
+    ) { _ in Issue.record("Silent buffered read delivered data") }
+  }
+  defer {
+    try? Data().write(to: release, options: .withoutOverwriting)
+    control.cancel()
+    task.cancel()
+  }
+  let limit = ContinuousClock.now + .seconds(8)
+  while !FileManager.default.fileExists(atPath: marker.path) {
+    try #require(ContinuousClock.now < limit)
+    try await Task.sleep(for: .milliseconds(5))
+  }
+  let start = ContinuousClock.now
+  control.cancel()
+  await #expect(throws: CancellationError.self) { try await task.value }
+  let stopped = start.duration(to: .now)
+  var bytes = Data()
+  try await storage.consume(
+    next.name, entry: next, range: 0..<next.size, copyControl: DownloadControl(),
+    singleDAV: true
+  ) { bytes.append($0) }
+  let elapsed = start.duration(to: .now)
+  try #require(stopped < .seconds(4) && elapsed < .seconds(6))
+  #expect(bytes == expected)
+  print("FRESH_BUFFER", kind, bytes.count, "stop", stopped, "verified", elapsed)
 }
 
 private func packedDirectory(_ storage: Storage, root: URL, count: Int, mount: Bool, trials: Int)

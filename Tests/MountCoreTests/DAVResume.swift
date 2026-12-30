@@ -409,16 +409,16 @@ func davMixedRangesCannotBecomeOneSavedFile() async throws {
     #expect(other.monitoredReadCount == 0)
   }
 
-  @Test(.enabled(if: enabled), arguments: ["cancel", "pause", "fast"])
-  func davCopyCanStopWhileTheOriginIsSilent(_ action: String) async throws {
+  @Test(.enabled(if: enabled), arguments: ["cancel", "pause", "fast"], ["stream", "buffer"])
+  func davCopyCanStopWhileTheOriginIsSilent(_ action: String, _ mode: String) async throws {
     let storage = try Storage(Account(try davTestProfile()))
     let base = URL(
       filePath: try #require(
         ProcessInfo.processInfo.environment["MOUNTLY_READER_BARRIER"]))
-    let path = "group-copy-" + action
+    let path = "group-copy-" + (mode == "stream" ? "" : mode + "-") + action
     let release = base.appending(path: path)
     let started = base.appending(path: path + ".started")
-    let destination = base.appending(path: "result-" + action)
+    let destination = base.appending(path: "result-" + path)
     let control = DownloadControl()
     let ended = Mutex(false)
     let task = Task {
@@ -445,11 +445,11 @@ func davMixedRangesCannotBecomeOneSavedFile() async throws {
       while !ended.withLock({ $0 }) && control.parkedCount == 0 && ContinuousClock.now < limit {
         try await Task.sleep(for: .milliseconds(5))
       }
-      print("SILENT_COPY", action, before.duration(to: .now))
-      #expect(action == "cancel" ? ended.withLock({ $0 }) : control.parkedCount == 1)
+      print("SILENT_COPY", mode, action, before.duration(to: .now))
+      try #require(action == "cancel" ? ended.withLock({ $0 }) : control.parkedCount == 1)
       #expect(!FileManager.default.fileExists(atPath: destination.path))
       try await waitForCondition { !(await storage.statistics()).streaming }
-      print("SILENT_FREE", action, before.duration(to: .now))
+      print("SILENT_FREE", mode, action, before.duration(to: .now))
       #expect((try await storage.stat("small")).size == 4096)
     }
     try Data().write(to: release, options: .withoutOverwriting)
@@ -460,7 +460,7 @@ func davMixedRangesCannotBecomeOneSavedFile() async throws {
       control.resume()
       try await task.value
       let data = try Data(contentsOf: destination)
-      #expect(data.count == 4 << 20)
+      #expect(data.count == (mode == "stream" ? 4 << 20 : (128 << 10) + 7))
       #expect(
         data.withUnsafeBytes { (buffer: UnsafeRawBufferPointer) in
           for index in buffer.indices where buffer[index] != UInt8(truncatingIfNeeded: index) {
@@ -469,6 +469,43 @@ func davMixedRangesCannotBecomeOneSavedFile() async throws {
           return true
         })
     }
+  }
+
+  @Test(.enabled(if: enabled))
+  func bufferedCopyWithdrawalKeepsAJoinedRangeAlive() async throws {
+    let storage = try Storage(Account(try davTestProfile()))
+    let name = "group-copy-buffer-shared"
+    let base = URL(
+      filePath: try #require(
+        ProcessInfo.processInfo.environment["MOUNTLY_READER_BARRIER"]))
+    let started = base.appending(path: name + ".started")
+    let release = base.appending(path: name)
+    let entry = try await storage.stat(name)
+    let control = DownloadControl()
+    let copy = Task {
+      try await storage.consume(
+        name, entry: entry, range: 0..<entry.size, copyControl: control
+      ) { _ in Issue.record("A cancelled copy received a block") }
+    }
+    defer {
+      try? Data().write(to: release, options: .withoutOverwriting)
+      control.cancel()
+      copy.cancel()
+    }
+    try await waitForCondition { FileManager.default.fileExists(atPath: started.path) }
+    let other = Task {
+      try await storage.networkRead(name, entry: entry, at: 37, count: 113)
+    }
+    defer { other.cancel() }
+    try await waitForCondition { await storage.networkReads.waiting == 2 }
+    control.cancel()
+    await #expect(throws: CancellationError.self) { try await copy.value }
+    try #require(await storage.networkReads.waiting == 1)
+    try Data().write(to: release, options: .withoutOverwriting)
+    #expect(try await other.value == Data(37..<150))
+    #expect(await storage.networkReads.waiting == 0)
+    let ranges = try String(contentsOf: base.appending(path: name + ".ranges"), encoding: .utf8)
+    #expect(ranges == "0-\(entry.size - 1)\n")
   }
 
   @Test(.enabled(if: enabled))
