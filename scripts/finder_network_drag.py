@@ -318,7 +318,13 @@ def main():
     parser.add_argument("--slow", action="store_true", help="stall a full GET after its first MiB")
     parser.add_argument("--mib", type=int, default=8, help="size before the 113-byte tail")
     parser.add_argument("--quiet", type=int, default=0, help="seconds to observe after a copy")
+    parser.add_argument(
+        "--sidecar", action="store_true", help="repeat native root metadata reads after expiry"
+    )
     args = parser.parse_args()
+    if args.sidecar and args.quiet < 5:
+        parser.error("--sidecar requires --quiet 5 or longer")
+    os.environ["MOUNTLY_DRAG_SIDECAR"] = "1" if args.sidecar else "0"
     if args.mib != 8 or args.quiet:
         if not args.probe or args.case not in ("copy", "parallel", "seek"):
             parser.error("resource measurements require an automated read")

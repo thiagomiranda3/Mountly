@@ -1409,6 +1409,8 @@ O caso `seek` lê um trecho perto do fim e volta ao início. Em `parallel`, a or
 
 Use `.build-fixtures/bin/python scripts/test_resources.py -- .build-fixtures/bin/python scripts/finder_network_drag.py parallel --probe --mib 256 --quiet 5`. Com `copy` em lugar de `parallel`, a leitura não tem a barreira para abrir outro arquivo. A medida inclui o processo de testes Swift. O servidor Python e o cache do macOS rodam fora dele. Os pedidos observados após a cópia incluem acessos de outros processos no Mac.
 
+Para exercitar a consulta de metadados do macOS, use `parallel --probe --mib 64 --quiet 8 --sidecar`. Nesse ensaio, o volume de teste libera o cache e a conexão após um segundo. O teste procura `._.` a cada segundo no volume montado e confere a contagem de pedidos e a conexão no fim. Sem `--sidecar`, use `copy --probe --mib 512 --quiet 125` para medir a cópia e o repouso sem consultas induzidas. `NativeRootProbe.swift` exercita o mesmo caminho pela ponte, incluindo a alteração externa, uma nova listagem da raiz e a troca de sessão.
+
 Os testes de `DAVResume.swift` rodam com `scripts/fixtures.py`. A origem mantém o identificador e altera o conteúdo entre leituras. A bateria inclui pontos salvos no primeiro byte, dentro de um bloco, no penúltimo e no último byte, uma pausa com outro cliente, cache no SSD, uma cópia menor que 2 MiB e uma conexão mantida em uso. Compare o resultado das duas cópias e o estado do arquivo parcial em cada recusa.
 
 Para conferir o gesto real, execute um comando por vez. Escolha `copy`, `option` ou `move`.

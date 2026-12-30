@@ -470,6 +470,8 @@ A partir da compilação 149, o Mountly confere o trecho solicitado pelo cliente
 - **Espaço.** Até 256 KiB ficam em memória. Para pedidos maiores, o Mountly grava em um temporário local sem nome, relê e compara o conteúdo. Reserva espaço também para uma possível cópia do sistema. Considere até duas vezes o trecho solicitado, além do espaço para o destino. A última leitura que usa o temporário libera o espaço dele.
 - **Cópias importantes.** Use **Salvar cópia offline…** para que o Mountly confira também o conteúdo local antes de publicar. A ponte desconhece o resultado da gravação no destino escolhido pelo Finder.
 
+O macOS pode consultar os metadados `._.` da raiz com o volume em repouso. Se esse nome estava ausente, o Mountly responde a essas consultas locais sem reabrir a conexão. Se outro cliente criar o arquivo, a próxima listagem da raiz no servidor volta a identificá-lo. Use a atualização do volume para descartar a informação antes disso.
+
 O disco local, as montagens SMB e NFS do sistema e as cópias gerenciadas usam caminhos próprios. A preparação temporária desta seção vale apenas para o cliente WebDAV do macOS.
 
 ### Arrastar arquivos entre volumes

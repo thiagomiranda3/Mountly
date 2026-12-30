@@ -110,7 +110,7 @@ package final class Storage: @unchecked Sendable {
     readPolicy = ReadPolicy(account.profile, blockKiB: blockKiB)
     power = account.profile.saveBattery == true ? PowerEvents.observe() : nil
     idle?.setEventHandler { [weak self] in
-      self?.clear()
+      self?.clear(idle: true)
       self?.readActivity.retire(unlessNewerThan: .now - .seconds(4))
       self?.remote.disconnect()
     }
@@ -261,8 +261,10 @@ package final class Storage: @unchecked Sendable {
     }
   #endif
   deinit { memory.remove(instanceID) }
-  private func clear(scheduled: Bool = false) {
-    folders.removeAll(scheduled: scheduled)
+  var nativeRootSidecarAbsent: Bool { folders.rootSidecarAbsent }
+
+  private func clear(scheduled: Bool = false, idle: Bool = false) {
+    folders.removeAll(scheduled: scheduled, idle: idle)
     catalogDates.removeAll()
     confirmedCatalogFiles.removeAll()
     currentDirectory = nil

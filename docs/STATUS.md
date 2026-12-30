@@ -2,7 +2,13 @@
 
 ## RC7 · 30 de dezembro de 2026
 
-A RC7 reúne as compilações 140 a 150. As nove entregas priorizadas na [comparação com outros aplicativos](CONCORRENTES.md#acompanhamento-após-a-pesquisa) chegaram à etapa de verificação. As contas externas de teste e duas máquinas físicas continuam pendentes para a 1.0.
+A RC7 reúne as compilações 140 a 151. As nove entregas priorizadas na [comparação com outros aplicativos](CONCORRENTES.md#acompanhamento-após-a-pesquisa) chegaram à etapa de verificação. As contas externas de teste e duas máquinas físicas continuam pendentes para a 1.0.
+
+### Compilação 151
+
+**[M182 · Repouso do volume de rede](BUILD.md#memória-durante-a-cópia-de-rede).** O cliente WebDAV do Mac consultava repetidamente os metadados `._.` da raiz. Depois de vencer o cache, uma consulta dessas podia reabrir a conexão. O Mountly agora lembra se o nome estava ausente na última listagem completa, mesmo depois de soltar as entradas da pasta. Uma nova listagem da origem revê a informação. Uma atualização solicitada pelo usuário, uma alteração pela montagem ou uma troca de sessão a descarta.
+
+Depois de copiar e conferir 536.871.025 bytes de um servidor local, observamos 125 segundos sem pedidos à origem. O processo Swift de teste gastou 3,2 ms de CPU nesse intervalo. O aumento do pico residente durante a cópia foi de 3,44 MiB. O sistema e o servidor de teste têm memória própria. Em outro ensaio, oito consultas explícitas do Mac ao volume montado também mantiveram a conexão fechada. Uma sequência de 32 consultas locais verificou a ausência sem depender do cache do macOS. O teste incluiu a criação de um arquivo real com o mesmo nome por outro cliente.
 
 ### Compilação 150
 

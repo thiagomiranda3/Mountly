@@ -134,6 +134,24 @@ class InterruptedReads(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
+        if self.path == "/probe-root/":
+            names = ["example.txt"]
+            if (self.server.read_barrier / "root-sidecar").exists():
+                names.append("._.")
+            responses = "".join(
+                f"<D:response><D:href>/probe-root/{name}</D:href><D:propstat><D:prop>"
+                "<D:resourcetype/><D:getcontentlength>8</D:getcontentlength>"
+                '<D:getetag>"v1"</D:getetag></D:prop>'
+                "<D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>"
+                for name in names
+            )
+            body = f'<D:multistatus xmlns:D="DAV:">{responses}</D:multistatus>'.encode()
+            self.send_response(207)
+            self.send_header("Content-Type", "application/xml")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if self.path.startswith("/compare-"):
             return self.comparison()
         if self.path == "/listing-error/":
@@ -368,6 +386,17 @@ class InterruptedReads(BaseHTTPRequestHandler):
             pass
 
     def do_GET(self):
+        if self.path == "/probe-root/._." and (self.server.read_barrier / "root-sidecar").exists():
+            if self.headers.get("If-Match") != '"v1"':
+                self.send_error(412)
+                return
+            self.send_response(206)
+            self.send_header("Content-Length", "8")
+            self.send_header("Content-Range", "bytes 0-7/8")
+            self.send_header("ETag", '"v1"')
+            self.end_headers()
+            self.wfile.write(b"existing")
+            return
         if self.path.startswith("/write-proof/"):
             return self.write_proof()
         if self.path.startswith("/compare-"):

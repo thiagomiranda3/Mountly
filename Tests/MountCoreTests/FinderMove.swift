@@ -22,7 +22,10 @@ func finderMoveTrial() async throws {
   profile.protectFinderDeletes = true
   profile.readOnly = false
   profile.localDisk = false
-  let store = try Storage(Account(profile, secret: "test-only"))
+  let checkMetadata = env["MOUNTLY_DRAG_SIDECAR"] == "1"
+  if checkMetadata { profile.ttl = 1 }
+  let store = try Storage(
+    Account(profile, secret: "test-only"), idleSeconds: checkMetadata ? 1 : 30)
   let events = Mutex([String]())
   let bridge = try Bridge(
     store,
@@ -63,9 +66,24 @@ func finderMoveTrial() async throws {
       #if DEBUG
         try #require(store.waitingDAVReaders == 0)
       #endif
-      try await Task.sleep(for: .seconds(seconds))
+      if checkMetadata {
+        let metadata = point.appending(path: "._.", directoryHint: .notDirectory).path
+        for _ in 0..<seconds {
+          try await Task.sleep(for: .seconds(1))
+          var st = stat()
+          let result = lstat(metadata, &st)
+          let reason = errno
+          try #require(result == -1 && reason == ENOENT)
+        }
+      } else {
+        try await Task.sleep(for: .seconds(seconds))
+      }
       let later = await store.statistics()
       let idle = try ProcessSample()
+      if checkMetadata {
+        #expect(later.entries == 0 && !later.connected)
+        print("Mounted root metadata lookups", seconds, "after cache expiry")
+      }
       print(
         "Native idle", seconds, "seconds, remote requests", later.requests - before.requests,
         "bytes", later.bytes - before.bytes, "CPU us", idle.cpu - after.cpu,

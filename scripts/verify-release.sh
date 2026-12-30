@@ -256,6 +256,7 @@ MOUNTLY_MINIO="$minio" MOUNTLY_TRASH_TEST=1 "$python" scripts/fixtures.py
 for scenario in copy move delete race same lost down stale reused resume seek parallel; do
     "$python" scripts/finder_network_drag.py "$scenario" --probe --skip-build
 done
+"$python" scripts/finder_network_drag.py parallel --probe --mib 64 --quiet 8 --sidecar --skip-build
 for scenario in copy move same; do
     "$python" scripts/finder_network_drag.py "$scenario" --probe --skip-build --slow
 done

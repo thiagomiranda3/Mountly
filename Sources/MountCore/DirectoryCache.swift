@@ -15,6 +15,9 @@ final class DirectoryCache: Sendable {
     var listings = [String: Listing]()
     var hits = 0
     var clearing = 0
+    // The native client frequently probes the root's AppleDouble metadata,
+    // even on a closed window. Remember absence only from a complete listing.
+    var rootSidecarAbsent = false
   }
   private let state = Mutex(State())
 
@@ -27,10 +30,15 @@ final class DirectoryCache: Sendable {
   // if two refresh requests overlap.
   func willClear() { state.withLock { $0.clearing += 1 } }
 
-  func removeAll(scheduled: Bool = false) {
+  var rootSidecarAbsent: Bool {
+    state.withLock { $0.clearing == 0 && $0.rootSidecarAbsent }
+  }
+
+  func removeAll(scheduled: Bool = false, idle: Bool = false) {
     let previous = state.withLock {
       let old = $0.listings
       $0.listings = [:]
+      if !idle { $0.rootSidecarAbsent = false }
       if scheduled { $0.clearing -= 1 }
       return old
     }
@@ -89,7 +97,10 @@ final class DirectoryCache: Sendable {
     var index = [String: Int](minimumCapacity: entries.count)
     for (offset, item) in entries.enumerated() { index[item.name] = offset }
     let listing = Listing(date: .now, entries: entries, index: index)
-    state.withLock { $0.listings[path] = listing }
+    state.withLock {
+      $0.listings[path] = listing
+      if path.isEmpty { $0.rootSidecarAbsent = index["._."] == nil }
+    }
     return index
   }
 }
