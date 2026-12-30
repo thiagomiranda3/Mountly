@@ -1,6 +1,12 @@
-# Mountly 1.0.0-rc.5
+# Mountly 1.0.0-rc.6
 
-## Depois da RC5 · 30 de dezembro de 2026
+## RC6 · 30 de dezembro de 2026
+
+### Compilação 139
+
+Esta candidata reúne as compilações 133 a 138. O foco é conferir versões antes de gravar, encontrar arquivos por tipo e revisar uma seleção do Finder. Inclui a configuração de MinIO e os ajustes na liberação das cópias compartilhadas. A validação de campo com dois Macs e serviços externos continua no [roteiro da 1.0](BACKLOG.md).
+
+Na compilação 138, a suíte local registrou 537 testes, incluindo casos condicionais. O laboratório de arraste foi executado em separado com MinIO e com a interface em português e inglês.
 
 ### Compilação 138
 

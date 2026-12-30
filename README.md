@@ -4,7 +4,7 @@
 
 Volumes remotos no Finder, controlados por um único ícone na barra de menus. Feito para macOS 27 em Swift 6, SwiftUI e AppKit. Código aberto sob [licença MIT](LICENSE).
 
-**1.0.0-rc.5 · candidata a lançamento** — [Confira o servidor SFTP](#conferir-a-identidade-ssh), [teste um prefixo S3](#configurar-um-serviço-s3) e [conecte uma conta de leitura](#entrar-pelo-navegador) do Drive ou OneDrive pela interface. Use dados de teste antes de habilitar a escrita. Consulte os [resultados](docs/STATUS.md), o [guia de recuperação](docs/RECOVERY.md) e os [critérios da 1.0](docs/BACKLOG.md).
+**1.0.0-rc.6 · candidata a lançamento** — [Arraste itens do Finder para uma prévia](#arrastar-do-finder-para-uma-prévia), [filtre por tipo e extensão](#encontrar-um-arquivo-no-disco) e [configure um servidor MinIO](#configurar-um-serviço-s3). Use dados de teste antes de habilitar a escrita. Consulte os [resultados](docs/STATUS.md), o [guia de recuperação](docs/RECOVERY.md) e os [critérios da 1.0](docs/BACKLOG.md).
 
 <p><img src="docs/images/panel.png" alt="Painel com dois volumes de demonstração montados" width="368"> &nbsp; <img src="docs/images/empty.png" alt="Primeiro acesso" width="368"></p>
 
