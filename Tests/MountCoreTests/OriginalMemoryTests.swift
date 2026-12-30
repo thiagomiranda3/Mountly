@@ -143,4 +143,31 @@ func boundedOriginalMemory() async throws {
   try report("export", start, before)
   #expect(high.withLock { $0 } - before.memory < 32 << 20)
   #expect(try fileDigest(destination.appending(path: "movie.bin")) == hash)
+
+  // Move only the original. Its block table is deliberately unavailable.
+  let disk = try EjectedDisk()
+  defer { disk.cleanup() }
+  try disk.writeIndex(extra: [Entry(name: "movie.bin", size: size)])
+  let movie = EditSession.savedFile(disk.archive, "movie.bin")
+  try FileManager.default.moveItem(at: saved, to: movie)
+  let catalog = try await disk.catalog()
+  let selection = try await catalog.page(matching: "movie.bin").selection
+  let review = try await catalog.audit(selection)
+  let item = try #require(try catalog.page(of: review.unconfirmed, offset: 0).items.first)
+  let local = try await LocalCopyFolder.inspect(disk.output)
+  let recoveryStart = ContinuousClock.now
+  let recoveryBefore = try ProcessSample()
+  let samples = Mutex((steps: 0, peak: recoveryBefore.memory))
+  try await catalog.recoverWholeFile(item, to: disk.destination, in: local) { _ in
+    samples.withLock { state in
+      if state.steps.isMultiple(of: 16), let sample = try? ProcessSample() {
+        state.peak = max(state.peak, sample.memory)
+      }
+      state.steps += 1
+    }
+  }
+  try report("wholeRecovery", recoveryStart, recoveryBefore)
+  #expect(samples.withLock { $0.peak } - recoveryBefore.memory < 32 << 20)
+  #expect(try fileDigest(disk.destination) == hash)
+  #expect(try fileDigest(movie) == hash)
 }

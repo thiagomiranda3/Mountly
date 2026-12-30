@@ -1,6 +1,14 @@
 # Mountly 1.0.0-rc.11
 
-## RC11 · Em desenvolvimento
+## RC11 · 30 de dezembro de 2026
+
+A RC11 reúne as compilações 173 a 183 desde a RC9. A RC10 ficou em validação interna. As compilações seguintes acrescentaram a conferência com o disco ejetado, o resgate individual e uma correção na abertura da conexão FTPS implícita.
+
+### Compilação 183
+
+**[M215 · Resgatar um original pela soma do arquivo inteiro](../README.md#resgatar-um-arquivo-com-a-tabela-de-blocos-danificada).** Quando a tabela de blocos não passa na conferência, o menu do disco ejetado oferece uma tentativa individual. Primeiro valida o arquivo completo pela marca original. Depois confere os bytes durante a cópia e relê o destino. O usuário acompanha e pode cancelar cada etapa. A leitura do Finder, a exportação normal e os lotes continuam exigindo a tabela válida.
+
+O [teste isolado de memória](BUILD.md#memória-ao-preparar-originais-grandes) recuperou 128 MiB mais 131 bytes em 0,22 s e 1 GiB mais 131 bytes em 1,62 s. No segundo caso a memória física do processo terminou 1 MiB acima do início da etapa. O pico de memória residente do processo aumentou 1,06 MiB. O teste comparou o SHA-256 de origem e destino com o conteúdo gerado antes do ensaio.
 
 ### Compilação 182
 

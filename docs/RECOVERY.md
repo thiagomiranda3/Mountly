@@ -36,6 +36,8 @@ Para uma pasta, confirme a lista em **Salvar lista em pasta…**. A seleção in
 
 Se a cópia em lote falhar por um problema em um arquivo, [confira a lista](../README.md#conferir-uma-lista-com-o-disco-ejetado). O Mountly separa os originais sem confirmação e permite copiar os que passaram na conferência. Ao mudar o conjunto de arquivos, escolha um novo nome para a pasta. Mantenha a pasta parcial anterior se precisar retomar o primeiro conjunto.
 
+Se o arquivo inteiro estiver íntegro e a tabela de blocos tiver sido perdida, use [Resgatar…](../README.md#resgatar-um-arquivo-com-a-tabela-de-blocos-danificada) em **Sem confirmação**. Mantenha os arquivos de origem e os atributos estendidos mesmo após salvar uma cópia. Evite substituir a tabela ou criar uma soma a partir dos bytes suspeitos.
+
 A exportação confere o destino da conexão, o índice original e a identidade dos arquivos. Se o disco estiver em uso ou uma montagem anterior ainda estiver ativa, encerre o uso e tente novamente. Se um arquivo não passar na conferência, preserve o disco e tente salvar os demais. Uma conexão alterada para outro destino exige restaurar o destino original primeiro.
 
 Um índice antigo sem verificação, ilegível ou maior que 256 MiB não é aceito por essa consulta. Nesse caso, preserve a pasta inteira do disco antes de investigar. Para recuperar alterações locais ou envios interrompidos, veja as opções em [Recuperação por volume](#recuperação-por-volume).

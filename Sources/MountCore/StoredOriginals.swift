@@ -11,6 +11,7 @@ package struct StoredOriginals: Sendable {
     package let size: Int64
     fileprivate let scan: UUID
     fileprivate let stamp: CopyStamp?
+    package let canTryWholeFile: Bool
   }
 
   /// Preserve all matches, not only one page. A later save must not
@@ -21,6 +22,7 @@ package struct StoredOriginals: Sendable {
     package let bytes: Int64
     fileprivate let scan: UUID
     fileprivate let positions: [UInt32]?
+    fileprivate var unconfirmed = false
 
     fileprivate func position(_ rank: Int) -> Int {
       positions.map { Int($0[rank]) } ?? rank
@@ -54,9 +56,12 @@ package struct StoredOriginals: Sendable {
   private let files: [Record]
   private let stamps: [CopyStamp]
 
-  private func item(_ record: Record) -> Item {
+  private func item(_ record: Record, unconfirmed: Bool = false) -> Item {
     let stamp = record.index.map { stamps[Int($0)] }
-    return Item(path: record.path, size: stamp?.modified.bytes ?? 0, scan: scan, stamp: stamp)
+    let size = stamp?.modified.bytes ?? 0
+    return Item(
+      path: record.path, size: size, scan: scan, stamp: stamp,
+      canTryWholeFile: unconfirmed && size > OriginalIntegrity.blockSize)
   }
 
   package func matches(_ current: Profile) -> Bool {
@@ -207,24 +212,65 @@ package struct StoredOriginals: Sendable {
     let first = min(selection.count, offset)
     let end = min(selection.count, first + limit)
     return Page(
-      items: (first..<end).map { item(files[selection.position($0)]) }, selection: selection)
+      items: (first..<end).map {
+        item(files[selection.position($0)], unconfirmed: selection.unconfirmed)
+      }, selection: selection)
   }
 
-  package func export(_ item: Item, to destination: URL, in parent: LocalCopyFolder) async throws {
+  package enum FileProgress: Sendable, Equatable {
+    case checkingOriginal(Double)
+    case copying(Double)
+    case checkingCopy(Double)
+  }
+
+  private enum ReadMode { case blocks, wholeFile }
+
+  package func export(
+    _ item: Item, to destination: URL, in parent: LocalCopyFolder,
+    progress: @escaping @Sendable (FileProgress) -> Void = { _ in }
+  ) async throws {
+    try await save(item, mode: .blocks, to: destination, in: parent, progress: progress)
+  }
+
+  package func recoverWholeFile(
+    _ item: Item, to destination: URL, in parent: LocalCopyFolder,
+    progress: @escaping @Sendable (FileProgress) -> Void = { _ in }
+  ) async throws {
+    guard item.canTryWholeFile else { throw CopyNode.changed }
+    try await save(item, mode: .wholeFile, to: destination, in: parent, progress: progress)
+  }
+
+  private func save(
+    _ item: Item, mode: ReadMode, to destination: URL, in parent: LocalCopyFolder,
+    progress: @escaping @Sendable (FileProgress) -> Void
+  ) async throws {
     guard item.scan == scan else { throw CopyNode.changed }
     try await RecoveryIO.transfer(for: profile) {
       let access = try StoredOriginalAccess(folder, expected: identity)
       try await access.requireDetached()
       try parent.requireOutside(folder.deletingLastPathComponent())
       let target = try ExportFile(destination, in: parent)
-      try copy(item, from: access, to: target)
+      var proof: Data?
+      if mode == .wholeFile {
+        // A damaged original should not even create a reservation on exFAT.
+        progress(.checkingOriginal(0))
+        var read: Int64 = 0
+        proof = try verifiedRead(item, from: access, mode: mode) { block in
+          read += Int64(block.count)
+          progress(.checkingOriginal(Double(read) / Double(item.size)))
+        }
+        try await access.requireDetached()
+        try parent.requireOutside(folder.deletingLastPathComponent())
+      }
+      try copy(item, from: access, to: target, preflight: proof, progress: progress)
     }
   }
 
   /// A verified read may have delivered a prefix before detecting a bad
   /// block. Only the final digest authorizes a copy or a positive result.
   private func verifiedRead(
-    _ item: Item, from access: StoredOriginalAccess, consume: (Data) throws -> Void
+    _ item: Item, from access: StoredOriginalAccess, mode: ReadMode = .blocks,
+    consume: (Data) throws -> Void
   ) throws -> Data {
     guard let stamp = item.stamp else {
       guard item.size == 0 else { throw CopyNode.changed }
@@ -235,22 +281,39 @@ package struct StoredOriginals: Sendable {
     guard fstatat(access.descriptor, file.lastPathComponent, &info, AT_SYMLINK_NOFOLLOW) == 0,
       try CopyStamp(info) == stamp
     else { throw CopyNode.changed }
-    return try OriginalIntegrity.verifiedBytes(
-      file, in: access.descriptor, observed: info, consume: consume)
+    switch mode {
+    case .blocks:
+      return try OriginalIntegrity.verifiedBytes(
+        file, in: access.descriptor, observed: info, consume: consume)
+    case .wholeFile:
+      return try OriginalIntegrity.recoveryBytes(
+        file, in: access.descriptor, observed: info, consume: consume)
+    }
   }
 
-  private func copy(_ item: Item, from access: StoredOriginalAccess, to target: ExportFile) throws {
+  private func copy(
+    _ item: Item, from access: StoredOriginalAccess, to target: ExportFile, preflight: Data?,
+    progress: @escaping @Sendable (FileProgress) -> Void
+  ) throws {
     let file = EditSession.savedFile(access.archive, item.path)
     var digest: Data?
     try target.publish(requiredBytes: item.size) { output, _ in
       try access.validate()
-      digest = try verifiedRead(item, from: access) { block in
+      progress(.copying(0))
+      var bytes: Int64 = 0
+      digest = try verifiedRead(item, from: access, mode: preflight == nil ? .blocks : .wholeFile) {
+        block in
         try autoreleasepool { try output.write(contentsOf: block) }
+        bytes += Int64(block.count)
+        progress(.copying(Double(bytes) / Double(item.size)))
       }
+      if let preflight, preflight != digest { throw CopyNode.changed }
     } verify: { output in
+      progress(.checkingCopy(0))
       guard let digest,
-        try fileDigest(descriptor: output.fileDescriptor, accepting: { $0.st_size == item.size })
-          == digest
+        try fileDigest(
+          descriptor: output.fileDescriptor, progress: { progress(.checkingCopy($0)) },
+          accepting: { $0.st_size == item.size }) == digest
       else { throw CopyNode.changed }
       if let stamp = item.stamp {
         guard try CopyStamp(at: file.lastPathComponent, in: access.descriptor) == stamp else {
@@ -258,6 +321,7 @@ package struct StoredOriginals: Sendable {
         }
       }
       try access.validate()
+      progress(.checkingCopy(1))
     }
   }
 }
@@ -374,14 +438,14 @@ extension StoredOriginals {
       }
       progress(.init(files: rank + 1, bytes: read))
     }
-    func subset(_ positions: [UInt32], bytes: Int64) -> Selection {
-      if positions.count == selection.count { return selection }
-      return Selection(
-        filter: selection.filter, count: positions.count, bytes: bytes,
-        scan: scan, positions: positions)
+    func subset(_ positions: [UInt32], bytes: Int64, unconfirmed: Bool) -> Selection {
+      Selection(
+        filter: selection.filter, count: positions.count, bytes: bytes, scan: scan,
+        positions: positions.count == selection.count ? selection.positions : positions,
+        unconfirmed: unconfirmed)
     }
     return Audit(
-      verified: subset(valid, bytes: confirmed),
-      unconfirmed: subset(failed, bytes: selection.bytes - confirmed))
+      verified: subset(valid, bytes: confirmed, unconfirmed: false),
+      unconfirmed: subset(failed, bytes: selection.bytes - confirmed, unconfirmed: true))
   }
 }

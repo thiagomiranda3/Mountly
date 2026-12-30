@@ -4,7 +4,7 @@
 
 Volumes remotos no Finder, controlados por um único ícone na barra de menus. Feito para macOS 27 em Swift 6, SwiftUI e AppKit. Código aberto sob [licença MIT](LICENSE).
 
-**1.0.0-rc.11 em desenvolvimento** — [Confira uma lista com o disco ejetado](#conferir-uma-lista-com-o-disco-ejetado) e recupere os arquivos íntegros. [Recupere um arquivo ou uma pasta com o disco ejetado](#recuperar-originais-com-o-disco-ejetado). Antes de ficar sem rede, [confira os originais no Mac](#conferir-os-originais-no-mac). Para trabalhar com um projeto, [salve uma seleção offline](#salvar-e-reabrir-uma-seleção-offline), [compare as versões](#comparar-o-conteúdo-da-seleção-offline) e [copie as diferenças para outra pasta](#salvar-diferenças-em-uma-pasta) sem alterar o rascunho.
+**1.0.0-rc.11** — Com o disco ejetado, [confira os originais](#conferir-uma-lista-com-o-disco-ejetado), [recupere um arquivo ou uma pasta](#recuperar-originais-com-o-disco-ejetado) ou [resgate um arquivo com a tabela de blocos danificada](#resgatar-um-arquivo-com-a-tabela-de-blocos-danificada). Antes de ficar sem rede, [salve uma seleção offline](#salvar-e-reabrir-uma-seleção-offline), [compare as versões](#comparar-o-conteúdo-da-seleção-offline) e [copie as diferenças para outra pasta](#salvar-diferenças-em-uma-pasta) sem alterar o rascunho.
 
 Use dados de teste antes de habilitar a escrita. Consulte os [resultados](docs/STATUS.md), o [guia de recuperação](docs/RECOVERY.md) e os [critérios da 1.0](docs/BACKLOG.md).
 
@@ -143,6 +143,14 @@ Para separar os originais íntegros quando uma cópia em lote falhar, abra **Rec
 <img src="docs/images/stored-check.png" alt="Originais sem confirmação e conferidos, separados por abas" width="342"> <img src="docs/images/stored-confirm.png" alt="Resumo antes de salvar oito arquivos conferidos, deixando sete de fora" width="342">
 
 Em **Sem confirmação**, confira os nomes que precisam de atenção e preserve os dados do disco. Em **Conferidos**, revise os demais. **Salvar conferidos em pasta…** propõe uma pasta nova com apenas os itens dessa segunda lista. O Mountly volta a conferir cada arquivo ao copiá-lo. Se algo mudou e a cópia parar, atualize o índice pelo botão de recarregar e confira a lista outra vez.
+
+### Resgatar um arquivo com a tabela de blocos danificada
+
+Depois de **Conferir lista**, abra **Sem confirmação**. Para arquivos maiores que 256 KiB, o botão **Resgatar…** tenta validar o conteúdo inteiro com a soma registrada no Mac. Escolha um nome novo. A conferência do original acontece antes de criar a cópia. O Mountly confere o conteúdo novamente enquanto grava e relê a cópia antes de confirmar o resultado.
+
+<img src="docs/images/stored-meter.png" alt="Conferência do arquivo inteiro com percentual e opção de cancelar" width="342">
+
+Se o arquivo estiver incompleto, tiver sido trocado ou não tiver uma marca de integridade válida, o resgate para. O original e a tabela permanecem intactos. Salvar uma cópia não repara o disco. O arquivo continua em **Sem confirmação** enquanto houver um problema na leitura por blocos.
 
 ### Salvar uma cópia de recuperação
 

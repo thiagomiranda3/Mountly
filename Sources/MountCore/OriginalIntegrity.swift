@@ -98,6 +98,50 @@ enum OriginalIntegrity {
   static func verifiedBytes(
     _ url: URL, in directory: Int32, observed: stat, consume: (Data) throws -> Void
   ) throws -> Data {
+    try readSealedFile(url, in: directory, observed: observed) { file, size, signature in
+      let tableURL = url.appendingPathExtension("blocks")
+      let table: FileHandle?
+      if size > blockSize {
+        let blocks = (size - 1) / Int64(blockSize) + 1
+        table = try openFile(tableURL, size: blocks * 32, in: directory)
+      } else {
+        table = nil
+      }
+      defer { try? table?.close() }
+      let tableBefore = try table.map { try CopyStamp($0.fileDescriptor) }
+      let hash = try hashBlocks(file, size: size) { data, offset in
+        if let table {
+          guard try table.readChunk(upToCount: 32) == block(data, index: offset, marker: signature)
+          else { throw damaged }
+        }
+        try consume(data)
+      }
+      if let table, let tableBefore {
+        guard try CopyStamp(table.fileDescriptor) == tableBefore,
+          try CopyStamp(at: tableURL.lastPathComponent, in: directory) == tableBefore
+        else { throw damaged }
+      }
+      return hash
+    }
+  }
+
+  /// Only for an explicit, individual export after a failed audit. The
+  /// sector table is not a source of authority for this read. Verify
+  /// the entire payload before creating a destination, then check it again
+  /// while copying. Never authorize a partial read, repair, or upload.
+  static func recoveryBytes(
+    _ url: URL, in directory: Int32, observed: stat, consume: (Data) throws -> Void
+  ) throws -> Data {
+    guard observed.st_size > blockSize else { throw damaged }
+    return try readSealedFile(url, in: directory, observed: observed) { file, size, _ in
+      try hashBlocks(file, size: size) { data, _ in try consume(data) }
+    }
+  }
+
+  private static func readSealedFile(
+    _ url: URL, in directory: Int32, observed: stat,
+    calculate: (FileHandle, Int64, Data) throws -> Data
+  ) throws -> Data {
     let before = try CopyStamp(observed)
     let size = before.modified.bytes
     guard size > 0 else { throw damaged }
@@ -106,34 +150,12 @@ enum OriginalIntegrity {
     guard try CopyStamp(file.fileDescriptor) == before, let signature = try marker(file) else {
       throw damaged
     }
-
-    let tableURL = url.appendingPathExtension("blocks")
-    let table: FileHandle?
-    if size > blockSize {
-      let blocks = (size - 1) / Int64(blockSize) + 1
-      table = try openFile(tableURL, size: blocks * 32, in: directory)
-    } else {
-      table = nil
-    }
-    defer { try? table?.close() }
-    let tableBefore = try table.map { try CopyStamp($0.fileDescriptor) }
-    let hash = try hashBlocks(file, size: size) { data, offset in
-      if let table {
-        guard try table.readChunk(upToCount: 32) == block(data, index: offset, marker: signature)
-        else { throw damaged }
-      }
-      try consume(data)
-    }
+    let hash = try calculate(file, size, signature)
     guard key(url, size: size, hash: hash) == signature,
       try marker(file) == signature,
       try CopyStamp(file.fileDescriptor) == before,
       try CopyStamp(at: url.lastPathComponent, in: directory) == before
     else { throw damaged }
-    if let table, let tableBefore {
-      guard try CopyStamp(table.fileDescriptor) == tableBefore,
-        try CopyStamp(at: tableURL.lastPathComponent, in: directory) == tableBefore
-      else { throw damaged }
-    }
     return hash
   }
 

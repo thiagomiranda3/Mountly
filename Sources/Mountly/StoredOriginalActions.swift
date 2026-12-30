@@ -49,11 +49,21 @@ extension Manager {
   @discardableResult
   func saveStoredOriginal(
     _ item: StoredOriginals.Item, from catalog: StoredOriginals,
-    profile summary: Summary, choosing panel: any MountFilePanel,
+    profile summary: Summary, choosing panel: any MountFilePanel, recoverWhole: Bool = false,
+    progress: @escaping @MainActor (StoredOriginals.FileProgress) -> Void = { _ in },
     saved: @escaping @MainActor (URL) -> Void = { _ in }
   ) -> Task<Void, Never>? {
-    saveStored(catalog, profile: summary, choosing: panel) { destination, parent in
-      try await catalog.export(item, to: destination, in: parent)
+    guard !recoverWhole || item.canTryWholeFile else { return nil }
+    return saveStored(catalog, profile: summary, choosing: panel) { destination, parent in
+      let updates = LatestUpdate<StoredOriginals.FileProgress>(spacingMS: 150, progress)
+      defer { updates.finish() }
+      if recoverWhole {
+        try await catalog.recoverWholeFile(
+          item, to: destination, in: parent, progress: updates.submit)
+      } else {
+        try await catalog.export(
+          item, to: destination, in: parent, progress: updates.submit)
+      }
       saved(destination)
     }
   }

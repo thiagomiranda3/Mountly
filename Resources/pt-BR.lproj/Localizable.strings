@@ -1529,3 +1529,8 @@
 "Os arquivos sem confirmação ficam de fora. Os demais serão conferidos novamente durante a cópia." = "Os arquivos sem confirmação ficam de fora. Os demais serão conferidos novamente durante a cópia.";
 "Não foi possível confirmar nenhum arquivo desta lista. Preserve a pasta do disco." = "Não foi possível confirmar nenhum arquivo desta lista. Preserve a pasta do disco.";
 "Os arquivos serão conferidos novamente durante a cópia." = "Os arquivos serão conferidos novamente durante a cópia.";
+"Resgatar…" = "Resgatar…";
+"Se apenas a tabela de blocos falhou, tente resgatar o arquivo pela soma do conteúdo inteiro." = "Se apenas a tabela de blocos falhou, tente resgatar o arquivo pela soma do conteúdo inteiro.";
+"Escolha um nome novo. A cópia só será salva se corresponder à soma original do arquivo inteiro. Os dados do disco não serão reparados." = "Escolha um nome novo. A cópia só será salva se corresponder à soma original do arquivo inteiro. Os dados do disco não serão reparados.";
+"Conferindo o original inteiro…" = "Conferindo o original inteiro…";
+"Conferindo a cópia…" = "Conferindo a cópia…";

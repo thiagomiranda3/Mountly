@@ -30,6 +30,7 @@ struct StoredOriginalsView: View {
   @State private var sample: EditSession.OfflineAudit?
   @State private var error: String?
   @State private var saved: URL?
+  @State private var fileProgress: StoredOriginals.FileProgress?
 
   init(
     model: Manager, summary: Summary, initial: (StoredOriginals, StoredOriginals.Page)? = nil,
@@ -104,13 +105,21 @@ struct StoredOriginalsView: View {
     }
   }
 
-  private func choose(_ item: StoredOriginals.Item, in listing: StoredOriginals) {
+  private func choose(
+    _ item: StoredOriginals.Item, in listing: StoredOriginals, recoverWhole: Bool = false
+  ) {
     let panel = NSSavePanel()
     panel.nameFieldStringValue = item.path.remoteName ?? L("Recuperado")
-    saved = nil
-    model.saveStoredOriginal(item, from: listing, profile: summary, choosing: panel) {
-      saved = $0
+    if recoverWhole {
+      panel.message = L(
+        "Escolha um nome novo. A cópia só será salva se corresponder à soma original do arquivo inteiro. Os dados do disco não serão reparados."
+      )
     }
+    saved = nil
+    fileProgress = nil
+    model.saveStoredOriginal(
+      item, from: listing, profile: summary, choosing: panel, recoverWhole: recoverWhole,
+      progress: { fileProgress = $0 }, saved: { saved = $0 })
   }
 
   private func chooseFolder(_ selection: StoredOriginals.Selection, in listing: StoredOriginals) {
@@ -245,7 +254,12 @@ struct StoredOriginalsView: View {
             chooseFolder(offer, in: catalog)
           }.disabled(!model.canReviewPending(id))
         } else if let report {
-          StoredOriginalAuditView(catalog: catalog, report: report) {
+          StoredOriginalAuditView(
+            catalog: catalog, report: report,
+            recover: { item in
+              choose(item, in: catalog, recoverWhole: true)
+            }
+          ) {
             offer = report.verified
           }.disabled(!model.canReviewPending(id))
         } else if checking != nil, let page {
@@ -261,6 +275,8 @@ struct StoredOriginalsView: View {
       }
       if busy, let job = model.copies[id] {
         CopyProgress(model: model, job: job)
+      } else if busy, let fileProgress {
+        StoredFileMeter(progress: fileProgress) { CancelRecovery(model: model, id: id) }
       } else if busy {
         HStack {
           ProgressView().controlSize(.small)
@@ -283,7 +299,11 @@ struct StoredOriginalsView: View {
     .task(id: checking) { [checking] in
       if let checking { await check(checking) }
     }
+    .onChange(of: busy) { _, active in
+      if !active { fileProgress = nil }
+    }
     .onDisappear {
+      fileProgress = nil
       checking = nil
       report = nil
       sample = nil

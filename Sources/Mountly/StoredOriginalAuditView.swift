@@ -24,16 +24,20 @@ struct StoredOriginalAuditProgress: View {
 struct StoredOriginalAuditView: View {
   let catalog: StoredOriginals
   let report: StoredOriginals.Audit
+  let recover: @MainActor (StoredOriginals.Item) -> Void
   let save: @MainActor () -> Void
   @State private var problems: Bool
   @State private var index = 0
   private let limit = 5
 
   init(
-    catalog: StoredOriginals, report: StoredOriginals.Audit, save: @escaping @MainActor () -> Void
+    catalog: StoredOriginals, report: StoredOriginals.Audit,
+    recover: @escaping @MainActor (StoredOriginals.Item) -> Void,
+    save: @escaping @MainActor () -> Void
   ) {
     self.catalog = catalog
     self.report = report
+    self.recover = recover
     self.save = save
     _problems = State(initialValue: report.unconfirmed.count > 0)
   }
@@ -77,12 +81,23 @@ struct StoredOriginalAuditView: View {
             Spacer(minLength: 6)
             Text(StoredOriginals.formattedSize(item.size))
               .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+            if item.canTryWholeFile {
+              Button(L("Resgatar…")) { recover(item) }.controlSize(.small)
+            }
           }
         }
         if shown.count > limit {
           RecoveryPageControls(
             index: index, total: shown.count, limit: limit, count: page.items.count
           ) { index = $0 }
+        }
+        if page.items.contains(where: \.canTryWholeFile) {
+          Text(
+            L(
+              "Se apenas a tabela de blocos falhou, tente resgatar o arquivo pela soma do conteúdo inteiro."
+            )
+          )
+          .font(.caption).foregroundStyle(.secondary)
         }
         if ok.count == 0 {
           Text(
@@ -105,5 +120,31 @@ struct StoredOriginalAuditView: View {
         Text(L("O disco de edição não está disponível.")).foregroundStyle(.orange)
       }
     }.fixedSize(horizontal: false, vertical: true)
+  }
+}
+
+struct StoredFileMeter<Cancel: View>: View {
+  let progress: StoredOriginals.FileProgress
+  @ViewBuilder let cancel: () -> Cancel
+
+  private var measurement: (String, Double) {
+    switch progress {
+    case .checkingOriginal(let part): (L("Conferindo o original inteiro…"), part)
+    case .copying(let part): (L("Salvando cópia local"), part)
+    case .checkingCopy(let part): (L("Conferindo a cópia…"), part)
+    }
+  }
+
+  var body: some View {
+    let (title, value) = measurement
+    VStack(alignment: .leading, spacing: 5) {
+      HStack {
+        Text(title)
+        Spacer()
+        Text(value.formatted(.percent.precision(.fractionLength(0)))).monospacedDigit()
+        cancel()
+      }.font(.caption)
+      ProgressView(value: value)
+    }
   }
 }

@@ -120,7 +120,7 @@
         initial: (listing, try await listing.page(matching: "", limit: 6)), back: {}
       ).padding(16).frame(width: 368), "stored-list")
     try capture(
-      StoredOriginalAuditView(catalog: listing, report: report, save: {})
+      StoredOriginalAuditView(catalog: listing, report: report, recover: { _ in }, save: {})
         .padding(16).frame(width: 368), "stored-check")
     try capture(
       StoredOriginalFolderOffer(
@@ -154,6 +154,47 @@
       guard try Data(contentsOf: file) == Data(repeating: UInt8(index), count: index)
       else { throw Failure("Unexpected checked file") }
     }
+    try await checkWholeFileRecovery(
+      model, profile: summary, catalog: listing, report: report, at: base)
     print("PASS ejected audit, 15 matches, 7 unconfirmed, 8 verified copies, no mount")
+  }
+
+  @MainActor private func checkWholeFileRecovery(
+    _ model: Manager, profile: Summary, catalog: StoredOriginals,
+    report: StoredOriginals.Audit, at base: URL
+  ) async throws {
+    let failed = try catalog.page(of: report.unconfirmed, offset: 0)
+    let candidates = failed.items.filter(\.canTryWholeFile)
+    let ordinary = try catalog.page(of: report.verified, offset: 0)
+    guard candidates.count == 1, let file = candidates.first, file.path == "Project-1.txt",
+      let small = ordinary.items.first,
+      model.saveStoredOriginal(
+        small, from: catalog, profile: profile, choosing: HeldFilePanel(), recoverWhole: true)
+        == nil
+    else { throw Failure("Unexpected whole file recovery choices") }
+    let panel = HeldFilePanel()
+    let destination = base.appending(path: "Recovered.txt")
+    var saved: URL?
+    var progress: StoredOriginals.FileProgress?
+    guard
+      let task = model.saveStoredOriginal(
+        file, from: catalog, profile: profile, choosing: panel, recoverWhole: true,
+        progress: { progress = $0 }, saved: { saved = $0 })
+    else { throw Failure("Missing whole file recovery task") }
+    try await panel.waitUntilShown()
+    panel.finish(destination)
+    await task.value
+    let after = try await model.auditStoredOriginals(
+      report.unconfirmed, from: catalog, profile: profile)
+    guard progress == .checkingCopy(1), saved == destination,
+      try Data(contentsOf: destination) == Data(repeating: 1, count: 524_301),
+      after.verified.count == 0, after.unconfirmed.count == 7,
+      model.working[profile.id] == nil, model.recoveryJobs[profile.id] == nil
+    else { throw Failure("Whole file result or block table changed") }
+    try capture(
+      StoredFileMeter(progress: .checkingOriginal(0.62)) {
+        Button(L("Cancelar")) {}.controlSize(.small)
+      }.padding(16).frame(width: 368), "stored-meter")
+    print("PASS explicit whole-file recovery rechecked 524301 bytes, unchanged block table")
   }
 #endif

@@ -647,7 +647,7 @@ A bateria de interface com `MOUNTLY_MANAGER_TEST=1` também testa essa condiçã
 
 Execute `MOUNTLY_ORIGINAL_MIB=128 swift test --no-parallel --filter boundedOriginalMemory`. A validação de lançamento inclui esse ensaio. Para repetir em escala maior, use `MOUNTLY_ORIGINAL_MIB=1024` e reserve espaço para três cópias locais. O teste aceita de 64 a 1.024 MiB, acrescenta 131 bytes e identifica cada trecho de 1 MiB pela posição. A pasta é temporária e dispensa servidor e montagem.
 
-O teste mede o processo inteiro, por isso roda isolado. Cada linha `ORIGINAL_MEMORY` mostra a diferença de memória física entre o início e o fim de uma etapa (`footprint_delta`), a alta do maior RSS registrado pelo processo (`peak_rss_delta`), o tempo de CPU em microssegundos e a duração. Os dois indicadores de memória estão em bytes. Um pico registrado em etapa anterior pode esconder um pico menor no RSS. O ensaio exige crescimento inferior a 32 MiB por etapa nos dois indicadores, inclusive ao preparar originais, reler os dados, escrever no diário, ler setores e exportar o original para uma pasta nova. As somas do conteúdo permitem detectar troca, omissão ou repetição de trechos. A leitura por setores também testa a tabela de blocos.
+A etapa `wholeRecovery` mantém o original e a marca de integridade em um disco de teste sem a tabela de blocos. A conferência individual lê o arquivo por inteiro antes de gravar e confere o destino de forma independente. O teste mede o processo inteiro, por isso roda isolado. Cada linha `ORIGINAL_MEMORY` mostra a diferença de memória física entre o início e o fim de uma etapa (`footprint_delta`), a alta do maior RSS registrado pelo processo (`peak_rss_delta`), o tempo de CPU em microssegundos e a duração. Os dois indicadores de memória estão em bytes. Um pico registrado em etapa anterior pode esconder um pico menor no RSS. O ensaio exige crescimento inferior a 32 MiB por etapa nos dois indicadores, inclusive ao preparar originais, reler os dados, escrever no diário, ler setores e exportar o original para uma pasta nova. As somas do conteúdo permitem detectar troca, omissão ou repetição de trechos. A leitura por setores também testa a tabela de blocos.
 
 ### Desempenho das pendências
 
@@ -658,7 +658,7 @@ O mesmo teste confere que 16 atualizações de outra conexão não reabrem os ar
 ### Originais com o disco ejetado
 
 ```sh
-swift test --filter 'ejectedOriginals|storedFolder|storedAudit'
+swift test --filter 'ejectedOriginals|storedFolder|storedAudit|storedWholeFile'
 MOUNTLY_OFFLINE_SCALE=1 swift test --skip-build --no-parallel --filter ejectedOriginalsLargeIndex
 ```
 
