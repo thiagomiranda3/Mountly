@@ -2,6 +2,21 @@
 
 ## RC5 · 30 de dezembro de 2026
 
+### Compilação 131
+
+**[M165 · Teste da pasta WebDAV](../README.md#testar-uma-pasta-webdav).** O editor pede apenas `resourcetype` da pasta selecionada. O corpo XML é fixo e o cliente limita a resposta a 64 KiB. A consulta não alimenta o índice do Finder. Listar arquivos, baixar um conteúdo ou escrever requer permissões que esse resultado não comprova.
+
+**Correção da listagem.** Reproduzimos cinco casos em que uma resposta inválida virava pasta vazia. O servidor identificava o diretório como arquivo, devolvia um caminho Unicode com bytes diferentes, duplicava o diretório ou o tipo de recurso, ou enviava um estado HTTP malformado. Agora uma resposta sobre a própria pasta precisa identificá-la como coleção uma única vez. Antes de resolver o endereço, o cliente recusa [segmentos de ponto e ponto duplo](https://www.rfc-editor.org/rfc/rfc4918.html#section-8.3). A verificação rápida coincidiu com a leitura completa dos componentes em 270 combinações de endereços, incluindo nomes ocultos e escapes percentuais.
+
+**[Custo do teste e integridade do índice](BUILD.md#teste-webdav-e-índice-provisório).** Medianas de três execuções em Release num M3 Max com 100 mil arquivos e 20 ms de atraso em cada consulta local. A consulta curta foi executada primeiro. Cada linha contabiliza o aumento sobre a marca anterior de memória residente.
+
+| Operação | XML recebido | Duração | CPU | Aumento do pico |
+|---|---:|---:|---:|---:|
+| Listagem completa | 24.400.263 bytes | 1,271 s | 1.247 ms | 51,4 MiB |
+| Teste do editor | 264 bytes | 35,2 ms | 3,24 ms | 5,8 MiB |
+
+A separação de todos os caminhos para conferir os componentes elevou o tempo da listagem de 1,227 s para 1,351 s. Limitar essa etapa aos caminhos que podem conter esses segmentos recuperou 80 ms na mediana, com as mesmas verificações. O cancelamento fechou a consulta bloqueada sem interromper a outra sessão. O laboratório também entregou 4.096 nomes novos antes de uma resposta inválida sobre a pasta. As 16 páginas provisórias foram descartadas e o índice anterior continuou disponível. O ensaio de gravação com identificador repetido preservou as duas versões anteriores e bloqueou a troca depois de uma mudança externa. A suíte padrão passou com 518 testes. O ensaio de rede e a conferência de caminhos também passaram com o Thread Sanitizer.
+
 ### Compilação 130
 
 **[M164 · Remoção de login após renovação](BUILD.md#login-guiado-sem-contas-reais).** Se uma sessão do rclone regravasse o arquivo criptografado, a remoção posterior do perfil deixava a configuração no disco. Reproduzimos o problema com uma troca atômica em pasta temporária. Após confirmar a alteração nas Chaves do Mac, o aplicativo verifica a configuração renovada em segundo plano. Exige a chave original, uma única conexão com o nome e o tipo esperados e o mesmo arquivo antes e depois da consulta. Não atualiza o perfil nem chama o provedor.

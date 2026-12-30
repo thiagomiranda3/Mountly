@@ -490,7 +490,7 @@ A lista reflete as respostas recebidas durante a montagem. O S3 pode mudar entre
 |---|---|---|
 | SFTP | Porta 22, usuário, senha ou chave privada. [Confira a identidade SSH](#conferir-a-identidade-ssh) no arquivo `known_hosts`. | Listagens Unix em UTF-8. Links simbólicos não aparecem. Ao substituir um arquivo não vazio, guarda um backup no servidor. |
 | S3 | Região, bucket, chave de acesso, segredo e token de sessão opcional. Para AWS deixe o endpoint vazio. Para serviços compatíveis use o host da API e a região do provedor. | Acesso HTTPS por caminho, listagem paginada por prefixo, leituras parciais, escrita condicional e multipart. Não move diretórios. Compatibilidade com cada serviço comercial ainda requer validação. |
-| WebDAV | HTTPS, porta 443 por padrão, usuário e pasta remota. | Requer Depth 1 e intervalos HTTP. A escrita usa um temporário, ETag, MOVE condicional e `Overwrite: F`. Sem essas operações, o envio pode ficar pendente. |
+| WebDAV | HTTPS, porta 443 por padrão, usuário e pasta remota. [Teste a pasta sem listar os arquivos](#testar-uma-pasta-webdav). | Requer Depth 1 e intervalos HTTP para navegar e ler. A escrita usa um temporário, ETag, MOVE condicional e `Overwrite: F`. Sem essas operações, o envio pode ficar pendente. |
 | FTPS explícito | Porta 21 por padrão. O cliente solicita TLS antes do login. | Certificado válido obrigatório. Escrita opcional via envio temporário e renomeação. |
 | FTPS implícito | Porta 990 por padrão. O TLS começa assim que a conexão é aberta. | Certificado válido obrigatório. A proteção de dados e os limites da renomeação são os mesmos do FTPS explícito. |
 | FTP | Porta 21, habilitação explícita de tráfego sem criptografia. | Escrita opcional. Credenciais e dados trafegam em claro. Prefira FTPS ou SFTP. |
@@ -499,6 +499,12 @@ A lista reflete as respostas recebidas durante a montagem. O S3 pode mudar entre
 | rclone crypt | Informe o nome do [remoto crypt](#volumes-rclone-crypt) já configurado. | Disco local somente leitura. Exibe dados descriptografados no Finder. |
 | Google Drive, Dropbox e OneDrive | Instale o rclone. Clique em **Escolher…** ou digite o remoto sem dois-pontos. Para o Drive e o OneDrive há também um [login experimental](#entrar-pelo-navegador). | Somente leitura. Invoca rclone para listar ou ler. Cada processo termina ao concluir a operação. Requer configuração que dispense interação no terminal. |
 | Demonstração | Dispensa rede e conta. | Texto, PDF e arquivo virtual de 100 GiB. Evite copiar o arquivo inteiro para o disco. |
+
+### Testar uma pasta WebDAV
+
+Preencha o servidor e a pasta remota. **Testar conexão** consulta só a pasta indicada, mesmo em uma conexão com escrita. O pedido usa [PROPFIND com profundidade zero](https://www.rfc-editor.org/rfc/rfc4918.html#section-9.1) e solicita apenas o [tipo do recurso](https://www.rfc-editor.org/rfc/rfc4918.html#section-15.9). O Mountly confirma a pasta se o servidor identificar esse caminho como uma coleção em uma resposta de até 64 KiB.
+
+A confirmação não testa permissão para listar, baixar ou gravar. Clique no ícone de pasta, **Explorar sem montar**, para ver os itens. Essa operação consulta o conteúdo separadamente. Se o servidor ignorar a profundidade, responder com outro caminho ou devolver mais de um resultado, o teste falha. Confira o endereço e o caminho antes de salvar.
 
 ### Conferir a identidade SSH
 

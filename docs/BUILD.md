@@ -184,6 +184,20 @@ O ensaio inclui prefixos com espaços, acentos e sinais, XML incompleto, respost
 
 O laboratório de protocolos usa SFTP, FTP, WebDAV e FTPS explícito e implícito, além de S3 em Moto, MinIO ou rclone. O teste de interface usa o painel oculto de 335 e 368 pontos. Verifica o descarte de credenciais no formulário, a preservação do rascunho ao cancelar, a repetição rápida de consultas, uma resposta tardia, uma falha e o cancelamento ao fechar. O teste de perfis verifica bytes distintos no caminho, a sobrevivência de `writes.shadow` sem índice e uma publicação pendente. A preparação da release verifica no AppKit os nomes dos símbolos usados pelos controles e pela extensão do Finder.
 
+## Teste WebDAV e índice provisório
+
+O laboratório usa HTTP em loopback e não monta discos. A permissão de escrita no perfil de teste força a verificação de que o cliente não a utiliza. O servidor exige exatamente um pedido de `resourcetype` para o caminho selecionado com `Depth: 0`. Confere os cabeçalhos e o XML. A medição de referência usa a listagem real com `Depth: 1`.
+
+```sh
+swift test --filter 'davCollection|davListing|completeWebDAVCatalog|pagedDAVDirectory|catalogDAVPointQuery'
+.build-fixtures/bin/python scripts/dav_connection.py --configuration release --count 100000 --delay-ms 20
+.build-fixtures/bin/python scripts/dav_connection.py --sanitize thread
+```
+
+O ensaio com 100 mil arquivos compara o tempo de parede, CPU e acréscimo no pico de memória residente. A consulta curta roda primeiro. O servidor prepara a resposta grande antes do cronômetro e conta os bytes de XML sem os cabeçalhos HTTP. Use `--skip-build` para repetir com a mesma configuração.
+
+Há casos de arquivo no lugar da pasta, duas grafias Unicode, resposta destinada a outro servidor, propriedades duplicadas, falta de permissão, erro de status, resposta parcial, interrupção e cancelamento. Uma listagem comum volta a consultar o servidor na mesma sessão. Outro cenário instala um índice válido e tenta substituí-lo por 4.096 arquivos seguidos de uma resposta que descreve o diretório como arquivo. A consulta deve falhar, o item antigo continuar visível e os nomes provisórios ficarem de fora.
+
 ## Identidade SSH e troca do servidor com edição aberta
 
 O laboratório do editor acima cria dois pares de chaves do servidor e uma chave de cliente OpenSSH protegida por frase. Ele confere a impressão digital calculada de forma independente no AsyncSSH, os logins por senha e por chave, a recusa de uma chave de servidor desconhecida ou alterada e os bytes e a data de modificação de `known_hosts`. Os caminhos pessoais do Mac ficam fora do ensaio.
