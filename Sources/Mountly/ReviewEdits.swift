@@ -426,6 +426,7 @@ struct OfflinePane: View {
   @State private var showingLists = false
   @State private var choosing = false
   @State private var checking = false
+  @State private var auditing = false
   @State private var retry = 0
   private struct PlanKey: Equatable {
     let selection: Set<String>?
@@ -507,6 +508,10 @@ struct OfflinePane: View {
           removed: { item in
             if saved?.id == item.id { saved = nil }
           })
+      } else if auditing, let plan {
+        OfflineAuditPane(model: model, id: id, session: session, selection: selection, plan: plan) {
+          auditing = false
+        }
       } else if checking, let selection {
         OfflineVersionPane(model: model, id: id, session: session, selection: selection) {
           checking = false
@@ -601,6 +606,10 @@ struct OfflinePane: View {
           }
           .buttonStyle(.borderedProminent).disabled(busy || !plan.fits)
         }
+        if plan.ready && plan.storedCount > 0 {
+          Button(L("Conferir originais no Mac…")) { auditing = true }
+            .disabled(busy)
+        }
       } else {
         HStack {
           ProgressView().controlSize(.small)
@@ -613,10 +622,11 @@ struct OfflinePane: View {
     .frame(maxWidth: .infinity, alignment: .leading)
     .task(
       id: PlanKey(
-        selection: selection, suspended: busy || choosing || checking || showingLists, retry: retry)
+        selection: selection, suspended: busy || choosing || checking || showingLists || auditing,
+        retry: retry)
     )
     { [selection] in
-      guard !choosing, !checking, !showingLists else { return }
+      guard !choosing, !checking, !showingLists, !auditing else { return }
       guard !busy else {
         plan = nil
         return

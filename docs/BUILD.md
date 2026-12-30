@@ -652,6 +652,12 @@ Depois de compilar o aplicativo, execute `MOUNTLY_PENDING_TEST=192 MOUNTLY_PENDI
 
 O mesmo teste confere que 16 atualizações de outra conexão não reabrem os arquivos visíveis. Use `MOUNTLY_COUNT_TEST=5000 scripts/smoke.sh pt-BR` para simular 32 confirmações sucessivas em um perfil enquanto outro tem 5 mil pastas de recuperação. O relatório `COUNT_BURST` separa o tempo na fila da interface (`main`) do tempo até a conclusão da atualização (`settled`). A versão de depuração usa pastas temporárias e também remove um perfil antes de receber o resultado. Para testar uma segunda solicitação durante uma leitura suspensa, mudanças na pasta e arquivos desconhecidos, execute `swift test --filter 'pendingTotal|coalescedPendingCounts'`.
 
+### Integridade dos originais antes de ficar offline
+
+Execute `swift test --filter offlineAudit`. Os testes trocam um byte com o tamanho e a data preservados, alteram uma tabela sem mudar o original, simulam links, truncamento e substituição durante a leitura e cancelam a conferência após o primeiro bloco. `MOUNTLY_ORIGINAL_MIB=128 swift test --no-parallel --filter boundedOriginalMemory` inclui a conferência local completa. A leitura usa blocos de até 256 KiB.
+
+O ensaio com `MOUNTLY_OFFLINE_VERSIONS=1` descrito abaixo verifica o contador de rede antes e depois da leitura em seis protocolos. No S3 local, ele retém uma leitura, calcula espaço, cancela uma segunda conferência na fila e altera o estado dos envios antes de liberar o resultado antigo. O teste de reconexão usa dois originais e um rascunho local com conteúdo diferente.
+
 ### Conferência de uma lista na reconexão
 
 Com os servidores locais preparados, execute `MOUNTLY_MANAGER_TEST=1 MOUNTLY_MINIO="$PWD/.build/tools/minio" .build-fixtures/bin/python scripts/fixtures.py`. O teste monta os discos de edição do laboratório, muda três arquivos no servidor e cria um rascunho local. A lista contém dois dos arquivos. Cada linha `PASS automatic list on reconnect` deve registrar duas diferenças, uma pasta e zero bytes de conteúdo. O total de requisições inclui a reconexão. O teste também recusa ampliar o escopo de uma preferência ilegível, simula uma rede restrita, dá preferência a uma operação manual e descarta resultados após desativar ou excluir a lista. Em modo de pouca energia ou sob pressão de memória, confira se houve adiamento.

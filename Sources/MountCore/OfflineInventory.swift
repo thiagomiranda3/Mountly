@@ -16,6 +16,7 @@ struct OfflineInventory: Sendable {
   /// Match complete path components and count an extent only once.
   private func scan(
     _ selection: Set<String>?, control: DownloadControl? = nil,
+    stored: (Int32, String, stat) throws -> Void = { _, _, _ in },
     missing: (String, Int64) throws -> Void
   ) throws {
     try Task.checkCancellation()
@@ -29,12 +30,14 @@ struct OfflineInventory: Sendable {
       let empty =
         selection == nil && originals.count >= 512 && revisions.isEmpty
         && (try? CheckedDirectory(archive, maxEntries: 0).verified().isEmpty) == true
-      try visit(selection, control: control, handle: handle, empty: empty, missing: missing)
+      try visit(
+        selection, control: control, handle: handle, empty: empty, stored: stored, missing: missing)
     }
   }
 
   private func visit(
     _ selection: Set<String>?, control: DownloadControl?, handle: Int32, empty: Bool,
+    stored: (Int32, String, stat) throws -> Void,
     missing: (String, Int64) throws -> Void
   ) throws {
     func checkpoint() throws {
@@ -55,6 +58,8 @@ struct OfflineInventory: Sendable {
         try missing(path, entry.size)
       } else if (s.st_mode & S_IFMT) != S_IFREG || s.st_size != entry.size {
         throw Failure(L("Cópia local incompleta.") + " " + path)
+      } else {
+        try stored(handle, path, s)
       }
     }
 
@@ -139,13 +144,62 @@ struct OfflineInventory: Sendable {
   func estimate(selection: Set<String>?) throws -> EditSession.OfflinePlan {
     var count = 0
     var bytes: Int64 = 0
-    try scan(selection) { _, size in
+    var storedCount = 0
+    var storedBytes: Int64 = 0
+    try scan(
+      selection,
+      stored: { _, _, info in
+        guard info.st_size <= Int64.max - storedBytes else { throw invalid }
+        storedBytes += info.st_size
+        storedCount += 1
+      }
+    ) { _, size in
       guard size <= Int64.max - bytes else { throw invalid }
       bytes += size
       count += 1
     }
     let free = try archive.resourceValues(forKeys: [.volumeAvailableCapacityKey])
       .volumeAvailableCapacity
-    return EditSession.OfflinePlan(count: count, bytes: bytes, available: free.map(Int64.init))
+    return EditSession.OfflinePlan(
+      count: count, bytes: bytes, available: free.map(Int64.init),
+      storedCount: storedCount, storedBytes: storedBytes)
+  }
+
+  /// Reuse the exact scope and pinned directory used by the space estimate.
+  /// No path array or file data survives the current check.
+  func audit(
+    selection: Set<String>?, plan: EditSession.OfflinePlan,
+    progress: (EditSession.OfflineAudit) throws -> Void
+  ) throws -> EditSession.OfflineAudit {
+    guard plan.ready, plan.storedCount > 0, plan.storedBytes > 0 else { throw invalid }
+    var files = 0
+    var bytes: Int64 = 0
+    try scan(
+      selection,
+      stored: { handle, path, state in
+        guard files < plan.storedCount, state.st_size <= plan.storedBytes - bytes else {
+          throw invalid
+        }
+        do {
+          try OriginalIntegrity.audit(
+            EditSession.savedFile(archive, path), in: handle, observed: state
+          ) { length in
+            bytes += Int64(length)
+            try progress(.init(files: files, bytes: bytes))
+          }
+        } catch is CancellationError { throw CancellationError() } catch {
+          throw Failure(
+            L(
+              "Não foi possível confirmar o original local e seus blocos. Preserve a pasta de edição."
+            ) + "\n" + path)
+        }
+        files += 1
+      }
+    ) { path, _ in
+      throw Failure(L("Cópia local incompleta.") + " " + path)
+    }
+    try Task.checkCancellation()
+    guard files == plan.storedCount, bytes == plan.storedBytes else { throw invalid }
+    return .init(files: files, bytes: bytes)
   }
 }

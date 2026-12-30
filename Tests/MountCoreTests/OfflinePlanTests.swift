@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 
 @testable import MountCore
@@ -234,6 +235,55 @@ import Testing
       // Exercise a same-count write-back without introducing a fake receipt.
       revisions.removeValue(forKey: "absent-\(UUID().uuidString)")
     }
+  }
+
+  /// A slow local audit must neither occupy the edit actor nor reserve
+  /// the short preview queue. A receipt change invalidates the result.
+  func assertOfflineAuditWithdrawal(
+    _ session: EditSession, profile: UUID, selected: Set<String>, plan: EditSession.OfflinePlan
+  ) async throws {
+    let gate = StalledIO()
+    defer { gate.release() }
+    let paused = Mutex(false)
+    let (active, begin) = AsyncStream<Void>.makeStream()
+    let first = Task {
+      defer { begin.finish() }
+      return try await session.auditOffline(selection: selected, plan: plan) { _ in
+        let hold = paused.withLock { used in
+          if used { return false }
+          used = true
+          return true
+        }
+        if hold {
+          begin.yield()
+          #expect(gate.hold())
+        }
+      }
+    }
+    var signals = active.makeAsyncIterator()
+    try #require(await signals.next() != nil)
+    gate.request()
+    let root = try await session.rootURL()
+    let concurrent = try await session.offlinePlan(selection: selected)
+    #expect(concurrent.ready && concurrent.storedCount == plan.storedCount)
+    let (queued, note) = AsyncStream<Void>.makeStream()
+    let second = Task {
+      defer { note.finish() }
+      return try await RecoveryTurns.$queued.withValue({ note.yield() }) {
+        try await session.auditOffline(selection: selected, plan: plan) { _ in
+          Issue.record("A queued audit read a file while waiting for the same disk")
+        }
+      }
+    }
+    var waiting = queued.makeAsyncIterator()
+    try #require(await waiting.next() != nil)
+    second.cancel()
+    await #expect(throws: CancellationError.self) { try await second.value }
+    await session.invalidatePlanReceiptSnapshot()
+    gate.release()
+    await #expect(throws: Failure.self) { try await first.value }
+    #expect(try await session.rootURL() == root)
+    print("PASS stalled local audit, preview, queued cancellation and changed receipts", profile)
   }
 
   func assertOfflinePreviewWithdrawal(

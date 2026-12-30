@@ -1487,3 +1487,14 @@
 "diferenças" = "diferenças";
 "versão incerta" = "versão incerta";
 "versões incertas" = "versões incertas";
+"Não foi possível confirmar o original local e seus blocos. Preserve a pasta de edição." = "Não foi possível confirmar o original local e seus blocos. Preserve a pasta de edição.";
+"Conferir originais no Mac…" = "Conferir originais no Mac…";
+"Conferir originais no Mac" = "Conferir originais no Mac";
+"Escopo" = "Escopo";
+"Arquivos com conteúdo" = "Arquivos com conteúdo";
+"Leitura local" = "Leitura local";
+"Conferindo os blocos…" = "Conferindo os blocos…";
+"Originais e blocos conferidos" = "Originais e blocos conferidos";
+"Lê os originais guardados no Mac e confere os blocos usados pelo Finder. Não acessa o servidor nem verifica os rascunhos." = "Lê os originais guardados no Mac e confere os blocos usados pelo Finder. Não acessa o servidor nem verifica os rascunhos.";
+"Conferir agora" = "Conferir agora";
+"O disco está ocupado ou indisponível. Tente novamente." = "O disco está ocupado ou indisponível. Tente novamente.";

@@ -4,7 +4,7 @@
 
 Volumes remotos no Finder, controlados por um único ícone na barra de menus. Feito para macOS 27 em Swift 6, SwiftUI e AppKit. Código aberto sob [licença MIT](LICENSE).
 
-**1.0.0-rc.9** — Esta versão reduz o [uso de memória ao preparar originais grandes](docs/STATUS.md#compilação-172). Você pode [conferir uma lista ao montar](#conferir-uma-lista-ao-montar) e abrir o resultado pelo menu. [Salve uma seleção offline](#salvar-e-reabrir-uma-seleção-offline) para reabrir os arquivos e pastas de um projeto mesmo sem internet. Para comparar versões, [confira o conteúdo da seleção](#comparar-o-conteúdo-da-seleção-offline) e salve [um arquivo](#salvar-a-versão-do-servidor-sem-mexer-no-rascunho) ou [as diferenças em uma pasta nova](#salvar-diferenças-em-uma-pasta) sem alterar o rascunho. Use dados de teste antes de habilitar a escrita. Consulte os [resultados](docs/STATUS.md), o [guia de recuperação](docs/RECOVERY.md) e os [critérios da 1.0](docs/BACKLOG.md).
+**1.0.0-rc.10 em desenvolvimento** — [Confira os originais no Mac](#conferir-os-originais-no-mac) antes de ficar sem rede. A RC9 reduz o [uso de memória ao preparar originais grandes](docs/STATUS.md#compilação-172). Você pode [conferir uma lista ao montar](#conferir-uma-lista-ao-montar) e abrir o resultado pelo menu. [Salve uma seleção offline](#salvar-e-reabrir-uma-seleção-offline) para reabrir os arquivos e pastas de um projeto mesmo sem internet. Para comparar versões, [confira o conteúdo da seleção](#comparar-o-conteúdo-da-seleção-offline) e salve [um arquivo](#salvar-a-versão-do-servidor-sem-mexer-no-rascunho) ou [as diferenças em uma pasta nova](#salvar-diferenças-em-uma-pasta) sem alterar o rascunho. Use dados de teste antes de habilitar a escrita. Consulte os [resultados](docs/STATUS.md), o [guia de recuperação](docs/RECOVERY.md) e os [critérios da 1.0](docs/BACKLOG.md).
 
 <p><img src="docs/images/panel.png" alt="Painel com dois volumes de demonstração montados" width="368"> &nbsp; <img src="docs/images/empty.png" alt="Primeiro acesso" width="368"></p>
 
@@ -552,6 +552,16 @@ Com ETag forte, o download completo é opcional para editar e obrigatório para 
 <img src="docs/images/offline-lists.png" alt="Listas com o número de arquivos e pastas e os botões para usar ou remover" width="335"> <img src="docs/images/offline-saved.png" alt="Nome da seleção ativa e confirmação de que os originais estão no Mac" width="335">
 
 As listas ficam no Mac, na pasta do disco de edição. Você pode reabri-las sem internet. Uma pasta representa os itens do índice inicial. Para conferir mudanças no servidor, use **Conferir versões no servidor…**. Se algum caminho ou tipo já não corresponder ao índice, o Mountly recusa a seleção inteira. Remover uma lista exige confirmação e preserva os originais baixados, os rascunhos e os arquivos remotos.
+
+### Conferir os originais no Mac
+
+Depois de preparar os arquivos para trabalhar sem internet, abra **Revisar e enviar… → Uso offline**. Abra uma seleção ou escolha **Todo o disco**. Quando o conteúdo estiver disponível, clique em **Conferir originais no Mac…**. Veja o número de arquivos com conteúdo e os bytes que serão lidos. Clique em **Conferir agora** para iniciar. Você pode cancelar ou sair do painel.
+
+<img src="docs/images/offline-audit.png" alt="Escopo, arquivos e bytes que serão lidos antes da confirmação" width="335"> <img src="docs/images/offline-audit-issue.png" alt="Conferência sem confirmação de integridade e caminho afetado" width="335">
+
+A estimativa rápida verifica presença e tamanho. A conferência opcional lê cada original não vazio, compara a soma guardada no Mac e verifica a tabela de blocos que o Finder usa para ler trechos de arquivos grandes. Não usa a rede e não altera os arquivos. O resultado vale para os dados lidos durante essa conferência. Para conferir rascunhos ou alterações no servidor, use [a comparação de edições](#conferir-a-edição-com-o-original) ou [a comparação com o servidor](#comparar-o-conteúdo-da-seleção-offline).
+
+Se a conferência falhar, preserve a pasta de edição. Anote o caminho indicado e salve as edições importantes em outro local. Consulte o [guia de recuperação](docs/RECOVERY.md). O Mountly não baixa uma versão mais recente por cima de um original que o disco ainda pode usar.
 
 ### Conferir uma lista ao montar
 

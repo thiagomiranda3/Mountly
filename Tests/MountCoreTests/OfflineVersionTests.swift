@@ -233,6 +233,22 @@ func offlineVersionsMounted() async throws {
       #endif
       try await session.prepareOffline(selection: selected, control: DownloadControl()) { _, _ in }
       let untouched = try await session.offlinePlan().count
+      let beforeAudit = await storage.statistics()
+      let prepared = try await session.offlinePlan(selection: selected)
+      #if DEBUG
+        if kind == .s3 {
+          try await assertOfflineAuditWithdrawal(
+            session, profile: p.id, selected: selected, plan: prepared)
+        }
+      #endif
+      let verified = try await session.auditOffline(selection: selected, plan: prepared)
+      #expect(verified.files > 0 && verified.files == prepared.storedCount)
+      #expect(verified.bytes == prepared.storedBytes)
+      let afterAudit = await storage.statistics()
+      #expect(afterAudit.requests == beforeAudit.requests && afterAudit.bytes == beforeAudit.bytes)
+      print(
+        "PASS local offline audit", kind.rawValue, verified.files, verified.bytes, "requests",
+        afterAudit.requests - beforeAudit.requests)
       #expect(try Data(contentsOf: file) == initial)
       let current = try await session.checkOfflineVersions(selection: selected)
       #expect(current.folders == 2 && current.matching + (current.counts[.uncertain] ?? 0) == 2)

@@ -56,6 +56,29 @@ func boundedOriginalMemory() throws {
     let actual = try OriginalIntegrity.digest(saved, size: size, sealed: true)
     #expect(actual == hash)
   }
+  let inventory = OfflineInventory(
+    originals: ["movie.bin": Entry(name: "movie.bin", size: size)], directories: nil,
+    revisions: [:], archive: folder)
+  let plan = try inventory.estimate(selection: nil)
+  try measure("audit") {
+    let start = try ProcessSample().memory
+    var maximum = start
+    var last: Int64 = 0
+    var steps = 0
+    let audited = try inventory.audit(selection: nil, plan: plan) { progress in
+      let delta = progress.bytes - last
+      guard delta > 0 && delta <= OriginalIntegrity.blockSize else {
+        throw Failure("Unbounded audit step")
+      }
+      last = progress.bytes
+      if steps.isMultiple(of: 16) { maximum = max(maximum, try ProcessSample().memory) }
+      steps += 1
+    }
+    #expect(audited.bytes == size && audited.files == 1 && last == size)
+    #expect(steps == 4 * mib + 1)
+    #expect(maximum - start < 32 << 20)
+    print("LOCAL_AUDIT", size, "samples", steps, "footprint_delta", maximum - start)
+  }
   var profile = Profile()
   profile.kind = .s3
   let journal = try Journal(

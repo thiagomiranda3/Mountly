@@ -2,7 +2,7 @@
 
 **Meta para a 1.0** — editar documentos comuns no Finder, trabalhar offline e conciliar o disco com o servidor sem perder alterações locais ou sobrescrever outra versão silenciosamente. Manter o app na barra de menus, sem driver adicional ou conta paga da Apple.
 
-**Situação da 1.0.0-rc.9** — A comparação, a resolução de conflitos e a recuperação estão disponíveis. O envio automático continua opcional. Os [resultados e a matriz de protocolos](STATUS.md) registram o que foi testado. Veja também o [guia de recuperação](RECOVERY.md).
+**Situação da 1.0.0-rc.10 em desenvolvimento** — A comparação, a resolução de conflitos e a recuperação estão disponíveis. O envio automático continua opcional. Os [resultados e a matriz de protocolos](STATUS.md) registram o que foi testado. Veja também o [guia de recuperação](RECOVERY.md).
 
 **Para promover a versão estável**, concluir os itens de campo de M10 e M11 no [roteiro em dois Macs](BUILD.md#verificação-em-dois-macs). Os testes locais usaram processos e discos independentes no mesmo computador, pausa do processo durante a publicação, notificações locais, invalidação das sessões e cortes nas conexões de teste. Falta observar dois Macs, o retorno de uma suspensão do sistema e a troca real de rede. Não há propagação automática de exclusões nem garantia de bloqueio distribuído.
 
@@ -346,3 +346,4 @@ A [comparação por aplicativo](CONCORRENTES.md#dez-opções-de-acesso-pelo-find
 - [x] **[M202 · Conferir uma lista ao montar](STATUS.md#compilação-170).** Oferecer conferência opcional de uma seleção por disco, indicar diferenças e versões incertas e ceder a conexão a tarefas do usuário. Manter manuais a comparação dos bytes e a cópia das diferenças.
 - [x] **[M203 · Abrir as diferenças pelo menu](STATUS.md#compilação-171).** Mostrar diferenças e versões incertas por disco na barra de menus e abrir a lista conferida com um clique, sem outra consulta à rede.
 - [x] **[M204 · Limitar a memória na leitura dos originais](STATUS.md#compilação-172).** Liberar leituras temporárias de arquivos grandes a cada bloco e verificar o crescimento da memória durante a preparação, a conferência, a gravação no diário e a leitura pelo disco virtual.
+- [x] **[M205 · Conferir os originais no Mac](STATUS.md#compilação-173).** Ampliar M20 com uma conferência local, opcional e cancelável dos originais e da tabela usada pelo Finder. Indicar o caminho com problema sem tocar no rascunho ou na versão remota.

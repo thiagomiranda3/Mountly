@@ -1044,6 +1044,8 @@ extension EditSession {
     package let count: Int
     package let bytes: Int64
     package let available: Int64?
+    package var storedCount: Int = 0
+    package var storedBytes: Int64 = 0
     package var ready: Bool { count == 0 }
     package var fits: Bool {
       ready || (try? EditSession.requireFreeSpace(available, incoming: bytes, backup: 0)) != nil
@@ -1082,7 +1084,8 @@ extension EditSession {
   }
 
   private func inspectOffline<T: Sendable>(
-    control: DownloadControl? = nil, _ body: @escaping @Sendable (OfflineInventory) throws -> T
+    control: DownloadControl? = nil, readingFiles: Bool = false,
+    _ body: @escaping @Sendable (OfflineInventory) throws -> T
   ) async throws -> T {
     try Task.checkCancellation()
     guard !preparing else { throw invalid }
@@ -1092,7 +1095,10 @@ extension EditSession {
     let snapshot = offlineInventory
     let profile = storage.profile.id
     let value = try await DownloadControl.interruptibleRead(control) {
-      try await RecoveryIO.read(for: profile) { try body(snapshot) }
+      if readingFiles {
+        return try await RecoveryIO.perform(for: profile) { try body(snapshot) }
+      }
+      return try await RecoveryIO.read(for: profile) { try body(snapshot) }
     }
     try Task.checkCancellation()
     guard generation == reviewGeneration, try rootURL() == root,
@@ -1103,6 +1109,22 @@ extension EditSession {
 
   package func offlinePlan(selection: Set<String>? = nil) async throws -> OfflinePlan {
     try await inspectOffline { try $0.estimate(selection: selection) }
+  }
+
+  package struct OfflineAudit: Sendable, Equatable {
+    package let files: Int
+    package let bytes: Int64
+  }
+
+  /// A read-only, point-in-time audit. Never use it as permission to upload
+  /// or remove a draft. Sector reads continue checking their own blocks.
+  package func auditOffline(
+    selection: Set<String>?, plan: OfflinePlan,
+    progress: @escaping @Sendable (OfflineAudit) -> Void = { _ in }
+  ) async throws -> OfflineAudit {
+    try await inspectOffline(readingFiles: true) {
+      try $0.audit(selection: selection, plan: plan, progress: progress)
+    }
   }
 
   /// Take a value snapshot. A transfer need not wait for the report,

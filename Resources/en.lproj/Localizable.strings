@@ -1487,3 +1487,14 @@
 "diferenças" = "differences";
 "versão incerta" = "uncertain version";
 "versões incertas" = "uncertain versions";
+"Não foi possível confirmar o original local e seus blocos. Preserve a pasta de edição." = "Could not verify the local original and its blocks. Keep the editing folder.";
+"Conferir originais no Mac…" = "Verify originals on this Mac…";
+"Conferir originais no Mac" = "Verify originals on this Mac";
+"Escopo" = "Scope";
+"Arquivos com conteúdo" = "Non-empty files";
+"Leitura local" = "Local read";
+"Conferindo os blocos…" = "Verifying blocks…";
+"Originais e blocos conferidos" = "Originals and blocks verified";
+"Lê os originais guardados no Mac e confere os blocos usados pelo Finder. Não acessa o servidor nem verifica os rascunhos." = "Reads the originals stored on this Mac and checks the blocks used by Finder. Does not contact the server or check your drafts.";
+"Conferir agora" = "Verify now";
+"O disco está ocupado ou indisponível. Tente novamente." = "The disk is busy or unavailable. Try again.";

@@ -1,4 +1,12 @@
-# Mountly 1.0.0-rc.9
+# Mountly 1.0.0-rc.10
+
+## RC10 · Em desenvolvimento
+
+### Compilação 173
+
+**[M205 · Conferir os originais no Mac](../README.md#conferir-os-originais-no-mac).** A conferência opcional lê apenas os originais locais do disco ou da seleção e confere também os blocos usados pelo Finder. O teste com dois arquivos em cada um dos seis protocolos preservou a edição local e não gerou requisições. Os [testes de integridade](BUILD.md#integridade-dos-originais-antes-de-ficar-offline) recusaram dez formas de dano e seis alterações durante a leitura. Uma tabela com um byte trocado impediu a confirmação mesmo quando a soma do arquivo inteiro estava correta.
+
+Em uma leitura local de 1 GiB mais 131 bytes no M3 Max, o núcleo otimizado percorreu 4.097 blocos em 0,86 s com crescimento de 320 KiB de memória física. O arquivo havia sido escrito pouco antes e podia estar no cache do macOS. Com a leitura suspensa no laboratório, o painel ainda calculou espaço. Uma segunda conferência saiu da fila ao ser cancelada, e a primeira descartou o resultado após uma mudança nos recibos.
 
 ## RC9 · 30 de dezembro de 2026
 

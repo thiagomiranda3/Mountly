@@ -92,8 +92,18 @@
     guard opened.0.reference == item.reference, opened.1 == paths else {
       throw Failure("Shortcut opened the wrong list")
     }
+    let plan = try await session.offlinePlan(selection: paths)
+    let audit = try await session.auditOffline(selection: paths, plan: plan)
+    guard audit.files == 2, audit.bytes == 16,
+      try Data(contentsOf: point.appendingPathComponent("Relatório.txt"))
+        == Data("changed locally".utf8),
+      await bridge.storage.statistics().requests == after.requests
+    else {
+      throw Failure("Audit read the draft or used the network")
+    }
+    print("PASS audit of two originals without draft or network", kind.rawValue, audit.bytes)
     if kind == .s3 {
-      let plan = try await session.offlinePlan(selection: paths)
+      try previewAudit(model, id: id, session: session, paths: paths, plan: plan)
       try await previewListShortcut(model, profile: Summary(bridge.storage.profile), item: checked)
       try capture(
         OfflinePane(
@@ -134,9 +144,7 @@
       summary.folders, "requests including reconnect", after.requests - before.requests,
       "content bytes", after.bytes - before.bytes)
   }
-#endif
 
-#if DEBUG
   @MainActor private func previewListShortcut(
     _ model: Manager, profile: Summary, item: SavedOfflineSelection
   ) async throws {
@@ -163,5 +171,25 @@
       if size.height > 350 { break }
     }
     try savePreview(host, name: "offline-shortcut")
+  }
+
+  @MainActor private func previewAudit(
+    _ model: Manager, id: UUID, session: EditSession, paths: Set<String>,
+    plan: EditSession.OfflinePlan
+  ) throws {
+    let description =
+      L("Não foi possível confirmar o original local e seus blocos. Preserve a pasta de edição.")
+      + "\nRelatório.txt"
+    let samples: [(String, OfflineAuditPane.Result?)] = [
+      ("audit", nil), ("audit-ok", .verified(Date())), ("audit-issue", .problem(description)),
+    ]
+    for (name, result) in samples {
+      try capture(
+        OfflineAuditPane(
+          model: model, id: id, session: session, selection: paths, plan: plan, dismiss: {},
+          result: result
+        )
+        .padding(16).frame(width: 335), "offline-" + name)
+    }
   }
 #endif

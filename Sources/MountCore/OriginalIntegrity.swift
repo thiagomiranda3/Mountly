@@ -34,8 +34,11 @@ enum OriginalIntegrity {
     return Data(hash.finalize())
   }
 
-  private static func openFile(_ url: URL, size: Int64) throws -> FileHandle {
-    let fd = Darwin.open(url.path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW)
+  private static func openFile(
+    _ url: URL, size: Int64, in directory: Int32? = nil
+  ) throws -> FileHandle {
+    let name = directory == nil ? url.path : url.lastPathComponent
+    let fd = openat(directory ?? AT_FDCWD, name, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC)
     guard fd >= 0 else { throw damaged }
     let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
     var info = stat()
@@ -60,6 +63,71 @@ enum OriginalIntegrity {
     return true
   }
 
+  /// Installation and an explicit offline audit consume the exact same
+  /// block boundaries. The caller owns the freshly opened descriptor.
+  private static func hashBlocks(
+    _ file: FileHandle, size: Int64, visit: (Data, Int64) throws -> Void
+  ) throws -> Data {
+    var hash = SHA256()
+    var offset: Int64 = 0
+    while offset < size {
+      try Task.checkCancellation()
+      let count = min(blockSize, Int(size - offset))
+      guard let data = try file.readChunk(upToCount: count), data.count == count else {
+        throw damaged
+      }
+      hash.update(data: data)
+      try visit(data, offset)
+      offset += Int64(count)
+    }
+    try Task.checkCancellation()
+    return Data(hash.finalize())
+  }
+
+  /// A matching file digest is not enough for a random read. A corrupt
+  /// table would also prevent the disk from serving the corresponding sector.
+  /// Check both in one pass without consulting or repairing the remote.
+  static func audit(
+    _ url: URL, in directory: Int32, observed: stat, progress: (Int) throws -> Void
+  ) throws {
+    let before = try CopyStamp(observed)
+    let size = before.modified.bytes
+    guard size > 0 else { throw damaged }
+    let file = try openFile(url, size: size, in: directory)
+    defer { try? file.close() }
+    guard try CopyStamp(file.fileDescriptor) == before, let signature = try marker(file) else {
+      throw damaged
+    }
+
+    let tableURL = url.appendingPathExtension("blocks")
+    let table: FileHandle?
+    if size > blockSize {
+      let blocks = (size - 1) / Int64(blockSize) + 1
+      table = try openFile(tableURL, size: blocks * 32, in: directory)
+    } else {
+      table = nil
+    }
+    defer { try? table?.close() }
+    let tableBefore = try table.map { try CopyStamp($0.fileDescriptor) }
+    let hash = try hashBlocks(file, size: size) { data, offset in
+      if let table {
+        guard try table.readChunk(upToCount: 32) == block(data, index: offset, marker: signature)
+        else { throw damaged }
+      }
+      try progress(data.count)
+    }
+    guard key(url, size: size, hash: hash) == signature,
+      try marker(file) == signature,
+      try CopyStamp(file.fileDescriptor) == before,
+      try CopyStamp(at: url.lastPathComponent, in: directory) == before
+    else { throw damaged }
+    if let table, let tableBefore {
+      guard try CopyStamp(table.fileDescriptor) == tableBefore,
+        try CopyStamp(at: tableURL.lastPathComponent, in: directory) == tableBefore
+      else { throw damaged }
+    }
+  }
+
   /// Prepare the checks before making the original visible. Producers hold
   /// the session lock. An orphaned block table can be replaced after a crash.
   static func install(_ source: URL, as dest: URL, size: Int64, expected: Data) throws {
@@ -81,17 +149,10 @@ enum OriginalIntegrity {
       guard fd >= 0 else { throw damaged }
       table = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
     }
-    var hash = SHA256()
-    var offset: Int64 = 0
-    while offset < size {
-      try Task.checkCancellation()
-      let count = min(blockSize, Int(size - offset))
-      guard let data = try file.readChunk(upToCount: count), data.count == count else { throw damaged }
-      hash.update(data: data)
+    let hash = try hashBlocks(file, size: size) { data, offset in
       try table?.write(contentsOf: block(data, index: offset, marker: signature))
-      offset += Int64(count)
     }
-    guard Data(hash.finalize()) == expected else { throw damaged }
+    guard hash == expected else { throw damaged }
     let result = signature.withUnsafeBytes {
       fsetxattr(file.fileDescriptor, attribute, $0.baseAddress, $0.count, 0, XATTR_CREATE)
     }
