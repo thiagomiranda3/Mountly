@@ -1534,3 +1534,17 @@
 "Escolha um nome novo. A cópia só será salva se corresponder à soma original do arquivo inteiro. Os dados do disco não serão reparados." = "Choose a new name. Mountly will only save the copy if it matches the original checksum of the entire file. The disk data will remain unchanged.";
 "Conferindo o original inteiro…" = "Verifying the entire original…";
 "Conferindo a cópia…" = "Verifying the copy…";
+"Lista offline · espaço insuficiente" = "Offline list · insufficient space";
+"Lista offline · acima do limite automático" = "Offline list · over automatic limit";
+"Lista offline · revisar versões" = "Offline list · review versions";
+"arquivo" = "file";
+"arquivos" = "files";
+"Preparando a lista offline…" = "Preparing offline list…";
+"Originais baixados" = "Downloaded originals";
+"Nenhum original para baixar" = "No originals to download";
+"A lista excede o limite automático. Para continuar, use a preparação manual." = "This list exceeds the automatic limit. Prepare it manually to continue.";
+"Não foi possível reservar 256 MiB livres após o download." = "Mountly could not confirm that 256 MiB would stay free after the download.";
+"Revise as versões antes de baixar os originais." = "Review the versions before downloading originals.";
+"Baixar também os originais que faltam" = "Also download missing originals";
+"Até 128 arquivos e 64 MiB por conexão, em rede sem restrições. Só baixa versões confirmadas. Preserva originais e rascunhos." = "Up to 128 files and 64 MiB per connection on an unrestricted network. Only confirmed versions are downloaded. Existing originals and drafts are preserved.";
+"Lista offline · preparação não concluída" = "Offline list · preparation incomplete";

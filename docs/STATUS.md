@@ -1,4 +1,10 @@
-# Mountly 1.0.0-rc.11
+# Mountly 1.0.0-rc.12
+
+## RC12 · Em desenvolvimento
+
+### Compilação 184
+
+**[M216 · Preparar arquivos ausentes de uma lista ao conectar](../README.md#baixar-os-originais-que-faltam-ao-conectar).** A opção adicional do S3 e WebDAV baixa até 128 originais e 64 MiB de conteúdo por conexão, depois de conferir a lista. Exige identificador forte, uma única resposta condicionada para cada arquivo e espaço para manter 256 MiB livres. O painel mostra o resultado e permite cancelar. Não substitui uma versão existente nem consulta o servidor em repouso. Consulte o [ensaio de memória e interrupção](BUILD.md#preparação-opcional-da-lista-ao-conectar).
 
 ## RC11 · 30 de dezembro de 2026
 

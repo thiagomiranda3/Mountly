@@ -708,6 +708,16 @@ O mesmo ensaio reabre a seleção pelo atalho, recusa uma lista de mesmo nome co
 
 O teste `offlineVersionsMounted` abaixo reserva a conexão auxiliar antes da conferência e verifica que nenhuma requisição usou a conexão principal em seu lugar. Os testes `offlineLists` cobrem a troca da seleção no disco e a reutilização do nome. Os cenários não dependem de contas externas.
 
+### Preparação opcional da lista ao conectar
+
+Para testar sem montar discos, rode `swift test --filter offlinePreload` e `python3 scripts/preload_benchmark.py`. O segundo comando inicia um servidor HTTP temporário em loopback e dois processos Swift independentes. É preciso permitir a conexão auxiliar, fora do modo de pouca energia. O servidor exige a faixa exata, um único GET e o identificador de versão correto em cada pedido. A medição vai da requisição à instalação do original selado, com releitura local para conferir a soma. O teste posterior do SHA-256 contra os bytes gerados fica fora da medição.
+
+No Mac de teste, após um aquecimento de 1 MiB em cada processo, a preparação de um arquivo de 64 MiB levou 0,107 s no caminho WebDAV e 0,109 s no caminho S3. A memória física aumentou 64 KiB e 624 KiB respectivamente. O aumento do pico residente foi o mesmo em cada caso. É uma medição local com respostas sintéticas. Não inclui a montagem nem o tempo de listar as pastas.
+
+A bateria de protocolos usa o servidor WebDAV de `scripts/interrupted_reads.py`. Ele simula um servidor que muda os bytes entre requisições sem trocar o ETag, um intervalo incorreto, identificadores trocados ou omitidos e leituras bloqueadas. Em `offlineContentDoesNotBlockFolderWhileServerPauses` a listagem do Finder precisa terminar com o GET ainda bloqueado. Cancelamento e invalidação da sessão devem encerrar o pedido antes de o servidor liberar a resposta.
+
+O ensaio `offlineVersionsMounted` verifica no MinIO a remoção da lista, o cancelamento e a troca de sessão antes de baixar. Depois confere os dois originais selecionados e a ausência de tráfego de conteúdo ao repetir. O [ensaio do painel](#conferência-de-uma-lista-na-reconexão) usa a reconexão do app, testa a preferência em uma rede restrita e verifica que o segundo arquivo fica fora da cópia automática.
+
 ### Conferência de versões offline
 
 ```sh

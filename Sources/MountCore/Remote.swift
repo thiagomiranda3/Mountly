@@ -106,8 +106,16 @@ final class Remote {
     if let proof {
       guard method == "GET", start == 0, count > 0, count == proof.expected,
         fullSize == Int64(count), pipe == nil, catalog == nil, !catalogItem, !listing,
-        upload == nil, quote.isEmpty, !restoration, p.kind.usesRename || p.kind == .dav
+        upload == nil, quote.isEmpty, !restoration, p.kind.usesRename || p.kind.web
       else { throw Failure(L("Operação indisponível."), 405) }
+      // S3 streaming here is limited to an independent read of one pinned object.
+      // An ordinary or historical writer cannot opt into this code path.
+      if p.kind == .s3 {
+        guard readSession != nil, let version, version.utf8.count > 2,
+          Entry(name: "", etag: version).versioned, headers.count == 1,
+          headers[0].utf8.elementsEqual(("If-Match: " + version).utf8)
+        else { throw Failure(L("Operação indisponível."), 405) }
+      }
     }
     if let snapshot {
       guard upload != nil, snapshot.descriptor >= 0 else { throw UploadSnapshot.changed }
@@ -237,9 +245,12 @@ final class Remote {
     } else {
       responseLimit = count > 0 ? max(count, 16384) : 32 << 20
     }
+    // A retained original can also stall before its first body callback.
+    // Only an independent read has a readSession. Writer-side proofs do not.
+    let watched = bufferedRead || (proof != nil && p.kind.web) ? readSession : nil
     let rc = ReadWaiters.run(
-      h, session: versionRead?.session ?? (bufferedRead ? readSession : nil),
-      control: versionRead?.control ?? (bufferedRead ? readSession?.control : nil), pipe: pipe
+      h, session: versionRead?.session ?? watched,
+      control: versionRead?.control ?? watched?.control, pipe: pipe
     ) {
       channel_run(
         h, method, sourcePath, snapshot?.descriptor ?? -1,

@@ -9,8 +9,10 @@ package struct OfflineSelectionReference: Codable, Equatable, Sendable {
   fileprivate let key: Data
   fileprivate let seal: Data
 
+  package var isValid: Bool { key.count == 32 && seal.count == 32 }
+
   fileprivate var filename: String? {
-    guard key.count == 32, seal.count == 32 else { return nil }
+    guard isValid else { return nil }
     return lowerHex(key) + ".plist"
   }
 }

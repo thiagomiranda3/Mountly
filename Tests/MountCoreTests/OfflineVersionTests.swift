@@ -157,19 +157,75 @@ private func automaticMetadata(
         && summary.uncertain == manual.counts[.uncertain, default: 0])
     #expect(summary.differences + summary.uncertain == manual.rows.count)
     #expect(after.bytes == before.bytes && after.requests > before.requests)
+    #expect(summary.preparation == nil)
     print(
       "PASS automatic metadata", storage.profile.kind.rawValue, summary.differences,
       summary.uncertain, after.requests - before.requests)
   } else {
     #expect(check == nil && after.requests == before.requests)
   }
+  if storage.profile.kind.web, storage.permitsOfflineCheck, !manual.rows.isEmpty {
+    let checked = try await session.checkSavedVersions(
+      item.reference, generation: generation, prepare: true
+    ) { _, _ in Issue.record("Scheduled a download despite unresolved differences") }
+    #expect(checked?.summary.preparation == .review)
+    #expect(await storage.statistics().bytes == after.bytes)
+  }
+  let finalRequests = await storage.statistics().requests
   try await session.removeOfflineSelection(item)
   if storage.permitsOfflineCheck {
     await #expect(throws: Failure.self) {
       _ = try await session.checkSavedVersions(item.reference, generation: generation)
     }
-    #expect(await storage.statistics().requests == after.requests)
+    #expect(await storage.statistics().requests == finalRequests)
   }
+}
+
+private func checkPreloadBoundaries(
+  _ session: EditSession, storage: Storage, item: SavedOfflineSelection,
+  paths: Set<String>
+) async throws {
+  guard storage.permitsOfflineCheck else { return }
+  let generation = storage.sessionGeneration
+  let baseline = try await session.offlinePlan(selection: paths)
+  let before = await storage.statistics()
+  try #require(baseline.count == 2 && baseline.bytes == 11)
+  let temporary = try await session.saveOfflineSelection(name: "Temporary", paths: paths)
+  await #expect(throws: Failure.self) {
+    _ = try await session.checkSavedVersions(
+      temporary.reference, generation: generation,
+      prepare: true
+    ) { _, _ in try await session.removeOfflineSelection(temporary) }
+  }
+  await #expect(throws: CancellationError.self) {
+    _ = try await Task {
+      try await session.checkSavedVersions(item.reference, generation: generation, prepare: true) {
+        _, _ in
+        withUnsafeCurrentTask { $0?.cancel() }
+      }
+    }.value
+  }
+  await #expect(throws: Failure.self) {
+    _ = try await session.checkSavedVersions(item.reference, generation: generation, prepare: true)
+    { _, _ in storage.resetSession() }
+  }
+  let admitted = await storage.statistics()
+  try #require(admitted.bytes == before.bytes)
+  #expect(try await session.offlinePlan(selection: paths).count == baseline.count)
+  let result = try await session.checkSavedVersions(
+    item.reference, generation: storage.sessionGeneration, prepare: true)
+  try #require(
+    result?.summary.preparation == .prepared(files: baseline.count, bytes: baseline.bytes))
+  let after = await storage.statistics()
+  #expect(after.bytes - admitted.bytes == baseline.bytes)
+  #expect(try await session.offlinePlan(selection: ["Elsewhere"]).count == 1)
+  let again = try await session.checkSavedVersions(
+    item.reference, generation: storage.sessionGeneration, prepare: true)
+  #expect(again?.summary.preparation == .present)
+  #expect(await storage.statistics().bytes == after.bytes)
+  print(
+    "PASS preload cancelled, removed and reset before GET, then two selected originals and no repeated GET"
+  )
 }
 
 @Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_OFFLINE_VERSIONS"] == "1"))
@@ -231,6 +287,9 @@ func offlineVersionsMounted() async throws {
           try await assertOfflinePreviewWithdrawal(session, profile: p.id, selected: selected)
         }
       #endif
+      if kind == .s3 {
+        try await checkPreloadBoundaries(session, storage: storage, item: mine, paths: selected)
+      }
       try await session.prepareOffline(selection: selected, control: DownloadControl()) { _, _ in }
       let untouched = try await session.offlinePlan().count
       let beforeAudit = await storage.statistics()

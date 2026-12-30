@@ -4,7 +4,7 @@
 
 Volumes remotos no Finder, controlados por um único ícone na barra de menus. Feito para macOS 27 em Swift 6, SwiftUI e AppKit. Código aberto sob [licença MIT](LICENSE).
 
-**1.0.0-rc.11** — Com o disco ejetado, [confira os originais](#conferir-uma-lista-com-o-disco-ejetado), [recupere um arquivo ou uma pasta](#recuperar-originais-com-o-disco-ejetado) ou [resgate um arquivo com a tabela de blocos danificada](#resgatar-um-arquivo-com-a-tabela-de-blocos-danificada). Antes de ficar sem rede, [salve uma seleção offline](#salvar-e-reabrir-uma-seleção-offline), [compare as versões](#comparar-o-conteúdo-da-seleção-offline) e [copie as diferenças para outra pasta](#salvar-diferenças-em-uma-pasta) sem alterar o rascunho.
+**1.0.0-rc.12 em desenvolvimento** — [Prepare uma lista ao conectar](#baixar-os-originais-que-faltam-ao-conectar) ou [confira apenas as versões](#conferir-uma-lista-ao-montar). Com o disco ejetado, [confira os originais](#conferir-uma-lista-com-o-disco-ejetado), [recupere um arquivo ou uma pasta](#recuperar-originais-com-o-disco-ejetado) ou [resgate um arquivo com a tabela de blocos danificada](#resgatar-um-arquivo-com-a-tabela-de-blocos-danificada). Antes de ficar sem rede, [salve uma seleção offline](#salvar-e-reabrir-uma-seleção-offline), [compare as versões](#comparar-o-conteúdo-da-seleção-offline) e [copie as diferenças para outra pasta](#salvar-diferenças-em-uma-pasta) sem alterar o rascunho.
 
 Use dados de teste antes de habilitar a escrita. Consulte os [resultados](docs/STATUS.md), o [guia de recuperação](docs/RECOVERY.md) e os [critérios da 1.0](docs/BACKLOG.md).
 
@@ -614,11 +614,23 @@ Na compilação 171, se a consulta encontrar diferenças ou versões incertas, c
 
 <img src="docs/images/offline-menu.png" alt="Atalho Lista offline com duas diferenças sob a conexão S3" width="368">
 
-Em **Uso offline**, veja a hora, as diferenças e os casos em que o servidor não permite confirmar a versão. Metadados iguais não garantem conteúdo igual. Para examinar os arquivos, use **Abrir lista** e **Conferir versões no servidor…**. Cada revisão manual busca dados atuais. A consulta automática preserva rascunhos e originais, não baixa o conteúdo dos arquivos e não volta a consultar enquanto o disco estiver parado.
+Em **Uso offline**, veja a hora, as diferenças e os casos em que o servidor não permite confirmar a versão. Metadados iguais não garantem conteúdo igual. Para examinar os arquivos, use **Abrir lista** e **Conferir versões no servidor…**. Cada revisão manual busca dados atuais. Por padrão, a consulta automática só lê metadados e não volta a consultar enquanto o disco estiver parado.
 
 - Você pode acompanhar uma lista por disco. Para trocar, desative a conferência da lista anterior. Se já usa a comparação automática do disco inteiro, desative-a em **Servidor** antes de escolher a lista.
 - O Mountly ignora a consulta se a rede estiver restrita ou indisponível, no modo de pouca energia, com leitura paralela desativada, limite de banda, pressão de memória ou sem conexão auxiliar livre. Uma transferência ou revisão manual tem prioridade.
 - Apagar a lista no painel desativa a opção. Se a lista desaparecer ou mudar fora do aplicativo, a conferência fica incompleta. Recriar uma lista com o mesmo nome exige uma nova escolha.
+
+### Baixar os originais que faltam ao conectar
+
+Para levar um projeto no Mac, abra uma seleção salva no disco de edição S3 ou WebDAV. Em **Revisar e enviar… → Uso offline**, marque **Conferir esta lista ao montar e reconectar** e depois **Baixar também os originais que faltam**. A segunda opção vem desligada. A autorização vale apenas para essa lista. Para começar agora, clique em **Reconectar**.
+
+<img src="docs/images/offline-prepared.png" alt="Preparação automática de uma lista com um arquivo S3. A conferência encontrou zero diferenças e o Mountly guardou um original." width="335">
+
+- O Mountly compara as versões da lista. Se houver alguma diferença ou versão incerta, pede revisão. Só baixa originais que faltam no Mac. Cada arquivo precisa de ETag forte e de uma única resposta que confirme a versão. Um servidor que reutiliza um ETag para conteúdo diferente pode impedir a identificação da mudança. A soma local protege os bytes recebidos.
+- Cada conexão pode trazer até **128 arquivos e 64 MiB de conteúdo**. Listagens, cabeçalhos e outros custos do protocolo ficam fora dessa conta. O Mac precisa informar espaço suficiente para manter pelo menos 256 MiB livres após a cópia. Acima do limite, use a preparação manual ou escolha uma lista menor.
+- A preparação usa uma conexão auxiliar e segue as [restrições da conferência](#conferir-uma-lista-ao-montar). Você pode cancelar no menu. Se a operação for interrompida, confira o painel antes de sair da rede. Nenhuma tarefa fica consultando o servidor para tentar novamente.
+- Depois de baixar, o Mountly confere a lista local e consulta de novo as pastas dos arquivos recebidos. Guarda os originais verificados sem substituir arquivos existentes, rascunhos ou pendências. Uma interrupção na instalação pode deixar parte dos originais concluídos. Na próxima conexão, apenas os que ainda faltam entram na conta.
+- **Nenhum original para baixar** indica que o índice já tem cópias locais do tamanho esperado. Para testar os bytes, use [Conferir originais no Mac…](#conferir-os-originais-no-mac). Para receber uma versão diferente da original, [salve as diferenças em uma pasta nova](#salvar-diferenças-em-uma-pasta).
 
 ### Conferir as versões da seleção offline
 

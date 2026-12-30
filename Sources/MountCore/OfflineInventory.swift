@@ -141,6 +141,16 @@ struct OfflineInventory: Sendable {
     return items
   }
 
+  /// Cap retained paths even when a saved folder contains 100,000 files.
+  func preload(selection: Set<String>) throws -> OfflinePreload {
+    var plan = OfflinePreload()
+    try scan(selection) { path, _ in
+      guard let entry = originals[path] else { throw invalid }
+      plan.include(path, entry: entry)
+    }
+    return plan
+  }
+
   func orderedMissing(selection: Set<String>?, control: DownloadControl) throws -> [String] {
     var paths = try missing(selection: selection, control: control)
     var comparisons = 0

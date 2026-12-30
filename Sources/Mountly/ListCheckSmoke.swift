@@ -2,6 +2,83 @@
   import MountCore
   import SwiftUI
 
+  @MainActor func exercisePreload(
+    _ model: Manager, id: UUID, session: EditSession
+  ) async throws {
+    guard let bridge = model.bridges[id], bridge.edits === session,
+      model.mountCheck(id) == .off
+    else { throw Failure("Unexpected preload preference") }
+    let paths: Set<String> = ["Planejamento.txt"]
+    let other: Set<String> = ["Relatório.txt"]
+    let item = try await session.saveOfflineSelection(name: "Planejamento", paths: paths)
+    let second = try await session.saveOfflineSelection(name: "Relatório", paths: other)
+    let choice = MountCheck.prepare(item.reference)
+    let network = model.simulatedNetwork
+    defer {
+      model.setMountCheck(id, to: .off)
+      model.simulatedNetwork = network
+    }
+
+    let before = await bridge.storage.statistics()
+    let initial = try await session.offlinePlan(selection: paths)
+    guard initial.count == 1, initial.bytes == 8 else { throw Failure("Unexpected original count") }
+    model.setMountCheck(id, to: choice)
+    guard model.mountCheck(id) == .off else { throw Failure("Skipped saved list consent") }
+    model.setMountCheck(id, to: .saved(item.reference))
+    model.setMountCheck(id, to: .prepare(second.reference))
+    guard model.mountCheck(id) == .saved(item.reference) else {
+      throw Failure("Consent carried across saved lists")
+    }
+    model.setMountCheck(id, to: choice)
+    guard model.mountCheck(id) == choice else { throw Failure("Preload did not persist") }
+    model.simulatedNetwork = NetworkConditions(
+      wireless: true, ethernet: false, standard: false, ssid: nil)
+    model.checkAfterConnecting(id, bridge: bridge)
+    await model.listCheckJobs[id]?.value
+    guard case .skippedNetwork = model.listChecks[id],
+      await bridge.storage.statistics().requests == before.requests
+    else { throw Failure("Preload ran on a constrained network") }
+
+    model.simulatedNetwork = NetworkConditions(
+      wireless: true, ethernet: false, standard: true, ssid: nil)
+    await model.reconnect(id)
+    await model.listCheckJobs[id]?.value
+    let after = await bridge.storage.statistics()
+    if case .skippedBusy = model.listChecks[id],
+      after.memoryPressure || after.powerSaving || ProcessInfo.processInfo.isLowPowerModeEnabled
+    {
+      print("PASS deferred automatic download for memory or power")
+    } else {
+      let plan = try await session.offlinePlan(selection: paths)
+      guard case .finished(let checked, let summary) = model.listChecks[id],
+        checked.reference == item.reference, summary.preparation == .prepared(files: 1, bytes: 8),
+        plan.ready, plan.storedCount == 1, after.bytes - before.bytes == 8,
+        try await session.offlinePlan(selection: other).count == 1,
+        try await session.auditOffline(selection: paths, plan: plan).bytes == 8
+      else {
+        throw Failure("Incomplete or widened preload \(String(describing: model.listChecks[id]))")
+      }
+      try capture(
+        OfflinePane(
+          model: model, id: id, session: session, plan: plan, selection: paths,
+          saved: item, compare: {}
+        ).padding(16).frame(width: 335), "offline-prepared")
+      await model.reconnect(id)
+      await model.listCheckJobs[id]?.value
+      guard case .finished(_, let again) = model.listChecks[id], again.preparation == .present,
+        await bridge.storage.statistics().bytes == after.bytes
+      else { throw Failure("Repeated download on reconnect") }
+      print(
+        "PASS saved-list preload S3 one original 8 bytes, unselected file absent, repeated GETs 0")
+    }
+    model.setMountCheck(id, to: .saved(item.reference))
+    guard !model.mountCheck(id).downloads, model.listChecks[id] == nil else {
+      throw Failure("Download consent still active")
+    }
+    try await session.removeOfflineSelection(item)
+    try await session.removeOfflineSelection(second)
+  }
+
   @MainActor func exerciseListCheck(
     _ model: Manager, id: UUID, session: EditSession, point: URL, kind: Provider
   ) async throws {

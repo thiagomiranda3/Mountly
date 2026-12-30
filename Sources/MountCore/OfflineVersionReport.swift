@@ -221,6 +221,7 @@ package struct OfflineVersionReport: Sendable {
     package let matching: Int
     package let folders: Int
     package let completedAt: Date
+    package var preparation: ListPreparation? = nil
   }
 
   /// A mount-time check needs only totals. Never retain, sort or later

@@ -21,6 +21,8 @@ struct ListCheckSection: View {
         Spacer()
         Button(L("Cancelar")) { model.yieldListCheck(id) }
       }
+    case .downloading(let files, let bytes):
+      ListDownloadNotice(files: files, bytes: bytes) { model.yieldListCheck(id) }
     case .skippedNetwork:
       Text(L("Consulta ignorada. A rede está indisponível ou tem restrição de dados."))
         .foregroundStyle(.secondary)
@@ -44,6 +46,26 @@ struct ListCheckSection: View {
           LabeledContent(L("Versão incerta"), value: summary.uncertain.formatted())
             .foregroundStyle(.orange)
         }
+        switch summary.preparation {
+        case .prepared(let files, let bytes):
+          Label(
+            L("Originais baixados") + " · " + ListDownloadNotice.size(files, bytes),
+            systemImage: "checkmark.circle"
+          ).foregroundStyle(.teal)
+        case .present:
+          Label(L("Nenhum original para baixar"), systemImage: "checkmark.circle")
+            .foregroundStyle(.secondary)
+        case .overLimit:
+          Text(L("A lista excede o limite automático. Para continuar, use a preparação manual."))
+            .foregroundStyle(.orange)
+        case .lowSpace:
+          Text(L("Não foi possível reservar 256 MiB livres após o download."))
+            .foregroundStyle(.orange)
+        case .review:
+          Text(L("Revise as versões antes de baixar os originais."))
+            .foregroundStyle(.orange)
+        case nil: EmptyView()
+        }
       }.monospacedDigit()
     case nil: EmptyView()
     }
@@ -54,16 +76,32 @@ struct ListCheckSection: View {
       Text(L("Preferência ilegível. Desative a conferência e escolha a lista novamente."))
         .foregroundStyle(.orange)
       Button(L("Desativar conferência")) { model.setMountCheck(id, to: .off) }
-    } else if let current, scope == .off || scope == .saved(current.reference) {
+    } else if let current, scope == .off || scope.reference == current.reference {
       Toggle(
         L("Conferir esta lista ao montar e reconectar"),
         isOn: Binding(
-          get: { model.mountCheck(id) == .saved(current.reference) },
+          get: { model.mountCheck(id).reference == current.reference },
           set: { model.setMountCheck(id, to: $0 ? .saved(current.reference) : .off) }
         )
       )
       .toggleStyle(.checkbox)
-    } else if case .saved(let reference) = scope {
+      if scope.reference == current.reference,
+        model.bridges[id]?.storage.profile.kind.web == true
+      {
+        Toggle(
+          L("Baixar também os originais que faltam"),
+          isOn: Binding(
+            get: { model.mountCheck(id) == .prepare(current.reference) },
+            set: {
+              model.setMountCheck(
+                id, to: $0 ? .prepare(current.reference) : .saved(current.reference))
+            }
+          )
+        )
+        .toggleStyle(.checkbox)
+        .padding(.leading, 18)
+      }
+    } else if let reference = scope.reference {
       Label(L("Lista com conferência automática"), systemImage: "bookmark.fill").fontWeight(.medium)
       HStack {
         Button(L("Abrir lista")) {
@@ -106,8 +144,15 @@ struct ListCheckSection: View {
     if current != nil || scope.usesList {
       VStack(alignment: .leading, spacing: 6) {
         controls(scope)
-        if case .saved = scope { result }
-        if scope == .off || (scope.usesList && scope != .invalid) {
+        if scope.reference != nil { result }
+        if scope.downloads {
+          Text(
+            L(
+              "Até 128 arquivos e 64 MiB por conexão, em rede sem restrições. Só baixa versões confirmadas. Preserva originais e rascunhos."
+            )
+          )
+          .foregroundStyle(.secondary)
+        } else if scope == .off || scope.reference != nil {
           Text(
             L(
               "Consulta apenas metadados uma vez por conexão. Não baixa arquivos nem altera rascunhos."

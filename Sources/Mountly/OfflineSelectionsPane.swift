@@ -94,7 +94,7 @@ struct OfflineSelectionsPane: View {
           return
         case .remove(let item):
           try await session.removeOfflineSelection(item)
-          if model.mountCheck(id) == .saved(item.reference) { model.setMountCheck(id, to: .off) }
+          if model.mountCheck(id).reference == item.reference { model.setMountCheck(id, to: .off) }
           try check()
           removed(item)
           catalog = nil

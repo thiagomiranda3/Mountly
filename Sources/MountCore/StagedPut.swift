@@ -16,21 +16,8 @@ extension Remote {
     if !ranges.isEmpty
       || (entry.size > DigestTransfer.block && (p.kind.usesRename || p.kind == .dav))
     {
-      try check()
-      // channel_run invokes and clears the callback synchronously. Keep
-      // the original session guard alive only through this transfer.
-      return try withoutActuallyEscaping(check) { check in
-        let proof = DigestTransfer(
-          expected: Int(entry.size), retaining: retaining?.handle, verifying: ranges, check: check)
-        defer { retaining?.record(proof.written) }
-        let headers = entry.versioned ? ["If-Match: " + entry.etag] : []
-        try call(
-          p.url(path), headers: headers, count: proof.expected, fullSize: entry.size,
-          version: entry.versioned ? entry.etag : nil, proof: proof)
-        guard let digest = proof.digest else { throw DigestTransfer.incomplete }
-        readBytes += entry.size
-        return digest
-      }
+      return try streamDigest(
+        path, entry: entry, retaining: retaining, verifying: ranges, check: check)
     }
     var hash = SHA256()
     var offset: Int64 = 0
@@ -46,6 +33,31 @@ extension Remote {
     let digest = Data(hash.finalize())
     retaining?.record(digest)
     return digest
+  }
+
+  /// One response for the complete file, including any retained copy.
+  /// A later range can belong to a different version on a server that
+  /// reuses a validator. Discard interrupted transfers without splicing.
+  func streamDigest(
+    _ path: String, entry: Entry, retaining: DigestCopy?,
+    verifying ranges: [DigestTransfer.RangeProof] = [], check: () throws -> Void
+  ) throws -> Data {
+    guard !entry.directory, entry.size > 0 else { throw DigestTransfer.incomplete }
+    try check()
+    // channel_run invokes and clears the callback synchronously. Keep
+    // the original session guard alive only through this transfer.
+    return try withoutActuallyEscaping(check) { check in
+      let proof = DigestTransfer(
+        expected: Int(entry.size), retaining: retaining?.handle, verifying: ranges, check: check)
+      defer { retaining?.record(proof.written) }
+      let headers = entry.versioned ? ["If-Match: " + entry.etag] : []
+      try call(
+        p.url(path), headers: headers, count: proof.expected, fullSize: entry.size,
+        version: entry.versioned ? entry.etag : nil, proof: proof)
+      guard let digest = proof.digest else { throw DigestTransfer.incomplete }
+      readBytes += entry.size
+      return digest
+    }
   }
 
   /// This is not compare-and-swap. Keep the replaced file on the server, even when

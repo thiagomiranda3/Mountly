@@ -1534,3 +1534,17 @@
 "Escolha um nome novo. A cópia só será salva se corresponder à soma original do arquivo inteiro. Os dados do disco não serão reparados." = "Escolha um nome novo. A cópia só será salva se corresponder à soma original do arquivo inteiro. Os dados do disco não serão reparados.";
 "Conferindo o original inteiro…" = "Conferindo o original inteiro…";
 "Conferindo a cópia…" = "Conferindo a cópia…";
+"Lista offline · espaço insuficiente" = "Lista offline · espaço insuficiente";
+"Lista offline · acima do limite automático" = "Lista offline · acima do limite automático";
+"Lista offline · revisar versões" = "Lista offline · revisar versões";
+"arquivo" = "arquivo";
+"arquivos" = "arquivos";
+"Preparando a lista offline…" = "Preparando a lista offline…";
+"Originais baixados" = "Originais baixados";
+"Nenhum original para baixar" = "Nenhum original para baixar";
+"A lista excede o limite automático. Para continuar, use a preparação manual." = "A lista excede o limite automático. Para continuar, use a preparação manual.";
+"Não foi possível reservar 256 MiB livres após o download." = "Não foi possível reservar 256 MiB livres após o download.";
+"Revise as versões antes de baixar os originais." = "Revise as versões antes de baixar os originais.";
+"Baixar também os originais que faltam" = "Baixar também os originais que faltam";
+"Até 128 arquivos e 64 MiB por conexão, em rede sem restrições. Só baixa versões confirmadas. Preserva originais e rascunhos." = "Até 128 arquivos e 64 MiB por conexão, em rede sem restrições. Só baixa versões confirmadas. Preserva originais e rascunhos.";
+"Lista offline · preparação não concluída" = "Lista offline · preparação não concluída";

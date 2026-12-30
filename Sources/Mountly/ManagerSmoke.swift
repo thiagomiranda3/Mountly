@@ -171,7 +171,7 @@
         model.bridges[id]?.storage.sessionGeneration == 1, model.issues[id] != nil,
         model.reports[id] == nil
       else { throw Failure("Missing review after network change during mount") }
-      await model.reconnect(id)
+      try await exercisePreload(model, id: id, session: session)
       guard model.issues[id] == nil, model.mounts[id] == point else {
         throw Failure("Reconnect lost the attached disk")
       }

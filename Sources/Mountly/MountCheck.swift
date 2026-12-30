@@ -6,20 +6,51 @@ import MountCore
 enum MountCheck: Equatable {
   case off, full
   case saved(OfflineSelectionReference)
+  case prepare(OfflineSelectionReference)
   case invalid
+
+  // A legacy list reference always means metadata only. Deleting,
+  // replacing or disabling that list also removes its download consent.
+  private struct DownloadChoice: Codable {
+    let prepareOriginalsV1: OfflineSelectionReference
+  }
+
+  var reference: OfflineSelectionReference? {
+    switch self {
+    case .saved(let item), .prepare(let item): item
+    default: nil
+    }
+  }
+
+  var downloads: Bool {
+    if case .prepare = self { return true }
+    return false
+  }
+
+  var encoded: Data? {
+    switch self {
+    case .saved(let reference):
+      try? PropertyListEncoder().encode(reference)
+    case .prepare(let reference):
+      try? PropertyListEncoder().encode(DownloadChoice(prepareOriginalsV1: reference))
+    default: nil
+    }
+  }
 
   static func key(_ id: UUID) -> String { "compare-" + id.uuidString }
 
   init(_ raw: Any?) {
     if let bytes = raw as? Data {
-      guard bytes.count <= 512,
-        let reference = try? PropertyListDecoder().decode(
-          OfflineSelectionReference.self, from: bytes)
-      else {
-        self = .invalid
-        return
+      self = .invalid
+      guard bytes.count <= 512 else { return }
+      let decoder = PropertyListDecoder()
+      if let item = try? decoder.decode(OfflineSelectionReference.self, from: bytes) {
+        if item.isValid { self = .saved(item) }
+      } else if let choice = try? decoder.decode(DownloadChoice.self, from: bytes),
+        choice.prepareOriginalsV1.isValid
+      {
+        self = .prepare(choice.prepareOriginalsV1)
       }
-      self = .saved(reference)
     } else if let enabled = raw as? Bool {
       self = enabled ? .full : .off
     } else {
@@ -30,14 +61,22 @@ enum MountCheck: Equatable {
   var usesList: Bool {
     switch self {
     case .off, .full: false
-    case .saved, .invalid: true
+    case .saved, .prepare, .invalid: true
     }
   }
 }
 
 enum ListCheckStatus {
   case checking, skippedNetwork, skippedBusy, incomplete
+  case downloading(files: Int, bytes: Int64)
   case finished(SavedOfflineSelection, OfflineVersionReport.Summary)
+
+  var preparedAt: Date? {
+    if case .finished(_, let summary) = self, case .prepared = summary.preparation {
+      return summary.completedAt
+    }
+    return nil
+  }
 }
 
 extension Manager {
@@ -52,10 +91,15 @@ extension Manager {
     case .full:
       guard !mountCheck(id).usesList else { return }
       Self.defaults.set(true, forKey: key)
-    case .saved(let reference):
-      guard mountCheck(id) == .off,
-        let bytes = try? PropertyListEncoder().encode(reference), MountCheck(bytes) == choice
-      else { return }
+    case .saved(let reference), .prepare(let reference):
+      let previous = mountCheck(id)
+      if choice.downloads {
+        guard previous == .saved(reference), bridges[id]?.storage.profile.kind.web == true
+        else { return }
+      } else {
+        guard previous == .off || previous == .prepare(reference) else { return }
+      }
+      guard let bytes = choice.encoded, MountCheck(bytes) == choice else { return }
       Self.defaults.set(bytes, forKey: key)
     case .invalid: return
     }
@@ -103,7 +147,7 @@ extension Manager {
       }
       return
     }
-    guard case .saved(let reference) = scope else { return }
+    guard let reference = scope.reference else { return }
     listChecks[id] = .checking
     listCheckJobs[id] = Task(priority: .utility) { @MainActor [weak self] in
       guard let self, !Task.isCancelled else { return }
@@ -126,7 +170,14 @@ extension Manager {
           listChecks[id] = .skippedBusy
           return
         }
-        let result = try await session.checkSavedVersions(reference, generation: generation)
+        let result = try await session.checkSavedVersions(
+          reference, generation: generation, prepare: scope.downloads
+        ) { @MainActor [weak self] files, bytes in
+          guard let self, mountCheck(id) == scope, allowedForListCheck, canReviewPending(id)
+          else { throw CancellationError() }
+          try origin.requireMounted(self)
+          listChecks[id] = .downloading(files: files, bytes: bytes)
+        }
         try origin.requireMounted(self)
         guard mountCheck(id) == scope else {
           listChecks[id] = nil

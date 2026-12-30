@@ -183,7 +183,7 @@ private func scratchArchive() throws -> URL {
 
 extension SharedReadServer {
   @Test func offlineContentDoesNotBlockFolderWhileServerPauses() async throws {
-    for mode in ["reader", "busy", "limit", "sleep"] {
+    for mode in ["reader", "busy", "limit", "sleep", "preload-cancel", "preload-sleep"] {
       try await blockedOfflineRead(mode: mode)
     }
   }
@@ -225,8 +225,19 @@ private func blockedOfflineRead(mode: String) async throws {
     #expect(historyLane() == nil)
     #expect(historyLane() == nil, "A refused history reader must not free the offline slot")
   }
+  let preload = mode.hasPrefix("preload-")
+  let folder = root.appendingPathComponent(name + ".preparing")
+  if preload {
+    guard storage.permitsOfflineCheck else { return }
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+  }
+  defer { if preload { try? FileManager.default.removeItem(at: folder) } }
   let paused = Task {
-    try await reader.digest(name, entry: item)
+    if preload {
+      _ = try await reader.stage(.init(path: name, entry: item), in: folder)
+    } else {
+      _ = try await reader.digest(name, entry: item)
+    }
   }
   defer {
     paused.cancel()
@@ -250,7 +261,14 @@ private func blockedOfflineRead(mode: String) async throws {
     #expect(!FileManager.default.fileExists(atPath: released.path))
     print("Independent folder during offline GET", mode, reader.lane == nil ? "shared" : "auxiliary", start.duration(to: .now))
   }
-  if mode == "sleep" {
+  if preload {
+    storage.refresh()
+    let entries = try await storage.finderList("")
+    try #require(entries.contains { $0.name == "small" })
+    try #require(!FileManager.default.fileExists(atPath: released.path))
+    print("PASS Finder listing while automatic GET stalled", mode, start.duration(to: .now))
+  }
+  if mode == "sleep" || mode == "preload-sleep" {
     storage.resetSession()
     await #expect(throws: Failure.self) { _ = try await paused.value }
   } else {
@@ -263,6 +281,9 @@ private func blockedOfflineRead(mode: String) async throws {
   #endif
   let latest = try await storage.offlineReader(session: storage.sessionGeneration).list("")
   #expect(latest.contains { $0.name == "small" })
+  if preload {
+    #expect(!FileManager.default.fileExists(atPath: EditSession.savedFile(folder, name).path))
+  }
   let requests = try String(contentsOf: root.appending(path: name + ".ranges"), encoding: .utf8)
   #expect(requests == "0-\(item.size - 1)\n")
 }

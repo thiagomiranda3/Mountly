@@ -628,6 +628,9 @@ struct OfflinePane: View {
     }
     .fixedSize(horizontal: false, vertical: true)
     .frame(maxWidth: .infinity, alignment: .leading)
+    .onChange(of: model.listChecks[id]?.preparedAt) { _, date in
+      if date != nil { retry &+= 1 }
+    }
     .task(
       id: PlanKey(
         selection: selection,

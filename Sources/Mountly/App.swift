@@ -410,11 +410,7 @@ struct Panel: View {
             Button(L("Cancelar")) { model.serverJobs[id]?.cancel() }
           }
         }.font(.caption)
-        if case .finished(let item, let summary) = model.listChecks[id] {
-          ListCheckNotice(summary: summary) {
-            detail = Detail(summary: p, list: item.reference)
-          }.disabled(model.working[id] != nil || model.copies[id] != nil)
-        }
+        ListCheckMenu(model: model, id: id) { detail = Detail(summary: p, list: $0) }
       }
       if model.shareChecks[id]?.job != nil {
         Button(L("Ver conferência…")) { detail = Detail(summary: p) }.buttonStyle(.link).font(
