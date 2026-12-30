@@ -314,3 +314,8 @@ A [comparação por aplicativo](CONCORRENTES.md#dez-opções-de-acesso-pelo-find
 - [x] **[M178 · Conferir o resultado do arraste entre volumes](STATUS.md#compilação-146).** Verificar cópia e movimento no Finder com e sem modificadores, cancelamento, falha de espaço e tentativa de apagar a origem. Deixar claro quando o destino só pode ser verificado por uma cópia gerenciada.
 
 **Validação separada.** M10 e M11 exigem dois Macs e serviços reais. M32, M48, M51 e M53 incluem integração com o Finder, Spotlight, Atalhos e redes do usuário. M161 cobre o primeiro consentimento em contas pessoais e corporativas. As limitações da escrita genérica via rclone e dos cofres criptografados estão em M16 e M73. A [lista de itens adiados](CONCORRENTES.md#o-que-adiaria) permanece separada das entregas realizadas.
+
+## Integridade das leituras no macOS · 30 de dezembro de 2026
+
+- [x] **[M179 · Detectar leitura incompleta pelo cliente WebDAV do Mac](STATUS.md#compilação-149).** Reproduzir uma queda depois do primeiro MiB e recusar a abertura se a origem não puder completar a leitura ou se os bytes já lidos mudarem. Conferir o consumo de espaço, o acesso simultâneo a outro arquivo e a retomada sem misturar duas versões.
+- [ ] **M180 · Retomar cópia local com identificador WebDAV reutilizado.** Conferir um ponto de retomada salvo, uma pausa manual e uma nova sessão com dois clientes. A recusa deve preservar a parte já conferida e qualquer destino preexistente.

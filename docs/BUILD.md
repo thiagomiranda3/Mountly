@@ -1387,7 +1387,7 @@ Os ensaios usam arquivos gerados pelo laboratório. As origens ficam em loopback
 ```sh
 swift build --build-tests
 .build-fixtures/bin/python scripts/finder_failures.py move --probe --skip-build
-for caso in copy move delete race same lost; do
+for caso in copy move delete race same lost down stale reused resume seek parallel; do
   .build-fixtures/bin/python scripts/finder_network_drag.py "$caso" --probe --skip-build
 done
 for caso in copy move same; do
@@ -1398,6 +1398,12 @@ done
 O primeiro comando com `move` copia do disco de leitura e tenta remover o original. O segundo laboratório usa um WebDAV com escrita e lixeira exigida. `race` muda a versão depois da cópia. `same` muda o conteúdo no meio do arquivo e repõe o horário, mantendo tamanho e ETag. Nos dois casos o servidor precisa conservar a edição no nome original. Em `lost`, a resposta de um MOVE já aplicado é substituída por um erro 502. O histórico deve indicar revisão e o servidor deve observar um único MOVE. Para usar o Thread Sanitizer, compile os testes com `--sanitize thread --scratch-path .build/tsan-rc` e acrescente `--thread` ao laboratório WebDAV.
 
 Com `--slow`, a origem pausa o GET principal por 450 ms depois do primeiro MiB. O processo externo lê até o fim do arquivo em blocos de 1 MiB, como faria um aplicativo que desconhece o tamanho. A origem tem 8 MiB e 113 bytes. O teste falha se faltarem bytes, se aparecerem zeros a mais ou se qualquer byte divergir. A cópia e a versão retida são lidas novamente depois da ejeção. O teste HTTP `networkVolumeNeverSatisfiesNativeReadsWithShortOrShiftedRanges` cobre também a resposta quando o sistema pede um intervalo maior que o trecho restante.
+
+#### Interrupções antes da abertura no Mac
+
+Os casos `down`, `stale`, `reused` e `resume` fecham a conexão da origem depois de 1 MiB. A segunda requisição precisa repetir o intervalo completo com o mesmo `If-Match`. Os dois primeiros casos respondem com 503 ou 412. O terceiro altera os dois lados do corte enquanto preserva tamanho, horário e identificador. Os três devem recusar a abertura pelo macOS, sem arquivo no destino nem remoção da origem. Em `resume`, a nova resposta ainda tem o conteúdo original e a cópia deve conferir até o último byte.
+
+O caso `seek` lê um trecho perto do fim e volta ao início. Em `parallel`, a origem só libera a transferência após o outro cliente listar a pasta e ler um arquivo diferente. Ambos exigem uma única leitura do arquivo grande na origem. Use `swift test --filter nativeRead` para conferir o temporário anônimo, a mudança de sessão, os intervalos e o corte dentro de um bloco. O teste `scripts/power_cut.py` também verifica o espaço reservado para o macOS em uma imagem descartável.
 
 Para conferir o gesto real, execute um comando por vez. Escolha `copy`, `option` ou `move`.
 

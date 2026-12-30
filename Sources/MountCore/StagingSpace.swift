@@ -10,7 +10,7 @@ enum StagingSpace {
   private static let pending = Mutex([dev_t: UInt64]())
   static let margin = 64 << 20
 
-  final class Reservation {
+  final class Reservation: Sendable {
     let capacity: Int64
     private let device: dev_t
     private let debit: UInt64
@@ -56,34 +56,50 @@ enum StagingSpace {
 
   /// A stream can request a larger window to amortize the filesystem calls.
   /// Shrink the last window to the remaining free blocks when space is tight.
-  static func reserve(_ fd: Int32, minimum: Int64, preferred: Int64 = 0) throws -> Reservation {
+  /// A WebDAVFS download can also populate a separate local file. Charge
+  /// its expected bytes against concurrent admissions until delivery ends.
+  static func reserve(
+    _ fd: Int32, minimum: Int64, preferred: Int64 = 0, companion: Int64 = 0, keepingFree: Int64 = 0
+  ) throws -> Reservation {
     var info = stat()
-    guard minimum >= 0, fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { throw full }
+    guard minimum >= 0, companion >= 0, keepingFree >= 0, fstat(fd, &info) == 0,
+      info.st_mode & S_IFMT == S_IFREG
+    else { throw full }
     let device = info.st_dev
     let (bytes, debit) = try pending.withLock { ledger -> (Int64, UInt64) in
       try Task.checkCancellation()
       let before = try available(fd)
       let held = ledger[device] ?? 0
-      guard held <= before, UInt64(minimum) <= before - held else { throw full }
-      let room = before - held
+      let extra = UInt64(companion)
+      let floor = UInt64(max(0, keepingFree - Int64(margin)))
+      guard held <= before, extra <= before - held, floor <= before - held - extra,
+        UInt64(minimum) <= before - held - extra - floor
+      else { throw full }
+      let room = before - held - extra - floor
       let bytes = min(max(preferred, minimum), Int64(clamping: room))
       let amount = UInt64(bytes)
-      if amount == 0 { return (0, 0) }
+      if amount == 0 {
+        if extra != 0 { ledger[device] = held + extra }
+        return (0, extra)
+      }
       var request = fstore_t()
       request.fst_flags = UInt32(F_ALLOCATEALL)
       request.fst_posmode = F_PEOFPOSMODE
       request.fst_length = bytes
       if fcntl(fd, F_PREALLOCATE, &request) == 0 {
         let after = try available(fd)
-        guard after >= held else { throw full }
-        if request.fst_bytesalloc >= bytes, after <= before - amount { return (bytes, 0) }
+        guard after >= held + extra + floor else { throw full }
+        if request.fst_bytesalloc >= bytes, after <= before - amount {
+          if extra != 0 { ledger[device] = held + extra }
+          return (bytes, extra)
+        }
       } else if ![ENOTSUP, EINVAL, ENOTTY, ENOSYS].contains(errno) {
         throw full
       }
       // Some filesystems do not support preallocation or report a delayed
       // balance. Do not let another Mountly writer spend those bytes.
-      ledger[device] = held + amount
-      return (bytes, amount)
+      ledger[device] = held + amount + extra
+      return (bytes, amount + extra)
     }
     return Reservation(capacity: bytes, device: device, debit: debit)
   }

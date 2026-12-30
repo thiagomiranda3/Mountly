@@ -2,9 +2,17 @@
 
 ## RC7 · 30 de dezembro de 2026
 
-### Compilação 148
+A RC7 reúne as compilações 140 a 149. As nove entregas priorizadas na [comparação com outros aplicativos](CONCORRENTES.md#acompanhamento-após-a-pesquisa) chegaram à etapa de verificação. As contas externas de teste e duas máquinas físicas continuam pendentes para a 1.0.
 
-A RC7 reúne as compilações 140 a 148. As nove entregas priorizadas na [comparação com outros aplicativos](CONCORRENTES.md#acompanhamento-após-a-pesquisa) chegaram à etapa de verificação. As contas externas de teste e duas máquinas físicas continuam pendentes para a 1.0.
+### Compilação 149
+
+**[M179 · Interrupção da leitura no Finder](BUILD.md#interrupções-antes-da-abertura-no-mac).** Em um volume WebDAV de teste no macOS 27, uma origem interrompida fez uma leitura de 8.388.721 bytes terminar sem erro após apenas 1.114.112 bytes. O mesmo ocorreu com um servidor de teste sem o Mountly. A ponte agora prepara e confere o pedido antes de responder ao cliente nativo. O [tempo para abrir e o espaço temporário](../README.md#abertura-no-volume-de-rede) dependem do tamanho pedido pelo Mac.
+
+Após uma queda, o WebDAV também compara o trecho inicial na segunda resposta. A abertura falhou nos ensaios de indisponibilidade, mudança de versão e conteúdo alterado sob o mesmo ETag. O destino ficou vazio e os arquivos remotos foram preservados. No ensaio de recuperação, todos os bytes conferiram. A consulta à pasta e a leitura de outro arquivo terminaram enquanto a origem mantinha a primeira transferência bloqueada. Na cópia com atraso, o servidor recebeu um único GET do arquivo, ante 16 em uma das reproduções anteriores. São medidas do laboratório local.
+
+A suíte registrou 577 testes, incluindo os condicionais. Os 15 cenários com o cliente nativo passaram com o Thread Sanitizer e o executor cooperativo restrito. O ensaio de pouco espaço usou uma imagem descartável e recusou o preparo antes de receber o primeiro bloco. O teste do temporário detectou uma mudança de um byte no fim do arquivo.
+
+### Compilação 148
 
 **Duas cópias, uma leitura.** Um arquivo de 4 MiB foi salvo em dois destinos com um GET em S3 e um em WebDAV, tanto sob carga quanto na [medição separada](BUILD.md#uma-leitura-para-dois-destinos). Ao segurar um destino até o outro publicar, só o atrasado passou à leitura dos intervalos restantes. O diagnóstico registra essa transição em `paired_read_fallbacks` sem registrar nomes. O ensaio compara o conteúdo dos dois destinos e também cobre cancelamento, ocupação do nome e versão antiga.
 

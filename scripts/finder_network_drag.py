@@ -2,6 +2,7 @@
 
 import argparse
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 import errno
 import os
 from pathlib import Path
@@ -24,12 +25,18 @@ LENGTH = 8 * BLOCK + 113
 GUARD = "Reference.txt"
 TAG = b"Other writer's new bytes"
 RETAINED = re.compile(r"Mountly-Trash-[0-9A-F-]{36}-sample\.bin")
-CASES = ("copy", "option", "move", "delete", "race", "same", "lost")
+REFUSED = ("down", "stale", "reused")
+CUT = (*REFUSED, "resume")
+READS = (*CUT, "seek", "parallel")
+CASES = ("copy", "option", "move", "delete", "race", "same", "lost", *READS)
 
 
-def change(item, same):
+def change(item, same, prefix=False):
     before = item.stat()
     with item.open("r+b") as f:
+        if prefix:
+            f.seek(151)
+            f.write(TAG)
         f.seek(3 * BLOCK + 151)
         f.write(TAG)
         f.flush()
@@ -40,16 +47,24 @@ def change(item, same):
         os.utime(item, ns=(before.st_atime_ns, before.st_mtime_ns + 5_000_000_000))
 
 
-def fresh_copy(source, destination):
-    with source.open("rb") as reader, destination.open("xb") as writer:
+def fresh_copy(source, destination, seek=False):
+    started = time.monotonic()
+    with source.open("rb", buffering=0) as reader, destination.open("xb") as writer:
+        opened = time.monotonic() - started
+        if seek:
+            assert reader.read(BLOCK) == block(0)
+            reader.seek(6 * BLOCK)
+            assert reader.read(32768) == block(6)[:32768]
+            reader.seek(0)
         shutil.copyfileobj(reader, writer, length=BLOCK)
+    print("Native open", round(opened, 4), "copy", round(time.monotonic() - started, 4), flush=True)
     received = destination.stat().st_size
     if received != LENGTH:
         raise RuntimeError(f"Native read returned {received} bytes, expected {LENGTH}")
     verify(destination, LENGTH)
 
 
-def probe(root, point, case):
+def probe(root, point, case, paused, release):
     if (
         point.parent != root
         or not re.fullmatch("Review-[A-F0-9]{8}", point.name)
@@ -60,11 +75,37 @@ def probe(root, point, case):
     item = point / NAME
     if not stat.S_ISREG(item.lstat().st_mode) or item.stat().st_size != LENGTH:
         raise RuntimeError("Missing generated file")
+    destination = root / "Cold" / NAME
+    if case in REFUSED:
+        # Opening previously succeeded and read() returned an ordinary
+        # EOF at 1 MiB + 64 KiB, without reporting the broken transfer.
+        try:
+            reader = item.open("rb", buffering=0)
+        except OSError as error:
+            assert error.errno in (errno.EBUSY, errno.EINVAL, errno.EIO, errno.ESTALE), error
+            print("Native open refused", errno.errorcode[error.errno], flush=True)
+            return
+        with reader:
+            raise AssertionError(f"Broken transfer opened, read {len(reader.read(BLOCK))} bytes")
+    if case == "parallel":
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            copy = pool.submit(fresh_copy, item, destination)
+            try:
+                assert paused.wait(5), "Initial GET did not start"
+                started = time.monotonic()
+                assert GUARD in os.listdir(point)
+                assert (point / GUARD).read_bytes() == root.name.encode()
+                assert not copy.done(), "Other reads blocked behind the large transfer"
+                print("Parallel list and read", round(time.monotonic() - started, 4), flush=True)
+            finally:
+                release.set()
+            copy.result(timeout=10)
+        return
     if case != "delete":
-        fresh_copy(item, root / "Cold" / NAME)
+        fresh_copy(item, destination, seek=case == "seek")
     if case in ("race", "same"):
         change(root / "server" / NAME, case == "same")
-    if case in ("copy", "option"):
+    if case in ("copy", "option", *READS):
         return
     try:
         item.unlink()
@@ -93,7 +134,7 @@ def inspect(root, case, moves, errors):
     print("Observed", case, "target", items, "source", names, "events", events, "moves", len(moves))
     assert not errors, errors
     assert (remote / GUARD).read_bytes() == root.name.encode()
-    if case == "delete":
+    if case in ("delete", *REFUSED):
         assert not items
     else:
         assert len(items) == 1 and items[0][:2] == (NAME, LENGTH)
@@ -104,14 +145,14 @@ def inspect(root, case, moves, errors):
         verify(remote / moves[0], LENGTH)
     else:
         assert not moves and names == sorted([GUARD, NAME])
-        if case in ("race", "same"):
-            assert events == "intent,review", events
+        if case in ("race", "same", "reused"):
+            assert events == ("" if case == "reused" else "intent,review"), events
             original = remote / NAME
             assert original.stat().st_size == LENGTH
             with original.open("rb") as f:
                 for pos in range(0, LENGTH, BLOCK):
                     expected = bytearray(block(pos // BLOCK)[: LENGTH - pos])
-                    if pos == 3 * BLOCK:
+                    if pos == 3 * BLOCK or (case == "reused" and pos == 0):
                         expected[151 : 151 + len(TAG)] = TAG
                     assert f.read(BLOCK) == expected, pos
         else:
@@ -120,10 +161,10 @@ def inspect(root, case, moves, errors):
     print("PASS independent network drag", case, flush=True)
 
 
-def hold_download(response, paused):
-    # Keep the initial GET in flight while the OS reads the first MiB.
-    # A WebDAVFS fixed-width read of the final 113 bytes must not
-    # become a full MiB. Other requests, including ranges, stay live.
+def hold_download(response, paused, release, case):
+    # Keep the initial GET in flight. A WebDAVFS fixed-width read of the
+    # final 113 bytes must not become a full MiB. Interrupt only this GET,
+    # after the origin has already committed its original Content-Length.
     delivered = 0
     try:
         for chunk in response:
@@ -131,7 +172,13 @@ def hold_download(response, paused):
             delivered += len(chunk)
             if not paused.is_set() and BLOCK <= delivered < LENGTH - BLOCK:
                 paused.set()
-                time.sleep(0.45)
+                if case == "parallel":
+                    assert release.wait(5), "Other reads blocked behind the large transfer"
+                elif case in CUT:
+                    assert delivered == BLOCK
+                    return
+                else:
+                    time.sleep(0.45)
     finally:
         if hasattr(response, "close"):
             response.close()
@@ -156,11 +203,25 @@ def exercise(root, case, automatic, skip, thread, slow=False):
     )
     moves, errors = [], []
     calls = Counter()
+    reads = []
     paused = threading.Event()
+    release = threading.Event()
+    validators = []
 
     def service(env, respond):
         method, path = env["REQUEST_METHOD"], env["PATH_INFO"]
         calls[method] += 1
+        if method == "GET" and path == "/" + NAME:
+            reads.append(env.get("HTTP_RANGE", "full"))
+            validators.append(env.get("HTTP_IF_MATCH"))
+            if case == "reused" and len(reads) == 2:
+                # Both sides of the cut changed. The server reuses the
+                # previous ETag because inode, length and mtime still match.
+                change(remote / NAME, same=True, prefix=True)
+            if case in ("down", "stale") and paused.is_set():
+                status = "503 Service Unavailable" if case == "down" else "412 Precondition Failed"
+                respond(status, [("Content-Length", "0")])
+                return [b""]
         if method == "PROPFIND":
             return quoted_validators(app, env, respond)
         if method == "MOVE":
@@ -192,18 +253,16 @@ def exercise(root, case, automatic, skip, thread, slow=False):
         if errors:
             respond("403 Forbidden", [("Content-Length", "0")])
             return [b""]
-        response = app(env, respond)
         if (
-            slow
+            (slow or case in READS)
             and method == "GET"
             and path == "/" + NAME
-            and env.get("HTTP_RANGE") == f"bytes=65536-{LENGTH-1}"
             and not paused.is_set()
         ):
-            return hold_download(response, paused)
-        return response
+            return hold_download(app(env, respond), paused, release, case)
+        return app(env, respond)
 
-    with running(service) as port:
+    with running(service, keep_alive=case not in CUT) as port:
         env = dict(os.environ, MOUNTLY_DRAG_ROOT=str(root), MOUNTLY_DRAG_PORT=str(port))
         command = ["swift", "test", "--filter", "finderMoveTrial"]
         if thread:
@@ -221,7 +280,7 @@ def exercise(root, case, automatic, skip, thread, slow=False):
                     point = Path(ready.read_text())
                     print("SOURCE", point, "TARGET", target, "STOP", finish, flush=True)
                     if automatic:
-                        probe(root, point, case)
+                        probe(root, point, case, paused, release)
                         finish.touch(exist_ok=False)
                 if time.monotonic() - started > 750:
                     raise RuntimeError("Timed out")
@@ -233,9 +292,17 @@ def exercise(root, case, automatic, skip, thread, slow=False):
                 finish.touch(exist_ok=True)
                 process.wait(timeout=60)
             print("DAV", dict(calls), "moves", moves, "refused", errors, flush=True)
-    if slow:
+    if slow or case in READS:
         assert paused.is_set(), "The initial transfer was not delayed"
-        print("Verified delayed download", LENGTH, "bytes with a 113-byte tail", flush=True)
+        print("Remote reads", reads[:18], "total", len(reads), flush=True)
+        if case in ("copy", *READS):
+            expected = [f"bytes=0-{LENGTH - 1}"]
+            if case in CUT:
+                expected.append(f"bytes=0-{LENGTH - 1}")
+            assert reads == expected, reads[:18]
+            assert (
+                validators[0] and validators[0].startswith('"') and len(set(validators)) == 1
+            ), validators
     inspect(root, case, moves, errors)
 
 
@@ -251,8 +318,8 @@ def main():
     args = parser.parse_args()
     if args.slow and (not args.probe or args.case == "delete"):
         parser.error("--slow requires an automated copy or move")
-    if not args.probe and args.case in ("race", "same"):
-        parser.error("the competing writer requires --probe")
+    if not args.probe and args.case in ("race", "same", *READS):
+        parser.error("this fixture requires --probe")
     if args.probe and args.case == "option":
         parser.error("option requires an actual drag in Finder")
     root = Path(tempfile.mkdtemp(prefix="mountly-finder-", dir="/private/tmp"))

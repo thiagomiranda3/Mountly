@@ -253,7 +253,7 @@ echo "WebDAV repeated ETag, network write and exact verification traffic"
 echo "Native Mac metadata and recoverable Finder deletions"
 MOUNTLY_MINIO="$minio" MOUNTLY_MAC_FILE_TEST=1 "$python" scripts/fixtures.py
 MOUNTLY_MINIO="$minio" MOUNTLY_TRASH_TEST=1 "$python" scripts/fixtures.py
-for scenario in copy move delete race same lost; do
+for scenario in copy move delete race same lost down stale reused resume seek parallel; do
     "$python" scripts/finder_network_drag.py "$scenario" --probe --skip-build
 done
 for scenario in copy move same; do

@@ -14,8 +14,10 @@ from fixture_protocols import quoted_validators
 
 
 @contextmanager
-def running(app):
+def running(app, *, keep_alive=True):
     server = Server(("127.0.0.1", 0), app)
+    if not keep_alive:
+        server.keep_alive_conn_limit = 0
     server.prepare()
     worker = threading.Thread(target=server.serve, daemon=True)
     worker.start()

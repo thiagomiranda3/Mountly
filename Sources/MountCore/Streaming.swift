@@ -1,4 +1,5 @@
 import CMount
+import CryptoKit
 import Foundation
 import Synchronization
 
@@ -94,8 +95,27 @@ final class ReadPipe: @unchecked Sendable {
   private let expected: Int
   private let paired: Bool
   private(set) var received = 0
+  // Producer only. Some DAV servers derive their validator from inode,
+  // size and modification time. If the connection breaks, one new response
+  // must prove the entire already delivered prefix before adding any suffix.
+  private var davHash: SHA256?
+  private var expectedPrefix: SHA256.Digest?
+  private(set) var replayed = 0
+  private(set) var changed = false
+
+  func retryOffset() -> Int {
+    guard let hash = davHash else { return received }
+    expectedPrefix = hash.finalize()
+    davHash = SHA256()
+    return 0
+  }
+
   let version: String
-  init(expected: Int, version: String = "", paired: Bool = false, allowance: CopyAllowance? = nil) {
+  init(
+    expected: Int, version: String = "", paired: Bool = false, allowance: CopyAllowance? = nil,
+    verifyDAVPrefix: Bool = false
+  ) {
+    if verifyDAVPrefix { davHash = SHA256() }
     self.allowance = allowance
     self.paired = paired
     self.version = version
@@ -221,8 +241,22 @@ final class ReadPipe: @unchecked Sendable {
   func receive(_ bytes: UnsafePointer<UInt8>?, count: Int) -> Bool {
     guard active else { return false }
     guard let bytes else { return true }
-    guard count >= 0 && count <= expected - received else { return false }
+    guard count >= 0, !changed else { return false }
     var offset = 0
+    if let expectedPrefix {
+      offset = min(count, received - replayed)
+      davHash?.update(bufferPointer: UnsafeRawBufferPointer(start: bytes, count: offset))
+      replayed += offset
+      if replayed < received { return true }
+      guard davHash?.finalize() == expectedPrefix else {
+        changed = true
+        return false
+      }
+      self.expectedPrefix = nil
+      davHash = nil
+    }
+    guard count - offset <= expected - received else { return false }
+    davHash?.update(bufferPointer: UnsafeRawBufferPointer(start: bytes, count: count))
     while offset < count {
       let limit = blockSize
       if staging.isEmpty {
@@ -249,11 +283,15 @@ final class ReadPipe: @unchecked Sendable {
     return true
   }
   func finish(_ error: Error? = nil) {
+    if changed {
+      close(Failure(L("Destino modificado."), 412))
+      return
+    }
     if let error {
       close(error)
       return
     }
-    guard received == expected else {
+    guard received == expected && expectedPrefix == nil else {
       close(Failure(L("Leitura incompleta."), 502))
       return
     }
@@ -304,7 +342,7 @@ final class BulkReader: @unchecked Sendable {
     }
     let pipe = ReadPipe(
       expected: range.count, version: entry.versioned ? entry.etag : "", paired: companion != nil,
-      allowance: allowance)
+      allowance: allowance, verifyDAVPrefix: account.profile.kind == .dav && entry.versioned)
     ticket = pipe.subscribe()
     if key != nil { companion?.attach(to: pipe) }
     current = pipe
@@ -316,23 +354,24 @@ final class BulkReader: @unchecked Sendable {
       var failure: Error?
       do {
         let headers = entry.versioned ? ["If-Match: " + entry.etag] : []
-        func fetch() throws {
+        func fetch(from offset: Int = 0) throws {
           if let cloud {
             try cloud.stream(path, entry: entry, range: range, to: pipe)
             return
           }
           try transport.call(
             account.profile.url(path), headers: headers,
-            start: range.lowerBound + Int64(pipe.received), count: range.count - pipe.received,
+            start: range.lowerBound + Int64(offset), count: range.count - offset,
             fullSize: entry.size, pipe: pipe)
         }
         do { try fetch() } catch let error as Failure
           where error.interrupted && account.profile.kind.web && entry.versioned
           && pipe.received > 0 && pipe.received < range.count && pipe.active
         {
-          // Retry once. The next response must prove both its version and offset.
+          // S3 can resume at the pinned offset. WebDAV must additionally
+          // match the prefix in the response that contains the new suffix.
           lock.withLock { calls += 1 }
-          try fetch()
+          try fetch(from: pipe.retryOffset())
         }
       } catch { failure = error }
       if cloud != nil {
@@ -342,7 +381,7 @@ final class BulkReader: @unchecked Sendable {
       }
       transport.disconnect()
       lock.withLock {
-        bytes += Int64(pipe.received)
+        bytes += Int64(pipe.received) + Int64(pipe.replayed)
         current = nil
         sharing = nil
       }

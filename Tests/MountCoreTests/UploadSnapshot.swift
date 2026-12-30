@@ -185,6 +185,29 @@ func unlinkedUploadLimitedSpace() async throws {
     try? fm.removeItem(at: source)
     try? fm.removeItem(at: test)
   }
+  #if DEBUG
+    // The transfer alone fits. There must also be room for WebDAVFS
+    // and for a journal that is receiving a concurrent user edit.
+    try await NativeReadStage.$directoryForTesting.withValue(test) {
+      var demo = Profile()
+      demo.kind = .demo
+      demo.name = "Read admission"
+      let storage = try Storage(Account(demo))
+      let path = "Exemplos/100 GiB.bin"
+      let entry = try await storage.stat(path)
+      let size = Int64(free - UInt64(StagingSpace.margin)) * 3 / 4
+      do {
+        _ = try await NativeReadStage(
+          storage, path: path, entry: entry, range: 0..<size, session: storage.sessionGeneration)
+        Issue.record("Accepted a native read with insufficient room for WebDAVFS")
+      } catch let failure as Failure {
+        #expect(failure.status == 507)
+      }
+      #expect(storage.readActivity.snapshot() == nil)
+      #expect(try fm.contentsOfDirectory(atPath: test.path).isEmpty)
+      print("PASS native read refused before transfer, journal reserve and WebDAVFS space intact")
+    }
+  #endif
   let marker = Data("original".utf8)
   try marker.write(to: source, options: .withoutOverwriting)
   let snap = try UploadSnapshot(source, directory: test)

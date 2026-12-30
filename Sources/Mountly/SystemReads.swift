@@ -61,6 +61,8 @@ struct SystemReads: View {
     case .access: L("Acesso recusado. Confira a conta e a permissão de leitura.")
     case .missing: L("O arquivo não foi encontrado. Confira o nome e a pasta na origem.")
     case .unavailable: L("A leitura foi interrompida. Confira a conexão e tente novamente.")
+    case .space:
+      L("Espaço insuficiente para a leitura. Confira o espaço livre no Mac e na origem.")
     case .unverified:
       L(
         "Não foi possível confirmar os dados. Confira a origem e faça uma nova cópia com outro nome."

@@ -22,7 +22,7 @@ package final class ReadActivity: Sendable {
   /// errors nor Finder cancellations can be inferred from that event.
   package struct Interruption: Identifiable, Sendable {
     package enum Cause: Sendable {
-      case changed, missing, access, unavailable, unverified
+      case changed, missing, access, unavailable, unverified, space
     }
     package let id = UUID()
     package let date: Date
@@ -136,6 +136,7 @@ package final class ReadActivity: Sendable {
     case 401, 403: cause = .access
     case 404, 410: cause = .missing
     case 412: cause = .changed
+    case 507: cause = .space
     case 408, 429, 503, 504: cause = .unavailable
     default: cause = failure.interrupted ? .unavailable : .unverified
     }

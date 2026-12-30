@@ -119,6 +119,8 @@ import Testing
 
 @Test func readIssueRedactsPathsAndKeepsOnlyOneNotice() {
   let meter = ReadActivity()
+  meter.failed("area/item", error: StagingSpace.full)
+  #expect(meter.interruption?.cause == .space)
   meter.failed("area/item", error: Failure("missing", 404))
   #expect(meter.interruption?.cause == .missing)
   meter.failed("bad\nname", error: Failure("bad reply", 502))

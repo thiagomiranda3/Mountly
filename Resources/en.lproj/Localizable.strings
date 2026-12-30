@@ -1387,3 +1387,4 @@
 "O conteúdo mudou desde a leitura do Finder. O arquivo continua na origem. Confira a versão no painel Arquivos." = "The content changed after the Finder read. The source file was left in place. Check its version in Files.";
 "Inclui prévias. O Finder não informa o destino do arraste ou da colagem. Para conferir os bytes, use Salvar cópia offline…" = "Includes previews. Finder doesn’t report where you drop or paste files. To verify the bytes, use Save offline copy…";
 "Inclui prévias. Confira o destino no Finder antes de apagar o original." = "Includes previews. Check the destination in Finder before deleting the original.";
+"Espaço insuficiente para a leitura. Confira o espaço livre no Mac e na origem." = "Not enough space to read this file. Check free space on your Mac and at the source.";

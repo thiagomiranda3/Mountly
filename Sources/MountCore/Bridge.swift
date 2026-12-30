@@ -70,6 +70,7 @@ package final class Bridge: @unchecked Sendable {
   private let events: @Sendable (UploadEvent) -> Void
   private let locks = Locks()
   private let versions: FinderVersions?
+  private let nativeReads = NativeReadDelivery()
   private let journalRoot: URL
   package init(
     _ storage: Storage, image: LocalImage? = nil, edits: EditSession? = nil,
@@ -128,6 +129,7 @@ package final class Bridge: @unchecked Sendable {
     startup.stop()
     listener.cancel()
     imageConnections?.stop()
+    nativeReads.stop()
     storage.stopReading()
   }
   private func parse(_ target: String) throws -> String {
@@ -175,6 +177,7 @@ package final class Bridge: @unchecked Sendable {
     var uploadPath = ""
     var pendingCreated = false
     var activeRead: (path: String, session: UInt64)?
+    var nativeGET = false
     defer { conn.cancel() }
     do {
       if let image, let imageConnections {
@@ -202,6 +205,9 @@ package final class Bridge: @unchecked Sendable {
         try await io.respond(200, dav)
         return
       }
+      nativeGET =
+        request.method == "GET"
+        && (h["user-agent"]?.hasPrefix("WebDAVFS/") == true || attachment.withLock { $0 != nil })
       let visible = try parse(request.target)
       let browsing = ["PROPFIND", "GET", "HEAD"].contains(request.method)
       if !browsing, pages.contains(visible) {
@@ -278,9 +284,7 @@ package final class Bridge: @unchecked Sendable {
           return
         }
         let sentRange = request.method == "GET" ? h["range"] : nil
-        let nativeRange =
-          sentRange != nil
-          && (h["user-agent"]?.hasPrefix("WebDAVFS/") == true || attachment.withLock { $0 != nil })
+        let nativeRange = sentRange != nil && nativeGET
         let requested: String?
         if let raw = sentRange, raw.prefix(6).lowercased() == "bytes=", conditions.permitsRange(e) {
           requested = raw.hasPrefix("bytes=") ? raw : "bytes=" + raw.dropFirst(6)
@@ -319,9 +323,16 @@ package final class Bridge: @unchecked Sendable {
         }
         if request.method == "GET" && !range.isEmpty {
           activeRead = (path, token)
-          // Commit success only after receiving the first validated bytes.
-          // The macOS client may open a full GET before sending the actual
-          // random seek. Serve the prefix on the warm connection first.
+          // Demo's virtual 100 GiB of zeros have no upstream dependency.
+          if nativeGET && storage.profile.kind != .demo {
+            try await nativeReads.send(
+              io, storage: storage, path: path, entry: e, range: range,
+              session: token, status: status, fields: fields, receipt: &receipt)
+            complete = true
+            return
+          }
+          // Other HTTP clients can validate a streaming response against
+          // Content-Length. Keep their low-latency first read.
           var start = range.lowerBound
           if e.versioned && range.count >= 2 << 20 && start == 0 {
             let initial = try await storage.networkRead(
@@ -345,8 +356,7 @@ package final class Bridge: @unchecked Sendable {
             receipt?.received(data)
             storage.readActivity.received(path, at: delivered, count: data.count)
             delivered += Int64(data.count)
-            // macOS may abandon a speculative full GET on a random seek.
-            // Give it a chance to close without opening another remote stream.
+            // A speculative reader may abandon the full GET after a seek.
             if probe { try await Task.sleep(for: .milliseconds(20)) }
           }
         } else {
@@ -473,7 +483,12 @@ package final class Bridge: @unchecked Sendable {
           ? .failed(error.localizedDescription) : .refused(error.localizedDescription)
         events(UploadEvent(id: requestID, path: uploadPath, stage: stage))
       }
-      if !io.sent { try? await io.respond(status) }
+      if !io.sent {
+        // WebDAVFS retries 503 on open in a tight loop. Return one failed
+        // dependency to the caller and preserve the original cause above.
+        let dependency = nativeGET && (500...599).contains(status) && status != 507
+        try? await io.respond(dependency ? 424 : status)
+      }
     }
   }
   static func range(_ header: String?, size: Int64, exact: Bool = false) throws -> Range<Int64> {

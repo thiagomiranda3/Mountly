@@ -457,6 +457,16 @@ class InterruptedReads(BaseHTTPRequestHandler):
             if attempt == 1:
                 self.send_error(403)
                 return
+        retry = False
+        if name in ("resume", "changed", "wrong-range", "missing-tag", "drop-twice"):
+            # After an interrupted DAV stream, check the prefix in the same
+            # response as the suffix. Even a quoted strong ETag can be reused.
+            if first != 0 or last != len(PAYLOAD) - 1 or self.headers.get("If-Match") != '"v1"':
+                self.send_error(412)
+                return
+            seen = vars(self.server).setdefault("interrupted", set())
+            retry = name in seen
+            seen.add(name)
         if first and (
             self.headers.get("If-Match") != '"v1"'
             or (not name.startswith("group-") and name not in ("pause", "reconnect", "share", "video") and first != SPLIT)
@@ -464,18 +474,18 @@ class InterruptedReads(BaseHTTPRequestHandler):
             self.send_error(412)
             return
         self.send_response(206)
-        if name != "no-first-tag" and (not first or name != "missing-tag"):
+        if name != "no-first-tag" and (not retry or name != "missing-tag"):
             self.send_header(
                 "ETag",
                 (
                     '"v2"'
-                    if (first and name == "changed") or name == "bad-first-tag"
+                    if (retry and name == "changed") or name == "bad-first-tag"
                     else '"v1"'
                 ),
             )
         advertised = (
             first + 1
-            if (first and name == "wrong-range") or name == "bad-first-range"
+            if (retry and name == "wrong-range") or name == "bad-first-range"
             else first
         )
         total = SIZES.get(name, len(PAYLOAD))
@@ -484,7 +494,7 @@ class InterruptedReads(BaseHTTPRequestHandler):
         self.send_header("Connection", "close")
         self.end_headers()
         self.close_connection = True
-        truncated = (not first or name == "drop-twice") and name != "pause"
+        truncated = (not retry or name == "drop-twice") and name != "pause"
         try:
             if name == "long":
                 # Exercise a 100 GB request but cap the synthetic traffic even if
