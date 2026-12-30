@@ -202,6 +202,10 @@
   @MainActor func exerciseMenuFixtures(_ model: Manager, ids: inout [UUID], env: [String: String])
     async throws
   {
+    if env["MOUNTLY_RESUME_UI"] == "1" {
+      try await exerciseResumeChoice(model)
+      exit(0)
+    }
     if env["MOUNTLY_STORED_AUDIT_TEST"] == "1" {
       try await exerciseStoredAudit(model)
       exit(0)

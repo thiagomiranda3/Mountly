@@ -481,6 +481,20 @@ Em duas cópias novas, uma única leitura pode abastecer ambas. Se um destino at
 
 No diagnóstico do volume, `paired_read_fallbacks` conta quantas vezes um destino atrasado precisou continuar fora da leitura compartilhada. O contador é mantido em memória durante a montagem. O resultado da cópia aparece na atividade de cada destino.
 
+### Retomar um arquivo ou escolher outro nome
+
+Em **Transferências → Salvar cópia offline…**, escolha o mesmo arquivo S3 ou WebDAV e o mesmo destino local. Se houver uma tentativa compatível, o Mountly mostra quanto ficou registrado. A consulta lê só o registro local e os atributos dos arquivos. A confirmação da versão no servidor vem depois da escolha.
+
+<img src="docs/images/resume-offer.png" width="400" alt="Retomar a cópia de Video.mov com 67,1 MB registrados e 1 MB adicional ainda sem confirmação">
+
+- **Retomar** confere o trecho registrado. Os bytes recebidos além desse ponto ainda não estão confirmados e podem ser baixados novamente.
+- **Outro nome…** abre o painel de salvamento com uma sugestão. Escolha um nome livre para copiar a versão atual desde o início e preservar a tentativa anterior.
+- **Cancelar** ou fechar a janela mantém tudo como estava.
+
+Se outra transferência estiver usando a pasta parcial ou se o registro for incompatível, só ficam disponíveis **Outro nome…** e **Cancelar**. Se a cópia mudar enquanto você decide, o Mountly interrompe a operação. Escolha o destino de novo para conferir a situação atual.
+
+Essa janela vale para um arquivo por vez. O Finder controla o destino de ⌘C e ⌘V. Pastas, listas e versões anteriores seguem seus próprios fluxos.
+
 ### Retomar uma cópia WebDAV
 
 Para continuar uma cópia interrompida em **Salvar cópia offline…**, escolha a mesma pasta e o mesmo nome. O servidor precisa fornecer um identificador forte da versão. O Mountly preserva um ponto de retomada local quando a operação permite.

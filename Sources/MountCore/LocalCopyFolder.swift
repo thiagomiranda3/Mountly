@@ -147,15 +147,21 @@ package struct LocalCopyFolder: Sendable {
 
   /// Route the creation and opening of a resume directory through the
   /// same parent, even if another directory appears under the old path.
-  static func workspace(_ url: URL, parent: Self?, failure: @autoclosure () -> Failure) throws -> (
+  enum WorkspacePolicy { case either, fresh, existing }
+
+  static func workspace(
+    _ url: URL, parent: Self?, policy: WorkspacePolicy = .either,
+    failure: @autoclosure () -> Failure
+  ) throws -> (
     Int32, Bool
   ) {
     try parent?.requireParent(of: url)
     return try withExtendedLifetime(parent) {
       let fd = parent?.handle.fileDescriptor ?? AT_FDCWD
       let name = parent == nil ? url.path : url.lastPathComponent
-      let created = mkdirat(fd, name, 0o700) == 0
-      guard created || errno == EEXIST else { throw failure() }
+      let created = policy != .existing && mkdirat(fd, name, 0o700) == 0
+      guard created || policy == .existing || (policy == .either && errno == EEXIST)
+      else { throw failure() }
       let opened = openat(fd, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
       guard opened >= 0 else { throw failure() }
       return (opened, created)
@@ -184,6 +190,7 @@ package struct CopyApproval: Sendable {
   private let destination: URL
   private let owner: Storage
   private let generation: UInt64
+  private(set) var checkpoint: CopyCheckpoint.Choice?
 
   package init(
     _ destination: URL, in folder: LocalCopyFolder, from owner: Storage, generation: UInt64
@@ -192,6 +199,36 @@ package struct CopyApproval: Sendable {
     self.folder = folder
     self.owner = owner
     self.generation = generation
+  }
+
+  package enum Review: Sendable {
+    case fresh(CopyApproval)
+    case partial(CopyApproval, saved: Int64, total: Int64, tail: Int64)
+    case unavailable
+  }
+
+  /// Inspect just the selected name. No directory scan or server request,
+  /// and no lock held across the user's decision.
+  @concurrent package func reviewCheckpoint(for source: String) async throws -> Review {
+    try await RecoveryIO.read(for: owner.profile.id) {
+      try self.validate(owner, destination)
+      guard checkpoint == nil, owner.profile.kind.web else { throw LocalCopyFolder.changed }
+      try folder.directory.requireFree(destination.lastPathComponent)
+      let check = try CopyCheckpoint.inspect(
+        profile: owner.profile, path: source, destination: destination, parent: folder)
+      try self.validate(owner, destination)
+      try folder.directory.requireFree(destination.lastPathComponent)
+      var approved = self
+      approved.checkpoint = check
+      switch check {
+      case .fresh: return .fresh(approved)
+      case .resume(let item):
+        return .partial(
+          approved, saved: item.offset, total: item.size,
+          tail: item.content.modified.bytes - item.offset)
+      case nil: return .unavailable
+      }
+    }
   }
 
   func validate(_ storage: Storage, _ file: URL) throws {

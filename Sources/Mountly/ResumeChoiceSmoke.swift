@@ -1,0 +1,52 @@
+#if DEBUG
+  import MountCore
+  import SwiftUI
+
+  @MainActor func exerciseResumeChoice(_ model: Manager) async throws {
+    let id = UUID()
+    let file = URL(filePath: "/Volumes/Studio SSD/Projects/Video.mov")
+    let available = ResumeOffer(
+      file: file, progress: .init(saved: 64 << 20, total: 96 << 20, tail: 1 << 20))
+    let unavailable = ResumeOffer(file: file, progress: nil)
+    let long = file.deletingLastPathComponent().appending(
+      path: String(repeating: "🎬", count: 62) + ".mov")
+    let shortened = ResumeOffer(file: long, progress: nil).alternative
+    guard available.alternative == "Video - " + L("nova cópia") + ".mov",
+      validComponent(shortened), shortened.hasSuffix(" - " + L("nova cópia") + ".mov")
+    else { throw Failure("Invalid alternative filename") }
+    try capture(ResumeChoiceView(offer: available) { _ in }, "resume-offer")
+    try capture(ResumeChoiceView(offer: unavailable) { _ in }, "resume-unavailable")
+    for expected in [ResumeOffer.Answer.resume, .chooseAnotherName, .cancel] {
+      let panel = ResumeChoicePanel(expected == .chooseAnotherName ? unavailable : available)
+      var ready = false
+      panel.onPresentation = { window, respond in
+        if let view = window.contentView {
+          ready =
+            view.frame.width >= 400 && view.frame.height >= 160 && model.filePanels[id] === panel
+        }
+        if expected == .cancel { window.close() } else { respond(expected) }
+        // A late key or cancellation cannot change the first answer.
+        respond(.chooseAnotherName)
+        panel.cancelPanel()
+      }
+      let url = try await model.chooseURL(panel, for: id)
+      panel.onPresentation = nil
+      guard ready, panel.answer == expected, url == (expected == .resume ? file : nil),
+        model.filePanels[id] == nil
+      else { throw Failure("Incorrect resume answer or panel lifetime \(expected) \(ready)") }
+    }
+    let interrupted = ResumeChoicePanel(available)
+    interrupted.onPresentation = { _, _ in
+      withUnsafeCurrentTask { $0?.cancel() }
+    }
+    let job = Task { @MainActor in try await model.chooseURL(interrupted, for: id) }
+    do {
+      _ = try await job.value
+      throw Failure("Resume prompt ignored cancellation")
+    } catch is CancellationError {}
+    guard interrupted.answer == .cancel, model.filePanels[id] == nil else {
+      throw Failure("Cancelled resume prompt retained the file panel")
+    }
+    print("PASS resume, alternate filename, window close, late reply and interrupted panel")
+  }
+#endif

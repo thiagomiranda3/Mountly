@@ -2,6 +2,10 @@
 
 ## RC13 · Em desenvolvimento
 
+### Compilação 189
+
+**[M221 · Escolha antes da retomada](../README.md#retomar-um-arquivo-ou-escolher-outro-nome).** Ao salvar um arquivo S3 ou WebDAV no mesmo destino, a janela separa o progresso registrado dos bytes sem confirmação. A opção **Outro nome…** permite recomeçar sem alterar a tentativa anterior. O Mountly solta a trava durante a escolha e revalida o registro antes de aproveitar os dados. MinIO e Moto confirmaram a preservação das duas versões após troca de origem e a retomada de 16 MiB com 4 MiB + 123 bytes restantes.
+
 ### Compilação 188
 
 **[M220 · Recriar uma tabela de blocos ausente](../README.md#recriar-uma-tabela-de-blocos-ausente).** Com o disco ejetado, a conferência distingue uma tabela ausente de uma tabela danificada. A recriação exige confirmação, acesso exclusivo e a soma original do arquivo inteiro. O Mountly confere a nova tabela antes de instalá-la e preserva qualquer tabela já existente.

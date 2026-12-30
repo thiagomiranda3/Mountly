@@ -72,7 +72,7 @@ As sete oportunidades abaixo já têm pelo menos uma parte implementada. Ainda h
 - **Pastas favoritas** já podem ser salvas e abertas pela estrela de cada montagem.
 - **Explorar sem montar** permite escolher a pasta no formulário ou preparar outro perfil a partir de uma pasta de uma conexão salva. O S3 pagina diretamente no serviço. [Uso e limites](../README.md#escolher-uma-pasta-sem-montar).
 - **[Busca local](../README.md#encontrar-um-arquivo-no-disco)** disponível pelo índice nos discos de leitura. No disco de edição, consulta os nomes presentes no Mac e inclui renomeações e novos arquivos. [Testes de busca e seleção offline](BUILD.md#busca-no-disco-de-edição).
-- **Transferências** já mostram velocidade e estimativa em operações com contagem de bytes. **Salvar cópia offline** verifica o arquivo e oferece retomada com versão forte em S3 e WebDAV. [Limites e recuperação](RECOVERY.md#retomar-uma-cópia-offline).
+- **Transferências** já mostram velocidade e estimativa em operações com contagem de bytes. **Salvar cópia offline** verifica o arquivo e permite [retomar ou escolher outro nome](../README.md#retomar-um-arquivo-ou-escolher-outro-nome) com versão forte em S3 e WebDAV. [Limites e recuperação](RECOVERY.md#retomar-uma-cópia-offline).
 
 ## O que o Mac enxerga
 

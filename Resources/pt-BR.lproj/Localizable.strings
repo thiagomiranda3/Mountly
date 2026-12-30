@@ -1581,3 +1581,13 @@
 "Tabela recriada. Confira a lista novamente." = "Tabela recriada. Confira a lista novamente.";
 "Resgatar salva uma cópia à parte. Recriar a tabela permite ler o original no disco. Ambas as opções conferem o arquivo inteiro." = "Resgatar salva uma cópia à parte. Recriar a tabela permite ler o original no disco. Ambas as opções conferem o arquivo inteiro.";
 "Já existe uma tabela de blocos. Confira a lista novamente." = "Já existe uma tabela de blocos. Confira a lista novamente.";
+"Não foi possível confirmar a versão da cópia parcial. Preserve-a e escolha outro nome." = "Não foi possível confirmar a versão da cópia parcial. Preserve-a e escolha outro nome.";
+"nova cópia" = "nova cópia";
+"Cópia parcial indisponível" = "Cópia parcial indisponível";
+"Retomar a cópia?" = "Retomar a cópia?";
+"Registrado" = "Registrado";
+"Total" = "Total";
+"Ao retomar, o Mountly confere os dados salvos e a versão no servidor antes de continuar. Escolha outro nome para começar do zero e manter a cópia parcial." = "Ao retomar, o Mountly confere os dados salvos e a versão no servidor antes de continuar. Escolha outro nome para começar do zero e manter a cópia parcial.";
+"além do ponto registrado. Essa parte será baixada de novo." = "além do ponto registrado. Essa parte será baixada de novo.";
+"O ponto de retomada está em uso ou não corresponde a esta cópia. Escolha outro nome para salvar o arquivo e preservar os dados existentes." = "O ponto de retomada está em uso ou não corresponde a esta cópia. Escolha outro nome para salvar o arquivo e preservar os dados existentes.";
+"Outro nome…" = "Outro nome…";

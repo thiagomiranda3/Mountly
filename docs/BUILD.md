@@ -1382,6 +1382,13 @@ MOUNTLY_COPY_RESTART=1 .build-fixtures/bin/python scripts/fixtures.py
 
 Execute separadamente para MinIO e Moto. O programa cria um objeto aleatório reproduzível de 20 MiB + 123 bytes. O primeiro processo termina abruptamente após receber os últimos bytes, antes da conferência final. O Python verifica o SHA-256 do trecho sincronizado e o conteúdo privado. Outros processos tentam retomar com a origem alterada, com o prefixo corrompido e com os bytes ainda sem confirmação danificados. Na última tentativa, outro gravador ocupa o destino antes da publicação. O laboratório preserva esse arquivo com outro nome e confirma que a retomada seguinte publica sem tráfego de conteúdo adicional. Ao final, confere os dois arquivos e o objeto remoto byte a byte. O teste cobre encerramento do processo, sem desligar o Mac.
 
+Na compilação 189, o laboratório examina o registro antes de autorizar a retomada. Com o objeto alterado, salva a nova versão com outro nome e confere se o conteúdo e o registro da tentativa anterior continuam iguais. A retomada do objeto inicial reaproveita 16 MiB e recebe 4 MiB + 123 bytes. Para verificar a janela, o fechamento e o cancelamento sem montar um volume, use os comandos abaixo.
+
+~~~sh
+MOUNTLY_RESUME_UI=1 scripts/smoke.sh pt-BR
+MOUNTLY_RESUME_UI=1 scripts/smoke.sh en
+~~~
+
 O laboratório também substitui o arquivo de conteúdo, o registro de progresso e a pasta por cópias idênticas, uma de cada vez, antes da retomada. A leitura remota deve continuar zerada e a parte ainda sem confirmação deve permanecer intacta. Para testar a troca durante a própria operação, use os comandos abaixo.
 
 ```sh

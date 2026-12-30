@@ -454,10 +454,16 @@ extension Storage {
     {
       let saved = try CopyCheckpoint(
         profile: profile, path: source, entry: entry,
-        destination: workspace ?? dest, selected: approval?.folder)
+        destination: workspace ?? dest, selected: approval?.folder, choice: approval?.checkpoint)
       checkpoint = saved
       stage = saved.stage
     } else {
+      if case .resume = approval?.checkpoint {
+        throw Failure(
+          L(
+            "Não foi possível confirmar a versão da cópia parcial. Preserve-a e escolha outro nome."
+          ), 412)
+      }
       checkpoint = nil
       stage =
         try incoming

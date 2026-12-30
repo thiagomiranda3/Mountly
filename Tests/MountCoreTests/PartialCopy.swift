@@ -3,7 +3,7 @@ import Testing
 
 @testable import MountCore
 
-private struct PartialCopyFixture {
+struct PartialCopyFixture {
   let root: URL
   let profile: Profile
   let destination: URL
@@ -15,6 +15,9 @@ private struct PartialCopyFixture {
     var p = Profile()
     p.name = "Partial"
     p.kind = .s3
+    p.user = "fixture"
+    p.host = "127.0.0.1"
+    p.port = 1
     p.bucket = "test"
     profile = p
     root = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)

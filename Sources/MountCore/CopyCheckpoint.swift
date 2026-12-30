@@ -15,6 +15,98 @@ final class CopyCheckpoint {
     let content: CopyNode
     let receipt: CopyNode
   }
+  struct Snapshot: Sendable, Equatable {
+    let folder: CopyNode
+    let content: CopyStamp
+    let progress: CopyStamp
+    let receipt: Data
+    let offset: Int64
+    let size: Int64
+  }
+
+  enum Choice: Sendable {
+    case fresh
+    case resume(Snapshot)
+    var policy: LocalCopyFolder.WorkspacePolicy {
+      switch self {
+      case .fresh: .fresh
+      case .resume: .existing
+      }
+    }
+  }
+
+  private static func identity(
+    profile: Profile, path: String, version: String, size: Int64, destination: URL
+  ) -> String {
+    let fields = [
+      profile.recoveryTarget(path), version, String(size), destination.lastPathComponent,
+    ].joined(separator: "\0")
+    return Data(SHA256.hash(data: Data(fields.utf8))).base64EncodedString()
+  }
+
+  private static func decode(
+    _ progress: CopyProgress, folder: CopyNode, volume: CopyVolume, content: CopyStamp
+  ) throws -> Record {
+    // A legacy receipt did not identify these files. Preserve all of it.
+    guard let record = try? PropertyListDecoder().decode(Record.self, from: progress.data),
+      record.folder.device == record.content.device, record.folder.device == record.receipt.device,
+      volume.matches(record.folder, volume: record.volume, current: folder),
+      volume.matches(record.content, volume: record.volume, current: content.node),
+      volume.matches(record.receipt, volume: record.volume, current: progress.stamp.node),
+      record.digest.count == 32, record.size >= 0, (0...record.size).contains(record.offset),
+      (record.offset...record.size).contains(content.modified.bytes)
+    else { throw incompatible }
+    return record
+  }
+
+  /// Return nil for an occupied but unrecognized name. Do not read content,
+  /// change timestamps, truncate a tail, or open the checkpoint for writing.
+  static func inspect(
+    profile: Profile, path: String, destination: URL, parent: LocalCopyFolder
+  ) throws -> Choice? {
+    try Task.checkCancellation()
+    let folder = folder(for: destination)
+    try parent.requireParent(of: folder)
+    let root = parent.handle.fileDescriptor
+    let name = folder.lastPathComponent
+    var state = stat()
+    guard fstatat(root, name, &state, AT_SYMLINK_NOFOLLOW) == 0 else {
+      return errno == ENOENT ? .fresh : nil
+    }
+    guard state.st_mode & S_IFMT == S_IFDIR, state.st_uid == geteuid(),
+      state.st_mode & 0o077 == 0, state.st_dev == parent.node.device
+    else { return nil }
+    let node = CopyNode(state)
+    let fd = openat(root, name, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK | O_DIRECTORY)
+    guard fd >= 0 else { return nil }
+    defer { close(fd) }
+    guard flock(fd, LOCK_SH | LOCK_NB) == 0 else { return nil }
+    defer { _ = flock(fd, LOCK_UN) }
+    guard fstat(fd, &state) == 0, CopyNode(state) == node,
+      state.st_uid == geteuid(), state.st_mode & 0o077 == 0,
+      let content = try? CopyStamp(at: "content", in: fd),
+      let progress = try? CopyProgress.read(in: fd)
+    else { return nil }
+    let volume = CopyVolume(at: folder, device: node.device)
+    guard let record = try? decode(progress, folder: node, volume: volume, content: content),
+      let version = String(data: record.version, encoding: .utf8),
+      Entry(name: "", size: record.size, etag: version).versioned,
+      record.source
+        == identity(
+          profile: profile, path: path, version: version, size: record.size,
+          destination: destination),
+      fstatat(root, name, &state, AT_SYMLINK_NOFOLLOW) == 0, CopyNode(state) == node,
+      state.st_uid == geteuid(), state.st_mode & 0o077 == 0,
+      (try? CopyStamp(at: "content", in: fd)) == content,
+      (try? CopyStamp(at: CopyProgress.name, in: fd)) == progress.stamp
+    else { return nil }
+    try Task.checkCancellation()
+    return .resume(
+      Snapshot(
+        folder: node, content: content, progress: progress.stamp, receipt: progress.data,
+        offset: record.offset, size: record.size))
+  }
+
   static func folder(for destination: URL) -> URL {
     let name = lowerHex(SHA256.hash(data: Data(destination.lastPathComponent.utf8)))
     return destination.deletingLastPathComponent().appendingPathComponent(
@@ -42,22 +134,20 @@ final class CopyCheckpoint {
   private static var incompatible: Failure { CopyNode.changed }
 
   init(
-    profile: Profile, path: String, entry: Entry, destination: URL, selected: LocalCopyFolder? = nil
+    profile: Profile, path: String, entry: Entry, destination: URL,
+    selected: LocalCopyFolder? = nil, choice: Choice? = nil
   ) throws {
     guard profile.kind.web, entry.versioned, entry.size >= 0 else { throw Self.incompatible }
     // Bind the version and destination as well as the profile. An accidental
     // single-field change in a plist must not retarget a previous prefix.
-    let identity = [
-      profile.recoveryTarget(path), entry.etag, String(entry.size),
-      destination.lastPathComponent,
-    ].joined(separator: "\0")
-    source = Data(SHA256.hash(data: Data(identity.utf8))).base64EncodedString()
+    source = Self.identity(
+      profile: profile, path: path, version: entry.etag, size: entry.size, destination: destination)
     self.entry = entry
     let directory = Self.folder(for: destination)
     directoryPath = directory.path
     let temp = directory.appendingPathComponent("content")
     let (dirFD, created) = try LocalCopyFolder.workspace(
-      directory, parent: selected, failure: Self.incompatible)
+      directory, parent: selected, policy: choice?.policy ?? .either, failure: Self.incompatible)
     var info = stat()
     do {
       guard flock(dirFD, LOCK_EX | LOCK_NB) == 0, fstat(dirFD, &info) == 0,
@@ -83,7 +173,7 @@ final class CopyCheckpoint {
         throw error
       }
     } else {
-      try restore()
+      try restore(choice)
     }
   }
 
@@ -107,20 +197,18 @@ final class CopyCheckpoint {
     try stage.validate()
   }
 
-  private func restore() throws {
+  private func restore(_ choice: Choice?) throws {
     try checkFolder()
     let saved = try CopyProgress.read(in: lockFD)
-    // A legacy receipt did not identify these files. Leave the entire
-    // partial copy intact rather than truncate an unidentified replacement.
-    guard let record = try? PropertyListDecoder().decode(Record.self, from: saved.data),
-      record.folder.device == record.content.device, record.folder.device == record.receipt.device,
-      volume.matches(record.folder, volume: record.volume, current: folder),
-      volume.matches(record.content, volume: record.volume, current: stage.stamp.node),
-      volume.matches(record.receipt, volume: record.volume, current: saved.stamp.node),
-      record.source == source, record.version == Data(entry.etag.utf8),
-      record.size == entry.size, (0...entry.size).contains(record.offset),
-      (record.offset...entry.size).contains(stage.stamp.modified.bytes)
+    let record = try Self.decode(saved, folder: folder, volume: volume, content: stage.stamp)
+    guard record.source == source, record.version == Data(entry.etag.utf8),
+      record.size == entry.size
     else { throw Self.incompatible }
+    if case .resume(let reviewed) = choice {
+      guard reviewed.folder == folder, reviewed.content == stage.stamp,
+        reviewed.progress == saved.stamp, reviewed.receipt == saved.data
+      else { throw Self.incompatible }
+    }
     progress = saved
     while offset < record.offset {
       try Task.checkCancellation()

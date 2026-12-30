@@ -48,11 +48,22 @@ func davCheckpointWithReusedTagNeverPublishesMixedBytes() async throws {
     try cachePrefix(profile, path, entry, dest, pos)
     let checkpoint = CopyCheckpoint.folder(for: dest).appending(path: "content")
     let store = try Storage(Account(profile))
+    let selection = CopyApproval(
+      dest, in: try await LocalCopyFolder.inspect(root), from: store,
+      generation: store.sessionGeneration)
+    guard
+      case .partial(let approval, let bytes, let total, let tail) =
+        try await selection.reviewCheckpoint(for: path),
+      bytes == pos, total == entry.size, tail == 0
+    else { throw Failure("No WebDAV checkpoint") }
+    #expect(await store.statistics().requests == 0)
     let control = DownloadControl()
     let events = Mutex([CopyPhase]())
     control.observePhases { phase in events.withLock { $0.append(phase) } }
     do {
-      try await store.download(path, to: dest, control: control, verifiedCopy: true) {
+      try await store.download(
+        path, to: dest, control: control, verifiedCopy: true, approval: approval
+      ) {
         _, _ in
       }
       Issue.record("Published changed DAV content from checkpoint at \(pos)")
@@ -255,6 +266,13 @@ func davMixedRangesCannotBecomeOneSavedFile() async throws {
     let file = root.appending(path: "copy")
     let offset: Int64 = (2 << 20) + 13
     try cachePrefix(profile, path, item, file, Int(offset))
+    let selection = CopyApproval(
+      file, in: try await LocalCopyFolder.inspect(root), from: storage,
+      generation: storage.sessionGeneration)
+    guard
+      case .partial(let approval, let saved, _, _) = try await selection.reviewCheckpoint(for: path),
+      saved == offset
+    else { throw Failure("No WebDAV checkpoint") }
     let other = try await storage.stat("saved-switch")
     let held = try #require(
       try await storage.openStream(
@@ -267,7 +285,9 @@ func davMixedRangesCannotBecomeOneSavedFile() async throws {
     let control = DownloadControl()
     control.observePhases { phase in events.withLock { $0.append(phase) } }
     let task = Task {
-      try await storage.download(path, to: file, control: control, verifiedCopy: true) { done, _ in
+      try await storage.download(
+        path, to: file, control: control, verifiedCopy: true, approval: approval
+      ) { done, _ in
         values.withLock { $0.append(done) }
       }
     }

@@ -68,6 +68,10 @@ async def run(base, s3, env):
     s3.put_object(**target, Body=other)
     await reject(original)
     assert s3.get_object(**target)["Body"].read() == other
+    await execute("alternate")
+    fresh = work / "another.bin"
+    assert fresh.read_bytes() == other and not dest.exists()
+    assert metadata.read_bytes() == saved and content.read_bytes() == original
     s3.put_object(**target, Body=original)
     # Damaging the durable prefix must also refuse publication.
     content.write_bytes(other)
@@ -82,9 +86,10 @@ async def run(base, s3, env):
     dest.rename(retained)
     settings["MOUNTLY_COPY_REMAINING"] = "0"
     await execute("resume")
-    assert set(work.iterdir()) == {dest, retained}
+    assert set(work.iterdir()) == {dest, retained, fresh}
+    assert fresh.read_bytes() == other
     assert dest.read_bytes() == original and retained.read_bytes() == b"other writer"
     assert s3.get_object(**target)["Body"].read() == original
-    print("PASS restart, changed source, damaged prefix, tail and racing destination",
+    print("PASS restart, fresh destination, changed source, damaged prefix, tail and racing destination",
           offset, "reused,", len(original) - offset, "received", flush=True)
     return 0

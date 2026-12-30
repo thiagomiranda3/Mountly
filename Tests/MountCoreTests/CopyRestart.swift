@@ -22,9 +22,42 @@ func verifiedCopyRestart() async throws {
   p.bucket = "mountly-test"
   p.root = "restart"
   let storage = try Storage(Account(p, secret: "test-only"))
+  let parent = try await LocalCopyFolder.inspect(base)
+  func selection(_ name: URL) async throws -> CopyApproval.Review {
+    let proposal = CopyApproval(
+      name, in: parent, from: storage, generation: storage.sessionGeneration)
+    let reviewed = try await proposal.reviewCheckpoint(for: "input.bin")
+    #expect(await storage.statistics().requests == 0)
+    return reviewed
+  }
+  let approval: CopyApproval?
+  switch try await selection(dest) {
+  case .fresh(let decision):
+    try #require(phase == "stop")
+    approval = decision
+  case .unavailable:
+    try #require(phase == "reject")
+    // Exercise the independent restore guard even without the panel.
+    approval = nil
+  case .partial(let decision, let saved, let total, let tail):
+    try #require(phase != "stop")
+    try #require(saved >= 16 << 20 && saved + tail == total)
+    if phase == "alternate" {
+      let fresh = base.appendingPathComponent("another.bin")
+      guard case .fresh(let other) = try await selection(fresh) else {
+        throw Failure("Expected a free alternative")
+      }
+      try await storage.download(
+        "input.bin", to: fresh, control: DownloadControl(), verifiedCopy: true,
+        approval: other, progress: { _, _ in })
+      #expect(await storage.statistics().bytes == total)
+      return
+    }
+    approval = decision
+  }
   do {
     try await storage.download(
-      "input.bin", to: dest, control: DownloadControl(), verifiedCopy: true
+      "input.bin", to: dest, control: DownloadControl(), verifiedCopy: true, approval: approval
     ) { done, total in
       // Leave a complete but unpublished file, including bytes past the last
       // synchronized checkpoint. Do not run cleanup or write a final receipt.

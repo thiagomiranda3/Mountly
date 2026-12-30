@@ -206,6 +206,28 @@ extension Manager {
             origin.bridge.storage, path: path, version: version, folder: folder,
             selection: selection)
           guard let dest = try await chooseURL(save, on: origin.mount) else { return }
+          if version == nil, !folder, selection == nil, origin.bridge.storage.profile.kind.web {
+            try origin.requireAvailable(self)
+            let remote = try await source == nil ? origin.bridge.remotePath(path) : path
+            let reviewed = try await reviewFileCopy(
+              origin, path: remote, destination: dest,
+              ask: { offer in
+                let panel = ResumeChoicePanel(offer)
+                _ = try await self.chooseURL(panel, on: origin.mount)
+                return panel.answer
+              },
+              choose: { offer in
+                let next = self.offlinePanel(
+                  origin.bridge.storage, path: path, version: nil, folder: false, selection: nil)
+                next.directoryURL = offer.file.deletingLastPathComponent()
+                next.nameFieldStringValue = offer.alternative
+                return try await self.chooseURL(next, on: origin.mount)
+              })
+            guard let reviewed else { return }
+            try await startCopy(
+              origin, path: remote, dest: reviewed.file, reviewed: reviewed.approval)
+            return
+          }
           try await startCopy(
             origin, path: path, dest: dest, fromPicker: source == nil, version: version,
             folder: folder, selection: selection)
@@ -247,9 +269,16 @@ extension Manager {
 
   func startCopy(
     _ origin: CopyOrigin, path: String, dest: URL, fromPicker: Bool = false,
-    version: S3Revision? = nil, folder: Bool = false, selection: [String: Bool]? = nil
+    version: S3Revision? = nil, folder: Bool = false, selection: [String: Bool]? = nil,
+    reviewed: CopyApproval? = nil
   ) async throws {
-    let approval = try await origin.approve(self, file: dest)
+    let approval: CopyApproval
+    if let reviewed {
+      try origin.requireAvailable(self)
+      approval = reviewed
+    } else {
+      approval = try await origin.approve(self, file: dest)
+    }
     let storage = origin.bridge.storage
     let id = origin.id
     let display = selection.map { L("Seleção do Finder") + " · " + String($0.count) } ?? path
