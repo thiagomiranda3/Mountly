@@ -263,7 +263,7 @@ package actor EditSession {
   nonisolated var changed: Failure {
     Failure(L("O arquivo mudou. Revise as alterações novamente."), 412)
   }
-  var invalid: Failure { Failure(L("O disco de edição não está disponível.")) }
+  nonisolated var invalid: Failure { Failure(L("O disco de edição não está disponível.")) }
   private var target: String {
     let p = storage.profile
     return digest(
@@ -474,6 +474,9 @@ package actor EditSession {
     }
   }
   func info(_ url: URL) throws -> stat {
+    try checkedInfo(url, on: device)
+  }
+  nonisolated func checkedInfo(_ url: URL, on device: dev_t?) throws -> stat {
     var s = stat()
     guard lstat(url.path, &s) == 0, s.st_dev == device else { throw invalid }
     return s
@@ -500,23 +503,10 @@ package actor EditSession {
     return url
   }
   func candidate(_ path: String, _ s: stat, url: URL, force: Bool) throws -> Change? {
-    guard (s.st_mode & S_IFMT) == S_IFREG else { throw invalid }
-    let stamp = Stamp(s)
-    let old = revisions[path]?.remote ?? originalEntries[path]
-    guard old?.directory != true else { throw changed }
-    if !force, let previous = revisions[path] {
-      if previous.local == stamp { return nil }
-    } else if !force, let old {
-      // The synthetic exFAT directory timestamps use two-second UTC units.
-      let time = Int(max(315_532_800, min(4_354_819_199, old.modified.timeIntervalSince1970)))
-      if stamp.seconds == time / 2 * 2 && stamp.nanos == 0 && stamp.bytes == old.size { return nil }
-    }
-    return Change(
-      path: path, isNew: old == nil, stamp: stamp, previous: old, inode: s.st_ino,
-      session: identity, metadata: try MacMetadata.inspect(url)
-    )
+    try candidate(
+      path, s, url: url, force: force, previous: revisions[path], original: originalEntries[path])
   }
-  private static func auxiliary(_ name: String) -> Bool {
+  static func auxiliary(_ name: String) -> Bool {
     [
       ".DS_Store", ".Trashes", ".fseventsd", ".Spotlight-V100", ".TemporaryItems",
       ".DocumentRevisions-V100", ".Trash", ".metadata_never_index", ".VolumeIcon.icns",
@@ -527,16 +517,19 @@ package actor EditSession {
     auxiliary(name) || name.hasPrefix(".~lock.")
   }
 
-  private func reviewNames(_ folder: URL) throws -> [String] {
-    let captured = try CheckedDirectory(folder, device: device, forReview: true)
+  private func reviewTree() throws -> ReviewTree {
+    let root = try rootURL()
+    guard let device else { throw invalid }
+    var tree = ReviewTree(
+      root: root, mount: mount, container: container, device: device,
+      originalEntries: originalEntries, revisions: revisions)
     #if DEBUG
-      if let action = duringScan {
-        duringScan = nil
-        try action(folder)
-      }
+      tree.duringScan = duringScan
+      duringScan = nil
     #endif
-    return try captured.verifiedForReview(ignoring: Self.auxiliary)
+    return tree
   }
+
   /// This mode requires the complete offline base at mount time, so a
   /// local save does not have to fetch missing original sectors to snapshot.
   /// It never publishes a write, even if the profile changes afterwards.
@@ -708,58 +701,33 @@ package actor EditSession {
   private func scanChanges(compareContent: Bool, metadataOnly: Bool, firstOnly: Bool = false)
     throws -> [Change]
   {
-    let root = try rootURL()
-    if let container, let mount,
-      try reviewNames(mount).contains(where: {
-        $0 != container && !Self.excluded($0)
-      })
-    {
-      throw Failure(
-        L("Mova os arquivos da raiz para a pasta virtual de arquivos e revise novamente."))
-    }
-    let hints = drafts.paths
-    var pending = [("", root)]
-    var result = [Change]()
-    while let (parent, folder) = pending.popLast() {
-      try Task.checkCancellation()
-      let names = try reviewNames(folder)
-      for name in names where !Self.excluded(name) {
-        let path = parent.appendingRemote(name)
-        let url = folder.appendingPathComponent(name)
-        let s = try info(url)
-        if (s.st_mode & S_IFMT) == S_IFDIR {
-          pending.append((path, url))
-        } else if var change = try candidate(
-          path, s, url: url, force: compareContent || hints[visiblePath(path)] != nil)
-        {
-          try Task.checkCancellation()
-          if compareContent {
-            var before: Data?
-            if let old = change.previous, old.size == s.st_size {
-              if let revision = revisions[path] {
-                before = revision.content
-              } else if old.size == 0 {
-                before = Data(SHA256.hash(data: Data()))
-              } else {
-                before = try OriginalIntegrity.digest(
-                  Self.savedFile(archive, path), size: old.size, sealed: sealed)
-              }
-            }
-            let current = try fileDigest(url)
-            change.reviewedContent = current
-            change.reviewedAttributes = try change.metadata.proof(url)
-            let after = try info(url)
-            guard Stamp(after) == change.stamp, after.st_ino == change.inode else { throw changed }
-            if before == current && change.reviewedAttributes == revisions[path]?.attributes {
-              continue
-            }
-          }
-          if firstOnly { return [change] }
-          result.append(change)
+    let tree = try reviewTree()
+    let result = try collectChanges(tree, force: compareContent, firstOnly: firstOnly) {
+      item, url in
+      guard compareContent else { return item }
+      var change = item
+      let path = change.path
+      var before: Data?
+      if let old = change.previous, old.size == change.stamp.bytes {
+        if let revision = revisions[path] {
+          before = revision.content
+        } else if old.size == 0 {
+          before = Data(SHA256.hash(data: Data()))
+        } else {
+          before = try OriginalIntegrity.digest(
+            Self.savedFile(archive, path), size: old.size, sealed: sealed)
         }
       }
+      let current = try fileDigest(url)
+      change.reviewedContent = current
+      change.reviewedAttributes = try change.metadata.proof(url)
+      let after = try info(url)
+      guard Stamp(after) == change.stamp, after.st_ino == change.inode else { throw changed }
+      if before == current && change.reviewedAttributes == revisions[path]?.attributes {
+        return nil
+      }
+      return change
     }
-    result.sort { $0.path < $1.path }
     return metadataOnly || compareContent ? result : try bindForReview(result)
   }
 }
