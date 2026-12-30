@@ -14,7 +14,7 @@ struct CopyProgress {
     defer { try? handle.close() }
     let initial = try CopyStamp(fd)
     guard (1...65536).contains(initial.modified.bytes),
-      let bytes = try handle.read(upToCount: Int(initial.modified.bytes)),
+      let bytes = try handle.readChunk(upToCount: Int(initial.modified.bytes)),
       bytes.count == initial.modified.bytes, try CopyStamp(fd) == initial,
       try CopyStamp(at: name, in: directory) == initial
     else { throw CopyNode.changed }

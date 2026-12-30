@@ -796,7 +796,7 @@ extension EditSession {
       let output = try JournalWriter(journal, progress: progress?.step(.saving))
       var hash = SHA256()
       var received: Int64 = 0
-      while let part = try input.read(upToCount: 1 << 20), !part.isEmpty {
+      while let part = try input.readChunk(upToCount: 1 << 20), !part.isEmpty {
         try Task.checkCancellation()
         received += Int64(part.count)
         guard received <= change.bytes else { throw changed }

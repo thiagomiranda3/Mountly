@@ -84,7 +84,7 @@ struct CacheDirectory {
     defer { try? input.close() }
     guard let stamp = try? CopyStamp(opened), stamp.modified.bytes == count + 32,
       stamp.node.device == node.device,
-      let encoded = try? input.read(upToCount: count + 32), encoded.count == count + 32
+      let encoded = try? input.readChunk(upToCount: count + 32), encoded.count == count + 32
     else { return nil }
     let bytes = encoded.prefix(count)
     guard encoded.suffix(32).elementsEqual(Self.checksum(bytes, key)),

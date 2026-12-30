@@ -171,7 +171,7 @@ final class FolderCopy {
       try journal.write(contentsOf: identity)
       try journal.synchronize()
     } else {
-      guard try journal.read(upToCount: identity.count) == identity,
+      guard try journal.readChunk(upToCount: identity.count) == identity,
         try CopyStamp(log) == initial
       else { throw error }
     }
@@ -243,7 +243,7 @@ final class FolderCopy {
     let position = try offset(index)
     if progress.modified.bytes < position + UInt64(Self.recordSize) { return nil }
     try journal.seek(toOffset: position)
-    guard let bytes = try journal.read(upToCount: Self.recordSize), bytes.count == Self.recordSize,
+    guard let bytes = try journal.readChunk(upToCount: Self.recordSize), bytes.count == Self.recordSize,
       bytes == receipt(index, bytes.prefix(32))
     else { throw Self.conflict("progress") }
     return bytes.prefix(32)

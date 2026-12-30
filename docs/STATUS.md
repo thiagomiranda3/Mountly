@@ -1,6 +1,14 @@
 # Mountly 1.0.0-rc.9
 
-## RC9 · Em desenvolvimento
+## RC9 · 30 de dezembro de 2026
+
+A RC9 reúne as compilações 153 a 172 desde a RC7. A RC8 ficou em validação interna. O ensaio de memória acrescentado na compilação 172 mostrou que originais grandes podiam manter blocos anteriores na memória até o fim da operação. A correção acompanha a [conferência de listas ao conectar](../README.md#conferir-uma-lista-ao-montar), a comparação do conteúdo offline, o filtro das diferenças e a exportação para uma pasta nova.
+
+### Compilação 172
+
+**[M204 · Limitar a memória na leitura dos originais](BUILD.md#memória-ao-preparar-originais-grandes).** As leituras em sequência liberam objetos temporários do Foundation a cada bloco. A mesma rotina atende ao preparo de originais, à conferência de conteúdo, ao diário, à ampliação, aos pacotes do Mac, ao cache e à retomada. A leitura continua exigindo o tamanho e as verificações de integridade de cada operação.
+
+Em depuração, preparar um original de 128 MiB mais 131 bytes elevou a memória física do processo em 127,7 MiB antes da correção e em 368 KiB na primeira repetição corrigida. No ensaio otimizado do núcleo em um M3 Max, com trechos distintos, o aumento na etapa de preparação foi de cerca de 400 KiB tanto com 128 MiB como com 1 GiB. No ensaio de 1 GiB, reler o original para conferir a soma acrescentou 768 KiB, gravar e conferir o diário acrescentou 928 KiB e ler os setores acrescentou 560 KiB. Os valores medem cada etapa isoladamente. O uso total do app depende também do disco, do cache e das demais transferências.
 
 ### Compilação 171
 
@@ -24,7 +32,7 @@ Nos [seis protocolos](BUILD.md#consultas-durante-a-troca-de-sessão), o cancelam
 
 Em depuração, pesquisar 100 mil caminhos levou de 160 a 229 ms fora da fila da interface. Marcar 11.111 resultados levou 4,7 ms. As medições do [ensaio local](BUILD.md#conferência-de-versões-offline) excluem a espera de 130 ms por digitação. O teste do menu procurou `relatorio` entre dois arquivos marcados. O app exigiu a revisão, limitou a seleção a `Relatório.txt` e salvou os seis bytes esperados sem tocar no rascunho.
 
-## RC8 · 30 de dezembro de 2026
+## RC8 · Validação interna de 30 de dezembro de 2026
 
 A RC8 reúne as compilações 153 a 167. A [comparação da seleção offline](../README.md#comparar-o-conteúdo-da-seleção-offline) estima as leituras antes de começar. Para preservar o rascunho e obter uma cópia independente, [salve a versão do servidor em um novo arquivo](../README.md#salvar-a-versão-do-servidor-sem-mexer-no-rascunho). O menu separa a conferência do progresso de cópia e responde à pausa de uma leitura sem dados. Para comparar vários arquivos de uma vez, [salve uma seleção](../README.md#salvar-e-reabrir-uma-seleção-offline) e [exporte as diferenças](../README.md#salvar-diferenças-em-uma-pasta) para uma pasta nova.
 

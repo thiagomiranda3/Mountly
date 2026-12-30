@@ -86,7 +86,7 @@ enum OriginalIntegrity {
     while offset < size {
       try Task.checkCancellation()
       let count = min(blockSize, Int(size - offset))
-      guard let data = try file.read(upToCount: count), data.count == count else { throw damaged }
+      guard let data = try file.readChunk(upToCount: count), data.count == count else { throw damaged }
       hash.update(data: data)
       try table?.write(contentsOf: block(data, index: offset, marker: signature))
       offset += Int64(count)
@@ -120,7 +120,7 @@ enum OriginalIntegrity {
     guard let signature = try marker(file) else {
       guard !sealed else { throw damaged }
       try file.seek(toOffset: UInt64(offset))
-      guard let bytes = try file.read(upToCount: count), bytes.count == count else { throw damaged }
+      guard let bytes = try file.readChunk(upToCount: count), bytes.count == count else { throw damaged }
       return bytes
     }
     let first = offset / blockSize
@@ -140,9 +140,9 @@ enum OriginalIntegrity {
     while pos < end {
       try Task.checkCancellation()
       let n = min(blockSize, Int(size) - pos)
-      guard let data = try file.read(upToCount: n), data.count == n else { throw damaged }
+      guard let data = try file.readChunk(upToCount: n), data.count == n else { throw damaged }
       if let table {
-        guard try table.read(upToCount: 32) == block(data, index: Int64(pos), marker: signature)
+        guard try table.readChunk(upToCount: 32) == block(data, index: Int64(pos), marker: signature)
         else { throw damaged }
       } else {
         guard key(url, size: size, hash: Data(SHA256.hash(data: data))) == signature else {
@@ -165,7 +165,7 @@ enum OriginalIntegrity {
     while offset < size {
       try Task.checkCancellation()
       let n = min(1 << 20, Int(size) - offset)
-      guard let data = try file.read(upToCount: n), data.count == n else { throw damaged }
+      guard let data = try file.readChunk(upToCount: n), data.count == n else { throw damaged }
       hash.update(data: data)
       offset += n
     }

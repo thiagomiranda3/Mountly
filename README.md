@@ -4,7 +4,7 @@
 
 Volumes remotos no Finder, controlados por um único ícone na barra de menus. Feito para macOS 27 em Swift 6, SwiftUI e AppKit. Código aberto sob [licença MIT](LICENSE).
 
-**1.0.0-rc.9 em desenvolvimento** — [Salve uma seleção offline](#salvar-e-reabrir-uma-seleção-offline) para reabrir os arquivos e pastas de um projeto mesmo sem internet. Para comparar versões, [confira o conteúdo da seleção](#comparar-o-conteúdo-da-seleção-offline) e salve [um arquivo](#salvar-a-versão-do-servidor-sem-mexer-no-rascunho) ou [as diferenças em uma pasta nova](#salvar-diferenças-em-uma-pasta) sem alterar o rascunho. Use dados de teste antes de habilitar a escrita. Consulte os [resultados](docs/STATUS.md), o [guia de recuperação](docs/RECOVERY.md) e os [critérios da 1.0](docs/BACKLOG.md).
+**1.0.0-rc.9** — Esta versão reduz o [uso de memória ao preparar originais grandes](docs/STATUS.md#compilação-172). Você pode [conferir uma lista ao montar](#conferir-uma-lista-ao-montar) e abrir o resultado pelo menu. [Salve uma seleção offline](#salvar-e-reabrir-uma-seleção-offline) para reabrir os arquivos e pastas de um projeto mesmo sem internet. Para comparar versões, [confira o conteúdo da seleção](#comparar-o-conteúdo-da-seleção-offline) e salve [um arquivo](#salvar-a-versão-do-servidor-sem-mexer-no-rascunho) ou [as diferenças em uma pasta nova](#salvar-diferenças-em-uma-pasta) sem alterar o rascunho. Use dados de teste antes de habilitar a escrita. Consulte os [resultados](docs/STATUS.md), o [guia de recuperação](docs/RECOVERY.md) e os [critérios da 1.0](docs/BACKLOG.md).
 
 <p><img src="docs/images/panel.png" alt="Painel com dois volumes de demonstração montados" width="368"> &nbsp; <img src="docs/images/empty.png" alt="Primeiro acesso" width="368"></p>
 

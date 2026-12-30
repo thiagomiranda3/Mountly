@@ -201,12 +201,12 @@ package final class MacArchive: Sendable {
     var remaining = size
     while remaining > 0 {
       try Task.checkCancellation()
-      guard let data = try input.read(upToCount: Int(min(1 << 20, remaining))), !data.isEmpty
+      guard let data = try input.readChunk(upToCount: Int(min(1 << 20, remaining))), !data.isEmpty
       else { throw Self.invalid }
       try output.write(contentsOf: data)
       remaining -= Int64(data.count)
     }
-    guard (try input.read(upToCount: 1) ?? Data()).isEmpty else { throw Self.invalid }
+    guard (try input.readChunk(upToCount: 1) ?? Data()).isEmpty else { throw Self.invalid }
     try output.finish()
     guard try fileDigest(journal.file, feedback: progress?.step(.checkingSource)) == digest else {
       throw Self.invalid

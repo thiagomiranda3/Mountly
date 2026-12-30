@@ -49,7 +49,7 @@ package enum BatchReceipts {
     while valid < count {
       try Task.checkCancellation()
       let n = min(512, count - valid)
-      guard let stamps = try handle.read(upToCount: n * 32), stamps.count == n * 32 else {
+      guard let stamps = try handle.readChunk(upToCount: n * 32), stamps.count == n * 32 else {
         throw damaged
       }
       try autoreleasepool {

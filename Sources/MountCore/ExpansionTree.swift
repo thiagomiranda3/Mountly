@@ -123,7 +123,7 @@ struct ExpansionTree {
     var remaining = size
     while remaining > 0 {
       try Task.checkCancellation()
-      guard let data = try source.read(upToCount: Int(min(remaining, 1 << 20))), !data.isEmpty
+      guard let data = try source.readChunk(upToCount: Int(min(remaining, 1 << 20))), !data.isEmpty
       else { throw Self.changed }
       try handle.write(contentsOf: data)
       remaining -= Int64(data.count)

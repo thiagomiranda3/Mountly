@@ -125,7 +125,7 @@ final class CopyCheckpoint {
     while offset < record.offset {
       try Task.checkCancellation()
       let count = Int(min(1 << 20, record.offset - offset))
-      guard let data = try autoreleasepool(invoking: { try file.read(upToCount: count) }),
+      guard let data = try file.readChunk(upToCount: count),
         !data.isEmpty
       else { throw Self.incompatible }
       hash.update(data: data)

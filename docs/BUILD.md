@@ -640,6 +640,12 @@ Execute `MOUNTLY_DIRECTORY_TEST=1 scripts/smoke.sh pt-BR` e repita com `en`. O e
 
 A bateria de interface com `MOUNTLY_MANAGER_TEST=1` também testa essa condição após perder a resposta de uma renomeação por SFTP. Ela exige pausa do envio automático, nenhuma nova requisição e o aviso na tela de recuperação. O teste unitário `swift test --filter "journalDirectory|journalRedirect|concurrentJournalCreation"` cobre arquivos inesperados, links e a criação concorrente de 24 pendências.
 
+### Memória ao preparar originais grandes
+
+Execute `MOUNTLY_ORIGINAL_MIB=128 swift test --no-parallel --filter boundedOriginalMemory`. A validação de lançamento inclui esse ensaio. Para repetir em escala maior, use `MOUNTLY_ORIGINAL_MIB=1024` e reserve espaço para duas cópias locais. O teste aceita de 64 a 1.024 MiB, acrescenta 131 bytes e identifica cada trecho de 1 MiB pela posição. A pasta é temporária e dispensa servidor e montagem.
+
+O teste mede o processo inteiro, por isso roda isolado. Cada linha `ORIGINAL_MEMORY` mostra a diferença de memória física entre o início e o fim de uma etapa (`footprint_delta`), a alta do maior RSS registrado pelo processo (`peak_rss_delta`), o tempo de CPU em microssegundos e a duração. Os dois indicadores de memória estão em bytes. Um pico registrado em etapa anterior pode esconder um pico menor no RSS. O ensaio exige crescimento inferior a 32 MiB por etapa nos dois indicadores, inclusive ao preparar originais, reler os dados, escrever no diário e ler setores. As somas do conteúdo permitem detectar troca, omissão ou repetição de trechos. A leitura por setores também testa a tabela de blocos.
+
 ### Desempenho das pendências
 
 Depois de compilar o aplicativo, execute `MOUNTLY_PENDING_TEST=192 MOUNTLY_PENDING_IDLE=60 scripts/smoke.sh pt-BR`. O ensaio cria diários reais em uma pasta descartável e mede a apresentação da primeira página, 12 redesenhos e o repouso. `MOUNTLY_PENDING_TEST=1024 scripts/smoke.sh en` aumenta a fila. As verificações exigem zero reaberturas durante o progresso e a leitura de uma única página quando o usuário atualiza a lista. `swift test --filter recoveryPagesPreserveAllFolders` confere a paginação com uma pendência ilegível e uma última página removida.
