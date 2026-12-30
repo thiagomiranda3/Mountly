@@ -15,11 +15,15 @@ struct FolderSnapshot {
   var directories = [""]
   var bytes: Int64 = 0
   var identity = Data()
+  // Local control state only, never part of the persistent copy identity.
+  private(set) var reviewedAt: UInt64 = 0
 
   static func capture(
     _ storage: Storage, source: String, destination: URL,
-    control: DownloadControl, selection: [String: Bool]? = nil
+    control: DownloadControl, selection: [String: Bool]? = nil, session expected: UInt64? = nil,
+    during required: UInt64? = nil
   ) async throws -> Self {
+    let session = expected ?? storage.sessionGeneration
     // A restricted snapshot must never fall back to the entire parent.
     // Validate the selected types too: a file replaced by a directory could
     // otherwise cause an unexpected recursive download.
@@ -31,10 +35,32 @@ struct FolderSnapshot {
     guard !source.isEmpty || selection != nil,
       try pathParts(source).joined(separator: "/").utf8.elementsEqual(source.utf8)
     else { throw Failure(L("Pasta inexistente."), 404) }
-    let (source, directory) = try await storage.resolvedItem(source, fresh: true)
-    guard directory?.directory == true else { throw Failure(L("Pasta inexistente."), 404) }
+    var confirmedPath: String?
+    let captured = try await control.review(during: required) { sequence in
+      // Always start with the root. Continuing from the interrupted
+      // child could combine two different trees.
+      let root = try await storage.resolveForCopy(
+        source, fresh: true, session: session, control: control, during: sequence)
+      guard root.entry?.directory == true else { throw Failure(L("Pasta inexistente."), 404) }
+      if let confirmedPath, !confirmedPath.utf8.elementsEqual(root.path.utf8) {
+        throw FolderCopy.conflict(source)
+      }
+      confirmedPath = root.path
+      return try await collect(
+        storage, source: root.path, destination: destination, control: control,
+        selection: selection, session: session, sequence: sequence)
+    }
+    try storage.checkReadSession(session)
+    return captured.value
+  }
+
+  private static func collect(
+    _ storage: Storage, source: String, destination: URL, control: DownloadControl,
+    selection: [String: Bool]?, session: UInt64, sequence: UInt64
+  ) async throws -> Self {
     var plan = Self()
     plan.source = source
+    plan.reviewedAt = sequence
     var hash = SHA256()
     func bind(_ value: String) {
       hash.update(data: Data(value.utf8))
@@ -45,7 +71,7 @@ struct FolderSnapshot {
     bind(destination.standardizedFileURL.path)
     var cursor = 0
     while cursor < plan.directories.count {
-      try await control.checkpoint()
+      guard try control.ready(since: sequence) else { throw DownloadPaused() }
       let folder = plan.directories[cursor]
       cursor += 1
       let remote = folder.isEmpty ? source : source.appendingRemote(folder)
@@ -57,8 +83,9 @@ struct FolderSnapshot {
         guard selection.count <= 200_000 else { throw FolderCopy.conflict(source) }
         var picked = [Entry]()
         for (name, directory) in selection {
-          try await control.checkpoint()
-          let item = try await storage.stat(remote.appendingRemote(name))
+          guard try control.ready(since: sequence) else { throw DownloadPaused() }
+          let item = try await storage.stat(
+            remote.appendingRemote(name), session: session, copyControl: control)
           guard item.name == name, item.directory == directory else {
             throw FolderCopy.conflict(source)
           }
@@ -66,7 +93,7 @@ struct FolderSnapshot {
         }
         items = picked
       } else {
-        let listed = try await storage.list(remote)
+        let listed = try await storage.list(remote, session: session, copyControl: control)
         if folder.isEmpty, let selection {
           items = listed.filter { selection[$0.name] == $0.directory }
           guard items.count == selection.count else { throw FolderCopy.conflict(source) }
@@ -78,7 +105,9 @@ struct FolderSnapshot {
         throw Failure(L("Escolha uma subpasta ou use o modo de rede."))
       }
       var names = Set<String>()
-      for item in items.sorted(by: { $0.name.utf8.lexicographicallyPrecedes($1.name.utf8) }) {
+      let ordered = items.sorted { $0.name.utf8.lexicographicallyPrecedes($1.name.utf8) }
+      for (index, item) in ordered.enumerated() {
+        if index.isMultiple(of: 256), try !control.ready(since: sequence) { throw DownloadPaused() }
         let path = folder.appendingRemote(item.name)
         guard validComponent(item.name), item.size >= 0,
           names.insert(item.name.folding(options: .caseInsensitive, locale: nil)).inserted,
@@ -121,20 +150,21 @@ extension Storage {
     guard destination.isFileURL, try FolderCopy.info(destination) == nil else {
       throw Failure(L("Escolha um nome novo para a cópia."))
     }
-    let reviewedAt = control.pauseSequence
     let plan = try await FolderSnapshot.capture(
-      self, source: source, destination: destination, control: control, selection: selection)
+      self, source: source, destination: destination, control: control, selection: selection,
+      session: session)
     let source = plan.source
-    func confirmPlan() async throws {
+    func confirmPlan(_ sequence: UInt64) async throws {
       try checkReadSession(session)
       let current = try await FolderSnapshot.capture(
-        self, source: source, destination: destination, control: control, selection: selection)
+        self, source: source, destination: destination, control: control, selection: selection,
+        session: session, during: sequence)
       guard current.identity == plan.identity else { throw FolderCopy.conflict(source) }
       try checkReadSession(session)
     }
     try await downloadBatch(
       plan, to: destination, control: control, approval: approval,
-      session: session, reviewedAt: reviewedAt, confirmPlan: confirmPlan, progress: progress)
+      session: session, reviewedAt: plan.reviewedAt, confirmPlan: confirmPlan, progress: progress)
   }
 
   /// Both folder downloads and explicitly reviewed differences keep the
@@ -142,7 +172,7 @@ extension Storage {
   func downloadBatch(
     _ plan: FolderSnapshot, to destination: URL, control: DownloadControl,
     approval: CopyApproval?, session: UInt64, reviewedAt initialSequence: UInt64,
-    differences: OfflineServerBatch? = nil, confirmPlan: () async throws -> Void,
+    differences: OfflineServerBatch? = nil, confirmPlan: (UInt64) async throws -> Void,
     progress: @Sendable (Int64, Int64) async -> Void
   ) async throws {
     let source = plan.source
@@ -161,7 +191,9 @@ extension Storage {
     let total = plan.bytes
     await progress(done, total)
     for (index, file) in plan.files.enumerated() {
-      reviewedAt = try await control.resumeReview(since: reviewedAt, validate: confirmPlan)
+      if try !control.ready(since: reviewedAt) {
+        reviewedAt = try await control.review(confirmPlan).sequence
+      }
       try checkReadSession(session)
       let anchor = try batch.target(file.relative)
       let target = anchor.url
@@ -252,8 +284,12 @@ extension Storage {
           continue verification
         }
       }
-      try await confirmPlan()
-      try await control.checkpoint()
+      do {
+        try await confirmPlan(sequence)
+      } catch is DownloadPaused {
+        continue verification
+      }
+      guard try control.ready(since: sequence) else { continue verification }
       try checkReadSession(session)
       let published = try await batch.publish(destination, selected: approval?.folder) {
         let final = try await localTree(batch, plan: plan, verify: false, control: control)

@@ -951,7 +951,8 @@ async def main():
                 # together without hundreds of unrelated Swift test cases.
                 barriers = (
                     "dropQueuedPanelReads|silentBatchVerification|"
-                    "davCopyCanStopWhileTheOriginIsSilent|silentDownloadVerification|managedDownloadListing|"
+                    "davCopyCanStopWhileTheOriginIsSilent|silentDownloadVerification|managedDownloadListing|managedFolderListing|"
+                    "managedFolderRestart|"
                     "offlineBatchRequiresIndependentProofAtPublication|offlineSingleExport"
                 )
                 main = command + ["--skip", barriers] if full_suite else command
@@ -967,9 +968,11 @@ async def main():
                             "group-verify-folder-pause", "group-verify-archive",
                             "differences-silent",
                         ]
-                        for prefix in ("one", "file"):
+                        for prefix in ("one", "file", "folder"):
                             probes.extend(f"differences-{prefix}-{action}"
                                           for action in ("first", "final", "pause", "resume", "quick"))
+                        probes.extend("differences-tree-" + event
+                                      for event in ("stable", "renamed", "cancel", "quick", "reset"))
                         for mode in ("buffer", "stream"):
                             prefix = "group-copy-" + ("buffer-" if mode == "buffer" else "")
                             probes.extend(prefix + action for action in ("cancel", "pause", "fast"))

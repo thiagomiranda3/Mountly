@@ -152,27 +152,37 @@ class InterruptedReads(BaseHTTPRequestHandler):
         calls = root / (case + ".calls")
         history = calls.read_text().splitlines() if calls.exists() else []
         sibling = name.rstrip("/") == "Neighbors"
-        action = "NEIGHBORS" if sibling else (name or "LIST")
+        tree = case.startswith("differences-tree-")
+        inside = tree and name.rstrip("/") == "Docs"
+        action = "NEIGHBORS" if sibling else ("CHILD" if inside else (name or "LIST"))
         with calls.open("a") as log:
             print(action, file=log)
         if self.command == "PROPFIND":
-            single = case.startswith(("differences-one-", "differences-file-"))
-            scenario = case.rsplit("-", 1)[-1] if single else None
+            managed = case.startswith(("differences-one-", "differences-file-", "differences-folder-"))
+            scenario = case.rsplit("-", 1)[-1] if managed else None
             held = (
                 ((case == "differences-silent" or scenario == "first") and not history)
+                or (inside and "CHILD" not in history)
                 or (scenario in ("final", "pause", "resume", "quick")
                     and "first.txt" in history and history.count("LIST") == 1)
             )
             if held:
                 self.hold_response(case)
             entries = []
-            if case.startswith("differences-one-") and not sibling:
+            children = ["Neighbors/sibling.txt"] if sibling else ["first.txt", "last.txt", "unselected.txt"]
+            if tree:
+                # The first child's answer is stale even though its parent
+                # still exists. Only a new traversal can see first.txt.
+                children = (["Docs/old.txt"] if held else ["Docs/first.txt"]) if inside else []
+            if (case.startswith("differences-one-") and not sibling) or (tree and not inside):
+                renamed = case == "differences-tree-renamed" and "CHILD" in history
+                folder = ("docs" if renamed else "Docs") if tree else "Neighbors"
                 entries.append(
-                    f"<D:response><D:href>/{case}/Neighbors/</D:href><D:propstat><D:prop>"
+                    f"<D:response><D:href>/{case}/{folder}/</D:href><D:propstat><D:prop>"
                     "<D:resourcetype><D:collection/></D:resourcetype></D:prop>"
                     "<D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>"
                 )
-            for child in (["Neighbors/sibling.txt"] if sibling else ["first.txt", "last.txt", "unselected.txt"]):
+            for child in children:
                 changed = (
                     (case == "differences-late" and child == "last.txt" and "first.txt" in history)
                     or (case == "differences-one-late" and child == "first.txt" and "first.txt" in history)
@@ -193,6 +203,8 @@ class InterruptedReads(BaseHTTPRequestHandler):
             self.send_response(207)
             self.send_header("Content-Type", "application/xml")
         else:
+            if tree:
+                name = name.removeprefix("Docs/")
             if name not in ("first.txt", "last.txt") or self.headers.get("If-Match") != '"v1"':
                 self.send_error(412)
                 return

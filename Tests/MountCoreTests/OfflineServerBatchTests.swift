@@ -357,12 +357,22 @@ func offlineBatchLargeSelection() throws {
       "quick",
     ])
   func offlineSingleExport(_ scenario: String) async throws {
-    try await singleDownload(scenario, offline: true)
+    try await downloadAgainstHeldListing(scenario, kind: .offline)
   }
 
   @Test(.enabled(if: network), arguments: ["first", "final", "pause", "resume", "quick"])
   func managedDownloadListing(_ scenario: String) async throws {
-    try await singleDownload(scenario, offline: false)
+    try await downloadAgainstHeldListing(scenario, kind: .file)
+  }
+
+  private enum CopyKind: String {
+    case file, folder
+    case offline = "one"
+  }
+
+  @Test(.enabled(if: network), arguments: ["first", "final", "pause", "resume", "quick"])
+  func managedFolderListing(_ scenario: String) async throws {
+    try await downloadAgainstHeldListing(scenario, kind: .folder)
   }
 
   /// With the first LIST already in flight, each other download must
@@ -404,11 +414,12 @@ func offlineBatchLargeSelection() throws {
     print("SINGLE_QUEUED", signals.count, start.duration(to: .now))
   }
 
-  private func singleDownload(_ scenario: String, offline: Bool) async throws {
+  private func downloadAgainstHeldListing(_ scenario: String, kind: CopyKind) async throws {
+    let offline = kind == .offline
     let env = ProcessInfo.processInfo.environment
     let port = try #require(env["MOUNTLY_INTERRUPTED_PORT"].flatMap(Int.init))
     let root = URL(filePath: try #require(env["MOUNTLY_READER_BARRIER"]))
-    let mode = (offline ? "one-" : "file-") + scenario
+    let mode = kind.rawValue + "-" + scenario
     let barrier = root.appending(path: "differences-" + mode)
     let log = barrier.appendingPathExtension("calls")
     let storage = try batchStorage(mode, port: port)
@@ -416,7 +427,7 @@ func offlineBatchLargeSelection() throws {
     let directory = root.appending(path: "Local-" + mode, directoryHint: .isDirectory)
     try manager.createDirectory(at: directory, withIntermediateDirectories: false)
     defer { try? manager.removeItem(at: directory) }
-    let target = directory.appending(path: "Saved.txt")
+    let target = directory.appending(path: kind == .folder ? "Folder" : "Saved.txt")
     let parent = try await LocalCopyFolder.inspect(directory)
     let approval = CopyApproval(
       target, in: parent, from: storage, generation: storage.sessionGeneration)
@@ -432,7 +443,11 @@ func offlineBatchLargeSelection() throws {
     let finished = Mutex(false)
     let job = Task {
       defer { finished.withLock { $0 = true } }
-      if offline {
+      if kind == .folder {
+        try await storage.downloadFolder(
+          "", to: target, control: control, selection: [file.path: false], approval: approval
+        ) { _, _ in }
+      } else if offline {
         try await file.save(from: storage, to: target, approval: approval, control: control) {
           _, _ in
         }
@@ -454,7 +469,7 @@ func offlineBatchLargeSelection() throws {
         try await Task.sleep(for: .milliseconds(10))
       }
       try #require(manager.fileExists(atPath: started.path))
-      if !offline && scenario == "first" {
+      if kind == .file && scenario == "first" {
         try await withdrawQueuedDownloads(on: storage, in: directory, parent: parent, log: log)
         #expect(!finished.withLock { $0 } && control.monitoredReadCount == 1)
       }
@@ -494,7 +509,11 @@ func offlineBatchLargeSelection() throws {
       await #expect(throws: Failure.self) { try await job.value }
     default:
       try await job.value
-      #expect(try Data(contentsOf: target) == Data(repeating: 102, count: 17))
+      let saved = kind == .folder ? target.appending(path: file.path) : target
+      if kind == .folder {
+        #expect(try manager.contentsOfDirectory(atPath: target.path) == [file.path])
+      }
+      #expect(try Data(contentsOf: saved) == Data(repeating: 102, count: 17))
       #expect(await storage.statistics().bytes == file.estimatedBytes + (offline ? 0 : 17))
     }
     if !warm && scenario != "pause" { #expect(!manager.fileExists(atPath: target.path)) }
@@ -517,5 +536,86 @@ func offlineBatchLargeSelection() throws {
       }
       #expect(calls.filter { $0 == "first.txt" }.count == 1)
     }
+  }
+#endif
+
+#if DEBUG
+  @Test(.enabled(if: network), arguments: ["stable", "renamed", "cancel", "quick", "reset"])
+  func managedFolderRestart(_ event: String) async throws {
+    let env = ProcessInfo.processInfo.environment
+    let port = try #require(env["MOUNTLY_INTERRUPTED_PORT"].flatMap(Int.init))
+    let base = URL(filePath: try #require(env["MOUNTLY_READER_BARRIER"]))
+    let storage = try batchStorage("tree-" + event, port: port)
+    let dir = base.appending(path: "Results-" + event, directoryHint: .isDirectory)
+    let gate = base.appending(path: "differences-tree-" + event)
+    let fm = FileManager.default
+    try fm.createDirectory(at: dir, withIntermediateDirectories: false)
+    defer { try? fm.removeItem(at: dir) }
+    let output = dir.appending(path: "Project")
+    let approved = CopyApproval(
+      output, in: try await LocalCopyFolder.inspect(dir), from: storage,
+      generation: storage.sessionGeneration)
+    let control = DownloadControl()
+    let done = Mutex(false)
+    let job = Task {
+      defer { done.withLock { $0 = true } }
+      try await storage.downloadFolder("Docs", to: output, control: control, approval: approved) {
+        _, _ in
+      }
+    }
+    defer {
+      try? Data().write(to: gate, options: .withoutOverwriting)
+      control.cancel()
+      job.cancel()
+    }
+    let started = gate.appendingPathExtension("started")
+    for _ in 0..<600 where !fm.fileExists(atPath: started.path) {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    try #require(fm.fileExists(atPath: started.path))
+    let quitting = event == "cancel" || event == "reset"
+    switch event {
+    case "cancel": control.cancel()
+    case "reset": storage.resetSession()
+    case "quick":
+      control.pause()
+      control.resume()
+    default: control.pause()
+    }
+    if event != "quick" {
+      let start = ContinuousClock.now
+      while !done.withLock({ $0 }) && control.parkedCount == 0
+        && start.duration(to: .now) < .seconds(2)
+      {
+        try await Task.sleep(for: .milliseconds(5))
+      }
+      #expect(quitting ? done.withLock({ $0 }) : control.parkedCount == 1)
+      #expect(try fm.contentsOfDirectory(atPath: dir.path).isEmpty)
+    }
+    try Data().write(to: gate, options: .withoutOverwriting)
+    if !quitting && event != "quick" { control.resume() }
+    if event == "cancel" {
+      await #expect(throws: CancellationError.self) { try await job.value }
+    } else if event == "reset" || event == "renamed" {
+      await #expect(throws: Failure.self) { try await job.value }
+    } else {
+      try await job.value
+      #expect(try fm.contentsOfDirectory(atPath: output.path) == ["first.txt"])
+      #expect(
+        try Data(contentsOf: output.appending(path: "first.txt")) == Data(repeating: 102, count: 17)
+      )
+    }
+    let calls = try String(contentsOf: gate.appendingPathExtension("calls"), encoding: .utf8).split(
+      separator: "\n"
+    ).map(String.init)
+    #expect(calls.prefix(2) == ["LIST", "CHILD"])
+    #expect(!calls.contains("Docs/old.txt"))
+    if quitting || event == "renamed" {
+      #expect(try fm.contentsOfDirectory(atPath: dir.path).isEmpty)
+      #expect(calls == (quitting ? ["LIST", "CHILD"] : ["LIST", "CHILD", "LIST"]))
+    } else {
+      #expect(calls == ["LIST", "CHILD", "LIST", "CHILD", "Docs/first.txt", "LIST", "CHILD"])
+    }
+    print("FOLDER_RESTART", event, calls)
   }
 #endif

@@ -169,17 +169,30 @@ package final class DownloadControl: @unchecked Sendable {
   func checkpoint() async throws {
     _ = try await waitIfPaused()
   }
-  /// A short pause may have ended before the task ran again. Re-check
-  /// the remote manifest even when the task never had to park.
-  func resumeReview(since last: UInt64, validate: () async throws -> Void) async throws -> UInt64 {
-    var observed = last
+  /// A stand-alone check can restart just its own reads. A check made as
+  /// part of a larger review must instead return to that review's boundary.
+  /// Retain the sequence alongside the answer, so a pause just after the
+  /// last read never makes an old answer look current.
+  func review<T: Sendable>(
+    during required: UInt64? = nil, _ read: (UInt64) async throws -> T
+  ) async throws -> (value: T, sequence: UInt64) {
     while true {
-      try await checkpoint()
-      let current = pauseSequence
-      if current == observed { return current }
-      try await validate()
-      observed = current
+      if required == nil { try await checkpoint() }
+      let observed = required ?? pauseSequence
+      do {
+        guard try ready(since: observed) else { throw DownloadPaused() }
+        let value = try await read(observed)
+        guard try ready(since: observed) else { throw DownloadPaused() }
+        return (value, observed)
+      } catch is DownloadPaused {
+        if required != nil { throw DownloadPaused() }
+      }
     }
+  }
+
+  func resumeReview(since last: UInt64, validate: () async throws -> Void) async throws -> UInt64 {
+    if try ready(since: last) { return last }
+    return try await review { _ in try await validate() }.sequence
   }
 
   /// A pause may outlive the reader's listing. Report it so callers

@@ -77,7 +77,7 @@ private func invalidateDuringListing(
   let target = marker.appendingPathExtension("local")
   let transfer = DownloadControl()
   let generation = storage.currentSession
-  let cancelCopy = mode == "late-copy"
+  let cancelCopy = mode == "late-copy" || mode == "late-folder"
   if mode == "late-reuse" {
     _ = try await storage.list("")
     storage.refresh()
@@ -92,6 +92,9 @@ private func invalidateDuringListing(
     case "late-image": _ = try await storage.imageEntries("", remaining: 200_000)
     case "late-snapshot": _ = try await storage.snapshot("")
     case "late-resolve": _ = try await storage.resolvedFile(last)
+    case "late-folder":
+      try await storage.downloadFolder("", to: target, control: transfer, selection: [last: false])
+      { _, _ in }
     case "late-copy":
       try await storage.download(last, to: target, control: transfer, verifiedCopy: true) { _, _ in
       }
@@ -132,6 +135,7 @@ private func invalidateDuringListing(
     #expect(storage.currentSession == generation)
     #expect(!fm.fileExists(atPath: target.path))
     #expect(!fm.fileExists(atPath: CopyCheckpoint.folder(for: target).path))
+    #expect(!fm.fileExists(atPath: FolderCopy.staging(target).path))
     print("REFUSED \(storage.profile.kind.rawValue) \(mode) cancelled")
   } catch let failure as Failure {
     #expect(!cancelCopy && failure.status == 502)

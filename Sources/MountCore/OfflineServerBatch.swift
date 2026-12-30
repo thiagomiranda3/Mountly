@@ -74,21 +74,20 @@ extension OfflineServerBatch {
     guard destination.isFileURL, try FolderCopy.info(destination) == nil else {
       throw Failure(L("Escolha um nome novo para a cópia."))
     }
-    let reviewedAt = control.pauseSequence
     let manifest = try manifest(storage, to: destination)
     if try FolderCopy.info(FolderCopy.staging(destination)) == nil {
       try Storage.requireLocalSpace(in: destination.deletingLastPathComponent(), bytes: size)
     }
-    func confirm() async throws {
-      try await manifest.confirm(storage, control: control) {
+    func confirm(_ sequence: UInt64?) async throws -> UInt64 {
+      try await manifest.confirm(storage, control: control, during: sequence) {
         try approval.validate(storage, destination)
       }
     }
-    try await confirm()
+    let reviewedAt = try await confirm(nil)
     try await storage.downloadBatch(
       manifest.plan, to: destination, control: control, approval: approval,
       session: origin.generation, reviewedAt: reviewedAt, differences: self,
-      confirmPlan: confirm, progress: progress)
+      confirmPlan: { _ = try await confirm($0) }, progress: progress)
   }
 }
 

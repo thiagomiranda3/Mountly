@@ -4,7 +4,7 @@
 
 Volumes remotos no Finder, controlados por um único ícone na barra de menus. Feito para macOS 27 em Swift 6, SwiftUI e AppKit. Código aberto sob [licença MIT](LICENSE).
 
-**1.0.0-rc.9 · em desenvolvimento** — [Salve uma seleção offline](#salvar-e-reabrir-uma-seleção-offline) para reabrir os arquivos e pastas de um projeto mesmo sem internet. Para comparar versões, [confira o conteúdo da seleção](#comparar-o-conteúdo-da-seleção-offline) e salve [um arquivo](#salvar-a-versão-do-servidor-sem-mexer-no-rascunho) ou [as diferenças em uma pasta nova](#salvar-diferenças-em-uma-pasta) sem alterar o rascunho. Use dados de teste antes de habilitar a escrita. Consulte os [resultados](docs/STATUS.md), o [guia de recuperação](docs/RECOVERY.md) e os [critérios da 1.0](docs/BACKLOG.md).
+**1.0.0-rc.8** — [Salve uma seleção offline](#salvar-e-reabrir-uma-seleção-offline) para reabrir os arquivos e pastas de um projeto mesmo sem internet. Para comparar versões, [confira o conteúdo da seleção](#comparar-o-conteúdo-da-seleção-offline) e salve [um arquivo](#salvar-a-versão-do-servidor-sem-mexer-no-rascunho) ou [as diferenças em uma pasta nova](#salvar-diferenças-em-uma-pasta) sem alterar o rascunho. Use dados de teste antes de habilitar a escrita. Consulte os [resultados](docs/STATUS.md), o [guia de recuperação](docs/RECOVERY.md) e os [critérios da 1.0](docs/BACKLOG.md).
 
 <p><img src="docs/images/panel.png" alt="Painel com dois volumes de demonstração montados" width="368"> &nbsp; <img src="docs/images/empty.png" alt="Primeiro acesso" width="368"></p>
 
@@ -523,6 +523,8 @@ Sem indicador, o estado é desconhecido. O ícone não confirma que um arquivo e
 ## Salvar uma pasta offline
 
 Em **Arquivos**, clique com o botão secundário na pasta e escolha **Salvar pasta offline…**. Escolha um nome livre em disco local. A cópia inclui subpastas e os arquivos presentes nas listagens do servidor. A pasta aparece no destino depois da verificação final. É uma cópia independente, sem sincronização ou escrita remota.
+
+Você pode pausar ou cancelar pelo menu mesmo que o servidor ainda esteja listando a pasta. Se a listagem for interrompida, o Mountly volta à raiz da seleção e confere os caminhos de novo. Isso também vale para uma pausa rápida durante a conferência final.
 
 Para retomar, repita a operação com o mesmo perfil, a mesma pasta de origem e o mesmo destino. Enquanto estiver incompleta, a cópia fica em uma pasta oculta `.Mountly-….batch` ao lado do destino. Preserve-a. Se a origem ou os dados conferidos mudarem, escolha outro nome para começar uma cópia independente. O Mountly verifica os arquivos salvos, relê confirmações incertas e transfere os pendentes. Quando a origem não oferece uma versão forte, a conferência exige outra leitura integral. Objetos de pelo menos 16 MiB com versão forte em S3 e WebDAV também aceitam retomada dentro do arquivo.
 

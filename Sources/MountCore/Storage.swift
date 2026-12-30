@@ -885,14 +885,21 @@ package final class Storage: @unchecked Sendable {
   // writer can run. Never re-enter a write or verification operation.
   private func directoryRead<T: Sendable>(
     _ path: String, browsing: Bool = false, directoryInfo: Bool = false,
-    session expected: UInt64? = nil,
+    session expected: UInt64? = nil, copyControl: DownloadControl? = nil,
     display: ((UploadReads) -> T?)? = nil,
     cachedDisplay: ((DirectoryCache.Listing) throws -> T)? = nil,
     _ operation: @escaping @Sendable (Storage) throws -> T
   ) async throws -> T {
     let session = expected ?? sessionGeneration
     func query() async throws -> T {
-      try await runRead(
+      if let copyControl {
+        // A manifest requires an ordered read, never the display-only
+        // view of a folder that an upload is still changing.
+        return try await DownloadControl.interruptibleRead(copyControl) { [self] in
+          try await bufferedRead(path, browsing: false, session: session, operation)
+        }
+      }
+      return try await runRead(
         path, browsing: browsing, directoryInfo: directoryInfo, session: session,
         display: display, cachedDisplay: cachedDisplay, operation)
     }
@@ -1010,8 +1017,12 @@ package final class Storage: @unchecked Sendable {
     }
   }
 
-  package func list(_ path: String, session: UInt64? = nil) async throws -> [Entry] {
-    try await directoryRead(path, session: session) { try $0.listing(path).0 }
+  package func list(
+    _ path: String, session: UInt64? = nil, copyControl: DownloadControl? = nil
+  ) async throws -> [Entry] {
+    try await directoryRead(path, session: session, copyControl: copyControl) {
+      try $0.listing(path).0
+    }
   }
 
   /// This listing is display-only. Synchronization, deletion proofs and
@@ -1091,27 +1102,21 @@ package final class Storage: @unchecked Sendable {
   /// payload, even while waiting on the serial volume queue. The fresh
   /// lookup and its pause sequence are one observation.
   func resolveForCopy(
-    _ path: String, fresh: Bool, session: UInt64, control: DownloadControl
+    _ path: String, fresh: Bool, session: UInt64, control: DownloadControl,
+    during required: UInt64? = nil
   ) async throws -> (path: String, entry: Entry?, sequence: UInt64) {
     let initial = control.pauseSequence
-    while true {
-      try await control.checkpoint()
+    let result = try await control.review(during: required) { sequence in
       try checkReadSession(session)
-      let sequence = control.pauseSequence
       let reload = fresh || sequence != initial
-      do {
-        let (resolved, entry) = try await DownloadControl.interruptibleRead(control) { [self] in
-          try await bufferedRead("", browsing: false, session: session) {
-            try $0.resolveForRead(path, fresh: reload)
-          }
+      return try await DownloadControl.interruptibleRead(control) { [self] in
+        try await bufferedRead("", browsing: false, session: session) {
+          try $0.resolveForRead(path, fresh: reload)
         }
-        try checkReadSession(session)
-        if try control.ready(since: sequence) { return (resolved, entry, sequence) }
-      } catch is DownloadPaused {
-        // A later lookup cannot trust cached information from before the pause.
-        continue
       }
     }
+    try checkReadSession(session)
+    return (result.value.0, result.value.1, result.sequence)
   }
 
   func resolvedFile(_ path: String, fresh: Bool = false, session: UInt64? = nil) async throws -> (
@@ -1158,13 +1163,16 @@ package final class Storage: @unchecked Sendable {
     }
   }
 
-  package func stat(_ path: String, browsing: Bool = false, session: UInt64? = nil) async throws
-    -> Entry
+  package func stat(
+    _ path: String, browsing: Bool = false, session: UInt64? = nil,
+    copyControl: DownloadControl? = nil
+  ) async throws -> Entry
   {
     try Task.checkCancellation()
     if browsing && path.isEmpty { return .root }
     return try await directoryRead(
-      path, browsing: browsing, directoryInfo: true, session: session, display: { $0.info(path) },
+      path, browsing: browsing, directoryInfo: true, session: session, copyControl: copyControl,
+      display: { $0.info(path) },
       cachedDisplay: { listing in
         guard let leaf = path.remoteName, let i = listing.index[leaf] else {
           throw Failure(L("Item não encontrado."), 404)

@@ -1,6 +1,14 @@
-# Mountly 1.0.0-rc.9
+# Mountly 1.0.0-rc.8
 
-## RC9 · Em desenvolvimento
+## RC8 · 30 de dezembro de 2026
+
+A RC8 reúne as compilações 153 a 167. A [comparação da seleção offline](../README.md#comparar-o-conteúdo-da-seleção-offline) estima as leituras antes de começar. Para preservar o rascunho e obter uma cópia independente, [salve a versão do servidor em um novo arquivo](../README.md#salvar-a-versão-do-servidor-sem-mexer-no-rascunho). O menu separa a conferência do progresso de cópia e responde à pausa de uma leitura sem dados. Para comparar vários arquivos de uma vez, [salve uma seleção](../README.md#salvar-e-reabrir-uma-seleção-offline) e [exporte as diferenças](../README.md#salvar-diferenças-em-uma-pasta) para uma pasta nova.
+
+### Compilação 167
+
+**[M199 · Pausa durante a cópia de pastas](../README.md#salvar-uma-pasta-offline).** O teste WebDAV retém a resposta de uma listagem por até 15 segundos. Na primeira versão, após os dois segundos de espera pela pausa ou pelo cancelamento, uma leitura de outro arquivo na mesma conexão ainda levava 13 segundos. Com a interrupção da consulta, essa leitura levou de 7 a 22 ms na primeira rodada corrigida. Os [seis protocolos diretos](BUILD.md#consultas-durante-a-troca-de-sessão) liberaram a conexão antes da resposta do servidor.
+
+Na retomada, o Mountly descarta a árvore parcial e volta à raiz da seleção. Quando a pasta mudou de `Docs` para `docs`, a cópia parou antes do primeiro download. Nos cenários de pasta estável, a retomada deixou de percorrer a árvore duas vezes antes de transferir o arquivo. O teste confere a ordem exata das consultas e mantém a revisão final dos caminhos e dos arquivos locais.
 
 ### Compilação 166
 
@@ -35,10 +43,6 @@ Nos seis protocolos diretos do [laboratório](BUILD.md#conferência-de-versões-
 Uma ejeção durante a espera na fila permitia alterar as listas antes de comunicar que o disco já estava indisponível. O teste reproduziu a falha com uma gravação e uma remoção. A nova validação do volume preservou os bytes da lista anterior. Passaram também a disputa de 12 gravações pelo mesmo nome, o cancelamento, a substituição do diretório e a alteração de um temporário por outro processo.
 
 Em depuração, guardar 100.005 caminhos ocupou 2.389.218 bytes. A variação de memória do processo ao fim do ensaio passou de 33,9 MB no primeiro formato para 13,6 MB com os caminhos agrupados por tipo. Na última execução, salvar levou 181 ms, listar 3,7 ms e abrir 168 ms. A lista com uma única pasta ocupou 237 bytes e reabriu em 0,14 ms no mesmo índice. Essas medidas excluem o download de conteúdo.
-
-## RC8 · 30 de dezembro de 2026
-
-A RC8 reúne as compilações 153 a 162. A [comparação da seleção offline](../README.md#comparar-o-conteúdo-da-seleção-offline) estima as leituras antes de começar. Para preservar o rascunho e obter uma cópia independente, [salve a versão do servidor em um novo arquivo](../README.md#salvar-a-versão-do-servidor-sem-mexer-no-rascunho). O menu separa a conferência do progresso de cópia e responde à pausa de uma leitura sem dados.
 
 ### Compilação 162
 

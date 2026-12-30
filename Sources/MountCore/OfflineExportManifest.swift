@@ -99,30 +99,22 @@ struct OfflineExportManifest: Sendable {
   /// pause that ended while waiting for the server retires that reply.
   @discardableResult
   func confirm(
-    _ storage: Storage, control: DownloadControl,
+    _ storage: Storage, control: DownloadControl, during required: UInt64? = nil,
     checkDestination: () throws -> Void = {}
   ) async throws -> UInt64 {
-    while true {
-      try await control.checkpoint()
-      let sequence = control.pauseSequence
+    try await control.review(during: required) { sequence in
       try storage.checkSession(origin)
       try checkDestination()
       let reader = storage.offlineReader(session: origin.generation)
-      do {
-        for path in plan.directories {
-          guard try control.ready(since: sequence) else { throw DownloadPaused() }
-          let items = try await DownloadControl.interruptibleRead(control) {
-            try await reader.list(path)
-          }
-          try check(items, in: path)
+      for path in plan.directories {
+        guard try control.ready(since: sequence) else { throw DownloadPaused() }
+        let items = try await DownloadControl.interruptibleRead(control) {
+          try await reader.list(path)
         }
-        try storage.checkSession(origin)
-        try checkDestination()
-        if try control.ready(since: sequence) { return sequence }
-      } catch is DownloadPaused {
-        // Resume from a complete manifest. The earlier answers may be stale.
-        continue
+        try check(items, in: path)
       }
-    }
+      try storage.checkSession(origin)
+      try checkDestination()
+    }.sequence
   }
 }
