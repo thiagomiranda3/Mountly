@@ -134,45 +134,36 @@ private func storedFolderRefusesPartialPublication(_ fault: StoredFolderFault) a
   }
 }
 
-@Test(arguments: [true, false])
+@Test(.timeLimit(.minutes(1)), arguments: [true, false])
 private func storedFolderPauseReleasesLeaseAndRejectsRemount(_ cancel: Bool) async throws {
   let disk = try EjectedDisk()
   defer { disk.cleanup() }
   let catalog = try await disk.catalog()
   let selection = try await catalog.page(matching: "").selection
-  let control = DownloadControl()
   let paused = Mutex(false)
-  let job = Task {
+  try await withPausedOriginal(profile: disk.profile.id) { control, pause in
     try await disk.saveFolder(selection, from: catalog, control: control) { done, total in
-      if done > 0 && done < total && !paused.withLock({ $0 }) {
-        control.pause()
-        paused.withLock { $0 = true }
+      if done > 0 && done < total
+        && paused.withLock({ flag in
+          defer { flag = true }
+          return !flag
+        })
+      {
+        pause()
       }
     }
-  }
-  // The real mount needs an exclusive lock even if the copy is paused.
-  let deadline = ContinuousClock.now.advanced(by: .seconds(6))
-  var locked: Int32 = -1
-  while ContinuousClock.now < deadline {
-    if paused.withLock({ $0 }) {
-      locked = open(disk.lock.path, O_RDONLY | O_EXLOCK | O_NONBLOCK)
-      if locked >= 0 { break }
+  } check: { control, job in
+    // The real mount needs an exclusive lock even if the copy is paused.
+    let locked = open(disk.lock.path, O_RDONLY | O_EXLOCK | O_NONBLOCK)
+    try #require(locked >= 0)
+    defer { close(locked) }
+    if cancel {
+      job.cancel()
+      await #expect(throws: CancellationError.self) { try await job.value }
+    } else {
+      control.resume()
+      await #expect(throws: Failure.self) { try await job.value }
     }
-    try? await Task.sleep(for: .milliseconds(4))
-  }
-  guard locked >= 0 else {
-    job.cancel()
-    _ = await job.result
-    Issue.record("Pause retained the ejected disk")
-    return
-  }
-  defer { close(locked) }
-  if cancel {
-    job.cancel()
-    await #expect(throws: CancellationError.self) { try await job.value }
-  } else {
-    control.resume()
-    await #expect(throws: Failure.self) { try await job.value }
   }
   #expect(try FolderCopy.info(disk.destination) == nil)
   #expect(try Data(contentsOf: disk.original) == disk.data)

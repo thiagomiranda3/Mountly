@@ -311,13 +311,52 @@ private func offlineOriginalExportRejectsLastMomentChanges(_ fault: PublicationF
   }
 }
 
-@Test func offlineOriginalExportPauseFreesItsSlotDuringFinalReview() async throws {
+/// Synchronize on the actual pause and on admission of a second operation
+/// for this profile. Time spent queued behind other tests is not a failure.
+func withPausedOriginal(
+  profile: UUID,
+  operation:
+    @escaping @Sendable (DownloadControl, @escaping @Sendable () -> Void) async throws -> Void,
+  check: (DownloadControl, Task<Void, any Error>) async throws -> Void
+) async throws {
+  let control = DownloadControl()
+  let (pauses, signal) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+  let job = Task {
+    defer { signal.finish() }
+    try await operation(control) {
+      control.pause()
+      signal.yield()
+    }
+  }
+  do {
+    var iterator = pauses.makeAsyncIterator()
+    guard await iterator.next() != nil else {
+      try Task.checkCancellation()
+      try await job.value
+      Issue.record("Export finished before its pause")
+      return
+    }
+    let available = try await RecoveryIO.perform(for: profile) {
+      try control.checkCancelled()
+      return control.suspended
+    }
+    try #require(available)
+    try await check(control, job)
+  } catch {
+    control.cancel()
+    job.cancel()
+    _ = await job.result
+    throw error
+  }
+}
+
+@Test(.timeLimit(.minutes(1)))
+func offlineOriginalExportPauseFreesItsSlotDuringFinalReview() async throws {
   let lab = try OriginalExportLab()
   defer { lab.clean() }
   let job = try lab.batch()
   let pass = Mutex(0)
-  let control = DownloadControl()
-  let task = Task {
+  try await withPausedOriginal(profile: lab.storage.profile.id) { control, pause in
     try await lab.save(
       job, control: control,
       validate: {
@@ -325,33 +364,13 @@ private func offlineOriginalExportRejectsLastMomentChanges(_ fault: PublicationF
           $0 += 1
           return $0
         }
-        if step == 2 { control.pause() }
+        if step == 2 { pause() }
       })
+  } check: { control, task in
+    #expect(!FileManager.default.fileExists(atPath: lab.destination.path))
+    control.resume()
+    try await task.value
   }
-  defer {
-    control.cancel()
-    task.cancel()
-  }
-  for _ in 0..<250 where !control.suspended {
-    try await Task.sleep(for: .milliseconds(10))
-  }
-  try #require(control.suspended)
-  let available = Mutex(false)
-  let probe = Task {
-    try await RecoveryIO.perform(for: lab.storage.profile.id) {
-      available.withLock { $0 = true }
-    }
-  }
-  defer { probe.cancel() }
-  for _ in 0..<250 where !available.withLock({ $0 }) {
-    try await Task.sleep(for: .milliseconds(10))
-  }
-  try #require(available.withLock { $0 })
-  try await probe.value
-  try control.checkCancelled()
-  #expect(!FileManager.default.fileExists(atPath: lab.destination.path))
-  control.resume()
-  try await task.value
   #expect(pass.withLock { $0 } == 4)
   #expect(
     try Data(contentsOf: lab.destination.appending(path: lab.fixture.big)) == lab.fixture.first)

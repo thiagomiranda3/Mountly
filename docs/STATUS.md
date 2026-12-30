@@ -6,11 +6,13 @@
 
 **[M214 · Tratar a perda da conexão inicial em FTPS implícito](BUILD.md#desconexão-antes-e-depois-da-reserva-no-ftp).** Na compilação 178 o executor do GitHub informou falha ao conectar, código 7 da libcurl. As quedas locais costumam chegar durante a negociação TLS, código 35. Quando a consulta inicial de nome falha antes de qualquer comando ou resposta, os dois casos elegíveis podem repetir a leitura uma única vez. A verificação do certificado, o cancelamento e os limites para não repetir o envio continuam ativos.
 
+Também ajustamos o teste que verifica a liberação do disco durante uma pausa. Com quatro segundos de atraso antes da pausa, o teste anterior falhou após 3,08 s. O novo aguarda o evento, verifica se outra operação consegue entrar no mesmo disco e confirma a cópia retomada. Passou em 4,06 s nesse ensaio e em oito rodadas com 53 testes de concorrência e recuperação.
+
 ### Compilação 181
 
 **[M213 · Separar os originais conferidos dos que precisam de revisão](../README.md#conferir-uma-lista-com-o-disco-ejetado).** A conferência local opcional examina todos os resultados da busca. Um problema em um arquivo fica na lista de itens sem confirmação. Uma troca de índice, a perda de acesso ao disco ou o cancelamento invalida o resultado inteiro. A nova pasta exige uma escolha explícita e confere os originais novamente durante a cópia.
 
-## RC10 · 30 de dezembro de 2026
+## RC10 · Validação interna de 30 de dezembro de 2026
 
 As compilações 173 a 180 permitem verificar e recuperar originais no próprio Mac. Com o disco ejetado, é possível salvar um arquivo ou uma lista filtrada mesmo que o servidor esteja indisponível. Para recuperar alterações posteriores, veja o [guia de recuperação](RECOVERY.md).
 
