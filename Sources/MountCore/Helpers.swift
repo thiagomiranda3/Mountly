@@ -62,6 +62,7 @@ enum Helper {
 struct Rclone: Sendable {
   let binary: URL
   let config: URL?
+  private let guided: CloudConfiguration?
   let profile: Profile
   private struct Item: Decodable { let Name: String, IsDir: Bool, Size: Int64, ModTime: String? }
   private struct Catalog: DecodableWithConfiguration {
@@ -103,9 +104,22 @@ struct Rclone: Sendable {
     }
   }
 
+  init(account: Account, binary: URL? = nil) throws {
+    try self.init(
+      profile: account.profile, binary: binary, config: nil,
+      guided: account.checkedConfiguration())
+  }
+
   init(profile: Profile, binary: URL? = nil, config: URL? = nil) throws {
+    try self.init(profile: profile, binary: binary, config: config, guided: nil)
+  }
+
+  private init(profile: Profile, binary: URL?, config: URL?, guided: CloudConfiguration?) throws {
     try profile.validate()
-    guard profile.kind.cloud else { throw Failure(L("Protocolo incompatível.")) }
+    guard profile.kind.cloud, (profile.browserLogin == true) == (guided != nil),
+      guided == nil || config == nil
+    else { throw Failure(L("Protocolo incompatível.")) }
+    self.guided = guided
     self.binary = try binary ?? Helper.installed("rclone")
     self.config = config
     self.profile = profile
@@ -120,12 +134,16 @@ struct Rclone: Sendable {
   }
   private func invoke(_ command: [String], limit: Int, pipe: ReadPipe? = nil) throws -> Data {
     var args = [
-      "--ask-password=false", "--retries", "1", "--low-level-retries", "2", "--timeout", "25s",
+      "--retries", "1", "--low-level-retries", "2", "--timeout", "25s",
       "--contimeout", "10s",
     ]
     if let config { args += ["--config", config.path] }
     if profile.bandwidth > 0 { args += ["--bwlimit", "\(profile.bandwidth)K"] }
-    return try Helper.run(binary, args + command, limit: limit, pipe: pipe)
+    if let guided {
+      return try guided.run(binary, args + command, limit: limit, pipe: pipe)
+    }
+    return try Helper.run(
+      binary, ["--ask-password=false"] + args + command, limit: limit, pipe: pipe)
   }
   func list(_ path: String, remaining: Int? = nil) throws -> [Entry] {
     let target = try profile.host + ":" + profile.path(path)

@@ -1192,3 +1192,4 @@
 "Filtrar remotos" = "Filtrar remotos";
 "Não foi possível conferir a configuração privada da conta. Entre novamente." = "Não foi possível conferir a configuração privada da conta. Entre novamente.";
 "Não foi possível confirmar a identidade da conta. Tente entrar novamente." = "Não foi possível confirmar a identidade da conta. Tente entrar novamente.";
+"Essa conta é diferente da conexão original. Entre com a mesma conta ou crie outra conexão." = "Essa conta é diferente da conexão original. Entre com a mesma conta ou crie outra conexão.";

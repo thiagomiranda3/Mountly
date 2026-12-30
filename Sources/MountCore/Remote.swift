@@ -18,10 +18,10 @@ final class Remote {
   func cloud() throws -> Rclone {
     if let cloudClient { return cloudClient }
     #if DEBUG
-      let client = try account.fixtureRemote ?? Rclone(profile: p)
+      let client = try account.fixtureRemote ?? Rclone(account: account)
       guard client.profile == p else { throw Failure(L("Protocolo incompatível.")) }
     #else
-      let client = try Rclone(profile: p)
+      let client = try Rclone(account: account)
     #endif
     try client.verify()
     cloudClient = client

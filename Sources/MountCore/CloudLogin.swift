@@ -1,0 +1,162 @@
+import Foundation
+
+/// The opaque Keychain record holds the key, not a bearer token. Neither it
+/// nor the provider's personal identifiers is part of Profile or a template.
+struct CloudAccess: Codable, Sendable {
+  let owner: UUID
+  let identity: CloudIdentity
+  let configuration: CloudConfiguration
+}
+
+extension Profile {
+  var loginRemote: String { "Mountly-" + id.uuidString }
+
+  func validateLoginTarget() throws {
+    if browserLogin == true {
+      guard kind.supportsBrowserLogin, host == loginRemote, readOnly, !canWrite,
+        localEdits != true, autoUpload != true, keepDrafts != true
+      else { throw CloudIdentity.unverified }
+    } else if kind.cloud && host == loginRemote {
+      // Loss of the marker must never turn a private connection into a
+      // lookup in an unrelated, ordinary rclone configuration.
+      throw CloudIdentity.unverified
+    }
+  }
+}
+
+extension Account {
+  package var cloudAddress: String? { cloudAccess?.identity.address }
+  package var requiredCloudAddress: String? { requiredIdentity?.address }
+  package var maySignIn: Bool {
+    profile.kind.supportsBrowserLogin
+      && (cloudAccess != nil || (profile.catalogRevision == nil && profile.host.isEmpty))
+  }
+  var loginExpectation: CloudIdentity? { cloudAccess?.identity ?? requiredIdentity }
+
+  func checkedConfiguration() throws -> CloudConfiguration? {
+    try profile.validateLoginTarget()
+    guard requiredIdentity == nil else { throw CloudIdentity.unverified }
+    guard let cloudAccess else {
+      guard profile.browserLogin != true else { throw CloudIdentity.unverified }
+      return nil
+    }
+    try cloudAccess.identity.validate()
+    guard profile.browserLogin == true, cloudAccess.owner == profile.id,
+      cloudAccess.identity.provider == profile.kind, secret.isEmpty, token.isEmpty
+    else { throw CloudIdentity.unverified }
+    return cloudAccess.configuration
+  }
+
+  package func checkCloudReplacement(of old: Account?) throws {
+    _ = try checkedConfiguration()
+    guard let old else { return }
+    guard let before = old.cloudAccess else {
+      guard cloudAccess == nil, old.profile.browserLogin != true else {
+        throw CloudIdentity.unverified
+      }
+      return
+    }
+    guard let after = cloudAccess, before.owner == after.owner,
+      before.identity.sameAccount(as: after.identity)
+    else { throw CloudIdentity.unverified }
+  }
+
+  /// Call only after a confirmed Keychain removal or replacement.
+  package func retireCloudAccess(unlessKeptBy replacement: Account? = nil) {
+    guard let cloudAccess, cloudAccess.owner == profile.id, profile.browserLogin == true,
+      cloudAccess.identity.provider == profile.kind
+    else { return }
+    if let next = replacement?.cloudAccess, next.configuration.matches(cloudAccess.configuration) {
+      return
+    }
+    cloudAccess.configuration.discard()
+  }
+
+  mutating func detachCloudSubfolder() {
+    guard let cloudAccess else { return }
+    // A second connection must own its login, otherwise removing one
+    // profile would revoke its sibling's credentials.
+    requiredIdentity = cloudAccess.identity
+    self.cloudAccess = nil
+    profile.host = ""
+    profile.browserLogin = nil
+  }
+}
+
+/// Stage a login, ask the provider who signed in, then bind explicit
+/// confirmation to exactly the draft that requested it.
+package struct CloudApproval: Sendable {
+  private static let worker = DispatchQueue(label: "Mountly.cloud.login", qos: .userInitiated)
+  private let draft: Profile
+  private let access: CloudAccess
+  package var address: String { access.identity.address }
+
+  init(_ original: Account, identity: CloudIdentity, configuration: CloudConfiguration) throws {
+    try identity.validate()
+    guard original.maySignIn, identity.provider == original.profile.kind,
+      original.loginExpectation?.sameAccount(as: identity) != false
+    else { throw Self.wrongAccount }
+    draft = original.profile
+    access = CloudAccess(owner: draft.id, identity: identity, configuration: configuration)
+  }
+
+  static var wrongAccount: Failure {
+    Failure(
+      L(
+        "Essa conta é diferente da conexão original. Entre com a mesma conta ou crie outra conexão."
+      ))
+  }
+
+  package func confirming(_ original: Account) throws -> Account {
+    guard original.profile == draft, original.profile.host.utf8.elementsEqual(draft.host.utf8),
+      original.profile.root.utf8.elementsEqual(draft.root.utf8), original.maySignIn,
+      original.loginExpectation?.sameAccount(as: access.identity) != false
+    else { throw Self.wrongAccount }
+    var confirmed = original
+    confirmed.cloudAccess = access
+    confirmed.requiredIdentity = nil
+    confirmed.profile.host = draft.loginRemote
+    confirmed.profile.browserLogin = true
+    confirmed.profile.readOnly = true
+    confirmed.secret = ""
+    confirmed.token = ""
+    _ = try confirmed.checkedConfiguration()
+    return confirmed
+  }
+
+  static func parameters(_ profile: Profile) throws -> [String] {
+    guard profile.kind.supportsBrowserLogin, let type = profile.kind.rcloneType else {
+      throw CloudIdentity.unverified
+    }
+    return ["config", "create", profile.loginRemote, type] + profile.kind.loginParameters
+      + ["config_is_local", "true", "--no-output"]
+  }
+
+  @concurrent package static func request(for account: Account) async throws -> Self {
+    let binary = try Helper.installed("rclone")
+    return try await request(for: account, binary: binary, base: CloudConfiguration.root)
+  }
+
+  @concurrent static func request(
+    for account: Account, binary: URL, base: URL,
+    response: CloudConsent.Response = CloudIdentityRequest.fetch
+  ) async throws -> Self {
+    guard account.maySignIn else { throw CloudIdentity.unverified }
+    let profile = account.profile
+    let (config, consent) = try await RecoveryIO.readCopy(on: worker) {
+      let config = try CloudConfiguration(base: base)
+      try config.initialize(with: binary)
+      _ = try config.run(
+        binary, try parameters(profile), limit: 4096, timeout: 180, cancellable: true)
+      // This is the single-section file just created, never the user's
+      // rclone.conf. All diagnostic and parsing failures are redacted.
+      let result = try config.run(
+        binary, ["config", "dump"], limit: 128 << 10, timeout: 8, cancellable: true)
+      return (config, try CloudConsent(result, remote: profile.loginRemote, provider: profile.kind))
+    }
+    try Task.checkCancellation()
+    let identity = try await consent.identify(with: response)
+    try Task.checkCancellation()
+    return try Self(account, identity: identity, configuration: config)
+  }
+}

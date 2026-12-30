@@ -161,9 +161,8 @@ final class CloudConfiguration: Codable, Sendable, CustomStringConvertible,
     guard try checkFile(in: dir, initial: true) == accepted.withLock({ $0 }) else {
       throw Self.invalid
     }
-    _ = try invoke(
+    _ = try perform(
       binary, ["config", "encryption", "set"], limit: 1024, timeout: 8, cancellable: true)
-    try recognize(with: binary, cancellable: true)
   }
 
   private func invoke(
@@ -182,10 +181,38 @@ final class CloudConfiguration: Codable, Sendable, CustomStringConvertible,
     cancellable: Bool = false
   ) throws -> Data {
     try recognize(with: binary, cancellable: cancellable)
-    let data = try invoke(
+    return try perform(
       binary, args, limit: limit, timeout: timeout, pipe: pipe, cancellable: cancellable)
-    try recognize(with: binary, cancellable: cancellable)
-    return data
+  }
+
+  private func perform(
+    _ binary: URL, _ args: [String], limit: Int, timeout: Int, pipe: ReadPipe? = nil,
+    cancellable: Bool
+  ) throws -> Data {
+    do {
+      let data = try invoke(
+        binary, args, limit: limit, timeout: timeout, pipe: pipe, cancellable: cancellable)
+      try recognize(with: binary, cancellable: cancellable)
+      return data
+    } catch {
+      // rclone can replace its file just before a cancel or a lost reply.
+      // Verify ownership locally before retiring that temporary file. Do
+      // not repeat the original command or adopt someone else's file.
+      if !committed.withLock({ $0 }) { try? recognize(with: binary, cancellable: false) }
+      throw error
+    }
+  }
+
+  func matches(_ other: CloudConfiguration) -> Bool { id == other.id && folder == other.folder }
+
+  func validateForSave() throws {
+    if committed.withLock({ $0 }) {
+      // A committed file can have been refreshed by an earlier session.
+      // It must still be private. No new key or file is adopted here.
+      _ = try current()
+    } else {
+      try validate()
+    }
   }
 
   func didSave() { committed.withLock { $0 = true } }

@@ -26,6 +26,7 @@ extension Account {
     copy.profile.root = try profile.path(path)
     _ = try pathParts(copy.profile.root)
     copy.profile.id = UUID()
+    copy.detachCloudSubfolder()
     copy.profile.catalogRevision = nil
     copy.profile.name = profile.kind == .crypt ? "" : leaf
     copy.profile.auto = false

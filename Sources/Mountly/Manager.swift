@@ -357,8 +357,9 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
     guard previous?.revision == p.catalogRevision else {
       throw Failure(L("A conexão mudou. Abra novamente os detalhes antes de continuar."))
     }
-    let existing = try previous.map { try self.account(for: $0).profile }
-    if EditSession.exists(p.id), let current = existing {
+    let existing = try previous.map { try self.account(for: $0) }
+    try account.checkCloudReplacement(of: existing)
+    if EditSession.exists(p.id), let current = existing?.profile {
       guard current.kind == p.kind, current.endpoint == p.endpoint, current.port == p.port,
         current.user == p.user, current.awsProfile == p.awsProfile, current.root == p.root,
         current.region == p.region,
@@ -384,6 +385,7 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
         Self.defaults.set(try JSONEncoder().encode(saved.profile), forKey: p.id.uuidString)
       }
     }
+    existing?.retireCloudAccess(unlessKeptBy: saved)
     profiles = next
     refreshPending(p.id)
     if networkDecisions[p.id] != nil { networkDecisions[p.id] = nil }
@@ -413,7 +415,7 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
     else {
       throw Failure(L("Ejete e resolva as pendências antes de excluir."))
     }
-    _ = try account(for: current)
+    let removed = try account(for: current)
     let next = profiles.filter { $0.id != id }
     try profileList.replace(next) {
       if current.kind == .demo {
@@ -428,6 +430,7 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
         Self.defaults.removeObject(forKey: key)
       }
     }
+    removed.retireCloudAccess()
     favoriteKeys[id] = nil
     issues[id] = nil
     saveWarnings[id] = nil

@@ -90,6 +90,7 @@ package struct Profile: Identifiable, Codable, Sendable, Equatable {
   // Binds the menu entry to the corresponding save in the Keychain.
   // Not part of a remote identity, cache key or connection template.
   package var catalogRevision: UUID?
+  var browserLogin: Bool?
   package var name = "", host = "", root = "", user = "", region = "us-east-1", bucket = "",
     key = "", known = ""
   package var kind: Provider = .sftp
@@ -165,6 +166,7 @@ package struct Profile: Identifiable, Codable, Sendable, Equatable {
   }
   package func validate() throws {
     try validateAWS()
+    try validateLoginTarget()
     guard Self.validName(name)
     else { throw Failure(L("Informe um nome de volume válido.")) }
     if networkRule == .ethernet && !(wifi ?? "").isEmpty {
@@ -299,24 +301,33 @@ package struct Account: Codable, Sendable {
   package var secret: String
   package var token: String
   var awsSession: AWSSession?
+  var cloudAccess: CloudAccess?
+  var requiredIdentity: CloudIdentity?
   #if DEBUG
     // Explicit injection keeps interoperability fixtures out of the user's rclone config.
     var fixtureRemote: Rclone?
     var fixtureSession: (@Sendable (String, Int64) throws -> AWSSession.Keys)?
   #endif
-  private enum CodingKeys: String, CodingKey { case profile, secret, token }
+  private enum CodingKeys: String, CodingKey { case profile, secret, token, cloudAccess }
   package init(_ profile: Profile, secret: String = "", token: String = "") {
     self.profile = profile
     self.secret = secret
     self.token = token
   }
   package func save() throws {
+    try saveCredentials { try Vault.save($0, id: $1) }
+  }
+
+  func saveCredentials(_ write: (Data, UUID) throws -> Void) throws {
     var account = self
     if profile.awsProfile != nil {
       account.secret = ""
       account.token = ""
     }
-    try Vault.save(JSONEncoder().encode(account), id: profile.id)
+    let config = try account.checkedConfiguration()
+    try config?.validateForSave()
+    try write(JSONEncoder().encode(account), profile.id)
+    config?.didSave()
   }
   package static func load(_ id: UUID) throws -> Self {
     try JSONDecoder().decode(Self.self, from: Vault.load(id))
