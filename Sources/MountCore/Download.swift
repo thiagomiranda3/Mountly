@@ -316,6 +316,13 @@ extension Storage {
       }
       try? stage.file.close()
     }
+    // A pause closes the HTTP request. Verify the assembled file even
+    // when every request was a range and none saw the entire payload.
+    // Disk checkpoints currently belong to S3 and WebDAV only.
+    let dropboxHash =
+      profile.kind == .dropbox && profile.browserLogin == true
+      ? try DropboxVersion(entry).hash : ""
+    var dropboxDigest = dropboxHash.isEmpty ? nil : DropboxDigest()
     if let free = try dir.resourceValues(forKeys: [.volumeAvailableCapacityKey])
       .volumeAvailableCapacity, entry.size - pos > Int64(free)
     {
@@ -420,6 +427,7 @@ extension Storage {
             try stage.append(bytes)
             if verifiedCopy || captureOriginalHash { hash.update(data: bytes) }
           }
+          if dropboxDigest != nil { bytes.withUnsafeBytes { dropboxDigest?.append($0) } }
           pos += Int64(bytes.count)
           #if DEBUG || MOUNTLY_BENCH
             if let delay = probe?(pos) { try await Task.sleep(for: delay) }
@@ -440,6 +448,9 @@ extension Storage {
     try await control.checkpoint()
     lane = nil
     try checkpoint?.validate()
+    if var dropboxDigest, dropboxDigest.finish() != dropboxHash {
+      throw DropboxHTTP.changed
+    }
     if verifiedCopy { try stage.setModificationDate(entry.modified) }
     if let checkpoint { try checkpoint.save() } else { try stage.file.synchronize() }
     let verified: Data?

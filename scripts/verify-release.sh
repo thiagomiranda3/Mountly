@@ -86,6 +86,7 @@ unset MOUNTLY_BRIDGE_VERSION_TEST MOUNTLY_BRIDGE_TEST_ROOT
 unset MOUNTLY_EJECTION_EVENTS MOUNTLY_MOUNT_OUTCOMES MOUNTLY_EDIT_OUTCOME
 echo "Unit and recovery"
 MOUNTLY_EJECTION_EVENTS=1 swift test
+MOUNTLY_DROPBOX_MOUNTED=1 "$python" scripts/dropbox_lab.py --skip-build
 "$python" scripts/s3_connection.py --skip-build
 "$python" scripts/dav_connection.py --skip-build
 echo "Conditional Finder reads, writers and interrupted replacements"

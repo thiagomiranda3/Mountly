@@ -8,6 +8,8 @@ import SwiftUI
   typealias Login = @Sendable (Account, SharePointID?) async throws -> CloudApproval
   enum Phase {
     case introduction, waiting, stopping
+    case enterCode(DropboxLogin)
+    case revoking, revoked, revocationUnknown
     case failed(String)
     case review(CloudApproval)
     case editing
@@ -15,20 +17,41 @@ import SwiftUI
   let window: NSWindow
   private weak var manager: Manager?
   private let login: Login
+  #if DEBUG
+    var previewBrowser: ((URL) -> Bool)?
+    var previewExchange: (@Sendable (Account) async throws -> CloudApproval)?
+  #endif
   private var didRestore: (() -> Void)?
   private var task: Task<Void, Never>?
   private var closed = false
+  private var unsavedLogin = false
   var working: Bool { task != nil }
   private(set) var draft: Account
   @Published private(set) var phase: Phase = .introduction
   @Published var selectLibrary = false
   @Published var libraryText = ""
+  @Published var appKeyText = ""
+  @Published var code = ""
+  var isDropbox: Bool { draft.profile.kind == .dropbox }
+  private var appKey: String {
+    draft.dropboxAppKey ?? appKeyText.trimmingCharacters(in: .whitespacesAndNewlines)
+  }
+  var canRevoke: Bool {
+    guard isDropbox, !unsavedLogin, draft.cloudAddress != nil, let manager,
+      !manager.busy, manager.mounts[draft.profile.id] == nil,
+      let revision = draft.profile.catalogRevision
+    else { return false }
+    return manager.profiles.contains { $0.id == draft.profile.id && $0.revision == revision }
+  }
   var offersLibrary: Bool {
     draft.profile.kind == .onedrive && draft.cloudAddress == nil
       && draft.requiredCloudAddress == nil
   }
   var needsLibraryID: Bool { offersLibrary && selectLibrary }
-  var canStart: Bool { !needsLibraryID || SharePointID(libraryText) != nil }
+  var canStart: Bool {
+    if isDropbox { return DropboxLogin.acceptsAppKey(appKey) }
+    return !needsLibraryID || SharePointID(libraryText) != nil
+  }
 
   init(
     _ manager: Manager, account: Account, restoring: SettingsArchive.Connection? = nil,
@@ -52,7 +75,8 @@ import SwiftUI
       rootView: CloudLoginView(flow: self, model: manager, restoring: restoring))
     controller.sizingOptions = .minSize
     window.contentViewController = controller
-    window.setContentSize(NSSize(width: 414, height: account.profile.kind == .onedrive ? 452 : 340))
+    window.setContentSize(
+      NSSize(width: 414, height: [.onedrive, .dropbox].contains(account.profile.kind) ? 452 : 340))
     window.center()
   }
 
@@ -69,6 +93,8 @@ import SwiftUI
       didRestore?()
     }
     didRestore = nil
+    clearCode()
+    appKeyText = ""
     task?.cancel()
     window.contentViewController = nil
     phase = .introduction
@@ -89,15 +115,60 @@ import SwiftUI
     case .introduction, .failed: break
     default: return
     }
+    if isDropbox {
+      do {
+        let request = try DropboxLogin(for: draft, appKey: appKey)
+        guard openBrowser(request.authorizationURL) else {
+          request.cancel()
+          throw Failure(L("Não foi possível abrir o navegador."))
+        }
+        phase = .enterCode(request)
+      } catch { phase = .failed(error.localizedDescription) }
+      return
+    }
+    waitForLogin { [login, draft] in
+      try await login(draft, library)
+    }
+  }
+
+  private func openBrowser(_ url: URL) -> Bool {
+    #if DEBUG
+      if let previewBrowser { return previewBrowser(url) }
+    #endif
+    return NSWorkspace.shared.open(url)
+  }
+
+  private func clearCode() {
+    if case .enterCode(let authorization) = phase { authorization.cancel() }
+    code = ""
+  }
+
+  func submit() {
+    guard !closed, task == nil, case .enterCode(let authorization) = phase, !code.isEmpty else {
+      return
+    }
+    let value = code
+    code = ""
+    #if DEBUG
+      if let previewExchange {
+        authorization.cancel()
+        waitForLogin { [draft] in try await previewExchange(draft) }
+        return
+      }
+    #endif
+    waitForLogin { [draft] in try await authorization.finish(value, for: draft) }
+  }
+
+  private func waitForLogin(_ operation: @escaping @Sendable () async throws -> CloudApproval) {
     phase = .waiting
-    task = Task { [draft] in
+    task = Task {
       defer {
         self.task = nil
         self.releaseIfClosed()
       }
       do {
         try Task.checkCancellation()
-        let result = try await self.login(draft, library)
+        let result = try await operation()
         try Task.checkCancellation()
         guard !self.closed else { return }
         self.phase = .review(result)
@@ -112,8 +183,27 @@ import SwiftUI
     }
   }
 
+  func revoke() {
+    guard !closed, task == nil, case .introduction = phase, canRevoke else { return }
+    phase = .revoking
+    task = Task { [draft] in
+      defer {
+        self.task = nil
+        self.releaseIfClosed()
+      }
+      do {
+        try await draft.revokeDropbox()
+        if !self.closed { self.phase = .revoked }
+      } catch {
+        if !self.closed { self.phase = .revocationUnknown }
+      }
+    }
+  }
+
   func cancel() {
     guard !closed else { return }
+    if case .revoking = phase { return }
+    clearCode()
     if let task {
       phase = .stopping
       task.cancel()
@@ -126,6 +216,8 @@ import SwiftUI
     guard !closed, task == nil, case .review(let approval) = phase else { return }
     do {
       draft = try approval.confirming(draft)
+      unsavedLogin = true
+      appKeyText = ""
       libraryText = ""
       selectLibrary = false
       edit()
@@ -146,6 +238,7 @@ import SwiftUI
       return
     }
     draft = account
+    appKeyText = ""
     libraryText = ""
     selectLibrary = false
     phase = .introduction
@@ -174,6 +267,7 @@ extension Manager {
 
 private struct CloudLoginView: View {
   @ObservedObject var flow: CloudLoginWindow
+  @State private var confirmRevocation = false
   let model: Manager
   let restoring: SettingsArchive.Connection?
   var body: some View { content.background(Color(nsColor: .windowBackgroundColor)) }
@@ -233,6 +327,31 @@ private struct CloudLoginView: View {
     }
   }
 
+  @ViewBuilder private var dropboxChoice: some View {
+    if flow.draft.dropboxAppKey == nil {
+      Text(
+        L(
+          "Use a App key pública do seu aplicativo Dropbox. Mantenha a App secret fora deste formulário."
+        )
+      )
+      .font(.callout)
+      TextField("App key", text: $flow.appKeyText)
+        .textFieldStyle(.roundedBorder).privacySensitive()
+      Link(
+        L("Abrir o console do Dropbox"),
+        destination: URL(string: "https://www.dropbox.com/developers/apps")!)
+    }
+    Text(L("Habilite acesso de cliente público e somente estas permissões de leitura."))
+    Text(verbatim: "account_info.read · files.metadata.read · files.content.read")
+      .font(.callout.monospaced()).textSelection(.enabled)
+    Text(
+      L(
+        "O navegador vai mostrar um código de uso único. A autorização fica nas Chaves deste Mac ao salvar."
+      )
+    )
+    .font(.callout).foregroundStyle(.secondary)
+  }
+
   @ViewBuilder private var details: some View {
     switch flow.phase {
     case .introduction:
@@ -243,6 +362,21 @@ private struct CloudLoginView: View {
       } else {
         Text(L("Login experimental")).font(.headline)
       }
+      if flow.isDropbox {
+        dropboxChoice
+        if flow.canRevoke {
+          Button(L("Revogar acesso no Dropbox…"), role: .destructive) { confirmRevocation = true }
+            .alert(L("Revogar o acesso desta conexão?"), isPresented: $confirmRevocation) {
+              Button(L("Cancelar"), role: .cancel) {}
+              Button(L("Revogar acesso"), role: .destructive, action: flow.revoke)
+            } message: {
+              Text(
+                L(
+                  "A autorização desta conexão será desativada no Dropbox. Os arquivos permanecem no servidor. Para voltar a montar, entre novamente e salve."
+                ))
+            }
+        }
+      } else {
       microsoftChoice
       Text(
         L(
@@ -253,19 +387,40 @@ private struct CloudLoginView: View {
           "O Mountly guarda a autorização separada dos seus outros remotos. É preciso ter o rclone instalado."
         )
       ).foregroundStyle(.secondary)
+      }
+    case .enterCode:
+      Text(L("Concluir no Dropbox")).font(.headline)
+      Text(
+        L(
+          "Confira as permissões no navegador e cole aqui o código exibido pelo Dropbox. O código vale para esta tentativa por até dez minutos."
+        ))
+      SecureField(L("Código de uso único"), text: $flow.code).textFieldStyle(.roundedBorder)
+        .privacySensitive().onSubmit { flow.submit() }
+    case .revoking:
+      ProgressView(L("Revogando o acesso…")).controlSize(.small)
+    case .revoked:
+      Text(L("Acesso revogado. Entre novamente para usar esta conexão."))
+    case .revocationUnknown:
+      Text(
+        L(
+          "Não foi possível confirmar a revogação. Confira os aplicativos conectados no Dropbox antes de repetir."
+        ))
     case .waiting, .stopping:
       HStack {
         ProgressView().controlSize(.small)
-        Text(L("Aguardando o navegador…")).font(.headline)
+        Text(flow.isDropbox ? L("Conferindo a conta…") : L("Aguardando o navegador…")).font(
+          .headline)
       }
-      Text(
-        L(
-          "Volte a esta janela depois de autorizar. Se fechou o navegador, cancele e tente novamente. O prazo é de três minutos."
-        ))
+      if !flow.isDropbox {
+        Text(
+          L(
+            "Volte a esta janela depois de autorizar. Se fechou o navegador, cancele e tente novamente. O prazo é de três minutos."
+          ))
+      }
     case .failed(let message):
       Label(L("Não foi possível entrar."), systemImage: "exclamationmark.triangle").font(.headline)
       Text(verbatim: message)
-      microsoftChoice
+      if flow.isDropbox { dropboxChoice } else { microsoftChoice }
     case .review(let approval):
       Text(L("Confira a conta")).font(.headline)
       addressText(approval.address)
@@ -288,6 +443,16 @@ private struct CloudLoginView: View {
       Spacer()
       Button(L("Continuar no navegador"), action: flow.start)
         .buttonStyle(.borderedProminent).disabled(!flow.canStart)
+    case .enterCode:
+      Button(L("Cancelar"), action: flow.cancel).keyboardShortcut(.cancelAction)
+      Spacer()
+      Button(L("Conferir conta"), action: flow.submit)
+        .buttonStyle(.borderedProminent).disabled(flow.code.isEmpty)
+    case .revoking:
+      Spacer()
+    case .revoked, .revocationUnknown:
+      Spacer()
+      Button(L("Voltar"), action: flow.cancel).keyboardShortcut(.cancelAction)
     case .waiting, .stopping:
       Spacer()
       Button(L("Cancelar"), action: flow.cancel).keyboardShortcut(.cancelAction)

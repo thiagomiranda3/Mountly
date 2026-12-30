@@ -324,13 +324,16 @@ package struct Account: Codable, Sendable {
   package var token: String
   var awsSession: AWSSession?
   var cloudAccess: CloudAccess?
+  var dropboxAccess: DropboxAccess?
   var requiredIdentity: CloudIdentity?
   #if DEBUG
     // Explicit injection keeps interoperability fixtures out of the user's rclone config.
     var fixtureRemote: Rclone?
     var fixtureSession: (@Sendable (String, Int64) throws -> AWSSession.Keys)?
   #endif
-  private enum CodingKeys: String, CodingKey { case profile, secret, token, cloudAccess }
+  private enum CodingKeys: String, CodingKey {
+    case profile, secret, token, cloudAccess, dropboxAccess
+  }
   package init(_ profile: Profile, secret: String = "", token: String = "") {
     self.profile = profile
     self.secret = secret

@@ -50,9 +50,85 @@
       try savePreview(host, name: name)
     }
 
+    private static func dropbox(_ model: Manager, base: URL) async throws {
+      let mock = LoginSample(base: base)
+      var profile = Profile()
+      profile.kind = .dropbox
+      profile.name = "Dropbox"
+      let flow = CloudLoginWindow(model, account: Account(profile))
+      var browserStarts = 0
+      flow.previewBrowser = { url in
+        guard url.host == "www.dropbox.com", !url.absoluteString.contains("write") else {
+          return false
+        }
+        browserStarts += 1
+        return true
+      }
+      flow.previewExchange = { try await mock.load($0, library: nil) }
+      model.cloudWindow = flow
+      defer { flow.window.close() }
+      flow.start()
+      try await render(flow, "login-dropbox")
+      guard !flow.canStart, browserStarts == 0, !flow.working else {
+        throw Failure("Missing app key opened a browser")
+      }
+      flow.appKeyText = "exampleAppKey123"
+      flow.start()
+      flow.start()
+      guard case .enterCode = flow.phase, browserStarts == 1 else {
+        throw Failure("Expected one consent")
+      }
+      try await render(flow, "login-dropbox-code")
+      flow.code = "example"
+      flow.cancel()
+      guard flow.code.isEmpty, mock.count == 0 else { throw Failure("Unused code was retained") }
+      for number in 1...3 {
+        flow.start()
+        flow.code = "example"
+        flow.submit()
+        flow.submit()
+        try await wait { mock.count == number }
+        if number == 1 { flow.cancel() }
+        try await wait { !flow.working }
+        guard flow.code.isEmpty, flow.draft.cloudAddress == nil else {
+          throw Failure("Unapproved code or identity retained")
+        }
+        if number == 1 {
+          guard case .introduction = flow.phase else { throw Failure("Late consent accepted") }
+        }
+        if number == 2 {
+          guard case .failed = flow.phase else { throw Failure("Missing consent error") }
+        }
+      }
+      guard case .review = flow.phase else { throw Failure("Missing Dropbox identity") }
+      try await render(flow, "login-dropbox-review")
+      flow.confirm()
+      guard flow.draft.cloudAddress == "teste@example.invalid", flow.draft.profile.readOnly,
+        flow.draft.dropboxAppKey == "exampleAppKey123", flow.appKeyText.isEmpty
+      else {
+        throw Failure("Expected a read-only draft")
+      }
+      try await render(flow, "login-dropbox-editor")
+      flow.again(flow.draft)
+      guard flow.canStart, !flow.canRevoke else {
+        throw Failure("Revocation offered for an unsaved draft")
+      }
+      flow.start()
+      flow.code = "example"
+      flow.submit()
+      try await wait { mock.count == 4 }
+      flow.window.close()
+      try await wait { model.cloudWindow == nil && !flow.working }
+      guard flow.code.isEmpty, !model.profiles.contains(where: { $0.id == profile.id }) else {
+        throw Failure("Closing login changed stored credentials")
+      }
+      print("PASS Dropbox explicit public client, code, cancel, duplicate submit, review and close")
+    }
+
     static func exercise(_ model: Manager) async throws {
       let base = URL.temporaryDirectory.appending(path: UUID().uuidString)
       defer { try? FileManager.default.removeItem(at: base) }
+      try await dropbox(model, base: base)
       for (provider, library) in [(Provider.drive, false), (.onedrive, false), (.onedrive, true)] {
         let mock = LoginSample(base: base.appending(path: "Cloud.noindex"))
         var profile = Profile()

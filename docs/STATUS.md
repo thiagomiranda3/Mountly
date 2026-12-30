@@ -2,6 +2,14 @@
 
 ## Depois da RC6 · 30 de dezembro de 2026
 
+### Compilação 143
+
+**[M173 · Entrar diretamente no Dropbox](../README.md#entrar-no-dropbox).** O aplicativo oferece login com App key própria, PKCE e três permissões de leitura. Confere a identidade, guarda a credencial de renovação nas Chaves ao salvar e permite revogar o acesso de uma conexão ejetada. Um remoto já configurado no rclone continua independente. O acesso direto não usa o rclone. A opção ainda é experimental.
+
+O [laboratório com servidor local](BUILD.md#login-direto-no-dropbox) registrou uma renovação para oito leitores simultâneos. Uma listagem terminou enquanto o servidor segurava a leitura do arquivo. O volume de rede recusou substituir, mover e excluir. O macOS reconheceu o disco local somente para leitura e copiou os 5.242.897 bytes sem diferença.
+
+Cada trecho fica vinculado à revisão da listagem. Quatro casos de codificação inesperada passaram indevidamente durante o desenvolvimento. Agora tanto a leitura de trechos quanto a cópia progressiva recusam uma transformação do conteúdo ou codificações contraditórias antes de entregar bytes. Uma leitura inteira com hash disponível confere o conteúdo antes de liberar o último bloco. O laboratório também reproduziu a publicação indevida de uma cópia com um byte alterado após uma pausa. O Mountly agora valida o hash sobre os trechos reunidos antes de publicar, sem precisar baixar o arquivo outra vez. Os testes não confirmam o consentimento ou a expiração em contas reais.
+
 ### Compilação 142
 
 **[M177 · Biblioteca do SharePoint](../README.md#biblioteca-do-sharepoint).** O login experimental em OneDrive permite escolher a unidade principal ou uma biblioteca por ID. A confirmação mostra conta, nome da biblioteca e endereço do site. A renovação e uma nova conexão de subpasta exigem a mesma identidade e unidade. A autorização para a biblioteca solicita leitura de arquivos acessíveis à conta, sem permissão de escrita. O escopo da unidade principal permanece o anterior.

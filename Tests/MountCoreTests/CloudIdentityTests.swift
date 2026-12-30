@@ -31,7 +31,7 @@ private func exampleConsent(_ provider: Provider) throws -> CloudConsent {
 @Test func cloudIdentityUsesOnlyTheRequestedAccountAndProvider() async throws {
   for provider in Provider.allCases {
     let data = try grant(provider)
-    if !provider.supportsBrowserLogin {
+    if !provider.supportsRcloneLogin {
       #expect(provider.loginParameters.isEmpty)
       #expect(throws: Failure.self) {
         _ = try CloudConsent(data, remote: "Local", provider: provider)

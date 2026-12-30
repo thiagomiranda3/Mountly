@@ -1126,7 +1126,15 @@ struct Editor: View {
       if account.requiredCloudAddress != nil {
         Text(L("Entre de novo para criar uma conexão independente com esta pasta."))
       } else if account.cloudAddress != nil {
-        Text(L("Esta conta usa o rclone somente para leitura."))
+        Text(
+          kind == .dropbox
+            ? L("Acesso direto ao Dropbox, somente para leitura.")
+            : L("Esta conta usa o rclone somente para leitura."))
+      } else if offersLogin && kind == .dropbox {
+        Text(
+          L(
+            "Escolha um remoto do rclone ou entre com a App key do seu aplicativo Dropbox. Somente leitura."
+          ))
       } else if offersLogin {
         Text(
           L("Escolha um remoto ou entre pelo navegador. Requer rclone instalado. Somente leitura."))

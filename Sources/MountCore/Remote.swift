@@ -14,9 +14,14 @@ final class Remote {
   // Scoped to a read on the owning serial queue. A directory may need
   // several calls before it can yield even one authoritative result.
   var readSession: Storage.ReadSession?
-  private var cloudClient: Rclone?
-  func cloud() throws -> Rclone {
+  private var cloudClient: (any CloudReader)?
+  func cloud() throws -> any CloudReader {
     if let cloudClient { return cloudClient }
+    if account.dropboxAccess != nil || (p.kind == .dropbox && p.browserLogin == true) {
+      let client = try DropboxReader(account)
+      cloudClient = client
+      return client
+    }
     #if DEBUG
       let client = try account.fixtureRemote ?? Rclone(account: account)
       guard client.profile == p else { throw Failure(L("Protocolo incompatível.")) }
@@ -439,7 +444,7 @@ final class Remote {
       requests += 1
       let started = ContinuousClock.now
       do {
-        let items = try cloud().list(path, remaining: imageBudget)
+        let items = try cloud().list(path, remaining: imageBudget, session: readSession)
         health.record(.list, .success, duration: started.duration(to: .now))
         return items
       } catch {
@@ -490,7 +495,7 @@ final class Remote {
       requests += 1
       let started = ContinuousClock.now
       do {
-        let data = try cloud().read(path, at: at, count: count)
+        let data = try cloud().read(path, entry: entry, at: at, count: count, session: readSession)
         readBytes += Int64(data.count)
         health.record(
           .get, .success, received: Int64(data.count), duration: started.duration(to: .now))

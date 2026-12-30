@@ -537,7 +537,8 @@ A lista reflete as respostas recebidas durante a montagem. O S3 pode mudar entre
 | SMB | Servidor e nome do compartilhamento. Porta padrão 445. | O macOS cuida da autenticação. Para um compartilhamento público, **Conectar como convidado** pede uma sessão separada sem solicitar uma conta. |
 | NFS | Servidor e caminho exportado, inclusive `/` quando o servidor exporta a raiz. Porta padrão 2049. | Em NFSv3 por TCP, preencha **Porta de montagem (v3)** apenas se precisar indicar a porta do `mountd`. Pode ser diferente da porta NFS. Sem esse campo, o macOS escolhe o serviço de montagem. |
 | rclone crypt | Informe o nome do [remoto crypt](#volumes-rclone-crypt) já configurado. | Disco local somente leitura. Exibe dados descriptografados no Finder. |
-| Google Drive, Dropbox e OneDrive | Instale o rclone. Clique em **Escolher…** ou digite o remoto sem dois-pontos. Para o Drive e o OneDrive há também um [login experimental](#entrar-pelo-navegador). | Somente leitura. Invoca rclone para listar ou ler. Cada processo termina ao concluir a operação. Requer configuração que dispense interação no terminal. |
+| Google Drive e OneDrive | Instale o rclone. Clique em **Escolher…**, digite o remoto sem dois-pontos ou use o [login experimental](#entrar-pelo-navegador). | Somente leitura. Invoca rclone para listar ou ler. Cada processo termina ao concluir a operação. Requer configuração que dispense interação no terminal. |
+| Dropbox | [Entrar diretamente com uma App key](#entrar-no-dropbox) ou escolher um remoto do rclone. | Somente leitura. O acesso direto fixa a revisão nas leituras. A opção via rclone depende da configuração local. |
 | Demonstração | Dispensa rede e conta. | Texto, PDF e arquivo virtual de 100 GiB. Evite copiar o arquivo inteiro para o disco. |
 
 ### Testar uma pasta WebDAV
@@ -605,6 +606,21 @@ Cada login usa uma configuração criptografada própria em `~/Library/Applicati
 Ao remover uma conexão ou confirmar um novo login, o Mountly descarta a configuração privada anterior. Se o rclone tiver renovado o arquivo desde a última sessão, o aplicativo confere em segundo plano a chave, a conexão e a identidade do arquivo. Se o rclone estiver ausente ou a conferência falhar, o arquivo criptografado pode permanecer no Mac.
 
 Cancelar uma tentativa encerra a espera local. Para revogar permissões já concedidas ao rclone, use os ajustes da conta no provedor. O Mountly mantém os demais remotos do rclone separados deste fluxo.
+
+### Entrar no Dropbox
+
+Na compilação 143 ou posterior, o **Dropbox** oferece duas opções de leitura. Se você já configurou o rclone, continue usando **Escolher…**. Para o login direto experimental, você precisa de uma **App key** pública do Dropbox. O Mountly não inclui uma chave compartilhada. Não é necessário instalar o rclone nesse modo.
+
+1. No [console de aplicativos](https://www.dropbox.com/developers/apps), crie um aplicativo com permissões por escopo. Escolha **App folder** se bastar uma pasta separada. Use **Full Dropbox** se precisar acessar os arquivos já existentes na conta. Veja os [tipos de acesso e o fluxo de autorização](https://docs.dropboxapi.com/dropbox-api/docs/oauth).
+2. Habilite **Allow public clients** para usar PKCE. Em **Permissions**, habilite apenas `account_info.read`, `files.metadata.read` e `files.content.read`. Salve as alterações. O código aparece no próprio site do Dropbox e dispensa uma URL de retorno.
+3. No Mountly, abra **Nova conexão → Dropbox → Entrar pelo navegador…**. Informe a **App key**. Nunca informe a **App secret**. Clique em **Continuar no navegador** e confira a conta e as permissões. Se houver um pedido de escrita, cancele.
+4. Cole o código de uso único na janela do Mountly e clique em **Conferir conta**. Confirme o endereço, teste a pasta e salve. A autorização de renovação fica nas Chaves do Mac. O Mountly renova o acesso quando há uma solicitação e confere o identificador da conta. Depois de cancelar ou fechar a janela, inicie um novo login.
+
+<img src="docs/images/dropbox-login.png" alt="Permissões e campo de App key para configurar o Dropbox" width="414">
+
+A montagem lista arquivos que o Dropbox permite baixar. Documentos que exigem exportação em outro formato podem não aparecer. Cada trecho é pedido pela [revisão da listagem](https://github.com/dropbox/dropbox-api-spec/blob/main/files.stone#L1514-L1527). Se o Dropbox enviar um [hash de conteúdo](https://www.dropbox.com/developers/reference/content-hash), o Mountly também o calcula nas leituras integrais. Nas cópias gerenciadas pelo aplicativo, a conferência inclui os trechos recebidos antes e depois de uma pausa. Um resultado divergente impede a publicação do arquivo. Leituras parciais conferem intervalo, revisão e tamanho. Uma versão indisponível interrompe a leitura.
+
+Para interromper o acesso no servidor, ejete o volume, abra o editor da conexão salva e entre em **Entrar novamente… → Revogar acesso no Dropbox…**. Confira a conta antes de confirmar. A [revogação](https://github.com/dropbox/dropbox-api-spec/blob/main/auth.stone#L84-L91) atinge os tokens vinculados àquela autorização. Se a resposta se perder ou se você já removeu a conexão localmente, confira os aplicativos conectados nos ajustes do Dropbox. Remover uma conexão do Mountly descarta a credencial local. Para voltar a usar uma autorização revogada, entre e salve novamente.
 
 ### Biblioteca do SharePoint
 

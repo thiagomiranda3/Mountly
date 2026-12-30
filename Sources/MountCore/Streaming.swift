@@ -283,7 +283,8 @@ final class BulkReader: @unchecked Sendable {
   var available: Bool { lock.withLock { current == nil } }
   func stop() { lock.withLock { current }?.cancel() }
   func start(
-    account: Account, path: String, entry: Entry, range: Range<Int64>, cloud: Rclone? = nil,
+    account: Account, path: String, entry: Entry, range: Range<Int64>,
+    cloud: (any CloudReader)? = nil,
     health: TransportHealth = TransportHealth(), owner: UUID? = nil, generation: UInt64 = 0,
     companion: CompanionStream? = nil, allowance: CopyAllowance? = nil
   ) -> StreamTicket? {
@@ -317,7 +318,7 @@ final class BulkReader: @unchecked Sendable {
         let headers = entry.versioned ? ["If-Match: " + entry.etag] : []
         func fetch() throws {
           if let cloud {
-            try cloud.stream(path, range: range, to: pipe)
+            try cloud.stream(path, entry: entry, range: range, to: pipe)
             return
           }
           try transport.call(

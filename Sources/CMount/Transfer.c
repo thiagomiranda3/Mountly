@@ -246,6 +246,37 @@ static size_t collect(char *p, size_t n, size_t k, void *ctx) {
     if (curl_easy_setopt(c->easy, CURLOPT_##option, value))                    \
       c->invalid = 1;                                                          \
   } while (0)
+void channel_post_body(channel *c, const void *body, size_t length) {
+  if (length > (1 << 20) || !length || !body) {
+    c->invalid = 1;
+    return;
+  }
+  SET(POSTFIELDSIZE_LARGE, (curl_off_t)length);
+  SET(COPYPOSTFIELDS, body);
+}
+
+const char *channel_unique_header(channel *c, const char *name) {
+  struct curl_header *field = NULL;
+  if (curl_easy_header(c->easy, name, 0, CURLH_HEADER | CURLH_TRAILER, -1,
+                       &field) != CURLHE_OK ||
+      field->amount != 1 || field->origin & CURLH_TRAILER)
+    return NULL;
+  return field->value;
+}
+
+// The byte offsets in the Dropbox validator refer to the original file.
+// Even a correctly sized range cannot be used after a transfer transform.
+int channel_identity_coding(channel *c) {
+  struct curl_header *field = NULL;
+  CURLHcode result =
+      curl_easy_header(c->easy, "Content-Encoding", 0,
+                       CURLH_HEADER | CURLH_TRAILER, -1, &field);
+  if (result == CURLHE_MISSING || result == CURLHE_NOHEADERS)
+    return 1;
+  return result == CURLHE_OK && field->amount == 1 &&
+         !(field->origin & CURLH_TRAILER) && !strcasecmp(field->value, "identity");
+}
+
 void channel_request_file_time(channel *c) { SET(FILETIME, 1L); }
 int channel_file_details(channel *c, int64_t *size, int64_t *modified) {
   curl_off_t length = -1, seconds = -1;

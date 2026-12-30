@@ -25,23 +25,40 @@ extension Profile {
 }
 
 extension Account {
-  package var cloudAddress: String? { cloudAccess?.identity.address }
+  private var authenticatedIdentity: CloudIdentity? {
+    cloudAccess?.identity ?? dropboxAccess?.identity
+  }
+  package var cloudAddress: String? { authenticatedIdentity?.address }
+  package var dropboxAppKey: String? { loginExpectation?.appKey }
+  package func revokeDropbox() async throws {
+    _ = try checkedConfiguration()
+    guard let dropboxAccess else { throw CloudIdentity.unverified }
+    try await dropboxAccess.revoke()
+  }
   package var requiredCloudAddress: String? { requiredIdentity?.address }
   package var maySignIn: Bool {
     profile.kind.supportsBrowserLogin
-      && (cloudAccess != nil || (profile.catalogRevision == nil && profile.host.isEmpty))
+      && (authenticatedIdentity != nil || (profile.catalogRevision == nil && profile.host.isEmpty))
   }
-  var loginExpectation: CloudIdentity? { cloudAccess?.identity ?? requiredIdentity }
+  var loginExpectation: CloudIdentity? { authenticatedIdentity ?? requiredIdentity }
 
   func checkedConfiguration() throws -> CloudConfiguration? {
     try profile.validateLoginTarget()
     guard requiredIdentity == nil else { throw CloudIdentity.unverified }
+    if let dropboxAccess {
+      try dropboxAccess.validate()
+      guard cloudAccess == nil, profile.kind == .dropbox, profile.browserLogin == true,
+        dropboxAccess.owner == profile.id, secret.isEmpty, token.isEmpty
+      else { throw CloudIdentity.unverified }
+      return nil
+    }
     guard let cloudAccess else {
       guard profile.browserLogin != true else { throw CloudIdentity.unverified }
       return nil
     }
     try cloudAccess.identity.validate()
-    guard profile.browserLogin == true, cloudAccess.owner == profile.id,
+    guard profile.kind.supportsRcloneLogin, profile.browserLogin == true,
+      cloudAccess.owner == profile.id,
       cloudAccess.identity.provider == profile.kind, secret.isEmpty, token.isEmpty
     else { throw CloudIdentity.unverified }
     return cloudAccess.configuration
@@ -50,14 +67,13 @@ extension Account {
   package func checkCloudReplacement(of old: Account?) throws {
     _ = try checkedConfiguration()
     guard let old else { return }
-    guard let before = old.cloudAccess else {
-      guard cloudAccess == nil, old.profile.browserLogin != true else {
-        throw CloudIdentity.unverified
-      }
+    _ = try old.checkedConfiguration()
+    guard let before = old.authenticatedIdentity else {
+      guard authenticatedIdentity == nil else { throw CloudIdentity.unverified }
       return
     }
-    guard let after = cloudAccess, before.owner == after.owner,
-      before.identity.sameAccount(as: after.identity)
+    guard let after = authenticatedIdentity, old.profile.id == profile.id,
+      before.sameAccount(as: after)
     else { throw CloudIdentity.unverified }
   }
 
@@ -72,7 +88,7 @@ extension Account {
     locating binary: @escaping @Sendable () throws -> URL
   ) -> Task<Void, Never>? {
     guard let cloudAccess, cloudAccess.owner == profile.id, profile.browserLogin == true,
-      cloudAccess.identity.provider == profile.kind, profile.kind.supportsBrowserLogin,
+      cloudAccess.identity.provider == profile.kind, profile.kind.supportsRcloneLogin,
       let type = profile.kind.rcloneType, profile.host.utf8.elementsEqual(profile.loginRemote.utf8)
     else { return nil }
     if let next = replacement?.cloudAccess, next.configuration.matches(cloudAccess.configuration) {
@@ -83,11 +99,12 @@ extension Account {
   }
 
   mutating func detachCloudSubfolder() {
-    guard let cloudAccess else { return }
+    guard let authenticatedIdentity else { return }
     // A second connection must own its login, otherwise removing one
     // profile would revoke its sibling's credentials.
-    requiredIdentity = cloudAccess.identity
-    self.cloudAccess = nil
+    requiredIdentity = authenticatedIdentity
+    cloudAccess = nil
+    dropboxAccess = nil
     profile.host = ""
     profile.browserLogin = nil
   }
@@ -98,17 +115,38 @@ extension Account {
 package struct CloudApproval: Sendable {
   private static let worker = DispatchQueue(label: "Mountly.cloud.login", qos: .userInitiated)
   private let draft: Profile
-  private let access: CloudAccess
+  private enum Access: Sendable {
+    case rclone(CloudAccess)
+    case dropbox(DropboxAccess)
+    var identity: CloudIdentity {
+      switch self {
+      case .rclone(let account): account.identity
+      case .dropbox(let account): account.identity
+      }
+    }
+  }
+  private let access: Access
   package var address: String { access.identity.address }
   package var destination: String? { access.identity.destination }
 
   init(_ original: Account, identity: CloudIdentity, configuration: CloudConfiguration) throws {
     try identity.validate()
-    guard original.maySignIn, identity.provider == original.profile.kind,
+    guard original.maySignIn, identity.provider.supportsRcloneLogin,
+      identity.provider == original.profile.kind,
       original.loginExpectation?.sameAccount(as: identity) != false
     else { throw Self.wrongAccount }
     draft = original.profile
-    access = CloudAccess(owner: draft.id, identity: identity, configuration: configuration)
+    access = .rclone(CloudAccess(owner: draft.id, identity: identity, configuration: configuration))
+  }
+
+  init(_ original: Account, dropbox: DropboxAccess) throws {
+    try dropbox.validate()
+    guard original.maySignIn, original.profile.kind == .dropbox,
+      original.profile.id == dropbox.owner,
+      original.loginExpectation?.sameAccount(as: dropbox.identity) != false
+    else { throw Self.wrongAccount }
+    draft = original.profile
+    access = .dropbox(dropbox)
   }
 
   static var wrongAccount: Failure {
@@ -124,7 +162,10 @@ package struct CloudApproval: Sendable {
       original.loginExpectation?.sameAccount(as: access.identity) != false
     else { throw Self.wrongAccount }
     var confirmed = original
-    confirmed.cloudAccess = access
+    switch access {
+    case .rclone(let login): confirmed.cloudAccess = login
+    case .dropbox(let login): confirmed.dropboxAccess = login
+    }
     confirmed.requiredIdentity = nil
     confirmed.profile.host = draft.loginRemote
     confirmed.profile.browserLogin = true
@@ -136,7 +177,7 @@ package struct CloudApproval: Sendable {
   }
 
   static func parameters(_ profile: Profile, library: SharePointID? = nil) throws -> [String] {
-    guard profile.kind.supportsBrowserLogin, let type = profile.kind.rcloneType else {
+    guard profile.kind.supportsRcloneLogin, let type = profile.kind.rcloneType else {
       throw CloudIdentity.unverified
     }
     let options: [String]
@@ -153,6 +194,9 @@ package struct CloudApproval: Sendable {
   @concurrent package static func request(for account: Account, library: SharePointID? = nil)
     async throws -> Self
   {
+    guard account.maySignIn, account.profile.kind.supportsRcloneLogin else {
+      throw CloudIdentity.unverified
+    }
     let binary = try Helper.installed("rclone")
     return try await request(
       for: account, binary: binary, base: CloudConfiguration.root, library: library)
@@ -162,7 +206,9 @@ package struct CloudApproval: Sendable {
     for account: Account, binary: URL, base: URL, library requested: SharePointID? = nil,
     response: CloudConsent.Response = CloudIdentityRequest.fetch
   ) async throws -> Self {
-    guard account.maySignIn else { throw CloudIdentity.unverified }
+    guard account.maySignIn, account.profile.kind.supportsRcloneLogin else {
+      throw CloudIdentity.unverified
+    }
     let library = try account.loginLibrary(requested)
     let profile = account.profile
     let (config, consent) = try await RecoveryIO.readCopy(on: worker) {
@@ -200,6 +246,16 @@ package struct CloudApproval: Sendable {
     package static func preview(for draft: Account, base: URL, library: SharePointID? = nil) throws
       -> Self
     {
+      if draft.profile.kind == .dropbox {
+        let identity = CloudIdentity(
+          provider: .dropbox, subject: "dbid:EXAMPLE_ONLY", address: "teste@example.invalid",
+          drive: nil, appKey: "exampleAppKey123")
+        return try Self(
+          draft,
+          dropbox: DropboxAccess(
+            owner: draft.profile.id, identity: identity,
+            refresh: "preview-only", api: .loopback(1)))
+      }
       let id = try draft.loginLibrary(library)
       let fake = CloudIdentity(
         provider: draft.profile.kind, subject: "test",

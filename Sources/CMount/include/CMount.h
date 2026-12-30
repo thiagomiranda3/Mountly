@@ -22,6 +22,11 @@ void channel_review_host(channel *, host_review_fn, void *);
 typedef enum { DAV_RESOURCE_TYPE, DAV_ENTRY_METADATA, DAV_FILE_LOCK } dav_properties;
 void channel_propfind(channel *, dav_properties);
 void channel_header(channel *, const char *);
+/* Copy the bounded request body. No files or helper processes are involved. */
+void channel_post_body(channel *, const void *, size_t);
+/* The value is borrowed until the next header query or channel reset. */
+const char *channel_unique_header(channel *, const char *);
+int channel_identity_coding(channel *);
 void channel_quote(channel *, const char *);
 typedef void (*progress_fn)(void *, int64_t);
 void channel_progress(channel *, progress_fn, void *);

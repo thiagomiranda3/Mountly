@@ -165,6 +165,23 @@ A configuração começa vazia e recebe [criptografia do rclone](https://rclone.
 
 Para testar a remoção de uma conta após a renovação, o laboratório substitui o arquivo criptografado por gravação atômica e retém a verificação no rclone enquanto o ator principal executa outra operação. O fluxo deve preservar o novo login. O teste com um remoto local real também cobre uma chave diferente, um arquivo com os mesmos bytes trocado durante a consulta, links e ausência do executável. A conferência usa apenas `listremotes --json` no arquivo da conta. Não há acesso à nuvem.
 
+## Login direto no Dropbox
+
+O [procedimento para o usuário](../README.md#entrar-no-dropbox) descreve os três escopos de leitura. O laboratório usa HTTP em loopback com um provedor simulado, limitado à compilação de depuração. A versão de distribuição fixa os endereços HTTPS do Dropbox. Nenhum teste requer uma conta, uma App key real ou acesso ao navegador.
+
+```sh
+swift test --filter 'dropbox'
+.build-fixtures/bin/python scripts/dropbox_lab.py
+MOUNTLY_DROPBOX_MOUNTED=1 .build-fixtures/bin/python scripts/dropbox_lab.py
+LIBDISPATCH_COOPERATIVE_POOL_STRICT=1 .build-fixtures/bin/python scripts/dropbox_lab.py --sanitize thread
+MOUNTLY_CLOUD_LOGIN=1 scripts/smoke.sh pt-BR
+MOUNTLY_CLOUD_LOGIN=1 scripts/smoke.sh en
+```
+
+O servidor valida o desafio PKCE com uma implementação independente. Testa escopos adicionais, código vencido, conta incorreta, cancelamento, expiração, revogação, falha de rede, respostas 401, 403 e 429 e recusa de redirecionamento. Oito leitores devem compartilhar uma renovação. Em uma leitura concorrente, o servidor aguarda uma segunda listagem antes de entregar o primeiro byte. Se o canal da cópia bloquear a navegação, o ensaio falha.
+
+O teste de dados confere o intervalo e o cabeçalho de metadados antes do primeiro bloco. Cobre ausência, duplicação e mudança de revisão, tamanho, codificação e conteúdo. Confere as duas bordas de um bloco de 4 MiB com valores de referência calculados separadamente. Em uma cópia gerenciada, força uma pausa e confirma no servidor uma nova solicitação a partir do deslocamento correto. A retomada íntegra deve chegar ao destino. A troca de um byte sem mudar os metadados, a queda de conexão e a troca de sessão devem deixar só o arquivo vizinho original. Com a opção de montagem, o macOS também copia o arquivo para outro diretório local. Os testes de consentimento real, conta corporativa e expiração no provedor continuam em M10 e M161.
+
 ## Editor de conexões e teste S3
 
 Execute na raiz do repositório. Os servidores escutam apenas no endereço local e usam contas descartáveis. Os ensaios não montam volumes e não precisam de um serviço em nuvem.

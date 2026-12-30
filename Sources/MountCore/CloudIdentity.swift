@@ -1,7 +1,8 @@
 import Foundation
 
 extension Provider {
-  package var supportsBrowserLogin: Bool { self == .drive || self == .onedrive }
+  package var supportsBrowserLogin: Bool { supportsRcloneLogin || self == .dropbox }
+  var supportsRcloneLogin: Bool { self == .drive || self == .onedrive }
 
   static let oneDriveLoginScopes = "Files.Read User.Read offline_access"
   static let libraryLoginScopes = "Files.Read.All User.Read offline_access"
@@ -31,6 +32,7 @@ struct CloudIdentity: Codable, Sendable, Equatable {
   let drive: String?
   var homeKind: OneDriveKind? = nil
   var library: SharePointLibrary? = nil
+  var appKey: String? = nil
 
   static var unverified: Failure {
     Failure(L("Não foi possível confirmar a identidade da conta. Tente entrar novamente."))
@@ -40,6 +42,7 @@ struct CloudIdentity: Codable, Sendable, Equatable {
     provider == other.provider && subject.utf8.elementsEqual(other.subject.utf8)
       && (drive ?? "").utf8.elementsEqual((other.drive ?? "").utf8)
       && (library == nil) == (other.library == nil)
+      && appKey == other.appKey
       && (homeKind == nil || other.homeKind == nil || homeKind == other.homeKind)
   }
 
@@ -57,6 +60,13 @@ struct CloudIdentity: Codable, Sendable, Equatable {
       Self.visible(address, maximum: 320), parts.count == 2, parts.allSatisfy({ !$0.isEmpty }),
       provider == .onedrive ? Self.visible(drive ?? "", maximum: 512) : drive == nil
     else { throw Self.unverified }
+    if provider == .dropbox {
+      guard let appKey, DropboxLogin.acceptsAppKey(appKey),
+        subject.wholeMatch(of: /dbid:[a-zA-Z0-9_-]{8,128}/) != nil
+      else { throw Self.unverified }
+    } else if appKey != nil {
+      throw Self.unverified
+    }
     if let library {
       guard provider == .onedrive, homeKind == nil, SharePointID(drive ?? "") != nil else {
         throw Self.unverified
@@ -95,7 +105,7 @@ struct CloudConsent: Sendable, CustomStringConvertible, CustomDebugStringConvert
     guard library == nil || provider == .onedrive else { throw CloudIdentity.unverified }
     self.library = library
     let decoder = JSONDecoder()
-    guard provider.supportsBrowserLogin, !data.isEmpty, data.count <= 128 << 10,
+    guard provider.supportsRcloneLogin, !data.isEmpty, data.count <= 128 << 10,
       let settings = try? decoder.decode([String: [String: String]].self, from: data),
       settings.count == 1, settings.keys.first?.utf8.elementsEqual(remote.utf8) == true,
       let entry = settings[remote], entry["type"] == provider.rcloneType, let token = entry["token"]
