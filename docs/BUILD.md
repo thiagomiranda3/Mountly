@@ -124,6 +124,16 @@ O primeiro ensaio com dois processos usa apenas arquivos temporários. Verifica 
 
 ## Remotos do rclone
 
+Para conferir a escolha local de uma conta sem acessar a nuvem, execute os comandos a seguir. Aponte a variável para o binário instalado se ele estiver em outro local.
+
+```sh
+MOUNTLY_RCLONE="$PWD/.build/tools/rclone" swift test --filter 'remoteNames|helperQuery|cloudRemotes'
+MOUNTLY_REMOTE_CHOICES=1 scripts/smoke.sh pt-BR
+MOUNTLY_REMOTE_CHOICES=1 scripts/smoke.sh en
+```
+
+Os testes usam uma configuração temporária, verificam a grafia exata dos nomes e recusam dados ambíguos ou excessivos. A janela de depuração usa um provedor simulado para observar a consulta inicial, o cancelamento ao digitar, uma resposta atrasada, a nova tentativa e a escolha explícita. O editor precisa continuar inativo até o clique em **Escolher…**. Confira também a expansão de **Limites da conexão** com `MOUNTLY_LIMIT_TEST=1`.
+
 Com o rclone disponível em `.build/tools/rclone` ou em `MOUNTLY_RCLONE`, execute na raiz do projeto com o ambiente de testes instalado.
 
 ```sh

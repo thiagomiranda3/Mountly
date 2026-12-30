@@ -570,6 +570,7 @@ struct Editor: View {
   @State private var status: String?
   @State private var success = false
   @State private var browser: Storage?
+  @State private var choosingRemote: UUID?
   var body: some View {
     if let browser {
       RemoteExplorer(
@@ -611,6 +612,7 @@ struct Editor: View {
           Picker(L("Protocolo"), selection: $account.profile.kind) {
             ForEach(Provider.allCases) { Text($0.label).tag($0) }
           }.disabled(editing).onChange(of: kind) { _, new in
+            choosingRemote = nil
             let id = account.profile.id
             let name = account.profile.name
             account = Account(Profile())
@@ -656,8 +658,10 @@ struct Editor: View {
               )
             ).font(.caption).foregroundStyle(.secondary)
           } else if kind.cloud {
-            TextField(L("Nome do remoto no rclone"), text: $account.profile.host)
-            folderField(kind)
+            CloudRemoteField(
+              provider: kind, name: $account.profile.host, request: $choosingRemote
+            ).id(kind)
+            folderField(kind).disabled(choosingRemote != nil)
             Text(L("Requer rclone configurado no Mac. Acesso somente para leitura, sob demanda."))
               .font(.caption).foregroundStyle(.secondary)
             if kind == .crypt {
@@ -1027,10 +1031,13 @@ struct Editor: View {
           testing ? L("Testando…") : (kind.native ? L("Validar endereço") : L("Testar conexão"))
         ) {
           test()
-        }
+        }.disabled(choosingRemote != nil)
         Spacer()
-        Button(L("Cancelar"), action: close).keyboardShortcut(.cancelAction)
+        Button(L("Cancelar")) {
+          if choosingRemote != nil { choosingRemote = nil } else { close() }
+        }.keyboardShortcut(.cancelAction)
         Button(L("Salvar")) {
+          guard choosingRemote == nil else { return }
           if editing, let next = S3BatchRecord.Destination(account.profile),
             next != originalDestination
           {
@@ -1038,7 +1045,7 @@ struct Editor: View {
           } else {
             save()
           }
-        }.keyboardShortcut(.defaultAction)
+        }.keyboardShortcut(.defaultAction).disabled(choosingRemote != nil)
       }.disabled(testing)
     }.padding(16)
       .disabled(checkingBatches != nil)

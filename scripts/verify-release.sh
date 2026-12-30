@@ -279,6 +279,7 @@ for lang in pt-BR en; do
     MOUNTLY_RULES_TEST=1 scripts/smoke.sh "$lang"
     MOUNTLY_BACKUP_TEST=1 scripts/smoke.sh "$lang"
     MOUNTLY_LIMIT_TEST=1 scripts/smoke.sh "$lang"
+    MOUNTLY_REMOTE_CHOICES=1 scripts/smoke.sh "$lang"
     MOUNTLY_CACHE_UI=1 scripts/smoke.sh "$lang"
     MOUNTLY_PREVIEW_UI=1 scripts/smoke.sh "$lang"
     scripts/smoke.sh "$lang"

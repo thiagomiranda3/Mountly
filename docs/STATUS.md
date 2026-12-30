@@ -1,5 +1,13 @@
 # Mountly 1.0.0-rc.4
 
+## Após a RC4 · 29 de dezembro de 2026
+
+### Compilação 126
+
+**[M160 · Escolher um remoto já configurado](BUILD.md#remotos-do-rclone).** No editor, a lista de Google Drive, Dropbox, OneDrive ou rclone crypt aparece sob demanda. O usuário pode filtrar nomes, avançar de cinco em cinco e voltar à entrada manual. A consulta local tem prazo de oito segundos e limite de 1 MiB. O processo termina ao concluir ou cancelar. O Mountly descarta respostas atrasadas, nomes ambíguos e opções de outros provedores. A montagem verifica novamente a grafia exata e o tipo.
+
+Com o seletor aberto, Esc volta ao formulário e Enter não salva a conta anterior. Testar a conexão e explorar pastas ficam indisponíveis até fechar a lista. Em português e inglês, o teste de interface cobriu larguras de 305 e 338 pontos sem iniciar a consulta ao abrir o formulário. A verificação de rolagem passou em 60 combinações de protocolo, idioma e tamanho de janela. Os ensaios usaram nomes fictícios e dispensaram contas reais.
+
 ## RC4 · 29 de dezembro de 2026
 
 ### Compilação 125

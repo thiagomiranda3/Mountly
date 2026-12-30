@@ -716,6 +716,10 @@
           print("PASS backup restore, duplicate, distinct IDs, scoped favorites and no mounts")
           exit(0)
         }
+        if env["MOUNTLY_REMOTE_CHOICES"] == "1" {
+          try await CloudRemoteProbe.exercise()
+          exit(0)
+        }
         if env["MOUNTLY_LIMIT_TEST"] == "1" {
           guard !model.updates.enabled, !model.updates.checking,
             !UpdateInstaller.personalInstallation(Bundle.main.bundleURL)

@@ -497,8 +497,16 @@ A lista reflete as respostas recebidas durante a montagem. O S3 pode mudar entre
 | SMB | Servidor e nome do compartilhamento. Porta padrão 445. | O macOS cuida da autenticação. Para um compartilhamento público, **Conectar como convidado** pede uma sessão separada sem solicitar uma conta. |
 | NFS | Servidor e caminho exportado, inclusive `/` quando o servidor exporta a raiz. Porta padrão 2049. | Em NFSv3 por TCP, preencha **Porta de montagem (v3)** apenas se precisar indicar a porta do `mountd`. Pode ser diferente da porta NFS. Sem esse campo, o macOS escolhe o serviço de montagem. |
 | rclone crypt | Informe o nome do [remoto crypt](#volumes-rclone-crypt) já configurado. | Disco local somente leitura. Exibe dados descriptografados no Finder. |
-| Google Drive, Dropbox e OneDrive | Instale rclone e crie o remoto com `rclone config`. Selecione o provedor e escreva o nome do remoto, sem dois-pontos. | Somente leitura. Invoca rclone para listar ou ler. Cada processo termina ao concluir a operação. Requer configuração que dispense interação no terminal. |
+| Google Drive, Dropbox e OneDrive | Instale rclone e crie o remoto com `rclone config`. Escolha o provedor e clique em **Escolher…** ou digite o nome sem dois-pontos. | Somente leitura. Invoca rclone para listar ou ler. Cada processo termina ao concluir a operação. Requer configuração que dispense interação no terminal. |
 | Demonstração | Dispensa rede e conta. | Texto, PDF e arquivo virtual de 100 GiB. Evite copiar o arquivo inteiro para o disco. |
+
+### Escolher um remoto do rclone
+
+Na compilação 126 ou posterior, abra **Nova conexão**, selecione Google Drive, Dropbox, OneDrive ou rclone crypt e clique em **Escolher…**. O Mountly pede ao rclone os nomes configurados neste Mac e mostra os compatíveis com o provedor. Se houver mais de cinco opções, digite parte do nome para filtrar a lista ou passe para a próxima página.
+
+<img src="docs/images/remotes.png" alt="Seletor de remotos do Google Drive com nomes de exemplo e filtro" width="305">
+
+Clique no nome desejado, confira a pasta e use **Testar conexão** antes de salvar. Para desistir sem substituir o nome atual, pressione Esc. Também é possível digitar o nome diretamente. Abrir o formulário não consulta o rclone. A lista não faz login nem testa o acesso à nuvem. Se acabou de configurar um remoto no rclone, use a seta circular para atualizar a lista.
 
 ### Volumes rclone crypt
 

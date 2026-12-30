@@ -1186,3 +1186,7 @@
 "%d itens" = "%d items";
 "Revisão cancelada." = "Review cancelled.";
 "Não foi possível ler a lista de remotos do rclone." = "Couldn’t read the list of rclone remotes.";
+"Listar remotos compatíveis neste Mac" = "List compatible remotes on this Mac";
+"Remotos de %@ neste Mac" = "%@ remotes on this Mac";
+"Nenhum remoto compatível encontrado." = "No matching remotes found.";
+"Filtrar remotos" = "Filter remotes";

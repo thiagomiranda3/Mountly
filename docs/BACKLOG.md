@@ -287,5 +287,5 @@ Os testes físicos pendentes de M10 e M11 continuam como critérios para a vers�
 
 ## Configurar serviços de nuvem pela interface
 
-- [ ] **M160 · Escolher uma conta já configurada no Mac.** Consultar os nomes locais do rclone por ação explícita no editor. Mostrar apenas opções compatíveis com Google Drive, Dropbox, OneDrive ou rclone crypt. Conservar a entrada manual e descartar respostas antigas ao mudar de provedor. Verificar que o painel fechado não inicia processos.
+- [x] **M160 · Escolher uma conta já configurada no Mac.** Consultar os nomes locais do rclone por ação explícita no editor. Mostrar apenas opções compatíveis com Google Drive, Dropbox, OneDrive ou rclone crypt. Conservar a entrada manual e descartar respostas antigas ao mudar de provedor. Verificar que o painel fechado não inicia processos.
 - [ ] **M161 · Orientar a primeira configuração.** Permitir o primeiro acesso pelo navegador padrão, com cancelamento e conferência da conta antes de salvar. Não expor autorizações em argumentos, capturas ou registros. Preservar remotos existentes se o usuário fechar o navegador, cancelar ou perder a rede. Validar os provedores individualmente antes de anunciar suporte.
