@@ -37,7 +37,8 @@ const char *channel_etag(channel *);
 typedef int (*helper_cancel_fn)(void);
 int helper_run(char *const argv[], char *const envp[], size_t limit,
                int timeout, unsigned char **output, size_t *size,
-               receive_fn reader, void *context, helper_cancel_fn cancelled);
+               receive_fn reader, void *context, helper_cancel_fn cancelled,
+               const uint8_t *input, size_t input_size);
 typedef struct {
   int64_t first_byte_us, uploaded, downloaded;
   int64_t lookup_us, connect_us, ready_us;

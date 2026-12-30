@@ -1,6 +1,7 @@
 #include "CMount.h"
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <poll.h>
 #include <signal.h>
 #include <spawn.h>
@@ -13,7 +14,8 @@
 // Remote object names are byte-sensitive, so pass UTF-8 directly to spawn.
 int helper_run(char *const argv[], char *const envp[], size_t limit,
                int timeout, unsigned char **output, size_t *size,
-               receive_fn reader, void *context, helper_cancel_fn cancelled) {
+               receive_fn reader, void *context, helper_cancel_fn cancelled,
+               const uint8_t *input, size_t input_size) {
   posix_spawn_file_actions_t actions;
   posix_spawnattr_t attr;
   if (posix_spawn_file_actions_init(&actions))
@@ -23,20 +25,46 @@ int helper_run(char *const argv[], char *const envp[], size_t limit,
     return -1;
   }
   int fds[2] = {-1, -1};
+  int source[2] = {-1, -1};
   int result = -1;
   pid_t child = -1;
   *output = NULL;
   *size = 0;
   if (pipe(fds) < 0 ||
-      posix_spawnattr_setflags(&attr, POSIX_SPAWN_CLOEXEC_DEFAULT) ||
-      posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0) ||
-      posix_spawn_file_actions_adddup2(&actions, fds[1], 1) ||
+      posix_spawnattr_setflags(&attr, POSIX_SPAWN_CLOEXEC_DEFAULT))
+    goto cleanup;
+  if (input_size) {
+    // Send at most one atomic write to an empty pipe before spawn. Nothing
+    // can block on a child that has stopped reading. Close the writer so a
+    // password command sees EOF. Keep the key out of argv and the environment.
+    if (!input || input_size > _POSIX_PIPE_BUF || pipe(source) < 0 ||
+        fcntl(source[0], F_SETFD, FD_CLOEXEC) ||
+        fcntl(source[1], F_SETFD, FD_CLOEXEC) ||
+        posix_spawn_file_actions_adddup2(&actions, source[0], 0))
+      goto cleanup;
+    ssize_t sent;
+    do {
+      sent = write(source[1], input, input_size);
+    } while (sent < 0 && errno == EINTR);
+    if (sent < 0 || (size_t)sent != input_size)
+      goto cleanup;
+    close(source[1]);
+    source[1] = -1;
+  } else if (posix_spawn_file_actions_addopen(&actions, 0, "/dev/null",
+                                              O_RDONLY, 0)) {
+    goto cleanup;
+  }
+  if (posix_spawn_file_actions_adddup2(&actions, fds[1], 1) ||
       posix_spawn_file_actions_addopen(&actions, 2, "/dev/null", O_WRONLY, 0) ||
       posix_spawn_file_actions_addchdir(&actions, "/") ||
       posix_spawn(&child, argv[0], &actions, &attr, argv, envp))
     goto cleanup;
   close(fds[1]);
   fds[1] = -1;
+  if (source[0] >= 0) {
+    close(source[0]);
+    source[0] = -1;
+  }
   uint64_t deadline = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) / 1000000 +
                       (uint64_t)timeout * 1000;
   size_t capacity = 0;
@@ -125,6 +153,10 @@ int helper_run(char *const argv[], char *const envp[], size_t limit,
     }
   }
 cleanup:
+  if (source[0] >= 0)
+    close(source[0]);
+  if (source[1] >= 0)
+    close(source[1]);
   if (fds[0] >= 0)
     close(fds[0]);
   if (fds[1] >= 0)

@@ -14,7 +14,7 @@ enum Helper {
 
   static func run(
     _ tool: URL, _ arguments: [String], env: [String: String] = [:], limit: Int, timeout: Int = 90,
-    pipe: ReadPipe? = nil, cancellable: Bool = false
+    pipe: ReadPipe? = nil, cancellable: Bool = false, standardInput: Data = Data()
   ) throws -> Data {
     if cancellable { try Task.checkCancellation() }
     let environment = env.merging([
@@ -47,9 +47,11 @@ enum Helper {
     guard !argv.dropLast().contains(nil), !envp.dropLast().contains(nil) else { throw failure }
     // helper_run calls back synchronously on this task, never on a child thread.
     let stop: helper_cancel_fn = { Task.isCancelled ? 1 : 0 }
-    let result = helper_run(
-      argv, envp, limit, Int32(timeout), &ptr, &count, receiver, context,
-      cancellable ? stop : nil)
+    let result = standardInput.withUnsafeBytes { input in
+      helper_run(
+        argv, envp, limit, Int32(timeout), &ptr, &count, receiver, context,
+        cancellable ? stop : nil, input.bindMemory(to: UInt8.self).baseAddress, input.count)
+    }
     if cancellable { try Task.checkCancellation() }
     guard result == 0 else { throw failure }
     guard let ptr else { return Data() }
