@@ -216,15 +216,17 @@ struct ServerReview: View {
         .font(.callout).fixedSize(horizontal: false, vertical: true)
       }
       Toggle(
-        L("Verificar ao montar e reconectar"),
+        L("Comparar o disco inteiro ao montar e reconectar"),
         isOn: Binding(
-          get: { Manager.defaults.bool(forKey: "compare-" + id.uuidString) },
-          set: {
-            Manager.defaults.set($0, forKey: "compare-" + id.uuidString)
-            model.objectWillChange.send()
-          })
+          get: { model.mountCheck(id) == .full },
+          set: { model.setMountCheck(id, to: $0 ? .full : .off) })
       )
       .font(.caption)
+      .disabled(model.mountCheck(id).usesList)
+      if model.mountCheck(id).usesList {
+        Text(L("Para comparar o disco inteiro, desative a conferência da lista em Uso offline."))
+          .font(.caption).foregroundStyle(.secondary)
+      }
       HStack {
         Button(L("Reconectar")) { Task { await model.reconnect(id) } }.disabled(busy).controlSize(
           .small)

@@ -132,6 +132,7 @@ struct OfflineVersionPane: View {
       do {
         let origin = try MountedOrigin(model, id: id)
         guard origin.bridge?.edits === session else { throw Failure(L("Monte o volume primeiro.")) }
+        model.yieldListCheck(id)
         let result: OfflineVersionReport
         if let estimate {
           let updates = LatestUpdate<OfflineVersionReport.Reading>(spacingMS: 180) { update in

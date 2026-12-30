@@ -25,6 +25,18 @@ enum DiskState {
     _ type: T.Type, from url: URL, maximumBytes: Int = .max, relativeTo directory: Int32? = nil,
     allowLegacy: (T) -> Bool = { _ in true }
   ) throws -> T {
+    try readWithSeal(
+      type, from: url, maximumBytes: maximumBytes, relativeTo: directory,
+      allowLegacy: allowLegacy
+    ).value
+  }
+
+  /// Return the seal checked against these exact bytes. A second open or
+  /// attribute lookup could bind consent to a different file.
+  static func readWithSeal<T: Decodable>(
+    _ type: T.Type, from url: URL, maximumBytes: Int, relativeTo directory: Int32?,
+    allowLegacy: (T) -> Bool
+  ) throws -> (value: T, seal: Data?) {
     let path = directory == nil ? url.path : url.lastPathComponent
     let fd = openat(directory ?? AT_FDCWD, path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
     guard fd >= 0 else { throw damaged(url) }
@@ -48,7 +60,7 @@ enum DiskState {
     do {
       let value = try PropertyListDecoder().decode(type, from: data)
       guard !legacy || allowLegacy(value) else { throw damaged(url) }
-      return value
+      return (value, legacy ? nil : expected)
     } catch { throw damaged(url) }
   }
 

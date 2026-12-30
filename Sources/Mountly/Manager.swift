@@ -72,6 +72,7 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
   private(set) var favoriteKeys = [UUID: String]()
   @Published var working: [UUID: String] = [:] {
     didSet {
+      prioritizeForeground(working)
       for id in oldValue.keys where working[id] == nil {
         automatic[id]?.schedule()
         indicators.changed(id)
@@ -85,7 +86,9 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
     let time = ContinuousClock.now
   }
   private var saveWarnings = [UUID: SaveWarning]()
-  @Published private(set) var transfers: [UUID: String] = [:]
+  @Published private(set) var transfers: [UUID: String] = [:] {
+    didSet { prioritizeForeground(transfers) }
+  }
   @Published var alert: String?
   @Published private(set) var pending: [UUID: Int] = [:]
   private var pendingGenerations = [UUID: UInt64]()
@@ -101,10 +104,14 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
     didSet { queueSelectionChanged() }
   }
   @Published var secondaryCopies: [UUID: CopyJob] = [:] {
-    didSet { indicators.copiesChanged(oldValue, secondaryCopies) }
+    didSet {
+      prioritizeForeground(secondaryCopies)
+      indicators.copiesChanged(oldValue, secondaryCopies)
+    }
   }
   @Published var copies: [UUID: CopyJob] = [:] {
     didSet {
+      prioritizeForeground(copies)
       indicators.copiesChanged(oldValue, copies)
       for id in oldValue.keys where copies[id] == nil { automatic[id]?.schedule() }
     }
@@ -113,6 +120,8 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
     didSet { indicators.changed() }
   }
   var serverJobs = [UUID: Task<Void, Never>]()
+  @Published var listChecks = [UUID: ListCheckStatus]()
+  var listCheckJobs = [UUID: Task<Void, Never>]()
   struct RecoveryJob {
     let task: Task<Void, Never>
     let requiresMount: Bool
@@ -430,7 +439,7 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
       } else {
         try Vault.remove(id)
       }
-      Self.defaults.removeObject(forKey: "compare-" + id.uuidString)
+      setMountCheck(id, to: .off)
       Self.defaults.removeObject(forKey: "checked-" + id.uuidString)
       for key in Self.defaults.dictionaryRepresentation().keys
       where key.hasPrefix("favorites-" + id.uuidString + "-") {
@@ -621,10 +630,7 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
             uploads.start()
           }
         }
-        if !changed && bridge.edits != nil && Self.defaults.bool(forKey: "compare-" + id.uuidString)
-        {
-          Task { @MainActor in self.verifyServer(id) }
-        }
+        if !changed { checkAfterConnecting(id, bridge: bridge) }
       } catch let blocked as Mount.Unconfirmed {
         hold(blocked, for: id)
         notify(summary.name, blocked.localizedDescription)
@@ -681,15 +687,14 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
   func reconnect(_ id: UUID) async {
     guard let bridge = bridges[id], working[id] == nil, transfers[id] == nil, copies[id] == nil
     else { return }
+    clearListCheck(id)
     working[id] = L("Reconectando…")
     defer { working[id] = nil }
     do {
       bridge.storage.resetSession()
       _ = try await bridge.storage.list("")
       issues[id] = saveWarnings[id]?.issue
-      if bridge.edits != nil && Self.defaults.bool(forKey: "compare-" + id.uuidString) {
-        Task { @MainActor in self.verifyServer(id) }
-      }
+      checkAfterConnecting(id, bridge: bridge)
     } catch {
       if bridges[id] === bridge { issues[id] = error.localizedDescription }
     }
@@ -911,6 +916,7 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
       matchingNetworks.insert(id)
     }
     automaticTriggers[id] = nil
+    clearListCheck(id)
     reports[id] = nil
     serverJobs[id]?.cancel()
     if recoveryJobs[id]?.requiresMount == true { cancelRecovery(id) }

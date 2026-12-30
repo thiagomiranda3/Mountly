@@ -1113,6 +1113,36 @@ extension EditSession {
     try await offlineReport(selection, estimate: nil, reading: { _ in }, progress: progress)
   }
 
+  /// An opt-in, metadata-only pass. Never wait on Finder's connection
+  /// for automatic work, and never turn absence into a whole-disk scan.
+  package func checkSavedVersions(_ reference: OfflineSelectionReference, generation token: UInt64)
+    async throws -> (item: SavedOfflineSelection, summary: OfflineVersionReport.Summary)?
+  {
+    try Task.checkCancellation()
+    try storage.checkReadSession(token)
+    guard storage.permitsOfflineCheck, !publishing, !comparing else { return nil }
+    let (item, paths) = try await openOfflineSelection(reference)
+    try storage.checkReadSession(token)
+    let root = try rootURL()
+    let generation = reviewGeneration
+    let reader = storage.offlineReader(session: token)
+    guard reader.lane != nil, !publishing, !comparing else { return nil }
+    let summary = try await OfflineVersionReport.summarize(
+      originals: originalEntries, receipts: revisions, selection: paths,
+      kind: storage.profile.kind,
+      list: { [storage] path in
+        guard storage.permitsOfflineCheck else { throw CancellationError() }
+        return try await reader.list(path)
+      })
+    try Task.checkCancellation()
+    try storage.checkReadSession(token)
+    try await requireCurrentSelection(item)
+    guard !publishing, !comparing, generation == reviewGeneration, try rootURL() == root
+    else { throw changed }
+    try storage.checkReadSession(token)
+    return (item, summary)
+  }
+
   package func checkOfflineContents(
     selection: Set<String>, estimate: Int64,
     reading: @escaping @Sendable (OfflineVersionReport.Reading) -> Void = { _ in }

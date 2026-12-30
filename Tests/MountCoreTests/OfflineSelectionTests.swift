@@ -85,6 +85,72 @@ private struct SelectionLab: Sendable {
   #expect(try reopened.open(second, originals: lab.originals) == ["Other"])
 }
 
+@Test func offlineListsReopenOnlyExactApprovedBytesAfterRemount() throws {
+  let lab = try SelectionLab()
+  defer { lab.clean() }
+  let store = lab.store
+  let paths: Set<String> = ["Docs/ação.txt", "Empty"]
+  let item = try store.save(name: "Pasta de projetos", paths: paths, originals: lab.originals)
+  let saved = try PropertyListEncoder().encode(item.reference)
+  #expect(saved.count < 256)
+  for term in [item.name, "Docs", "Empty"] {
+    #expect(saved.range(of: Data(term.utf8)) == nil)
+  }
+  let reference = try PropertyListDecoder().decode(OfflineSelectionReference.self, from: saved)
+  let next = OfflineSelectionStore(
+    directory: lab.directory, anchor: store.anchor,
+    profile: store.profile, target: store.target)
+  let opened = try next.open(reference, originals: lab.originals)
+  #expect(opened.item.id == item.id && opened.paths == paths && opened.item.name == item.name)
+  let other = try store.save(name: "Archive", paths: ["Other"], originals: lab.originals)
+  try Data("damaged".utf8).write(to: lab.record(other.name))
+  // A corrupt, unrelated entry must not broaden or block this scope.
+  #expect(try next.open(reference, originals: lab.originals).paths == paths)
+  var missing = lab.originals
+  missing["Empty"] = nil
+  #expect(throws: Failure.self) { try next.open(reference, originals: missing) }
+  let url = lab.record(item.name)
+  let record = try DiskState.read(OfflineSelectionStore.Record.self, from: url)
+  let changed = OfflineSelectionStore.Record(
+    header: record.header, files: Data("Other\0".utf8), folders: record.folders)
+  try DiskState.write(changed, to: url)
+  let latest = try #require(try next.list().items.first)
+  #expect(latest.id == item.id && latest.reference != reference)
+  #expect(try next.open(latest, originals: lab.originals) == ["Other", "Empty"])
+  #expect(throws: Failure.self) { try next.open(reference, originals: lab.originals) }
+  try next.remove(latest)
+  #expect(throws: Failure.self) { try next.open(reference, originals: lab.originals) }
+  let replacement = try next.save(name: item.name, paths: paths, originals: lab.originals)
+  #expect(replacement.id != item.id)
+  #expect(throws: Failure.self) { try next.open(reference, originals: lab.originals) }
+  #expect(try next.open(replacement.reference, originals: lab.originals).paths == paths)
+}
+
+@Test func offlineListsRejectForeignOrMalformedPreferences() throws {
+  let lab = try SelectionLab()
+  defer { lab.clean() }
+  let store = lab.store
+  let item = try store.save(name: "Projetos", paths: ["Docs"], originals: lab.originals)
+  let encoded = try PropertyListEncoder().encode(item.reference)
+  let raw = try PropertyListSerialization.propertyList(from: encoded, format: nil)
+  for key in ["key", "seal"] {
+    for value in [Data(), Data("../Other".utf8), Data(repeating: 0, count: 32)] {
+      var changed = try #require(raw as? [String: Any])
+      changed[key] = value
+      let bytes = try PropertyListSerialization.data(
+        fromPropertyList: changed, format: .binary, options: 0)
+      let reference = try PropertyListDecoder().decode(OfflineSelectionReference.self, from: bytes)
+      #expect(throws: Failure.self) { try store.open(reference, originals: lab.originals) }
+    }
+  }
+  for (profile, target) in [(UUID(), store.target), (store.profile, "different")] {
+    let wrong = OfflineSelectionStore(
+      directory: lab.directory, anchor: store.anchor, profile: profile, target: target)
+    #expect(throws: Failure.self) { try wrong.open(item.reference, originals: lab.originals) }
+  }
+  #expect(try store.open(item.reference, originals: lab.originals).paths == ["Docs"])
+}
+
 @Test func offlineListsRejectChangedTargetsAndPartialSelections() throws {
   let lab = try SelectionLab()
   defer { lab.clean() }

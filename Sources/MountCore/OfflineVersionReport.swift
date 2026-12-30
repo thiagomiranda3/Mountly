@@ -34,20 +34,24 @@ package struct OfflineVersionReport: Sendable {
   package private(set) var completedAt = Date()
   package private(set) var batch: OfflineServerBatch?
   private var origin: Storage.Session?
+  private var countsOnly = false
+  private var findings = 0
   private static let limit = 200_000
 
   private mutating func note(
     _ finding: Finding, _ path: String, other: String? = nil,
     entry: Entry? = nil, digest: Data? = nil
   ) throws {
-    guard rows.count < Self.limit else { throw Self.tooLarge }
+    guard findings < Self.limit else { throw Self.tooLarge }
+    findings += 1
+    counts[finding, default: 0] += 1
+    if countsOnly { return }
     // Never attach an export to a missing, unstable or ambiguous spelling.
     var copy: OfflineServerCopy?
     if let origin, let entry {
       copy = OfflineServerCopy(path: path, entry: entry, digest: digest, origin: origin)
     }
     rows.append(Row(path: path, finding: finding, otherName: other, serverCopy: copy))
-    counts[finding, default: 0] += 1
   }
 
   static var tooLarge: Failure {
@@ -205,9 +209,45 @@ package struct OfflineVersionReport: Sendable {
     list: @Sendable (String) async throws -> [Entry],
     progress: @Sendable (Int) async -> Void = { _ in }
   ) async throws -> Self {
+    try await inspect(
+      originals: originals, receipts: receipts, selection: selection,
+      kind: kind, contents: contents, origin: origin, countsOnly: false, list: list,
+      progress: progress)
+  }
+
+  package struct Summary: Sendable {
+    package let differences: Int
+    package let uncertain: Int
+    package let matching: Int
+    package let folders: Int
+    package let completedAt: Date
+  }
+
+  /// A mount-time check needs only totals. Never retain, sort or later
+  /// offer copies from a potentially obsolete background snapshot.
+  @concurrent static func summarize(
+    originals: [String: Entry], receipts: [String: EditSession.Revision], selection: Set<String>,
+    kind: Provider, list: @Sendable (String) async throws -> [Entry]
+  ) async throws -> Summary {
+    let report = try await inspect(
+      originals: originals, receipts: receipts, selection: selection,
+      kind: kind, contents: nil, origin: nil, countsOnly: true, list: list, progress: { _ in })
+    let unknown = report.counts[.uncertain, default: 0]
+    return Summary(
+      differences: report.findings - unknown, uncertain: unknown,
+      matching: report.matching, folders: report.folders, completedAt: report.completedAt)
+  }
+
+  private static func inspect(
+    originals: [String: Entry], receipts: [String: EditSession.Revision], selection: Set<String>,
+    kind: Provider, contents: OfflineContentCheck?, origin: Storage.Session?, countsOnly: Bool,
+    list: @Sendable (String) async throws -> [Entry],
+    progress: @Sendable (Int) async -> Void
+  ) async throws -> Self {
     var scope = try Scope(selection, originals: originals, receipts: receipts)
     var report = Self()
     report.origin = origin
+    report.countsOnly = countsOnly
     report.checksContent = contents != nil
     var pending = [""]
     var last = ContinuousClock.now
@@ -288,9 +328,11 @@ package struct OfflineVersionReport: Sendable {
       }
     }
     try Task.checkCancellation()
-    try report.rows.sort {
-      try Task.checkCancellation()
-      return $0.path.utf8.lexicographicallyPrecedes($1.path.utf8)
+    if !countsOnly {
+      try report.rows.sort {
+        try Task.checkCancellation()
+        return $0.path.utf8.lexicographicallyPrecedes($1.path.utf8)
+      }
     }
     if let origin {
       report.batch = try OfflineServerBatch(rows: report.rows, origin: origin)

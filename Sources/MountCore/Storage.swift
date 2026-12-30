@@ -1015,6 +1015,10 @@ package final class Storage: @unchecked Sendable {
       && (profile.kind.usesRename || profile.kind.web)
   }
 
+  var permitsOfflineCheck: Bool {
+    offlineParallelismAllowed && !ProcessInfo.processInfo.isLowPowerModeEnabled
+  }
+
   func offlineReader(session: UInt64) -> OfflineReader {
     OfflineReader(
       owner: self, session: session,

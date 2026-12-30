@@ -132,7 +132,7 @@ No APFS, o arquivo aparece com o nome escolhido depois da verificação. No exFA
 1. Abra **Revisar e enviar… → Uso offline**. Conclua a preparação se houver originais faltando.
 2. Escolha **Servidor → Verificar servidor**. A comparação lê a última referência comum, o disco e o servidor. Pode reler todos os arquivos remotos. No WebDAV, a verificação completa lê o conteúdo mesmo se o identificador da versão continuar igual. Alguns servidores repetem o identificador em edições de mesmo tamanho. A verificação não envia nem substitui documentos.
 3. Filtre pelo nome e escolha **Revisar** ao lado de um arquivo. Confira o caminho, a origem da alteração e os tamanhos antes de confirmar. O Mountly confere novamente as versões e pausa o envio automático ao aplicar a escolha.
-4. Verifique novamente ao terminar. A prévia é uma fotografia daquela consulta. Se quiser, ative **Verificar ao montar e reconectar**. A opção vale para a montagem e o comando **Reconectar**. Não há varredura periódica.
+4. Verifique novamente ao terminar. A prévia é uma fotografia daquela consulta. Se quiser, ative **Comparar o disco inteiro ao montar e reconectar**. A opção vale para a montagem e o comando **Reconectar**. Não há varredura periódica.
 
 <img src="docs/images/server.png" alt="Conflito em Relatório.txt e dois novos arquivos com origens diferentes" width="368">
 
@@ -552,6 +552,18 @@ Com ETag forte, o download completo é opcional para editar e obrigatório para 
 <img src="docs/images/offline-lists.png" alt="Listas com o número de arquivos e pastas e os botões para usar ou remover" width="335"> <img src="docs/images/offline-saved.png" alt="Nome da seleção ativa e confirmação de que os originais estão no Mac" width="335">
 
 As listas ficam no Mac, na pasta do disco de edição. Você pode reabri-las sem internet. Uma pasta representa os itens do índice inicial. Para conferir mudanças no servidor, use **Conferir versões no servidor…**. Se algum caminho ou tipo já não corresponder ao índice, o Mountly recusa a seleção inteira. Remover uma lista exige confirmação e preserva os originais baixados, os rascunhos e os arquivos remotos.
+
+### Conferir uma lista ao montar
+
+A partir da compilação 170, abra uma [seleção salva](#salvar-e-reabrir-uma-seleção-offline) e marque **Conferir esta lista ao montar e reconectar**. A opção vem desligada. Marcar a caixa só guarda a preferência. Na próxima montagem do disco de edição ou ao clicar em **Reconectar**, o Mountly consulta os metadados dos diretórios necessários uma vez. Arquivos fora da seleção podem aparecer na mesma listagem e ficam fora da contagem.
+
+<img src="docs/images/offline-check-saved.png" alt="Lista de dois documentos com a hora da conferência e duas diferenças nos metadados" width="335">
+
+Em **Uso offline**, veja a hora, as diferenças e os casos em que o servidor não permite confirmar a versão. Metadados iguais não garantem conteúdo igual. Para examinar os arquivos, use **Abrir lista** e **Conferir versões no servidor…**. Cada revisão manual busca dados atuais. A consulta automática preserva rascunhos e originais, não baixa o conteúdo dos arquivos e não volta a consultar enquanto o disco estiver parado.
+
+- Você pode acompanhar uma lista por disco. Para trocar, desative a conferência da lista anterior. Se já usa a comparação automática do disco inteiro, desative-a em **Servidor** antes de escolher a lista.
+- O Mountly ignora a consulta se a rede estiver restrita ou indisponível, no modo de pouca energia, com leitura paralela desativada, limite de banda, pressão de memória ou sem conexão auxiliar livre. Uma transferência ou revisão manual tem prioridade.
+- Apagar a lista no painel desativa a opção. Se a lista desaparecer ou mudar fora do aplicativo, a conferência fica incompleta. Recriar uma lista com o mesmo nome exige uma nova escolha.
 
 ### Conferir as versões da seleção offline
 

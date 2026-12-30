@@ -407,7 +407,6 @@
 "Revisar" = "Revisar";
 "Sem diferenças na última verificação." = "Sem diferenças na última verificação.";
 "Usar versão do servidor" = "Usar versão do servidor";
-"Verificar ao montar e reconectar" = "Verificar ao montar e reconectar";
 "Verificar servidor" = "Verificar servidor";
 "Verificação concluída" = "Verificação concluída";
 "Fila para revisão" = "Fila para revisão";
@@ -1464,3 +1463,18 @@
 "Nenhum arquivo neste filtro." = "Nenhum arquivo neste filtro.";
 "Marcados fora do filtro" = "Marcados fora do filtro";
 "Revisar marcados…" = "Revisar marcados…";
+"Conferindo a lista…" = "Conferindo a lista…";
+"Consulta ignorada. A rede está indisponível ou tem restrição de dados." = "Consulta ignorada. A rede está indisponível ou tem restrição de dados.";
+"Consulta interrompida ou sem conexão livre. Confira a lista manualmente." = "Consulta interrompida ou sem conexão livre. Confira a lista manualmente.";
+"Conferência incompleta. Confira a lista e a conexão." = "Conferência incompleta. Confira a lista e a conexão.";
+"Diferenças nos metadados" = "Diferenças nos metadados";
+"Versão incerta" = "Versão incerta";
+"Preferência ilegível. Desative a conferência e escolha a lista novamente." = "Preferência ilegível. Desative a conferência e escolha a lista novamente.";
+"Desativar conferência" = "Desativar conferência";
+"Conferir esta lista ao montar e reconectar" = "Conferir esta lista ao montar e reconectar";
+"Lista com conferência automática" = "Lista com conferência automática";
+"Abrir lista" = "Abrir lista";
+"Para conferir só esta lista, desative a comparação automática no painel Servidor." = "Para conferir só esta lista, desative a comparação automática no painel Servidor.";
+"Consulta apenas metadados uma vez por conexão. Não baixa arquivos nem altera rascunhos." = "Consulta apenas metadados uma vez por conexão. Não baixa arquivos nem altera rascunhos.";
+"Comparar o disco inteiro ao montar e reconectar" = "Comparar o disco inteiro ao montar e reconectar";
+"Para comparar o disco inteiro, desative a conferência da lista em Uso offline." = "Para comparar o disco inteiro, desative a conferência da lista em Uso offline.";

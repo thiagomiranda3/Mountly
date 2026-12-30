@@ -82,6 +82,7 @@ extension Manager {
   }
   func invalidateSessions() {
     dropQueuedCopies()
+    for id in Array(listChecks.keys) { clearListCheck(id) }
     for pending in openingSessions.values {
       pending.storage.resetSession()
       pending.expired?()

@@ -434,6 +434,14 @@ struct OfflinePane: View {
     ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
   }
   private var busy: Bool { model.working[id] != nil || model.copies[id] != nil }
+  private func useSaved(_ item: SavedOfflineSelection, _ paths: Set<String>) {
+    // A different list can contain the very same paths. Clearing the plan
+    // must also restart its task in that case.
+    plan = nil
+    selection = paths
+    saved = item
+    retry &+= 1
+  }
   @ViewBuilder private var selectionControls: some View {
     if selection != nil {
       if let saved {
@@ -464,6 +472,9 @@ struct OfflinePane: View {
         selection == nil ? L("Seleções salvas…") : L("Salvar ou abrir seleção…"),
         systemImage: "bookmark")
     }.buttonStyle(.link).disabled(busy)
+    ListCheckSection(model: model, id: id, session: session, current: saved, use: useSaved)
+      .id(saved?.id)
+      .disabled(busy)
   }
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
@@ -475,9 +486,7 @@ struct OfflinePane: View {
             showingLists = false; choosing = true
           },
           apply: { item, paths in
-            plan = nil
-            selection = paths
-            saved = item
+            useSaved(item, paths)
             showingLists = false
           },
           removed: { item in

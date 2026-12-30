@@ -646,6 +646,12 @@ Depois de compilar o aplicativo, execute `MOUNTLY_PENDING_TEST=192 MOUNTLY_PENDI
 
 O mesmo teste confere que 16 atualizações de outra conexão não reabrem os arquivos visíveis. Use `MOUNTLY_COUNT_TEST=5000 scripts/smoke.sh pt-BR` para simular 32 confirmações sucessivas em um perfil enquanto outro tem 5 mil pastas de recuperação. O relatório `COUNT_BURST` separa o tempo na fila da interface (`main`) do tempo até a conclusão da atualização (`settled`). A versão de depuração usa pastas temporárias e também remove um perfil antes de receber o resultado. Para testar uma segunda solicitação durante uma leitura suspensa, mudanças na pasta e arquivos desconhecidos, execute `swift test --filter 'pendingTotal|coalescedPendingCounts'`.
 
+### Conferência de uma lista na reconexão
+
+Com os servidores locais preparados, execute `MOUNTLY_MANAGER_TEST=1 MOUNTLY_MINIO="$PWD/.build/tools/minio" .build-fixtures/bin/python scripts/fixtures.py`. O teste monta os discos de edição do laboratório, muda três arquivos no servidor e cria um rascunho local. A lista contém dois dos arquivos. Cada linha `PASS automatic list on reconnect` deve registrar duas diferenças, uma pasta e zero bytes de conteúdo. O total de requisições inclui a reconexão. O teste também recusa ampliar o escopo de uma preferência ilegível, simula uma rede restrita, dá preferência a uma operação manual e descarta resultados após desativar ou excluir a lista. Em modo de pouca energia ou sob pressão de memória, confira se houve adiamento.
+
+O teste `offlineVersionsMounted` abaixo reserva a conexão auxiliar antes da conferência e verifica que nenhuma requisição usou a conexão principal em seu lugar. Os testes `offlineLists` cobrem a troca da seleção no disco e a reutilização do nome. Os cenários não dependem de contas externas.
+
 ### Conferência de versões offline
 
 ```sh

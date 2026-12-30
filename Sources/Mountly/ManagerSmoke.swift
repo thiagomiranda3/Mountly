@@ -130,6 +130,7 @@
         ids.removeLast()
       }
       p.localEdits = true
+      p.saveBattery = false
       p.autoUpload = true
       let id = p.id
       ids.append(id)
@@ -259,6 +260,7 @@
         print(
           "PASS selected server changes, local draft untouched and unrelated name excluded")
       }
+      try await exerciseListCheck(model, id: id, session: session, point: point, kind: kind)
       try Data("local only".utf8).write(to: point.appendingPathComponent("Anotações.txt"))
       if kind == .sftp, let marker = env["MOUNTLY_TEST_EXPIRY"] {
         // Local notifications only. This never sleeps the user's machine.

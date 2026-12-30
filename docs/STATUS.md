@@ -2,6 +2,12 @@
 
 ## RC9 · Em desenvolvimento
 
+### Compilação 170
+
+**[M202 · Conferir uma lista ao montar](../README.md#conferir-uma-lista-ao-montar).** O usuário escolhe uma lista salva por disco de edição. O Mountly confere os metadados na montagem e na reconexão, guarda só o resumo e deixa a conexão disponível para o Finder. Não há consulta periódica. A preferência exige a mesma lista e o mesmo destino. A comparação do disco inteiro continua disponível separadamente.
+
+No [teste de reconexão](BUILD.md#conferência-de-uma-lista-na-reconexão) em SFTP, FTP, FTPS explícito e implícito, WebDAV e S3 local, foram duas requisições por disco, uma delas para reconectar. Cada consulta encontrou duas diferenças, ignorou o terceiro arquivo e preservou o rascunho local. Foram zero bytes de conteúdo de arquivos. Com rede restrita simulada, a consulta de metadados não fez requisições.
+
 ### Compilação 169
 
 **[M201 · Liberar a conexão ao cancelar uma consulta offline](../README.md#conferir-as-versões-da-seleção-offline).** No ensaio WebDAV, o servidor segurou uma resposta antiga e o Finder solicitou a mesma pasta. A listagem do Finder ainda estava bloqueada após dois segundos em quatro cenários, três deles com o painel de conferência já cancelado. O leitor da comparação de conteúdo passou a atender também a consulta de metadados. Na primeira rodada após a mudança, a listagem em paralelo, o cancelamento normal, o cancelamento com a conexão auxiliar ocupada, o cancelamento com limite de banda e a troca de sessão terminaram em 5 a 7 ms, antes de liberar a resposta antiga. A nova listagem permaneceu no cache.

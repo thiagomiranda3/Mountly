@@ -407,7 +407,6 @@
 "Revisar" = "Review";
 "Sem diferenças na última verificação." = "No differences at last check.";
 "Usar versão do servidor" = "Use server version";
-"Verificar ao montar e reconectar" = "Check on mount and reconnect";
 "Verificar servidor" = "Check server";
 "Verificação concluída" = "Check completed";
 "Fila para revisão" = "Queued for review";
@@ -1464,3 +1463,18 @@
 "Nenhum arquivo neste filtro." = "No files match this filter.";
 "Marcados fora do filtro" = "Selected outside this filter";
 "Revisar marcados…" = "Review selection…";
+"Conferindo a lista…" = "Checking list…";
+"Consulta ignorada. A rede está indisponível ou tem restrição de dados." = "Check skipped. The network is unavailable or has data restrictions.";
+"Consulta interrompida ou sem conexão livre. Confira a lista manualmente." = "Check interrupted or no free connection. Check the list manually.";
+"Conferência incompleta. Confira a lista e a conexão." = "Check incomplete. Review the list and connection.";
+"Diferenças nos metadados" = "Metadata differences";
+"Versão incerta" = "Uncertain version";
+"Preferência ilegível. Desative a conferência e escolha a lista novamente." = "Unreadable preference. Turn off checking and select the list again.";
+"Desativar conferência" = "Turn off checking";
+"Conferir esta lista ao montar e reconectar" = "Check this list on mount and reconnect";
+"Lista com conferência automática" = "Automatically checked list";
+"Abrir lista" = "Open list";
+"Para conferir só esta lista, desative a comparação automática no painel Servidor." = "To check just this list, turn off automatic comparison in the Server tab.";
+"Consulta apenas metadados uma vez por conexão. Não baixa arquivos nem altera rascunhos." = "Checks metadata once per connection. No files are downloaded or drafts changed.";
+"Comparar o disco inteiro ao montar e reconectar" = "Compare the whole disk on mount and reconnect";
+"Para comparar o disco inteiro, desative a conferência da lista em Uso offline." = "To compare the whole disk, turn off list checking under Offline use.";

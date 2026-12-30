@@ -134,6 +134,44 @@ private func receipt(_ entry: Entry) -> EditSession.Revision {
   }
 }
 
+private func automaticMetadata(
+  _ session: EditSession, storage: Storage, paths: Set<String>, manual: OfflineVersionReport
+) async throws {
+  let item = try await session.saveOfflineSelection(name: "Watch", paths: paths)
+  let generation = storage.sessionGeneration
+  let before = await storage.statistics()
+  do {
+    let busy = try #require(AuxiliaryRead(storage.profile))
+    defer { withExtendedLifetime(busy) {} }
+    let skipped = try await session.checkSavedVersions(item.reference, generation: generation)
+    #expect(skipped == nil)
+    #expect(await storage.statistics().requests == before.requests)
+  }
+  let check = try await session.checkSavedVersions(item.reference, generation: generation)
+  let after = await storage.statistics()
+  if storage.permitsOfflineCheck {
+    let (opened, summary) = try #require(check)
+    #expect(opened.id == item.id && summary.folders == manual.folders)
+    #expect(
+      summary.matching == manual.matching
+        && summary.uncertain == manual.counts[.uncertain, default: 0])
+    #expect(summary.differences + summary.uncertain == manual.rows.count)
+    #expect(after.bytes == before.bytes && after.requests > before.requests)
+    print(
+      "PASS automatic metadata", storage.profile.kind.rawValue, summary.differences,
+      summary.uncertain, after.requests - before.requests)
+  } else {
+    #expect(check == nil && after.requests == before.requests)
+  }
+  try await session.removeOfflineSelection(item)
+  if storage.permitsOfflineCheck {
+    await #expect(throws: Failure.self) {
+      _ = try await session.checkSavedVersions(item.reference, generation: generation)
+    }
+    #expect(await storage.statistics().requests == after.requests)
+  }
+}
+
 @Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_OFFLINE_VERSIONS"] == "1"))
 func offlineVersionsMounted() async throws {
   let env = ProcessInfo.processInfo.environment
@@ -153,6 +191,7 @@ func offlineVersionsMounted() async throws {
     p.readOnly = false
     p.localEdits = true
     p.hideLocalDisk = true
+    p.saveBattery = false
     if kind == .s3 { p.bucket = "mountly-test" }
     let base = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     let records = base.appendingPathComponent("pending")
@@ -242,6 +281,8 @@ func offlineVersionsMounted() async throws {
       #expect(check.rows.contains { $0.finding == .changed && $0.path == path })
       #expect(check.rows.contains { $0.finding == .added && $0.path == "Top/Added.txt" })
       #expect(check.folders == 2 && after.bytes == before.bytes && after.requests > before.requests)
+      try await automaticMetadata(session, storage: storage, paths: selected, manual: check)
+      #expect(try Data(contentsOf: file) == pending)
       let observed = try await session.checkOfflineContents(
         selection: selected, estimate: check.estimatedBytes)
       let additions = check.rows.filter { $0.finding == .added }.map(\.path)
