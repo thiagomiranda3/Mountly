@@ -1,6 +1,24 @@
-# Mountly 1.0.0-rc.9
+# Mountly 1.0.0-rc.8
 
-## RC9 · Em desenvolvimento
+## RC8 · 30 de dezembro de 2026
+
+A RC8 reúne as compilações 153 a 161. A [comparação da seleção offline](../README.md#comparar-o-conteúdo-da-seleção-offline) estima as leituras antes de começar. Para preservar o rascunho e obter uma cópia independente, [salve a versão do servidor em um novo arquivo](../README.md#salvar-a-versão-do-servidor-sem-mexer-no-rascunho). O menu separa a conferência do progresso de cópia e responde à pausa de uma leitura sem dados.
+
+### Compilação 161
+
+**[M192 · Última releitura da cópia](BUILD.md#memória-durante-a-cópia-de-rede).** O macOS pediu mais 1 MiB ao terminar três de quatro cópias de 64 MiB e 113 bytes. Os arquivos estavam corretos, mas esse trecho voltou a trafegar pela rede. Agora o volume pode atender mais um bloco alinhado de 1 MiB pelo temporário verificado, por até 8 ms após a leitura completa. Exige uma releitura anterior, avanço no arquivo, mesmo caminho em bytes, sessão, metadados e versão forte. Nova abertura, alteração, ejeção ou fim do prazo invalidam o reaproveitamento. A liberação é pontual, inclusive quando a pasta fica ociosa.
+
+No ensaio do volume de rede com WebDAV em loopback, dez repetições de 64 MiB e mais doze cópias de 16 a 512 MiB, todas com 113 bytes a mais, usaram um GET por arquivo. Na de 512 MiB, o aumento de pico de memória residente do processo foi de 3,56 MiB. Em outra leitura de 64 MiB com consultas de metadados, oito segundos de repouso consumiram 4,9 ms de CPU e zero requisições à origem. A medição exclui a memória dos outros processos e o espaço temporário em disco.
+
+**[M193 · Movimentação protegida no WebDAV](BUILD.md#movimentação-protegida-de-arquivos-grandes).** Com 128 MiB e 113 bytes, o limite anterior de oito trechos podia impedir a movimentação mesmo com todos os bytes corretos. Agora cabem até 8.192 resumos de blocos alinhados entre os 512 nomes da montagem. Permanecem os limites de oito releituras simultâneas, oito intervalos irregulares por arquivo e o equivalente ao tamanho do arquivo em bytes distintos a conferir. O esgotamento, a expiração ou uma divergência exigem revisão.
+
+O teste de 512 MiB e 113 bytes registrou 52 MiB de releituras locais, dois GETs na origem e um MOVE. A leitura independente antes do MOVE confere também os trechos repetidos. Uma edição de mesmo tamanho, horário e ETag preservou a origem. A perda da confirmação após o MOVE deixou o caso em revisão, sem repetição. O comprovante descreve os bytes entregues ao macOS. Apenas o laboratório conhece e confere o arquivo no destino.
+
+**[M194 · Listagem FTP interrompida](BUILD.md#desconexão-antes-e-depois-da-reserva-no-ftp).** Uma consulta após uma disputa de edição falhou com transferência parcial. O registro original não identifica a resposta final. O laboratório reproduziu a mesma mensagem com erro 18 e resposta 426 após uma linha válida com tamanho antigo. O cliente descarta todos os dados dessa resposta, encerra o canal e permite repetir uma vez a consulta de diretório. A nova tentativa respeita cancelamento e troca de sessão.
+
+Passaram 36 condições em cada uma das três modalidades FTP. O servidor contou os comandos e conferiu os temporários. Interromper a leitura de um arquivo, o envio ou uma verificação após a reserva não repetiu a operação. Quatro rodadas de integridade passaram. A inspeção independente da criação e da substituição por outro cliente encontrou os bytes externos nos seis protocolos e as duas cópias esperadas nos cinco que usam renomeação.
+
+**Concorrência no laboratório.** O histórico S3 e a comparação offline disputavam a única conexão auxiliar do mesmo servidor. As duas medições agora têm momentos separados e o ensaio força a disputa nos dois sentidos. Com a leitura parada no servidor, consultar a pasta levou 1,4 ms com a conexão auxiliar disponível e 1,4 ms com ela ocupada, em uma execução isolada. Na suíte completa, as mesmas consultas levaram 27 e 25 ms. As duas medições também passaram sob o Thread Sanitizer.
 
 ### Compilação 160
 
@@ -11,10 +29,6 @@ Com 100 mil arquivos em uma pasta vizinha, identificar o que faltava levou entre
 **Disco inteiro.** Em uma pasta de originais vazia, o custo da previsão de 100.001 arquivos caiu de 1,65 s e 62,5 MiB adicionais para 9 a 16 ms e até 160 KiB adicionais. Com um arquivo já presente, a verificação individual levou de 677 a 738 ms e até 224 KiB adicionais. As medições acima executaram o ensaio de espaço isoladamente. A memória é a diferença entre amostras do processo no início e no fim de cada cálculo. Esses valores dependem do armazenamento e da carga da máquina. O caminho rápido exige duas leituras da pasta vazia, identidade estável e ausência de recibos.
 
 A fila de disco aceita cancelamento. Um teste manteve a fila do perfil S3 ocupada, cancelou uma prévia, invalidou outra por uma mudança nos recibos e pausou, retomou e cancelou uma preparação. A sessão continuou atendendo e nenhuma transferência começou antes da liberação da fila. Outra bateria rejeitou um link no lugar da pasta, original truncado, tamanho inválido e recibo sem conteúdo.
-
-## RC8 · 30 de dezembro de 2026
-
-A RC8 reúne as compilações 153 a 159. A [comparação da seleção offline](../README.md#comparar-o-conteúdo-da-seleção-offline) estima as leituras antes de começar. Para preservar o rascunho e obter uma cópia independente, [salve a versão do servidor em um novo arquivo](../README.md#salvar-a-versão-do-servidor-sem-mexer-no-rascunho). O menu separa a conferência do progresso de cópia e responde à pausa de uma leitura sem dados.
 
 ### Compilação 159
 
@@ -116,7 +130,7 @@ Com ⌘ no WebDAV gravável protegido, o servidor recebeu um único MOVE. O cont
 
 A ponte de rede recusa a leitura nativa que ultrapassaria o fim com 416 e informa o tamanho do arquivo. Com a resposta nova, o cliente usou o GET em andamento. A cópia ficou idêntica com pausas de 110, 220 e 450 ms. A regra vale para todos os provedores que usam essa ponte. O disco local usa outro caminho. Para conferir o destino de uma cópia crítica pelo próprio Mountly, escolha **Salvar cópia offline…**.
 
-**Releituras durante a cópia.** No WebDAV com escrita e exclusão protegida, a ponte confere também trechos que o sistema releu durante ou após o GET principal. A verificação percorre a leitura independente já prevista antes do MOVE. Mantém resumos para até 512 nomes por sessão, com até oito trechos distintos por arquivo e no máximo o equivalente ao tamanho dele em bytes a conferir de novo. Um conflito ou limite de verificação pede revisão. Não há conteúdo dos arquivos guardado nesses resumos nem temporizador em repouso.
+**Releituras durante a cópia.** No WebDAV com escrita e exclusão protegida, a ponte confere também trechos que o sistema releu durante ou após o GET principal. A verificação percorre a leitura independente já prevista antes do MOVE. Mantém resumos para até 512 nomes por sessão, com até oito trechos distintos por arquivo nessa compilação (a [compilação 161](#compilação-161) amplia a cobertura de blocos alinhados) e no máximo o equivalente ao tamanho dele em bytes a conferir de novo. Um conflito ou limite de verificação pede revisão. Não há conteúdo dos arquivos guardado nesses resumos nem temporizador em repouso.
 
 ### Compilação 145
 

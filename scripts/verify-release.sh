@@ -262,6 +262,9 @@ done
 for scenario in copy move same; do
     "$python" scripts/finder_network_drag.py "$scenario" --probe --skip-build --slow
 done
+for scenario in move same lost; do
+    "$python" scripts/finder_network_drag.py "$scenario" --mib 128 --probe --skip-build --slow
+done
 if "$python" -c 'import shutil, tempfile, sys; sys.exit(shutil.disk_usage(tempfile.gettempdir()).free < 129 << 30)'; then
     echo "Offline disk expansion and cancellation before exchange"
     MOUNTLY_MINIO="$minio" MOUNTLY_EXPAND_TEST=1 "$python" scripts/fixtures.py

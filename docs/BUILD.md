@@ -546,7 +546,7 @@ MOUNTLY_FTP_OPEN_TEST=1 .build-fixtures/bin/python scripts/fixtures.py
 MOUNTLY_CREATE_ROUNDS=60 MOUNTLY_MINIO="$PWD/.build/tools/minio" .build-fixtures/bin/python scripts/fixtures.py
 ```
 
-O primeiro comando repete 25 condições em FTP, FTPS explícito e FTPS implícito. O servidor descarta o canal de controle antes de responder à listagem ou depois de executar um comando. Os registros de operações independem do resultado que o aplicativo observa. A bateria exige o número esperado de criações de reserva (MKD), transmissões (STOR) e publicações (RNTO). Confere também o conteúdo final, as reservas restantes e o conteúdo exportado do diário de cada envio interrompido.
+O comando com `MOUNTLY_FTP_OPEN_TEST=1` repete 36 condições em FTP, FTPS explícito e FTPS implícito. O servidor descarta o canal de controle antes de responder à listagem ou depois de executar um comando. Os registros de operações independem do resultado que o aplicativo observa. A bateria exige o número esperado de criações de reserva (MKD), transmissões (STOR) e publicações (RNTO). Confere também o conteúdo final, as reservas restantes e o conteúdo exportado do diário de cada envio interrompido.
 
 | Interrupção | Resultado exigido |
 |---|---|
@@ -562,7 +562,7 @@ O primeiro comando repete 25 condições em FTP, FTPS explícito e FTPS implíci
 | Destino criado durante a transmissão | Manter os bytes do outro cliente, o temporário e o diário, sem publicar |
 | Reserva concorrente na primeira consulta após MKD | Deixar a reserva do outro cliente e remover apenas a própria |
 
-Os 14 casos restantes incluem uma resposta de conclusão [226](https://www.rfc-editor.org/rfc/rfc959) injetada logo após a confirmação do tipo, antes de o servidor processar o primeiro `LIST`. O [erro 19 do libcurl](https://curl.se/libcurl/c/libcurl-errors.html) também pode aparecer com uma recusa. O teste compara o [código retornado pelo servidor](https://curl.se/libcurl/c/CURLINFO_RESPONSE_CODE.html), os bytes recebidos e a quantidade de conexões.
+Outros 14 casos incluem uma resposta de conclusão [226](https://www.rfc-editor.org/rfc/rfc959) injetada logo após a confirmação do tipo, antes de o servidor processar o primeiro `LIST`. O [erro 19 do libcurl](https://curl.se/libcurl/c/libcurl-errors.html) também pode aparecer com uma recusa. O teste compara o [código retornado pelo servidor](https://curl.se/libcurl/c/CURLINFO_RESPONSE_CODE.html), os bytes recebidos e a quantidade de conexões.
 
 | Sinal observado | Resultado exigido |
 |---|---|
@@ -574,7 +574,11 @@ Os 14 casos restantes incluem uma resposta de conclusão [226](https://www.rfc-e
 | Pré-condição inicial de envio | Renovar somente a consulta, enviar e publicar uma vez |
 | Resposta adiantada após a reserva ou após o envio | Nenhuma repetição, manter a edição recuperável e não publicar |
 
-O segundo comando repete a disputa pela criação de um arquivo com oito escritores em cada uma das seis modalidades de conexão.
+Os 11 casos de resposta `426` cobrem uma listagem vazia e uma linha válida com tamanho incorreto, duas interrupções seguidas, cancelamento, mudança de sessão, chamada direta, verificação após reserva e após envio, leitura e gravação. O servidor mede as conexões e os comandos. Só a consulta de diretório isolada pode recuperar a entrada de 13 bytes. Nenhum tamanho da resposta abortada pode aparecer no cache.
+
+Com `MOUNTLY_INTEGRITY_ONLY=1`, procure seis linhas `EXTERNAL_WRITER`. O laboratório lê diretamente as pastas dos servidores e os objetos de teste, verifica os dois arquivos do escritor externo e inspeciona as versões anteriores nos protocolos com renomeação.
+
+O comando com `MOUNTLY_CREATE_ROUNDS=60` repete a disputa pela criação de um arquivo com oito escritores em cada uma das seis modalidades de conexão.
 
 ### Recepção de um documento com pouco espaço
 
@@ -1446,6 +1450,19 @@ O primeiro comando com `move` copia do disco de leitura e tenta remover o origin
 
 Com `--slow`, a origem pausa o GET principal por 450 ms depois do primeiro MiB. O processo externo lê até o fim do arquivo em blocos de 1 MiB, como faria um aplicativo que desconhece o tamanho. A origem tem 8 MiB e 113 bytes. O teste falha se faltarem bytes, se aparecerem zeros a mais ou se qualquer byte divergir. A cópia e a versão retida são lidas novamente depois da ejeção. O teste HTTP `networkVolumeNeverSatisfiesNativeReadsWithShortOrShiftedRanges` cobre também a resposta quando o sistema pede um intervalo maior que o trecho restante.
 
+#### Movimentação protegida de arquivos grandes
+
+Com os testes já compilados, varie o tamanho para exercitar as releituras alinhadas que acompanham um GET longo.
+
+```sh
+for caso in move same lost; do
+  .build-fixtures/bin/python scripts/finder_network_drag.py "$caso" --mib 128 --probe --skip-build --slow
+done
+.build-fixtures/bin/python scripts/finder_network_drag.py move --mib 512 --probe --skip-build --slow
+```
+
+Espere exatamente dois GETs completos por caso, um para a cópia e outro para conferir a origem. `Native delivered` pode superar o tamanho do arquivo. Em `same`, a versão alterada deve permanecer onde estava. Em `lost`, confira um único MOVE e um pedido de revisão. O controlador lê os bytes do destino e da origem ou do arquivo retido após a ejeção.
+
 #### Interrupções antes da abertura no Mac
 
 Os casos `down`, `stale`, `reused` e `resume` fecham a conexão da origem depois de 1 MiB. A segunda requisição precisa repetir o intervalo completo com o mesmo `If-Match`. Os dois primeiros casos respondem com 503 ou 412. O terceiro altera os dois lados do corte enquanto preserva tamanho, horário e identificador. Os três devem recusar a abertura pelo macOS, sem arquivo no destino nem remoção da origem. Em `resume`, a nova resposta ainda tem o conteúdo original e a cópia deve conferir até o último byte.
@@ -1455,6 +1472,8 @@ O caso `seek` lê um trecho perto do fim e volta ao início. Em `parallel`, a or
 #### Memória durante a cópia de rede
 
 Use `.build-fixtures/bin/python scripts/test_resources.py -- .build-fixtures/bin/python scripts/finder_network_drag.py parallel --probe --mib 256 --quiet 5`. Com `copy` em lugar de `parallel`, a leitura não tem a barreira para abrir outro arquivo. A medida inclui o processo de testes Swift. O servidor Python e o cache do macOS rodam fora dele. Os pedidos observados após a cópia incluem acessos de outros processos no Mac.
+
+A linha `Remote reads` deve mostrar um único GET completo na cópia fria sem interrupção. A janela de 8 ms é exclusiva para a última releitura alinhada de uma sequência já observada. Os testes de `NativeReadStage.swift` verificam substituição, mudança de sessão, expiração, liberação sem novos acessos e recusa de uma versão fraca.
 
 Para exercitar a consulta de metadados do macOS, use `parallel --probe --mib 64 --quiet 8 --sidecar`. Nesse ensaio, o volume de teste libera o cache e a conexão após um segundo. O teste procura `._.` a cada segundo no volume montado e confere a contagem de pedidos e a conexão no fim. Sem `--sidecar`, use `copy --probe --mib 512 --quiet 125` para medir a cópia e o repouso sem consultas induzidas. `NativeRootProbe.swift` exercita o mesmo caminho pela ponte, incluindo a alteração externa, uma nova listagem da raiz e a troca de sessão.
 

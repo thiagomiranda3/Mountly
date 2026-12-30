@@ -4,7 +4,7 @@
 
 Volumes remotos no Finder, controlados por um único ícone na barra de menus. Feito para macOS 27 em Swift 6, SwiftUI e AppKit. Código aberto sob [licença MIT](LICENSE).
 
-**1.0.0-rc.9 · em desenvolvimento** — [Escolha uma pasta para uso offline](#trabalhar-sem-internet) enquanto o Mountly calcula o espaço do disco inteiro. Para comparar versões, [confira o conteúdo da seleção](#comparar-o-conteúdo-da-seleção-offline) e [salve uma cópia do servidor](#salvar-a-versão-do-servidor-sem-mexer-no-rascunho) sem alterar o rascunho. Use dados de teste antes de habilitar a escrita. Consulte os [resultados](docs/STATUS.md), o [guia de recuperação](docs/RECOVERY.md) e os [critérios da 1.0](docs/BACKLOG.md).
+**1.0.0-rc.8 · candidata a lançamento** — [Escolha uma pasta para uso offline](#trabalhar-sem-internet) enquanto o Mountly calcula o espaço do disco inteiro. Para comparar versões, [confira o conteúdo da seleção](#comparar-o-conteúdo-da-seleção-offline) e [salve uma cópia do servidor](#salvar-a-versão-do-servidor-sem-mexer-no-rascunho) sem alterar o rascunho. Use dados de teste antes de habilitar a escrita. Consulte os [resultados](docs/STATUS.md), o [guia de recuperação](docs/RECOVERY.md) e os [critérios da 1.0](docs/BACKLOG.md).
 
 <p><img src="docs/images/panel.png" alt="Painel com dois volumes de demonstração montados" width="368"> &nbsp; <img src="docs/images/empty.png" alt="Primeiro acesso" width="368"></p>
 
@@ -471,6 +471,8 @@ Selecione até 256 arquivos ou pastas da mesma pasta do volume e abra **Serviço
 | Preparar para uso offline | Os originais passam a integrar o disco de edição. Eles não constituem uma cópia independente das edições. |
 
 O Finder pode antecipar leituras durante a seleção, especialmente no modo de rede. O tráfego de uma leitura não prova que a cópia terminou. Para S3 e WebDAV com ETag forte e cache no SSD, o Mountly também reaproveita trechos já verificados quando os pedidos têm tamanhos diferentes. O índice em memória guarda até 64 intervalos do objeto recente, sem guardar outra cópia dos dados.
+
+Durante uma cópia pelo volume de rede, o macOS pode pedir novamente o fim do arquivo. Com uma versão forte e os mesmos metadados, o Mountly pode [atender a última releitura pelo temporário já verificado](docs/STATUS.md#compilação-161). Uma movimentação protegida no WebDAV ainda exige a leitura independente do servidor antes de levar a origem à lixeira.
 
 No volume de rede, a partir da compilação 136, o Mountly respeita as [condições de versão enviadas pelo cliente](https://www.rfc-editor.org/rfc/rfc9110.html#section-13). Se a versão exigida por `If-Match` mudou, a leitura é recusada. Quando o cliente nativo envia um intervalo com `If-Range` e a versão não confere, o Mountly recusa o pedido. Em outros clientes HTTP, ele pode responder com o arquivo inteiro. Essa proteção depende dos pedidos que o cliente faz e da informação que o servidor fornece. Para confirmar os bytes do destino, use **Salvar cópia offline**.
 

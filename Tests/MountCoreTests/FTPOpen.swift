@@ -92,7 +92,9 @@ import Testing
         "during", "later", "competing", "early226", "twice226", "refused", "list226",
         "image226", "snapshot226", "visible226", "finder226", "cancel226", "session226",
         "direct226", "prepare226", "reserved226",
-        "staged226",
+        "staged226", "shortStat", "shortList", "shortAgain", "shortCancel", "shortSession",
+        "shortDirect",
+        "shortEmpty", "shortReserved", "shortStaged", "abortRead", "abortUpload",
       ] {
         var p = Profile()
         p.kind = kind
@@ -105,20 +107,33 @@ import Testing
         p.root = "Opening-" + kind.rawValue + "-" + mode
         let client = try Storage(Account(p, secret: "test-only"))
         let path = "sample.bin"
-        if mode == "direct226" {
+        if mode == "abortRead" {
+          let entry = try await client.stat(path)
+          await #expect(throws: Failure.self) {
+            try await client.read(path, entry: entry, at: 0, count: 13)
+          }
+          let sample = await client.statistics()
+          #expect(sample.requests == 2 && !sample.connected)
+          continue
+        }
+        if mode == "direct226" || mode == "shortDirect" {
           let remote = Remote(Account(p, secret: "test-only"))
           #expect(throws: Failure.self) { try remote.list("") }
           #expect(remote.requests == 1 && remote.handle == nil)
           continue
         }
         let recovered = [
-          "early226", "list226", "finder226", "image226", "snapshot226", "visible226",
+          "early226", "list226", "finder226", "image226", "snapshot226", "visible226", "shortStat",
+          "shortList", "shortEmpty",
         ].contains(mode)
-        if recovered || ["twice226", "refused", "cancel226", "session226"].contains(mode) {
+        let repeated = ["twice226", "shortAgain"].contains(mode)
+        let cancel = ["cancel226", "shortCancel"].contains(mode)
+        let reset = ["session226", "shortSession"].contains(mode)
+        if recovered || repeated || cancel || reset || mode == "refused" {
           do {
             let existing: Entry
             switch mode {
-            case "list226":
+            case "list226", "shortList":
               let values = try await client.list("")
               existing = try #require(values.first)
             case "finder226":
@@ -134,9 +149,9 @@ import Testing
               let shown = try await client.visiblePath(path, pages: FolderPages())
               #expect(shown == path)
               existing = try await client.stat(path)
-            case "cancel226", "session226":
+            case "cancel226", "session226", "shortCancel", "shortSession":
               try await interruptBeforeRetry(
-                client, cancel: mode == "cancel226", marker: "directoryListInterrupted"
+                client, cancel: cancel, marker: "directoryListInterrupted"
               ) {
                 _ = try await client.stat(path)
               }
@@ -148,20 +163,20 @@ import Testing
             #expect(recovered && existing.size == 13 && existing.name == path)
             #expect(try await client.stat(path).size == 13)
           } catch is CancellationError {
-            #expect(mode == "cancel226")
+            #expect(cancel)
           } catch let failure as Failure {
-            #expect(!recovered && mode != "cancel226")
+            #expect(!recovered && !cancel)
             #expect(failure.status == 502)
-            #expect(failure.interrupted == (mode == "twice226"))
-            if mode == "twice226" {
+            #expect(failure.interrupted == repeated)
+            if repeated {
               #expect(failure.message == L("Listagem incompleta."))
             }
-            if mode == "session226" {
+            if reset {
               #expect(failure.message == Storage.readSessionChanged.message)
             }
           }
           let sample = await client.statistics()
-          #expect(sample.requests == (recovered || mode == "twice226" ? 2 : 1))
+          #expect(sample.requests == (recovered || repeated ? 2 : 1))
           #expect(sample.entries == (recovered ? 1 : 0))
           if !recovered { #expect(!sample.connected) }
           #expect(client.activeReservations == 0)

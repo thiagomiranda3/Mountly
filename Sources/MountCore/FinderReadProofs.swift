@@ -64,21 +64,31 @@ struct FinderReadProofs {
     var digest: Data?
     var checking = Set<UInt64>()
     var ranges = [DigestTransfer.RangeProof]()
+    var blocks = [Int64: Data]()
+    var replayBytes: Int64 = 0
 
-    mutating func record(_ range: Range<Int64>, digest: Data) {
-      if let same = ranges.first(where: { $0.range == range }) {
-        if same.digest != digest { state = .conflict }
+    mutating func record(_ range: Range<Int64>, digest: Data, budget: Int) {
+      let aligned = NativeReadFlights.aligned(range)
+      let known = aligned ? blocks[range.lowerBound] : ranges.first { $0.range == range }?.digest
+      if let known {
+        if known != digest { state = .conflict }
         return
       }
-      // Bound both storage and extra hashing during the later check.
-      // Forgetting a range could hide an inconsistent cached read.
-      guard ranges.count < FinderReadProofs.maxReplays,
-        ranges.reduce(size, { $0 - Int64($1.range.count) }) >= Int64(range.count)
+      // WebDAVFS asks for many nonoverlapping 1 MiB blocks during a
+      // large GET. Preserve every distinct hash. Never turn a saturated
+      // or inconsistent proof into permission to retire a source.
+      guard Int64(range.count) <= size - replayBytes,
+        aligned ? blocks.count < budget : ranges.count < FinderReadProofs.maxReplays
       else {
         state = .conflict
         return
       }
-      ranges.append(.init(range: range, digest: digest))
+      replayBytes += Int64(range.count)
+      if aligned {
+        blocks[range.lowerBound] = digest
+      } else {
+        ranges.append(.init(range: range, digest: digest))
+      }
     }
   }
 
@@ -87,6 +97,45 @@ struct FinderReadProofs {
   private var overflow = false
   static let capacity = 512
   static let maxReplays = 8
+  private let blockBudget: Int
+  private var blocksInUse = 0
+
+  init(blockBudget: Int = 8192) { self.blockBudget = blockBudget }
+
+  // Remove the value before updating it so large dictionaries are not
+  // copied at each replay. The budget is shared across the entire bridge.
+  private mutating func take(_ key: Key) -> Read? {
+    guard let read = reads.removeValue(forKey: key) else { return nil }
+    blocksInUse -= read.blocks.count
+    return read
+  }
+
+  private mutating func put(_ key: Key, _ read: Read) {
+    var kept = read
+    if case .conflict = kept.state {
+      kept.blocks.removeAll()
+      kept.ranges.removeAll()
+    }
+    blocksInUse += kept.blocks.count
+    reads[key] = kept
+  }
+
+  private mutating func available(for read: Read, at now: ContinuousClock.Instant) -> Int {
+    if blocksInUse + read.blocks.count >= blockBudget {
+      // No periodic cleanup. Expired evidence still blocks a delete, but
+      // can relinquish its block hashes when another large read needs them.
+      let expired = reads.compactMap { key, item in
+        !item.blocks.isEmpty && !item.state.collecting && item.checking.isEmpty
+          && item.touched.duration(to: now) >= .seconds(120) ? key : nil
+      }
+      for key in expired {
+        guard var item = take(key) else { continue }
+        item.state = .conflict
+        put(key, item)
+      }
+    }
+    return blockBudget - blocksInUse
+  }
 
   mutating func begin(
     _ key: Key, entry: Entry, range: Range<Int64>, session: UInt64,
@@ -96,17 +145,19 @@ struct FinderReadProofs {
       // Losing the oldest proof must not permit a metadata-only delete.
       // Start a new bounded set. Only fresh complete reads can qualify.
       reads.removeAll(keepingCapacity: true)
+      blocksInUse = 0
       overflow = true
     }
     let version = SHA256.hash(data: Data(entry.etag.utf8))
     var read = Read(
       session: session, version: version, size: entry.size, touched: now, state: .incomplete)
-    defer { reads[key] = read }
+    let prior = take(key)
+    defer { put(key, read) }
     guard entry.versioned, !entry.directory, range.lowerBound >= 0, range.upperBound <= entry.size
     else { return nil }
     var hash = SHA256()
     var start: Int64 = 0
-    if let prior = reads[key], prior.session == session,
+    if let prior, prior.session == session,
       prior.state.collecting || !prior.checking.isEmpty
         || prior.touched.duration(to: now) < .seconds(120)
     {
@@ -137,7 +188,8 @@ struct FinderReadProofs {
         hash = partial
         start = position
       case .prefix(let position, let partial) where range.lowerBound == 0:
-        read.record(0..<position, digest: Data(partial.finalize()))
+        let budget = available(for: read, at: now)
+        read.record(0..<position, digest: Data(partial.finalize()), budget: budget)
         if case .conflict = read.state { return nil }
       default: break
       }
@@ -152,8 +204,8 @@ struct FinderReadProofs {
   }
 
   mutating func end(_ reader: Reader, success: Bool, at now: ContinuousClock.Instant) {
-    guard var read = reads[reader.key] else { return }
-    defer { reads[reader.key] = read }
+    guard var read = take(reader.key) else { return }
+    defer { put(reader.key, read) }
     if let range = reader.replay {
       guard read.checking.remove(reader.id) != nil else { return }
       read.touched = now
@@ -161,7 +213,8 @@ struct FinderReadProofs {
         read.state = .conflict
         return
       }
-      read.record(range, digest: Data(reader.hash.finalize()))
+      let budget = available(for: read, at: now)
+      read.record(range, digest: Data(reader.hash.finalize()), budget: budget)
       return
     }
     guard case .pending(let id, _) = read.state, id == reader.id else { return }
@@ -194,6 +247,11 @@ struct FinderReadProofs {
       read.version == SHA256.hash(data: Data(tag.utf8)), case .complete = read.state,
       read.checking.isEmpty, let digest = read.digest
     else { throw FinderVersions.missing }
-    return FinderDelivery(digest: digest, ranges: read.ranges)
+    var ranges = read.ranges
+    ranges.reserveCapacity(ranges.count + read.blocks.count)
+    for (start, hash) in read.blocks {
+      ranges.append(.init(range: start..<(start + NativeReadFlights.width), digest: hash))
+    }
+    return FinderDelivery(digest: digest, ranges: ranges)
   }
 }

@@ -47,7 +47,7 @@ package enum Provider: String, Codable, CaseIterable, Identifiable, Sendable {
 package struct Failure: LocalizedError, Sendable {
   package let message: String
   package let status: Int
-  enum Interruption: Sendable { case transport, prematureFTPList }
+  enum Interruption: Sendable { case transport, incompleteFTPList }
   let interruption: Interruption?
   var interrupted: Bool { interruption != nil }
   // Only a lock reported before starting a DAV mutation permits the
@@ -58,10 +58,10 @@ package struct Failure: LocalizedError, Sendable {
     lockedBeforeWriting = true
   }
   package var errorDescription: String? { message }
-  init(prematureFTPList message: String) {
+  init(incompleteFTPList message: String) {
     self.message = message
     status = 502
-    interruption = .prematureFTPList
+    interruption = .incompleteFTPList
   }
   package init(_ message: String, _ status: Int = 500, interrupted: Bool = false) {
     self.interruption = interrupted ? .transport : nil

@@ -264,7 +264,7 @@ def exercise(root, case, automatic, skip, thread, slow=False):
 
     with running(service, keep_alive=case not in CUT) as port:
         env = dict(os.environ, MOUNTLY_DRAG_ROOT=str(root), MOUNTLY_DRAG_PORT=str(port))
-        if automatic and case in ("copy", *READS):
+        if automatic and case in ("copy", "move", "same", "race", "lost", *READS):
             env["MOUNTLY_DRAG_METER"] = str(0 if case in REFUSED else LENGTH)
         command = ["swift", "test", "--filter", "finderMoveTrial"]
         if thread:
@@ -297,9 +297,11 @@ def exercise(root, case, automatic, skip, thread, slow=False):
     if slow or case in READS:
         assert paused.is_set(), "The initial transfer was not delayed"
         print("Remote reads", reads[:18], "total", len(reads), flush=True)
-        if case in ("copy", *READS):
+        if case in ("copy", "move", "same", "lost", *READS):
             expected = [f"bytes=0-{LENGTH - 1}"]
-            if case in CUT:
+            # The protected move requires its own independent source
+            # check. Native ranges must not add remote reads to either.
+            if case in (*CUT, "move", "same", "lost"):
                 expected.append(f"bytes=0-{LENGTH - 1}")
             assert reads == expected, reads[:18]
             assert (
@@ -328,8 +330,8 @@ def main():
         parser.error("--sidecar requires --quiet 5 or longer")
     os.environ["MOUNTLY_DRAG_SIDECAR"] = "1" if args.sidecar else "0"
     if args.mib != 8 or args.quiet:
-        if not args.probe or args.case not in ("copy", "parallel", "seek"):
-            parser.error("resource measurements require an automated read")
+        if not args.probe or args.case not in ("copy", "parallel", "seek", "move", "same", "race", "lost"):
+            parser.error("resource measurements require an automated copy or move")
         if not 8 <= args.mib <= 1024 or not 0 <= args.quiet <= 300:
             parser.error("use 8...1024 MiB and 0...300 quiet seconds")
         LENGTH = args.mib * BLOCK + 113

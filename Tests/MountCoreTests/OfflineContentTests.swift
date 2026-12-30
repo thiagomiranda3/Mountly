@@ -181,10 +181,11 @@ private func scratchArchive() throws -> URL {
   }
 }
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_INTERRUPTED_PORT"] != nil))
-func offlineContentDoesNotBlockFolderWhileServerPauses() async throws {
-  for mode in ["reader", "busy", "limit", "sleep"] {
-    try await blockedOfflineRead(mode: mode)
+extension SharedReadServer {
+  @Test func offlineContentDoesNotBlockFolderWhileServerPauses() async throws {
+    for mode in ["reader", "busy", "limit", "sleep"] {
+      try await blockedOfflineRead(mode: mode)
+    }
   }
 }
 
@@ -200,16 +201,29 @@ private func blockedOfflineRead(mode: String) async throws {
   p.host = "127.0.0.1"
   p.port = try #require(env["MOUNTLY_INTERRUPTED_PORT"].flatMap(Int.init))
   p.allowPlain = true
+  p.saveBattery = false
   if mode == "limit" { p.bandwidth = 512 }
   let storage = try Storage(Account(p), memory: ReadMemory(bytes: 8 << 20))
   let item = try await storage.stat(name)
   let session = storage.sessionGeneration
-  // Occupy this endpoint's auxiliary slot or use the same fallback if
-  // two other tests already own the shared pool.
-  let held = mode == "busy" ? AuxiliaryRead(p) : nil
+  // S3 history and an offline DAV review share the host:port budget.
+  // No S3 request is sent through this synthetic reservation.
+  var history = p
+  history.kind = .s3
+  history.bucket = "mountly-delay"
+  func historyLane() -> VersionLane? {
+    VersionLane(account: Account(history), health: TransportHealth())
+  }
+  let held = mode == "busy" ? try #require(historyLane()) : nil
   defer { withExtendedLifetime(held) {} }
   let reader = storage.offlineReader(session: session)
-  if mode == "limit" || held != nil { #expect(reader.lane == nil) }
+  if mode == "limit" || held != nil {
+    #expect(reader.lane == nil)
+  } else {
+    try #require(reader.lane != nil)
+    #expect(historyLane() == nil)
+    #expect(historyLane() == nil, "A refused history reader must not free the offline slot")
+  }
   let paused = Task {
     try await reader.digest(name, entry: item)
   }

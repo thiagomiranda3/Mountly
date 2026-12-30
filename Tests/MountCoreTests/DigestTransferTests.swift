@@ -167,3 +167,34 @@ func writeProofMemory() throws {
     "PROOF_MEMORY size=\(size) requests=\(remote.requests) duration=\(duration)",
     "rss_delta=\(after.peak - before.peak) cpu_us=\(after.cpu - before.cpu)")
 }
+
+@Test func digestTransferChecksShuffledSparseOverlappingRanges() throws {
+  let body = Data((0..<4097).map { UInt8(truncatingIfNeeded: $0 &* 37) })
+  let spans = [
+    2048..<4097, 41..<61, 42..<61, 47..<51, 12..<73, 20..<100, 40..<4096,
+    300..<750, 1932..<1933, 0..<1, 0..<4097, 3077..<3078, 4096..<4097,
+  ]
+  let proof = spans.map { range in
+    DigestTransfer.RangeProof(
+      range: Int64(range.lowerBound)..<Int64(range.upperBound),
+      digest: Data(SHA256.hash(data: body[range])))
+  }
+  func verify(_ ranges: [DigestTransfer.RangeProof], stride step: Int) throws {
+    let check = DigestTransfer(expected: body.count, verifying: ranges, check: {})
+    for lower in stride(from: 0, to: body.count, by: step) {
+      try #require(check.feed(body[lower..<min(body.count, lower + step)]))
+    }
+    try check.complete(count: body.count)
+    #expect(check.digest == Data(SHA256.hash(data: body)))
+  }
+  for step in [1, 17, 42, 61, 1031, 2048, 4097] { try verify(proof, stride: step) }
+  for i in proof.indices {
+    var changed = proof
+    changed[i] = .init(range: proof[i].range, digest: Data(repeating: 0, count: 32))
+    #expect(throws: Failure.self) { try verify(changed, stride: 43) }
+  }
+  for invalid: Range<Int64> in [-1..<1, 1..<1, 4096..<4098, 4097..<4098] {
+    let corrupt = DigestTransfer.RangeProof(range: invalid, digest: Data(SHA256.hash(data: Data())))
+    #expect(throws: Failure.self) { try verify(proof + [corrupt], stride: 256) }
+  }
+}

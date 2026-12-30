@@ -219,6 +219,16 @@ package final class Bridge: @unchecked Sendable {
       let readSession = storage.sessionGeneration
       let result = try await resolve(visible, browsing: browsing)
       let path = result.path
+      let tracked = nativeGET && storage.profile.kind != .demo
+      let full = tracked && h["range"] == nil
+      let ticket = tracked ? nativeReads.ticket(path, full: full) : nil
+      if !tracked && (request.method != "GET" || h["range"] == nil) {
+        nativeReads.invalidate(browsing ? path : nil)
+      }
+      var complete = false
+      defer {
+        if full, let ticket { nativeReads.finish(ticket, success: complete) }
+      }
       let expectsContinue = h["expect"]?.lowercased() == "100-continue"
       if request.method != "PUT" {
         if expectsContinue { try await io.send(Data("HTTP/1.1 100 Continue\r\n\r\n".utf8)) }
@@ -327,17 +337,16 @@ package final class Bridge: @unchecked Sendable {
         var receipt =
           request.method == "GET" && storage.profile.kind == .dav
           ? versions?.beginRead(path, e, range: range, session: token) : nil
-        var complete = false
         defer {
           if let receipt { versions?.endRead(receipt, success: complete) }
         }
         if request.method == "GET" && !range.isEmpty {
           activeRead = (path, token)
           // Demo's virtual 100 GiB of zeros have no upstream dependency.
-          if nativeGET && storage.profile.kind != .demo {
+          if tracked {
             try await nativeReads.send(
               io, storage: storage, path: path, entry: e, range: range,
-              session: token, status: status, fields: fields, receipt: &receipt)
+              session: token, status: status, fields: fields, ticket: ticket, receipt: &receipt)
             complete = true
             return
           }

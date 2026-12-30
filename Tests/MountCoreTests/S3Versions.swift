@@ -70,8 +70,18 @@ func verifyHistory(_ account: Account) async throws {
   #expect(!permitted())
 }
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_INTERRUPTED_PORT"] != nil))
-func versionPairing() async throws {
+// Both latency measurements share one loopback server and deliberately
+// reserve its only auxiliary connection. Serialize only these experiments.
+// The offline test also forces contention in both directions.
+@Suite(
+  .serialized, .enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_INTERRUPTED_PORT"] != nil))
+struct SharedReadServer {
+  @Test func versionPairing() async throws {
+    try await measureVersionPairing()
+  }
+}
+
+private func measureVersionPairing() async throws {
   var p = Profile()
   p.kind = .s3
   p.bucket = "mountly-delay"

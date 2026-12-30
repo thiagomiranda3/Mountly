@@ -220,3 +220,89 @@ private let digest = Data(SHA256.hash(data: bytes))
   #expect(throws: Failure.self) { try check.complete(count: 5) }
   #expect(check.digest == nil)
 }
+
+@Test func finderReadsCheckEveryAlignedReplayEvenAfterEight() throws {
+  let width = Int(NativeReadFlights.width)
+  let count = 16
+  let sample = Entry(name: "large", size: Int64(count * width), etag: "\"v1\"")
+  let moment = ContinuousClock.now
+  func data(_ block: Int) -> Data { Data(repeating: UInt8(block), count: width) }
+  for damage in [false, true] {
+    var table = FinderReadProofs()
+    let initial = table.begin(key, entry: sample, range: 0..<sample.size, session: 1, at: moment)
+    var full = try #require(initial)
+    for i in 0..<count { full.received(data(i)) }
+    for i in [14, 3, 8, 4, 1, 6, 0, 10, 12, 11, 15, 2, 13, 7, 5, 9, 2] {
+      let range = Int64(i * width)..<Int64((i + 1) * width)
+      let request = table.begin(key, entry: sample, range: range, session: 1, at: moment)
+      var overlap = try #require(request)
+      overlap.received(data(damage && i == 9 ? 10 : i))
+      table.end(overlap, success: true, at: moment)
+    }
+    #expect(throws: Failure.self) {
+      try table.expected(key, tag: sample.etag, session: 1, at: moment)
+    }
+    table.end(full, success: true, at: moment)
+    let delivery = try #require(try table.expected(key, tag: sample.etag, session: 1, at: moment))
+    #expect(delivery.ranges.count == count)
+    let independent = DigestTransfer(
+      expected: Int(sample.size), verifying: delivery.ranges, check: {})
+    for i in 0..<count {
+      let accepted = data(i).withUnsafeBytes {
+        independent.receive($0.bindMemory(to: UInt8.self).baseAddress, count: $0.count)
+      }
+      try #require(accepted)
+    }
+    if damage {
+      #expect(throws: Failure.self) { try independent.complete(count: Int(sample.size)) }
+      #expect(independent.digest == nil)
+    } else {
+      try independent.complete(count: Int(sample.size))
+      #expect(independent.digest == delivery.digest)
+    }
+  }
+}
+
+@Test func finderReadsBoundAlignedProofsAcrossFilesAndKeepStaleDeletesBlocked() throws {
+  let width = NativeReadFlights.width
+  let file = Entry(name: "item", size: width * 3, etag: "\"one\"")
+  let start = ContinuousClock.now
+  let other = SHA256.hash(data: Data("other".utf8))
+  let fixed = Data(repeating: 7, count: Int(width))
+  var table = FinderReadProofs(blockBudget: 2)
+  func read(
+    _ key: FinderReadProofs.Key, _ block: Int64?, _ at: ContinuousClock.Instant,
+    wrong: Bool = false
+  ) throws {
+    let part = block.map { ($0 * width)..<(($0 + 1) * width) } ?? (0..<file.size)
+    let result = table.begin(key, entry: file, range: part, session: 1, at: at)
+    var reader = try #require(result)
+    for _ in 0..<(block == nil ? 3 : 1) {
+      reader.received(wrong ? Data(repeating: 9, count: fixed.count) : fixed)
+    }
+    table.end(reader, success: true, at: at)
+  }
+  func ready(_ key: FinderReadProofs.Key, at now: ContinuousClock.Instant) throws -> Int {
+    try #require(try table.expected(key, tag: file.etag, session: 1, at: now)).ranges.count
+  }
+  try read(key, nil, start)
+  try read(key, 0, start)
+  try read(key, 1, start)
+  try read(key, 1, start)
+  #expect(try ready(key, at: start) == 2)
+  try read(other, nil, start)
+  try read(other, 0, start)
+  #expect(throws: Failure.self) { try ready(other, at: start) }
+  #expect(try ready(key, at: start) == 2)
+  let later = start + .seconds(121)
+  try read(other, nil, later)
+  try read(other, 0, later)
+  #expect(try ready(other, at: later) == 1)
+  #expect(throws: Failure.self) { try ready(key, at: later) }
+  try read(other, 0, later, wrong: true)
+  #expect(throws: Failure.self) { try ready(other, at: later) }
+  try read(key, nil, later)
+  try read(key, 0, later)
+  try read(key, 1, later)
+  #expect(try ready(key, at: later) == 2)
+}

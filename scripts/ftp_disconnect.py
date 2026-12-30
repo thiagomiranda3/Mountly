@@ -7,9 +7,11 @@ from fixture_protocols import IMPLICIT_FTPS
 class FTPDisconnect:
     modes = ("FTP", "FTPS", IMPLICIT_FTPS)
     recovered = ("early226", "list226", "finder226", "image226", "snapshot226", "visible226")
-    lookups = recovered + ("twice226", "refused", "cancel226", "session226", "direct226")
+    cuts = ("shortStat", "shortList", "shortEmpty", "shortAgain", "shortCancel", "shortSession", "shortDirect")
+    lookups = recovered + cuts + ("twice226", "refused", "cancel226", "session226", "direct226")
     cases = ("first", "repeat", "changed", "claim", "reserved", "published", "cancel", "session",
-             "during", "later", "competing", "prepare226", "reserved226", "staged226") + lookups
+             "during", "later", "competing", "prepare226", "reserved226", "staged226",
+             "shortReserved", "shortStaged", "abortRead", "abortUpload") + lookups
 
     def __init__(self, root):
         self.commands = {}
@@ -19,7 +21,7 @@ class FTPDisconnect:
                 path = root / ("Opening-" + mode + "-" + case)
                 path.mkdir()
                 self.commands[path.resolve()] = (mode, case, [])
-                if case in self.lookups:
+                if case in self.lookups or case == "abortRead":
                     (path / "sample.bin").write_bytes(b"second writer")
                 if case in self.lookups or case == "prepare226":
                     self.replies[path.resolve()] = []
@@ -35,7 +37,7 @@ class FTPDisconnect:
             return
         handler.opening_type = True
         self.replies[path].append("TYPE")
-        if case == "twice226" or (case != "refused" and len(self.replies[path]) == 1):
+        if case == "twice226" or (case not in self.cuts + ("refused",) and len(self.replies[path]) == 1):
             handler.respond("226 Transfer complete.")
 
     def before(self, handler, cmd, args):
@@ -49,11 +51,23 @@ class FTPDisconnect:
             return False
         mode, case, commands = record
         assert mode == handler.protocol_name
-        if cmd not in recorded and case not in self.lookups:
+        if (case == "abortRead" and cmd == "RETR") or (case == "abortUpload" and cmd == "STOR"):
+            handler.abort_transfer = True
+        if cmd not in recorded and case not in self.lookups and case != "abortRead":
             return False
         commands.append(cmd)
         if cmd == "LIST":
             attempt = commands.count(cmd)
+            if (case in self.cuts and (attempt == 1 or case == "shortAgain")
+                    or case == "shortReserved" and attempt == 2
+                    or case == "shortStaged" and attempt == 3):
+                # A complete, parseable row from the wrong version. Only
+                # the final control reply says this listing was truncated.
+                handler.abort_transfer = True
+                handler.push_dtp_data(
+                    b"" if case == "shortEmpty" else b"-rw-r--r--   1 root root 5 Nov  3 09:45 sample.bin\r\n",
+                    cmd="LIST")
+                return True
             # Return a completion in place of the preliminary response after
             # a mutation. No publication phase may retry those lookups.
             if (case == "reserved226" and attempt == 2) or (case == "staged226" and attempt == 3):
@@ -85,7 +99,7 @@ class FTPDisconnect:
             target = path / "sample.bin"
             data = target.read_bytes() if target.exists() else None
             if case in self.lookups:
-                wanted = 2 if case in self.recovered or case == "twice226" else 1
+                wanted = 2 if case in self.recovered + ("twice226", "shortStat", "shortList", "shortEmpty", "shortAgain") else 1
                 sessions = len(self.replies[path])
                 ok = (sessions == wanted and data == b"second writer"
                       and commands.count("LIST") == len(commands) == wanted
@@ -94,11 +108,17 @@ class FTPDisconnect:
                 print("FTP_PRELIMINARY", mode, case, "sessions", sessions,
                       "commands", commands, "ok", ok, flush=True)
                 continue
+            if case == "abortRead":
+                ok = commands == ["LIST", "RETR"] and data == b"second writer" and list(path.iterdir()) == [target]
+                passed = passed and ok
+                print("FTP_OPEN", mode, case, commands, "ok", ok, flush=True)
+                continue
             expected = (b"second writer" if case in ("changed", "during", "later") else
                         b"M" * 65536 if case in ("first", "published", "prepare226") else None)
             counts = tuple(commands.count(c) for c in ("MKD", "STOR", "RNTO"))
             allowed = {"first": (1, 1, 1), "repeat": (0, 0, 0), "changed": (1, 0, 0),
                        "prepare226": (1, 1, 1), "reserved226": (1, 0, 0), "staged226": (1, 1, 0),
+                       "shortReserved": (1, 0, 0), "shortStaged": (1, 1, 0), "abortUpload": (1, 1, 0),
                        "cancel": (0, 0, 0), "session": (0, 0, 0),
                        "during": (1, 0, 0), "later": (1, 1, 0), "competing": (1, 0, 0),
                        "claim": (1, 0, 0), "reserved": (1, 0, 0), "published": (1, 1, 1)}
@@ -106,10 +126,10 @@ class FTPDisconnect:
             partials = list(path.glob("Mountly-upload-*.partial"))
             ok = (data == expected and counts == allowed[case]
                   and len(abandoned) == int(case in ("claim", "competing"))
-                  and len(partials) == int(case in ("later", "staged226")))
+                  and len(partials) == int(case in ("later", "staged226", "shortStaged", "abortUpload")))
             if case == "competing":
                 ok = ok and abandoned[0].name.endswith("-other.lock")
-            if case in ("later", "staged226"):
+            if case in ("later", "staged226", "shortStaged", "abortUpload"):
                 ok = ok and partials[0].read_bytes() == b"M" * 65536
             if case in ("repeat", "reserved"):
                 ok = ok and commands.count("LIST") == 2
@@ -117,9 +137,11 @@ class FTPDisconnect:
                 ok = ok and commands == ["LIST"]
             if case in ("first", "prepare226"):
                 ok = ok and commands[:5] == ["LIST", "LIST", "MKD", "LIST", "STOR"]
-            if case in ("during", "competing", "reserved226"):
+            if case in ("during", "competing", "reserved226", "shortReserved"):
                 ok = ok and commands == ["LIST", "MKD", "LIST"]
-            if case in ("later", "staged226"):
+            if case == "abortUpload":
+                ok = ok and commands == ["LIST", "MKD", "LIST", "STOR"]
+            if case in ("later", "staged226", "shortStaged"):
                 ok = ok and commands == ["LIST", "MKD", "LIST", "STOR", "LIST"]
             passed = passed and ok
             print("FTP_OPEN", mode, case, commands, "size", len(data) if data else None,

@@ -57,6 +57,33 @@ class SSH(asyncssh.SSHServer):
         )
 
 
+def verify_external_writers(root, s3):
+    """Read the disposable server stores independently of Mountly and its cache."""
+    if not (root / "External-SFTP" / "probe-target").is_file():
+        return True  # integrityExternalWriter was not selected.
+    passed = True
+    for kind in DIRECT:
+        folder = root / ("External-" + kind)
+        names = ("external-create", "external-update")
+        if kind == "S3":
+            prefix = "prefix/External-S3/"
+            listed = s3.list_objects_v2(Bucket="mountly-test", Prefix=prefix)
+            keys = {obj["Key"] for obj in listed.get("Contents", [])}
+            current = [s3.get_object(Bucket="mountly-test", Key=prefix + name)["Body"].read()
+                       for name in names if prefix + name in keys]
+            previous = []
+        else:
+            current = [p.read_bytes() for p in (folder / name for name in names) if p.is_file()]
+            previous = sorted(p.read_bytes() for p in folder.glob("Mountly-backup-*") if p.is_file())
+        peer = current == [b"external", b"external"]
+        kept = kind == "S3" or (previous == [b"baseline", b"external"]
+                                and not (folder / "tampered-backup").exists())
+        print("EXTERNAL_WRITER", kind, "peer", peer, "backups", len(previous),
+              "ok", peer and kept, flush=True)
+        passed &= peer and kept
+    return passed
+
+
 def alter_staging(file):
     path = Path(os.fsdecode(file))
     if not path.name.endswith(".partial") or not path.parent.name.startswith(
@@ -96,6 +123,9 @@ class TransferCounter:
     def respond(self, message, *args, **kwargs):
         if self.stage_channel and message[:3].isdigit():
             self.trace.record(self, message[:3])
+        if getattr(self, "abort_transfer", False) and message.startswith("226 "):
+            self.abort_transfer = False
+            message = "426 Transfer aborted."
         if self.lose_transfer_reply is not None and message.startswith("226 "):
             self.lose_transfer_reply.append("after-data")
             self.lose_transfer_reply = None
@@ -977,6 +1007,8 @@ async def main():
                     assert saved == sorted(prior), (kind, saved)
                 assert actual == expected, (kind, actual)
                 print("PASS independent Unicode paths, bytes and original", kind, flush=True)
+        if not verify_external_writers(root, s3):
+            result = 1
         if TransferCounter.disconnects and not TransferCounter.disconnects.check():
             result = 1
         if not TransferCounter.trace.check(root, reuse_rounds, result != 0):

@@ -19,9 +19,11 @@ final class NativeReadStage: Sendable {
   static let block = 256 << 10
   private static var incomplete: Failure { Failure(L("Leitura incompleta."), 502) }
 
+  func isFor(_ path: String) -> Bool { self.path.utf8.elementsEqual(path.utf8) }
+
   func covers(_ path: String, entry: Entry, range: Range<Int64>, session: UInt64) -> Bool {
     self.session == session && self.range.lowerBound <= range.lowerBound
-      && range.upperBound <= self.range.upperBound && self.path.utf8.elementsEqual(path.utf8)
+      && range.upperBound <= self.range.upperBound && isFor(path)
       && self.entry.matchesExactly(entry)
   }
 
@@ -151,7 +153,7 @@ final class NativeReadStage: Sendable {
   }
 }
 
-/// Holds only in-flight work. Terminating the mount cancels outstanding
+/// Holds in-flight work and one brief read continuation. A stop cancels
 /// remote preparations. After sending a 200/206, finish the immutable local
 /// response even if a sleep or network change retires the source session.
 final class NativeReadDelivery: Sendable {
@@ -159,16 +161,69 @@ final class NativeReadDelivery: Sendable {
   private struct State {
     var stopped = false
     var preparing: [ObjectIdentifier: Work] = [:]
-    var delivering: [ObjectIdentifier: NativeReadStage] = [:]
+    var flights = NativeReadFlights()
   }
   private let state = Mutex(State())
 
+  // The last reference to a stage closes an unlinked file and can
+  // release reserved space. Keep that work outside the delivery lock
+  // on replacements, failures and invalidations as well as expiration.
+  private func updating<T: Sendable>(_ path: String?, _ change: (inout State) -> T) -> T {
+    let (result, held) = state.withLock { value in
+      let held = value.flights.retaining(path)
+      return (change(&value), held)
+    }
+    withExtendedLifetime(held) {}
+    return result
+  }
+
   func stop() {
-    let pending = state.withLock { value in
+    let pending = updating(nil) { value in
       value.stopped = true
+      value.flights.invalidate()
       return Array(value.preparing.values)
     }
     for work in pending { work.cancel() }
+  }
+
+  func invalidate(_ path: String? = nil) {
+    updating(path) { $0.flights.invalidate(path) }
+  }
+
+  func ticket(_ path: String, full: Bool) -> NativeReadFlights.Ticket? {
+    if !full { return state.withLock { $0.flights.current(path) } }
+    return updating(path) { value in
+      guard !value.stopped else { return nil }
+      return value.flights.begin(path)
+    }
+  }
+
+  func finish(_ ticket: NativeReadFlights.Ticket, success: Bool) {
+    guard let id = updating(ticket.path, { $0.flights.finish(ticket, success: success) }) else {
+      return
+    }
+    // One delayed release only after a qualifying read, with neither the
+    // file nor the bridge retained by the scheduled closure.
+    let deadline = ContinuousClock.now + NativeReadFlights.lifetime
+    Task.detached(priority: .utility) { [weak self] in
+      try? await Task.sleep(until: deadline, clock: .continuous)
+      let released = self?.state.withLock { $0.flights.expire(id) }
+      // Closing an unlinked, potentially large temporary file can do I/O.
+      withExtendedLifetime(released) {}
+    }
+  }
+
+  func attach(_ stage: NativeReadStage, to ticket: NativeReadFlights.Ticket?) throws {
+    try state.withLock { value in
+      guard !value.stopped else { throw CancellationError() }
+      if let ticket { value.flights.attach(stage, to: ticket) }
+    }
+  }
+
+  func share(
+    _ ticket: NativeReadFlights.Ticket, entry: Entry, range: Range<Int64>, session: UInt64
+  ) -> NativeReadStage? {
+    updating(ticket.path) { $0.flights.share(ticket, entry: entry, range: range, session: session) }
   }
 
   private func prepare(
@@ -199,32 +254,20 @@ final class NativeReadDelivery: Sendable {
 
   func send(
     _ io: HTTP, storage: Storage, path: String, entry: Entry, range: Range<Int64>,
-    session: UInt64, status: Int, fields: [String: String], receipt: inout FinderReadProofs.Reader?
+    session: UInt64, status: Int, fields: [String: String], ticket: NativeReadFlights.Ticket?,
+    receipt: inout FinderReadProofs.Reader?
   ) async throws {
     let epoch = storage.readActivity.epoch
     let partial = status == 206
-    let sharing =
-      partial
-      ? state.withLock { value in
-        value.delivering.values.first {
-          $0.covers(path, entry: entry, range: range, session: session)
-        }
-      } : nil
     let stage: NativeReadStage
-    if let sharing {
-      stage = sharing
+    if partial, let ticket, let shared = share(ticket, entry: entry, range: range, session: session)
+    {
+      stage = shared
     } else {
       stage = try await prepare(
         io.conn, storage: storage, path: path, entry: entry, range: range, session: session)
     }
-    let key = ObjectIdentifier(stage)
-    try state.withLock { value in
-      guard !value.stopped else { throw CancellationError() }
-      if !partial { value.delivering[key] = stage }
-    }
-    defer {
-      if !partial { state.withLock { $0.delivering[key] = nil } }
-    }
+    try attach(stage, to: partial ? nil : ticket)
     var offset = range.lowerBound
     while offset < range.upperBound {
       let data = try stage.read(at: offset, through: range.upperBound)

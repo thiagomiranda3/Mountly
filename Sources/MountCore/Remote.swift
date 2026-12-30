@@ -289,16 +289,16 @@ final class Remote {
       if catalogItem && (rc == 23 || (p.kind.usesFTP && [500, 501, 502, 504].contains(status))) {
         throw CatalogItem.unsupported
       }
-      // The control connection was retired above. Only a plain FTP
-      // LIST that received no data can report this interruption. Do
-      // not interpret 226 as evidence that the directory was empty.
+      // Discard the entire buffered LIST on a premature 226 or a 426
+      // abort, even when its prefix contains complete rows. Only the
+      // read-only caller can decide whether to query a new connection.
       if bufferedRead && listing && !catalogItem && p.kind.usesFTP,
-        method == "GET", count == 0, size == 0, channel_ftp_premature_list(rc, status) != 0
+        method == "GET", count == 0, channel_ftp_incomplete_list(rc, status, size) != 0
       {
         #if DEBUG
           if readSession != nil { onWriteStage?("directoryListInterrupted") }
         #endif
-        throw Failure(prematureFTPList: L("Listagem incompleta."))
+        throw Failure(incompleteFTPList: L("Listagem incompleta."))
       }
       if rc == 60 && sftp { throw Failure(L("Verifique a identidade SSH em known_hosts."), 403) }
       if rc == 67 && sftp {

@@ -885,7 +885,7 @@ package final class Storage: @unchecked Sendable {
     }
     do {
       return try await query()
-    } catch let error as Failure where error.interruption == .prematureFTPList {
+    } catch let error as Failure where error.interruption == .incompleteFTPList {
       try Task.checkCancellation()
       try checkReadSession(session)
       return try await query()

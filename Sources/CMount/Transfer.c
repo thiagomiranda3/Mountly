@@ -138,10 +138,11 @@ int channel_implicit_ftps_reset(channel *c, int error) {
          first == 0;
 }
 
-// A generic RETR failure also covers a denied LIST (e.g. 550).
-// Only the caller knows that this was a plain LIST with no data.
-int channel_ftp_premature_list(int error, long status) {
-  return error == CURLE_FTP_COULDNT_RETR_FILE && status == 226;
+// Only for a buffered directory LIST. A generic RETR failure also
+// covers denials (550). A late abort can follow complete, valid rows.
+int channel_ftp_incomplete_list(int error, long status, size_t received) {
+  return (error == CURLE_FTP_COULDNT_RETR_FILE && status == 226 && !received) ||
+         (error == CURLE_PARTIAL_FILE && status == 426);
 }
 
 void channel_expected_etag(channel *c, const char *tag, int required) {
