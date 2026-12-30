@@ -2,42 +2,75 @@
 
 import asyncio
 import json
+import os
+import signal
+import tempfile
 import uuid
 import sys
 from pathlib import Path
 from fixture_protocols import DIRECT, RENAME
 
 
-async def worker(env, *, build=False):
-    # SwiftPM holds its scratch lock even when the test process is stopped.
-    # A second client must not wait for that lock to be released.
+async def run_swift(env, args, *, label, seconds, expect_crash=False):
+    # Preserve the end of the compiler output even when a timeout cancels
+    # the wait. Keep the log and all children local to this test invocation.
+    with tempfile.TemporaryFile() as log:
+        process = await asyncio.create_subprocess_exec(
+            "swift", *args, env=env, stdout=log, stderr=asyncio.subprocess.STDOUT,
+            start_new_session=True,
+        )
+
+        def failure(reason):
+            log.seek(max(0, os.fstat(log.fileno()).st_size - 1800))
+            return RuntimeError(f"{label}: {reason}\n" + log.read().decode(errors="replace"))
+
+        try:
+            status = await asyncio.wait_for(process.wait(), seconds)
+        except (asyncio.TimeoutError, asyncio.CancelledError) as exc:
+            # A stopped writer or a compiler can outlive the SwiftPM
+            # launcher. Only target the new process group created above.
+            if process.returncode is None:
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            await process.wait()
+            if isinstance(exc, asyncio.CancelledError):
+                raise
+            raise failure(f"timeout after {seconds} s") from exc
+        if expect_crash != (status != 0):
+            raise failure(f"unexpected exit {status}")
+
+
+async def prepare(env):
+    # SwiftPM holds the scratch lock while a process is suspended.
+    # Compile both clients before measuring any crash or recovery.
+    for scratch in (".build/crash-peer", ".build/crash-lab"):
+        print("Building crash fixture", scratch, flush=True)
+        await run_swift(
+            env, ["build", "--build-tests", "--scratch-path", scratch],
+            label=f"build {scratch}", seconds=600,
+        )
+
+
+async def worker(env):
     peer = env.get("MOUNTLY_CLAIM_CHECK") == "held"
-    args = ["swift", "test", "--scratch-path", ".build/crash-peer" if peer else ".build/crash-lab"]
-    if not build:
-        args.append("--skip-build")
-    process = await asyncio.create_subprocess_exec(
-        *args, "--filter", "crashWrite", env=env,
-        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
+    scratch = ".build/crash-peer" if peer else ".build/crash-lab"
+    phase = env.get("MOUNTLY_REOPEN_STATE", "write")
+    await run_swift(
+        env, ["test", "--skip-build", "--scratch-path", scratch, "--filter", "crashWrite"],
+        label=f"{env['MOUNTLY_CRASH_KIND']} {env['MOUNTLY_CRASH_POINT']} {phase}",
+        seconds=120, expect_crash="MOUNTLY_REOPEN_STATE" not in env,
     )
-    try:
-        output, _ = await asyncio.wait_for(process.communicate(), 120)
-    except asyncio.TimeoutError:
-        process.kill()
-        await process.wait()
-        raise
-    writing = "MOUNTLY_REOPEN_STATE" not in env
-    if writing != (process.returncode != 0):
-        raise RuntimeError(output.decode(errors="replace")[-1800:])
 
 
 async def run(root, s3, env):
+    await prepare(env)
     bucket = "mountly-crash"
     s3.create_bucket(Bucket=bucket)
     s3.put_bucket_versioning(Bucket=bucket, VersioningConfiguration={"Status": "Enabled"})
     original = b"before\x00" * 8192
     edited = b"edited\x00" * 8192
-    await worker(dict(env, MOUNTLY_CLAIM_CHECK="held", MOUNTLY_REOPEN_STATE="prepare"), build=True)
-    build = True
     count = 0
     for kind in DIRECT:
         stages = ["before", "receiving", "durable", "uploading"]
@@ -77,8 +110,7 @@ async def run(root, s3, env):
                     (work / "resume").touch()
                     await writing
             else:
-                await worker(settings, build=build)
-            build = False
+                await worker(settings)
             if not (work / "reached").exists() or (work / "reached").read_text() != step:
                 raise RuntimeError(f"writer did not reach {name}")
             state = {"before": "absent", "receiving": "receiving", "durable": "receiving",
