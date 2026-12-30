@@ -340,7 +340,7 @@ package final class Bridge: @unchecked Sendable {
           try await locks.check(path, h["if"])
           let (path, prior) = try await storage.resolvedItem(path)
           if h["if-none-match"] == "*", prior != nil { throw Failure(L("Já existe."), 412) }
-          if let expected = h["if-match"], expected != prior?.etag {
+          if let expected = h["if-match"], prior?.etag.utf8.elementsEqual(expected.utf8) != true {
             throw Failure(L("Conflito."), 412)
           }
           let baseline: Data?

@@ -775,9 +775,10 @@ package final class Storage: @unchecked Sendable {
     let fresh = try directory.find(entry.name)
     try checkReadSession(token)
     guard let fresh else { return nil }
-    guard fresh.name.utf8.elementsEqual(entry.name.utf8),
-      fresh.directory == entry.directory,
-      fresh.directory || (fresh == entry && fresh.etag.utf8.elementsEqual(entry.etag.utf8))
+    guard
+      fresh.directory
+        ? entry.directory && fresh.name.utf8.elementsEqual(entry.name.utf8)
+        : fresh == entry
     else { throw Failure(L("Arquivo modificado. Remonte o disco local."), 412) }
     return fresh
   }
@@ -996,9 +997,7 @@ package final class Storage: @unchecked Sendable {
           parts.joined(separator: "/").utf8.elementsEqual(path.utf8)
         else { throw Failure(L("Caminho inválido."), 400) }
         if let (items, index) = s.cached(parent(path)) {
-          guard let i = index[entry.name], items[i] == entry,
-            items[i].name.utf8.elementsEqual(entry.name.utf8),
-            items[i].etag.utf8.elementsEqual(entry.etag.utf8)
+          guard let i = index[entry.name], items[i] == entry
           else { throw Failure(L("Arquivo modificado. Remonte o disco local."), 412) }
         }
       } else if checkVersion, try s.lookup(path) != entry {
@@ -1424,7 +1423,9 @@ package final class Storage: @unchecked Sendable {
       try editor?.check(s.folders[parent(path)])
       try beforeWrite()
       if let ifMatch {
-        guard let current, ifMatch == "*" || (current.versioned && current.etag == ifMatch) else {
+        guard let current,
+          ifMatch == "*" || (current.versioned && current.etag.utf8.elementsEqual(ifMatch.utf8))
+        else {
           throw Failure(L("Destino modificado."), 412)
         }
       }

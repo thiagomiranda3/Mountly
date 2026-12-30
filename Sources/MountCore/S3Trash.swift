@@ -39,7 +39,8 @@ extension Remote {
     guard let version = info.version, !info.protected, info.state == .online,
       info == (try objectInfo(path, entry: entry, session: info.session)),
       let source = try history(path, after: nil, limit: 4).versions.first(where: { $0.latest }),
-      source.downloadable, source.id == version, source.entry.etag == entry.etag,
+      source.downloadable, source.id.utf8.elementsEqual(version.utf8),
+      source.entry.etag.utf8.elementsEqual(entry.etag.utf8),
       source.entry.size == entry.size
     else { throw S3Trash.unavailable }
     try check()
@@ -47,7 +48,8 @@ extension Remote {
     let saved = try objectInfo(dest, entry: copy, session: info.session)
     guard let stored = saved.version,
       let retained = try history(dest, after: nil, limit: 4).versions.first(where: { $0.latest }),
-      retained.downloadable, retained.id == stored, retained.entry.etag == copy.etag,
+      retained.downloadable, retained.id.utf8.elementsEqual(stored.utf8),
+      retained.entry.etag.utf8.elementsEqual(copy.etag.utf8),
       retained.entry.size == entry.size
     else { throw S3Trash.unavailable }
     _ = try versionData(retained, offset: 0, count: 0)
@@ -61,7 +63,7 @@ extension Remote {
     try check()
     let after = try history(path, after: nil, limit: 4)
     guard after.versions.contains(where: { $0.latest && $0.deleted }),
-      after.versions.contains(where: { $0.downloadable && $0.id == version })
+      after.versions.contains(where: { $0.downloadable && $0.id.utf8.elementsEqual(version.utf8) })
     else {
       throw Failure(L("Remoção não confirmada. Confira as duas versões no servidor."))
     }

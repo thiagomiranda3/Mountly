@@ -360,11 +360,16 @@ package struct Entry: Sendable, Equatable, Codable {
       && etag.utf8.dropFirst().dropLast().allSatisfy { $0 >= 33 && $0 != 34 && $0 != 127 }
   }
 
-  // String equality merges canonically equivalent names and validators.
-  // A transfer must still refer to the same bytes returned by the server.
+  // Resolve Finder's spelling to the remote name before comparing entries.
+  // At this boundary both the name and opaque ETag are protocol bytes.
+  // This also applies to Optional, collections and synthesized comparisons.
+  package static func == (lhs: Self, rhs: Self) -> Bool {
+    lhs.matchesExactly(rhs)
+  }
+
   func matchesExactly(_ other: Entry) -> Bool {
-    self == other && name.utf8.elementsEqual(other.name.utf8)
-      && etag.utf8.elementsEqual(other.etag.utf8)
+    directory == other.directory && size == other.size && modified == other.modified
+      && name.utf8.elementsEqual(other.name.utf8) && etag.utf8.elementsEqual(other.etag.utf8)
   }
 
   // Some WebDAV servers return a bare token in PROPFIND and a quoted

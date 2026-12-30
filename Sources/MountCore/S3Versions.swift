@@ -106,7 +106,8 @@ extension Remote {
       headers: ["If-Match: " + revision.entry.etag], start: offset, count: count,
       fullSize: revision.entry.size, version: revision.entry.etag, versionRead: watch)
     guard let handle, channel_has_version(handle, revision.id) == 1,
-      String(cString: channel_etag(handle)) == revision.entry.etag, bytes.count == count
+      String(cString: channel_etag(handle)).utf8.elementsEqual(revision.entry.etag.utf8),
+      bytes.count == count
     else {
       throw Failure(L("O servidor não confirmou a versão escolhida."), 412)
     }

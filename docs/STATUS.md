@@ -2,6 +2,12 @@
 
 ## Depois da RC5 · 30 de dezembro de 2026
 
+### Compilação 134
+
+**[M168 · Identidade de arquivos e versões](../Tests/MountCoreTests/EntryIdentityTests.swift).** A comparação padrão de strings no Swift pode considerar duas grafias Unicode iguais. Um nome no Finder ainda pode ser resolvido para a grafia que o servidor fornece. Depois dessa resolução, a identidade exige os bytes exatos do nome e do ETag, além de tamanho, tipo e data. A mesma regra vale em listas, valores opcionais, revalidação do cache e confirmação de renomeação. Também conferimos os bytes do identificador de versão do S3 e do [ETag em uma condição de alteração](https://www.rfc-editor.org/rfc/rfc9110.html#section-13.1.1).
+
+O ensaio reproduziu cinco comparações incorretas antes da mudança. A suíte passou com 522 testes, seguida por montagens com grafias acentuadas nos seis modos de transporte e trocas de nomes ou pastas durante confirmação, cópia e entrega. A recuperação no S3 e WebDAV ainda reteve as versões anteriores, inclusive depois de uma resposta perdida.
+
 ### Compilação 133
 
 **[M167 · Cópia anterior no WebDAV](BUILD.md#identificador-repetido-no-webdav).** Depois de mover o original, o Mountly pede somente os metadados da cópia pelo nome exato, com resposta limitada a 64 KiB. A versão informada antes da renomeação pode ter mudado. A confirmação exige os bytes do original. A verificação final continua a listar a pasta inteira, com os dois arquivos, o destino e os sinais de outro editor.

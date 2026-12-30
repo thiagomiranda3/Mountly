@@ -16,7 +16,14 @@ package struct S3ObjectInfo: Equatable, Sendable {
   package let path: String
   package let entry: Entry
   package let storageClass: String
-  package let version: String?
+  // Keep synthesized equality for all review fields without normalizing
+  // the opaque version returned by S3 or duplicating its storage.
+  private struct Version: Sendable, Equatable {
+    let id: String
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.id.utf8.elementsEqual(rhs.id.utf8) }
+  }
+  private let reviewedVersion: Version?
+  package var version: String? { reviewedVersion?.id }
   package let state: State
   package let archiveTier: String?
   package let protected: Bool
@@ -44,8 +51,8 @@ package struct S3ObjectInfo: Equatable, Sendable {
     retainUntil = fields["x-amz-object-lock-retain-until-date"]
     legalHold = fields["x-amz-object-lock-legal-hold"]
     archiveTier = fields["x-amz-archive-status"]
-    version = fields["x-amz-version-id"].flatMap { id in
-      !id.isEmpty && id != "null" && id.utf8.count <= 1024 ? id : nil
+    reviewedVersion = fields["x-amz-version-id"].flatMap { id in
+      !id.isEmpty && id != "null" && id.utf8.count <= 1024 ? Version(id: id) : nil
     }
     if let header = fields["x-amz-restore"] {
       if header == "ongoing-request=\"true\"" {

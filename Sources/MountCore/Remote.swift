@@ -615,13 +615,7 @@ final class Remote {
     let items = try list(origin)
     let received = ContinuousClock.now
     if let editor, editor.present(in: items) { throw editor }
-    func matches(_ expected: Entry) -> Bool {
-      items.contains { item in
-        item.name.utf8.elementsEqual(expected.name.utf8) && item == expected
-          && item.etag.utf8.elementsEqual(expected.etag.utf8)
-      }
-    }
-    guard matches(entry), saved.map(matches) != false else { throw changed }
+    guard items.contains(entry), saved.map(items.contains) != false else { throw changed }
     try check()
     let target = try origin.utf8.elementsEqual(destination.utf8) ? items : list(destination)
     guard !target.contains(where: { $0.name.uppercased() == folded }) else { throw changed }

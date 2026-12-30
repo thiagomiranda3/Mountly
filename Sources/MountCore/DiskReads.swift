@@ -30,7 +30,6 @@ actor DiskReads {
     func matches(_ other: Read) -> Bool {
       storage === other.storage && generation == other.generation && entry == other.entry
         && path.utf8.elementsEqual(other.path.utf8)
-        && entry.etag.utf8.elementsEqual(other.entry.etag.utf8)
     }
   }
 
