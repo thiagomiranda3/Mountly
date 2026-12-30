@@ -209,7 +209,7 @@ struct ReviewEdits: View {
             await refresh(exact: true)
             comparison = nil
           }
-        }.disabled(scanning)
+        }.id(ObjectIdentifier(session)).disabled(scanning)
       } else if page == 3 {
         EditSearchView(model: model, id: id, session: session).id(ObjectIdentifier(session))
       } else if let lockInfo, let bridge = model.bridges[id], bridge.edits === session {
@@ -419,6 +419,8 @@ struct OfflinePane: View {
   @State var plan: EditSession.OfflinePlan?
   @State private var error: String?
   @State var selection: Set<String>?
+  @State var saved: SavedOfflineSelection?
+  @State private var showingLists = false
   @State private var choosing = false
   @State private var checking = false
   @State private var retry = 0
@@ -434,28 +436,63 @@ struct OfflinePane: View {
   private var busy: Bool { model.working[id] != nil || model.copies[id] != nil }
   @ViewBuilder private var selectionControls: some View {
     if selection != nil {
+      if let saved {
+        Label {
+          Text(verbatim: saved.name).lineLimit(2).truncationMode(.middle).help(saved.name)
+        } icon: {
+          Image(systemName: "bookmark.fill").foregroundStyle(Color.accentColor)
+        }
+        .font(.headline)
+      }
       HStack {
-        Label(L("Seleção") + " · " + String(selection?.count ?? 0), systemImage: "checklist")
+        Label(L("Seleção") + " · " + (selection?.count ?? 0).formatted(), systemImage: "checklist")
         Spacer()
         Button(L("Alterar")) { choosing = true }
         Button(L("Todo o disco")) {
           self.plan = nil
+          saved = nil
           selection = nil
         }
       }.disabled(busy)
     } else {
       Button(L("Escolher arquivos e pastas…")) { choosing = true }.disabled(busy)
     }
+    Button {
+      showingLists = true
+    } label: {
+      Label(
+        selection == nil ? L("Seleções salvas…") : L("Salvar ou abrir seleção…"),
+        systemImage: "bookmark")
+    }.buttonStyle(.link).disabled(busy)
   }
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
-      if checking, let selection {
+      if showingLists {
+        OfflineSelectionsPane(
+          model: model, id: id, session: session, selection: selection,
+          dismiss: { showingLists = false },
+          choose: {
+            showingLists = false; choosing = true
+          },
+          apply: { item, paths in
+            plan = nil
+            selection = paths
+            saved = item
+            showingLists = false
+          },
+          removed: { item in
+            if saved?.id == item.id { saved = nil }
+          })
+      } else if checking, let selection {
         OfflineVersionPane(model: model, id: id, session: session, selection: selection) {
           checking = false
         }
       } else if choosing, let bridge = model.bridges[id] {
         OfflinePicker(bridge: bridge, selected: selection ?? [], cancel: { choosing = false }) {
-          if selection != $0 { plan = nil }
+          if selection != $0 {
+            plan = nil
+            saved = nil
+          }
           selection = $0
           choosing = false
         }
@@ -550,9 +587,12 @@ struct OfflinePane: View {
     }
     .fixedSize(horizontal: false, vertical: true)
     .frame(maxWidth: .infinity, alignment: .leading)
-    .task(id: PlanKey(selection: selection, suspended: busy || choosing || checking, retry: retry))
+    .task(
+      id: PlanKey(
+        selection: selection, suspended: busy || choosing || checking || showingLists, retry: retry)
+    )
     { [selection] in
-      guard !choosing, !checking else { return }
+      guard !choosing, !checking, !showingLists else { return }
       guard !busy else {
         plan = nil
         return

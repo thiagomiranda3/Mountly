@@ -2,7 +2,7 @@
 
 **Meta para a 1.0** — editar documentos comuns no Finder, trabalhar offline e conciliar o disco com o servidor sem perder alterações locais ou sobrescrever outra versão silenciosamente. Manter o app na barra de menus, sem driver adicional ou conta paga da Apple.
 
-**Situação da 1.0.0-rc.8** — A comparação, a resolução de conflitos e a recuperação estão disponíveis. O envio automático continua opcional. Os [resultados e a matriz de protocolos](STATUS.md) registram o que foi testado. Veja também o [guia de recuperação](RECOVERY.md).
+**Situação da 1.0.0-rc.9 em desenvolvimento** — A comparação, a resolução de conflitos e a recuperação estão disponíveis. O envio automático continua opcional. Os [resultados e a matriz de protocolos](STATUS.md) registram o que foi testado. Veja também o [guia de recuperação](RECOVERY.md).
 
 **Para promover a versão estável**, concluir os itens de campo de M10 e M11 no [roteiro em dois Macs](BUILD.md#verificação-em-dois-macs). Os testes locais usaram processos e discos independentes no mesmo computador, pausa do processo durante a publicação, notificações locais, invalidação das sessões e cortes nas conexões de teste. Falta observar dois Macs, o retorno de uma suspensão do sistema e a troca real de rede. Não há propagação automática de exclusões nem garantia de bloqueio distribuído.
 
@@ -336,3 +336,4 @@ A [comparação por aplicativo](CONCORRENTES.md#dez-opções-de-acesso-pelo-find
 - [x] **[M192 · Evitar uma nova transferência no fim da cópia](STATUS.md#compilação-161).** Compartilhar a última releitura do macOS apenas com a mesma versão e sessão. Liberar o temporário mesmo que a pasta fique ociosa.
 - [x] **[M193 · Mover arquivos grandes com proteção no WebDAV](STATUS.md#compilação-161).** Conferir também os blocos relidos depois do oitavo. Preservar a origem quando houver divergência e manter a revisão após uma resposta perdida.
 - [x] **[M194 · Recuperar consultas FTP interrompidas](STATUS.md#compilação-162).** Descartar listagens abortadas com 426 ou interrompidas antes do primeiro byte após 125 ou 150, permitir uma nova consulta isolada e preservar o diário sem repetir escritas. Conferir independentemente as duas edições nos servidores de teste.
+- [x] **[M195 · Salvar seleções offline por disco](STATUS.md#compilação-163).** Dar nome a um conjunto de arquivos e pastas, reabri-lo sem rede e recalcular o espaço sem contar sobreposições. Preservar as listas ao expandir o disco. Impedir que uma operação na fila altere as listas após a ejeção. Exigir confirmação para remover apenas a lista.

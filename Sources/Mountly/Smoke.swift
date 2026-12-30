@@ -12,6 +12,45 @@
     try savePreview(host, name: name)
   }
 
+  @MainActor private func previewSavedSelections(
+    _ model: Manager, id: UUID, session: EditSession, paths: Set<String>,
+    plan: EditSession.OfflinePlan
+  ) async throws {
+    let reference = try MountedOrigin(model, id: id)
+    guard reference.bridge?.edits === session else { throw Failure("Mounted disk changed") }
+    let saved = try await session.saveOfflineSelection(name: "Documentos do projeto", paths: paths)
+    let single = try await session.saveOfflineSelection(
+      name: "Conferência de planejamento antes da apresentação para a equipe",
+      paths: ["Planejamento.txt"])
+    let library = try await session.savedOfflineSelections()
+    let exact = try await session.openOfflineSelection(saved)
+    try reference.requireMounted(model)
+    guard exact == paths, library.items.count == 2, library.unreadable == 0 else {
+      throw Failure("Selection did not reopen")
+    }
+    try capture(
+      OfflineSelectionLibrary(
+        catalog: library, selectionCount: paths.count,
+        name: .constant("Relatórios"), save: {}, choose: {}, use: { _ in }, remove: { _ in }
+      )
+      .padding(16).frame(width: 335), "offline-lists")
+    try capture(
+      OfflineSelectionRemoval(item: single, cancel: {}, remove: {}).padding(16).frame(width: 335),
+      "offline-remove")
+    try capture(
+      OfflinePane(
+        model: model, id: id, session: session, plan: plan, selection: exact, saved: saved,
+        compare: {}
+      )
+      .padding(16).frame(width: 335), "offline-saved")
+    try await session.removeOfflineSelection(single)
+    try await session.removeOfflineSelection(saved)
+    guard try await session.savedOfflineSelections().items.isEmpty else {
+      throw Failure("Selection was not removed")
+    }
+    print("PASS offline saved selections and removal")
+  }
+
   @MainActor func savePreview(_ host: NSView, name: String) throws {
     guard let folder = ProcessInfo.processInfo.environment["MOUNTLY_RENDER"] else { return }
     guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else {
@@ -891,6 +930,8 @@
                   model: model, id: id, session: session, plan: selected, selection: wanted,
                   compare: {}
                 ).padding(16).frame(width: 335), "offline-selection")
+              try await previewSavedSelections(
+                model, id: id, session: session, paths: wanted, plan: selected)
               let result = try await session.checkOfflineVersions(selection: wanted)
               guard selected.ready, result.folders == 1, result.counts[.changed] == 2,
                 Set(result.rows.map(\.path)) == wanted,

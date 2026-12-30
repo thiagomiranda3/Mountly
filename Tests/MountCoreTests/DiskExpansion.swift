@@ -66,6 +66,7 @@ func expansionLaboratory() async throws {
       let moved = point.appendingPathComponent("Movido/ação.txt")
       let tagged = point.appendingPathComponent("Marcado.txt")
       let gone = point.appendingPathComponent("gone")
+      let selection: Set<String> = ["same.txt", "left.txt", "gone", "partial.bin"]
       let empty = point.appendingPathComponent("empty")
       let size = try #require(
         try point.resourceValues(forKeys: [.volumeTotalCapacityKey]).volumeTotalCapacity)
@@ -74,6 +75,8 @@ func expansionLaboratory() async throws {
         await #expect(throws: Failure.self) {
           try await DiskExpansion.run(account, to: .large, base: disks, journals: journal)
         }
+        try await session.saveOfflineSelection(name: "Project", paths: selection)
+        try await session.saveOfflineSelection(name: "Empty file", paths: ["blank.txt"])
         try await session.prepareOffline(control: DownloadControl()) { _, _ in }
         try #require(try await session.offlinePlan().ready)
         let prior = try fm.attributesOfItem(atPath: same.path)[.modificationDate] as? Date
@@ -100,6 +103,15 @@ func expansionLaboratory() async throws {
         try value.write(to: point.appendingPathComponent(".hidden"))
         try session.drafts.register(["same.txt", "partial.bin", "Marcado.txt"])
       } else {
+        let library = try await session.savedOfflineSelections()
+        try #require(library.items.count == 2 && library.unreadable == 0)
+        let project = try #require(library.items.first(where: { $0.name == "Project" }))
+        let loaded = try await session.openOfflineSelection(project)
+        #expect(loaded == selection && project.files == 3 && project.folders == 1)
+        #expect(try await session.offlinePlan(selection: loaded).ready)
+        let zero = try #require(library.items.first(where: { $0.name == "Empty file" }))
+        #expect(try await session.openOfflineSelection(zero) == ["blank.txt"])
+        print("PASS offline selections preserved across disk expansion", phase)
         let gib = phase == "reopen" ? 64 : 128
         #expect(abs(size - (gib << 30)) < 1 << 30)
         #expect(try Data(contentsOf: same) == value)

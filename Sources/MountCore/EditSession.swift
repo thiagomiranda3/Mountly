@@ -232,6 +232,7 @@ package actor EditSession {
   package nonisolated let drafts: DraftQueue
   let identity = UUID()
   let storage: Storage, journals: URL, directory: URL
+  let selectionAnchor: CopyNode?
   private nonisolated let lock: ExclusiveLease
   fileprivate nonisolated func abandonOpening() { lock.finish() }
   #if DEBUG
@@ -281,7 +282,7 @@ package actor EditSession {
     Failure(L("O arquivo mudou. Revise as alterações novamente."), 412)
   }
   nonisolated var invalid: Failure { Failure(L("O disco de edição não está disponível.")) }
-  private var target: String {
+  var target: String {
     let p = storage.profile
     return digest(
       Data(
@@ -304,6 +305,12 @@ package actor EditSession {
       O_RDWR | O_CREAT | O_EXLOCK | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC, 0o600)
     guard fd >= 0 else { throw Failure(L("Disco de edição em uso ou indisponível.")) }
     lock = ExclusiveLease(fd)
+    // Keep the optional selection library tied to the directory that
+    // held the lease when the session opened. No idle descriptor.
+    var current = stat()
+    selectionAnchor =
+      lstat(directory.path, &current) == 0 && current.st_mode & S_IFMT == S_IFDIR
+      ? CopyNode(current) : nil
     drafts = try DraftQueue(directory)
   }
   enum ExpansionView { case source, newMap, verification }

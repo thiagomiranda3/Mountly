@@ -1,4 +1,16 @@
-# Mountly 1.0.0-rc.8
+# Mountly 1.0.0-rc.9
+
+## RC9 · Em desenvolvimento
+
+### Compilação 163
+
+**[M195 · Seleções offline salvas](../README.md#salvar-e-reabrir-uma-seleção-offline).** Guarde listas por nome no disco de edição e use uma lista para calcular o que falta baixar. A biblioteca só é consultada quando aberta. O formato registra os caminhos exatos, o tipo de cada item e a origem. Uma seleção com caminho incompatível é recusada por inteiro. A confirmação para remover uma lista mantém os originais, as alterações locais e os arquivos do servidor.
+
+Nos seis protocolos diretos do [laboratório](BUILD.md#conferência-de-versões-offline), salvar, abrir e remover listas manteve os contadores de bytes e requisições inalterados. Marcar uma pasta e um dos arquivos dela contou os dados uma vez. Duas seleções reabriram sem credencial válida após expansões de 32 para 64 e 128 GiB. Cada imagem anterior e os objetos S3 originais permaneceram intactos.
+
+Uma ejeção durante a espera na fila permitia alterar as listas antes de comunicar que o disco já estava indisponível. O teste reproduziu a falha com uma gravação e uma remoção. A nova validação do volume preservou os bytes da lista anterior. Passaram também a disputa de 12 gravações pelo mesmo nome, o cancelamento, a substituição do diretório e a alteração de um temporário por outro processo.
+
+Em depuração, guardar 100.005 caminhos ocupou 2.389.218 bytes. A variação de memória do processo ao fim do ensaio passou de 33,9 MB no primeiro formato para 13,6 MB com os caminhos agrupados por tipo. Na última execução, salvar levou 181 ms, listar 3,7 ms e abrir 168 ms. A lista com uma única pasta ocupou 237 bytes e reabriu em 0,14 ms no mesmo índice. Essas medidas excluem o download de conteúdo.
 
 ## RC8 · 30 de dezembro de 2026
 

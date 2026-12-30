@@ -643,12 +643,16 @@ O mesmo teste confere que 16 atualizações de outra conexão não reabrem os ar
 ### Conferência de versões offline
 
 ```sh
-swift test --filter 'offlineVersions|offlineContent|offlineSelectionPlan|offlinePlanRefuses'
-MOUNTLY_OFFLINE_SCALE=1 swift test --no-parallel --filter 'oneOfflinePlanInLargeIndex|offlineContentOneSelectionInLargeFolder'
+swift test --filter 'offlineVersions|offlineContent|offlineSelectionPlan|offlinePlanRefuses|offlineLists'
+MOUNTLY_OFFLINE_SCALE=1 swift test --no-parallel --filter 'oneOfflinePlanInLargeIndex|offlineContentOneSelectionInLargeFolder|offlineListsInLargeIndex'
 MOUNTLY_OFFLINE_VERSIONS=1 MOUNTLY_MINIO="$PWD/.build/tools/minio" .build-fixtures/bin/python scripts/fixtures.py
 ```
 
 O primeiro comando testa seleção aninhada, pasta inicialmente vazia, recibos de envio, identificadores ausentes, nomes com grafias equivalentes, cancelamento e listagem interrompida. O segundo compara uma entrada em duas listagens de 100 mil nomes com ordens diferentes e registra o pico residente. Também mede o cálculo dos caminhos ausentes e a estimativa com consulta de espaço livre em um índice com 100 mil arquivos fora da seleção. Repete a medição para um arquivo, sua pasta e ambos juntos. O terceiro monta um disco editável descartável para cada protocolo direto. No S3, o ensaio segura a fila de leituras do perfil enquanto uma prévia é cancelada e o estado de outra muda. A sessão precisa continuar acessível e rejeitar as duas respostas antigas. Dois clientes alteram o mesmo arquivo, um no disco e o outro no servidor. O segundo também acrescenta um arquivo.
+
+Para as listas salvas, confira as duas linhas `OFFLINE_LISTS`. Elas medem tempo para salvar, enumerar e abrir, tamanho em disco e variação de memória do processo. O ensaio usa uma pasta e depois 100.005 caminhos. Em `MOUNTLY_OFFLINE_VERSIONS`, a consulta e a remoção de listas devem manter as contagens de requisições e bytes inalteradas. No S3 de teste, duas ações esperam na fila até a ejeção e uma terceira é cancelada antes dela. Confira que só ficou a lista anterior, com os mesmos bytes. Repita com `MOUNTLY_THREAD_SANITIZER=1 LIBDISPATCH_COOPERATIVE_POOL_STRICT=1`.
+
+Use `MOUNTLY_EXPAND_TEST=1 MOUNTLY_MINIO="$PWD/.build/tools/minio" .build-fixtures/bin/python scripts/fixtures.py` para reabrir as listas sem credencial válida após ampliar o disco de 32 para 64 GiB. Com 257 GiB livres, o teste repete a abertura após ampliar para 128 GiB. Os comandos que montam volumes devem ser acompanhados conforme a [orientação para baterias longas](#acompanhamento-de-baterias-longas-no-mac).
 
 Verifique que a consulta lista a raiz e a pasta escolhida, sem baixar conteúdo ou alterar os originais disponíveis. Uma troca de sessão ao fim da leitura deve invalidar o relatório. O laboratório confere de forma independente os bytes originais, as alterações remotas e os arquivos fora da seleção. É um ensaio de dois clientes no mesmo Mac.
 

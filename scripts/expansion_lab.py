@@ -72,6 +72,8 @@ async def run(base, s3, env):
         assert Path(str(file) + "/..namedfork/rsrc").read_bytes() == b"T" * 70001
     print("PASS aa verified 24 exFAT timestamp pairs and resource forks", flush=True)
     before = fingerprint(disk)
+    selections = {k: v for k, v in before.items() if k.startswith("OfflineSelections/")}
+    assert len(selections) == 2
     for phase in ("reject", "tamper", "pending", "stop"):
         await execute(phase)
         assert fingerprint(disk) == before
@@ -80,7 +82,9 @@ async def run(base, s3, env):
     previous = (root / (root / "commit-retained").read_text()).resolve()
     assert previous.is_relative_to(root.resolve()) and previous != disk.resolve()
     assert fingerprint(previous) == before
-    assert fingerprint(disk)["base.plist"] != before["base.plist"]
+    after = fingerprint(disk)
+    assert after["base.plist"] != before["base.plist"]
+    assert {k: v for k, v in after.items() if k.startswith("OfflineSelections/")} == selections
     await execute("reopen")
     extracted = root / "decoded"
     extracted.mkdir()

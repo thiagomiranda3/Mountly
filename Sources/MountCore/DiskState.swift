@@ -22,10 +22,11 @@ enum DiskState {
   }
 
   static func read<T: Decodable>(
-    _ type: T.Type, from url: URL, maximumBytes: Int = .max,
+    _ type: T.Type, from url: URL, maximumBytes: Int = .max, relativeTo directory: Int32? = nil,
     allowLegacy: (T) -> Bool = { _ in true }
   ) throws -> T {
-    let fd = Darwin.open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+    let path = directory == nil ? url.path : url.lastPathComponent
+    let fd = openat(directory ?? AT_FDCWD, path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
     guard fd >= 0 else { throw damaged(url) }
     let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
     defer { try? file.close() }
@@ -51,13 +52,70 @@ enum DiskState {
     } catch { throw damaged(url) }
   }
 
+  private static func encode<T: Encodable>(_ state: T) throws -> Data {
+    let encoder = PropertyListEncoder()
+    encoder.outputFormat = .binary
+    return try encoder.encode(state)
+  }
+
+  private static func seal(_ data: Data, at url: URL, file: FileHandle) throws {
+    try file.write(contentsOf: data)
+    let digest = checksum(data, url)
+    let result = digest.withUnsafeBytes {
+      fsetxattr(file.fileDescriptor, attribute, $0.baseAddress, $0.count, 0, XATTR_CREATE)
+    }
+    guard result == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+  }
+
+  /// Commit a new, bounded record relative to a pinned directory. A
+  /// parent change must never redirect this write or its cleanup.
+  static func create<T: Encodable>(
+    _ state: T, at url: URL, relativeTo directory: Int32, maximumBytes: Int,
+    validate: () throws -> Void
+  ) throws {
+    let data = try encode(state)
+    guard data.count <= maximumBytes else { throw POSIXError(.EFBIG) }
+    try Task.checkCancellation()
+    try validate()
+    let name = url.lastPathComponent
+    guard validComponent(name) else { throw damaged(url) }
+    let tmp = ".state-" + UUID().uuidString
+    let fd = openat(directory, tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
+    guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+    let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+    defer { try? file.close() }
+    var staged = try CopyStamp(fd)
+    var published = false
+    defer {
+      // Never adopt an unexpected write when deciding what to remove.
+      if !published { try? staged.remove(tmp, in: directory) }
+    }
+    try seal(data, at: url, file: file)
+    let written = try CopyStamp(fd)
+    guard written.node == staged.node, written.modified.bytes == data.count else {
+      throw damaged(url)
+    }
+    staged = written
+    try RecoverySync.commit(fd)
+    try Task.checkCancellation()
+    try validate()
+    guard try CopyStamp(at: tmp, in: directory) == written else { throw damaged(url) }
+    try Task.checkCancellation()
+    guard renameatx_np(directory, tmp, directory, name, UInt32(RENAME_EXCL)) == 0 else {
+      throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+    }
+    published = true
+    try RecoverySync.commit(directory)
+    let current = try CopyStamp(fd)
+    guard current.node == written.node, current.modified == written.modified,
+      try CopyStamp(at: name, in: directory) == current
+    else { throw damaged(url) }
+  }
+
   static func write<T: Encodable>(
     _ state: T, to url: URL, durable: Bool = false, exclusive: Bool = false
   ) throws {
-    let encoder = PropertyListEncoder()
-    encoder.outputFormat = .binary
-    let data = try encoder.encode(state)
-    let digest = checksum(data, url)
+    let data = try encode(state)
     let tmp = url.deletingLastPathComponent().appendingPathComponent(".state-" + UUID().uuidString)
     let fd = Darwin.open(tmp.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
     guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
@@ -66,11 +124,7 @@ enum DiskState {
       try? file.close()
       unlink(tmp.path)
     }
-    try file.write(contentsOf: data)
-    let result = digest.withUnsafeBytes {
-      fsetxattr(fd, attribute, $0.baseAddress, $0.count, 0, XATTR_CREATE)
-    }
-    guard result == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+    try seal(data, at: url, file: file)
     if durable { try RecoverySync.commit(fd) } else { try file.synchronize() }
     let renamed = exclusive
       ? renamex_np(tmp.path, url.path, UInt32(RENAME_EXCL)) : rename(tmp.path, url.path)

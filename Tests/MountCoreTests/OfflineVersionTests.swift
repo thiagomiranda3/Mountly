@@ -162,10 +162,27 @@ func offlineVersionsMounted() async throws {
     let bridge = try await Bridge.editing(storage, base: base, journals: records)
     let session = try #require(bridge.edits)
     let point = try await Mount.attach(bridge)
+    #if DEBUG
+      var verifyEjected: (@Sendable () async throws -> Void)?
+    #endif
     var problem: Error?
     do {
-      let selected: Set<String> = ["Top"]
       let path = "Top/Note.txt"
+      let quiet = await storage.statistics()
+      let mine = try await session.saveOfflineSelection(name: "Top", paths: ["Top"])
+      let mix = try await session.saveOfflineSelection(name: "Both", paths: ["Top", path])
+      let library = try await session.savedOfflineSelections()
+      try #require(library.unreadable == 0 && library.items.count == 2)
+      let selected = try await session.openOfflineSelection(mine)
+      try #require(selected == ["Top"])
+      let withFile = try await session.openOfflineSelection(mix)
+      let plan = try await session.offlinePlan(selection: selected)
+      let overlap = try await session.offlinePlan(selection: withFile)
+      #expect(
+        withFile == ["Top", path] && overlap.count == plan.count && overlap.bytes == plan.bytes)
+      try await session.removeOfflineSelection(mix)
+      let noTraffic = await storage.statistics()
+      #expect(noTraffic.requests == quiet.requests && noTraffic.bytes == quiet.bytes)
       let file = point.appendingPathComponent(path)
       let initial = Data("first".utf8)
       let pending = Data("draft".utf8)
@@ -182,6 +199,13 @@ func offlineVersionsMounted() async throws {
       #expect(current.folders == 2 && current.matching + (current.counts[.uncertain] ?? 0) == 2)
       if kind == .s3 { #expect(current.matching == 2) }
       try pending.write(to: file)
+      try await session.removeOfflineSelection(mine)
+      #expect(try await session.savedOfflineSelections().items.isEmpty)
+      #expect(try await session.offlinePlan(selection: selected).ready)
+      #expect(try Data(contentsOf: file) == pending)
+      print(
+        "PASS saved offline selections without traffic, overlap, retained draft and originals",
+        kind.rawValue)
       // A draft is not the common reference. Only the two prepared
       // originals inside the selection may contribute a proof.
       let start = await storage.statistics()
@@ -285,11 +309,19 @@ func offlineVersionsMounted() async throws {
         "PASS offline metadata, verified selection, missing original, second client, retained draft, reset",
         kind.rawValue,
         "requests", after.requests - before.requests)
+      #if DEBUG
+        if kind == .s3 {
+          verifyEjected = try await queueOfflineChangesBeforeEject(session, profile: p.id)
+        }
+      #endif
     } catch { problem = error }
     try await Mount.ejectImage(point, owner: bridge)
     try await session.sealAfterEjection(point)
     bridge.finishUnmount()
     if let problem { throw problem }
+    #if DEBUG
+      try await verifyEjected?()
+    #endif
     try FileManager.default.removeItem(at: base)
   }
 }

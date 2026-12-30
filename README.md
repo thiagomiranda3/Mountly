@@ -4,7 +4,7 @@
 
 Volumes remotos no Finder, controlados por um único ícone na barra de menus. Feito para macOS 27 em Swift 6, SwiftUI e AppKit. Código aberto sob [licença MIT](LICENSE).
 
-**1.0.0-rc.8 · candidata a lançamento** — [Escolha uma pasta para uso offline](#trabalhar-sem-internet) enquanto o Mountly calcula o espaço do disco inteiro. Para comparar versões, [confira o conteúdo da seleção](#comparar-o-conteúdo-da-seleção-offline) e [salve uma cópia do servidor](#salvar-a-versão-do-servidor-sem-mexer-no-rascunho) sem alterar o rascunho. Use dados de teste antes de habilitar a escrita. Consulte os [resultados](docs/STATUS.md), o [guia de recuperação](docs/RECOVERY.md) e os [critérios da 1.0](docs/BACKLOG.md).
+**1.0.0-rc.9 · em desenvolvimento** — [Salve uma seleção offline](#salvar-e-reabrir-uma-seleção-offline) para reabrir os arquivos e pastas de um projeto mesmo sem internet. Para comparar versões, [confira o conteúdo da seleção](#comparar-o-conteúdo-da-seleção-offline) e [salve uma cópia do servidor](#salvar-a-versão-do-servidor-sem-mexer-no-rascunho) sem alterar o rascunho. Use dados de teste antes de habilitar a escrita. Consulte os [resultados](docs/STATUS.md), o [guia de recuperação](docs/RECOVERY.md) e os [critérios da 1.0](docs/BACKLOG.md).
 
 <p><img src="docs/images/panel.png" alt="Painel com dois volumes de demonstração montados" width="368"> &nbsp; <img src="docs/images/empty.png" alt="Primeiro acesso" width="368"></p>
 
@@ -540,6 +540,16 @@ O limite é de 200 mil itens por lote. Nomes incompatíveis, colisões de grafia
 4. Para localizar edições com tamanho e data preservados, clique em **Comparar conteúdo**. Essa revisão opcional lê os arquivos locais e pode demorar em discos grandes. Revise a seleção e reconecte-se para enviar. **Todos** seleciona a lista inteira, inclusive as substituições.
 
 Com ETag forte, o download completo é opcional para editar e obrigatório para comparar o disco inteiro. Os originais não expiram com o cache de leitura, pois as edições podem depender deles. A limpeza do cache não libera esse espaço. A quantidade indicada é a soma dos tamanhos dos arquivos que faltam. O uso real depende da alocação em disco, das edições e dos arquivos temporários.
+
+### Salvar e reabrir uma seleção offline
+
+1. Em **Revisar e enviar… → Uso offline**, clique em **Escolher arquivos e pastas…**. Marque os itens e clique em **Calcular espaço**.
+2. Em **Salvar ou abrir seleção…**, dê um nome à lista e clique em **Salvar**. Para preparar os arquivos no Mac, use **Baixar para uso offline** e aguarde a confirmação. Salvar a lista só guarda os caminhos escolhidos.
+3. Para voltar ao projeto, abra **Seleções salvas…** ou **Salvar ou abrir seleção…** e clique em **Usar**. O Mountly confere os caminhos no índice original e recalcula o espaço. Para incluir ou retirar itens, clique em **Alterar** e salve com um nome novo.
+
+<img src="docs/images/offline-lists.png" alt="Listas com o número de arquivos e pastas e os botões para usar ou remover" width="335"> <img src="docs/images/offline-saved.png" alt="Nome da seleção ativa e confirmação de que os originais estão no Mac" width="335">
+
+As listas ficam no Mac, na pasta do disco de edição. Você pode reabri-las sem internet. Uma pasta representa os itens do índice inicial. Para conferir mudanças no servidor, use **Conferir versões no servidor…**. Se algum caminho ou tipo já não corresponder ao índice, o Mountly recusa a seleção inteira. Remover uma lista exige confirmação e preserva os originais baixados, os rascunhos e os arquivos remotos.
 
 ### Conferir as versões da seleção offline
 
