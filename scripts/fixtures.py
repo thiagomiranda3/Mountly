@@ -1094,6 +1094,9 @@ async def main():
             assert s3.get_object(**parts)["Body"].read() == b"live"
             assert s3.list_parts(**parts, UploadId=uploads[1])["Parts"][0]["Size"] == 7
             print("PASS foreign upload and published bytes remain unchanged")
+        if getattr(interrupted, "false_preflight", False) and result == 0:
+            assert getattr(interrupted, "false_acknowledgments", 0) == 1, "missing or repeated PUT"
+            print("PASS rejected false DAV success after lock discovery and one staged PUT")
         if hasattr(interrupted, "restores") and result == 0:
             assert interrupted.restores == {
                 "cold-active": 1, "cold-bulk": 1, "cold-lost": 1, "cold-late": 1}

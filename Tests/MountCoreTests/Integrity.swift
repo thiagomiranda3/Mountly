@@ -137,9 +137,13 @@ func integrityHTTP() async throws {
   let old = try await client.stat("false-success")
   let source = root.appendingPathComponent("upload")
   try Data(repeating: 31, count: 4 << 20).write(to: source)
-  await #expect(throws: Failure.self) {
+  let failure = await #expect(throws: Failure.self) {
     try await client.apply(.put(source, old), to: "false-success")
   }
+  #expect(failure?.status == 412)
+  #expect(client.transportHealth.operations["PUT"] == 1)
+  #expect(client.transportHealth.operations["MOVE", default: 0] == 0)
+  #expect(try Data(contentsOf: source) == Data(repeating: 31, count: 4 << 20))
   for name in ["no-first-tag", "mutating"] {
     let dest = root.appendingPathComponent(name)
     await #expect(throws: Failure.self) {

@@ -113,7 +113,23 @@ class InterruptedReads(BaseHTTPRequestHandler):
                 raise  # Only the held stream test deliberately cancels its GET.
 
     def do_PROPFIND(self):
-        read_propfind(self)
+        check_lock = self.path == "/false-success" and self.headers.get("Depth") == "0"
+        read_propfind(self, lock=check_lock)
+        if check_lock:
+            self.server.false_preflight = True
+            body = (
+                '<D:multistatus xmlns:D="DAV:"><D:response><D:href>/false-success</D:href>'
+                '<D:propstat><D:prop><D:resourcetype/><D:lockdiscovery/>'
+                f'<D:getcontentlength>{len(PAYLOAD)}</D:getcontentlength>'
+                '<D:getetag>"v1"</D:getetag></D:prop><D:status>HTTP/1.1 200 OK</D:status>'
+                '</D:propstat></D:response></D:multistatus>'
+            ).encode()
+            self.send_response(207)
+            self.send_header("Content-Type", "application/xml")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if self.path.startswith("/compare-"):
             return self.comparison()
         if self.path == "/listing-error/":
@@ -296,7 +312,11 @@ class InterruptedReads(BaseHTTPRequestHandler):
         ):
             self.send_error(405)
             return
-        self.rfile.read(int(self.headers["Content-Length"]))
+        # A success status with discarded data must not authorize publication.
+        assert self.path.startswith("/Mountly-upload-")
+        assert self.headers.get("If-None-Match") == "*"
+        assert self.rfile.read(int(self.headers["Content-Length"])) == bytes([31]) * len(PAYLOAD)
+        self.server.false_acknowledgments = getattr(self.server, "false_acknowledgments", 0) + 1
         self.send_response(204)
         self.end_headers()
 

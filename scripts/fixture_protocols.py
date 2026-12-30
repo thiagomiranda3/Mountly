@@ -30,7 +30,10 @@ def read_propfind(handler, *, type_only=False, lock=False):
     if lock:
         assert not type_only and handler.headers["Depth"] == "0"
         expected.append("lockdiscovery")
-    assert sorted(child.tag for child in prop) == sorted("{DAV:}" + field for field in expected)
+    actual = sorted(child.tag for child in prop)
+    assert actual == sorted("{DAV:}" + field for field in expected), (
+        handler.path.split("?", 1)[0], handler.headers["Depth"], actual, expected
+    )
 
 
 def quoted_validators(app, environ, respond):
