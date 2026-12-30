@@ -145,7 +145,9 @@ extension Remote {
     guard let handle else { throw S3Metadata.unavailable }
     let fields = try S3Metadata.response(handle, expected: previous, inspectOnly: true)
     if S3Metadata.protected(fields) { throw S3Metadata.locked }
-    if let expectedVersion, fields["x-amz-version-id"] != expectedVersion {
+    if let expectedVersion,
+      fields["x-amz-version-id"]?.utf8.elementsEqual(expectedVersion.utf8) != true
+    {
       throw S3Trash.unavailable
     }
     guard let tag = fields["etag"], Entry(name: path, etag: tag).versioned,
@@ -155,6 +157,24 @@ extension Remote {
     }
     try check()
     try call(url, method: "DELETE", headers: ["If-Match: " + tag])
+  }
+
+  /// Use a HEAD for a previously listed object. A changed validator,
+  /// timestamp or size requires a fresh listing before serving bytes.
+  func confirmsS3Read(_ path: String, entry: Entry) throws -> Bool {
+    guard p.kind == .s3, entry.versioned, !entry.directory,
+      path.remoteName?.utf8.elementsEqual(entry.name.utf8) == true
+    else { return false }
+    do {
+      try call(p.url(path), method: "HEAD")
+    } catch let error as Failure where [405, 501].contains(error.status) {
+      return false
+    }
+    guard let handle else { throw S3Metadata.unavailable }
+    let fields = try S3Metadata.response(handle, expected: nil, inspectOnly: true)
+    return fields["etag"]?.utf8.elementsEqual(entry.etag.utf8) == true
+      && fields["content-length"] == String(entry.size)
+      && fields["last-modified"] == httpDateFormatter().string(from: entry.modified)
   }
 
   func confirmCatalogObject(_ path: String, entry: Entry) throws {

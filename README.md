@@ -402,6 +402,8 @@ Selecione até 256 arquivos ou pastas da mesma pasta do volume e abra **Serviço
 
 O Finder pode antecipar leituras durante a seleção, especialmente no modo de rede. O tráfego de uma leitura não prova que a cópia terminou. Para S3 e WebDAV com ETag forte e cache no SSD, o Mountly também reaproveita trechos já verificados quando os pedidos têm tamanhos diferentes. O índice em memória guarda até 64 intervalos do objeto recente, sem guardar outra cópia dos dados.
 
+No volume de rede, a partir da compilação 136, o Mountly respeita as [condições de versão enviadas pelo cliente](https://www.rfc-editor.org/rfc/rfc9110.html#section-13). Se a versão exigida por `If-Match` mudou, a leitura é recusada. Com `If-Range`, se não puder confirmar a versão pelo ETag forte, o Mountly oferece o arquivo inteiro. Essa proteção depende dos pedidos que o cliente faz e da informação que o servidor fornece. Para confirmar os bytes do destino, use **Salvar cópia offline**.
+
 O registro do [serviço do macOS](https://developer.apple.com/library/archive/documentation/Cocoa/Conceptual/SysServices/Articles/providing.html) acompanha o aplicativo. A disponibilidade no menu depende do registro pelo sistema. As ações equivalentes continuam no painel do Mountly.
 
 ### Estado dos arquivos no Finder

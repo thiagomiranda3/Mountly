@@ -359,7 +359,7 @@ package struct Entry: Sendable, Equatable, Codable {
   package var modified: Date = Date(timeIntervalSince1970: 0)
   package var etag: String = ""
   package var versioned: Bool {
-    etag.utf8.count >= 2 && etag.first == "\"" && etag.last == "\""
+    etag.utf8.count >= 2 && etag.utf8.first == 34 && etag.utf8.last == 34
       && etag.utf8.dropFirst().dropLast().allSatisfy { $0 >= 33 && $0 != 34 && $0 != 127 }
   }
 

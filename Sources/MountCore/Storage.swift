@@ -470,10 +470,10 @@ package final class Storage: @unchecked Sendable {
     guard let cached = folders.recent(path, ttl: listingTTL) else { return nil }
     return (cached.entries, cached.index)
   }
-  private func listCanonical(_ path: String, imageBudget: Int? = nil) throws -> (
-    [Entry], [String: Int]
-  ) {
-    if let hit = cached(path) { return hit }
+  private func listCanonical(
+    _ path: String, imageBudget: Int? = nil, fresh: Bool = false
+  ) throws -> ([Entry], [String: Int]) {
+    if !fresh, let hit = cached(path) { return hit }
     var values = try remote.list(path, imageBudget: imageBudget)
     if values.count > FolderPages.limit {
       values.sort { $0.name.utf8.lexicographicallyPrecedes($1.name.utf8) }
@@ -928,6 +928,38 @@ package final class Storage: @unchecked Sendable {
   package func filePath(_ path: String) async throws -> String {
     try await resolvedFile(path).path
   }
+  // A cached listing can predate a second Mac's edit. Confirm a known
+  // file directly when possible. A point reply never refreshes the TTL
+  // for siblings or authorizes a write. Keep auxiliary reads available.
+  func conditionalEntry(_ path: String, session: UInt64) async throws -> Entry {
+    try await runRead(path, browsing: true, directoryInfo: true, session: session) { store in
+      if path.isEmpty { return .root }
+      let missing = Failure(L("Item não encontrado."), 404)
+      if store.activeCatalog != nil {
+        guard let entry = try store.lookup(path) else { throw missing }
+        return entry
+      }
+      let parent = try store.canonical(path.remoteParent)
+      guard let name = path.remoteName else { throw missing }
+      if store.profile.kind.web, let (items, byName) = store.cached(parent),
+        let i = byName[name], !items[i].directory
+      {
+        let known = items[i]
+        let exact = parent.appendingRemote(known.name)
+        switch store.profile.kind {
+        case .s3:
+          if try store.remote.confirmsS3Read(exact, entry: known) { return known }
+        case .dav:
+          if try store.remote.davFileIfSupported(exact) == known { return known }
+        default: break
+        }
+      }
+      let (entries, index) = try store.listCanonical(parent, fresh: true)
+      guard let position = index[name] else { throw missing }
+      return entries[position]
+    }
+  }
+
   package func stat(_ path: String, browsing: Bool = false, session: UInt64? = nil) async throws
     -> Entry
   {
@@ -1257,7 +1289,8 @@ package final class Storage: @unchecked Sendable {
   @discardableResult
   package func apply(
     _ change: Change, to path: String, expected: Data? = nil, baseline: Data? = nil,
-    ifMatch: String? = nil, session: UInt64? = nil, journal: Journal? = nil,
+    ifMatch: String? = nil, conditions: HTTPConditions? = nil, session: UInt64? = nil,
+    journal: Journal? = nil,
     progress: UploadReporter? = nil, reviewedParent: String? = nil, reviewedSource: Entry? = nil
   ) async throws -> Entry? {
     guard profile.canWrite, !path.isEmpty, try pathParts(path).joined(separator: "/") == path else {
@@ -1386,6 +1419,11 @@ package final class Storage: @unchecked Sendable {
       }
       let path = resolved
       try beforeWrite()
+      // Reject a failed Finder condition before reserving a remote name.
+      // Recheck below against the snapshot taken after the reservation.
+      if let conditions, conditions.needsCurrentEntry, s.profile.kind.usesRename {
+        try conditions.require(s.lookup(path))
+      }
       // The first fresh listing precedes even a remote name reservation.
       let editor = content == nil ? nil : EditorSignal(path, profile: s.profile)
       try editor?.check(s.folders[parent(path)])
@@ -1422,6 +1460,7 @@ package final class Storage: @unchecked Sendable {
       let current = try s.lookup(path)
       try editor?.check(s.folders[parent(path)])
       try beforeWrite()
+      try conditions?.require(current)
       if let ifMatch {
         guard let current,
           ifMatch == "*" || (current.versioned && current.etag.utf8.elementsEqual(ifMatch.utf8))

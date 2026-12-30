@@ -186,6 +186,21 @@ Com MinIO, o ensaio de configuração parte do modelo com uma porta local tempor
 
 O laboratório de protocolos usa SFTP, FTP, WebDAV e FTPS explícito e implícito, além de S3 em Moto, MinIO ou rclone. O teste de interface usa o painel oculto de 335 e 368 pontos. Verifica o descarte de credenciais no formulário, a preservação do rascunho ao cancelar, a repetição rápida de consultas, uma resposta tardia, uma falha e o cancelamento ao fechar. O teste de perfis verifica bytes distintos no caminho, a sobrevivência de `writes.shadow` sem índice e uma publicação pendente. A preparação da release verifica no AppKit os nomes dos símbolos usados pelos controles e pela extensão do Finder.
 
+## Condições de versão no volume de rede
+
+O [ensaio](../Tests/MountCoreTests/BridgeConditionsTests.swift) usa o servidor local do Mountly. Os testes do volume de demonstração exercitam os cabeçalhos sem depender de um serviço externo. Para os dois clientes, use MinIO e WebDAV descartáveis. A última etapa de cada um dos dois comandos finais também passa pelo cliente nativo do Mac.
+
+```sh
+swift test --filter 'networkVolume|entryIdentity|httpRanges|requestBoundaries|sharedEditRead'
+MOUNTLY_BRIDGE_VERSION_TEST=1 MOUNTLY_MINIO="$PWD/.build/tools/minio" .build-fixtures/bin/python scripts/fixtures.py
+MOUNTLY_WRITE_DISK_TEST=1 .build-fixtures/bin/python scripts/test_resources.py -- .build-fixtures/bin/python scripts/dav_write_lab.py --neighbors 512
+MOUNTLY_WRITE_DISK_TEST=1 MOUNTLY_TRASH_TEST=1 MOUNTLY_MINIO="$PWD/.build/tools/minio" .build-fixtures/bin/python scripts/test_resources.py -- .build-fixtures/bin/python scripts/fixtures.py
+```
+
+A primeira sessão lê um trecho do arquivo e guarda o identificador da versão. Com outro arquivo adicionado ao lado, a próxima consulta à mesma versão tem que conservar o índice de vizinhos. Quando a segunda sessão troca o arquivo por outro do mesmo tamanho, o conteúdo antigo fica incompatível com a retomada. Uma tentativa de criação exclusiva tem que parar antes de aceitar o corpo se o nome existir.
+
+Para simular a corrida de gravação, o primeiro cliente envia apenas os cabeçalhos. Depois de receber `100 Continue`, o segundo cliente publica uma edição. Só então o primeiro envia os bytes. Verifique a recusa, o conteúdo remoto da segunda edição e a recuperação integral da primeira. O ensaio cobre também condições conflitantes, identificadores fracos, a consulta de versões antes de excluir e a recusa de uma exclusão sem conferência.
+
 ## Teste WebDAV e índice provisório
 
 O laboratório usa HTTP em loopback e não monta discos. A permissão de escrita no perfil de teste força a verificação de que o cliente não a utiliza. O servidor exige exatamente um pedido de `resourcetype` para o caminho selecionado com `Depth: 0`. Confere os cabeçalhos e o XML. A medição de referência usa a listagem real com `Depth: 1`. O servidor exige o conjunto exato de propriedades da listagem e das consultas individuais de arquivo, com `resourcetype`, `getcontentlength`, `getlastmodified` e `getetag`. Os testes Swift combinam resultados 200, 403 e 404 em ordens diferentes e conferem que a falta de um ETag válido bloqueia a substituição.

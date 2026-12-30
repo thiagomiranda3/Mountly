@@ -348,7 +348,12 @@ async def main():
             }
         )
 
+        bridge_test = os.getenv("MOUNTLY_BRIDGE_VERSION_TEST") == "1"
+
         def measured_delay(environ, respond):
+            if (bridge_test and environ.get("REQUEST_METHOD") == "PROPFIND"
+                    and environ.get("PATH_INFO", "").startswith("/bridge-test")):
+                return quoted_validators(app, environ, respond)
             if WRITE_DELAY and environ.get("REQUEST_METHOD") == "GET":
                 time.sleep(WRITE_DELAY)
             if (os.getenv("MOUNTLY_NAME_RACE") == "copy"
@@ -697,6 +702,14 @@ async def main():
                     raise
                 env["MOUNTLY_CLASS_UNAVAILABLE"] = "1"
         command = ["swift", "test"]
+        if bridge_test:
+            folder = root / "bridge-test"
+            folder.mkdir()
+            env["MOUNTLY_BRIDGE_TEST_ROOT"] = str(folder)
+            for leaf in ("version.bin", "race.bin", "retained.bin"):
+                (folder / leaf).write_bytes(b"original")
+                s3.put_object(Bucket="mountly-test", Key="bridge-test/" + leaf, Body=b"original")
+            command += ["--filter", "networkVolumeVersionLab"]
         if finder_lab:
             env["MOUNTLY_FINDER_DIRECTORY"] = str(base)
             print("FINDER LOG", base / "events", flush=True)

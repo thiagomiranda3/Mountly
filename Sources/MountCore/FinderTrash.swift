@@ -55,12 +55,14 @@ extension Storage {
 
   /// Retain files indefinitely. No background sweeps and no downgrade to
   /// ordinary DELETE if a provider rejects retention or loses the reply.
-  func deleteFromFinder(_ path: String, ifMatch: String?, versions: FinderVersions?) async throws
+  func deleteFromFinder(
+    _ path: String, ifMatch: String?, versions: FinderVersions?, conditions: HTTPConditions? = nil
+  ) async throws
     -> String?
   {
     let token = sessionGeneration
     guard profile.protectFinderDeletes == true else {
-      try await apply(.delete, to: path, ifMatch: ifMatch, session: token)
+      try await apply(.delete, to: path, ifMatch: ifMatch, conditions: conditions, session: token)
       return nil
     }
     guard profile.kind.web, !profile.usesLocalDisk, let versions,
@@ -69,6 +71,7 @@ extension Storage {
     let tag = try versions.take(path, ifMatch: ifMatch, session: token)
     refresh()
     let entry = try await stat(path)
+    try conditions?.require(entry)
     guard !entry.directory, entry.versioned, entry.etag.utf8.elementsEqual(tag.utf8)
     else { throw FinderVersions.missing }
     try checkSession(token)
@@ -79,7 +82,7 @@ extension Storage {
     } else {
       action = .trashDAV(dest, entry, restoring: false)
     }
-    try await apply(action, to: path, ifMatch: tag, session: token)
+    try await apply(action, to: path, ifMatch: tag, conditions: conditions, session: token)
     return dest
   }
 }

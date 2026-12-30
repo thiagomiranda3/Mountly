@@ -1,0 +1,328 @@
+import Foundation
+import Network
+import Testing
+
+@testable import MountCore
+
+/// Exercise the actual loopback listener of a new, disposable volume.
+private struct NetworkVolume {
+  let bridge: Bridge
+  let root: URL
+  let session: URLSession
+  private let authorization: String
+
+  init(
+    _ storage: Storage, logs: URL = .temporaryDirectory,
+    events: @escaping @Sendable (UploadEvent) -> Void = { _ in }
+  ) async throws {
+    bridge = try Bridge(storage, journalRoot: logs, events: events)
+    let file = try bridge.credentialFile()
+    defer { try? file.close() }
+    func part() throws -> Data {
+      let bytes = try #require(try file.read(upToCount: 4))
+      try #require(bytes.count == 4)
+      let length = bytes.reduce(0) { $0 * 256 + Int($1) }
+      try #require((1...128).contains(length))
+      return try #require(try file.read(upToCount: length))
+    }
+    authorization = "Basic " + (try part() + Data([58]) + part()).base64EncodedString()
+    let config = URLSessionConfiguration.ephemeral
+    config.urlCredentialStorage = nil
+    config.urlCache = nil
+    config.httpShouldSetCookies = false
+    config.timeoutIntervalForRequest = 10
+    session = URLSession(configuration: config)
+    root = try await bridge.start()
+  }
+
+  func stop() {
+    session.invalidateAndCancel()
+    bridge.stop()
+  }
+
+  struct Reply {
+    let status: Int
+    let data: Data
+    let response: HTTPURLResponse
+    subscript(_ header: String) -> String? { response.value(forHTTPHeaderField: header) }
+  }
+
+  func call(_ method: String, _ name: String, _ fields: [String: String], data: Data? = nil)
+    async throws -> Reply
+  {
+    var request = URLRequest(
+      url: root.appendingPathComponent(name), cachePolicy: .reloadIgnoringLocalCacheData)
+    request.httpMethod = method
+    request.httpBody = data
+    request.setValue(authorization, forHTTPHeaderField: "Authorization")
+    for (key, value) in fields { request.setValue(value, forHTTPHeaderField: key) }
+    let (body, response) = try await session.data(for: request)
+    let http = try #require(response as? HTTPURLResponse)
+    return Reply(status: http.statusCode, data: body, response: http)
+  }
+}
+
+@Test func networkVolumeValidatesUntaggedReadsBeforeServingBytes() async throws {
+  var profile = Profile()
+  profile.name = "Conditional"
+  profile.kind = .demo
+  let volume = try await NetworkVolume(Storage(Account(profile)))
+  defer { volume.stop() }
+  let path = "Leia-me.txt"
+  let head = try await volume.call("HEAD", path, ["If-Match": "\"v0\""])
+  #expect(head.status == 412)
+  let fullHead = try await volume.call("HEAD", path, ["Range": "bytes=1-2"])
+  #expect(fullHead.status == 200 && fullHead["Content-Length"] == String(Demo.hello.count))
+  #expect(fullHead["Content-Range"] == nil && fullHead.data.isEmpty)
+  let unsupported = try await volume.call("GET", path, ["Range": "records=1-2"])
+  #expect(unsupported.status == 200 && unsupported.data == Demo.hello)
+  let cased = try await volume.call("GET", path, ["Range": "Bytes=1-2"])
+  #expect(cased.status == 206 && cased.data == Demo.hello[1..<3])
+  let tagged = try await volume.call("GET", path, ["Range": "bytes=1-2", "If-Match": "\"v0\""])
+  #expect(tagged.status == 412 && tagged.data.isEmpty)
+  let skipped = try await volume.call("GET", path, ["If-None-Match": "*", "Range": "bytes=10000-"])
+  #expect(skipped.status == 304 && skipped.data.isEmpty)
+  #expect(skipped["Content-Length"] == nil && skipped["Content-Range"] == nil)
+  let exists = try await volume.call("GET", path, ["If-Match": "*", "Range": "bytes=1-2"])
+  #expect(exists.status == 206 && exists.data == Demo.hello[1..<3])
+  let invalid = try await volume.call("GET", path, ["If-None-Match": "*, \"other\""])
+  #expect(invalid.status == 400 && invalid.data.isEmpty)
+  for value in ["\"v0\"", "W/\"v0\"", "*", "Thu, 01 Jan 1970 00:00:00 GMT"] {
+    let reply = try await volume.call("GET", path, ["Range": "bytes=1-2", "If-Range": value])
+    #expect(reply.status == 200 && reply.data == Demo.hello)
+    #expect(reply["Content-Range"] == nil)
+  }
+}
+
+@Test func networkVolumeComparesOpaqueTagListsAndAppliesPrecedence() throws {
+  let entry = Entry(
+    name: "résumé", modified: Date(timeIntervalSince1970: 1234567890.234), etag: "\"café,\\abc\"")
+  let weak = Entry(name: entry.name, etag: "W/" + entry.etag)
+  let nfd = entry.etag.decomposedStringWithCanonicalMapping
+  #expect(nfd == entry.etag && !entry.etag.utf8.elementsEqual(nfd.utf8))
+  let all = try HTTPConditions(["if-match": "W/\"other\", \t\(entry.etag),\"\""])
+  #expect(all.singleStrongMatch == nil)
+  try all.require(entry)
+  #expect(throws: Failure.self) { try all.require(weak) }
+  #expect(throws: Failure.self) { try all.require(nil) }
+  let other = try HTTPConditions(["if-match": nfd, "if-none-match": "*"])
+  #expect(throws: Failure.self) { try other.notModified(entry) }
+  try HTTPConditions(["if-none-match": nfd]).require(entry)
+  let none = try HTTPConditions(["if-none-match": "W/" + entry.etag + ", \"missing\""])
+  try none.require(nil)
+  #expect(throws: Failure.self) { try none.require(entry) }
+  #expect(try none.notModified(entry))
+  #expect(try none.notModified(weak))
+  #expect(throws: Failure.self) { try HTTPConditions(["if-match": weak.etag]).require(entry) }
+  try HTTPConditions(["if-match": "*"]).require(weak)
+  let old = "Thu, 01 Jan 1970 00:00:01 GMT"
+  let future = "Sun, 06 Nov 2050 08:49:37 GMT"
+  let same = httpDateFormatter().string(from: entry.modified)
+  #expect(try HTTPConditions(["if-modified-since": same]).notModified(entry))
+  #expect(try !HTTPConditions(["if-modified-since": old]).notModified(entry))
+  #expect(
+    try !HTTPConditions(["if-modified-since": future, "if-none-match": nfd]).notModified(entry))
+  #expect(throws: Failure.self) { try HTTPConditions(["if-unmodified-since": old]).require(entry) }
+  try HTTPConditions(["if-match": entry.etag, "if-unmodified-since": old]).require(entry)
+  try HTTPConditions(["if-unmodified-since": "invalid"]).require(entry)
+  let empty = Entry(name: "empty", etag: "\"\"")
+  try HTTPConditions(["if-match": "\"\""]).require(empty)
+  let leadingMark = Entry(name: "mark", etag: "\"\u{301}x\"")
+  #expect(leadingMark.versioned)
+  try HTTPConditions(["if-match": leadingMark.etag]).require(leadingMark)
+  for raw in [
+    "", " * , \"x\"", "*,*", "*,", ",", "w/\"a\"", "W/ \"a\"", "a",
+    "\"a\" \"b\"", "\"", "W/\"", "\"a\tb\"", "\"a b\"", "\"a\u{7f}\"", "\"a\",*",
+    "\"a\"x", "\"a\", unquoted", "\"a\", \"b", "W/*", String(repeating: ",", count: 999),
+  ] {
+    #expect(throws: Failure.self) { try HTTPConditions(["if-match": raw]) }
+    #expect(throws: Failure.self) { try HTTPConditions(["if-none-match": raw]) }
+  }
+  for v in [weak.etag, same, "bad", "*", nfd] {
+    let check = try HTTPConditions(["range": "bytes=3-", "if-range": v])
+    #expect(!check.permitsRange(entry))
+    #expect(!check.permitsRange(weak))
+  }
+  #expect(try HTTPConditions(["range": "bytes=0-", "if-range": entry.etag]).permitsRange(entry))
+  #expect(try !HTTPConditions(["if-range": "orphan"]).needsCurrentEntry)
+}
+
+extension NetworkVolume {
+  /// Send only the headers first. Another client can finish a replacement
+  /// between the real 100 Continue and the delivery of the first body byte.
+  fileprivate func conditionalUpload(
+    _ path: String, fields: [String], data: Data, onContinue: () async throws -> Void
+  ) async throws -> Int {
+    let port = try #require(root.port)
+    let endpoint = try #require(NWEndpoint.Port(rawValue: UInt16(port)))
+    let conn = NWConnection(host: .ipv4(.loopback), port: endpoint, using: .tcp)
+    let timeout = Task {
+      do { try await Task.sleep(for: .seconds(20)) } catch { return }
+      conn.cancel()
+    }
+    defer {
+      timeout.cancel()
+      conn.cancel()
+    }
+    conn.start(queue: .global())
+    let io = HTTP(conn)
+    let request =
+      [
+        "PUT \(root.appendingPathComponent(path).path) HTTP/1.1", "Host: 127.0.0.1:\(port)",
+        "Authorization: \(authorization)", "Content-Length: \(data.count)",
+        "Expect: 100-continue", "Connection: close",
+      ] + fields + ["", ""]
+    try await io.send(Data(request.joined(separator: "\r\n").utf8))
+    func status() async throws -> Int {
+      let line = try await io.line().split(separator: " ")
+      try #require(line.count >= 2)
+      return try #require(Int(line[1]))
+    }
+    let early = try await status()
+    guard early == 100 else { return early }
+    let end = try await io.line()
+    try #require(end.isEmpty)
+    try await onContinue()
+    try await io.send(data)
+    return try await status()
+  }
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_BRIDGE_TEST_ROOT"] != nil))
+func networkVolumeVersionLab() async throws {
+  let env = ProcessInfo.processInfo.environment
+  let ports = try #require(env["MOUNTLY_TEST_PORTS"]?.split(separator: ",").compactMap { Int($0) })
+  try #require(ports.count == fixtureProviders.count)
+  let logs = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: logs) }
+  for (kind, port) in zip(fixtureProviders, ports) where kind == .dav || kind == .s3 {
+    var profile = Profile()
+    profile.name = "Versioned"
+    profile.host = "127.0.0.1"
+    profile.kind = kind
+    profile.user = "fixture"
+    profile.port = port
+    profile.root = "bridge-test"
+    profile.allowPlain = true
+    profile.readOnly = false
+    profile.localDisk = false
+    profile.ttl = 60
+    if kind == .s3 { profile.bucket = "mountly-test" }
+    try await checkNetworkVolume(profile, logs: logs)
+  }
+}
+
+private func checkNetworkVolume(_ profile: Profile, logs: URL) async throws {
+  func newVolume(_ p: Profile) async throws -> NetworkVolume {
+    try await NetworkVolume(Storage(Account(p, secret: "test-only")), logs: logs)
+  }
+  let a = try await newVolume(profile)
+  defer { a.stop() }
+  var other = profile
+  other.id = UUID()
+  let b = try await newVolume(other)
+  defer { b.stop() }
+  let path = "version.bin"
+  let original = Data("original".utf8)
+  let updated = Data("replaced".utf8)
+  let mine = Data("my-local-edit".utf8)
+  let first = try await a.call("GET", path, ["Range": "bytes=0-2"])
+  try #require(first.status == 206 && first.data == original.prefix(3))
+  let tag = try #require(first["ETag"])
+  try #require(Entry(name: path, etag: tag).versioned)
+  let before = await a.bridge.storage.statistics()
+  let neighbor = try await b.call("PUT", "neighbor.bin", ["If-None-Match": "*"], data: mine)
+  try #require(neighbor.status == 201)
+  let same = try await a.call("GET", path, ["If-Range": tag, "Range": "bytes=3-"])
+  #expect(same.status == 206 && same.data == original.dropFirst(3))
+  let unchanged = try await a.call("GET", path, ["If-None-Match": "\"ignored\", W/\(tag)"])
+  #expect(unchanged.status == 304 && unchanged.data.isEmpty && unchanged["ETag"] == tag)
+  let strong = try await a.call("GET", path, ["If-Match": "\"a,b\", \(tag)"])
+  #expect(strong.status == 200 && strong.data == original)
+  let weak = try await a.call("HEAD", path, ["If-Match": "W/\(tag)"])
+  #expect(weak.status == 412)
+  // A point query must not silently replace the whole directory.
+  let after = await a.bridge.storage.statistics()
+  #expect(after.entries == before.entries)
+  let rejected = [
+    (["If-Match: \"earlier\""], 412),
+    (["If-Match: W/\(tag)"], 412),
+    (["If-None-Match: *"], 412),
+    (["If-None-Match: \(tag)", "If-None-Match: \"ignored\""], 412),
+    (["If-None-Match: *", "If-None-Match: \"ignored\""], 400),
+    (["If-Match: \(tag)", "If-None-Match: W/\(tag)"], 412),
+    (["If-Match: \"broken"], 400),
+    (["If-Range: \(tag)", "If-Range: \(tag)"], 400),
+  ]
+  for (headers, status) in rejected {
+    let result = try await a.conditionalUpload(path, fields: headers, data: mine) {
+      Issue.record("Unexpected 100 Continue for rejected upload")
+    }
+    #expect(result == status, "\(headers)")
+  }
+  let pendingRoot = logs.appendingPathComponent(profile.id.uuidString)
+  #expect(!FileManager.default.fileExists(atPath: pendingRoot.path))
+  let write = try await b.call("PUT", path, ["If-Match": "\"a,b\", \(tag)"], data: updated)
+  try #require(write.status == 204, "\(profile.kind) replacement")
+  let resumed = try await a.call("GET", path, ["If-Range": tag, "Range": "bytes=3-"])
+  #expect(resumed.status == 200 && resumed.data == updated)
+  #expect(resumed["Content-Range"] == nil && resumed["ETag"] != tag)
+  let now = try #require(resumed["ETag"])
+  let refreshed = await a.bridge.storage.statistics()
+  #expect(refreshed.entries > before.entries)
+  let oldRead = try await a.call("GET", path, ["If-Match": tag, "Range": "bytes=3-"])
+  #expect(oldRead.status == 412 && oldRead.data.isEmpty)
+  let stale = try await a.call("HEAD", path, ["If-None-Match": tag])
+  #expect(stale.status == 200 && stale["ETag"] == now)
+  let target = a.root.appendingPathComponent("moved.bin")
+  for method in ["DELETE", "MOVE", "MKCOL"] {
+    let result = try await a.call(
+      method, path, ["If-None-Match": "W/\(now)", "Destination": target.absoluteString])
+    #expect(result.status == 412, "\(profile.kind) \(method)")
+  }
+  var safe = profile
+  safe.id = UUID()
+  safe.protectFinderDeletes = true
+  let protected = try await newVolume(safe)
+  defer { protected.stop() }
+  // A refused read must not create a witness for a later blind deletion.
+  let refused = try await protected.call("GET", "retained.bin", ["If-Match": "\"outdated\""])
+  #expect(refused.status == 412)
+  let blind = try await protected.call("DELETE", "retained.bin", ["If-Match": "*"])
+  #expect(blind.status == 412)
+  let seen = try await protected.call("HEAD", "retained.bin", [:])
+  let present = try #require(seen["ETag"])
+  let forbidden = try await protected.call("DELETE", "retained.bin", ["If-None-Match": present])
+  #expect(forbidden.status == 412)
+  let preserved = try await b.call("GET", "retained.bin", ["If-Match": present])
+  #expect(preserved.data == original)
+  let missing = try await a.call("PUT", "new.bin", ["If-Match": "*"], data: mine)
+  #expect(missing.status == 412)
+  let created = try await a.call("PUT", "new.bin", ["If-None-Match": "*"], data: mine)
+  #expect(created.status == 201)
+  let duplicate = try await b.call("PUT", "new.bin", ["If-None-Match": "*"], data: updated)
+  #expect(duplicate.status == 412)
+  let kept = try await b.call("GET", "new.bin", ["If-Match": "*"])
+  #expect(kept.data == mine)
+  let race = "race.bin"
+  let start = try await a.call("HEAD", race, [:])
+  let previous = try #require(start["ETag"])
+  let changed = try await a.conditionalUpload(race, fields: ["If-Match: \(previous)"], data: mine) {
+    let concurrent = try await b.call("PUT", race, ["If-Match": previous], data: updated)
+    try #require(concurrent.status == 204)
+  }
+  #expect(changed == 412)
+  let winner = try await a.call("GET", race, ["If-Match": "*"])
+  #expect(winner.status == 200 && winner.data == updated)
+  let files = try FileManager.default.contentsOfDirectory(
+    at: pendingRoot, includingPropertiesForKeys: nil)
+  let pending = try PendingUpload(folder: #require(files.first))
+  #expect(files.count == 1 && pending.state == "conflict")
+  #expect(try pending.hasVerifiedPayload())
+  #expect(try Data(contentsOf: pending.file) == mine)
+  let normal = try await b.call("GET", path, ["If-Match": "*"])
+  #expect(normal.data == updated)
+  print(
+    "PASS conditional ranges, pre-body rejection, concurrent edit preserved, exclusive create",
+    profile.kind)
+}

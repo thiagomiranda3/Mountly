@@ -207,6 +207,7 @@ package final class Bridge: @unchecked Sendable {
         throw Failure(L("Somente leitura."), 403)
       }
       if request.method == "PUT" { uploadPath = visible }
+      let conditions = try HTTPConditions(h)
       let body = try HTTP.Body(h, upload: request.method == "PUT")
       let readSession = storage.sessionGeneration
       let result = try await resolve(visible, browsing: browsing)
@@ -216,15 +217,18 @@ package final class Bridge: @unchecked Sendable {
         if expectsContinue { try await io.send(Data("HTTP/1.1 100 Continue\r\n\r\n".utf8)) }
         try await io.consume(body, to: nil)
       }
+      func requestedEntry() async throws -> Entry {
+        if let page = result.page { return page }
+        if conditions.needsCurrentEntry {
+          return try await storage.conditionalEntry(path, session: readSession)
+        }
+        return try await storage.stat(path, browsing: true, session: readSession)
+      }
       switch request.method {
       case "PROPFIND":
         let generation = readSession
-        let e: Entry
-        if let page = result.page {
-          e = page
-        } else {
-          e = try await storage.stat(path, browsing: true)
-        }
+        let e = try await requestedEntry()
+        try conditions.require(e)
         let formatter = httpDateFormatter()
         var xml = "<?xml version=\"1.0\" encoding=\"utf-8\"?><D:multistatus xmlns:D=\"DAV:\">"
         xml += properties(visible, e, formatter)
@@ -260,25 +264,32 @@ package final class Bridge: @unchecked Sendable {
         }
       case "GET", "HEAD":
         let token = readSession
-        let e: Entry
-        if let page = result.page {
-          e = page
-        } else {
-          e = try await storage.stat(path, browsing: true)
-        }
+        let e = try await requestedEntry()
         try storage.checkReadSession(token)
         var fields = [
           "Accept-Ranges": "bytes", "Content-Type": "application/octet-stream",
           "Last-Modified": httpDateFormatter().string(from: e.modified),
         ]
-        versions?.observe(path, e, session: token)
         if !e.etag.isEmpty { fields["ETag"] = e.etag }
         if e.directory && request.method == "GET" { throw Failure(L("Pasta."), 405) }
-        let range = try Self.range(h["range"], size: e.size)
-        if h["range"] != nil {
+        if try conditions.notModified(e) {
+          try await io.respond(304, fields)
+          return
+        }
+        let requested: String?
+        if request.method == "GET", let raw = h["range"],
+          raw.prefix(6).lowercased() == "bytes=", conditions.permitsRange(e)
+        {
+          requested = raw.hasPrefix("bytes=") ? raw : "bytes=" + raw.dropFirst(6)
+        } else {
+          requested = nil
+        }
+        let range = try Self.range(requested, size: e.size)
+        versions?.observe(path, e, session: token)
+        if requested != nil {
           fields["Content-Range"] = "bytes \(range.lowerBound)-\(range.upperBound-1)/\(e.size)"
         }
-        let status = h["range"] == nil ? 200 : 206
+        let status = requested == nil ? 200 : 206
         if request.method == "GET" && !range.isEmpty {
           activeRead = (path, token)
           // Commit success only after receiving the first validated bytes.
@@ -324,6 +335,10 @@ package final class Bridge: @unchecked Sendable {
         {
           throw Storage.deleteBlocked
         }
+        if conditions.needsCurrentEntry, request.method == "LOCK" || request.method == "UNLOCK" {
+          let (_, entry) = try await storage.resolvedItem(path, fresh: true, session: readSession)
+          try conditions.require(entry)
+        }
         switch request.method {
         case "LOCK":
           let token = try await locks.acquire(path, h["if"])
@@ -338,11 +353,9 @@ package final class Bridge: @unchecked Sendable {
           uploadPath = path
           let token = storage.sessionGeneration
           try await locks.check(path, h["if"])
-          let (path, prior) = try await storage.resolvedItem(path)
-          if h["if-none-match"] == "*", prior != nil { throw Failure(L("Já existe."), 412) }
-          if let expected = h["if-match"], prior?.etag.utf8.elementsEqual(expected.utf8) != true {
-            throw Failure(L("Conflito."), 412)
-          }
+          let (path, prior) = try await storage.resolvedItem(
+            path, fresh: conditions.needsCurrentEntry, session: token)
+          try conditions.require(prior)
           let baseline: Data?
           // Freeze the DAV precondition before consuming the Mac's PUT.
           // Some servers reuse the ETag after an in-place replacement.
@@ -367,7 +380,7 @@ package final class Bridge: @unchecked Sendable {
           do {
             try await storage.apply(
               .put(journal.file, prior), to: path, expected: expected, baseline: baseline,
-              session: token, journal: journal,
+              conditions: conditions, session: token, journal: journal,
               progress: report)
           } catch {
             try? journal.record((error as? Failure)?.status == 412 ? "conflict" : "unconfirmed")
@@ -377,7 +390,7 @@ package final class Bridge: @unchecked Sendable {
           events(UploadEvent(id: requestID, path: path, stage: .confirmed))
           try await io.respond(prior == nil ? 201 : 204)
         case "MKCOL":
-          try await storage.apply(.mkdir, to: path)
+          try await storage.apply(.mkdir, to: path, conditions: conditions, session: readSession)
           try await io.respond(201)
         case "DELETE":
           try await locks.check(path, h["if"])
@@ -385,7 +398,8 @@ package final class Bridge: @unchecked Sendable {
           if protect { events(UploadEvent(id: requestID, path: path, stage: .retaining)) }
           do {
             if let saved = try await storage.deleteFromFinder(
-              path, ifMatch: h["if-match"], versions: versions)
+              path, ifMatch: conditions.singleStrongMatch, versions: versions,
+              conditions: conditions)
             {
               events(UploadEvent(id: requestID, path: path, stage: .retained(saved)))
             }
@@ -412,7 +426,8 @@ package final class Bridge: @unchecked Sendable {
           }
           guard !pages.contains(dest) else { throw Failure(L("Somente leitura."), 403) }
           try await locks.check(dest, h["if"])
-          try await storage.apply(.move(dest), to: path, ifMatch: h["if-match"])
+          try await storage.apply(
+            .move(dest), to: path, conditions: conditions, session: readSession)
           try await io.respond(201)
         default: throw Failure(L("Operação indisponível."), 405)
         }

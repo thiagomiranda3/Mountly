@@ -297,7 +297,7 @@ Os testes físicos pendentes de M10 e M11 continuam como critérios para a vers�
 - [x] **[M166 · Diminuir os metadados WebDAV por consulta](STATUS.md#compilação-132).** Quatro propriedades, respostas contraditórias recusadas, comparação com a consulta padrão em dois servidores, gravação com 512 vizinhos e nova rodada de M17.
 - [x] **[M167 · Reduzir o custo de conferir o backup WebDAV em pastas cheias](STATUS.md#compilação-133).** Uma listagem inteira a menos na substituição, 16 cenários de consulta e recuperação em loopback, alteração do backup e nova execução de M17.
 - [x] **[M168 · Unificar a comparação de nomes e versões](STATUS.md#compilação-134).** Identidade byte a byte na ponte do Finder, no cache e nas operações de escrita. Mantida a resolução dos nomes do Mac para a grafia do servidor.
-- [ ] **M169 · Respeitar condições de versão no volume de rede.** Durante a leitura por intervalo, recusar a combinação de uma revisão anterior com a atual. Na escrita, conferir as condições antes de receber o corpo e novamente antes de publicar. Ensaiar uma troca de versão entre pedidos, uma lista de identificadores, um identificador fraco e um pedido de criação exclusiva.
+- [x] **[M169 · Respeitar condições de versão no volume de rede](STATUS.md#compilação-136).** Durante a leitura por intervalo, recusar a combinação de uma revisão anterior com a atual. Na escrita, conferir as condições antes de receber o corpo e novamente antes de publicar. Ensaiar uma troca de versão entre pedidos, uma lista de identificadores, um identificador fraco e um pedido de criação exclusiva.
 
 ## Cobertura dos concorrentes · 30 de dezembro de 2026
 

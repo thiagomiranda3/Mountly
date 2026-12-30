@@ -57,7 +57,9 @@ final class HTTP {
   func line() async throws -> String {
     while true {
       if let r = buffer.range(of: Data([13, 10])) {
-        let value = String(decoding: buffer[..<r.lowerBound], as: UTF8.self)
+        let bytes = buffer[..<r.lowerBound]
+        guard bytes.count < 16384, let value = String(validating: bytes, as: UTF8.self)
+        else { throw bad }
         buffer.removeSubrange(..<r.upperBound)
         return value
       }
@@ -65,6 +67,13 @@ final class HTTP {
       try await receive()
     }
   }
+  private static func tokenByte(_ byte: UInt8) -> Bool {
+    switch byte {
+    case 48...57, 65...90, 97...122, 33, 35...39, 42, 43, 45, 46, 94...96, 124, 126: true
+    default: false
+    }
+  }
+
   func headers() async throws -> (method: String, target: String, fields: [String: String]) {
     let words = try await line().split(separator: " ")
     guard words.count == 3 else { throw bad }
@@ -75,10 +84,23 @@ final class HTTP {
       let text = try await line()
       if text.isEmpty { return (method, String(words[1]), fields) }
       guard let i = text.firstIndex(of: ":") else { throw bad }
-      let key = text[..<i].lowercased()
-      guard !["host", "content-length", "transfer-encoding"].contains(key) || fields[key] == nil
-      else { throw bad }
-      fields[key] = text[text.index(after: i)...].trimmingCharacters(in: .whitespaces)
+      let name = text[..<i]
+      guard !name.isEmpty, name.utf8.allSatisfy(Self.tokenByte) else { throw bad }
+      let key = name.lowercased()
+      let value = text[text.index(after: i)...].trimmingCharacters(in: .whitespaces)
+      if let previous = fields[key] {
+        switch key {
+        case "if-match", "if-none-match":
+          guard previous.utf8.count + value.utf8.count + 1 < 16384 else { throw bad }
+          fields[key] = previous + "," + value
+          continue
+        case "host", "content-length", "transfer-encoding", "range", "if-range",
+          "if-modified-since", "if-unmodified-since", "if", "destination", "overwrite":
+          throw bad
+        default: break
+        }
+      }
+      fields[key] = value
     }
     throw bad
   }
@@ -164,12 +186,13 @@ final class HTTP {
     let reason =
       [
         200: "OK", 201: "Created", 204: "No Content", 206: "Partial Content", 207: "Multi-Status",
-        404: "Not Found",
+        304: "Not Modified", 400: "Bad Request", 404: "Not Found",
+        412: "Precondition Failed", 416: "Range Not Satisfiable"
       ][code] ?? "Error"
     let persistence = reusable && (200...299).contains(code)
       ? "keep-alive\r\nKeep-Alive: timeout=\(ImageConnections.idleSeconds)" : "close"
-    var head =
-      "HTTP/1.1 \(code) \(reason)\r\nConnection: \(persistence)\r\nContent-Length: \(length ?? data.count)\r\n"
+    var head = "HTTP/1.1 \(code) \(reason)\r\nConnection: \(persistence)\r\n"
+    if code != 204 && code != 304 { head += "Content-Length: \(length ?? data.count)\r\n" }
     for (key, value) in headers where value.rangeOfCharacter(from: .controlCharacters) == nil {
       head += "\(key): \(value)\r\n"
     }

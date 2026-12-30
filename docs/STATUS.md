@@ -2,6 +2,14 @@
 
 ## Depois da RC5 · 30 de dezembro de 2026
 
+### Compilação 136
+
+**[M169 · Leituras e gravações condicionais pelo Finder](BUILD.md#condições-de-versão-no-volume-de-rede).** O volume de rede valida as condições antes de servir intervalos ou autorizar o envio. A publicação confere novamente a versão sob o bloqueio de escrita. A alteração de outro cliente deixa os bytes recebidos disponíveis para recuperação. O cliente precisa informar a condição, e o servidor deve fornecer uma versão confiável.
+
+O ensaio de demonstração reproduziu 13 falhas de verificação antes da mudança. Os 528 testes passaram após a correção. Com dois clientes independentes no mesmo Mac e servidores locais MinIO e WebDAV, a corrida entre a autorização e o envio preservou ambas as edições. Para uma versão conhecida, o S3 verificou o objeto por HEAD e o WebDAV consultou apenas o arquivo. A listagem dos vizinhos passou a ser refeita quando a versão mudou. O cliente nativo do Mac também interrompeu um envio concorrente no WebDAV e preservou o arquivo protegido na lixeira em ambos os serviços.
+
+No disco de edição, o bloqueio de leitura durante a preparação de um envio termina mesmo após cancelamento ou se outro processo mantiver uma referência ao arquivo. O teste cobre os dois caminhos, com e sem cancelamento.
+
 ### Compilação 135
 
 **[M170 · MinIO ou S3 compatível](../README.md#configurar-um-serviço-s3).** O assistente mostra o endereço da API, a porta e a região. Reabrir uma configuração manual conserva o destino. HTTPS é o padrão. HTTP exige seleção explícita e fica restrito ao próprio Mac. A troca do destino limpa as credenciais do formulário antes de qualquer consulta.
