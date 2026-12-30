@@ -357,10 +357,58 @@ func offlineBatchLargeSelection() throws {
       "quick",
     ])
   func offlineSingleExport(_ scenario: String) async throws {
+    try await singleDownload(scenario, offline: true)
+  }
+
+  @Test(.enabled(if: network), arguments: ["first", "final", "pause", "resume", "quick"])
+  func managedDownloadListing(_ scenario: String) async throws {
+    try await singleDownload(scenario, offline: false)
+  }
+
+  /// With the first LIST already in flight, each other download must
+  /// be removable without releasing the owner of the volume queue.
+  private func withdrawQueuedDownloads(
+    on storage: Storage, in directory: URL, parent: LocalCopyFolder, log: URL
+  ) async throws {
+    let signals = (0..<8).map { _ in DownloadControl() }
+    let completed = Mutex(0)
+    let blocked = signals.enumerated().map { i, stop in
+      Task {
+        defer { completed.withLock { $0 += 1 } }
+        let target = directory.appending(path: "Pending-\(i).txt")
+        let approval = CopyApproval(
+          target, in: parent, from: storage, generation: storage.sessionGeneration)
+        try await storage.download(
+          "last.txt", to: target, control: stop, verifiedCopy: true, approval: approval
+        ) { _, _ in }
+      }
+    }
+    defer {
+      for signal in signals { signal.cancel() }
+      for task in blocked { task.cancel() }
+    }
+    for _ in 0..<500 where signals.contains(where: { $0.monitoredReadCount == 0 }) {
+      try await Task.sleep(for: .milliseconds(5))
+    }
+    try #require(signals.allSatisfy { $0.monitoredReadCount == 1 })
+    let start = ContinuousClock.now
+    for signal in signals { signal.cancel() }
+    for _ in 0..<400 where completed.withLock({ $0 }) != signals.count {
+      try await Task.sleep(for: .milliseconds(5))
+    }
+    try #require(completed.withLock { $0 } == signals.count)
+    for task in blocked { await #expect(throws: CancellationError.self) { try await task.value } }
+    #expect(signals.allSatisfy { $0.monitoredReadCount == 0 })
+    #expect(try String(contentsOf: log, encoding: .utf8) == "LIST\n")
+    #expect(try FileManager.default.contentsOfDirectory(atPath: directory.path).isEmpty)
+    print("SINGLE_QUEUED", signals.count, start.duration(to: .now))
+  }
+
+  private func singleDownload(_ scenario: String, offline: Bool) async throws {
     let env = ProcessInfo.processInfo.environment
     let port = try #require(env["MOUNTLY_INTERRUPTED_PORT"].flatMap(Int.init))
     let root = URL(filePath: try #require(env["MOUNTLY_READER_BARRIER"]))
-    let mode = "one-" + scenario
+    let mode = (offline ? "one-" : "file-") + scenario
     let barrier = root.appending(path: "differences-" + mode)
     let log = barrier.appendingPathExtension("calls")
     let storage = try batchStorage(mode, port: port)
@@ -384,7 +432,14 @@ func offlineBatchLargeSelection() throws {
     let finished = Mutex(false)
     let job = Task {
       defer { finished.withLock { $0 = true } }
-      try await file.save(from: storage, to: target, approval: approval, control: control) { _, _ in
+      if offline {
+        try await file.save(from: storage, to: target, approval: approval, control: control) {
+          _, _ in
+        }
+      } else {
+        try await storage.download(
+          file.path, to: target, control: control, verifiedCopy: true, approval: approval
+        ) { _, _ in }
       }
     }
     defer {
@@ -399,6 +454,10 @@ func offlineBatchLargeSelection() throws {
         try await Task.sleep(for: .milliseconds(10))
       }
       try #require(manager.fileExists(atPath: started.path))
+      if !offline && scenario == "first" {
+        try await withdrawQueuedDownloads(on: storage, in: directory, parent: parent, log: log)
+        #expect(!finished.withLock { $0 } && control.monitoredReadCount == 1)
+      }
       if scenario == "quick" {
         control.pause()
         control.resume()
@@ -412,9 +471,19 @@ func offlineBatchLargeSelection() throws {
         {
           try await Task.sleep(for: .milliseconds(5))
         }
-        print("SINGLE_WAIT", scenario, before.duration(to: .now))
+        print("SINGLE_WAIT", mode, before.duration(to: .now))
         #expect(!manager.fileExists(atPath: target.path))
         #expect(pause ? control.parkedCount == 1 : finished.withLock({ $0 }))
+        if !offline {
+          // Do real unrelated I/O while the original request is still held.
+          let resumed = ContinuousClock.now
+          let sibling = try await storage.stat("last.txt", browsing: true)
+          let content = try await storage.read(
+            "last.txt", entry: sibling, at: 0, count: 17, browsing: true)
+          #expect(content == Data(repeating: 108, count: 17))
+          #expect(resumed.duration(to: .now) < .seconds(2))
+          print("SINGLE_FREE", mode, resumed.duration(to: .now))
+        }
         try Data().write(to: barrier, options: .withoutOverwriting)
         if pause { control.resume() }
       }
@@ -426,7 +495,7 @@ func offlineBatchLargeSelection() throws {
     default:
       try await job.value
       #expect(try Data(contentsOf: target) == Data(repeating: 102, count: 17))
-      #expect(await storage.statistics().bytes == file.estimatedBytes)
+      #expect(await storage.statistics().bytes == file.estimatedBytes + (offline ? 0 : 17))
     }
     if !warm && scenario != "pause" { #expect(!manager.fileExists(atPath: target.path)) }
     if warm {
@@ -434,14 +503,19 @@ func offlineBatchLargeSelection() throws {
       #expect(siblings.map(\.name) == ["sibling.txt"])
     }
     let calls = try String(contentsOf: log, encoding: .utf8).split(separator: "\n").map(String.init)
-    print("SINGLE_PROOF", scenario, calls)
+    print("SINGLE_PROOF", mode, calls)
     if warm {
       #expect(calls.filter { $0 == "NEIGHBORS" }.count == 1)
       #expect(calls.filter { $0 == "first.txt" }.count == (compare ? 1 : 2))
     }
     if scenario == "alias" || scenario == "first" { #expect(!calls.contains("first.txt")) }
     if ["pause", "resume", "quick"].contains(scenario) {
-      #expect(calls.suffix(2) == ["LIST", "LIST"])
+      if offline || scenario == "quick" {
+        #expect(calls.suffix(2) == ["LIST", "LIST"])
+      } else {
+        #expect(calls.suffix(2) == ["last.txt", "LIST"])
+      }
+      #expect(calls.filter { $0 == "first.txt" }.count == 1)
     }
   }
 #endif

@@ -156,10 +156,11 @@ class InterruptedReads(BaseHTTPRequestHandler):
         with calls.open("a") as log:
             print(action, file=log)
         if self.command == "PROPFIND":
+            single = case.startswith(("differences-one-", "differences-file-"))
+            scenario = case.rsplit("-", 1)[-1] if single else None
             held = (
-                (case in ("differences-silent", "differences-one-first") and not history)
-                or (case in ("differences-one-final", "differences-one-pause",
-                             "differences-one-resume", "differences-one-quick")
+                ((case == "differences-silent" or scenario == "first") and not history)
+                or (scenario in ("final", "pause", "resume", "quick")
                     and "first.txt" in history and history.count("LIST") == 1)
             )
             if held:
@@ -175,7 +176,8 @@ class InterruptedReads(BaseHTTPRequestHandler):
                 changed = (
                     (case == "differences-late" and child == "last.txt" and "first.txt" in history)
                     or (case == "differences-one-late" and child == "first.txt" and "first.txt" in history)
-                    or (case in ("differences-one-resume", "differences-one-quick") and history.count("LIST") >= 2)
+                    or (child == "first.txt" and scenario in ("resume", "quick")
+                        and history.count("LIST") >= 2)
                 )
                 if case == "differences-one-alias" and child == "first.txt":
                     child = "First.txt"

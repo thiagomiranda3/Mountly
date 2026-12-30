@@ -199,7 +199,7 @@ private func blockedOfflineRead(mode: String) async throws {
   p.name = "Offline read"
   p.kind = .dav
   p.host = "127.0.0.1"
-  p.port = try #require(env["MOUNTLY_INTERRUPTED_PORT"].flatMap(Int.init))
+  p.port = try #require(SharedReadServer.port)
   p.allowPlain = true
   p.saveBattery = false
   if mode == "limit" { p.bandwidth = 512 }

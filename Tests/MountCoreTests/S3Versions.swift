@@ -76,6 +76,11 @@ func verifyHistory(_ account: Account) async throws {
 @Suite(
   .serialized, .enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_INTERRUPTED_PORT"] != nil))
 struct SharedReadServer {
+  static var port: Int? {
+    let env = ProcessInfo.processInfo.environment
+    return (env["MOUNTLY_AUXILIARY_TEST_PORT"] ?? env["MOUNTLY_INTERRUPTED_PORT"]).flatMap(Int.init)
+  }
+
   @Test func versionPairing() async throws {
     try await measureVersionPairing()
   }
@@ -89,8 +94,7 @@ private func measureVersionPairing() async throws {
   p.user = "fixture"
   p.host = "127.0.0.1"
   p.allowPlain = true
-  p.port = try #require(
-    ProcessInfo.processInfo.environment["MOUNTLY_INTERRUPTED_PORT"].flatMap(Int.init))
+  p.port = try #require(SharedReadServer.port)
   let account = Account(p, secret: "test-only")
   let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: url) }

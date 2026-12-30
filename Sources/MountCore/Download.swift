@@ -222,9 +222,28 @@ extension Storage {
     async throws
   {
     let current = try await resolvedFile(source, fresh: fresh, session: session)
-    guard current.path.utf8.elementsEqual(source.utf8), current.entry.matchesExactly(entry) else {
+    try Self.requireSource(current.path, current.entry, matches: source, entry)
+  }
+
+  private static func requireSource(
+    _ path: String, _ file: Entry, matches source: String, _ entry: Entry
+  ) throws {
+    guard path.utf8.elementsEqual(source.utf8), file.matchesExactly(entry) else {
       throw Failure(L("Arquivo modificado durante a cópia."), 412)
     }
+  }
+
+  @discardableResult
+  private func copyFile(
+    _ path: String, matching expected: Entry? = nil, fresh: Bool = true, session: UInt64,
+    control: DownloadControl
+  ) async throws -> (path: String, entry: Entry, sequence: UInt64) {
+    let current = try await resolveForCopy(path, fresh: fresh, session: session, control: control)
+    guard let entry = current.entry, !entry.directory else {
+      throw Failure(L("Item não encontrado."), 404)
+    }
+    if let expected { try Self.requireSource(current.path, entry, matches: path, expected) }
+    return (current.path, entry, current.sequence)
   }
 
   @concurrent package func download(
@@ -377,7 +396,10 @@ extension Storage {
       source = shared.path
       entry = shared.entry
     } else {
-      (source, entry) = try await resolvedFile(path, fresh: batchEntry == nil, session: token)
+      let opened = try await copyFile(
+        path, fresh: batchEntry == nil, session: token, control: control)
+      source = opened.path
+      entry = opened.entry
     }
     if let shared {
       try checkReadSession(shared.session)
@@ -385,12 +407,14 @@ extension Storage {
         shared.owner === self
       else { throw Failure(L("Arquivo modificado durante a cópia."), 412) }
     }
-    func revalidate() async throws {
+    @discardableResult
+    func revalidate(fresh: Bool = true) async throws -> UInt64 {
       if let serverFile {
-        try await serverFile.confirm(self, control: control)
-      } else {
-        try await checkCopySource(source, entry: entry, session: token)
+        return try await serverFile.confirm(self, control: control)
       }
+      return try await copyFile(
+        source, matching: entry, fresh: fresh, session: token, control: control
+      ).sequence
     }
     if resumedBeforeOpening && (shared != nil || batchEntry != nil) {
       try await revalidate()
@@ -640,12 +664,7 @@ extension Storage {
       try await control.checkpoint()
       var observed = control.pauseSequence
       if version == nil && (batchReview == nil || rechecking) {
-        if let serverFile {
-          observed = try await serverFile.confirm(self, control: control)
-        } else {
-          try await checkCopySource(
-            source, entry: entry, fresh: batchEntry == nil || rechecking, session: token)
-        }
+        observed = try await revalidate(fresh: batchEntry == nil || rechecking)
         // A timestamp and length cannot detect a splice. A saved digest
         // verifies the entire version independently. EditSession itself
         // verifies batches before publication.
@@ -663,7 +682,9 @@ extension Storage {
           guard try digest == (verified ?? stage.digest()) else {
             throw Failure(L("Arquivo modificado durante a cópia."), 412)
           }
-          try await checkCopySource(source, entry: entry, session: token)
+          // A pause after the digest invalidates it too. Preserve the
+          // earlier sequence until the final publication check.
+          try await revalidate()
         }
       }
       #if DEBUG
@@ -704,7 +725,7 @@ extension Storage {
         if let serverFile {
           try await serverFile.confirm(self, control: control)
         } else {
-          try await checkCopySource(path, entry: entry, session: session)
+          try await copyFile(path, matching: entry, session: session, control: control)
         }
       }
     }

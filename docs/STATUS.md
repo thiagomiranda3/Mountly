@@ -2,6 +2,14 @@
 
 ## RC9 · Em desenvolvimento
 
+### Compilação 166
+
+**M198 · Consultas de um download pelo menu.** Agora os comandos de pausa e cancelamento também chegam à consulta inicial de um arquivo e à confirmação final. Ao retomar, o Mountly verifica a versão de novo. A proteção durante uma publicação remota continua independente desse mecanismo.
+
+Em 12 rodadas com o servidor WebDAV local, o Mountly retirou 96 cópias da fila sem criar arquivos ou fazer pedidos extras. A operação que ocupava a fila permaneceu ativa. Nos 48 testes de pausa ou cancelamento dessa operação, a resposta levou de 5,1 a 6,4 ms. Listar e ler outro arquivo da mesma conexão levou de 1 a 2,9 ms, com a resposta anterior ainda retida pelo servidor.
+
+Os [testes de listagem](BUILD.md#consultas-durante-a-troca-de-sessão) também interromperam o início da cópia nos seis protocolos diretos. Nenhum cancelamento mudou a sessão ou deixou arquivos parciais. O teste recuperou a listagem de 3.007 nomes e os bytes do último arquivo.
+
 ### Compilação 165
 
 **[M197 · Pausar durante a consulta de versão](../README.md#salvar-a-versão-do-servidor-sem-mexer-no-rascunho).** Ao salvar um único arquivo do relatório offline, uma pausa seguida de retomada rápida permitia aceitar uma resposta anterior à pausa. O ensaio reproduziu a publicação da cópia já conferida em um nome novo, mesmo com a versão do servidor desatualizada. Os originais permaneceram intactos.

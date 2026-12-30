@@ -74,6 +74,10 @@ private func invalidateDuringListing(
   _ mode: String, storage: Storage, marker: URL, last: String
 ) async throws {
   let release = marker.appendingPathExtension("release")
+  let target = marker.appendingPathExtension("local")
+  let transfer = DownloadControl()
+  let generation = storage.currentSession
+  let cancelCopy = mode == "late-copy"
   if mode == "late-reuse" {
     _ = try await storage.list("")
     storage.refresh()
@@ -88,6 +92,9 @@ private func invalidateDuringListing(
     case "late-image": _ = try await storage.imageEntries("", remaining: 200_000)
     case "late-snapshot": _ = try await storage.snapshot("")
     case "late-resolve": _ = try await storage.resolvedFile(last)
+    case "late-copy":
+      try await storage.download(last, to: target, control: transfer, verifiedCopy: true) { _, _ in
+      }
     case "late-browse": _ = try await storage.browse("")
     case "late-finder": _ = try await storage.finderList("")
     default: throw Failure("Unknown test operation")
@@ -107,7 +114,7 @@ private func invalidateDuringListing(
     #expect(storage.readWaiters.count == 1)
   #endif
   let start = ContinuousClock.now
-  storage.resetSession()
+  if cancelCopy { transfer.cancel() } else { storage.resetSession() }
   // The server withholds the answer until we release it. Rejecting the
   // response later still leaves the next folder blocked on the same queue.
   while !ended.withLock({ $0 }) && start.duration(to: .now) < .seconds(2) {
@@ -121,8 +128,13 @@ private func invalidateDuringListing(
   do {
     try await job.value
     Issue.record("Accepted stale \(mode) from \(storage.profile.kind)")
+  } catch is CancellationError where cancelCopy {
+    #expect(storage.currentSession == generation)
+    #expect(!fm.fileExists(atPath: target.path))
+    #expect(!fm.fileExists(atPath: CopyCheckpoint.folder(for: target).path))
+    print("REFUSED \(storage.profile.kind.rawValue) \(mode) cancelled")
   } catch let failure as Failure {
-    #expect(failure.status == 502)
+    #expect(!cancelCopy && failure.status == 502)
     print("REFUSED \(storage.profile.kind.rawValue) \(mode) status=\(failure.status)")
   }
   let state = await storage.statistics()

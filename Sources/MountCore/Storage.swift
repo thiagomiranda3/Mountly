@@ -1075,15 +1075,45 @@ package final class Storage: @unchecked Sendable {
   }
   // Resolve Darwin's spelling and the corresponding entry on the same
   // volume queue turn. A subsequent operation must match both exactly.
+  private func resolveForRead(_ path: String, fresh: Bool) throws -> (String, Entry?) {
+    if fresh { clear() }
+    let resolved = try canonical(path)
+    return (resolved, try lookup(resolved))
+  }
+
   func resolvedItem(_ path: String, fresh: Bool = false, session: UInt64? = nil) async throws -> (
     String, Entry?
   ) {
-    try await readOnly(session: session) { store in
-      if fresh { store.clear() }
-      let resolved = try store.canonical(path)
-      return (resolved, try store.lookup(resolved))
+    try await readOnly(session: session) { try $0.resolveForRead(path, fresh: fresh) }
+  }
+
+  /// Private metadata requests need the same cancellation signal as a
+  /// payload, even while waiting on the serial volume queue. The fresh
+  /// lookup and its pause sequence are one observation.
+  func resolveForCopy(
+    _ path: String, fresh: Bool, session: UInt64, control: DownloadControl
+  ) async throws -> (path: String, entry: Entry?, sequence: UInt64) {
+    let initial = control.pauseSequence
+    while true {
+      try await control.checkpoint()
+      try checkReadSession(session)
+      let sequence = control.pauseSequence
+      let reload = fresh || sequence != initial
+      do {
+        let (resolved, entry) = try await DownloadControl.interruptibleRead(control) { [self] in
+          try await bufferedRead("", browsing: false, session: session) {
+            try $0.resolveForRead(path, fresh: reload)
+          }
+        }
+        try checkReadSession(session)
+        if try control.ready(since: sequence) { return (resolved, entry, sequence) }
+      } catch is DownloadPaused {
+        // A later lookup cannot trust cached information from before the pause.
+        continue
+      }
     }
   }
+
   func resolvedFile(_ path: String, fresh: Bool = false, session: UInt64? = nil) async throws -> (
     path: String, entry: Entry
   ) {

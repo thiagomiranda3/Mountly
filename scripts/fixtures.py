@@ -702,12 +702,16 @@ async def main():
         batch.mkdir()
         for i in range(1000):
             (batch / str(i)).touch()
-        interrupted = ReadServer((host, 0), InterruptedReads)
-        interrupted.read_barrier = base / "read-barrier"
-        interrupted.read_barrier.mkdir()
-        daemon(interrupted.serve_forever)
-        services.callback(interrupted.server_close)
-        services.callback(interrupted.shutdown)
+        def read_server():
+            server = ReadServer((host, 0), InterruptedReads)
+            server.read_barrier = base / "read-barrier"
+            server.read_barrier.mkdir(exist_ok=True)
+            daemon(lambda: server.serve_forever(poll_interval=0.05))
+            services.callback(server.server_close)
+            services.callback(server.shutdown)
+            return server
+
+        interrupted = read_server()
         ports = {"SFTP": ssh.get_port(), "FTP": ftp.socket.getsockname()[1],
                  "WebDAV": dav.bind_addr[1], "S3": sp, "FTPS": ftps.socket.getsockname()[1],
                  IMPLICIT_FTPS: implicit.socket.getsockname()[1]}
@@ -935,13 +939,19 @@ async def main():
             if result == 0:
                 env.pop("MOUNTLY_PAIR_COST", None)
                 full_suite = command[:2] == ["swift", "test"] and "--filter" not in command
+                if full_suite:
+                    # The two SharedReadServer tests require an initially free
+                    # auxiliary slot and deliberately exhaust it. Other exports
+                    # contend on a different port, at the same time.
+                    probe_host = read_server()
+                    env["MOUNTLY_AUXILIARY_TEST_PORT"] = str(probe_host.server_port)
                 # The server holds a real response for at most 12 s. A
                 # saturated runner can consume that entire window before
                 # scheduling the cancellation itself. Exercise all clients
                 # together without hundreds of unrelated Swift test cases.
                 barriers = (
                     "dropQueuedPanelReads|silentBatchVerification|"
-                    "davCopyCanStopWhileTheOriginIsSilent|silentDownloadVerification|"
+                    "davCopyCanStopWhileTheOriginIsSilent|silentDownloadVerification|managedDownloadListing|"
                     "offlineBatchRequiresIndependentProofAtPublication|offlineSingleExport"
                 )
                 main = command + ["--skip", barriers] if full_suite else command
@@ -955,9 +965,11 @@ async def main():
                         probes = [
                             "group-panel-reset", "group-panel-cancel", "group-verify-folder",
                             "group-verify-folder-pause", "group-verify-archive",
-                            "differences-silent", "differences-one-first", "differences-one-final",
-                            "differences-one-pause", "differences-one-resume", "differences-one-quick",
+                            "differences-silent",
                         ]
+                        for prefix in ("one", "file"):
+                            probes.extend(f"differences-{prefix}-{action}"
+                                          for action in ("first", "final", "pause", "resume", "quick"))
                         for mode in ("buffer", "stream"):
                             prefix = "group-copy-" + ("buffer-" if mode == "buffer" else "")
                             probes.extend(prefix + action for action in ("cancel", "pause", "fast"))
