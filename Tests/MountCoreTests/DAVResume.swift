@@ -380,6 +380,9 @@ func davMixedRangesCannotBecomeOneSavedFile() async throws {
     defer { active.cancel() }
     try await waitForCondition { FileManager.default.fileExists(atPath: started.path) }
     try #require((await storage.statistics()).streaming)
+    let pending = try #require(storage.readActivity.preparations.first)
+    #expect(pending.path == name && pending.phase == .loading(0))
+    #expect(storage.readActivity.snapshot() == nil)
     active.cancel()
     do {
       _ = try await active.value
@@ -389,9 +392,23 @@ func davMixedRangesCannotBecomeOneSavedFile() async throws {
       #expect(error.code == .cancelled)
     }
     try await waitForCondition { !(await storage.statistics()).streaming }
+    try await waitForCondition { storage.readActivity.preparations.isEmpty }
     #expect(storage.readActivity.interruption == nil)
+    #expect(storage.readActivity.snapshot() == nil)
     #expect(storage.waitingDAVReaders == 0)
     let next = try await mount.call("GET", "small", ["User-Agent": "WebDAVFS/3.0.0"])
     #expect(next.status == 200 && next.data.count == 4096)
+    try await waitForCondition { storage.readActivity.snapshot()?.total.bytes == 4096 }
+    let large = try await mount.call(
+      "GET", "cache-switch",
+      [
+        "User-Agent": "WebDAVFS/3.0.0", "Range": "bytes=101-400105",
+      ])
+    #expect(large.status == 206 && large.data.count == 400005)
+    try await waitForCondition { storage.readActivity.snapshot()?.total.bytes == 404101 }
+    let files = storage.readActivity.snapshot()?.items
+    #expect(files?.map(\.bytes) == [400005, 4096])
+    #expect(storage.readActivity.preparations.isEmpty)
+    print("PASS paused native source, cancellation, exact delivered small and partial responses")
   }
 #endif

@@ -264,6 +264,8 @@ def exercise(root, case, automatic, skip, thread, slow=False):
 
     with running(service, keep_alive=case not in CUT) as port:
         env = dict(os.environ, MOUNTLY_DRAG_ROOT=str(root), MOUNTLY_DRAG_PORT=str(port))
+        if automatic and case in ("copy", *READS):
+            env["MOUNTLY_DRAG_METER"] = str(0 if case in REFUSED else LENGTH)
         command = ["swift", "test", "--filter", "finderMoveTrial"]
         if thread:
             command.extend(["--sanitize", "thread", "--scratch-path", ".build/tsan-rc"])

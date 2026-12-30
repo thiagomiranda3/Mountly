@@ -73,7 +73,6 @@ final class NativeReadStage: Sendable {
       try storage.checkReadSession(session)
       guard data.count == range.count else { throw Self.incomplete }
       body = .bytes(data)
-      storage.readActivity.received(path, at: range.lowerBound, count: data.count)
       return
     }
     let file = try Self.temporary()
@@ -81,6 +80,12 @@ final class NativeReadStage: Sendable {
     let length = Int64(range.count)
     let grant = try StagingSpace.reserve(
       fd, minimum: length, companion: length, keepingFree: storage.catalogReserve)
+    let activity = storage.readActivity
+    let epoch = activity.epoch
+    try storage.checkReadSession(session)
+    let job = activity.beginPreparation(
+      storage.profile.kind == .crypt ? nil : path, length: length, epoch: epoch)
+    defer { activity.endPreparation(job) }
     var next = range.lowerBound
     var hash = SHA256()
     try await storage.consume(
@@ -93,17 +98,23 @@ final class NativeReadStage: Sendable {
       }
       do { try file.write(contentsOf: bytes) } catch { throw StagingSpace.full }
       hash.update(data: bytes)
-      storage.readActivity.received(path, at: next, count: bytes.count)
       next += Int64(bytes.count)
+      activity.advancePreparation(job, to: .loading(next - range.lowerBound))
     }
     try Task.checkCancellation()
     try storage.checkReadSession(session)
     guard next == range.upperBound else { throw Self.incomplete }
     try StagingSpace.check(fd)
+    activity.advancePreparation(job, to: .verifying(0))
     #if DEBUG
       try Self.beforeVerification?(fd)
     #endif
-    let stored = try fileDigest(descriptor: fd) { info in
+    let stored = try fileDigest(
+      descriptor: fd,
+      progress: { fraction in
+        activity.advancePreparation(job, to: .verifying(fraction))
+      }
+    ) { info in
       info.st_size == length && info.st_nlink == 0
     }
     guard stored == Data(hash.finalize()) else { throw Self.incomplete }
@@ -190,6 +201,7 @@ final class NativeReadDelivery: Sendable {
     _ io: HTTP, storage: Storage, path: String, entry: Entry, range: Range<Int64>,
     session: UInt64, status: Int, fields: [String: String], receipt: inout FinderReadProofs.Reader?
   ) async throws {
+    let epoch = storage.readActivity.epoch
     let partial = status == 206
     let sharing =
       partial
@@ -223,6 +235,7 @@ final class NativeReadDelivery: Sendable {
       }
       try await io.send(data)
       receipt?.received(data)
+      storage.readActivity.received(path, at: offset, count: data.count, epoch: epoch)
       offset += Int64(data.count)
     }
   }

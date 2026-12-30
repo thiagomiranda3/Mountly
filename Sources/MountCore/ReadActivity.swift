@@ -18,6 +18,25 @@ package final class ReadActivity: Sendable {
     package let items: [Item]
   }
 
+  /// The native client has not received a response yet. A range request
+  /// can be much smaller than the source file, even during a Finder copy.
+  package struct Preparation: Identifiable, Sendable, Equatable {
+    package enum Phase: Sendable, Equatable {
+      case loading(Int64)
+      case verifying(Double)
+    }
+    package let id = UUID()
+    package let path: String?
+    package let length: Int64
+    package fileprivate(set) var phase: Phase
+
+    package init(path: String?, length: Int64, phase: Phase = .loading(0)) {
+      self.path = path
+      self.length = length
+      self.phase = phase
+    }
+  }
+
   /// Keep the last failed source read in memory. Neither destination
   /// errors nor Finder cancellations can be inferred from that event.
   package struct Interruption: Identifiable, Sendable {
@@ -66,6 +85,9 @@ package final class ReadActivity: Sendable {
   }
   private struct State {
     var total: Burst?
+    var epoch: UInt64 = 0
+    var preparing = [Preparation]()
+    var nextProgress: ContinuousClock.Instant?
     var interruption: Interruption?
     // Ordered from most to least recently read. A sequential read needs
     // only a byte comparison with the first path, no hashing or new buffer.
@@ -91,9 +113,72 @@ package final class ReadActivity: Sendable {
     }
   #endif
 
-  func received(_ path: String, at offset: Int64, count: Int, now: ContinuousClock.Instant = .now) {
+  // A committed native reply can finish after a volume is retired. The
+  // client must receive all its bytes but the new meter must stay clean.
+  var epoch: UInt64 { state.withLock { $0.epoch } }
+  package var preparations: [Preparation] { state.withLock { $0.preparing } }
+
+  func beginPreparation(_ path: String?, length: Int64, epoch: UInt64) -> UUID? {
+    guard length > 0 else { return nil }
+    let name = path.flatMap {
+      $0.utf8.count <= 4096 ? String(decoding: Array($0.utf8), as: UTF8.self) : nil
+    }
+    let work = Preparation(path: name, length: length)
+    let sinks: [AsyncStream<Void>.Continuation]? = state.withLock { value in
+      guard epoch == value.epoch, value.preparing.count < 8 else { return nil }
+      value.preparing.append(work)
+      return Array(value.listeners.values)
+    }
+    guard let sinks else { return nil }
+    for sink in sinks { sink.yield(()) }
+    return work.id
+  }
+
+  func advancePreparation(
+    _ id: UUID?, to phase: Preparation.Phase, now: ContinuousClock.Instant = .now
+  ) {
+    guard let id else { return }
+    let sinks: [AsyncStream<Void>.Continuation]? = state.withLock { value in
+      guard let index = value.preparing.firstIndex(where: { $0.id == id }) else { return nil }
+      let job = value.preparing[index]
+      let changed: Bool
+      switch (job.phase, phase) {
+      case (.loading(let old), .loading(let done)) where done > old && done <= job.length:
+        changed = false
+      case (.loading(let done), .verifying(0)) where done == job.length:
+        changed = true
+      case (.verifying(let old), .verifying(let fraction)) where fraction > old && fraction <= 1:
+        changed = false
+      default: return nil
+      }
+      value.preparing[index].phase = phase
+      guard !value.listeners.isEmpty, changed || now >= value.nextProgress ?? now else {
+        return nil
+      }
+      value.nextProgress = now + .milliseconds(250)
+      return Array(value.listeners.values)
+    }
+    if let sinks { for sink in sinks { sink.yield(()) } }
+  }
+
+  func endPreparation(_ id: UUID?) {
+    guard let id else { return }
+    let sinks = state.withLock { value -> [AsyncStream<Void>.Continuation] in
+      guard let index = value.preparing.firstIndex(where: { $0.id == id }) else { return [] }
+      value.preparing.remove(at: index)
+      if value.preparing.isEmpty { value.nextProgress = nil }
+      return Array(value.listeners.values)
+    }
+    for sink in sinks { sink.yield(()) }
+  }
+
+  func received(
+    _ path: String, at offset: Int64, count: Int, epoch: UInt64? = nil,
+    now: ContinuousClock.Instant = .now
+  ) {
     guard count > 0, offset >= 0 else { return }
     let updates: [AsyncStream<Void>.Continuation]? = state.withLock { value in
+      if let epoch, value.epoch != epoch { return nil }
       let now = max(value.total?.last ?? now, now)
       #if DEBUG || MOUNTLY_BENCH
         value.probe?(path, offset, count)
@@ -186,7 +271,12 @@ package final class ReadActivity: Sendable {
       if let cutoff {
         guard let last = value.total?.last, last <= cutoff else { return [] }
       } else {
-        guard value.total != nil || value.interruption != nil else { return [] }
+        value.epoch &+= 1
+        guard value.total != nil || value.interruption != nil || !value.preparing.isEmpty else {
+          return []
+        }
+        value.preparing.removeAll()
+        value.nextProgress = nil
         value.interruption = nil
       }
       value.total = nil
@@ -222,7 +312,7 @@ package final class ReadActivity: Sendable {
       }
       let active = state.withLock { value in
         value.listeners[id] = sink
-        return value.total != nil || value.interruption != nil
+        return value.total != nil || value.interruption != nil || !value.preparing.isEmpty
       }
       if active { sink.yield(()) }
     }

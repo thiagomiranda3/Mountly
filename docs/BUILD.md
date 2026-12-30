@@ -1362,6 +1362,20 @@ Abra o arquivo indicado na linha `FINDER LOG` para consultar as origens e os des
 
 A amostra de 150 ms registra alterações dos contadores de tráfego e cache. O tamanho do arquivo no destino é apenas uma indicação de progresso. O laboratório aguarda mais 15 segundos após detectar todos os tamanhos e tenta ejetar sem forçar. O limite para completar o ensaio é de dez minutos. O Python lê os originais diretamente no servidor e compara todos os bytes das duas cópias após a ejeção. Os arquivos temporários são descartados. Não use essas pastas para documentos pessoais.
 
+### Atividade da leitura nativa
+
+```sh
+swift test --filter 'readActivity|nativeReadStage'
+scripts/smoke.sh pt-BR
+scripts/smoke.sh en
+for caso in down stale reused resume copy seek; do
+  .build-fixtures/bin/python scripts/finder_network_drag.py "$caso" --probe --skip-build
+done
+.build-fixtures/bin/python scripts/finder_network_drag.py parallel --probe --mib 128 --quiet 12 --sidecar --skip-build
+```
+
+Compare `Native delivered` com o tamanho esperado. O teste usa o volume montado e observa os mesmos intervalos do painel. Nas três recusas a contagem deve ser zero. Uma leitura bem-sucedida pode ter intervalos repetidos. Compare `Remote reads` para saber se a repetição exigiu outra consulta à origem. A confirmação do destino é independente dos dois contadores. A bateria de protocolos inclui o cancelamento antes do primeiro bloco e a leitura parcial de 400.005 bytes. Os testes de interface gravam `.build/views/<idioma>/network-preparing.png` com dados de exemplo.
+
 ### Duas cópias grandes pelo Finder
 
 Para comparar a primeira colagem com uma segunda sem remontar o disco, use um destes comandos. Os destinos são privados e temporários. O ensaio de 50 GB precisa de espaço para as duas cópias e uma reserva de 12 GiB.

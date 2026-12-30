@@ -134,3 +134,46 @@ import Testing
   #expect(meter.interruption?.filename == "499")
   #expect(meter.interruption?.cause == .access)
 }
+
+@Test func readActivityPreparationIsBoundedAndSessionSpecific() async throws {
+  let meter = ReadActivity()
+  let epoch = meter.epoch
+  let job = try #require(meter.beginPreparation("item", length: 2048, epoch: epoch))
+  var events = meter.events().makeAsyncIterator()
+  #expect(await events.next() != nil)
+  meter.advancePreparation(job, to: .loading(500))
+  meter.advancePreparation(job, to: .loading(100))
+  meter.advancePreparation(job, to: .loading(2049))
+  meter.advancePreparation(job, to: .verifying(0))
+  #expect(meter.preparations.first?.phase == .loading(500))
+  meter.retire(unlessNewerThan: .now + .seconds(100))
+  #expect(meter.preparations.first?.phase == .loading(500))
+  meter.advancePreparation(job, to: .loading(2048))
+  meter.advancePreparation(job, to: .verifying(0))
+  meter.advancePreparation(job, to: .verifying(0.75))
+  meter.advancePreparation(job, to: .verifying(0.5))
+  #expect(meter.preparations.first?.phase == .verifying(0.75))
+  #expect(meter.snapshot() == nil)
+  await withTaskGroup(of: Void.self) { tasks in
+    for i in 0..<60 {
+      tasks.addTask {
+        let name = String(repeating: "X", count: 4100) + String(i)
+        if let id = meter.beginPreparation(name, length: 100, epoch: epoch) {
+          meter.advancePreparation(id, to: .loading(50))
+        }
+      }
+    }
+  }
+  #expect(meter.preparations.count == 8)
+  #expect(meter.preparations.dropFirst().allSatisfy { $0.path == nil })
+  meter.retire()
+  let newJob = try #require(meter.beginPreparation("item", length: 100, epoch: meter.epoch))
+  #expect(meter.beginPreparation("late", length: 100, epoch: epoch) == nil)
+  meter.endPreparation(job)
+  meter.advancePreparation(job, to: .verifying(1))
+  meter.received("late", at: 0, count: 2048, epoch: epoch)
+  #expect(meter.snapshot() == nil)
+  #expect(meter.preparations.count == 1 && meter.preparations.first?.id == newJob)
+  meter.endPreparation(newJob)
+  #expect(meter.preparations.isEmpty)
+}

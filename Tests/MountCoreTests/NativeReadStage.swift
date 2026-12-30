@@ -18,6 +18,7 @@ private func demoReadStorage() throws -> Storage {
   let range = 2..<(entry.size - 1)
   let stage = try await NativeReadStage(
     storage, path: path, entry: entry, range: range, session: token)
+  #expect(storage.readActivity.snapshot()?.total.bytes == nil, "No successful response yet")
   #expect(stage.covers(path, entry: entry, range: range, session: token))
   #expect(stage.covers(path, entry: entry, range: 3..<8, session: token))
   #expect(!stage.covers(path, entry: entry, range: 1..<8, session: token))
@@ -65,6 +66,10 @@ private func demoReadStorage() throws -> Storage {
     let range: Range<Int64> = 71..<600073
     let token = storage.sessionGeneration
     let change: @Sendable (Int32) throws -> Void = { fd in
+      let stage = try #require(storage.readActivity.preparations.first)
+      #expect(stage.path == path && stage.length == Int64(range.count))
+      #expect(stage.phase == .verifying(0))
+      #expect(storage.readActivity.snapshot() == nil)
       var info = stat()
       try #require(fstat(fd, &info) == 0)
       #expect(info.st_nlink == 0 && info.st_size == range.count)
@@ -79,13 +84,17 @@ private func demoReadStorage() throws -> Storage {
           storage, path: path, entry: entry, range: range, session: token)
         Issue.record("Accepted changed bytes from disk")
       } catch let failure as Failure { #expect(failure.status == 502) }
+      #expect(storage.readActivity.snapshot()?.total.bytes == nil, "No response on digest failure")
     }
+    #expect(storage.readActivity.preparations.isEmpty)
     let reset: @Sendable (Int32) throws -> Void = { _ in storage.resetSession() }
     await NativeReadStage.$beforeVerification.withValue(reset) {
       await #expect(throws: Failure.self) {
         try await NativeReadStage(storage, path: path, entry: entry, range: range, session: token)
       }
     }
+    #expect(storage.readActivity.preparations.isEmpty)
+    #expect(storage.readActivity.snapshot() == nil)
   }
 #endif
 

@@ -1569,6 +1569,16 @@
           else { throw Failure("Missing data from the mounted volume") }
           let card = SystemReads(name: bridge.storage.profile.name, meter: meter).card(reading)
           try capture(card.frame(width: 324).padding(), bridge.isLocal ? "local-reads" : "network-reads")
+          if !bridge.isLocal {
+            let jobs = [
+              ReadActivity.Preparation(
+                path: "Clips/Session.mov", length: 256 << 20, phase: .loading(96 << 20)),
+              ReadActivity.Preparation(
+                path: "Photos.zip", length: 1 << 30, phase: .verifying(0.67)),
+            ]
+            let panel = SystemReads(name: "Studio", meter: meter)
+            try capture(panel.preparing(jobs).frame(width: 324).padding(), "network-preparing")
+          }
           let warning = ReadActivity.Interruption(
             date: Date(), filename: "Relatório da equipe.txt", cause: .changed)
           let notice = SystemReads(

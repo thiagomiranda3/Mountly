@@ -10,6 +10,8 @@ struct SystemReads: View {
   var supportsVerifiedCopy = true
   @State private var sample: ReadActivity.Snapshot?
   @State private var issue: ReadActivity.Interruption?
+  @State private var preparations = [ReadActivity.Preparation]()
+  @State private var showingPreparation = false
 
   private func summary(_ item: ReadActivity.Item) -> String {
     var text = ByteCountFormatter.string(fromByteCount: item.bytes, countStyle: .file)
@@ -43,6 +45,42 @@ struct SystemReads: View {
           )
           : L("Inclui prévias. Confira o destino no Finder antes de apagar o original.")
       )
+        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    }
+    .padding(9).background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 10))
+    .padding(.bottom, 6)
+  }
+
+  private func status(_ work: ReadActivity.Preparation) -> (String, Double) {
+    switch work.phase {
+    case .loading(0):
+      return (L("Aguardando dados do servidor…"), 0)
+    case .loading(let done):
+      let fraction = Double(done) / Double(max(1, work.length))
+      return (L("Recebendo dados") + " · " + String(Int(100 * fraction)) + "%", fraction)
+    case .verifying(let fraction):
+      return (L("Conferindo dados") + " · " + String(Int(100 * fraction)) + "%", fraction)
+    }
+  }
+
+  func preparing(_ work: [ReadActivity.Preparation]) -> some View {
+    VStack(alignment: .leading, spacing: 6) {
+      Label(name, systemImage: "externaldrive").lineLimit(1).font(.subheadline.bold())
+      Text(L("Preparando leitura para o macOS")).font(.caption.weight(.medium))
+      ForEach(work.prefix(3)) { job in
+        let (title, fraction) = status(job)
+        VStack(alignment: .leading, spacing: 3) {
+          HStack {
+            Text(job.path ?? L("Arquivo")).lineLimit(1).truncationMode(.middle)
+            Spacer()
+            Text(ByteCountFormatter.string(fromByteCount: job.length, countStyle: .file))
+              .monospacedDigit().fixedSize()
+          }
+          ProgressView(value: fraction).accessibilityLabel(title)
+          Text(title).monospacedDigit()
+        }.font(.caption)
+      }
+      Text(L("O macOS recebe o trecho solicitado depois da conferência."))
         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }
     .padding(9).background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 10))
@@ -96,6 +134,17 @@ struct SystemReads: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       if let issue { interrupted(issue) }
+      if showingPreparation && !preparations.isEmpty {
+        preparing(preparations)
+          .task(id: preparations) {
+            // Pick up the last coalesced block even if the server has
+            // stalled. A stable snapshot does not schedule another task.
+            do { try await Task.sleep(for: .milliseconds(270)) } catch { return }
+            guard !Task.isCancelled else { return }
+            let latest = meter.preparations
+            if preparations != latest { preparations = latest }
+          }
+      }
       if let sample {
         card(sample)
           .task(id: sample.total.last) {
@@ -110,13 +159,26 @@ struct SystemReads: View {
             }
           }
       }
-    }.task(id: ObjectIdentifier(meter)) {
+    }
+    .task(id: preparations.isEmpty) {
+      // Skip flashes while browsing small previews. One delay only while
+      // this view is open, no periodic refresh during a stalled read.
+      showingPreparation = false
+      guard !preparations.isEmpty else { return }
+      do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
+      guard !Task.isCancelled, !preparations.isEmpty else { return }
+      preparations = meter.preparations
+      showingPreparation = !preparations.isEmpty
+    }
+    .task(id: ObjectIdentifier(meter)) {
       sample = nil
       issue = nil
+      preparations = []
       for await _ in meter.events() {
         if Task.isCancelled { return }
         sample = meter.snapshot()
         issue = meter.interruption
+        preparations = meter.preparations
       }
     }
   }

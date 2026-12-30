@@ -26,6 +26,16 @@ func finderMoveTrial() async throws {
   if checkMetadata { profile.ttl = 1 }
   let store = try Storage(
     Account(profile, secret: "test-only"), idleSeconds: checkMetadata ? 1 : 30)
+  #if DEBUG
+    let expected = env["MOUNTLY_DRAG_METER"].flatMap(Int64.init)
+    let delivered = Mutex<Int64>(0)
+    if expected != nil {
+      store.readActivity.observeRanges { path, _, count in
+        if path == "sample.bin" { delivered.withLock { $0 += Int64(count) } }
+      }
+    }
+    defer { store.readActivity.observeRanges(nil) }
+  #endif
   let events = Mutex([String]())
   let bridge = try Bridge(
     store,
@@ -54,6 +64,16 @@ func finderMoveTrial() async throws {
       try #require(ContinuousClock.now < deadline)
       try await Task.sleep(for: .milliseconds(200))
     }
+    #if DEBUG
+      if let expected {
+        let bytes = delivered.withLock { $0 }
+        print("Native delivered", bytes, "expected", expected)
+        // A seek or a second reader can legitimately request data again.
+        // A failed preparation must never expose any of its partial body.
+        #expect(expected == 0 ? bytes == 0 : bytes >= expected)
+        #expect(store.readActivity.preparations.isEmpty)
+      }
+    #endif
     let after = try ProcessSample()
     print(
       "Native process peak RSS delta", after.peak - sample.peak,

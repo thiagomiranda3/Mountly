@@ -1411,3 +1411,8 @@
 "Aguardando o canal de leitura…" = "Waiting for the read connection…";
 "Conferindo a parte salva" = "Checking saved data";
 "A parte salva difere do arquivo no servidor. Confira a origem e escolha outro nome para salvar a nova versão." = "The saved data differs from the file on the server. Check the source and choose another name to save the new version.";
+"Recebendo dados" = "Receiving data";
+"Conferindo dados" = "Checking data";
+"Preparando leitura para o macOS" = "Preparing a read for macOS";
+"O macOS recebe o trecho solicitado depois da conferência." = "macOS receives the requested data once the check is complete.";
+"Aguardando dados do servidor…" = "Waiting for data from the server…";

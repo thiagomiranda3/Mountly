@@ -327,3 +327,4 @@ A [comparação por aplicativo](CONCORRENTES.md#dez-opções-de-acesso-pelo-find
 
 - [x] **[M184 · Conferir o conteúdo sem preparar o disco inteiro](STATUS.md#compilação-153).** Comparar somente arquivos escolhidos, estimar as leituras antes da confirmação e identificar alterações mesmo com identificador repetido. Preservar os rascunhos, sinalizar originais ausentes e cancelar a verificação sem exigir resposta do servidor.
 - [x] **[M185 · Mostrar a conferência do trecho salvo](STATUS.md#compilação-154).** Separar o progresso da conferência, a espera e os dados novos. Testar dois destinos no mesmo volume, avisos atrasados e a orientação para salvar outra versão após uma divergência.
+- [x] **[M186 · Mostrar o preparo da resposta ao macOS](STATUS.md#compilação-155).** Separar os bytes ainda em conferência dos enviados à conexão local. Cobrir recusa, fechamento do leitor, pedidos sobrepostos e repouso após a cópia.

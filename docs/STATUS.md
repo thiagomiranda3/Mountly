@@ -2,6 +2,12 @@
 
 ## RC8 · Em desenvolvimento
 
+### Compilação 155
+
+**[M186 · Distinguir a preparação da resposta ao macOS](BUILD.md#atividade-da-leitura-nativa).** Um teste alterou o último byte da cópia temporária antes da conferência. O Mountly recusou o arquivo, mas o painel registrou 600.002 bytes lidos. Agora a preparação aparece separada e só o envio pela conexão local alimenta o contador do sistema. O indicador não confirma que o destino recebeu ou salvou um arquivo.
+
+Em um volume de rede montado, três falhas de origem deixaram o contador em zero. Uma retomada de 8.388.721 bytes entregou o arquivo inteiro. Durante uma cópia de 128 MiB e 113 bytes, a consulta da pasta e a abertura de outro arquivo terminaram em 3,2 ms. O macOS pediu 1 MiB adicional do mesmo arquivo, atendido localmente. O servidor entregou o conteúdo desse arquivo uma vez. Os dois arquivos conferiram com os dados gerados. A memória física usada pelo processo de teste aumentou cerca de 3,05 MiB. Em 12 segundos de repouso com consultas locais de metadados, foram 2,8 ms de CPU e zero requisições à origem.
+
 ### Compilação 154
 
 **[M185 · Progresso ao retomar uma cópia WebDAV](../README.md#retomar-uma-cópia-webdav).** O painel distingue a espera pela conexão, a conferência do trecho salvo e a transferência do restante. O total do volume conta uma única vez os bytes já gravados e suspende a previsão de término durante a espera. Quando o conteúdo salvo diverge do servidor, a mensagem orienta a salvar a outra versão com um nome novo. A conferência independe da atualização do painel.
