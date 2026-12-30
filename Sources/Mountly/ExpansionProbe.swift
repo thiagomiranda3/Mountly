@@ -8,6 +8,14 @@
     var expanded: Binding<Bool>?
     var viewport: CGFloat?
 
+    static func firstScroll(_ view: NSView) -> NSScrollView? {
+      if let scroll = view as? NSScrollView { return scroll }
+      for subview in view.subviews {
+        if let found = firstScroll(subview) { return found }
+      }
+      return nil
+    }
+
     static func exercise(_ model: Manager) async throws {
       for kind in Provider.allCases where kind.web || kind.usesRename || kind.cloud {
         for (width, height) in [(CGFloat(335), CGFloat(320)), (335, 460), (368, 460)] {
@@ -27,13 +35,6 @@
           host.layoutSubtreeIfNeeded()
           try await Task.sleep(for: .milliseconds(60))
           guard let binding = probe.expanded else { throw Failure("No disclosure binding") }
-          func firstScroll(_ view: NSView) -> NSScrollView? {
-            if let scroll = view as? NSScrollView { return scroll }
-            for subview in view.subviews {
-              if let found = firstScroll(subview) { return found }
-            }
-            return nil
-          }
           guard let scroll = firstScroll(host) else { throw Failure("No scroll viewport") }
           scroll.scrollerStyle = .legacy
           host.layoutSubtreeIfNeeded()

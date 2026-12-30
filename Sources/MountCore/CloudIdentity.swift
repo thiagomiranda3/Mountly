@@ -4,6 +4,7 @@ extension Provider {
   package var supportsBrowserLogin: Bool { self == .drive || self == .onedrive }
 
   static let oneDriveLoginScopes = "Files.Read User.Read offline_access"
+  static let libraryLoginScopes = "Files.Read.All User.Read offline_access"
   static let googleLoginScope = "drive.readonly"
 
   /// These parameters are never added to an existing remote. Pin the
@@ -28,6 +29,8 @@ struct CloudIdentity: Codable, Sendable, Equatable {
   let subject: String
   let address: String
   let drive: String?
+  var homeKind: OneDriveKind? = nil
+  var library: SharePointLibrary? = nil
 
   static var unverified: Failure {
     Failure(L("Não foi possível confirmar a identidade da conta. Tente entrar novamente."))
@@ -36,6 +39,8 @@ struct CloudIdentity: Codable, Sendable, Equatable {
   func sameAccount(as other: CloudIdentity) -> Bool {
     provider == other.provider && subject.utf8.elementsEqual(other.subject.utf8)
       && (drive ?? "").utf8.elementsEqual((other.drive ?? "").utf8)
+      && (library == nil) == (other.library == nil)
+      && (homeKind == nil || other.homeKind == nil || homeKind == other.homeKind)
   }
 
   private static func visible(_ text: String, maximum: Int) -> Bool {
@@ -52,6 +57,14 @@ struct CloudIdentity: Codable, Sendable, Equatable {
       Self.visible(address, maximum: 320), parts.count == 2, parts.allSatisfy({ !$0.isEmpty }),
       provider == .onedrive ? Self.visible(drive ?? "", maximum: 512) : drive == nil
     else { throw Self.unverified }
+    if let library {
+      guard provider == .onedrive, homeKind == nil, SharePointID(drive ?? "") != nil else {
+        throw Self.unverified
+      }
+      try library.validate()
+    } else if provider != .onedrive && homeKind != nil {
+      throw Self.unverified
+    }
   }
 }
 
@@ -70,6 +83,7 @@ struct CloudConsent: Sendable, CustomStringConvertible, CustomDebugStringConvert
   private let provider: Provider
   private let driveID: String?
   private let driveType: String?
+  private let library: SharePointID?
   var description: String { "CloudConsent" }
   var debugDescription: String { description }
 
@@ -77,7 +91,9 @@ struct CloudConsent: Sendable, CustomStringConvertible, CustomDebugStringConvert
     let tokenType: String, accessToken: String
   }
 
-  init(_ data: Data, remote: String, provider: Provider) throws {
+  init(_ data: Data, remote: String, provider: Provider, library: SharePointID? = nil) throws {
+    guard library == nil || provider == .onedrive else { throw CloudIdentity.unverified }
+    self.library = library
     let decoder = JSONDecoder()
     guard provider.supportsBrowserLogin, !data.isEmpty, data.count <= 128 << 10,
       let settings = try? decoder.decode([String: [String: String]].self, from: data),
@@ -92,10 +108,18 @@ struct CloudConsent: Sendable, CustomStringConvertible, CustomDebugStringConvert
       else { throw CloudIdentity.unverified }
     } else {
       allowed.formUnion(["access_scopes", "drive_id", "drive_type"])
-      guard entry["access_scopes"] == Provider.oneDriveLoginScopes, let id = entry["drive_id"],
-        !id.isEmpty, id.utf8.count <= 512, let type = entry["drive_type"],
-        type == "personal" || type == "business"
+      guard let id = entry["drive_id"], !id.isEmpty, id.utf8.count <= 512,
+        let type = entry["drive_type"]
       else { throw CloudIdentity.unverified }
+      if let library {
+        guard entry["access_scopes"] == Provider.libraryLoginScopes,
+          type == "documentLibrary", id.utf8.elementsEqual(library.value.utf8)
+        else { throw CloudIdentity.unverified }
+      } else {
+        guard entry["access_scopes"] == Provider.oneDriveLoginScopes,
+          CloudIdentity.OneDriveKind(rawValue: type) != nil
+        else { throw CloudIdentity.unverified }
+      }
     }
     decoder.keyDecodingStrategy = .convertFromSnakeCase
     guard Set(entry.keys).isSubset(of: allowed),
@@ -133,7 +157,11 @@ struct CloudConsent: Sendable, CustomStringConvertible, CustomDebugStringConvert
     let mail: String?
     let userPrincipalName: String?
   }
-  private struct Drive: Decodable { let id: String, driveType: String }
+  private struct Drive: Decodable {
+    let id: String, driveType: String
+    let name: String?
+    let webUrl: String?
+  }
 
   func identify(with response: Response = CloudIdentityRequest.fetch) async throws -> CloudIdentity
   {
@@ -146,18 +174,30 @@ struct CloudConsent: Sendable, CustomStringConvertible, CustomDebugStringConvert
           provider: provider, subject: user.permissionId, address: user.emailAddress, drive: nil)
       case .onedrive:
         let person = try await read(Person.self, from: Self.microsoft, with: response)
-        let home = try await read(Drive.self, from: Self.home, with: response)
-        guard let id = driveID, home.id.utf8.elementsEqual(id.utf8), home.driveType == driveType
+        let drive = try await read(
+          Drive.self, from: library?.metadataURL ?? Self.home, with: response)
+        guard let id = driveID, drive.id.utf8.elementsEqual(id.utf8), drive.driveType == driveType
         else { throw CloudIdentity.unverified }
         let address = person.mail ?? person.userPrincipalName ?? ""
+        let details: SharePointLibrary?
+        if library != nil {
+          guard let name = drive.name, let url = drive.webUrl else {
+            throw CloudIdentity.unverified
+          }
+          details = try SharePointLibrary(name: name, webURL: url)
+        } else {
+          details = nil
+        }
         identity = CloudIdentity(
-          provider: provider, subject: person.id, address: address, drive: id)
+          provider: provider, subject: person.id, address: address, drive: id,
+          homeKind: CloudIdentity.OneDriveKind(rawValue: drive.driveType), library: details)
       default: throw CloudIdentity.unverified
       }
       try identity.validate()
       return identity
     } catch {
       try Task.checkCancellation()
+      if library != nil, error is CloudIdentityRequest.Denied { throw SharePointID.denied }
       throw CloudIdentity.unverified
     }
   }
@@ -174,6 +214,8 @@ final class CloudIdentityRequest: NSObject, URLSessionTaskDelegate {
     completionHandler(nil)
   }
 
+  struct Denied: Error {}
+
   static func fetch(_ request: URLRequest) async throws -> Data {
     let config = URLSessionConfiguration.ephemeral
     config.httpCookieStorage = nil
@@ -183,8 +225,11 @@ final class CloudIdentityRequest: NSObject, URLSessionTaskDelegate {
     let session = URLSession(configuration: config)
     defer { session.invalidateAndCancel() }
     let (bytes, result) = try await session.bytes(for: request, delegate: CloudIdentityRequest())
-    guard let result = result as? HTTPURLResponse, result.statusCode == 200,
-      result.url == request.url, result.mimeType == "application/json",
+    guard let result = result as? HTTPURLResponse, result.url == request.url else {
+      throw CloudIdentity.unverified
+    }
+    if result.statusCode == 403 { throw Denied() }
+    guard result.statusCode == 200, result.mimeType == "application/json",
       result.expectedContentLength <= CloudConsent.responseLimit
     else { throw CloudIdentity.unverified }
     var data = Data()

@@ -100,6 +100,7 @@ package struct CloudApproval: Sendable {
   private let draft: Profile
   private let access: CloudAccess
   package var address: String { access.identity.address }
+  package var destination: String? { access.identity.destination }
 
   init(_ original: Account, identity: CloudIdentity, configuration: CloudConfiguration) throws {
     try identity.validate()
@@ -134,35 +135,57 @@ package struct CloudApproval: Sendable {
     return confirmed
   }
 
-  static func parameters(_ profile: Profile) throws -> [String] {
+  static func parameters(_ profile: Profile, library: SharePointID? = nil) throws -> [String] {
     guard profile.kind.supportsBrowserLogin, let type = profile.kind.rcloneType else {
       throw CloudIdentity.unverified
     }
-    return ["config", "create", profile.loginRemote, type] + profile.kind.loginParameters
+    let options: [String]
+    if library != nil {
+      guard profile.kind == .onedrive else { throw CloudIdentity.unverified }
+      options = ["access_scopes", Provider.libraryLoginScopes, "config_type", "driveid"]
+    } else {
+      options = profile.kind.loginParameters
+    }
+    return ["config", "create", profile.loginRemote, type] + options
       + ["config_is_local", "true", "--no-output"]
   }
 
-  @concurrent package static func request(for account: Account) async throws -> Self {
+  @concurrent package static func request(for account: Account, library: SharePointID? = nil)
+    async throws -> Self
+  {
     let binary = try Helper.installed("rclone")
-    return try await request(for: account, binary: binary, base: CloudConfiguration.root)
+    return try await request(
+      for: account, binary: binary, base: CloudConfiguration.root, library: library)
   }
 
   @concurrent static func request(
-    for account: Account, binary: URL, base: URL,
+    for account: Account, binary: URL, base: URL, library requested: SharePointID? = nil,
     response: CloudConsent.Response = CloudIdentityRequest.fetch
   ) async throws -> Self {
     guard account.maySignIn else { throw CloudIdentity.unverified }
+    let library = try account.loginLibrary(requested)
     let profile = account.profile
     let (config, consent) = try await RecoveryIO.readCopy(on: worker) {
       let config = try CloudConfiguration(base: base)
       try config.initialize(with: binary)
-      _ = try config.run(
-        binary, try parameters(profile), limit: 4096, timeout: 180, cancellable: true)
+      do {
+        _ = try config.run(
+          binary, try parameters(profile, library: library), limit: 4096, timeout: 180,
+          cancellable: true, loginLibrary: library)
+      } catch {
+        try Task.checkCancellation()
+        if library != nil { throw SharePointID.unavailable }
+        throw error
+      }
       // This is the single-section file just created, never the user's
       // rclone.conf. All diagnostic and parsing failures are redacted.
       let result = try config.run(
         binary, ["config", "dump"], limit: 128 << 10, timeout: 8, cancellable: true)
-      return (config, try CloudConsent(result, remote: profile.loginRemote, provider: profile.kind))
+      return (
+        config,
+        try CloudConsent(
+          result, remote: profile.loginRemote, provider: profile.kind, library: library)
+      )
     }
     try Task.checkCancellation()
     let identity = try await consent.identify(with: response)
@@ -174,10 +197,20 @@ package struct CloudApproval: Sendable {
 #if DEBUG
   extension CloudApproval {
     /// A non-mountable draft. It cannot pass the encrypted file check on save.
-    package static func preview(for draft: Account, base: URL) throws -> Self {
+    package static func preview(for draft: Account, base: URL, library: SharePointID? = nil) throws
+      -> Self
+    {
+      let id = try draft.loginLibrary(library)
       let fake = CloudIdentity(
         provider: draft.profile.kind, subject: "test",
-        address: "teste@example.invalid", drive: draft.profile.kind == .drive ? nil : "Test")
+        address: "teste@example.invalid",
+        drive: draft.profile.kind == .drive ? nil : id?.value ?? "Test",
+        homeKind: draft.profile.kind == .onedrive && id == nil ? .business : nil,
+        library: id == nil
+          ? nil
+          : try SharePointLibrary(
+            name: "Projetos",
+            webURL: "https://exemplo.sharepoint.com/sites/Equipe/Shared%20Documents"))
       return try Self(draft, identity: fake, configuration: CloudConfiguration(base: base))
     }
   }

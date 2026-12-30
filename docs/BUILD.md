@@ -148,7 +148,7 @@ O segundo ensaio usa um servidor WebDAV de loopback. Insere um arquivo diferente
 ### Login guiado sem contas reais
 
 ```sh
-MOUNTLY_RCLONE="$PWD/.build/tools/rclone" swift test --filter 'cloudLogin|cloudIdentity|cloudConfiguration|cloudRemotes|helperInput|helperQuery'
+MOUNTLY_RCLONE="$PWD/.build/tools/rclone" swift test --filter 'cloudLogin|cloudIdentity|cloudConfiguration|cloudRemotes|sharePoint|helperInput|helperQuery'
 MOUNTLY_CLOUD_LOGIN=1 scripts/smoke.sh pt-BR
 MOUNTLY_CLOUD_LOGIN=1 scripts/smoke.sh en
 ```
@@ -156,6 +156,10 @@ MOUNTLY_CLOUD_LOGIN=1 scripts/smoke.sh en
 O teste real do [assistente do rclone](https://rclone.org/commands/rclone_config_create/) usa uma configuração nova para cada provedor e para no pedido de autorização manual. Não abre o navegador nem envia um código. O teste do processo de login combina criptografia real com respostas simuladas do provedor. Ele cobre a perda de rede, a rejeição nas Chaves, a troca de arquivo, a resposta tardia e o cancelamento antes e depois da gravação. A janela oculta usa apenas informações fictícias. Não capture telas, respostas ou registros de uma autorização real.
 
 Para o [Google Drive](https://rclone.org/drive/#drive-readonly), o aplicativo solicita `drive.readonly` e consulta o identificador e o endereço em [about.get](https://developers.google.com/workspace/drive/api/reference/rest/v3/about/get). Para o [OneDrive](https://rclone.org/onedrive/#onedrive-access-scopes), solicita `Files.Read`, `User.Read` e `offline_access`. Confere [o usuário conectado](https://learn.microsoft.com/en-us/graph/api/user-get) e [o disco principal](https://learn.microsoft.com/en-us/graph/api/drive-get). A identidade depende do identificador do usuário e, no OneDrive, do disco. Um endereço de e-mail idêntico sozinho não autoriza a troca.
+
+Para o SharePoint, o pedido separado usa [Files.Read.All](https://learn.microsoft.com/en-us/graph/permissions-reference#filesreadall), `User.Read` e `offline_access`. O ID informado vira o valor inicial da [pergunta sobre a unidade](https://github.com/rclone/rclone/blob/v1.76.1/backend/onedrive/onedrive.go#L673-L684) só no processo de criação. A leitura seguinte exige o mesmo ID gravado sem a variável de ambiente. A consulta ao [Microsoft Graph](https://learn.microsoft.com/en-us/graph/api/drive-get) precisa confirmar o ID e o [tipo documentLibrary](https://learn.microsoft.com/en-us/graph/api/resources/drive). Nome e endereço dão contexto à confirmação. Uma renomeação da mesma biblioteca é aceita. A troca de biblioteca exige outra conexão.
+
+O teste do rclone real para antes do consentimento. Verifica ainda as duas perguntas locais de seleção com dados sintéticos em um diretório descartável. O restante do fluxo usa configuração criptografada, respostas simuladas e uma janela de teste em dois tamanhos e dois idiomas. O ensaio cobre rejeição de escopos adicionais, mudança de unidade, recusa do administrador, cancelamento e renovação malsucedida. Ainda é necessário verificar o consentimento real no Microsoft 365 e uma organização com restrições.
 
 A configuração começa vazia e recebe [criptografia do rclone](https://rclone.org/commands/rclone_config_encryption_set/) antes do login. O [comando de senha](https://rclone.org/docs/#password-command-spaceseplist) recebe a chave por um canal privado de entrada. A consulta de identidade lê apenas a configuração isolada na memória. Não herda cookies, não aceita redirecionamentos e limita a resposta a 32 KiB. O rclone pode renovar a autorização e substituir o arquivo. O Mountly só assume a nova versão após abrir com a mesma chave e verificar se o arquivo permaneceu estável.
 

@@ -1292,3 +1292,12 @@
 "Este servidor não oferece a consulta de bloqueios. As verificações de versão continuam valendo." = "This server does not support lock discovery. Version checks still apply.";
 "O servidor não confirmou o estado do bloqueio. Uma resposta incompleta impede a substituição." = "The server did not confirm the lock status. Incomplete responses prevent replacement.";
 "A versão do arquivo mudou. Confira a versão atual no servidor antes de consultar o bloqueio novamente." = "The file version changed. Review the current server version before checking the lock again.";
+"Não foi possível abrir a biblioteca. Confira o ID, a conexão e se o administrador permite o acesso pelo rclone." = "Could not open the library. Check the ID, your connection and whether your administrator allows access through rclone.";
+"A Microsoft recusou o acesso. Confirme com o administrador se a conta pode ler esta biblioteca pelo rclone." = "Microsoft denied access. Check with your administrator that this account can read this library through rclone.";
+"OneDrive pessoal" = "OneDrive Personal";
+"OneDrive corporativo" = "OneDrive for Business";
+"OneDrive principal" = "My OneDrive";
+"Unidade" = "Drive";
+"ID da biblioteca do SharePoint" = "SharePoint library ID";
+"Peça o ID da unidade do Microsoft Graph ao administrador. Use o ID que começa com “b!” e evite links de compartilhamento." = "Ask your administrator for the Microsoft Graph drive ID. Use the ID starting with “b!”. Sharing links cannot be used here.";
+"A Microsoft pede permissão para ler todos os arquivos aos quais sua conta tem acesso. O Mountly monta só a biblioteca indicada. A organização pode exigir aprovação." = "Microsoft requests access to read all files available to your account. Mountly only mounts the specified library. Your organization may require approval.";

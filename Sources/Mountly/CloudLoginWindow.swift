@@ -5,7 +5,7 @@ import SwiftUI
 /// Authentication must outlive a transient menu that loses focus when the
 /// browser opens. The window owns exactly one draft until a normal editor save.
 @MainActor final class CloudLoginWindow: NSObject, NSWindowDelegate, ObservableObject {
-  typealias Login = @Sendable (Account) async throws -> CloudApproval
+  typealias Login = @Sendable (Account, SharePointID?) async throws -> CloudApproval
   enum Phase {
     case introduction, waiting, stopping
     case failed(String)
@@ -21,11 +21,19 @@ import SwiftUI
   var working: Bool { task != nil }
   private(set) var draft: Account
   @Published private(set) var phase: Phase = .introduction
+  @Published var selectLibrary = false
+  @Published var libraryText = ""
+  var offersLibrary: Bool {
+    draft.profile.kind == .onedrive && draft.cloudAddress == nil
+      && draft.requiredCloudAddress == nil
+  }
+  var needsLibraryID: Bool { offersLibrary && selectLibrary }
+  var canStart: Bool { !needsLibraryID || SharePointID(libraryText) != nil }
 
   init(
     _ manager: Manager, account: Account, restoring: SettingsArchive.Connection? = nil,
     didRestore: (() -> Void)? = nil,
-    login: @escaping Login = { try await CloudApproval.request(for: $0) }
+    login: @escaping Login = { try await CloudApproval.request(for: $0, library: $1) }
   ) {
     self.manager = manager
     draft = account
@@ -44,7 +52,7 @@ import SwiftUI
       rootView: CloudLoginView(flow: self, model: manager, restoring: restoring))
     controller.sizingOptions = .minSize
     window.contentViewController = controller
-    window.setContentSize(NSSize(width: 414, height: 340))
+    window.setContentSize(NSSize(width: 414, height: account.profile.kind == .onedrive ? 452 : 340))
     window.center()
   }
 
@@ -65,6 +73,7 @@ import SwiftUI
     window.contentViewController = nil
     phase = .introduction
     draft = Account(Profile())
+    libraryText = ""
     releaseIfClosed()
   }
 
@@ -74,7 +83,8 @@ import SwiftUI
   }
 
   func start() {
-    guard !closed, task == nil, draft.maySignIn else { return }
+    guard !closed, task == nil, draft.maySignIn, canStart else { return }
+    let library = needsLibraryID ? SharePointID(libraryText) : nil
     switch phase {
     case .introduction, .failed: break
     default: return
@@ -87,7 +97,7 @@ import SwiftUI
       }
       do {
         try Task.checkCancellation()
-        let result = try await self.login(draft)
+        let result = try await self.login(draft, library)
         try Task.checkCancellation()
         guard !self.closed else { return }
         self.phase = .review(result)
@@ -116,6 +126,8 @@ import SwiftUI
     guard !closed, task == nil, case .review(let approval) = phase else { return }
     do {
       draft = try approval.confirming(draft)
+      libraryText = ""
+      selectLibrary = false
       edit()
     } catch {
       phase = .failed(error.localizedDescription)
@@ -134,6 +146,8 @@ import SwiftUI
       return
     }
     draft = account
+    libraryText = ""
+    selectLibrary = false
     phase = .introduction
   }
 }
@@ -168,7 +182,7 @@ private struct CloudLoginView: View {
     if case .editing = flow.phase {
       Editor(
         model: model, account: flow.draft, close: { flow.window.close() }, restoring: restoring,
-        signIn: flow.again
+        signIn: flow.again, inLoginWindow: true
       )
       .frame(minWidth: 356, minHeight: 315)
     } else {
@@ -192,15 +206,44 @@ private struct CloudLoginView: View {
     }
   }
 
+  @ViewBuilder private var microsoftChoice: some View {
+    if flow.offersLibrary {
+      Picker(L("Unidade"), selection: $flow.selectLibrary) {
+        Text(L("OneDrive principal")).tag(false)
+        Text("SharePoint").tag(true)
+      }.pickerStyle(.segmented)
+      if flow.needsLibraryID {
+        TextField(L("ID da biblioteca do SharePoint"), text: $flow.libraryText)
+          .textFieldStyle(.roundedBorder).privacySensitive()
+        Text(
+          L(
+            "Peça o ID da unidade do Microsoft Graph ao administrador. Use o ID que começa com “b!” e evite links de compartilhamento."
+          )
+        )
+        .font(.callout).foregroundStyle(.secondary)
+      }
+    }
+    if flow.needsLibraryID || flow.draft.usesSharePoint {
+      Text(
+        L(
+          "A Microsoft pede permissão para ler todos os arquivos aos quais sua conta tem acesso. O Mountly monta só a biblioteca indicada. A organização pode exigir aprovação."
+        )
+      )
+      .font(.callout)
+    }
+  }
+
   @ViewBuilder private var details: some View {
     switch flow.phase {
     case .introduction:
       if let address = flow.draft.requiredCloudAddress ?? flow.draft.cloudAddress {
         Text(L("Entre com a mesma conta para manter o destino."))
         addressText(address)
+        if let destination = flow.draft.cloudDestination { addressText(destination) }
       } else {
         Text(L("Login experimental")).font(.headline)
       }
+      microsoftChoice
       Text(
         L(
           "O rclone abrirá o navegador padrão. Autorize a leitura dos arquivos e confira a conta ao voltar."
@@ -222,9 +265,11 @@ private struct CloudLoginView: View {
     case .failed(let message):
       Label(L("Não foi possível entrar."), systemImage: "exclamationmark.triangle").font(.headline)
       Text(verbatim: message)
+      microsoftChoice
     case .review(let approval):
       Text(L("Confira a conta")).font(.headline)
       addressText(approval.address)
+      if let destination = approval.destination { addressText(destination) }
       Text(
         L("Confira também a pasta no formulário. Clique em Salvar para manter o acesso neste Mac."))
     case .editing: EmptyView()
@@ -242,7 +287,7 @@ private struct CloudLoginView: View {
       Button(L("Voltar"), action: flow.edit).keyboardShortcut(.cancelAction)
       Spacer()
       Button(L("Continuar no navegador"), action: flow.start)
-        .buttonStyle(.borderedProminent)
+        .buttonStyle(.borderedProminent).disabled(!flow.canStart)
     case .waiting, .stopping:
       Spacer()
       Button(L("Cancelar"), action: flow.cancel).keyboardShortcut(.cancelAction)

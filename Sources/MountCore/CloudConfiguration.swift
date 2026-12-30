@@ -167,31 +167,37 @@ final class CloudConfiguration: Codable, Sendable, CustomStringConvertible,
 
   private func invoke(
     _ binary: URL, _ args: [String], limit: Int, timeout: Int, pipe: ReadPipe? = nil,
-    cancellable: Bool
+    cancellable: Bool, loginLibrary: SharePointID? = nil
   ) throws -> Data {
+    var environment = ["HOME": directory.path]
+    // Set only the default for the "driveid" prompt on this one invocation.
+    // Identity verification reads the resulting file without that override.
+    if let loginLibrary { environment["RCLONE_ONEDRIVE_DRIVE_ID"] = loginLibrary.value }
     let options = ["--config", file.path, "--password-command", "/bin/cat", "--ask-password=false"]
     return try Helper.run(
-      binary, options + args, env: ["HOME": directory.path], limit: limit, timeout: timeout,
+      binary, options + args, env: environment, limit: limit, timeout: timeout,
       pipe: pipe,
       cancellable: cancellable, standardInput: Data((key.base64EncodedString() + "\n").utf8))
   }
 
   func run(
     _ binary: URL, _ args: [String], limit: Int, timeout: Int = 90, pipe: ReadPipe? = nil,
-    cancellable: Bool = false
+    cancellable: Bool = false, loginLibrary: SharePointID? = nil
   ) throws -> Data {
     try recognize(with: binary, cancellable: cancellable)
     return try perform(
-      binary, args, limit: limit, timeout: timeout, pipe: pipe, cancellable: cancellable)
+      binary, args, limit: limit, timeout: timeout, pipe: pipe, cancellable: cancellable,
+      loginLibrary: loginLibrary)
   }
 
   private func perform(
     _ binary: URL, _ args: [String], limit: Int, timeout: Int, pipe: ReadPipe? = nil,
-    cancellable: Bool
+    cancellable: Bool, loginLibrary: SharePointID? = nil
   ) throws -> Data {
     do {
       let data = try invoke(
-        binary, args, limit: limit, timeout: timeout, pipe: pipe, cancellable: cancellable)
+        binary, args, limit: limit, timeout: timeout, pipe: pipe, cancellable: cancellable,
+        loginLibrary: loginLibrary)
       try recognize(with: binary, cancellable: cancellable)
       return data
     } catch {

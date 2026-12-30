@@ -595,7 +595,7 @@ Na compilação 127 ou posterior, o primeiro acesso ao Google Drive e ao OneDriv
 
 1. Abra **Nova conexão**, dê um nome ao disco e escolha **Google Drive** ou **OneDrive**. Deixe em branco o nome do remoto.
 2. Clique em **Entrar pelo navegador…** e depois em **Continuar no navegador**. Confira o pedido de leitura feito pelo rclone. A janela do Mountly permanece aberta. Se o navegador fechar, clique em **Cancelar**. A tentativa expira após três minutos.
-3. Volte ao Mountly, confira o endereço da conta e clique em **Usar esta conta**. Para o OneDrive, o disco precisa ser o principal da conta. Para usar uma unidade compartilhada ou outro disco, escolha um remoto configurado separadamente no rclone.
+3. Volte ao Mountly, confira o endereço da conta e clique em **Usar esta conta**. Para o OneDrive, confira se é a unidade principal pessoal ou corporativa. Para abrir uma biblioteca de documentos, siga as [instruções do SharePoint](#biblioteca-do-sharepoint).
 4. Escolha a pasta, teste a conexão e clique em **Salvar**. A conexão continua somente para leitura. Para renovar o acesso, abra o editor e use **Entrar novamente…**. Para trocar de conta, crie outra conexão.
 
 <img src="docs/images/cloud-confirmation.png" alt="Conferência de uma conta fictícia antes de voltar ao formulário" width="414">
@@ -605,6 +605,16 @@ Cada login usa uma configuração criptografada própria em `~/Library/Applicati
 Ao remover uma conexão ou confirmar um novo login, o Mountly descarta a configuração privada anterior. Se o rclone tiver renovado o arquivo desde a última sessão, o aplicativo confere em segundo plano a chave, a conexão e a identidade do arquivo. Se o rclone estiver ausente ou a conferência falhar, o arquivo criptografado pode permanecer no Mac.
 
 Cancelar uma tentativa encerra a espera local. Para revogar permissões já concedidas ao rclone, use os ajustes da conta no provedor. O Mountly mantém os demais remotos do rclone separados deste fluxo.
+
+### Biblioteca do SharePoint
+
+A partir da compilação 142, em **OneDrive → Entrar pelo navegador…**, escolha **SharePoint**. Informe o ID da unidade da biblioteca no Microsoft Graph. Peça o valor iniciado por `b!` ao administrador. Links de compartilhamento e IDs de arquivos ou de sites não servem. O fluxo experimental atende a bibliotecas do serviço global com endereço `https://<organização>.sharepoint.com/…`.
+
+A [permissão delegada de leitura](https://learn.microsoft.com/en-us/graph/permissions-reference#filesreadall) pode abranger todos os arquivos aos quais a conta tem acesso. O Mountly usa a biblioteca indicada, sem enumerar outros sites nem pedir escrita. O administrador pode bloquear o aplicativo ou exigir aprovação. Caso o acesso seja recusado, confira o ID e a permissão com a organização. Nenhuma conexão existente será trocada por uma unidade pessoal.
+
+<img src="docs/images/sharepoint-review.png" alt="Conta e biblioteca de teste, com o endereço do site para distinguir bibliotecas de mesmo nome" width="414">
+
+Confira o endereço da conta, o nome da biblioteca e o caminho antes de clicar em **Usar esta conta**. Teste a pasta e salve. Ao renovar ou conectar uma subpasta, é preciso voltar à mesma conta e à mesma biblioteca. Para trocar de biblioteca, crie outra conexão. A opção **Escolher…** continua disponível para remotos externos do rclone. Nela, o Mountly mostra apenas os nomes locais, sem acessar a identidade do usuário.
 
 ### Volumes rclone crypt
 

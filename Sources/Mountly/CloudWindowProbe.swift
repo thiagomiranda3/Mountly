@@ -7,7 +7,7 @@
     let calls = Mutex(0)
     let base: URL
     init(base: URL) { self.base = base }
-    func load(_ draft: Account) async throws -> CloudApproval {
+    func load(_ draft: Account, library: SharePointID?) async throws -> CloudApproval {
       let index = calls.withLock { value in
         value += 1
         return value
@@ -17,7 +17,7 @@
         try? await Task.sleep(for: .seconds(6))
       }
       if index == 2 { throw Failure("Fixture") }
-      return try .preview(for: draft, base: base)
+      return try .preview(for: draft, base: base, library: library)
     }
     var count: Int { calls.withLock { $0 } }
   }
@@ -38,13 +38,22 @@
         throw Failure("Bad login window geometry")
       }
       host.layoutSubtreeIfNeeded()
+      if case .editing = flow.phase {
+        guard let scroll = ExpansionProbe.firstScroll(host) else {
+          throw Failure("Missing login form")
+        }
+        let rect = scroll.convert(scroll.bounds, to: host)
+        guard rect.minY >= 38, host.bounds.maxY - rect.maxY >= 38,
+          rect.height >= 100
+        else { throw Failure("Clipped login editor \(rect) in \(host.bounds)") }
+      }
       try savePreview(host, name: name)
     }
 
     static func exercise(_ model: Manager) async throws {
       let base = URL.temporaryDirectory.appending(path: UUID().uuidString)
       defer { try? FileManager.default.removeItem(at: base) }
-      for provider in [Provider.drive, .onedrive] {
+      for (provider, library) in [(Provider.drive, false), (.onedrive, false), (.onedrive, true)] {
         let mock = LoginSample(base: base.appending(path: "Cloud.noindex"))
         var profile = Profile()
         profile.kind = provider
@@ -52,7 +61,16 @@
         let flow = CloudLoginWindow(model, account: Account(profile), login: mock.load)
         model.cloudWindow = flow
         defer { flow.window.close() }
-        let key = provider == .drive ? "login-google" : "login-ms"
+        let key = provider == .drive ? "login-google" : library ? "login-sharepoint" : "login-ms"
+        if library {
+          flow.selectLibrary = true
+          flow.libraryText = "https://example.invalid"
+          flow.start()
+          guard flow.offersLibrary, !flow.canStart, !flow.working, mock.count == 0 else {
+            throw Failure("Invalid library request started a helper")
+          }
+          flow.libraryText = "b!Example_Library_12345"
+        }
         try await render(flow, key)
         guard !flow.window.isVisible, !flow.window.hidesOnDeactivate, mock.count == 0 else {
           throw Failure("A login started or a panel opened before user action")
@@ -80,8 +98,22 @@
           flow.draft.profile.id == profile.id, flow.draft.profile.name == profile.name,
           !model.profiles.contains(where: { $0.id == profile.id })
         else { throw Failure("Explicit approval did not return to the correct draft") }
+        guard flow.draft.usesSharePoint == library, !flow.offersLibrary, flow.libraryText.isEmpty,
+          !library
+            || flow.draft.cloudDestination?.contains(
+              "exemplo.sharepoint.com/sites/Equipe/Shared Documents") == true
+        else { throw Failure("Lost the confirmed drive") }
         try await render(flow, key + "-editor")
+        flow.window.setContentSize(NSSize(width: 378, height: 335))
+        try await render(flow, key + "-compact")
+        flow.window.setContentSize(NSSize(width: 414, height: 470))
         flow.again(flow.draft)
+        if library {
+          guard !flow.offersLibrary, flow.canStart else {
+            throw Failure("Renewal changed the target")
+          }
+          try await render(flow, key + "-renew")
+        }
         flow.start()
         try await wait { mock.count == 4 }
         flow.window.close()
@@ -91,7 +123,7 @@
         }
         print(
           "PASS private login window, explicit start, cancel, retry, confirmation and close",
-          provider.rawValue)
+          library ? "SharePoint" : provider.rawValue)
       }
     }
   }

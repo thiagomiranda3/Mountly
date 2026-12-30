@@ -1292,3 +1292,12 @@
 "Este servidor não oferece a consulta de bloqueios. As verificações de versão continuam valendo." = "Este servidor não oferece a consulta de bloqueios. As verificações de versão continuam valendo.";
 "O servidor não confirmou o estado do bloqueio. Uma resposta incompleta impede a substituição." = "O servidor não confirmou o estado do bloqueio. Uma resposta incompleta impede a substituição.";
 "A versão do arquivo mudou. Confira a versão atual no servidor antes de consultar o bloqueio novamente." = "A versão do arquivo mudou. Confira a versão atual no servidor antes de consultar o bloqueio novamente.";
+"Não foi possível abrir a biblioteca. Confira o ID, a conexão e se o administrador permite o acesso pelo rclone." = "Não foi possível abrir a biblioteca. Confira o ID, a conexão e se o administrador permite o acesso pelo rclone.";
+"A Microsoft recusou o acesso. Confirme com o administrador se a conta pode ler esta biblioteca pelo rclone." = "A Microsoft recusou o acesso. Confirme com o administrador se a conta pode ler esta biblioteca pelo rclone.";
+"OneDrive pessoal" = "OneDrive pessoal";
+"OneDrive corporativo" = "OneDrive corporativo";
+"OneDrive principal" = "OneDrive principal";
+"Unidade" = "Unidade";
+"ID da biblioteca do SharePoint" = "ID da biblioteca do SharePoint";
+"Peça o ID da unidade do Microsoft Graph ao administrador. Use o ID que começa com “b!” e evite links de compartilhamento." = "Peça o ID da unidade do Microsoft Graph ao administrador. Use o ID que começa com “b!” e evite links de compartilhamento.";
+"A Microsoft pede permissão para ler todos os arquivos aos quais sua conta tem acesso. O Mountly monta só a biblioteca indicada. A organização pode exigir aprovação." = "A Microsoft pede permissão para ler todos os arquivos aos quais sua conta tem acesso. O Mountly monta só a biblioteca indicada. A organização pode exigir aprovação.";

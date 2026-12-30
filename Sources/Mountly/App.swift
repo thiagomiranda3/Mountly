@@ -568,6 +568,7 @@ struct Editor: View {
   @State var restoreFavorites = false
   var restoring: SettingsArchive.Connection? = nil
   var signIn: ((Account) -> Void)? = nil
+  var inLoginWindow = false
   #if DEBUG
     var probe: ExpansionProbe?
     @Environment(\.connectionProbe) private var connectionProbe
@@ -1000,10 +1001,12 @@ struct Editor: View {
           }
         }.textFieldStyle(.roundedBorder).disabled(testing)
       }
-      .frame(height: hasLimits ? viewport : nil, alignment: .top)
-      .frame(maxHeight: viewport)
+      // The menu owns its height. In the resizable login window, reserve the
+      // header and action row first and let only the form take the remaining space.
+      .frame(height: hasLimits && !inLoginWindow ? viewport : nil, alignment: .top)
+      .frame(maxHeight: inLoginWindow ? .infinity : viewport)
       .scrollBounceBehavior(.basedOnSize)
-      .fixedSize(horizontal: false, vertical: true)
+      .fixedSize(horizontal: false, vertical: !inLoginWindow)
       #if DEBUG
         .onAppear {
           probe?.expanded = $advanced
@@ -1095,6 +1098,10 @@ struct Editor: View {
     if let address = account.cloudAddress ?? account.requiredCloudAddress {
       Text(verbatim: address).font(.body.weight(.medium)).privacySensitive()
         .fixedSize(horizontal: false, vertical: true)
+      if let destination = account.cloudDestination {
+        Text(verbatim: destination).font(.callout).privacySensitive()
+          .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+      }
     } else {
       CloudRemoteField(provider: kind, name: $account.profile.host, request: $choosingRemote)
         .id(kind)

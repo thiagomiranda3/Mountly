@@ -2,6 +2,12 @@
 
 ## Depois da RC6 · 30 de dezembro de 2026
 
+### Compilação 142
+
+**[M177 · Biblioteca do SharePoint](../README.md#biblioteca-do-sharepoint).** O login experimental em OneDrive permite escolher a unidade principal ou uma biblioteca por ID. A confirmação mostra conta, nome da biblioteca e endereço do site. A renovação e uma nova conexão de subpasta exigem a mesma identidade e unidade. A autorização para a biblioteca solicita leitura de arquivos acessíveis à conta, sem permissão de escrita. O escopo da unidade principal permanece o anterior.
+
+O [ensaio local](BUILD.md) usa o rclone 1.76.1, respostas simuladas da Microsoft e uma configuração isolada. A validação com um ambiente corporativo real continua em M161. A janela de login também passou a reservar espaço para o cabeçalho e os botões quando o formulário é mais alto que a janela.
+
 ### Compilação 141
 
 **[M175 · Conferir bloqueios WebDAV](../README.md#conferir-um-bloqueio-webdav).** O painel permite consultar o estado de um arquivo. Antes de alterar um arquivo existente, o Mountly confere novamente o bloqueio. Uma resposta incompleta interrompe a operação. A recusa explícita do método ou da propriedade mantém as proteções de versão.
