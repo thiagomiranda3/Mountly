@@ -1,5 +1,15 @@
 # Mountly 1.0.0-rc.5
 
+## Depois da RC5 · 30 de dezembro de 2026
+
+### Compilação 133
+
+**[M167 · Cópia anterior no WebDAV](BUILD.md#identificador-repetido-no-webdav).** Depois de mover o original, o Mountly pede somente os metadados da cópia pelo nome exato, com resposta limitada a 64 KiB. A versão informada antes da renomeação pode ter mudado. A confirmação exige os bytes do original. A verificação final continua a listar a pasta inteira, com os dois arquivos, o destino e os sinais de outro editor.
+
+No [mesmo cenário da compilação 132](#compilação-132), com 512 vizinhos e três rodadas, uma leitura da pasta virou uma consulta individual. A primeira substituição recebeu 1.430.604 bytes de XML em 1,011 s e a segunda recebeu 1.254.844 em 0,944 s, pelas medianas. O número de requisições e as cinco leituras de conteúdo permaneceram iguais.
+
+No [ensaio de 16 casos](../scripts/dav_backup_lab.py), somente as respostas HTTP 405 e 501 ativaram a leitura da pasta como alternativa. Erro de rede ou informação ambígua não autoriza a publicação do arquivo novo. Cada falha manteve a edição local. A recuperação usou uma nova listagem e verificou novamente o original antes de restaurá-lo. A chegada de outro arquivo ao nome final impediu tanto a publicação quanto a restauração. O ensaio com mais de 12 MiB também recusou alterações no último trecho do temporário e da cópia anterior em SFTP, FTP, FTPS explícito, FTPS implícito e WebDAV. A repetição de M17 no MinIO preservou as 197 edições perdedoras em 2.000 operações com 48 interrupções.
+
 ## RC5 · 30 de dezembro de 2026
 
 ### Compilação 132

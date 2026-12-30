@@ -67,6 +67,16 @@ extension Remote {
     func lookup(_ entries: [Entry], _ key: String) -> Entry? {
       entries.first { $0.name == key }
     }
+    func movedBackup() throws -> Entry? {
+      if p.kind == .dav {
+        // MOVE can change the validator. Request the exact new name without
+        // conditioning it on the old ETag. The final MOVE still lists the
+        // folder afresh to recheck the backup, stage and destination.
+        if let item = try davFileIfSupported(backup) { return item }
+        try check()
+      }
+      return try lookup(list(folder), backupName)
+    }
     // A DAV server may truncate a live file as soon as PUT begins. Only
     // send the body to a fresh name, even when the server accepts If-Match.
     try check()
@@ -129,9 +139,7 @@ extension Remote {
       try check()
       var saved: Entry?
       if let previous {
-        // MOVE can change the validator. Read the actual backup, then pin
-        // its metadata through the last check before publishing.
-        guard let item = try lookup(list(folder), backupName), !item.directory,
+        guard let item = try movedBackup(), !item.directory,
           item.size == previous.size, try digest(backup, entry: item, check: check) == original
         else { throw changed }
         saved = item

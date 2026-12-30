@@ -44,6 +44,7 @@ jobs:
           if [[ "$RUN_GUI" != true ]]; then
             .build-fixtures/bin/python scripts/s3_connection.py --skip-build
             .build-fixtures/bin/python scripts/dav_connection.py --skip-build
+            .build-fixtures/bin/python scripts/dav_backup_lab.py
             MOUNTLY_EDITOR_SERVERS=1 .build-fixtures/bin/python scripts/fixtures.py
             .build-fixtures/bin/python scripts/fixtures.py
             MOUNTLY_WRITE_COUNTS=1 MOUNTLY_WRITE_BYTES=12583043 .build-fixtures/bin/python scripts/fixtures.py

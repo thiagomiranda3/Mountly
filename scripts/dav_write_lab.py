@@ -110,7 +110,10 @@ def exercise(root, large=False, neighbors=0):
     assert changed == set(changes) and item.read_bytes() == b"X" + b"C" * (size - 1)
     for phase in ["replace", "again"]:
         reads = [name for method, name in events[phase] if method == "GET"]
-        assert metadata[phase] and all(0 < sent <= 256 for _, sent, _ in metadata[phase])
+        assert all(0 < sent <= 256 for _, sent, _ in metadata[phase])
+        assert sum(depth == "0" for depth, _, _ in metadata[phase]) == 1
+        moves = [i for i, (method, _) in enumerate(events[phase]) if method == "MOVE"]
+        assert len(moves) == 2 and events[phase][moves[-1]-1] == ("PROPFIND", "/")
         # One extra stage verification after checking the backup. Servers
         # may recycle the same validator for two distinct objects.
         assert len(reads) == 5 and reads.count("/Proof.bin") == 2

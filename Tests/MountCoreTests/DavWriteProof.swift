@@ -106,3 +106,47 @@ private func networkDavWrite(_ profile: Profile, root: URL, size: Int) async thr
   try await Mount.detach(disk)
   rmdir(disk.path)
 }
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_DAV_BACKUP_LAB"] != nil))
+func davMovedBackupLookup() async throws {
+  let env = ProcessInfo.processInfo.environment
+  let port = try #require(env["MOUNTLY_DAV_BACKUP_LAB"].flatMap(Int.init))
+  let logs = URL(fileURLWithPath: try #require(env["MOUNTLY_DAV_BACKUP_ROOT"]), isDirectory: true)
+  let cases = try #require(env["MOUNTLY_DAV_BACKUP_CASES"]).split(separator: ",")
+  try #require(!cases.isEmpty)
+  let path = "Café & 50%.bin"
+  let mine = Data("my-edit!".utf8)
+  for scenario in cases {
+    var profile = Profile()
+    profile.kind = .dav
+    profile.host = "127.0.0.1"
+    profile.port = port
+    profile.user = "fixture"
+    profile.allowPlain = true
+    profile.readOnly = false
+    profile.name = "DAV backup"
+    profile.root = String(scenario) + "/Dados + 100%"
+    let storage = try Storage(Account(profile, secret: "test-only"))
+    let prior = try await storage.stat(path)
+    try #require(prior.versioned && prior.size == 8)
+    let journal = try Journal(
+      profile: profile, path: path, size: Int64(mine.count), version: prior.etag, base: logs)
+    try mine.write(to: journal.file)
+    let proof = try fileDigest(journal.file)
+    try journal.beginUpload(proof)
+    let success = ["normal", "405", "501"].contains(String(scenario))
+    do {
+      try await storage.apply(
+        .put(journal.file, prior), to: path, expected: proof, journal: journal)
+      #expect(success, "Unexpected publication for \(scenario)")
+    } catch {
+      if success { throw error }
+      try journal.record("unconfirmed")
+      let pending = try PendingUpload(folder: journal.folder)
+      #expect(try pending.hasVerifiedPayload())
+      #expect(try Data(contentsOf: pending.file) == mine)
+      #expect(pending.locations?.backup != nil)
+    }
+  }
+  print("PASS DAV backup publication and local recovery", cases.count)
+}
