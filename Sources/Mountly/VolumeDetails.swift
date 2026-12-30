@@ -216,14 +216,15 @@ private struct DirectoryBrowser: View {
   @ObservedObject var model: Manager
   let id: UUID
   let bridge: Bridge
-  private struct Query: Equatable {
+  private struct Query: Hashable {
     var path = [String]()
     var term = ""
     var offset = 0
     var reload = 0
     var entireDisk = false
+    var filter = SearchFilter()
     var searchingIndex: Bool {
-      entireDisk && !term.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+      entireDisk && (filter.active || !term.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
     }
   }
   @State private var request = Query()
@@ -263,7 +264,9 @@ private struct DirectoryBrowser: View {
         }.disabled(request.path.isEmpty)
         Text(directory.isEmpty ? "/" : directory).lineLimit(1).truncationMode(.head)
         Spacer()
-        if loaded == request, let count = result?.total {
+        if loaded == request, let count = result?.total,
+          request.searchingIndex || (!request.filter.active && request.term.isEmpty)
+        {
           Text(count.formatted()).foregroundStyle(.secondary)
         }
         if !bridge.isLocal && bridge.storage.profile.canWrite {
@@ -311,6 +314,12 @@ private struct DirectoryBrowser: View {
           })
       )
       .textFieldStyle(.roundedBorder)
+      SearchFilterControl(
+        filter: Binding(
+          get: { request.filter },
+          set: {
+            request.filter = $0; request.offset = 0
+          }))
       if bridge.isLocal {
         HStack {
           Toggle(
@@ -334,7 +343,7 @@ private struct DirectoryBrowser: View {
           LazyVStack(spacing: 2) {
             ForEach(result.rows(in: directory)) { hit in row(hit) }
           }
-        }.frame(height: 228).id("\(directory)/\(request.offset)")
+        }.frame(height: 228).id(request)
         if request.offset > 0 || result.more {
           HStack {
             Button(L("Anterior")) { request.offset = max(0, request.offset - 60) }.disabled(
@@ -353,20 +362,24 @@ private struct DirectoryBrowser: View {
       error = nil
       result = nil
       do {
-        if !request.term.isEmpty { try await Task.sleep(for: .milliseconds(160)) }
+        if !request.term.isEmpty || !request.filter.fileExtension.isEmpty {
+          try await Task.sleep(for: .milliseconds(160))
+        }
         let page: SearchPage
         if request.searchingIndex {
-          page = try await bridge.searchIndex(request.term, skip: request.offset)
+          page = try await bridge.searchIndex(
+            request.term, skip: request.offset, filter: request.filter)
         } else {
           page = try await bridge.search(
-            request.path.joined(separator: "/"), query: request.term, skip: request.offset)
+            request.path.joined(separator: "/"), query: request.term, skip: request.offset,
+            filter: request.filter)
         }
         try Task.checkCancellation()
+        guard self.request == request else { return }
         if request.offset > 0 && page.entries.isEmpty {
           self.request.offset = 0
           return
         }
-        guard self.request == request else { return }
         loaded = request
         result = page
       } catch { if !Task.isCancelled { self.error = error.localizedDescription } }

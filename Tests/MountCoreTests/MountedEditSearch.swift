@@ -40,7 +40,8 @@ func mountedEditSearch(_ profile: Profile, count: Int) async throws {
     let baseline = try ProcessSample()
     let started = ContinuousClock.now
     let lastOffset = ((count - 1) / EditSearchPage.limit) * EditSearchPage.limit
-    let last = try await session.searchDisk(".BIN", skip: lastOffset)
+    let last = try await session.searchDisk(
+      "", skip: lastOffset, filter: .init(.files, fileExtension: ".BIN"))
     let paged = ContinuousClock.now
     #expect(!last.more && last.rows.count == count - lastOffset)
     let result = try await session.searchDisk("SAO PAULO/revisao")
@@ -53,6 +54,10 @@ func mountedEditSearch(_ profile: Profile, count: Int) async throws {
     #expect(local.path == renamed.path)
     #expect(try Data(contentsOf: local) == draft)
     #expect(try await session.searchDisk("anteprojeto").rows.isEmpty)
+    let localDrafts = try await session.searchDisk("", filter: .init(.files, fileExtension: "TXT"))
+    #expect(localDrafts.rows.map(\.path) == ["São Paulo/Revisão.txt"])
+    let subfolders = try await session.searchDisk("sao paulo", filter: .init(.folders))
+    #expect(subfolders.rows.map(\.path) == ["São Paulo"])
     let reviewStart = ContinuousClock.now
     let resources = try ProcessSample()
     let preview = try await session.previewChanges()

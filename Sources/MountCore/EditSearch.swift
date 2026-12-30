@@ -53,10 +53,12 @@ extension EditSession {
     return result
   }
 
-  package func searchDisk(_ query: String, skip: Int = 0) async throws -> EditSearchPage {
+  package func searchDisk(_ query: String, skip: Int = 0, filter: SearchFilter = .init())
+    async throws -> EditSearchPage
+  {
     let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !term.isEmpty else { return EditSearchPage(rows: [], more: false) }
-    return try await searchRead { try $0.search(term, skip: skip) }
+    guard !term.isEmpty || filter.active else { return EditSearchPage(rows: [], more: false) }
+    return try await searchRead { try $0.search(term, skip: skip, filter: filter) }
   }
 
   package func localURL(for hit: EditSearchPage.Hit) async throws -> URL {
@@ -125,10 +127,11 @@ struct EditSearchLocation: Equatable, Sendable {
     }
   }
 
-  func search(_ term: String, skip: Int = 0) throws -> EditSearchPage {
+  func search(_ term: String, skip: Int = 0, filter: SearchFilter = .init()) throws
+    -> EditSearchPage
+  {
     try Task.checkCancellation()
-    let filter = NameFilter(term)
-    let includePath = term.utf8.contains(47)
+    let matcher = SearchMatcher(term, filter: filter, paths: true)
     var offset = max(0, skip)
     var rows = [EditSearchPage.Hit]()
     var more = false
@@ -146,14 +149,14 @@ struct EditSearchLocation: Equatable, Sendable {
       var child: Cursor?
       try CheckedDirectory.readNames(in: folder.stream) { name, type in
         guard !EditSession.excluded(name) else { return true }
-        let matches = filter.matches(includePath ? "/" + folder.path.appendingRemote(name) : name)
+        let fileMatch = type == DT_REG && matcher.matches(name, directory: false, in: folder.path)
         // A name on an earlier page never drives an action. Avoid tens of
         // thousands of lookups when paging through a flat directory.
-        if type == DT_REG && matches && offset > 0 {
+        if fileMatch && offset > 0 {
           offset -= 1
           return true
         }
-        if !matches && type != DT_DIR && type != DT_UNKNOWN { return true }
+        if !fileMatch && type != DT_DIR && type != DT_UNKNOWN { return true }
         var item = stat()
         guard fstatat(folder.fd, name, &item, AT_SYMLINK_NOFOLLOW) == 0 else {
           throw CheckedDirectory.incomplete
@@ -164,6 +167,9 @@ struct EditSearchLocation: Equatable, Sendable {
         }
         guard stack.count <= 128, folder.path.appendingRemote(name).utf8.count <= 4096
         else { throw Failure(L("Caminho muito longo."), 400) }
+        let matches =
+          type == DT_REG && !directory
+          ? fileMatch : matcher.matches(name, directory: directory, in: folder.path)
         if matches {
           if offset > 0 {
             offset -= 1

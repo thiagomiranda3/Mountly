@@ -12,6 +12,7 @@ struct OfflinePicker: View {
     var folder = ""
     var skip = 0
     var filter = ""
+    var type = SearchFilter()
   }
   @State private var query = Query()
   @State private var page: SearchPage?
@@ -49,6 +50,12 @@ struct OfflinePicker: View {
             query.skip = 0
           })
       ).textFieldStyle(.roundedBorder)
+      SearchFilterControl(
+        filter: Binding(
+          get: { query.type },
+          set: {
+            query.type = $0; query.skip = 0
+          }))
       if let error { Text(error).foregroundStyle(.orange) }
       ScrollView {
         LazyVStack(alignment: .leading, spacing: 4) {
@@ -100,7 +107,11 @@ struct OfflinePicker: View {
         guard bridge.isLocal && bridge.edits != nil else {
           throw Failure(L("Operação indisponível."))
         }
-        let result = try await bridge.search(query.folder, query: query.filter, skip: query.skip)
+        if !query.filter.isEmpty || !query.type.fileExtension.isEmpty {
+          try await Task.sleep(for: .milliseconds(160))
+        }
+        let result = try await bridge.search(
+          query.folder, query: query.filter, skip: query.skip, filter: query.type)
         guard !Task.isCancelled, self.query == query else { return }
         loaded = query
         page = result

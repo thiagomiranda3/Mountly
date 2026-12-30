@@ -126,7 +126,13 @@ private func mixedCatalog(_ storage: Storage, scratch: URL) async throws {
     let directory = try await FavoriteFolders.resolve(empty, under: point)
     #expect(try FileManager.default.contentsOfDirectory(atPath: directory.path).isEmpty)
     #expect(try Data(contentsOf: point.appending(path: real)) == Data("test".utf8))
-    let search = try await bridge.searchIndex("Cafe/folha")
+    let network = await storage.statistics()
+    let search = try await bridge.searchIndex(
+      "Cafe/folha", filter: .init(.files, fileExtension: "BIN"))
+    let folders = try await bridge.searchIndex("", filter: .init(.folders))
+    #expect(Set(folders.rows(in: "").map(\.id)) == Set(["Café", "Café/Vazia"]))
+    let current = await storage.statistics()
+    #expect(current.requests == network.requests && current.bytes == network.bytes)
     #expect(search.total == 1 && search.rows(in: "").first?.id == leaf)
     let snapshot = try await FolderSnapshot.capture(
       storage, source: "", destination: scratch.appending(path: "target"),
@@ -365,6 +371,18 @@ func mountedLargeCatalog() async throws {
   print(
     "INDEX count=\(count) requests=\(stats.requests) pages=\(catalog.pages.count) time=\(start.duration(to:indexed)) base=\(baseline) peak=\(peak()) scratch=\(space)"
   )
+  let typed = SearchFilter(.files, fileExtension: "BIN")
+  let filteredAt = ContinuousClock.now
+  let typedLast = try await bridge.searchIndex("", skip: count - 1, filter: typed)
+  let filteredTime = filteredAt.duration(to: .now)
+  #expect(typedLast.total == count && typedLast.entries.map(\.name) == [last] && !typedLast.more)
+  let inFolder = try await bridge.search("", query: "", skip: count - 1, filter: typed)
+  #expect(inFolder.entries == typedLast.entries && !inFolder.more)
+  let current = await storage.statistics()
+  #expect(current.requests == stats.requests && current.bytes == stats.bytes)
+  print(
+    "FILTERED_INDEX count", count, "time", filteredTime, "requests",
+    current.requests - stats.requests, "bytes", current.bytes - stats.bytes)
   let result = try await bridge.searchIndex(last)
   #expect(result.total == 1 && result.entries.first?.name == last)
   let tail = try await bridge.search("", query: "", skip: count - 1)

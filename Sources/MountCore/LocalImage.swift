@@ -331,12 +331,15 @@ package struct LocalImage: Sendable, Codable {
 
   // Read-only images already contain the complete tree. Avoid flattening it
   // or listing any remote directory for search, including when offline.
-  func searchIndex(_ query: String, skip: Int) throws -> SearchPage {
-    if let catalog { return try catalog.search(query, skip: skip) }
+  func searchIndex(_ query: String, skip: Int, filter: SearchFilter = .init()) throws -> SearchPage
+  {
+    try Task.checkCancellation()
+    if let catalog { return try catalog.search(query, skip: skip, filter: filter) }
     let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !term.isEmpty else { return SearchPage(entries: [], more: false, total: 0) }
-    let includePath = term.utf8.contains(47)
-    let filter = NameFilter(term)
+    guard !term.isEmpty || filter.active else {
+      return SearchPage(entries: [], more: false, total: 0)
+    }
+    let matcher = SearchMatcher(term, filter: filter, paths: true)
     let offset = max(skip, 0)
     var entries = [Entry]()
     var parents = [String]()
@@ -344,8 +347,9 @@ package struct LocalImage: Sendable, Codable {
     for directory in directories where directory.path != "/" {
       for (i, item) in directory.items.enumerated() {
         if i.isMultiple(of: 256) { try Task.checkCancellation() }
-        let value = includePath ? "/" + directory.path.appendingRemote(item.name) : item.name
-        guard filter.matches(value) else { continue }
+        guard matcher.matches(item.name, directory: item.directory, in: directory.path) else {
+          continue
+        }
         if total >= offset && entries.count < 60 {
           entries.append(item)
           parents.append(directory.path)

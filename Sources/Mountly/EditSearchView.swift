@@ -6,7 +6,10 @@ struct EditSearchView: View {
     var term = ""
     var offset = 0
     var reload = 0
-    var empty: Bool { term.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    var filter = SearchFilter()
+    var empty: Bool {
+      !filter.active && term.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
   }
 
   @ObservedObject var model: Manager
@@ -25,16 +28,20 @@ struct EditSearchView: View {
       HStack(spacing: 6) {
         TextField(
           L("Buscar nome, extensão ou caminho"),
-          text: Binding(get: { request.term }, set: { request = Request(term: $0) })
+          text: Binding(
+            get: { request.term }, set: { request = Request(term: $0, filter: request.filter) })
         ).textFieldStyle(.roundedBorder)
           .onSubmit { request.reload &+= 1 }
-        if !request.term.isEmpty {
+        if !request.term.isEmpty || request.filter.active {
           icon("xmark.circle.fill", L("Limpar filtro")) { request = Request() }
             .foregroundStyle(.secondary)
         }
         icon("arrow.clockwise", L("Atualizar")) { request.reload &+= 1 }
           .disabled(request.empty)
       }
+      SearchFilterControl(
+        filter: Binding(
+          get: { request.filter }, set: { request = Request(term: request.term, filter: $0) }))
       if request.empty {
         Text(
           L(
@@ -68,7 +75,8 @@ struct EditSearchView: View {
         if request.offset == 0 && request.reload == 0 {
           try await Task.sleep(for: .milliseconds(200))
         }
-        let slice = try await session.searchDisk(request.term, skip: request.offset)
+        let slice = try await session.searchDisk(
+          request.term, skip: request.offset, filter: request.filter)
         guard !Task.isCancelled, self.request == request, current else { return }
         if request.offset != 0 && slice.rows.isEmpty {
           self.request.offset = 0

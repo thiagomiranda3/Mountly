@@ -126,6 +126,19 @@ private struct SearchFolder {
       try Data().write(to: folder.appending(path: "Name-\(index).txt"))
     }
   }
+  let fake = f.root.appending(path: "Reports.txt")
+  try FileManager.default.createDirectory(at: fake, withIntermediateDirectories: false)
+  try Data().write(to: fake.appending(path: "Ignore.txt.bak"))
+  let folders = try disk.search("", filter: .init(.folders))
+  #expect(Set(folders.rows.map(\.path)) == Set(["São Paulo", "Reports.txt"]))
+  let onlyText = SearchFilter(.files, fileExtension: ".TXT")
+  let nested = try disk.search("SAO PAULO/", skip: limit, filter: onlyText)
+  #expect(nested.rows.count == 1 && !nested.more && nested.rows.first?.parent == "São Paulo")
+  let bySuffix = try disk.search("", skip: 2 * limit, filter: onlyText)
+  #expect(bySuffix.rows.count == 2 && !bySuffix.more)
+  let partial = try disk.search("Reports.txt/", filter: .init(.files, fileExtension: "txt.bak"))
+  #expect(partial.rows.map(\.path) == ["Reports.txt/Ignore.txt.bak"])
+  try FileManager.default.removeItem(at: fake)
   let first = try disk.search(".txt", skip: -1)
   let next = try disk.search(".txt", skip: limit)
   let last = try disk.search(".txt", skip: limit * 2)
@@ -147,7 +160,7 @@ private struct SearchFolder {
     let task = Task {
       try EditSearchLocation.$visiting.withValue({ path in
         if !path.isEmpty { withUnsafeCurrentTask { $0?.cancel() } }
-      }) { try disk.search("no match") }
+      }) { try disk.search("", filter: .init(.files, fileExtension: "pdf")) }
     }
     await #expect(throws: CancellationError.self) { _ = try await task.value }
     #expect(throws: Failure.self) {

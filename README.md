@@ -48,6 +48,10 @@ Abra os detalhes do volume na barra de menus.
 - **Disco de leitura** · Em **Arquivos**, ative **Todo o disco**. A busca usa o índice da montagem. A data do índice aparece no painel.
 - **Disco de edição** · Escolha **Buscar** e digite um nome, uma extensão ou parte de um caminho. A busca consulta o disco montado, inclusive arquivos criados ou renomeados no Mac. Clique em um resultado para mostrá-lo no Finder ou use o clique secundário para **Copiar caminho local**.
 
+Na compilação 137, use **Todos**, **Arquivos** ou **Pastas** para limitar os resultados por tipo. Para buscar só PDFs, digite `pdf` ou `.pdf` em **Extensão**. O filtro aceita `tar.gz`, ignora maiúsculas e considera o final do nome do arquivo. Uma pasta chamada `Notas.pdf` e o arquivo `Notas.pdf.bak` ficam de fora da busca por `pdf`. Você pode deixar o nome vazio. O painel de **Uso offline** também permite filtrar a pasta sem desfazer a seleção.
+
+<img src="docs/images/search-by-type.png" width="335" alt="Busca de arquivos com extensão txt no disco de edição">
+
 Use `revisao` para achar `Revisão.txt` e `sao paulo/revisao` para restringir à pasta `São Paulo`. O painel mostra até 60 itens por página. Se você alterar a pasta, use **Atualizar** para repetir a busca. Um item que mudou deve ser selecionado de novo.
 
 A consulta de nomes funciona offline e não envia nem baixa arquivos. Mostrar um resultado no Finder pode fazer o macOS solicitar uma prévia. Para abrir um arquivo cujo conteúdo ainda está no servidor sem depender da conexão, prepare-o antes em **Uso offline**. Use **Alterações** para revisar edições antes do envio.

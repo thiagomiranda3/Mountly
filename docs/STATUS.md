@@ -2,6 +2,14 @@
 
 ## Depois da RC5 · 30 de dezembro de 2026
 
+### Compilação 137
+
+**[M171 · Filtrar arquivos, pastas e extensões](../README.md#encontrar-um-arquivo-no-disco).** O filtro vale para uma pasta, o índice inteiro de um disco de leitura, o disco de edição e a seleção offline. Conta as correspondências antes de pular para a página pedida. Os resultados mantêm o caminho e a identidade do arquivo. O disco de edição continua verificando o item antes de mostrá-lo no Finder.
+
+Os [ensaios locais](BUILD.md#busca-no-disco-de-edição) incluíram 531 testes, a interrupção de uma busca durante uma revisão, a busca com o servidor SFTP desligado e a inspeção dos painéis em português e inglês. O painel encontrou o rascunho local e não solicitou uma nova conexão.
+
+Na execução otimizada deste Mac, chegar à última página por extensão no disco de edição com 100 mil arquivos levou 354 ms. A busca por caminho levou 62 ms. As duas buscas juntas acrescentaram 32 KiB à memória física medida. Em um catálogo S3 sintético de um milhão de objetos, a construção inicial levou 10,29 s, com 1.000 consultas locais ao simulador. Filtrar o índice pronto por extensão e obter a última página levou 179 ms. Nenhuma dessas buscas gerou pedidos de rede ou baixou conteúdo.
+
 ### Compilação 136
 
 **[M169 · Leituras e gravações condicionais pelo Finder](BUILD.md#condições-de-versão-no-volume-de-rede).** O volume de rede valida as condições antes de servir intervalos ou autorizar o envio. A publicação confere novamente a versão sob o bloqueio de escrita. A alteração de outro cliente deixa os bytes recebidos disponíveis para recuperação. O cliente precisa informar a condição, e o servidor deve fornecer uma versão confiável.

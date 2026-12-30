@@ -1252,3 +1252,7 @@
 "Usar HTTP sem criptografia neste Mac" = "Use unencrypted HTTP on this Mac";
 "Confira o servidor, a porta da API e a região." = "Check the server, API port, and region.";
 "MinIO ou S3 compatível" = "MinIO or S3 compatible";
+"Tipo de item" = "Item type";
+"Pastas" = "Folders";
+"Extensão" = "Extension";
+"Filtrar arquivos pela extensão exata, como pdf ou tar.gz." = "Filter files by exact extension, such as pdf or tar.gz.";

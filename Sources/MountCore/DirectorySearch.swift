@@ -9,7 +9,7 @@ struct NameFilter {
     self.term = term
     pattern = term.utf8.allSatisfy { $0 < 128 } ? term.utf8.map(Self.fold) : []
   }
-  private static func fold(_ byte: UInt8) -> UInt8 {
+  static func fold(_ byte: UInt8) -> UInt8 {
     (65...90).contains(byte) ? byte + 32 : byte
   }
   func matches(_ name: String) -> Bool {
@@ -50,27 +50,32 @@ package struct SearchPage: Sendable {
   }
 }
 extension Storage {
-  @concurrent package func search(_ directory: String, query: String, skip: Int = 0) async throws
+  @concurrent package func search(
+    _ directory: String, query: String, skip: Int = 0, filter: SearchFilter = .init()
+  ) async throws
     -> SearchPage
   {
     let items = try await finderList(directory)
     try Task.checkCancellation()
-    return try Self.filtered(items, query: query, skip: skip)
+    return try Self.filtered(items, query: query, skip: skip, filter: filter)
   }
-  static func filtered(_ items: [Entry], query: String, skip: Int) throws -> SearchPage {
+  static func filtered(_ items: [Entry], query: String, skip: Int, filter: SearchFilter = .init())
+    throws -> SearchPage
+  {
+    try Task.checkCancellation()
     let limit = 60
     var matches = [Entry]()
     var offset = max(skip, 0)
     let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
-    if needle.isEmpty {
+    if needle.isEmpty && !filter.active {
       let page = items.dropFirst(offset).prefix(limit)
       return SearchPage(
         entries: Array(page), more: page.endIndex < items.endIndex, total: items.count)
     }
-    let filter = NameFilter(needle)
+    let matcher = SearchMatcher(needle, filter: filter, paths: false)
     for (i, item) in items.enumerated() {
       if i.isMultiple(of: 256) { try Task.checkCancellation() }
-      guard filter.matches(item.name) else { continue }
+      guard matcher.matches(item.name, directory: item.directory) else { continue }
       if offset > 0 {
         offset -= 1
         continue
@@ -84,9 +89,11 @@ extension Storage {
   }
 }
 extension Bridge {
-  @concurrent package func searchIndex(_ query: String, skip: Int = 0) async throws -> SearchPage {
+  @concurrent package func searchIndex(
+    _ query: String, skip: Int = 0, filter: SearchFilter = .init()
+  ) async throws -> SearchPage {
     guard let image, edits == nil else { throw Failure(L("Operação indisponível."), 405) }
-    return try image.searchIndex(query, skip: skip)
+    return try image.searchIndex(query, skip: skip, filter: filter)
   }
 
   /// Resolve the current page only when revealing an item. Paths stored in
@@ -107,11 +114,17 @@ extension Bridge {
     }
     return try await storage.visiblePath(path, pages: pages)
   }
-  @concurrent package func search(_ directory: String, query: String, skip: Int = 0) async throws
+  @concurrent package func search(
+    _ directory: String, query: String, skip: Int = 0, filter: SearchFilter = .init()
+  ) async throws
     -> SearchPage
   {
-    if let catalog = image?.catalog { return try catalog.search(query, in: directory, skip: skip) }
-    if let image { return try Storage.filtered(image.list(directory), query: query, skip: skip) }
-    return try await storage.search(directory, query: query, skip: skip)
+    if let catalog = image?.catalog {
+      return try catalog.search(query, in: directory, skip: skip, filter: filter)
+    }
+    if let image {
+      return try Storage.filtered(image.list(directory), query: query, skip: skip, filter: filter)
+    }
+    return try await storage.search(directory, query: query, skip: skip, filter: filter)
   }
 }

@@ -722,7 +722,7 @@ A verificação considera o [intervalo HTTP](https://www.rfc-editor.org/rfc/rfc9
 ### Busca no disco de edição
 
 ```sh
-swift test --filter 'editSearch|editBatch|pendingAttributes'
+swift test --filter 'editSearch|editBatch|pendingAttributes|searchFilter|offlineIndexSearch'
 lab=.build-fixtures/bin/python
 "$lab" scripts/test_resources.py -- "$lab" scripts/large_catalog.py --configuration debug --mount --edit-search --count 2048 --distinct-dates
 "$lab" scripts/test_resources.py -- "$lab" scripts/large_catalog.py --mount --edit-search --count 100000 --repeat 3
@@ -730,6 +730,8 @@ lab=.build-fixtures/bin/python
 MOUNTLY_EDIT_SMOKE=1 "$lab" scripts/network_benchmark.py pt-BR
 MOUNTLY_EDIT_SMOKE=1 "$lab" scripts/network_benchmark.py en
 ```
+
+Para conferir a última página de uma busca por tipo em um catálogo de um milhão de objetos, execute `"$lab" scripts/test_resources.py -- "$lab" scripts/large_catalog.py --count 1000000`. A linha `FILTERED_INDEX` separa o tempo de busca no índice pronto da construção inicial. O teste também exige zero pedidos e zero bytes adicionais nas buscas, incluindo na pasta atual. Os ensaios em português e inglês usam nomes fictícios e geram prévias nas larguras de 335 e 368 pontos.
 
 O servidor S3 de teste encerra a escuta ao entregar a última página. O teste cria e renomeia um documento local, recusa a seleção antiga, chega à última página da busca por extensão e encontra o documento pelo caminho sem acentos. Confere o conteúdo local e exige zero novas requisições e zero bytes de rede durante a busca. A linha `EDIT_SEARCH` registra tempo por consulta, CPU e variação da memória física e do pico de RSS. O pico inclui a preparação do volume.
 

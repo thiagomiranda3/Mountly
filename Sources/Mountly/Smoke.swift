@@ -1042,17 +1042,21 @@
             await disk.storage.statistics().requests == 0
           else { throw Failure("Disconnected disk unavailable") }
           guard let editSession = disk.edits else { throw Failure("Missing edit disk") }
-          let page = try await editSession.searchDisk(".TXT")
+          let textFilter = SearchFilter(.files, fileExtension: "txt")
+          let page = try await editSession.searchDisk("", filter: textFilter)
           guard Set(page.rows.map(\.path)) == Set(["Hello.txt", "Draft.txt"]),
             let draft = page.rows.first(where: { $0.name == "Draft.txt" }),
             try await editSession.localURL(for: draft).path
               == reopened.appendingPathComponent("Draft.txt").path,
             await disk.storage.statistics().requests == 0
           else { throw Failure("Offline edit search returned stale names or accessed SFTP") }
-          try capture(
-            EditSearchView(
-              model: model, id: p.id, session: editSession, request: .init(term: ".TXT"), page: page
-            ).padding(16).frame(width: 368), "edit-search")
+          for width: CGFloat in [335, 368] {
+            try capture(
+              EditSearchView(
+                model: model, id: p.id, session: editSession, request: .init(filter: textFilter),
+                page: page
+              ).padding(16).frame(width: width), width == 335 ? "edit-search-compact" : "edit-search")
+          }
           print("PASS offline SFTP search and local draft selection without requests")
           if p.historyOnly {
             guard let session = disk.edits, let monitor = model.automatic[p.id],

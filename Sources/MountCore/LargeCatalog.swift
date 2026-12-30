@@ -183,12 +183,16 @@ final class LargeCatalog: Sendable {
     return value.path
   }
 
-  func search(_ query: String, in path: String? = nil, skip: Int) throws -> SearchPage {
+  func search(_ query: String, in path: String? = nil, skip: Int, filter: SearchFilter = .init())
+    throws -> SearchPage
+  {
+    try Task.checkCancellation()
     let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
-    if path == nil && text.isEmpty { return SearchPage(entries: [], more: false, total: 0) }
+    if path == nil && text.isEmpty && !filter.active {
+      return SearchPage(entries: [], more: false, total: 0)
+    }
     let selected = try path.map { try folder($0) }
-    let filter = NameFilter(text)
-    let includeParent = path == nil && text.utf8.contains(47)
+    let matcher = SearchMatcher(text, filter: filter, paths: path == nil)
     let offset = max(0, skip)
     var found = [Entry]()
     var parents = [String]()
@@ -196,13 +200,15 @@ final class LargeCatalog: Sendable {
     for id in selected?.range ?? pages.indices {
       try Task.checkCancellation()
       let page = pages[id]
-      if text.isEmpty && total + page.count <= offset {
+      if text.isEmpty && !filter.active && total + page.count <= offset {
         total += page.count
         continue
       }
-      for entry in try entries(id) {
-        let value = includeParent ? "/" + page.folder.appendingRemote(entry.name) : entry.name
-        guard filter.matches(value) else { continue }
+      for (index, entry) in try entries(id).enumerated() {
+        if index.isMultiple(of: 256) { try Task.checkCancellation() }
+        guard matcher.matches(entry.name, directory: entry.directory, in: page.folder) else {
+          continue
+        }
         if total >= offset {
           if found.count < 60 {
             found.append(entry)
