@@ -702,6 +702,20 @@ async def main():
                     raise
                 env["MOUNTLY_CLASS_UNAVAILABLE"] = "1"
         command = ["swift", "test"]
+        offline_versions = os.getenv("MOUNTLY_OFFLINE_VERSIONS") == "1"
+        if offline_versions:
+            assert binary and not alternate, "Use the disposable MinIO fixture"
+            for kind in DIRECT:
+                for leaf, payload in {"Top/Note.txt": b"first", "Top/Remain": b"stable",
+                                      "Elsewhere/Untouched": b"unrelated"}.items():
+                    name = f"Offline-{kind}/{leaf}"
+                    if kind == "S3":
+                        s3.put_object(Bucket="mountly-test", Key=name, Body=payload)
+                    else:
+                        target = root / name
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        target.write_bytes(payload)
+            command += ["--filter", "offlineVersionsMounted"]
         drop_test = os.getenv("MOUNTLY_DROP_SELECTION") == "1"
         if drop_test:
             assert binary and not alternate, "Use the disposable MinIO fixture"
@@ -891,6 +905,19 @@ async def main():
             if result == 0:
                 p = await asyncio.create_subprocess_exec(*command, env=env)
                 result = await p.wait()
+        if offline_versions and result == 0:
+            for kind in DIRECT:
+                prefix = f"Offline-{kind}/"
+                change = b"other" if kind == "S3" else b"longer"
+                for leaf, body in {"Top/Note.txt": change, "Top/Added.txt": change,
+                                   "Top/Remain": b"stable", "Elsewhere/Untouched": b"unrelated"}.items():
+                    name = prefix + leaf
+                    if kind == "S3":
+                        saved = s3.get_object(Bucket="mountly-test", Key=name)["Body"].read()
+                    else:
+                        saved = (root / name).read_bytes()
+                    assert saved == body, (kind, leaf)
+            print("PASS independent offline check of both clients and unselected files", flush=True)
         if drop_test and result == 0:
             expected = {"unchanged.txt": b"untouched", "Only me.txt": b"selected",
                         "Selection/Read me.pdf": b"payload"}

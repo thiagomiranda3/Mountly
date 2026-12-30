@@ -459,6 +459,16 @@ O limite é de 200 mil itens por lote. Nomes incompatíveis, colisões de grafia
 
 Com ETag forte, o download completo é opcional para editar e obrigatório para comparar o disco inteiro. Os originais não expiram com o cache de leitura, pois as edições podem depender deles. A limpeza do cache não libera esse espaço. A quantidade indicada é a soma dos tamanhos dos arquivos que faltam. O uso real depende da alocação em disco, das edições e dos arquivos temporários.
 
+### Conferir as versões da seleção offline
+
+A partir da compilação 140, abra **Revisar e enviar… → Uso offline → Escolher arquivos e pastas…**. Marque os itens, clique em **Calcular espaço** e depois em **Conferir versões no servidor…**. A consulta usa os caminhos do índice original e considera o último envio confirmado de cada arquivo. Funciona mesmo quando você preparou só uma parte do disco.
+
+- **Mesma versão** exige um identificador de versão forte do S3 ou WebDAV. Em FTP, FTPS e SFTP, tamanho e data iguais ainda deixam o resultado incerto.
+- A lista mostra mudanças de nome, tipo, versão ou tamanho. Uma pasta nova ou ausente representa o ramo inteiro. Um item ausente na resposta não é uma ordem para apagá-lo no Mac.
+- **Conferir novamente** faz uma nova consulta. A conferência lê apenas metadados e preserva as edições. Para comparar bytes ou receber uma atualização, prepare o disco inteiro e use [Servidor](#receber-alterações-do-servidor) separadamente.
+
+<img src="docs/images/offline-selection.png" alt="Seleção offline com a ação de conferir versões no servidor" width="335"> <img src="docs/images/offline-versions.png" alt="Dois arquivos com versão ou metadados diferentes no servidor" width="335">
+
 ## Usar como disco local de leitura
 
 Em uma conexão de **somente leitura**, marque **Montar como disco local** no editor. Para experimentar uma vez, use o clique secundário em uma conexão desmontada e escolha **Montar como disco local (somente leitura)**. Essa ação preserva as preferências do perfil. A demonstração criada pelo botão de primeiro acesso já usa o modo local.

@@ -1,0 +1,211 @@
+import Foundation
+import Synchronization
+import Testing
+
+@testable import MountCore
+
+private func version(_ name: String, _ tag: String = "original", size: Int64 = 1) -> Entry {
+  Entry(name: name, size: size, etag: "\"\(tag)\"")
+}
+private func folder(_ name: String) -> Entry { Entry(name: name, directory: true) }
+private func receipt(_ entry: Entry) -> EditSession.Revision {
+  EditSession.Revision(local: .init(bytes: 1, time: timespec()), remote: entry, content: Data())
+}
+
+@Test func offlineVersionsRequireReliableValidators() throws {
+  let initial = version("first")
+  let current = version("first", "other")
+  let expiring = Entry(name: "first", size: 1, etag: "W/\"other\"")
+  let empty = version("first", "")
+  let plain = Entry(name: "first", size: 1)
+  let unicode = version("first", "ação")
+  let equivalent = version("first", "ação".decomposedStringWithCanonicalMapping)
+  for kind in [Provider.dav, .s3] {
+    #expect(OfflineVersionReport.difference(initial, initial, kind: kind) == nil)
+    #expect(OfflineVersionReport.difference(initial, current, kind: kind) == .changed)
+    #expect(OfflineVersionReport.difference(unicode, equivalent, kind: kind) == .changed)
+    #expect(OfflineVersionReport.difference(plain, plain, kind: kind) == .uncertain)
+    #expect(OfflineVersionReport.difference(initial, expiring, kind: kind) == .uncertain)
+    #expect(OfflineVersionReport.difference(empty, empty, kind: kind) == .uncertain)
+    #expect(OfflineVersionReport.difference(initial, folder("first"), kind: kind) == .changed)
+    #expect(OfflineVersionReport.difference(initial, version("FIRST"), kind: kind) == .spelling)
+  }
+  for kind in [Provider.ftp, .sftp, .ftps, .implicitFTPS] {
+    #expect(OfflineVersionReport.difference(initial, initial, kind: kind) == .uncertain)
+    #expect(
+      OfflineVersionReport.difference(initial, version("first", size: 11), kind: kind) == .changed)
+    var earlier = plain
+    var later = plain
+    earlier.modified = Date(timeIntervalSince1970: 1000)
+    later.modified = Date(timeIntervalSince1970: 1010)
+    #expect(OfflineVersionReport.difference(earlier, later, kind: kind) == .changed)
+  }
+}
+
+@Test func offlineVersionsScopeIncludesEmptyFoldersAndLatestReceipts() async throws {
+  let original: [String: Entry] = [
+    "A": folder("A"), "A/a": version("a"), "A/b": version("b"), "A/c": version("c"),
+    "A/Empty": folder("Empty"), "A/Sub": folder("Sub"), "A/Sub/file": version("file"),
+    "A/Move": folder("Move"), "A/Move/child": version("child"),
+    "Other": folder("Other"), "Other/private": version("private"), "Note": version("Note"),
+  ]
+  let tree = [
+    "": [folder("A"), folder("Other"), version("Note"), version("never shown")],
+    "A": [
+      version("a", "new"), version("b", "second"), folder("Empty"), folder("Sub"),
+      folder("MOVE"), version("published"), folder("Created"),
+    ],
+    "A/Sub": [version("file")],
+    "A/Empty": [version("first.txt")],
+  ]
+  let seen = Mutex<[String]>([])
+  let summary = try await OfflineVersionReport.run(
+    originals: original,
+    receipts: [
+      "A/b": receipt(version("b", "second")), "A/published": receipt(version("published")),
+    ],
+    selection: ["A", "A/Sub/file", "Note"], kind: .s3,
+    list: { path in
+      seen.withLock { $0.append(path) }
+      return try #require(tree[path])
+    })
+  #expect(seen.withLock { $0.sorted() } == tree.keys.sorted())
+  #expect(summary.folders == 4 && summary.matching == 4)
+  #expect(summary.rows.map(\.path) == ["A/Created", "A/Empty/first.txt", "A/Move", "A/a", "A/c"])
+  #expect(summary.counts == [.unlisted: 1, .added: 2, .changed: 1, .spelling: 1])
+  #expect(summary.rows.first { $0.finding == .spelling }?.otherName == "MOVE")
+}
+
+@Test func offlineVersionsOneFileDoesNotScanUnselectedDirectories() async throws {
+  let files: [String: Entry] = [
+    "Top": folder("Top"), "Top/a": version("a"), "Top/sub": folder("sub"),
+  ]
+  let tree = [
+    "": [folder("Top"), folder("unrelated")],
+    "Top": [version("a"), folder("sub"), version("unselected")],
+  ]
+  let report = try await OfflineVersionReport.run(
+    originals: files, receipts: [:], selection: ["Top/a"], kind: .sftp
+  ) {
+    try #require(tree[$0])
+  }
+  #expect(report.matching == 0 && report.folders == 2)
+  #expect(report.rows.map(\.path) == ["Top/a"] && report.counts[.uncertain] == 1)
+  let missing = try await OfflineVersionReport.run(
+    originals: files, receipts: [:], selection: ["Top/a"], kind: .s3
+  ) { _ in [] }
+  #expect(missing.rows.map(\.path) == ["Top"] && missing.counts[.unlisted] == 1)
+}
+
+@Test func offlineVersionsRejectIncompleteAndCancelledReports() async throws {
+  let files: [String: Entry] = ["Top": folder("Top"), "Top/a": version("a")]
+  for selection in [Set<String>(), ["unknown"], ["Top", "absent"]] {
+    await #expect(throws: Failure.self) {
+      _ = try await OfflineVersionReport.run(
+        originals: files, receipts: [:], selection: selection, kind: .dav
+      ) { _ in
+        Issue.record("Invalid selection reached network")
+        return []
+      }
+    }
+  }
+  await #expect(throws: Failure.self) {
+    _ = try await OfflineVersionReport.run(
+      originals: files, receipts: [:], selection: ["Top"], kind: .dav
+    ) { _ in
+      [folder("Top"), folder("top")]
+    }
+  }
+  await #expect(throws: Failure.self) {
+    _ = try await OfflineVersionReport.run(
+      originals: files, receipts: [:], selection: ["Top"], kind: .s3
+    ) { path in
+      if path == "Top" { throw Failure("Interrupted", 503) }
+      return [folder("Top")]
+    }
+  }
+  await #expect(throws: CancellationError.self) {
+    _ = try await Task {
+      try await OfflineVersionReport.run(
+        originals: files, receipts: [:], selection: ["Top"], kind: .s3,
+        list: { path in path.isEmpty ? [folder("Top")] : [] },
+        progress: { _ in withUnsafeCurrentTask { $0?.cancel() } })
+    }.value
+  }
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_OFFLINE_VERSIONS"] == "1"))
+func offlineVersionsMounted() async throws {
+  let env = ProcessInfo.processInfo.environment
+  let ports = try #require(env["MOUNTLY_TEST_PORTS"]?.split(separator: ",").compactMap { Int($0) })
+  try #require(ports.count == fixtureProviders.count)
+  for (kind, port) in zip(fixtureProviders, ports) {
+    var p = Profile()
+    p.id = UUID()
+    p.kind = kind
+    p.port = port
+    p.host = "127.0.0.1"
+    p.user = "fixture"
+    p.name = "Offline-" + String(p.id.uuidString.prefix(8))
+    p.root = "Offline-" + kind.rawValue
+    p.known = try #require(env["MOUNTLY_TEST_HOSTS"])
+    p.allowPlain = true
+    p.readOnly = false
+    p.localEdits = true
+    p.hideLocalDisk = true
+    if kind == .s3 { p.bucket = "mountly-test" }
+    let base = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let records = base.appendingPathComponent("pending")
+    let account = Account(p, secret: "test-only")
+    let storage = try Storage(account)
+    let peer = try Storage(account)
+    let bridge = try await Bridge.editing(storage, base: base, journals: records)
+    let session = try #require(bridge.edits)
+    let point = try await Mount.attach(bridge)
+    var problem: Error?
+    do {
+      let selected: Set<String> = ["Top"]
+      let path = "Top/Note.txt"
+      let file = point.appendingPathComponent(path)
+      let initial = Data("first".utf8)
+      let pending = Data("draft".utf8)
+      let remote = Data((kind == .s3 ? "other" : "longer").utf8)
+      try await session.prepareOffline(selection: selected, control: DownloadControl()) { _, _ in }
+      let untouched = try await session.offlinePlan().count
+      #expect(try Data(contentsOf: file) == initial)
+      let current = try await session.checkOfflineVersions(selection: selected)
+      #expect(current.folders == 2 && current.matching + (current.counts[.uncertain] ?? 0) == 2)
+      if kind == .s3 { #expect(current.matching == 2) }
+      try pending.write(to: file)
+      let second = base.appendingPathComponent("second-client")
+      try remote.write(to: second)
+      let previous = try await peer.stat(path)
+      try await peer.apply(.put(second, previous), to: path)
+      try await peer.apply(.put(second, nil), to: "Top/Added.txt")
+      let before = await storage.statistics()
+      let check = try await session.checkOfflineVersions(selection: selected)
+      let after = await storage.statistics()
+      #expect(check.rows.contains { $0.finding == .changed && $0.path == path })
+      #expect(check.rows.contains { $0.finding == .added && $0.path == "Top/Added.txt" })
+      #expect(check.folders == 2 && after.bytes == before.bytes && after.requests > before.requests)
+      #expect(try Data(contentsOf: file) == pending)
+      #expect(try await session.offlinePlan().count == untouched)
+      #expect(try await session.offlinePlan(selection: selected).ready)
+      #expect(try Journal.pending(p.id, base: records).isEmpty)
+      await #expect(throws: Failure.self) {
+        _ = try await session.checkOfflineVersions(selection: selected) { _ in
+          storage.resetSession()
+        }
+      }
+      #expect(try Data(contentsOf: file) == pending)
+      print(
+        "PASS offline metadata only, second client, retained draft, reset", kind.rawValue,
+        "requests", after.requests - before.requests)
+    } catch { problem = error }
+    try await Mount.ejectImage(point, owner: bridge)
+    try await session.sealAfterEjection(point)
+    bridge.finishUnmount()
+    if let problem { throw problem }
+    try FileManager.default.removeItem(at: base)
+  }
+}

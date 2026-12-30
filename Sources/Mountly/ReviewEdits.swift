@@ -407,8 +407,9 @@ struct OfflinePane: View {
   let session: EditSession
   @State var plan: EditSession.OfflinePlan?
   @State private var error: String?
-  @State private var selection: Set<String>?
+  @State var selection: Set<String>?
   @State private var choosing = false
+  @State private var checking = false
   private struct PlanKey: Equatable {
     let selection: Set<String>?
     let busy: Bool
@@ -420,7 +421,11 @@ struct OfflinePane: View {
   private var busy: Bool { model.working[id] != nil || model.copies[id] != nil }
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
-      if choosing, let bridge = model.bridges[id] {
+      if checking, let selection {
+        OfflineVersionPane(model: model, id: id, session: session, selection: selection) {
+          checking = false
+        }
+      } else if choosing, let bridge = model.bridges[id] {
         OfflinePicker(bridge: bridge, selected: selection ?? [], cancel: { choosing = false }) {
           if selection != $0 { plan = nil }
           selection = $0
@@ -442,6 +447,7 @@ struct OfflinePane: View {
               selection = nil
             }
           }.disabled(busy)
+          Button(L("Conferir versões no servidor…")) { checking = true }.disabled(busy)
         }
         if plan.ready && selection != nil {
           Label(L("Originais selecionados no Mac"), systemImage: "checkmark.circle.fill")
@@ -465,6 +471,7 @@ struct OfflinePane: View {
               "A comparação lê os arquivos locais e detecta edições mesmo quando o tamanho e a data não mudam."
             ))
           Button(L("Comparar conteúdo")) { compare() }.disabled(busy)
+          Button(L("Escolher arquivos e pastas…")) { choosing = true }.disabled(busy)
         } else {
           Label(L("Preparar disco para uso offline"), systemImage: "internaldrive")
             .font(.headline)

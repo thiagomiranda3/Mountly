@@ -842,6 +842,14 @@ package final class Storage: @unchecked Sendable {
     }
   }
 
+  /// The offline check gets a live listing for an exact parent returned
+  /// by the server. Leave Finder's hot directory pages and TTLs alone.
+  func offlineListing(_ path: String, session: UInt64) async throws -> [Entry] {
+    try await directoryRead(path, session: session) { storage in
+      try storage.remote.list(path, imageBudget: 200_000)
+    }
+  }
+
   package func list(_ path: String, session: UInt64? = nil) async throws -> [Entry] {
     try await directoryRead(path, session: session) { try $0.listing(path).0 }
   }

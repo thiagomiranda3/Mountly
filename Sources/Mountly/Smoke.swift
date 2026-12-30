@@ -837,6 +837,26 @@
             }
             try Data("changed locally".utf8).write(
               to: point.appendingPathComponent("Relatório.txt"), options: .atomic)
+            if kind == .s3 {
+              let wanted: Set<String> = ["Planejamento.txt", "Relatório.txt"]
+              let selected = try await session.offlinePlan(selection: wanted)
+              try capture(
+                OfflinePane(
+                  model: model, id: id, session: session, plan: selected, selection: wanted,
+                  compare: {}
+                ).padding(16).frame(width: 335), "offline-selection")
+              let result = try await session.checkOfflineVersions(selection: wanted)
+              guard selected.ready, result.folders == 1, result.counts[.changed] == 2,
+                Set(result.rows.map(\.path)) == wanted,
+                try Data(contentsOf: point.appendingPathComponent("Relatório.txt"))
+                  == Data("changed locally".utf8)
+              else { throw Failure("Offline review widened the selection or changed the draft") }
+              try capture(
+                OfflineVersionResults(report: result).padding(16).frame(width: 335),
+                "offline-versions")
+              print(
+                "PASS selected server changes, local draft untouched and unrelated name excluded")
+            }
             try Data("local only".utf8).write(to: point.appendingPathComponent("Anotações.txt"))
             if kind == .sftp, let marker = env["MOUNTLY_TEST_EXPIRY"] {
               // Local notifications only. This never sleeps the user's machine.
@@ -960,6 +980,15 @@
               try await session.offlinePlan(selection: batch.paths).ready
             else { throw Failure("Invalid offline selection") }
             print("PASS Finder multiple edits prepare only")
+            if env["MOUNTLY_PROGRESS_TEST"] == "1" {
+              let versions = try await session.checkOfflineVersions(selection: batch.paths)
+              guard versions.counts[.uncertain] == 2, versions.matching == 0 else {
+                throw Failure("SFTP dates and sizes incorrectly confirmed contents")
+              }
+              try capture(
+                OfflineVersionResults(report: versions).padding(16).frame(width: 335),
+                "offline-uncertain")
+            }
             let initialPlan = try await session.offlinePlan()
             guard initialPlan.ready else { throw Failure("Missing items in offline plan") }
             try capture(

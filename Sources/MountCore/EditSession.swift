@@ -1076,6 +1076,26 @@ extension EditSession {
     return try plan(for: missingOriginals(selection: selection))
   }
 
+  /// Take a value snapshot. A transfer need not wait for the report,
+  /// but a new receipt or a remount invalidates any outstanding result.
+  package func checkOfflineVersions(
+    selection: Set<String>, progress: @Sendable (Int) async -> Void = { _ in }
+  ) async throws -> OfflineVersionReport {
+    try Task.checkCancellation()
+    let root = try rootURL()
+    let token = storage.sessionGeneration
+    let generation = reviewGeneration
+    let report = try await OfflineVersionReport.run(
+      originals: originalEntries, receipts: revisions, selection: selection,
+      kind: storage.profile.kind,
+      list: { [storage] in try await storage.offlineListing($0, session: token) },
+      progress: progress)
+    try Task.checkCancellation()
+    try storage.checkReadSession(token)
+    guard generation == reviewGeneration, try rootURL() == root else { throw changed }
+    return report
+  }
+
   package func prepareOffline(
     selection: Set<String>? = nil, control: DownloadControl,
     progress: @Sendable (Int64, Int64) async -> Void

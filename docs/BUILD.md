@@ -549,6 +549,17 @@ Depois de compilar o aplicativo, execute `MOUNTLY_PENDING_TEST=192 MOUNTLY_PENDI
 
 O mesmo teste confere que 16 atualizações de outra conexão não reabrem os arquivos visíveis. Use `MOUNTLY_COUNT_TEST=5000 scripts/smoke.sh pt-BR` para simular 32 confirmações sucessivas em um perfil enquanto outro tem 5 mil pastas de recuperação. O relatório `COUNT_BURST` separa o tempo na fila da interface (`main`) do tempo até a conclusão da atualização (`settled`). A versão de depuração usa pastas temporárias e também remove um perfil antes de receber o resultado. Para testar uma segunda solicitação durante uma leitura suspensa, mudanças na pasta e arquivos desconhecidos, execute `swift test --filter 'pendingTotal|coalescedPendingCounts'`.
 
+### Conferência de versões offline
+
+```sh
+swift test --filter offlineVersions
+MOUNTLY_OFFLINE_VERSIONS=1 MOUNTLY_MINIO="$PWD/.build/tools/minio" .build-fixtures/bin/python scripts/fixtures.py
+```
+
+O primeiro comando testa seleção aninhada, pasta inicialmente vazia, recibos de envio, identificadores ausentes, nomes com grafias equivalentes, cancelamento e listagem interrompida. O segundo monta um disco editável descartável para cada protocolo direto. Dois clientes alteram o mesmo arquivo, um no disco e o outro no servidor. O segundo também acrescenta um arquivo.
+
+Verifique que a consulta lista a raiz e a pasta escolhida, sem baixar conteúdo ou alterar os originais disponíveis. Uma troca de sessão ao fim da leitura deve invalidar o relatório. O laboratório confere de forma independente os bytes originais, as alterações remotas e os arquivos fora da seleção. É um ensaio de dois clientes no mesmo Mac.
+
 ### Ejeção durante uma edição
 
 Execute `MOUNTLY_EJECTION_EVENTS=1 LIBDISPATCH_COOPERATIVE_POOL_STRICT=1 swift test --filter 'ejectionCheck|draftPresentation'`. O teste retém a gravação de um evento recebido pelo FSEvents. A leitura da lista responde com a revisão anterior, que já não serve para ejetar. O ensaio usa uma pasta isolada em `.build`. O teste de cancelamento também verifica a espera assíncrona.

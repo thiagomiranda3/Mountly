@@ -1265,3 +1265,17 @@
 "A simulação preserva os originais. Só os itens novos podem ser enviados, após confirmação." = "A simulação preserva os originais. Só os itens novos podem ser enviados, após confirmação.";
 "Conferindo seleção…" = "Conferindo seleção…";
 "Escolher outros itens" = "Escolher outros itens";
+"A conferência excedeu o limite. Escolha uma pasta menor." = "A conferência excedeu o limite. Escolha uma pasta menor.";
+"Versões no servidor" = "Versões no servidor";
+"Conferência incompleta" = "Conferência incompleta";
+"Pastas consultadas" = "Pastas consultadas";
+"Esta consulta compara o registro do Mountly com o servidor. Os originais e as edições ficam intactos." = "Esta consulta compara o registro do Mountly com o servidor. Os originais e as edições ficam intactos.";
+"Mesma versão" = "Mesma versão";
+"Nenhuma diferença na listagem" = "Nenhuma diferença na listagem";
+"Sem versão confiável" = "Sem versão confiável";
+"Data e tamanho iguais não comprovam o conteúdo." = "Data e tamanho iguais não comprovam o conteúdo.";
+"Novo na listagem" = "Novo na listagem";
+"Metadados ou versão diferentes" = "Metadados ou versão diferentes";
+"Não listado pelo servidor" = "Não listado pelo servidor";
+"Nome diferente" = "Nome diferente";
+"Conferir versões no servidor…" = "Conferir versões no servidor…";

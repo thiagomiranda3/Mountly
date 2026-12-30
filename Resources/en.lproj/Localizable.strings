@@ -1265,3 +1265,17 @@
 "A simulação preserva os originais. Só os itens novos podem ser enviados, após confirmação." = "The preview preserves the originals. Only new items can be uploaded after confirmation.";
 "Conferindo seleção…" = "Checking selection…";
 "Escolher outros itens" = "Choose other items";
+"A conferência excedeu o limite. Escolha uma pasta menor." = "Too many items to check. Choose a smaller folder.";
+"Versões no servidor" = "Server versions";
+"Conferência incompleta" = "Check incomplete";
+"Pastas consultadas" = "Folders checked";
+"Esta consulta compara o registro do Mountly com o servidor. Os originais e as edições ficam intactos." = "This checks Mountly’s records against the server. Originals and edits stay untouched.";
+"Mesma versão" = "Matching versions";
+"Nenhuma diferença na listagem" = "No differences in the listing";
+"Sem versão confiável" = "No reliable version";
+"Data e tamanho iguais não comprovam o conteúdo." = "Matching dates and sizes do not prove identical content.";
+"Novo na listagem" = "New in listing";
+"Metadados ou versão diferentes" = "Different metadata or version";
+"Não listado pelo servidor" = "Not listed by server";
+"Nome diferente" = "Different spelling";
+"Conferir versões no servidor…" = "Check server versions…";

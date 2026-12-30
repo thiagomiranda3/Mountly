@@ -1,5 +1,13 @@
 # Mountly 1.0.0-rc.6
 
+## Depois da RC6 · 30 de dezembro de 2026
+
+### Compilação 140
+
+**[M174 · Conferir versões de uma seleção offline](../README.md#conferir-as-versões-da-seleção-offline).** A ação em Uso offline consulta as pastas necessárias sem invalidar o cache de navegação do Finder. O relatório usa a versão indexada ou o último recibo confirmado. A falta de um identificador forte aparece como incerteza quando tamanho e data coincidem.
+
+No [laboratório com discos de edição](BUILD.md#conferência-de-versões-offline), cada protocolo fez duas listagens, sem baixar bytes dos arquivos. Uma alteração remota, um arquivo novo e uma edição local concorrente foram preservados. O S3 também distinguiu versões do mesmo tamanho. A troca de sessão invalidou o resultado.
+
 ## RC6 · 30 de dezembro de 2026
 
 ### Compilação 139
