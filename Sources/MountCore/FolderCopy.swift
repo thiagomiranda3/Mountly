@@ -252,7 +252,8 @@ extension Storage {
       try await control.checkpoint()
       let sequence = control.pauseSequence
       try checkReadSession(session)
-      let reviewed = try await localTree(batch, plan: plan, verify: true, control: control)
+      let reviewed = try await batch.reviewTree(
+        plan: plan, verify: true, checkpoint: control.checkpoint)
       #if DEBUG
         control.folderVerificationForTesting()
       #endif
@@ -292,7 +293,8 @@ extension Storage {
       guard try control.ready(since: sequence) else { continue verification }
       try checkReadSession(session)
       let published = try await batch.publish(destination, selected: approval?.folder) {
-        let final = try await localTree(batch, plan: plan, verify: false, control: control)
+        let final = try await batch.reviewTree(
+          plan: plan, verify: false, checkpoint: control.checkpoint)
         guard reviewed == final else { throw FolderCopy.conflict(source) }
       } ready: {
         try approval?.validate(self, destination)
@@ -305,25 +307,30 @@ extension Storage {
     }
   }
 
-  private func localTree(
-    _ batch: FolderCopy, plan: FolderSnapshot, verify: Bool, control: DownloadControl
+}
+
+extension FolderCopy {
+  /// All folder copies use the same publication proof. A remote transfer
+  /// can park here. A local export releases its disk slot and reopens it.
+  func reviewTree(
+    plan: FolderSnapshot, verify: Bool, checkpoint: () async throws -> Void
   ) async throws -> Data {
-    try batch.validate()
+    try validate()
     var fingerprint = FolderFingerprint()
     var remaining = plan.files.count + plan.directories.count - 1
     for name in plan.directories {
-      try await control.checkpoint()
-      let dir = name.isEmpty ? batch.tree : batch.tree.appendingPathComponent(name)
+      try await checkpoint()
+      let dir = name.isEmpty ? tree : tree.appendingPathComponent(name)
       guard let local = try FolderCopy.info(dir), local.st_mode & S_IFMT == S_IFDIR else {
         throw FolderCopy.conflict(name)
       }
       fingerprint.include(local)
       remaining -= try CheckedDirectory(dir).verified().count
     }
-    guard remaining == 0 else { throw FolderCopy.conflict(batch.tree.lastPathComponent) }
+    guard remaining == 0 else { throw FolderCopy.conflict(tree.lastPathComponent) }
     for (index, file) in plan.files.enumerated() {
-      try await control.checkpoint()
-      let target = batch.tree.appendingPathComponent(file.relative)
+      try await checkpoint()
+      let target = tree.appendingPathComponent(file.relative)
       guard let local = try FolderCopy.info(target), local.st_size == file.entry.size else {
         throw FolderCopy.conflict(file.relative)
       }
@@ -331,7 +338,7 @@ extension Storage {
       fingerprint.include(local)
       if verify {
         let digest = try fileDigest(target) { try CopyStamp($0) == stamp }
-        guard try batch.proof(index) == digest else { throw FolderCopy.conflict(file.relative) }
+        guard try proof(index) == digest else { throw FolderCopy.conflict(file.relative) }
       }
     }
     return fingerprint.digest()

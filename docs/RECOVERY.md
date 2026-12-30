@@ -28,6 +28,14 @@ Em **No Mac → Originais do disco**, busque pelo nome no índice inicial, inclu
 
 Em **Versões no S3**, informe o caminho relativo, mesmo para um arquivo já excluído. Só a consulta explícita busca o histórico remoto. A restauração local usa um nome novo.
 
+## Recuperar os originais de uma seleção
+
+Com o disco de edição aberto, use [Salvar originais em pasta…](../README.md#salvar-os-originais-em-uma-pasta) em **Uso offline**. A cópia usa o conteúdo guardado na primeira montagem. Escolha uma pasta nova, fora do disco e dos dados internos do Mountly. Salve também as edições locais que deseja preservar.
+
+Se a cópia parar, mantenha juntos os dados da pasta oculta `.Mountly-….batch` e os dados do disco de edição. Dentro da pasta oculta, `contents` contém arquivos em preparação, `content` pode conter parte do arquivo atual e `progress` identifica a operação. Para retomar, abra a mesma seleção e escolha novamente o destino original.
+
+Se outra pessoa criou a pasta de destino, a cópia parcial mudou ou o app recusou a retomada, mantenha o que existe e escolha outro nome. Se um original local estiver danificado, tente uma seleção sem o caminho indicado. Para comparar as outras versões, use as opções de recuperação por volume.
+
 ## Salvar a versão anterior do servidor
 
 1. Exporte a edição pendente com **Salvar cópia** e guarde o diário. Essa ação usa os bytes locais disponíveis, inclusive quando a edição está incompleta.

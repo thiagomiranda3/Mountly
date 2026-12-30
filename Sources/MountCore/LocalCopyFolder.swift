@@ -105,6 +105,35 @@ package struct LocalCopyFolder: Sendable {
     return result
   }
 
+  /// Keep working data private even if the panel returned a symlink
+  /// or a differently spelled path to a directory inside it.
+  func requireOutside(_ protected: URL) throws {
+    var state = stat()
+    guard stat(protected.path, &state) == 0 else {
+      if errno == ENOENT { return }
+      throw Self.changed
+    }
+    let blocked = CopyNode(state)
+    guard blocked.device == node.device else { return }
+    var current = node
+    var child = handle
+    for _ in 0..<Int(PATH_MAX) {
+      try Task.checkCancellation()
+      guard current != blocked else {
+        throw Failure(L("Escolha uma pasta fora dos dados internos do Mountly."))
+      }
+      let parent = openat(
+        child.fileDescriptor, "..", O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+      guard parent >= 0 else { throw Self.changed }
+      child = FileHandle(fileDescriptor: parent, closeOnDealloc: true)
+      guard fstat(child.fileDescriptor, &state) == 0 else { throw Self.changed }
+      let next = CopyNode(state)
+      if current == next || next.device != blocked.device { return }
+      current = next
+    }
+    throw Self.changed
+  }
+
   func validate() throws { try directory.validate() }
   func requireParent(of child: URL) throws { try directory.requireParent(of: child) }
 

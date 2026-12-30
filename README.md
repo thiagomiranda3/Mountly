@@ -563,6 +563,16 @@ A estimativa rápida verifica presença e tamanho. A conferência opcional lê c
 
 Se a conferência falhar, preserve a pasta de edição. Anote o caminho indicado e salve as edições importantes em outro local. Consulte o [guia de recuperação](docs/RECOVERY.md). O Mountly não baixa uma versão mais recente por cima de um original que o disco ainda pode usar.
 
+### Salvar os originais em uma pasta
+
+No disco de edição, abra **Revisar e enviar… → Uso offline**. Se quiser recuperar só parte do disco, escolha arquivos e pastas ou abra uma [seleção salva](#salvar-e-reabrir-uma-seleção-offline). Com os originais disponíveis, clique em **Salvar originais em pasta…**. Confira o escopo e o tamanho antes de escolher uma pasta nova em outro local do Mac.
+
+<img src="docs/images/offline-original-folder.png" alt="Seleção Documentos do projeto com dois originais antes de escolher o destino" width="335">
+
+A pasta recebe os nomes e o conteúdo do índice inicial, inclusive arquivos e pastas vazios. O Mountly verifica cada original, relê a cópia e publica a pasta inteira com um nome livre. Você pode recuperar a versão inicial mesmo que tenha editado, movido ou excluído o arquivo no Finder. A exportação funciona sem rede e deixa as edições no lugar. Guarde à parte os rascunhos, as etiquetas e os demais metadados do Mac que quiser preservar.
+
+Para retomar, repita a seleção e escolha o mesmo nome no mesmo destino. O app confere os arquivos concluídos e compara o trecho já gravado do próximo arquivo com os blocos do original antes de continuar. Se a verificação falhar, preserve a pasta parcial e consulte o [guia de recuperação](docs/RECOVERY.md#recuperar-os-originais-de-uma-seleção).
+
 ### Conferir uma lista ao montar
 
 A partir da compilação 170, abra uma [seleção salva](#salvar-e-reabrir-uma-seleção-offline) e marque **Conferir esta lista ao montar e reconectar**. A opção vem desligada. Marcar a caixa só guarda a preferência. Na próxima montagem do disco de edição ou ao clicar em **Reconectar**, o Mountly consulta os metadados dos diretórios necessários uma vez. Arquivos fora da seleção podem aparecer na mesma listagem e ficam fora da contagem.

@@ -63,6 +63,17 @@ struct OfflineInventory: Sendable {
       }
     }
 
+    try walk(selection, checkpoint: checkpoint, check)
+  }
+
+  /// An estimate needs only payloads. An export also needs the original
+  /// empty files and folders, with precisely the same selection boundaries.
+  func walk(
+    _ selection: Set<String>?, includeEmpty: Bool = false,
+    checkpoint: () throws -> Void = { try Task.checkCancellation() },
+    _ check: (String, Entry) throws -> Void
+  ) throws {
+    try checkpoint()
     guard let selection else {
       for (path, entry) in originals { try check(path, entry) }
       return
@@ -100,7 +111,7 @@ struct OfflineInventory: Sendable {
       // Finder may present a canonically equivalent spelling. Always
       // recover the exact stored key before referring to local originals.
       let (path, entry) = originals[position]
-      if !entry.directory, try folders.isEmpty || !included(path.remoteParent) {
+      if includeEmpty || !entry.directory, try folders.isEmpty || !included(path.remoteParent) {
         try check(path, entry)
       }
     }
@@ -113,9 +124,11 @@ struct OfflineInventory: Sendable {
       if folders.contains(directory.path) { matched += 1 }
       for item in directory.items {
         try checkpoint()
-        guard !item.directory && item.size != 0 else { continue }
+        guard includeEmpty || (!item.directory && item.size != 0) else { continue }
         let path = directory.path.appendingRemote(item.name)
-        guard originals[path] == item else { throw invalid }
+        guard let index = originals.index(forKey: path),
+          originals[index].key.utf8.elementsEqual(path.utf8), originals[index].value == item
+        else { throw invalid }
         try check(path, item)
       }
     }

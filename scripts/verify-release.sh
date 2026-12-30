@@ -69,6 +69,7 @@ unset MOUNTLY_BATCH_RESTART MOUNTLY_BATCH_DIR MOUNTLY_BATCH_PROFILE MOUNTLY_BATC
 unset MOUNTLY_LARGE_FAILURE MOUNTLY_LARGE_LENGTH MOUNTLY_LARGE_FAULTS MOUNTLY_LARGE_VOLUMES MOUNTLY_LARGE_PRESSURE
 unset MOUNTLY_TRACE_DISK MOUNTLY_LARGE_CATALOG MOUNTLY_LARGE_ROOT MOUNTLY_LARGE_PORT MOUNTLY_LARGE_MODE MOUNTLY_LARGE_AHEAD
 unset MOUNTLY_JOURNAL_PRESSURE MOUNTLY_JOURNAL_ROOT MOUNTLY_RECEIVER_UI
+unset MOUNTLY_ORIGINAL_RESTART MOUNTLY_ORIGINAL_STEP
 unset MOUNTLY_ORIGINAL_MIB MOUNTLY_SNAPSHOT_MIB MOUNTLY_PARTIAL_MIB MOUNTLY_BLOCK_TRIAL MOUNTLY_CACHE_UI MOUNTLY_CACHE_LAB MOUNTLY_PREVIEW_UI
 unset MOUNTLY_ACCESS_LAB MOUNTLY_FINDER_LAB MOUNTLY_FINDER_DIRECTORY MOUNTLY_EXTENDED_DISK
 unset MOUNTLY_COPY_SERVER MOUNTLY_COPY_SCENARIOS MOUNTLY_COPY_KIND MOUNTLY_COPY_KIB MOUNTLY_COPY_HASH
@@ -96,6 +97,7 @@ echo "Conditional Finder reads, writers and interrupted replacements"
 MOUNTLY_BRIDGE_VERSION_TEST=1 MOUNTLY_MINIO="$minio" "$python" scripts/fixtures.py
 echo "Memory during installation, digest verification and reads of one large original"
 MOUNTLY_ORIGINAL_MIB=128 swift test --skip-build --no-parallel --filter boundedOriginalMemory
+"$python" scripts/original_restart.py
 echo "Selected local files, then an offline review with a second client"
 MOUNTLY_DROP_SELECTION=1 MOUNTLY_MINIO="$minio" "$python" scripts/fixtures.py
 MOUNTLY_OFFLINE_SCALE=1 swift test --skip-build --no-parallel --filter 'oneOfflinePlanInLargeIndex|offlineContentOneSelectionInLargeFolder|offlineListsInLargeIndex|offlineBatchLargeSelection|offlineSparseEstimateAtScale'

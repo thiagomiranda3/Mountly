@@ -2,6 +2,14 @@
 
 ## RC10 · Em desenvolvimento
 
+### Compilação 175
+
+**[M207 · Salvar os originais em uma pasta](../README.md#salvar-os-originais-em-uma-pasta).** O disco de edição exporta os originais locais de uma seleção, de uma lista salva ou do disco completo. A cópia inclui pastas e arquivos vazios. As edições atuais e as versões do servidor ficam separadas. O app verifica os blocos do original, o conteúdo copiado e a pasta completa antes de publicar com um nome livre.
+
+Depois do encerramento forçado de um processo de teste, a [retomada](BUILD.md#retomada-dos-originais-em-uma-pasta-nova) reaproveitou 18.874.505 bytes do segundo arquivo. A troca desse arquivo por outro de conteúdo igual, um recibo alterado e um byte diferente impediram a retomada. Em seis protocolos e dois idiomas, a pasta com dois originais ficou intacta mesmo com alterações locais e remotas. O contador de requisições do Mountly permaneceu igual.
+
+No M3 Max, a exportação de um original local recém-criado de 1 GiB mais 131 bytes levou 1,96 s no núcleo otimizado. A memória física cresceu 1 MiB entre o início e o fim da etapa. O maior RSS registrado no processo aumentou 1,47 MiB.
+
 ### Compilação 174
 
 **[M206 · Estimar o espaço com poucos originais salvos](BUILD.md#conferência-de-versões-offline).** O disco inteiro pode calcular o que falta sem procurar um por um os arquivos ausentes. A partir de 512 entradas, o app lê a pasta duas vezes, com limite de uma entrada local por 32 itens do índice, até 512. Confere nomes e tamanhos e verifica de novo os arquivos encontrados. Em caso de dúvida, volta à consulta por caminho. A seleção, a preparação, a conferência de integridade e a indicação de disco pronto continuam usando consultas individuais.

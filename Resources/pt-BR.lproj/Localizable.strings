@@ -1498,3 +1498,10 @@
 "Lê os originais guardados no Mac e confere os blocos usados pelo Finder. Não acessa o servidor nem verifica os rascunhos." = "Lê os originais guardados no Mac e confere os blocos usados pelo Finder. Não acessa o servidor nem verifica os rascunhos.";
 "Conferir agora" = "Conferir agora";
 "O disco está ocupado ou indisponível. Tente novamente." = "O disco está ocupado ou indisponível. Tente novamente.";
+"Escolha uma pasta fora dos dados internos do Mountly." = "Escolha uma pasta fora dos dados internos do Mountly.";
+"Salvar originais em pasta…" = "Salvar originais em pasta…";
+"Originais no Mac" = "Originais no Mac";
+"Salvar originais em pasta" = "Salvar originais em pasta";
+"A nova pasta mantém a estrutura e o conteúdo da primeira montagem. As edições posteriores ficam de fora." = "A nova pasta mantém a estrutura e o conteúdo da primeira montagem. As edições posteriores ficam de fora.";
+"O Mountly confere os dados no Mac sem consultar o servidor. Para retomar, escolha o mesmo nome e destino." = "O Mountly confere os dados no Mac sem consultar o servidor. Para retomar, escolha o mesmo nome e destino.";
+"Tamanho dos originais" = "Tamanho dos originais";

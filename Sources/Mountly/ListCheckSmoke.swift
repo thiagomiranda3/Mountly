@@ -102,7 +102,20 @@
       throw Failure("Audit read the draft or used the network")
     }
     print("PASS audit of two originals without draft or network", kind.rawValue, audit.bytes)
+    try await checkOriginalFolder(model, id: id, session: session, paths: paths, plan: plan)
+    guard await bridge.storage.statistics().requests == after.requests,
+      try Data(contentsOf: point.appendingPathComponent("Relatório.txt"))
+        == Data("changed locally".utf8)
+    else { throw Failure("Original export used the network or replaced a draft") }
+    print(
+      "PASS original folder, independent of local and remote edits, zero requests", kind.rawValue)
     if kind == .s3 {
+      try capture(
+        OfflineOriginalOffer(
+          model: model, id: id, session: session, selection: paths,
+          name: item.name, plan: plan, dismiss: {}
+        ).padding(16).frame(width: 335),
+        "offline-original-folder")
       try previewAudit(model, id: id, session: session, paths: paths, plan: plan)
       try await previewListShortcut(model, profile: Summary(bridge.storage.profile), item: checked)
       try capture(
@@ -171,6 +184,41 @@
       if size.height > 350 { break }
     }
     try savePreview(host, name: "offline-shortcut")
+  }
+
+  @MainActor private func checkOriginalFolder(
+    _ model: Manager, id: UUID, session: EditSession, paths: Set<String>,
+    plan: EditSession.OfflinePlan
+  ) async throws {
+    let manager = FileManager.default
+    let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    try manager.createDirectory(at: root, withIntermediateDirectories: false)
+    defer { try? manager.removeItem(at: root) }
+    let output = root.appending(path: "Offline")
+    let panel = HeldFilePanel()
+    guard
+      let chooser = model.saveOfflineOriginals(
+        paths, plan: plan, id: id, session: session, panel: panel)
+    else { throw Failure("Original folder chooser unavailable") }
+    try await panel.waitUntilShown()
+    guard
+      model.saveOfflineOriginals(
+        nil, plan: plan, id: id, session: session, panel: HeldFilePanel()) == nil,
+      panel.focuses == 1
+    else { throw Failure("Another chooser widened the original selection") }
+    panel.finish(output)
+    await chooser.value
+    for _ in 0..<500 where model.copies[id] != nil {
+      try await Task.sleep(for: .milliseconds(20))
+    }
+    guard model.copies[id] == nil, model.alert == nil,
+      try manager.contentsOfDirectory(atPath: root.path) == ["Offline"],
+      try Set(manager.contentsOfDirectory(atPath: output.path)) == paths
+    else { throw Failure("Original folder missing: \(model.alert ?? "unexpected items")") }
+    for path in paths {
+      guard try Data(contentsOf: output.appending(path: path)) == Data("original".utf8)
+      else { throw Failure("Saved a different revision instead of the initial original") }
+    }
   }
 
   @MainActor private func previewAudit(

@@ -4,7 +4,7 @@ import Testing
 
 @testable import MountCore
 
-private struct OfflineAuditFixture {
+struct OfflineAuditFixture {
   let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
   let big = "Projetos/Café"
   let small = "Atas"

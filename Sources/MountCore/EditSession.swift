@@ -250,7 +250,7 @@ package actor EditSession {
   private(set) var sealed = true
   // Both dictionaries are captured by value for menu previews. Reject a
   // result if even a same-count update arrived while the scan was away.
-  private var reviewGeneration: UInt64 = 0
+  private(set) var reviewGeneration: UInt64 = 0
   var originalEntries = [String: Entry]() {
     didSet {
       originalDirectories = nil
@@ -1055,7 +1055,7 @@ extension EditSession {
     }
   }
 
-  private var offlineInventory: OfflineInventory {
+  var offlineInventory: OfflineInventory {
     OfflineInventory(
       originals: originalEntries, directories: originalDirectories,
       revisions: revisions, archive: archive)

@@ -22,6 +22,11 @@ extension OfflineBatchChoice: OfflineServerExport {
   }
 }
 
+private enum OfflineExport: Sendable {
+  case server(any OfflineServerExport)
+  case originals(Set<String>?, EditSession.OfflinePlan)
+}
+
 extension Manager {
   /// The menu can close as soon as the system panel takes focus. The
   /// connection owns the chooser until a copy gets its own control.
@@ -30,24 +35,55 @@ extension Manager {
     _ server: any OfflineServerExport, id: UUID, session: EditSession, panel: any MountFilePanel,
     started: @escaping @MainActor () -> Void = {}
   ) -> Task<Void, Never>? {
+    saveOffline(.server(server), id: id, session: session, panel: panel, started: started)
+  }
+
+  @discardableResult
+  func saveOfflineOriginals(
+    _ paths: Set<String>?, plan: EditSession.OfflinePlan, id: UUID, session: EditSession,
+    panel: any MountFilePanel, started: @escaping @MainActor () -> Void = {}
+  ) -> Task<Void, Never>? {
+    saveOffline(.originals(paths, plan), id: id, session: session, panel: panel, started: started)
+  }
+
+  private func saveOffline(
+    _ choice: OfflineExport, id: UUID, session: EditSession, panel: any MountFilePanel,
+    started: @escaping @MainActor () -> Void
+  ) -> Task<Void, Never>? {
     runRecovery(id) { [self] in
       let origin = try CopyOrigin(self, id: id)
       let storage = origin.bridge.storage
       @MainActor func validate() throws {
         try origin.requireAvailable(self)
         guard origin.bridge.edits === session else { throw Failure(L("Monte o volume primeiro.")) }
-        try server.validate(storage)
+        switch choice {
+        case .server(let server):
+          try server.validate(storage)
+        case .originals(_, let plan):
+          guard plan.ready else { throw Failure(L("Prepare o disco para uso offline primeiro.")) }
+        }
       }
       try validate()
       guard let destination = try await chooseURL(panel, on: origin.mount) else { return }
       let approval = try await origin.approve(self, file: destination, freeName: true)
       try validate()
-      let display = L("Servidor") + " · " + server.displayName
+      let display: String
+      switch choice {
+      case .server(let server): display = L("Servidor") + " · " + server.displayName
+      case .originals: display = L("Originais no Mac")
+      }
       runCopy(storage, dest: destination, display: display, indicators: []) {
         [self] control, report in
         try origin.requireAvailable(self, control: control)
-        try await server.save(
-          from: storage, to: destination, approval: approval, control: control, progress: report)
+        switch choice {
+        case .server(let server):
+          try await server.save(
+            from: storage, to: destination, approval: approval, control: control, progress: report)
+        case .originals(let paths, let plan):
+          try await session.saveOfflineOriginals(
+            selection: paths, plan: plan, to: destination, approval: approval, control: control,
+            progress: report)
+        }
       }
       started()
     }

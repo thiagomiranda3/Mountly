@@ -90,6 +90,14 @@ enum OriginalIntegrity {
   static func audit(
     _ url: URL, in directory: Int32, observed: stat, progress: (Int) throws -> Void
   ) throws {
+    _ = try verifiedBytes(url, in: directory, observed: observed) { try progress($0.count) }
+  }
+
+  /// Stream into a private staging file. The consumer must keep its output
+  /// unpublished until the complete original and the table both pass.
+  static func verifiedBytes(
+    _ url: URL, in directory: Int32, observed: stat, consume: (Data) throws -> Void
+  ) throws -> Data {
     let before = try CopyStamp(observed)
     let size = before.modified.bytes
     guard size > 0 else { throw damaged }
@@ -114,7 +122,7 @@ enum OriginalIntegrity {
         guard try table.readChunk(upToCount: 32) == block(data, index: offset, marker: signature)
         else { throw damaged }
       }
-      try progress(data.count)
+      try consume(data)
     }
     guard key(url, size: size, hash: hash) == signature,
       try marker(file) == signature,
@@ -126,6 +134,7 @@ enum OriginalIntegrity {
         try CopyStamp(at: tableURL.lastPathComponent, in: directory) == tableBefore
       else { throw damaged }
     }
+    return hash
   }
 
   /// Prepare the checks before making the original visible. Producers hold

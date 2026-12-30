@@ -15,6 +15,11 @@ struct BatchTarget: Sendable {
     else { throw FolderCopy.conflict(parent.lastPathComponent) }
   }
 
+  func syncDirectory() throws {
+    try validate()
+    try RecoverySync.commit(directory.fileDescriptor)
+  }
+
   func current() throws -> CopyStamp? {
     try validate()
     var info = stat()
@@ -226,16 +231,61 @@ final class FolderCopy {
     guard progress.modified.bytes >= position,
       progress.modified.bytes < position + UInt64(Self.recordSize)
     else { throw Self.conflict("progress") }
+    try writeProgress(receipt(index, digest), at: position, sync: index % 128 == 127)
+  }
+
+  private func writeProgress(_ data: Data, at position: UInt64, sync: Bool) throws {
     try journal.seek(toOffset: position)
-    try journal.write(contentsOf: receipt(index, digest))
-    if index % 128 == 127 { try journal.synchronize() }
+    try journal.write(contentsOf: data)
+    if sync { try journal.synchronize() }
     let current = try CopyStamp(journal.fileDescriptor)
     guard current.node == progress.node,
-      current.modified.bytes == position + UInt64(Self.recordSize)
+      current.modified.bytes == position + UInt64(data.count)
     else {
       throw Self.conflict("progress")
     }
     progress = current
+  }
+
+  /// Only the local original exporter uses the first half of an unfinished
+  /// receipt to identify its one active file. A short record is never proof
+  /// of completion. A full receipt replaces it after exclusive installation.
+  func originalStage(_ index: Int, size: Int64) throws -> CopyStage {
+    try validate()
+    let position = try offset(index)
+    let existing = progress.modified.bytes != position
+    let url = root.appendingPathComponent("content")
+    let stage: CopyStage
+    if existing {
+      guard progress.modified.bytes == position + 32 else { throw CopyNode.changed }
+      let fd = openat(
+        rootDescriptor, "content", O_RDWR | O_APPEND | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC)
+      guard fd >= 0 else { throw CopyNode.changed }
+      stage = try CopyStage(
+        FileHandle(fileDescriptor: fd, closeOnDealloc: true), at: url, parent: directory)
+    } else {
+      stage = try CopyStage(exclusive: url, parent: directory)
+    }
+    let node = stage.stamp.node
+    guard node.device == folder.device, stage.stamp.modified.bytes <= size else {
+      throw CopyNode.changed
+    }
+    var hash = SHA256()
+    hash.update(data: Data("Mountly-local-stage-1\0".utf8))
+    hash.update(data: identity)
+    hash.update(data: Data(String(index).utf8))
+    Self.bind(node, to: &hash)
+    let token = Data(hash.finalize())
+    try validate()
+    if existing {
+      try journal.seek(toOffset: position)
+      guard try journal.readChunk(upToCount: token.count) == token else { throw CopyNode.changed }
+    } else {
+      try writeProgress(token, at: position, sync: true)
+    }
+    try validate()
+    try stage.validate()
+    return stage
   }
 
   func proof(_ index: Int) throws -> Data? {

@@ -1,6 +1,26 @@
 import MountCore
 import SwiftUI
 
+struct OfflineDetail: View {
+  let name: String
+  let value: String
+
+  init(_ name: String, _ value: String) {
+    self.name = name
+    self.value = value
+  }
+
+  var body: some View {
+    HStack {
+      Text(name).foregroundStyle(.secondary).fixedSize()
+      Spacer(minLength: 12)
+      Text(verbatim: value).monospacedDigit().lineLimit(2).truncationMode(.middle)
+        .multilineTextAlignment(.trailing)
+    }
+    .accessibilityElement(children: .combine)
+  }
+}
+
 struct OfflineAuditPane: View {
   @ObservedObject var model: Manager
   let id: UUID
@@ -25,14 +45,6 @@ struct OfflineAuditPane: View {
     ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
   }
 
-  private func detail(_ name: String, _ value: String) -> some View {
-    HStack {
-      Text(name).foregroundStyle(.secondary)
-      Spacer()
-      Text(verbatim: value).monospacedDigit()
-    }.accessibilityElement(children: .combine)
-  }
-
   var body: some View {
     VStack(alignment: .leading, spacing: 10) {
       HStack {
@@ -47,9 +59,9 @@ struct OfflineAuditPane: View {
           Button(L("Voltar"), action: dismiss)
         }
       }
-      detail(L("Escopo"), selection == nil ? L("Todo o disco") : L("Seleção"))
-      detail(L("Arquivos com conteúdo"), plan.storedCount.formatted())
-      detail(L("Leitura local"), size(plan.storedBytes))
+      OfflineDetail(L("Escopo"), selection == nil ? L("Todo o disco") : L("Seleção"))
+      OfflineDetail(L("Arquivos com conteúdo"), plan.storedCount.formatted())
+      OfflineDetail(L("Leitura local"), size(plan.storedBytes))
 
       if request != nil {
         let bytes = sample?.bytes ?? 0
@@ -64,7 +76,7 @@ struct OfflineAuditPane: View {
         case .verified(let date):
           Label(L("Originais e blocos conferidos"), systemImage: "checkmark.circle.fill")
             .foregroundStyle(.teal)
-          detail(L("Última conferência"), date.formatted(date: .numeric, time: .standard))
+          OfflineDetail(L("Última conferência"), date.formatted(date: .numeric, time: .standard))
             .font(.caption)
         case .problem(let message):
           Text(verbatim: message).foregroundStyle(.orange).textSelection(.enabled)

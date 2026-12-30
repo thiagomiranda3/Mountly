@@ -427,6 +427,7 @@ struct OfflinePane: View {
   @State private var choosing = false
   @State private var checking = false
   @State private var auditing = false
+  @State private var exporting = false
   @State private var retry = 0
   private struct PlanKey: Equatable {
     let selection: Set<String>?
@@ -508,6 +509,11 @@ struct OfflinePane: View {
           removed: { item in
             if saved?.id == item.id { saved = nil }
           })
+      } else if exporting, let plan {
+        OfflineOriginalOffer(
+          model: model, id: id, session: session, selection: selection,
+          name: saved?.name, plan: plan
+        ) { exporting = false }
       } else if auditing, let plan {
         OfflineAuditPane(model: model, id: id, session: session, selection: selection, plan: plan) {
           auditing = false
@@ -606,9 +612,11 @@ struct OfflinePane: View {
           }
           .buttonStyle(.borderedProminent).disabled(busy || !plan.fits)
         }
-        if plan.ready && plan.storedCount > 0 {
-          Button(L("Conferir originais no Mac…")) { auditing = true }
-            .disabled(busy)
+        if plan.ready {
+          if plan.storedCount > 0 {
+            Button(L("Conferir originais no Mac…")) { auditing = true }.disabled(busy)
+          }
+          Button(L("Salvar originais em pasta…")) { exporting = true }.disabled(busy)
         }
       } else {
         HStack {
@@ -622,11 +630,12 @@ struct OfflinePane: View {
     .frame(maxWidth: .infinity, alignment: .leading)
     .task(
       id: PlanKey(
-        selection: selection, suspended: busy || choosing || checking || showingLists || auditing,
+        selection: selection,
+        suspended: busy || choosing || checking || showingLists || auditing || exporting,
         retry: retry)
     )
     { [selection] in
-      guard !choosing, !checking, !showingLists, !auditing else { return }
+      guard !choosing, !checking, !showingLists, !auditing, !exporting else { return }
       guard !busy else {
         plan = nil
         return

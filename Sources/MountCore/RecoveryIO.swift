@@ -25,6 +25,19 @@ package enum RecoveryIO {
     try await scans.run(for: profile, on: pages, body)
   }
 
+  /// An export can briefly return to its session for a final identity
+  /// check without relinquishing the per-disk reservation.
+  @concurrent static func transfer<T: Sendable>(
+    for profile: UUID, _ body: @Sendable () async throws -> T
+  ) async throws -> T {
+    try await transfers.withSlot(for: profile) {
+      try await withTaskExecutorPreference(files) {
+        try Task.checkCancellation()
+        return try await body()
+      }
+    }
+  }
+
   @concurrent package static func perform<T: Sendable>(
     for profile: UUID, _ body: @Sendable () throws -> T
   ) async throws -> T {

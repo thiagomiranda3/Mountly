@@ -642,9 +642,9 @@ A bateria de interface com `MOUNTLY_MANAGER_TEST=1` também testa essa condiçã
 
 ### Memória ao preparar originais grandes
 
-Execute `MOUNTLY_ORIGINAL_MIB=128 swift test --no-parallel --filter boundedOriginalMemory`. A validação de lançamento inclui esse ensaio. Para repetir em escala maior, use `MOUNTLY_ORIGINAL_MIB=1024` e reserve espaço para duas cópias locais. O teste aceita de 64 a 1.024 MiB, acrescenta 131 bytes e identifica cada trecho de 1 MiB pela posição. A pasta é temporária e dispensa servidor e montagem.
+Execute `MOUNTLY_ORIGINAL_MIB=128 swift test --no-parallel --filter boundedOriginalMemory`. A validação de lançamento inclui esse ensaio. Para repetir em escala maior, use `MOUNTLY_ORIGINAL_MIB=1024` e reserve espaço para três cópias locais. O teste aceita de 64 a 1.024 MiB, acrescenta 131 bytes e identifica cada trecho de 1 MiB pela posição. A pasta é temporária e dispensa servidor e montagem.
 
-O teste mede o processo inteiro, por isso roda isolado. Cada linha `ORIGINAL_MEMORY` mostra a diferença de memória física entre o início e o fim de uma etapa (`footprint_delta`), a alta do maior RSS registrado pelo processo (`peak_rss_delta`), o tempo de CPU em microssegundos e a duração. Os dois indicadores de memória estão em bytes. Um pico registrado em etapa anterior pode esconder um pico menor no RSS. O ensaio exige crescimento inferior a 32 MiB por etapa nos dois indicadores, inclusive ao preparar originais, reler os dados, escrever no diário e ler setores. As somas do conteúdo permitem detectar troca, omissão ou repetição de trechos. A leitura por setores também testa a tabela de blocos.
+O teste mede o processo inteiro, por isso roda isolado. Cada linha `ORIGINAL_MEMORY` mostra a diferença de memória física entre o início e o fim de uma etapa (`footprint_delta`), a alta do maior RSS registrado pelo processo (`peak_rss_delta`), o tempo de CPU em microssegundos e a duração. Os dois indicadores de memória estão em bytes. Um pico registrado em etapa anterior pode esconder um pico menor no RSS. O ensaio exige crescimento inferior a 32 MiB por etapa nos dois indicadores, inclusive ao preparar originais, reler os dados, escrever no diário, ler setores e exportar o original para uma pasta nova. As somas do conteúdo permitem detectar troca, omissão ou repetição de trechos. A leitura por setores também testa a tabela de blocos.
 
 ### Desempenho das pendências
 
@@ -657,6 +657,17 @@ O mesmo teste confere que 16 atualizações de outra conexão não reabrem os ar
 Execute `swift test --filter offlineAudit`. Os testes trocam um byte com o tamanho e a data preservados, alteram uma tabela sem mudar o original, simulam links, truncamento e substituição durante a leitura e cancelam a conferência após o primeiro bloco. `MOUNTLY_ORIGINAL_MIB=128 swift test --no-parallel --filter boundedOriginalMemory` inclui a conferência local completa. A leitura usa blocos de até 256 KiB.
 
 O ensaio com `MOUNTLY_OFFLINE_VERSIONS=1` descrito abaixo verifica o contador de rede antes e depois da leitura em seis protocolos. No S3 local, ele retém uma leitura, calcula espaço, cancela uma segunda conferência na fila e altera o estado dos envios antes de liberar o resultado antigo. O teste de reconexão usa dois originais e um rascunho local com conteúdo diferente.
+
+### Retomada dos originais em uma pasta nova
+
+```bash
+swift test --filter 'offlineOriginal|offlineAudit|recoveryQueue'
+python3 scripts/original_restart.py
+```
+
+O segundo comando usa o binário do primeiro. Um processo termina durante a gravação do segundo arquivo. Outro rejeita um arquivo substituído, um registro alterado e um byte incorreto no fim do trecho salvo. A última execução retoma no meio de um bloco. O script verifica os bytes e os identificadores dos dois arquivos depois da publicação. A retomada dispensa rede e montagem.
+
+O ensaio da interface abaixo escolhe dois arquivos em uma lista salva. Ele muda as versões no servidor e edita um rascunho. A pasta de destino deve conter apenas os dois conteúdos originais. O teste confere o rascunho e o contador de requisições do Mountly. Veja `offline-original-folder.png` nas capturas dos dois idiomas.
 
 ### Conferência de uma lista na reconexão
 

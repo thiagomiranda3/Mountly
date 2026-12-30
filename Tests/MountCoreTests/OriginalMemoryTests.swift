@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import Synchronization
 import Testing
 
 @testable import MountCore
@@ -8,7 +9,7 @@ import Testing
 /// An outer autorelease pool models one synchronous pass over a file. The
 /// check must not depend on returning to the run loop between every read.
 @Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_ORIGINAL_MIB"] != nil))
-func boundedOriginalMemory() throws {
+func boundedOriginalMemory() async throws {
   let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
   try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
   defer { try? FileManager.default.removeItem(at: folder) }
@@ -34,19 +35,22 @@ func boundedOriginalMemory() throws {
     hash.update(data: block.prefix(131))
     return Data(hash.finalize())
   }
+  func report(_ name: String, _ start: ContinuousClock.Instant, _ before: ProcessSample) throws {
+    let after = try ProcessSample()
+    let footprint = Int64(after.memory) - Int64(before.memory)
+    let peak = after.peak - before.peak
+    print(
+      "ORIGINAL_MEMORY", name, "size", size, "elapsed", start.duration(to: .now), "cpu_us",
+      after.cpu - before.cpu, "footprint_delta", footprint, "peak_rss_delta", peak)
+    #expect(footprint < 32 << 20)
+    #expect(peak < 32 << 20)
+  }
   func measure(_ name: String, _ read: () throws -> Void) throws {
     try autoreleasepool {
       let start = ContinuousClock.now
       let before = try ProcessSample()
       try read()
-      let after = try ProcessSample()
-      let footprint = Int64(after.memory) - Int64(before.memory)
-      let peak = after.peak - before.peak
-      print(
-        "ORIGINAL_MEMORY", name, "size", size, "elapsed", start.duration(to: .now), "cpu_us",
-        after.cpu - before.cpu, "footprint_delta", footprint, "peak_rss_delta", peak)
-      #expect(footprint < 32 << 20)
-      #expect(peak < 32 << 20)
+      try report(name, start, before)
     }
   }
   try measure("install") {
@@ -109,4 +113,34 @@ func boundedOriginalMemory() throws {
     }
     #expect(Data(digest.finalize()) == hash)
   }
+
+  let output = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  try FileManager.default.createDirectory(at: output, withIntermediateDirectories: false)
+  defer { try? FileManager.default.removeItem(at: output) }
+  let destination = output.appending(path: "Verified")
+  var account = Profile()
+  account.kind = .dav
+  account.name = "Original export"
+  account.host = "127.0.0.1"
+  account.port = 1
+  let storage = try Storage(Account(account))
+  let approval = CopyApproval(
+    destination, in: try await LocalCopyFolder.inspect(output),
+    from: storage, generation: storage.sessionGeneration)
+  let export = OfflineOriginalExport(
+    inventory: inventory, source: "test", selection: nil, approved: plan)
+  let start = ContinuousClock.now
+  let before = try ProcessSample()
+  let high = Mutex(before.memory)
+  try await export.save(
+    from: storage, to: destination, approval: approval, control: DownloadControl(),
+    validate: {},
+    progress: { bytes, _ in
+      if bytes.isMultiple(of: 4 << 20), let sample = try? ProcessSample() {
+        high.withLock { $0 = max($0, sample.memory) }
+      }
+    })
+  try report("export", start, before)
+  #expect(high.withLock { $0 } - before.memory < 32 << 20)
+  #expect(try fileDigest(destination.appending(path: "movie.bin")) == hash)
 }

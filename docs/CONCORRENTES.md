@@ -58,6 +58,8 @@ As sete oportunidades abaixo já têm pelo menos uma parte implementada. Ainda h
 
 - **Comparação visual de pastas** disponível no painel, com verificação de conteúdo opcional. A [simulação](../README.md#simular-uma-transferência) inclui filtros, [conferência de conteúdo em todas as páginas](../README.md#conferir-o-conteúdo-de-várias-páginas), revisão dos itens novos para o Mac e [envio dos novos itens ao S3](../README.md#enviar-apenas-os-itens-novos-ao-s3) com [revisão após interrupção](../README.md#conferir-um-lote-interrompido-no-s3). A sincronização contínua entre destinos segue em aberto. [Como usar](../README.md#comparar-pastas).
 
+- **[Originais no Mac](../README.md#salvar-os-originais-em-uma-pasta)** com listas salvas por disco, consulta opcional de versões ao reconectar, conferência de integridade e recuperação da seleção em uma pasta nova sem rede. A consulta automática compara metadados. Atualizar o conteúdo e guardar uma versão do servidor continuam sendo ações explícitas.
+
 - **Cópia recursiva retomável** para uma pasta local nova, com conferência por arquivo e retomada após encerramento. [Como usar](../README.md#salvar-uma-pasta-offline).
 
 - **Histórico nativo do S3** com versões, exclusões e recuperação para um arquivo local novo. [Como usar](../README.md#histórico-no-s3).

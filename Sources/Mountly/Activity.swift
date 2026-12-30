@@ -301,7 +301,7 @@ extension Manager {
     }
   }
 
-  typealias CopyProgress = @Sendable (Int64, Int64) async -> Void
+  typealias CopyProgress = @Sendable (Int64, Int64) -> Void
   func runCopy(
     _ storage: Storage, dest: URL, display: String, indicators: [String], queued: UUID? = nil,
     perform: @escaping @MainActor (DownloadControl, @escaping CopyProgress) async throws -> Void

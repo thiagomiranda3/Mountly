@@ -61,11 +61,19 @@ actor RecoveryTurns {
   func run<T: Sendable>(
     for profile: UUID, on queue: DispatchQueue, _ body: @Sendable () throws -> T
   ) async throws -> T {
+    try await withSlot(for: profile) {
+      try await RecoveryIO.readCopy(on: queue, body)
+    }
+  }
+
+  func withSlot<T: Sendable>(
+    for profile: UUID, _ body: @Sendable () async throws -> T
+  ) async throws -> T {
     try await admit(profile)
     defer { release(profile) }
     // Admission may have won a race with cancellation. In that case the
     // caller owns the slot and must return it without touching the file.
     try Task.checkCancellation()
-    return try await RecoveryIO.readCopy(on: queue, body)
+    return try await body()
   }
 }
