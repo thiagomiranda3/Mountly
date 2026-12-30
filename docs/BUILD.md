@@ -550,7 +550,7 @@ MOUNTLY_FTP_OPEN_TEST=1 .build-fixtures/bin/python scripts/fixtures.py
 MOUNTLY_CREATE_ROUNDS=60 MOUNTLY_MINIO="$PWD/.build/tools/minio" .build-fixtures/bin/python scripts/fixtures.py
 ```
 
-O comando com `MOUNTLY_FTP_OPEN_TEST=1` repete 44 condições em FTP, FTPS explícito e FTPS implícito. O servidor descarta o canal de controle antes de responder à listagem ou depois de executar um comando. Os registros de operações independem do resultado que o aplicativo observa. A bateria exige o número esperado de criações de reserva (MKD), transmissões (STOR) e publicações (RNTO). Confere também o conteúdo final, as reservas restantes e o conteúdo exportado do diário de cada envio interrompido.
+O comando com `MOUNTLY_FTP_OPEN_TEST=1` repete 45 condições em FTP, FTPS explícito e FTPS implícito. O servidor descarta o canal de controle antes de responder à listagem ou depois de executar um comando. Os registros de operações independem do resultado que o aplicativo observa. A bateria exige o número esperado de criações de reserva (MKD), transmissões (STOR) e publicações (RNTO). Confere também o conteúdo final, as reservas restantes e o conteúdo exportado do diário de cada envio interrompido.
 
 | Interrupção | Resultado exigido |
 |---|---|
@@ -578,7 +578,9 @@ Outros 14 casos incluem uma resposta de conclusão [226](https://www.rfc-editor.
 | Pré-condição inicial de envio | Renovar somente a consulta, enviar e publicar uma vez |
 | Resposta adiantada após a reserva ou após o envio | Nenhuma repetição, manter a edição recuperável e não publicar |
 
-Os 11 casos de resposta `426` cobrem uma listagem vazia e uma linha válida com tamanho incorreto, duas interrupções seguidas, cancelamento, mudança de sessão, chamada direta, verificação após reserva e após envio, leitura e gravação. O servidor mede as conexões e os comandos. Só a consulta de diretório isolada pode recuperar a entrada de 13 bytes. Nenhum tamanho da resposta abortada pode aparecer no cache.
+Os 12 casos de resposta `426` cobrem uma listagem vazia e uma linha válida com tamanho incorreto, duas interrupções seguidas, cancelamento, mudança de sessão, chamada direta, verificação após reserva e após envio, leitura e gravação. O servidor mede as conexões e os comandos. Só a consulta de diretório isolada pode recuperar a entrada de 13 bytes. Nenhum tamanho da resposta abortada pode aparecer no cache.
+
+O caso `replace426` reproduz uma interrupção observada no GitHub ao substituir oito bytes por outros oito. O servidor devolve uma listagem completa após criar a reserva e encerra com `426`. Ele deve observar exatamente `LIST LIST MKD LIST RMD`, encontrar apenas o original e não receber nenhum envio. O Mac deve conseguir recuperar a nova versão inteira pelo diário, sem recibo de troca. No ensaio `integrityServerChangesDuringStaging`, a simulação de uma falha ao guardar o recibo precisa alcançar a etapa posterior ao envio do temporário. A suíte executa os clientes desse ensaio em separado, mantém a leitura concorrente em outra conexão e verifica os arquivos diretamente nos cinco servidores com as linhas `STAGING_ORIGINAL`. Uma falha anterior continua interrompendo o teste.
 
 Em mais oito casos, o servidor confirma o início da listagem com `125` ou `150` e interrompe somente a conexão de dados antes do primeiro byte. Confira `reset125`, `reset150` e `twice125`. O servidor precisa observar duas consultas em cada caso. Cancelamento, mudança de sessão e inspeção direta interrompem o processo após a primeira consulta. `reserved125` e `staged150` não podem apresentar um novo envio ou publicação. `FTP_RESET_MISSING` indica que o servidor não conseguiu provocar uma das quedas.
 

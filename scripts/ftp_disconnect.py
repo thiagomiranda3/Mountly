@@ -17,7 +17,8 @@ class FTPDisconnect:
     lookups = recovered + cuts + resets + ("twice226", "refused", "cancel226", "session226", "direct226")
     cases = ("first", "repeat", "changed", "claim", "reserved", "published", "cancel", "session",
              "during", "later", "competing", "prepare226", "reserved226", "staged226",
-             "shortReserved", "shortStaged", "abortRead", "abortUpload", "reserved125", "staged150") + lookups
+             "shortReserved", "shortStaged", "abortRead", "abortUpload", "reserved125", "staged150",
+             "replace426") + lookups
 
     def __init__(self, root):
         self.resets_sent = {}
@@ -28,6 +29,8 @@ class FTPDisconnect:
                 path = root / ("Opening-" + mode + "-" + case)
                 path.mkdir()
                 self.commands[path.resolve()] = (mode, case, [])
+                if case == "replace426":
+                    (path / "sample.bin").write_bytes(b"baseline")
                 if case in self.lookups or case == "abortRead":
                     (path / "sample.bin").write_bytes(b"second writer")
                 if case in self.lookups or case == "prepare226":
@@ -85,7 +88,7 @@ class FTPDisconnect:
         assert mode == handler.protocol_name
         if (case == "abortRead" and cmd == "RETR") or (case == "abortUpload" and cmd == "STOR"):
             handler.abort_transfer = True
-        if cmd not in recorded and case not in self.lookups and case != "abortRead":
+        if cmd not in recorded and case not in self.lookups and case not in ("abortRead", "replace426"):
             return False
         commands.append(cmd)
         if cmd == "LIST":
@@ -95,6 +98,10 @@ class FTPDisconnect:
                     or case == "staged150" and attempt == 3):
                 self.reset_data(handler, directory.resolve(), case[-3:])
                 return True
+            if case == "replace426" and "MKD" in commands and commands[-2] == "MKD":
+                # Send a valid listing, then fail its final reply. Valid rows
+                # must not be treated as evidence of an exclusive reservation.
+                handler.abort_transfer = True
             if (case in self.cuts and (attempt == 1 or case == "shortAgain")
                     or case == "shortReserved" and attempt == 2
                     or case == "shortStaged" and attempt == 3):
@@ -151,6 +158,12 @@ class FTPDisconnect:
                 passed = passed and ok
                 print("FTP_PRELIMINARY", mode, case, "sessions", sessions,
                       "commands", commands, "ok", ok, flush=True)
+                continue
+            if case == "replace426":
+                ok = (commands == ["LIST", "LIST", "MKD", "LIST", "RMD"]
+                      and data == b"baseline" and list(path.iterdir()) == [target])
+                passed = passed and ok
+                print("FTP_OPEN", mode, case, commands, "original", data == b"baseline", "ok", ok, flush=True)
                 continue
             if case == "abortRead":
                 ok = commands == ["LIST", "RETR"] and data == b"second writer" and list(path.iterdir()) == [target]

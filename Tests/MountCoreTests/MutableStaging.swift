@@ -157,12 +157,20 @@ import Testing
           Issue.record("Published a changed temporary file on \(kind) \(event)")
         } catch {
           try journal.record("unconfirmed")
+          if event == .noReceipt && !fm.fileExists(atPath: PreviousReceipt.location(folder).path) {
+            print(
+              "Staging check failed", kind, event, index, "before receipt blocker",
+              error.localizedDescription)
+            throw error
+          }
         }
         let pending = try PendingUpload(folder: folder)
         #expect(try pending.hasVerifiedPayload())
         let names = try #require(pending.locations)
         let entries: [Entry]
-        if rounds != nil {
+        if rounds != nil || (kind.usesFTP && event == .noReceipt) {
+          // Keep a real unrelated range in flight during inspection,
+          // independent of the order or number of other test processes.
           async let otherRead: Void = unrelatedFTPRange(parent)
           entries = try inspect("list after refusal") { try direct.list("") }
           try await otherRead

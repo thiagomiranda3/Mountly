@@ -955,9 +955,24 @@ async def main():
                     "managedFolderRestart|heldOfflineVersionListing|"
                     "offlineBatchRequiresIndependentProofAtPublication|offlineSingleExport"
                 )
-                main = command + ["--skip", barriers] if full_suite else command
+                staging = "integrityServerChangesDuringStaging"
+                main = command + ["--skip", barriers + "|" + staging] if full_suite else command
                 p = await asyncio.create_subprocess_exec(*main, env=env)
                 result = await p.wait()
+                if not result and full_suite:
+                    # The noReceipt case must reach the staged callback. Run
+                    # its two clients apart from tests aborting FTP data
+                    # channels. replace426 exercises a lost LIST after MKD
+                    # separately. Never retry a write or skip a failed case.
+                    stages = await asyncio.create_subprocess_exec(
+                        *command, "--skip-build", "--filter", staging, env=env)
+                    result = await stages.wait()
+                    if not result:
+                        for protocol in FILES:
+                            directory = root / ("External-" + protocol) / "Integrity-Mutable"
+                            assert (directory / "noReceipt.txt").read_bytes() == b"baseline", protocol
+                            assert (directory / "placeholder.txt").read_bytes() == b"my-edit!", protocol
+                            print("STAGING_ORIGINAL", protocol, "intact", flush=True)
                 if not result and full_suite:
                     blocked = await asyncio.create_subprocess_exec(
                         *command, "--skip-build", "--filter", barriers, env=env)

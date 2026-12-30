@@ -85,7 +85,7 @@ import Testing
     try #require(ports.count == fixtureProviders.count)
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
-    let data = Data(repeating: 77, count: 65536)
+    let large = Data(repeating: 77, count: 65536)
     for (kind, port) in zip(fixtureProviders, ports) where kind.usesFTP {
       for mode in [
         "first", "repeat", "changed", "claim", "reserved", "published", "cancel", "session",
@@ -96,7 +96,7 @@ import Testing
         "shortDirect",
         "shortEmpty", "shortReserved", "shortStaged", "abortRead", "abortUpload",
         "reset125", "reset150", "twice125", "cancel150", "session125", "direct150",
-        "reserved125", "staged150",
+        "reserved125", "staged150", "replace426",
       ] {
         var p = Profile()
         p.kind = kind
@@ -185,8 +185,12 @@ import Testing
           #expect(client.activeReservations == 0)
           continue
         }
+        // Reproduce a real abort after MKD when replacing an existing
+        // eight-byte target with eight different bytes. Never replay MKD.
+        let prior = mode == "replace426" ? try await client.stat(path) : nil
+        let data = mode == "replace426" ? Data("my-edit!".utf8) : large
         let job = try Journal(
-          profile: p, path: path, size: Int64(data.count), version: "", base: root)
+          profile: p, path: path, size: Int64(data.count), version: prior?.etag ?? "", base: root)
         let writer = try JournalWriter(job)
         try writer.write(contentsOf: data)
         try writer.finish()
@@ -200,7 +204,7 @@ import Testing
               try await client.apply(.put(job.file, nil), to: path, expected: digest, journal: job)
             }
           } else {
-            try await client.apply(.put(job.file, nil), to: path, expected: digest, journal: job)
+            try await client.apply(.put(job.file, prior), to: path, expected: digest, journal: job)
           }
           #expect(
             mode == "first" || mode == "prepare226", "Unexpected confirmation on \(kind) \(mode)")
@@ -218,6 +222,13 @@ import Testing
           }
           try job.record(failure?.status == 412 ? "conflict" : "unconfirmed")
           let retained = try PendingUpload(folder: job.folder)
+          if mode == "replace426" {
+            #expect(prior?.size == 8 && failure?.interruption == .incompleteFTPList)
+            #expect(try retained.hasVerifiedPayload())
+            #expect(retained.locations?.backup != nil && !retained.canSavePrevious(using: p))
+            #expect(
+              !FileManager.default.fileExists(atPath: PreviousReceipt.location(job.folder).path))
+          }
           let export = root.appendingPathComponent(UUID().uuidString)
           #expect(try retained.export(to: export))
           #expect(try Data(contentsOf: export) == data)
