@@ -148,7 +148,7 @@ O segundo ensaio usa um servidor WebDAV de loopback. Insere um arquivo diferente
 ### Login guiado sem contas reais
 
 ```sh
-MOUNTLY_RCLONE="$PWD/.build/tools/rclone" swift test --filter 'cloudLogin|cloudIdentity|cloudConfiguration|helperInput|helperQuery'
+MOUNTLY_RCLONE="$PWD/.build/tools/rclone" swift test --filter 'cloudLogin|cloudIdentity|cloudConfiguration|cloudRemotes|helperInput|helperQuery'
 MOUNTLY_CLOUD_LOGIN=1 scripts/smoke.sh pt-BR
 MOUNTLY_CLOUD_LOGIN=1 scripts/smoke.sh en
 ```
@@ -158,6 +158,8 @@ O teste real do [assistente do rclone](https://rclone.org/commands/rclone_config
 Para o [Google Drive](https://rclone.org/drive/#drive-readonly), o aplicativo solicita `drive.readonly` e consulta o identificador e o endereço em [about.get](https://developers.google.com/workspace/drive/api/reference/rest/v3/about/get). Para o [OneDrive](https://rclone.org/onedrive/#onedrive-access-scopes), solicita `Files.Read`, `User.Read` e `offline_access`. Confere [o usuário conectado](https://learn.microsoft.com/en-us/graph/api/user-get) e [o disco principal](https://learn.microsoft.com/en-us/graph/api/drive-get). A identidade depende do identificador do usuário e, no OneDrive, do disco. Um endereço de e-mail idêntico sozinho não autoriza a troca.
 
 A configuração começa vazia e recebe [criptografia do rclone](https://rclone.org/commands/rclone_config_encryption_set/) antes do login. O [comando de senha](https://rclone.org/docs/#password-command-spaceseplist) recebe a chave por um canal privado de entrada. A consulta de identidade lê apenas a configuração isolada na memória. Não herda cookies, não aceita redirecionamentos e limita a resposta a 32 KiB. O rclone pode renovar a autorização e substituir o arquivo. O Mountly só assume a nova versão após abrir com a mesma chave e verificar se o arquivo permaneceu estável.
+
+Para testar a remoção de uma conta após a renovação, o laboratório substitui o arquivo criptografado por gravação atômica e retém a verificação no rclone enquanto o ator principal executa outra operação. O fluxo deve preservar o novo login. O teste com um remoto local real também cobre uma chave diferente, um arquivo com os mesmos bytes trocado durante a consulta, links e ausência do executável. A conferência usa apenas `listremotes --json` no arquivo da conta. Não há acesso à nuvem.
 
 ## Editor de conexões e teste S3
 

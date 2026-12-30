@@ -4,7 +4,7 @@
 
 Volumes remotos no Finder, controlados por um único ícone na barra de menus. Feito para macOS 27 em Swift 6, SwiftUI e AppKit. Código aberto sob [licença MIT](LICENSE).
 
-**1.0.0-rc.4 · candidata a lançamento** — Encontre arquivos locais, inclusive após renomear ou salvar offline, e confira as alterações antes do envio. Use dados de teste antes de habilitar a escrita. Consulte os [resultados](docs/STATUS.md), o [guia de recuperação](docs/RECOVERY.md) e os [critérios da 1.0](docs/BACKLOG.md).
+**1.0.0-rc.5 · candidata a lançamento** — [Confira o servidor SFTP](#conferir-a-identidade-ssh), [teste um prefixo S3](#configurar-um-serviço-s3) e [conecte uma conta de leitura](#entrar-pelo-navegador) do Drive ou OneDrive pela interface. Use dados de teste antes de habilitar a escrita. Consulte os [resultados](docs/STATUS.md), o [guia de recuperação](docs/RECOVERY.md) e os [critérios da 1.0](docs/BACKLOG.md).
 
 <p><img src="docs/images/panel.png" alt="Painel com dois volumes de demonstração montados" width="368"> &nbsp; <img src="docs/images/empty.png" alt="Primeiro acesso" width="368"></p>
 
@@ -550,6 +550,8 @@ Na compilação 127 ou posterior, o primeiro acesso ao Google Drive e ao OneDriv
 <img src="docs/images/cloud-confirmation.png" alt="Conferência de uma conta fictícia antes de voltar ao formulário" width="414">
 
 Cada login usa uma configuração criptografada própria em `~/Library/Application Support/Mountly/Cloud.noindex`. O Mountly grava a chave dessa configuração nas Chaves do Mac ao salvar o perfil. Os modelos e os backups de preferências omitem a autorização. Em outro Mac, entre novamente. Criar uma conexão separada para uma subpasta também pede nova autorização da mesma conta. Assim, excluir um perfil não interrompe o outro.
+
+Ao remover uma conexão ou confirmar um novo login, o Mountly descarta a configuração privada anterior. Se o rclone tiver renovado o arquivo desde a última sessão, o aplicativo confere em segundo plano a chave, a conexão e a identidade do arquivo. Se o rclone estiver ausente ou a conferência falhar, o arquivo criptografado pode permanecer no Mac.
 
 Cancelar uma tentativa encerra a espera local. Para revogar permissões já concedidas ao rclone, use os ajustes da conta no provedor. O Mountly mantém os demais remotos do rclone separados deste fluxo.
 

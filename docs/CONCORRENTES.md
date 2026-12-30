@@ -1,6 +1,6 @@
 # Mountly · Análise da concorrência no macOS
 
-27 de dezembro de 2026 · [Mountly 1.0.0-rc.4](../README.md) · [Backlog](BACKLOG.md)
+27 de dezembro de 2026 · [Mountly 1.0.0-rc.5](../README.md) · [Backlog](BACKLOG.md)
 
 **Recomendação.** Preservar o disco local ejetável. Concentrar a 1.0 em demonstrar que uma edição pode ser recuperada e que uma cópia terminou corretamente. Depois, diminuir o trabalho para abrir só uma pasta de um bucket grande, encontrá-la sem internet e mantê-la disponível offline.
 

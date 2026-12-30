@@ -1,6 +1,12 @@
-# Mountly 1.0.0-rc.4
+# Mountly 1.0.0-rc.5
 
-## Após a RC4 · 29 de dezembro de 2026
+## RC5 · 30 de dezembro de 2026
+
+### Compilação 130
+
+**[M164 · Remoção de login após renovação](BUILD.md#login-guiado-sem-contas-reais).** Se uma sessão do rclone regravasse o arquivo criptografado, a remoção posterior do perfil deixava a configuração no disco. Reproduzimos o problema com uma troca atômica em pasta temporária. Após confirmar a alteração nas Chaves do Mac, o aplicativo verifica a configuração renovada em segundo plano. Exige a chave original, uma única conexão com o nome e o tipo esperados e o mesmo arquivo antes e depois da consulta. Não atualiza o perfil nem chama o provedor.
+
+Uma troca de arquivo com os mesmos bytes durante a consulta preservou o substituto. A remoção também respeitou links, uma chave diferente, falta do executável e um login ainda em uso. Com o auxiliar retido, a chamada inicial devolveu o controle ao ator principal em 0,063 a 0,081 ms em três execuções locais em Debug. As janelas de login passaram nos dois idiomas com respostas simuladas. A suíte padrão passou com 514 testes e o Thread Sanitizer com 40 testes dirigidos. A validação dos provedores com contas reais permanece aberta.
 
 ### Compilação 129
 
