@@ -652,6 +652,17 @@ Depois de compilar o aplicativo, execute `MOUNTLY_PENDING_TEST=192 MOUNTLY_PENDI
 
 O mesmo teste confere que 16 atualizações de outra conexão não reabrem os arquivos visíveis. Use `MOUNTLY_COUNT_TEST=5000 scripts/smoke.sh pt-BR` para simular 32 confirmações sucessivas em um perfil enquanto outro tem 5 mil pastas de recuperação. O relatório `COUNT_BURST` separa o tempo na fila da interface (`main`) do tempo até a conclusão da atualização (`settled`). A versão de depuração usa pastas temporárias e também remove um perfil antes de receber o resultado. Para testar uma segunda solicitação durante uma leitura suspensa, mudanças na pasta e arquivos desconhecidos, execute `swift test --filter 'pendingTotal|coalescedPendingCounts'`.
 
+### Originais com o disco ejetado
+
+```sh
+swift test --filter ejectedOriginals
+MOUNTLY_OFFLINE_SCALE=1 swift test --skip-build --no-parallel --filter ejectedOriginalsLargeIndex
+```
+
+O primeiro comando cobre disco em uso, imagem ainda anexada, destino ocupado, troca de diretório, substituição do índice, seleção de outra consulta, tabela de blocos danificada e cópia de um arquivo vazio. O segundo mede a leitura de 100 mil entradas e a busca na lista. Os resultados usam `EJECTED_SCALE`, com tempos de leitura e busca separados e variação de memória em bytes.
+
+O ensaio com `MOUNTLY_MANAGER_TEST=1` altera um arquivo local e sua versão no servidor, ejeta o disco e salva o original usando o painel de destino simulado. Confere os bytes e exige que o volume continue ejetado nos seis protocolos. No SFTP também testa o cancelamento enquanto o painel está aberto e gera `ejected-originals.png`.
+
 ### Integridade dos originais antes de ficar offline
 
 Execute `swift test --filter offlineAudit`. Os testes trocam um byte com o tamanho e a data preservados, alteram uma tabela sem mudar o original, simulam links, truncamento e substituição durante a leitura e cancelam a conferência após o primeiro bloco. `MOUNTLY_ORIGINAL_MIB=128 swift test --no-parallel --filter boundedOriginalMemory` inclui a conferência local completa. A leitura usa blocos de até 256 KiB.

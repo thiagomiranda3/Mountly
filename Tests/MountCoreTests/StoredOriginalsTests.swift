@@ -1,0 +1,261 @@
+import CryptoKit
+import Foundation
+import Testing
+
+@testable import MountCore
+
+private struct EjectedDisk: Sendable {
+  struct Base: Encodable {
+    struct Image: Encodable { let directories: [LocalImage.Directory] }
+    let target: String
+    let sealed: Bool
+    let image: Image
+  }
+  let profile: Profile
+  let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  var disks: URL { root.appending(path: "Disks") }
+  var folder: URL { disks.appending(path: profile.id.uuidString) }
+  var archive: URL { folder.appending(path: "Originals") }
+  var index: URL { folder.appending(path: "base.plist") }
+  var lock: URL { folder.appending(path: "session.lock") }
+  var output: URL { root.appending(path: "Copies") }
+  var destination: URL { output.appending(path: "Recovered") }
+  let path = "Project/Café"
+  let data = Data(repeating: 97, count: (512 << 10) + 17)
+  var original: URL { EditSession.savedFile(archive, path) }
+
+  init() throws {
+    var p = Profile()
+    p.name = "Ejected disk"
+    p.kind = .dav
+    p.host = "127.0.0.1"
+    p.port = 1
+    profile = p
+    let fm = FileManager.default
+    try fm.createDirectory(at: archive, withIntermediateDirectories: true)
+    do {
+      try fm.createDirectory(at: output, withIntermediateDirectories: false)
+      try Data().write(to: lock)
+      try writeIndex()
+      try install(data)
+      try Data([4]).write(to: EditSession.savedFile(archive, "damaged"))
+    } catch {
+      cleanup()
+      throw error
+    }
+  }
+
+  func cleanup() { try? FileManager.default.removeItem(at: root) }
+
+  func install(_ bytes: Data) throws {
+    let input = root.appending(path: UUID().uuidString)
+    try bytes.write(to: input)
+    try OriginalIntegrity.install(
+      input, as: original, size: Int64(bytes.count), expected: Data(SHA256.hash(data: bytes)))
+  }
+
+  func writeIndex(sealed: Bool = true, extra: [Entry] = []) throws {
+    let base = Base(
+      target: EditSession.diskTarget(profile), sealed: sealed,
+      image: .init(directories: [
+        .init(path: "/", items: [Entry(name: "Files", directory: true)], bytes: 96),
+        .init(
+          path: "",
+          items: [
+            Entry(name: "Project", directory: true), Entry(name: "not downloaded", size: 32),
+            Entry(name: "damaged", size: 12), Entry(name: "zero", size: 0),
+          ] + extra, bytes: 400),
+        .init(path: "Project", items: [Entry(name: "Café", size: Int64(data.count))], bytes: 120),
+      ]))
+    try DiskState.write(base, to: index)
+  }
+
+  func catalog() async throws -> StoredOriginals {
+    try await StoredOriginals.read(profile, in: disks)
+  }
+
+  func first(_ catalog: StoredOriginals) async throws -> StoredOriginals.Item {
+    let page = try await catalog.page(matching: "CAFÉ")
+    return try #require(page.items.first)
+  }
+
+  func save(_ item: StoredOriginals.Item, from catalog: StoredOriginals) async throws {
+    let parent = try await LocalCopyFolder.inspect(output)
+    try await catalog.export(item, to: destination, in: parent)
+  }
+}
+
+@Test private func ejectedOriginalsRecoverAvailableBytesWithoutOpeningDrafts() async throws {
+  let disk = try EjectedDisk()
+  defer { disk.cleanup() }
+  let drafts = disk.folder.appending(path: "versions.plist")
+  let unrelated = Data("Unreadable drafts".utf8)
+  try unrelated.write(to: drafts)
+  let catalog = try await disk.catalog()
+  #expect(catalog.count == 2)
+  #expect(catalog.bytes == disk.data.count)
+  #expect(catalog.missing == 1)
+  #expect(catalog.incomplete == 1)
+  let item = try await disk.first(catalog)
+  #expect(item.path == disk.path)
+  // The browser is not a lease.
+  let lock = open(disk.lock.path, O_RDONLY | O_EXLOCK | O_NONBLOCK)
+  try #require(lock >= 0)
+  close(lock)
+  try await disk.save(item, from: catalog)
+  #expect(try Data(contentsOf: disk.destination) == disk.data)
+  #expect(try Data(contentsOf: drafts) == unrelated)
+  let last = try await catalog.page(matching: "", offset: 1, limit: 1)
+  #expect(last.matches == 2)
+  let empty = try #require(last.items.first)
+  #expect(empty.path == "zero")
+  await #expect(throws: Failure.self) { try await disk.save(empty, from: catalog) }
+  #expect(try Data(contentsOf: disk.destination) == disk.data)
+  try FileManager.default.removeItem(at: disk.destination)
+  try await disk.save(empty, from: catalog)
+  #expect(try Data(contentsOf: disk.destination).isEmpty)
+}
+
+private enum ArchiveFault: CaseIterable {
+  case lock, busy, index, parent, payload, table, archive, wrongSelection, hiddenDisk
+}
+
+@Test(arguments: ArchiveFault.allCases)
+private func ejectedOriginalsRejectChangedSourceOrDestination(_ fault: ArchiveFault) async throws {
+  let disk = try EjectedDisk()
+  defer { disk.cleanup() }
+  let fm = FileManager.default
+  let catalog = try await disk.catalog()
+  let parent = try await LocalCopyFolder.inspect(disk.output)
+  let item = try await disk.first(catalog)
+  var current = catalog
+  var locked: Int32 = -1
+  defer { if locked >= 0 { close(locked) } }
+  let held = disk.root.appending(path: "held")
+  switch fault {
+  case .busy:
+    locked = open(disk.lock.path, O_RDONLY | O_EXLOCK | O_NONBLOCK)
+    try #require(locked >= 0)
+    await #expect(throws: Failure.self) { _ = try await disk.catalog() }
+  case .lock:
+    try Data().write(to: disk.lock, options: .atomic)
+  case .index:
+    try disk.writeIndex()
+  case .payload:
+    try fm.moveItem(at: disk.original, to: held)
+    try disk.install(Data(repeating: 5, count: disk.data.count))
+  case .table:
+    let table = disk.original.appendingPathExtension("blocks")
+    var bytes = try Data(contentsOf: table)
+    bytes[32] ^= 1
+    try bytes.write(to: table)
+  case .parent:
+    try fm.moveItem(at: disk.output, to: held)
+    try fm.createDirectory(at: disk.output, withIntermediateDirectories: false)
+  case .archive:
+    try fm.moveItem(at: disk.archive, to: held)
+    try fm.createSymbolicLink(at: disk.archive, withDestinationURL: held)
+  case .wrongSelection:
+    current = try await disk.catalog()
+  case .hiddenDisk:
+    try fm.moveItem(at: disk.folder, to: held)
+    try fm.copyItem(at: held, to: disk.folder)
+  }
+  let active = current
+  await #expect(throws: Failure.self) {
+    try await active.export(item, to: disk.destination, in: parent)
+  }
+  #expect(try CheckedDirectory(disk.output).verified().isEmpty)
+  if case .parent = fault { #expect(try CheckedDirectory(held).verified().isEmpty) }
+}
+
+@Test private func ejectedOriginalsNeverWriteInsideADisk() async throws {
+  let disk = try EjectedDisk()
+  defer { disk.cleanup() }
+  let catalog = try await disk.catalog()
+  let item = try await disk.first(catalog)
+  let folder = try await LocalCopyFolder.inspect(disk.archive)
+  let output = disk.archive.appending(path: "not-allowed")
+  await #expect(throws: Failure.self) { try await catalog.export(item, to: output, in: folder) }
+  #expect(try FolderCopy.info(output) == nil)
+}
+
+@Test private func ejectedOriginalsRequireBoundSealedIndex() async throws {
+  let disk = try EjectedDisk()
+  defer { disk.cleanup() }
+  var other = disk.profile
+  other.host = "changed.invalid"
+  let mismatch = other
+  await #expect(throws: Failure.self) {
+    _ = try await StoredOriginals.read(mismatch, in: disk.disks)
+  }
+  try disk.writeIndex(sealed: false)
+  await #expect(throws: Failure.self) { _ = try await disk.catalog() }
+  try disk.writeIndex(extra: [Entry(name: "../escape", size: 0)])
+  await #expect(throws: Failure.self) { _ = try await disk.catalog() }
+  try disk.writeIndex()
+  let bytes = try Data(contentsOf: disk.index)
+  try bytes.write(to: disk.index, options: .atomic)
+  await #expect(throws: Failure.self) { _ = try await disk.catalog() }
+}
+
+#if DEBUG
+  @Test private func ejectedOriginalsBlockActiveAttachmentAndRacingWriter() async throws {
+    let disk = try EjectedDisk()
+    defer { disk.cleanup() }
+    let catalog = try await disk.catalog()
+    let item = try await disk.first(catalog)
+    let shadow = disk.folder.appending(path: "writes.shadow")
+    try Data("unrelated changes".utf8).write(to: shadow)
+    let attachment = try PropertyListSerialization.data(
+      fromPropertyList: ["images": [["image-path": "/test.dmg", "shadow-path": shadow.path]]],
+      format: .binary, options: 0)
+    let mounted: @Sendable () throws -> Data = { attachment }
+    await DiskAttachments.$inventory.withValue(mounted) {
+      await #expect(throws: Failure.self) { _ = try await disk.catalog() }
+      await #expect(throws: Failure.self) { try await disk.save(item, from: catalog) }
+    }
+    try FileManager.default.removeItem(at: shadow)
+    let winner = Data("winner".utf8)
+    let collide: @Sendable (ExportFile.Point, URL) throws -> Void = { phase, _ in
+      if case .publishing = phase {
+        try winner.write(to: disk.destination, options: .withoutOverwriting)
+      }
+    }
+    await ExportFile.$intercept.withValue(collide) {
+      await #expect(throws: Failure.self) { try await disk.save(item, from: catalog) }
+    }
+    #expect(try Data(contentsOf: disk.destination) == winner)
+    #expect(try CheckedDirectory(disk.output).verified() == ["Recovered"])
+  }
+#endif
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_OFFLINE_SCALE"] == "1"))
+private func ejectedOriginalsLargeIndex() async throws {
+  let disk = try EjectedDisk()
+  defer { disk.cleanup() }
+  for sparse in [true, false] {
+    try autoreleasepool {
+      let rows = (0..<100_000).map { i in
+        Entry(name: "Document-\(i).txt", size: sparse && i % 5000 != 0 ? Int64(i + 1) : 0)
+      }
+      try disk.writeIndex(extra: rows)
+    }
+    let before = try ProcessSample()
+    let start = ContinuousClock.now
+    let listing = try await disk.catalog()
+    let loaded = ContinuousClock.now
+    let held = try ProcessSample()
+    let first = try await listing.page(matching: "document-9", limit: 6)
+    let searched = ContinuousClock.now
+    let after = try ProcessSample()
+    #expect(listing.count == (sparse ? 22 : 100_002))
+    #expect(first.matches == (sparse ? 2 : 11_111))
+    #expect(first.items.count == min(6, first.matches))
+    print(
+      "EJECTED_SCALE", sparse ? "sparse" : "empty", "index", start.duration(to: loaded),
+      "cpu_us", held.cpu - before.cpu, "held", Int64(held.memory) - Int64(before.memory),
+      "peak_delta", held.peak - before.peak, "search", loaded.duration(to: searched),
+      "search_delta", Int64(after.memory) - Int64(held.memory))
+  }
+}

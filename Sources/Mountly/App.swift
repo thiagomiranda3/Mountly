@@ -93,6 +93,7 @@ struct Panel: View {
     var list: OfflineSelectionReference?
   }
   @State private var detail: Detail?
+  @State private var storedOriginals: Summary?
   @State private var remount: Summary?
   private struct Opening: Identifiable {
     let id = UUID()
@@ -120,6 +121,10 @@ struct Panel: View {
           editing = try original.scoped(to: path)
           self.exploring = nil
         }
+      } else if let disk = storedOriginals, model.mounts[disk.id] == nil,
+        model.profiles.contains(disk)
+      {
+        StoredOriginalsView(model: model, summary: disk) { storedOriginals = nil }
       } else if let detail, model.mounts[detail.summary.id] != nil {
         VolumeDetails(model: model, summary: detail.summary, list: detail.list) {
           self.detail = nil
@@ -139,6 +144,10 @@ struct Panel: View {
       .onAppear { model.refreshPending() }
       .onChange(of: model.mounts) { _, values in
         if let detail, values[detail.summary.id] == nil { self.detail = nil }
+        if let disk = storedOriginals, values[disk.id] != nil { storedOriginals = nil }
+      }
+      .onChange(of: model.profiles) { _, profiles in
+        if let disk = storedOriginals, !profiles.contains(disk) { storedOriginals = nil }
       }
       .alert(
         L("Ejetar para editar?"),
@@ -268,7 +277,7 @@ struct Panel: View {
     do {
       let account = try await model.accountForUnmountedProfile(request.summary)
       guard opening?.id == request.id, editing == nil, exploring == nil, detail == nil,
-        !activity, remount == nil
+        !activity, remount == nil, storedOriginals == nil
       else { return }
       if request.browse { exploring = try account.browser() } else { editing = account }
     } catch is CancellationError {
@@ -339,6 +348,10 @@ struct Panel: View {
                 }
               }
               if EditSession.exists(id) {
+                Button(L("Recuperar originais sem montar…")) {
+                  opening = nil
+                  storedOriginals = p
+                }.disabled(!model.canReviewPending(id))
                 if writable, p.editCapacity != .extraLarge {
                   Menu(L("Ampliar disco de edição")) {
                     ForEach(

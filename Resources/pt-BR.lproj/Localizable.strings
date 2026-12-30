@@ -1505,3 +1505,12 @@
 "A nova pasta mantém a estrutura e o conteúdo da primeira montagem. As edições posteriores ficam de fora." = "A nova pasta mantém a estrutura e o conteúdo da primeira montagem. As edições posteriores ficam de fora.";
 "O Mountly confere os dados no Mac sem consultar o servidor. Para retomar, escolha o mesmo nome e destino." = "O Mountly confere os dados no Mac sem consultar o servidor. Para retomar, escolha o mesmo nome e destino.";
 "Tamanho dos originais" = "Tamanho dos originais";
+"Recuperar originais sem montar…" = "Recuperar originais sem montar…";
+"Recupere o conteúdo da primeira montagem. Cada cópia é conferida sem acessar o servidor. As edições posteriores ficam de fora." = "Recupere o conteúdo da primeira montagem. Cada cópia é conferida sem acessar o servidor. As edições posteriores ficam de fora.";
+"Lendo o índice local…" = "Lendo o índice local…";
+"Neste Mac" = "Neste Mac";
+"Sem cópia local" = "Sem cópia local";
+"Incompletos" = "Incompletos";
+"Nenhum original disponível neste Mac." = "Nenhum original disponível neste Mac.";
+"Filtrar por caminho" = "Filtrar por caminho";
+"Escolha o destino…" = "Escolha o destino…";

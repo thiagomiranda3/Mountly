@@ -282,9 +282,10 @@ package actor EditSession {
     Failure(L("O arquivo mudou. Revise as alterações novamente."), 412)
   }
   nonisolated var invalid: Failure { Failure(L("O disco de edição não está disponível.")) }
-  var target: String {
-    let p = storage.profile
-    return digest(
+  var target: String { Self.diskTarget(storage.profile) }
+
+  static func diskTarget(_ p: Profile) -> String {
+    digest(
       Data(
         [
           p.kind.rawValue, p.endpoint, String(p.port), p.destinationUser, p.root, p.bucket,

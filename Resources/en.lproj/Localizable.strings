@@ -1505,3 +1505,12 @@
 "A nova pasta mantém a estrutura e o conteúdo da primeira montagem. As edições posteriores ficam de fora." = "The new folder keeps the original layout and content from the first mount. Later edits are excluded.";
 "O Mountly confere os dados no Mac sem consultar o servidor. Para retomar, escolha o mesmo nome e destino." = "Mountly verifies the data on your Mac without contacting the server. To resume, choose the same name and destination.";
 "Tamanho dos originais" = "Size of originals";
+"Recuperar originais sem montar…" = "Recover originals without mounting…";
+"Recupere o conteúdo da primeira montagem. Cada cópia é conferida sem acessar o servidor. As edições posteriores ficam de fora." = "Recover files from the initial mount. Each copy is verified without contacting the server. Later edits are excluded.";
+"Lendo o índice local…" = "Reading the local index…";
+"Neste Mac" = "On this Mac";
+"Sem cópia local" = "Not saved locally";
+"Incompletos" = "Incomplete";
+"Nenhum original disponível neste Mac." = "No originals available on this Mac.";
+"Filtrar por caminho" = "Filter by path";
+"Escolha o destino…" = "Choose a destination…";

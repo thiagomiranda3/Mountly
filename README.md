@@ -4,7 +4,7 @@
 
 Volumes remotos no Finder, controlados por um único ícone na barra de menus. Feito para macOS 27 em Swift 6, SwiftUI e AppKit. Código aberto sob [licença MIT](LICENSE).
 
-**1.0.0-rc.10 em desenvolvimento** — [Confira os originais no Mac](#conferir-os-originais-no-mac) antes de ficar sem rede. A RC9 reduz o [uso de memória ao preparar originais grandes](docs/STATUS.md#compilação-172). Você pode [conferir uma lista ao montar](#conferir-uma-lista-ao-montar) e abrir o resultado pelo menu. [Salve uma seleção offline](#salvar-e-reabrir-uma-seleção-offline) para reabrir os arquivos e pastas de um projeto mesmo sem internet. Para comparar versões, [confira o conteúdo da seleção](#comparar-o-conteúdo-da-seleção-offline) e salve [um arquivo](#salvar-a-versão-do-servidor-sem-mexer-no-rascunho) ou [as diferenças em uma pasta nova](#salvar-diferenças-em-uma-pasta) sem alterar o rascunho. Use dados de teste antes de habilitar a escrita. Consulte os [resultados](docs/STATUS.md), o [guia de recuperação](docs/RECOVERY.md) e os [critérios da 1.0](docs/BACKLOG.md).
+**1.0.0-rc.10 em desenvolvimento** — [Recupere um original com o disco ejetado](#recuperar-originais-com-o-disco-ejetado). [Confira os originais no Mac](#conferir-os-originais-no-mac) antes de ficar sem rede. A RC9 reduz o [uso de memória ao preparar originais grandes](docs/STATUS.md#compilação-172). Você pode [conferir uma lista ao montar](#conferir-uma-lista-ao-montar) e abrir o resultado pelo menu. [Salve uma seleção offline](#salvar-e-reabrir-uma-seleção-offline) para reabrir os arquivos e pastas de um projeto mesmo sem internet. Para comparar versões, [confira o conteúdo da seleção](#comparar-o-conteúdo-da-seleção-offline) e salve [um arquivo](#salvar-a-versão-do-servidor-sem-mexer-no-rascunho) ou [as diferenças em uma pasta nova](#salvar-diferenças-em-uma-pasta) sem alterar o rascunho. Use dados de teste antes de habilitar a escrita. Consulte os [resultados](docs/STATUS.md), o [guia de recuperação](docs/RECOVERY.md) e os [critérios da 1.0](docs/BACKLOG.md).
 
 <p><img src="docs/images/panel.png" alt="Painel com dois volumes de demonstração montados" width="368"> &nbsp; <img src="docs/images/empty.png" alt="Primeiro acesso" width="368"></p>
 
@@ -120,6 +120,16 @@ A conferência cobre o conteúdo principal. Para preservar etiquetas, atributos 
 Na revisão manual, só os arquivos selecionados são lidos por inteiro antes de confirmar o envio. Se os bytes mudarem entre a revisão e a preparação, mesmo que o tamanho e a data sejam iguais, o envio para. Uma cópia parcial pode ser exportada para inspeção. Em SFTP, FTP e FTPS, a conexão original pode [inspecionar e liberar uma reserva abandonada](docs/RECOVERY.md#após-suspensão-queda-de-rede-ou-edição-em-outro-mac) quando a operação já terminou.
 
 Abra os detalhes do volume e use o botão de histórico. **Pendências** reúne os envios interrompidos. **No Mac** aparece no disco de edição e permite comparar e exportar versões locais. Em **Versões no S3**, informe o caminho relativo, inclusive de um objeto excluído. A listagem só começa ao solicitar a consulta. Recupere para um nome novo e confira os arquivos antes de substituir qualquer versão.
+
+### Recuperar originais com o disco ejetado
+
+1. Clique com o botão direito na conexão e escolha **Recuperar originais sem montar…**. A opção aparece quando já existe um disco de edição no Mac.
+2. Filtre pelo nome do arquivo ou por parte do caminho. O painel mostra o tamanho dos arquivos encontrados no Mac e separa os ausentes dos que já parecem incompletos.
+3. Use **Salvar cópia…** e escolha um nome livre em outra pasta local. O Mountly confere o conteúdo guardado na primeira montagem, os blocos de leitura e a cópia gravada.
+
+Esse caminho funciona sem acesso ao servidor. O Mountly consulta a configuração local da conexão e não abre os rascunhos. Arquivos vazios podem ser recuperados pelo índice. Os outros precisam ter sido lidos ou preparados neste Mac. A presença na lista não garante a integridade dos bytes. Se um arquivo falhar, tente os demais.
+
+Para buscar uma alteração posterior, consulte [as outras versões disponíveis](docs/RECOVERY.md#recuperação-por-volume).
 
 ### Salvar uma cópia de recuperação
 

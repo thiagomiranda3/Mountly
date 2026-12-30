@@ -101,7 +101,7 @@ MOUNTLY_LOCAL_ORIGINAL_FILES=2048 swift test --skip-build --no-parallel --filter
 "$python" scripts/original_restart.py
 echo "Selected local files, then an offline review with a second client"
 MOUNTLY_DROP_SELECTION=1 MOUNTLY_MINIO="$minio" "$python" scripts/fixtures.py
-MOUNTLY_OFFLINE_SCALE=1 swift test --skip-build --no-parallel --filter 'oneOfflinePlanInLargeIndex|offlineContentOneSelectionInLargeFolder|offlineListsInLargeIndex|offlineBatchLargeSelection|offlineSparseEstimateAtScale'
+MOUNTLY_OFFLINE_SCALE=1 swift test --skip-build --no-parallel --filter 'oneOfflinePlanInLargeIndex|offlineContentOneSelectionInLargeFolder|offlineListsInLargeIndex|offlineBatchLargeSelection|offlineSparseEstimateAtScale|ejectedOriginalsLargeIndex'
 MOUNTLY_OFFLINE_VERSIONS=1 MOUNTLY_MINIO="$minio" "$python" scripts/fixtures.py
 echo "Connection editor with all direct protocols over loopback"
 MOUNTLY_EDITOR_SERVERS=1 "$python" scripts/fixtures.py

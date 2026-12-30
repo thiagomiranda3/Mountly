@@ -147,199 +147,209 @@
       model.mount(Summary(p))
       for _ in 0..<300 where model.busy { try await Task.sleep(for: .milliseconds(100)) }
       boundary?.cancel()
-      guard let point = model.mounts[id], let session = model.bridges[id]?.edits,
-        let uploads = model.automatic[id], model.openingSessions.isEmpty,
-        model.sessionEvents != nil
-      else { throw Failure("Automatic connection unavailable \(kind) \(model.issues)") }
-      if kind == .s3 {
-        guard case .paused = model.automaticStatus[id],
-          model.bridges[id]?.storage.sessionGeneration == 1, model.issues[id] != nil,
-          model.reports[id] == nil
-        else { throw Failure("Missing review after network change during mount") }
-        await model.reconnect(id)
-        guard model.issues[id] == nil, model.mounts[id] == point else {
-          throw Failure("Reconnect lost the attached disk")
-        }
-        uploads.start()
-        print(
-          "PASS session expired during mount, retained disk, paused upload, explicit reconnect"
-        )
-      }
-      guard model.automaticStatus[id] == .watching(0) else {
-        throw Failure("Automatic connection inactive \(kind) \(model.issues)")
-      }
-      try await session.prepareOffline(control: DownloadControl()) { _, _ in }
-      try Data("from Finder".utf8).write(
-        to: point.appendingPathComponent("Local.txt"), options: .atomic)
-      for _ in 0..<150 {
-        if model.history.first?.text == L("Envio automático") + " · Local.txt" && !model.busy {
-          break
-        }
-        try await Task.sleep(for: .milliseconds(100))
-      }
-      remote.refresh()
-      guard try await remote.stat("Local.txt").size == 11 else { throw Failure("No upload") }
-      uploads.pause()
-      let previousDAV = kind == .dav ? try await remote.stat("Planejamento.txt") : nil
-      let update = EditSession.root.appendingPathComponent("external-\(id)")
-      try Data("server".utf8).write(to: update)
-      for path in ["Planejamento.txt", "Relatório.txt", "Novo.txt"] {
-        let old = path == "Novo.txt" ? nil : try await remote.stat(path)
-        try await remote.apply(.put(update, old), to: path)
-      }
-      try Data("changed locally".utf8).write(
-        to: point.appendingPathComponent("Relatório.txt"), options: .atomic)
-      if let previousDAV, let storage = model.bridges[id]?.storage {
-        let path = "Planejamento.txt"
-        do {
-          _ = try await storage.checkDAVLock(path, entry: previousDAV)
-          throw Failure("DAV accepted a changed item as unlocked")
-        } catch let error as Failure where error.status == 412 {
-          guard
-            error.message
-              == L(
-                "A versão do arquivo mudou. Confira a versão atual no servidor antes de consultar o bloqueio novamente."
-              )
-          else { throw error }
-        }
-        let entry = try await remote.stat(path)
-        guard try await storage.checkDAVLock(path, entry: entry) == .clear else {
-          throw Failure("DAV did not return a clear lock status")
-        }
-        for (state, name) in [
-          (DAVLockState.clear, "clear"), (.locked, "locked"),
-          (.unsupported, "unsupported"), (.incomplete, "incomplete"),
-        ] {
-          try capture(
-            DAVLockSummary(state: state).padding(16).frame(width: 335),
-            "dav-lock-" + name)
-        }
-      }
-      if kind == .s3 {
-        let wanted: Set<String> = ["Planejamento.txt", "Relatório.txt"]
-        let selected = try await session.offlinePlan(selection: wanted)
-        try capture(
-          OfflinePane(model: model, id: id, session: session, compare: {})
-            .padding(16).frame(width: 335), "offline-calculating")
-        try capture(
-          OfflinePane(
-            model: model, id: id, session: session, plan: selected, selection: wanted,
-            compare: {}
-          ).padding(16).frame(width: 335), "offline-selection")
-        try await previewSavedSelections(
-          model, id: id, session: session, paths: wanted, plan: selected)
-        let result = try await session.checkOfflineVersions(selection: wanted)
-        guard selected.ready, result.folders == 1, result.counts[.changed] == 2,
-          Set(result.rows.map(\.path)) == wanted,
-          try Data(contentsOf: point.appendingPathComponent("Relatório.txt"))
-            == Data("changed locally".utf8)
-        else { throw Failure("Offline review widened the selection or changed the draft") }
-        try capture(
-          OfflineVersionResults(report: result, page: .constant(0), save: { _ in }).padding(
-            16
-          ).frame(width: 335),
-          "offline-versions")
-        guard
-          let version = result.rows.first(where: { $0.path == "Relatório.txt" })?.serverCopy
-        else { throw Failure("Missing server copy for an offline conflict") }
-        try capture(
-          OfflineServerOffer(server: version, choose: {}).padding(16).frame(width: 335),
-          "offline-server-copy")
-        guard let batch = result.batch, batch.count == 2 else {
-          throw Failure("Missing difference batch")
-        }
-        try capture(
-          OfflineBatchOffer(choice: OfflineBatchChoice(batch)) { _ in }.padding(16)
-            .frame(width: 335), "offline-batch")
-        try await checkOfflineBatchExport(
-          model, id: id, session: session, batch: batch,
-          local: point.appendingPathComponent(version.path))
-        try await checkOfflineServerExport(
-          model, id: id, session: session, version: version,
-          local: point.appendingPathComponent(version.path))
-        print(
-          "PASS selected server changes, local draft untouched and unrelated name excluded")
-      }
-      try await exerciseListCheck(model, id: id, session: session, point: point, kind: kind)
-      try Data("local only".utf8).write(to: point.appendingPathComponent("Anotações.txt"))
-      if kind == .sftp, let marker = env["MOUNTLY_TEST_EXPIRY"] {
-        // Local notifications only. This never sleeps the user's machine.
-        let center = NSWorkspace.shared.notificationCenter
-        center.post(name: NSWorkspace.willSleepNotification, object: nil)
-        let flag = URL(fileURLWithPath: marker)
-        try Data().write(to: flag)
-        center.post(name: NSWorkspace.didWakeNotification, object: nil)
-        await Task.yield()
-        await model.reconnect(id)
-        guard let issue = model.issues[id], !issue.contains("test-only"),
-          !model.history.contains(where: { $0.text.contains("test-only") }),
-          model.mounts[id] == point, model.reports[id] == nil,
-          try Data(contentsOf: point.appendingPathComponent("Relatório.txt"))
-            == Data("changed locally".utf8)
-        else { throw Failure("Failed to preserve work during failed login") }
-        try FileManager.default.removeItem(at: flag)
-        print("PASS • sleep notifications and expired SFTP password")
-      }
-      // Invalidate connections as on an NWPath change, and recover
-      // with comparison enabled on explicit reconnect.
-      model.invalidateSessions()
-      let preference = "compare-" + id.uuidString
-      Manager.defaults.set(true, forKey: preference)
-      defer { Manager.defaults.removeObject(forKey: preference) }
-      await model.reconnect(id)
-      for _ in 0..<100 where model.reports[id] == nil && !model.busy {
-        try await Task.sleep(for: .milliseconds(20))
-      }
-      for _ in 0..<200 where model.busy { try await Task.sleep(for: .milliseconds(100)) }
-      guard model.issues[id] == nil, let report = model.reports[id], report.conflicts == 1,
-        let conflict = report.entries.first(where: { $0.difference == .conflict })
-      else { throw Failure("Missing conflict \(kind) \(String(describing:model.alert))") }
-      try capture(
-        ReviewEdits(model: model, id: id, session: session, page: 1).padding(16).frame(
-          width: 368), "server")
-      model.applyServer(id, item: conflict, action: .both)
-      for _ in 0..<200 where model.busy { try await Task.sleep(for: .milliseconds(100)) }
-      guard
-        try Data(contentsOf: point.appendingPathComponent(conflict.path))
-          == Data("server".utf8),
-        model.reports[id]?.conflicts == 0, model.alert == nil
-      else {
-        throw Failure("Conflict resolution failed \(kind) \(String(describing:model.alert))")
-      }
-      let backups = try await session.recoveryCopies()
-      guard let prior = backups.first(where: { $0.path == conflict.path && $0.local }) else {
-        throw Failure("Missing recovery entry")
-      }
-      let comparison = try await session.compareCopy(prior, with: update)
-      guard !comparison.identical, comparison.backup.text == "changed locally",
-        comparison.other.text == "server"
-      else { throw Failure("Invalid recovery preview") }
-      guard let bridge = model.bridges[id] else { throw Failure("Missing edit volume") }
-      let traffic = bridge.storage.transportHealth.requests
-      try capture(
-        RecoveryCenter(model: model, bridge: bridge, back: {})
-          .padding(16).frame(width: 368), "center-" + kind.rawValue)
-      guard traffic == bridge.storage.transportHealth.requests else {
-        throw Failure("Recovery center contacted server on open")
-      }
-      let history = try await session.recoveryPage()
-      try capture(
-        RecoveryList(model: model, session: session, id: id, back: {}, initial: history)
-          .padding(16).frame(width: 368), "recovery")
-      try capture(
-        RecoverySheet(source: conflict.path, chosen: conflict.path, result: comparison),
-        "comparison")
-      print("PASS • recovery preview", kind)
-      if kind == .sftp {
-        try await exercisePreviousRecovery(model, id: id, point: point, session: session)
-      }
-      await model.eject(id)
-      guard model.mounts[id] == nil else { throw Failure("Still mounted") }
+      let update = try await exerciseMountedAutomatic(
+        model, id: id, kind: kind, remote: remote, env: env)
+      try await exerciseEjectedOriginals(model, id: id)
       try FileManager.default.removeItem(at: EditSession.directory(id))
       try model.remove(id)
       try FileManager.default.removeItem(at: update)
       model.history.removeAll()
       print("PASS • automatic upload and bidirectional review", kind)
     }
+  }
+
+  // Keep the edit session and its exclusive lease out of the ejected test.
+  @MainActor private func exerciseMountedAutomatic(
+    _ model: Manager, id: UUID, kind: Provider, remote: Storage, env: [String: String]
+  ) async throws -> URL {
+    guard let point = model.mounts[id], let session = model.bridges[id]?.edits,
+      let uploads = model.automatic[id], model.openingSessions.isEmpty,
+      model.sessionEvents != nil
+    else { throw Failure("Automatic connection unavailable \(kind) \(model.issues)") }
+    if kind == .s3 {
+      guard case .paused = model.automaticStatus[id],
+        model.bridges[id]?.storage.sessionGeneration == 1, model.issues[id] != nil,
+        model.reports[id] == nil
+      else { throw Failure("Missing review after network change during mount") }
+      await model.reconnect(id)
+      guard model.issues[id] == nil, model.mounts[id] == point else {
+        throw Failure("Reconnect lost the attached disk")
+      }
+      uploads.start()
+      print(
+        "PASS session expired during mount, retained disk, paused upload, explicit reconnect"
+      )
+    }
+    guard model.automaticStatus[id] == .watching(0) else {
+      throw Failure("Automatic connection inactive \(kind) \(model.issues)")
+    }
+    try await session.prepareOffline(control: DownloadControl()) { _, _ in }
+    try Data("from Finder".utf8).write(
+      to: point.appendingPathComponent("Local.txt"), options: .atomic)
+    for _ in 0..<150 {
+      if model.history.first?.text == L("Envio automático") + " · Local.txt" && !model.busy {
+        break
+      }
+      try await Task.sleep(for: .milliseconds(100))
+    }
+    remote.refresh()
+    guard try await remote.stat("Local.txt").size == 11 else { throw Failure("No upload") }
+    uploads.pause()
+    let previousDAV = kind == .dav ? try await remote.stat("Planejamento.txt") : nil
+    let update = EditSession.root.appendingPathComponent("external-\(id)")
+    try Data("server".utf8).write(to: update)
+    for path in ["Planejamento.txt", "Relatório.txt", "Novo.txt"] {
+      let old = path == "Novo.txt" ? nil : try await remote.stat(path)
+      try await remote.apply(.put(update, old), to: path)
+    }
+    try Data("changed locally".utf8).write(
+      to: point.appendingPathComponent("Relatório.txt"), options: .atomic)
+    if let previousDAV, let storage = model.bridges[id]?.storage {
+      let path = "Planejamento.txt"
+      do {
+        _ = try await storage.checkDAVLock(path, entry: previousDAV)
+        throw Failure("DAV accepted a changed item as unlocked")
+      } catch let error as Failure where error.status == 412 {
+        guard
+          error.message
+            == L(
+              "A versão do arquivo mudou. Confira a versão atual no servidor antes de consultar o bloqueio novamente."
+            )
+        else { throw error }
+      }
+      let entry = try await remote.stat(path)
+      guard try await storage.checkDAVLock(path, entry: entry) == .clear else {
+        throw Failure("DAV did not return a clear lock status")
+      }
+      for (state, name) in [
+        (DAVLockState.clear, "clear"), (.locked, "locked"),
+        (.unsupported, "unsupported"), (.incomplete, "incomplete"),
+      ] {
+        try capture(
+          DAVLockSummary(state: state).padding(16).frame(width: 335),
+          "dav-lock-" + name)
+      }
+    }
+    if kind == .s3 {
+      let wanted: Set<String> = ["Planejamento.txt", "Relatório.txt"]
+      let selected = try await session.offlinePlan(selection: wanted)
+      try capture(
+        OfflinePane(model: model, id: id, session: session, compare: {})
+          .padding(16).frame(width: 335), "offline-calculating")
+      try capture(
+        OfflinePane(
+          model: model, id: id, session: session, plan: selected, selection: wanted,
+          compare: {}
+        ).padding(16).frame(width: 335), "offline-selection")
+      try await previewSavedSelections(
+        model, id: id, session: session, paths: wanted, plan: selected)
+      let result = try await session.checkOfflineVersions(selection: wanted)
+      guard selected.ready, result.folders == 1, result.counts[.changed] == 2,
+        Set(result.rows.map(\.path)) == wanted,
+        try Data(contentsOf: point.appendingPathComponent("Relatório.txt"))
+          == Data("changed locally".utf8)
+      else { throw Failure("Offline review widened the selection or changed the draft") }
+      try capture(
+        OfflineVersionResults(report: result, page: .constant(0), save: { _ in }).padding(
+          16
+        ).frame(width: 335),
+        "offline-versions")
+      guard
+        let version = result.rows.first(where: { $0.path == "Relatório.txt" })?.serverCopy
+      else { throw Failure("Missing server copy for an offline conflict") }
+      try capture(
+        OfflineServerOffer(server: version, choose: {}).padding(16).frame(width: 335),
+        "offline-server-copy")
+      guard let batch = result.batch, batch.count == 2 else {
+        throw Failure("Missing difference batch")
+      }
+      try capture(
+        OfflineBatchOffer(choice: OfflineBatchChoice(batch)) { _ in }.padding(16)
+          .frame(width: 335), "offline-batch")
+      try await checkOfflineBatchExport(
+        model, id: id, session: session, batch: batch,
+        local: point.appendingPathComponent(version.path))
+      try await checkOfflineServerExport(
+        model, id: id, session: session, version: version,
+        local: point.appendingPathComponent(version.path))
+      print(
+        "PASS selected server changes, local draft untouched and unrelated name excluded")
+    }
+    try await exerciseListCheck(model, id: id, session: session, point: point, kind: kind)
+    try Data("local only".utf8).write(to: point.appendingPathComponent("Anotações.txt"))
+    if kind == .sftp, let marker = env["MOUNTLY_TEST_EXPIRY"] {
+      // Local notifications only. This never sleeps the user's machine.
+      let center = NSWorkspace.shared.notificationCenter
+      center.post(name: NSWorkspace.willSleepNotification, object: nil)
+      let flag = URL(fileURLWithPath: marker)
+      try Data().write(to: flag)
+      center.post(name: NSWorkspace.didWakeNotification, object: nil)
+      await Task.yield()
+      await model.reconnect(id)
+      guard let issue = model.issues[id], !issue.contains("test-only"),
+        !model.history.contains(where: { $0.text.contains("test-only") }),
+        model.mounts[id] == point, model.reports[id] == nil,
+        try Data(contentsOf: point.appendingPathComponent("Relatório.txt"))
+          == Data("changed locally".utf8)
+      else { throw Failure("Failed to preserve work during failed login") }
+      try FileManager.default.removeItem(at: flag)
+      print("PASS • sleep notifications and expired SFTP password")
+    }
+    // Invalidate connections as on an NWPath change, and recover
+    // with comparison enabled on explicit reconnect.
+    model.invalidateSessions()
+    let preference = "compare-" + id.uuidString
+    Manager.defaults.set(true, forKey: preference)
+    defer { Manager.defaults.removeObject(forKey: preference) }
+    await model.reconnect(id)
+    for _ in 0..<100 where model.reports[id] == nil && !model.busy {
+      try await Task.sleep(for: .milliseconds(20))
+    }
+    for _ in 0..<200 where model.busy { try await Task.sleep(for: .milliseconds(100)) }
+    guard model.issues[id] == nil, let report = model.reports[id], report.conflicts == 1,
+      let conflict = report.entries.first(where: { $0.difference == .conflict })
+    else { throw Failure("Missing conflict \(kind) \(String(describing:model.alert))") }
+    try capture(
+      ReviewEdits(model: model, id: id, session: session, page: 1).padding(16).frame(
+        width: 368), "server")
+    model.applyServer(id, item: conflict, action: .both)
+    for _ in 0..<200 where model.busy { try await Task.sleep(for: .milliseconds(100)) }
+    guard
+      try Data(contentsOf: point.appendingPathComponent(conflict.path))
+        == Data("server".utf8),
+      model.reports[id]?.conflicts == 0, model.alert == nil
+    else {
+      throw Failure("Conflict resolution failed \(kind) \(String(describing:model.alert))")
+    }
+    let backups = try await session.recoveryCopies()
+    guard let prior = backups.first(where: { $0.path == conflict.path && $0.local }) else {
+      throw Failure("Missing recovery entry")
+    }
+    let comparison = try await session.compareCopy(prior, with: update)
+    guard !comparison.identical, comparison.backup.text == "changed locally",
+      comparison.other.text == "server"
+    else { throw Failure("Invalid recovery preview") }
+    guard let bridge = model.bridges[id] else { throw Failure("Missing edit volume") }
+    let traffic = bridge.storage.transportHealth.requests
+    try capture(
+      RecoveryCenter(model: model, bridge: bridge, back: {})
+        .padding(16).frame(width: 368), "center-" + kind.rawValue)
+    guard traffic == bridge.storage.transportHealth.requests else {
+      throw Failure("Recovery center contacted server on open")
+    }
+    let history = try await session.recoveryPage()
+    try capture(
+      RecoveryList(model: model, session: session, id: id, back: {}, initial: history)
+        .padding(16).frame(width: 368), "recovery")
+    try capture(
+      RecoverySheet(source: conflict.path, chosen: conflict.path, result: comparison),
+      "comparison")
+    print("PASS • recovery preview", kind)
+    if kind == .sftp {
+      try await exercisePreviousRecovery(model, id: id, point: point, session: session)
+    }
+    await model.eject(id)
+    guard model.mounts[id] == nil else { throw Failure("Still mounted") }
+    return update
   }
 #endif

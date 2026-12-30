@@ -2,6 +2,12 @@
 
 ## RC10 · Em desenvolvimento
 
+### Compilação 178
+
+**[M210 · Originais com o disco ejetado](../README.md#recuperar-originais-com-o-disco-ejetado).** O menu da conexão oferece busca e cópia individual do conteúdo da primeira montagem. A recuperação lê o índice local sem montar o disco, examinar os rascunhos ou conectar ao servidor. Exige a mesma conexão, o índice com verificação de integridade, o arquivo original e os blocos correspondentes. Um item incompleto não impede a recuperação dos demais.
+
+Nos seis protocolos do laboratório, o painel salvou o original de um arquivo que tinha sido alterado no servidor e no disco de edição. O volume permaneceu ejetado. Os [testes](BUILD.md#originais-com-o-disco-ejetado) recusaram uma imagem ainda anexada, um segundo escritor, troca do índice e do arquivo, tabela danificada e um destino já ocupado. O índice de 100 mil nomes com poucas cópias locais abriu em 0,60 a 0,75 s no núcleo otimizado do M3 Max.
+
 ### Compilação 177
 
 **[M209 · Retomar após interrupção na criação das subpastas](BUILD.md#retomada-de-pastas).** Antes, uma interrupção durante a criação da árvore deixava um registro incompleto que bloqueava o destino. Agora o nome de retomada fica reservado somente após a criação das subpastas e a releitura do cabeçalho. O cancelamento remove apenas itens vazios identificados e o registro da própria preparação. Dois preparadores não sobrescrevem a mesma cópia.

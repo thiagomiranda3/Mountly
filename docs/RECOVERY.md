@@ -28,6 +28,14 @@ Em **No Mac → Originais do disco**, busque pelo nome no índice inicial, inclu
 
 Em **Versões no S3**, informe o caminho relativo, mesmo para um arquivo já excluído. Só a consulta explícita busca o histórico remoto. A restauração local usa um nome novo.
 
+## Recuperar um original com o disco ejetado
+
+No menu de contexto da conexão, escolha **Recuperar originais sem montar…**. Busque por parte do caminho e clique em **Salvar cópia…**. A consulta só lê o índice e os dados locais necessários para identificar os originais presentes. O botão de atualizar refaz a leitura.
+
+A exportação confere o destino da conexão, o índice original e a identidade dos arquivos. Se o disco estiver em uso ou uma montagem anterior ainda estiver ativa, encerre o uso e tente novamente. Se um arquivo não passar na conferência, preserve o disco e tente salvar os demais. Uma conexão alterada para outro destino exige restaurar o destino original primeiro.
+
+Um índice antigo sem verificação, ilegível ou maior que 256 MiB não é aceito por essa consulta. Nesse caso, preserve a pasta inteira do disco antes de investigar. Para recuperar alterações locais ou envios interrompidos, veja as opções em [Recuperação por volume](#recuperação-por-volume).
+
 ## Recuperar os originais de uma seleção
 
 Com o disco de edição aberto, use [Salvar originais em pasta…](../README.md#salvar-os-originais-em-uma-pasta) em **Uso offline**. A cópia usa o conteúdo guardado na primeira montagem. Escolha uma pasta nova, fora do disco e dos dados internos do Mountly. Salve também as edições locais que deseja preservar.
@@ -151,7 +159,7 @@ No WebDAV, um [bloqueio informado pelo servidor](../README.md#conferir-um-bloque
 
 Feche os documentos do volume e tente ejetá-lo normalmente pelo Finder. O Mountly impede a reutilização de um ponto de montagem ativo. Se o disco continuar ocupado, localize o aplicativo que o mantém aberto antes de tentar a ejeção novamente. Evite forçar a desmontagem. Reabra o Mountly e monte o mesmo perfil. Um diretório vazio deixado pelo próprio app pode ser reaproveitado.
 
-Se a abertura falhar, use **Mostrar dados do disco** no menu de contexto da conexão. Preserve uma cópia da pasta inteira e das pendências com o volume ejetado e o app fechado. As cópias em `Recovery` guardam `info.plist` e o documento anterior, chamado `local` ou `server`. Copie o documento para fora dessa pasta antes de abri-lo e recupere sua extensão pelo caminho indicado no plist.
+Se a abertura falhar, tente [recuperar os originais com o disco ejetado](#recuperar-um-original-com-o-disco-ejetado). Para localizar o restante, use **Mostrar dados do disco** no menu de contexto da conexão. Preserve uma cópia da pasta inteira e das pendências com o volume ejetado e o app fechado. As cópias em `Recovery` guardam `info.plist` e o documento anterior, chamado `local` ou `server`. Copie o documento para fora dessa pasta antes de abri-lo e recupere sua extensão pelo caminho indicado no plist.
 
 ## O Mac está sem espaço
 
