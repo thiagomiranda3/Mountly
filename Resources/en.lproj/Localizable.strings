@@ -1190,3 +1190,4 @@
 "Remotos de %@ neste Mac" = "%@ remotes on this Mac";
 "Nenhum remoto compatível encontrado." = "No matching remotes found.";
 "Filtrar remotos" = "Filter remotes";
+"Não foi possível conferir a configuração privada da conta. Entre novamente." = "Couldn’t verify the private account configuration. Sign in again.";

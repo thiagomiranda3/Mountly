@@ -1,0 +1,209 @@
+import Foundation
+import Security
+import Synchronization
+
+/// One private rclone configuration for one interactive consent. rclone
+/// refreshes its credentials by replacing the encrypted file. Its key lives
+/// only in memory until Account.save commits it to the Mac's Keychain.
+final class CloudConfiguration: Codable, Sendable, CustomStringConvertible,
+  CustomDebugStringConvertible
+{
+  enum CodingKeys: CodingKey { case id, key, folder, volume, accepted }
+  private let id: UUID
+  private let key: Data
+  private let folder: CopyNode
+  private let volume: UUID?
+  private let accepted: Mutex<CopyStamp?>
+  private let base: URL
+  private let committed: Mutex<Bool>
+  var description: String { "CloudConfiguration" }
+  var debugDescription: String { description }
+
+  static let root = URL.applicationSupportDirectory.appending(
+    path: "Mountly/Cloud.noindex", directoryHint: .isDirectory)
+  static var invalid: Failure {
+    Failure(L("Não foi possível conferir a configuração privada da conta. Entre novamente."))
+  }
+  private static let filename = "account.conf"
+  private static let prefix = Data(
+    "# Encrypted rclone configuration File\n\nRCLONE_ENCRYPT_V0:\n".utf8)
+  private var directory: URL {
+    base.appending(path: id.uuidString, directoryHint: .isDirectory)
+  }
+  var file: URL { directory.appending(path: Self.filename, directoryHint: .notDirectory) }
+
+  init(from decoder: Decoder) throws {
+    let record = try decoder.container(keyedBy: CodingKeys.self)
+    id = try record.decode(UUID.self, forKey: .id)
+    key = try record.decode(Data.self, forKey: .key)
+    folder = try record.decode(CopyNode.self, forKey: .folder)
+    volume = try record.decodeIfPresent(UUID.self, forKey: .volume)
+    let stamp = try record.decode(CopyStamp.self, forKey: .accepted)
+    accepted = Mutex(stamp)
+    base = Self.root
+    committed = Mutex(true)
+    guard key.count == 32 else { throw Self.invalid }
+  }
+
+  func encode(to encoder: Encoder) throws {
+    guard let stamp = accepted.withLock({ $0 }) else { throw Self.invalid }
+    var record = encoder.container(keyedBy: CodingKeys.self)
+    try record.encode(id, forKey: .id)
+    try record.encode(key, forKey: .key)
+    try record.encode(folder, forKey: .folder)
+    try record.encodeIfPresent(volume, forKey: .volume)
+    try record.encode(stamp, forKey: .accepted)
+  }
+
+  /// A private parent must not be a symlink, even when file permissions
+  /// would otherwise allow the call. No re-creation while reopening.
+  private static func check(_ url: URL, create: Bool, outer: Bool = false) throws -> CopyNode {
+    var info = stat()
+    if create {
+      guard mkdir(url.path, 0o700) == 0 || errno == EEXIST else { throw invalid }
+    }
+    guard lstat(url.path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR, info.st_uid == geteuid(),
+      info.st_mode & (outer ? 0o022 : 0o077) == 0
+    else { throw invalid }
+    return CopyNode(info)
+  }
+
+  init(base: URL = root) throws {
+    var random = Data(count: 32)
+    guard
+      random.withUnsafeMutableBytes({ SecRandomCopyBytes(kSecRandomDefault, 32, $0.baseAddress!) })
+        == errSecSuccess
+    else { throw Self.invalid }
+    key = random
+    id = UUID()
+    self.base = base
+    committed = Mutex(false)
+    _ = try Self.check(base.deletingLastPathComponent(), create: true, outer: true)
+    _ = try Self.check(base, create: true)
+    let path = base.appending(path: id.uuidString, directoryHint: .isDirectory)
+    guard mkdir(path.path, 0o700) == 0 else { throw Self.invalid }
+    folder = try Self.check(path, create: false)
+    volume = CopyVolume(at: path, device: folder.device).uuid
+    accepted = Mutex(nil)
+    let fd = open(file.path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0o600)
+    guard fd >= 0 else { throw Self.invalid }
+    defer { close(fd) }
+    let stamp = try CopyStamp(fd)
+    accepted.withLock { $0 = stamp }
+  }
+
+  private func matchesFolder(_ current: CopyNode) -> Bool {
+    if current.device == folder.device { return current == folder }
+    guard let volume else { return false }
+    return CopyVolume(at: directory, device: current.device).matches(
+      folder, volume: volume, current: current)
+  }
+
+  private func openFolder() throws -> Int32 {
+    _ = try Self.check(base.deletingLastPathComponent(), create: false, outer: true)
+    _ = try Self.check(base, create: false)
+    let current = try Self.check(directory, create: false)
+    guard matchesFolder(current) else { throw Self.invalid }
+    let fd = open(directory.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+    guard fd >= 0 else { throw Self.invalid }
+    var actual = stat()
+    guard fstat(fd, &actual) == 0, CopyNode(actual) == current else {
+      close(fd)
+      throw Self.invalid
+    }
+    return fd
+  }
+
+  private func checkFile(in dir: Int32, initial: Bool = false) throws -> CopyStamp {
+    let fd = openat(dir, Self.filename, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
+    guard fd >= 0 else { throw Self.invalid }
+    defer { close(fd) }
+    var info = stat()
+    guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_uid == geteuid(),
+      info.st_nlink == 1, info.st_mode & 0o077 == 0
+    else { throw Self.invalid }
+    if initial {
+      guard info.st_size == 0 else { throw Self.invalid }
+      return try CopyStamp(info)
+    }
+    guard info.st_size > Self.prefix.count, info.st_size <= 1 << 20 else { throw Self.invalid }
+    var bytes = Data(count: Self.prefix.count)
+    let count = bytes.withUnsafeMutableBytes { pread(fd, $0.baseAddress, $0.count, 0) }
+    guard count == bytes.count, bytes == Self.prefix else { throw Self.invalid }
+    return try CopyStamp(info)
+  }
+
+  private func current() throws -> CopyStamp {
+    let dir = try openFolder()
+    defer { close(dir) }
+    return try checkFile(in: dir)
+  }
+
+  func validate() throws {
+    guard try current() == accepted.withLock({ $0 }) else { throw Self.invalid }
+  }
+
+  /// rclone may replace its file to refresh access. Only adopt a new inode
+  /// if the *same* key opens it and the file survives that check unchanged.
+  private func recognize(with binary: URL, cancellable: Bool) throws {
+    let before = try current()
+    if accepted.withLock({ $0 == before }) { return }
+    _ = try invoke(
+      binary, ["config", "encryption", "check"], limit: 1024, timeout: 8,
+      cancellable: cancellable)
+    guard try current() == before else { throw Self.invalid }
+    accepted.withLock { $0 = before }
+  }
+
+  func initialize(with binary: URL) throws {
+    let dir = try openFolder()
+    defer { close(dir) }
+    guard try checkFile(in: dir, initial: true) == accepted.withLock({ $0 }) else {
+      throw Self.invalid
+    }
+    _ = try invoke(
+      binary, ["config", "encryption", "set"], limit: 1024, timeout: 8, cancellable: true)
+    try recognize(with: binary, cancellable: true)
+  }
+
+  private func invoke(
+    _ binary: URL, _ args: [String], limit: Int, timeout: Int, pipe: ReadPipe? = nil,
+    cancellable: Bool
+  ) throws -> Data {
+    let options = ["--config", file.path, "--password-command", "/bin/cat", "--ask-password=false"]
+    return try Helper.run(
+      binary, options + args, env: ["HOME": directory.path], limit: limit, timeout: timeout,
+      pipe: pipe,
+      cancellable: cancellable, standardInput: Data((key.base64EncodedString() + "\n").utf8))
+  }
+
+  func run(
+    _ binary: URL, _ args: [String], limit: Int, timeout: Int = 90, pipe: ReadPipe? = nil,
+    cancellable: Bool = false
+  ) throws -> Data {
+    try recognize(with: binary, cancellable: cancellable)
+    let data = try invoke(
+      binary, args, limit: limit, timeout: timeout, pipe: pipe, cancellable: cancellable)
+    try recognize(with: binary, cancellable: cancellable)
+    return data
+  }
+
+  func didSave() { committed.withLock { $0 = true } }
+
+  /// Never recursively delete a directory, nor follow an unexpected link,
+  /// even when canceling an unfinished login.
+  func discard() {
+    guard let dir = try? openFolder() else { return }
+    defer { close(dir) }
+    if let expected = accepted.withLock({ $0 }) {
+      try? expected.remove(Self.filename, in: dir)
+    }
+    if let current = try? Self.check(directory, create: false), matchesFolder(current) {
+      _ = rmdir(directory.path)
+    }
+  }
+
+  deinit {
+    if !committed.withLock({ $0 }) { discard() }
+  }
+}
