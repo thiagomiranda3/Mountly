@@ -17,8 +17,15 @@ package enum Provider: String, Codable, CaseIterable, Identifiable, Sendable {
   case demo = "Demonstração"
   package var id: Self { self }
   package var native: Bool { self == .smb || self == .nfs }
-  package var cloud: Bool {
-    self == .drive || self == .dropbox || self == .onedrive || self == .crypt
+  package var cloud: Bool { rcloneType != nil }
+  var rcloneType: String? {
+    switch self {
+    case .drive: "drive"
+    case .dropbox: "dropbox"
+    case .onedrive: "onedrive"
+    case .crypt: "crypt"
+    default: nil
+    }
   }
   package var web: Bool { self == .s3 || self == .dav }
   package var protectedFTP: Bool { self == .ftps || self == .implicitFTPS }
@@ -129,6 +136,28 @@ package struct Profile: Identifiable, Codable, Sendable, Equatable {
   }
   package var title: String { kind == .s3 ? "S3 · " + bucket : kind.label }
   package var canWrite: Bool { kind.writable && !readOnly }
+  /// rclone treats the name before ":" as part of the remote address.
+  /// Do not silently normalize the spelling or let a name become a flag.
+  static func isRemoteName(_ name: String) -> Bool {
+    guard (1...128).contains(name.utf8.count), name.last != " ",
+      name.utf8.elementsEqual(name.precomposedStringWithCanonicalMapping.utf8)
+    else {
+      return false
+    }
+    for (index, scalar) in name.unicodeScalars.enumerated() {
+      switch scalar.properties.generalCategory {
+      case .uppercaseLetter, .lowercaseLetter, .titlecaseLetter, .modifierLetter, .otherLetter,
+        .decimalNumber:
+        continue
+      default:
+        guard index > 0, scalar == " " || scalar == "." || scalar == "_" || scalar == "-" else {
+          return false
+        }
+      }
+    }
+    return true
+  }
+
   package var endpoint: String { kind == .s3 && host.isEmpty ? "s3.\(region).amazonaws.com" : host }
   package static func validName(_ name: String) -> Bool {
     validComponent(name) && !name.hasPrefix(".") && !name.contains(":")
@@ -162,7 +191,7 @@ package struct Profile: Identifiable, Codable, Sendable, Equatable {
     }
     if kind.cloud {
       _ = try pathParts(root)
-      guard host.wholeMatch(of: /[A-Za-z0-9][A-Za-z0-9._-]{0,127}/) != nil else {
+      guard Self.isRemoteName(host) else {
         throw Failure(L("Informe o nome do remoto do rclone, sem dois-pontos."))
       }
       return

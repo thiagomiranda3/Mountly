@@ -104,16 +104,14 @@ struct Rclone: Sendable {
     self.profile = profile
   }
   func verify() throws {
-    let expected =
-      switch profile.kind {
-      case .drive: "drive"
-      case .crypt: "crypt"
-      default: profile.kind.rawValue.lowercased()
-      }
+    guard let expected = profile.kind.rcloneType else {
+      throw Failure(L("Protocolo incompatível."))
+    }
     let result = try invoke(
       ["listremotes", "--json", "--exact", "--name", profile.host], limit: 1 << 20)
     let matches = try JSONDecoder().decode([Config].self, from: result)
-    guard matches.contains(where: { $0.name == profile.host && $0.type == expected }) else {
+    let exact = matches.filter { $0.name.utf8.elementsEqual(profile.host.utf8) }
+    guard exact.count == 1, exact.first?.type == expected else {
       throw Failure(L("Remoto ausente ou de outro tipo no rclone."))
     }
   }
