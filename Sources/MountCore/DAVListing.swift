@@ -3,11 +3,20 @@ import Foundation
 /// Keep the successful properties of one response, never an XML object tree.
 /// A failure anywhere discards the whole page, including already parsed rows.
 final class DAVListing: NSObject, XMLParserDelegate {
+  enum Query {
+    case children
+    case item(String)
+    case collection
+  }
+
   private struct Properties {
     var size: String?
     var modified: String?
     var etag: String?
-    var collection = false
+    // A missing property and an explicitly empty resource type are
+    // different. Never let two successful propstats override one another.
+    var typeIsCollection: Bool?
+    var collection: Bool { typeIsCollection == true }
 
     mutating func merge(_ other: Self) throws {
       if let size = other.size {
@@ -22,7 +31,10 @@ final class DAVListing: NSObject, XMLParserDelegate {
         guard self.etag == nil else { throw DAVListing.invalid }
         self.etag = etag
       }
-      collection = collection || other.collection
+      if let type = other.typeIsCollection {
+        guard typeIsCollection == nil else { throw DAVListing.invalid }
+        typeIsCollection = type
+      }
     }
   }
 
@@ -31,7 +43,8 @@ final class DAVListing: NSObject, XMLParserDelegate {
   private let prefix: String
   private let folder: String
   private let remaining: Int?
-  private let requested: String?
+  private let query: Query
+  private var sawParent = false
   private var names = [String]()
   private var entries = [Entry]()
   private var batches: (([Entry]) throws -> Void)?
@@ -43,8 +56,8 @@ final class DAVListing: NSObject, XMLParserDelegate {
   private let formatter = httpDateFormatter()
   private var times = [String: Date]()
 
-  init(base: URL, folder: String, remaining: Int?, requested: String? = nil) {
-    self.requested = requested
+  init(base: URL, folder: String, remaining: Int?, query: Query = .children) {
+    self.query = query
     self.base = base
     let path = base.path(percentEncoded: false)
     prefix = path.hasSuffix("/") ? path : path + "/"
@@ -71,6 +84,7 @@ final class DAVListing: NSObject, XMLParserDelegate {
     let ok = parser.parse()
     if let issue { throw issue }
     guard ok, parser.parserError == nil, sawResponse, names.isEmpty else { throw Self.invalid }
+    if case .collection = query, !sawParent { throw Self.invalid }
     if let batches, !entries.isEmpty { try batches(entries) }
   }
 
@@ -118,13 +132,20 @@ final class DAVListing: NSObject, XMLParserDelegate {
         hasProperties = true
       }
     case 5 where names[1] == "response" && names[2] == "propstat" && names[3] == "prop":
-      if name == "getcontentlength" || name == "getetag" || name == "getlastmodified" {
+      if name == "resourcetype" {
+        guard current.typeIsCollection == nil else {
+          stop(parser, Self.invalid)
+          return
+        }
+        current.typeIsCollection = false
+      } else if name == "getcontentlength" || name == "getetag" || name == "getlastmodified" {
         text = ""
       }
     case 6
     where name == "collection" && names[4] == "resourcetype"
       && names[1] == "response" && names[2] == "propstat" && names[3] == "prop":
-      current.collection = true
+      if current.collection { stop(parser, Self.invalid) }
+      current.typeIsCollection = true
     default: break
     }
   }
@@ -170,10 +191,8 @@ final class DAVListing: NSObject, XMLParserDelegate {
         default: throw Self.invalid
         }
       } else if field == "propstat", names.count == 2, names[1] == "response" {
-        guard let status, let code = status.split(separator: " ").dropFirst().first,
-          code.count == 3, let statusCode = Int(code)
-        else { throw Self.invalid }
-        if statusCode == 200 {
+        guard let status else { throw Self.invalid }
+        if try Self.successfulStatus(status) {
           guard hasProperties else { throw Self.invalid }
           try props.merge(current)
           success = true
@@ -184,9 +203,40 @@ final class DAVListing: NSObject, XMLParserDelegate {
     } catch { stop(parser, error) }
   }
 
+  private static func successfulStatus(_ status: String) throws -> Bool {
+    if status == "HTTP/1.1 200 OK" { return true }
+    let fields = status.split(separator: " ", maxSplits: 2)
+    guard fields.count >= 2, !status.utf8.contains(where: { $0 < 32 || $0 == 127 }),
+      ["HTTP/1.0", "HTTP/1.1", "HTTP/2", "HTTP/2.0", "HTTP/3", "HTTP/3.0"].contains(fields[0]),
+      fields[1].utf8.count == 3, fields[1].utf8.allSatisfy({ (48...57).contains($0) }),
+      let code = Int(fields[1]), (100...599).contains(code)
+    else { throw Self.invalid }
+    return code == 200
+  }
+
+  /// A dot segment can only begin with "." or its percent escape. Keep
+  /// Foundation's decoding for those cases without building a second path
+  /// and an array of components for every ordinary file in a large folder.
+  static func containsDotSegment(_ href: String, source: URL) -> Bool {
+    var atStart = true
+    for byte in href.utf8 {
+      if atStart && (byte == UInt8(ascii: ".") || byte == UInt8(ascii: "%")) {
+        return source.relativePath.split(separator: "/").contains { $0 == "." || $0 == ".." }
+      }
+      atStart = byte == UInt8(ascii: "/")
+    }
+    return false
+  }
+
   private func appendResponse() throws {
-    guard success, let href, let url = URL(string: href, relativeTo: base)?.absoluteURL,
-      url.host?.lowercased() == base.host?.lowercased(), url.scheme == base.scheme,
+    // Foundation resolves literal "." and ".." while constructing the
+    // absolute URL. Check the source components before that can turn a
+    // different href into a match for the requested collection or item.
+    guard success, let href, let source = URL(string: href, relativeTo: base),
+      !Self.containsDotSegment(href, source: source)
+    else { throw Self.invalid }
+    let url = source.absoluteURL
+    guard url.host?.lowercased() == base.host?.lowercased(), url.scheme == base.scheme,
       url.port == base.port, url.user == nil, url.password == nil,
       url.query == nil, url.fragment == nil
     else { throw Self.invalid }
@@ -194,12 +244,21 @@ final class DAVListing: NSObject, XMLParserDelegate {
     guard !escaped.contains("%2F"), !escaped.contains("%2f"),
       var path = escaped.removingPercentEncoding
     else { throw Self.invalid }
-    if path == prefix || (prefix.count > 1 && path == prefix.dropLast()) {
-      guard requested == nil else { throw CatalogItem.changed }
+    // A file, duplicate response or Unicode-equivalent but byte-distinct
+    // path must not be mistaken for an empty directory.
+    let selfPath =
+      path.utf8.elementsEqual(prefix.utf8)
+      || (prefix.utf8.count > 1 && path.utf8.elementsEqual(prefix.utf8.dropLast()))
+    if selfPath {
+      if case .item = query { throw CatalogItem.changed }
+      guard !sawParent, props.collection else { throw Self.invalid }
+      sawParent = true
       return
     }
-    if let requested {
-      guard entries.isEmpty, !props.collection, path.utf8.elementsEqual((prefix + requested).utf8) else {
+    if case .collection = query { throw Self.invalid }
+    if case .item(let requested) = query {
+      guard entries.isEmpty, !props.collection, path.utf8.elementsEqual((prefix + requested).utf8)
+      else {
         throw CatalogItem.changed
       }
     }

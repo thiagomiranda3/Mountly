@@ -19,6 +19,7 @@ typedef enum {
 typedef int (*host_review_fn)(void *, ssh_host_result, const uint8_t *, size_t,
                               int encoded);
 void channel_review_host(channel *, host_review_fn, void *);
+void channel_dav_type(channel *);
 void channel_header(channel *, const char *);
 void channel_quote(channel *, const char *);
 typedef void (*progress_fn)(void *, int64_t);

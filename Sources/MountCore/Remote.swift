@@ -83,7 +83,7 @@ final class Remote {
     start: Int64 = 0, count: Int = 0, upload: URL? = nil, snapshot: UploadSnapshot? = nil,
     partOffset: Int64 = 0,
     partSize: Int64 = 0, fullSize: Int64 = -1, pipe: ReadPipe? = nil, version: String? = nil,
-    listing: Bool = false, smallListing: Bool = false, hostReview: SSHHostReview? = nil,
+    listing: Bool = false, probe: EditorProbe? = nil,
     restoration: Bool = false, catalog: CatalogTransfer? = nil,
     catalogItem: Bool = false, proof: DigestTransfer? = nil, versionRead: VersionRead? = nil
   ) throws -> Data {
@@ -136,7 +136,12 @@ final class Remote {
       sftp ? p.privateKeyFile : "", region,
       p.kind.protectedFTP ? 1 : 0, Int64(p.bandwidth) * 1024)
     if catalogItem && sftp { channel_request_file_time(h) }
-    if sftp { hostReview?.attach(h) }
+    if let probe {
+      guard listing, upload == nil, count == 0, quote.isEmpty, !catalogItem, catalog == nil,
+        headers.isEmpty
+      else { throw Failure(L("Operação indisponível."), 405) }
+      try probe.prepare(h, provider: p.kind, method: method)
+    }
     var all = headers
     if p.kind == .s3 {
       let token = keys?.token ?? account.token
@@ -209,7 +214,7 @@ final class Remote {
       && pipe == nil && catalog == nil && proof == nil && !restoration
       && (method == "GET" || method == "HEAD" || method == "PROPFIND")
     let responseLimit: Int
-    if catalogItem || (smallListing && listing) {
+    if catalogItem || probe?.bounded == true {
       responseLimit = 64 << 10
     } else if catalog != nil {
       responseLimit = CatalogTransfer.limit + (1 << 20)
@@ -362,24 +367,6 @@ final class Remote {
     return entry
   }
 
-  func checkSSHConnection() throws -> ConnectionResult {
-    guard p.kind == .sftp else { throw Failure(L("Protocolo incompatível.")) }
-    let review = SSHHostReview()
-    let data: Data
-    do {
-      data = try call(p.url("", directory: true), listing: true, hostReview: review)
-    } catch {
-      if let rejection = review.rejection { throw rejection }
-      throw error
-    }
-    if let rejection = review.rejection { throw rejection }
-    guard let fingerprint = review.fingerprint else {
-      throw SSHHostIssue(reason: .unverified, fingerprint: nil)
-    }
-    _ = try Listing.unix(data, in: "")
-    return .verifiedSSH(fingerprint)
-  }
-
   /// One bounded LIST, never an authority for absence or an input to the
   /// mounted directory cache. An empty marker alone has no visible children.
   func checkS3Connection() throws -> ConnectionResult {
@@ -407,7 +394,7 @@ final class Remote {
     if let limit { params.append("max-keys=" + String(limit)) }
     params.append("prefix=" + escape(prefix))
     let data = try call(
-      endpoint + "?" + params.joined(separator: "&"), listing: true, smallListing: mode == .probe)
+      endpoint + "?" + params.joined(separator: "&"), listing: true, probe: mode == .probe ? .s3 : nil)
     #if DEBUG
       var decoded: [Entry]?
       defer {

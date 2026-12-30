@@ -70,7 +70,7 @@ extension Remote {
         throw CatalogItem.unsupported
       }
       guard let url = URL(string: base) else { throw CatalogItem.changed }
-      let parser = DAVListing(base: url, folder: folder, remaining: 1, requested: name)
+      let parser = DAVListing(base: url, folder: folder, remaining: 1, query: .item(name))
       try CatalogItem.confirm(parser.parse(data), expected: expected)
     case .sftp:
       try call(p.url(path), method: "HEAD", catalogItem: true)

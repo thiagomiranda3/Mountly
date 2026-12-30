@@ -31,7 +31,7 @@ import Testing
 @Test func catalogDAVPointQuery() throws {
   let base = try #require(URL(string: "https://catalog.invalid/dir/"))
   func parse(_ names: [String]) throws -> [Entry] {
-    let parser = DAVListing(base: base, folder: "dir", remaining: 1, requested: "a b")
+    let parser = DAVListing(base: base, folder: "dir", remaining: 1, query: .item("a b"))
     let rows = names.map { href in
       "<response><href>" + href
         + "</href><propstat><prop><getcontentlength>4</getcontentlength><getetag>\"tag\"</getetag></prop><status>HTTP/1.1 200 OK</status></propstat></response>"
@@ -41,7 +41,8 @@ import Testing
   let wanted = "/dir/a%20b"
   #expect(try parse([wanted]).first?.size == 4)
   for bad in [
-    ["/dir/"], ["/dir/", wanted], [wanted, wanted], ["/dir/other"], ["/dir/sub/a%20b"],
+    ["/dir/b/../a%20b"], ["/dir/./a%20b"], ["/dir/"], ["/dir/", wanted], [wanted, wanted],
+    ["/dir/other"], ["/dir/sub/a%20b"],
     [wanted + "/"], ["https://other.invalid" + wanted], [wanted + "?alt=1"], ["/dir/a%2fb"],
   ] {
     #expect(throws: Failure.self) { try parse(bad) }

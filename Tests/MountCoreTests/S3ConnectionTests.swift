@@ -24,64 +24,29 @@ func s3EditorProbeRoundTrip() async throws {
   let count = try #require(env["MOUNTLY_S3_PROBE_COUNT"].flatMap(Int.init))
   func store(_ name: String) throws -> Storage { try Storage(testTarget(name, port: port)) }
 
-  let newSample = try ProcessSample()
-  let from = ContinuousClock.now
-  let result = try await testTarget("check", port: port).testConnection()
-  #expect(result == .available)
-  let elapsed = from.duration(to: .now)
-  let short = try ProcessSample()
-  print(
-    "S3 editor probe", elapsed, "CPU us", short.cpu - newSample.cpu, "peak delta",
-    short.peak - newSample.peak, "memory delta",
-    Int64(short.memory) - Int64(newSample.memory))
+  try await EditorProbeLab.compare(
+    "S3", check: testTarget("check", port: port), baseline: testTarget("baseline", port: port),
+    count: count)
 
-  let oldSample = try ProcessSample()
-  let start = ContinuousClock.now
-  let baseline = try store("baseline")
-  let items = try await baseline.list("")
-  #expect(items.count == count)
-  let fullTime = start.duration(to: .now)
-  let full = try ProcessSample()
-  print(
-    "S3 editor full", items.count, fullTime, "CPU us", full.cpu - oldSample.cpu, "peak delta",
-    full.peak - oldSample.peak)
-
-  #expect(try await store("no-items").checkS3Connection() == .emptyPrefix)
-  #expect(try await store("marker").checkS3Connection() == .emptyPrefix)
-  #expect(try await store("empty").checkS3Connection() == .emptyBucket)
-  #expect(try await store("folder").checkS3Connection() == .available)
+  #expect(try await store("no-items").checkConnection() == .emptyPrefix)
+  #expect(try await store("marker").checkConnection() == .emptyPrefix)
+  #expect(try await store("empty").checkConnection() == .emptyBucket)
+  #expect(try await store("folder").checkConnection() == .available)
   for variant in [
     "wrong-name", "wrong-prefix", "excess", "huge", "cut", "range", "partial", "big-token",
     "no-cursor", "forbidden", "redirect", "missing",
   ] {
     do {
-      _ = try await store(variant).checkS3Connection()
+      _ = try await store(variant).checkConnection()
       Issue.record("Accepted \(variant)")
     } catch is Failure {}
   }
   let isolated = try store("isolation")
-  #expect(try await isolated.checkS3Connection() == .available)
+  #expect(try await isolated.checkConnection() == .available)
   #expect(try await isolated.list("").map(\.name) == ["fresh.txt"])
 
   let marker = try #require(env["MOUNTLY_S3_CANCEL_SIGNAL"])
-  let independent = testTarget("cancel", port: port)
-  let browsing = try Storage(independent)
-  let generation = browsing.sessionGeneration
-  let pending = Task { try await independent.testConnection() }
-  defer { pending.cancel() }
-  for _ in 0..<350 {
-    if FileManager.default.fileExists(atPath: marker) { break }
-    try await Task.sleep(for: .milliseconds(10))
-  }
-  try #require(FileManager.default.fileExists(atPath: marker))
-  let before = ContinuousClock.now
-  pending.cancel()
-  await #expect(throws: CancellationError.self) { _ = try await pending.value }
-  let delay = before.duration(to: .now)
-  #expect(delay < .seconds(2))
-  #expect(browsing.sessionGeneration == generation)
-  #expect(try await browsing.list("", session: generation).map(\.name) == ["fresh.txt"])
-  print("PASS cancelled a stalled S3 probe while preserving the other session in", delay)
+  try await EditorProbeLab.cancel(testTarget("cancel", port: port), after: marker)
   print("PASS S3 editor only one prefix, no file downloads or writes, interrupted pages rejected")
 }
 

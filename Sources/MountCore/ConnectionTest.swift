@@ -1,3 +1,4 @@
+import CMount
 import Foundation
 
 package enum ConnectionResult: Equatable, Sendable {
@@ -21,15 +22,9 @@ extension Account {
     do {
       return try await withTaskCancellationHandler {
         try Task.checkCancellation()
-        if storage.profile.kind == .s3 {
-          return try await storage.checkS3Connection(session: session)
-        }
-        if storage.profile.kind == .sftp {
-          return try await storage.checkSSHConnection(session: session)
-        }
-        _ = try await storage.list("", session: session)
+        let result = try await storage.checkConnection(session: session)
         try Task.checkCancellation()
-        return .available
+        return result
       } onCancel: {
         storage.resetSession()
       }
@@ -37,5 +32,56 @@ extension Account {
       try Task.checkCancellation()
       throw error
     }
+  }
+}
+
+/// These options apply to a single editor request on its private
+/// connection. They can never turn a probe into an authoritative listing.
+enum EditorProbe {
+  case s3, dav
+  case ssh(SSHHostReview)
+
+  var bounded: Bool {
+    switch self {
+    case .s3, .dav: true
+    case .ssh: false
+    }
+  }
+
+  func prepare(_ channel: OpaquePointer, provider: Provider, method: String) throws {
+    switch (self, provider, method) {
+    case (.s3, .s3, "GET"): break
+    case (.dav, .dav, "PROPFIND"): channel_dav_type(channel)
+    case (.ssh(let review), .sftp, "GET"): review.attach(channel)
+    default: throw Failure(L("Operação indisponível."), 405)
+    }
+  }
+}
+
+extension Remote {
+  func checkSSHConnection() throws -> ConnectionResult {
+    guard p.kind == .sftp else { throw Failure(L("Protocolo incompatível.")) }
+    let review = SSHHostReview()
+    let data: Data
+    do {
+      data = try call(p.url("", directory: true), listing: true, probe: .ssh(review))
+    } catch {
+      if let rejection = review.rejection { throw rejection }
+      throw error
+    }
+    if let rejection = review.rejection { throw rejection }
+    guard let fingerprint = review.fingerprint else {
+      throw SSHHostIssue(reason: .unverified, fingerprint: nil)
+    }
+    _ = try Listing.unix(data, in: "")
+    return .verifiedSSH(fingerprint)
+  }
+
+  func checkDAVConnection() throws -> ConnectionResult {
+    let target = try p.url("", directory: true)
+    guard let url = URL(string: target) else { throw Failure(L("Resposta WebDAV inválida.")) }
+    let data = try call(target, method: "PROPFIND", listing: true, probe: .dav)
+    _ = try DAVListing(base: url, folder: "", remaining: 0, query: .collection).parse(data)
+    return .available
   }
 }

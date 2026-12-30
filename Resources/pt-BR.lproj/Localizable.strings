@@ -1245,3 +1245,4 @@
 "Login SFTP recusado. Confira o usuário e a senha." = "Login SFTP recusado. Confira o usuário e a senha.";
 "Login SFTP com chave recusado. Confira o usuário, a permissão no servidor, o formato da chave e a frase de proteção." = "Login SFTP com chave recusado. Confira o usuário, a permissão no servidor, o formato da chave e a frase de proteção.";
 "Arquivo known_hosts" = "Arquivo known_hosts";
+"Pasta WebDAV confirmada. Use “Explorar sem montar” para ver o conteúdo." = "Pasta WebDAV confirmada. Use “Explorar sem montar” para ver o conteúdo.";

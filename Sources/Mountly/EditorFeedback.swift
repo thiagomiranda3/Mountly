@@ -27,9 +27,14 @@ struct EditorFeedback: Equatable {
     case .nativeAddress:
       self.init(L("Endereço válido. Monte o volume para testar a conexão."), success: true)
     case .available:
-      self.init(
-        kind == .s3 ? L("Consulta de leitura aceita pelo S3.") : L("Conexão verificada."),
-        success: true)
+      let message =
+        switch kind {
+        case .s3: L("Consulta de leitura aceita pelo S3.")
+        case .dav:
+          L("Pasta WebDAV confirmada. Use “Explorar sem montar” para ver o conteúdo.")
+        default: L("Conexão verificada.")
+        }
+      self.init(message, success: true)
     case .emptyBucket:
       self.init(L("Acesso confirmado. O bucket não retornou itens."), success: true)
     case .emptyPrefix:

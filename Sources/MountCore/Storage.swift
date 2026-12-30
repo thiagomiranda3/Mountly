@@ -508,12 +508,19 @@ package final class Storage: @unchecked Sendable {
     }
     return values[i]
   }
-  func checkSSHConnection(session: UInt64) async throws -> ConnectionResult {
-    try await readOnly(session: session) { try $0.remote.checkSSHConnection() }
-  }
 
-  func checkS3Connection(session: UInt64? = nil) async throws -> ConnectionResult {
-    try await readOnly(session: session) { try $0.remote.checkS3Connection() }
+  func checkConnection(session: UInt64? = nil) async throws -> ConnectionResult {
+    switch profile.kind {
+    case .s3:
+      return try await readOnly(session: session) { try $0.remote.checkS3Connection() }
+    case .sftp:
+      return try await readOnly(session: session) { try $0.remote.checkSSHConnection() }
+    case .dav:
+      return try await readOnly(session: session) { try $0.remote.checkDAVConnection() }
+    default:
+      _ = try await list("", session: session)
+      return .available
+    }
   }
 
   /// Do not put exploratory pages in the authoritative directory cache.
