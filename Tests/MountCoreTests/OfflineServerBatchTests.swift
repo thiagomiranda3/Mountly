@@ -81,7 +81,7 @@ private func batchFile(
   return .init(path: path, finding: finding, otherName: nil, serverCopy: server)
 }
 
-private func batchStorage(_ mode: String, port: Int = 1) throws -> Storage {
+private func batchStorage(_ mode: String, port: Int = 1, limited: Bool = false) throws -> Storage {
   var p = Profile()
   p.name = "Differences"
   p.kind = .dav
@@ -89,6 +89,7 @@ private func batchStorage(_ mode: String, port: Int = 1) throws -> Storage {
   p.port = port
   p.root = "differences-" + mode
   p.allowPlain = true
+  if limited { p.bandwidth = 4096 }
   p.saveBattery = false
   return try Storage(Account(p))
 }
@@ -710,5 +711,87 @@ func offlineBatchLargeSelection() async throws {
       #expect(calls == ["LIST", "CHILD", "LIST", "CHILD", "Docs/first.txt", "LIST", "CHILD"])
     }
     print("FOLDER_RESTART", event, calls)
+  }
+#endif
+
+#if DEBUG
+  @Test(.enabled(if: network))
+  func heldOfflineVersionListing() async throws {
+    for scenario in ["parallel", "cancel", "busy", "limited", "reset"] {
+      try await checkHeldOfflineVersion(scenario)
+    }
+  }
+
+  private func checkHeldOfflineVersion(_ scenario: String) async throws {
+    let env = ProcessInfo.processInfo.environment
+    let port = try #require(
+      (env["MOUNTLY_AUXILIARY_TEST_PORT"] ?? env["MOUNTLY_INTERRUPTED_PORT"]).flatMap(Int.init))
+    let base = URL(filePath: try #require(env["MOUNTLY_READER_BARRIER"]))
+    let name = "versions-" + scenario
+    let marker = base.appending(path: "differences-" + name)
+    let ready = marker.appendingPathExtension("started")
+    let storage = try batchStorage(name, port: port, limited: scenario == "limited")
+    let held = scenario == "busy" ? AuxiliaryRead(storage.profile) : nil
+    if scenario == "busy" { try #require(held != nil) }
+    defer { withExtendedLifetime(held) {} }
+    let session = storage.currentSession
+    let original = Entry(name: "first.txt", size: 17, etag: "\"v1\"")
+    let done = Mutex(false)
+    let review = Task {
+      defer { done.withLock { $0 = true } }
+      let reader = storage.offlineReader(session: session.generation)
+      #expect((reader.lane == nil) == (scenario == "limited" || scenario == "busy"))
+      return try await OfflineVersionReport.run(
+        originals: [original.name: original], receipts: [:], selection: [original.name],
+        kind: .dav, origin: session,
+        list: { try await reader.list($0) })
+    }
+    defer {
+      review.cancel()
+      try? Data().write(to: marker, options: .withoutOverwriting)
+    }
+    let fm = FileManager.default
+    for _ in 0..<600 where !fm.fileExists(atPath: ready.path) {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    try #require(fm.fileExists(atPath: ready.path))
+    let start = ContinuousClock.now
+    switch scenario {
+    case "reset": storage.resetSession()
+    case "parallel": break
+    default: review.cancel()
+    }
+    let responded = Mutex(false)
+    let finder = Task {
+      defer { responded.withLock { $0 = true } }
+      return try await storage.finderList("")
+    }
+    defer { finder.cancel() }
+    let timeLimit = start.advanced(by: .seconds(2))
+    while (!responded.withLock({ $0 }) || (scenario != "parallel" && !done.withLock({ $0 })))
+      && ContinuousClock.now < timeLimit
+    {
+      try await Task.sleep(for: .milliseconds(5))
+    }
+    let elapsed = start.duration(to: .now)
+    #expect(responded.withLock { $0 })
+    #expect(done.withLock { $0 } == (scenario != "parallel"))
+    try Data().write(to: marker, options: .withoutOverwriting)
+    let fresh = try await finder.value
+    #expect(fresh.count == 3 && fresh.allSatisfy { $0.etag == "\"v1\"" })
+    switch scenario {
+    case "parallel":
+      let report = try await review.value
+      #expect(report.counts[.changed] == 1)
+    case "reset":
+      await #expect(throws: Failure.self) { _ = try await review.value }
+    default:
+      await #expect(throws: CancellationError.self) { _ = try await review.value }
+    }
+    let repeated = try await storage.finderList("")
+    #expect(repeated.count == 3 && repeated.allSatisfy { $0.etag == "\"v1\"" })
+    let calls = try String(contentsOf: marker.appendingPathExtension("calls"), encoding: .utf8)
+    #expect(calls == "LIST\nLIST\n")
+    print("HELD_VERSIONS", scenario, elapsed)
   }
 #endif

@@ -245,7 +245,7 @@ private func blockedOfflineRead(mode: String) async throws {
   defer { fallback.cancel() }
   let start = ContinuousClock.now
   if mode == "reader" || mode == "busy" {
-    let entries = try await storage.offlineListing("", session: session)
+    let entries = try await storage.offlineReader(session: session).list("")
     #expect(entries.contains { $0.name == "small" })
     #expect(!FileManager.default.fileExists(atPath: released.path))
     print("Independent folder during offline GET", mode, reader.lane == nil ? "shared" : "auxiliary", start.duration(to: .now))
@@ -261,7 +261,7 @@ private func blockedOfflineRead(mode: String) async throws {
   #if DEBUG
     #expect(storage.readWaiters.count == 0)
   #endif
-  let latest = try await storage.offlineListing("", session: storage.sessionGeneration)
+  let latest = try await storage.offlineReader(session: storage.sessionGeneration).list("")
   #expect(latest.contains { $0.name == "small" })
   let requests = try String(contentsOf: root.appending(path: name + ".ranges"), encoding: .utf8)
   #expect(requests == "0-\(item.size - 1)\n")

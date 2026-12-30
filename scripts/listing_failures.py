@@ -467,7 +467,8 @@ async def run(base, options):
             if options.session_reads:
                 plans[name].signal = base / ("request-" + name)
                 plans[name].faults = ("late-list", "late-stat", "late-missing", "late-image", "late-snapshot",
-                                     "late-resolve", "late-browse", "late-finder", "late-copy", "late-folder")
+                                     "late-resolve", "late-browse", "late-finder", "late-copy", "late-folder",
+                                     "late-review")
                 if name not in ("S3", "WebDAV"):
                     plans[name].faults += ("late-reuse",)
             if options.interrupt:

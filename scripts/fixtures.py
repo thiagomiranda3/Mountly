@@ -952,7 +952,7 @@ async def main():
                 barriers = (
                     "dropQueuedPanelReads|silentBatchVerification|"
                     "davCopyCanStopWhileTheOriginIsSilent|silentDownloadVerification|managedDownloadListing|managedFolderListing|"
-                    "managedFolderRestart|"
+                    "managedFolderRestart|heldOfflineVersionListing|"
                     "offlineBatchRequiresIndependentProofAtPublication|offlineSingleExport"
                 )
                 main = command + ["--skip", barriers] if full_suite else command
@@ -971,6 +971,8 @@ async def main():
                         for prefix in ("one", "file", "folder"):
                             probes.extend(f"differences-{prefix}-{action}"
                                           for action in ("first", "final", "pause", "resume", "quick"))
+                        probes.extend("differences-versions-" + action
+                                      for action in ("parallel", "cancel", "busy", "limited", "reset"))
                         probes.extend("differences-tree-" + event
                                       for event in ("stable", "renamed", "cancel", "quick", "reset"))
                         for mode in ("buffer", "stream"):

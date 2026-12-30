@@ -559,6 +559,7 @@ A partir da compilação 140, abra **Revisar e enviar… → Uso offline → Esc
 
 - **Mesmo identificador** indica que o S3 ou WebDAV devolveu o mesmo ETag forte. Um servidor pode reutilizá-lo. Em FTP, FTPS e SFTP, tamanho e data iguais também deixam o conteúdo incerto.
 - A lista mostra mudanças de nome, tipo, versão ou tamanho. Uma pasta nova ou ausente representa o ramo inteiro. Um item ausente na resposta não é uma ordem para apagá-lo no Mac.
+- **Cancelar** interrompe a espera por metadados, inclusive com o servidor sem responder. Quando há recursos, a consulta usa uma conexão separada para manter a pasta disponível no Finder. Se a conexão for compartilhada, uma nova listagem pode ter que esperar até a consulta terminar ou ser cancelada.
 - **Conferir novamente** faz uma nova consulta de metadados. Para receber uma atualização no disco de edição, prepare o disco inteiro e use [Servidor](#receber-alterações-do-servidor).
 
 <img src="docs/images/offline-selection.png" alt="Seleção offline com a ação de conferir versões no servidor" width="335"> <img src="docs/images/offline-versions.png" alt="Dois arquivos com versão ou metadados diferentes no servidor" width="335">

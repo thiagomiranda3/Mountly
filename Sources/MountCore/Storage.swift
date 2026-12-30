@@ -903,6 +903,14 @@ package final class Storage: @unchecked Sendable {
         path, browsing: browsing, directoryInfo: directoryInfo, session: session,
         display: display, cachedDisplay: cachedDisplay, operation)
     }
+    return try await retryDirectoryRead(session: session, query)
+  }
+
+  /// Both normal and dedicated readers must discard a truncated FTP
+  /// response. The retry starts a new read, never a write transaction.
+  private func retryDirectoryRead<T: Sendable>(
+    session: UInt64, _ query: () async throws -> T
+  ) async throws -> T {
     do {
       return try await query()
     } catch let error as Failure where error.interruption == .incompleteFTPList {
@@ -973,8 +981,12 @@ package final class Storage: @unchecked Sendable {
       }
     }
 
+    /// A live listing for a parent returned by the server. Do not read
+    /// from or publish to the Finder directory cache.
     func list(_ path: String) async throws -> [Entry] {
-      try await read { try $0.list(path, imageBudget: 200_000) }
+      try await owner.retryDirectoryRead(session: session) {
+        try await read { try $0.list(path, imageBudget: 200_000) }
+      }
     }
 
     func digest(
@@ -1007,14 +1019,6 @@ package final class Storage: @unchecked Sendable {
     OfflineReader(
       owner: self, session: session,
       lane: offlineParallelismAllowed ? Storage(reading: self) : nil)
-  }
-
-  /// The offline check gets a live listing for an exact parent returned
-  /// by the server. Leave Finder's hot directory pages and TTLs alone.
-  func offlineListing(_ path: String, session: UInt64) async throws -> [Entry] {
-    try await directoryRead(path, session: session) { storage in
-      try storage.remote.list(path, imageBudget: 200_000)
-    }
   }
 
   package func list(

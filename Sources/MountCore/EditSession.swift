@@ -1130,27 +1130,21 @@ extension EditSession {
     let source = storage.currentSession
     let token = source.generation
     let generation = reviewGeneration
-    let reader: Storage.OfflineReader?
+    let reader = storage.offlineReader(session: token)
     let contents: OfflineContentCheck?
     if let estimate {
-      let connection = storage.offlineReader(session: token)
-      reader = connection
       contents = OfflineContentCheck(
         archive: archive, sealed: sealed, estimate: estimate,
         read: { path, entry, observe in
-          try await connection.digest(path, entry: entry, observe: observe)
+          try await reader.digest(path, entry: entry, observe: observe)
         }, progress: reading)
     } else {
-      reader = nil
       contents = nil
     }
     let report = try await OfflineVersionReport.run(
       originals: originalEntries, receipts: revisions, selection: selection,
       kind: storage.profile.kind, contents: contents, origin: source,
-      list: { [storage] path in
-        if let reader { return try await reader.list(path) }
-        return try await storage.offlineListing(path, session: token)
-      },
+      list: { try await reader.list($0) },
       progress: progress)
     try Task.checkCancellation()
     try storage.checkReadSession(token)

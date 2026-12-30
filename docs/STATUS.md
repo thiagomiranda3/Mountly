@@ -2,6 +2,12 @@
 
 ## RC9 · Em desenvolvimento
 
+### Compilação 169
+
+**[M201 · Liberar a conexão ao cancelar uma consulta offline](../README.md#conferir-as-versões-da-seleção-offline).** No ensaio WebDAV, o servidor segurou uma resposta antiga e o Finder solicitou a mesma pasta. A listagem do Finder ainda estava bloqueada após dois segundos em quatro cenários, três deles com o painel de conferência já cancelado. O leitor da comparação de conteúdo passou a atender também a consulta de metadados. Na primeira rodada após a mudança, a listagem em paralelo, o cancelamento normal, o cancelamento com a conexão auxiliar ocupada, o cancelamento com limite de banda e a troca de sessão terminaram em 5 a 7 ms, antes de liberar a resposta antiga. A nova listagem permaneceu no cache.
+
+Nos [seis protocolos](BUILD.md#consultas-durante-a-troca-de-sessão), o cancelamento do leitor de metadados em uma resposta interrompida levou cerca de 3 ms no laboratório local. As consultas FTP e FTPS podem refazer uma listagem incompleta uma vez. A conferência usa uma conexão auxiliar somente quando o volume, a energia, a memória e o limite de conexões permitem.
+
 ### Compilação 168
 
 **[M200 · Filtrar as diferenças por caminho](../README.md#salvar-diferenças-em-uma-pasta).** O seletor agora pesquisa o relatório inteiro, independentemente da página, e permite rever os marcados. A busca mantém os arquivos selecionados. Enquanto houver algum marcado fora do filtro, o botão de destino dá lugar a **Revisar marcados…**. A tela abre o painel apenas quando a seleção está visível no conjunto de resultados. Um filtro novo invalida o anterior.

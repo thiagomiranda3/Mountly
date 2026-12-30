@@ -162,6 +162,7 @@ class InterruptedReads(BaseHTTPRequestHandler):
             scenario = case.rsplit("-", 1)[-1] if managed else None
             held = (
                 ((case == "differences-silent" or scenario == "first") and not history)
+                or (case.startswith("differences-versions-") and not history)
                 or (inside and "CHILD" not in history)
                 or (scenario in ("final", "pause", "resume", "quick")
                     and "first.txt" in history and history.count("LIST") == 1)
@@ -191,7 +192,10 @@ class InterruptedReads(BaseHTTPRequestHandler):
                 )
                 if case == "differences-one-alias" and child == "first.txt":
                     child = "First.txt"
-                stale = case in ("differences-stale", "differences-one-stale") and not history
+                stale = not history and (
+                    case in ("differences-stale", "differences-one-stale")
+                    or case.startswith("differences-versions-")
+                )
                 token = "old" if stale else ("new" if changed else "v1")
                 entries.append(
                     f"<D:response><D:href>/{case}/{child}</D:href><D:propstat><D:prop>"
