@@ -2,6 +2,12 @@
 
 ## RC10 · Em desenvolvimento
 
+### Compilação 179
+
+**[M211 · Memória e busca de originais após a ejeção](BUILD.md#originais-com-o-disco-ejetado).** O navegador cria as linhas de apresentação só para a página visível e guarda os registros de integridade apenas dos arquivos com conteúdo. Em arquivos pouco numerosos no Mac, o índice de nomes evita consultar cada arquivo ausente no sistema de arquivos. A confirmação continua a usar o nome completo e os dados do original.
+
+Em três processos com 12 aberturas cada, a lista de 100 mil arquivos vazios reteve de 4,0 a 5,7 MiB no alocador enquanto aberta, ante 22,6 MiB na compilação anterior. Após cada liberação, a variação das alocações em uso ficou abaixo de 171 KiB. A memória física do processo ainda incluía páginas reaproveitáveis. Em um índice de 100 mil entradas com poucas cópias locais, a abertura levou 0,34 s no núcleo otimizado. Os ensaios verificaram uma colisão de prefixos e os bytes recuperados em seis páginas.
+
 ### Compilação 178
 
 **[M210 · Originais com o disco ejetado](../README.md#recuperar-originais-com-o-disco-ejetado).** O menu da conexão oferece busca e cópia individual do conteúdo da primeira montagem. A recuperação lê o índice local sem montar o disco, examinar os rascunhos ou conectar ao servidor. Exige a mesma conexão, o índice com verificação de integridade, o arquivo original e os blocos correspondentes. Um item incompleto não impede a recuperação dos demais.

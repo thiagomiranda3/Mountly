@@ -27,7 +27,19 @@ package struct StoredOriginals: Sendable {
   private let target: String
   private let identity: StoredOriginalAccess.Identity
   private let folder: URL
-  private let files: [Item]
+  /// Keep the complete file identity only for objects that exist on disk.
+  /// The revision and full display model are needed only on the visible page.
+  private struct Record: Sendable {
+    let path: String
+    let index: UInt32?
+  }
+  private let files: [Record]
+  private let stamps: [CopyStamp]
+
+  private func item(_ record: Record) -> Item {
+    let stamp = record.index.map { stamps[Int($0)] }
+    return Item(path: record.path, size: stamp?.modified.bytes ?? 0, scan: scan, stamp: stamp)
+  }
 
   package func matches(_ current: Profile) -> Bool {
     profile == current.id && target == EditSession.diskTarget(current)
@@ -56,7 +68,8 @@ package struct StoredOriginals: Sendable {
     profile: UUID, target: String, access: StoredOriginalAccess, directories: [LocalImage.Directory]
   ) throws {
     let revision = UUID()
-    var items = [Item]()
+    var items = [Record]()
+    var stamps = [CopyStamp]()
     var seen = Set<String>()
     var listed = Set<String>()
     var missing = 0
@@ -64,6 +77,9 @@ package struct StoredOriginals: Sendable {
     var bytes: Int64 = 0
     let invalid = Failure(L("O disco de edição não está disponível."))
     guard directories.count <= 4097 else { throw invalid }
+    let total = directories.reduce(0) { $0 + $1.items.count }
+    guard total <= 200_001 else { throw invalid }
+    let sparse = try SparseOriginalNames(archive: access.archive, entries: total)
     for directory in directories where directory.path != "/" {
       try Task.checkCancellation()
       let path = directory.path
@@ -77,10 +93,19 @@ package struct StoredOriginals: Sendable {
           entry.size >= 0
         else { throw invalid }
         if entry.directory { continue }
-        var stamp: CopyStamp?
+        var index: UInt32?
         if entry.size > 0 {
           var info = stat()
-          let key = EditSession.savedName(name)
+          let key: String
+          if let sparse {
+            guard let name = sparse.candidate(name) else {
+              missing += 1
+              continue
+            }
+            key = name
+          } else {
+            key = EditSession.savedName(name)
+          }
           if fstatat(access.descriptor, key, &info, AT_SYMLINK_NOFOLLOW) != 0 {
             if errno == ENOENT { missing += 1 } else { incomplete += 1 }
             continue
@@ -92,11 +117,12 @@ package struct StoredOriginals: Sendable {
             incomplete += 1
             continue
           }
-          stamp = observed
+          index = UInt32(stamps.count)
+          stamps.append(observed)
         }
         guard entry.size <= (16 << 40) - bytes else { throw invalid }
         bytes += entry.size
-        items.append(Item(path: name, size: entry.size, scan: revision, stamp: stamp))
+        items.append(Record(path: name, index: index))
       }
     }
     guard listed.contains("") else { throw invalid }
@@ -112,6 +138,7 @@ package struct StoredOriginals: Sendable {
     folder = access.folder
     identity = access.identity
     files = items
+    self.stamps = stamps
     scan = revision
     self.bytes = bytes
     self.missing = missing
@@ -124,7 +151,7 @@ package struct StoredOriginals: Sendable {
     try Task.checkCancellation()
     guard offset >= 0, (1...64).contains(limit) else { throw CopyNode.changed }
     if filter.isEmpty {
-      return Page(items: Array(files.dropFirst(offset).prefix(limit)), matches: files.count)
+      return Page(items: files.dropFirst(offset).prefix(limit).map(item), matches: files.count)
     }
     var total = 0
     var result = [Item]()
@@ -132,7 +159,7 @@ package struct StoredOriginals: Sendable {
       try Task.checkCancellation()
       guard autoreleasepool(invoking: { file.path.localizedCaseInsensitiveContains(filter) })
       else { continue }
-      if total >= offset && result.count < limit { result.append(file) }
+      if total >= offset && result.count < limit { result.append(item(file)) }
       total += 1
     }
     return Page(items: result, matches: total)

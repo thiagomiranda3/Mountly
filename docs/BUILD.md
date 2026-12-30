@@ -663,6 +663,8 @@ O primeiro comando cobre disco em uso, imagem ainda anexada, destino ocupado, tr
 
 O ensaio com `MOUNTLY_MANAGER_TEST=1` altera um arquivo local e sua versão no servidor, ejeta o disco e salva o original usando o painel de destino simulado. Confere os bytes e exige que o volume continue ejetado nos seis protocolos. No SFTP também testa o cancelamento enquanto o painel está aberto e gera `ejected-originals.png`.
 
+Para medir o custo de manter a lista aberta, execute `MOUNTLY_STORED_REPEAT=1 swift test --no-parallel --filter ejectedOriginalsReopen`. O processo lê um índice com 100 mil arquivos vazios, busca a última página e libera a lista 12 vezes. `active_difference` compara os bytes em uso no alocador com a lista aberta e logo após a liberação. `after_close` mede a diferença para o início. `physical_delta` mede a memória física do processo, inclusive páginas que o alocador pode reutilizar. Rode o ensaio isolado. O limite da lista é de 12 MiB em alocações vivas. A diferença depois de fechar deve ficar abaixo de 8 MiB em todas as rodadas.
+
 ### Integridade dos originais antes de ficar offline
 
 Execute `swift test --filter offlineAudit`. Os testes trocam um byte com o tamanho e a data preservados, alteram uma tabela sem mudar o original, simulam links, truncamento e substituição durante a leitura e cancelam a conferência após o primeiro bloco. `MOUNTLY_ORIGINAL_MIB=128 swift test --no-parallel --filter boundedOriginalMemory` inclui a conferência local completa. A leitura usa blocos de até 256 KiB.

@@ -259,3 +259,104 @@ private func ejectedOriginalsLargeIndex() async throws {
       "search_delta", Int64(after.memory) - Int64(held.memory))
   }
 }
+
+@Test(arguments: [false, true])
+private func ejectedOriginalsSparseNamesRequireCompleteKey(_ fallback: Bool) async throws {
+  let disk = try EjectedDisk()
+  defer { disk.cleanup() }
+  let rows = (0..<1024).map { Entry(name: "Remote-\($0).txt", size: 1) }
+  try disk.writeIndex(extra: rows)
+  let exact = EditSession.savedName(rows[10].name)
+  let falseMatch = String(exact.dropLast()) + (exact.last == "1" ? "0" : "1")
+  try Data([1]).write(to: disk.archive.appending(path: falseMatch), options: .withoutOverwriting)
+  if fallback {
+    try Data([3]).write(
+      to: disk.archive.appending(path: "Unexpected"), options: .withoutOverwriting)
+  }
+  let filter = try SparseOriginalNames(archive: disk.archive, entries: 1024)
+  if fallback {
+    #expect(filter == nil)
+  } else {
+    #expect(filter?.candidate(rows[10].name) == exact)
+  }
+  let catalog = try await disk.catalog()
+  #expect(catalog.count == 2)
+  #expect(catalog.incomplete == 1)
+  #expect(catalog.missing == 1025)
+  #expect(try await catalog.page(matching: "Remote").matches == 0)
+  let file = try await disk.first(catalog)
+  try await disk.save(file, from: catalog)
+  #expect(try Data(contentsOf: disk.destination) == disk.data)
+}
+
+@Test private func ejectedOriginalsKeepTheRightStampAcrossPages() async throws {
+  let disk = try EjectedDisk()
+  defer { disk.cleanup() }
+  let names = (0..<40).reversed().map { "Z-\($0)" }
+  let entries = names.enumerated().map { i, name in
+    Entry(name: name, size: Int64(i % 2 == 0 ? i + 1 : 0))
+  }
+  try disk.writeIndex(extra: entries)
+  for entry in entries where entry.size > 0 {
+    let data = Data(repeating: UInt8(entry.size), count: Int(entry.size))
+    let input = disk.root.appending(path: UUID().uuidString)
+    try data.write(to: input)
+    try OriginalIntegrity.install(
+      input, as: EditSession.savedFile(disk.archive, entry.name), size: entry.size,
+      expected: Data(SHA256.hash(data: data)))
+  }
+  let catalog = try await disk.catalog()
+  var seen = [String]()
+  for offset in stride(from: 0, to: 40, by: 7) {
+    let page = try await catalog.page(matching: "Z-", offset: offset, limit: 7)
+    #expect(page.matches == 40)
+    for item in page.items {
+      let size = try #require(entries.first(where: { $0.name == item.path })?.size)
+      #expect(item.size == size)
+      try await disk.save(item, from: catalog)
+      #expect(
+        try Data(contentsOf: disk.destination) == Data(repeating: UInt8(size), count: Int(size)))
+      try FileManager.default.removeItem(at: disk.destination)
+      seen.append(item.path)
+    }
+  }
+  #expect(seen == names.sorted())
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_STORED_REPEAT"] == "1"))
+private func ejectedOriginalsReopen() async throws {
+  let disk = try EjectedDisk()
+  defer { disk.cleanup() }
+  try autoreleasepool {
+    try disk.writeIndex(extra: (0..<100_000).map { Entry(name: "Service-\($0)", size: 0) })
+  }
+
+  func allocated() -> Int {
+    var stats = malloc_statistics_t()
+    malloc_zone_statistics(nil, &stats)
+    return stats.size_in_use
+  }
+
+  func cycle() async throws -> Int {
+    let listing = try await disk.catalog()
+    let last = try await listing.page(matching: "Service-", offset: 99_994, limit: 6)
+    try #require(last.items.count == 6 && last.matches == 100_000)
+    return withExtendedLifetime(listing) { allocated() }
+  }
+
+  // The allocator can reuse physical pages after Swift releases the
+  // catalog. Track outstanding allocations and footprint separately.
+  let initial = allocated()
+  let footprint = Int64(try ProcessSample().memory)
+  for iteration in 1...12 {
+    let start = ContinuousClock.now
+    let open = try await cycle()
+    let closed = allocated()
+    print(
+      "EJECTED_REPEAT", iteration, start.duration(to: .now),
+      "active_difference", open - closed, "after_close", closed - initial,
+      "physical_delta", Int64(try ProcessSample().memory) - footprint)
+    #expect(open - closed < 12 << 20)
+    #expect(closed - initial < 8 << 20)
+  }
+}
