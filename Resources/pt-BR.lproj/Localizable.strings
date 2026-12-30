@@ -1211,3 +1211,7 @@
 "Entre de novo para criar uma conexão independente com esta pasta." = "Entre de novo para criar uma conexão independente com esta pasta.";
 "Esta conta usa o rclone somente para leitura." = "Esta conta usa o rclone somente para leitura.";
 "Apague o nome do remoto para entrar pelo navegador." = "Apague o nome do remoto para entrar pelo navegador.";
+"Consulta de leitura aceita pelo S3." = "Consulta de leitura aceita pelo S3.";
+"Acesso confirmado. O bucket não retornou itens." = "Acesso confirmado. O bucket não retornou itens.";
+"Acesso confirmado. Nenhum item visível nessa pasta. Confira o prefixo antes de salvar." = "Acesso confirmado. Nenhum item visível nessa pasta. Confira o prefixo antes de salvar.";
+"Confira o endpoint, a região e o nome do bucket." = "Confira o endpoint, a região e o nome do bucket.";

@@ -558,7 +558,8 @@ struct Editor: View {
   @ObservedObject var model: Manager
   @State var account: Account
   let close: () -> Void
-  @State private var testing = false
+  @State private var testID: UUID?
+  private var testing: Bool { testID != nil }
   @State private var confirm = false
   @State private var originalDestination: S3BatchRecord.Destination?
   @State private var checkingBatches: S3BatchRecord.Destination?
@@ -609,7 +610,7 @@ struct Editor: View {
         Text(editing ? L("Editar conexão") : L("Nova conexão")).font(.headline)
         Spacer()
         icon("square.and.arrow.up", L("Exportar modelo de conexão"), saveTemplate).disabled(testing)
-        if editing { icon("trash", L("Remover conexão")) { confirm = true } }
+        if editing { icon("trash", L("Remover conexão")) { confirm = true }.disabled(testing) }
       }
       Divider()
       ScrollView {
@@ -1032,14 +1033,21 @@ struct Editor: View {
         Button(
           testing ? L("Testando…") : (kind.native ? L("Validar endereço") : L("Testar conexão"))
         ) {
-          test()
-        }.disabled(needsRemote)
+          status = nil
+          testID = UUID()
+        }.disabled(testing || needsRemote)
         Spacer()
         Button(L("Cancelar")) {
-          if choosingRemote != nil { choosingRemote = nil } else { close() }
+          if testing {
+            testID = nil
+          } else if choosingRemote != nil {
+            choosingRemote = nil
+          } else {
+            close()
+          }
         }.keyboardShortcut(.cancelAction)
         Button(L("Salvar")) {
-          guard !needsRemote else { return }
+          guard !testing, !needsRemote else { return }
           if editing, let next = S3BatchRecord.Destination(account.profile),
             next != originalDestination
           {
@@ -1047,8 +1055,8 @@ struct Editor: View {
           } else {
             save()
           }
-        }.keyboardShortcut(.defaultAction).disabled(needsRemote)
-      }.disabled(testing)
+        }.keyboardShortcut(.defaultAction).disabled(testing || needsRemote)
+      }
     }.padding(16)
       .disabled(checkingBatches != nil)
       .onAppear {
@@ -1057,8 +1065,12 @@ struct Editor: View {
         }
       }
       .onDisappear {
+        testID = nil
         checkingBatches = nil
         confirmDestination = nil
+      }
+      .task(id: testID) { [testID, account] in
+        if let testID { await test(account, id: testID) }
       }
       .task(id: checkingBatches) {
         guard let requested = checkingBatches else { return }
@@ -1219,25 +1231,40 @@ struct Editor: View {
       }
     }
   }
-  func test() {
-    testing = true
-    status = nil
-    Task {
-      defer { testing = false }
-      do {
-        if account.profile.kind.native {
-          _ = try account.profile.shareURL()
-          success = true
-          status = L("Endereço válido. Monte o volume para testar a conexão.")
-          return
-        }
-        _ = try await Storage(account).list("")
-        success = true
-        status = L("Conexão verificada.")
-      } catch {
-        success = false
-        status = error.localizedDescription
+  private func test(_ draft: Account, id: UUID) async {
+    let result: (Bool, String)
+    do {
+      switch try await draft.testConnection() {
+      case .nativeAddress:
+        result = (true, L("Endereço válido. Monte o volume para testar a conexão."))
+      case .available:
+        result = (
+          true,
+          draft.profile.kind == .s3
+            ? L("Consulta de leitura aceita pelo S3.") : L("Conexão verificada.")
+        )
+      case .emptyBucket:
+        result = (true, L("Acesso confirmado. O bucket não retornou itens."))
+      case .emptyPrefix:
+        result = (
+          false,
+          L(
+            "Acesso confirmado. Nenhum item visível nessa pasta. Confira o prefixo antes de salvar."
+          )
+        )
       }
+    } catch {
+      var message = error.localizedDescription
+      if draft.profile.kind == .s3, let failure = error as? Failure,
+        [301, 307, 400, 404].contains(failure.status)
+      {
+        message += " " + L("Confira o endpoint, a região e o nome do bucket.")
+      }
+      result = (false, message)
     }
+    guard !Task.isCancelled, testID == id else { return }
+    testID = nil
+    success = result.0
+    status = result.1
   }
 }

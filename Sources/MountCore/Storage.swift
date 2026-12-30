@@ -508,6 +508,10 @@ package final class Storage: @unchecked Sendable {
     }
     return values[i]
   }
+  func checkS3Connection(session: UInt64? = nil) async throws -> ConnectionResult {
+    try await readOnly(session: session) { try $0.remote.checkS3Connection() }
+  }
+
   /// Do not put exploratory pages in the authoritative directory cache.
   /// In particular, a partial page can never establish that an object is absent.
   package func browse(_ path: String, cursor: String = "", session: UInt64? = nil) async throws

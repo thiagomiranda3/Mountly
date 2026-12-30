@@ -127,7 +127,7 @@ enum Listing {
   }
   static func s3(
     _ data: Data, prefix: String, requirePrefix: Bool = false, token: String = "",
-    limit: Int? = nil, flat: Bool = false, exactObject: Bool = false
+    limit: Int? = nil, flat: Bool = false, exactObject: Bool = false, bucket: String? = nil
   ) throws -> ([Entry], String) {
     let xml = try document(data)
     guard let top = xml.rootElement(), top.localName == "ListBucketResult" else {
@@ -143,7 +143,7 @@ enum Listing {
       switch key {
       case "Contents": contents.append(field)
       case "CommonPrefixes": prefixes.append(field)
-      case "KeyCount", "Prefix", "Delimiter", "ContinuationToken", "NextContinuationToken",
+      case "Name", "KeyCount", "Prefix", "Delimiter", "ContinuationToken", "NextContinuationToken",
         "MaxKeys", "IsTruncated", "EncodingType", "StartAfter":
         guard fields.updateValue(field.stringValue ?? "", forKey: key) == nil else { throw bad }
       default: continue
@@ -151,6 +151,7 @@ enum Listing {
     }
     // A compatible service may omit echoes. A conflicting echo makes even
     // an empty, well-formed result unsafe to use as evidence of absence.
+    if let bucket, let echo = fields["Name"], !bucket.utf8.elementsEqual(echo.utf8) { throw bad }
     let encoding = fields["EncodingType"] ?? ""
     guard encoding.isEmpty || encoding == "url" else { throw bad }
     func decoded(_ value: String) throws -> String {
@@ -241,6 +242,7 @@ enum Listing {
     let truncated = fields["IsTruncated"]
     guard (truncated == "true" && !next.isEmpty) || (truncated == "false" && next.isEmpty)
     else { throw Failure(L("Listagem incompleta.")) }
+    if limit == 1 && count == 0 && !next.isEmpty { throw bad }
     if requirePrefix && count == 0 {
       guard next.isEmpty else { throw bad }
       throw Failure(L("Item não encontrado."), 404)

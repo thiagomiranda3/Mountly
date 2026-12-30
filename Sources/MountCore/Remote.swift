@@ -83,7 +83,8 @@ final class Remote {
     start: Int64 = 0, count: Int = 0, upload: URL? = nil, snapshot: UploadSnapshot? = nil,
     partOffset: Int64 = 0,
     partSize: Int64 = 0, fullSize: Int64 = -1, pipe: ReadPipe? = nil, version: String? = nil,
-    listing: Bool = false, restoration: Bool = false, catalog: CatalogTransfer? = nil,
+    listing: Bool = false, smallListing: Bool = false,
+    restoration: Bool = false, catalog: CatalogTransfer? = nil,
     catalogItem: Bool = false, proof: DigestTransfer? = nil, versionRead: VersionRead? = nil
   ) throws -> Data {
     try readSession?.check()
@@ -206,6 +207,14 @@ final class Remote {
       upload == nil && snapshot == nil && quote.isEmpty
       && pipe == nil && catalog == nil && proof == nil && !restoration
       && (method == "GET" || method == "HEAD" || method == "PROPFIND")
+    let responseLimit: Int
+    if catalogItem || (smallListing && listing) {
+      responseLimit = 64 << 10
+    } else if catalog != nil {
+      responseLimit = CatalogTransfer.limit + (1 << 20)
+    } else {
+      responseLimit = count > 0 ? max(count, 16384) : 32 << 20
+    }
     let rc = ReadWaiters.run(
       h, session: versionRead?.session ?? (bufferedRead ? readSession : nil),
       control: versionRead?.control
@@ -213,12 +222,7 @@ final class Remote {
       channel_run(
         h, method, sourcePath, snapshot?.descriptor ?? -1,
         start, Int64(count), ftpToEnd ? 1 : 0, partOffset, partSize,
-        catalogItem
-          ? 64 << 10
-          : (catalog == nil
-            ? (count > 0 ? max(count, 16384) : 32 * 1024 * 1024)
-            : CatalogTransfer.limit + (1 << 20)),
-        &status, &ptr, &size, &mappingLength)
+        responseLimit, &status, &ptr, &size, &mappingLength)
     }
     let duration = started.duration(to: .now)
     let metrics = channel_last_metrics(h)
@@ -335,22 +339,38 @@ final class Remote {
     let raw = try p.path(path)
     return try bucketListing(
       raw.isEmpty ? "" : raw + "/", token: token, limit: limit,
-      requirePrefix: requirePrefix, flat: flat, exactObject: false)
+      requirePrefix: requirePrefix, mode: flat ? .recursive : .directory)
   }
 
   /// An exact-key probe is not a directory page and never enters the cache.
   func publishedObject(_ path: String) throws -> Entry {
     guard p.kind == .s3, let name = path.remoteName,
       let entry = try bucketListing(
-        p.path(path), token: "", limit: 1, requirePrefix: true, flat: true, exactObject: true
+        p.path(path), token: "", limit: 1, requirePrefix: true, mode: .object
       ).0.first, entry.name.utf8.elementsEqual(name.utf8)
     else { throw FolderComparison.changed }
     return entry
   }
 
+  /// One bounded LIST, never an authority for absence or an input to the
+  /// mounted directory cache. An empty marker alone has no visible children.
+  func checkS3Connection() throws -> ConnectionResult {
+    guard p.kind == .s3 else { throw Failure(L("Protocolo incompatível.")) }
+    let root = try p.path("")
+    let (items, cursor) = try bucketListing(
+      root.isEmpty ? "" : root + "/", token: "", limit: 1, requirePrefix: false, mode: .probe)
+    guard cursor.utf8.count <= 8192 else { throw Failure(L("Listagem incompleta ou ambígua.")) }
+    if items.isEmpty && cursor.isEmpty { return root.isEmpty ? .emptyBucket : .emptyPrefix }
+    _ = try Listing.checked(items, in: "")
+    return .available
+  }
+
+  private enum ListingMode { case directory, recursive, object, probe }
+
   private func bucketListing(
-    _ prefix: String, token: String, limit: Int?, requirePrefix: Bool, flat: Bool, exactObject: Bool
+    _ prefix: String, token: String, limit: Int?, requirePrefix: Bool, mode: ListingMode
   ) throws -> ([Entry], String) {
+    let flat = mode == .recursive || mode == .object
     var base = p
     base.root = ""
     let endpoint = try base.url("", directory: true)
@@ -358,7 +378,8 @@ final class Remote {
     if !token.isEmpty { params.insert("continuation-token=" + escape(token), at: 0) }
     if let limit { params.append("max-keys=" + String(limit)) }
     params.append("prefix=" + escape(prefix))
-    let data = try call(endpoint + "?" + params.joined(separator: "&"), listing: true)
+    let data = try call(
+      endpoint + "?" + params.joined(separator: "&"), listing: true, smallListing: mode == .probe)
     #if DEBUG
       var decoded: [Entry]?
       defer {
@@ -367,7 +388,7 @@ final class Remote {
     #endif
     let result = try Listing.s3(
       data, prefix: prefix, requirePrefix: requirePrefix, token: token, limit: limit,
-      flat: flat, exactObject: exactObject)
+      flat: flat, exactObject: mode == .object, bucket: p.bucket)
     #if DEBUG
       decoded = result.0
     #endif
