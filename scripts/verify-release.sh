@@ -81,6 +81,8 @@ unset MOUNTLY_SSH_ROTATION MOUNTLY_SSH_PORT MOUNTLY_SSH_ORIGINAL MOUNTLY_SSH_REP
 unset MOUNTLY_DAV_PROBE_PORT MOUNTLY_DAV_PROBE_COUNT MOUNTLY_DAV_PROBE_SIGNAL
 unset MOUNTLY_THREAD_SANITIZER MOUNTLY_EDITOR_SERVERS MOUNTLY_CONNECTION_EDITOR MOUNTLY_S3_PROBE_PORT MOUNTLY_S3_PROBE_COUNT MOUNTLY_S3_CANCEL_SIGNAL
 unset MOUNTLY_DAV_LOCK_SERVER MOUNTLY_DAV_LOCK_ROOT
+unset MOUNTLY_DAV_RENAME_PORT MOUNTLY_DAV_RENAME_ROOT MOUNTLY_DAV_RENAME_ID
+unset MOUNTLY_DAV_RENAME_REOPEN MOUNTLY_DAV_RENAME_STOP MOUNTLY_RENAME_UI_PORT
 unset MOUNTLY_OFFLINE_VERSIONS MOUNTLY_DROP_SELECTION
 unset MOUNTLY_BRIDGE_VERSION_TEST MOUNTLY_BRIDGE_TEST_ROOT
 unset MOUNTLY_EJECTION_EVENTS MOUNTLY_MOUNT_OUTCOMES MOUNTLY_EDIT_OUTCOME
@@ -242,6 +244,7 @@ MOUNTLY_EDIT_OUTCOME=1 MOUNTLY_FTPS_CHECK=1 MOUNTLY_CLAIM_STRESS=12 MOUNTLY_BUCK
 echo "WebDAV repeated ETag, network write and exact verification traffic"
 "$python" scripts/dav_backup_lab.py
 "$python" scripts/dav_lock_lab.py
+"$python" scripts/dav_rename_lab.py --skip-build
 "$python" scripts/dav_write_lab.py --neighbors 512
 "$python" scripts/dav_write_lab.py --large
 echo "Native Mac metadata and recoverable Finder deletions"
@@ -308,6 +311,7 @@ for lang in pt-BR en; do
     MOUNTLY_CONNECTION_EDITOR=1 scripts/smoke.sh "$lang"
     MOUNTLY_CACHE_UI=1 scripts/smoke.sh "$lang"
     MOUNTLY_PREVIEW_UI=1 scripts/smoke.sh "$lang"
+    "$python" scripts/dav_rename_lab.py --ui "$lang"
     scripts/smoke.sh "$lang"
     MOUNTLY_MINIO="$minio" MOUNTLY_LANG="$lang" MOUNTLY_EXPLORER_UI=1 "$python" scripts/fixtures.py
     MOUNTLY_MINIO="$minio" MOUNTLY_LANG="$lang" MOUNTLY_REVIEW_PROGRESS=1 MOUNTLY_MANAGER_TEST=1 "$python" scripts/fixtures.py

@@ -57,6 +57,20 @@ O arquivo `content` nessa pasta pode estar incompleto. Para liberar espaço, dep
 
 Essas verificações se aplicam à cópia iniciada pelo Mountly. Na cópia comum com ⌘C e ⌘V o Finder controla o destino. O Mountly não pode confirmar o conteúdo final apenas pelos bytes lidos no volume.
 
+## Conferir uma renomeação WebDAV
+
+Em **Recuperação → Renomeações…**, escolha o registro pela data e abra **Ver resultado**. A consulta usa o histórico local da conexão. A abertura do registro nunca retoma o lote.
+
+| Resultado | O que fazer |
+|---|---|
+| **Confirmado** | O Mac conferiu o novo nome e os bytes após a mudança. Antes de editar, verifique se alguém alterou o arquivo desde então. |
+| **Conferir** | O Mac registrou a intenção de mover. A operação pode ter ocorrido, mesmo se a conexão caiu antes da resposta. |
+| **Sem tentativa** | O lote parou antes de enviar uma operação para aquele item. Prepare uma seleção nova se ainda quiser alterar o nome. |
+
+Para um item marcado **Conferir**, use **Salvar original…** para criar uma cópia verificada com nome livre fora do volume. **Conferir no servidor** consulta os dois nomes e compara o conteúdo com o original. Essa consulta não altera o histórico nem faz outra renomeação. Se houver duas cópias, nenhuma delas ou dados diferentes, preserve as versões e faça a comparação manual.
+
+O histórico fica em `~/Library/Application Support/Mountly/DAVRenames`, separado das cópias offline. Se um registro estiver incompleto ou pertencer a outro destino, use **Mostrar no Finder** e preserve toda a pasta, inclusive os arquivos de recuperação. O aplicativo não confia em um registro danificado para repetir operações ou descartar dados.
+
 ## Conferir um lote enviado do Mac ao S3
 
 O comando **Enviar novos** registra o lote antes da primeira gravação. Em caso de falha, cancelamento ou encerramento inesperado, preserve a pasta original. Monte a mesma conexão e abra **Recuperação → Lotes do S3… → Revisar**. Veja os caminhos com e sem recibo e o horário do lote. A leitura dos registros é local. Os caminhos dos objetos são relativos ao destino mostrado na janela. A barra ao final de um caminho indica um marcador de pasta vazia.

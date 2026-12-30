@@ -10,20 +10,25 @@ func previewProgress(_ count: Int) -> String {
 /// releases the whole plan and cancels any outstanding listing task.
 @MainActor final class TransferPreviewWindow: NSObject, NSWindowDelegate {
   private weak var model: Manager?
+  private let onClose: (() -> Void)?
   let window: NSWindow
 
   convenience init(_ model: Manager, from: ComparisonFolder, to: ComparisonFolder) {
     self.init(model, content: TransferPreviewView(model: model, left: from, right: to))
   }
 
-  init(_ model: Manager, content: some View) {
+  init(
+    _ model: Manager, title: String = L("Simular transferência"), onClose: (() -> Void)? = nil,
+    content: some View
+  ) {
+    self.onClose = onClose
     self.model = model
     window = NSWindow(
       contentRect: NSRect(x: 0, y: 0, width: 716, height: 534),
       styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered,
       defer: false)
     super.init()
-    window.title = L("Simular transferência")
+    window.title = title
     window.isReleasedWhenClosed = false
     window.delegate = self
     let controller = NSHostingController(rootView: content)
@@ -34,6 +39,7 @@ func previewProgress(_ count: Int) -> String {
   }
 
   func windowWillClose(_ notification: Notification) {
+    onClose?()
     window.contentViewController = nil
     if model?.transferPreview === self { model?.transferPreview = nil }
   }

@@ -180,6 +180,22 @@ Antes de substituir, mover ou excluir um arquivo WebDAV existente, o app faz uma
 
 <img src="docs/images/dav-lock-locked.png" alt="O servidor informou um bloqueio de edição" width="335">
 
+## Renomear arquivos em lote no WebDAV
+
+A partir da compilação 145, abra **Arquivos** em um volume WebDAV de rede com escrita habilitada. Entre na pasta e escolha **Renomear em lote…** na barra de ferramentas.
+
+1. Selecione até 256 arquivos da mesma pasta. O filtro ajuda a encontrá-los e **Marcar página** inclui só a página visível. A seleção continua ao trocar de página ou filtro.
+2. Combine prefixo, sufixo e substituição de texto. O sufixo entra antes da última extensão. Use **Ver prévia** para conferir os nomes lado a lado. O Mountly recusa nomes já ocupados, duplicados, equivalentes no Finder ou que exigiriam trocar duas posições.
+3. Clique em **Conferir conteúdo**. Esta etapa lê os arquivos no servidor sem mudar nomes. Confira toda a lista e clique em **Renomear no servidor…** para autorizar as alterações.
+
+A operação exige arquivos visíveis, versões fortes, consulta de bloqueios compatível e um servidor que respeite as condições do WebDAV. Pastas, itens de recuperação e marcadores de edição ficam fora da seleção. As garantias dependem do servidor. O app não adquire travas exclusivas.
+
+Cada mudança é independente. Reserve espaço para o maior arquivo do lote e para a margem de segurança. Antes da alteração, o Mountly lê o original de novo e guarda uma cópia verificada no Mac. Depois, confere os dois nomes e o conteúdo do destino. Em uma conclusão normal, libera a cópia daquele item. Uma falha interrompe o lote e mantém as operações já concluídas.
+
+<img src="docs/images/dav-rename.png" alt="Resultado com o primeiro arquivo confirmado, o segundo para conferir e o terceiro sem tentativa" width="640">
+
+Para abrir um resultado depois de reiniciar, use **Recuperação → Renomeações…**. Se uma resposta se perder, [confira os dois nomes e salve o original](docs/RECOVERY.md#conferir-uma-renomeação-webdav) antes de iniciar outro lote.
+
 ## Lixeira no S3
 
 Em **Arquivos** de uma conexão S3 de rede gravável, escolha **Mover para a lixeira do S3…** em um arquivo e confira os dois caminhos. A proteção equivalente para o Finder depende da opção de exclusão da conexão de rede.

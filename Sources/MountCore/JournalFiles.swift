@@ -207,6 +207,19 @@ final class JournalFiles: Sendable {
     else { throw Self.changed }
   }
 
+  func requireOriginal(_ name: String) throws {
+    try checkFolder()
+    let file = try File(at: folder.appendingPathComponent(name).path)
+    guard file == state.withLock({ $0.entries[name] }) else { throw Self.changed }
+  }
+
+  func requireVerified(_ source: URL, digest: Data) throws {
+    let file = try stagedFile(source)
+    guard let (original, hash) = state.withLock({ $0.verified }), original == file,
+      hash == digest
+    else { throw Self.changed }
+  }
+
   func verifiedDigest(_ source: URL) throws -> Data {
     let candidate = try stagedFile(source)
     let content = try fileDigest(source) { try File($0) == candidate }

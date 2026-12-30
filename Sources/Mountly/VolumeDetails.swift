@@ -280,6 +280,11 @@ private struct DirectoryBrowser: View {
             model.showLocalDrop(id: id, bridge: bridge, directory: directory)
           }
         }
+        if !bridge.isLocal && bridge.storage.profile.allowsDAVRenames {
+          icon("pencil.and.list.clipboard", L("Renomear em lote…")) {
+            model.showRenames(id: id, bridge: bridge, directory: directory)
+          }
+        }
         if !bridge.isLocal && bridge.storage.profile.canWrite {
           icon("archivebox", L("Enviar pacote do Mac…")) {
             let destination = directory

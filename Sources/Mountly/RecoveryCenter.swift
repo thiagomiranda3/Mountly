@@ -191,6 +191,11 @@ struct RecoveryCenter: View {
       HStack {
         Button(L("Atividades por arquivo")) { activities = true }
           .sheet(isPresented: $activities) { FileHistoryView(log: bridge.storage.fileHistory) }
+        if bridge.storage.profile.kind == .dav {
+          Button(L("Renomeações…")) {
+            model.showRenames(id: id, bridge: bridge, directory: "", history: true)
+          }
+        }
         if hasS3 {
           Button(L("Lotes do S3…")) { batches = true }
             .sheet(isPresented: $batches) {

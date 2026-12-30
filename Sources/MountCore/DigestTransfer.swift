@@ -1,6 +1,18 @@
 import CMount
 import CryptoKit
 import Foundation
+import Synchronization
+
+/// A private, single-use staging file. Capture a receipt once per
+/// request, even if only a prefix arrived. Cleanup must only remove
+/// bytes that we know this transfer wrote.
+final class DigestCopy: Sendable {
+  let handle: FileHandle
+  private let saved = Mutex<Data?>(nil)
+  init(_ handle: FileHandle) { self.handle = handle }
+  func record(_ digest: Data) { saved.withLock { $0 = digest } }
+  var written: Data { saved.withLock { $0 } ?? Data(SHA256.hash(data: Data())) }
+}
 
 /// One independent, synchronous content check on the writer's connection.
 /// The C channel owns the receive buffer. No chunks are retained or shared
@@ -9,15 +21,22 @@ final class DigestTransfer {
   static let block = 4 << 20
   let expected: Int
   private let check: () throws -> Void
+  private let retaining: FileHandle?
   private var hash = SHA256()
   private var received = 0
   private var lastBlock = 0
   private var deadline: ContinuousClock.Instant
   private(set) var digest: Data?
+  /// Never use a prefix receipt as a successful content proof.
+  var written: Data { digest ?? Data(hash.finalize()) }
   private(set) var failure: (any Error)?
 
-  init(expected: Int, now: ContinuousClock.Instant = .now, check: @escaping () throws -> Void) {
+  init(
+    expected: Int, retaining: FileHandle? = nil, now: ContinuousClock.Instant = .now,
+    check: @escaping () throws -> Void
+  ) {
     self.expected = expected
+    self.retaining = retaining
     self.check = check
     deadline = now + .seconds(90)
   }
@@ -43,7 +62,9 @@ final class DigestTransfer {
       else { throw Self.incomplete }
       guard count != 0 else { return true }
       guard let bytes else { throw Self.incomplete }
-      hash.update(bufferPointer: UnsafeRawBufferPointer(start: bytes, count: count))
+      let block = UnsafeRawBufferPointer(start: bytes, count: count)
+      try retaining?.write(contentsOf: block)
+      hash.update(bufferPointer: block)
       received += count
       // Preserve the previous 90 s allowance per 4 MiB without imposing a
       // single 90 s limit on the entire file.

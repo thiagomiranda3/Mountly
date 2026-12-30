@@ -6,8 +6,9 @@ struct EditorSignal: LocalizedError {
   let path: String
   let candidates: [String]
 
-  init?(_ path: String, profile: Profile) {
-    guard profile.writableDisk, let name = path.remoteName,
+  init?(_ path: String, profile: Profile, reviewingDAV: Bool = false) {
+    guard profile.writableDisk || (reviewingDAV && profile.allowsDAVRenames),
+      let name = path.remoteName,
       !name.hasPrefix("~$"), !name.hasPrefix(".~lock.")
     else { return nil }
     self.path = path

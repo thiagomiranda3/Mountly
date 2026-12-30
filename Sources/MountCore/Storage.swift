@@ -660,11 +660,15 @@ package final class Storage: @unchecked Sendable {
   func releaseParallelRead() { memory.releasePair(instanceID) }
 
   /// Runs on the auxiliary queue. A discarded work item made no request.
-  func countAuxiliary<T>(_ transport: Remote, _ operation: () -> T) -> T {
+  func countAuxiliary<T>(_ transport: Remote, showingActivity: Bool = false, _ operation: () -> T)
+    -> T
+  {
+    if showingActivity { versionTraffic.withLock { $0.active += 1 } }
     let requests = transport.requests
     let bytes = transport.readBytes
     defer {
       versionTraffic.withLock {
+        if showingActivity { $0.active -= 1 }
         $0.requests += transport.requests - requests
         $0.bytes += transport.readBytes - bytes
       }
@@ -1742,5 +1746,26 @@ extension Storage {
         try plan.check()
       }
     }
+  }
+}
+
+extension Storage {
+  func renameTransport(_ session: Session) async throws -> DAVRenameTransport {
+    guard profile.allowsDAVRenames else { throw DAVRenameFolder.unavailable }
+    try Task.checkCancellation()
+    return try await run { store in
+      try store.checkSession(session)
+      let permit =
+        store.memory.permitsParallelRead
+          && store.readPolicy.allowsParallel(power: store.reducedPower)
+        ? AuxiliaryRead(store.profile) : nil
+      return DAVRenameTransport(owner: store, session: session, from: store.remote, permit: permit)
+    }
+  }
+
+  func onRenameQueue<T: Sendable>(_ operation: @escaping @Sendable (Remote) throws -> T)
+    async throws -> T
+  {
+    try await run { try operation($0.remote) }
   }
 }

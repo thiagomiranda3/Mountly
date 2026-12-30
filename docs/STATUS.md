@@ -1,5 +1,17 @@
 # Mountly 1.0.0-rc.7
 
+## Depois da RC7 · 30 de dezembro de 2026
+
+### Compilação 145
+
+**[M176 · Renomear em lote](../README.md#renomear-arquivos-em-lote-no-webdav).** Prévia, conferência do conteúdo e confirmação única para até 256 arquivos de uma pasta WebDAV de rede com escrita. Cada MOVE pede a versão de origem e proíbe substituir o destino. A [recuperação por item](RECOVERY.md#conferir-uma-renomeação-webdav) permite conferir o servidor e salvar o original de uma mudança incerta. O histórico nunca repete comandos.
+
+O [laboratório WebDAV](BUILD.md#renomeações-webdav-em-lote) interrompeu o processo após a confirmação do servidor e cortou outra conexão depois da segunda renomeação. Um processo independente reabriu os registros sem repetir o MOVE. O teste também revelou que um arquivo declarado vazio escapava da conferência e que um histórico truncado podia apresentar menos confirmações. O Mountly passou a exigir uma leitura condicional para o arquivo vazio e a registrar a contagem final separadamente.
+
+A interrupção durante o download da cópia de segurança deixava um arquivo parcial em disco. Antes do primeiro MOVE de cada item, o Mountly agora pode remover esse arquivo se os bytes coincidirem com o trecho recebido. Uma alteração externa do arquivo impediu a limpeza no teste.
+
+Ao segurar cada resposta por até dois segundos, uma listagem concorrente esperava 2,01 s nas duas etapas. Com o canal auxiliar, a listagem terminou em 6,6 ms durante uma leitura e 2,7 ms durante um MOVE. São amostras em loopback. Com limites de memória, energia, banda ou conexões, o volume pode usar a fila compartilhada. A confirmação não deixa uma conexão aberta enquanto a janela aguarda.
+
 ## RC7 · 30 de dezembro de 2026
 
 ### Compilação 144
@@ -50,6 +62,8 @@ No [ensaio de repouso após uma leitura de 64 MiB](BUILD.md#repouso-após-ler-um
 | SFTP | 0,0072% | 25,1 MiB | 24,9 MiB |
 
 O custo dos serviços do macOS que atendem o disco é separado. A medição não inclui consultas externas do Finder, de indexadores ou de outros aplicativos.
+
+O aplicativo instalado, sem volumes ativos, acumulou 0,104 s de CPU em 1.800 s de observação passiva. A memória física passou de 18,69 para 18,81 MiB e os contadores de leitura e escrita em disco ficaram zerados. A medição corresponde à instalação da RC6, separada dos processos de teste.
 
 ### Compilação 138
 

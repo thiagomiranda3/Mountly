@@ -6,16 +6,20 @@ extension Remote {
     try call(p.url("", directory: true), method: "HEAD", quote: commands)
   }
 
-  // Called only from the volume queue while a mutation is reserved.
+  // Runs synchronously on the owning transport queue.
   // Always bypass read caches for content proofs.
-  func digest(_ path: String, entry: Entry, check: () throws -> Void = {}) throws -> Data {
+  func digest(
+    _ path: String, entry: Entry, retaining: DigestCopy? = nil, check: () throws -> Void = {}
+  ) throws -> Data {
     guard !entry.directory, entry.size >= 0 else { throw Failure(L("Arquivo inválido.")) }
     if entry.size > DigestTransfer.block, p.kind.usesRename || p.kind == .dav {
       try check()
       // channel_run invokes and clears the callback synchronously. Keep
       // the original session guard alive only through this transfer.
       return try withoutActuallyEscaping(check) { check in
-        let proof = DigestTransfer(expected: Int(entry.size), check: check)
+        let proof = DigestTransfer(
+          expected: Int(entry.size), retaining: retaining?.handle, check: check)
+        defer { retaining?.record(proof.written) }
         let headers = entry.versioned ? ["If-Match: " + entry.etag] : []
         try call(
           p.url(path), headers: headers, count: proof.expected, fullSize: entry.size,
@@ -32,10 +36,13 @@ extension Remote {
       let n = min(DigestTransfer.block, Int(entry.size - offset))
       let bytes = try read(path, entry: entry, at: offset, count: n)
       guard bytes.count == n else { throw Failure(L("Leitura incompleta."), 502) }
+      try retaining?.handle.write(contentsOf: bytes)
       hash.update(data: bytes)
       offset += Int64(n)
     }
-    return Data(hash.finalize())
+    let digest = Data(hash.finalize())
+    retaining?.record(digest)
+    return digest
   }
 
   /// This is not compare-and-swap. Keep the replaced file on the server, even when

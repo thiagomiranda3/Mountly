@@ -720,6 +720,10 @@
           try await ConnectionEditorProbe.exercise(model)
           exit(0)
         }
+        if let port = env["MOUNTLY_RENAME_UI_PORT"].flatMap(Int.init) {
+          try await DAVRenameProbe.run(model, port: port)
+          exit(0)
+        }
         if env["MOUNTLY_CLOUD_LOGIN"] == "1" {
           try await CloudWindowProbe.exercise(model)
           exit(0)

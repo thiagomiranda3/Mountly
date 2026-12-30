@@ -82,6 +82,8 @@ final class Remote {
     return Data(bytesNoCopy: address, count: count, deallocator: release)
   }
 
+  enum DAVExpectedResponse { case created, empty }
+
   @discardableResult
   func call(
     _ url: String, method: String = "GET", headers: [String] = [], quote: [String] = [],
@@ -91,7 +93,7 @@ final class Remote {
     listing: Bool = false, probe: EditorProbe? = nil,
     restoration: Bool = false, catalog: CatalogTransfer? = nil,
     catalogItem: Bool = false, checkLock: Bool = false, proof: DigestTransfer? = nil,
-    versionRead: VersionRead? = nil
+    versionRead: VersionRead? = nil, davExpected: DAVExpectedResponse? = nil
   ) throws -> Data {
     try readSession?.check()
     if let versionRead {
@@ -226,7 +228,9 @@ final class Remote {
       && pipe == nil && catalog == nil && proof == nil && !restoration
       && (method == "GET" || method == "HEAD" || method == "PROPFIND")
     let responseLimit: Int
-    if catalogItem || probe?.bounded == true {
+    if davExpected == .empty {
+      responseLimit = 1024
+    } else if catalogItem || probe?.bounded == true {
       responseLimit = 64 << 10
     } else if catalog != nil {
       responseLimit = CatalogTransfer.limit + (1 << 20)
@@ -320,6 +324,12 @@ final class Remote {
       }
       guard (200..<300).contains(status) else {
         throw Failure(String(format: L("O servidor respondeu HTTP %d."), status), status)
+      }
+      if davExpected == .empty && (status != 200 || size != 0) {
+        throw DAVRenameFolder.changed
+      }
+      if davExpected == .created && status != 201 {
+        throw Failure(L("Confira os dois nomes no servidor antes de repetir."), 502)
       }
       // A syntactically valid XML subset must never become an authoritative
       // directory, version history or multipart inventory.

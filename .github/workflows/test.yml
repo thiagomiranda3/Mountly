@@ -45,6 +45,7 @@ jobs:
             .build-fixtures/bin/python scripts/s3_connection.py --skip-build
             .build-fixtures/bin/python scripts/dav_connection.py --skip-build
             .build-fixtures/bin/python scripts/dav_backup_lab.py
+            .build-fixtures/bin/python scripts/dav_rename_lab.py --skip-build
             .build-fixtures/bin/python scripts/dropbox_lab.py --skip-build
             MOUNTLY_EDITOR_SERVERS=1 .build-fixtures/bin/python scripts/fixtures.py
             .build-fixtures/bin/python scripts/fixtures.py

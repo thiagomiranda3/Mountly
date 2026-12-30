@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 import Synchronization
 
@@ -11,9 +10,7 @@ package struct S3BatchRecord: Sendable {
   static let headerFile = "batch.plist"
   static let confirmations = "confirmed"
   static func pageFile(_ index: Int) -> String { "paths-\(index).plist" }
-  static var damaged: Failure {
-    Failure(L("O registro do lote está incompleto ou mudou. Preserve a pasta para revisão."), 412)
-  }
+  static var damaged: Failure { BatchReceipts.damaged }
   static var mismatched: Failure {
     Failure(L("Este lote pertence a outro destino. Confira a configuração da conexão."), 412)
   }
@@ -31,10 +28,6 @@ package struct S3BatchRecord: Sendable {
     /// A torn tail can only reduce the number of acknowledged uploads.
     /// There is no random access or parallel publication in a reviewed batch.
     var receiptPrefix: String { "\(id.uuidString)/\(target)/" }
-    static func stamp(_ prefix: String, _ number: Int) -> Data {
-      let text = prefix + String(number)
-      return Data(SHA256.hash(data: Data(text.utf8)))
-    }
   }
 
   struct Item: Codable, Sendable {
@@ -162,7 +155,7 @@ final class S3BatchWriter: Sendable {
     }
     try autoreleasepool {
       try files.append(
-        S3BatchRecord.Header.stamp(receiptPrefix, count), to: acknowledgements,
+        BatchReceipts.stamp(receiptPrefix, count), to: acknowledgements,
         at: Int64(count - 1) * 32)
     }
     appended = true

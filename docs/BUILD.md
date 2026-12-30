@@ -165,6 +165,26 @@ A configuração começa vazia e recebe [criptografia do rclone](https://rclone.
 
 Para testar a remoção de uma conta após a renovação, o laboratório substitui o arquivo criptografado por gravação atômica e retém a verificação no rclone enquanto o ator principal executa outra operação. O fluxo deve preservar o novo login. O teste com um remoto local real também cobre uma chave diferente, um arquivo com os mesmos bytes trocado durante a consulta, links e ausência do executável. A conferência usa apenas `listremotes --json` no arquivo da conta. Não há acesso à nuvem.
 
+## Renomeações WebDAV em lote
+
+Os testes usam uma pasta temporária e um WsgiDAV de loopback. A camada HTTP apresenta ETags entre aspas, semelhante a um servidor com validador forte. O ensaio de interface monta um volume de rede de teste em cada idioma.
+
+```sh
+swift test --filter 'davRename'
+.build-fixtures/bin/python scripts/dav_rename_lab.py --skip-build
+LIBDISPATCH_COOPERATIVE_POOL_STRICT=1 .build-fixtures/bin/python scripts/dav_rename_lab.py --thread
+.build-fixtures/bin/python scripts/dav_rename_lab.py --ui pt-BR
+.build-fixtures/bin/python scripts/dav_rename_lab.py --ui en
+```
+
+O servidor independente verifica o método, os cabeçalhos, os destinos e os arquivos que ficaram no servidor. Durante uma leitura e um MOVE, aguarda uma listagem de outra pasta. O caso com limite de banda funciona em série. O laboratório cobre também nomes equivalentes, arquivo supostamente vazio, conteúdo diferente com a mesma versão, troca de pasta, criação tardia do destino, trava de um segundo cliente e reuso da confirmação.
+
+Dois cenários cortam o segundo GET no meio do arquivo, antes de qualquer MOVE. A versão de origem precisa permanecer intacta nos dois. O ensaio exige que o Mountly libere o espaço usado pelo trecho incompleto quando ele corresponde aos bytes recebidos e que o preserve se outro processo tiver escrito no temporário.
+
+Em um lote, o servidor fecha a conexão depois de aplicar a segunda mudança. Em outro, só o processo de teste termina depois da resposta e antes da releitura. Um novo processo abre o histórico, confere o resultado e exporta o original com exclusividade. O ensaio exige que não haja outra renomeação. Em seguida substitui a cópia de teste e danifica os registros, inclusive removendo dois comprovantes completos.
+
+Para validar um serviço real, use uma pasta descartável com acesso por um cliente independente. Verifique se o serviço respeita a versão de origem e a proibição de substituir o destino no MOVE. Confira os dois nomes e os bytes externamente depois de cada interrupção.
+
 ## Login direto no Dropbox
 
 O [procedimento para o usuário](../README.md#entrar-no-dropbox) descreve os três escopos de leitura. O laboratório usa HTTP em loopback com um provedor simulado, limitado à compilação de depuração. A versão de distribuição fixa os endereços HTTPS do Dropbox. Nenhum teste requer uma conta, uma App key real ou acesso ao navegador.

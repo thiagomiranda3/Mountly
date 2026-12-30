@@ -1,58 +1,10 @@
 import Foundation
 
 extension S3BatchRecord {
-  private static func read<T: Decodable>(
-    _ type: T.Type, _ name: String, in folder: URL, maximum: Int
-  ) throws -> T {
-    let url = folder.appendingPathComponent(name)
-    guard let info = try FolderCopy.info(url), info.st_mode & S_IFMT == S_IFREG,
-      info.st_nlink == 1, info.st_uid == geteuid(),
-      let data = try? DiskState.read(
-        type, from: url, maximumBytes: maximum, allowLegacy: { _ in false }),
-      let end = try FolderCopy.info(url), CopyNode(info) == CopyNode(end),
-      EditSession.Stamp(info) == EditSession.Stamp(end)
-    else { throw damaged }
-    return data
-  }
-
-  /// Only a valid, uninterrupted prefix of receipts counts. A process
-  /// interrupted during append may leave a final short, unconfirmed record.
   private static func acknowledged(in folder: URL, header: Header) throws -> Int {
-    let url = folder.appendingPathComponent(confirmations)
-    let fd = Darwin.open(url.path, O_RDONLY | O_CLOEXEC | O_NONBLOCK | O_NOFOLLOW)
-    guard fd >= 0 else { throw damaged }
-    let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-    defer { try? handle.close() }
-    var info = stat()
-    guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
-      info.st_uid == geteuid(), info.st_nlink == 1, info.st_size >= 0,
-      info.st_size <= Int64(header.count * 32),
-      CopyNode(info).sameIdentity(as: header.ledger),
-      try FolderCopy.info(url).map(CopyNode.init) == CopyNode(info)
-    else { throw damaged }
-    let count = Int(info.st_size) / 32
-    var valid = 0
-    let prefix = header.receiptPrefix
-    while valid < count {
-      try Task.checkCancellation()
-      let n = min(pageSize, count - valid)
-      guard let stamps = try handle.read(upToCount: n * 32), stamps.count == n * 32 else {
-        throw damaged
-      }
-      try autoreleasepool {
-        for i in 0..<n {
-          guard stamps[(i * 32)..<((i + 1) * 32)] == Header.stamp(prefix, valid + 1) else {
-            throw damaged
-          }
-          valid += 1
-        }
-      }
-    }
-    var end = stat()
-    guard fstat(fd, &end) == 0, EditSession.Stamp(end) == EditSession.Stamp(info),
-      try FolderCopy.info(url).map(CopyNode.init) == CopyNode(info)
-    else { throw damaged }
-    return valid
+    try BatchReceipts.acknowledged(
+      in: folder, file: confirmations, limit: header.count, node: header.ledger,
+      prefix: header.receiptPrefix)
   }
 
   private static func validate(
@@ -90,7 +42,7 @@ extension S3BatchRecord {
     else { throw damaged }
     let lock = try ClaimWitness(folder: folder, create: false)
     defer { lock.finishReview() }
-    let header = try read(Header.self, headerFile, in: folder, maximum: 32 << 10)
+    let header = try BatchReceipts.read(Header.self, headerFile, in: folder, maximum: 32 << 10)
     try validate(header, folder: folder, profile: profile, lock: lock)
     let confirmed = try acknowledged(in: folder, header: header)
     var items = [Item]()
@@ -105,7 +57,7 @@ extension S3BatchRecord {
       try Task.checkCancellation()
       try autoreleasepool {
         let name = pageFile(items.count / pageSize)
-        let page = try read([Item].self, name, in: folder, maximum: 2 << 20)
+        let page = try BatchReceipts.read([Item].self, name, in: folder, maximum: 2 << 20)
         guard page.count == min(pageSize, header.count - items.count) else { throw damaged }
         for item in page {
           let key = item.key
@@ -146,7 +98,7 @@ extension S3BatchRecord {
     guard try FolderCopy.info(folder).map(CopyNode.init) == node else { throw Self.damaged }
     let lock = try ClaimWitness(folder: folder, create: false)
     defer { lock.finishReview() }
-    let saved = try Self.read(Header.self, Self.headerFile, in: folder, maximum: 32 << 10)
+    let saved = try BatchReceipts.read(Header.self, Self.headerFile, in: folder, maximum: 32 << 10)
     guard saved.id == header.id, saved.profile == header.profile, saved.target == header.target,
       saved.witness == header.witness, saved.ledger == header.ledger,
       saved.started == header.started,
@@ -161,7 +113,7 @@ extension S3BatchRecord {
     for start in stride(from: 0, to: count, by: Self.pageSize) {
       try Task.checkCancellation()
       let name = Self.pageFile(start / Self.pageSize)
-      let current = try Self.read([Item].self, name, in: folder, maximum: 2 << 20)
+      let current = try BatchReceipts.read([Item].self, name, in: folder, maximum: 2 << 20)
       let expected = items[start..<min(start + Self.pageSize, count)]
       guard
         expected.elementsEqual(
