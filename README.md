@@ -488,7 +488,7 @@ A lista reflete as respostas recebidas durante a montagem. O S3 pode mudar entre
 
 | Protocolo | Como configurar | Limites da prévia |
 |---|---|---|
-| SFTP | Porta 22, usuário, senha ou caminho absoluto de uma chave privada. O arquivo `known_hosts` precisa conter a identidade verificada do servidor. | Listagens Unix em UTF-8. Links simbólicos não aparecem. Ao substituir um arquivo não vazio, guarda um backup no servidor. |
+| SFTP | Porta 22, usuário, senha ou chave privada. [Confira a identidade SSH](#conferir-a-identidade-ssh) no arquivo `known_hosts`. | Listagens Unix em UTF-8. Links simbólicos não aparecem. Ao substituir um arquivo não vazio, guarda um backup no servidor. |
 | S3 | Região, bucket, chave de acesso, segredo e token de sessão opcional. Para AWS deixe o endpoint vazio. Para serviços compatíveis use o host da API e a região do provedor. | Acesso HTTPS por caminho, listagem paginada por prefixo, leituras parciais, escrita condicional e multipart. Não move diretórios. Compatibilidade com cada serviço comercial ainda requer validação. |
 | WebDAV | HTTPS, porta 443 por padrão, usuário e pasta remota. | Requer Depth 1 e intervalos HTTP. A escrita usa um temporário, ETag, MOVE condicional e `Overwrite: F`. Sem essas operações, o envio pode ficar pendente. |
 | FTPS explícito | Porta 21 por padrão. O cliente solicita TLS antes do login. | Certificado válido obrigatório. Escrita opcional via envio temporário e renomeação. |
@@ -499,6 +499,17 @@ A lista reflete as respostas recebidas durante a montagem. O S3 pode mudar entre
 | rclone crypt | Informe o nome do [remoto crypt](#volumes-rclone-crypt) já configurado. | Disco local somente leitura. Exibe dados descriptografados no Finder. |
 | Google Drive, Dropbox e OneDrive | Instale o rclone. Clique em **Escolher…** ou digite o remoto sem dois-pontos. Para o Drive e o OneDrive há também um [login experimental](#entrar-pelo-navegador). | Somente leitura. Invoca rclone para listar ou ler. Cada processo termina ao concluir a operação. Requer configuração que dispense interação no terminal. |
 | Demonstração | Dispensa rede e conta. | Texto, PDF e arquivo virtual de 100 GiB. Evite copiar o arquivo inteiro para o disco. |
+
+### Conferir a identidade SSH
+
+Em **Nova conexão → SFTP**, preencha o servidor e a porta. Abra **Como conferir a identidade SSH** para ver o arquivo de confiança e o nome a procurar nele. O padrão é `~/.ssh/known_hosts`. Para uma porta diferente de 22, a entrada segue o [formato do OpenSSH](https://man.openbsd.org/sshd.8#SSH_KNOWN_HOSTS_FILE_FORMAT), por exemplo `[files.example]:2222`.
+
+1. Peça a impressão digital SHA-256 ao administrador por outro canal. Em **Testar conexão**, compare todos os caracteres com o valor exibido. Se o arquivo de confiança estiver ausente ou ilegível, selecione um arquivo verificado antes do teste.
+2. **Chave desconhecida** significa que o arquivo não reconheceu o servidor nessa porta. **A chave SSH mudou** indica uma divergência. Nos dois casos o Mountly recusa o login. Confirme a identidade antes de usar um arquivo atualizado. O aplicativo [consulta o arquivo](https://curl.se/libcurl/c/CURLOPT_SSH_KNOWNHOSTS.html) e [recusa a conexão](https://curl.se/libcurl/c/CURLOPT_SSH_KEYFUNCTION.html) sem adicionar nem substituir entradas.
+3. Para entrar com senha, deixe vazio o caminho da chave privada. Para uma chave protegida, selecione o arquivo e preencha a [frase de proteção](https://curl.se/libcurl/c/CURLOPT_KEYPASSWD.html). O Mountly limpa esse campo quando você troca a chave ou muda de forma de autenticação. Ele aceita o prefixo `~/` nos dois caminhos de arquivo.
+4. Repita **Testar conexão**. Com a identidade conferida, o teste também verifica se a conta consegue listar a pasta remota. Se o login for recusado, confira o usuário, as permissões e o formato da chave.
+
+<p><img src="docs/images/ssh-check.png" alt="Ajuda do editor SFTP com o arquivo de confiança e o nome para a porta 2222" width="321"></p>
 
 ### Configurar um serviço S3
 

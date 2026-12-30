@@ -2,6 +2,14 @@
 
 ## Após a RC4 · 29 de dezembro de 2026
 
+### Compilação 129
+
+**[M163 · Identidade SSH](../README.md#conferir-a-identidade-ssh).** O editor SFTP mostra o caminho de `known_hosts` e o nome esperado para a porta. O teste permite copiar a impressão digital SHA-256 e distingue chave desconhecida, chave alterada, arquivo ausente e login recusado. Ele recusa a conexão antes do login se a identidade divergir ou se não conseguir exibir uma impressão digital consistente. A montagem continua usando a verificação estrita da biblioteca. O Mountly não grava uma chave nova. A frase de proteção de uma chave privada não vai para o campo de senha do servidor.
+
+**[Dois servidores com o mesmo endereço](BUILD.md#identidade-ssh-e-troca-do-servidor-com-edição-aberta).** O servidor foi substituído com uma edição local aberta. A nova máquina recebeu duas conexões e nenhum login. Os arquivos dos dois servidores ficaram intactos. Depois da ejeção, a reabertura offline preservou os bytes editados no disco e na pendência. A volta do servidor original permitiu a leitura sem reenvio automático. O mesmo cenário passou com o Thread Sanitizer.
+
+**Compatibilidade verificada.** O servidor AsyncSSH registrou um login por senha e um com chave Ed25519 protegida no formato OpenSSH. A mesma pilha local, libcurl 8.24.0 com libssh2 1.11.1, recusou o exemplo Ed25519 cifrado em PKCS#8. O aviso de login com chave agora inclui a conferência do formato. Não foram usados arquivos pessoais.
+
 ### Compilação 128
 
 **[M162 · Prévia e teste do destino S3](../README.md#configurar-um-serviço-s3).** A configuração oferece Amazon S3, Cloudflare R2, Backblaze B2 e Wasabi. A prévia mostra endereço, região, bucket e prefixo. Trocar de servidor, região, porta ou forma de autenticação limpa as credenciais no mesmo passo que modifica o formulário, desliga a montagem automática e volta a somente leitura. Cancelar preserva a configuração original. A opção manual continua disponível.

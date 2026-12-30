@@ -182,6 +182,21 @@ O ensaio inclui prefixos com espaços, acentos e sinais, XML incompleto, respost
 
 O laboratório de protocolos usa SFTP, FTP, WebDAV e FTPS explícito e implícito, além de S3 em Moto, MinIO ou rclone. O teste de interface usa o painel oculto de 335 e 368 pontos. Verifica o descarte de credenciais no formulário, a preservação do rascunho ao cancelar, a repetição rápida de consultas, uma resposta tardia, uma falha e o cancelamento ao fechar. O teste de perfis verifica bytes distintos no caminho, a sobrevivência de `writes.shadow` sem índice e uma publicação pendente. A preparação da release verifica no AppKit os nomes dos símbolos usados pelos controles e pela extensão do Finder.
 
+## Identidade SSH e troca do servidor com edição aberta
+
+O laboratório do editor acima cria dois pares de chaves do servidor e uma chave de cliente OpenSSH protegida por frase. Ele confere a impressão digital calculada de forma independente no AsyncSSH, os logins por senha e por chave, a recusa de uma chave de servidor desconhecida ou alterada e os bytes e a data de modificação de `known_hosts`. Os caminhos pessoais do Mac ficam fora do ensaio.
+
+Para testar a troca **durante uma gravação**, use o mesmo ambiente Python. O script cria dois servidores SFTP descartáveis no mesmo endereço de loopback em momentos distintos. Os arquivos dos dois têm o mesmo nome, tamanho e data, com bytes e chaves de servidor diferentes. O ensaio monta um disco local de edição, troca o servidor, força a tentativa de envio, ejeta, reabre offline e reconecta ao servidor original. Exige zero logins no substituto, os bytes da edição no disco e na pendência e ambos os originais intactos. A última linha de cada grupo precisa de uma sessão gráfica do macOS.
+
+```sh
+swift test --filter 'sshHostReview|sshDraft'
+.build-fixtures/bin/python scripts/test_resources.py -- .build-fixtures/bin/python scripts/sftp_rotation.py --skip-build
+
+MOUNTLY_THREAD_SANITIZER=1 MOUNTLY_EDITOR_SERVERS=1 .build-fixtures/bin/python scripts/fixtures.py
+swift test --scratch-path .build/tsan-rc --skip-build --sanitize=thread --filter 'sshHostReview|sshDraft'
+.build-fixtures/bin/python scripts/test_resources.py -- .build-fixtures/bin/python scripts/sftp_rotation.py --sanitize thread --skip-build
+```
+
 ## Onde ficam os arquivos da compilação
 
 O script `scripts/build.sh` gera o aplicativo em `dist/.build.noindex/Mountly.app` para evitar um segundo resultado no Spotlight. O ZIP, o DMG e o arquivo de verificação continuam em `dist/`. Para uso diário, abra a cópia instalada por `scripts/install.sh` em `~/Applications/Mountly.app`.
