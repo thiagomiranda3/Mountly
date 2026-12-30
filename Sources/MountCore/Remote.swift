@@ -275,6 +275,10 @@ final class Remote {
     }
     if let keys, status == 401 || status == 403 { account.awsSession?.rejected(keys) }
     if rc != 0 {
+      let initialReset =
+        p.kind == .implicitFTPS && bufferedRead && listing && !catalogItem
+        && method == "GET" && count == 0 && status == 0 && size == 0
+        && channel_implicit_ftps_reset(h, rc) != 0
       // Retire broken sessions. The next user request may reconnect, but a
       // failed publication is never automatically replayed.
       disconnect()
@@ -308,7 +312,7 @@ final class Remote {
       }
       throw Failure(
         String(cString: channel_error(rc)), rc == 78 ? 404 : 502,
-        interrupted: channel_interrupted(rc) != 0)
+        interrupted: channel_interrupted(rc) != 0 || initialReset)
     }
     if p.kind.web {
       if p.kind == .dav && status == 423 { throw DAVLockState.lockedFailure }

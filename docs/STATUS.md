@@ -2,6 +2,12 @@
 
 ## RC7 · 30 de dezembro de 2026
 
+### Compilação 147
+
+**FTPS implícito.** O ensaio local reproduziu uma queda da conexão antes do primeiro login. Quando o transporte identifica uma interrupção TCP nessa fase e não enviou comando nem recebeu resposta, o envio pode repetir uma única vez a consulta inicial do nome. O [servidor de teste](BUILD.md#desconexão-antes-e-depois-da-reserva-no-ftp) observou duas conexões e um único envio. Uma segunda queda, um cancelamento, uma troca de sessão ou um certificado sem confiança impediram a publicação. Também passaram doze rodadas com oito clientes criando o mesmo arquivo.
+
+**Confirmação enganosa no WebDAV.** Após a inclusão de `lockdiscovery`, um servidor simulado recusava uma consulta antes da etapa que deveria testar. O ensaio agora comprova que houve um único PUT condicional do temporário. Diante de um 204 sem conteúdo publicado, o cliente recusou a operação e conservou o arquivo local. O servidor não recebeu MOVE.
+
 ### Compilação 146
 
 **[M178 · Arrastar entre volumes](../README.md#arrastar-arquivos-entre-volumes).** No Finder do macOS 27, os arrastes de um disco S3 de leitura sem modificador, com ⌥ e com ⌘ produziram três cópias locais de 25.165.841 bytes. Um processo independente conferiu cada arquivo depois da ejeção. A remoção solicitada diretamente ao sistema de arquivos retornou `EROFS`. Na colagem e no arraste, o painel lembra que só o Finder conhece o destino.

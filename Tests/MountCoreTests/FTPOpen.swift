@@ -32,6 +32,52 @@ import Testing
     try await request.value
   }
 
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_CONTROL_TRIAL"] != nil))
+  func ftpControlBeforeLogin() async throws {
+    let serverList = try #require(ProcessInfo.processInfo.environment["MOUNTLY_CONTROL_TRIAL"])
+    let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    let payload = Data("fixture upload".utf8)
+    try payload.write(to: file, options: .withoutOverwriting)
+    defer { try? FileManager.default.removeItem(at: file) }
+    for row in serverList.split(separator: ",") {
+      let parts = row.split(separator: "=")
+      try #require(parts.count == 2)
+      let mode = String(parts[0])
+      var p = Profile()
+      p.kind = .implicitFTPS
+      p.host = "127.0.0.1"
+      p.port = try #require(Int(parts[1]))
+      p.user = "fixture"
+      p.root = mode
+      p.name = "Control " + mode
+      p.readOnly = false
+      let storage = try Storage(Account(p, secret: "test-only"))
+      let request: @Sendable () async throws -> Void = {
+        try await storage.apply(.put(file, nil), to: "new.txt")
+      }
+      if mode == "reset" {
+        do { try await request() } catch {
+          Issue.record(error, "initial reset must be retried before any login or transfer")
+        }
+      } else if mode == "cancel" || mode == "session" {
+        do {
+          try await interruptBeforeRetry(storage, cancel: mode == "cancel", request)
+          Issue.record("Interrupted upload succeeded")
+        } catch {
+          #expect((mode == "cancel") == (error is CancellationError))
+          if mode == "session" {
+            let failure = error as? Failure
+            #expect(failure?.status == 502 && failure?.interrupted == false)
+          }
+        }
+      } else {
+        await #expect(throws: Failure.self) { try await request() }
+      }
+      #expect(storage.activeReservations == 0)
+      #expect(try Data(contentsOf: file) == payload)
+    }
+  }
+
   @Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_FTP_OPEN_TEST"] == "1"))
   func ftpInitialListing() async throws {
     let env = ProcessInfo.processInfo.environment

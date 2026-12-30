@@ -1,5 +1,6 @@
 #include "CMount.h"
 #include <curl/curl.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <unistd.h>
 #include <pthread.h>
@@ -119,6 +120,24 @@ int channel_interrupted(int error) {
     return 0;
   }
 }
+// Some implicit FTPS peers reset TCP before the first TLS handshake.
+// Never classify a generic handshake or certificate error as a reset.
+// Only the read-only directory listing may opt into this classification.
+int channel_implicit_ftps_reset(channel *c, int error) {
+  if (error != CURLE_SSL_CONNECT_ERROR || !c || !c->easy)
+    return 0;
+  long os = 0, sent = 0;
+  curl_off_t ready = 0, first = 0;
+  return curl_easy_getinfo(c->easy, CURLINFO_OS_ERRNO, &os) == CURLE_OK &&
+         (os == EPIPE || os == ECONNRESET || os == ECONNABORTED) &&
+         curl_easy_getinfo(c->easy, CURLINFO_REQUEST_SIZE, &sent) == CURLE_OK &&
+         sent == 0 &&
+         curl_easy_getinfo(c->easy, CURLINFO_APPCONNECT_TIME_T, &ready) == CURLE_OK &&
+         ready == 0 &&
+         curl_easy_getinfo(c->easy, CURLINFO_STARTTRANSFER_TIME_T, &first) == CURLE_OK &&
+         first == 0;
+}
+
 // A generic RETR failure also covers a denied LIST (e.g. 550).
 // Only the caller knows that this was a plain LIST with no data.
 int channel_ftp_premature_list(int error, long status) {

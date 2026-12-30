@@ -508,7 +508,10 @@ Quando a bateria falha, procure `Staging check failed` e `FTP_CONTROL`. Este úl
 
 ### Desconexão antes e depois da reserva no FTP
 
+O primeiro ensaio encerra a conexão TCP de FTPS implícito antes do login. Uma queda deve permitir repetir uma vez a consulta inicial do nome. Confira no servidor duas conexões, um login, uma reserva, um envio e uma renomeação. Com duas quedas consecutivas, cancelamento, troca de sessão ou certificado sem confiança, não deve haver envio nem alteração. O cliente usa os certificados temporários do ensaio apenas no processo de teste.
+
 ```sh
+.build-fixtures/bin/python scripts/ftps_control_lab.py
 MOUNTLY_FTP_OPEN_TEST=1 .build-fixtures/bin/python scripts/fixtures.py
 MOUNTLY_CREATE_ROUNDS=60 MOUNTLY_MINIO="$PWD/.build/tools/minio" .build-fixtures/bin/python scripts/fixtures.py
 ```
