@@ -72,10 +72,16 @@ import Testing
   try Data().write(to: disk.appendingPathComponent(".DS_Store"))
   #expect(try !occupied())
   do {
-    let fd = Darwin.open(lock.path, O_RDWR | O_EXLOCK | O_NONBLOCK)
+    let fd = Darwin.open(lock.path, O_RDWR | O_EXLOCK | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW)
     try #require(fd >= 0)
-    defer { Darwin.close(fd) }
+    let lease = ExclusiveLease(fd)
+    // Simulate a worker retaining the descriptor past the end of the edit session.
+    let retained = fcntl(fd, F_DUPFD_CLOEXEC, 0)
+    try #require(retained >= 0)
+    defer { Darwin.close(retained) }
     #expect(try occupied())
+    lease.finish()
+    #expect(try !occupied())
   }
   #expect(try !occupied())
   for name in [
