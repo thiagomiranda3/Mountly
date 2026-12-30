@@ -26,9 +26,12 @@ def running(app):
         worker.join(5)
 
 
-def exercise(root, large=False):
+def exercise(root, large=False, neighbors=0):
     remote = root / "server"
     remote.mkdir()
+    siblings = [remote / f"neighbor-{i:04d}.txt" for i in range(neighbors)]
+    for path in siblings:
+        path.touch(exist_ok=False)
     item = remote / "Proof.bin"
     size = (12 << 20) + 131 if large else (4 << 20) - 127
     item.write_bytes(b"A" * size)
@@ -43,6 +46,7 @@ def exercise(root, large=False):
     changes = {"changed": b"Z", "stale": b"Y", "network": b"X"}
     lock = threading.Lock()
     transferred = dict.fromkeys(events, 0)
+    metadata = {phase: [] for phase in events}
 
     def observed(response, phase):
         try:
@@ -77,7 +81,13 @@ def exercise(root, large=False):
         if method != "PROPFIND":
             return app(environ, respond)
 
-        return quoted_validators(app, environ, respond)
+        payload = quoted_validators(app, environ, respond)
+        if phase:
+            with lock:
+                metadata[phase].append((environ.get("HTTP_DEPTH"),
+                                        int(environ.get("CONTENT_LENGTH") or 0),
+                                        sum(map(len, payload))))
+        return payload
 
     with running(service) as port:
         env = dict(os.environ, MOUNTLY_DAV_WRITE_LAB=str(port), MOUNTLY_DAV_WRITE_ROOT=str(root),
@@ -89,10 +99,18 @@ def exercise(root, large=False):
         print("DAV requests", phase, "total", len(actions), "GET", len(reads),
               "data", transferred[phase], "moves", sum(m == "MOVE" for m, _ in actions),
               "reads", [n.split("-")[0] for n in reads], flush=True)
+        queries = metadata[phase]
+        print("DAV metadata", phase, "siblings", len(siblings),
+              "lists", sum(depth == "1" for depth, _, _ in queries),
+              "point", sum(depth == "0" for depth, _, _ in queries),
+              "sent", sum(size for _, size, _ in queries),
+              "received", sum(size for _, _, size in queries), flush=True)
     result.check_returncode()
+    assert all(path.read_bytes() == b"" for path in siblings)
     assert changed == set(changes) and item.read_bytes() == b"X" + b"C" * (size - 1)
     for phase in ["replace", "again"]:
         reads = [name for method, name in events[phase] if method == "GET"]
+        assert metadata[phase] and all(0 < sent <= 256 for _, sent, _ in metadata[phase])
         # One extra stage verification after checking the backup. Servers
         # may recycle the same validator for two distinct objects.
         assert len(reads) == 5 and reads.count("/Proof.bin") == 2
@@ -110,6 +128,10 @@ def exercise(root, large=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--large", action="store_true", help="Verify more than three 4 MiB blocks")
+    parser.add_argument("--neighbors", type=int, default=0,
+                        help="Add unchanged empty siblings and audit their content")
     args = parser.parse_args()
+    if not 0 <= args.neighbors <= 2000:
+        parser.error("--neighbors must be between 0 and 2000")
     with tempfile.TemporaryDirectory(prefix="mountly-dav-write-") as base:
-        exercise(Path(base), args.large)
+        exercise(Path(base), args.large, args.neighbors)

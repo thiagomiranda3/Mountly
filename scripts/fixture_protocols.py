@@ -6,6 +6,30 @@ FILES = tuple(name for name in DIRECT if name != "S3")
 RENAME = tuple(name for name in FILES if name != "WebDAV")
 
 
+def read_propfind(handler, *, type_only=False):
+    """Consume the XML before reusing HTTP/1.1 and require one metadata projection."""
+    from xml.etree import ElementTree
+
+    assert handler.command == "PROPFIND"
+    assert not handler.headers.get("Transfer-Encoding")
+    assert handler.headers.get_content_type() == "application/xml"
+    assert handler.headers.get_all("Depth") in (["0"], ["1"])
+    lengths = handler.headers.get_all("Content-Length")
+    assert lengths and len(lengths) == 1
+    size = int(lengths[0])
+    assert 0 < size <= 256
+    root = ElementTree.fromstring(handler.rfile.read(size))
+    assert root.tag == "{DAV:}propfind" and len(root) == 1
+    prop = root[0]
+    assert prop.tag == "{DAV:}prop" and all(not len(child) for child in prop)
+    expected = ["resourcetype"]
+    if type_only:
+        assert handler.headers["Depth"] == "0"
+    else:
+        expected += ["getcontentlength", "getlastmodified", "getetag"]
+    assert sorted(child.tag for child in prop) == sorted("{DAV:}" + field for field in expected)
+
+
 def quoted_validators(app, environ, respond):
     import re
 

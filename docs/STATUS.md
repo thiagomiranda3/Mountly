@@ -2,6 +2,23 @@
 
 ## RC5 · 30 de dezembro de 2026
 
+### Compilação 132
+
+**[M166 · Menos metadados WebDAV](BUILD.md#teste-webdav-e-índice-provisório).** Ao listar ou conferir um arquivo, o Mountly pede tipo, tamanho, última alteração e ETag. Comparamos os quatro campos de 2.002 itens em servidores locais, inclusive uma pasta com espaço, acento e `&`. Os valores coincidiram com os da consulta padrão nas três rodadas. O XML recebido caiu de 1.641.508 para 696.702 bytes no WsgiDAV e de 1.259.699 para 651.528 bytes no rclone.
+
+**Respostas contraditórias.** Antes da correção, 11 variações passaram pelo leitor, incluindo uma propriedade com dois resultados incompatíveis na mesma resposta, tipo de recurso negado com tamanho disponível e arquivo com barra final. Agora uma falha invalida a resposta inteira. Data e ETag indisponíveis são opcionais para a listagem, e um ETag recusado não autoriza substituir o arquivo. O ensaio com 8.065 entradas recusou o item errado, a resposta cortada, a duplicata e os três tipos de resposta parcial. A cópia de 10 mil arquivos retomou depois do item 8 mil com as duas edições preservadas.
+
+**[Substituição no disco de edição](BUILD.md#identificador-repetido-no-webdav).** Medianas de três rodadas em Debug por versão no M3 Max, com WsgiDAV em loopback, 512 vizinhos vazios, arquivo de 4 MiB menos 127 bytes e atraso de 80 ms por GET. Os totais de XML incluem as listagens da operação, sem cabeçalhos HTTP. Os tempos são locais.
+
+| Publicação | Propriedades | Listagens | XML enviado | XML recebido | Duração |
+|---|---|---:|---:|---:|---:|
+| Primeira | Padrão | 9 | 0 | 3.804.073 | 1,374 s |
+| Primeira | Quatro | 9 | 981 | 1.609.073 | 1,068 s |
+| Segunda | Padrão | 8 | 0 | 3.389.224 | 1,277 s |
+| Segunda | Quatro | 8 | 872 | 1.433.706 | 1,005 s |
+
+As cinco leituras de conteúdo somaram os mesmos 20.970.885 bytes por substituição. Os vizinhos e as duas versões anteriores permaneceram intactos. A alteração externa de um byte com a mesma data, tamanho e ETag impediu a primeira renomeação. Em separado, M17 repetiu as 2.000 operações no MinIO. Os dois processos preservaram as 197 edições perdedoras. Houve 48 interrupções e nenhum PUT duplicado.
+
 ### Compilação 131
 
 **[M165 · Teste da pasta WebDAV](../README.md#testar-uma-pasta-webdav).** O editor pede apenas `resourcetype` da pasta selecionada. O corpo XML é fixo e o cliente limita a resposta a 64 KiB. A consulta não alimenta o índice do Finder. Listar arquivos, baixar um conteúdo ou escrever requer permissões que esse resultado não comprova.

@@ -276,16 +276,28 @@ void channel_stop_when(channel *c, stop_fn fn, void *ctx) {
   c->stop = fn;
   c->stop_context = ctx;
 }
-// Static storage for CURLOPT_POSTFIELDS until the PROPFIND completes.
-// Ask only for the type of the configured collection, without naming
-// any children or requiring a temporary upload file.
-void channel_dav_type(channel *c) {
-  static const char body[] =
+// Keep both bodies alive through curl_multi_perform. The caller selects
+// the HTTP verb and depth. Request exactly the properties DAVListing reads.
+void channel_propfind(channel *c, dav_properties fields) {
+  static const char type[] =
       "<propfind xmlns=\"DAV:\"><prop><resourcetype/></prop></propfind>";
-  SET(POSTFIELDSIZE, (long)(sizeof(body) - 1));
-  SET(POSTFIELDS, body);
+  static const char metadata[] =
+      "<propfind xmlns=\"DAV:\"><prop><resourcetype/><getcontentlength/>"
+      "<getlastmodified/><getetag/></prop></propfind>";
+  switch (fields) {
+  case DAV_RESOURCE_TYPE:
+    SET(POSTFIELDSIZE, (long)(sizeof(type) - 1));
+    SET(POSTFIELDS, type);
+    break;
+  case DAV_ENTRY_METADATA:
+    SET(POSTFIELDSIZE, (long)(sizeof(metadata) - 1));
+    SET(POSTFIELDS, metadata);
+    break;
+  default:
+    c->invalid = 1;
+    return;
+  }
   channel_header(c, "Content-Type: application/xml; charset=utf-8");
-  channel_header(c, "Depth: 0");
 }
 void channel_progress(channel *c, progress_fn fn, void *ctx) {
   c->context = ctx;

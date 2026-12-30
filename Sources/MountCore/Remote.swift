@@ -141,6 +141,11 @@ final class Remote {
         headers.isEmpty
       else { throw Failure(L("Operação indisponível."), 405) }
       try probe.prepare(h, provider: p.kind, method: method)
+    } else if method == "PROPFIND" {
+      guard p.kind == .dav, upload == nil, snapshot == nil, count == 0, quote.isEmpty,
+        headers.contains(catalogItem ? "Depth: 0" : "Depth: 1")
+      else { throw Failure(L("Operação indisponível."), 405) }
+      channel_propfind(h, DAV_ENTRY_METADATA)
     }
     var all = headers
     if p.kind == .s3 {

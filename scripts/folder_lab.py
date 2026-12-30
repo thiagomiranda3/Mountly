@@ -8,6 +8,8 @@ import tempfile
 import threading
 import uuid
 
+from fixture_protocols import read_propfind
+
 
 def response(name, tag="v1", directory=False):
     kind = "<D:collection/>" if directory else ""
@@ -31,6 +33,7 @@ class Batch(BaseHTTPRequestHandler):
         return True
 
     def do_PROPFIND(self):
+        read_propfind(self)
         if self.path == "/":
             entries = response("Batch/", directory=True)
         elif self.path == "/Batch/":

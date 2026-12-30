@@ -142,3 +142,44 @@ func davEditorProbeRoundTrip() async throws {
     }
   }
 }
+
+@Test func davExplicitPropertiesAreScopedByStatus() throws {
+  let size = "<getcontentlength>12</getcontentlength>"
+  let type = "<resourcetype/>"
+  let time = "<getlastmodified>Sun, 06 Nov 1994 08:49:37 GMT</getlastmodified>"
+  let tag = "<getetag>&quot;rev&quot;</getetag>"
+  func group(_ properties: String, _ code: String = "200 OK") -> String {
+    "<propstat><prop>\(properties)</prop><status>HTTP/1.1 \(code)</status></propstat>"
+  }
+  func parse(_ parts: String, name: String = "file", point: Bool = false) throws -> Entry {
+    let item = "<response><href>/Caf%C3%A9/\(name)</href>\(parts)</response>"
+    let parser = DAVListing(
+      base: try #require(URL(string: webRoot)), folder: "", remaining: 1,
+      query: point ? .item("file") : .children)
+    return try #require(parser.parse(body(item)).first)
+  }
+
+  let unavailable = group(tag, "403 Forbidden") + group(time, "404 Not Found")
+  for point in [false, true] {
+    let file = try parse(group(type + size) + unavailable, point: point)
+    #expect(file.size == 12 && !file.directory && file.modified == .distantPast)
+    #expect(file.etag.isEmpty)
+    #expect(throws: Failure.self) { try file.writeValidator(.dav) }
+    let exact = try parse(group(type) + group(time + tag) + group(size), point: point)
+    #expect(try exact.writeValidator(.dav) == "\"rev\"")
+    #expect(exact.modified.timeIntervalSince1970 == 784_111_777)
+    for parts in [
+      group(type + tag) + group(size, "403 Forbidden"),
+      group(size + tag) + group(type, "403 Forbidden"),
+      group(folder, "404 Not Found") + group(size + time),
+      group(tag, "403 Forbidden") + group(type + size + tag),
+      group(type + size) + group(size, "404 Not Found"),
+      group(time, "404 Not Found") + group(type + size + time),
+    ] {
+      #expect(throws: Failure.self, "\(parts)") { try parse(parts, point: point) }
+    }
+  }
+  let dir = try parse(group(folder) + group(size + tag, "404 Not Found"), name: "dir/")
+  #expect(dir.directory && dir.size == 0 && dir.etag.isEmpty)
+  #expect(throws: Failure.self) { try parse(group(type + size), name: "file/") }
+}

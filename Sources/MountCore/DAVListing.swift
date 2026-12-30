@@ -52,6 +52,7 @@ final class DAVListing: NSObject, XMLParserDelegate {
   private var success = false, hasProperties = false, sawResponse = false
   private var status: String?, href: String?
   private var props = Properties(), current = Properties()
+  private var unavailable: Properties?
   private var text: String?
   private let formatter = httpDateFormatter()
   private var times = [String: Date]()
@@ -116,6 +117,7 @@ final class DAVListing: NSObject, XMLParserDelegate {
       sawResponse = true
       href = nil
       props = Properties()
+      unavailable = nil
       success = false
     case 3 where names[1] == "response":
       if name == "href" || name == "status" {
@@ -196,6 +198,12 @@ final class DAVListing: NSObject, XMLParserDelegate {
           guard hasProperties else { throw Self.invalid }
           try props.merge(current)
           success = true
+        } else {
+          // A denied resource type cannot be inferred from a file length.
+          // Keep rejected fields separate, regardless of propstat order.
+          guard current.typeIsCollection == nil else { throw Self.invalid }
+          if unavailable == nil { unavailable = Properties() }
+          try unavailable?.merge(current)
         }
       } else if field == "response", names.count == 1 {
         try appendResponse()
@@ -229,6 +237,9 @@ final class DAVListing: NSObject, XMLParserDelegate {
   }
 
   private func appendResponse() throws {
+    // Validate disjointness with the same duplicate checks as two 200
+    // groups. Never copy a failed value into the accepted properties.
+    if var unavailable { try unavailable.merge(props) }
     // Foundation resolves literal "." and ".." while constructing the
     // absolute URL. Check the source components before that can turn a
     // different href into a match for the requested collection or item.
@@ -262,7 +273,10 @@ final class DAVListing: NSObject, XMLParserDelegate {
         throw CatalogItem.changed
       }
     }
-    if path.hasSuffix("/") { path.removeLast() }
+    if path.hasSuffix("/") {
+      guard props.collection else { throw Self.invalid }
+      path.removeLast()
+    }
     guard path.utf8.starts(with: prefix.utf8) else {
       throw Failure(L("Listagem incompleta ou ambígua."))
     }

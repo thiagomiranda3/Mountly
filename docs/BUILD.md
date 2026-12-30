@@ -186,10 +186,10 @@ O laboratório de protocolos usa SFTP, FTP, WebDAV e FTPS explícito e implícit
 
 ## Teste WebDAV e índice provisório
 
-O laboratório usa HTTP em loopback e não monta discos. A permissão de escrita no perfil de teste força a verificação de que o cliente não a utiliza. O servidor exige exatamente um pedido de `resourcetype` para o caminho selecionado com `Depth: 0`. Confere os cabeçalhos e o XML. A medição de referência usa a listagem real com `Depth: 1`.
+O laboratório usa HTTP em loopback e não monta discos. A permissão de escrita no perfil de teste força a verificação de que o cliente não a utiliza. O servidor exige exatamente um pedido de `resourcetype` para o caminho selecionado com `Depth: 0`. Confere os cabeçalhos e o XML. A medição de referência usa a listagem real com `Depth: 1`. O servidor exige o conjunto exato de propriedades da listagem e das consultas individuais de arquivo, com `resourcetype`, `getcontentlength`, `getlastmodified` e `getetag`. Os testes Swift combinam resultados 200, 403 e 404 em ordens diferentes e conferem que a falta de um ETag válido bloqueia a substituição.
 
 ```sh
-swift test --filter 'davCollection|davListing|completeWebDAVCatalog|pagedDAVDirectory|catalogDAVPointQuery'
+swift test --filter 'davExplicitProperties|davCollection|davListing|completeWebDAVCatalog|pagedDAVDirectory|catalogDAVPointQuery'
 .build-fixtures/bin/python scripts/dav_connection.py --configuration release --count 100000 --delay-ms 20
 .build-fixtures/bin/python scripts/dav_connection.py --sanitize thread
 ```
@@ -367,7 +367,7 @@ Em seguida, o laboratório abre outra montagem somente para leitura e compara o 
 
 ### Identificador repetido no WebDAV
 
-Execute `.build-fixtures/bin/python scripts/dav_write_lab.py` em uma sessão gráfica. Repita com `--large` para usar 12 MiB mais 131 bytes no lugar de 4 MiB menos 127 bytes. O laboratório monta um disco de edição e um volume de rede descartáveis. Um segundo escritor altera um byte preservando tamanho, data, inode e ETag. O teste confere o diário e os bytes no servidor, inclusive se o destino mudar de novo após a revisão ou durante o recebimento pelo cliente WebDAV nativo. Registra as requisições e os bytes efetivamente devolvidos. Cada GET durante a publicação leva 80 ms adicionais. Uma substituição normal lê cinco vezes o conteúdo, na ordem do temporário, do original, da cópia anterior, do temporário novamente e do resultado final. Uma alteração silenciosa do original deve impedir o primeiro MOVE.
+Execute `.build-fixtures/bin/python scripts/dav_write_lab.py --neighbors 512` em uma sessão gráfica. O teste conta os bytes dos pedidos e das respostas XML por etapa e confere se os 512 arquivos vizinhos continuam vazios e com o mesmo nome. Repita com `--large` para usar 12 MiB mais 131 bytes no lugar de 4 MiB menos 127 bytes. O laboratório monta um disco de edição e um volume de rede descartáveis. Um segundo escritor altera um byte preservando tamanho, data, inode e ETag. O teste confere o diário e os bytes no servidor, inclusive se o destino mudar de novo após a revisão ou durante o recebimento pelo cliente WebDAV nativo. Registra as requisições e os bytes efetivamente devolvidos. Cada GET durante a publicação leva 80 ms adicionais. Uma substituição normal lê cinco vezes o conteúdo, na ordem do temporário, do original, da cópia anterior, do temporário novamente e do resultado final. Uma alteração silenciosa do original deve impedir o primeiro MOVE.
 
 ### Concorrência e falhas de transporte
 

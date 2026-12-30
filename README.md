@@ -506,6 +506,8 @@ Preencha o servidor e a pasta remota. **Testar conexão** consulta só a pasta i
 
 A confirmação não testa permissão para listar, baixar ou gravar. Clique no ícone de pasta, **Explorar sem montar**, para ver os itens. Essa operação consulta o conteúdo separadamente. Se o servidor ignorar a profundidade, responder com outro caminho ou devolver mais de um resultado, o teste falha. Confira o endereço e o caminho antes de salvar.
 
+Ao listar a pasta, o Mountly pede apenas tipo, tamanho, data de alteração e ETag. Se o servidor negar o ETag, ainda é possível consultar o arquivo. Substituir o conteúdo exige um identificador de versão válido. Se o servidor der respostas contraditórias sobre a mesma propriedade, o Mountly descarta a listagem.
+
 ### Conferir a identidade SSH
 
 Em **Nova conexão → SFTP**, preencha o servidor e a porta. Abra **Como conferir a identidade SSH** para ver o arquivo de confiança e o nome a procurar nele. O padrão é `~/.ssh/known_hosts`. Para uma porta diferente de 22, a entrada segue o [formato do OpenSSH](https://man.openbsd.org/sshd.8#SSH_KNOWN_HOSTS_FILE_FORMAT), por exemplo `[files.example]:2222`.

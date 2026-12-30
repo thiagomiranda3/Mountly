@@ -5,6 +5,8 @@ import re
 import time
 from urllib.parse import parse_qs, urlsplit
 
+from fixture_protocols import read_propfind
+
 PAYLOAD = bytes(range(256)) * (16 * 1024)
 SPLIT = 512 * 1024 + 73
 FILES = (
@@ -111,6 +113,7 @@ class InterruptedReads(BaseHTTPRequestHandler):
                 raise  # Only the held stream test deliberately cancels its GET.
 
     def do_PROPFIND(self):
+        read_propfind(self)
         if self.path.startswith("/compare-"):
             return self.comparison()
         if self.path == "/listing-error/":

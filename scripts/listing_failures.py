@@ -19,7 +19,7 @@ from pyftpdlib.authorizers import DummyAuthorizer
 from pyftpdlib.servers import FTPServer
 
 from fixtures import FixtureFTP, FixtureFTPS, ImplicitFTPS, SSH, configure_ftps
-from fixture_protocols import DIRECT, IMPLICIT_FTPS
+from fixture_protocols import DIRECT, IMPLICIT_FTPS, read_propfind
 
 
 HOST = "127.0.0.1"
@@ -274,6 +274,7 @@ async def run(base, options):
                 self.wfile.write(data)
 
             def do_PROPFIND(self):
+                read_propfind(self)
                 one = self.path == "/" + last and self.headers.get("Depth") == "0"
                 if one:
                     if self.headers.get("If-Match") != '"v1"':

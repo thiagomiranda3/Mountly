@@ -51,7 +51,9 @@ enum EditorProbe {
   func prepare(_ channel: OpaquePointer, provider: Provider, method: String) throws {
     switch (self, provider, method) {
     case (.s3, .s3, "GET"): break
-    case (.dav, .dav, "PROPFIND"): channel_dav_type(channel)
+    case (.dav, .dav, "PROPFIND"):
+      channel_header(channel, "Depth: 0")
+      channel_propfind(channel, DAV_RESOURCE_TYPE)
     case (.ssh(let review), .sftp, "GET"): review.attach(channel)
     default: throw Failure(L("Operação indisponível."), 405)
     }

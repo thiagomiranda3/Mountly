@@ -230,7 +230,7 @@ MOUNTLY_REVIEW_MOUNTS=4 MOUNTLY_MINIO="$minio" "$python" scripts/fixtures.py
 MOUNTLY_EDIT_OUTCOME=1 MOUNTLY_FTPS_CHECK=1 MOUNTLY_CLAIM_STRESS=12 MOUNTLY_BUCKET_COPY_TEST=1 MOUNTLY_INDEX_TEST=1 MOUNTLY_MINIO="$minio" MOUNTLY_EXPLORER=1 MOUNTLY_METADATA=1 MOUNTLY_VERSIONS=1 MOUNTLY_VERIFY_IMAGE=1 MOUNTLY_LOCAL_TEST=1 \
     MOUNTLY_QUICKLOOK_TEST=1 MOUNTLY_MOUNT_TEST=1 "$python" scripts/fixtures.py
 echo "WebDAV repeated ETag, network write and exact verification traffic"
-"$python" scripts/dav_write_lab.py
+"$python" scripts/dav_write_lab.py --neighbors 512
 "$python" scripts/dav_write_lab.py --large
 echo "Native Mac metadata and recoverable Finder deletions"
 MOUNTLY_MINIO="$minio" MOUNTLY_MAC_FILE_TEST=1 "$python" scripts/fixtures.py

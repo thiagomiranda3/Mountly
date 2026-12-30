@@ -8,6 +8,8 @@ from threading import Thread, Lock
 from urllib.parse import unquote, urlsplit
 from xml.sax.saxutils import escape
 
+from fixture_protocols import read_propfind
+
 
 def tag(data):
     return '"' + hashlib.sha256(data).hexdigest() + '"'
@@ -30,6 +32,7 @@ class DAV(BaseHTTPRequestHandler):
         return unquote(urlsplit(self.path).path).lstrip("/")
 
     def do_PROPFIND(self):
+        read_propfind(self)
         with self.server.guard:
             parts = [
                 f"""<D:response><D:href>/{escape(name)}</D:href><D:propstat><D:prop>

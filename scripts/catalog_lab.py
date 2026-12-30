@@ -14,6 +14,8 @@ from pyftpdlib.authorizers import DummyAuthorizer
 from pyftpdlib.handlers import FTPHandler
 from pyftpdlib.servers import FTPServer
 
+from fixture_protocols import read_propfind
+
 
 def measure(root, args):
     last = f"file-{args.count - 1:06}.txt"
@@ -39,6 +41,7 @@ def measure(root, args):
             pass
 
         def do_PROPFIND(self):
+            read_propfind(self)
             time.sleep(args.delay_ms / 1000)
             self.send_response(207)
             self.send_header("Content-Length", str(len(xml)))

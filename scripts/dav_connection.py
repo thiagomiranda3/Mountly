@@ -11,7 +11,8 @@ import tempfile
 import threading
 import time
 from urllib.parse import quote, urlsplit
-from xml.etree import ElementTree
+
+from fixture_protocols import read_propfind
 
 
 def main():
@@ -112,21 +113,8 @@ def main():
                 or self.headers.get("Transfer-Encoding")
             ):
                 return self.reject()
-            length = int(self.headers.get("Content-Length", "0"))
-            if not 0 <= length <= 256:
-                return self.reject()
-            data = self.rfile.read(length)
-            if depth == "0":
-                if not data or self.headers.get_content_type() != "application/xml":
-                    return self.reject()
-                request = ElementTree.fromstring(data)
-                if [el.tag for el in request.iter()] != [
-                    "{DAV:}propfind",
-                    "{DAV:}prop",
-                    "{DAV:}resourcetype",
-                ]:
-                    return self.reject()
-            elif data or group not in ("full", "isolate", "cancel", "catalog"):
+            read_propfind(self, type_only=depth == "0")
+            if depth == "1" and group not in ("full", "isolate", "cancel", "catalog"):
                 return self.reject()
             requests[group, depth] += 1
             href = url.path.encode()

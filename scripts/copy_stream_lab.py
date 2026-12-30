@@ -14,6 +14,8 @@ import threading
 import time
 from urllib.parse import urlsplit
 
+from fixture_protocols import read_propfind
+
 
 BLOCK = 64 << 10
 TAG = '"sample-v1"'
@@ -70,7 +72,7 @@ class Source(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_PROPFIND(self):
-        self.rfile.read(int(self.headers.get("Content-Length", "0")))
+        read_propfind(self)
         self.listing(False)
 
     def do_GET(self):
