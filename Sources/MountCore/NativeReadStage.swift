@@ -64,7 +64,7 @@ final class NativeReadStage: Sendable {
     if range.count <= Self.block {
       var data = Data()
       try await storage.consume(
-        path, entry: entry, range: range, browsing: true, session: session
+        path, entry: entry, range: range, browsing: true, session: session, singleDAV: true
       ) { bytes in
         guard data.isEmpty, bytes.count == range.count else { throw Self.incomplete }
         data = bytes
@@ -84,7 +84,7 @@ final class NativeReadStage: Sendable {
     var next = range.lowerBound
     var hash = SHA256()
     try await storage.consume(
-      path, entry: entry, range: range, browsing: true, session: session
+      path, entry: entry, range: range, browsing: true, session: session, singleDAV: true
     ) { bytes in
       try Task.checkCancellation()
       try storage.checkReadSession(session)

@@ -279,6 +279,40 @@ package final class Storage: @unchecked Sendable {
     folders.willClear()
     queue.async { self.clear(scheduled: true) }
   }
+  /// Bypass independently cached blocks for a verified DAV download.
+  /// The same validator is sometimes attached to two different contents.
+  func directDAVRead(
+    _ path: String, entry: Entry, range: Range<Int64>, browsing: Bool, session: UInt64
+  ) async throws -> Data {
+    try await runRead(path, browsing: browsing, session: session) { lane in
+      let resolved = try lane.canonical(path)
+      guard try lane.lookup(resolved) == entry else { throw Failure(L("Destino modificado."), 412) }
+      return try lane.remote.read(resolved, entry: entry, at: range.lowerBound, count: range.count)
+    }
+  }
+
+  #if DEBUG
+    var waitingDAVReaders: Int { bulk.waitingCount }
+  #endif
+
+  func singleDAVStream(
+    _ path: String, entry: Entry, range: Range<Int64>, browsing: Bool,
+    session: UInt64, control: DownloadControl?
+  ) async throws -> StreamTicket {
+    while true {
+      try Task.checkCancellation()
+      try control?.checkReading()
+      try checkReadSession(session)
+      if let ticket = try await openStream(
+        path, entry: entry, range: range, session: session, independent: true,
+        managedCopy: control != nil, browsing: browsing)
+      {
+        return ticket
+      }
+      try await bulk.waitIfBusy(control: control) { try self.checkReadSession(session) }
+    }
+  }
+
   func openStream(
     _ path: String, entry: Entry, range: Range<Int64>, session: UInt64,
     companion: CompanionStream? = nil, independent: Bool = false, managedCopy: Bool = false,

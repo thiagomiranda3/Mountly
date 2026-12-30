@@ -1405,6 +1405,12 @@ Os casos `down`, `stale`, `reused` e `resume` fecham a conexão da origem depois
 
 O caso `seek` lê um trecho perto do fim e volta ao início. Em `parallel`, a origem só libera a transferência após o outro cliente listar a pasta e ler um arquivo diferente. Ambos exigem uma única leitura do arquivo grande na origem. Use `swift test --filter nativeRead` para conferir o temporário anônimo, a mudança de sessão, os intervalos e o corte dentro de um bloco. O teste `scripts/power_cut.py` também verifica o espaço reservado para o macOS em uma imagem descartável.
 
+#### Memória durante a cópia de rede
+
+Use `.build-fixtures/bin/python scripts/test_resources.py -- .build-fixtures/bin/python scripts/finder_network_drag.py parallel --probe --mib 256 --quiet 5`. Com `copy` em lugar de `parallel`, a leitura não tem a barreira para abrir outro arquivo. A medida inclui o processo de testes Swift. O servidor Python e o cache do macOS rodam fora dele. Os pedidos observados após a cópia incluem acessos de outros processos no Mac.
+
+Os testes de `DAVResume.swift` rodam com `scripts/fixtures.py`. A origem mantém o identificador e altera o conteúdo entre leituras. A bateria inclui pontos salvos no primeiro byte, dentro de um bloco, no penúltimo e no último byte, uma pausa com outro cliente, cache no SSD, uma cópia menor que 2 MiB e uma conexão mantida em uso. Compare o resultado das duas cópias e o estado do arquivo parcial em cada recusa.
+
 Para conferir o gesto real, execute um comando por vez. Escolha `copy`, `option` ou `move`.
 
 ```sh

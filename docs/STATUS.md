@@ -2,7 +2,13 @@
 
 ## RC7 · 30 de dezembro de 2026
 
-A RC7 reúne as compilações 140 a 149. As nove entregas priorizadas na [comparação com outros aplicativos](CONCORRENTES.md#acompanhamento-após-a-pesquisa) chegaram à etapa de verificação. As contas externas de teste e duas máquinas físicas continuam pendentes para a 1.0.
+A RC7 reúne as compilações 140 a 150. As nove entregas priorizadas na [comparação com outros aplicativos](CONCORRENTES.md#acompanhamento-após-a-pesquisa) chegaram à etapa de verificação. As contas externas de teste e duas máquinas físicas continuam pendentes para a 1.0.
+
+### Compilação 150
+
+**[M180 · Retomada WebDAV](../README.md#retomar-uma-cópia-webdav).** Um segundo cliente mudou o arquivo sem alterar o tamanho nem o ETag. A versão anterior chegou a publicar uma cópia com partes das duas versões. A retomada agora compara a parte salva antes de anexar a parte que faltava. Os ensaios de pausa e reabertura recusaram a mudança, mantiveram o ponto de retomada e preservaram o destino existente. Uma nova cópia com outro nome conferiu com o conteúdo atualizado.
+
+**[M181 · Uma resposta por arquivo](BUILD.md#memória-durante-a-cópia-de-rede).** O mesmo problema ocorreu em leituras sem interrupção, com um arquivo de 1 MiB e 113 bytes ou com cache no SSD. Os dois casos passaram a usar um único GET. Outra cópia grande pode aguardar o canal de leitura enquanto uma pequena consulta termina. Pausa, cancelamento e troca de sessão liberaram os pedidos em espera. A suíte com os servidores de teste registrou 581 testes. Os oito casos de retomada, concorrência e integridade passaram também com o Thread Sanitizer. Em uma verificação adicional, cancelar o pedido antes de o servidor liberar os bytes encerrou a leitura na origem e liberou a conexão para outro arquivo.
 
 ### Compilação 149
 

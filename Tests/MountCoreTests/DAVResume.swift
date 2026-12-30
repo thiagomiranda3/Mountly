@@ -1,0 +1,269 @@
+import Foundation
+import Testing
+
+@testable import MountCore
+
+private let enabled = ProcessInfo.processInfo.environment["MOUNTLY_INTERRUPTED_PORT"] != nil
+private let oldByte: UInt8 = 0x35
+private let newByte: UInt8 = 0x46
+
+private func davTestProfile() throws -> Profile {
+  var p = Profile()
+  p.kind = .dav
+  p.name = "Reused ETag"
+  p.host = "127.0.0.1"
+  p.port = try #require(
+    ProcessInfo.processInfo.environment["MOUNTLY_INTERRUPTED_PORT"].flatMap(Int.init))
+  p.allowPlain = true
+  return p
+}
+
+private func cachePrefix(
+  _ profile: Profile, _ name: String, _ entry: Entry,
+  _ destination: URL, _ size: Int
+) throws {
+  let saved = try CopyCheckpoint(
+    profile: profile, path: name, entry: entry, destination: destination)
+  try saved.append(Data(repeating: oldByte, count: size))
+  try saved.save()
+}
+
+@Test(.enabled(if: enabled))
+func davCheckpointWithReusedTagNeverPublishesMixedBytes() async throws {
+  let profile = try davTestProfile()
+  let root = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+  let fm = FileManager.default
+  try fm.createDirectory(at: root, withIntermediateDirectories: false)
+  defer { try? fm.removeItem(at: root) }
+  let path = "saved-switch"
+  let entry = try await Storage(Account(profile)).stat(path)
+  let original = Data(repeating: oldByte, count: Int(entry.size))
+  let occupied = root.appending(path: "keep")
+  let marker = Data("independent destination".utf8)
+  try marker.write(to: occupied, options: .withoutOverwriting)
+  for pos in [1, (512 << 10) + 73, Int(entry.size) - 1, Int(entry.size)] {
+    let dest = root.appending(path: "resume-\(pos)")
+    try cachePrefix(profile, path, entry, dest, pos)
+    let checkpoint = CopyCheckpoint.folder(for: dest).appending(path: "content")
+    let store = try Storage(Account(profile))
+    do {
+      try await store.download(path, to: dest, control: DownloadControl(), verifiedCopy: true) {
+        _, _ in
+      }
+      Issue.record("Published changed DAV content from checkpoint at \(pos)")
+    } catch let error as Failure {
+      #expect(error.status == 412)
+    }
+    #expect(!fm.fileExists(atPath: dest.path))
+    if fm.fileExists(atPath: checkpoint.path) {
+      #expect(try Data(contentsOf: checkpoint) == original.prefix(pos))
+    } else {
+      Issue.record("Lost the only user checkpoint at \(pos)")
+    }
+    #expect(try Data(contentsOf: occupied) == marker)
+  }
+  try cachePrefix(profile, path, entry, occupied, 913)
+  let storage = try Storage(Account(profile))
+  await #expect(throws: Failure.self) {
+    try await storage.download(path, to: occupied, control: DownloadControl(), verifiedCopy: true) {
+      _, _ in
+    }
+  }
+  #expect(try Data(contentsOf: occupied) == marker)
+  let newFile = root.appending(path: "new")
+  try await storage.download(path, to: newFile, control: DownloadControl(), verifiedCopy: true) {
+    _, _ in
+  }
+  #expect(try Data(contentsOf: newFile) == Data(repeating: newByte, count: Int(entry.size)))
+}
+
+@Test(.enabled(if: enabled))
+func davPausedCopyMustCompareTheAlreadySavedBytes() async throws {
+  let profile = try davTestProfile()
+  let storage = try Storage(Account(profile))
+  let root = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+  let fm = FileManager.default
+  try fm.createDirectory(at: root, withIntermediateDirectories: false)
+  defer { try? fm.removeItem(at: root) }
+  let marker = URL(
+    filePath: try #require(ProcessInfo.processInfo.environment["MOUNTLY_READER_BARRIER"])
+  )
+  .appending(path: "pause-switch")
+  let name = "pause-switch"
+  let dest = root.appending(path: "saved")
+  let control = DownloadControl()
+  let wait = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+  let job = Task {
+    defer { wait.continuation.finish() }
+    try await storage.download(name, to: dest, control: control, verifiedCopy: true) { done, size in
+      if done > 0 && done < size && control.pauseSequence == 0 {
+        control.pause()
+        wait.continuation.yield(())
+      }
+    }
+  }
+  defer {
+    control.cancel()
+    job.cancel()
+  }
+  var signal = wait.stream.makeAsyncIterator()
+  try #require(await signal.next() != nil)
+  for _ in 0..<200 {
+    if !(await storage.statistics().streaming) { break }
+    try await Task.sleep(for: .milliseconds(10))
+  }
+  try #require(!(await storage.statistics().streaming))
+  try Data().write(to: marker, options: .withoutOverwriting)
+  defer { try? fm.removeItem(at: marker) }
+  let prefix = CopyCheckpoint.folder(for: dest).appending(path: "content")
+  let bytes = try Data(contentsOf: prefix)
+  try #require(!bytes.isEmpty && bytes.count < 4 << 20)
+  try #require(bytes == Data(repeating: oldByte, count: bytes.count))
+  control.resume()
+  do {
+    try await job.value
+    Issue.record("Published a mixed file after a pause")
+  } catch let error as Failure { #expect(error.status == 412) }
+  #expect(!fm.fileExists(atPath: dest.path))
+  #expect(try Data(contentsOf: prefix) == bytes)
+}
+
+@Test(.enabled(if: enabled))
+func davMixedRangesCannotBecomeOneSavedFile() async throws {
+  let p = try davTestProfile()
+  let root = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+  let fm = FileManager.default
+  try fm.createDirectory(at: root, withIntermediateDirectories: false)
+  defer { try? fm.removeItem(at: root) }
+  for name in ["short-switch", "cache-switch"] {
+    let cache = BlockCache(root: root.appending(path: "cache"))
+    if name == "cache-switch" {
+      cache.configure(bytes: 8 << 20, reserveBytes: 0)
+    }
+    let storage = try Storage(Account(p), cache: cache)
+    let dest = root.appending(path: name)
+    let entry = try await storage.stat(name)
+    let before = await storage.statistics()
+    try await storage.download(name, to: dest, control: DownloadControl(), verifiedCopy: true) {
+      _, _ in
+    }
+    let data = try Data(contentsOf: dest)
+    try #require(data.count == entry.size)
+    let observed = Set(data)
+    #expect(observed == [oldByte] || observed == [newByte])
+    let result = await storage.statistics()
+    #expect(result.requests == before.requests + 3)
+    #expect(result.bytes == before.bytes + entry.size)
+  }
+}
+
+#if DEBUG
+  private func waitForCondition(_ matches: () async -> Bool) async throws {
+    let limit = ContinuousClock.now + .seconds(6)
+    while !(await matches()) {
+      try #require(ContinuousClock.now < limit)
+      try await Task.sleep(for: .milliseconds(5))
+    }
+  }
+
+  @Test(.enabled(if: enabled))
+  func davWaitingReadLeavesTheFolderAvailableAndCanBeRetired() async throws {
+    let profile = try davTestProfile()
+    let storage = try Storage(Account(profile))
+    let root = URL.temporaryDirectory.appending(
+      path: UUID().uuidString, directoryHint: .isDirectory)
+    let fm = FileManager.default
+    try fm.createDirectory(at: root, withIntermediateDirectories: false)
+    defer { try? fm.removeItem(at: root) }
+    let source = "saved-switch"
+    let entry = try await storage.stat(source)
+    let held = try #require(
+      try await storage.openStream(
+        source, entry: entry, range: 0..<entry.size, session: storage.sessionGeneration,
+        independent: true))
+    defer { held.cancel() }
+    // The first connection cannot complete without acknowledgements.
+    // A different large file parks, but a listing and a short read stay live.
+    try await waitForCondition { held.pipe.published > 0 }
+    func start(_ control: DownloadControl, _ name: String) -> Task<Void, Error> {
+      Task {
+        try await storage.download(
+          "short-switch", to: root.appending(path: name),
+          control: control, verifiedCopy: true
+        ) { _, _ in }
+      }
+    }
+    let control = DownloadControl()
+    let paused = start(control, "paused")
+    defer {
+      control.cancel()
+      paused.cancel()
+    }
+    try await waitForCondition { storage.waitingDAVReaders == 1 }
+    let small = try await storage.stat("small")
+    let stage = try await NativeReadStage(
+      storage, path: "small", entry: small,
+      range: 0..<small.size, session: storage.sessionGeneration)
+    let actual = try stage.read(at: 0, through: small.size)
+    #expect(actual == Data((0..<4096).map { UInt8(truncatingIfNeeded: $0) }))
+    control.pause()
+    try await waitForCondition { storage.waitingDAVReaders == 0 && control.parkedCount == 1 }
+    control.resume()
+    try await waitForCondition { storage.waitingDAVReaders == 1 }
+    control.cancel()
+    await #expect(throws: CancellationError.self) { try await paused.value }
+    #expect(storage.waitingDAVReaders == 0)
+    let stopped = start(DownloadControl(), "stopped")
+    defer { stopped.cancel() }
+    try await waitForCondition { storage.waitingDAVReaders == 1 }
+    stopped.cancel()
+    await #expect(throws: CancellationError.self) { try await stopped.value }
+    #expect(storage.waitingDAVReaders == 0)
+    let stale = start(DownloadControl(), "old-session")
+    defer { stale.cancel() }
+    try await waitForCondition { storage.waitingDAVReaders == 1 }
+    storage.resetSession()
+    await #expect(throws: Failure.self) { try await stale.value }
+    #expect(storage.waitingDAVReaders == 0)
+    #expect(try fm.contentsOfDirectory(atPath: root.path).isEmpty)
+    try await start(DownloadControl(), "new-session").value
+    #expect(
+      try Data(contentsOf: root.appending(path: "new-session"))
+        == Data(repeating: oldByte, count: (1 << 20) + 113))
+  }
+#endif
+
+#if DEBUG
+  @Test(.enabled(if: enabled))
+  func davNativeCloseCancelsAnUncommittedRequest() async throws {
+    let storage = try Storage(Account(try davTestProfile()))
+    let mount = try await NetworkVolume(storage)
+    defer { mount.stop() }
+    let directory = URL(
+      filePath: try #require(
+        ProcessInfo.processInfo.environment["MOUNTLY_READER_BARRIER"]))
+    let name = "group-native-cancel"
+    let release = directory.appending(path: name)
+    defer { try? Data().write(to: release, options: .withoutOverwriting) }
+    let started = directory.appending(path: name + ".started")
+    let active = Task {
+      try await mount.call("GET", name, ["User-Agent": "WebDAVFS/3.0.0"])
+    }
+    defer { active.cancel() }
+    try await waitForCondition { FileManager.default.fileExists(atPath: started.path) }
+    try #require((await storage.statistics()).streaming)
+    active.cancel()
+    do {
+      _ = try await active.value
+      Issue.record("Native request completed after cancellation")
+    } catch is CancellationError {
+    } catch let error as URLError {
+      #expect(error.code == .cancelled)
+    }
+    try await waitForCondition { !(await storage.statistics()).streaming }
+    #expect(storage.readActivity.interruption == nil)
+    #expect(storage.waitingDAVReaders == 0)
+    let next = try await mount.call("GET", "small", ["User-Agent": "WebDAVFS/3.0.0"])
+    #expect(next.status == 200 && next.data.count == 4096)
+  }
+#endif

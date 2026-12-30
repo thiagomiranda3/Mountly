@@ -43,12 +43,34 @@ func finderMoveTrial() async throws {
     let info = try point.resourceValues(forKeys: [.volumeIsLocalKey, .volumeIsReadOnlyKey])
     try #require(info.volumeIsLocal == false && info.volumeIsReadOnly == false)
     try #require(try fm.contentsOfDirectory(atPath: point.path).contains("sample.bin"))
+    let sample = try ProcessSample()
     try Data(point.path.utf8).write(
       to: root.appending(path: "source"), options: .withoutOverwriting)
     let deadline = ContinuousClock.now + .seconds(600)
     while !fm.fileExists(atPath: root.appending(path: "finish").path) {
       try #require(ContinuousClock.now < deadline)
       try await Task.sleep(for: .milliseconds(200))
+    }
+    let after = try ProcessSample()
+    print(
+      "Native process peak RSS delta", after.peak - sample.peak,
+      "physical footprint change", Int64(after.memory) - Int64(sample.memory),
+      "CPU us", after.cpu - sample.cpu)
+    if let seconds = env["MOUNTLY_DRAG_QUIET"].flatMap(Int.init), seconds > 0 {
+      try #require(seconds <= 300)
+      let before = await store.statistics()
+      try #require(!before.streaming)
+      #if DEBUG
+        try #require(store.waitingDAVReaders == 0)
+      #endif
+      try await Task.sleep(for: .seconds(seconds))
+      let later = await store.statistics()
+      let idle = try ProcessSample()
+      print(
+        "Native idle", seconds, "seconds, remote requests", later.requests - before.requests,
+        "bytes", later.bytes - before.bytes, "CPU us", idle.cpu - after.cpu,
+        "physical footprint", idle.memory)
+      #expect(later.requests == before.requests && later.bytes == before.bytes && !later.streaming)
     }
   } catch {
     try await Mount.detach(point)

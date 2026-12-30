@@ -8,6 +8,18 @@ package final class DownloadControl: @unchecked Sendable {
   let readWaiters = ReadWaiters()
   private var paused = false, cancelled = false
   private var sequence: UInt64 = 0
+  private var pendingReads: [UUID: AsyncStream<Void>.Continuation] = [:]
+  func registerRead(_ id: UUID, _ stream: AsyncStream<Void>.Continuation) {
+    let ready = lock.withLock {
+      if paused || cancelled { return true }
+      pendingReads[id] = stream
+      return false
+    }
+    if ready { stream.finish() }
+  }
+  func unregisterRead(_ id: UUID) {
+    lock.withLock { pendingReads[id] = nil }
+  }
   private var waiters = [CheckedContinuation<Void, Never>]()
   package init() {}
   var suspended: Bool { lock.withLock { paused || cancelled } }
@@ -63,10 +75,12 @@ package final class DownloadControl: @unchecked Sendable {
     }
   }
   package func pause() {
-    lock.withLock {
+    let reads = lock.withLock {
       if !paused { sequence &+= 1 }
       paused = true
+      return Array(pendingReads.values)
     }
+    for stream in reads { stream.finish() }
   }
   package func resume() { wake(cancel: false) }
   package func cancel() { wake(cancel: true) }
@@ -77,7 +91,10 @@ package final class DownloadControl: @unchecked Sendable {
       defer { waiters = [] }
       return waiters
     }
-    if cancel { readWaiters.wake() }
+    if cancel {
+      readWaiters.wake()
+      for stream in lock.withLock({ Array(pendingReads.values) }) { stream.finish() }
+    }
     for waiter in blocked { waiter.resume() }
   }
   func checkpoint() async throws {
@@ -333,9 +350,13 @@ extension Storage {
     // the periodic update. Small files still send only their final count.
     var starting = verifiedCopy && entry.size - pos >= 8 << 20
     await progress(pos, entry.size)
+    let dav = profile.kind == .dav && entry.versioned
+    // A process may have stopped after saving the last block, before
+    // publishing it. Validate even a full-length saved DAV checkpoint.
+    var confirmSaved = dav && pos > 0
     var lane: VersionLane?
     var window = VersionWindow()
-    while pos < entry.size {
+    while pos < entry.size || confirmSaved {
       if control.suspended { lane = nil }
       let resumed = try await control.waitIfPaused()
       try checkReadSession(token)
@@ -415,17 +436,22 @@ extension Storage {
         } else {
           opening = nil
         }
+        var overlap =
+          dav && pos > 0
+          ? DAVPrefix(size: pos, digest: (checkpoint?.hash ?? hash).finalize()) : nil
+        let start = overlap == nil ? pos : 0
         try await consume(
-          source, entry: entry, range: pos..<entry.size, prepared: opening,
-          copyControl: verifiedCopy ? control : nil, session: token
-        ) {
-          bytes in
+          source, entry: entry, range: start..<entry.size, prepared: opening,
+          copyControl: verifiedCopy || dav ? control : nil, session: token, singleDAV: dav
+        ) { part in
           try control.checkReading()
+          let bytes = try overlap?.suffix(part) ?? part
+          if bytes.isEmpty { return }
           if let checkpoint {
             try checkpoint.append(bytes)
           } else {
             try stage.append(bytes)
-            if verifiedCopy || captureOriginalHash { hash.update(data: bytes) }
+            if verifiedCopy || captureOriginalHash || dav { hash.update(data: bytes) }
           }
           if dropboxDigest != nil { bytes.withUnsafeBytes { dropboxDigest?.append($0) } }
           pos += Int64(bytes.count)
@@ -438,6 +464,11 @@ extension Storage {
             last = .now
           }
         }
+        guard overlap?.remaining ?? 0 == 0 else { throw Failure(L("Leitura incompleta."), 502) }
+        confirmSaved = false
+      } catch is DAVReaderBehind {
+        // Continue independently, checking the entire prefix above.
+        continue
       } catch is Paused {
         // Release the producer and connection for long pauses. Resume only
         // if a fresh listing still matches the original source.

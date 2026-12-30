@@ -6,6 +6,7 @@ import Synchronization
 /// Only a reader with a pinned version can fall behind and switch to
 /// independent conditional ranges. Never silently drop a chunk.
 private struct ReaderBehind: Error {}
+struct DAVReaderBehind: Error {}
 
 /// A scheduling pause can make a healthy subscriber fall four blocks
 /// behind. Spend at most one more four-block interval waiting for it.
@@ -99,14 +100,14 @@ final class ReadPipe: @unchecked Sendable {
   // size and modification time. If the connection breaks, one new response
   // must prove the entire already delivered prefix before adding any suffix.
   private var davHash: SHA256?
-  private var expectedPrefix: SHA256.Digest?
+  private var replay: DAVPrefix?
   private(set) var replayed = 0
   private(set) var changed = false
 
   func retryOffset() -> Int {
     guard let hash = davHash else { return received }
-    expectedPrefix = hash.finalize()
-    davHash = SHA256()
+    replay = DAVPrefix(size: Int64(received), digest: hash.finalize())
+    davHash = nil
     return 0
   }
 
@@ -243,17 +244,17 @@ final class ReadPipe: @unchecked Sendable {
     guard let bytes else { return true }
     guard count >= 0, !changed else { return false }
     var offset = 0
-    if let expectedPrefix {
-      offset = min(count, received - replayed)
-      davHash?.update(bufferPointer: UnsafeRawBufferPointer(start: bytes, count: offset))
-      replayed += offset
-      if replayed < received { return true }
-      guard davHash?.finalize() == expectedPrefix else {
+    if replay != nil {
+      let input = UnsafeRawBufferPointer(start: bytes, count: count)
+      guard let skip = replay?.consume(input) else {
+        replayed = received
         changed = true
         return false
       }
-      self.expectedPrefix = nil
-      davHash = nil
+      replayed += skip
+      if replayed < received { return true }
+      replay = nil
+      offset = skip
     }
     guard count - offset <= expected - received else { return false }
     davHash?.update(bufferPointer: UnsafeRawBufferPointer(start: bytes, count: count))
@@ -291,7 +292,7 @@ final class ReadPipe: @unchecked Sendable {
       close(error)
       return
     }
-    guard received == expected && expectedPrefix == nil else {
+    guard received == expected && replay == nil else {
       close(Failure(L("Leitura incompleta."), 502))
       return
     }
@@ -313,13 +314,45 @@ final class BulkReader: @unchecked Sendable {
     let range: Range<Int64>
   }
   private var current: ReadPipe?
+  private var waiting: [UUID: AsyncStream<Void>.Continuation] = [:]
+  #if DEBUG
+    var waitingCount: Int { lock.withLock { waiting.count } }
+  #endif
+
+  // No polling or worker thread while another full response is running.
+  // Register under the same lock that retires it, and re-check the
+  // session after registering so a concurrent reset cannot be missed.
+  func waitIfBusy(control: DownloadControl?, check: () throws -> Void) async throws {
+    let id = UUID()
+    let (events, stream) = AsyncStream<Void>.makeStream()
+    let busy = lock.withLock {
+      guard current != nil else { return false }
+      waiting[id] = stream
+      return true
+    }
+    guard busy else { return }
+    control?.registerRead(id, stream)
+    defer {
+      control?.unregisterRead(id)
+      lock.withLock { waiting[id] = nil }
+    }
+    try check()
+    for await _ in events {}
+    try Task.checkCancellation()
+    try control?.checkReading()
+    try check()
+  }
   private var sharing: Key?
   private var calls = 0, bytes: Int64 = 0
   var totals: (Int, Int64, Bool) {
     lock.withLock { (calls, bytes + (current?.published ?? 0), current != nil) }
   }
   var available: Bool { lock.withLock { current == nil } }
-  func stop() { lock.withLock { current }?.cancel() }
+  func stop() {
+    let (pipe, streams) = lock.withLock { (current, Array(waiting.values)) }
+    pipe?.cancel()
+    for stream in streams { stream.finish() }
+  }
   func start(
     account: Account, path: String, entry: Entry, range: Range<Int64>,
     cloud: (any CloudReader)? = nil,
@@ -380,11 +413,14 @@ final class BulkReader: @unchecked Sendable {
           received: Int64(pipe.received))
       }
       transport.disconnect()
-      lock.withLock {
+      let streams = lock.withLock {
         bytes += Int64(pipe.received) + Int64(pipe.replayed)
         current = nil
         sharing = nil
+        defer { waiting.removeAll() }
+        return Array(waiting.values)
       }
+      for stream in streams { stream.finish() }
       pipe.finish(failure)
     }
     return ticket
@@ -406,7 +442,7 @@ extension Storage {
   func consume(
     _ path: String, entry: Entry, range: Range<Int64>, prepared: StreamTicket? = nil,
     allowCachedFallback: Bool = true, copyControl: DownloadControl? = nil, browsing: Bool = false,
-    session: UInt64? = nil,
+    session: UInt64? = nil, singleDAV: Bool = false,
     body: (Data) async throws -> Void
   ) async throws {
     guard !entry.directory, range.lowerBound >= 0, range.upperBound <= entry.size else {
@@ -425,7 +461,20 @@ extension Storage {
       throw error
     }
     var stream = prepared
-    if stream == nil && range.count >= 2 << 20 {
+    let contiguous = singleDAV && profile.kind == .dav && entry.versioned
+    if stream == nil && contiguous {
+      if range.count <= NativeReadStage.block {
+        let data = try await directDAVRead(
+          path, entry: entry, range: range, browsing: browsing, session: token)
+        try Task.checkCancellation()
+        try checkReadSession(token)
+        try await body(data)
+        try checkReadSession(token)
+        return
+      }
+      stream = try await singleDAVStream(
+        path, entry: entry, range: range, browsing: browsing, session: token, control: copyControl)
+    } else if stream == nil && range.count >= 2 << 20 {
       stream = try await openStream(
         path, entry: entry, range: range, session: token, managedCopy: copyControl != nil,
         browsing: browsing)
@@ -464,6 +513,10 @@ extension Storage {
         }
         behind = prepared != nil
         if behind { recordPairedReadFallback() }
+        if contiguous {
+          guard behind else { throw Failure(L("Leitura incompleta."), 502) }
+          throw DAVReaderBehind()
+        }
       }
     }
     try checkReadSession(token)

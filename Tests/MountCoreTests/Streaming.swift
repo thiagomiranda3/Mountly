@@ -192,7 +192,8 @@ func persistentVerifiedCopy() async throws {
     _, _ in
   }
   #expect(try checkPayload(dest))
-  #expect(await after.statistics().bytes == Int64((4 << 20) - offset))
+  // Recheck the prefix in the same DAV response as the new bytes.
+  #expect(await after.statistics().bytes == Int64(4 << 20))
   #expect(try FileManager.default.contentsOfDirectory(atPath: root.path) == ["verified"])
 }
 
@@ -271,7 +272,7 @@ func reconnectVerifiedCopy() async throws {
     _, _ in
   }
   #expect(try checkPayload(dest))
-  #expect(await storage.statistics().bytes - cold.bytes == Int64((4 << 20) - offset))
+  #expect(await storage.statistics().bytes - cold.bytes == Int64(4 << 20))
 }
 
 @Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_INTERRUPTED_PORT"] != nil))

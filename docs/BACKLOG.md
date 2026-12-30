@@ -318,4 +318,5 @@ A [comparação por aplicativo](CONCORRENTES.md#dez-opções-de-acesso-pelo-find
 ## Integridade das leituras no macOS · 30 de dezembro de 2026
 
 - [x] **[M179 · Detectar leitura incompleta pelo cliente WebDAV do Mac](STATUS.md#compilação-149).** Reproduzir uma queda depois do primeiro MiB e recusar a abertura se a origem não puder completar a leitura ou se os bytes já lidos mudarem. Conferir o consumo de espaço, o acesso simultâneo a outro arquivo e a retomada sem misturar duas versões.
-- [ ] **M180 · Retomar cópia local com identificador WebDAV reutilizado.** Conferir um ponto de retomada salvo, uma pausa manual e uma nova sessão com dois clientes. A recusa deve preservar a parte já conferida e qualquer destino preexistente.
+- [x] **[M180 · Retomar cópia local com identificador WebDAV reutilizado](STATUS.md#compilação-150).** Conferir um ponto de retomada salvo, uma pausa manual e uma nova sessão com dois clientes. A recusa deve preservar a parte já conferida e qualquer destino preexistente.
+- [x] **[M181 · Evitar a mistura de respostas WebDAV](STATUS.md#compilação-150).** Conferir arquivos menores que dois MiB e leituras com cache no SSD. A espera por outra transferência precisa permitir consultas à pasta, pausa, cancelamento e troca de sessão.

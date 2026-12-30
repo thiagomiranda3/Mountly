@@ -22,15 +22,19 @@ FILES = (
     "weak",
     "drop-twice",
     "pause",
+    "short-switch",
+    "cache-switch",
+    "pause-switch",
+    "saved-switch",
     "reconnect",
     "share",
     "group-small", "group-bulk", "group-slow",
-    "group-panel-reset", "group-panel-cancel",
+    "group-panel-reset", "group-panel-cancel", "group-native-cancel",
     "long",
     "small",
     "video",
 )
-SIZES = {"long": 100_000_000_000, "small": 4096}
+SIZES = {"long": 100_000_000_000, "small": 4096, "short-switch": 1024 * 1024 + 113}
 
 
 class ReadServer(ThreadingHTTPServer):
@@ -432,7 +436,7 @@ class InterruptedReads(BaseHTTPRequestHandler):
             self.send_error(400)
             return
         first, last = map(int, match.groups())
-        if name in ("group-panel-reset", "group-panel-cancel"):
+        if name in ("group-panel-reset", "group-panel-cancel", "group-native-cancel"):
             with (self.server.read_barrier / (name + ".ranges")).open("a", encoding="ascii") as log:
                 log.write(f"{first}-{last}\n")
             if first == 0:
@@ -448,8 +452,11 @@ class InterruptedReads(BaseHTTPRequestHandler):
                 time.sleep(0.005)
         if name == "share" and first == 0:
             time.sleep(0.2)
-        if name == "reconnect" and first:
-            attempt = getattr(self.server, "reconnect_attempt", 0)
+        if name == "reconnect":
+            if first != 0:
+                self.send_error(412)
+                return
+            attempt = getattr(self.server, "reconnect_attempt", -1)
             self.server.reconnect_attempt = attempt + 1
             if attempt == 0:
                 self.close_connection = True
@@ -469,7 +476,7 @@ class InterruptedReads(BaseHTTPRequestHandler):
             seen.add(name)
         if first and (
             self.headers.get("If-Match") != '"v1"'
-            or (not name.startswith("group-") and name not in ("pause", "reconnect", "share", "video") and first != SPLIT)
+            or (not name.startswith("group-") and not name.endswith("-switch") and name not in ("pause", "reconnect", "share", "video") and first != SPLIT)
         ):
             self.send_error(412)
             return
@@ -513,6 +520,21 @@ class InterruptedReads(BaseHTTPRequestHandler):
                         source = bytes([85]) * len(PAYLOAD)
                     self.server.sent_original = True
                 self.wfile.write(source[first : last + 1])
+                return
+            if name in ("short-switch", "cache-switch"):
+                # A different generation is now on the server. The opaque
+                # validator and reported length did not change.
+                self.wfile.write((b"F" if first else b"5") * (last - first + 1))
+                return
+            if name in ("pause-switch", "saved-switch"):
+                # Keep "v1", size and modified date unchanged. One response
+                # always contains either the entire old or entire new value.
+                changed = name == "saved-switch" or (self.server.read_barrier / name).exists()
+                value = b"F" if changed else b"5"
+                for position in range(first, last + 1, 128 * 1024):
+                    self.wfile.write(value * min(128 * 1024, last - position + 1))
+                    if not changed:
+                        time.sleep(0.021)
                 return
             if name in ("pause", "reconnect", "share") or name.startswith("group-"):
                 for position in range(first, last + 1, 128 * 1024):
