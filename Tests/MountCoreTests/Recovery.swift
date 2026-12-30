@@ -110,7 +110,7 @@ func recoveryProcess() throws {
 }
 
 @Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_COPY_RESTART"] != nil))
-func restartVerifiedCopy() throws {
+func restartVerifiedCopy() async throws {
   let env = ProcessInfo.processInfo.environment
   let root = URL(filePath: try #require(env["MOUNTLY_COPY_RESTART"]))
   var profile = Profile()
@@ -118,7 +118,8 @@ func restartVerifiedCopy() throws {
   profile.id = try #require(UUID(uuidString: "4CE1E244-441D-40C1-A8EF-391D29974540"))
   let dest = root.appendingPathComponent("copy.bin")
   let entry = Entry(name: "remote", size: 20 << 20, etag: "\"source\"")
-  let copy = try CopyCheckpoint(profile: profile, path: entry.name, entry: entry, destination: dest)
+  let copy = try await CopyCheckpoint(
+    profile: profile, path: entry.name, entry: entry, destination: dest)
   let block = Data(repeating: 81, count: 1 << 20)
   if env["MOUNTLY_RECOVERY_CREATE"] == "yes" {
     for _ in 0..<17 { try copy.append(block) }

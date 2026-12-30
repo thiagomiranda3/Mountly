@@ -1591,3 +1591,4 @@
 "além do ponto registrado. Essa parte será baixada de novo." = "past the checkpoint. This part will be downloaded again.";
 "O ponto de retomada está em uso ou não corresponde a esta cópia. Escolha outro nome para salvar o arquivo e preservar os dados existentes." = "The checkpoint is in use or does not match this copy. Choose another name to save the file and keep the existing data.";
 "Outro nome…" = "Different name…";
+"Conferindo os dados no Mac" = "Checking data on this Mac";

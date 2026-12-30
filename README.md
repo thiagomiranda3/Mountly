@@ -495,6 +495,12 @@ Se outra transferência estiver usando a pasta parcial ou se o registro for inco
 
 Essa janela vale para um arquivo por vez. O Finder controla o destino de ⌘C e ⌘V. Pastas, listas e versões anteriores seguem seus próprios fluxos.
 
+### Conferir o trecho salvo no Mac
+
+Na retomada de um arquivo, **Conferindo os dados no Mac** mostra a leitura local do trecho registrado. A barra indica quantos bytes já foram conferidos nessa etapa. Esse trabalho não aumenta a velocidade nem o total de bytes baixados. Use o botão de pausa para interromper a leitura entre blocos. Ao continuar, o Mountly confere a versão no servidor antes de aproveitar o que leu.
+
+<img src="docs/images/resume-local.png" width="330" alt="Barra de leitura local com 19,33 GB de 51,54 GB e botões de pausa e cancelamento">
+
 ### Retomar uma cópia WebDAV
 
 Para continuar uma cópia interrompida em **Salvar cópia offline…**, escolha a mesma pasta e o mesmo nome. O servidor precisa fornecer um identificador forte da versão. O Mountly preserva um ponto de retomada local quando a operação permite.

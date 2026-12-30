@@ -247,7 +247,7 @@ import Testing
     } else {
       if (4...5).contains(index) {
         do {
-          let checkpoint = try CopyCheckpoint(
+          let checkpoint = try await CopyCheckpoint(
             profile: storage.profile, path: path, entry: entry,
             destination: dest)
           try checkpoint.append(data.prefix(4))

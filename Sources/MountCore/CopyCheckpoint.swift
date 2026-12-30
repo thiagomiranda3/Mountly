@@ -135,8 +135,11 @@ final class CopyCheckpoint {
 
   init(
     profile: Profile, path: String, entry: Entry, destination: URL,
-    selected: LocalCopyFolder? = nil, choice: Choice? = nil
-  ) throws {
+    selected: LocalCopyFolder? = nil, choice: Choice? = nil,
+    control: DownloadControl = DownloadControl(), sequence: UInt64? = nil,
+    revalidate: () async throws -> Void = {}, checkTarget: () throws -> Void = {}
+  ) async throws {
+    try Task.checkCancellation()
     guard profile.kind.web, entry.versioned, entry.size >= 0 else { throw Self.incompatible }
     // Bind the version and destination as well as the profile. An accidental
     // single-field change in a plist must not retarget a previous prefix.
@@ -173,7 +176,9 @@ final class CopyCheckpoint {
         throw error
       }
     } else {
-      try restore(choice)
+      try await restore(
+        choice, control: control, since: sequence ?? control.pauseSequence,
+        revalidate: revalidate, checkTarget: checkTarget)
     }
   }
 
@@ -197,7 +202,10 @@ final class CopyCheckpoint {
     try stage.validate()
   }
 
-  private func restore(_ choice: Choice?) throws {
+  private func restore(
+    _ choice: Choice?, control: DownloadControl, since initial: UInt64,
+    revalidate: () async throws -> Void, checkTarget: () throws -> Void
+  ) async throws {
     try checkFolder()
     let saved = try CopyProgress.read(in: lockFD)
     let record = try Self.decode(saved, folder: folder, volume: volume, content: stage.stamp)
@@ -210,18 +218,37 @@ final class CopyCheckpoint {
       else { throw Self.incompatible }
     }
     progress = saved
-    while offset < record.offset {
-      try Task.checkCancellation()
-      let count = Int(min(1 << 20, record.offset - offset))
-      guard let data = try file.readChunk(upToCount: count),
-        !data.isEmpty
-      else { throw Self.incompatible }
-      hash.update(data: data)
-      offset += Int64(data.count)
+    // Keep the file cursor and the running hash in this task. A pause
+    // releases the executor and holds neither a volume queue nor a reader.
+    // No data or receipt may change until the complete prefix is verified.
+    var sequence = initial
+    let oldPhase =
+      record.offset > 0
+      ? control.setPhase(.checkingLocal(checked: 0, saved: record.offset)) : nil
+    defer { if let oldPhase { control.setPhase(oldPhase) } }
+    var reader = CopyDigestReader()
+    while true {
+      if try !control.ready(since: sequence) {
+        reader.releaseBuffer()
+        sequence = try await control.resumeReview(since: sequence, validate: revalidate)
+        try checkTarget()
+        try validate()
+        continue
+      }
+      if offset == record.offset {
+        guard Data(hash.finalize()) == record.digest else { throw Self.incompatible }
+        // The mount, destination or control can change during local I/O.
+        try checkTarget()
+        try validate()
+        if try control.ready(since: sequence) { break }
+        continue
+      }
+      offset = try reader.read(file.fileDescriptor, at: offset, until: record.offset, into: &hash)
+      if offset < record.offset, reader.shouldReport() {
+        control.setPhase(.checkingLocal(checked: offset, saved: record.offset))
+      }
     }
-    guard Data(hash.finalize()) == record.digest else { throw Self.incompatible }
     // Discard only bytes beyond a verified checkpoint after a process exit.
-    try validate()
     if stage.stamp.modified.bytes == offset { savedStamp = stage.stamp }
     try stage.restorePrefix(offset)
     durable = offset

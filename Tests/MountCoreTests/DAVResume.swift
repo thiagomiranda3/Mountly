@@ -23,8 +23,8 @@ private func davTestProfile() throws -> Profile {
 private func cachePrefix(
   _ profile: Profile, _ name: String, _ entry: Entry,
   _ destination: URL, _ size: Int
-) throws {
-  let saved = try CopyCheckpoint(
+) async throws {
+  let saved = try await CopyCheckpoint(
     profile: profile, path: name, entry: entry, destination: destination)
   try saved.append(Data(repeating: oldByte, count: size))
   try saved.save()
@@ -45,7 +45,7 @@ func davCheckpointWithReusedTagNeverPublishesMixedBytes() async throws {
   try marker.write(to: occupied, options: .withoutOverwriting)
   for pos in [1, (512 << 10) + 73, Int(entry.size) - 1, Int(entry.size)] {
     let dest = root.appending(path: "resume-\(pos)")
-    try cachePrefix(profile, path, entry, dest, pos)
+    try await cachePrefix(profile, path, entry, dest, pos)
     let checkpoint = CopyCheckpoint.folder(for: dest).appending(path: "content")
     let store = try Storage(Account(profile))
     let selection = CopyApproval(
@@ -75,7 +75,8 @@ func davCheckpointWithReusedTagNeverPublishesMixedBytes() async throws {
             "A parte salva difere do arquivo no servidor. Confira a origem e escolha outro nome para salvar a nova versão."
           ))
     }
-    #expect(events.withLock { $0.first } == .checkingPrefix(checked: 0, saved: Int64(pos)))
+    #expect(events.withLock { $0.first } == .checkingLocal(checked: 0, saved: Int64(pos)))
+    #expect(events.withLock { $0.contains(.checkingPrefix(checked: 0, saved: Int64(pos))) })
     #expect(events.withLock { $0.last } == .transferring)
     #expect(!fm.fileExists(atPath: dest.path))
     if fm.fileExists(atPath: checkpoint.path) {
@@ -85,7 +86,7 @@ func davCheckpointWithReusedTagNeverPublishesMixedBytes() async throws {
     }
     #expect(try Data(contentsOf: occupied) == marker)
   }
-  try cachePrefix(profile, path, entry, occupied, 913)
+  try await cachePrefix(profile, path, entry, occupied, 913)
   let storage = try Storage(Account(profile))
   await #expect(throws: Failure.self) {
     try await storage.download(path, to: occupied, control: DownloadControl(), verifiedCopy: true) {
@@ -265,7 +266,7 @@ func davMixedRangesCannotBecomeOneSavedFile() async throws {
     let item = try await storage.stat(path)
     let file = root.appending(path: "copy")
     let offset: Int64 = (2 << 20) + 13
-    try cachePrefix(profile, path, item, file, Int(offset))
+    try await cachePrefix(profile, path, item, file, Int(offset))
     let selection = CopyApproval(
       file, in: try await LocalCopyFolder.inspect(root), from: storage,
       generation: storage.sessionGeneration)
@@ -298,7 +299,9 @@ func davMixedRangesCannotBecomeOneSavedFile() async throws {
     try await task.value
     let samples = events.withLock { $0 }
     let initial = CopyPhase.checkingPrefix(checked: 0, saved: offset)
-    #expect(Array(samples.prefix(3)) == [initial, .waitingForReader, initial])
+    #expect(samples.first == .checkingLocal(checked: 0, saved: offset))
+    let network = try #require(samples.firstIndex(of: initial))
+    #expect(Array(samples[network...].prefix(3)) == [initial, .waitingForReader, initial])
     #expect(samples.last == .transferring)
     #expect(
       samples.contains {

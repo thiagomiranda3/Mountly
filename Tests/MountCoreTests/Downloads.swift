@@ -80,7 +80,7 @@ private func storageBytes(_ entry: Entry) throws -> Data {
     }
   }
 
-  @Test func checkpointReleasesDuplicatedLock() throws {
+  @Test func checkpointReleasesDuplicatedLock() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: root) }
@@ -88,30 +88,31 @@ private func storageBytes(_ entry: Entry) throws -> Data {
     profile.kind = .s3
     let entry = Entry(name: "source", size: 5, etag: "\"v1\"")
     let destination = root.appendingPathComponent("dest")
-    func openCopy() throws -> CopyCheckpoint {
-      try CopyCheckpoint(profile: profile, path: "source", entry: entry, destination: destination)
+    func openCopy() async throws -> CopyCheckpoint {
+      try await CopyCheckpoint(
+        profile: profile, path: "source", entry: entry, destination: destination)
     }
     let inherited: Int32
     do {
-      let checkpoint = try openCopy()
+      let checkpoint = try await openCopy()
       inherited = checkpoint.duplicateLockForTest()
       try #require(inherited >= 0)
       try checkpoint.append(Data("123".utf8))
       try checkpoint.save()
-      #expect(throws: Failure.self) { try openCopy() }
+      await #expect(throws: Failure.self) { _ = try await openCopy() }
       withExtendedLifetime(checkpoint) {}
     }
     defer { close(inherited) }
-    #expect(try openCopy().offset == 3)
+    #expect(try await openCopy().offset == 3)
   }
 #endif
 
-@Test func checkpointOnlyResumesVerifiedBytes() throws {
+@Test func checkpointOnlyResumesVerifiedBytes() async throws {
   let times =
     ProcessInfo.processInfo.environment["MOUNTLY_CHECKPOINT_REPEATS"].flatMap(Int.init) ?? 1
-  for _ in 0..<times { try exerciseCheckpoint() }
+  for _ in 0..<times { try await exerciseCheckpoint() }
 }
-private func exerciseCheckpoint() throws {
+private func exerciseCheckpoint() async throws {
   let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
   try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
   defer { try? FileManager.default.removeItem(at: root) }
@@ -120,25 +121,25 @@ private func exerciseCheckpoint() throws {
   profile.bucket = "test"
   let entry = Entry(name: "remote", size: 10, etag: "\"v1\"")
   let dest = root.appendingPathComponent("copy")
-  func reopen(_ version: Entry, path: String = "remote") throws -> CopyCheckpoint {
-    try CopyCheckpoint(profile: profile, path: path, entry: version, destination: dest)
+  func reopen(_ version: Entry, path: String = "remote") async throws -> CopyCheckpoint {
+    try await CopyCheckpoint(profile: profile, path: path, entry: version, destination: dest)
   }
   do {
-    let first = try reopen(entry)
+    let first = try await reopen(entry)
     try first.append(Data("1234".utf8))
     try first.save()
     try first.append(Data("56".utf8))
-    #expect(throws: Failure.self) { try reopen(entry) }
+    await #expect(throws: Failure.self) { _ = try await reopen(entry) }
     withExtendedLifetime(first) {}
   }
   var other = entry
   other.etag = "\"v2\""
-  #expect(throws: Failure.self) { try reopen(other) }
-  #expect(throws: Failure.self) { try reopen(entry, path: "different") }
+  await #expect(throws: Failure.self) { _ = try await reopen(other) }
+  await #expect(throws: Failure.self) { _ = try await reopen(entry, path: "different") }
   let temp = CopyCheckpoint.folder(for: dest).appendingPathComponent("content")
   #expect(try Data(contentsOf: temp) == Data("123456".utf8))
   do {
-    let second = try reopen(entry)
+    let second = try await reopen(entry)
     #expect(second.offset == 4)
     try second.append(Data("abcd".utf8))
     try second.save()
@@ -146,13 +147,13 @@ private func exerciseCheckpoint() throws {
   }
   for bad in ["1244abcd", "123"] {
     try Data(bad.utf8).write(to: temp)
-    #expect(throws: Failure.self) { try reopen(entry) }
+    await #expect(throws: Failure.self) { _ = try await reopen(entry) }
     #expect(try Data(contentsOf: temp) == Data(bad.utf8))
   }
   try FileManager.default.removeItem(at: temp)
   try Data("independent".utf8).write(to: dest)
   try FileManager.default.createSymbolicLink(at: temp, withDestinationURL: dest)
-  #expect(throws: Failure.self) { try reopen(entry) }
+  await #expect(throws: Failure.self) { _ = try await reopen(entry) }
   #expect(try Data(contentsOf: dest) == Data("independent".utf8))
 }
 

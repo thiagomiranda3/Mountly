@@ -25,7 +25,27 @@ async def run(base, s3, env):
             *args, env=dict(settings, MOUNTLY_COPY_PHASE=phase),
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
         )
-        output, _ = await process.communicate()
+        if phase == "paused":
+            async def change_while_parked():
+                while not (work / "paused").is_file():
+                    if process.returncode is not None:
+                        return
+                    await asyncio.sleep(0.01)
+                assert content.read_bytes() == original and metadata.read_bytes() == saved
+                s3.put_object(**target, Body=other)
+                (work / "changed").touch(exist_ok=False)
+
+            try:
+                result, _ = await asyncio.wait_for(
+                    asyncio.gather(process.communicate(), change_while_parked()), timeout=45
+                )
+                output, _ = result
+            finally:
+                if process.returncode is None:
+                    process.terminate()
+                    await process.wait()
+        else:
+            output, _ = await process.communicate()
         if (b"verifiedCopyRestart" not in output
                 or (phase == "stop" and (not process.returncode or b"STOP before verification" not in output))
                 or (phase != "stop" and process.returncode)):
@@ -65,7 +85,12 @@ async def run(base, s3, env):
     print("PASS restart refused replaced payload, progress file and folder", flush=True)
     # A second writer replaces the object with a same-length version.
     other = bytes([original[0] ^ 1]) + original[1:]
-    s3.put_object(**target, Body=other)
+    await execute("paused")
+    assert (work / "changed").is_file()
+    for marker in ("paused", "changed"):
+        (work / marker).unlink()
+    assert metadata.read_bytes() == saved and content.read_bytes() == original and not dest.exists()
+    print("PASS parked local check revalidated after peer change without trimming tail", flush=True)
     await reject(original)
     assert s3.get_object(**target)["Body"].read() == other
     await execute("alternate")

@@ -81,6 +81,8 @@ Em **Transferências → Salvar cópia offline**, escolha a mesma conexão, o me
 
 Desde a compilação 189, a [escolha de retomada](../README.md#retomar-um-arquivo-ou-escolher-outro-nome) mostra o trecho registrado e, separadamente, os bytes sem confirmação. O tamanho indicado vem do registro. A integridade do conteúdo só é conferida ao retomar. Se precisar preservar também os bytes sem confirmação, use **Outro nome…** e escolha um destino livre. Se a origem tiver mudado e a retomada falhar, repita a operação e faça essa escolha.
 
+Durante [a leitura do trecho registrado](../README.md#conferir-o-trecho-salvo-no-mac), **Cancelar** preserva inclusive os bytes que ainda não foram confirmados. O mesmo vale se o servidor informar outra versão ao voltar de uma pausa. Depois de confirmar o trecho, o Mountly pode descartar e baixar novamente os bytes adicionais.
+
 A partir da compilação 55, o registro também identifica a pasta, o arquivo de dados e o próprio registro de progresso. Se um deles tiver sido substituído, se o volume tiver mudado de identidade ou se o registro vier de uma compilação anterior, o Mountly deixa a pasta intacta. Escolha outro nome de destino para fazer uma nova cópia. Se a interrupção deixou dados após o último trecho sincronizado no arquivo original, a retomada confere o prefixo e descarta somente a parte ainda sem confirmação.
 
 A compilação 56 reconhece um volume local que fornece um UUID e identificadores persistentes de arquivos mesmo que o macOS lhe atribua outro número após a ejeção. Se o registro foi criado na compilação 55 ou o volume não fornece esses dados, o número do dispositivo também precisa coincidir.

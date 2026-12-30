@@ -520,6 +520,14 @@ private struct SingleCopyProgress: View {
         if job.paused && !job.stopping {
           Text(L("Pausa após o item em curso")).font(.caption).foregroundStyle(.secondary)
         }
+      } else if case .checkingLocal(let checked, let saved) = job.phase, job.outcome == nil {
+        ProgressView(value: Double(checked), total: Double(max(1, saved)))
+          .accessibilityLabel(L("Conferindo os dados no Mac"))
+        Text(
+          L("Conferindo os dados no Mac") + " · "
+            + StoredOriginals.formattedSize(checked) + " / " + StoredOriginals.formattedSize(saved)
+        )
+        .font(.caption).monospacedDigit()
       } else {
         ProgressView(value: Double(job.done), total: Double(max(1, job.total)))
         Text(
@@ -528,6 +536,7 @@ private struct SingleCopyProgress: View {
         ).font(.caption).foregroundStyle(.secondary)
         if job.outcome == nil && !job.paused && !job.stopping {
           switch job.phase {
+          case .checkingLocal: EmptyView()
           case .waitingForReader:
             Text(L("Aguardando o canal de leitura…")).font(.caption)
           case .checkingServer(let checked, let size):

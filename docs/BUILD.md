@@ -1389,6 +1389,8 @@ MOUNTLY_RESUME_UI=1 scripts/smoke.sh pt-BR
 MOUNTLY_RESUME_UI=1 scripts/smoke.sh en
 ~~~
 
+Na compilação 190, um segundo cliente substitui o objeto com um arquivo do mesmo tamanho enquanto o primeiro está parado depois de conferir 1 MiB localmente. O processo só recebe a permissão de continuar depois da resposta à escrita. A retomada deve recusar a mudança antes de receber conteúdo, sem alterar os dados locais ou o registro, inclusive a parte sem confirmação. Execute também `swift test --filter localPrefix` para simular cancelamento, troca do arquivo, perda da sessão e pausa breve entre duas leituras.
+
 O laboratório também substitui o arquivo de conteúdo, o registro de progresso e a pasta por cópias idênticas, uma de cada vez, antes da retomada. A leitura remota deve continuar zerada e a parte ainda sem confirmação deve permanecer intacta. Para testar a troca durante a própria operação, use os comandos abaixo.
 
 ```sh
@@ -1396,7 +1398,7 @@ swift test --filter 'partialCopy|localCopyPreservesReplacedTemporary'
 MOUNTLY_PARTIAL_MIB=64 swift test -c release --filter checkpointWriterResources
 ```
 
-A segunda linha mede a escrita local e a sincronização de 64 MiB por tamanho de bloco, junto com o SHA-256 incremental. Os testes de releitura, retomada e limpeza ficam fora do intervalo medido. `cpu_us` soma o tempo de CPU do processo em modo usuário e sistema. `peak_bytes` é o pico do processo de testes até o fim de cada caso. `peak_delta` indica quanto esse pico aumentou durante a escrita. O streaming começa em 128 KiB, exceto quando faltam menos bytes. Cópias verificadas a partir de 8 MiB podem aumentar o bloco para 256 KiB quando a conexão permanece rápida e há memória livre.
+A segunda linha mede a escrita local e a sincronização de 64 MiB por tamanho de bloco, junto com o SHA-256 incremental. A linha `CHECKPOINT_RESTORE` mede separadamente a conferência do trecho registrado. Inclui tempo de parede e CPU em microssegundos, variação do pico residente do processo em bytes e número de atualizações internas. Os testes de releitura, retomada e limpeza ficam fora do intervalo medido. `cpu_us` soma o tempo de CPU do processo em modo usuário e sistema. `peak_bytes` é o pico do processo de testes até o fim de cada caso. `peak_delta` indica quanto esse pico aumentou durante a escrita. O streaming começa em 128 KiB, exceto quando faltam menos bytes. Cópias verificadas a partir de 8 MiB podem aumentar o bloco para 256 KiB quando a conexão permanece rápida e há memória livre.
 
 ### Pausas em leituras compartilhadas
 

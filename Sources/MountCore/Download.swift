@@ -5,6 +5,7 @@ import Foundation
 package enum CopyPhase: Sendable, Equatable {
   case transferring
   case waitingForReader
+  case checkingLocal(checked: Int64, saved: Int64)
   case checkingPrefix(checked: Int64, saved: Int64)
   case checkingServer(checked: Int64, size: Int64)
 }
@@ -360,6 +361,7 @@ extension Storage {
       throw Failure(L("Escolha um nome novo para a cópia."))
     }
     let resumedBeforeOpening = try await control.waitIfPaused()
+    var entrySequence = control.pauseSequence
     try target?.validate()
     let token = session ?? sessionGeneration
     try checkReadSession(token)
@@ -413,6 +415,7 @@ extension Storage {
         path, fresh: batchEntry == nil, session: token, control: control)
       source = opened.path
       entry = opened.entry
+      entrySequence = opened.sequence
     }
     if let shared {
       try checkReadSession(shared.session)
@@ -430,7 +433,7 @@ extension Storage {
       ).sequence
     }
     if resumedBeforeOpening && (shared != nil || batchEntry != nil) {
-      try await revalidate()
+      entrySequence = try await revalidate()
       try checkReadSession(token)
     }
     if let batchEntry, !entry.matchesExactly(batchEntry) || !source.utf8.elementsEqual(path.utf8) {
@@ -452,9 +455,15 @@ extension Storage {
       && entry.versioned
       && (workspace == nil || entry.size >= 16 << 20)
     {
-      let saved = try CopyCheckpoint(
+      let saved = try await CopyCheckpoint(
         profile: profile, path: source, entry: entry,
-        destination: workspace ?? dest, selected: approval?.folder, choice: approval?.checkpoint)
+        destination: workspace ?? dest, selected: approval?.folder, choice: approval?.checkpoint,
+        control: control, sequence: entrySequence, revalidate: { _ = try await revalidate() },
+        checkTarget: {
+          try self.checkReadSession(token)
+          try target?.validate()
+          try approval?.validate(self, dest)
+        })
       checkpoint = saved
       stage = saved.stage
     } else {

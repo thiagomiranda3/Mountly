@@ -16,6 +16,16 @@
     else { throw Failure("Invalid alternative filename") }
     try capture(ResumeChoiceView(offer: available) { _ in }, "resume-offer")
     try capture(ResumeChoiceView(offer: unavailable) { _ in }, "resume-unavailable")
+    let jobInProgress = CopyJob(
+      id: id, path: "Video.mov", control: DownloadControl(),
+      phase: .checkingLocal(checked: 18 << 30, saved: 48 << 30))
+    let totals = VolumeTransferSummary(copy: jobInProgress, uploads: [:]).progress
+    guard totals.completed == 0, totals.total == nil, totals.bytesPerSecond == 0 else {
+      throw Failure("Local verification counted as transferred data")
+    }
+    try capture(
+      CopyProgress(model: model, job: jobInProgress).padding().frame(width: 330),
+      "resume-local")
     for expected in [ResumeOffer.Answer.resume, .chooseAnotherName, .cancel] {
       let panel = ResumeChoicePanel(expected == .chooseAnotherName ? unavailable : available)
       var ready = false

@@ -4,7 +4,7 @@ import Testing
 @testable import MountCore
 
 @Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_COPY_VOLUME"] != nil))
-func checkpointRemountedVolume() throws {
+func checkpointRemountedVolume() async throws {
   let env = ProcessInfo.processInfo.environment
   let root = URL(filePath: try #require(env["MOUNTLY_COPY_VOLUME"]), directoryHint: .isDirectory)
   let phase = try #require(env["MOUNTLY_COPY_VOLUME_PHASE"])
@@ -17,20 +17,20 @@ func checkpointRemountedVolume() throws {
   let part = Data(repeating: 83, count: 128 << 10)
   let tail = Data(repeating: 84, count: 4096)
   let entry = Entry(name: "remote", size: Int64(part.count + tail.count), etag: "\"version\"")
-  func openCopy() throws -> CopyCheckpoint {
-    try CopyCheckpoint(profile: p, path: entry.name, entry: entry, destination: dest)
+  func openCopy() async throws -> CopyCheckpoint {
+    try await CopyCheckpoint(profile: p, path: entry.name, entry: entry, destination: dest)
   }
   switch phase {
   case "create":
-    let writer = try openCopy()
+    let writer = try await openCopy()
     try writer.append(part)
     try writer.save()
     try writer.append(Data(repeating: 88, count: 2048))
   case "reject":
-    #expect(throws: Failure.self) { try openCopy() }
+    await #expect(throws: Failure.self) { _ = try await openCopy() }
     #expect(!FileManager.default.fileExists(atPath: dest.path))
   case "resume":
-    let writer = try openCopy()
+    let writer = try await openCopy()
     try #require(writer.offset == part.count)
     #expect(try Data(contentsOf: writer.temp) == part)
     try writer.append(tail)

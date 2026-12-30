@@ -287,7 +287,8 @@ func providers() async throws {
           try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
           let copyDestination = dir.appendingPathComponent("verified-large.bin")
           do {
-            let checkpoint = try CopyCheckpoint(profile: p, path: item.name,
+            let checkpoint = try await CopyCheckpoint(
+              profile: p, path: item.name,
               entry: item, destination: copyDestination)
             try checkpoint.append(large.prefix(3 << 20))
             try checkpoint.save()

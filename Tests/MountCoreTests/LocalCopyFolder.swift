@@ -224,7 +224,7 @@ func copyApprovalRefusesAReplacementAfterReadingTheSource(folder: Bool, replace:
   let folder = try await LocalCopyFolder.inspect(f.parent)
   let bytes = Data("completed".utf8)
   let entry = Entry(name: "object", size: Int64(bytes.count), etag: "\"v1\"")
-  let checkpoint = try CopyCheckpoint(
+  let checkpoint = try await CopyCheckpoint(
     profile: p, path: entry.name, entry: entry, destination: f.dest, selected: folder)
   try checkpoint.append(bytes)
   try checkpoint.save()

@@ -55,9 +55,41 @@ func verifiedCopyRestart() async throws {
     }
     approval = decision
   }
+  let control = DownloadControl()
+  if phase == "paused" {
+    // The process driving the fixture replaces the remote object only
+    // after we enter local verification, with the old version in hand.
+    control.observePhases { [weak control] state in
+      if case .checkingLocal(checked: 1 << 20, saved: _) = state { control?.pause() }
+    }
+  }
+  let peer =
+    phase == "paused"
+    ? Task {
+      defer { control.resume() }
+      let end = ContinuousClock.now + .seconds(15)
+      while !control.suspended {
+        guard ContinuousClock.now < end else { throw Failure("No pause during local check") }
+        try await Task.sleep(for: .milliseconds(5))
+      }
+      #if DEBUG
+        while control.parkedCount == 0 {
+          guard ContinuousClock.now < end else { throw Failure("Reader did not park") }
+          try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(control.monitoredReadCount == 0)
+      #endif
+      #expect(await storage.statistics().bytes == 0)
+      try Data().write(to: base.appendingPathComponent("paused"), options: .withoutOverwriting)
+      while !FileManager.default.fileExists(atPath: base.appendingPathComponent("changed").path) {
+        guard ContinuousClock.now < end else { throw Failure("No peer response") }
+        try await Task.sleep(for: .milliseconds(10))
+      }
+    } : nil
+  defer { peer?.cancel() }
   do {
     try await storage.download(
-      "input.bin", to: dest, control: DownloadControl(), verifiedCopy: true, approval: approval
+      "input.bin", to: dest, control: control, verifiedCopy: true, approval: approval
     ) { done, total in
       // Leave a complete but unpublished file, including bytes past the last
       // synchronized checkpoint. Do not run cleanup or write a final receipt.
@@ -82,7 +114,8 @@ func verifiedCopyRestart() async throws {
       #expect(try Data(contentsOf: dest) == Data("other writer".utf8))
       return
     }
-    try #require(phase == "reject")
+    try #require(phase == "reject" || phase == "paused")
+    try await peer?.value
     #expect(error.status == 412)
     #expect(await storage.statistics().bytes == 0)
     #expect(!FileManager.default.fileExists(atPath: dest.path))

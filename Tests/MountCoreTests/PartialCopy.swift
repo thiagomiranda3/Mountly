@@ -24,12 +24,13 @@ struct PartialCopyFixture {
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
     destination = root.appendingPathComponent("final")
   }
-  func open() throws -> CopyCheckpoint {
-    try CopyCheckpoint(profile: profile, path: entry.name, entry: entry, destination: destination)
+  func open() async throws -> CopyCheckpoint {
+    try await CopyCheckpoint(
+      profile: profile, path: entry.name, entry: entry, destination: destination)
   }
   func finish() { try? FileManager.default.removeItem(at: root) }
-  func start() throws -> CopyCheckpoint {
-    let item = try open()
+  func start() async throws -> CopyCheckpoint {
+    let item = try await open()
     try item.append(Data("1234".utf8))
     try item.save()
     return item
@@ -41,11 +42,11 @@ enum PartialChange: CaseIterable, Sendable {
 }
 
 @Test(arguments: PartialChange.allCases)
-func partialCopyRefusesEditsWhileOpen(_ change: PartialChange) throws {
+func partialCopyRefusesEditsWhileOpen(_ change: PartialChange) async throws {
   let sample = try PartialCopyFixture()
   defer { sample.finish() }
   let fm = FileManager.default
-  let item = try sample.start()
+  let item = try await sample.start()
   let alias = sample.root.appendingPathComponent("other")
   let foreign = Data("peer".utf8)
   switch change {
@@ -65,7 +66,7 @@ func partialCopyRefusesEditsWhileOpen(_ change: PartialChange) throws {
   }
   let files = try #require(fm.enumerator(at: sample.root, includingPropertiesForKeys: nil))
   var saved = [URL: Data]()
-  for case let file as URL in files {
+  for case let file as URL in files.allObjects {
     if try file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true {
       saved[file] = try Data(contentsOf: file)
     }
@@ -81,11 +82,11 @@ func partialCopyRefusesEditsWhileOpen(_ change: PartialChange) throws {
 }
 
 @Test(arguments: ["content", "progress.plist", "directory"])
-func partialCopyRejectsReplacedFilesOnReopen(_ name: String) throws {
+func partialCopyRejectsReplacedFilesOnReopen(_ name: String) async throws {
   let sample = try PartialCopyFixture()
   defer { sample.finish() }
   do {
-    let item = try sample.start()
+    let item = try await sample.start()
     try item.append(Data("more".utf8))
     withExtendedLifetime(item) {}
   }
@@ -97,7 +98,7 @@ func partialCopyRejectsReplacedFilesOnReopen(_ name: String) throws {
   // Even a replacement carrying the exact same prefix and prior progress
   // is not permission to truncate bytes after that prefix.
   let record = try Data(contentsOf: sample.metadata)
-  #expect(throws: Failure.self) { try sample.open() }
+  await #expect(throws: Failure.self) { _ = try await sample.open() }
   #expect(try Data(contentsOf: sample.content) == Data("1234more".utf8))
   #expect(try Data(contentsOf: sample.metadata) == record)
 }
@@ -178,10 +179,10 @@ func verifyIncomingOnEditDisk(_ point: URL) async throws {
 }
 
 @Test(arguments: ["progress.plist", "content"])
-func partialCopyRevalidatesBeforePublication(_ name: String) throws {
+func partialCopyRevalidatesBeforePublication(_ name: String) async throws {
   let sample = try PartialCopyFixture()
   defer { sample.finish() }
-  let item = try sample.start()
+  let item = try await sample.start()
   try item.append(Data("56789012".utf8))
   try item.save()
   let fm = FileManager.default
@@ -194,10 +195,10 @@ func partialCopyRevalidatesBeforePublication(_ name: String) throws {
   #expect(try Data(contentsOf: url) == Data(contentsOf: other))
 }
 
-@Test func partialCopyNeverUnlinksNewOccupantAfterPublication() throws {
+@Test func partialCopyNeverUnlinksNewOccupantAfterPublication() async throws {
   let sample = try PartialCopyFixture()
   defer { sample.finish() }
-  let item = try sample.start()
+  let item = try await sample.start()
   try item.append(Data("56789012".utf8))
   try item.save()
   try item.publish(to: sample.destination)
@@ -208,11 +209,11 @@ func partialCopyRevalidatesBeforePublication(_ name: String) throws {
   #expect(try Data(contentsOf: sample.destination) == Data("123456789012".utf8))
 }
 
-@Test func partialCopyPreservesUnidentifiedLegacyRecord() throws {
+@Test func partialCopyPreservesUnidentifiedLegacyRecord() async throws {
   let sample = try PartialCopyFixture()
   defer { sample.finish() }
   do {
-    let copy = try sample.start()
+    let copy = try await sample.start()
     try copy.append(Data("more".utf8))
     withExtendedLifetime(copy) {}
   }
@@ -223,15 +224,15 @@ func partialCopyRevalidatesBeforePublication(_ name: String) throws {
   let legacy = try PropertyListSerialization.data(
     fromPropertyList: fields, format: .binary, options: 0)
   try legacy.write(to: sample.metadata)
-  #expect(throws: Failure.self) { try sample.open() }
+  await #expect(throws: Failure.self) { _ = try await sample.open() }
   #expect(try Data(contentsOf: sample.content) == Data("1234more".utf8))
   #expect(try Data(contentsOf: sample.metadata) == legacy)
 }
 
-@Test func partialCopyReusesOnlyAnUnchangedReceipt() throws {
+@Test func partialCopyReusesOnlyAnUnchangedReceipt() async throws {
   let sample = try PartialCopyFixture()
   defer { sample.finish() }
-  let item = try sample.start()
+  let item = try await sample.start()
   let saved = try CopyStamp(at: sample.metadata.path)
   try item.save()
   #expect(try CopyStamp(at: sample.metadata.path) == saved)
@@ -246,10 +247,10 @@ func partialCopyRevalidatesBeforePublication(_ name: String) throws {
   #expect(try Data(contentsOf: sample.metadata) == Data("peer".utf8))
 }
 
-@Test func partialCopyDoesNotOverwriteRacingReceipt() throws {
+@Test func partialCopyDoesNotOverwriteRacingReceipt() async throws {
   let sample = try PartialCopyFixture()
   defer { sample.finish() }
-  let item = try sample.start()
+  let item = try await sample.start()
   let folder = Darwin.open(sample.folder.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
   try #require(folder >= 0)
   defer { close(folder) }

@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import Synchronization
 import Testing
 
 @testable import MountCore
@@ -13,10 +14,10 @@ private func usage() throws -> (cpu: Int, peak: Int) {
   return (cpu, Int(sample.ru_maxrss))
 }
 
-/// Measure just the synchronized copy writer. No network or UI in the sample.
+/// Measure the synchronized writer and local restore separately. No network or UI.
 /// One bounded input buffer, independent of the selected transfer size.
 @Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_PARTIAL_MIB"] != nil))
-func checkpointWriterResources() throws {
+func checkpointWriterResources() async throws {
   let env = ProcessInfo.processInfo.environment
   let mib = try #require(env["MOUNTLY_PARTIAL_MIB"].flatMap(Int.init))
   try #require((1...1024).contains(mib))
@@ -35,7 +36,7 @@ func checkpointWriterResources() throws {
     let before = try usage()
     let start = ContinuousClock.now
     do {
-      let item = try CopyCheckpoint(
+      let item = try await CopyCheckpoint(
         profile: p, path: entry.name, entry: entry, destination: destination)
       for _ in 0..<(count / bytes.count) { try item.append(bytes) }
       try item.save()
@@ -48,8 +49,21 @@ func checkpointWriterResources() throws {
       #expect(item.offset == count)
       #expect(try fileDigest(item.temp) == Data(item.hash.finalize()))
     }
-    let restored = try CopyCheckpoint(
-      profile: p, path: entry.name, entry: entry, destination: destination)
+    let meter = DownloadControl()
+    let reports = Mutex(0)
+    meter.observePhases { _ in reports.withLock { $0 += 1 } }
+    let baseline = try usage()
+    let begin = ContinuousClock.now
+    let restored = try await CopyCheckpoint(
+      profile: p, path: entry.name, entry: entry, destination: destination, control: meter)
+    let elapsed = begin.duration(to: .now).components
+    let measurement = try usage()
+    let micros = elapsed.seconds * 1_000_000 + elapsed.attoseconds / 1_000_000_000_000
+    let events = reports.withLock { $0 }
+    print(
+      "CHECKPOINT_RESTORE mib \(mib) kib \(kib) us \(micros) cpu_us \(measurement.cpu - baseline.cpu) peak_delta \(measurement.peak - baseline.peak) events \(events)"
+    )
+    #expect(events >= 2 && events <= 3 + Int(micros / 200_000))
     #expect(restored.offset == count)
     #expect(!FileManager.default.fileExists(atPath: destination.path))
     restored.clean()

@@ -14,10 +14,10 @@ extension PartialCopyFixture {
     return result
   }
 
-  fileprivate func reopen(_ approval: CopyApproval, using replacement: Entry? = nil) throws
+  fileprivate func reopen(_ approval: CopyApproval, using replacement: Entry? = nil) async throws
     -> CopyCheckpoint
   {
-    try CopyCheckpoint(
+    try await CopyCheckpoint(
       profile: profile, path: entry.name, entry: replacement ?? entry, destination: destination,
       selected: approval.folder, choice: approval.checkpoint)
   }
@@ -31,7 +31,7 @@ extension PartialCopyFixture {
   }
   #expect(!FileManager.default.fileExists(atPath: f.folder.path))
   do {
-    let writer = try f.reopen(fresh)
+    let writer = try await f.reopen(fresh)
     try writer.append(Data("1234".utf8))
     try writer.save()
     try writer.append(Data("567".utf8))
@@ -47,9 +47,9 @@ extension PartialCopyFixture {
   #expect(saved == 4 && size == 12 && tail == 3)
   #expect(try CopyStamp(at: f.content.path) == before)
   #expect(try Data(contentsOf: f.content) == Data("1234567".utf8))
-  #expect(throws: Failure.self) { _ = try f.reopen(fresh) }
+  await #expect(throws: Failure.self) { _ = try await f.reopen(fresh) }
   #expect(try CopyStamp(at: f.content.path) == before)
-  let same = try f.reopen(approved)
+  let same = try await f.reopen(approved)
   #expect(same.offset == saved)
   try same.append(Data("56789012".utf8))
   try same.save()
@@ -67,7 +67,7 @@ private enum LateChange: CaseIterable, Sendable {
 private func resumeChoiceNeverAdoptsLateReplacements(_ change: LateChange) async throws {
   let f = try PartialCopyFixture()
   defer { f.finish() }
-  _ = try f.start()
+  _ = try await f.start()
   guard case .partial(let approved, _, _, _) = try await f.review() else {
     throw Failure("Missing partial copy")
   }
@@ -88,13 +88,13 @@ private func resumeChoiceNeverAdoptsLateReplacements(_ change: LateChange) async
     try fm.copyItem(at: moved, to: f.folder)
   case .version: entry = Entry(name: f.entry.name, size: 12, etag: "\"another\"")
   case .newCheckpoint:
-    let newer = try f.open()
+    let newer = try await f.open()
     try newer.append(Data("5".utf8))
     try newer.save()
   }
   let expected = try? Data(contentsOf: f.content)
   let proof = try? Data(contentsOf: f.metadata)
-  #expect(throws: Failure.self) { _ = try f.reopen(approved, using: entry) }
+  await #expect(throws: Failure.self) { _ = try await f.reopen(approved, using: entry) }
   #expect((try? Data(contentsOf: f.content)) == expected)
   #expect((try? Data(contentsOf: f.metadata)) == proof)
   #expect(fm.fileExists(atPath: f.folder.path) == (change != .missing))
@@ -105,7 +105,7 @@ private func resumeChoiceNeverAdoptsLateReplacements(_ change: LateChange) async
 func resumeChoiceRefusesUnknownsOrStopsBeforeAppending(_ fault: String) async throws {
   let f = try PartialCopyFixture()
   defer { f.finish() }
-  _ = try f.start()
+  _ = try await f.start()
   let fm = FileManager.default
   let other = f.root.appending(path: "Unrelated")
   switch fault {
@@ -127,7 +127,7 @@ func resumeChoiceRefusesUnknownsOrStopsBeforeAppending(_ fault: String) async th
   switch review {
   case .partial(let checked, _, _, _):
     #expect(fault == "bytes")
-    #expect(throws: Failure.self) { _ = try f.reopen(checked) }
+    await #expect(throws: Failure.self) { _ = try await f.reopen(checked) }
   case .unavailable: #expect(fault != "bytes")
   case .fresh: Issue.record("Occupied name treated as new")
   }

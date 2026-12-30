@@ -2,6 +2,10 @@
 
 ## RC13 · Em desenvolvimento
 
+### Compilação 190
+
+**[M222 · Pausar a conferência local ao retomar](../README.md#conferir-o-trecho-salvo-no-mac).** A leitura local do progresso salvo aceita pausa e cancelamento entre blocos de até 1 MiB. O painel separa esses bytes dos transferidos. O Mountly libera o buffer durante a pausa. Em MinIO e Moto, a troca do objeto por outro cliente nessa etapa interrompeu a cópia sem baixar conteúdo nem descartar a parte sem confirmação. Na medição local de 1 GiB com cache quente, a conferência levou de 451 a 458 ms em três execuções de desenvolvimento. O maior aumento do pico de memória residente do processo foi de 1,11 MiB.
+
 ### Compilação 189
 
 **[M221 · Escolha antes da retomada](../README.md#retomar-um-arquivo-ou-escolher-outro-nome).** Ao salvar um arquivo S3 ou WebDAV no mesmo destino, a janela separa o progresso registrado dos bytes sem confirmação. A opção **Outro nome…** permite recomeçar sem alterar a tentativa anterior. O Mountly solta a trava durante a escolha e revalida o registro antes de aproveitar os dados. MinIO e Moto confirmaram a preservação das duas versões após troca de origem e a retomada de 16 MiB com 4 MiB + 123 bytes restantes.
