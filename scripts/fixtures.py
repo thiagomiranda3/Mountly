@@ -702,6 +702,11 @@ async def main():
                     raise
                 env["MOUNTLY_CLASS_UNAVAILABLE"] = "1"
         command = ["swift", "test"]
+        drop_test = os.getenv("MOUNTLY_DROP_SELECTION") == "1"
+        if drop_test:
+            assert binary and not alternate, "Use the disposable MinIO fixture"
+            s3.put_object(Bucket="mountly-test", Key="drop-check/unchanged.txt", Body=b"untouched")
+            command += ["--filter", "dropSelectionS3Integration"]
         if bridge_test:
             folder = root / "bridge-test"
             folder.mkdir()
@@ -886,6 +891,16 @@ async def main():
             if result == 0:
                 p = await asyncio.create_subprocess_exec(*command, env=env)
                 result = await p.wait()
+        if drop_test and result == 0:
+            expected = {"unchanged.txt": b"untouched", "Only me.txt": b"selected",
+                        "Selection/Read me.pdf": b"payload"}
+            data = s3.list_objects_v2(Bucket="mountly-test", Prefix="drop-check/")
+            assert not data["IsTruncated"]
+            assert {it["Key"] for it in data["Contents"]} == {"drop-check/" + k for k in expected}
+            for name, payload in expected.items():
+                item = s3.get_object(Bucket="mountly-test", Key="drop-check/" + name)
+                assert item["Body"].read() == payload
+            print("PASS independent MinIO verification of selected files only", flush=True)
         if os.getenv("MOUNTLY_EDITOR_SERVERS") == "1" and result == 0:
             assert SSH.authentication_attempts == 2, SSH.authentication_attempts
             assert SSH.password_checks == 1 and SSH.public_key_checks >= 1

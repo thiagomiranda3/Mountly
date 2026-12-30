@@ -1256,3 +1256,12 @@
 "Pastas" = "Pastas";
 "Extensão" = "Extensão";
 "Filtrar arquivos pela extensão exata, como pdf ou tar.gz." = "Filtrar arquivos pela extensão exata, como pdf ou tar.gz.";
+"Escolha até 256 arquivos ou pastas do mesmo diretório local, sem links." = "Escolha até 256 arquivos ou pastas do mesmo diretório local, sem links.";
+"A seleção local mudou. Confira os originais e selecione novamente." = "A seleção local mudou. Confira os originais e selecione novamente.";
+"Simular com itens do Finder…" = "Simular com itens do Finder…";
+"Arraste arquivos ou pastas do Finder" = "Arraste arquivos ou pastas do Finder";
+"Escolher itens…" = "Escolher itens…";
+"Até 256 itens de uma mesma pasta local." = "Até 256 itens de uma mesma pasta local.";
+"A simulação preserva os originais. Só os itens novos podem ser enviados, após confirmação." = "A simulação preserva os originais. Só os itens novos podem ser enviados, após confirmação.";
+"Conferindo seleção…" = "Conferindo seleção…";
+"Escolher outros itens" = "Escolher outros itens";

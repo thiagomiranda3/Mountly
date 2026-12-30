@@ -80,6 +80,7 @@ trap 'rm -rf "$scratch"' EXIT
 unset MOUNTLY_SSH_ROTATION MOUNTLY_SSH_PORT MOUNTLY_SSH_ORIGINAL MOUNTLY_SSH_REPLACEMENT
 unset MOUNTLY_DAV_PROBE_PORT MOUNTLY_DAV_PROBE_COUNT MOUNTLY_DAV_PROBE_SIGNAL
 unset MOUNTLY_THREAD_SANITIZER MOUNTLY_EDITOR_SERVERS MOUNTLY_CONNECTION_EDITOR MOUNTLY_S3_PROBE_PORT MOUNTLY_S3_PROBE_COUNT MOUNTLY_S3_CANCEL_SIGNAL
+unset MOUNTLY_DROP_SELECTION
 unset MOUNTLY_BRIDGE_VERSION_TEST MOUNTLY_BRIDGE_TEST_ROOT
 unset MOUNTLY_EJECTION_EVENTS MOUNTLY_MOUNT_OUTCOMES MOUNTLY_EDIT_OUTCOME
 echo "Unit and recovery"
@@ -88,6 +89,7 @@ MOUNTLY_EJECTION_EVENTS=1 swift test
 "$python" scripts/dav_connection.py --skip-build
 echo "Conditional Finder reads, writers and interrupted replacements"
 MOUNTLY_BRIDGE_VERSION_TEST=1 MOUNTLY_MINIO="$minio" "$python" scripts/fixtures.py
+MOUNTLY_DROP_SELECTION=1 MOUNTLY_MINIO="$minio" "$python" scripts/fixtures.py
 echo "Connection editor with all direct protocols over loopback"
 MOUNTLY_EDITOR_SERVERS=1 "$python" scripts/fixtures.py
 MOUNTLY_EDITOR_SERVERS=1 MOUNTLY_MINIO="$minio" "$python" scripts/fixtures.py

@@ -172,7 +172,13 @@ package struct S3AdditionSelection: Sendable {
       defer { close(fd) }
       var info = stat()
       guard fstat(fd, &info) == 0, CopyNode(info) == node else { throw FolderComparison.changed }
-      for entry in try await ComparisonFolder.local(dir).listing() {
+      let contents: [Entry]
+      if name.isEmpty, let selection = plan.selection {
+        contents = try selection.current(in: dir)
+      } else {
+        contents = try await ComparisonFolder.local(dir).listing()
+      }
+      for entry in contents {
         let path = name.appendingRemote(entry.name)
         guard expected.removeValue(forKey: path)?.matchesExactly(entry) == true else {
           throw FolderComparison.changed

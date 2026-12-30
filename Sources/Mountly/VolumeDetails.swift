@@ -269,6 +269,11 @@ private struct DirectoryBrowser: View {
         {
           Text(count.formatted()).foregroundStyle(.secondary)
         }
+        if !bridge.isLocal {
+          icon("arrow.down.doc", L("Simular com itens do Finder…")) {
+            model.showLocalDrop(id: id, bridge: bridge, directory: directory)
+          }
+        }
         if !bridge.isLocal && bridge.storage.profile.canWrite {
           icon("archivebox", L("Enviar pacote do Mac…")) {
             let destination = directory

@@ -12,7 +12,11 @@ func previewProgress(_ count: Int) -> String {
   private weak var model: Manager?
   let window: NSWindow
 
-  init(_ model: Manager, from: ComparisonFolder, to: ComparisonFolder) {
+  convenience init(_ model: Manager, from: ComparisonFolder, to: ComparisonFolder) {
+    self.init(model, content: TransferPreviewView(model: model, left: from, right: to))
+  }
+
+  init(_ model: Manager, content: some View) {
     self.model = model
     window = NSWindow(
       contentRect: NSRect(x: 0, y: 0, width: 716, height: 534),
@@ -22,9 +26,7 @@ func previewProgress(_ count: Int) -> String {
     window.title = L("Simular transferência")
     window.isReleasedWhenClosed = false
     window.delegate = self
-    let controller = NSHostingController(
-      rootView: TransferPreviewView(
-        model: model, left: from, right: to))
+    let controller = NSHostingController(rootView: content)
     controller.sizingOptions = .minSize
     window.contentViewController = controller
     window.setContentSize(NSSize(width: 716, height: 534))
@@ -39,8 +41,18 @@ func previewProgress(_ count: Int) -> String {
 
 extension Manager {
   func showPreview(from: ComparisonFolder, to: ComparisonFolder) {
+    presentPreview(TransferPreviewWindow(self, from: from, to: to))
+  }
+
+  func presentPreview(_ create: @autoclosure () -> TransferPreviewWindow) {
+    if let current = transferPreview, let sheet = current.window.attachedSheet {
+      NSApp.activate(ignoringOtherApps: true)
+      current.window.makeKeyAndOrderFront(nil)
+      sheet.makeKeyAndOrderFront(nil)
+      return
+    }
     transferPreview?.window.close()
-    let preview = TransferPreviewWindow(self, from: from, to: to)
+    let preview = create()
     transferPreview = preview
     NSApp.activate(ignoringOtherApps: true)
     preview.window.makeKeyAndOrderFront(nil)
@@ -50,6 +62,9 @@ extension Manager {
 struct TransferPreviewView: View {
   let model: Manager
   let left: ComparisonFolder, right: ComparisonFolder
+  var selection: LocalTransferSelection?
+  var mount: MountedOrigin?
+  var reselect: (() -> Void)?
   @State var plan: TransferPreview?
   @State private var reverse = false
   @State private var generation = 0
@@ -69,17 +84,25 @@ struct TransferPreviewView: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 14) {
       HStack(spacing: 12) {
+        if let reselect { icon("chevron.backward", L("Escolher outros itens"), reselect) }
         VStack(alignment: .leading, spacing: 7) {
           path(L("Origem"), origin)
           path(L("Destino"), target)
         }
         Spacer(minLength: 6)
-        Button {
-          reverse.toggle()
-          reload()
-        } label: {
-          Label(L("Inverter"), systemImage: "arrow.up.arrow.down")
-        }.help(L("Inverter a direção da simulação"))
+        if let selection {
+          Label(
+            L("Seleção do Finder") + " · " + selection.count.formatted(), systemImage: "doc.on.doc"
+          )
+          .font(.callout).lineLimit(1).fixedSize()
+        } else {
+          Button {
+            reverse.toggle()
+            reload()
+          } label: {
+            Label(L("Inverter"), systemImage: "arrow.up.arrow.down")
+          }.help(L("Inverter a direção da simulação"))
+        }
         Button(action: reload) {
           Label(L("Atualizar"), systemImage: "arrow.clockwise")
         }
@@ -112,12 +135,15 @@ struct TransferPreviewView: View {
       guard plan == nil else { return }
       let current = generation
       do {
-        let result = try await TransferPreview.load(from: origin, to: target) { count in
+        try mount?.requireMounted(model)
+        let result = try await TransferPreview.load(from: origin, to: target, selection: selection)
+        { count in
           await MainActor.run {
             if current == generation { processed = count }
           }
         }
         try Task.checkCancellation()
+        try mount?.requireMounted(model)
         if current == generation { plan = result }
       } catch {
         if !Task.isCancelled && current == generation { issue = error.localizedDescription }

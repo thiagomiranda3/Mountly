@@ -310,6 +310,18 @@ Em **Arquivos**, clique no ícone de dois painéis. A pasta aberta começa em A.
 
 Cada nível mostra nomes exclusivos de A ou B, tamanhos ou tipos divergentes e itens ainda sem confirmação. Uma falha de listagem interrompe a comparação. Abra uma subpasta comum para comparar o próximo nível. A lupa lê os dois arquivos por inteiro e compara os resumos SHA-256. O Mountly confere se as pastas, os nomes e as sessões ainda correspondem à listagem. Sem versão forte, ele lê o conteúdo remoto duas vezes. Se a origem não tiver versão forte, a segunda leitura ocorre depois da conferência do destino, para detectar mudanças com o mesmo tamanho e data. Links simbólicos locais e arquivos especiais ficam sem conferência. Os resultados descrevem os bytes lidos durante a consulta. Use **Atualizar** após alterações. A comparação não escreve nos arquivos.
 
+### Arrastar do Finder para uma prévia
+
+Na compilação 138, abra **Arquivos** em um volume de rede, navegue até o destino e clique em **Simular com itens do Finder…**. A janela fica aberta enquanto você escolhe os originais no Finder.
+
+1. Arraste para a janela até 256 arquivos ou pastas de uma mesma pasta local. Pelo teclado, use **Escolher itens…**.
+2. Confira o destino e os itens selecionados. Uma pasta inclui seu conteúdo. **Atualizar** mantém a seleção. Use a seta para voltar e escolher outros itens.
+3. Em S3 de rede com escrita, **Revisar novos…** permite copiar somente itens novos depois da confirmação. Consulte os [limites de envio](#enviar-apenas-os-itens-novos-ao-s3). Nos demais destinos, a janela oferece simulação e comparação.
+
+O gesto mantém os originais no Mac. Se a origem permitir apenas mover, se a seleção incluir links no primeiro nível ou se uma parte dela for inválida, o Mountly recusa o conjunto. Se uma versão mudar durante a revisão, confira os originais antes de recomeçar.
+
+<img src="docs/images/finder-selected.png" alt="Prévia de três itens do Finder com dois arquivos novos e um arquivo já existente" width="640">
+
 ### Simular uma transferência
 
 Depois de comparar duas pastas, clique em **Simular…**. A janela mostra a origem e o destino. Use **Inverter** para consultar a direção oposta. O Mountly lista as subpastas da origem e as correspondentes no destino, sem baixar o conteúdo dos arquivos. Cada listagem remota pode ter custo no provedor.

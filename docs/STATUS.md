@@ -2,6 +2,12 @@
 
 ## Depois da RC5 · 30 de dezembro de 2026
 
+### Compilação 138
+
+**[M172 · Arrastar itens do Finder](../README.md#arrastar-do-finder-para-uma-prévia).** A janela recebe arquivos e pastas do Mac. Atualizar a prévia conserva a seleção. O Mountly recusa mover originais e verifica a identidade da pasta e dos itens antes de permitir um envio. Apenas S3 em modo de rede com escrita oferece o envio dos itens novos.
+
+A [verificação com MinIO e AppKit](BUILD.md#arraste-de-uma-seleção-local-para-o-mountly) cobriu as duas línguas e a prévia compacta. A seleção com um item inválido foi recusada por inteiro. O cliente independente encontrou os dois arquivos esperados e o objeto preexistente com os mesmos bytes de antes. A validação do arraste entre volumes no próprio Finder continua em M178.
+
 ### Compilação 137
 
 **[M171 · Filtrar arquivos, pastas e extensões](../README.md#encontrar-um-arquivo-no-disco).** O filtro vale para uma pasta, o índice inteiro de um disco de leitura, o disco de edição e a seleção offline. Conta as correspondências antes de pular para a página pedida. Os resultados mantêm o caminho e a identidade do arquivo. O disco de edição continua verificando o item antes de mostrá-lo no Finder.

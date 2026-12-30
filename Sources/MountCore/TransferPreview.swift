@@ -32,6 +32,7 @@ package struct TransferPreview: Sendable {
   package var creations: Int { files + folders }
   package var preserved: Int { items.count - creations - conflicts - unchecked }
   let sourceGeneration: UInt64, destinationGeneration: UInt64
+  let selection: LocalTransferSelection?
   private(set) var roots = [String: CopyNode]()
   private(set) var targets = [String: CopyNode]()
 
@@ -63,6 +64,7 @@ package struct TransferPreview: Sendable {
   private struct Step {
     let relative: String
     let destinationPresent: Bool
+    var index: Int?
   }
 
   static func folded(_ name: String) -> String {
@@ -125,7 +127,8 @@ package struct TransferPreview: Sendable {
       if action != .conflict && row.left?.directory == true {
         guard pending.count < 4096 else { throw Self.tooLarge }
         _ = try pathParts(relative)
-        pending.append(Step(relative: relative, destinationPresent: row.right != nil))
+        pending.append(
+          Step(relative: relative, destinationPresent: row.right != nil, index: items.count))
       }
       items.append(
         Item(
@@ -145,31 +148,51 @@ package struct TransferPreview: Sendable {
 
   @concurrent package static func load(
     from source: ComparisonFolder, to destination: ComparisonFolder,
+    selection: LocalTransferSelection? = nil,
     progress: @Sendable (Int) async -> Void = { _ in }
   ) async throws -> Self {
-    try await load(from: source, to: destination, excluding: nil, progress: progress)
+    try await load(
+      from: source, to: destination, selection: selection, excluding: nil, progress: progress)
   }
 
   private static func load(
     from source: ComparisonFolder, to destination: ComparisonFolder,
-    excluding workspace: Entry?, progress: @Sendable (Int) async -> Void
+    selection: LocalTransferSelection?, excluding workspace: Entry?,
+    progress: @Sendable (Int) async -> Void
   ) async throws -> Self {
     let a = source.generation
     let b = destination.generation
     let left = try await source.pinned()
+    if let selection {
+      guard case .local(let folder) = left, case .remote = destination,
+        folder.path.utf8.elementsEqual(selection.folder.path.utf8)
+      else { throw LocalTransferSelection.invalid }
+    }
     let right = try await destination.pinned()
     var result = Self(
-      source: left, destination: right, sourceGeneration: a, destinationGeneration: b)
+      source: left, destination: right, sourceGeneration: a, destinationGeneration: b,
+      selection: selection)
     var pending = [Step(relative: "", destinationPresent: true)]
     var cursor = 0
     while cursor < pending.count {
       try result.checkSessions()
       let step = pending[cursor]
       cursor += 1
-      let (entries, from) = try await left.contents(relative: step.relative)
+      let entries: [Entry], from: CopyNode?
+      if step.relative.isEmpty, let selection {
+        entries = try selection.current(in: selection.folder)
+        from = selection.root
+      } else {
+        (entries, from) = try await left.contents(
+          relative: step.relative, onDevice: selection?.root.device,
+          matching: step.index.flatMap { result.items[$0].source })
+      }
       var (counterparts, to) =
         step.destinationPresent
         ? try await right.contents(relative: step.relative) : ([], nil)
+      if step.relative.isEmpty, let selection {
+        counterparts = try selection.counterparts(counterparts)
+      }
       if step.relative.isEmpty, let workspace {
         guard workspace.directory, case .local = right,
           let index = counterparts.firstIndex(where: { $0.matchesExactly(workspace) })
@@ -184,6 +207,7 @@ package struct TransferPreview: Sendable {
         await progress(result.items.count)
       }
     }
+    try selection?.checkAfterListing()
     try result.checkSessions()
     return result
   }
@@ -198,7 +222,7 @@ package struct TransferPreview: Sendable {
   // remote entries, allowing only the local side of the tree to differ.
   func revalidateSource() async throws {
     try checkSessions()
-    let fresh = try await Self.load(from: source, to: destination)
+    let fresh = try await Self.load(from: source, to: destination, selection: selection)
     guard fresh.source.label.utf8.elementsEqual(source.label.utf8) else {
       throw FolderComparison.changed
     }
@@ -217,7 +241,9 @@ package struct TransferPreview: Sendable {
   // directory identity and change time.
   func revalidate(omitting workspace: Entry?) async throws {
     try checkSessions()
-    let fresh = try await Self.load(from: source, to: destination, excluding: workspace) { _ in }
+    let fresh = try await Self.load(
+      from: source, to: destination, selection: selection, excluding: workspace
+    ) { _ in }
     guard source.label.utf8.elementsEqual(fresh.source.label.utf8),
       destination.label.utf8.elementsEqual(fresh.destination.label.utf8),
       items.count == fresh.items.count, roots == fresh.roots, targets == fresh.targets

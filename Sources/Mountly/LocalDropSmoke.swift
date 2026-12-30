@@ -1,0 +1,75 @@
+#if DEBUG
+  import AppKit
+  import MountCore
+
+  /// Exercise the same AppKit receiver that accepts Finder drags. A private
+  /// pasteboard keeps the user's clipboard out of both sides of the test.
+  @MainActor func exerciseLocalDrop(
+    _ model: Manager, origin: MountedOrigin, storage: Storage, source: URL
+  ) async throws {
+    let board = NSPasteboard.withUniqueName()
+    defer { board.releaseGlobally() }
+    let window = TransferPreviewWindow(
+      model,
+      content: LocalDropView(
+        model: model, origin: origin, storage: storage, directory: "Trabalhos"))
+    model.transferPreview = window
+    defer { window.window.close() }
+    window.window.setContentSize(NSSize(width: 640, height: 430))
+    guard let view = window.window.contentView else { throw Failure("No drop view") }
+    func find<V: NSView>(_ kind: V.Type, in node: NSView) -> V? {
+      if let match = node as? V { return match }
+      for item in node.subviews { if let match = find(kind, in: item) { return match } }
+      return nil
+    }
+    func input(_ files: [String?]) throws {
+      board.clearContents()
+      let items = files.map { file in
+        let item = NSPasteboardItem()
+        if let file {
+          item.setString(source.appendingPathComponent(file).absoluteString, forType: .fileURL)
+        } else {
+          item.setString("not a file", forType: .string)
+        }
+        return item
+      }
+      guard board.writeObjects(items) else { throw Failure("Private pasteboard error") }
+    }
+    view.layoutSubtreeIfNeeded()
+    for _ in 0..<80 {
+      if let layer = find(LocalDropSurface.self, in: view), layer.bounds.width > 300 { break }
+      try await Task.sleep(for: .milliseconds(25))
+      view.layoutSubtreeIfNeeded()
+    }
+    guard let layer = find(LocalDropSurface.self, in: view), layer.bounds.width > 300,
+      layer.bounds.height > 75, !layer.wantsPeriodicDraggingUpdates()
+    else { throw Failure("Missing drag receiver") }
+    try savePreview(view, name: "finder-selection")
+    let old = storage.transportHealth.operations["PUT", default: 0]
+    try input(["Cartaz.pdf", nil])
+    guard !layer.receive(.copy, board) else { throw Failure("Accepted partial drop") }
+    try input(["Cartaz.pdf", "Cartaz.pdf"])
+    guard !layer.receive(.copy, board) else { throw Failure("Accepted duplicate drop") }
+    try input(["Cartaz.pdf", "Resumo.txt", "existente.txt"])
+    let changes = board.changeCount
+    guard !layer.receive(.move, board), !layer.receive(.link, board),
+      layer.operation([.copy, .move], board) == .copy, layer.receive(.copy, board)
+    else { throw Failure("Wrong drag operation") }
+    for _ in 0..<200 {
+      view.layoutSubtreeIfNeeded()
+      if find(NSTableView.self, in: view)?.numberOfRows == 3 { break }
+      try await Task.sleep(for: .milliseconds(25))
+    }
+    try await Task.sleep(for: .milliseconds(100))
+    view.layoutSubtreeIfNeeded()
+    guard find(NSTableView.self, in: view)?.numberOfRows == 3,
+      find(LocalDropSurface.self, in: view) == nil, board.changeCount == changes,
+      storage.transportHealth.operations["PUT", default: 0] == old,
+      model.copies[origin.id] == nil, try await storage.list("Trabalhos").count == 1,
+      try Data(contentsOf: source.appendingPathComponent("Cartaz.pdf")) == Data("from Mac".utf8)
+    else { throw Failure("Drop changed data or included unselected items") }
+    try savePreview(view, name: "finder-selected")
+    print(
+      "PASS AppKit copy only, mixed and repeated items refused, three selected rows and no upload")
+  }
+#endif

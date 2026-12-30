@@ -84,7 +84,8 @@ package enum ComparisonFolder: Sendable {
     }
   }
 
-  func contents(relative: String) async throws -> (
+  func contents(relative: String, onDevice expected: dev_t? = nil, matching entry: Entry? = nil)
+    async throws -> (
     [Entry], CopyNode?
   ) {
     let folder = relative.isEmpty ? self : child(relative)
@@ -97,9 +98,13 @@ package enum ComparisonFolder: Sendable {
       guard fd >= 0 else { throw FolderComparison.changed }
       defer { close(fd) }
       var info = stat()
-      guard fstat(fd, &info) == 0 else { throw FolderComparison.changed }
+      guard fstat(fd, &info) == 0, expected == nil || expected == info.st_dev
+      else { throw FolderComparison.changed }
+      if let entry, Self.localEntry(entry.name, info) != entry { throw FolderComparison.changed }
       let entries = try await folder.listing()
-      guard try FolderCopy.info(url).map(CopyNode.init) == CopyNode(info) else {
+      guard let current = try FolderCopy.info(url), CopyNode(current) == CopyNode(info),
+        entry.map({ Self.localEntry($0.name, current) == $0 }) ?? true
+      else {
         throw FolderComparison.changed
       }
       return (entries, CopyNode(info))

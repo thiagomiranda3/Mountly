@@ -22,6 +22,9 @@
     guard let bridge = model.bridges[id], !bridge.isLocal, model.mounts[id] != nil else {
       throw Failure("S3 preview requires a mounted writable network volume")
     }
+    let mounted = try MountedOrigin(model, id: id)
+    try await exerciseLocalDrop(model, origin: mounted, storage: bridge.storage, source: source)
+    guard model.transferPreview == nil else { throw Failure("Retained drag preview") }
     let plan = try await TransferPreview.load(
       from: .local(source), to: .remote(bridge.storage, "Trabalhos"))
     let selected = try await plan.selectS3Additions()
@@ -67,6 +70,10 @@
     do {
       try await model.startS3Additions(later)
       throw Failure("Accepted upload on detached S3 volume")
+    } catch let error as Failure where error.status == 412 {}
+    do {
+      _ = try await model.localSelection([source.appendingPathComponent("Cartaz.pdf")], on: mounted)
+      throw Failure("Accepted drop on detached S3 volume")
     } catch let error as Failure where error.status == 412 {}
     try model.remove(id)
     print("PASS reviewed S3 upload, pause, busy guard and stale approval")
