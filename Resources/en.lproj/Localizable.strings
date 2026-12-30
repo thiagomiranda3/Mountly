@@ -1185,3 +1185,4 @@
 "1 item" = "1 item";
 "%d itens" = "%d items";
 "Revisão cancelada." = "Review cancelled.";
+"Não foi possível ler a lista de remotos do rclone." = "Couldn’t read the list of rclone remotes.";

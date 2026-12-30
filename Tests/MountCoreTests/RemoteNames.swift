@@ -27,7 +27,7 @@ private func remoteProfile(_ name: String, _ kind: Provider = .drive) -> Profile
 }
 
 @Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_RCLONE"] != nil))
-func remoteNamesRequireExactTypeAndNameWithRealHelper() throws {
+func remoteNamesRequireExactTypeAndNameWithRealHelper() async throws {
   let binary = URL(filePath: try #require(ProcessInfo.processInfo.environment["MOUNTLY_RCLONE"]))
   let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: file) }
@@ -51,6 +51,18 @@ func remoteNamesRequireExactTypeAndNameWithRealHelper() throws {
   func verify(_ name: String, _ kind: Provider) throws {
     try Rclone(profile: remoteProfile(name, kind), binary: binary, config: file).verify()
   }
+  let configured = try await CloudRemotes.names(for: .drive) {
+    try CloudRemotes.query(binary, config: file)
+  }
+  #expect(configured == ["Nuvem de teste", "disco"])
+  for (provider, name) in [
+    (Provider.dropbox, "Disco"), (.crypt, "cofre"), (.onedrive, "Romã 2026"),
+  ] {
+    let accounts = try await CloudRemotes.names(for: provider) {
+      try CloudRemotes.query(binary, config: file)
+    }
+    #expect(accounts == [name])
+  }
   try verify("disco", .drive)
   try verify("Disco", .dropbox)
   try verify("Romã 2026", .onedrive)
@@ -65,4 +77,53 @@ func remoteNamesRequireExactTypeAndNameWithRealHelper() throws {
   #expect(first.favoritesKey != saved.favoritesKey)
   #expect(first.recoveryTarget("a") != saved.recoveryTarget("a"))
   #expect(try Data(contentsOf: file) == original)
+}
+
+@Test func cloudRemotesIgnoreUnsupportedAndAmbiguousNamesAndDescriptions() async throws {
+  let records = Data(
+    #"""
+    [{"name":"Cloud","type":"drive","description":"local only"},
+     {"name":"cloud","type":"drive","source":"file"},
+     {"name":"Caixa azul","type":"crypt"},
+     {"name":"aquela","type":"drive"},
+     {"name":"aquela","type":"dropbox"},
+     {"name":"conta:","type":"drive"},
+     {"name":"-opcao","type":"drive"},
+     {"name":"Fotos","type":"drive"},
+     {"name":"Fotos","type":"drive"},
+     {"name":"não mostrar","type":"alias"}]
+    """#.utf8)
+  let names = try await CloudRemotes.names(for: .drive) { records }
+  #expect(names == ["Cloud", "cloud"])
+  #expect(try CloudRemotes.matching(.crypt, in: records) == ["Caixa azul"])
+  #expect(try CloudRemotes.matching(.dropbox, in: records).isEmpty)
+  await #expect(throws: Failure.self) {
+    _ = try await CloudRemotes.names(for: .s3) {
+      Issue.record("A native provider must never start the helper")
+      return records
+    }
+  }
+}
+
+@Test func cloudRemotesDiscardFailedAndCancelledQueries() async throws {
+  for data in [
+    Data(#"{"description":"hidden test value"}"#.utf8),
+    Data(#"[{"name":"partial","type":"drive"},"#.utf8),
+    Data(repeating: 91, count: CloudRemotes.limit + 1),
+  ] {
+    do {
+      _ = try await CloudRemotes.names(for: .drive) { data }
+      Issue.record("Accepted an incomplete or oversized list")
+    } catch let failure as Failure {
+      #expect(!failure.localizedDescription.contains("hidden test value"))
+    }
+  }
+  let task = Task {
+    try await CloudRemotes.names(for: .drive) {
+      withUnsafeCurrentTask { $0?.cancel() }
+      return Data(#"[{"name":"old","type":"drive"}]"#.utf8)
+    }
+  }
+  await #expect(throws: CancellationError.self) { _ = try await task.value }
+  #expect(try await CloudRemotes.names(for: .drive) { Data("[]".utf8) }.isEmpty)
 }

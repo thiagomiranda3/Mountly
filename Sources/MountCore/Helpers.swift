@@ -61,7 +61,6 @@ struct Rclone: Sendable {
   let binary: URL
   let config: URL?
   let profile: Profile
-  private struct Config: Decodable { let name: String, type: String }
   private struct Item: Decodable { let Name: String, IsDir: Bool, Size: Int64, ModTime: String? }
   private struct Catalog: DecodableWithConfiguration {
     let entries: [Entry]
@@ -110,14 +109,10 @@ struct Rclone: Sendable {
     self.profile = profile
   }
   func verify() throws {
-    guard let expected = profile.kind.rcloneType else {
-      throw Failure(L("Protocolo incompatível."))
-    }
     let result = try invoke(
-      ["listremotes", "--json", "--exact", "--name", profile.host], limit: 1 << 20)
-    let matches = try JSONDecoder().decode([Config].self, from: result)
-    let exact = matches.filter { $0.name.utf8.elementsEqual(profile.host.utf8) }
-    guard exact.count == 1, exact.first?.type == expected else {
+      ["listremotes", "--json", "--exact", "--name", profile.host], limit: CloudRemotes.limit)
+    let matches = try CloudRemotes.matching(profile.kind, in: result)
+    guard matches.contains(where: { $0.utf8.elementsEqual(profile.host.utf8) }) else {
       throw Failure(L("Remoto ausente ou de outro tipo no rclone."))
     }
   }
