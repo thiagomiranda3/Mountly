@@ -283,6 +283,7 @@ func interruptedCatalogRoundTrip() async throws {
         try await checkDuplicateAction(mode, profile: p, root: root)
         continue
       }
+      let requests = await storage.statistics().requests
       do {
         if packed {
           if ["cancel", "session"].contains(mode) {
@@ -327,6 +328,17 @@ func interruptedCatalogRoundTrip() async throws {
         if mode == "session" { #expect((error as? Failure)?.status == 502) }
         let info = await storage.statistics()
         #expect(info.entries == 0 && info.bytes == 0)
+        if p.kind.usesFTP && !packed {
+          let failure = try #require(error as? Failure)
+          let attempts = mode == "torn-success" ? 1 : 2
+          #expect(info.requests - requests == attempts)
+          if mode == "abort-twice" {
+            #expect(failure.interruption == .incompleteFTPList)
+          } else {
+            #expect(!failure.interrupted)
+            #expect(failure.message == L("Listagem incompleta."))
+          }
+        }
         print("REFUSED \(plan.kind) \(mode) error=\(error.localizedDescription)")
       }
       storage.refresh()

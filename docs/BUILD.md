@@ -809,6 +809,8 @@ O segundo abre uma sessão de indexação e outra de navegação pelo mesmo perf
 
 ### Listagens interrompidas e primeira abertura de pastas grandes
 
+Para FTP, FTPS e FTPS implícito, o teste sem `--catalog` provoca três falhas. Em `abort-twice`, o servidor encerra as duas tentativas com 426. Em `abort-then-torn`, a segunda tentativa termina com 226 e a última linha cortada. Em `torn-success`, a primeira tentativa já contém essa linha cortada. Confira duas, duas e uma consulta, respectivamente, sem entradas nem bytes no cache. A próxima consulta precisa devolver todos os nomes e o último arquivo íntegro. Com `--catalog`, o teste mantém uma única tentativa por transferência interrompida.
+
 Para conferir somente o S3, execute `.build-fixtures/bin/python scripts/listing_failures.py --kind S3`. Além de páginas parciais, o servidor produz repetições na mesma página, com a mesma ou outra versão, e uma repetição entre páginas. Os cenários de criação, remoção, renomeação e cópia exigem que o cliente detecte a ambiguidade na primeira listagem, mantenha o diário e não envie nenhuma requisição de alteração. A listagem completa seguinte deve funcionar. No laboratório com dois processos, uma falha inclui a quantidade de chaves e de nomes distintos na última página pequena. Esse diagnóstico usa os nomes ASCII sintéticos do teste e só existe em depuração.
 
 O primeiro laboratório usa os pré-requisitos das integrações locais e exige uma sessão gráfica para `--mount`. Use o build Debug para os certificados temporários dos dois servidores FTPS. Os serviços escutam apenas em loopback.

@@ -10,6 +10,8 @@ A RC8 reúne as compilações 153 a 162. A [comparação da seleção offline](.
 
 O laboratório interrompeu apenas a conexão de dados de mais 288 consultas, alternando as duas respostas iniciais. O servidor confirmou o segundo LIST, sem mutações, nos três modos. A bateria permanente passou de 36 para 44 condições por modo, com contagem independente das quedas provocadas. A versão anterior falhou nos três modos ao executar os casos novos. A correção passou nas 132 combinações.
 
+Na listagem de pastas, o servidor de teste agora registra cada tentativa da mesma consulta separadamente. Os três modos de FTP recusaram duas interrupções seguidas, uma resposta truncada após a interrupção e a mesma resposta truncada na primeira tentativa. O cache só recebeu os itens da consulta completa seguinte.
+
 ### Compilação 161
 
 **[M192 · Última releitura da cópia](BUILD.md#memória-durante-a-cópia-de-rede).** O macOS pediu mais 1 MiB ao terminar três de quatro cópias de 64 MiB e 113 bytes. Os arquivos estavam corretos, mas esse trecho voltou a trafegar pela rede. Agora o volume pode atender mais um bloco alinhado de 1 MiB pelo temporário verificado, por até 8 ms após a leitura completa. Exige uma releitura anterior, avanço no arquivo, mesmo caminho em bytes, sessão, metadados e versão forte. Nova abertura, alteração, ejeção ou fim do prazo invalidam o reaproveitamento. A liberação é pontual, inclusive quando a pasta fica ociosa.

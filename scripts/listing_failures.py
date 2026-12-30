@@ -37,6 +37,14 @@ class Series:
         self.warm_connection = None
         self.reused = False
 
+    @property
+    def responses(self):
+        # A buffered FTP directory read may discard one interrupted LIST.
+        # Distinguish a second abort from a torn retry and a torn first LIST.
+        attempts = {"abort-twice": ("abort", "abort"),
+                    "abort-then-torn": ("abort", "torn-success")}
+        return [response for fault in self.faults for response in attempts.get(fault, (fault,))]
+
     def point(self):
         value = "current"
         if self.marker and self.marker.exists():
@@ -48,7 +56,8 @@ class Series:
 
     def next(self, connection=None):
         index = len(self.seen)
-        value = self.faults[index] if index < len(self.faults) else "complete"
+        responses = self.responses
+        value = responses[index] if index < len(responses) else "complete"
         if self.marker and self.marker.exists():
             value = "changed"
         if value == "late-reuse":
@@ -83,7 +92,7 @@ SILENT = {"silent.bin": (".silent", ".resume"), "file-000000.txt": (".buffer", "
 
 def listing_server(handler, plan, text, pause):
     class Interrupt(handler):
-        abort_transfer = False
+        abort_listing = False
 
         def ftp_RETR(self, path):
             if plan.signal and Path(path).name in SILENT:
@@ -120,15 +129,14 @@ def listing_server(handler, plan, text, pause):
                 data = text[:last] + b"65537" + text[last+5:]
             else:
                 data = text[:text.index(b"file-000230") + 9]
-            self.abort_transfer = mode == "abort"
-            # One transfer ends in a 426, one in an apparent 226 even
-            # though the last name has been torn in the middle.
+            self.abort_listing = mode == "abort"
+            # A torn final row may also arrive with an apparent 226.
             self.push_dtp_data(data, isproducer=False, cmd="LIST")
             return path
 
         def respond(self, message, *args, **kwargs):
-            if self.abort_transfer and message.startswith("226 "):
-                self.abort_transfer = False
+            if self.abort_listing and message.startswith("226 "):
+                self.abort_listing = False
                 message = "426 Directory transfer aborted."
             super().respond(message, *args, **kwargs)
     return FTPServer((HOST, 0), Interrupt)
@@ -158,7 +166,9 @@ async def run(base, options):
     auth.add_user("fixture", "test-only", str(root), perm="elr")
     FixtureFTP.authorizer = auth
     cert = configure_ftps(base, auth)
-    plans = {name: Series("abort", "torn-success") for name in ("FTP", "FTPS", IMPLICIT_FTPS)}
+    ftp_faults = ("abort", "torn-success") if options.catalog else (
+        "abort-twice", "abort-then-torn", "torn-success")
+    plans = {name: Series(*ftp_faults) for name in ("FTP", "FTPS", IMPLICIT_FTPS)}
     ports = {}
     known = base / "known"
     with ExitStack() as cleanup:
@@ -511,7 +521,8 @@ async def run(base, options):
                 assert all(f"INTERRUPTED {name} {fault} true " in report for fault in plan.faults)
                 if "late-reuse" in plan.faults:
                     assert plan.reused, f"{name} did not reuse the listing connection"
-            assert plan.seen[:len(plan.faults)+1] == list(plan.faults) + ["complete"]
+            responses = plan.responses
+            assert plan.seen[:len(responses)+1] == responses + ["complete"], plan.seen
             assert all(f"REFUSED {name} {fault} " in report for fault in plan.faults)
             assert f"RECOVERED {name} faults={len(plan.faults)} entries={size}" in report
             if name in ("WebDAV", "S3"):
@@ -520,7 +531,7 @@ async def run(base, options):
             if targeted:
                 assert plan.points, "Missing item query " + name
                 if not options.fallback:
-                    assert plan.seen[len(plan.faults):] == ["complete"] * options.repeat, plan.seen
+                    assert plan.seen[len(responses):] == ["complete"] * options.repeat, plan.seen
             if options.changed:
                 if not targeted or options.fallback:
                     assert plan.seen[-1] == "changed"
