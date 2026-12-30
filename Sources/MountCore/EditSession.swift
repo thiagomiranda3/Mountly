@@ -771,30 +771,31 @@ extension EditSession {
   func stage(_ change: Change, url: URL, journal: Journal, progress: UploadReporter?) throws
     -> SHA256.Digest
   {
-    let fd = Darwin.open(url.path, O_RDONLY | O_NOFOLLOW | O_SHLOCK | O_NONBLOCK)
-    guard fd >= 0 else { throw invalid }
-    let input = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-    defer { try? input.close() }
-    var s = stat()
-    guard fstat(fd, &s) == 0, s.st_dev == device, (s.st_mode & S_IFMT) == S_IFREG,
-      s.st_ino == change.inode, Stamp(s) == change.stamp
-    else { throw changed }
-    let output = try JournalWriter(journal, progress: progress?.step(.saving))
-    var hash = SHA256()
-    var received: Int64 = 0
-    while let part = try input.read(upToCount: 1 << 20), !part.isEmpty {
-      try Task.checkCancellation()
-      received += Int64(part.count)
-      guard received <= change.bytes else { throw changed }
-      try output.write(contentsOf: part)
-      hash.update(data: part)
+    let digest = try withSharedReadLock(at: url.path) { fd in
+      let input = FileHandle(fileDescriptor: fd, closeOnDealloc: false)
+      var s = stat()
+      guard fstat(fd, &s) == 0, s.st_dev == device, (s.st_mode & S_IFMT) == S_IFREG,
+        s.st_ino == change.inode, Stamp(s) == change.stamp
+      else { throw changed }
+      let output = try JournalWriter(journal, progress: progress?.step(.saving))
+      var hash = SHA256()
+      var received: Int64 = 0
+      while let part = try input.read(upToCount: 1 << 20), !part.isEmpty {
+        try Task.checkCancellation()
+        received += Int64(part.count)
+        guard received <= change.bytes else { throw changed }
+        try output.write(contentsOf: part)
+        hash.update(data: part)
+      }
+      try output.finish()
+      let after = try info(url)
+      guard received == change.bytes, after.st_ino == s.st_ino, Stamp(after) == change.stamp else {
+        throw changed
+      }
+      return hash.finalize()
     }
-    try output.finish()
-    let after = try info(url)
-    guard received == change.bytes, after.st_ino == s.st_ino, Stamp(after) == change.stamp else {
-      throw changed
-    }
-    return hash.finalize()
+    guard let digest else { throw invalid }
+    return digest
   }
   private func prepare(_ change: Change, session: UInt64) async throws {
     let path = change.path

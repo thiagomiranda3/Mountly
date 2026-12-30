@@ -33,11 +33,10 @@ extension EditSession {
         guard lstat(path, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size == 0 else {
           return true
         }
-        let fd = Darwin.open(path, O_RDONLY | O_SHLOCK | O_CLOEXEC | O_NONBLOCK | O_NOFOLLOW)
-        guard fd >= 0 else { return true }
-        defer { Darwin.close(fd) }
-        var held = stat()
-        return fstat(fd, &held) != 0 || CopyNode(held) != CopyNode(info) || held.st_size != 0
+        return withSharedReadLock(at: path) { fd in
+          var held = stat()
+          return fstat(fd, &held) != 0 || CopyNode(held) != CopyNode(info) || held.st_size != 0
+        } ?? true
       case "Originals":
         let folder = directory.appendingPathComponent(name)
         guard let original = try Journal.checkedDirectory(at: folder.path) else {

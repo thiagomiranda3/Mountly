@@ -17,6 +17,40 @@ import Testing
     return try Storage(Account(p, secret: "fixture-only"))
   }
 
+  @Test(arguments: [true, false])
+  func sharedEditReadReleasesRetainedDescriptor(onFailure: Bool) throws {
+    let path = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let original = Data("kept".utf8)
+    try original.write(to: path)
+    defer { try? FileManager.default.removeItem(at: path) }
+    func claim() -> ExclusiveLease? {
+      let fd = Darwin.open(path.path, O_RDWR | O_EXLOCK | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW)
+      return fd < 0 ? nil : ExclusiveLease(fd)
+    }
+    var retained: Int32 = -1
+    defer { if retained >= 0 { Darwin.close(retained) } }
+    do {
+      let data = try withSharedReadLock(at: path.path) { fd -> Data in
+        let flags = fcntl(fd, F_GETFD)
+        #expect(flags >= 0 && flags & FD_CLOEXEC != 0)
+        retained = fcntl(fd, F_DUPFD_CLOEXEC, 0)
+        try #require(retained >= 0)
+        #expect(claim() == nil)
+        #expect(withSharedReadLock(at: path.path) { _ in true } == true)
+        if onFailure { throw CancellationError() }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: false)
+        return try #require(try handle.read(upToCount: 1024))
+      }
+      #expect(!onFailure && data == original)
+    } catch is CancellationError {
+      #expect(onFailure)
+    }
+    let exclusive = try #require(claim())
+    #expect(withSharedReadLock(at: path.path) { _ in true } == nil)
+    exclusive.finish()
+    #expect(try Data(contentsOf: path) == original)
+  }
+
   @Test func sessionReopensWithoutWaitingForDuplicatedDescriptors() throws {
     let root = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
