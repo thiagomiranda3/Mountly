@@ -8,6 +8,15 @@ package enum CloudRemotes {
 
   private struct Record: Decodable { let name: String, type: String }
 
+  /// A private login owns a single section. Do not filter duplicates or
+  /// unrelated sections when establishing that a file can be retired.
+  static func containsOnly(_ remote: String, type: String, in data: Data) -> Bool {
+    guard data.count <= 4096, let entries = try? JSONDecoder().decode([Record].self, from: data),
+      entries.count == 1, let entry = entries.first
+    else { return false }
+    return entry.name.utf8.elementsEqual(remote.utf8) && entry.type == type
+  }
+
   package static func names(for provider: Provider) async throws -> [String] {
     try await names(for: provider) {
       try query(Helper.installed("rclone"))

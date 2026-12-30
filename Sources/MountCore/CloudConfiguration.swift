@@ -217,12 +217,49 @@ final class CloudConfiguration: Codable, Sendable, CustomStringConvertible,
 
   func didSave() { committed.withLock { $0 = true } }
 
+  private static let cleanup = DispatchQueue(label: "Mountly.cloud.retire", qos: .utility)
+
+  /// Only called after the account was removed from the Keychain or a new
+  /// private login replaced it. Another process may have refreshed rclone's
+  /// file since the last save. Never adopt that replacement just to remove
+  /// it. Prove the key, the single remote and the exact file off MainActor.
+  @discardableResult
+  func retire(
+    remote: String, type: String,
+    locating binary: @escaping @Sendable () throws -> URL
+  ) -> Task<Void, Never>? {
+    guard committed.withLock({ $0 }), let candidate = try? current() else { return nil }
+    if accepted.withLock({ $0 == candidate }) {
+      discard(matching: candidate)
+      return nil
+    }
+    return Task(priority: .utility) { [self] in
+      try? await RecoveryIO.readCopy(on: Self.cleanup) { [self] in
+        let tool = try binary()
+        guard try current() == candidate else { return }
+        // The mandatory encrypted header was checked by current(). Decrypt
+        // with this login's random key, using a local metadata command only.
+        let list = try invoke(
+          tool, ["listremotes", "--json"], limit: 4096, timeout: 8, cancellable: true)
+        guard CloudRemotes.containsOnly(remote, type: type, in: list),
+          try current() == candidate
+        else { return }
+        try Task.checkCancellation()
+        discard(matching: candidate)
+      }
+    }
+  }
+
   /// Never recursively delete a directory, nor follow an unexpected link,
   /// even when canceling an unfinished login.
   func discard() {
+    discard(matching: accepted.withLock { $0 })
+  }
+
+  private func discard(matching expected: CopyStamp?) {
     guard let dir = try? openFolder() else { return }
     defer { close(dir) }
-    if let expected = accepted.withLock({ $0 }) {
+    if let expected {
       try? expected.remove(Self.filename, in: dir)
     }
     if let current = try? Self.check(directory, create: false), matchesFolder(current) {

@@ -75,6 +75,9 @@ private final class Trial: Sendable {
         exit 0
       fi
       case "$*" in
+        "listremotes --json")
+          ./real --config "$conf" --password-command /bin/cat --ask-password=false config encryption check >/dev/null
+          printf '%s' '[{"name":"\#(original.profile.loginRemote)","type":"drive"}]';;
         *"listremotes --json --exact --name \#(original.profile.loginRemote)")
           printf '%s' '[{"name":"\#(original.profile.loginRemote)","type":"drive"}]';;
         *"lsjson --no-mimetype \#(original.profile.loginRemote):")
@@ -291,4 +294,59 @@ func cloudLoginFailureAndCancellationLeaveNoPendingCredential() async throws {
     #expect(try fixture.entries().isEmpty)
     #expect(fixture.original.cloudAddress == nil)
   }
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_RCLONE"] != nil))
+@MainActor
+func cloudLoginCanRetireAfterARefreshWithoutHoldingTheMainActor() async throws {
+  let fixture = Trial()
+  defer { withExtendedLifetime(fixture) {} }
+  try fixture.simulate()
+  let account = try await fixture.login().confirming(fixture.original)
+  try account.saveCredentials { _, _ in }
+  let file = try #require(try account.checkedConfiguration()?.file)
+  let bytes = try Data(contentsOf: file)
+  try bytes.write(to: file, options: .atomic)
+  try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+  @Sendable func unexpected() throws -> URL {
+    Issue.record("The replacement still uses that login")
+    throw CloudConfiguration.invalid
+  }
+  #expect(account.retireCloudAccess(unlessKeptBy: account, locating: unexpected) == nil)
+  var unrelated = account
+  unrelated.profile.id = UUID()
+  #expect(unrelated.retireCloudAccess(locating: unexpected) == nil)
+  #expect(try Data(contentsOf: file) == bytes)
+
+  let replacement = try await fixture.login(for: account).confirming(account)
+  try replacement.checkCloudReplacement(of: account)
+  try replacement.saveCredentials { _, _ in }
+  let next = try #require(try replacement.checkedConfiguration()?.file)
+  let saved = try Data(contentsOf: next)
+  let gate = DispatchSemaphore(value: 0)
+  defer { gate.signal() }
+  let start = ContinuousClock.now
+  let task = account.retireCloudAccess(unlessKeptBy: replacement) {
+    guard !Thread.isMainThread else { throw CloudConfiguration.invalid }
+    try Data().write(to: fixture.waiting)
+    guard gate.wait(timeout: .now() + 5) == .success else { throw CloudConfiguration.invalid }
+    return fixture.binary
+  }
+  let elapsed = start.duration(to: .now)
+  let job = try #require(task)
+  for _ in 0..<250 {
+    if FileManager.default.fileExists(atPath: fixture.waiting.path) { break }
+    try await Task.sleep(for: .milliseconds(10))
+  }
+  try #require(FileManager.default.fileExists(atPath: fixture.waiting.path))
+  await Task.yield()
+  #expect(try Data(contentsOf: file) == bytes)
+  #expect(try Data(contentsOf: next) == saved)
+  print("PASS cloud retirement returned to the main actor in \(elapsed) with rclone held")
+  gate.signal()
+  await job.value
+  #expect(!FileManager.default.fileExists(atPath: file.path))
+  #expect(try Data(contentsOf: next) == saved)
+  replacement.retireCloudAccess()
+  #expect(try fixture.entries().isEmpty)
 }

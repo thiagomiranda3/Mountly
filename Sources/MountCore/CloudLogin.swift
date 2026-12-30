@@ -63,13 +63,23 @@ extension Account {
 
   /// Call only after a confirmed Keychain removal or replacement.
   package func retireCloudAccess(unlessKeptBy replacement: Account? = nil) {
+    retireCloudAccess(unlessKeptBy: replacement) { try Helper.installed("rclone") }
+  }
+
+  @discardableResult
+  func retireCloudAccess(
+    unlessKeptBy replacement: Account? = nil,
+    locating binary: @escaping @Sendable () throws -> URL
+  ) -> Task<Void, Never>? {
     guard let cloudAccess, cloudAccess.owner == profile.id, profile.browserLogin == true,
-      cloudAccess.identity.provider == profile.kind
-    else { return }
+      cloudAccess.identity.provider == profile.kind, profile.kind.supportsBrowserLogin,
+      let type = profile.kind.rcloneType, profile.host.utf8.elementsEqual(profile.loginRemote.utf8)
+    else { return nil }
     if let next = replacement?.cloudAccess, next.configuration.matches(cloudAccess.configuration) {
-      return
+      return nil
     }
-    cloudAccess.configuration.discard()
+    return cloudAccess.configuration.retire(
+      remote: profile.loginRemote, type: type, locating: binary)
   }
 
   mutating func detachCloudSubfolder() {
