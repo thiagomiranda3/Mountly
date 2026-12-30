@@ -1191,3 +1191,4 @@
 "Nenhum remoto compatível encontrado." = "No matching remotes found.";
 "Filtrar remotos" = "Filter remotes";
 "Não foi possível conferir a configuração privada da conta. Entre novamente." = "Couldn’t verify the private account configuration. Sign in again.";
+"Não foi possível confirmar a identidade da conta. Tente entrar novamente." = "Couldn’t verify the identity of this account. Try signing in again.";
