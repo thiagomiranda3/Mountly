@@ -8,7 +8,7 @@ import Testing
   let now = ContinuousClock.now
   let entry = Entry(name: "x", etag: "\"one\"")
   cache.observe("a", entry, session: 0, at: now)
-  #expect(try cache.take("a", ifMatch: nil, session: 0, at: now) == "\"one\"")
+  #expect(try cache.take("a", ifMatch: nil, session: 0, at: now).tag == "\"one\"")
   #expect(throws: Failure.self) { try cache.take("a", ifMatch: "*", session: 0) }
   cache.observe("a", entry, session: 0, at: now)
   #expect(throws: Failure.self) {
@@ -23,7 +23,7 @@ import Testing
   #expect(throws: Failure.self) { try cache.take("cafe\u{301}", ifMatch: nil, session: 0) }
   for item in 0...512 { cache.observe(String(item), entry, session: 0) }
   #expect(throws: Failure.self) { try cache.take("0", ifMatch: nil, session: 0) }
-  #expect(try cache.take("512", ifMatch: nil, session: 0) == "\"one\"")
+  #expect(try cache.take("512", ifMatch: nil, session: 0).tag == "\"one\"")
   #expect(
     try JSONDecoder().decode(Profile.self, from: JSONEncoder().encode(Profile()))
       .protectFinderDeletes == nil)

@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 import Synchronization
 
@@ -96,15 +95,7 @@ final class DAVRenameTransport: Sendable {
       throw DAVRenameFolder.unavailable
     }
     return try await run { remote, check in
-      if entry.size > 0 {
-        return try remote.digest(path, entry: entry, retaining: retaining, check: check)
-      }
-      // A zero-length range normally makes no request. Require a
-      // conditional GET with the exact validator and a bounded empty body.
-      try remote.call(
-        remote.p.url(path), headers: ["If-Match: " + entry.etag],
-        version: entry.etag, davExpected: .empty)
-      return Data(SHA256.hash(data: Data()))
+      try remote.digestDAVFile(path, entry: entry, retaining: retaining, check: check)
     }
   }
 
@@ -118,7 +109,6 @@ final class DAVRenameTransport: Sendable {
     try DAVRenameFolder.requirePath(folder)
     let source = pair.source(in: folder)
     let destination = try owner.profile.url(pair.destination(in: folder))
-    let headers = ["Destination: " + destination, "Overwrite: F", "If-Match: " + pair.from.etag]
     try await run { [owner] remote, check in
       let lock = try remote.davLock(source, matching: pair.from)
       try lock.requireWritable()
@@ -130,13 +120,9 @@ final class DAVRenameTransport: Sendable {
       try check()
       try prepare()
       try check()
-      // libcurl may replay a request on an expired reused connection.
-      // Use a new socket for MOVE without consuming another connection.
       remote.readSession = nil
-      remote.disconnect()
       defer { owner.refresh() }
-      try check()
-      try remote.call(url, method: "MOVE", headers: headers, davExpected: .created)
+      try remote.publishDAVFile(url, to: destination, entry: pair.from, check: check)
       #if DEBUG
         remote.onWriteStage?("davRenameMoved")
       #endif

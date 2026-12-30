@@ -1373,6 +1373,38 @@ O laboratório cria 36 segundos de vídeo sintético em 720p a 24 quadros por se
 
 O JSON opcional só cria arquivos novos. `demand` guarda os intervalos entregues à montagem e `origin` os intervalos pedidos ao servidor. `extra` conta os bytes distintos pedidos à origem que ficaram sem uso. `repeated` soma os bytes pedidos mais de uma vez. `tail` mede os bytes adicionais observados depois do retorno da operação local. A taxa em uma leitura completa usa bytes distintos e inclui o processamento do AVFoundation. Evite `--skip-build` após alterar o código.
 
+### Arraste entre volumes no Finder
+
+Os ensaios usam arquivos gerados pelo laboratório. As origens ficam em loopback. Os comandos com `--probe` operam sobre o volume montado pelas APIs de arquivos, sem assumir o controle do Finder. Compile antes de reutilizar os testes.
+
+```sh
+swift build --build-tests
+.build-fixtures/bin/python scripts/finder_failures.py move --probe --skip-build
+for caso in copy move delete race same lost; do
+  .build-fixtures/bin/python scripts/finder_network_drag.py "$caso" --probe --skip-build
+done
+for caso in copy move same; do
+  .build-fixtures/bin/python scripts/finder_network_drag.py "$caso" --probe --skip-build --slow
+done
+```
+
+O primeiro comando com `move` copia do disco de leitura e tenta remover o original. O segundo laboratório usa um WebDAV com escrita e lixeira exigida. `race` muda a versão depois da cópia. `same` muda o conteúdo no meio do arquivo e repõe o horário, mantendo tamanho e ETag. Nos dois casos o servidor precisa conservar a edição no nome original. Em `lost`, a resposta de um MOVE já aplicado é substituída por um erro 502. O histórico deve indicar revisão e o servidor deve observar um único MOVE. Para usar o Thread Sanitizer, compile os testes com `--sanitize thread --scratch-path .build/tsan-rc` e acrescente `--thread` ao laboratório WebDAV.
+
+Com `--slow`, a origem pausa o GET principal por 450 ms depois do primeiro MiB. O processo externo lê até o fim do arquivo em blocos de 1 MiB, como faria um aplicativo que desconhece o tamanho. A origem tem 8 MiB e 113 bytes. O teste falha se faltarem bytes, se aparecerem zeros a mais ou se qualquer byte divergir. A cópia e a versão retida são lidas novamente depois da ejeção. O teste HTTP `networkVolumeNeverSatisfiesNativeReadsWithShortOrShiftedRanges` cobre também a resposta quando o sistema pede um intervalo maior que o trecho restante.
+
+Para conferir o gesto real, execute um comando por vez. Escolha `copy`, `option` ou `move`.
+
+```sh
+.build-fixtures/bin/python scripts/finder_failures.py copy --skip-build
+.build-fixtures/bin/python scripts/finder_network_drag.py move --skip-build
+```
+
+1. Abra no Finder as pastas impressas como `SOURCE` e `TARGET`. Use somente `sample.bin` do laboratório. O WebDAV também exibe `Reference.txt` para conferir a pasta de origem.
+2. Arraste para o espaço livre de `TARGET`. Solte sem modificador em `copy`, com ⌥ em `option` ou com ⌘ em `move`. No disco S3 de leitura, confirme se o Finder fez uma cópia. No WebDAV, espere que o arquivo de origem seja retido com o nome de recuperação em `move`.
+3. Aguarde o Finder concluir a operação e feche as janelas de teste. Antes de dez minutos, execute `touch` com o caminho indicado por `STOP`. O controlador verifica os bytes após a desmontagem. Se o ensaio falhar, a pasta é conservada para inspeção.
+
+Para repetir o cancelamento e a falta de espaço, use os ensaios abaixo e arraste em vez de colar. A inspeção da cópia é feita pelo controlador do ensaio, que conhece o destino. O app não observa pastas arbitrárias do usuário.
+
 ### Falhas de cópia no Finder
 
 Os quatro ensaios usam um disco local exFAT de leitura e uma origem S3 descartável em loopback. A opção `--probe` faz a leitura diretamente pelo sistema de arquivos, exige erro quando a versão muda e confere a causa que alimenta o painel. A verificação de versão roda este ensaio sem precisar de interação.

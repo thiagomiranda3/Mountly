@@ -861,7 +861,6 @@
 "Para o Mountly em ~/Applications. Ao abrir, consulta o GitHub até uma vez por dia. Instala ao sair sem volumes nem envios pendentes. Desative para descartar a atualização preparada." = "For Mountly in ~/Applications. Checks GitHub on launch up to once a day. Installs on quit with no mounted volumes or pending uploads. Turn off to discard the prepared update.";
 "Nenhuma transferência gerenciada pelo Mountly." = "No transfers managed by Mountly.";
 "Leituras recentes do macOS" = "Recent macOS reads";
-"Inclui prévias e releituras. Confira o andamento da cópia no Finder." = "Includes previews and repeated reads. Check copy progress in Finder.";
 "Mostrar conexões…" = "Show connections…";
 "A versão mudou. Ejete e monte o disco para conferir o arquivo antes de copiar de novo." = "The version changed. Eject and remount the disk to check the file before copying it again.";
 "A versão mudou. Confira o arquivo na origem e preserve as edições locais antes de tentar de novo." = "The version changed. Check the source file and keep your local edits safe before trying again.";
@@ -1385,3 +1384,6 @@
 "Substituir por" = "Replace with";
 "Seleção · %d/%d" = "Selection · %d/%d";
 "Ver prévia" = "Preview";
+"O conteúdo mudou desde a leitura do Finder. O arquivo continua na origem. Confira a versão no painel Arquivos." = "The content changed after the Finder read. The source file was left in place. Check its version in Files.";
+"Inclui prévias. O Finder não informa o destino do arraste ou da colagem. Para conferir os bytes, use Salvar cópia offline…" = "Includes previews. Finder doesn’t report where you drop or paste files. To verify the bytes, use Save offline copy…";
+"Inclui prévias. Confira o destino no Finder antes de apagar o original." = "Includes previews. Check the destination in Finder before deleting the original.";

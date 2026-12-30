@@ -62,6 +62,37 @@ struct NetworkVolume {
   }
 }
 
+@Test func networkVolumeNeverSatisfiesNativeReadsWithShortOrShiftedRanges() async throws {
+  var profile = Profile()
+  profile.name = "Tail"
+  profile.kind = .demo
+  let volume = try await NetworkVolume(Storage(Account(profile)))
+  defer { volume.stop() }
+  let path = "Leia-me.txt"
+  let length = Demo.hello.count
+  let agent = "WebDAVFS/3.0.0"
+  let large = "bytes=\(length-1)-\(length+1048574)"
+  for requested in [
+    large, "bytes=0-\(length)", "bytes=-\(length+1)", "bytes=\(length)-",
+    "Bytes=1-99999999999999999999999999999999",
+  ] {
+    let refused = try await volume.call("GET", path, ["User-Agent": agent, "Range": requested])
+    #expect(refused.status == 416 && refused.data.isEmpty)
+    #expect(refused["Content-Range"] == "bytes */\(length)")
+    #expect(refused["Cache-Control"] == "no-store")
+  }
+  let valid = try await volume.call(
+    "GET", path, ["User-Agent": agent, "Range": "bytes=\(length-1)-\(length-1)"])
+  #expect(valid.status == 206 && valid.data == Demo.hello.suffix(1))
+  let stale = try await volume.call(
+    "GET", path, ["User-Agent": agent, "Range": "bytes=1-2", "If-Range": "\"other\""])
+  #expect(stale.status == 412 && stale.data.isEmpty)
+  let normal = try await volume.call("GET", path, ["Range": large])
+  #expect(normal.status == 206 && normal.data == Demo.hello.suffix(1))
+  let full = try await volume.call("GET", path, ["User-Agent": agent])
+  #expect(full.status == 200 && full.data == Demo.hello)
+}
+
 @Test func networkVolumeValidatesUntaggedReadsBeforeServingBytes() async throws {
   var profile = Profile()
   profile.name = "Conditional"

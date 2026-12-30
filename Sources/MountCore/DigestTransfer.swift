@@ -18,6 +18,27 @@ final class DigestCopy: Sendable {
 /// The C channel owns the receive buffer. No chunks are retained or shared
 /// with Finder, even when the server supplies a strong validator.
 final class DigestTransfer {
+  /// Subsets of a completed Finder read, checked on the same independent
+  /// stream as the complete file. A validator alone cannot prove the bytes.
+  struct RangeProof: Sendable {
+    let range: Range<Int64>
+    let digest: Data
+  }
+
+  private struct RangeCheck {
+    let proof: RangeProof
+    var hash = SHA256()
+
+    mutating func append(_ block: UnsafeRawBufferPointer, at start: Int64) {
+      let end = start + Int64(block.count)
+      guard start < proof.range.upperBound, end > proof.range.lowerBound else { return }
+      let lower = Int(max(start, proof.range.lowerBound) - start)
+      let upper = Int(min(end, proof.range.upperBound) - start)
+      hash.update(bufferPointer: UnsafeRawBufferPointer(rebasing: block[lower..<upper]))
+    }
+  }
+
+  private var ranges: [RangeCheck]
   static let block = 4 << 20
   let expected: Int
   private let check: () throws -> Void
@@ -32,11 +53,13 @@ final class DigestTransfer {
   private(set) var failure: (any Error)?
 
   init(
-    expected: Int, retaining: FileHandle? = nil, now: ContinuousClock.Instant = .now,
+    expected: Int, retaining: FileHandle? = nil, verifying ranges: [RangeProof] = [],
+    now: ContinuousClock.Instant = .now,
     check: @escaping () throws -> Void
   ) {
     self.expected = expected
     self.retaining = retaining
+    self.ranges = ranges.map { RangeCheck(proof: $0) }
     self.check = check
     deadline = now + .seconds(90)
   }
@@ -65,6 +88,9 @@ final class DigestTransfer {
       let block = UnsafeRawBufferPointer(start: bytes, count: count)
       try retaining?.write(contentsOf: block)
       hash.update(bufferPointer: block)
+      for index in ranges.indices {
+        ranges[index].append(block, at: Int64(received))
+      }
       received += count
       // Preserve the previous 90 s allowance per 4 MiB without imposing a
       // single 90 s limit on the entire file.
@@ -86,6 +112,12 @@ final class DigestTransfer {
     guard now < deadline else { throw Failure(L("Leitura incompleta."), 502, interrupted: true) }
     guard digest == nil, expected > 0, received == expected, count == expected else {
       throw Self.incomplete
+    }
+    for slice in ranges {
+      let range = slice.proof.range
+      guard range.lowerBound >= 0, range.upperBound <= Int64(expected), !range.isEmpty,
+        Data(slice.hash.finalize()) == slice.proof.digest
+      else { throw FinderVersions.changed }
     }
     digest = Data(hash.finalize())
   }

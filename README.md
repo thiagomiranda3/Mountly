@@ -218,6 +218,8 @@ Em conexões de rede com escrita, **Exigir lixeira pelo Finder** protege pedidos
 
 Quando falta o identificador na requisição do Finder, a ponte exige uma versão vista na mesma sessão há menos de dois minutos. A memória desse controle é limitada a 512 registros por ponte. Sem referência válida, escolha o item em **Arquivos** e revise a operação. A proteção recusa pastas e exclusões de itens já retidos. Ela não converte uma gravação de substituição ou uma renomeação comum em exclusão.
 
+Na conexão WebDAV protegida, a partir da compilação 146, o Mountly também compara os bytes entregues ao macOS com a leitura que antecede a remoção. Se o servidor reutilizar o mesmo identificador para outro conteúdo, o Mountly interrompe a operação antes de mover o arquivo. Uma leitura parcial, concorrente, antiga ou de outra sessão pode exigir revisão em **Arquivos**. Há espaço para até 512 registros de conteúdo por ponte. Quando o limite é atingido e o histórico precisa ser renovado, uma listagem sozinha deixa de autorizar exclusões. A conferência acontece durante o uso, sem consultas periódicas.
+
 A retenção é manual, sem expiração pelo app. A cópia permanece visível na mesma pasta e pode gerar custos. As regras do servidor e operações de outros clientes continuam valendo. Em **Arquivos**, escolha **Restaurar cópia** no item retido. O nome precisa estar livre. Em caso de erro, confira os dois caminhos antes de repetir. Um servidor que ignora condições HTTP não oferece a mesma garantia.
 
 ## Histórico no S3
@@ -449,6 +451,20 @@ O Finder pode antecipar leituras durante a seleção, especialmente no modo de r
 No volume de rede, a partir da compilação 136, o Mountly respeita as [condições de versão enviadas pelo cliente](https://www.rfc-editor.org/rfc/rfc9110.html#section-13). Se a versão exigida por `If-Match` mudou, a leitura é recusada. Com `If-Range`, se não puder confirmar a versão pelo ETag forte, o Mountly oferece o arquivo inteiro. Essa proteção depende dos pedidos que o cliente faz e da informação que o servidor fornece. Para confirmar os bytes do destino, use **Salvar cópia offline**.
 
 O registro do [serviço do macOS](https://developer.apple.com/library/archive/documentation/Cocoa/Conceptual/SysServices/Articles/providing.html) acompanha o aplicativo. A disponibilidade no menu depende do registro pelo sistema. As ações equivalentes continuam no painel do Mountly.
+
+### Arrastar arquivos entre volumes
+
+Para ter uma cópia local conferida pelo Mountly, escolha **Salvar cópia offline…** no menu do volume. Selecione a origem e um nome livre no destino. Antes de publicar, o Mountly relê o temporário e confere o conteúdo.
+
+No arraste comum entre volumes, o Finder costuma copiar. A tecla ⌥ solicita uma cópia e ⌘ solicita um movimento. Consulte os [atalhos do Finder](https://support.apple.com/pt-br/102650). O resultado depende das permissões da origem.
+
+| No [ensaio do Finder](docs/STATUS.md#compilação-146) | Resultado observado |
+|---|---|
+| Arraste, ⌥ ou ⌘ a partir de um disco S3 de leitura | O Finder criou uma cópia. O original permaneceu no volume nos três casos. |
+| ⌘ em um WebDAV com escrita e proteção de exclusão | O Finder criou uma cópia e pediu a remoção. O servidor manteve o conteúdo com um nome de recuperação na mesma pasta. |
+| Cancelamento ou espaço insuficiente | O arquivo temporário desapareceu no fim. O nome pode surgir no destino antes do primeiro byte. |
+
+Apenas o Finder conhece o destino do arraste e da colagem. Antes de remover um original, abra e confira o arquivo que chegou ao destino. Uma prévia, uma barra de leitura concluída ou um arquivo com o tamanho esperado não atestam o conteúdo.
 
 ### Estado dos arquivos no Finder
 

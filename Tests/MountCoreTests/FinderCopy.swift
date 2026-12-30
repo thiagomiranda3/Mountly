@@ -312,6 +312,14 @@ func largeCopyTrial() async throws {
           try #require(ContinuousClock.now < deadline)
           try await Task.sleep(for: .milliseconds(200))
         }
+        let sample = point.appendingPathComponent("sample.bin")
+        let info = try sample.resourceValues(forKeys: [
+          .volumeIsReadOnlyKey, .isRegularFileKey, .fileSizeKey,
+        ])
+        try #require(info.volumeIsReadOnly == true && info.isRegularFile == true)
+        try #require(
+          Int(env["MOUNTLY_LARGE_LENGTH"] ?? "") == info.fileSize && info.fileSize != nil)
+        print("PASS original still present on read-only image", info.fileSize ?? -1)
         if env["MOUNTLY_LARGE_FAILURE"] == "changed" {
           let issue = try #require(storage.readActivity.interruption)
           #expect(issue.filename == "sample.bin" && issue.cause == .changed)

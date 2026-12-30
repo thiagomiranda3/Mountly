@@ -59,6 +59,9 @@ class DAV(BaseHTTPRequestHandler):
             return self.reply(404)
         if self.headers.get("If-Match") != tag(data):
             return self.reply(412)
+        if not data and not self.headers.get("Range"):
+            self.server.operations[("empty", self.name)] += 1
+            return self.reply(200, data, ETag=tag(data))
         m = re.fullmatch("bytes=([0-9]+)-([0-9]+)", self.headers.get("Range", ""))
         if m is None:
             return self.reply(400)
@@ -135,6 +138,9 @@ async def run(base, root, s3, env):
         assert files["collision.txt"] == files["race.txt"] == b"peer"
         assert files["restore.txt"] == initial
         assert not ({"finder.txt", "lost.txt", "empty"} & files.keys())
+        assert operations[("empty", "empty")] == 1
+        assert sum(n for (method, name), n in operations.items()
+                   if method == "empty" and name.endswith("-empty")) == 1
         assert operations[("MOVE", "race.txt")] == operations[("MOVE", "lost.txt")] == 1
     assert (root / "unsafe.txt").read_bytes() == initial
     assert s3.get_object(Bucket="mountly-test", Key="no-history.txt")["Body"].read() == initial

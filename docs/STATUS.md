@@ -1,6 +1,22 @@
 # Mountly 1.0.0-rc.7
 
-## Depois da RC7 · 30 de dezembro de 2026
+## RC7 · 30 de dezembro de 2026
+
+### Compilação 146
+
+**[M178 · Arrastar entre volumes](../README.md#arrastar-arquivos-entre-volumes).** No Finder do macOS 27, os arrastes de um disco S3 de leitura sem modificador, com ⌥ e com ⌘ produziram três cópias locais de 25.165.841 bytes. Um processo independente conferiu cada arquivo depois da ejeção. A remoção solicitada diretamente ao sistema de arquivos retornou `EROFS`. Na colagem e no arraste, o painel lembra que só o Finder conhece o destino.
+
+Ao cancelar uma cópia de 512 MiB pelo botão de parar, o Finder removeu o parcial após pedidos de 152 MiB. Com 128 MiB de origem e apenas 48 MiB de capacidade no destino, o nome apareceu com zero bytes enquanto o alerta de espaço estava aberto. Após a confirmação, o nome desapareceu. Não houve GET de conteúdo. Uma prova separada de troca de versão recusou a leitura após 17 MiB.
+
+Com ⌘ no WebDAV gravável protegido, o servidor recebeu um único MOVE. O controlador excedeu o prazo de encerramento manual de dez minutos. Depois da desmontagem, conferimos separadamente os 8.388.721 bytes de cada cópia, local e retida no servidor. Os [cenários programáticos](BUILD.md#arraste-entre-volumes-no-finder) também exercitam a remoção, o erro após publicação e dois escritores.
+
+**Correção de integridade.** O ensaio encontrou um servidor que repetia a ETag ao preservar tamanho e data. A edição do outro cliente podia sair do nome original e ir para a lixeira protegida. A ponte WebDAV com proteção ativa passou a resumir as leituras por conteúdo. A comparação usa a conferência que já ocorria antes do MOVE. No novo ensaio, a versão alterada ficou no lugar, a cópia local permaneceu íntegra e não houve MOVE. A proteção depende do cumprimento de `If-Match` e `Overwrite: F` pelo servidor na janela entre a última leitura e a alteração.
+
+**Fim de arquivo no volume de rede.** No macOS 27.2.1, com o primeiro GET em andamento, o WebDAVFS pediu 1 MiB a partir do deslocamento 8.388.608. A ponte entregou uma resposta 206 com os 113 bytes válidos. O aplicativo recebeu 1 MiB nessa leitura e gravou 1.048.463 zeros extras, embora `stat` ainda indicasse o tamanho correto. A origem de teste permaneceu intacta. O [código aberto da Apple para leitura de intervalos](https://github.com/apple-oss-distributions/webdavfs/blob/main/webdav_fs.kextproj/webdav_fs.kmodproj/webdav_vnops.c#L1921-L2168) ajudou a orientar a reprodução. O comportamento foi medido no Mac.
+
+A ponte de rede recusa a leitura nativa que ultrapassaria o fim com 416 e informa o tamanho do arquivo. Com a resposta nova, o cliente usou o GET em andamento. A cópia ficou idêntica com pausas de 110, 220 e 450 ms. A regra vale para todos os provedores que usam essa ponte. O disco local usa outro caminho. Para conferir o destino de uma cópia crítica pelo próprio Mountly, escolha **Salvar cópia offline…**.
+
+**Releituras durante a cópia.** No WebDAV com escrita e exclusão protegida, a ponte confere também trechos que o sistema releu durante ou após o GET principal. A verificação percorre a leitura independente já prevista antes do MOVE. Mantém resumos para até 512 nomes por sessão, com até oito trechos distintos por arquivo e no máximo o equivalente ao tamanho dele em bytes a conferir de novo. Um conflito ou limite de verificação pede revisão. Não há conteúdo dos arquivos guardado nesses resumos nem temporizador em repouso.
 
 ### Compilação 145
 
@@ -12,11 +28,9 @@ A interrupção durante o download da cópia de segurança deixava um arquivo pa
 
 Ao segurar cada resposta por até dois segundos, uma listagem concorrente esperava 2,01 s nas duas etapas. Com o canal auxiliar, a listagem terminou em 6,6 ms durante uma leitura e 2,7 ms durante um MOVE. São amostras em loopback. Com limites de memória, energia, banda ou conexões, o volume pode usar a fila compartilhada. A confirmação não deixa uma conexão aberta enquanto a janela aguarda.
 
-## RC7 · 30 de dezembro de 2026
-
 ### Compilação 144
 
-Esta candidata reúne as compilações 140 a 143. É possível conferir as versões da seleção offline, consultar bloqueios no WebDAV, entrar diretamente no Dropbox e escolher uma biblioteca do SharePoint. Os dois novos acessos à nuvem são experimentais e permitem somente leitura.
+A preparação inicial da RC7 reuniu as compilações 140 a 143. É possível conferir as versões da seleção offline, consultar bloqueios no WebDAV, entrar diretamente no Dropbox e escolher uma biblioteca do SharePoint. Os dois novos acessos à nuvem são experimentais e permitem somente leitura.
 
 Na compilação 143, a suíte local registrou 558 testes, incluindo casos condicionais. O laboratório do Dropbox executou quatro cenários também com o Thread Sanitizer e conferiu a interface em português e inglês. Os ensaios usaram serviços locais, credenciais fictícias e um disco temporário. A [validação de campo](BACKLOG.md) continua pendente.
 

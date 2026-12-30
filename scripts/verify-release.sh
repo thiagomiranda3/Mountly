@@ -47,6 +47,7 @@ unset MOUNTLY_RULE_CAPTIONS
 unset MOUNTLY_POWER_PHASE MOUNTLY_POWER_ROOT MOUNTLY_POWER_PROFILE
 unset MOUNTLY_UPDATE_LAB MOUNTLY_UPDATE_VERSION MOUNTLY_RELEASE_FEED
 unset MOUNTLY_EXPAND_TEST MOUNTLY_EXPAND_ROOT MOUNTLY_EXPAND_ID MOUNTLY_EXPAND_PHASE
+unset MOUNTLY_DRAG_ROOT MOUNTLY_DRAG_PORT
 unset MOUNTLY_MAC_FILE_TEST MOUNTLY_MAC_FILE_ROOT MOUNTLY_TRASH_TEST MOUNTLY_TRASH_POINTS MOUNTLY_TRASH_DAV
 unset MOUNTLY_COLD_FOLDER MOUNTLY_COLD_WAITS
 unset MOUNTLY_LIST_LAB MOUNTLY_LIST_COUNT MOUNTLY_LIST_MOUNT MOUNTLY_LIST_REPEAT
@@ -65,7 +66,7 @@ unset MOUNTLY_VERSION_RETIRE MOUNTLY_VERSION_RACES
 unset MOUNTLY_RESPONSIVE MOUNTLY_RESPONSIVE_RESET MOUNTLY_RESPONSIVE_MOUNT
 unset MOUNTLY_PREPARE_RESET MOUNTLY_EXPLORER_UI MOUNTLY_EXPLORER_PORT
 unset MOUNTLY_BATCH_RESTART MOUNTLY_BATCH_DIR MOUNTLY_BATCH_PROFILE MOUNTLY_BATCH_PHASE MOUNTLY_BATCH_SCALE
-unset MOUNTLY_LARGE_FAILURE MOUNTLY_LARGE_FAULTS MOUNTLY_LARGE_VOLUMES MOUNTLY_LARGE_PRESSURE
+unset MOUNTLY_LARGE_FAILURE MOUNTLY_LARGE_LENGTH MOUNTLY_LARGE_FAULTS MOUNTLY_LARGE_VOLUMES MOUNTLY_LARGE_PRESSURE
 unset MOUNTLY_TRACE_DISK MOUNTLY_LARGE_CATALOG MOUNTLY_LARGE_ROOT MOUNTLY_LARGE_PORT MOUNTLY_LARGE_MODE MOUNTLY_LARGE_AHEAD
 unset MOUNTLY_JOURNAL_PRESSURE MOUNTLY_JOURNAL_ROOT MOUNTLY_RECEIVER_UI
 unset MOUNTLY_SNAPSHOT_MIB MOUNTLY_PARTIAL_MIB MOUNTLY_BLOCK_TRIAL MOUNTLY_CACHE_UI MOUNTLY_CACHE_LAB MOUNTLY_PREVIEW_UI
@@ -153,6 +154,7 @@ echo "Foreground reads during S3 version recovery, pause and failed ranges"
 "$python" scripts/large_copy.py --bursts --volumes 8 --bytes 16777216 --delay-ms 10 --ahead 0 --skip-build
 "$python" scripts/large_copy.py --bursts --volumes 8 --bytes 16777216 --delay-ms 10 --ahead 0 --pressure critical --skip-build
 "$python" scripts/finder_failures.py changed --probe --skip-build
+"$python" scripts/finder_failures.py move --probe --skip-build
 "$python" scripts/large_copy.py --mounted --ahead 0 --catalog --delay-ms 10
 if command -v ffmpeg >/dev/null && ffmpeg -hide_banner -encoders 2>/dev/null | grep ' libx264 ' >/dev/null; then
     echo "AVPlayer, Quick Look, seeking and cancelled media requests"
@@ -250,6 +252,12 @@ echo "WebDAV repeated ETag, network write and exact verification traffic"
 echo "Native Mac metadata and recoverable Finder deletions"
 MOUNTLY_MINIO="$minio" MOUNTLY_MAC_FILE_TEST=1 "$python" scripts/fixtures.py
 MOUNTLY_MINIO="$minio" MOUNTLY_TRASH_TEST=1 "$python" scripts/fixtures.py
+for scenario in copy move delete race same lost; do
+    "$python" scripts/finder_network_drag.py "$scenario" --probe --skip-build
+done
+for scenario in copy move same; do
+    "$python" scripts/finder_network_drag.py "$scenario" --probe --skip-build --slow
+done
 if "$python" -c 'import shutil, tempfile, sys; sys.exit(shutil.disk_usage(tempfile.gettempdir()).free < 129 << 30)'; then
     echo "Offline disk expansion and cancellation before exchange"
     MOUNTLY_MINIO="$minio" MOUNTLY_EXPAND_TEST=1 "$python" scripts/fixtures.py

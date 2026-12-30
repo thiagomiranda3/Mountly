@@ -465,7 +465,8 @@ struct Panel: View {
             if let bridge = model.bridges[p.id] {
               SystemReads(
                 name: p.name, meter: bridge.storage.readActivity,
-                readOnlyDisk: bridge.isLocal && bridge.edits == nil)
+                readOnlyDisk: bridge.isLocal && bridge.edits == nil,
+                supportsVerifiedCopy: bridge.edits == nil)
             }
           }
         }

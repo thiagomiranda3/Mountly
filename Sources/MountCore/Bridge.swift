@@ -81,7 +81,8 @@ package final class Bridge: @unchecked Sendable {
     }
     self.storage = storage
     versions =
-      storage.profile.protectFinderDeletes == true && storage.profile.kind.web && image == nil
+      storage.profile.protectFinderDeletes == true && storage.profile.kind.web
+        && storage.profile.canWrite && image == nil
       ? FinderVersions() : nil
     self.image = image
     imageConnections = image == nil ? nil : ImageConnections()
@@ -276,20 +277,46 @@ package final class Bridge: @unchecked Sendable {
           try await io.respond(304, fields)
           return
         }
+        let sentRange = request.method == "GET" ? h["range"] : nil
+        let nativeRange =
+          sentRange != nil
+          && (h["user-agent"]?.hasPrefix("WebDAVFS/") == true || attachment.withLock { $0 != nil })
         let requested: String?
-        if request.method == "GET", let raw = h["range"],
-          raw.prefix(6).lowercased() == "bytes=", conditions.permitsRange(e)
-        {
+        if let raw = sentRange, raw.prefix(6).lowercased() == "bytes=", conditions.permitsRange(e) {
           requested = raw.hasPrefix("bytes=") ? raw : "bytes=" + raw.dropFirst(6)
         } else {
+          // A full 200 in place of a native range would start at the wrong byte.
+          if nativeRange {
+            try await io.respond(412)
+            return
+          }
           requested = nil
         }
-        let range = try Self.range(requested, size: e.size)
+        let range: Range<Int64>
+        do {
+          range = try Self.range(requested, size: e.size, exact: nativeRange)
+        } catch let failure as Failure where failure.status == 416 {
+          // WebDAVFS may issue a fixed-width read while its full GET is
+          // still downloading. A short 206 can appear as a zero-padded
+          // read. Reject the range so the client uses its full download.
+          try await io.respond(
+            416, ["Content-Range": "bytes */\(e.size)", "Cache-Control": "no-store"])
+          return
+        }
         versions?.observe(path, e, session: token)
         if requested != nil {
           fields["Content-Range"] = "bytes \(range.lowerBound)-\(range.upperBound-1)/\(e.size)"
         }
         let status = requested == nil ? 200 : 206
+        // Only a protected, writable WebDAV network volume needs a
+        // receipt. Hash on the request task, never under the shared lock.
+        var receipt =
+          request.method == "GET" && storage.profile.kind == .dav
+          ? versions?.beginRead(path, e, range: range, session: token) : nil
+        var complete = false
+        defer {
+          if let receipt { versions?.endRead(receipt, success: complete) }
+        }
         if request.method == "GET" && !range.isEmpty {
           activeRead = (path, token)
           // Commit success only after receiving the first validated bytes.
@@ -302,6 +329,7 @@ package final class Bridge: @unchecked Sendable {
             try storage.checkReadSession(token)
             try await io.respond(status, fields, length: range.count)
             try await io.send(initial)
+            receipt?.received(initial)
             storage.readActivity.received(path, at: start, count: initial.count)
             start = Int64(initial.count)
           }
@@ -314,6 +342,7 @@ package final class Bridge: @unchecked Sendable {
             let probe = !io.sent && start == 0 && range.count >= 2 << 20 && !e.versioned
             if !io.sent { try await io.respond(status, fields, length: range.count) }
             try await io.send(data)
+            receipt?.received(data)
             storage.readActivity.received(path, at: delivered, count: data.count)
             delivered += Int64(data.count)
             // macOS may abandon a speculative full GET on a random seek.
@@ -323,6 +352,7 @@ package final class Bridge: @unchecked Sendable {
         } else {
           try await io.respond(status, fields, length: range.count)
         }
+        complete = true
       default:
         guard write, !path.isEmpty else { throw Failure(L("Somente leitura."), 403) }
         if path.remoteParts.contains(where: {
@@ -446,18 +476,18 @@ package final class Bridge: @unchecked Sendable {
       if !io.sent { try? await io.respond(status) }
     }
   }
-  static func range(_ header: String?, size: Int64) throws -> Range<Int64> {
+  static func range(_ header: String?, size: Int64, exact: Bool = false) throws -> Range<Int64> {
     guard let header else { return 0..<size }
     let bad = Failure(L("Intervalo inválido."), 416)
     guard let m = header.wholeMatch(of: /bytes=(\d*)-(\d*)/), size > 0 else { throw bad }
     if m.1.isEmpty {
-      guard let n = Int64(m.2), n > 0 else { throw bad }
+      guard let n = Int64(m.2), n > 0, !exact || n <= size else { throw bad }
       return max(0, size - n)..<size
     }
     guard let a = Int64(m.1), a < size else { throw bad }
-    let b = min(Int64(m.2) ?? (size - 1), size - 1)
-    guard b >= a else { throw bad }
-    return a..<(b + 1)
+    if m.2.isEmpty { return a..<size }
+    guard let b = Int64(m.2), b >= a, !exact || b < size else { throw bad }
+    return a..<(min(b, size - 1) + 1)
   }
   private func properties(_ path: String, _ e: Entry, _ date: DateFormatter) -> String {
     let href =

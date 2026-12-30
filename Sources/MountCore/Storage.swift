@@ -1254,7 +1254,7 @@ package final class Storage: @unchecked Sendable {
     case move(String)
     case copyS3(String, Entry)
     case recycleS3(String, S3ObjectInfo)
-    case trashDAV(String, Entry, restoring: Bool)
+    case trashDAV(String, Entry, restoring: Bool, delivered: FinderDelivery? = nil)
   }
   /// DispatchQueue work cannot see cancellation of the calling Swift task.
   /// Check through preflight, including after acquiring a temporary claim.
@@ -1326,7 +1326,8 @@ package final class Storage: @unchecked Sendable {
     if case .recycleS3(_, let info) = change { try checkSession(info.session) }
     var paths = [path]
     switch change {
-    case .move(let dest), .copyS3(let dest, _), .recycleS3(let dest, _), .trashDAV(let dest, _, _):
+    case .move(let dest), .copyS3(let dest, _), .recycleS3(let dest, _),
+      .trashDAV(let dest, _, _, _):
       guard !dest.isEmpty, try pathParts(dest).joined(separator: "/") == dest else {
         throw Failure(L("Destino indisponível."), 412)
       }
@@ -1365,7 +1366,7 @@ package final class Storage: @unchecked Sendable {
           case .delete: .delete
           case .copyS3: .copy
           case .recycleS3: .trash
-          case .trashDAV(_, _, let restoring): restoring ? .copy : .trash
+          case .trashDAV(_, _, let restoring, _): restoring ? .copy : .trash
           }
         fileHistory.record(
           action, outcome, path: path, to: reservations.dropFirst().first, version: verifiedVersion)
@@ -1541,7 +1542,7 @@ package final class Storage: @unchecked Sendable {
         try s.remote.requireDAVWriteAccess(path, matching: e)
         try s.checkSession(token)
         try s.remote.delete(path, entry: e) { try s.checkSession(token) }
-      case .trashDAV(let dest, let reviewed, let restoring):
+      case .trashDAV(let dest, let reviewed, let restoring, let delivered):
         let original = restoring ? dest : path
         let retained = restoring ? path : dest
         guard s.profile.kind == .dav, !s.profile.usesLocalDisk, current == reviewed,
@@ -1551,7 +1552,9 @@ package final class Storage: @unchecked Sendable {
         else { throw Self.deleteBlocked }
         try s.remote.requireDAVWriteAccess(path, matching: reviewed)
         try s.checkSession(token)
-        try s.remote.trashDAV(path, to: dest, entry: reviewed, restoring: restoring) {
+        try s.remote.trashDAV(
+          path, to: dest, entry: reviewed, restoring: restoring, delivered: delivered
+        ) {
           try s.checkSession(token)
         }
       case .recycleS3(let dest, let info):

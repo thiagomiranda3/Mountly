@@ -1,0 +1,222 @@
+import CryptoKit
+import Foundation
+import Testing
+
+@testable import MountCore
+
+private let key = SHA256.hash(data: Data("file".utf8))
+private let entry = Entry(name: "file", size: 5, etag: "\"one\"")
+private let bytes = Data([1, 2, 3, 4, 5])
+private let digest = Data(SHA256.hash(data: bytes))
+
+@Test func finderReadsRequireEveryDeliveredByteExactlyOnce() throws {
+  var table = FinderReadProofs()
+  let start = ContinuousClock.now
+  func expected(_ now: ContinuousClock.Instant) throws -> Data? {
+    try table.expected(key, tag: entry.etag, session: 1, at: now)?.digest
+  }
+  #expect(try expected(start) == nil)
+  let firstRange = table.begin(key, entry: entry, range: 0..<2, session: 1, at: start)
+  var first = try #require(firstRange)
+  first.received(bytes.prefix(2))
+  #expect(throws: Failure.self) { try expected(start) }
+  table.end(first, success: true, at: start)
+  #expect(throws: Failure.self) { try expected(start) }
+  let finalRange = table.begin(key, entry: entry, range: 2..<5, session: 1, at: start)
+  var final = try #require(finalRange)
+  final.received(bytes[2..<4])
+  final.received(bytes.suffix(1))
+  table.end(final, success: true, at: start)
+  #expect(try expected(start) == digest)
+  // A late callback from an older range cannot change the result.
+  table.end(first, success: false, at: start)
+  #expect(try expected(start) == digest)
+  #expect(throws: Failure.self) { try table.expected(key, tag: "\"other\"", session: 1, at: start) }
+  #expect(throws: Failure.self) { try table.expected(key, tag: entry.etag, session: 2, at: start) }
+  #expect(throws: Failure.self) { try expected(start.advanced(by: .seconds(120))) }
+}
+
+@Test func finderReadsDoNotTurnUncertaintyIntoAnApproval() throws {
+  for fault in [
+    "cancel", "truncated", "long", "gap", "overlap", "nonInitial", "differentSession", "size",
+    "replaced", "replacedAfterPreview",
+  ] {
+    var table = FinderReadProofs()
+    let start = ContinuousClock.now
+    let length: Int64 = ["gap", "size", "differentSession"].contains(fault) ? 2 : 5
+    let firstRange = table.begin(key, entry: entry, range: 0..<length, session: 0, at: start)
+    var first = try #require(firstRange)
+    first.received(bytes.prefix(fault == "truncated" ? 2 : Int(length)))
+    if fault == "long" { first.received(Data([1])) }
+    if fault == "overlap" {
+      _ = table.begin(key, entry: entry, range: 0..<5, session: 0, at: start)
+    }
+    table.end(first, success: fault != "cancel", at: start)
+    switch fault {
+    case "gap", "nonInitial":
+      _ = table.begin(key, entry: entry, range: 3..<5, session: 0, at: start)
+    case "differentSession": _ = table.begin(key, entry: entry, range: 2..<5, session: 1, at: start)
+    case "size":
+      var changed = entry
+      changed.size += 1
+      _ = table.begin(key, entry: changed, range: 2..<6, session: 0, at: start)
+    case "replaced", "replacedAfterPreview":
+      if fault == "replacedAfterPreview" {
+        if var preview = table.begin(key, entry: entry, range: 0..<1, session: 0, at: start) {
+          preview.received(bytes.prefix(1))
+          table.end(preview, success: true, at: start)
+        }
+      }
+      if var next = table.begin(key, entry: entry, range: 0..<5, session: 0, at: start) {
+        next.received(Data(repeating: 0, count: 5))
+        table.end(next, success: true, at: start)
+      }
+    default: break
+    }
+    #expect(throws: Failure.self, "\(fault)") {
+      try table.expected(key, tag: entry.etag, session: 0, at: start)
+    }
+  }
+}
+
+@Test func finderReadsSurviveMetadataRefreshAndCapacityEviction() throws {
+  let owner = FinderVersions()
+  func read(_ name: String) throws {
+    owner.observe(name, entry, session: 1)
+    var read = try #require(owner.beginRead(name, entry, range: 0..<5, session: 1))
+    read.received(bytes)
+    owner.endRead(read, success: true)
+  }
+  try read("file")
+  // Directory lookups and repeated HEADs do not replace the body proof.
+  owner.observe("file", entry, session: 1)
+  #expect(try owner.take("file", ifMatch: nil, session: 1).delivery?.digest == digest)
+  owner.observe("file", entry, session: 1)
+  #expect(try owner.take("file", ifMatch: entry.etag, session: 1).delivery?.digest == digest)
+  for n in 0..<FinderReadProofs.capacity { try read("other\(n)") }
+  owner.observe("file", entry, session: 1)
+  #expect(throws: Failure.self) { try owner.take("file", ifMatch: nil, session: 1) }
+  #expect(throws: Failure.self) { try owner.take("file", ifMatch: entry.etag, session: 1) }
+  try read("file")
+  #expect(try owner.take("file", ifMatch: nil, session: 1).delivery?.digest == digest)
+}
+
+@Test func finderReadsBindEmptyBodiesAndOpaquePaths() throws {
+  let owner = FinderVersions()
+  let name = "caf\u{00e9}"
+  let other = "cafe\u{0301}"
+  let empty = Entry(name: name, size: 0, etag: "\"empty\"")
+  owner.observe(name, empty, session: 4)
+  let read = try #require(owner.beginRead(name, empty, range: 0..<0, session: 4))
+  owner.endRead(read, success: true)
+  #expect(throws: Failure.self) { try owner.take(other, ifMatch: nil, session: 4) }
+  #expect(
+    try owner.take(name, ifMatch: nil, session: 4).delivery?.digest
+      == Data(SHA256.hash(data: Data())))
+}
+
+@Test func finderReadsVerifyTailReplaysAgainstTheOriginalAndCurrentBytes() throws {
+  for mode in ["same", "changed", "duplicate", "conflict", "cancel", "overBudget"] {
+    let owner = FinderVersions()
+    owner.observe("file", entry, session: 1)
+    func send(_ range: Range<Int64>, _ contents: Data, success: Bool = true) throws {
+      var read = try #require(owner.beginRead("file", entry, range: range, session: 1))
+      read.received(contents)
+      owner.endRead(read, success: success)
+    }
+    try send(0..<5, bytes)
+    let preview = mode == "changed" ? Data([90, 91]) : bytes[2..<4]
+    try send(2..<4, preview, success: mode != "cancel")
+    if mode == "duplicate" || mode == "conflict" {
+      try send(2..<4, mode == "duplicate" ? preview : Data([91, 92]))
+    }
+    if mode == "overBudget" { try send(1..<5, bytes.suffix(4)) }
+    func take() throws -> FinderVersions.Selection {
+      try owner.take("file", ifMatch: entry.etag, session: 1)
+    }
+    if ["cancel", "conflict", "overBudget"].contains(mode) {
+      #expect(throws: Failure.self, "\(mode)") { try take() }
+      continue
+    }
+    // Even a subsequent full read cannot erase evidence from the range.
+    try send(0..<5, bytes)
+    let proof = try #require(try take().delivery)
+    #expect(proof.digest == digest)
+    #expect(proof.ranges.count == 1)
+    let check = DigestTransfer(expected: 5, verifying: proof.ranges, check: {})
+    for byte in bytes {
+      let accepted = withUnsafePointer(to: byte) { check.receive($0, count: 1) }
+      try #require(accepted)
+    }
+    if mode == "changed" {
+      #expect(throws: Failure.self) { try check.complete(count: 5) }
+      #expect(check.digest == nil)
+    } else {
+      try check.complete(count: 5)
+      #expect(check.digest == digest)
+    }
+  }
+}
+
+@Test func finderReadsBoundRereadsAndRejectIncompleteRanges() throws {
+  let owner = FinderVersions()
+  let size = FinderReadProofs.maxReplays + 1
+  let entry = Entry(name: "file", size: Int64(size), etag: "\"v1\"")
+  owner.observe("file", entry, session: 4)
+  var whole = try #require(owner.beginRead("file", entry, range: 0..<entry.size, session: 4))
+  whole.received(Data(repeating: 3, count: size))
+  owner.endRead(whole, success: true)
+  for n in 0..<entry.size {
+    var read = try #require(owner.beginRead("file", entry, range: n..<(n + 1), session: 4))
+    read.received(Data([3]))
+    owner.endRead(read, success: true)
+  }
+  #expect(throws: Failure.self) { try owner.take("file", ifMatch: nil, session: 4) }
+}
+
+@Test func finderReadsKeepBothPartsOfAnOverlappingNativeRead() throws {
+  for wholeFirst in [true, false] {
+    for abortTail in [true, false] {
+      let owner = FinderVersions()
+      owner.observe("file", entry, session: 0)
+      var whole = try #require(owner.beginRead("file", entry, range: 0..<5, session: 0))
+      whole.received(bytes.prefix(2))
+      var late = try #require(owner.beginRead("file", entry, range: 2..<4, session: 0))
+      late.received(bytes[2..<4])
+      whole.received(bytes.suffix(3))
+      let first = wholeFirst ? whole : late
+      let second = wholeFirst ? late : whole
+      owner.endRead(first, success: wholeFirst || !abortTail)
+      #expect(throws: Failure.self) { try owner.take("file", ifMatch: entry.etag, session: 0) }
+      owner.endRead(second, success: !wholeFirst || !abortTail)
+      if abortTail {
+        #expect(throws: Failure.self) { try owner.take("file", ifMatch: entry.etag, session: 0) }
+        continue
+      }
+      let result = try #require(try owner.take("file", ifMatch: entry.etag, session: 0).delivery)
+      #expect(result.digest == digest)
+      #expect(result.ranges.count == 1)
+      #expect(result.ranges.first?.range == 2..<4)
+      #expect(result.ranges.first?.digest == Data(SHA256.hash(data: bytes[2..<4])))
+    }
+  }
+}
+
+@Test func finderReadsRetainTheFirstPartialReadEvenAfterAFreshFullGET() throws {
+  let owner = FinderVersions()
+  owner.observe("file", entry, session: 0)
+  var preview = try #require(owner.beginRead("file", entry, range: 0..<2, session: 0))
+  preview.received(Data([9, 8]))
+  owner.endRead(preview, success: true)
+  var whole = try #require(owner.beginRead("file", entry, range: 0..<5, session: 0))
+  whole.received(bytes)
+  owner.endRead(whole, success: true)
+  let result = try #require(try owner.take("file", ifMatch: entry.etag, session: 0).delivery)
+  let check = DigestTransfer(expected: 5, verifying: result.ranges, check: {})
+  let accepted = bytes.withUnsafeBytes {
+    check.receive($0.bindMemory(to: UInt8.self).baseAddress, count: 5)
+  }
+  try #require(accepted)
+  #expect(throws: Failure.self) { try check.complete(count: 5) }
+  #expect(check.digest == nil)
+}

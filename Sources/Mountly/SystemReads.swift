@@ -7,6 +7,7 @@ struct SystemReads: View {
   let name: String
   let meter: ReadActivity
   var readOnlyDisk = false
+  var supportsVerifiedCopy = true
   @State private var sample: ReadActivity.Snapshot?
   @State private var issue: ReadActivity.Interruption?
 
@@ -35,7 +36,13 @@ struct SystemReads: View {
           Text(summary(item)).monospacedDigit().fixedSize()
         }.font(.caption)
       }
-      Text(L("Inclui prévias e releituras. Confira o andamento da cópia no Finder."))
+      Text(
+        supportsVerifiedCopy
+          ? L(
+            "Inclui prévias. O Finder não informa o destino do arraste ou da colagem. Para conferir os bytes, use Salvar cópia offline…"
+          )
+          : L("Inclui prévias. Confira o destino no Finder antes de apagar o original.")
+      )
         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }
     .padding(9).background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 10))

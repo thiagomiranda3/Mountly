@@ -1,0 +1,65 @@
+import Foundation
+import Synchronization
+import Testing
+
+@testable import MountCore
+
+/// The test operator drives Finder. The local HTTP fixture inspects the
+/// source after the client has detached, independently of Mountly.
+@Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_DRAG_PORT"] != nil))
+func finderMoveTrial() async throws {
+  let env = ProcessInfo.processInfo.environment
+  let root = URL(filePath: try #require(env["MOUNTLY_DRAG_ROOT"]), directoryHint: .isDirectory)
+  try #require(root.lastPathComponent.hasPrefix("mountly-finder-"))
+  let fm = FileManager.default
+  var profile = Profile()
+  profile.kind = .dav
+  profile.name = "Review-" + String(UUID().uuidString.prefix(8))
+  profile.user = "fixture"
+  profile.allowPlain = true
+  profile.host = "127.0.0.1"
+  profile.port = try #require(Int(env["MOUNTLY_DRAG_PORT"] ?? ""))
+  profile.protectFinderDeletes = true
+  profile.readOnly = false
+  profile.localDisk = false
+  let store = try Storage(Account(profile, secret: "test-only"))
+  let events = Mutex([String]())
+  let bridge = try Bridge(
+    store,
+    events: { event in
+      guard event.path == "sample.bin" else { return }
+      switch event.stage {
+      case .retaining: events.withLock { $0.append("intent") }
+      case .retained(let path):
+        events.withLock {
+          $0.append(S3Trash.original(path) == event.path ? "retained" : "unexpected")
+        }
+      case .retentionFailed: events.withLock { $0.append("review") }
+      default: break
+      }
+    })
+  let point = try await Mount.attach(bridge, base: root)
+  do {
+    let info = try point.resourceValues(forKeys: [.volumeIsLocalKey, .volumeIsReadOnlyKey])
+    try #require(info.volumeIsLocal == false && info.volumeIsReadOnly == false)
+    try #require(try fm.contentsOfDirectory(atPath: point.path).contains("sample.bin"))
+    try Data(point.path.utf8).write(
+      to: root.appending(path: "source"), options: .withoutOverwriting)
+    let deadline = ContinuousClock.now + .seconds(600)
+    while !fm.fileExists(atPath: root.appending(path: "finish").path) {
+      try #require(ContinuousClock.now < deadline)
+      try await Task.sleep(for: .milliseconds(200))
+    }
+  } catch {
+    try await Mount.detach(point)
+    bridge.stop()
+    throw error
+  }
+  try await Mount.detach(point)
+  bridge.stop()
+  rmdir(point.path)
+  let actual = events.withLock { $0 }
+  print("Finder source events", actual)
+  try Data(actual.joined(separator: ",").utf8).write(
+    to: root.appending(path: "events"), options: .withoutOverwriting)
+}
