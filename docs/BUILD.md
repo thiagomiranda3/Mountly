@@ -283,6 +283,10 @@ Se uma compilação anterior ainda estiver em `dist/Mountly.app`, mova essa cóp
 
 ## Testes locais
 
+Os ensaios do app partem de `Sources/Mountly/Smoke.swift`. Cada caminho recebe a mesma lista de perfis de teste para poder ejetar os volumes mesmo após uma falha. Os testes de menu, revisão com servidores locais e edição ficam em `MenuSmoke.swift`, `ManagerSmoke.swift` e `EditSmoke.swift`. A demonstração e a medição de ociosidade ficam em `DemoSmoke.swift` e `BenchmarkSmoke.swift`. Só esses dois últimos caminhos e o ponto de entrada comum participam da compilação de medição com `-DMOUNTLY_BENCH`.
+
+No M3 Max, ao recompilar uma alteração de código do app com `swift build --product Mountly --sanitize=thread -j 2`, o maior processo `swift-frontend` observado a cada 230 ms passou de 8.637.872 para 896.176 KiB de memória residente com a divisão da função principal. Essa amostragem exclui a soma de processos e o consumo do app. Para repetir, altere o corpo de um teste e use o mesmo diretório de compilação. Atualizar apenas a data do arquivo permite reutilizar o objeto anterior.
+
 ```sh
 brew install curl
 swift test
