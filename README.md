@@ -559,6 +559,10 @@ A partir da compilação 170, abra uma [seleção salva](#salvar-e-reabrir-uma-s
 
 <img src="docs/images/offline-check-saved.png" alt="Lista de dois documentos com a hora da conferência e duas diferenças nos metadados" width="335">
 
+Na compilação 171, se a consulta encontrar diferenças ou versões incertas, clique em **Lista offline** no menu do Mountly para abrir a seleção exata. O atalho mostra os totais da última consulta. Abrir o menu ou clicar nesse atalho não faz outra consulta ao servidor. Se a lista foi substituída, volte a **Uso offline** e escolha a nova seleção.
+
+<img src="docs/images/offline-menu.png" alt="Atalho Lista offline com duas diferenças sob a conexão S3" width="368">
+
 Em **Uso offline**, veja a hora, as diferenças e os casos em que o servidor não permite confirmar a versão. Metadados iguais não garantem conteúdo igual. Para examinar os arquivos, use **Abrir lista** e **Conferir versões no servidor…**. Cada revisão manual busca dados atuais. A consulta automática preserva rascunhos e originais, não baixa o conteúdo dos arquivos e não volta a consultar enquanto o disco estiver parado.
 
 - Você pode acompanhar uma lista por disco. Para trocar, desative a conferência da lista anterior. Se já usa a comparação automática do disco inteiro, desative-a em **Servidor** antes de escolher a lista.

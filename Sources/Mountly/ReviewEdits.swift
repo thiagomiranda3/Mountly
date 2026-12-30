@@ -69,6 +69,7 @@ struct ReviewEdits: View {
   let session: EditSession
   @State var changes = [EditSession.Change]()
   @State var page = 0
+  @State var requestedList: OfflineSelectionReference?
   @State private var draftList = false
   @State private var lockInfo: (path: String, entry: Entry)?
   @State private var draftListChanged = false
@@ -203,7 +204,7 @@ struct ReviewEdits: View {
       if page == 1 {
         ServerReview(model: model, id: id, session: session)
       } else if page == 2 {
-        OfflinePane(model: model, id: id, session: session) {
+        OfflinePane(model: model, id: id, session: session, requestedList: requestedList) {
           page = 0
           comparison = Task {
             await refresh(exact: true)
@@ -227,6 +228,7 @@ struct ReviewEdits: View {
       if let listing { await showList(listing) }
     }
     .onChange(of: page) { previous, current in
+      if current != 2 { requestedList = nil }
       if current != 0 {
         lockInfo = nil
         listing = nil
@@ -420,6 +422,7 @@ struct OfflinePane: View {
   @State private var error: String?
   @State var selection: Set<String>?
   @State var saved: SavedOfflineSelection?
+  @State var requestedList: OfflineSelectionReference?
   @State private var showingLists = false
   @State private var choosing = false
   @State private var checking = false
@@ -440,6 +443,7 @@ struct OfflinePane: View {
     plan = nil
     selection = paths
     saved = item
+    requestedList = nil
     retry &+= 1
   }
   @ViewBuilder private var selectionControls: some View {
@@ -478,7 +482,18 @@ struct OfflinePane: View {
   }
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
-      if showingLists {
+      if requestedList != nil {
+        if let error {
+          Text(error).foregroundStyle(.orange)
+          Button(L("Recarregar")) { retry &+= 1 }.disabled(busy)
+          Button(L("Voltar a Uso offline")) {
+            requestedList = nil
+            retry &+= 1
+          }
+        } else {
+          ProgressView(L("Abrindo lista salva…")).controlSize(.small)
+        }
+      } else if showingLists {
         OfflineSelectionsPane(
           model: model, id: id, session: session, selection: selection,
           dismiss: { showingLists = false },
@@ -608,10 +623,16 @@ struct OfflinePane: View {
       }
       error = nil
       do {
+        if let requestedList {
+          let (item, paths) = try await model.openCheckedList(
+            requestedList, id: id, session: session)
+          useSaved(item, paths)
+          return
+        }
         let estimate = try await session.offlinePlan(selection: selection)
         try Task.checkCancellation()
         plan = estimate
-      } catch is CancellationError { return } catch {
+      } catch {
         guard !Task.isCancelled else { return }
         self.error = error.localizedDescription
       }

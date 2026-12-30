@@ -30,10 +30,11 @@ struct ListCheckSection: View {
     case .incomplete:
       Text(L("Conferência incompleta. Confira a lista e a conexão."))
         .foregroundStyle(.orange)
-    case .finished(let name, let summary):
+    case .finished(let item, let summary):
       VStack(alignment: .leading, spacing: 4) {
-        if current?.name != name {
-          Text(verbatim: name).fontWeight(.medium).lineLimit(2).truncationMode(.middle).help(name)
+        if current?.reference != item.reference {
+          Text(verbatim: item.name).fontWeight(.medium).lineLimit(2).truncationMode(.middle).help(
+            item.name)
         }
         LabeledContent(
           L("Última conferência"),
@@ -80,13 +81,8 @@ struct ListCheckSection: View {
         guard let opening else { return }
         defer { if self.opening == opening { self.opening = nil } }
         do {
-          let origin = try MountedOrigin(model, id: id)
-          guard origin.bridge?.edits === session else {
-            throw Failure(L("Monte o volume primeiro."))
-          }
-          let (item, paths) = try await session.openOfflineSelection(reference)
-          try origin.requireMounted(model)
-          guard self.opening == opening, model.mountCheck(id) == scope else { return }
+          let (item, paths) = try await model.openCheckedList(reference, id: id, session: session)
+          guard self.opening == opening else { return }
           use(item, paths)
         } catch {
           if self.opening == opening && !Task.isCancelled {

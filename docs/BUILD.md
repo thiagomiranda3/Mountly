@@ -650,6 +650,8 @@ O mesmo teste confere que 16 atualizações de outra conexão não reabrem os ar
 
 Com os servidores locais preparados, execute `MOUNTLY_MANAGER_TEST=1 MOUNTLY_MINIO="$PWD/.build/tools/minio" .build-fixtures/bin/python scripts/fixtures.py`. O teste monta os discos de edição do laboratório, muda três arquivos no servidor e cria um rascunho local. A lista contém dois dos arquivos. Cada linha `PASS automatic list on reconnect` deve registrar duas diferenças, uma pasta e zero bytes de conteúdo. O total de requisições inclui a reconexão. O teste também recusa ampliar o escopo de uma preferência ilegível, simula uma rede restrita, dá preferência a uma operação manual e descarta resultados após desativar ou excluir a lista. Em modo de pouca energia ou sob pressão de memória, confira se houve adiamento.
 
+O mesmo ensaio reabre a seleção pelo atalho, recusa uma lista de mesmo nome com outros caminhos e verifica que o total de requisições permaneceu igual. Confira as capturas `offline-menu.png` e `offline-shortcut.png` em `.build/views/<idioma>/`. A segunda usa o painel com a seleção aberta e a estimativa calculada.
+
 O teste `offlineVersionsMounted` abaixo reserva a conexão auxiliar antes da conferência e verifica que nenhuma requisição usou a conexão principal em seu lugar. Os testes `offlineLists` cobrem a troca da seleção no disco e a reutilização do nome. Os cenários não dependem de contas externas.
 
 ### Conferência de versões offline

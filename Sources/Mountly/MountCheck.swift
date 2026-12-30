@@ -37,7 +37,7 @@ enum MountCheck: Equatable {
 
 enum ListCheckStatus {
   case checking, skippedNetwork, skippedBusy, incomplete
-  case finished(String, OfflineVersionReport.Summary)
+  case finished(SavedOfflineSelection, OfflineVersionReport.Summary)
 }
 
 extension Manager {
@@ -133,7 +133,7 @@ extension Manager {
           return
         }
         if let result {
-          listChecks[id] = .finished(result.item.name, result.summary)
+          listChecks[id] = .finished(result.item, result.summary)
         } else {
           listChecks[id] = .skippedBusy
         }

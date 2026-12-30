@@ -88,7 +88,11 @@ struct Panel: View {
   @State private var editing: Account?
   @State private var exploring: Storage?
   @State private var activity = false
-  @State private var detail: Summary?
+  private struct Detail {
+    let summary: Summary
+    var list: OfflineSelectionReference?
+  }
+  @State private var detail: Detail?
   @State private var remount: Summary?
   private struct Opening: Identifiable {
     let id = UUID()
@@ -116,8 +120,10 @@ struct Panel: View {
           editing = try original.scoped(to: path)
           self.exploring = nil
         }
-      } else if let detail, model.mounts[detail.id] != nil {
-        VolumeDetails(model: model, summary: detail) { self.detail = nil }
+      } else if let detail, model.mounts[detail.summary.id] != nil {
+        VolumeDetails(model: model, summary: detail.summary, list: detail.list) {
+          self.detail = nil
+        }
       } else if activity {
         transfers
       } else {
@@ -132,7 +138,7 @@ struct Panel: View {
     }.frame(width: 368).fixedSize(horizontal: false, vertical: true)
       .onAppear { model.refreshPending() }
       .onChange(of: model.mounts) { _, values in
-        if let detail, values[detail.id] == nil { self.detail = nil }
+        if let detail, values[detail.summary.id] == nil { self.detail = nil }
       }
       .alert(
         L("Ejetar para editar?"),
@@ -301,10 +307,10 @@ struct Panel: View {
           .contextMenu {
             if mounted {
               Button(L("Abrir no Finder")) { model.reveal(id) }
-              Button(L("Detalhes do volume")) { detail = p }
+              Button(L("Detalhes do volume")) { detail = Detail(summary: p) }
               Button(L("Copiar caminho local")) { model.copyLocation(id) }
               if writable {
-                Button(L("Revisar e enviar…")) { detail = p }
+                Button(L("Revisar e enviar…")) { detail = Detail(summary: p) }
                 Button(L("Mostrar dados do disco")) { model.showDisk(id) }
               } else if model.bridges[id] != nil {
                 Button(L("Salvar cópia offline…")) {
@@ -365,7 +371,7 @@ struct Panel: View {
           .disabled(model.profileIssue != nil)
         if mounted {
           if p.kind != .crypt { FavoritesMenu(model: model, id: id) }
-          icon("info.circle", L("Detalhes do volume")) { detail = p }
+          icon("info.circle", L("Detalhes do volume")) { detail = Detail(summary: p) }
           icon("eject", L("Ejetar ") + p.name) { Task { await model.eject(id) } }
         } else {
           Button(L("Montar")) { model.mount(p) }.controlSize(.small)
@@ -383,7 +389,7 @@ struct Panel: View {
         AutomaticControls(model: model, id: id).font(.caption).controlSize(.small)
           .disabled(model.working[id] != nil)
         HStack {
-          Button(L("Revisar e enviar…")) { detail = p }.buttonStyle(.link)
+          Button(L("Revisar e enviar…")) { detail = Detail(summary: p) }.buttonStyle(.link)
           if let report = model.reports[id], report.conflicts > 0 {
             Text(L("Conflitos") + " · " + String(report.conflicts)).foregroundStyle(.orange)
           }
@@ -391,9 +397,15 @@ struct Panel: View {
             Button(L("Cancelar")) { model.serverJobs[id]?.cancel() }
           }
         }.font(.caption)
+        if case .finished(let item, let summary) = model.listChecks[id] {
+          ListCheckNotice(summary: summary) {
+            detail = Detail(summary: p, list: item.reference)
+          }.disabled(model.working[id] != nil || model.copies[id] != nil)
+        }
       }
       if model.shareChecks[id]?.job != nil {
-        Button(L("Ver conferência…")) { detail = p }.buttonStyle(.link).font(.caption)
+        Button(L("Ver conferência…")) { detail = Detail(summary: p) }.buttonStyle(.link).font(
+          .caption)
       }
       CancelRecovery(model: model, id: id)
       if model.indexing.contains(id) {

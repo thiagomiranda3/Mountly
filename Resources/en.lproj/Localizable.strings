@@ -1478,3 +1478,12 @@
 "Consulta apenas metadados uma vez por conexão. Não baixa arquivos nem altera rascunhos." = "Checks metadata once per connection. No files are downloaded or drafts changed.";
 "Comparar o disco inteiro ao montar e reconectar" = "Compare the whole disk on mount and reconnect";
 "Para comparar o disco inteiro, desative a conferência da lista em Uso offline." = "To compare the whole disk, turn off list checking under Offline use.";
+"Lista offline" = "Offline list";
+"Abrir a lista da última conferência" = "Open the list from the last check";
+"A lista da conferência mudou. Abra a lista novamente." = "The checked list changed. Open the list again.";
+"Voltar a Uso offline" = "Back to Offline use";
+"Abrindo lista salva…" = "Opening saved list…";
+"diferença" = "difference";
+"diferenças" = "differences";
+"versão incerta" = "uncertain version";
+"versões incertas" = "uncertain versions";

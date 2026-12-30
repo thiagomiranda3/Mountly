@@ -2,6 +2,10 @@
 
 ## RC9 · Em desenvolvimento
 
+### Compilação 171
+
+**[M203 · Abrir as diferenças pelo menu](../README.md#conferir-uma-lista-ao-montar).** Quando uma lista tem diferenças ou versões incertas, o menu exibe os totais e abre **Uso offline** na seleção conferida. O atalho usa o resultado em memória e valida a lista no Mac ao abrir. Os [seis protocolos](BUILD.md#conferência-de-uma-lista-na-reconexão) recusaram uma lista recriada com o mesmo nome e outros caminhos, sem outra consulta ao servidor.
+
 ### Compilação 170
 
 **[M202 · Conferir uma lista ao montar](../README.md#conferir-uma-lista-ao-montar).** O usuário escolhe uma lista salva por disco de edição. O Mountly confere os metadados na montagem e na reconexão, guarda só o resumo e deixa a conexão disponível para o Finder. Não há consulta periódica. A preferência exige a mesma lista e o mesmo destino. A comparação do disco inteiro continua disponível separadamente.

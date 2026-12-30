@@ -4,6 +4,7 @@ import SwiftUI
 struct VolumeDetails: View {
   @ObservedObject var model: Manager
   let summary: Summary
+  var list: OfflineSelectionReference?
   let back: () -> Void
   enum Activity {
     case busy(VolumeHealth)
@@ -45,7 +46,8 @@ struct VolumeDetails: View {
             model.pendingFolder(id)
           }
         } else if let edits = bridge.edits {
-          ReviewEdits(model: model, id: id, session: edits)
+          ReviewEdits(
+            model: model, id: id, session: edits, page: list == nil ? 0 : 2, requestedList: list)
         } else {
           Picker("", selection: $files) {
             Text(L("Atividade")).tag(false)

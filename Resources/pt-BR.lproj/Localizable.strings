@@ -1478,3 +1478,12 @@
 "Consulta apenas metadados uma vez por conexão. Não baixa arquivos nem altera rascunhos." = "Consulta apenas metadados uma vez por conexão. Não baixa arquivos nem altera rascunhos.";
 "Comparar o disco inteiro ao montar e reconectar" = "Comparar o disco inteiro ao montar e reconectar";
 "Para comparar o disco inteiro, desative a conferência da lista em Uso offline." = "Para comparar o disco inteiro, desative a conferência da lista em Uso offline.";
+"Lista offline" = "Lista offline";
+"Abrir a lista da última conferência" = "Abrir a lista da última conferência";
+"A lista da conferência mudou. Abra a lista novamente." = "A lista da conferência mudou. Abra a lista novamente.";
+"Voltar a Uso offline" = "Voltar a Uso offline";
+"Abrindo lista salva…" = "Abrindo lista salva…";
+"diferença" = "diferença";
+"diferenças" = "diferenças";
+"versão incerta" = "versão incerta";
+"versões incertas" = "versões incertas";

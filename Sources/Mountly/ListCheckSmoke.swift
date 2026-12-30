@@ -75,14 +75,26 @@
       print("PASS deferred offline list for memory or power", kind.rawValue)
       return
     }
-    guard case .finished(let name, let summary) = model.listChecks[id],
-      name == item.name, summary.folders == 1, summary.differences == 2, summary.uncertain == 0,
+    guard case .finished(let checked, let summary) = model.listChecks[id],
+      checked.reference == item.reference, ListCheckNotice.caption(summary) != nil,
+      summary.folders == 1, summary.differences == 2, summary.uncertain == 0,
       summary.matching == 0
     else {
       throw Failure("Missing list summary \(kind) \(String(describing:model.listChecks[id]))")
     }
+    guard ListCheckNotice.caption(differences: 0, uncertain: 0) == nil,
+      ListCheckNotice.caption(differences: 1, uncertain: 0)?.hasSuffix(L("diferença")) == true,
+      ListCheckNotice.caption(differences: 0, uncertain: 1)?.hasSuffix(L("versão incerta")) == true,
+      ListCheckNotice.caption(differences: 2, uncertain: 12)?.hasSuffix(L("versões incertas"))
+        == true
+    else { throw Failure("Incorrect offline menu caption") }
+    let opened = try await model.openCheckedList(checked.reference, id: id, session: session)
+    guard opened.0.reference == item.reference, opened.1 == paths else {
+      throw Failure("Shortcut opened the wrong list")
+    }
     if kind == .s3 {
       let plan = try await session.offlinePlan(selection: paths)
+      try await previewListShortcut(model, profile: Summary(bridge.storage.profile), item: checked)
       try capture(
         OfflinePane(
           model: model, id: id, session: session, plan: plan, selection: paths, saved: item,
@@ -94,6 +106,16 @@
         ).frame(width: 335), "offline-check")
     }
     try await session.removeOfflineSelection(item)
+    let replacement = try await session.saveOfflineSelection(
+      name: item.name, paths: ["Planejamento.txt"])
+    var rejected = false
+    do {
+      _ = try await model.openCheckedList(checked.reference, id: id, session: session)
+    } catch is Failure { rejected = true }
+    guard rejected, replacement.reference != checked.reference else {
+      throw Failure("Shortcut silently accepted a different list")
+    }
+    try await session.removeOfflineSelection(replacement)
     model.checkAfterConnecting(id, bridge: bridge)
     await model.listCheckJobs[id]?.value
     guard case .incomplete = model.listChecks[id], model.reports[id] == nil,
@@ -111,5 +133,35 @@
       "PASS automatic list on reconnect", kind.rawValue, "changed", summary.differences, "folders",
       summary.folders, "requests including reconnect", after.requests - before.requests,
       "content bytes", after.bytes - before.bytes)
+  }
+#endif
+
+#if DEBUG
+  @MainActor private func previewListShortcut(
+    _ model: Manager, profile: Summary, item: SavedOfflineSelection
+  ) async throws {
+    guard ProcessInfo.processInfo.environment["MOUNTLY_RENDER"] != nil else { return }
+    try capture(Panel(model: model).row(profile).padding(8).frame(width: 368), "offline-menu")
+    let host = NSHostingView(
+      rootView: VolumeDetails(model: model, summary: profile, list: item.reference, back: {})
+        .fixedSize(horizontal: false, vertical: true).background(
+          Color(nsColor: .windowBackgroundColor)))
+    let window = NSPanel(
+      contentRect: NSRect(origin: .zero, size: host.fittingSize),
+      styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+    window.contentView = host
+    host.layoutSubtreeIfNeeded()
+    // Render the live view, including the asynchronous saved-list open and
+    // estimate, without ordering the window in or taking focus from the user.
+    for _ in 0..<35 {
+      try await Task.sleep(for: .milliseconds(20))
+      let size = host.fittingSize
+      window.setContentSize(size)
+      host.layoutSubtreeIfNeeded()
+      if size.height > 350 { break }
+    }
+    try savePreview(host, name: "offline-shortcut")
   }
 #endif
