@@ -24,6 +24,7 @@ FILES = (
     "pause",
     "short-switch",
     "cache-switch",
+    "verification-switch",
     "pause-switch",
     "saved-switch",
     "reconnect",
@@ -34,7 +35,12 @@ FILES = (
     "small",
     "video",
 )
-SIZES = {"long": 100_000_000_000, "small": 4096, "short-switch": 1024 * 1024 + 113}
+SIZES = {
+    "long": 100_000_000_000,
+    "small": 4096,
+    "short-switch": 1024 * 1024 + 113,
+    "verification-switch": len(PAYLOAD) + 113,
+}
 
 
 class ReadServer(ThreadingHTTPServer):
@@ -550,7 +556,7 @@ class InterruptedReads(BaseHTTPRequestHandler):
                     self.server.sent_original = True
                 self.wfile.write(source[first : last + 1])
                 return
-            if name in ("short-switch", "cache-switch"):
+            if name in ("short-switch", "cache-switch", "verification-switch"):
                 # A different generation is now on the server. The opaque
                 # validator and reported length did not change.
                 self.wfile.write((b"F" if first else b"5") * (last - first + 1))

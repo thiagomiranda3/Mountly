@@ -1233,20 +1233,29 @@ package final class Storage: @unchecked Sendable {
     }
     progress?.reading(0, of: entry.size)
     if (entry.versioned && entry.size > 4 << 20 && profile.kind.web) || (weak && exactPath) {
-      // If Finder owns the stream, use the independent ranged reads below.
-      // A warm block or another reader can never attest to the published bytes.
-      if exactPath {
-        fresh = try await run { store in
-          try store.checkReadSession(token)
-          let cloud = try store.profile.kind.cloud ? store.remote.cloud() : nil
-          return store.bulk.start(
-            account: store.remote.account, path: path, entry: entry, range: 0..<entry.size,
-            cloud: cloud, health: store.health, generation: token)
+      // A DAV ETag may identify two different byte sequences. If Finder
+      // owns the connection, wait outside the volume queue. Two ranges
+      // could attest to a file that never existed on the server.
+      repeat {
+        try Task.checkCancellation()
+        if exactPath {
+          fresh = try await run { store in
+            try store.checkReadSession(token)
+            let cloud = try store.profile.kind.cloud ? store.remote.cloud() : nil
+            return try store.generation.withLock { current in
+              guard current == token else { throw Self.readSessionChanged }
+              return store.bulk.start(
+                account: store.remote.account, path: path, entry: entry, range: 0..<entry.size,
+                cloud: cloud, health: store.health, generation: token)
+            }
+          }
+        } else {
+          fresh = try await openStream(
+            path, entry: entry, range: 0..<entry.size, session: token, independent: true)
         }
-      } else {
-        fresh = try await openStream(
-          path, entry: entry, range: 0..<entry.size, session: token, independent: true)
-      }
+        if fresh != nil || profile.kind != .dav || weak { break }
+        try await bulk.waitIfBusy(control: nil) { try self.checkReadSession(token) }
+      } while true
     }
     if (weak && !exactPath) || fresh != nil {
       var received: Int64 = 0

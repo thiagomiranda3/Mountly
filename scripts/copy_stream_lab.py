@@ -19,7 +19,7 @@ from fixture_protocols import read_propfind
 
 BLOCK = 64 << 10
 TAG = '"sample-v1"'
-RECOVERY = ("busy", "changed", "cut", "refused", "paused", "stopped")
+RECOVERY = ("busy", "changed", "cut", "refused", "paused", "stopped", "reused")
 CUT_BYTES = (512 << 10) + 17
 MODES = ("solo", "pair", "startup", "late", "stalled", "cancel", "split")
 
@@ -91,7 +91,13 @@ class Source(BaseHTTPRequestHandler):
             return
         self.server.requests[name].append((start, end))
         mode = name.split("-")[0]
-        if start and mode == "busy" and len(self.server.requests[name]) == 2:
+        attempt = len(self.server.requests[name])
+        if self.server.dav and mode == "busy" and attempt > 1:
+            # DAV has to wait for the first transfer before it can
+            # reread the prefix in the same response as the suffix.
+            if not self.server.barriers[name][1].wait(timeout=1):
+                self.server.errors.append(name)
+        if start and mode == "busy" and attempt == 2:
             # Force one bounded range while the bulk reader still owns
             # the connection. Let it drain before completing this range.
             ready, drained = self.server.barriers[name]
@@ -99,31 +105,35 @@ class Source(BaseHTTPRequestHandler):
             if not drained.wait(timeout=8):
                 self.server.errors.append(name)
             time.sleep(0.15)
-        if start and mode == "refused":
+        if attempt > 1 and mode == "refused":
             self.send_error(412)
             return
         self.send_response(206)
         self.send_header("Content-Length", str(end - start + 1))
         self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
-        self.send_header("ETag", '"sample-v2"' if start and mode == "changed" else TAG)
+        self.send_header("ETag", '"sample-v2"' if attempt > 1 and mode == "changed" else TAG)
         self.end_headers()
-        if start and mode == "cut" and len(self.server.requests[name]) == 2:
-            # Interrupt only the first continuation. The next GET must
-            # resume from the exact byte, including the incomplete block.
+        if mode == "cut" and attempt == 2:
+            # Interrupt only the first continuation. S3 can resume at
+            # this byte, DAV must compare the previous prefix again.
             self.close_connection = True
             end = min(end, start + CUT_BYTES - 1)
         pos = start
         try:
             while pos <= end:
                 data = chunk(pos // BLOCK)[pos % BLOCK:][:end - pos + 1]
+                if attempt > 1 and mode == "reused" and pos == 0:
+                    data = bytes([data[0] ^ 1]) + data[1:]
                 self.wfile.write(data)
                 pos += len(data)
-                if mode == "busy" and not start and pos == 2 << 20:
-                    if not self.server.barriers[name][0].wait(timeout=8):
+                if mode == "busy" and attempt == 1 and pos == 2 << 20:
+                    if self.server.dav:
+                        time.sleep(1.5)
+                    elif not self.server.barriers[name][0].wait(timeout=8):
                         self.server.errors.append(name)
                 if self.server.delay:
                     time.sleep(self.server.delay)
-            if mode == "busy" and not start:
+            if mode == "busy" and attempt == 1:
                 self.server.barriers[name][1].set()
         except ConnectionError:
             self.close_connection = True
@@ -136,6 +146,7 @@ def run(argv, args, kind, kib):
                MOUNTLY_COPY_HASH=digest(size), MOUNTLY_COPY_KIB=str(kib))
     with Server(("127.0.0.1", 0), Source) as peer:
         peer.cases = cases
+        peer.dav = kind == "dav"
         peer.size = size
         peer.delay = args.delay_ms / 1000
         peer.requests = {name: [] for name in cases}
@@ -163,7 +174,9 @@ def run(argv, args, kind, kib):
         assert sample["name"] == name
         assert ranges and ranges[0] == (0, size - 1), (name, ranges)
         assert int(sample["gets"]) == len(ranges), (row, ranges)
-        if len(ranges) > 1:
+        if kind == "dav":
+            assert all(item == (0, size - 1) for item in ranges), (name, ranges)
+        elif len(ranges) > 1:
             assert ranges[1][0] > 0 and ranges[-1][1] == size - 1, (name, ranges)
             if mode != "cut":
                 assert all(i[1] + 1 == j[0] for i, j in zip(ranges[1:], ranges[2:])), ranges
@@ -178,6 +191,10 @@ def run(argv, args, kind, kib):
             offset = int(sample["retry"])
             assert offset > 0, row
             if mode == "stopped":
+                continue
+            if kind == "dav":
+                expected = [(0, size - 1)] * (2 if mode == "cut" else 1)
+                assert ranges[1:] == expected, (name, ranges[:4], expected)
                 continue
             expected = [(offset, size - 1)]
             if mode == "busy":
@@ -202,6 +219,8 @@ def main():
     assert 4 <= args.mib <= 512 and 1 <= args.rounds <= 50 and 0 <= args.delay_ms <= 250
     if set(args.modes) & {"busy", "worker", "interface"}:
         assert args.mib >= 8 and not args.delay_ms
+    if "reused" in args.modes and args.protocols != ["dav"]:
+        ap.error("reused requires --protocols dav")
     if "pressure" in args.modes:
         assert args.mib >= 8 and args.kib == [0]
     os.chdir(Path(__file__).resolve().parent.parent)

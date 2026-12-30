@@ -127,6 +127,7 @@ echo "Change SFTP host key after reviewing local edits, reopen offline, restore 
 "$python" scripts/copy_stream_lab.py --debug --skip-build
 LIBDISPATCH_COOPERATIVE_POOL_STRICT=1 "$python" scripts/copy_stream_lab.py --debug --skip-build --mib 8 --modes worker interface
 "$python" scripts/copy_stream_lab.py --debug --skip-build --mib 16 --modes pressure cancel split busy changed refused cut paused stopped
+"$python" scripts/copy_stream_lab.py --debug --skip-build --protocols dav --modes reused
 echo "FTP complete reads and session reuse"
 MOUNTLY_FTP_END_TEST=80 "$python" scripts/fixtures.py
 MOUNTLY_FTP_OPEN_TEST=1 "$python" scripts/fixtures.py

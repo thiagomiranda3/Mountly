@@ -53,10 +53,11 @@ import Testing
 
     for name in cases {
       let mode = name.split(separator: "-").first
-      let interrupted = ["stalled", "busy", "changed", "cut", "refused", "paused", "stopped"]
-        .contains(
-          String(mode ?? ""))
-      let shouldFail = mode == "changed" || mode == "refused"
+      let interrupted = [
+        "stalled", "busy", "changed", "cut", "refused", "paused", "stopped", "reused",
+      ]
+      .contains(String(mode ?? ""))
+      let shouldFail = mode == "changed" || mode == "refused" || mode == "reused"
       let cancelled = mode == "split" || mode == "stopped"
       let pair = mode != "solo" && mode != "cancel" && mode != "pressure"
       let path = name + ".bin"

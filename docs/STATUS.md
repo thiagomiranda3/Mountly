@@ -2,7 +2,13 @@
 
 ## RC7 · 30 de dezembro de 2026
 
-A RC7 reúne as compilações 140 a 151. As nove entregas priorizadas na [comparação com outros aplicativos](CONCORRENTES.md#acompanhamento-após-a-pesquisa) chegaram à etapa de verificação. As contas externas de teste e duas máquinas físicas continuam pendentes para a 1.0.
+A RC7 reúne as compilações 140 a 152. As nove entregas priorizadas na [comparação com outros aplicativos](CONCORRENTES.md#acompanhamento-após-a-pesquisa) chegaram à etapa de verificação. As contas externas de teste e duas máquinas físicas continuam pendentes para a 1.0.
+
+### Compilação 152
+
+**[M183 · Conferência WebDAV com o canal ocupado](BUILD.md#pausas-em-leituras-compartilhadas).** Um cliente que alterou os bytes e repetiu o ETag entre dois intervalos fez o verificador calcular um resumo que não correspondia a nenhuma versão do arquivo. Reproduzimos esse resultado em uma comparação e na conferência usada depois do envio. Agora ambas aguardam o canal para usar uma resposta contínua em arquivos grandes. A listagem continuou disponível durante a espera. O cancelamento e a troca de sessão retiraram os pedidos antes de consultar o servidor.
+
+No teste de cópia dupla, uma alteração no primeiro byte na segunda leitura WebDAV impediu a publicação do destino atrasado. O destino que terminou antes conferiu com a origem. No ensaio de 16 MiB com canal ocupado, o S3 retomou na posição 786.432. O WebDAV releu desde o início e conferiu o prefixo.
 
 ### Compilação 151
 

@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Testing
 
@@ -164,6 +165,69 @@ func davMixedRangesCannotBecomeOneSavedFile() async throws {
       try #require(ContinuousClock.now < limit)
       try await Task.sleep(for: .milliseconds(5))
     }
+  }
+
+  @Test(.enabled(if: enabled))
+  func davBusyVerificationCannotAttestToMixedBytes() async throws {
+    for exact in [false, true] {
+      let storage = try Storage(Account(try davTestProfile()))
+      let name = "verification-switch"
+      let entry = try await storage.stat(name)
+      let source = "saved-switch"
+      let other = try await storage.stat(source)
+      let session = storage.sessionGeneration
+      let held = try #require(
+        try await storage.openStream(
+          source, entry: other, range: 0..<other.size, session: session, independent: true))
+      defer { held.cancel() }
+      try await waitForCondition { held.pipe.published > 0 }
+      let digest = Task {
+        if exact {
+          return try await storage.comparisonDigest(name, entry: entry, session: session)
+        }
+        return try await Data(storage.verifyUpload(name, entry: entry, session: session))
+      }
+      defer { digest.cancel() }
+      try await waitForCondition { storage.waitingDAVReaders == 1 }
+      #expect(try await storage.list("").contains { $0.name == name })
+      held.cancel()
+      let actual = try await digest.value
+      #expect(actual == Data(SHA256.hash(data: Data(repeating: oldByte, count: Int(entry.size)))))
+      // Counters advance at completion, including the cancelled download.
+      #expect(storage.transportHealth.operations["GET"] == 2)
+      #expect(storage.waitingDAVReaders == 0)
+    }
+  }
+
+  @Test(.enabled(if: enabled))
+  func davBusyVerificationCanRetireBeforeTheSourceResponds() async throws {
+    let storage = try Storage(Account(try davTestProfile()))
+    let entry = try await storage.stat("verification-switch")
+    let other = try await storage.stat("saved-switch")
+    let token = storage.sessionGeneration
+    let held = try #require(
+      try await storage.openStream(
+        other.name, entry: other, range: 0..<other.size, session: token, independent: true))
+    defer { held.cancel() }
+    try await waitForCondition { held.pipe.published > 0 }
+    let cancelled = Task {
+      try await storage.verifyUpload(entry.name, entry: entry, session: token)
+    }
+    defer { cancelled.cancel() }
+    try await waitForCondition { storage.waitingDAVReaders == 1 }
+    cancelled.cancel()
+    await #expect(throws: CancellationError.self) { _ = try await cancelled.value }
+    #expect(storage.waitingDAVReaders == 0)
+    let reset = Task {
+      try await storage.comparisonDigest(entry.name, entry: entry, session: token)
+    }
+    defer { reset.cancel() }
+    try await waitForCondition { storage.waitingDAVReaders == 1 }
+    storage.resetSession()
+    await #expect(throws: Failure.self) { _ = try await reset.value }
+    #expect(storage.waitingDAVReaders == 0)
+    try await waitForCondition { storage.bulkAvailable }
+    #expect(storage.transportHealth.operations["GET"] == 1)
   }
 
   @Test(.enabled(if: enabled))
