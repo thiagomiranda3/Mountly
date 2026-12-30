@@ -2,6 +2,12 @@
 
 ## RC10 · Em desenvolvimento
 
+### Compilação 174
+
+**[M206 · Estimar o espaço com poucos originais salvos](BUILD.md#conferência-de-versões-offline).** O disco inteiro pode calcular o que falta sem procurar um por um os arquivos ausentes. A partir de 512 entradas, o app lê a pasta duas vezes, com limite de uma entrada local por 32 itens do índice, até 512. Confere nomes e tamanhos e verifica de novo os arquivos encontrados. Em caso de dúvida, volta à consulta por caminho. A seleção, a preparação, a conferência de integridade e a indicação de disco pronto continuam usando consultas individuais.
+
+No M3 Max, com 16 originais entre 100 mil arquivos, o núcleo otimizado levou 17 ms com tamanhos variados e 92 ms com tamanhos iguais na mediana de cinco execuções. As medições iniciais levaram 391 e 377 ms, respectivamente. A maior variação de memória física entre início e fim nessas dez amostras foi de 432 KiB. A medição usa arquivos locais recém-criados.
+
 ### Compilação 173
 
 **[M205 · Conferir os originais no Mac](../README.md#conferir-os-originais-no-mac).** A conferência opcional lê apenas os originais locais do disco ou da seleção e confere também os blocos usados pelo Finder. O teste com dois arquivos em cada um dos seis protocolos preservou a edição local e não gerou requisições. Os [testes de integridade](BUILD.md#integridade-dos-originais-antes-de-ficar-offline) recusaram dez formas de dano e seis alterações durante a leitura. Uma tabela com um byte trocado impediu a confirmação mesmo quando a soma do arquivo inteiro estava correta.

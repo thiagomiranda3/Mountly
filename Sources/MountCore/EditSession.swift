@@ -476,8 +476,11 @@ package actor EditSession {
     }
   }
 
+  static func savedIdentifier(_ path: String) -> SHA256.Digest {
+    SHA256.hash(data: Data(path.precomposedStringWithCanonicalMapping.utf8))
+  }
   static func savedName(_ path: String) -> String {
-    digest(Data(path.precomposedStringWithCanonicalMapping.utf8))
+    lowerHex(savedIdentifier(path))
   }
   static func savedFile(_ folder: URL, _ path: String) -> URL {
     folder.appendingPathComponent(savedName(path))

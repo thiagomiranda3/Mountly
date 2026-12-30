@@ -670,11 +670,13 @@ O teste `offlineVersionsMounted` abaixo reserva a conexão auxiliar antes da con
 
 ```sh
 swift test --filter 'offlineVersions|offlineContent|offlineSelectionPlan|offlinePlanRefuses|offlineLists|offlineBatch|offlineSingleExport'
-MOUNTLY_OFFLINE_SCALE=1 swift test --no-parallel --filter 'oneOfflinePlanInLargeIndex|offlineContentOneSelectionInLargeFolder|offlineListsInLargeIndex|offlineBatchLargeSelection'
+MOUNTLY_OFFLINE_SCALE=1 swift test --no-parallel --filter 'oneOfflinePlanInLargeIndex|offlineContentOneSelectionInLargeFolder|offlineListsInLargeIndex|offlineBatchLargeSelection|offlineSparseEstimateAtScale'
 MOUNTLY_OFFLINE_VERSIONS=1 MOUNTLY_MINIO="$PWD/.build/tools/minio" .build-fixtures/bin/python scripts/fixtures.py
 ```
 
 O primeiro comando testa seleção aninhada, pasta inicialmente vazia, recibos de envio, identificadores ausentes, nomes com grafias equivalentes, cancelamento e listagem interrompida. O segundo compara uma entrada em duas listagens de 100 mil nomes com ordens diferentes e registra o pico residente. Também mede o cálculo dos caminhos ausentes e a estimativa com consulta de espaço livre em um índice com 100 mil arquivos fora da seleção. Repete a medição para um arquivo, sua pasta e ambos juntos. O terceiro monta um disco editável descartável para cada protocolo direto. No S3, o ensaio segura a fila de leituras do perfil enquanto uma prévia é cancelada e o estado de outra muda. A sessão precisa continuar acessível e rejeitar as duas respostas antigas. Dois clientes alteram o mesmo arquivo, um no disco e o outro no servidor. O segundo também acrescenta um arquivo.
+
+As linhas `LOCAL_SPARSE` medem a estimativa do disco inteiro com 16 originais salvos entre 100 mil arquivos. A primeira amostra alterna tamanhos de 1 a 4.096 bytes. Na segunda todos têm 32 bytes. Compare o tempo, a CPU e a variação de memória física com a mesma configuração de compilação. A montagem, a criação dos arquivos e o preenchimento do índice ficam fora da medição. Os testes `swift test --filter offlineSparseTotals` comparam a estimativa com a consulta individual e exercitam tamanho incorreto, link, recibo sem original, nome estranho, cancelamento e mudança da pasta.
 
 As linhas `OFFLINE_FILTER` mostram a duração da busca e da marcação para um, 11.111 e 100 mil resultados. Os testes `offlineBatchFindsPaths` e `offlineBatchFiltering` conferem a equivalência de acentos, a seleção de várias páginas, o cancelamento e a recusa de seleções ocultas. O teste do menu usa a busca para salvar apenas `Relatório.txt` e verifica os bytes do rascunho e da cópia.
 

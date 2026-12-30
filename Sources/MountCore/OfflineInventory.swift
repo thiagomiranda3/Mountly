@@ -140,29 +140,41 @@ struct OfflineInventory: Sendable {
     return paths
   }
 
-  /// Only an approved preparation needs an array of missing paths.
-  func estimate(selection: Set<String>?) throws -> EditSession.OfflinePlan {
+  struct Totals {
     var count = 0
     var bytes: Int64 = 0
     var storedCount = 0
     var storedBytes: Int64 = 0
-    try scan(
-      selection,
-      stored: { _, _, info in
-        guard info.st_size <= Int64.max - storedBytes else { throw invalid }
-        storedBytes += info.st_size
-        storedCount += 1
+
+    mutating func add(_ size: Int64, present: Bool) throws {
+      guard size > 0, size <= Int64.max - (present ? storedBytes : bytes) else {
+        throw Failure(L("O disco de edição não está disponível."))
       }
-    ) { _, size in
-      guard size <= Int64.max - bytes else { throw invalid }
-      bytes += size
-      count += 1
+      if present {
+        storedCount += 1
+        storedBytes += size
+      } else {
+        count += 1
+        bytes += size
+      }
+    }
+  }
+
+  /// Only an approved preparation needs an array of missing paths.
+  func estimate(selection: Set<String>?) throws -> EditSession.OfflinePlan {
+    var totals = Totals()
+    if selection == nil, let partial = try sparseTotals() {
+      totals = partial
+    } else {
+      try scan(
+        selection, stored: { _, _, info in try totals.add(info.st_size, present: true) }
+      ) { _, size in try totals.add(size, present: false) }
     }
     let free = try archive.resourceValues(forKeys: [.volumeAvailableCapacityKey])
       .volumeAvailableCapacity
     return EditSession.OfflinePlan(
-      count: count, bytes: bytes, available: free.map(Int64.init),
-      storedCount: storedCount, storedBytes: storedBytes)
+      count: totals.count, bytes: totals.bytes, available: free.map(Int64.init),
+      storedCount: totals.storedCount, storedBytes: totals.storedBytes)
   }
 
   /// Reuse the exact scope and pinned directory used by the space estimate.

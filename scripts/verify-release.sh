@@ -98,7 +98,7 @@ echo "Memory during installation, digest verification and reads of one large ori
 MOUNTLY_ORIGINAL_MIB=128 swift test --skip-build --no-parallel --filter boundedOriginalMemory
 echo "Selected local files, then an offline review with a second client"
 MOUNTLY_DROP_SELECTION=1 MOUNTLY_MINIO="$minio" "$python" scripts/fixtures.py
-MOUNTLY_OFFLINE_SCALE=1 swift test --skip-build --no-parallel --filter 'oneOfflinePlanInLargeIndex|offlineContentOneSelectionInLargeFolder|offlineListsInLargeIndex|offlineBatchLargeSelection'
+MOUNTLY_OFFLINE_SCALE=1 swift test --skip-build --no-parallel --filter 'oneOfflinePlanInLargeIndex|offlineContentOneSelectionInLargeFolder|offlineListsInLargeIndex|offlineBatchLargeSelection|offlineSparseEstimateAtScale'
 MOUNTLY_OFFLINE_VERSIONS=1 MOUNTLY_MINIO="$minio" "$python" scripts/fixtures.py
 echo "Connection editor with all direct protocols over loopback"
 MOUNTLY_EDITOR_SERVERS=1 "$python" scripts/fixtures.py
