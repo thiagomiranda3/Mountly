@@ -2,6 +2,14 @@
 
 ## Depois da RC5 · 30 de dezembro de 2026
 
+### Compilação 135
+
+**[M170 · MinIO ou S3 compatível](../README.md#configurar-um-serviço-s3).** O assistente mostra o endereço da API, a porta e a região. Reabrir uma configuração manual conserva o destino. HTTPS é o padrão. HTTP exige seleção explícita e fica restrito ao próprio Mac. A troca do destino limpa as credenciais do formulário antes de qualquer consulta.
+
+Os [ensaios](BUILD.md#editor-de-conexões-e-teste-s3) verificaram a troca de serviço, o descarte das chaves antigas, um prefixo com objetos, um vazio e a raiz do MinIO local. O painel passou em português e inglês nas larguras de 335 e 368 pontos. No servidor de medição com 20 mil objetos, o teste do prefixo recebeu 337 bytes de XML em uma consulta. A listagem completa recebeu 2.184.760 em 20 consultas.
+
+A suíte passou com 524 testes. Na verificação da RC5, uma pasta de teste apareceu ocupada depois do fechamento de um bloqueio. O caso isolado e o grupo completo passaram na repetição. Foi possível reproduzir esse efeito com um processo filho que herdou a referência, sem confirmar a origem da ocorrência inicial. O teste agora usa a liberação explícita da sessão de edição e mantém uma referência duplicada durante a conferência.
+
 ### Compilação 134
 
 **[M168 · Identidade de arquivos e versões](../Tests/MountCoreTests/EntryIdentityTests.swift).** A comparação padrão de strings no Swift pode considerar duas grafias Unicode iguais. Um nome no Finder ainda pode ser resolvido para a grafia que o servidor fornece. Depois dessa resolução, a identidade exige os bytes exatos do nome e do ETag, além de tamanho, tipo e data. A mesma regra vale em listas, valores opcionais, revalidação do cache e confirmação de renomeação. Também conferimos os bytes do identificador de versão do S3 e do [ETag em uma condição de alteração](https://www.rfc-editor.org/rfc/rfc9110.html#section-13.1.1).

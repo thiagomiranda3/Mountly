@@ -1227,7 +1227,7 @@
 "Sugestões" = "Sugestões";
 "Consulte a região do bucket no painel do serviço. Se faltar na lista, digite o código." = "Consulte a região do bucket no painel do serviço. Se faltar na lista, digite o código.";
 "Prefixo" = "Prefixo";
-"Trocar o servidor ou a região limpa as credenciais do formulário, ativa somente leitura e desliga a montagem automática." = "Trocar o servidor ou a região limpa as credenciais do formulário, ativa somente leitura e desliga a montagem automática.";
+"Trocar o servidor, a porta, o protocolo ou a região limpa as credenciais do formulário, ativa somente leitura e desliga a montagem automática." = "Trocar o servidor, a porta, o protocolo ou a região limpa as credenciais do formulário, ativa somente leitura e desliga a montagem automática.";
 "Confira o ID da conta Cloudflare." = "Confira o ID da conta Cloudflare.";
 "Confira o código da região." = "Confira o código da região.";
 "Aplique para revisar o formulário. A conexão só muda depois de salvar." = "Aplique para revisar o formulário. A conexão só muda depois de salvar.";
@@ -1246,3 +1246,9 @@
 "Login SFTP com chave recusado. Confira o usuário, a permissão no servidor, o formato da chave e a frase de proteção." = "Login SFTP com chave recusado. Confira o usuário, a permissão no servidor, o formato da chave e a frase de proteção.";
 "Arquivo known_hosts" = "Arquivo known_hosts";
 "Pasta WebDAV confirmada. Use “Explorar sem montar” para ver o conteúdo." = "Pasta WebDAV confirmada. Use “Explorar sem montar” para ver o conteúdo.";
+"Servidor da API S3" = "Servidor da API S3";
+"Porta da API" = "Porta da API";
+"Use o endereço da API, sem protocolo ou caminho. O painel do MinIO pode usar outra porta." = "Use o endereço da API, sem protocolo ou caminho. O painel do MinIO pode usar outra porta.";
+"Usar HTTP sem criptografia neste Mac" = "Usar HTTP sem criptografia neste Mac";
+"Confira o servidor, a porta da API e a região." = "Confira o servidor, a porta da API e a região.";
+"MinIO ou S3 compatível" = "MinIO ou S3 compatível";

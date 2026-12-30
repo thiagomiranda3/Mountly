@@ -5,7 +5,16 @@ extension Binding where Value == Account {
   func serverField<T>(_ key: WritableKeyPath<Profile, T> & Sendable) -> Binding<T> {
     Binding<T>(
       get: { wrappedValue.profile[keyPath: key] },
-      set: { newValue in wrappedValue.editServer { $0[keyPath: key] = newValue } })
+      set: { newValue in
+        wrappedValue.editServer { profile in
+          let host = profile.host
+          let port = profile.port
+          profile[keyPath: key] = newValue
+          if profile.kind == .s3, host != profile.host || port != profile.port {
+            profile.allowPlain = false
+          }
+        }
+      })
   }
 
   func secretField(_ key: WritableKeyPath<Account, String> & Sendable) -> Binding<String> {
@@ -60,6 +69,10 @@ struct ServerAddressFields: View {
       }
     }
     if s3 {
+      if account.profile.awsProfile == nil && Profile.localHTTPHost(account.profile.host) {
+        Toggle(L("Usar HTTP sem criptografia neste Mac"), isOn: $account.serverField(\.allowPlain))
+          .foregroundStyle(.orange).controlSize(.small)
+      }
       TextField(L("Região"), text: $account.serverField(\.region))
       TextField("Bucket", text: $account.profile.bucket)
     }

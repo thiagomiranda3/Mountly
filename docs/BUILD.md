@@ -182,6 +182,8 @@ O servidor de medição compara a consulta com `max-keys=1` e a listagem complet
 
 O ensaio inclui prefixos com espaços, acentos e sinais, XML incompleto, resposta de outro bucket, redirecionamento, tamanho acima do limite de 64 KiB, cursor inconsistente, conexão interrompida e cancelamento durante uma espera. Depois de cancelar, o servidor verifica o fechamento do socket e uma segunda sessão do mesmo perfil continua lendo. Uma consulta parcial nunca alimenta o índice da pasta.
 
+Com MinIO, o ensaio de configuração parte do modelo com uma porta local temporária e HTTP escolhido explicitamente. Antes de preencher as chaves do laboratório, verifica o descarte das credenciais do destino anterior. Confere um prefixo com dados, um vazio e a raiz. No painel, trocar de R2 para MinIO exige digitar o servidor. Uma porta inválida impede aplicar. Reabrir e aplicar o mesmo destino mantém o rascunho.
+
 O laboratório de protocolos usa SFTP, FTP, WebDAV e FTPS explícito e implícito, além de S3 em Moto, MinIO ou rclone. O teste de interface usa o painel oculto de 335 e 368 pontos. Verifica o descarte de credenciais no formulário, a preservação do rascunho ao cancelar, a repetição rápida de consultas, uma resposta tardia, uma falha e o cancelamento ao fechar. O teste de perfis verifica bytes distintos no caminho, a sobrevivência de `writes.shadow` sem índice e uma publicação pendente. A preparação da release verifica no AppKit os nomes dos símbolos usados pelos controles e pela extensão do Finder.
 
 ## Teste WebDAV e índice provisório

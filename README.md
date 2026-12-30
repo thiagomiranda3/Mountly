@@ -529,10 +529,13 @@ A partir da compilação 128, em **Nova conexão → S3 → Configurar serviço 
 | [Cloudflare R2](https://developers.cloudflare.com/r2/api/s3/api/) | O ID da conta e a [jurisdição do bucket](https://developers.cloudflare.com/r2/reference/data-location/). A região é `auto`. |
 | [Backblaze B2](https://www.backblaze.com/docs/cloud-storage-call-the-s3-compatible-api) | O código da região no endpoint do bucket, por exemplo `us-east-005`. |
 | [Wasabi](https://docs.wasabi.com/docs/what-are-the-service-urls-for-wasabi-s-different-storage-regions) | A região do bucket, por exemplo `us-east-1`. |
+| [MinIO ou S3 compatível](https://github.com/minio/minio/blob/master/README.md#quickstart) · compilação 135 | O nome DNS ou IPv4 do servidor, a porta da API e a [região da instalação](https://docs.min.io/aistor/reference/aistor-server/settings/site/). |
 
-<img src="docs/images/s3-endpoint.png" alt="Prévia do endereço regional de um bucket em São Paulo" width="330">
+<img src="docs/images/s3-endpoint.png" alt="Prévia do endereço regional de um bucket em São Paulo" width="330"> <img src="docs/images/s3-minio.png" alt="Servidor MinIO com porta da API e região editáveis" width="330">
 
-**Aplicar** preenche o formulário com HTTPS na porta 443 sem consultar o serviço. Para outro servidor, digite o host manualmente. Ao alterar o servidor, a região, a porta ou o modo de autenticação, informe as credenciais novamente. O formulário volta para somente leitura e desativa a montagem automática. Confira o bucket e o prefixo, que permanecem no formulário. **Cancelar** na prévia preserva o rascunho. Apenas **Salvar** altera a conexão.
+Para um MinIO no próprio Mac, por exemplo, preencha `127.0.0.1` e `9000` em campos separados. Confira se a porta é a da API S3 e se a região sugerida `us-east-1` corresponde à configuração do servidor. A porta do console web pode ser outra. O padrão é HTTPS. A opção de HTTP sem criptografia só aparece para `127.0.0.1` ou `localhost` e é desativada ao trocar de endereço ou porta.
+
+**Aplicar** preenche o formulário sem consultar o serviço. Os modelos de nuvem usam HTTPS na porta 443. Ao alterar o servidor, a região, a porta, o protocolo ou o modo de autenticação, informe as credenciais novamente. O formulário volta para somente leitura e desativa a montagem automática. Confira o bucket e o prefixo, que permanecem no formulário. **Cancelar** na prévia preserva o rascunho. Apenas **Salvar** altera a conexão.
 
 Use **Testar conexão** para conferir a leitura. O Mountly pede [uma página com no máximo uma entrada](https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListObjectsV2.html) no prefixo escolhido. Uma resposta vazia pode indicar uma pasta vazia ou um prefixo incorreto. O teste não baixa os objetos, não verifica permissão de gravação e não monta o volume. A leitura exige suporte a `ListObjectsV2` e ao formato de URL com o bucket no caminho. As predefinições ajudam a preencher o endereço. A disponibilidade de versões, escrita condicional e demais operações depende do serviço.
 

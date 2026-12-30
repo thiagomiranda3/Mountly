@@ -22,6 +22,20 @@ func connectionEditorProviders() async throws {
       profile.root = "prefix"
     }
     var draft = Account(profile, secret: "test-only")
+    if kind == .s3, env["MOUNTLY_MINIO"]?.isEmpty == false {
+      var setup = S3Setup(.minio)
+      setup.server = profile.host
+      setup.port = String(port)
+      setup.localHTTP = true
+      draft.profile.host = ""
+      draft.profile.port = 443
+      draft.profile.allowPlain = false
+      try draft.applyS3Endpoint(#require(setup.endpoint))
+      try #require(draft.profile.user.isEmpty && draft.secret.isEmpty && draft.profile.readOnly)
+      draft.profile.user = "fixture"
+      draft.secret = "test-only"
+      print("PASS MinIO preset switched to loopback and dropped previous credentials")
+    }
     if kind == .sftp {
       try await checkServerIdentity(draft)
     } else {

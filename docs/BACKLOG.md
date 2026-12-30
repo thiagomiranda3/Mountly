@@ -303,7 +303,7 @@ Os testes físicos pendentes de M10 e M11 continuam como critérios para a vers�
 
 A [comparação por aplicativo](CONCORRENTES.md#dez-opções-de-acesso-pelo-finder) diferencia entregas, limites e validações externas. Concluir uma avaliação de segurança, como M16, não habilita a funcionalidade avaliada. Os números abaixo identificam entregas independentes.
 
-- [ ] **M170 · Configurar MinIO no editor de S3.** Aceitar host, porta e região de uma instalação própria. Manter HTTPS como padrão, exigir opção explícita para HTTP e impedir o reaproveitamento de credenciais ao trocar de servidor. Testar um prefixo no MinIO local.
+- [x] **[M170 · Configurar MinIO no editor de S3](STATUS.md#compilação-135).** Aceitar host, porta e região de uma instalação própria. Manter HTTPS como padrão, exigir opção explícita para HTTP e impedir o reaproveitamento de credenciais ao trocar de servidor. Testar um prefixo no MinIO local.
 - [ ] **M171 · Filtrar a busca por tipo.** Distinguir pastas e arquivos, filtrar por extensão em todo o índice ou disco de edição antes da paginação e manter a busca offline. Conferir cancelamento e pastas com muitos resultados.
 - [ ] **M172 · Receber itens arrastados do Finder.** Usar o arraste para preencher uma seleção local e abrir uma prévia. Preservar o original, exigir confirmação e detectar uma troca de origem após a seleção.
 - [ ] **M173 · Primeiro login do Dropbox com permissão de leitura.** O rclone 1.76.1 pede escrita no acesso padrão. Separar o fluxo com escopo reduzido da escolha de uma conta existente. Conferir conta, consentimento, cancelamento, renovação e revogação. Registrar o que exige configuração do provedor.

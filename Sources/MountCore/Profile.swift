@@ -240,10 +240,13 @@ package struct Profile: Identifiable, Codable, Sendable, Equatable {
     let parts = try pathParts(root) + pathParts(relative)
     return parts.joined(separator: "/")
   }
+  package static func localHTTPHost(_ host: String) -> Bool {
+    host == "127.0.0.1" || host == "localhost"
+  }
   func url(_ relative: String, directory: Bool = false) throws -> String {
     let scheme =
       kind.web
-      ? ((allowPlain && ["127.0.0.1", "localhost"].contains(endpoint)) ? "http" : "https")
+      ? ((allowPlain && Self.localHTTPHost(endpoint)) ? "http" : "https")
       : (kind == .sftp ? "sftp" : (kind == .implicitFTPS ? "ftps" : "ftp"))
     var parts = try pathParts(path(relative))
     if kind == .s3 { parts.insert(bucket, at: 0) }

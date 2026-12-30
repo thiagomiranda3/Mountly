@@ -691,7 +691,7 @@ struct Editor: View {
             }
           } else if kind != .demo {
             ServerAddressFields(account: $account) {
-              setup = S3Setup(matching: account.profile) ?? S3Setup(.aws)
+              setup = S3Setup(editing: account.profile)
             }
             folderField(kind)
             if account.profile.awsProfile != nil {

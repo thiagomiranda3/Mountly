@@ -1227,7 +1227,7 @@
 "Sugestões" = "Suggestions";
 "Consulte a região do bucket no painel do serviço. Se faltar na lista, digite o código." = "Check the bucket region in the service dashboard. If it’s missing from the list, type its code.";
 "Prefixo" = "Prefix";
-"Trocar o servidor ou a região limpa as credenciais do formulário, ativa somente leitura e desliga a montagem automática." = "Changing server or region clears the form’s credentials, enables read-only mode and disables automatic mounting.";
+"Trocar o servidor, a porta, o protocolo ou a região limpa as credenciais do formulário, ativa somente leitura e desliga a montagem automática." = "Changing the server, port, protocol or region clears the form’s credentials, enables read-only mode and disables automatic mounting.";
 "Confira o ID da conta Cloudflare." = "Check the Cloudflare account ID.";
 "Confira o código da região." = "Check the region code.";
 "Aplique para revisar o formulário. A conexão só muda depois de salvar." = "Apply to review the form. The connection changes only after you save.";
@@ -1246,3 +1246,9 @@
 "Login SFTP com chave recusado. Confira o usuário, a permissão no servidor, o formato da chave e a frase de proteção." = "SFTP key login denied. Check the username, server permissions, key format and passphrase.";
 "Arquivo known_hosts" = "known_hosts file";
 "Pasta WebDAV confirmada. Use “Explorar sem montar” para ver o conteúdo." = "WebDAV folder confirmed. Use “Browse without mounting” to view its contents.";
+"Servidor da API S3" = "S3 API server";
+"Porta da API" = "API port";
+"Use o endereço da API, sem protocolo ou caminho. O painel do MinIO pode usar outra porta." = "Enter the API host without a scheme or path. The MinIO console may use a different port.";
+"Usar HTTP sem criptografia neste Mac" = "Use unencrypted HTTP on this Mac";
+"Confira o servidor, a porta da API e a região." = "Check the server, API port, and region.";
+"MinIO ou S3 compatível" = "MinIO or S3 compatible";

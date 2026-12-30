@@ -167,3 +167,81 @@ private func expectReset(_ value: Account) {
   #expect(cli.profile.awsProfile == nil)
   expectReset(cli)
 }
+
+@Test func s3PresetMinIOUsesReviewedHostAndPortOnly() throws {
+  var setup = S3Setup(.minio)
+  #expect(setup.endpoint == nil && setup.port == "9000" && !setup.localHTTP)
+  let invalid = [
+    "", "https://nas.example", "abc:9000", "name/path", "user@server", "server.",
+    "server test", "..", "127.0.0.256", "127.1", "127.00.0.1", "0", "-host",
+    "host-", "bad..domain", "a." + String(repeating: "z", count: 64),
+  ]
+  for host in invalid {
+    setup.server = host
+    #expect(setup.endpoint == nil, "\(host)")
+  }
+  setup.server = "s3.intranet.test"
+  setup.region = "lab-01"
+  for invalid in ["", "0", "2.0", "09000", "+443", "65536", "9000 ", "-1", "９０００"] {
+    setup.port = invalid
+    #expect(setup.endpoint == nil, "\(invalid)")
+  }
+  setup.port = "9443"
+  #expect(!setup.offersLocalHTTP)
+  setup.localHTTP = true
+  #expect(setup.endpoint == nil)
+  setup.localHTTP = false
+  let server = try #require(setup.endpoint)
+  var draft = s3Draft()
+  draft.awsSession = AWSSession()
+  try draft.applyS3Endpoint(server)
+  expectReset(draft)
+  #expect(
+    try draft.profile.url("") == "https://s3.intranet.test:9443/bucket-name/Caf%C3%A9%20%2B%20teste"
+  )
+  #expect(S3Setup(matching: draft.profile) == nil)
+  #expect(S3Setup(selecting: .minio, for: draft.profile) == setup)
+  #expect(S3Setup(editing: draft.profile) == setup)
+  draft.profile.user = "new-key"
+  draft.secret = "new-secret"
+  try draft.profile.validate()
+  try draft.applyS3Endpoint(server)
+  #expect(draft.secret == "new-secret")
+  setup.port = "443"
+  try draft.applyS3Endpoint(#require(setup.endpoint))
+  expectReset(draft)
+  #expect(try draft.profile.url("").hasPrefix("https://s3.intranet.test/"))
+  draft.useAWSCLI(true)
+  #expect(throws: Failure.self) { try draft.applyS3Endpoint(server) }
+  #expect(draft.profile.awsProfile == "default" && draft.profile.host.isEmpty)
+}
+
+@Test func s3PresetMinIOLocalHTTPRequiresExplicitSelection() throws {
+  var draft = s3Draft()
+  var setup = S3Setup(.minio)
+  for host in ["127.0.0.1", "localhost"] {
+    setup.server = host
+    #expect(setup.offersLocalHTTP && !setup.localHTTP)
+    try draft.applyS3Endpoint(#require(setup.endpoint))
+    #expect(try draft.profile.url("").hasPrefix("https://\(host):9000/"))
+    draft.profile.user = "local"
+    draft.secret = "obsolete"
+    setup.localHTTP = true
+    try draft.applyS3Endpoint(#require(setup.endpoint))
+    expectReset(draft)
+    #expect(try draft.profile.url("").hasPrefix("http://\(host):9000/"))
+    #expect(S3Setup(selecting: .minio, for: draft.profile) == setup)
+    setup.port = "9001"
+    #expect(!setup.localHTTP)
+    setup.port = "9000"
+    setup.localHTTP = true
+  }
+  setup.server = "localhost.example"
+  #expect(!setup.localHTTP && !setup.offersLocalHTTP)
+  setup.region = "lab/01"
+  #expect(setup.endpoint == nil)
+  setup.region = "us-east-1"
+  try draft.applyS3Endpoint(#require(setup.endpoint))
+  #expect(!draft.profile.allowPlain)
+  #expect(try draft.profile.url("").hasPrefix("https://localhost.example:9000/"))
+}

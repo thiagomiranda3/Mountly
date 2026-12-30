@@ -270,6 +270,46 @@
         account.wrappedValue.profile.region == "auto", account.wrappedValue.secret.isEmpty,
         account.wrappedValue.profile.user.isEmpty, account.wrappedValue.token.isEmpty, queries == 0
       else { throw Failure("Applied endpoint retained credentials") }
+      account.wrappedValue.secret = "For R2 only"
+      account.wrappedValue.profile.user = "Example"
+      present?()
+      try await wait { previews == 3 }
+      service?.wrappedValue = .minio
+      try await wait { setup?.wrappedValue.service == .minio }
+      guard setup?.wrappedValue.endpoint == nil else { throw Failure("Inherited an R2 server") }
+      setup?.wrappedValue.server = "storage.example.invalid"
+      setup?.wrappedValue.port = "90000"
+      apply?()
+      guard shown == 3, setup?.wrappedValue.endpoint == nil else {
+        throw Failure("Invalid MinIO port applied")
+      }
+      setup?.wrappedValue.port = "9000"
+      try await show("minio")
+      setup?.wrappedValue.server = "127.0.0.1"
+      setup?.wrappedValue.localHTTP = true
+      try await show("minio-local")
+      apply?()
+      try await wait { shown == 4 }
+      guard account.wrappedValue.profile.host == "127.0.0.1",
+        account.wrappedValue.profile.port == 9000, account.wrappedValue.profile.allowPlain,
+        account.wrappedValue.secret.isEmpty, account.wrappedValue.profile.user.isEmpty, queries == 0
+      else { throw Failure("Incorrect MinIO draft") }
+      let saved = account.wrappedValue.profile
+      account.wrappedValue.secret = "Local only"
+      present?()
+      try await wait { previews == 4 }
+      guard setup?.wrappedValue.service == .minio,
+        setup?.wrappedValue.endpoint?.changes(saved) == false
+      else { throw Failure("Reopened MinIO as another endpoint") }
+      apply?()
+      try await wait { shown == 5 }
+      guard account.wrappedValue.profile == saved, account.wrappedValue.secret == "Local only",
+        queries == 0
+      else { throw Failure("Reapplying MinIO changed the draft") }
+      server?.wrappedValue = "storage.example.invalid"
+      guard !account.wrappedValue.profile.allowPlain else {
+        throw Failure("HTTP carried to remote")
+      }
       account.wrappedValue.secret = "Manual"
       account.wrappedValue.profile.user = "Example"
       region?.wrappedValue = "custom"

@@ -15,12 +15,7 @@ struct S3SetupView: View {
       get: { draft.service },
       set: { value in
         guard value != draft.service else { return }
-        let original = S3Setup(matching: profile)
-        if let original, original.service == value {
-          draft = original
-        } else {
-          draft = S3Setup(value)
-        }
+        draft = S3Setup(selecting: value, for: profile)
       })
   }
 
@@ -28,7 +23,8 @@ struct S3SetupView: View {
     if profile.awsProfile == nil {
       Picker(L("Serviço"), selection: service) {
         ForEach(S3Setup.Service.allCases, id: \.self) { service in
-          Text(verbatim: service.rawValue).tag(service)
+          Text(verbatim: service == .minio ? L("MinIO ou S3 compatível") : service.rawValue).tag(
+            service)
         }
       }
     } else {
@@ -46,30 +42,63 @@ struct S3SetupView: View {
       )
       .font(.caption).foregroundStyle(.secondary)
     } else {
+      if draft.service == .minio {
+        HStack(alignment: .bottom) {
+          VStack(alignment: .leading, spacing: 4) {
+            Text(L("Servidor da API S3")).font(.caption)
+            TextField(L("Servidor da API S3"), text: $draft.server).labelsHidden()
+              .privacySensitive()
+          }
+          VStack(alignment: .leading, spacing: 4) {
+            Text(L("Porta da API")).font(.caption)
+            TextField(L("Porta da API"), text: $draft.port).labelsHidden()
+          }.frame(width: 94)
+        }
+        Text(
+          L(
+            "Use o endereço da API, sem protocolo ou caminho. O painel do MinIO pode usar outra porta."
+          )
+        )
+        .font(.caption).foregroundStyle(.secondary)
+        if draft.offersLocalHTTP {
+          Toggle(L("Usar HTTP sem criptografia neste Mac"), isOn: $draft.localHTTP)
+            .foregroundStyle(.orange).controlSize(.small)
+        }
+      }
       HStack {
         Text(L("Região"))
         TextField(L("Região"), text: $draft.region)
-        Menu(L("Sugestões")) {
+        if draft.service != .minio {
+          Menu(L("Sugestões")) {
           ForEach(draft.service.regions, id: \.self) { region in
             Button(region == "sa-east-1" ? "sa-east-1 · São Paulo" : region) {
               draft.region = region
             }
           }
-        }.fixedSize()
+          }.fixedSize()
+        }
       }
-      Text(
-        L("Consulte a região do bucket no painel do serviço. Se faltar na lista, digite o código.")
-      )
-      .font(.caption).foregroundStyle(.secondary)
+      if draft.service != .minio {
+        Text(
+          L(
+            "Consulte a região do bucket no painel do serviço. Se faltar na lista, digite o código."
+          )
+        )
+        .font(.caption).foregroundStyle(.secondary)
+      }
     }
   }
 
   @ViewBuilder private var preview: some View {
     if let endpoint = draft.endpoint {
       VStack(alignment: .leading, spacing: 6) {
-        Label("HTTPS · 443", systemImage: "lock").font(.caption.weight(.medium))
+        Label(
+          (endpoint.allowPlain ? "HTTP · " : "HTTPS · ") + String(endpoint.port),
+          systemImage: endpoint.allowPlain ? "lock.open" : "lock"
+        ).font(.caption.weight(.medium))
         Text(verbatim: endpoint.server)
           .font(.system(.body, design: .monospaced)).privacySensitive().textSelection(.enabled)
+          .fixedSize(horizontal: false, vertical: true)
         Text(L("Região") + " · " + endpoint.region).font(.callout)
         if !profile.bucket.isEmpty {
           Text(verbatim: "Bucket · " + profile.bucket).privacySensitive()
@@ -84,17 +113,19 @@ struct S3SetupView: View {
       if endpoint.changes(profile) {
         Text(
           L(
-            "Trocar o servidor ou a região limpa as credenciais do formulário, ativa somente leitura e desliga a montagem automática."
+            "Trocar o servidor, a porta, o protocolo ou a região limpa as credenciais do formulário, ativa somente leitura e desliga a montagem automática."
           )
         )
         .font(.caption)
       }
     } else {
-      Text(
-        draft.service == .r2
-          ? L("Confira o ID da conta Cloudflare.") : L("Confira o código da região.")
-      )
-      .foregroundStyle(.orange).font(.callout)
+      Group {
+        switch draft.service {
+        case .r2: Text(L("Confira o ID da conta Cloudflare."))
+        case .minio: Text(L("Confira o servidor, a porta da API e a região."))
+        default: Text(L("Confira o código da região."))
+        }
+      }.foregroundStyle(.orange).font(.callout)
     }
     Text(L("Aplique para revisar o formulário. A conexão só muda depois de salvar."))
       .font(.caption).foregroundStyle(.secondary)
