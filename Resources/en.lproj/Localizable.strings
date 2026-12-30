@@ -323,7 +323,7 @@
 "Há um disco de edição salvo. Crie outra conexão para mudar o destino." = "An editable disk is saved. Create a separate connection for a different destination.";
 "Há um disco de edição salvo. Preserve seus arquivos e remova o disco primeiro." = "An editable disk is saved. Back up your files and remove the disk first.";
 "Mover disco de edição para o Lixo?" = "Move editable disk to Trash?";
-"Isso inclui todas as edições locais, inclusive as que você ainda não enviou. Guarde uma cópia antes de continuar. O servidor não será alterado." = "This includes all local edits, even those not yet uploaded. Save a copy first. Server files will remain unchanged.";
+"Isso inclui originais, versões recebidas e edições locais ainda não enviadas. Guarde uma cópia antes de continuar. O servidor não será alterado." = "This includes originals, received versions and local edits you have yet to upload. Save a copy first. Server files will remain unchanged.";
 "Envio verificado no servidor." = "Upload verified on server.";
 "Nenhuma alteração detectada." = "No changes detected.";
 "As edições ficam neste Mac após ejetar. Selecione o que deseja enviar. Renomear cria uma nova cópia no servidor." = "Edits remain on this Mac after ejecting. Select what to upload. Renaming creates a new copy on the server.";
@@ -1558,3 +1558,17 @@
 "Entre de novo com a mesma conta. A Microsoft pede acesso de leitura a todos os arquivos disponíveis para ela. O Mountly monta só a biblioteca escolhida." = "Sign in again with the same account. Microsoft requests read access to all files available to it. Mountly mounts only the selected library.";
 "Filtrar por nome ou endereço" = "Filter by name or address";
 "Nenhuma biblioteca corresponde ao filtro." = "No libraries match this filter.";
+"Há versões recebidas neste Mac. Revise a pasta antes de receber outras." = "There are incoming versions on this Mac. Review the folder before receiving more.";
+"Nenhuma versão diferente para receber." = "No different versions to receive.";
+"Versões recebidas" = "Incoming versions";
+"Versões recebidas…" = "Incoming versions…";
+"Mudança não confirmada. Confira as versões manualmente." = "Change not confirmed. Review versions manually.";
+"Receber versões alteradas em separado" = "Keep changed versions separately";
+"Guarda um lote por disco, sem alterar originais ou rascunhos. Até 128 arquivos e 32 MiB. Duas leituras usam até 64 MiB por conexão." = "Keeps one batch per disk without changing originals or drafts. Up to 128 files and 32 MiB. Two reads use up to 64 MiB per connection.";
+"Para salvar as versões recebidas, clique com o botão direito na conexão." = "Right-click the connection to save incoming versions.";
+"Conferindo versões recebidas…" = "Checking incoming versions…";
+"Salvar lote em pasta…" = "Save batch to folder…";
+"Mover as versões recebidas para o Lixo?" = "Move incoming versions to the Trash?";
+"Guarde primeiro uma cópia do lote inteiro. Os originais, os rascunhos e o servidor permanecem intactos. Uma nova conexão poderá baixar os mesmos arquivos." = "Save a copy of the entire batch first. Originals, drafts and the server will stay intact. Reconnecting may download the same files.";
+"Cópias do servidor guardadas neste Mac. Salvar o lote cria uma pasta nova com todos os arquivos, sem alterar o disco de edição." = "Server copies stored on this Mac. Saving the batch creates a new folder with all files and leaves the editing disk intact.";
+"Nenhuma versão aguardando revisão." = "No incoming versions to review.";

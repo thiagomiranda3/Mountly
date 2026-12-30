@@ -720,13 +720,26 @@ O teste `offlineVersionsMounted` abaixo reserva a conexão auxiliar antes da con
 
 ### Preparação opcional da lista ao conectar
 
-Para testar sem montar discos, rode `swift test --filter offlinePreload` e `python3 scripts/preload_benchmark.py`. O segundo comando inicia um servidor HTTP temporário em loopback e dois processos Swift independentes. É preciso permitir a conexão auxiliar, fora do modo de pouca energia. O servidor exige a faixa exata, um único GET e o identificador de versão correto em cada pedido. A medição vai da requisição à instalação do original selado, com releitura local para conferir a soma. O teste posterior do SHA-256 contra os bytes gerados fica fora da medição.
+Para testar sem montar discos, rode `swift test --filter offlinePreload` e `python3 scripts/preload_benchmark.py`. O segundo comando inicia um servidor HTTP temporário em loopback e quatro processos Swift independentes. É preciso permitir a conexão auxiliar, fora do modo de pouca energia. O servidor exige a faixa exata e o identificador de versão correto em cada pedido. Por arquivo, espera um único GET no preparo de originais e dois no recebimento de versões alteradas. A medição vai da requisição à instalação do original selado, com releitura local para conferir a soma. O teste posterior do SHA-256 contra os bytes gerados fica fora da medição.
 
-No Mac de teste, após um aquecimento de 1 MiB em cada processo, a preparação de um arquivo de 64 MiB levou 0,107 s no caminho WebDAV e 0,109 s no caminho S3. A memória física aumentou 64 KiB e 624 KiB respectivamente. O aumento do pico residente foi o mesmo em cada caso. É uma medição local com respostas sintéticas. Não inclui a montagem nem o tempo de listar as pastas.
+O ensaio da compilação 187 mediu três execuções por combinação no Mac, com um aquecimento de 1 MiB por processo. O tempo inclui a transferência e a publicação local. No modo de recebimento o teste cria o manifesto e publica o lote em separado. As colunas de memória mostram o intervalo das variações após o aquecimento, em KiB. As respostas são sintéticas em rede local de loopback. Os tempos não incluem a montagem nem a listagem das pastas.
+
+| Operação | Protocolo | Conteúdo por leitura | Leituras | Tempo mediano | Memória física | Pico residente |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Preparar original | WebDAV | 64 MiB | 1 | 109 ms | 0 a 32 | 0 a 48 |
+| Preparar original | S3 | 64 MiB | 1 | 111 ms | 0 a 16 | 0 a 16 |
+| Receber versão | WebDAV | 32 MiB | 2 | 87 ms | 0 | 16 |
+| Receber versão | S3 | 32 MiB | 2 | 90 ms | 16 a 576 | 32 a 592 |
 
 A bateria de protocolos usa o servidor WebDAV de `scripts/interrupted_reads.py`. Ele simula um servidor que muda os bytes entre requisições sem trocar o ETag, um intervalo incorreto, identificadores trocados ou omitidos e leituras bloqueadas. Em `offlineContentDoesNotBlockFolderWhileServerPauses` a listagem do Finder precisa terminar com o GET ainda bloqueado. Cancelamento e invalidação da sessão devem encerrar o pedido antes de o servidor liberar a resposta.
 
 O ensaio `offlineVersionsMounted` verifica no MinIO a remoção da lista, o cancelamento e a troca de sessão antes de baixar. Depois confere os dois originais selecionados e a ausência de tráfego de conteúdo ao repetir. O [ensaio do painel](#conferência-de-uma-lista-na-reconexão) usa a reconexão do app, testa a preferência em uma rede restrita e verifica que o segundo arquivo fica fora da cópia automática.
+
+### Recebimento de versões alteradas
+
+`swift test --filter 'offlineInbox|offlinePreload'` exercita a publicação de uma pasta inteira, retomada com outra versão no mesmo lugar, colisão de nomes, links, tabelas alteradas e descarte após falhas. A limpeza de `ListStaging` exige a pasta criada pela sessão. Ao reabrir o disco, exige também a marca de criação vinculada à identidade da pasta e do diretório pai. Conteúdo inesperado, cópia de outra pasta, ligação física ou link simbólico interrompem a limpeza. A remoção usa descritores abertos e confere o arquivo antes e depois de isolá-lo. O lote pronto fica em `Incoming.noindex`, fora dos originais.
+
+Com os serviços locais de `scripts/fixtures.py`, o servidor de `scripts/interrupted_reads.py` responde a duas leituras condicionais por arquivo. O teste `offlineInboxRequiresMatchingCompleteConditionalBodies` cobre uma versão estável, outra com o mesmo ETag e bytes trocados, e uma segunda leitura cortada. O ensaio de versões offline abaixo inclui o recebimento e a exportação depois da ejeção. Para conferir a tela nos dois idiomas, rode com `MOUNTLY_MANAGER_TEST=1`, `MOUNTLY_REVIEW_PROGRESS=1` e `MOUNTLY_LANG=pt-BR` ou `en`. Confira `incoming-setting.png` e `incoming-versions.png` em `.build/views/<idioma>/`.
 
 ### Conferência de versões offline
 

@@ -12,6 +12,40 @@ private func receipt(_ entry: Entry) -> EditSession.Revision {
   EditSession.Revision(local: .init(bytes: 1, time: timespec()), remote: entry, content: Data())
 }
 
+@Test func offlineInboxRequiresAnExactChangedVersionInScope() async throws {
+  let rows = ["Top": folder("Top"), "Top/a": version("a"), "Top/b": version("b")]
+  func decision(
+    _ listing: [Entry], selecting paths: Set<String> = ["Top/a"],
+    kind: Provider = .dav, request: Bool = true
+  ) async throws -> OfflinePreload? {
+    let result = try await OfflineVersionReport.assess(
+      originals: rows, receipts: ["Top/a": receipt(version("a", "latest"))], selection: paths,
+      kind: kind, receiveChanges: request
+    ) { path in
+      if path.isEmpty { return [folder("Top")] }
+      try #require(path == "Top")
+      return listing
+    }
+    return result.incoming
+  }
+  let good = version("a", "next")
+  let basic = try #require(try await decision([good, version("other")]))
+  #expect(basic.items.map(\.path) == ["Top/a"] && basic.skip == nil)
+  #expect(try await decision([good], request: false) == nil)
+  #expect(try await decision([good], kind: .sftp) == nil)
+  #expect(try await decision([version("a", "latest")])?.items.isEmpty == true)
+  #expect(try await decision([version("a")], kind: .s3)?.items.count == 1)
+  for listing in [
+    [], [folder("a")], [version("A")], [version("a", "latest", size: 3)],
+    [Entry(name: "a", size: 4)], [version("a", "next", size: 0)],
+  ] {
+    #expect(try await decision(listing)?.skip == .review)
+  }
+  for listing in [[good], [good, version("b"), version("extra")], [good, version("B")]] {
+    #expect(try await decision(listing, selecting: ["Top"])?.skip == .review)
+  }
+}
+
 @Test func offlineVersionsRequireReliableValidators() throws {
   let initial = version("first")
   let current = version("first", "other")
@@ -166,7 +200,7 @@ private func automaticMetadata(
   }
   if storage.profile.kind.web, storage.permitsOfflineCheck, !manual.rows.isEmpty {
     let checked = try await session.checkSavedVersions(
-      item.reference, generation: generation, prepare: true
+      item.reference, generation: generation, download: .missingOriginals
     ) { _, _ in Issue.record("Scheduled a download despite unresolved differences") }
     #expect(checked?.summary.preparation == .review)
     #expect(await storage.statistics().bytes == after.bytes)
@@ -194,33 +228,36 @@ private func checkPreloadBoundaries(
   await #expect(throws: Failure.self) {
     _ = try await session.checkSavedVersions(
       temporary.reference, generation: generation,
-      prepare: true
+      download: .missingOriginals
     ) { _, _ in try await session.removeOfflineSelection(temporary) }
   }
   await #expect(throws: CancellationError.self) {
     _ = try await Task {
-      try await session.checkSavedVersions(item.reference, generation: generation, prepare: true) {
+      try await session.checkSavedVersions(
+        item.reference, generation: generation, download: .missingOriginals
+      ) {
         _, _ in
         withUnsafeCurrentTask { $0?.cancel() }
       }
     }.value
   }
   await #expect(throws: Failure.self) {
-    _ = try await session.checkSavedVersions(item.reference, generation: generation, prepare: true)
-    { _, _ in storage.resetSession() }
+    _ = try await session.checkSavedVersions(
+      item.reference, generation: generation, download: .missingOriginals
+    ) { _, _ in storage.resetSession() }
   }
   let admitted = await storage.statistics()
   try #require(admitted.bytes == before.bytes)
   #expect(try await session.offlinePlan(selection: paths).count == baseline.count)
   let result = try await session.checkSavedVersions(
-    item.reference, generation: storage.sessionGeneration, prepare: true)
+    item.reference, generation: storage.sessionGeneration, download: .missingOriginals)
   try #require(
     result?.summary.preparation == .prepared(files: baseline.count, bytes: baseline.bytes))
   let after = await storage.statistics()
   #expect(after.bytes - admitted.bytes == baseline.bytes)
   #expect(try await session.offlinePlan(selection: ["Elsewhere"]).count == 1)
   let again = try await session.checkSavedVersions(
-    item.reference, generation: storage.sessionGeneration, prepare: true)
+    item.reference, generation: storage.sessionGeneration, download: .missingOriginals)
   #expect(again?.summary.preparation == .present)
   #expect(await storage.statistics().bytes == after.bytes)
   print(
@@ -261,6 +298,7 @@ func offlineVersionsMounted() async throws {
       var verifyEjected: (@Sendable () async throws -> Void)?
     #endif
     var problem: Error?
+    var incoming: OfflineInbox?
     do {
       let path = "Top/Note.txt"
       let quiet = await storage.statistics()
@@ -369,6 +407,15 @@ func offlineVersionsMounted() async throws {
       #expect(observed.rows.contains { $0.path == path && $0.finding == .differentBytes })
       #expect(await storage.statistics().bytes - after.bytes == check.estimatedBytes)
 
+      if kind.web && storage.permitsOfflineCheck {
+        incoming = try await checkIncoming(
+          session, storage: storage, base: base,
+          path: path, remote: remote, strong: previous.versioned && (kind == .s3 || untouched == 1))
+        #expect(try Data(contentsOf: file) == pending)
+        let fresh = try await session.offlinePlan(selection: selected)
+        let audit = try await session.auditOffline(selection: selected, plan: fresh)
+        #expect(audit.bytes == verified.bytes)
+      }
       try await exportOfflineChanges(
         observed, storage: storage, folder: base, remote: remote, original: initial)
       #expect(try Data(contentsOf: file) == pending)
@@ -453,6 +500,65 @@ func offlineVersionsMounted() async throws {
     #if DEBUG
       try await verifyEjected?()
     #endif
+    if let incoming {
+      try await saveReceivedAfterEject(
+        incoming, storage: storage, base: base,
+        expected: Data((kind == .s3 ? "other" : "longer").utf8))
+    }
     try FileManager.default.removeItem(at: base)
   }
+}
+
+private func checkIncoming(
+  _ session: EditSession, storage: Storage, base: URL, path: String, remote: Data, strong: Bool
+) async throws -> OfflineInbox? {
+  let start = await storage.statistics()
+  let generation = storage.sessionGeneration
+  let broad = try await session.saveOfflineSelection(name: "Changed folder", paths: ["Top"])
+  let blocked = try await session.checkSavedVersions(
+    broad.reference, generation: generation, download: .incoming
+  ) { _, _ in Issue.record("Unexpected download after an unrelated addition") }
+  #expect(blocked?.summary.preparation == .review)
+  try await session.removeOfflineSelection(broad)
+  let list = try await session.saveOfflineSelection(name: "One change", paths: [path])
+  let got = try await session.checkSavedVersions(
+    list.reference, generation: generation, download: .incoming
+  ) { count, bytes in
+    #expect(count == 1 && bytes == 2 * remote.count)
+  }
+  if got?.summary.preparation == .review && !strong {
+    #expect(await storage.statistics().bytes == start.bytes)
+    try await session.removeOfflineSelection(list)
+    return nil
+  }
+  try #require(got?.summary.preparation == .received(files: 1, bytes: Int64(remote.count)))
+  let second = try await session.checkSavedVersions(
+    list.reference, generation: generation, download: .incoming
+  ) { _, _ in Issue.record("Replaced a waiting batch") }
+  #expect(second?.summary.preparation == .waitingForReview)
+  let end = await storage.statistics()
+  #expect(end.bytes - start.bytes == 2 * remote.count)
+  try await session.removeOfflineSelection(list)
+  let box = try #require(try await OfflineInbox.read(storage.profile, in: base))
+  #expect(box.paths == [path])
+  return box
+}
+
+private func saveReceivedAfterEject(
+  _ previous: OfflineInbox, storage: Storage, base: URL, expected: Data
+) async throws {
+  let before = await storage.statistics()
+  let box = try #require(try await OfflineInbox.read(storage.profile, in: base))
+  #expect(box.id == previous.id)
+  let outside = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: false)
+  defer { try? FileManager.default.removeItem(at: outside) }
+  let parent = try await LocalCopyFolder.inspect(outside)
+  let folder = outside.appending(path: "Received")
+  try await box.save(to: folder, in: parent, control: DownloadControl()) { _, _ in }
+  #expect(try Data(contentsOf: folder.appending(path: "Top/Note.txt")) == expected)
+  #expect(await storage.statistics().requests == before.requests)
+  print(
+    "PASS incoming versions", storage.profile.kind.rawValue,
+    "two matching GETs, existing draft, exact selection and disconnected export without traffic")
 }

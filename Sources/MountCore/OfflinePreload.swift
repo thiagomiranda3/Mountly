@@ -1,5 +1,9 @@
 import Foundation
 
+package enum ListDownload: Sendable {
+  case none, missingOriginals, incoming
+}
+
 /// One explicit saved list, once per attach. The bound is on file bodies,
 /// excluding the directory listing, headers and transport overhead.
 package enum ListPreparation: Equatable, Sendable {
@@ -8,6 +12,8 @@ package enum ListPreparation: Equatable, Sendable {
   case present
   case prepared(files: Int, bytes: Int64)
   case review, overLimit, lowSpace
+  case unchanged, waitingForReview
+  case received(files: Int, bytes: Int64)
 }
 
 struct OfflinePreload: Sendable {
@@ -19,6 +25,10 @@ struct OfflinePreload: Sendable {
   private(set) var items: [Item] = []
   private(set) var bytes: Int64 = 0
   private(set) var skip: ListPreparation?
+
+  mutating func requireReview() {
+    if skip == nil { skip = .review }
+  }
 
   mutating func include(_ path: String, entry: Entry) {
     guard skip == nil else { return }
@@ -48,6 +58,7 @@ struct OfflinePreload: Sendable {
     let name: String
     let stamp: CopyStamp
     let blocks: CopyStamp?
+    let digest: Data
   }
 
   /// All networking stays on the already reserved auxiliary connection.
@@ -75,7 +86,7 @@ struct OfflinePreload: Sendable {
     let blocks =
       entry.size > OriginalIntegrity.blockSize
       ? try CopyStamp(at: url.appendingPathExtension("blocks").path) : nil
-    return Staged(name: url.lastPathComponent, stamp: stamp, blocks: blocks)
+    return Staged(name: url.lastPathComponent, stamp: stamp, blocks: blocks, digest: expected)
   }
 }
 
@@ -84,41 +95,39 @@ extension OfflinePreload {
   /// A foreground preparation has its own directory and cannot adopt these.
   struct Workspace: Sendable {
     let folder: URL
+    private let parent: SelectedDirectory
     private let source: SelectedDirectory
     private let destination: SelectedDirectory
-    private let archive: URL
 
     init(folder: URL, archive: URL, anchor: CopyNode) throws {
-      let parent = try SelectedDirectory(folder.deletingLastPathComponent())
+      let parent = try SelectedDirectory(folder.deletingLastPathComponent(), owned: true)
       try parent.requireParent(of: archive)
       guard parent.node == anchor else { throw CopyNode.changed }
       self.folder = folder
-      self.archive = archive
-      destination = try SelectedDirectory(archive)
-      try Self.check(destination, archive)
+      self.parent = parent
+      destination = try SelectedDirectory(archive, owned: true)
+      try destination.validate()
       guard destination.node.device == anchor.device,
         mkdirat(parent.handle.fileDescriptor, folder.lastPathComponent, 0o700) == 0
       else { throw CopyNode.changed }
-      source = try SelectedDirectory(folder)
-      try Self.check(source, folder)
-    }
-
-    private static func check(_ directory: SelectedDirectory, _ url: URL) throws {
-      var state = stat()
-      guard lstat(url.path, &state) == 0, state.st_mode & S_IFMT == S_IFDIR,
-        state.st_uid == geteuid(), CopyNode(state) == directory.node
-      else { throw CopyNode.changed }
-      try directory.validate()
+      source = try SelectedDirectory(folder, owned: true)
+      try source.validate()
+      try ListStaging.mark(source, parent: parent)
     }
 
     func validate() throws {
-      try Self.check(source, folder)
-      try Self.check(destination, archive)
+      try source.validate()
+      try destination.validate()
     }
 
-    func discard() {
-      guard (try? Self.check(source, folder)) != nil else { return }
-      try? FileManager.default.removeItem(at: folder)
+    func discard(_ completed: [Staged] = [], manifest: CopyStamp? = nil) {
+      do {
+        try ListStaging.discard(
+          folder, parent: parent, source: source, completed: completed, manifest: manifest)
+      } catch {
+        // Never let a later startup adopt a file we could not identify now.
+        if (try? source.validate()) != nil { try? ListStaging.disarm(source) }
+      }
     }
 
     /// Only move files checked on this pass. Even an orphaned block table
@@ -147,6 +156,24 @@ extension OfflinePreload {
         try move(file.name, file.stamp)
       }
       try validate()
+    }
+  }
+
+  /// The second listing may arrive in another order. Match remote
+  /// spellings byte for byte even when Swift strings compare equal.
+  func requireSameChanges(_ current: Self?) throws {
+    guard let current, skip == nil, current.skip == nil,
+      bytes == current.bytes, items.count == current.items.count
+    else { throw CopyNode.changed }
+    var wanted = [String: Item](minimumCapacity: items.count)
+    for item in items {
+      guard wanted.updateValue(item, forKey: item.path) == nil else { throw CopyNode.changed }
+    }
+    for item in current.items {
+      try Task.checkCancellation()
+      guard let old = wanted.removeValue(forKey: item.path),
+        old.path.utf8.elementsEqual(item.path.utf8), old.entry == item.entry
+      else { throw CopyNode.changed }
     }
   }
 

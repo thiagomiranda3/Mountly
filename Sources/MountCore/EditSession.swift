@@ -348,7 +348,8 @@ package actor EditSession {
       at: archive, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
     // The session lock excludes another writer. This folder can only contain
     // unfinished downloads, never the shadow, journals or committed originals.
-    for unfinished in [staging, listStaging, directory.appendingPathComponent("RecoveryStaging")] {
+    if let selectionAnchor { ListStaging.recover(listStaging, anchor: selectionAnchor) }
+    for unfinished in [staging, directory.appendingPathComponent("RecoveryStaging")] {
       if fm.fileExists(atPath: unfinished.path) { try fm.removeItem(at: unfinished) }
     }
     let url = directory.appendingPathComponent("base.plist")
@@ -1143,7 +1144,8 @@ extension EditSession {
   /// Metadata only unless the user explicitly opted in to downloading this exact list.
   /// Do not fall back to Finder's connection or broaden the scope to the disk.
   package func checkSavedVersions(
-    _ reference: OfflineSelectionReference, generation token: UInt64, prepare: Bool = false,
+    _ reference: OfflineSelectionReference, generation token: UInt64,
+    download: ListDownload = .none,
     starting: @Sendable (Int, Int64) async throws -> Void = { _, _ in }
   ) async throws -> (item: SavedOfflineSelection, summary: OfflineVersionReport.Summary)?
   {
@@ -1156,22 +1158,22 @@ extension EditSession {
     let generation = reviewGeneration
     let reader = storage.offlineReader(session: token)
     guard reader.lane != nil, !publishing, !comparing, !preparing else { return nil }
-    var summary = try await OfflineVersionReport.summarize(
+    let list: @Sendable (String) async throws -> [Entry] = { [storage] path in
+      guard storage.permitsOfflineCheck else { throw CancellationError() }
+      return try await reader.list(path)
+    }
+    let assessment = try await OfflineVersionReport.assess(
       originals: originalEntries, receipts: revisions, selection: paths,
-      kind: storage.profile.kind,
-      list: { [storage] path in
-        guard storage.permitsOfflineCheck else { throw CancellationError() }
-        return try await reader.list(path)
-      })
+      kind: storage.profile.kind, receiveChanges: download == .incoming, list: list)
     try Task.checkCancellation()
     try storage.checkReadSession(token)
     try await requireCurrentSelection(item)
     guard !publishing, !comparing, generation == reviewGeneration, try rootURL() == root
     else { throw changed }
     try storage.checkReadSession(token)
-    guard prepare else { return (item, summary) }
-    guard summary.differences == 0, summary.uncertain == 0, storage.profile.kind.web,
-      sealed, let anchor = selectionAnchor
+    var summary = assessment.summary
+    guard download != .none else { return (item, summary) }
+    guard storage.profile.kind.web, sealed, let anchor = selectionAnchor
     else {
       summary.preparation = .review
       return (item, summary)
@@ -1187,7 +1189,34 @@ extension EditSession {
         reviewGeneration == generation, try rootURL() == root, try CopyNode(info(root)) == mounted
       else { throw CancellationError() }
     }
-    let plan = try await inspectOffline { try $0.preload(selection: paths) }
+    let plan: OfflinePreload
+    if download == .incoming {
+      if try OfflineInbox.occupied(in: directory, anchor: anchor) {
+        summary.preparation = .waitingForReview
+        return (item, summary)
+      }
+      guard let incoming = assessment.incoming, incoming.skip == nil, summary.uncertain == 0,
+        summary.differences == incoming.items.count
+      else {
+        summary.preparation = assessment.incoming?.skip ?? .review
+        return (item, summary)
+      }
+      guard !incoming.items.isEmpty else {
+        summary.preparation = .unchanged
+        return (item, summary)
+      }
+      guard incoming.bytes <= OfflineInbox.capacity else {
+        summary.preparation = .overLimit
+        return (item, summary)
+      }
+      plan = incoming
+    } else {
+      guard summary.differences == 0, summary.uncertain == 0 else {
+        summary.preparation = .review
+        return (item, summary)
+      }
+      plan = try await inspectOffline { try $0.preload(selection: paths) }
+    }
     try checkpoint()
     let capacity = try archive.resourceValues(forKeys: [.volumeAvailableCapacityKey])
       .volumeAvailableCapacity
@@ -1195,27 +1224,55 @@ extension EditSession {
       summary.preparation = skip
       return (item, summary)
     }
-    try await starting(plan.items.count, plan.bytes)
+    try await starting(plan.items.count, download == .incoming ? 2 * plan.bytes : plan.bytes)
     try await requireCurrentSelection(item)
     try checkpoint()
     let workspace = try OfflinePreload.Workspace(
       folder: listStaging, archive: archive, anchor: anchor)
-    defer { workspace.discard() }
     var staged = [OfflinePreload.Staged]()
+    var batch: OfflineInbox.Pending?
+    defer { workspace.discard(staged, manifest: batch?.manifest) }
     for file in plan.items {
       try checkpoint()
       try workspace.validate()
-      staged.append(try await reader.stage(file, in: workspace.folder))
+      staged.append(
+        try await reader.stage(file, in: workspace.folder, confirm: download == .incoming))
     }
     try checkpoint()
-    try await plan.verify { [storage] path in
-      guard storage.permitsOfflineCheck else { throw CancellationError() }
-      return try await reader.list(path)
+    if download == .incoming {
+      let profile = storage.profile
+      batch = try await RecoveryIO.read(for: profile.id) { [staged] in
+        try OfflineInbox.prepare(
+          in: workspace, profile: profile, anchor: anchor, item: item,
+          plan: plan, files: staged)
+      }
+      try checkpoint()
+      // A selected parent may have been renamed, or gained a new child
+      // after the first listing. Reassess the exact saved selection.
+      let latest = try await OfflineVersionReport.assess(
+        originals: originalEntries, receipts: revisions, selection: paths,
+        kind: profile.kind, receiveChanges: true, list: list)
+      try plan.requireSameChanges(latest.incoming)
+      guard latest.summary.matching == summary.matching,
+        latest.summary.folders == summary.folders,
+        latest.summary.differences == summary.differences, latest.summary.uncertain == 0
+      else { throw changed }
+      summary = latest.summary
+    } else {
+      try await plan.verify(list: list)
     }
     try await requireCurrentSelection(item)
     try checkpoint()
     // No suspension between validating the list and publishing the sealed
     // files. Each installation is exclusive, even when a late operation fails.
+    if let batch {
+      try batch.publish {
+        try Task.checkCancellation()
+        try storage.checkReadSession(token)
+      }
+      summary.preparation = .received(files: staged.count, bytes: plan.bytes)
+      return (item, summary)
+    }
     defer { reviewGeneration &+= 1 }
     try workspace.publish(staged) {
       try Task.checkCancellation()

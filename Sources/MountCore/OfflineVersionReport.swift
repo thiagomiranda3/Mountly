@@ -35,6 +35,9 @@ package struct OfflineVersionReport: Sendable {
   package private(set) var batch: OfflineServerBatch?
   private var origin: Storage.Session?
   private var countsOnly = false
+  // Only an explicit request for incoming versions retains any rows,
+  // and only until this single connection finishes its bounded download.
+  private var incoming: OfflinePreload?
   private var findings = 0
   private static let limit = 200_000
 
@@ -45,7 +48,18 @@ package struct OfflineVersionReport: Sendable {
     guard findings < Self.limit else { throw Self.tooLarge }
     findings += 1
     counts[finding, default: 0] += 1
-    if countsOnly { return }
+    if countsOnly {
+      if incoming != nil {
+        if finding == .changed, let entry {
+          incoming?.include(path, entry: entry)
+        } else {
+          // A missing row, an addition or a different spelling is a
+          // manual decision. Do not broaden the saved selection.
+          incoming?.requireReview()
+        }
+      }
+      return
+    }
     // Never attach an export to a missing, unstable or ambiguous spelling.
     var copy: OfflineServerCopy?
     if let origin, let entry {
@@ -230,18 +244,31 @@ package struct OfflineVersionReport: Sendable {
     originals: [String: Entry], receipts: [String: EditSession.Revision], selection: Set<String>,
     kind: Provider, list: @Sendable (String) async throws -> [Entry]
   ) async throws -> Summary {
+    try await assess(
+      originals: originals, receipts: receipts, selection: selection, kind: kind,
+      receiveChanges: false, list: list
+    ).summary
+  }
+
+  @concurrent static func assess(
+    originals: [String: Entry], receipts: [String: EditSession.Revision], selection: Set<String>,
+    kind: Provider, receiveChanges: Bool, list: @Sendable (String) async throws -> [Entry]
+  ) async throws -> (summary: Summary, incoming: OfflinePreload?) {
     let report = try await inspect(
       originals: originals, receipts: receipts, selection: selection,
-      kind: kind, contents: nil, origin: nil, countsOnly: true, list: list, progress: { _ in })
+      kind: kind, contents: nil, origin: nil, countsOnly: true, receiveChanges: receiveChanges,
+      list: list, progress: { _ in })
     let unknown = report.counts[.uncertain, default: 0]
-    return Summary(
+    let summary = Summary(
       differences: report.findings - unknown, uncertain: unknown,
       matching: report.matching, folders: report.folders, completedAt: report.completedAt)
+    return (summary, report.incoming)
   }
 
   private static func inspect(
     originals: [String: Entry], receipts: [String: EditSession.Revision], selection: Set<String>,
     kind: Provider, contents: OfflineContentCheck?, origin: Storage.Session?, countsOnly: Bool,
+    receiveChanges: Bool = false,
     list: @Sendable (String) async throws -> [Entry],
     progress: @Sendable (Int) async -> Void
   ) async throws -> Self {
@@ -249,6 +276,7 @@ package struct OfflineVersionReport: Sendable {
     var report = Self()
     report.origin = origin
     report.countsOnly = countsOnly
+    if receiveChanges, countsOnly, kind.web { report.incoming = OfflinePreload() }
     report.checksContent = contents != nil
     var pending = [""]
     var last = ContinuousClock.now
@@ -281,6 +309,12 @@ package struct OfflineVersionReport: Sendable {
           throw Failure(L("Listagem incompleta ou ambígua."))
         }
         let change = difference(before, now, kind: kind)
+        if report.incoming != nil, change == .changed,
+          !before.versioned || before.etag.utf8.count <= 2
+            || before.etag.utf8.elementsEqual(now.etag.utf8)
+        {
+          report.incoming?.requireReview()
+        }
         if change != .spelling && !before.directory && !now.directory {
           if before.size != now.size {
             try report.note(contents == nil ? .changed : .differentBytes, path, entry: now)

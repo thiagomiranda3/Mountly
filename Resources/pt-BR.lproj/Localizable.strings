@@ -323,7 +323,7 @@
 "Há um disco de edição salvo. Crie outra conexão para mudar o destino." = "Há um disco de edição salvo. Crie outra conexão para mudar o destino.";
 "Há um disco de edição salvo. Preserve seus arquivos e remova o disco primeiro." = "Há um disco de edição salvo. Preserve seus arquivos e remova o disco primeiro.";
 "Mover disco de edição para o Lixo?" = "Mover disco de edição para o Lixo?";
-"Isso inclui todas as edições locais, inclusive as que você ainda não enviou. Guarde uma cópia antes de continuar. O servidor não será alterado." = "Isso inclui todas as edições locais, inclusive as que você ainda não enviou. Guarde uma cópia antes de continuar. O servidor não será alterado.";
+"Isso inclui originais, versões recebidas e edições locais ainda não enviadas. Guarde uma cópia antes de continuar. O servidor não será alterado." = "Isso inclui originais, versões recebidas e edições locais ainda não enviadas. Guarde uma cópia antes de continuar. O servidor não será alterado.";
 "Envio verificado no servidor." = "Envio verificado no servidor.";
 "Nenhuma alteração detectada." = "Nenhuma alteração detectada.";
 "As edições ficam neste Mac após ejetar. Selecione o que deseja enviar. Renomear cria uma nova cópia no servidor." = "As edições ficam neste Mac após ejetar. Selecione o que deseja enviar. Renomear cria uma nova cópia no servidor.";
@@ -1558,3 +1558,17 @@
 "Entre de novo com a mesma conta. A Microsoft pede acesso de leitura a todos os arquivos disponíveis para ela. O Mountly monta só a biblioteca escolhida." = "Entre de novo com a mesma conta. A Microsoft pede acesso de leitura a todos os arquivos disponíveis para ela. O Mountly monta só a biblioteca escolhida.";
 "Filtrar por nome ou endereço" = "Filtrar por nome ou endereço";
 "Nenhuma biblioteca corresponde ao filtro." = "Nenhuma biblioteca corresponde ao filtro.";
+"Há versões recebidas neste Mac. Revise a pasta antes de receber outras." = "Há versões recebidas neste Mac. Revise a pasta antes de receber outras.";
+"Nenhuma versão diferente para receber." = "Nenhuma versão diferente para receber.";
+"Versões recebidas" = "Versões recebidas";
+"Versões recebidas…" = "Versões recebidas…";
+"Mudança não confirmada. Confira as versões manualmente." = "Mudança não confirmada. Confira as versões manualmente.";
+"Receber versões alteradas em separado" = "Receber versões alteradas em separado";
+"Guarda um lote por disco, sem alterar originais ou rascunhos. Até 128 arquivos e 32 MiB. Duas leituras usam até 64 MiB por conexão." = "Guarda um lote por disco, sem alterar originais ou rascunhos. Até 128 arquivos e 32 MiB. Duas leituras usam até 64 MiB por conexão.";
+"Para salvar as versões recebidas, clique com o botão direito na conexão." = "Para salvar as versões recebidas, clique com o botão direito na conexão.";
+"Conferindo versões recebidas…" = "Conferindo versões recebidas…";
+"Salvar lote em pasta…" = "Salvar lote em pasta…";
+"Mover as versões recebidas para o Lixo?" = "Mover as versões recebidas para o Lixo?";
+"Guarde primeiro uma cópia do lote inteiro. Os originais, os rascunhos e o servidor permanecem intactos. Uma nova conexão poderá baixar os mesmos arquivos." = "Guarde primeiro uma cópia do lote inteiro. Os originais, os rascunhos e o servidor permanecem intactos. Uma nova conexão poderá baixar os mesmos arquivos.";
+"Cópias do servidor guardadas neste Mac. Salvar o lote cria uma pasta nova com todos os arquivos, sem alterar o disco de edição." = "Cópias do servidor guardadas neste Mac. Salvar o lote cria uma pasta nova com todos os arquivos, sem alterar o disco de edição.";
+"Nenhuma versão aguardando revisão." = "Nenhuma versão aguardando revisão.";

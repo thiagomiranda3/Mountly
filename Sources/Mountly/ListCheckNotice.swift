@@ -8,6 +8,10 @@ struct ListCheckNotice: View {
   let open: () -> Void
 
   static func caption(_ summary: OfflineVersionReport.Summary) -> String? {
+    switch summary.preparation {
+    case .received, .waitingForReview: return L("Versões recebidas")
+    default: break
+    }
     if let differences = caption(differences: summary.differences, uncertain: summary.uncertain) {
       return differences
     }
@@ -68,7 +72,8 @@ struct ListCheckMenu: View {
     case .finished(let item, let summary):
       ListCheckNotice(summary: summary) { open(item.reference) }.disabled(busy)
     case .skippedNetwork, .skippedBusy, .incomplete:
-      if case .prepare(let reference) = model.mountCheck(id) {
+      let scope = model.mountCheck(id)
+      if scope.downloads, let reference = scope.reference {
         Button {
           open(reference)
         } label: {

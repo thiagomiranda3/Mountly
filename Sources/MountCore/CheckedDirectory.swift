@@ -281,11 +281,12 @@ struct CheckedDirectory {
   /// Decode one stream without taking ownership. The caller checks directory
   /// identity and decides whether a second pass is needed. d_type is a hint.
   static func readNames(
-    in stream: UnsafeMutablePointer<DIR>, visit: (String, UInt8) throws -> Bool
+    in stream: UnsafeMutablePointer<DIR>, cancellable: Bool = true,
+    visit: (String, UInt8) throws -> Bool
   ) throws {
     var count = 0
     while true {
-      if count.isMultiple(of: 256) { try Task.checkCancellation() }
+      if cancellable && count.isMultiple(of: 256) { try Task.checkCancellation() }
       errno = 0
       guard let row = readdir(stream) else {
         guard errno == 0 else { throw incomplete }
@@ -302,6 +303,6 @@ struct CheckedDirectory {
       guard try visit(name, row.pointee.d_type) else { break }
       count += 1
     }
-    try Task.checkCancellation()
+    if cancellable { try Task.checkCancellation() }
   }
 }

@@ -4,7 +4,7 @@
 
 Volumes remotos no Finder, controlados por um único ícone na barra de menus. Feito para macOS 27 em Swift 6, SwiftUI e AppKit. Código aberto sob [licença MIT](LICENSE).
 
-**1.0.0-rc.12 em desenvolvimento** — [Prepare uma lista ao conectar](#baixar-os-originais-que-faltam-ao-conectar) ou [confira apenas as versões](#conferir-uma-lista-ao-montar). Com o disco ejetado, [confira os originais](#conferir-uma-lista-com-o-disco-ejetado), [recupere um arquivo ou uma pasta](#recuperar-originais-com-o-disco-ejetado) ou [resgate um arquivo com a tabela de blocos danificada](#resgatar-um-arquivo-com-a-tabela-de-blocos-danificada). Antes de ficar sem rede, [salve uma seleção offline](#salvar-e-reabrir-uma-seleção-offline), [compare as versões](#comparar-o-conteúdo-da-seleção-offline) e [copie as diferenças para outra pasta](#salvar-diferenças-em-uma-pasta) sem alterar o rascunho.
+**1.0.0-rc.12** — [Receba versões alteradas em separado](#receber-versões-alteradas-em-separado), [prepare uma lista ao conectar](#baixar-os-originais-que-faltam-ao-conectar) ou [confira apenas as versões](#conferir-uma-lista-ao-montar). Com o disco ejetado, [confira os originais](#conferir-uma-lista-com-o-disco-ejetado), [recupere um arquivo ou uma pasta](#recuperar-originais-com-o-disco-ejetado) ou [resgate um arquivo com a tabela de blocos danificada](#resgatar-um-arquivo-com-a-tabela-de-blocos-danificada). Antes de ficar sem rede, [salve uma seleção offline](#salvar-e-reabrir-uma-seleção-offline), [compare as versões](#comparar-o-conteúdo-da-seleção-offline) e [copie as diferenças para outra pasta](#salvar-diferenças-em-uma-pasta) sem alterar o rascunho.
 
 Use dados de teste antes de habilitar a escrita. Consulte os [resultados](docs/STATUS.md), o [guia de recuperação](docs/RECOVERY.md) e os [critérios da 1.0](docs/BACKLOG.md).
 
@@ -631,6 +631,20 @@ Para levar um projeto no Mac, abra uma seleção salva no disco de edição S3 o
 - A preparação usa uma conexão auxiliar e segue as [restrições da conferência](#conferir-uma-lista-ao-montar). Você pode cancelar no menu. Se a operação for interrompida, confira o painel antes de sair da rede. Nenhuma tarefa fica consultando o servidor para tentar novamente.
 - Depois de baixar, o Mountly confere a lista local e consulta de novo as pastas dos arquivos recebidos. Guarda os originais verificados sem substituir arquivos existentes, rascunhos ou pendências. Uma interrupção na instalação pode deixar parte dos originais concluídos. Na próxima conexão, apenas os que ainda faltam entram na conta.
 - **Nenhum original para baixar** indica que o índice já tem cópias locais do tamanho esperado. Para testar os bytes, use [Conferir originais no Mac…](#conferir-os-originais-no-mac). Para receber uma versão diferente da original, [salve as diferenças em uma pasta nova](#salvar-diferenças-em-uma-pasta).
+
+### Receber versões alteradas em separado
+
+Se você quer levar a versão do servidor para comparar com seu rascunho mais tarde, abra a lista salva em **Revisar e enviar… → Uso offline**. Marque **Conferir esta lista ao montar e reconectar** e **Receber versões alteradas em separado**. Se já estiver baixando os originais ausentes, desmarque essa opção antes. Escolha **Reconectar** para conferir agora. Os dois tipos de download são opcionais e a autorização vale só para a lista escolhida.
+
+<img src="docs/images/incoming-setting.png" alt="Lista salva com recebimento ativado e duas versões recebidas para revisão" width="335">
+<img src="docs/images/incoming-versions.png" alt="Versões de Planejamento e Relatório guardadas para salvar em uma nova pasta" width="368">
+
+- O Mountly consulta o S3 ou WebDAV uma vez por montagem ou reconexão, em rede sem restrições. Só recebe alterações de arquivos já conhecidos com ETag forte. Uma inclusão, remoção, mudança de nome, versão incerta ou arquivo alterado para zero bytes pede revisão manual.
+- Cabem até 128 arquivos, com até 32 MiB no total. O Mountly faz duas leituras condicionais por arquivo, até 64 MiB de conteúdo, além dos metadados e do tráfego do protocolo. Compara as somas SHA-256 e confere a lista de novo. Uma divergência interrompe o lote inteiro. Se o servidor não mudar o ETag e os demais metadados, a alteração pode passar despercebida.
+- Para ver o lote, clique em **Versões recebidas** no menu. Também vale clicar com o botão direito na conexão e escolher **Versões recebidas…**, mesmo com o disco ejetado e sem rede. Use **Salvar lote em pasta…** e escolha um nome novo. Confira a cópia antes de escolher **Mover para o Lixo…**.
+- O disco guarda um lote por vez. A troca de lista ou a desativação do recebimento preserva as versões já recebidas. Depois de movê-las para o Lixo, a próxima conexão poderá baixar as mesmas diferenças. Mover o disco de edição inteiro para o Lixo também leva o lote.
+
+Abrir o arquivo pelo Finder continua mostrando a versão do disco de edição. Receber e salvar o lote não altera os originais, os rascunhos nem o servidor. As versões foram conferidas individualmente e podem vir de momentos diferentes.
 
 ### Conferir as versões da seleção offline
 

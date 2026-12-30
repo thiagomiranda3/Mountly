@@ -33,6 +33,9 @@ FILES = (
     "cache-switch",
     "verification-switch",
     "export-switch",
+    "incoming-switch",
+    "incoming-cut",
+    "incoming-stable",
     "pause-switch",
     "saved-switch",
     "reconnect",
@@ -596,6 +599,10 @@ class InterruptedReads(BaseHTTPRequestHandler):
                 log.write(f"{first}-{last}\n")
             if first == 0:
                 (self.server.read_barrier / (name + ".started")).touch()
+        if name.startswith("incoming-"):
+            if first != 0 or last != len(PAYLOAD) - 1 or self.headers.get("If-Match") != '"v1"':
+                self.send_error(412)
+                return
         holding = name.startswith("group-") and first == 0
         if name in VERIFY:
             # Only the independent check blocks. The initial response
@@ -693,6 +700,15 @@ class InterruptedReads(BaseHTTPRequestHandler):
                 # A different generation is now on the server. The opaque
                 # validator and reported length did not change.
                 self.wfile.write((b"F" if first else b"5") * (last - first + 1))
+                return
+            if name.startswith("incoming-"):
+                marker = self.server.read_barrier / name
+                second = marker.exists()
+                marker.touch()
+                size = last - first + 1
+                if second and name == "incoming-cut":
+                    size //= 2
+                self.wfile.write((b"F" if second and name == "incoming-switch" else b"5") * size)
                 return
             if name == "export-switch":
                 # The metadata-only export needs two independent bodies.

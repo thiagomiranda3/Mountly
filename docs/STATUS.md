@@ -1,6 +1,10 @@
 # Mountly 1.0.0-rc.12
 
-## RC12 · Em desenvolvimento
+## RC12 · 30 de dezembro de 2026
+
+### Compilação 187
+
+**[M219 · Receber versões alteradas em separado](../README.md#receber-versões-alteradas-em-separado).** No S3 e WebDAV, uma lista pode receber até 128 alterações e 32 MiB para revisão. O Mountly lê cada versão duas vezes, confere novamente a lista e guarda um único lote fora dos originais. É possível salvar o lote sem rede, com o disco ejetado. A limpeza de uma transferência interrompida preserva pastas trocadas e itens não reconhecidos.
 
 ### Compilação 186
 

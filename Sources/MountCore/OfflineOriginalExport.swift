@@ -48,6 +48,8 @@ struct OriginalFolderTransfer: Sendable {
   let check: @Sendable () throws -> Void
   let review: @Sendable () async throws -> Void
   let expected: (@Sendable (Int, String) throws -> CopyStamp)?
+  // A received version also has an independent, sealed manifest.
+  var expectedDigest: (@Sendable (Int) -> Data)? = nil
 
   @concurrent static func save(
     for profile: UUID, to destination: URL, in folder: LocalCopyFolder,
@@ -162,9 +164,13 @@ struct OriginalFolderTransfer: Sendable {
           let existing = try target.current()
           let size = file.entry.size
           func read(into output: CopyStage?) throws -> Data {
-            try verifyOriginal(file, index: index, in: descriptor, batch: batch, output: output) {
+            let digest = try verifyOriginal(
+              file, index: index, in: descriptor, batch: batch, output: output
+            ) {
               progress(completed + $0, plan.bytes)
             }
+            if let expectedDigest, expectedDigest(index) != digest { throw CopyNode.changed }
+            return digest
           }
 
           let digest: Data

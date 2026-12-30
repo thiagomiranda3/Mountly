@@ -94,6 +94,7 @@ struct Panel: View {
   }
   @State private var detail: Detail?
   @State private var storedOriginals: Summary?
+  @State private var incoming: Summary?
   @State private var remount: Summary?
   private struct Opening: Identifiable {
     let id = UUID()
@@ -121,6 +122,8 @@ struct Panel: View {
           editing = try original.scoped(to: path)
           self.exploring = nil
         }
+      } else if let disk = incoming, model.profiles.contains(disk) {
+        OfflineInboxView(model: model, summary: disk) { incoming = nil }
       } else if let disk = storedOriginals, model.mounts[disk.id] == nil,
         model.profiles.contains(disk)
       {
@@ -147,6 +150,7 @@ struct Panel: View {
         if let disk = storedOriginals, values[disk.id] != nil { storedOriginals = nil }
       }
       .onChange(of: model.profiles) { _, profiles in
+        if let disk = incoming, !profiles.contains(disk) { incoming = nil }
         if let disk = storedOriginals, !profiles.contains(disk) { storedOriginals = nil }
       }
       .alert(
@@ -277,7 +281,7 @@ struct Panel: View {
     do {
       let account = try await model.accountForUnmountedProfile(request.summary)
       guard opening?.id == request.id, editing == nil, exploring == nil, detail == nil,
-        !activity, remount == nil, storedOriginals == nil
+        !activity, remount == nil, storedOriginals == nil, incoming == nil
       else { return }
       if request.browse { exploring = try account.browser() } else { editing = account }
     } catch is CancellationError {
@@ -372,8 +376,15 @@ struct Panel: View {
                 }
                 Button(L("Mostrar dados do disco")) { model.showDisk(id) }
                 Button(L("Mover disco de edição para o Lixo…")) { model.trashDisk(id) }
+                  .disabled(!model.canReviewPending(id))
               }
               Button(L("Editar conexão")) { edit(p) }
+            }
+            if p.kind.web && EditSession.exists(id) {
+              Button(L("Versões recebidas…")) {
+                opening = nil
+                incoming = p
+              }.disabled(!model.canReviewPending(id))
             }
           }
         if p.readOnly || (local && !writable) {
@@ -410,7 +421,14 @@ struct Panel: View {
             Button(L("Cancelar")) { model.serverJobs[id]?.cancel() }
           }
         }.font(.caption)
-        ListCheckMenu(model: model, id: id) { detail = Detail(summary: p, list: $0) }
+        ListCheckMenu(model: model, id: id) { reference in
+          if model.listChecks[id]?.hasIncoming == true {
+            opening = nil
+            incoming = p
+          } else {
+            detail = Detail(summary: p, list: reference)
+          }
+        }
       }
       if model.shareChecks[id]?.job != nil {
         Button(L("Ver conferência…")) { detail = Detail(summary: p) }.buttonStyle(.link).font(

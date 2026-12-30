@@ -28,6 +28,12 @@ Em **No Mac → Originais do disco**, busque pelo nome no índice inicial, inclu
 
 Em **Versões no S3**, informe o caminho relativo, mesmo para um arquivo já excluído. Só a consulta explícita busca o histórico remoto. A restauração local usa um nome novo.
 
+## Recuperar as versões recebidas do servidor
+
+Se você ativou [Receber versões alteradas em separado](../README.md#receber-versões-alteradas-em-separado), confira o lote antes de mover o disco de edição para o Lixo. Com o disco montado ou ejetado, clique com o botão direito na conexão e escolha **Versões recebidas…**. Confira o nome da lista, o horário e os caminhos. **Salvar lote em pasta…** cria uma pasta nova sem consultar o servidor. Compare os arquivos salvos com o rascunho e com os originais do disco antes de decidir o que publicar.
+
+Um lote aguarda sua confirmação mesmo que você mude de lista. Se o conteúdo não passar na conferência, preserve os dados do disco para análise. **Mover para o Lixo…** dentro da tela de versões recebidas retira o lote inteiro. **Mover disco de edição para o Lixo…** também leva os originais e as edições ainda não enviadas.
+
 ## Recuperar um original com o disco ejetado
 
 No menu de contexto da conexão, escolha **Recuperar originais sem montar…**. Busque por parte do caminho e clique em **Salvar cópia…**. A consulta só lê o índice e os dados locais necessários para identificar os originais presentes. O botão de atualizar refaz a leitura.

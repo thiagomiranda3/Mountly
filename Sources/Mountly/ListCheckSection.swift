@@ -52,6 +52,16 @@ struct ListCheckSection: View {
             L("Originais baixados") + " · " + ListDownloadNotice.size(files, bytes),
             systemImage: "checkmark.circle"
           ).foregroundStyle(.teal)
+        case .waitingForReview:
+          Text(L("Há versões recebidas neste Mac. Revise a pasta antes de receber outras."))
+            .foregroundStyle(.orange)
+        case .unchanged:
+          Text(L("Nenhuma versão diferente para receber.")).foregroundStyle(.secondary)
+        case .received(let files, let bytes):
+          Label(
+            L("Versões recebidas") + " · " + ListDownloadNotice.size(files, bytes),
+            systemImage: "tray.and.arrow.down"
+          ).foregroundStyle(.teal)
         case .present:
           Label(L("Nenhum original para baixar"), systemImage: "checkmark.circle")
             .foregroundStyle(.secondary)
@@ -62,7 +72,11 @@ struct ListCheckSection: View {
           Text(L("Não foi possível reservar 256 MiB livres após o download."))
             .foregroundStyle(.orange)
         case .review:
-          Text(L("Revise as versões antes de baixar os originais."))
+          Text(
+            model.mountCheck(id).download == .incoming
+              ? L("Mudança não confirmada. Confira as versões manualmente.")
+              : L("Revise as versões antes de baixar os originais.")
+          )
             .foregroundStyle(.orange)
         case nil: EmptyView()
         }
@@ -99,6 +113,20 @@ struct ListCheckSection: View {
           )
         )
         .toggleStyle(.checkbox)
+        .disabled(scope.download == .incoming)
+        .padding(.leading, 18)
+        Toggle(
+          L("Receber versões alteradas em separado"),
+          isOn: Binding(
+            get: { model.mountCheck(id) == .incoming(current.reference) },
+            set: {
+              model.setMountCheck(
+                id, to: $0 ? .incoming(current.reference) : .saved(current.reference))
+            }
+          )
+        )
+        .toggleStyle(.checkbox)
+        .disabled(scope.download == .missingOriginals)
         .padding(.leading, 18)
       }
     } else if let reference = scope.reference {
@@ -145,7 +173,16 @@ struct ListCheckSection: View {
       VStack(alignment: .leading, spacing: 6) {
         controls(scope)
         if scope.reference != nil { result }
-        if scope.downloads {
+        if scope.download == .incoming {
+          Text(
+            L(
+              "Guarda um lote por disco, sem alterar originais ou rascunhos. Até 128 arquivos e 32 MiB. Duas leituras usam até 64 MiB por conexão."
+            )
+          )
+          .foregroundStyle(.secondary)
+          Text(L("Para salvar as versões recebidas, clique com o botão direito na conexão."))
+            .foregroundStyle(.secondary)
+        } else if scope.downloads {
           Text(
             L(
               "Até 128 arquivos e 64 MiB por conexão, em rede sem restrições. Só baixa versões confirmadas. Preserva originais e rascunhos."

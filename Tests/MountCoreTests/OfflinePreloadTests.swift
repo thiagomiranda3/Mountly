@@ -86,6 +86,47 @@ func offlinePreloadRefusesMissingOrWeakValidators(_ tag: String) throws {
   #expect(throws: Failure.self) { _ = try inventory.preload(selection: ["dir"]) }
 }
 
+@Test(arguments: ["note", "link", "subfolder", "alias"])
+func offlinePreloadPreservesUnrecognizedStaging(_ kind: String) throws {
+  let disk = try PreloadDisk()
+  defer { disk.remove() }
+  let staged = try disk.stage(object("a"))
+  let saved = disk.folder.appending(path: staged.name)
+  let other = disk.root.appending(path: "other")
+  try Data([7]).write(to: other)
+  let stranger = disk.folder.appending(path: EditSession.savedName("different"))
+  let fm = FileManager.default
+  switch kind {
+  case "link": try fm.createSymbolicLink(at: stranger, withDestinationURL: other)
+  case "alias": try fm.linkItem(at: other, to: stranger)
+  case "subfolder": try fm.createDirectory(at: stranger, withIntermediateDirectories: false)
+  default: try Data([8]).write(to: disk.folder.appending(path: "note"))
+  }
+  disk.workspace.discard()
+  #expect(fm.fileExists(atPath: saved.path))
+  #expect(try Data(contentsOf: other) == Data([7]))
+  #expect(
+    fm.fileExists(atPath: (kind == "note" ? disk.folder.appending(path: "note") : stranger).path))
+}
+
+@Test func offlinePreloadCleanupAfterRestartNeedsTheSameMarkedFolder() throws {
+  let disk = try PreloadDisk()
+  defer { disk.remove() }
+  let fm = FileManager.default
+  let owner = try SelectedDirectory(disk.root, owned: true)
+  let moved = disk.root.appending(path: "Preserved")
+  let file = try disk.stage(object("a"))
+  try fm.moveItem(at: disk.folder, to: moved)
+  try fm.copyItem(at: moved, to: disk.folder)
+  ListStaging.recover(disk.folder, anchor: owner.node)
+  disk.workspace.discard()
+  #expect(fm.fileExists(atPath: disk.folder.appending(path: file.name).path))
+  try fm.removeItem(at: disk.folder)
+  try fm.moveItem(at: moved, to: disk.folder)
+  ListStaging.recover(disk.folder, anchor: owner.node)
+  #expect(!fm.fileExists(atPath: disk.folder.path))
+}
+
 @Test func offlinePreloadPublishesOnlyVerifiedOriginals() throws {
   let disk = try PreloadDisk()
   defer { disk.remove() }
@@ -244,30 +285,47 @@ func measureAutomaticOriginal() async throws {
   p.user = "fixture"
   if p.kind == .s3 { p.bucket = "mountly-test" }
   let storage = try Storage(Account(p, secret: "fixture"))
-  let disk = try PreloadDisk()
-  defer { disk.remove() }
   let reader = storage.offlineReader(session: storage.sessionGeneration)
   try #require(storage.permitsOfflineCheck && reader.lane != nil)
-  for (path, size) in [("warm", Int64(1 << 20)), ("maximum", ListPreparation.byteLimit)] {
+  let receive = env["MOUNTLY_PRELOAD_INCOMING"] == "1"
+  let maximum = receive ? ("incoming", OfflineInbox.capacity) : ("maximum", ListPreparation.byteLimit)
+  for (path, size) in [("warm", Int64(1 << 20)), maximum] {
+    let disk = try PreloadDisk()
+    defer { disk.remove() }
     let entry = object(path, size)
+    let anchor = try SelectedDirectory(disk.root).node
+    let lists = OfflineSelectionStore(
+      directory: disk.root, anchor: anchor, profile: p.id, target: EditSession.diskTarget(p))
+    let list = try lists.save(
+      name: "Measurement", paths: [path],
+      originals: [path: Entry(name: path, size: size, etag: "\"before\"")])
+    var plan = OfflinePreload()
+    plan.include(path, entry: entry)
+    let target = receive ? disk.root.appending(path: OfflineInbox.name) : disk.archive
     let baseline = await storage.statistics()
     let before = try ProcessSample()
     let start = ContinuousClock.now
-    let file = try await reader.stage(.init(path: path, entry: entry), in: disk.folder)
-    try disk.workspace.publish([file], checkpoint: {})
+    let file = try await reader.stage(plan.items[0], in: disk.folder, confirm: receive)
+    if receive {
+      let batch = try OfflineInbox.prepare(
+        in: disk.workspace, profile: p, anchor: anchor, item: list, plan: plan, files: [file])
+      try batch.publish {}
+    } else {
+      try disk.workspace.publish([file], checkpoint: {})
+    }
     let elapsed = start.duration(to: .now)
     let after = try ProcessSample()
     let total = await storage.statistics()
-    #expect(total.requests == baseline.requests + 1)
-    #expect(total.bytes == baseline.bytes + size)
+    #expect(total.requests == baseline.requests + (receive ? 2 : 1))
+    #expect(total.bytes == baseline.bytes + size * (receive ? 2 : 1))
     print(
-      "PRELOAD_MEMORY", p.kind.rawValue, path, "bytes", size, "elapsed", elapsed, "cpu_us",
+      receive ? "INCOMING_MEMORY" : "PRELOAD_MEMORY", p.kind.rawValue, path, "bytes", size, "elapsed", elapsed, "cpu_us",
       after.cpu - before.cpu, "footprint_delta", Int64(after.memory) - Int64(before.memory),
       "peak_delta", after.peak - before.peak)
     let block = Data(repeating: 0x35, count: 64 << 10)
     var expected = SHA256()
     for _ in 0..<(Int(size) / block.count) { expected.update(data: block) }
-    let url = EditSession.savedFile(disk.archive, path)
+    let url = EditSession.savedFile(target, path)
     #expect(
       try OriginalIntegrity.digest(url, size: size, sealed: true) == Data(expected.finalize()))
   }
@@ -305,4 +363,41 @@ func measureAutomaticOriginal() async throws {
   try refuse(tag, headers: ["If-Match: " + tag, "If-Match: *"])
   try refuse("W/\"weak\"", headers: ["If-Match: W/\"weak\""])
   try refuse("\"é\"", headers: ["If-Match: \"e\u{301}\""])
+}
+
+extension SharedReadServer {
+  @Test func offlineInboxRequiresMatchingCompleteConditionalBodies() async throws {
+    var profile = Profile()
+    profile.name = "Incoming"
+    profile.kind = .dav
+    profile.host = "127.0.0.1"
+    profile.port = try #require(Self.port)
+    profile.allowPlain = true
+    profile.saveBattery = false
+    let storage = try Storage(Account(profile), memory: ReadMemory(bytes: 8 << 20))
+    guard storage.permitsOfflineCheck else { return }
+    let reader = storage.offlineReader(session: storage.sessionGeneration)
+    try #require(reader.lane != nil)
+    for name in ["incoming-switch", "incoming-cut", "incoming-stable"] {
+      let disk = try PreloadDisk()
+      defer { disk.remove() }
+      let entry = try await storage.stat(name)
+      let item = OfflinePreload.Item(path: name, entry: entry)
+      let before = await storage.statistics()
+      if name == "incoming-stable" {
+        let file = try await reader.stage(item, in: disk.folder, confirm: true)
+        #expect(
+          file.digest == Data(SHA256.hash(data: Data(repeating: 0x35, count: Int(entry.size)))))
+        #expect(await storage.statistics().bytes - before.bytes == entry.size * 2)
+      } else {
+        await #expect(throws: (any Error).self) {
+          _ = try await reader.stage(item, in: disk.folder, confirm: true)
+        }
+        #expect(await storage.statistics().bytes - before.bytes >= entry.size)
+      }
+      disk.workspace.discard()
+      #expect(try FileManager.default.contentsOfDirectory(atPath: disk.archive.path).isEmpty)
+      #expect(!FileManager.default.fileExists(atPath: disk.folder.path))
+    }
+  }
 }

@@ -989,17 +989,27 @@ package final class Storage: @unchecked Sendable {
       }
     }
 
-    func stage(_ item: OfflinePreload.Item, in folder: URL) async throws -> OfflinePreload.Staged {
+    func stage(_ item: OfflinePreload.Item, in folder: URL, confirm: Bool = false)
+      async throws -> OfflinePreload.Staged
+    {
       guard lane != nil, owner.profile.kind.web, owner.permitsOfflineCheck else {
         throw CancellationError()
       }
       return try await read { remote in
-        try OfflinePreload.stage(item, in: folder) { handle in
-          try remote.streamDigest(item.path, entry: item.entry, retaining: DigestCopy(handle)) {
-            try control.checkCancelled()
-            guard owner.permitsOfflineCheck else { throw CancellationError() }
-          }
+        func check() throws {
+          try control.checkCancelled()
+          guard owner.permitsOfflineCheck else { throw CancellationError() }
         }
+        let staged = try OfflinePreload.stage(item, in: folder) { handle in
+          try remote.streamDigest(
+            item.path, entry: item.entry, retaining: DigestCopy(handle), check: check)
+        }
+        if confirm {
+          let second = try remote.streamDigest(
+            item.path, entry: item.entry, retaining: nil, check: check)
+          guard second == staged.digest else { throw CopyNode.changed }
+        }
+        return staged
       }
     }
 

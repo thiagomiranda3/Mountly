@@ -1,5 +1,6 @@
 """Measure the automatic-preparation transfer in isolated Swift processes."""
 
+from itertools import product
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import os
 from pathlib import Path
@@ -10,7 +11,7 @@ from threading import Thread
 class Original(BaseHTTPRequestHandler):
     def do_GET(self):
         path = self.path.removeprefix("/mountly-test").lstrip("/")
-        size = {"warm": 1 << 20, "maximum": 64 << 20}.get(path)
+        size = {"warm": 1 << 20, "maximum": 64 << 20, "incoming": 32 << 20}.get(path)
         if (
             not size
             or self.headers.get("Range") != f"bytes=0-{size - 1}"
@@ -36,15 +37,19 @@ def main():
         server.paths = []
         Thread(target=server.serve_forever, daemon=True).start()
         try:
-            for s3 in ("0", "1"):
+            for incoming, s3 in product(("0", "1"), repeat=2):
                 env = dict(os.environ, MOUNTLY_PRELOAD_PORT=str(server.server_port),
-                           MOUNTLY_PRELOAD_S3=s3)
+                           MOUNTLY_PRELOAD_S3=s3, MOUNTLY_PRELOAD_INCOMING=incoming)
                 subprocess.run(
                     ["swift", "test", "--skip-build", "--filter", "measureAutomaticOriginal"],
                     env=env, check=True,
                 )
                 prefix = "/mountly-test" if s3 == "1" else ""
-                if server.paths != [prefix + "/warm", prefix + "/maximum"]:
+                expected = (
+                    [prefix + "/warm"] * 2 + [prefix + "/incoming"] * 2 if incoming == "1"
+                    else [prefix + "/warm", prefix + "/maximum"]
+                )
+                if server.paths != expected:
                     raise RuntimeError(f"Unexpected GET sequence {server.paths}")
                 server.paths.clear()
         finally:

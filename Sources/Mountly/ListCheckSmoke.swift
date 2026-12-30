@@ -22,6 +22,8 @@
     let before = await bridge.storage.statistics()
     let initial = try await session.offlinePlan(selection: paths)
     guard initial.count == 1, initial.bytes == 8 else { throw Failure("Unexpected original count") }
+    model.setMountCheck(id, to: .incoming(item.reference))
+    guard model.mountCheck(id) == .off else { throw Failure("Skipped incoming list consent") }
     model.setMountCheck(id, to: choice)
     guard model.mountCheck(id) == .off else { throw Failure("Skipped saved list consent") }
     model.setMountCheck(id, to: .saved(item.reference))
@@ -30,7 +32,8 @@
       throw Failure("Consent carried across saved lists")
     }
     model.setMountCheck(id, to: choice)
-    guard model.mountCheck(id) == choice else { throw Failure("Preload did not persist") }
+    model.setMountCheck(id, to: .incoming(item.reference))
+    guard model.mountCheck(id) == choice else { throw Failure("Preload changed to inbox") }
     model.simulatedNetwork = NetworkConditions(
       wireless: true, ethernet: false, standard: false, ssid: nil)
     model.checkAfterConnecting(id, bridge: bridge)
@@ -205,6 +208,12 @@
           16
         ).frame(width: 335), "offline-check")
     }
+    if kind == .s3 {
+      try await exerciseIncoming(
+        model, id: id, session: session, point: point, item: item,
+        bridge: bridge, paths: paths, plan: plan)
+    }
+    let checkedRequests = await bridge.storage.statistics().requests
     try await session.removeOfflineSelection(item)
     let replacement = try await session.saveOfflineSelection(
       name: item.name, paths: ["Planejamento.txt"])
@@ -219,7 +228,7 @@
     model.checkAfterConnecting(id, bridge: bridge)
     await model.listCheckJobs[id]?.value
     guard case .incomplete = model.listChecks[id], model.reports[id] == nil,
-      await bridge.storage.statistics().requests == after.requests
+      await bridge.storage.statistics().requests == checkedRequests
     else {
       throw Failure("Unavailable list made a remote request")
     }
@@ -233,6 +242,48 @@
       "PASS automatic list on reconnect", kind.rawValue, "changed", summary.differences, "folders",
       summary.folders, "requests including reconnect", after.requests - before.requests,
       "content bytes", after.bytes - before.bytes)
+  }
+
+  @MainActor private func exerciseIncoming(
+    _ model: Manager, id: UUID, session: EditSession, point: URL, item: SavedOfflineSelection,
+    bridge: Bridge, paths: Set<String>, plan: EditSession.OfflinePlan
+  ) async throws {
+    guard let profile = model.profiles.first(where: { $0.id == id }) else {
+      throw Failure("Missing incoming profile")
+    }
+    let start = await bridge.storage.statistics()
+    let consent = MountCheck.incoming(item.reference)
+    model.setMountCheck(id, to: consent)
+    guard model.mountCheck(id) == consent, consent.download == .incoming,
+      await bridge.storage.statistics().requests == start.requests
+    else {
+      throw Failure("Saving the incoming preference used the network")
+    }
+    model.checkAfterConnecting(id, bridge: bridge)
+    await model.listCheckJobs[id]?.value
+    guard case .finished(_, let result) = model.listChecks[id],
+      result.preparation == .received(files: 2, bytes: 12),
+      model.listChecks[id]?.hasIncoming == true,
+      let box = try await model.readIncoming(profile), Set(box.paths) == paths,
+      await bridge.storage.statistics().bytes == start.bytes + 24,
+      try Data(contentsOf: point.appendingPathComponent("Relatório.txt"))
+        == Data("changed locally".utf8)
+    else { throw Failure("Unexpected incoming versions on S3") }
+    try capture(
+      ListCheckSection(model: model, id: id, session: session, current: item) { _, _ in }
+        .padding(16).frame(width: 335), "incoming-setting")
+    try capture(
+      OfflineInboxView(model: model, summary: profile, initial: box, back: {}).frame(width: 368),
+      "incoming-versions")
+    model.checkAfterConnecting(id, bridge: bridge)
+    await model.listCheckJobs[id]?.value
+    guard case .finished(_, let blocked) = model.listChecks[id],
+      blocked.preparation == .waitingForReview,
+      await bridge.storage.statistics().bytes == start.bytes + 24,
+      try await session.auditOffline(selection: paths, plan: plan).bytes == 16
+    else { throw Failure("Incoming policy repeated GETs or replaced the originals") }
+    model.setMountCheck(id, to: .saved(item.reference))
+    print("PASS S3 incoming UI, two versions, four GETs, no duplicate, drafts and originals intact")
   }
 
   @MainActor private func previewListShortcut(

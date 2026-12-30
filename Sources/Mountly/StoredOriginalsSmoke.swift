@@ -36,6 +36,26 @@
     let base = URL.temporaryDirectory.appending(path: UUID().uuidString)
     try FileManager.default.createDirectory(at: base, withIntermediateDirectories: false)
     defer { try? FileManager.default.removeItem(at: base) }
+    if profile.kind == .s3, let box = try await model.readIncoming(profile) {
+      let received = base.appending(path: "Incoming")
+      let panel = HeldFilePanel()
+      var completed: URL?
+      guard
+        let job = model.saveIncoming(
+          box, profile: profile, choosing: panel,
+          saved: { completed = $0 })
+      else { throw Failure("Missing incoming export") }
+      try await panel.waitUntilShown()
+      panel.finish(received)
+      await job.value
+      guard completed == received, model.mounts[id] == nil, model.bridges[id] == nil,
+        box.count == 2,
+        try box.paths.allSatisfy({ path in
+          try Data(contentsOf: received.appending(path: path)) == Data("server".utf8)
+        })
+      else { throw Failure("Unexpected ejected incoming folder") }
+      print("PASS S3 incoming export after changing the saved list and ejecting")
+    }
     let output = base.appending(path: "recovered")
     let panel = HeldFilePanel()
     var completed: URL?

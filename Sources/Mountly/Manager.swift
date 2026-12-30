@@ -1026,7 +1026,7 @@ extension Manager {
   func expand(_ summary: Summary, to capacity: EditCapacity) {
     let id = summary.id
     func ready() -> Bool {
-      profiles.contains(summary) && mounts[id] == nil && working[id] == nil && copies[id] == nil
+      profiles.contains(summary) && mounts[id] == nil && canReviewPending(id)
         && unconfirmed[id] == nil
         && EditSession.exists(id) && summary.editingDisk == true
     }
