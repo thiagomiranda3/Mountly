@@ -643,7 +643,7 @@ O mesmo teste confere que 16 atualizações de outra conexão não reabrem os ar
 ### Conferência de versões offline
 
 ```sh
-swift test --filter 'offlineVersions|offlineContent|offlineSelectionPlan|offlinePlanRefuses|offlineLists|offlineBatch'
+swift test --filter 'offlineVersions|offlineContent|offlineSelectionPlan|offlinePlanRefuses|offlineLists|offlineBatch|offlineSingleExport'
 MOUNTLY_OFFLINE_SCALE=1 swift test --no-parallel --filter 'oneOfflinePlanInLargeIndex|offlineContentOneSelectionInLargeFolder|offlineListsInLargeIndex|offlineBatchLargeSelection'
 MOUNTLY_OFFLINE_VERSIONS=1 MOUNTLY_MINIO="$PWD/.build/tools/minio" .build-fixtures/bin/python scripts/fixtures.py
 ```
@@ -652,7 +652,9 @@ O primeiro comando testa seleção aninhada, pasta inicialmente vazia, recibos d
 
 As linhas `OFFLINE_BATCH` medem a seleção, o preparo dos caminhos e a conferência de uma listagem de 100 mil arquivos. Compare um item e a pasta inteira. Com `MOUNTLY_OFFLINE_VERSIONS=1`, verifique seis linhas `PASS nested server differences` para conteúdo, contagem de bytes, destino já ocupado e retomada.
 
-Execute `.build-fixtures/bin/python scripts/fixtures.py` sem filtros para incluir os 11 cenários WebDAV de `BATCH_PROOF`. Incluem um cache desatualizado, bytes trocados sob a mesma versão, alteração da cópia local, troca do destino, pausa, retomada e servidor sem resposta. Depois da bateria principal, os testes de cancelamento com resposta retida rodam juntos, com os mesmos limites de tempo. A linha `PASS stalled transport barriers` exige que o servidor tenha chegado a cada um dos seis pontos de espera.
+Execute `.build-fixtures/bin/python scripts/fixtures.py` sem filtros para incluir os 11 cenários WebDAV de `BATCH_PROOF`. Incluem um cache desatualizado, bytes trocados sob a mesma versão, alteração da cópia local, troca do destino, pausa, retomada e servidor sem resposta. Depois da bateria principal, os testes de cancelamento com resposta retida rodam juntos, com os mesmos limites de tempo. A linha `PASS stalled transport barriers` exige que o servidor tenha chegado a todos os pontos de espera.
+
+Para o arquivo avulso, as linhas `SINGLE_PROOF` mostram as consultas e leituras efetuadas por cenário. O servidor retém a primeira ou a última listagem e pode trocar a versão ao retomar. Confira `SINGLE_WAIT` para interrupções e a repetição da última listagem inclusive em `quick`, quando a pausa termina antes de liberar o servidor. Em `plain`, `compared` e `stale`, a listagem `NEIGHBORS` de uma pasta vizinha deve ocorrer uma única vez, antes da exportação.
 
 Para as listas salvas, confira as duas linhas `OFFLINE_LISTS`. Elas medem tempo para salvar, enumerar e abrir, tamanho em disco e variação de memória do processo. O ensaio usa uma pasta e depois 100.005 caminhos. Em `MOUNTLY_OFFLINE_VERSIONS`, a consulta e a remoção de listas devem manter as contagens de requisições e bytes inalteradas. No S3 de teste, duas ações esperam na fila até a ejeção e uma terceira é cancelada antes dela. Confira que só ficou a lista anterior, com os mesmos bytes. Repita com `MOUNTLY_THREAD_SANITIZER=1 LIBDISPATCH_COOPERATIVE_POOL_STRICT=1`.
 

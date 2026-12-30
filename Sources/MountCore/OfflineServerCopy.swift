@@ -38,6 +38,12 @@ package final class OfflineServerCopy: Sendable {
     Failure(changed.message + " " + path, 412)
   }
 
+  @discardableResult
+  func confirm(_ storage: Storage, control: DownloadControl) async throws -> UInt64 {
+    try validate(storage)
+    return try await OfflineExportManifest([self], from: storage).confirm(storage, control: control)
+  }
+
   @concurrent package func save(
     from storage: Storage, to destination: URL, approval: CopyApproval, control: DownloadControl,
     progress: @escaping @Sendable (Int64, Int64) async -> Void
@@ -59,11 +65,12 @@ package final class OfflineServerCopy: Sendable {
       digest = Data(SHA256.hash(data: Data()))
     } else {
       await progress(0, size)
-      try await storage.checkCopySource(path, entry: entry, session: origin.generation)
+      try await confirm(storage, control: control)
+      try approval.validate(storage, destination)
       digest = try await storage.copySourceDigest(
-        path, entry: entry, session: origin.generation, control: control)
+        path, entry: entry, session: origin.generation, control: control, serverFile: self)
     }
-    let proof = DownloadProof(path: path, size: size, digest: digest, reviewed: entry) {
+    let proof = DownloadProof(path: path, size: size, digest: digest, reviewed: self) {
       try storage.checkSession(self.origin)
     }
     try await storage.download(

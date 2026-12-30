@@ -345,3 +345,103 @@ func offlineBatchLargeSelection() throws {
     #expect(TransferPreview.folded(name).utf8.elementsEqual(original.utf8))
   }
 }
+
+#if DEBUG
+  /// Saving one server version must not evict Finder's other folders.
+  /// Hold real LIST responses at both ends of the download to make
+  /// cancellation and pause races deterministic.
+  @Test(
+    .enabled(if: network),
+    arguments: [
+      "plain", "compared", "stale", "splice", "late", "alias", "first", "final", "pause", "resume",
+      "quick",
+    ])
+  func offlineSingleExport(_ scenario: String) async throws {
+    let env = ProcessInfo.processInfo.environment
+    let port = try #require(env["MOUNTLY_INTERRUPTED_PORT"].flatMap(Int.init))
+    let root = URL(filePath: try #require(env["MOUNTLY_READER_BARRIER"]))
+    let mode = "one-" + scenario
+    let barrier = root.appending(path: "differences-" + mode)
+    let log = barrier.appendingPathExtension("calls")
+    let storage = try batchStorage(mode, port: port)
+    let manager = FileManager.default
+    let directory = root.appending(path: "Local-" + mode, directoryHint: .isDirectory)
+    try manager.createDirectory(at: directory, withIntermediateDirectories: false)
+    defer { try? manager.removeItem(at: directory) }
+    let target = directory.appending(path: "Saved.txt")
+    let parent = try await LocalCopyFolder.inspect(directory)
+    let approval = CopyApproval(
+      target, in: parent, from: storage, generation: storage.sessionGeneration)
+    let compare = !["plain", "splice", "first"].contains(scenario)
+    let row = try batchFile("first.txt", from: storage, value: compare ? 102 : nil)
+    let file = try #require(row.serverCopy)
+    let control = DownloadControl()
+    let warm = ["plain", "compared", "stale"].contains(scenario)
+    if warm {
+      let siblings = try await storage.list("Neighbors")
+      try #require(siblings.map(\.name) == ["sibling.txt"])
+    }
+    let finished = Mutex(false)
+    let job = Task {
+      defer { finished.withLock { $0 = true } }
+      try await file.save(from: storage, to: target, approval: approval, control: control) { _, _ in
+      }
+    }
+    defer {
+      try? Data().write(to: barrier, options: .withoutOverwriting)
+      job.cancel()
+      control.cancel()
+    }
+    let hold = ["first", "final", "pause", "resume", "quick"].contains(scenario)
+    if hold {
+      let started = barrier.appendingPathExtension("started")
+      for _ in 0..<600 where !manager.fileExists(atPath: started.path) {
+        try await Task.sleep(for: .milliseconds(10))
+      }
+      try #require(manager.fileExists(atPath: started.path))
+      if scenario == "quick" {
+        control.pause()
+        control.resume()
+        try Data().write(to: barrier, options: .withoutOverwriting)
+      } else {
+        let before = ContinuousClock.now
+        let pause = scenario == "pause" || scenario == "resume"
+        if pause { control.pause() } else { control.cancel() }
+        while !finished.withLock({ $0 }) && control.parkedCount == 0
+          && before.duration(to: .now) < .seconds(2)
+        {
+          try await Task.sleep(for: .milliseconds(5))
+        }
+        print("SINGLE_WAIT", scenario, before.duration(to: .now))
+        #expect(!manager.fileExists(atPath: target.path))
+        #expect(pause ? control.parkedCount == 1 : finished.withLock({ $0 }))
+        try Data().write(to: barrier, options: .withoutOverwriting)
+        if pause { control.resume() }
+      }
+    }
+    switch scenario {
+    case "first", "final": await #expect(throws: CancellationError.self) { try await job.value }
+    case "alias", "splice", "late", "resume", "quick":
+      await #expect(throws: Failure.self) { try await job.value }
+    default:
+      try await job.value
+      #expect(try Data(contentsOf: target) == Data(repeating: 102, count: 17))
+      #expect(await storage.statistics().bytes == file.estimatedBytes)
+    }
+    if !warm && scenario != "pause" { #expect(!manager.fileExists(atPath: target.path)) }
+    if warm {
+      let siblings = try await storage.list("Neighbors")
+      #expect(siblings.map(\.name) == ["sibling.txt"])
+    }
+    let calls = try String(contentsOf: log, encoding: .utf8).split(separator: "\n").map(String.init)
+    print("SINGLE_PROOF", scenario, calls)
+    if warm {
+      #expect(calls.filter { $0 == "NEIGHBORS" }.count == 1)
+      #expect(calls.filter { $0 == "first.txt" }.count == (compare ? 1 : 2))
+    }
+    if scenario == "alias" || scenario == "first" { #expect(!calls.contains("first.txt")) }
+    if ["pause", "resume", "quick"].contains(scenario) {
+      #expect(calls.suffix(2) == ["LIST", "LIST"])
+    }
+  }
+#endif

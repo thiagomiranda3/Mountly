@@ -151,17 +151,35 @@ class InterruptedReads(BaseHTTPRequestHandler):
         marker = root / case
         calls = root / (case + ".calls")
         history = calls.read_text().splitlines() if calls.exists() else []
-        action = name or "LIST"
+        sibling = name.rstrip("/") == "Neighbors"
+        action = "NEIGHBORS" if sibling else (name or "LIST")
         with calls.open("a") as log:
             print(action, file=log)
         if self.command == "PROPFIND":
-            held = case == "differences-silent" and not history
+            held = (
+                (case in ("differences-silent", "differences-one-first") and not history)
+                or (case in ("differences-one-final", "differences-one-pause",
+                             "differences-one-resume", "differences-one-quick")
+                    and "first.txt" in history and history.count("LIST") == 1)
+            )
             if held:
                 self.hold_response(case)
             entries = []
-            for child in ("first.txt", "last.txt", "unselected.txt"):
-                changed = case == "differences-late" and child == "last.txt" and "first.txt" in history
-                stale = case == "differences-stale" and not history
+            if case.startswith("differences-one-") and not sibling:
+                entries.append(
+                    f"<D:response><D:href>/{case}/Neighbors/</D:href><D:propstat><D:prop>"
+                    "<D:resourcetype><D:collection/></D:resourcetype></D:prop>"
+                    "<D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>"
+                )
+            for child in (["Neighbors/sibling.txt"] if sibling else ["first.txt", "last.txt", "unselected.txt"]):
+                changed = (
+                    (case == "differences-late" and child == "last.txt" and "first.txt" in history)
+                    or (case == "differences-one-late" and child == "first.txt" and "first.txt" in history)
+                    or (case in ("differences-one-resume", "differences-one-quick") and history.count("LIST") >= 2)
+                )
+                if case == "differences-one-alias" and child == "first.txt":
+                    child = "First.txt"
+                stale = case in ("differences-stale", "differences-one-stale") and not history
                 token = "old" if stale else ("new" if changed else "v1")
                 entries.append(
                     f"<D:response><D:href>/{case}/{child}</D:href><D:propstat><D:prop>"
@@ -182,7 +200,7 @@ class InterruptedReads(BaseHTTPRequestHandler):
             # Change the data without changing the reported ETag or length.
             replaced = name == "first.txt" and (
                 case == "differences-reviewed"
-                or (case == "differences-between" and name in history)
+                or (case in ("differences-between", "differences-one-splice") and name in history)
                 or (case in ("differences-paused", "differences-resume") and marker.exists())
             )
             body = (b"X" if replaced else name[:1].encode()) * 17
@@ -194,7 +212,7 @@ class InterruptedReads(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
         except (BrokenPipeError, ConnectionResetError):
-            if case != "differences-silent":
+            if self.command != "PROPFIND" or not held:
                 raise
 
     def do_PROPFIND(self):

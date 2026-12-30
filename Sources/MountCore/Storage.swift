@@ -322,7 +322,7 @@ package final class Storage: @unchecked Sendable {
   /// ranges or share bytes with a concurrent download.
   func independentStream(
     _ path: String, entry: Entry, range: Range<Int64>, browsing: Bool,
-    session: UInt64, control: DownloadControl?, batchReview: OfflineServerCopy? = nil
+    session: UInt64, control: DownloadControl?, serverFile: OfflineServerCopy? = nil
   ) async throws -> StreamTicket {
     guard profile.kind.web || profile.kind.usesRename else { throw FolderComparison.changed }
     while true {
@@ -331,7 +331,7 @@ package final class Storage: @unchecked Sendable {
       try checkReadSession(session)
       if let ticket = try await openStream(
         path, entry: entry, range: range, session: session, independent: true,
-        managedCopy: control != nil, browsing: browsing, batchReview: batchReview)
+        managedCopy: control != nil, browsing: browsing, serverFile: serverFile)
       {
         return ticket
       }
@@ -342,7 +342,7 @@ package final class Storage: @unchecked Sendable {
   func openStream(
     _ path: String, entry: Entry, range: Range<Int64>, session: UInt64,
     companion: CompanionStream? = nil, independent: Bool = false, managedCopy: Bool = false,
-    browsing: Bool = false, batchReview: OfflineServerCopy? = nil
+    browsing: Bool = false, serverFile: OfflineServerCopy? = nil
   ) async throws
     -> StreamTicket?
   {
@@ -353,14 +353,14 @@ package final class Storage: @unchecked Sendable {
     else { return nil }
     return try await runRead(path, browsing: browsing, session: session) { [self] s in
       let resolved: String
-      if let batchReview {
-        // The reviewed manifest just re-listed each exact ancestor. A
+      if let serverFile {
+        // The export just re-listed each exact ancestor. A
         // second lookup here could resolve an older Finder spelling or
         // version. Only a private, unshared export can use this source.
-        try batchReview.validate(self)
+        try serverFile.validate(self)
         try Self.requireComparisonFile(path, entry: entry)
         guard independent, managedCopy, !browsing, companion == nil,
-          batchReview.path.utf8.elementsEqual(path.utf8), batchReview.entry == entry
+          serverFile.path.utf8.elementsEqual(path.utf8), serverFile.entry == entry
         else { throw OfflineServerCopy.changed }
         resolved = path
       } else {

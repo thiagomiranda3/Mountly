@@ -2,6 +2,14 @@
 
 ## RC9 · Em desenvolvimento
 
+### Compilação 165
+
+**[M197 · Pausar durante a consulta de versão](../README.md#salvar-a-versão-do-servidor-sem-mexer-no-rascunho).** Ao salvar um único arquivo do relatório offline, uma pausa seguida de retomada rápida permitia aceitar uma resposta anterior à pausa. O ensaio reproduziu a publicação da cópia já conferida em um nome novo, mesmo com a versão do servidor desatualizada. Os originais permaneceram intactos.
+
+A consulta agora usa a mesma conferência de caminhos da exportação de uma pasta. O teste prende a resposta antes e depois da transferência. Pausar ou cancelar interrompe a espera e retomar exige uma nova listagem. A troca de versão impediu a publicação, inclusive quando a pausa terminou antes da liberação do servidor. Uma versão estável permitiu concluir com uma única leitura de conteúdo já comparado. Para um download comum sem identificador forte, uma pausa durante a verificação chegou a causar uma leitura completa extra. A retomada agora tem um único responsável pela nova tentativa. Os testes com arquivos de 128 KiB mais 7 bytes e de 4 MiB exigem uma transferência inicial, uma verificação interrompida e uma verificação completa ao retomar.
+
+As [medições locais](BUILD.md#conferência-de-versões-offline) passaram de uma espera superior a dois segundos, encerrada pelo teste, para 5,1–31,5 ms em 48 pausas e cancelamentos. As 12 repetições de pausa e retomada imediatas exigiram outra listagem e recusaram a versão alterada. A pasta vizinha, aberta antes e depois da exportação, passou de duas consultas para uma. O teste inclui uma versão obsoleta na listagem em memória, bytes diferentes com o mesmo identificador e uma grafia que mudou só nas maiúsculas.
+
 ### Compilação 164
 
 **[M196 · Salvar diferenças em uma pasta](../README.md#salvar-diferenças-em-uma-pasta).** A comparação offline agora permite escolher arquivos novos ou alterados e exportá-los de uma vez. A estimativa considera uma leitura quando a comparação já registrou o conteúdo e duas quando há apenas metadados. Os caminhos e as versões são conferidos no servidor antes de começar e antes de entregar a pasta. Uma pausa ou retomada pode exigir leituras extras.

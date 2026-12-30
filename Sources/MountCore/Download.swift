@@ -348,7 +348,8 @@ extension Storage {
         batchReview.path.utf8.elementsEqual(path.utf8), batchReview.entry == batchEntry
       else { throw OfflineServerCopy.changed }
     }
-    let independent = required?.reviewed != nil || batchReview != nil
+    let serverFile = required?.reviewed ?? batchReview
+    let independent = serverFile != nil
     let entry: Entry
     let source: String
     let history = version.map { VersionRead($0, on: self, generation: token, control: control) }
@@ -360,9 +361,16 @@ extension Storage {
       }
       entry = version.entry
       _ = try await versionData(history, offset: 0, count: 0)
-    } else if let batchReview {
-      entry = batchReview.entry
-      source = batchReview.path
+    } else if let serverFile {
+      guard serverFile.path.utf8.elementsEqual(path.utf8) else { throw OfflineServerCopy.changed }
+      if batchReview == nil {
+        guard !incoming, target == nil, approval != nil, session != nil else {
+          throw OfflineServerCopy.changed
+        }
+        try await serverFile.confirm(self, control: control)
+      }
+      entry = serverFile.entry
+      source = serverFile.path
     } else if let shared {
       // The common preflight just obtained this fresh strong version.
       // Each request is conditional and each destination revalidates at EOF.
@@ -377,8 +385,15 @@ extension Storage {
         shared.owner === self
       else { throw Failure(L("Arquivo modificado durante a cópia."), 412) }
     }
+    func revalidate() async throws {
+      if let serverFile {
+        try await serverFile.confirm(self, control: control)
+      } else {
+        try await checkCopySource(source, entry: entry, session: token)
+      }
+    }
     if resumedBeforeOpening && (shared != nil || batchEntry != nil) {
-      try await checkCopySource(source, entry: entry, session: token)
+      try await revalidate()
       try checkReadSession(token)
     }
     if let batchEntry, !entry.matchesExactly(batchEntry) || !source.utf8.elementsEqual(path.utf8) {
@@ -388,7 +403,7 @@ extension Storage {
     if let required {
       guard source.utf8.elementsEqual(path.utf8),
         let name = path.remoteName, entry.name.utf8.elementsEqual(name.utf8),
-        entry.size == required.size, required.reviewed.map({ $0 == entry }) ?? true
+        entry.size == required.size
       else { throw required.mismatch }
     }
     try checkReadSession(token)
@@ -451,7 +466,7 @@ extension Storage {
       let resumed = try await control.waitIfPaused()
       try checkReadSession(token)
       if resumed && version == nil {
-        try await checkCopySource(source, entry: entry, session: token)
+        try await revalidate()
         try checkReadSession(token)
       }
       if let history {
@@ -525,7 +540,7 @@ extension Storage {
           // the SSD cache, or another client's in-flight response.
           opening = try await independentStream(
             source, entry: entry, range: (dav ? 0 : pos)..<entry.size,
-            browsing: false, session: token, control: control, batchReview: batchReview)
+            browsing: false, session: token, control: control, serverFile: serverFile)
         } else if !joined, pos == 0, let shared, let gate = shared.gate {
           joined = true
           opening = try await gate.claim(shared)
@@ -590,7 +605,7 @@ extension Storage {
         // Release the producer and connection for long pauses. Resume only
         // if a fresh listing still matches the original source.
         try await control.checkpoint()
-        try await checkCopySource(source, entry: entry, session: token)
+        try await revalidate()
       }
     }
     try await control.checkpoint()
@@ -618,23 +633,34 @@ extension Storage {
     }
     guard pos == entry.size else { throw Failure(L("Leitura incompleta.")) }
     // A pause during the final listing or digest check invalidates that
-    // result. Never publish against evidence from before a long pause.
+    // result. Check the sequence even if pause and resume both happened
+    // before the awaiting task got a chance to run.
     var rechecking = false
-    repeat {
+    verification: while true {
+      try await control.checkpoint()
+      var observed = control.pauseSequence
       if version == nil && (batchReview == nil || rechecking) {
-        try await checkCopySource(
-          source, entry: entry, fresh: batchEntry == nil || rechecking, session: token)
+        if let serverFile {
+          observed = try await serverFile.confirm(self, control: control)
+        } else {
+          try await checkCopySource(
+            source, entry: entry, fresh: batchEntry == nil || rechecking, session: token)
+        }
         // A timestamp and length cannot detect a splice. A saved digest
         // verifies the entire version independently. EditSession itself
         // verifies batches before publication.
         if required == nil && batchEntry == nil && !entry.versioned && profile.kind != .demo {
-          if try await control.waitIfPaused() {
-            try await checkCopySource(source, entry: entry, session: token)
+          // This loop owns the retry. A second inner retry would read
+          // the whole object twice on every successful resumption.
+          guard try control.ready(since: observed) else { continue verification }
+          let digest: Data
+          do {
+            digest = try await readCopySourceOnce(
+              source, entry: entry, session: token, control: control)
+          } catch is DownloadPaused {
+            continue verification
           }
-          try checkReadSession(token)
-          let observed = try await copySourceDigest(
-            source, entry: entry, session: token, control: control)
-          guard try observed == (verified ?? stage.digest()) else {
+          guard try digest == (verified ?? stage.digest()) else {
             throw Failure(L("Arquivo modificado durante a cópia."), 412)
           }
           try await checkCopySource(source, entry: entry, session: token)
@@ -643,14 +669,13 @@ extension Storage {
       #if DEBUG
         control.verifiedSourceForTesting()
       #endif
-      rechecking = try await control.waitIfPaused()
       try checkReadSession(token)
-    } while rechecking && version == nil
-    try required?.validate()
-    try batchReview?.validate(self)
-    try control.checkCancelled()
-    try checkReadSession(token)
-    try approval?.validate(self, dest)
+      try required?.validate()
+      try batchReview?.validate(self)
+      try approval?.validate(self, dest)
+      if try control.ready(since: observed) { break }
+      rechecking = true
+    }
     if let checkpoint {
       try checkpoint.publish(to: dest, target: target, selected: approval?.folder)
     } else if incoming {
@@ -668,15 +693,19 @@ extension Storage {
   /// a remote mutation must still establish what the server committed.
   func copySourceDigest(
     _ path: String, entry: Entry, session: UInt64, control: DownloadControl,
-    batchReview: OfflineServerCopy? = nil
+    serverFile: OfflineServerCopy? = nil
   ) async throws -> Data {
     while true {
       do {
         return try await readCopySourceOnce(
-          path, entry: entry, session: session, control: control, batchReview: batchReview)
+          path, entry: entry, session: session, control: control, serverFile: serverFile)
       } catch is DownloadPaused {
         try await control.checkpoint()
-        try await checkCopySource(path, entry: entry, session: session)
+        if let serverFile {
+          try await serverFile.confirm(self, control: control)
+        } else {
+          try await checkCopySource(path, entry: entry, session: session)
+        }
       }
     }
   }
@@ -685,7 +714,7 @@ extension Storage {
   /// at the batch boundary so a resumed file is not fetched twice.
   func readCopySourceOnce(
     _ path: String, entry: Entry, session: UInt64, control: DownloadControl,
-    batchReview: OfflineServerCopy? = nil
+    serverFile: OfflineServerCopy? = nil
   ) async throws -> Data {
     let sequence = control.pauseSequence
     try control.checkReading()
@@ -702,10 +731,10 @@ extension Storage {
     // short read already uses one uncached request on the regular
     // connection. Keep its transport warm across small files.
     let ticket: StreamTicket?
-    if batchReview != nil || entry.versioned || size >= 2 << 20 {
+    if serverFile != nil || entry.versioned || size >= 2 << 20 {
       ticket = try await independentStream(
         path, entry: entry, range: 0..<size, browsing: false, session: session, control: control,
-        batchReview: batchReview
+        serverFile: serverFile
       )
     } else {
       ticket = nil

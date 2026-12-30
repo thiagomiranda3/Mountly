@@ -939,7 +939,11 @@ async def main():
                 # saturated runner can consume that entire window before
                 # scheduling the cancellation itself. Exercise all clients
                 # together without hundreds of unrelated Swift test cases.
-                barriers = "dropQueuedPanelReads|silentBatchVerification|offlineBatchRequiresIndependentProofAtPublication"
+                barriers = (
+                    "dropQueuedPanelReads|silentBatchVerification|"
+                    "davCopyCanStopWhileTheOriginIsSilent|silentDownloadVerification|"
+                    "offlineBatchRequiresIndependentProofAtPublication|offlineSingleExport"
+                )
                 main = command + ["--skip", barriers] if full_suite else command
                 p = await asyncio.create_subprocess_exec(*main, env=env)
                 result = await p.wait()
@@ -948,9 +952,18 @@ async def main():
                         *command, "--skip-build", "--filter", barriers, env=env)
                     result = await blocked.wait()
                     if not result:
-                        for probe in ("group-panel-reset", "group-panel-cancel", "group-verify-folder",
-                                      "group-verify-folder-pause", "group-verify-archive",
-                                      "differences-silent"):
+                        probes = [
+                            "group-panel-reset", "group-panel-cancel", "group-verify-folder",
+                            "group-verify-folder-pause", "group-verify-archive",
+                            "differences-silent", "differences-one-first", "differences-one-final",
+                            "differences-one-pause", "differences-one-resume", "differences-one-quick",
+                        ]
+                        for mode in ("buffer", "stream"):
+                            prefix = "group-copy-" + ("buffer-" if mode == "buffer" else "")
+                            probes.extend(prefix + action for action in ("cancel", "pause", "fast"))
+                            probes.extend(f"group-verify-{mode}-{action}"
+                                          for action in ("cancel", "pause", "changed"))
+                        for probe in probes:
                             assert (interrupted.read_barrier / (probe + ".started")).exists(), probe
                         print("PASS stalled transport barriers, cancellations and session resets", flush=True)
                 if not result and full_suite:

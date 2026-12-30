@@ -33,11 +33,11 @@ struct DownloadProof: Sendable {
   let path: String
   let size: Int64
   let digest: Data
-  let reviewed: Entry?
+  let reviewed: OfflineServerCopy?
   let validate: @Sendable () throws -> Void
 
   init(
-    path: String, size: Int64, digest: Data, reviewed: Entry? = nil,
+    path: String, size: Int64, digest: Data, reviewed: OfflineServerCopy? = nil,
     validate: @escaping @Sendable () throws -> Void
   ) {
     self.path = path

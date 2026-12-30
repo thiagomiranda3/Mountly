@@ -188,7 +188,7 @@ extension Storage {
           guard
             try await copySourceDigest(
               remotePath, entry: file.entry, session: session, control: control,
-              batchReview: version
+              serverFile: version
             ) == digest
           else {
             throw FolderCopy.conflict(file.relative)
@@ -243,7 +243,7 @@ extension Storage {
         do {
           let remote = try await readCopySourceOnce(
             source.appendingRemote(file.relative), entry: file.entry, session: session,
-            control: control, batchReview: differences?.files[index])
+            control: control, serverFile: differences?.files[index])
           guard try batch.proof(index) == remote else {
             if differences != nil { throw OfflineServerCopy.changed(at: file.relative) }
             throw FolderCopy.conflict(file.relative)

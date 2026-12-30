@@ -578,6 +578,7 @@ A partir da compilação 157, em **Uso offline**, consulte as [versões da sele�
 
 - Quando o Mountly já comparou os bytes, a cópia precisa corresponder ao conteúdo conferido. Se apenas o nome, o tamanho ou a versão foram consultados, ele lê o arquivo duas vezes e compara os resultados. Uma mudança anterior à primeira leitura pode passar despercebida se o serviço repetir os mesmos metadados.
 - Para um arquivo vazio, o Mountly confere a listagem. Para um arquivo sem versão confiável, clique em **Conferir conteúdo…** antes de escolher a cópia. Pastas, nomes ambíguos, itens ausentes e leituras instáveis ficam sem a ação de salvar.
+- Se você pausar enquanto o Mountly confere a versão, ele faz uma nova consulta ao retomar. Você pode cancelar mesmo que o servidor ainda não tenha respondido.
 - Se o arquivo mudar ou a conexão for refeita, repita a consulta. O destino só aparece após a verificação. Novas tentativas podem repetir leituras. O Mountly mantém o rascunho, a referência offline e o arquivo remoto como estavam. A cópia separada deixa uma eventual divergência aberta para você decidir.
 
 <img src="docs/images/offline-server-copy.png" alt="Salvar a versão do servidor em um novo destino com estimativa do tráfego" width="335">
