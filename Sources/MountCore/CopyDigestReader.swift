@@ -16,6 +16,33 @@ struct CopyDigestReader {
     return true
   }
 
+  /// A final digest must cover one uninterrupted pass. If a pause
+  /// separates the read from publication, the caller rebuilds the proof.
+  static func digest(
+    _ fd: Int32, matching stamp: CopyStamp, control: DownloadControl, since sequence: UInt64
+  ) throws -> Data {
+    guard try control.ready(since: sequence) else { throw DownloadPaused() }
+    guard try CopyStamp(fd) == stamp else { throw CopyNode.changed }
+    let size = stamp.modified.bytes
+    let previous =
+      size > 1 << 20
+      ? control.setPhase(.checkingLocal(checked: 0, saved: size)) : nil
+    defer { if let previous { control.setPhase(previous) } }
+    var reader = CopyDigestReader()
+    var hash = SHA256()
+    var checked: Int64 = 0
+    while checked < size {
+      guard try control.ready(since: sequence) else { throw DownloadPaused() }
+      checked = try reader.read(fd, at: checked, until: size, into: &hash)
+      if previous != nil, checked < size, reader.shouldReport() {
+        control.setPhase(.checkingLocal(checked: checked, saved: size))
+      }
+    }
+    guard try CopyStamp(fd) == stamp else { throw CopyNode.changed }
+    guard try control.ready(since: sequence) else { throw DownloadPaused() }
+    return Data(hash.finalize())
+  }
+
   /// The caller owns the hash and may continue it with downloaded bytes.
   /// No borrowed pointer or file cursor survives this operation.
   mutating func read(

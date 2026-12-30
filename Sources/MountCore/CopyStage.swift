@@ -213,9 +213,12 @@ final class CopyStage {
     }
   }
 
-  func digest() throws -> Data {
+  func digest(control: DownloadControl, since sequence: UInt64) throws -> Data {
     try validate()
-    return try fileDigest(url) { try CopyStamp($0) == self.stamp }
+    let result = try CopyDigestReader.digest(
+      file.fileDescriptor, matching: stamp, control: control, since: sequence)
+    try validate()
+    return result
   }
 
   func publish(

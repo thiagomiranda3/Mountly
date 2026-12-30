@@ -1400,6 +1400,10 @@ MOUNTLY_PARTIAL_MIB=64 swift test -c release --filter checkpointWriterResources
 
 A segunda linha mede a escrita local e a sincronização de 64 MiB por tamanho de bloco, junto com o SHA-256 incremental. A linha `CHECKPOINT_RESTORE` mede separadamente a conferência do trecho registrado. Inclui tempo de parede e CPU em microssegundos, variação do pico residente do processo em bytes e número de atualizações internas. Os testes de releitura, retomada e limpeza ficam fora do intervalo medido. `cpu_us` soma o tempo de CPU do processo em modo usuário e sistema. `peak_bytes` é o pico do processo de testes até o fim de cada caso. `peak_delta` indica quanto esse pico aumentou durante a escrita. O streaming começa em 128 KiB, exceto quando faltam menos bytes. Cópias verificadas a partir de 8 MiB podem aumentar o bloco para 256 KiB quando a conexão permanece rápida e há memória livre.
 
+### Conferência local e pausa na publicação
+
+O teste `swift test --filter finalCopyDigest` modifica ou troca o temporário durante a leitura. Confere cancelamento, pausa breve e posição do descritor. A bateria WebDAV de `scripts/fixtures.py` inclui `davFinalDigestFollowsTheLastPause`. A pausa e a continuação no mesmo bloco ou a pausa após a conferência precisam produzir uma segunda leitura local completa. No arquivo de 4 MiB com versão forte, cada execução deve fazer um único GET. Cancelamento e mudança da sessão deixam o destino livre e o conteúdo da pasta parcial intacto.
+
 ### Pausas em leituras compartilhadas
 
 ```sh

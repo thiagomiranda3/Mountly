@@ -786,3 +786,72 @@ func offlineServerExportRejectsReusedTagsAndRetiredApprovals() async throws {
     "PASS offline server export, two inconsistent bodies, pinned bytes, wrong session, exact budget"
   )
 }
+
+#if DEBUG
+  @Test(.enabled(if: enabled), .serialized, arguments: ["cancel", "quick", "after", "reset"])
+  func davFinalDigestFollowsTheLastPause(_ mode: String) async throws {
+    let profile = try davTestProfile()
+    let storage = try Storage(Account(profile))
+    let root = URL.temporaryDirectory.appending(
+      path: UUID().uuidString, directoryHint: .isDirectory)
+    let fm = FileManager.default
+    try fm.createDirectory(at: root, withIntermediateDirectories: false)
+    defer { try? fm.removeItem(at: root) }
+    let dest = root.appending(path: "file.bin")
+    let start = Mutex(0)
+    let stop = Mutex(false)
+    let control = DownloadControl()
+    control.observePhases { [weak control] phase in
+      guard case .checkingLocal(let checked, _) = phase else { return }
+      if checked == 0 { start.withLock { $0 += 1 } }
+      guard checked == 1 << 20,
+        stop.withLock({ used in
+          defer { used = true }
+          return !used
+        })
+      else { return }
+      switch mode {
+      case "cancel": control?.cancel()
+      case "quick":
+        control?.pause()
+        control?.resume()
+      case "reset": storage.resetSession()
+      default: break
+      }
+    }
+    if mode == "after" { control.suspendAfterVerificationForTesting() }
+    let copy = Task {
+      try await storage.download("cache-switch", to: dest, control: control, verifiedCopy: true) {
+        _, _ in
+      }
+    }
+    defer {
+      control.cancel()
+      copy.cancel()
+    }
+    if mode == "after" {
+      try await waitForCondition { control.parkedCount == 1 }
+      #expect(!fm.fileExists(atPath: dest.path))
+      #expect(control.monitoredReadCount == 0)
+      control.resume()
+    }
+    let bytes = Data(repeating: oldByte, count: 4 << 20)
+    if mode == "cancel" || mode == "reset" {
+      if mode == "cancel" {
+        await #expect(throws: CancellationError.self) { try await copy.value }
+      } else {
+        await #expect(throws: Failure.self) { try await copy.value }
+      }
+      #expect(!fm.fileExists(atPath: dest.path))
+      let content = CopyCheckpoint.folder(for: dest).appending(path: "content")
+      #expect((try? Data(contentsOf: content)) == bytes)
+      #expect(start.withLock { $0 } == 1)
+    } else {
+      try await copy.value
+      #expect(try Data(contentsOf: dest) == bytes)
+      #expect(start.withLock { $0 } == 2)
+    }
+    #expect(stop.withLock { $0 })
+    #expect(storage.transportHealth.operations["GET"] == 1)
+  }
+#endif

@@ -501,6 +501,12 @@ Na retomada de um arquivo, **Conferindo os dados no Mac** mostra a leitura local
 
 <img src="docs/images/resume-local.png" width="330" alt="Barra de leitura local com 19,33 GB de 51,54 GB e botões de pausa e cancelamento">
 
+### Conferência antes de salvar
+
+Ao terminar uma cópia verificada, o Mountly lê o arquivo temporário para comparar o conteúdo com os bytes recebidos. Em arquivos com mais de 1 MiB, **Conferindo os dados no Mac** também indica o progresso dessa leitura final. Em cópias rápidas, a etapa pode terminar antes de aparecer no painel.
+
+Uma pausa durante a conferência final invalida o resultado. Ao continuar, o Mountly confere o arquivo inteiro novamente antes de salvá-lo no nome escolhido. Em um servidor com versão forte, essa leitura local não exige baixar todo o conteúdo outra vez. Em conexões sem identificador forte, a conferência independente pode precisar de outra leitura do servidor.
+
 ### Retomar uma cópia WebDAV
 
 Para continuar uma cópia interrompida em **Salvar cópia offline…**, escolha a mesma pasta e o mesmo nome. O servidor precisa fornecer um identificador forte da versão. O Mountly preserva um ponto de retomada local quando a operação permite.

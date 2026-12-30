@@ -2,6 +2,10 @@
 
 ## RC13 · Em desenvolvimento
 
+### Compilação 191
+
+**[M223 · Revalidar o arquivo completo depois de uma pausa](../README.md#conferência-antes-de-salvar).** O Mountly confere o temporário pelo descritor aberto durante a transferência. A leitura final obedece a pausa e cancelamento. A confirmação do servidor e a conferência do conteúdo precisam pertencer à mesma tentativa ininterrupta. O [laboratório WebDAV](BUILD.md#conferência-local-e-pausa-na-publicação) confirmou duas leituras locais e um único GET em um arquivo de 4 MiB após uma pausa no fim.
+
 ### Compilação 190
 
 **[M222 · Pausar a conferência local ao retomar](../README.md#conferir-o-trecho-salvo-no-mac).** A leitura local do progresso salvo aceita pausa e cancelamento entre blocos de até 1 MiB. O painel separa esses bytes dos transferidos. O Mountly libera o buffer durante a pausa. Em MinIO e Moto, a troca do objeto por outro cliente nessa etapa interrompeu a cópia sem baixar conteúdo nem descartar a parte sem confirmação. Na medição local de 1 GiB com cache quente, a conferência levou de 451 a 458 ms em três execuções de desenvolvimento. O maior aumento do pico de memória residente do processo foi de 1,11 MiB.

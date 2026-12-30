@@ -675,10 +675,6 @@ extension Storage {
       if let reviewed = batchReview?.reviewedDigest, expected != reviewed {
         throw OfflineServerCopy.changed(at: path)
       }
-      guard try stage.digest() == expected else {
-        throw Failure(
-          L("A cópia local diverge dos dados recebidos. O destino foi preservado."), 412)
-      }
       verified = expected
     } else {
       verified = nil
@@ -688,32 +684,39 @@ extension Storage {
     // result. Check the sequence even if pause and resume both happened
     // before the awaiting task got a chance to run.
     var rechecking = false
-    verification: while true {
+    while true {
       try await control.checkpoint()
-      var observed = control.pauseSequence
-      if version == nil && (batchReview == nil || rechecking) {
-        observed = try await revalidate(fresh: batchEntry == nil || rechecking)
-        // A timestamp and length cannot detect a splice. A saved digest
-        // verifies the entire version independently. EditSession itself
-        // verifies batches before publication.
-        if required == nil && batchEntry == nil && !entry.versioned && profile.kind != .demo {
-          // This loop owns the retry. A second inner retry would read
-          // the whole object twice on every successful resumption.
-          guard try control.ready(since: observed) else { continue verification }
-          let digest: Data
-          do {
-            digest = try await readCopySourceOnce(
-              source, entry: entry, session: token, control: control)
-          } catch is DownloadPaused {
-            continue verification
+      let observed = control.pauseSequence
+      // A local digest and the server's confirmation must belong to
+      // the same uninterrupted attempt, including a fast pause/resume.
+      defer { rechecking = true }
+      try checkReadSession(token)
+      try approval?.validate(self, dest)
+      do {
+        if let verified {
+          guard try stage.digest(control: control, since: observed) == verified else {
+            throw Failure(
+              L("A cópia local diverge dos dados recebidos. O destino foi preservado."), 412)
           }
-          guard try digest == (verified ?? stage.digest()) else {
-            throw Failure(L("Arquivo modificado durante a cópia."), 412)
-          }
-          // A pause after the digest invalidates it too. Preserve the
-          // earlier sequence until the final publication check.
-          try await revalidate()
         }
+        if version == nil && (batchReview == nil || rechecking) {
+          guard try await revalidate(fresh: batchEntry == nil || rechecking) == observed,
+            try control.ready(since: observed)
+          else { continue }
+          // A timestamp and length cannot detect a splice. A saved digest
+          // verifies the entire version independently. EditSession itself
+          // verifies batches before publication.
+          if required == nil && batchEntry == nil && !entry.versioned && profile.kind != .demo {
+            let digest = try await readCopySourceOnce(
+              source, entry: entry, session: token, control: control)
+            guard try digest == (verified ?? stage.digest(control: control, since: observed)) else {
+              throw Failure(L("Arquivo modificado durante a cópia."), 412)
+            }
+            try await revalidate()
+          }
+        }
+      } catch is DownloadPaused {
+        continue
       }
       #if DEBUG
         control.verifiedSourceForTesting()
@@ -723,7 +726,6 @@ extension Storage {
       try batchReview?.validate(self)
       try approval?.validate(self, dest)
       if try control.ready(since: observed) { break }
-      rechecking = true
     }
     if let checkpoint {
       try checkpoint.publish(to: dest, target: target, selected: approval?.folder)

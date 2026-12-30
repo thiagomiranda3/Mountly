@@ -74,7 +74,7 @@ struct OriginalFolderTransfer: Sendable {
                 in: destination.deletingLastPathComponent(), bytes: plan.bytes)
             }
             let batch = try FolderCopy(destination, plan: plan, selected: folder)
-            try source.stage(in: batch, progress: progress)
+            try source.stage(in: batch, control: control, since: sequence, progress: progress)
 
             let reviewed = try await batch.reviewTree(plan: plan, verify: true) {
               try control.checkReading()
@@ -147,7 +147,9 @@ struct OriginalFolderTransfer: Sendable {
     }
   }
 
-  private func stage(in batch: FolderCopy, progress: Progress) throws {
+  private func stage(
+    in batch: FolderCopy, control: DownloadControl, since sequence: UInt64, progress: Progress
+  ) throws {
     var initial = stat()
     guard lstat(archive.path, &initial) == 0 else { throw CheckedDirectory.incomplete }
     var completed: Int64 = 0
@@ -193,7 +195,9 @@ struct OriginalFolderTransfer: Sendable {
             digest = try read(into: output)
             try Task.checkCancellation()
             try sync.write(output.file.fileDescriptor)
-            guard try output.digest() == digest else { throw FolderCopy.conflict(path) }
+            guard try output.digest(control: control, since: sequence) == digest else {
+              throw FolderCopy.conflict(path)
+            }
             try Task.checkCancellation()
             try batch.validate()
             try output.publish(
