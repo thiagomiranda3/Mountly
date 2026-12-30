@@ -2,7 +2,7 @@
 
 **Meta para a 1.0** — editar documentos comuns no Finder, trabalhar offline e conciliar o disco com o servidor sem perder alterações locais ou sobrescrever outra versão silenciosamente. Manter o app na barra de menus, sem driver adicional ou conta paga da Apple.
 
-**Situação da 1.0.0-rc.8** — A comparação, a resolução de conflitos e a recuperação estão disponíveis. O envio automático continua opcional. Os [resultados e a matriz de protocolos](STATUS.md) registram o que foi testado. Veja também o [guia de recuperação](RECOVERY.md).
+**Situação da 1.0.0-rc.9 em desenvolvimento** — A comparação, a resolução de conflitos e a recuperação estão disponíveis. O envio automático continua opcional. Os [resultados e a matriz de protocolos](STATUS.md) registram o que foi testado. Veja também o [guia de recuperação](RECOVERY.md).
 
 **Para promover a versão estável**, concluir os itens de campo de M10 e M11 no [roteiro em dois Macs](BUILD.md#verificação-em-dois-macs). Os testes locais usaram processos e discos independentes no mesmo computador, pausa do processo durante a publicação, notificações locais, invalidação das sessões e cortes nas conexões de teste. Falta observar dois Macs, o retorno de uma suspensão do sistema e a troca real de rede. Não há propagação automática de exclusões nem garantia de bloqueio distribuído.
 
@@ -332,3 +332,4 @@ A [comparação por aplicativo](CONCORRENTES.md#dez-opções-de-acesso-pelo-find
 - [x] **[M188 · Salvar a versão do servidor em separado](STATUS.md#compilação-157).** Partir das diferenças na seleção offline. Mostrar o tráfego, exigir um nome livre, conferir os bytes e preservar o rascunho se a conexão ou o servidor mudar.
 - [x] **[M189 · Cancelar leituras curtas](STATUS.md#compilação-158).** Estender o cancelamento de primeiro bloco ao transporte usado em arquivos pequenos. Liberar a fila, conferir uma nova resposta nos seis protocolos e manter o pedido de outro leitor.
 - [x] **[M190 · Interromper a conferência de conteúdo](STATUS.md#compilação-159).** Cancelar a leitura final de uma cópia individual, pasta ou lote offline sem afetar confirmações de escrita no servidor. Recomeçar a verificação depois de uma pausa e recusar uma troca de conteúdo com o mesmo tamanho.
+- [x] **[M191 · Calcular o espaço de uma seleção sem bloquear o disco](STATUS.md#compilação-160).** Escolher itens mesmo durante a previsão do disco inteiro, consultar apenas os arquivos escolhidos e suas subpastas, contar sobreposições uma vez e descartar respostas canceladas ou desatualizadas.

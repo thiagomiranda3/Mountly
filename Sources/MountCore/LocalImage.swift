@@ -39,7 +39,7 @@ package struct LocalImage: Sendable, Codable {
     }
     return replacement
   }
-  private struct Directory: Sendable, Codable {
+  struct Directory: Sendable, Codable {
     let path: String
     let items: [Entry]
     let bytes: Int
@@ -55,7 +55,7 @@ package struct LocalImage: Sendable, Codable {
     let source: Source
   }
   private let reads = DiskReads(forImage: true)
-  private let directories: [Directory]
+  let directories: [Directory]
   private(set) var catalog: LargeCatalog?
   private var spilled = [CatalogFile.Slice]()
   package func encode(to encoder: Encoder) throws {

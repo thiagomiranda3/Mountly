@@ -170,6 +170,11 @@ func offlineVersionsMounted() async throws {
       let initial = Data("first".utf8)
       let pending = Data("draft".utf8)
       let remote = Data((kind == .s3 ? "other" : "longer").utf8)
+      #if DEBUG
+        if kind == .s3 {
+          try await assertOfflinePreviewWithdrawal(session, profile: p.id, selected: selected)
+        }
+      #endif
       try await session.prepareOffline(selection: selected, control: DownloadControl()) { _, _ in }
       let untouched = try await session.offlinePlan().count
       #expect(try Data(contentsOf: file) == initial)

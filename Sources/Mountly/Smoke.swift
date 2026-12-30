@@ -884,6 +884,9 @@
               let wanted: Set<String> = ["Planejamento.txt", "Relatório.txt"]
               let selected = try await session.offlinePlan(selection: wanted)
               try capture(
+                OfflinePane(model: model, id: id, session: session, compare: {})
+                  .padding(16).frame(width: 335), "offline-calculating")
+              try capture(
                 OfflinePane(
                   model: model, id: id, session: session, plan: selected, selection: wanted,
                   compare: {}

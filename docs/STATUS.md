@@ -1,4 +1,16 @@
-# Mountly 1.0.0-rc.8
+# Mountly 1.0.0-rc.9
+
+## RC9 · Em desenvolvimento
+
+### Compilação 160
+
+**[M191 · Espaço da seleção offline](BUILD.md#conferência-de-versões-offline).** O seletor fica acessível durante o cálculo do disco inteiro. Escolher um arquivo consulta a entrada correspondente. Escolher uma pasta aproveita o índice da imagem e verifica apenas os arquivos abrangidos. O painel conta cada original uma vez, inclusive quando a seleção contém a pasta e seus filhos.
+
+Com 100 mil arquivos em uma pasta vizinha, identificar o que faltava levou entre 172 e 178 ms antes da mudança e entre 31 e 54 µs depois. A estimativa com a fila de leitura e a consulta de espaço livre levou de 36 a 47 µs. São medianas de cinco tentativas por seleção em compilação de depuração no mesmo Mac. O ensaio mede o cálculo local, sem o tempo de renderização do painel ou de transferência.
+
+**Disco inteiro.** Em uma pasta de originais vazia, o custo da previsão de 100.001 arquivos caiu de 1,65 s e 62,5 MiB adicionais para 9 a 16 ms e até 160 KiB adicionais. Com um arquivo já presente, a verificação individual levou de 677 a 738 ms e até 224 KiB adicionais. As medições acima executaram o ensaio de espaço isoladamente. A memória é a diferença entre amostras do processo no início e no fim de cada cálculo. Esses valores dependem do armazenamento e da carga da máquina. O caminho rápido exige duas leituras da pasta vazia, identidade estável e ausência de recibos.
+
+A fila de disco aceita cancelamento. Um teste manteve a fila do perfil S3 ocupada, cancelou uma prévia, invalidou outra por uma mudança nos recibos e pausou, retomou e cancelou uma preparação. A sessão continuou atendendo e nenhuma transferência começou antes da liberação da fila. Outra bateria rejeitou um link no lugar da pasta, original truncado, tamanho inválido e recibo sem conteúdo.
 
 ## RC8 · 30 de dezembro de 2026
 

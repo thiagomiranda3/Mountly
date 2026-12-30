@@ -436,37 +436,6 @@ final class BulkReader: @unchecked Sendable {
 }
 
 extension Storage {
-  /// Only a managed copy needs to convert a button press into Swift
-  /// cancellation. DiskReads will withdraw this waiter, leaving any
-  /// other clients of the physical GET alone. Await cleanup even if the
-  /// button was pressed between creating the task and registering it.
-  private func copyBlock(
-    _ control: DownloadControl?, _ read: @escaping @Sendable () async throws -> Data
-  ) async throws -> Data {
-    guard let control else { return try await read() }
-    try control.checkReading()
-    let task = Task {
-      try control.checkReading()
-      return try await read()
-    }
-    let registration: DownloadControl.Registration
-    do {
-      registration = try control.registerRead { task.cancel() }
-    } catch {
-      task.cancel()
-      _ = await task.result
-      throw error
-    }
-    defer { control.unregisterRead(registration) }
-    let result = await withTaskCancellationHandler {
-      await task.result
-    } onCancel: {
-      task.cancel()
-    }
-    try control.checkReading(since: registration)
-    return try result.get()
-  }
-
   func networkRead(_ path: String, entry: Entry, at: Int64, count: Int, session: UInt64? = nil)
     async throws -> Data
   {
@@ -503,7 +472,7 @@ extension Storage {
     let contiguous = singleDAV && profile.kind == .dav && entry.versioned
     if stream == nil && contiguous {
       if range.count <= NativeReadStage.block {
-        let data = try await copyBlock(copyControl) { [self] in
+        let data = try await DownloadControl.interruptibleRead(copyControl) { [self] in
           try await directDAVRead(
             path, entry: entry, range: range, browsing: browsing, session: token)
         }
@@ -574,7 +543,7 @@ extension Storage {
       // Never concatenate independent GETs without a version validator.
       // Longer competing streams must retry when the bulk lane is free.
       guard range.count <= 16 << 20 else { throw Failure(L("Leitura incompleta."), 503) }
-      let data = try await copyBlock(copyControl) { [self] in
+      let data = try await DownloadControl.interruptibleRead(copyControl) { [self] in
         try await read(
           path, entry: entry, at: range.lowerBound, count: range.count, checkVersion: true,
           browsing: browsing, session: token)
@@ -604,7 +573,7 @@ extension Storage {
         }
         let length = min(
           offset == range.lowerBound ? 256 << 10 : 1 << 20, Int(range.upperBound - offset))
-        let data = try await copyBlock(copyControl) { [self, offset] in
+        let data = try await DownloadControl.interruptibleRead(copyControl) { [self, offset] in
           try await networkRead(path, entry: entry, at: offset, count: length, session: token)
         }
         guard !data.isEmpty else { throw Failure(L("Leitura incompleta.")) }

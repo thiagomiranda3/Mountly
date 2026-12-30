@@ -1,0 +1,151 @@
+import Foundation
+
+/// An immutable view of the original layout. Both the names in the
+/// dictionary and the directory arrays share the existing image's storage.
+/// A preview performs no remote lookup and never opens the user's drafts.
+struct OfflineInventory: Sendable {
+  let originals: [String: Entry]
+  let directories: [LocalImage.Directory]?
+  let revisions: [String: EditSession.Revision]
+  let archive: URL
+
+  private var invalid: Failure { Failure(L("O disco de edição não está disponível.")) }
+  private var unknown: Failure { Failure(L("Selecione arquivos ou pastas do índice original.")) }
+
+  /// A directory can be selected together with any of its descendants.
+  /// Match complete path components and count an extent only once.
+  private func scan(
+    _ selection: Set<String>?, control: DownloadControl? = nil,
+    missing: (String, Int64) throws -> Void
+  ) throws {
+    try Task.checkCancellation()
+    try control?.checkCancelled()
+    var initial = stat()
+    guard lstat(archive.path, &initial) == 0 else { throw invalid }
+    try CheckedDirectory.withDirectory(archive, initial: initial) { handle in
+      // A newly opened disk with strong versions often has no originals
+      // at all. Prove this with two independent scans. If there is even
+      // one entry, use exact lookups relative to the pinned directory.
+      let empty =
+        selection == nil && originals.count >= 512 && revisions.isEmpty
+        && (try? CheckedDirectory(archive, maxEntries: 0).verified().isEmpty) == true
+      try visit(selection, control: control, handle: handle, empty: empty, missing: missing)
+    }
+  }
+
+  private func visit(
+    _ selection: Set<String>?, control: DownloadControl?, handle: Int32, empty: Bool,
+    missing: (String, Int64) throws -> Void
+  ) throws {
+    func checkpoint() throws {
+      if let control { try control.checkCancelled() } else { try Task.checkCancellation() }
+    }
+    try checkpoint()
+    func check(_ path: String, _ entry: Entry) throws {
+      try checkpoint()
+      guard !entry.directory, entry.size != 0 else { return }
+      guard entry.size > 0 else { throw invalid }
+      if empty {
+        try missing(path, entry.size)
+        return
+      }
+      var s = stat()
+      if fstatat(handle, EditSession.savedName(path), &s, AT_SYMLINK_NOFOLLOW) != 0 {
+        guard errno == ENOENT, revisions[path] == nil else { throw invalid }
+        try missing(path, entry.size)
+      } else if (s.st_mode & S_IFMT) != S_IFREG || s.st_size != entry.size {
+        throw Failure(L("Cópia local incompleta.") + " " + path)
+      }
+    }
+
+    guard let selection else {
+      for (path, entry) in originals { try check(path, entry) }
+      return
+    }
+    guard !selection.isEmpty else { throw unknown }
+    var folders = Set<String>()
+    for path in selection {
+      try checkpoint()
+      guard let entry = originals[path] else { throw unknown }
+      if entry.directory { folders.insert(path) }
+    }
+    // Images store parents before their children. Keep only the
+    // directory decisions (at most 4,096), never a second file index.
+    var covered = [String: Bool]()
+    func included(_ directory: String) throws -> Bool {
+      var current = directory
+      while !current.isEmpty {
+        if let result = covered[current] {
+          if current != directory { covered[directory] = result }
+          return result
+        }
+        if folders.contains(current) {
+          covered[directory] = true
+          return true
+        }
+        try checkpoint()
+        current = current.remoteParent
+      }
+      covered[directory] = false
+      return false
+    }
+    for selected in selection {
+      try checkpoint()
+      guard let position = originals.index(forKey: selected) else { throw unknown }
+      // Finder may present a canonically equivalent spelling. Always
+      // recover the exact stored key before referring to local originals.
+      let (path, entry) = originals[position]
+      if !entry.directory, try folders.isEmpty || !included(path.remoteParent) {
+        try check(path, entry)
+      }
+    }
+    guard !folders.isEmpty else { return }
+    guard let directories else { throw invalid }
+    var matched = 0
+    for directory in directories {
+      try checkpoint()
+      guard directory.path != "/", try included(directory.path) else { continue }
+      if folders.contains(directory.path) { matched += 1 }
+      for item in directory.items {
+        try checkpoint()
+        guard !item.directory && item.size != 0 else { continue }
+        let path = directory.path.appendingRemote(item.name)
+        guard originals[path] == item else { throw invalid }
+        try check(path, item)
+      }
+    }
+    guard matched == folders.count else { throw invalid }
+  }
+
+  func missing(selection: Set<String>? = nil, control: DownloadControl? = nil) throws -> [String] {
+    var items = [String]()
+    try scan(selection, control: control) { path, _ in items.append(path) }
+    return items
+  }
+
+  func orderedMissing(selection: Set<String>?, control: DownloadControl) throws -> [String] {
+    var paths = try missing(selection: selection, control: control)
+    var comparisons = 0
+    try paths.sort {
+      comparisons += 1
+      if comparisons.isMultiple(of: 1024) { try control.checkCancelled() }
+      return $0 < $1
+    }
+    try control.checkCancelled()
+    return paths
+  }
+
+  /// Only an approved preparation needs an array of missing paths.
+  func estimate(selection: Set<String>?) throws -> EditSession.OfflinePlan {
+    var count = 0
+    var bytes: Int64 = 0
+    try scan(selection) { _, size in
+      guard size <= Int64.max - bytes else { throw invalid }
+      bytes += size
+      count += 1
+    }
+    let free = try archive.resourceValues(forKeys: [.volumeAvailableCapacityKey])
+      .volumeAvailableCapacity
+    return EditSession.OfflinePlan(count: count, bytes: bytes, available: free.map(Int64.init))
+  }
+}

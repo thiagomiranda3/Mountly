@@ -251,15 +251,21 @@ package actor EditSession {
   // result if even a same-count update arrived while the scan was away.
   private var reviewGeneration: UInt64 = 0
   var originalEntries = [String: Entry]() {
-    didSet { reviewGeneration &+= 1 }
+    didSet {
+      originalDirectories = nil
+      reviewGeneration &+= 1
+    }
   }
+  var originalDirectories: [LocalImage.Directory]?
   var revisions = [String: Revision]() {
     didSet { reviewGeneration &+= 1 }
   }
   private lazy var reviewWorker = DispatchQueue(label: "Mountly.edit.review", qos: .utility)
   var publishing = false
   private var recentDrafts = [String: (UUID, Data, Data?)]()
-  var preparing = false
+  var preparing = false {
+    didSet { reviewGeneration &+= 1 }
+  }
   var comparing = false
   // Only allocate a file worker for an editing session that actually
   // exports or compares recovery data. Listing and sync never wait on it.
@@ -358,6 +364,7 @@ package actor EditSession {
       image = try await LocalImage.build(storage, session: token)
     }
     originalEntries = image.originals
+    originalDirectories = image.directories
     for path in revisions.keys {
       if let entry = originalEntries[path] {
         let url = Self.savedFile(archive, path)
@@ -401,7 +408,8 @@ package actor EditSession {
     if needsSession { try storage.checkReadSession(token) }
     if !previous { try DiskState.write(Base(target: target, image: image, sealed: true), to: url) }
     if !paths.isEmpty {
-      try await materialize(paths, session: token, control: DownloadControl(), progress: progress)
+      try await materialize(
+        paths.sorted(), session: token, control: DownloadControl(), progress: progress)
     }
     container = image.container
     await image.useOriginals(in: archive, sealed: sealed)
@@ -461,8 +469,11 @@ package actor EditSession {
     }
   }
 
+  static func savedName(_ path: String) -> String {
+    digest(Data(path.precomposedStringWithCanonicalMapping.utf8))
+  }
   static func savedFile(_ folder: URL, _ path: String) -> URL {
-    folder.appendingPathComponent(digest(Data(path.precomposedStringWithCanonicalMapping.utf8)))
+    folder.appendingPathComponent(savedName(path))
   }
   /// A partial overwrite in the shadow can still depend on unchanged sectors
   /// of the old server file. Keep the exact old bytes before replacing it.
@@ -708,9 +719,7 @@ package actor EditSession {
   ) throws -> [Change] {
     guard !publishing, !comparing else { throw invalid }
     if compareContent {
-      guard try offlinePlan().ready else {
-        throw Failure(L("Prepare o disco para uso offline primeiro."))
-      }
+      try requireOfflineReady()
     }
     if let path {
       guard !path.remoteParts.contains(where: Self.excluded) else {
@@ -1034,46 +1043,59 @@ extension EditSession {
     }
   }
 
-  // Every non-empty extent needs its original bytes, even when the Finder
-  // path has been moved or removed. Empty files already live in metadata.
-  private func missingOriginals(selection: Set<String>? = nil) throws -> [String] {
-    if let selection {
-      guard !selection.isEmpty, selection.allSatisfy({ originalEntries[$0] != nil }) else {
-        throw Failure(L("Selecione arquivos ou pastas do índice original."))
-      }
-    }
-    var paths = [String]()
-    for (path, entry) in originalEntries where !entry.directory && entry.size > 0 {
-      try Task.checkCancellation()
-      if let selection {
-        var ancestor = path
-        while !ancestor.isEmpty && !selection.contains(ancestor) { ancestor = parent(ancestor) }
-        if ancestor.isEmpty { continue }
-      }
-      var s = stat()
-      if lstat(Self.savedFile(archive, path).path, &s) != 0 {
-        guard errno == ENOENT, revisions[path] == nil else { throw invalid }
-        paths.append(path)
-      } else if (s.st_mode & S_IFMT) != S_IFREG || s.st_size != entry.size {
-        throw Failure(L("Cópia local incompleta.") + " " + path)
-      }
-    }
-    return paths
+  private var offlineInventory: OfflineInventory {
+    OfflineInventory(
+      originals: originalEntries, directories: originalDirectories,
+      revisions: revisions, archive: archive)
+  }
+
+  private func missingOriginals() throws -> [String] {
+    try offlineInventory.missing()
   }
 
   private func plan(for paths: [String]) throws -> OfflinePlan {
     let capacity = try archive.resourceValues(forKeys: [.volumeAvailableCapacityKey])
       .volumeAvailableCapacity
-    return OfflinePlan(
-      count: paths.count,
-      bytes: paths.reduce(0) {
-        $0 + (originalEntries[$1]?.size ?? 0)
-      }, available: capacity.map(Int64.init))
+    var bytes: Int64 = 0
+    for path in paths {
+      try Task.checkCancellation()
+      guard let entry = originalEntries[path], entry.size >= 0, entry.size <= Int64.max - bytes
+      else { throw invalid }
+      bytes += entry.size
+    }
+    return OfflinePlan(count: paths.count, bytes: bytes, available: capacity.map(Int64.init))
   }
 
-  package func offlinePlan(selection: Set<String>? = nil) throws -> OfflinePlan {
+  /// Comparison needs this guard in the same actor turn as its reservation.
+  func requireOfflineReady() throws {
     _ = try rootURL()
-    return try plan(for: missingOriginals(selection: selection))
+    guard try offlineInventory.estimate(selection: nil).ready else {
+      throw Failure(L("Prepare o disco para uso offline primeiro."))
+    }
+  }
+
+  private func inspectOffline<T: Sendable>(
+    control: DownloadControl? = nil, _ body: @escaping @Sendable (OfflineInventory) throws -> T
+  ) async throws -> T {
+    try Task.checkCancellation()
+    guard !preparing else { throw invalid }
+    let root = try rootURL()
+    let anchor = CopyNode(try info(root))
+    let generation = reviewGeneration
+    let snapshot = offlineInventory
+    let profile = storage.profile.id
+    let value = try await DownloadControl.interruptibleRead(control) {
+      try await RecoveryIO.read(for: profile) { try body(snapshot) }
+    }
+    try Task.checkCancellation()
+    guard generation == reviewGeneration, try rootURL() == root,
+      try CopyNode(info(root)) == anchor
+    else { throw changed }
+    return value
+  }
+
+  package func offlinePlan(selection: Set<String>? = nil) async throws -> OfflinePlan {
+    try await inspectOffline { try $0.estimate(selection: selection) }
   }
 
   /// Take a value snapshot. A transfer need not wait for the report,
@@ -1134,21 +1156,30 @@ extension EditSession {
     progress: @Sendable (Int64, Int64) async -> Void
   ) async throws {
     let token = storage.sessionGeneration
-    _ = try rootURL()
-    try await materialize(
-      try missingOriginals(selection: selection), session: token, control: control,
-      progress: progress)
+    let paths: [String]
+    while true {
+      try await control.checkpoint()
+      do {
+        paths = try await inspectOffline(control: control) {
+          try $0.orderedMissing(selection: selection, control: control)
+        }
+        break
+      } catch is DownloadPaused {
+        // A resumed preparation must use the latest receipts and originals.
+        continue
+      }
+    }
+    try await materialize(paths, session: token, control: control, progress: progress)
   }
 
   private func materialize(
-    _ missing: [String], session token: UInt64, control: DownloadControl,
+    _ paths: [String], session token: UInt64, control: DownloadControl,
     progress: @Sendable (Int64, Int64) async -> Void
   ) async throws {
     guard !preparing, !publishing, !comparing else { throw invalid }
     preparing = true
     defer { preparing = false }
     try await control.checkpoint()
-    let paths = missing.sorted()
     let estimate = try plan(for: paths)
     guard estimate.fits else { throw Failure(L("Espaço insuficiente no Mac."), 507) }
     guard !estimate.ready else { return }

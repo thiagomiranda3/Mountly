@@ -421,15 +421,32 @@ struct OfflinePane: View {
   @State var selection: Set<String>?
   @State private var choosing = false
   @State private var checking = false
+  @State private var retry = 0
   private struct PlanKey: Equatable {
     let selection: Set<String>?
-    let busy: Bool
+    let suspended: Bool
+    let retry: Int
   }
   let compare: () -> Void
   private func size(_ bytes: Int64) -> String {
     ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
   }
   private var busy: Bool { model.working[id] != nil || model.copies[id] != nil }
+  @ViewBuilder private var selectionControls: some View {
+    if selection != nil {
+      HStack {
+        Label(L("Seleção") + " · " + String(selection?.count ?? 0), systemImage: "checklist")
+        Spacer()
+        Button(L("Alterar")) { choosing = true }
+        Button(L("Todo o disco")) {
+          self.plan = nil
+          selection = nil
+        }
+      }.disabled(busy)
+    } else {
+      Button(L("Escolher arquivos e pastas…")) { choosing = true }.disabled(busy)
+    }
+  }
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
       if checking, let selection {
@@ -444,6 +461,8 @@ struct OfflinePane: View {
         }
       } else if let error {
         Text(error).foregroundStyle(.orange)
+        selectionControls
+        Button(L("Recarregar")) { retry &+= 1 }.disabled(busy)
       } else if let copy = model.copies[id] {
         if copy.preparingOffline {
           Label(L("Preparando disco…"), systemImage: "arrow.down.circle")
@@ -454,15 +473,7 @@ struct OfflinePane: View {
         }
       } else if let plan {
         if selection != nil {
-          HStack {
-            Label(L("Seleção") + " · " + String(selection?.count ?? 0), systemImage: "checklist")
-            Spacer()
-            Button(L("Alterar")) { choosing = true }
-            Button(L("Todo o disco")) {
-              self.plan = nil
-              selection = nil
-            }
-          }.disabled(busy)
+          selectionControls
           Button(L("Conferir versões no servidor…")) { checking = true }.disabled(busy)
         }
         if plan.ready && selection != nil {
@@ -487,7 +498,7 @@ struct OfflinePane: View {
               "A comparação lê os arquivos locais e detecta edições mesmo quando o tamanho e a data não mudam."
             ))
           Button(L("Comparar conteúdo")) { compare() }.disabled(busy)
-          Button(L("Escolher arquivos e pastas…")) { choosing = true }.disabled(busy)
+          selectionControls
         } else {
           Label(L("Preparar disco para uso offline"), systemImage: "internaldrive")
             .font(.headline)
@@ -496,7 +507,7 @@ struct OfflinePane: View {
               L(
                 "Guarde neste Mac os originais de todo o disco para trabalhar sem internet. A cópia ocupa espaço até você remover o disco de edição."
               ))
-            Button(L("Escolher arquivos e pastas…")) { choosing = true }.disabled(busy)
+            selectionControls
           } else {
             Text(
               L(
@@ -530,12 +541,18 @@ struct OfflinePane: View {
           .buttonStyle(.borderedProminent).disabled(busy || !plan.fits)
         }
       } else {
-        ProgressView().controlSize(.small)
+        HStack {
+          ProgressView().controlSize(.small)
+          if !busy { Text(L("Calculando espaço…")).foregroundStyle(.secondary) }
+        }
+        if !busy { selectionControls }
       }
     }
     .fixedSize(horizontal: false, vertical: true)
     .frame(maxWidth: .infinity, alignment: .leading)
-    .task(id: PlanKey(selection: selection, busy: busy)) { [selection] in
+    .task(id: PlanKey(selection: selection, suspended: busy || choosing || checking, retry: retry))
+    { [selection] in
+      guard !choosing, !checking else { return }
       guard !busy else {
         plan = nil
         return
@@ -546,6 +563,7 @@ struct OfflinePane: View {
         try Task.checkCancellation()
         plan = estimate
       } catch is CancellationError { return } catch {
+        guard !Task.isCancelled else { return }
         self.error = error.localizedDescription
       }
     }

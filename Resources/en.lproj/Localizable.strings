@@ -1424,3 +1424,4 @@
 "O Mountly lê o arquivo duas vezes e só salva a cópia se as duas leituras coincidirem." = "Mountly reads the file twice and saves the copy only if the two reads match.";
 "Escolha um nome novo. O rascunho e o servidor ficam intactos. Novas tentativas podem gerar tráfego adicional." = "Choose a new name. Your draft and the server stay unchanged. Retries may increase traffic.";
 "Escolher destino…" = "Choose destination…";
+"Calculando espaço…" = "Calculating space…";

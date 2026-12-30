@@ -97,6 +97,36 @@ package final class DownloadControl: @unchecked Sendable {
     try Task.checkCancellation()
     if lock.withLock({ cancelled }) { throw CancellationError() }
   }
+  /// A managed copy can be waiting on a disk queue or a shared GET.
+  /// Withdraw only its own task. Join it even if the button press won
+  /// the race with registration. Revalidate after a short pause/resume.
+  static func interruptibleRead<T: Sendable>(
+    _ control: DownloadControl?, _ read: @escaping @Sendable () async throws -> T
+  ) async throws -> T {
+    guard let control else { return try await read() }
+    try control.checkReading()
+    let task = Task {
+      try control.checkReading()
+      return try await read()
+    }
+    let registration: DownloadControl.Registration
+    do {
+      registration = try control.registerRead { task.cancel() }
+    } catch {
+      task.cancel()
+      _ = await task.result
+      throw error
+    }
+    defer { control.unregisterRead(registration) }
+    let result = await withTaskCancellationHandler {
+      await task.result
+    } onCancel: {
+      task.cancel()
+    }
+    try control.checkReading(since: registration)
+    return try result.get()
+  }
+
   func checkReading(since registration: Registration? = nil) throws {
     try Task.checkCancellation()
     try lock.withLock {

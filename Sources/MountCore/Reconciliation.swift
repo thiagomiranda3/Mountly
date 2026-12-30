@@ -125,9 +125,7 @@ extension EditSession {
     async throws -> [Proposal]
   {
     guard !comparing, !publishing, !preparing else { throw invalid }
-    guard try offlinePlan().ready else {
-      throw Failure(L("Prepare o disco para uso offline primeiro."))
-    }
+    try requireOfflineReady()
     comparing = true
     defer { comparing = false }
     storage.refresh()
