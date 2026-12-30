@@ -1455,3 +1455,12 @@
 "Arquivos para salvar" = "Files to save";
 "Os caminhos serão mantidos dentro de uma pasta nova. Os rascunhos e o servidor ficam intactos." = "A new folder will preserve the paths. Local drafts and server files stay intact.";
 "Um arquivo sem comparação de conteúdo exige duas leituras. Retomar pode gerar tráfego extra." = "Files without a content comparison require two reads. Resuming may use additional data.";
+"Só marcados" = "Selected only";
+"Só estes" = "Only these";
+"Marcar só os resultados de todas as páginas" = "Select only matches across all pages";
+"Marcar" = "Select";
+"Adicionar os resultados de todas as páginas" = "Add matches across all pages";
+"Desmarcar os resultados de todas as páginas" = "Deselect matches across all pages";
+"Nenhum arquivo neste filtro." = "No files match this filter.";
+"Marcados fora do filtro" = "Selected outside this filter";
+"Revisar marcados…" = "Review selection…";

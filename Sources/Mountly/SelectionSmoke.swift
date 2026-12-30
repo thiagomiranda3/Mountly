@@ -53,12 +53,14 @@
     try fm.createDirectory(at: folder, withIntermediateDirectories: false)
     let output = folder.appending(path: "Changes")
     let panel = HeldFilePanel()
-    var choice = OfflineBatchChoice(batch)
-    choice.selectAll(false)
-    guard let index = batch.files.firstIndex(where: { $0.path == "Relatório.txt" }) else {
-      throw Failure("No report in batch")
-    }
-    choice.set(index, enabled: true)
+    let filter = try await OfflineBatchPicker(OfflineBatchChoice(batch)).filtered(
+      by: "relatorio", checkedOnly: false)
+    guard filter.hidden == 1, filter.export == nil else { throw Failure("Hidden selection") }
+    try capture(
+      OfflineBatchOffer(list: filter) { _ in }.padding(16).frame(width: 335),
+      "offline-batch-filter")
+    let limited = try await filter.applying(.only)
+    guard var choice = limited.export else { throw Failure("Missing selection") }
     guard choice.count == 1, choice.size == 6, choice.estimatedBytes == 12,
       let action = model.saveOfflineServer(choice, id: id, session: session, panel: panel)
     else { throw Failure("Incorrect export budget") }

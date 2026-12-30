@@ -1455,3 +1455,12 @@
 "Arquivos para salvar" = "Arquivos para salvar";
 "Os caminhos serão mantidos dentro de uma pasta nova. Os rascunhos e o servidor ficam intactos." = "Os caminhos serão mantidos dentro de uma pasta nova. Os rascunhos e o servidor ficam intactos.";
 "Um arquivo sem comparação de conteúdo exige duas leituras. Retomar pode gerar tráfego extra." = "Um arquivo sem comparação de conteúdo exige duas leituras. Retomar pode gerar tráfego extra.";
+"Só marcados" = "Só marcados";
+"Só estes" = "Só estes";
+"Marcar só os resultados de todas as páginas" = "Marcar só os resultados de todas as páginas";
+"Marcar" = "Marcar";
+"Adicionar os resultados de todas as páginas" = "Adicionar os resultados de todas as páginas";
+"Desmarcar os resultados de todas as páginas" = "Desmarcar os resultados de todas as páginas";
+"Nenhum arquivo neste filtro." = "Nenhum arquivo neste filtro.";
+"Marcados fora do filtro" = "Marcados fora do filtro";
+"Revisar marcados…" = "Revisar marcados…";

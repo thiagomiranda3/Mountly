@@ -159,6 +159,83 @@ private func batchStorage(_ mode: String, port: Int = 1) throws -> Storage {
   #expect(throws: Failure.self) { try mixed.manifest(second, to: destination) }
 }
 
+@Test func offlineBatchFindsPathsAcrossPagesWithoutChangingProofOrBudget() async throws {
+  let storage = try batchStorage("picker")
+  let names = [
+    "Fotos/A.JPG", "B.txt", "Catálogo/Árvore.txt", "Fotos/B.jpg", "X.txt",
+    "Fotos/C.jpg", "Fotos/D.jpg", "Fotos/E.jpg", "Fotos/F.jpg", "Fotógrafo.jpg",
+  ]
+  let rows = try names.enumerated().map { index, path in
+    try batchFile(path, from: storage, size: Int64(index + 1), value: index == 2 ? 65 : nil)
+  }
+  let batch = try #require(try OfflineServerBatch(rows: rows, origin: storage.currentSession))
+  let all = OfflineBatchPicker(OfflineBatchChoice(batch))
+  let query = try await all.filtered(by: "  FOTOS/ ", checkedOnly: false)
+  #expect(query.count == 6 && query.marked == 6 && query.hidden == 4)
+  #expect(query.index(at: -1) == nil && query.index(at: 6) == nil)
+  #expect(query.index(at: 5) == 8 && query.export == nil)
+  var subset = try await query.applying(.only)
+  let first = try #require(subset.export)
+  #expect(first.count == 6 && first.size == 35 && first.estimatedBytes == 70)
+  // A delayed toggle from a different page must not affect a replacement row.
+  subset.set(3, at: 0, enabled: false)
+  #expect(subset.marked == 6)
+  subset.set(8, at: 5, enabled: false)
+  #expect(subset.marked == 5 && subset.choice.size == 26)
+  let tree = try await subset.filtered(by: "logo/ArVoRe", checkedOnly: false)
+  #expect(tree.count == 1 && tree.hidden == 5 && tree.marked == 0)
+  let added = try await tree.applying(.include)
+  #expect(added.export == nil && added.hidden == 5 && added.choice.size == 29)
+  let visible = try await added.filtered(by: "", checkedOnly: true)
+  let selected = try #require(visible.export).selected()
+  #expect(selected.files.map(\.path) == [0, 2, 3, 5, 6, 7].map { names[$0] })
+  #expect(selected.estimatedBytes == 55 && selected.compared == 1)
+  #expect(selected.files[1] === batch.files[2])
+  let removed = try await added.applying(.exclude)
+  #expect(removed.choice.count == 5 && removed.hidden == 5 && removed.marked == 0)
+  let empty = try await removed.filtered(by: "Arvore", checkedOnly: true)
+  #expect(empty.count == 0 && empty.export == nil)
+  let preserved = try await empty.applying(.only)
+  #expect(preserved.choice.count == 5)
+  let accent = try await all.filtered(by: "FOTÓGRAFO", checkedOnly: false)
+  #expect(accent.count == 1 && accent.index(at: 0) == 9)
+  #expect(first.includes(8))
+  #expect(try first.selected().files.count == 6)
+  #expect(all.choice.count == 10 && all.choice.size == 55)
+  storage.resetSession()
+  #expect(throws: Failure.self) { try selected.validate(storage) }
+}
+
+@Test func offlineBatchFilteringCancelsAndDoesNotExposeHiddenFiles() async throws {
+  let storage = try batchStorage("picker")
+  let rows = try (0..<10).map { try batchFile("Files/\($0).txt", from: storage) }
+  let batch = try #require(try OfflineServerBatch(rows: rows, origin: storage.currentSession))
+  let all = OfflineBatchPicker(OfflineBatchChoice(batch))
+  let filtered = try await all.filtered(by: "Files/1", checkedOnly: true)
+  let cancelled = Task {
+    withUnsafeCurrentTask { $0?.cancel() }
+    await #expect(throws: CancellationError.self) { try await filtered.applying(.only) }
+    await #expect(throws: CancellationError.self) {
+      try await filtered.filtered(by: "", checkedOnly: false)
+    }
+  }
+  await cancelled.value
+  var visible = filtered
+  visible.set(1, at: 0, enabled: false)
+  #expect(visible.count == 0 && visible.marked == 0 && visible.hidden == 9 && visible.export == nil)
+  var restored = try await visible.filtered(by: "", checkedOnly: true)
+  restored.set(9, at: 8, enabled: false)
+  restored.set(2, at: 1, enabled: false)
+  restored.set(2, at: 1, enabled: false)
+  #expect(restored.count == 7 && restored.marked == 7 && restored.index(at: 1) == 3)
+  #expect(restored.export?.count == 7)
+  let reset = try await restored.applying(.exclude)
+  #expect(reset.count == 0 && reset.choice.count == 0 && reset.export == nil)
+  let unfiltered = try await reset.filtered(by: " ", checkedOnly: false)
+  let rechecked = try await unfiltered.applying(.include)
+  #expect(rechecked.export?.count == 10 && rechecked.marked == 10)
+}
+
 #if DEBUG
   private let network = ProcessInfo.processInfo.environment["MOUNTLY_INTERRUPTED_PORT"] != nil
 
@@ -294,13 +371,29 @@ private func batchStorage(_ mode: String, port: Int = 1) throws -> Storage {
 #endif
 
 @Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_OFFLINE_SCALE"] == "1"))
-func offlineBatchLargeSelection() throws {
+func offlineBatchLargeSelection() async throws {
   let count = 100_000
   let storage = try batchStorage("scale")
   let rows = try (0..<count).map { try batchFile("Item\($0).txt", from: storage) }
   let entries = rows.compactMap(\.serverCopy?.entry)
   let all = try #require(try OfflineServerBatch(rows: rows, origin: storage.currentSession))
   let destination = URL.temporaryDirectory.appending(path: "New folder")
+  let picker = OfflineBatchPicker(OfflineBatchChoice(all))
+  for term in ["Item99999.", "Item1", ".txt"] {
+    let before = try ProcessSample()
+    let start = ContinuousClock.now
+    let filtered = try await picker.filtered(by: term, checkedOnly: false)
+    let found = ContinuousClock.now
+    let choice = try await filtered.applying(.only)
+    let applied = ContinuousClock.now
+    let after = try ProcessSample()
+    let expected = term == ".txt" ? count : term == "Item1" ? 11111 : 1
+    #expect(filtered.count == expected && choice.export?.count == expected)
+    #expect(choice.choice.size == 17 * Int64(expected))
+    print(
+      "OFFLINE_FILTER", term, expected, "find", start.duration(to: found), "only",
+      found.duration(to: applied), "footprint_delta", Int64(after.memory) - Int64(before.memory))
+  }
   for everything in [false, true] {
     let before = try ProcessSample()
     let start = ContinuousClock.now

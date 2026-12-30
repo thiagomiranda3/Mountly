@@ -1,4 +1,12 @@
-# Mountly 1.0.0-rc.8
+# Mountly 1.0.0-rc.9
+
+## RC9 · Em desenvolvimento
+
+### Compilação 168
+
+**[M200 · Filtrar as diferenças por caminho](../README.md#salvar-diferenças-em-uma-pasta).** O seletor agora pesquisa o relatório inteiro, independentemente da página, e permite rever os marcados. A busca mantém os arquivos selecionados. Enquanto houver algum marcado fora do filtro, o botão de destino dá lugar a **Revisar marcados…**. A tela abre o painel apenas quando a seleção está visível no conjunto de resultados. Um filtro novo invalida o anterior.
+
+Em depuração, pesquisar 100 mil caminhos levou de 160 a 229 ms fora da fila da interface. Marcar 11.111 resultados levou 4,7 ms. As medições do [ensaio local](BUILD.md#conferência-de-versões-offline) excluem a espera de 130 ms por digitação. O teste do menu procurou `relatorio` entre dois arquivos marcados. O app exigiu a revisão, limitou a seleção a `Relatório.txt` e salvou os seis bytes esperados sem tocar no rascunho.
 
 ## RC8 · 30 de dezembro de 2026
 
