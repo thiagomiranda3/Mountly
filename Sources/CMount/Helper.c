@@ -13,7 +13,7 @@
 // Remote object names are byte-sensitive, so pass UTF-8 directly to spawn.
 int helper_run(char *const argv[], char *const envp[], size_t limit,
                int timeout, unsigned char **output, size_t *size,
-               receive_fn reader, void *context) {
+               receive_fn reader, void *context, helper_cancel_fn cancelled) {
   posix_spawn_file_actions_t actions;
   posix_spawnattr_t attr;
   if (posix_spawn_file_actions_init(&actions))
@@ -43,7 +43,7 @@ int helper_run(char *const argv[], char *const envp[], size_t limit,
   int status = 0;
   for (;;) {
     uint64_t now = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) / 1000000;
-    if (now >= deadline)
+    if (now >= deadline || (cancelled && cancelled()))
       break;
     if (fds[0] == -1) {
       pid_t done = waitpid(child, &status, WNOHANG);
@@ -64,10 +64,13 @@ int helper_run(char *const argv[], char *const envp[], size_t limit,
     int wait = (int)(deadline - now);
     if (reader && wait > 1000)
       wait = 1000;
+    // Only an in-flight, explicitly cancellable query needs a short poll.
+    if (cancelled && wait > 150)
+      wait = 150;
     int ready = poll(&file, 1, wait);
     if (reader && !reader(context, NULL, 0))
       break;
-    if (reader && ready == 0)
+    if ((reader || cancelled) && ready == 0)
       continue;
     if (ready < 0 && errno == EINTR)
       continue;

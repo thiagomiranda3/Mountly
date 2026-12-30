@@ -14,8 +14,9 @@ enum Helper {
 
   static func run(
     _ tool: URL, _ arguments: [String], env: [String: String] = [:], limit: Int, timeout: Int = 90,
-    pipe: ReadPipe? = nil
+    pipe: ReadPipe? = nil, cancellable: Bool = false
   ) throws -> Data {
+    if cancellable { try Task.checkCancellation() }
     let environment = env.merging([
       "PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "HOME": NSHomeDirectory(), "LANG": "en_US.UTF-8",
     ]) { given, _ in given }
@@ -43,9 +44,14 @@ enum Helper {
     let receiver: receive_fn? = pipe == nil ? nil : ReadPipe.receiver
     let context = pipe.map { Unmanaged.passUnretained($0).toOpaque() }
     defer { withExtendedLifetime(pipe) {} }
-    guard !argv.dropLast().contains(nil), !envp.dropLast().contains(nil),
-      helper_run(argv, envp, limit, Int32(timeout), &ptr, &count, receiver, context) == 0
-    else { throw failure }
+    guard !argv.dropLast().contains(nil), !envp.dropLast().contains(nil) else { throw failure }
+    // helper_run calls back synchronously on this task, never on a child thread.
+    let stop: helper_cancel_fn = { Task.isCancelled ? 1 : 0 }
+    let result = helper_run(
+      argv, envp, limit, Int32(timeout), &ptr, &count, receiver, context,
+      cancellable ? stop : nil)
+    if cancellable { try Task.checkCancellation() }
+    guard result == 0 else { throw failure }
     guard let ptr else { return Data() }
     return Data(bytes: ptr, count: count)
   }
