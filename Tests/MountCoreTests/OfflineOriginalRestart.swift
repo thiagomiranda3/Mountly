@@ -20,7 +20,7 @@ func originalRestartWorker() async throws {
   let output = root.appending(path: "output")
   let destination = output.appending(path: "Result")
   let files = ["A": Entry(name: "A", size: 8), "B": Entry(name: "B", size: (24 << 20) + 37)]
-  if phase == "exit" {
+  if phase == "prepare" {
     try FileManager.default.createDirectory(at: archive, withIntermediateDirectories: false)
     try FileManager.default.createDirectory(at: output, withIntermediateDirectories: false)
     for (name, entry) in files {
@@ -40,6 +40,24 @@ func originalRestartWorker() async throws {
   let folder = try await LocalCopyFolder.inspect(output)
   let approval = CopyApproval(
     destination, in: folder, from: storage, generation: storage.sessionGeneration)
+  #if DEBUG
+    if phase == "prepare" {
+      let stop: @Sendable (URL, BatchPreparation.Step) -> Void = { _, step in
+        guard step == .created("") else { return }
+        print("STOP while preparing local original folders")
+        fflush(nil)
+        Darwin._exit(82)
+      }
+      try await BatchPreparation.$inspect.withValue(stop) {
+        try await job.save(
+          from: storage, to: destination, approval: approval, control: DownloadControl(),
+          validate: {},
+          progress: { _, _ in })
+      }
+      Issue.record("Missed the preparation checkpoint")
+      return
+    }
+  #endif
   do {
     try await job.save(
       from: storage, to: destination, approval: approval, control: DownloadControl(), validate: {},

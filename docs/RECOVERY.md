@@ -55,6 +55,8 @@ O Mountly solicita [gravação persistente](https://developer.apple.com/library/
 
 ## Retomar uma cópia offline
 
+Se o processo terminar bem no início, uma pasta oculta `.Mountly-….preparing` pode sobrar ao lado do destino. Nessa etapa o Mountly só prepara os diretórios e o registro inicial. A próxima tentativa com o mesmo nome ignora a pasta abandonada. Verifique o conteúdo antes de removê-la. Uma pasta `.Mountly-….batch` pode conter arquivos em andamento e deve ser preservada para a retomada.
+
 Em **Transferências → Salvar cópia offline**, escolha a mesma conexão, o mesmo arquivo e o mesmo nome de destino. Quando S3 ou WebDAV fornecem uma ETag forte, o Mountly conserva o progresso de cópias interrompidas ou canceladas em uma pasta oculta `.Mountly-….partial` no diretório de destino. Salva um ponto de retomada a cada 16 MiB ou mais e tenta registrar o restante ao interromper. Deixe espaço livre para os dados que faltam. A retomada exige reler o trecho já salvo e conferir a versão remota. Se a conferência falhar, escolha outro nome para começar do zero.
 
 A partir da compilação 55, o registro também identifica a pasta, o arquivo de dados e o próprio registro de progresso. Se um deles tiver sido substituído, se o volume tiver mudado de identidade ou se o registro vier de uma compilação anterior, o Mountly deixa a pasta intacta. Escolha outro nome de destino para fazer uma nova cópia. Se a interrupção deixou dados após o último trecho sincronizado no arquivo original, a retomada confere o prefixo e descarta somente a parte ainda sem confirmação.

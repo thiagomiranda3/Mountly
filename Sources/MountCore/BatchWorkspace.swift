@@ -84,7 +84,7 @@ final class FolderCopy {
       && attributes.st_mode & 0o077 == 0
   }
 
-  private static func child(_ name: String, in fd: Int32, device: dev_t) throws -> FileHandle {
+  static func child(_ name: String, in fd: Int32, device: dev_t) throws -> FileHandle {
     let path = name.isEmpty ? "contents" : "contents/" + name
     let opened = openat(fd, path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW_ANY | O_NONBLOCK | O_CLOEXEC)
     guard opened >= 0 else { throw conflict(name) }
@@ -96,7 +96,7 @@ final class FolderCopy {
     return handle
   }
 
-  private static func node(_ handle: FileHandle) throws -> CopyNode {
+  static func node(_ handle: FileHandle) throws -> CopyNode {
     var info = stat()
     guard fstat(handle.fileDescriptor, &info) == 0, owned(info) else { throw conflict("contents") }
     return CopyNode(info)
@@ -120,22 +120,35 @@ final class FolderCopy {
     // S3 needs two additional durable records per empty leaf. The first
     // fences an uncertain PUT, the second pins the acknowledged object.
     count = plan.files.count + 2 * emptyFolders
-    let (fd, fresh) = try LocalCopyFolder.workspace(root, parent: selected, failure: error)
-    directory = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+    let preparation = try BatchPreparation(root, selected: selected)
+    directory = preparation.handle
+    let fd = directory.fileDescriptor
+    let fresh = preparation.fresh
     guard flock(fd, LOCK_EX | LOCK_NB) == 0 else { throw error }
-    folder = try Self.node(directory)
+    let node = try Self.node(directory)
+    folder = node
+    try preparation.check(node)
+    var createdJournal: CopyStamp?
+    var nodes = [String: CopyNode]()
+    var activated = false
+    defer {
+      if fresh && !activated {
+        preparation.discard(node, journal: createdJournal, names: plan.directories, nodes: nodes)
+      }
+    }
     let log = openat(
       fd, "progress", O_RDWR | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC | (fresh ? O_CREAT | O_EXCL : 0),
       0o600)
     guard log >= 0 else { throw error }
     journal = FileHandle(fileDescriptor: log, closeOnDealloc: true)
     let initial = try CopyStamp(log)
-    guard initial.node.device == folder.device,
+    guard initial.node.device == folder.device, !fresh || initial.modified.bytes == 0,
       initial.modified.bytes <= Self.headerSize + count * Self.recordSize,
       try CopyStamp(at: "progress", in: fd) == initial
     else { throw error }
 
-    let volume = CopyVolume(at: root, device: folder.device)
+    createdJournal = initial
+    let volume = CopyVolume(at: preparation.path, device: folder.device)
     var binding = SHA256()
     binding.update(data: Data("Mountly workspace 2\0".utf8))
     binding.update(data: plan.identity)
@@ -145,7 +158,6 @@ final class FolderCopy {
 
     // Create each child under a known parent. Reopening a partial copy
     // must never recreate a directory that has been moved or deleted.
-    var nodes = [String: CopyNode]()
     for name in plan.directories {
       try Task.checkCancellation()
       if name.isEmpty {
@@ -166,22 +178,30 @@ final class FolderCopy {
       let current = try Self.node(handle)
       Self.bind(current, to: &binding)
       nodes[name] = current
+      #if DEBUG
+        if fresh { try BatchPreparation.inspect?(preparation.path, .created(name)) }
+      #endif
     }
     directories = nodes
     identity = Data(binding.finalize())
-    guard try CopyStamp(log) == initial, try CopyStamp(at: "progress", in: fd) == initial,
-      try Self.info(root).map(CopyNode.init) == folder
+    try preparation.check(node)
+    guard try CopyStamp(log) == initial, try CopyStamp(at: "progress", in: fd) == initial
     else { throw error }
     if fresh {
       try journal.write(contentsOf: identity)
       try journal.synchronize()
-    } else {
-      guard try journal.readChunk(upToCount: identity.count) == identity,
-        try CopyStamp(log) == initial
-      else { throw error }
+      try journal.seek(toOffset: 0)
     }
-    progress = try CopyStamp(log)
-    guard progress.node == initial.node else { throw error }
+    let header = try CopyStamp(log)
+    guard header.node == initial.node,
+      fresh ? header.modified.bytes == Self.headerSize : header == initial,
+      try journal.readChunk(upToCount: identity.count) == identity,
+      try CopyStamp(log) == header
+    else { throw error }
+    progress = header
+    createdJournal = header
+    try preparation.activate(node, journal: progress)
+    activated = true
     try validate()
   }
 

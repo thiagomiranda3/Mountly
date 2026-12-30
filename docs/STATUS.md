@@ -2,6 +2,12 @@
 
 ## RC10 · Em desenvolvimento
 
+### Compilação 177
+
+**[M209 · Retomar após interrupção na criação das subpastas](BUILD.md#retomada-de-pastas).** Antes, uma interrupção durante a criação da árvore deixava um registro incompleto que bloqueava o destino. Agora o nome de retomada fica reservado somente após a criação das subpastas e a releitura do cabeçalho. O cancelamento remove apenas itens vazios identificados e o registro da própria preparação. Dois preparadores não sobrescrevem a mesma cópia.
+
+No ensaio com 4.096 subpastas, a nova tentativa funcionou no mesmo destino. Após o encerramento abrupto, outro processo ignorou a preparação abandonada e preservou um arquivo acrescentado por outro escritor. A retomada WebDAV de 10 mil arquivos voltou a passar com a interrupção no item 8.000.
+
 ### Compilação 176
 
 **[M208 · Exportação de muitos originais no APFS](BUILD.md#muitos-originais-pequenos-no-apfs).** No M3 Max com APFS local, a exportação de 2.048 arquivos de 4 KiB no núcleo otimizado passou de 27,01 s para 1,29 a 1,43 s em três repetições. A memória física cresceu de 0,91 a 0,97 MiB na etapa, ante 12,9 MiB. O tempo de CPU caiu de 2,66 s para 0,92 a 0,97 s. Um lote de 8.192 arquivos levou 6,11 s e acrescentou 2,56 MiB. A preparação dos originais e a comparação externa do resultado ficaram fora da medição.

@@ -13,8 +13,13 @@ def run(root, phase):
         env=dict(os.environ, MOUNTLY_ORIGINAL_RESTART=str(root), MOUNTLY_ORIGINAL_STEP=phase),
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=90,
     )
-    stopped = b"STOP with local original in progress" in result.stdout
-    if (b"originalRestartWorker" not in result.stdout or stopped != (phase == "exit")
+    markers = {
+        "prepare": b"STOP while preparing local original folders",
+        "exit": b"STOP with local original in progress",
+    }
+    stopped = phase in markers
+    if (b"originalRestartWorker" not in result.stdout
+            or (stopped and markers[phase] not in result.stdout)
             or bool(result.returncode) != stopped):
         raise RuntimeError(result.stdout.decode(errors="replace")[-1800:])
 
@@ -31,9 +36,17 @@ def check(root):
     data = random.Random(3107).randbytes((24 << 20) + 37)
     (root / "A").write_bytes(b"original")
     (root / "B").write_bytes(data)
-    run(root, "exit")
+    run(root, "prepare")
     output = root / "output"
     dest = output / "Result"
+    skeleton, = output.glob(".Mountly-*.preparing")
+    assert set(output.iterdir()) == {skeleton}
+    assert (skeleton / "progress").read_bytes() == b""
+    assert not list((skeleton / "contents").iterdir())
+    # The next process must not adopt or delete an unidentified directory.
+    sentinel = skeleton / "contents" / "mine"
+    sentinel.write_bytes(b"independent change")
+    run(root, "exit")
     partial, = output.glob(".Mountly-*.batch")
     first = partial / "contents" / "A"
     first_id = first.stat().st_ino
@@ -71,7 +84,9 @@ def check(root):
     with content.open("ab") as file:
         file.write(data[offset:offset + 137])
     run(root, "resume")
-    assert set(output.iterdir()) == {dest}
+    assert set(output.iterdir()) == {dest, skeleton}
+    assert sentinel.read_bytes() == b"independent change"
+    print("PASS interrupted folder preparation, same destination, unrelated contents preserved")
     assert set(dest.iterdir()) == {dest / "A", dest / "B"}
     assert (dest / "A").stat().st_ino == first_id
     assert (dest / "B").stat().st_ino == file_id
