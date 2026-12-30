@@ -4,7 +4,7 @@
 
 Volumes remotos no Finder, controlados por um único ícone na barra de menus. Feito para macOS 27 em Swift 6, SwiftUI e AppKit. Código aberto sob [licença MIT](LICENSE).
 
-**1.0.0-rc.7 · candidata a lançamento** — [Confira versões de arquivos offline](#conferir-as-versões-da-seleção-offline), [consulte bloqueios no WebDAV](#conferir-um-bloqueio-webdav) e abra o [Dropbox](#entrar-no-dropbox) ou uma [biblioteca do SharePoint](#biblioteca-do-sharepoint) em modo de leitura. Use dados de teste antes de habilitar a escrita. Consulte os [resultados](docs/STATUS.md), o [guia de recuperação](docs/RECOVERY.md) e os [critérios da 1.0](docs/BACKLOG.md).
+**1.0.0-rc.7 · candidata a lançamento** — [Confira versões de arquivos offline](#conferir-as-versões-da-seleção-offline), [consulte bloqueios no WebDAV](#conferir-um-bloqueio-webdav) e abra o [Dropbox](#entrar-no-dropbox) ou uma [biblioteca do SharePoint](#biblioteca-do-sharepoint) em modo de leitura. A RC7 também permite [renomear em lote no WebDAV](#renomear-arquivos-em-lote-no-webdav) e corrige uma [leitura além do fim do arquivo no modo de rede](docs/STATUS.md#compilação-146). Use dados de teste antes de habilitar a escrita. Consulte os [resultados](docs/STATUS.md), o [guia de recuperação](docs/RECOVERY.md) e os [critérios da 1.0](docs/BACKLOG.md).
 
 <p><img src="docs/images/panel.png" alt="Painel com dois volumes de demonstração montados" width="368"> &nbsp; <img src="docs/images/empty.png" alt="Primeiro acesso" width="368"></p>
 
@@ -435,6 +435,8 @@ Em **Arquivos**, escolha **Salvar em dois destinos…** no menu de um arquivo S3
 Em cópias verificadas de pelo menos 8 MiB, o Mountly mostra o progresso desde o primeiro bloco. Em transferências rápidas com memória disponível, os blocos podem crescer de 128 para 256 KiB. Com pressão de memória ou queda de velocidade, voltam ao tamanho inicial.
 
 Em duas cópias novas, uma única leitura pode abastecer ambas. Se um destino atrasar demais, o Mountly retoma a partir do intervalo em falta usando a mesma versão. Assim que a conexão estiver livre, o app pode conferir a origem novamente e pedir o restante em uma única leitura. Um ponto de retomada anterior, pressão de memória, economia de bateria ou um limite baixo podem exigir leituras separadas ou execução sequencial. Cada publicação é independente. Confira o resultado de cada destino.
+
+No diagnóstico do volume, `paired_read_fallbacks` conta quantas vezes um destino atrasado precisou continuar fora da leitura compartilhada. O contador é mantido em memória durante a montagem. O resultado da cópia aparece na atividade de cada destino.
 
 ## Ações do Mountly no Finder
 

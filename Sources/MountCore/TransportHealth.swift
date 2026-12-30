@@ -12,6 +12,9 @@ package struct VolumeHealth: Sendable, Equatable {
   package fileprivate(set) var consecutiveFailures = 0
   package fileprivate(set) var downloaded: Int64 = 0
   package fileprivate(set) var uploaded: Int64 = 0
+  /// Explicit two-destination copies whose slower consumer needed
+  /// independent, version-checked reads. This is not a failed transfer.
+  package fileprivate(set) var pairedReadFallbacks = 0
   package fileprivate(set) var operations: [String: Int] = [:]
   package struct Latency: Sendable, Equatable {
     package private(set) var count = 0
@@ -51,6 +54,10 @@ final class TransportHealth: Sendable {
 
   struct Timing: Sendable {
     let lookup: Int64, connected: Int64, ready: Int64, fresh: Bool
+  }
+
+  func recordPairedReadFallback() {
+    state.withLock { $0.pairedReadFallbacks += 1 }
   }
 
   func recordCacheHit(_ elapsed: Duration) {
@@ -151,6 +158,7 @@ extension VolumeHealth {
       "last_failure=" + (lastFailure?.ISO8601Format() ?? "-"),
       "first_byte_us=" + (firstByteUS.map(String.init) ?? "-"),
       "failures=\(failures)", "consecutive_failures=\(consecutiveFailures)",
+      "paired_read_fallbacks=\(pairedReadFallbacks)",
       "received_bytes=\(downloaded)", "sent_bytes=\(uploaded)",
       "local_reservations=\(reservations)", "pending=" + (pending.map(String.init) ?? "-"),
       "free_local_bytes=" + (freeBytes.map(String.init) ?? "-"),

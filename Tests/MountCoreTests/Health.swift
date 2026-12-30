@@ -23,6 +23,7 @@ import Testing
   #expect(!report.contains("private"))
   #expect(report.contains("local_reservations=1"))
   #expect(report.contains("pending=2"))
+  #expect(report.contains("paired_read_fallbacks=0"))
   #expect(storage.transportHealth == first)
   let status = await storage.statistics()
   #expect(status.requests == 0 && !status.connected)

@@ -98,6 +98,10 @@ O terceiro comando altera o último byte do backup ou do temporário usando outr
 
 Para a prova pelo disco montado, veja [Identificador repetido no WebDAV](#identificador-repetido-no-webdav). Repita a bateria M17 de 2.000 operações após cada otimização.
 
+### Uma leitura para dois destinos
+
+O comando `.build-fixtures/bin/python scripts/fixtures.py` inclui duas verificações com S3 e WebDAV. Na suíte concorrente, a cópia para dois destinos exige integridade e permite leituras adicionais somente se um consumidor ficou para trás. Há também uma pausa deliberada até o outro destino publicar. O consumidor pausado deve retomar a versão escolhida, e `paired_read_fallbacks` deve aumentar em um. O ensaio de custo roda em um processo separado, sem a carga dos outros testes. Exige exatamente um GET para duas cópias de 4 MiB, com 60 ms de diferença na preparação e zero retomadas. Confira as linhas `Measured paired copies`.
+
 ### Troca de nome durante a cópia
 
 ```sh

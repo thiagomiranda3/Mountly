@@ -424,6 +424,7 @@ extension Storage {
           throw Failure(L("Leitura incompleta."), 502)
         }
         behind = prepared != nil
+        if behind { recordPairedReadFallback() }
       }
     }
     try checkReadSession(token)

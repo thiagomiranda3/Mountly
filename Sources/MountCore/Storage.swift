@@ -653,6 +653,8 @@ package final class Storage: @unchecked Sendable {
   {
     try await readOnly { try $0.remote.history(path, after: after, limit: limit) }
   }
+  func recordPairedReadFallback() { health.recordPairedReadFallback() }
+
   func reserveParallelRead() -> Bool {
     readPolicy.allowsParallel(power: reducedPower)
       && memory.reservePair(instanceID, budget: readPolicy.budget)

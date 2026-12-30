@@ -903,8 +903,17 @@ async def main():
                     print("FAIL process did not reach the multipart crash point")
                     result = 1
             if result == 0:
+                env.pop("MOUNTLY_PAIR_COST", None)
                 p = await asyncio.create_subprocess_exec(*command, env=env)
                 result = await p.wait()
+                if not result and command[:2] == ["swift", "test"] and "--filter" not in command:
+                    # Keep the integrity trial under load. Measure one GET for
+                    # two ready consumers separately from unrelated disk I/O.
+                    pair = await asyncio.create_subprocess_exec(
+                        *command, "--skip-build", "--filter", "twoExplicitDestinations",
+                        env=dict(env, MOUNTLY_PAIR_COST="1"),
+                    )
+                    result = await pair.wait()
         if offline_versions and result == 0:
             for kind in DIRECT:
                 prefix = f"Offline-{kind}/"

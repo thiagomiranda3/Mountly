@@ -2,6 +2,14 @@
 
 ## RC7 · 30 de dezembro de 2026
 
+### Compilação 148
+
+A RC7 reúne as compilações 140 a 148. As nove entregas priorizadas na [comparação com outros aplicativos](CONCORRENTES.md#acompanhamento-após-a-pesquisa) chegaram à etapa de verificação. As contas externas de teste e duas máquinas físicas continuam pendentes para a 1.0.
+
+**Duas cópias, uma leitura.** Um arquivo de 4 MiB foi salvo em dois destinos com um GET em S3 e um em WebDAV, tanto sob carga quanto na [medição separada](BUILD.md#uma-leitura-para-dois-destinos). Ao segurar um destino até o outro publicar, só o atrasado passou à leitura dos intervalos restantes. O diagnóstico registra essa transição em `paired_read_fallbacks` sem registrar nomes. O ensaio compara o conteúdo dos dois destinos e também cobre cancelamento, ocupação do nome e versão antiga.
+
+A suíte com servidores locais registrou 573 testes, incluindo os condicionais. Os nove cenários do volume de rede e a recuperação de renomeações WebDAV passaram também com o Thread Sanitizer e o executor cooperativo restrito. Na cópia com a origem alterada sem mudar a ETag, o servidor não recebeu MOVE.
+
 ### Compilação 147
 
 **FTPS implícito.** O ensaio local reproduziu uma queda da conexão antes do primeiro login. Quando o transporte identifica uma interrupção TCP nessa fase e não enviou comando nem recebeu resposta, o envio pode repetir uma única vez a consulta inicial do nome. O [servidor de teste](BUILD.md#desconexão-antes-e-depois-da-reserva-no-ftp) observou duas conexões e um único envio. Uma segunda queda, um cancelamento, uma troca de sessão ou um certificado sem confiança impediram a publicação. Também passaram doze rodadas com oito clientes criando o mesmo arquivo.
