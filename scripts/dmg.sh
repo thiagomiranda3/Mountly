@@ -16,5 +16,6 @@ ln -s /Applications "$stage/Applications"
 diskutil image create from --volumeName Mountly --format UDZO "$stage" "$work/Mountly.dmg"
 hdiutil verify "$work/Mountly.dmg"
 mv -f "$work/Mountly.dmg" "$out"
-shasum -a 256 "$out" > "$out.sha256"
+# The checksum must work next to the downloaded disk image.
+(cd dist && shasum -a 256 "${out#dist/}") > "$out.sha256"
 echo "Built $out"

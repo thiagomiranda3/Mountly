@@ -797,6 +797,18 @@ MOUNTLY_MINIO="$PWD/.build/tools/minio" MOUNTLY_TRASH_TEST=1 .build-fixtures/bin
 - O transporte de atributos testa as seis conexões com um arquivo com nome acentuado. O utilitário `aa` do macOS restaura os seis pacotes baixados para conferência independente.
 - A retenção exercita o cliente WebDAV do macOS em duas montagens privadas, a troca de versão e uma resposta perdida após MOVE. Os serviços verificam as versões e os nomes finais.
 
+### Preparar um download público
+
+Use `scripts/build.sh` e `scripts/dmg.sh` no mesmo checkout limpo. A etapa de empacotamento retira o mapa de depuração das cópias distribuídas antes de assinar o app e suas extensões. Os executáveis originais e os símbolos de depuração ficam no diretório de compilação. A montagem do pacote falha se um arquivo do app contiver o caminho local do projeto, da pasta de compilação ou da pasta pessoal.
+
+O DMG e o arquivo `.dmg.sha256` de mesmo nome devem ficar na mesma pasta. Confira o download nessa pasta. Para uma candidata, inclua o sufixo da versão no nome do arquivo.
+
+```sh
+shasum -a 256 -c Mountly-1.0.0-rc.3-arm64.dmg.sha256
+```
+
+Marque candidatas como pré-lançamentos no GitHub. Confira o commit da tag e compare o SHA-256 do DMG publicado com o obtido localmente.
+
 ### Verificar a atualização opcional
 
 Execute `scripts/build.sh` e `python3 scripts/update_lab.py` para validar a troca com duas cópias descartáveis. O ensaio altera a versão de uma cópia, assina localmente, gera um DMG e testa divergência de hash, alteração após preparação, falha depois da troca e instalação sem cópia residual. A consulta opcional `MOUNTLY_RELEASE_FEED=1 swift test --filter publicReleaseFeed` só lê os metadados públicos. Ela não instala nada.

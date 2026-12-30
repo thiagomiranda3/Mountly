@@ -2,7 +2,7 @@
 
 from pathlib import Path
 from subprocess import check_output, check_call
-import os, sys, shutil, plistlib
+import mmap, os, sys, shutil, plistlib
 
 root = Path("dist/.build.noindex/Mountly.app")
 if root.exists():
@@ -70,11 +70,18 @@ def sign(path, entitlements=None):
     check_call(args + [path])
 
 
+def copy_executable(exe):
+    # Keep the dSYMs and original binaries in the build folder. Only strip
+    # the debug map (which embeds absolute source paths) in the shipped copy.
+    shutil.copy(bin / exe.name, exe)
+    check_call(["xcrun", "strip", "-S", exe])
+
+
 def create(target, executable, ext):
     folder = target / "Contents"
     exe = folder / "MacOS" / executable
     exe.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy(bin / executable, exe)
+    copy_executable(exe)
     bundle(exe, ext)
     ident = base + (".FileSystem" if ext else "")
     info = dict(
@@ -154,7 +161,7 @@ def finder_extension():
     folder = target / "Contents"
     exe = folder / "MacOS/FinderExtension"
     exe.parent.mkdir(parents=True)
-    shutil.copy(bin / exe.name, exe)
+    copy_executable(exe)
     host = plistlib.loads((contents / "Info.plist").read_bytes())
     info = {key: host[key] for key in (
         "CFBundleDevelopmentRegion", "CFBundleShortVersionString",
@@ -191,3 +198,12 @@ if fskit:
     sign(ext, ext_ent)
 finder_extension()
 sign(root, main_ent)
+
+# Check the final bundle, including nested executables, resources and libraries.
+prefixes = {os.fsencode(path) + b"/" for path in (Path.cwd(), bin.resolve(), Path.home())
+            if path.is_absolute() and path.parent != path}
+for file in root.rglob("*"):
+    if file.is_file() and file.stat().st_size:
+        with file.open("rb") as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as data:
+            if any(data.find(prefix) != -1 for prefix in prefixes):
+                sys.exit("Local build path in " + str(file.relative_to(root)))

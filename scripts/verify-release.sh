@@ -160,7 +160,7 @@ info=dist/.build.noindex/Mountly.app/Contents/Info.plist
 version=$(plutil -extract CFBundleShortVersionString raw "$info")
 channel=$(plutil -extract MountlyChannel raw "$info" 2>/dev/null || true)
 if [[ -n "$channel" ]]; then version="$version-$channel"; fi
-shasum -a 256 -c "dist/Mountly-$version-$(uname -m).dmg.sha256"
+(cd dist && shasum -a 256 -c "Mountly-$version-$(uname -m).dmg.sha256")
 [[ "$(plutil -extract LSUIElement raw "$info")" == true ]]
 [[ "$(plutil -extract NSServices.0.NSMessage raw "$info")" == mountlySelection ]]
 [[ "$(plutil -extract NSServices.0.NSRequiredContext.NSApplicationIdentifier raw "$info")" == com.apple.finder ]]
