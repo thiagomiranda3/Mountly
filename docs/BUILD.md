@@ -546,7 +546,7 @@ MOUNTLY_FTP_OPEN_TEST=1 .build-fixtures/bin/python scripts/fixtures.py
 MOUNTLY_CREATE_ROUNDS=60 MOUNTLY_MINIO="$PWD/.build/tools/minio" .build-fixtures/bin/python scripts/fixtures.py
 ```
 
-O comando com `MOUNTLY_FTP_OPEN_TEST=1` repete 36 condições em FTP, FTPS explícito e FTPS implícito. O servidor descarta o canal de controle antes de responder à listagem ou depois de executar um comando. Os registros de operações independem do resultado que o aplicativo observa. A bateria exige o número esperado de criações de reserva (MKD), transmissões (STOR) e publicações (RNTO). Confere também o conteúdo final, as reservas restantes e o conteúdo exportado do diário de cada envio interrompido.
+O comando com `MOUNTLY_FTP_OPEN_TEST=1` repete 44 condições em FTP, FTPS explícito e FTPS implícito. O servidor descarta o canal de controle antes de responder à listagem ou depois de executar um comando. Os registros de operações independem do resultado que o aplicativo observa. A bateria exige o número esperado de criações de reserva (MKD), transmissões (STOR) e publicações (RNTO). Confere também o conteúdo final, as reservas restantes e o conteúdo exportado do diário de cada envio interrompido.
 
 | Interrupção | Resultado exigido |
 |---|---|
@@ -575,6 +575,8 @@ Outros 14 casos incluem uma resposta de conclusão [226](https://www.rfc-editor.
 | Resposta adiantada após a reserva ou após o envio | Nenhuma repetição, manter a edição recuperável e não publicar |
 
 Os 11 casos de resposta `426` cobrem uma listagem vazia e uma linha válida com tamanho incorreto, duas interrupções seguidas, cancelamento, mudança de sessão, chamada direta, verificação após reserva e após envio, leitura e gravação. O servidor mede as conexões e os comandos. Só a consulta de diretório isolada pode recuperar a entrada de 13 bytes. Nenhum tamanho da resposta abortada pode aparecer no cache.
+
+Em mais oito casos, o servidor confirma o início da listagem com `125` ou `150` e interrompe somente a conexão de dados antes do primeiro byte. Confira `reset125`, `reset150` e `twice125`. O servidor precisa observar duas consultas em cada caso. Cancelamento, mudança de sessão e inspeção direta interrompem o processo após a primeira consulta. `reserved125` e `staged150` não podem apresentar um novo envio ou publicação. `FTP_RESET_MISSING` indica que o servidor não conseguiu provocar uma das quedas.
 
 Com `MOUNTLY_INTEGRITY_ONLY=1`, procure seis linhas `EXTERNAL_WRITER`. O laboratório lê diretamente as pastas dos servidores e os objetos de teste, verifica os dois arquivos do escritor externo e inspeciona as versões anteriores nos protocolos com renomeação.
 

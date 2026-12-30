@@ -95,6 +95,8 @@ import Testing
         "staged226", "shortStat", "shortList", "shortAgain", "shortCancel", "shortSession",
         "shortDirect",
         "shortEmpty", "shortReserved", "shortStaged", "abortRead", "abortUpload",
+        "reset125", "reset150", "twice125", "cancel150", "session125", "direct150",
+        "reserved125", "staged150",
       ] {
         var p = Profile()
         p.kind = kind
@@ -116,7 +118,7 @@ import Testing
           #expect(sample.requests == 2 && !sample.connected)
           continue
         }
-        if mode == "direct226" || mode == "shortDirect" {
+        if ["direct226", "shortDirect", "direct150"].contains(mode) {
           let remote = Remote(Account(p, secret: "test-only"))
           #expect(throws: Failure.self) { try remote.list("") }
           #expect(remote.requests == 1 && remote.handle == nil)
@@ -124,11 +126,11 @@ import Testing
         }
         let recovered = [
           "early226", "list226", "finder226", "image226", "snapshot226", "visible226", "shortStat",
-          "shortList", "shortEmpty",
+          "shortList", "shortEmpty", "reset125", "reset150",
         ].contains(mode)
-        let repeated = ["twice226", "shortAgain"].contains(mode)
-        let cancel = ["cancel226", "shortCancel"].contains(mode)
-        let reset = ["session226", "shortSession"].contains(mode)
+        let repeated = ["twice226", "shortAgain", "twice125"].contains(mode)
+        let cancel = ["cancel226", "shortCancel", "cancel150"].contains(mode)
+        let reset = ["session226", "shortSession", "session125"].contains(mode)
         if recovered || repeated || cancel || reset || mode == "refused" {
           do {
             let existing: Entry
@@ -149,7 +151,8 @@ import Testing
               let shown = try await client.visiblePath(path, pages: FolderPages())
               #expect(shown == path)
               existing = try await client.stat(path)
-            case "cancel226", "session226", "shortCancel", "shortSession":
+            case "cancel226", "session226", "shortCancel", "shortSession", "cancel150",
+              "session125":
               try await interruptBeforeRetry(
                 client, cancel: cancel, marker: "directoryListInterrupted"
               ) {
@@ -165,7 +168,7 @@ import Testing
           } catch is CancellationError {
             #expect(cancel)
           } catch let failure as Failure {
-            #expect(!recovered && !cancel)
+            #expect(!recovered && !cancel, "Unexpected response for \(kind) \(mode): \(failure)")
             #expect(failure.status == 502)
             #expect(failure.interrupted == repeated)
             if repeated {

@@ -214,7 +214,8 @@ private func blockedOfflineRead(mode: String) async throws {
   func historyLane() -> VersionLane? {
     VersionLane(account: Account(history), health: TransportHealth())
   }
-  let held = mode == "busy" ? try #require(historyLane()) : nil
+  let held = mode == "busy" ? historyLane() : nil
+  if mode == "busy" { try #require(held != nil) }
   defer { withExtendedLifetime(held) {} }
   let reader = storage.offlineReader(session: session)
   if mode == "limit" || held != nil {

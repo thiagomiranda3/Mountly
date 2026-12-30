@@ -289,8 +289,8 @@ final class Remote {
       if catalogItem && (rc == 23 || (p.kind.usesFTP && [500, 501, 502, 504].contains(status))) {
         throw CatalogItem.unsupported
       }
-      // Discard the entire buffered LIST on a premature 226 or a 426
-      // abort, even when its prefix contains complete rows. Only the
+      // Discard the entire buffered LIST on an early completion, a
+      // reset before the first byte or an abort after valid rows. Only the
       // read-only caller can decide whether to query a new connection.
       if bufferedRead && listing && !catalogItem && p.kind.usesFTP,
         method == "GET", count == 0, channel_ftp_incomplete_list(rc, status, size) != 0

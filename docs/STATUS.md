@@ -2,7 +2,13 @@
 
 ## RC8 · 30 de dezembro de 2026
 
-A RC8 reúne as compilações 153 a 161. A [comparação da seleção offline](../README.md#comparar-o-conteúdo-da-seleção-offline) estima as leituras antes de começar. Para preservar o rascunho e obter uma cópia independente, [salve a versão do servidor em um novo arquivo](../README.md#salvar-a-versão-do-servidor-sem-mexer-no-rascunho). O menu separa a conferência do progresso de cópia e responde à pausa de uma leitura sem dados.
+A RC8 reúne as compilações 153 a 162. A [comparação da seleção offline](../README.md#comparar-o-conteúdo-da-seleção-offline) estima as leituras antes de começar. Para preservar o rascunho e obter uma cópia independente, [salve a versão do servidor em um novo arquivo](../README.md#salvar-a-versão-do-servidor-sem-mexer-no-rascunho). O menu separa a conferência do progresso de cópia e responde à pausa de uma leitura sem dados.
+
+### Compilação 162
+
+**[M194 · Queda do canal de dados no FTP](BUILD.md#desconexão-antes-e-depois-da-reserva-no-ftp).** Durante a validação da compilação 161, uma consulta FTPS implícita foi interrompida antes da primeira linha. Em uma reprodução com 288 interrupções, o servidor emitiu 426 nas 288. Em cinco operações FTPS, a biblioteca observou apenas 125 seguido de erro de recepção, sem bytes de listagem. Agora o cliente também reconhece a perda do canal após 125 ou 150 nessa condição. A consulta de diretório pode recomeçar em uma nova conexão uma única vez. As verificações dentro de uma publicação continuam sem repetição.
+
+O laboratório interrompeu apenas a conexão de dados de mais 288 consultas, alternando as duas respostas iniciais. O servidor confirmou o segundo LIST, sem mutações, nos três modos. A bateria permanente passou de 36 para 44 condições por modo, com contagem independente das quedas provocadas. A versão anterior falhou nos três modos ao executar os casos novos. A correção passou nas 132 combinações.
 
 ### Compilação 161
 
