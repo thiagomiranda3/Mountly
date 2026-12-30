@@ -1376,11 +1376,11 @@ extension EditSession {
       }
       try storage.checkReadSession(token)
       if mount != nil { _ = try rootURL() }
+      let installer = try OriginalIntegrity.Installer(from: staging, to: archive)
       for path in batch {
         guard let hash = received[path], let entry = originalEntries[path] else { throw invalid }
-        try OriginalIntegrity.install(
-          Self.savedFile(staging, path), as: Self.savedFile(archive, path),
-          size: entry.size, expected: hash)
+        let name = Self.savedName(path)
+        try installer.install(name, as: name, size: entry.size, expected: hash)
       }
       start = end
       if start == batch.count || last.duration(to: .now) >= .milliseconds(200)

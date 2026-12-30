@@ -55,6 +55,21 @@ struct EjectedDisk: Sendable {
       expected: Data(SHA256.hash(data: bytes)))
   }
 
+  /// Simulate a different but independently readable source. A stale
+  /// table must not be the reason the original selection is rejected.
+  func replaceOriginal(with byte: UInt8) throws {
+    let held = root.appending(path: "held-set")
+    let fm = FileManager.default
+    try fm.moveItem(at: original, to: held)
+    try fm.moveItem(
+      at: original.appendingPathExtension("blocks"), to: held.appendingPathExtension("blocks"))
+    let replacement = Data(repeating: byte, count: data.count)
+    try install(replacement)
+    let current = try EditSession.original(
+      in: archive, path: path, size: Int64(data.count), offset: 0, count: data.count, sealed: true)
+    try #require(current == replacement)
+  }
+
   func writeIndex(sealed: Bool = true, extra: [Entry] = []) throws {
     let base = Base(
       target: EditSession.diskTarget(profile), sealed: sealed,
@@ -143,8 +158,7 @@ private func ejectedOriginalsRejectChangedSourceOrDestination(_ fault: ArchiveFa
   case .index:
     try disk.writeIndex()
   case .payload:
-    try fm.moveItem(at: disk.original, to: held)
-    try disk.install(Data(repeating: 5, count: disk.data.count))
+    try disk.replaceOriginal(with: 5)
   case .table:
     let table = disk.original.appendingPathExtension("blocks")
     var bytes = try Data(contentsOf: table)

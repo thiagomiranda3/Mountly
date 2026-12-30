@@ -2,6 +2,10 @@
 
 ## RC12 · Em desenvolvimento
 
+### Compilação 186
+
+**[M218 · Instalar originais sem substituir tabelas de blocos](BUILD.md#publicação-de-originais-e-tabelas-de-blocos).** A instalação verifica a pasta, a identidade do arquivo, a soma de todo o conteúdo e os dados da tabela. Se uma interrupção deixou a tabela no Mac, a próxima tentativa só a reaproveita após conferir todos os bytes. Uma divergência interrompe a instalação e preserva a tabela anterior.
+
 ### Compilação 185
 
 **[M217 · Escolher uma biblioteca pelo site do SharePoint](../README.md#biblioteca-do-sharepoint).** Na criação da conexão, cole o endereço de um site corporativo para consultar as bibliotecas. O filtro funciona localmente e exige uma seleção explícita. O acesso de busca é temporário. A conexão de leitura usa outra autorização e exige a mesma conta e biblioteca. O ID direto continua disponível. Veja os [limites da consulta](BUILD.md#login-guiado-sem-contas-reais).
@@ -10,9 +14,9 @@
 
 **[M216 · Preparar arquivos ausentes de uma lista ao conectar](../README.md#baixar-os-originais-que-faltam-ao-conectar).** A opção adicional do S3 e WebDAV baixa até 128 originais e 64 MiB de conteúdo por conexão, depois de conferir a lista. Exige identificador forte, uma única resposta condicionada para cada arquivo e espaço para manter 256 MiB livres. O painel mostra o resultado e permite cancelar. Não substitui uma versão existente nem consulta o servidor em repouso. Consulte o [ensaio de memória e interrupção](BUILD.md#preparação-opcional-da-lista-ao-conectar).
 
-## RC11 · 30 de dezembro de 2026
+## RC11 · Validação interna de 30 de dezembro de 2026
 
-A RC11 reúne as compilações 173 a 183 desde a RC9. A RC10 ficou em validação interna. As compilações seguintes acrescentaram a conferência com o disco ejetado, o resgate individual e uma correção na abertura da conexão FTPS implícita.
+A RC11 reúne as compilações 173 a 183 desde a RC9. A RC10 e a RC11 ficaram em validação interna. A proteção das tabelas durante a instalação de originais está na [compilação 186](#compilação-186). As compilações seguintes acrescentaram a conferência com o disco ejetado, o resgate individual e uma correção na abertura da conexão FTPS implícita.
 
 ### Compilação 183
 

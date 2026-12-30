@@ -4,6 +4,7 @@ import Foundation
 /// A selection may also be on a network share for a settings backup.
 struct SelectedDirectory: Sendable {
   private let selected: URL
+  private let owned: Bool
   let handle: FileHandle
   let node: CopyNode
 
@@ -11,15 +12,21 @@ struct SelectedDirectory: Sendable {
     Failure(L("A pasta de destino mudou. Escolha a pasta novamente."), 412)
   }
 
-  init(_ folder: URL) throws {
+  init(_ folder: URL, owned: Bool = false) throws {
+    self.owned = owned
     guard folder.isFileURL, !folder.path.utf8.contains(0) else { throw Self.changed }
     // Finder can return a path through a symlink. Follow it once, then
     // require the open directory and the visible path to stay identical.
-    let fd = Darwin.open(folder.path, O_RDONLY | O_DIRECTORY | O_NONBLOCK | O_CLOEXEC)
+    // Internal staging and archives must be real user-owned directories,
+    // even if a link exists before the first open.
+    let flags = O_RDONLY | O_DIRECTORY | O_NONBLOCK | O_CLOEXEC | (owned ? O_NOFOLLOW : 0)
+    let fd = Darwin.open(folder.path, flags)
     guard fd >= 0 else { throw Self.changed }
     let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
     var state = stat()
-    guard fstat(fd, &state) == 0, state.st_mode & S_IFMT == S_IFDIR else { throw Self.changed }
+    guard fstat(fd, &state) == 0, state.st_mode & S_IFMT == S_IFDIR,
+      !owned || state.st_uid == geteuid()
+    else { throw Self.changed }
     self.selected = folder
     self.handle = handle
     node = CopyNode(state)
@@ -36,7 +43,8 @@ struct SelectedDirectory: Sendable {
   func validate() throws {
     var state = stat()
     guard fstat(handle.fileDescriptor, &state) == 0, CopyNode(state) == node,
-      stat(selected.path, &state) == 0, CopyNode(state) == node
+      (owned ? lstat(selected.path, &state) : stat(selected.path, &state)) == 0,
+      CopyNode(state) == node, !owned || state.st_uid == geteuid()
     else { throw Self.changed }
   }
 

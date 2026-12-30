@@ -30,6 +30,9 @@ func offlineOriginalManyFiles() async throws {
     withUnsafeBytes(of: UInt64(i).littleEndian) { data.replaceSubrange(0..<8, with: $0) }
     return data
   }
+  let installing = ContinuousClock.now
+  let pending = try ProcessSample()
+  var installer: OriginalIntegrity.Installer?
   for index in 0..<count {
     try autoreleasepool {
       let name = "Café-\(index).txt"
@@ -37,14 +40,23 @@ func offlineOriginalManyFiles() async throws {
       let data = payload(index)
       try data.write(to: raw, options: .withoutOverwriting)
       files[name] = Entry(name: name, size: Int64(data.count))
-      try OriginalIntegrity.install(
-        raw, as: EditSession.savedFile(archive, name), size: Int64(data.count),
+      if index.isMultiple(of: 64) {
+        installer = try OriginalIntegrity.Installer(from: base, to: archive)
+      }
+      guard let installer else { throw Failure("Missing installer") }
+      try installer.install(
+        raw.lastPathComponent, as: EditSession.savedName(name), size: Int64(data.count),
         expected: Data(SHA256.hash(data: data)))
       if FileManager.default.fileExists(atPath: raw.path) {
         try FileManager.default.removeItem(at: raw)
       }
     }
   }
+  installer = nil
+  let installed = try ProcessSample()
+  print(
+    "ORIGINALS_INSTALLED", count, "time", installing.duration(to: .now), "cpu_us",
+    installed.cpu - pending.cpu, "memory_delta", Int64(installed.memory) - Int64(pending.memory))
   let inventory = OfflineInventory(
     originals: files, directories: nil, revisions: [:], archive: archive)
   let plan = try inventory.estimate(selection: nil)

@@ -111,8 +111,7 @@ private func storedFolderRefusesPartialPublication(_ fault: StoredFolderFault) a
         case .index:
           try disk.writeIndex()
         case .validReplacement:
-          try FileManager.default.moveItem(at: disk.original, to: disk.root.appending(path: "held"))
-          try disk.install(Data(repeating: 0x80, count: disk.data.count))
+          try disk.replaceOriginal(with: 0x80)
         case .changedBlock:
           let url = disk.original.appendingPathExtension("blocks")
           var bytes = try Data(contentsOf: url)

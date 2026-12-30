@@ -21,7 +21,11 @@ enum OriginalIntegrity {
   }
 
   private static func key(_ url: URL, size: Int64, hash: Data) -> Data {
-    var input = Data((url.lastPathComponent + "/" + String(size) + "/").utf8)
+    key(named: url.lastPathComponent, size: size, hash: hash)
+  }
+
+  private static func key(named name: String, size: Int64, hash: Data) -> Data {
+    var input = Data((name + "/" + String(size) + "/").utf8)
     input.append(hash)
     return Data(SHA256.hash(data: input))
   }
@@ -38,7 +42,13 @@ enum OriginalIntegrity {
     _ url: URL, size: Int64, in directory: Int32? = nil
   ) throws -> FileHandle {
     let name = directory == nil ? url.path : url.lastPathComponent
-    let fd = openat(directory ?? AT_FDCWD, name, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC)
+    return try openRegular(name, size: size, in: directory ?? AT_FDCWD)
+  }
+
+  private static func openRegular(_ name: String, size: Int64, in directory: Int32) throws
+    -> FileHandle
+  {
+    let fd = openat(directory, name, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC)
     guard fd >= 0 else { throw damaged }
     let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
     var info = stat()
@@ -161,41 +171,176 @@ enum OriginalIntegrity {
 
   /// Prepare the checks before making the original visible. Producers hold
   /// the session lock. An orphaned block table can be replaced after a crash.
+  /// A crash after the table rename can leave a valid sidecar without
+  /// its original. Reuse it only after hashing all its bytes. An unrelated
+  /// file, link or late installation is never replaced.
+  private final class InstallationTable {
+    let folder: SelectedDirectory
+    let url: URL
+    var name: String { url.lastPathComponent }
+    private let length: Int64
+    private let pending: CopyStage?
+    private let existing: CopyStamp?
+    private var hash = SHA256()
+    private var buffer = Data()
+
+    init(for url: URL, size: Int64, folder: SelectedDirectory) throws {
+      self.folder = folder
+      let table = url.appendingPathExtension("blocks")
+      self.url = table
+      length = ((size - 1) / Int64(blockSize) + 1) * 32
+      let fd = folder.handle.fileDescriptor
+      var current = stat()
+      if fstatat(fd, table.lastPathComponent, &current, AT_SYMLINK_NOFOLLOW) == 0 {
+        let stamp = try CopyStamp(current)
+        guard stamp.modified.bytes == length else { throw damaged }
+        existing = stamp
+        pending = nil
+      } else {
+        guard errno == ENOENT else { throw damaged }
+        existing = nil
+        let temp = url.deletingLastPathComponent().appending(path: UUID().uuidString)
+        pending = try CopyStage(exclusive: temp, parent: folder.handle)
+      }
+    }
+
+    deinit {
+      if let pending, (try? CopyStamp(pending.file.fileDescriptor)) == pending.stamp {
+        try? pending.stamp.remove(pending.url.lastPathComponent, in: folder.handle.fileDescriptor)
+      }
+    }
+
+    func append(_ proof: Data) throws {
+      hash.update(data: proof)
+      guard pending != nil else { return }
+      buffer.append(proof)
+      if buffer.count >= 64 << 10 { try flush() }
+    }
+
+    private func flush() throws {
+      if !buffer.isEmpty {
+        try pending?.append(buffer)
+        buffer.removeAll(keepingCapacity: true)
+      }
+    }
+
+    func commit() throws -> CopyStamp {
+      try flush()
+      let digest = Data(hash.finalize())
+      let fd = folder.handle.fileDescriptor
+      try folder.validate()
+      if let existing {
+        let file = try openFile(url, size: length, in: fd)
+        defer { try? file.close() }
+        guard
+          try fileDigest(
+            descriptor: file.fileDescriptor,
+            accepting: { try CopyStamp($0) == existing }) == digest,
+          try CopyStamp(at: name, in: fd) == existing
+        else { throw damaged }
+        return existing
+      }
+      guard let pending, pending.stamp.modified.bytes == length else { throw damaged }
+      try pending.file.synchronize()
+      let stamp = pending.stamp
+      let from = pending.url.lastPathComponent
+      guard
+        try fileDigest(
+          descriptor: pending.file.fileDescriptor,
+          accepting: { try CopyStamp($0) == stamp }) == digest,
+        try CopyStamp(at: from, in: fd) == stamp
+      else { throw damaged }
+      try Task.checkCancellation()
+      guard renameatx_np(fd, from, fd, name, UInt32(RENAME_EXCL)) == 0 else { throw damaged }
+      let installed = try CopyStamp(pending.file.fileDescriptor)
+      guard installed.node == stamp.node, installed.modified == stamp.modified,
+        try CopyStamp(at: name, in: fd) == installed
+      else { throw damaged }
+      return installed
+    }
+  }
+
+  #if DEBUG
+    @TaskLocal static var beforeInstall: (@Sendable () throws -> Void)?
+  #endif
+
   static func install(_ source: URL, as dest: URL, size: Int64, expected: Data) throws {
-    let file = try openFile(source, size: size)
-    defer { try? file.close() }
-    var info = stat()
-    guard lstat(dest.path, &info) != 0 && errno == ENOENT else { throw damaged }
-    let signature = key(dest, size: size, hash: expected)
-    let temporary = source.deletingLastPathComponent().appendingPathComponent(UUID().uuidString)
-    var table: FileHandle?
-    defer {
+    let files = try Installer(
+      from: source.deletingLastPathComponent(), to: dest.deletingLastPathComponent())
+    try files.install(
+      source.lastPathComponent, as: dest.lastPathComponent, size: size, expected: expected)
+  }
+
+  /// Reuse two pinned directories within a single verified batch. The
+  /// session never holds these across a download, a pause or an idle mount.
+  struct Installer {
+    private let from: SelectedDirectory
+    private let to: SelectedDirectory
+    private let target: URL
+
+    init(from parent: URL, to target: URL) throws {
+      self.target = target
+      from = try SelectedDirectory(parent, owned: true)
+      to =
+        try parent.path.utf8.elementsEqual(target.path.utf8)
+        ? from : SelectedDirectory(target, owned: true)
+    }
+
+    func install(_ name: String, as final: String, size: Int64, expected: Data) throws {
+      guard size >= 0, expected.count == 32 else { throw damaged }
+      let src = from.handle.fileDescriptor
+      let dst = to.handle.fileDescriptor
+      guard validComponent(name) else { throw damaged }
+      try to.requireFree(final)
+      let file = try openRegular(name, size: size, in: src)
+      defer { try? file.close() }
+      let before = try CopyStamp(file.fileDescriptor)
+      guard try CopyStamp(at: name, in: src) == before else { throw damaged }
+      let signature = key(named: final, size: size, hash: expected)
+      let table =
+        size > blockSize
+        ? try InstallationTable(for: target.appendingPathComponent(final), size: size, folder: to)
+        : nil
+      let hash = try hashBlocks(file, size: size) { data, offset in
+        try table?.append(block(data, index: offset, marker: signature))
+      }
+      guard hash == expected else { throw damaged }
+      #if DEBUG
+        try beforeInstall?()
+      #endif
+      func validate(_ stamp: CopyStamp) throws {
+        try Task.checkCancellation()
+        try from.validate()
+        if src != dst { try to.validate() }
+        guard try CopyStamp(file.fileDescriptor) == stamp,
+          try CopyStamp(at: name, in: src) == stamp
+        else { throw damaged }
+      }
+      try validate(before)
+      var proof: CopyStamp?
       if let table {
-        try? table.close()
-        unlink(temporary.path)
+        try to.requireFree(final)
+        proof = try table.commit()
+        try validate(before)
       }
-    }
-    if size > blockSize {
-      let fd = Darwin.open(temporary.path, O_WRONLY | O_CREAT | O_EXCL, 0o600)
-      guard fd >= 0 else { throw damaged }
-      table = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-    }
-    let hash = try hashBlocks(file, size: size) { data, offset in
-      try table?.write(contentsOf: block(data, index: offset, marker: signature))
-    }
-    guard hash == expected else { throw damaged }
-    let result = signature.withUnsafeBytes {
-      fsetxattr(file.fileDescriptor, attribute, $0.baseAddress, $0.count, 0, XATTR_CREATE)
-    }
-    guard result == 0 else { throw damaged }
-    try file.synchronize()
-    if let table {
-      try table.synchronize()
-      guard rename(temporary.path, dest.appendingPathExtension("blocks").path) == 0 else {
-        throw damaged
+      let result = signature.withUnsafeBytes {
+        fsetxattr(file.fileDescriptor, attribute, $0.baseAddress, $0.count, 0, XATTR_CREATE)
       }
+      guard result == 0 else { throw damaged }
+      try file.synchronize()
+      let sealed = try CopyStamp(file.fileDescriptor)
+      guard sealed.node == before.node, sealed.modified == before.modified else { throw damaged }
+      try validate(sealed)
+      if let table, let proof {
+        guard try CopyStamp(at: table.name, in: dst) == proof else { throw damaged }
+      }
+      guard renameatx_np(src, name, dst, final, UInt32(RENAME_EXCL)) == 0 else { throw damaged }
+      let installed = try CopyStamp(file.fileDescriptor)
+      guard installed.node == sealed.node, installed.modified == sealed.modified,
+        try CopyStamp(at: final, in: dst) == installed
+      else { throw damaged }
+      try to.validate()
     }
-    guard renamex_np(source.path, dest.path, UInt32(RENAME_EXCL)) == 0 else { throw damaged }
   }
 
   static func read(_ file: FileHandle, url: URL, size: Int64, offset: Int, count: Int, sealed: Bool)
