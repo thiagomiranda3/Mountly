@@ -320,25 +320,29 @@ extension FolderCopy {
     var remaining = plan.files.count + plan.directories.count - 1
     for name in plan.directories {
       try await checkpoint()
-      let dir = name.isEmpty ? tree : tree.appendingPathComponent(name)
-      guard let local = try FolderCopy.info(dir), local.st_mode & S_IFMT == S_IFDIR else {
-        throw FolderCopy.conflict(name)
+      try autoreleasepool {
+        let dir = name.isEmpty ? tree : tree.appendingPathComponent(name)
+        guard let local = try FolderCopy.info(dir), local.st_mode & S_IFMT == S_IFDIR else {
+          throw FolderCopy.conflict(name)
+        }
+        fingerprint.include(local)
+        remaining -= try CheckedDirectory(dir).verified().count
       }
-      fingerprint.include(local)
-      remaining -= try CheckedDirectory(dir).verified().count
     }
     guard remaining == 0 else { throw FolderCopy.conflict(tree.lastPathComponent) }
     for (index, file) in plan.files.enumerated() {
       try await checkpoint()
-      let target = tree.appendingPathComponent(file.relative)
-      guard let local = try FolderCopy.info(target), local.st_size == file.entry.size else {
-        throw FolderCopy.conflict(file.relative)
-      }
-      let stamp = try CopyStamp(local)
-      fingerprint.include(local)
-      if verify {
-        let digest = try fileDigest(target) { try CopyStamp($0) == stamp }
-        guard try proof(index) == digest else { throw FolderCopy.conflict(file.relative) }
+      try autoreleasepool {
+        let target = tree.appendingPathComponent(file.relative)
+        guard let local = try FolderCopy.info(target), local.st_size == file.entry.size else {
+          throw FolderCopy.conflict(file.relative)
+        }
+        let stamp = try CopyStamp(local)
+        fingerprint.include(local)
+        if verify {
+          let digest = try fileDigest(target) { try CopyStamp($0) == stamp }
+          guard try proof(index) == digest else { throw FolderCopy.conflict(file.relative) }
+        }
       }
     }
     return fingerprint.digest()

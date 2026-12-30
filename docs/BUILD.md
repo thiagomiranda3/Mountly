@@ -669,6 +669,19 @@ O segundo comando usa o binário do primeiro. Um processo termina durante a grav
 
 O ensaio da interface abaixo escolhe dois arquivos em uma lista salva. Ele muda as versões no servidor e edita um rascunho. A pasta de destino deve conter apenas os dois conteúdos originais. O teste confere o rascunho e o contador de requisições do Mountly. Veja `offline-original-folder.png` nas capturas dos dois idiomas.
 
+### Muitos originais pequenos no APFS
+
+```sh
+MOUNTLY_LOCAL_ORIGINAL_FILES=2048 swift test --no-parallel --filter offlineOriginalManyFiles
+swift test --filter offlineOriginalExport
+```
+
+O primeiro comando gera originais diferentes de 4 KiB, mede só a exportação e depois compara todos os nomes e bytes. A linha `LOCAL_MANY` mostra o tempo decorrido, os microssegundos de CPU e a variação de memória do processo em bytes. A medição começa com os originais já preparados. Para repetir em modo otimizado, acrescente `-c release -Xswiftc -enable-testing`. A verificação de lançamento executa o caso de 2.048 arquivos isoladamente, com limite de 8 MiB para o aumento da memória física entre as amostras e no fim da etapa.
+
+A exportação de vários originais em APFS local confirma o suporte a `F_FULLFSYNC` no diário antes de começar, inclusive na retomada. O Mountly chama `fsync` em cada arquivo antes de movê-lo para dentro da árvore privada e em cada pasta de destino alterada. Após 32 arquivos ou ao completar um arquivo que faça o grupo alcançar 8 MiB, sincroniza a pasta de trabalho e aplica `F_FULLFSYNC` ao diário. Os descritores pertencem ao mesmo dispositivo, requisito da [garantia descrita pela Apple](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/man/man2/fcntl.2#L229-L243). O último grupo, mesmo incompleto, precisa passar pela confirmação antes da conferência final e da publicação exclusiva da pasta.
+
+O segundo comando injeta erros de E/S nos três grupos de uma cópia de 65 arquivos vazios. Cada falha deve deixar o resultado privado. A nova tentativa deve conferir os bytes e reutilizar os arquivos válidos. Outro caso testa o limite de 8 MiB. Uma exportação unitária, outros sistemas de arquivos e gravações remotas conservam o protocolo anterior. A simulação não cobre corte físico de energia nem dispositivos que ignorem a confirmação de gravação.
+
 ### Conferência de uma lista na reconexão
 
 Com os servidores locais preparados, execute `MOUNTLY_MANAGER_TEST=1 MOUNTLY_MINIO="$PWD/.build/tools/minio" .build-fixtures/bin/python scripts/fixtures.py`. O teste monta os discos de edição do laboratório, muda três arquivos no servidor e cria um rascunho local. A lista contém dois dos arquivos. Cada linha `PASS automatic list on reconnect` deve registrar duas diferenças, uma pasta e zero bytes de conteúdo. O total de requisições inclui a reconexão. O teste também recusa ampliar o escopo de uma preferência ilegível, simula uma rede restrita, dá preferência a uma operação manual e descarta resultados após desativar ou excluir a lista. Em modo de pouca energia ou sob pressão de memória, confira se houve adiamento.

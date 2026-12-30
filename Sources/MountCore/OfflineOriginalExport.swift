@@ -119,52 +119,61 @@ struct OfflineOriginalExport: Sendable {
     guard lstat(archive.path, &initial) == 0 else { throw CheckedDirectory.incomplete }
     var completed: Int64 = 0
     var nextSpaceCheck: Int64 = 0
+    var sync = try OriginalDurability(batch: batch, files: plan.files.count)
     progress(0, plan.bytes)
     try CheckedDirectory.withDirectory(archive, initial: initial) { descriptor in
       for (index, file) in plan.files.enumerated() {
         try Task.checkCancellation()
-        let path = file.relative
-        let target = try batch.target(path)
-        let proof = try batch.proof(index)
-        let existing = try target.current()
-        let size = file.entry.size
-        func read(into output: CopyStage?) throws -> Data {
-          try verifyOriginal(file, in: descriptor, batch: batch, output: output) {
-            progress(completed + $0, plan.bytes)
+        try autoreleasepool {
+          let path = file.relative
+          let target = try batch.target(path)
+          let proof = try batch.proof(index)
+          let existing = try target.current()
+          let size = file.entry.size
+          func read(into output: CopyStage?) throws -> Data {
+            try verifyOriginal(file, in: descriptor, batch: batch, output: output) {
+              progress(completed + $0, plan.bytes)
+            }
           }
-        }
 
-        let digest: Data
-        if let existing {
-          guard existing.modified.bytes == size else { throw FolderCopy.conflict(path) }
-          digest = try read(into: nil)
-          guard proof == nil || proof == digest, try target.current() == existing,
-            try fileDigest(target.url, accepting: { try CopyStamp($0) == existing }) == digest
-          else { throw FolderCopy.conflict(path) }
-        } else {
-          guard proof == nil else { throw FolderCopy.conflict(path) }
-          let output = try batch.originalStage(index, size: size)
-          if completed >= nextSpaceCheck {
-            var folder = batch.root
-            folder.removeAllCachedResourceValues()
-            try Storage.requireLocalSpace(
-              in: folder, bytes: plan.bytes - completed - output.stamp.modified.bytes)
-            nextSpaceCheck = completed + min(64 << 20, plan.bytes - completed)
+          let digest: Data
+          if let existing {
+            guard existing.modified.bytes == size else { throw FolderCopy.conflict(path) }
+            digest = try read(into: nil)
+            guard proof == nil || proof == digest, try target.current() == existing,
+              try fileDigest(target.url, accepting: { try CopyStamp($0) == existing }) == digest
+            else { throw FolderCopy.conflict(path) }
+          } else {
+            guard proof == nil else { throw FolderCopy.conflict(path) }
+            let output = try batch.originalStage(index, size: size)
+            if completed >= nextSpaceCheck {
+              var folder = batch.root
+              folder.removeAllCachedResourceValues()
+              try Storage.requireLocalSpace(
+                in: folder, bytes: plan.bytes - completed - output.stamp.modified.bytes)
+              nextSpaceCheck = completed + min(64 << 20, plan.bytes - completed)
+            }
+            digest = try read(into: output)
+            try Task.checkCancellation()
+            try sync.write(output.file.fileDescriptor)
+            guard try output.digest() == digest else { throw FolderCopy.conflict(path) }
+            try Task.checkCancellation()
+            try batch.validate()
+            try output.publish(
+              to: target.url, size: size, directory: batch.rootDescriptor, target: target)
           }
-          digest = try read(into: output)
-          try Task.checkCancellation()
-          try RecoverySync.commit(output.file.fileDescriptor)
-          guard try output.digest() == digest else { throw FolderCopy.conflict(path) }
-          try Task.checkCancellation()
-          try batch.validate()
-          try output.publish(
-            to: target.url, size: size, directory: batch.rootDescriptor, target: target)
-          try target.syncDirectory()
+          if proof == nil {
+            // Also covers interruption after a private rename but before
+            // recording its receipt. The file was synced before the rename.
+            try target.syncDirectory(using: sync)
+            try batch.record(index, digest)
+            try sync.recorded(bytes: size)
+          }
+          completed += size
+          progress(completed, plan.bytes)
         }
-        if proof == nil { try batch.record(index, digest) }
-        completed += size
-        progress(completed, plan.bytes)
       }
+      try sync.finish()
     }
   }
 }

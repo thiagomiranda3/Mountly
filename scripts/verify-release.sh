@@ -97,6 +97,7 @@ echo "Conditional Finder reads, writers and interrupted replacements"
 MOUNTLY_BRIDGE_VERSION_TEST=1 MOUNTLY_MINIO="$minio" "$python" scripts/fixtures.py
 echo "Memory during installation, digest verification and reads of one large original"
 MOUNTLY_ORIGINAL_MIB=128 swift test --skip-build --no-parallel --filter boundedOriginalMemory
+MOUNTLY_LOCAL_ORIGINAL_FILES=2048 swift test --skip-build --no-parallel --filter offlineOriginalManyFiles
 "$python" scripts/original_restart.py
 echo "Selected local files, then an offline review with a second client"
 MOUNTLY_DROP_SELECTION=1 MOUNTLY_MINIO="$minio" "$python" scripts/fixtures.py

@@ -15,9 +15,9 @@ struct BatchTarget: Sendable {
     else { throw FolderCopy.conflict(parent.lastPathComponent) }
   }
 
-  func syncDirectory() throws {
+  func syncDirectory(using sync: OriginalDurability) throws {
     try validate()
-    try RecoverySync.commit(directory.fileDescriptor)
+    try sync.write(directory.fileDescriptor)
   }
 
   func current() throws -> CopyStamp? {
@@ -293,10 +293,18 @@ final class FolderCopy {
     let position = try offset(index)
     if progress.modified.bytes < position + UInt64(Self.recordSize) { return nil }
     try journal.seek(toOffset: position)
-    guard let bytes = try journal.readChunk(upToCount: Self.recordSize), bytes.count == Self.recordSize,
-      bytes == receipt(index, bytes.prefix(32))
+    guard let bytes = try journal.readChunk(upToCount: Self.recordSize),
+      bytes.count == Self.recordSize, bytes == receipt(index, bytes.prefix(32))
     else { throw Self.conflict("progress") }
     return bytes.prefix(32)
+  }
+
+  /// Only for local original exports. The journal, workspace, stages and
+  /// destination directories are all pinned to this device when opened.
+  func syncOriginals() throws -> Bool {
+    try validate()
+    try RecoverySync.submit(rootDescriptor)
+    return try RecoverySync.fullSync(journal.fileDescriptor)
   }
 
   func flush(durable: Bool = false) throws {

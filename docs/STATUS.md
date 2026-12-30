@@ -2,6 +2,12 @@
 
 ## RC10 · Em desenvolvimento
 
+### Compilação 176
+
+**[M208 · Exportação de muitos originais no APFS](BUILD.md#muitos-originais-pequenos-no-apfs).** No M3 Max com APFS local, a exportação de 2.048 arquivos de 4 KiB no núcleo otimizado passou de 27,01 s para 1,29 a 1,43 s em três repetições. A memória física cresceu de 0,91 a 0,97 MiB na etapa, ante 12,9 MiB. O tempo de CPU caiu de 2,66 s para 0,92 a 0,97 s. Um lote de 8.192 arquivos levou 6,11 s e acrescentou 2,56 MiB. A preparação dos originais e a comparação externa do resultado ficaram fora da medição.
+
+Cada arquivo e pasta de destino continua a ser sincronizado. O diário confirma os grupos no mesmo dispositivo antes da conferência final da árvore privada. Uma falha interrompe a operação antes da publicação. O teste de retomada também preservou o trecho de 18.874.505 bytes após o encerramento do processo.
+
 ### Compilação 175
 
 **[M207 · Salvar os originais em uma pasta](../README.md#salvar-os-originais-em-uma-pasta).** O disco de edição exporta os originais locais de uma seleção, de uma lista salva ou do disco completo. A cópia inclui pastas e arquivos vazios. As edições atuais e as versões do servidor ficam separadas. O app verifica os blocos do original, o conteúdo copiado e a pasta completa antes de publicar com um nome livre.

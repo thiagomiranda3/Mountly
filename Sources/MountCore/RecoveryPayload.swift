@@ -5,16 +5,26 @@ import Foundation
 /// Other I/O errors are fatal. Never treat a failed flush as a successful write.
 enum RecoverySync {
   static func commit(_ fd: Int32) throws {
+    if try !fullSync(fd) { try submit(fd) }
+  }
+
+  /// Return false only when full device synchronization is unsupported.
+  static func fullSync(_ fd: Int32) throws -> Bool {
     while Darwin.fcntl(fd, F_FULLFSYNC) < 0 {
       let reason = errno
       if reason == EINTR { continue }
       guard reason == ENOTSUP || reason == EINVAL || reason == ENOTTY else {
         throw POSIXError(POSIXErrorCode(rawValue: reason) ?? .EIO)
       }
-      while Darwin.fsync(fd) < 0 {
-        if errno != EINTR { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
-      }
-      return
+      return false
+    }
+    return true
+  }
+
+  static func submit(_ fd: Int32) throws {
+    while Darwin.fsync(fd) < 0 {
+      let reason = errno
+      if reason != EINTR { throw POSIXError(POSIXErrorCode(rawValue: reason) ?? .EIO) }
     }
   }
 

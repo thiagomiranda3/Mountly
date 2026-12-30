@@ -377,3 +377,91 @@ private func offlineOriginalExportRejectsLastMomentChanges(_ fault: PublicationF
   #expect(failure?.message.hasSuffix(lab.fixture.big) == true)
   #expect(!FileManager.default.fileExists(atPath: lab.destination.path))
 }
+
+#if DEBUG
+  @Test(arguments: [1, 2, 3])
+  private func offlineOriginalExportStopsBeforePublishingUnsyncedGroup(_ failAt: Int) async throws {
+    let lab = try OriginalExportLab()
+    defer { lab.clean() }
+    let directory = open(lab.output.path, O_DIRECTORY | O_RDONLY | O_CLOEXEC)
+    try #require(directory >= 0)
+    defer { close(directory) }
+    guard OriginalDurability.localAPFS(directory) else { return }
+    // Zero bytes must still count, including the short final group.
+    let entries = (0..<65).map { Entry(name: "original-\($0)", size: 0) }
+    let inventory = OfflineInventory(
+      originals: Dictionary(uniqueKeysWithValues: entries.map { ($0.name, $0) }),
+      directories: nil, revisions: [:], archive: lab.fixture.folder)
+    let job = try OfflineOriginalExport(
+      inventory: inventory, source: "batch", selection: nil,
+      approved: inventory.estimate(selection: nil))
+    let counts = Mutex<[Int]>([])
+    do {
+      let fail: @Sendable (Int) throws -> Void = { number in
+        try counts.withLock {
+          $0.append(number)
+          if $0.count == failAt { throw POSIXError(.EIO) }
+        }
+      }
+      try await OriginalDurability.$beforeSync.withValue(fail) {
+        try await lab.save(job)
+      }
+      Issue.record("Accepted a failed device synchronization")
+      return
+    } catch let error as POSIXError {
+      #expect(error.code == .EIO)
+    }
+    let expected = [32, 32, 1]
+    #expect(counts.withLock { $0 } == Array(expected.prefix(failAt)))
+    #expect(try FolderCopy.info(lab.destination) == nil)
+    #expect(
+      try CheckedDirectory(lab.partial).verified().count == expected.prefix(failAt).reduce(0, +))
+    let first = try #require(try FolderCopy.info(lab.partial.appending(path: "original-0")))
+    try await lab.save(job)
+    let resumed = try #require(try FolderCopy.info(lab.destination.appending(path: "original-0")))
+    #expect(CopyNode(first) == CopyNode(resumed))
+    #expect(try CheckedDirectory(lab.destination).verified().count == entries.count)
+  }
+
+  @Test private func offlineOriginalExportCommitsBySizeBeforeLastFile() async throws {
+    let lab = try OriginalExportLab()
+    defer { lab.clean() }
+    let directory = open(lab.output.path, O_DIRECTORY | O_RDONLY | O_CLOEXEC)
+    try #require(directory >= 0)
+    defer { close(directory) }
+    guard OriginalDurability.localAPFS(directory) else { return }
+    let data = Data(repeating: 0x87, count: 4 << 20)
+    let names = ["a", "b", "c"]
+    for name in names {
+      try lab.fixture.install(data, at: EditSession.savedFile(lab.fixture.folder, name))
+    }
+    let inventory = OfflineInventory(
+      originals: Dictionary(
+        uniqueKeysWithValues: names.map { ($0, Entry(name: $0, size: Int64(data.count))) }),
+      directories: nil, revisions: [:], archive: lab.fixture.folder)
+    let job = try OfflineOriginalExport(
+      inventory: inventory, source: "batch", selection: nil,
+      approved: inventory.estimate(selection: nil))
+    let counts = Mutex<[Int]>([])
+    let observe: @Sendable (Int) -> Void = { n in counts.withLock { $0.append(n) } }
+    try await OriginalDurability.$beforeSync.withValue(observe) {
+      try await lab.save(job)
+    }
+    #expect(counts.withLock { $0 } == [2, 1])
+    for name in names {
+      #expect(try Data(contentsOf: lab.destination.appending(path: name)) == data)
+    }
+  }
+
+  @Test private func offlineOriginalExportKeepsSingleFileCommit() async throws {
+    let lab = try OriginalExportLab()
+    defer { lab.clean() }
+    let fail: @Sendable (Int) throws -> Void = { _ in throw POSIXError(.EIO) }
+    try await OriginalDurability.$beforeSync.withValue(fail) {
+      try await lab.save(lab.batch([lab.fixture.small]))
+    }
+    #expect(
+      try Data(contentsOf: lab.destination.appending(path: lab.fixture.small)) == lab.fixture.second
+    )
+  }
+#endif
