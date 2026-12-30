@@ -2,6 +2,10 @@
 
 ## RC11 · Em desenvolvimento
 
+### Compilação 182
+
+**[M214 · Tratar a perda da conexão inicial em FTPS implícito](BUILD.md#desconexão-antes-e-depois-da-reserva-no-ftp).** Na compilação 178 o executor do GitHub informou falha ao conectar, código 7 da libcurl. As quedas locais costumam chegar durante a negociação TLS, código 35. Quando a consulta inicial de nome falha antes de qualquer comando ou resposta, os dois casos elegíveis podem repetir a leitura uma única vez. A verificação do certificado, o cancelamento e os limites para não repetir o envio continuam ativos.
+
 ### Compilação 181
 
 **[M213 · Separar os originais conferidos dos que precisam de revisão](../README.md#conferir-uma-lista-com-o-disco-ejetado).** A conferência local opcional examina todos os resultados da busca. Um problema em um arquivo fica na lista de itens sem confirmação. Uma troca de índice, a perda de acesso ao disco ou o cancelamento invalida o resultado inteiro. A nova pasta exige uma escolha explícita e confere os originais novamente durante a cópia.

@@ -545,10 +545,13 @@ Quando a bateria falha, procure `Staging check failed` e `FTP_CONTROL`. Este úl
 O primeiro ensaio encerra a conexão TCP de FTPS implícito antes do login. Uma queda deve permitir repetir uma vez a consulta inicial do nome. Confira no servidor duas conexões, um login, uma reserva, um envio e uma renomeação. Com duas quedas consecutivas, cancelamento, troca de sessão ou certificado sem confiança, não deve haver envio nem alteração. O cliente usa os certificados temporários do ensaio apenas no processo de teste.
 
 ```sh
-.build-fixtures/bin/python scripts/ftps_control_lab.py
+swift test --filter ftpsControlLoss
+.build-fixtures/bin/python scripts/ftps_control_lab.py --rounds 16
 MOUNTLY_FTP_OPEN_TEST=1 .build-fixtures/bin/python scripts/fixtures.py
 MOUNTLY_CREATE_ROUNDS=60 MOUNTLY_MINIO="$PWD/.build/tools/minio" .build-fixtures/bin/python scripts/fixtures.py
 ```
+
+O teste unitário cobre os códigos 7 e 35 da libcurl sem depender do momento em que o sistema entrega o erro TCP. No código 7, a conexão pode ter sido recusada, interrompida ou ter falhado sem detalhe do sistema. O código 35 requer evidência de interrupção TCP. Os dois exigem zero bytes de solicitação, nenhuma negociação concluída e nenhuma primeira resposta. Um timeout, erro de certificado ou falha de login fica de fora. O servidor local usa quatro portas independentes para a queda inicial por padrão. O parâmetro `--rounds` aumenta a amostra sem repetir a preparação de certificados para cada porta.
 
 O comando com `MOUNTLY_FTP_OPEN_TEST=1` repete 45 condições em FTP, FTPS explícito e FTPS implícito. O servidor descarta o canal de controle antes de responder à listagem ou depois de executar um comando. Os registros de operações independem do resultado que o aplicativo observa. A bateria exige o número esperado de criações de reserva (MKD), transmissões (STOR) e publicações (RNTO). Confere também o conteúdo final, as reservas restantes e o conteúdo exportado do diário de cada envio interrompido.
 

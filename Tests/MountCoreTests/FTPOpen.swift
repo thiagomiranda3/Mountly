@@ -55,9 +55,9 @@ import Testing
       let request: @Sendable () async throws -> Void = {
         try await storage.apply(.put(file, nil), to: "new.txt")
       }
-      if mode == "reset" {
+      if mode == "reset" || mode.hasPrefix("reset-") {
         do { try await request() } catch {
-          Issue.record(error, "initial reset must be retried before any login or transfer")
+          Issue.record(error, "initial reset must be retried before any login or transfer in \(mode)")
         }
       } else if mode == "cancel" || mode == "session" {
         do {

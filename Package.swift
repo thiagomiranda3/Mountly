@@ -23,5 +23,5 @@ let package = Package(
       linkerSettings: [.unsafeFlags(["-Xlinker", "-application_extension", "-Xlinker", "-e", "-Xlinker", "_NSExtensionMain"])]),
     .executableTarget(name: "Mountly", dependencies: ["MountCore", "BadgeKit"]),
     .executableTarget(name: "VolumeExtension", dependencies: ["MountCore"]),
-    .testTarget(name: "MountCoreTests", dependencies: ["MountCore", "BadgeKit"]),
+    .testTarget(name: "MountCoreTests", dependencies: ["MountCore", "BadgeKit", "CMount"]),
   ])

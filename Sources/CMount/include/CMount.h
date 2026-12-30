@@ -38,6 +38,7 @@ void channel_wake(channel *);
 typedef int (*receive_fn)(void *, const unsigned char *, size_t);
 void channel_reader(channel *, receive_fn, void *, int64_t);
 int channel_interrupted(int);
+int channel_ftps_control_loss(int, long, long, int64_t, int64_t);
 int channel_implicit_ftps_reset(channel *, int);
 int channel_ftp_incomplete_list(int, long, size_t);
 void channel_request_file_time(channel *);

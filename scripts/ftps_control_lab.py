@@ -37,7 +37,7 @@ def configure(mode):
     return FTPServer(("127.0.0.1", 0), Control), events
 
 
-def trial(root, skip):
+def trial(root, skip, rounds=1):
     auth = DummyAuthorizer()
     files = root / "server"
     files.mkdir(mode=0o700)
@@ -45,7 +45,8 @@ def trial(root, skip):
     cert = configure_ftps(root, auth)
     with ExitStack() as stack:
         endpoints = {}
-        for name in CASES:
+        cases = ("reset",) + tuple(f"reset-{i}" for i in range(2, rounds + 1)) + CASES[1:]
+        for name in cases:
             (files / name).mkdir()
             endpoints[name] = configure(name)
         main = endpoints["reset"][0]
@@ -65,7 +66,7 @@ def trial(root, skip):
             env.pop("MOUNTLY_TEST_CA", None)
             if trusted:
                 env["MOUNTLY_TEST_CA"] = str(cert)
-            choices = CASES[:-1] if trusted else CASES[-1:]
+            choices = cases[:-1] if trusted else cases[-1:]
             env["MOUNTLY_CONTROL_TRIAL"] = ",".join(
                 f"{mode}={endpoints[mode][0].socket.getsockname()[1]}" for mode in choices
             )
@@ -79,7 +80,7 @@ def trial(root, skip):
             status.check_returncode()
         for mode, (_, events) in endpoints.items():
             folder = files / mode
-            if mode == "reset":
+            if mode == "reset" or mode.startswith("reset-"):
                 assert events == Counter(connect=2, USER=1, MKD=1, STOR=1, RNFR=1, RNTO=1), events
                 item = folder / "new.txt"
                 assert list(folder.iterdir()) == [item] and item.read_bytes() == b"fixture upload"
@@ -92,6 +93,12 @@ def trial(root, skip):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--skip-build", action="store_true")
+    parser.add_argument(
+        "--rounds", type=int, default=4,
+        help="Independent initial resets on separate loopback ports",
+    )
     args = parser.parse_args()
+    if not 1 <= args.rounds <= 128:
+        parser.error("--rounds must be between 1 and 128")
     with tempfile.TemporaryDirectory(prefix="mountly-controls-") as base:
-        trial(Path(base), args.skip_build)
+        trial(Path(base), args.skip_build, args.rounds)

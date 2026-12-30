@@ -120,22 +120,30 @@ int channel_interrupted(int error) {
     return 0;
   }
 }
-// Some implicit FTPS peers reset TCP before the first TLS handshake.
-// Never classify a generic handshake or certificate error as a reset.
-// Only the read-only directory listing may opt into this classification.
+// A reset can reach libcurl while TCP is still connecting or at the
+// start of TLS. Never retry a generic handshake or certificate failure.
+// Swift additionally requires a buffered, command-free directory read.
+int channel_ftps_control_loss(int error, long os, long sent,
+                              int64_t ready, int64_t first) {
+  if (sent != 0 || ready != 0 || first != 0)
+    return 0;
+  int reset = os == EPIPE || os == ECONNRESET || os == ECONNABORTED;
+  if (error == CURLE_COULDNT_CONNECT)
+    return reset || os == ECONNREFUSED || os == 0;
+  return error == CURLE_SSL_CONNECT_ERROR && reset;
+}
+
 int channel_implicit_ftps_reset(channel *c, int error) {
-  if (error != CURLE_SSL_CONNECT_ERROR || !c || !c->easy)
+  if (!c || !c->easy ||
+      (error != CURLE_SSL_CONNECT_ERROR && error != CURLE_COULDNT_CONNECT))
     return 0;
   long os = 0, sent = 0;
   curl_off_t ready = 0, first = 0;
   return curl_easy_getinfo(c->easy, CURLINFO_OS_ERRNO, &os) == CURLE_OK &&
-         (os == EPIPE || os == ECONNRESET || os == ECONNABORTED) &&
          curl_easy_getinfo(c->easy, CURLINFO_REQUEST_SIZE, &sent) == CURLE_OK &&
-         sent == 0 &&
          curl_easy_getinfo(c->easy, CURLINFO_APPCONNECT_TIME_T, &ready) == CURLE_OK &&
-         ready == 0 &&
          curl_easy_getinfo(c->easy, CURLINFO_STARTTRANSFER_TIME_T, &first) == CURLE_OK &&
-         first == 0;
+         channel_ftps_control_loss(error, os, sent, ready, first);
 }
 
 // Only for a buffered directory LIST. A generic RETR failure also
