@@ -35,17 +35,26 @@ package final class DownloadControl: @unchecked Sendable {
     return previous
   }
 
-  private var pendingReads: [UUID: AsyncStream<Void>.Continuation] = [:]
-  func registerRead(_ id: UUID, _ stream: AsyncStream<Void>.Continuation) {
-    let ready = lock.withLock {
-      if paused || cancelled { return true }
-      pendingReads[id] = stream
-      return false
-    }
-    if ready { stream.finish() }
+  // A waiting connection and an active stream must both be interruptible
+  // before the next byte. Detach only this reader when the pipe is shared.
+  private var pendingReads: [UUID: @Sendable () -> Void] = [:]
+  struct Registration: Sendable {
+    fileprivate let id: UUID
+    fileprivate let sequence: UInt64
   }
-  func unregisterRead(_ id: UUID) {
-    lock.withLock { pendingReads[id] = nil }
+  func registerRead(
+    _ id: UUID = UUID(), stop: @escaping @Sendable () -> Void
+  ) throws -> Registration {
+    try lock.withLock {
+      if cancelled { throw CancellationError() }
+      if paused { throw Paused() }
+      pendingReads[id] = stop
+      return Registration(id: id, sequence: sequence)
+    }
+  }
+  func unregisterRead(_ registration: Registration?) {
+    guard let registration else { return }
+    lock.withLock { pendingReads[registration.id] = nil }
   }
   private var waiters = [CheckedContinuation<Void, Never>]()
   package init() {}
@@ -60,6 +69,7 @@ package final class DownloadControl: @unchecked Sendable {
   #endif
   #if DEBUG
     var parkedCount: Int { lock.withLock { waiters.count } }
+    var monitoredReadCount: Int { lock.withLock { pendingReads.count } }
     private var pauseAfterCheck = false
     private var folderVerified: (@Sendable (DownloadControl) -> Void)?
     func observeFolderVerification(_ action: @escaping @Sendable (DownloadControl) -> Void) {
@@ -86,11 +96,12 @@ package final class DownloadControl: @unchecked Sendable {
     try Task.checkCancellation()
     if lock.withLock({ cancelled }) { throw CancellationError() }
   }
-  func checkReading() throws {
+  func checkReading(since registration: Registration? = nil) throws {
     try Task.checkCancellation()
     try lock.withLock {
       if cancelled { throw CancellationError() }
       if paused { throw Paused() }
+      if let registration, registration.sequence != sequence { throw Paused() }
     }
   }
   var pauseSequence: UInt64 { lock.withLock { sequence } }
@@ -107,7 +118,7 @@ package final class DownloadControl: @unchecked Sendable {
       paused = true
       return Array(pendingReads.values)
     }
-    for stream in reads { stream.finish() }
+    for stop in reads { stop() }
   }
   package func resume() { wake(cancel: false) }
   package func cancel() { wake(cancel: true) }
@@ -120,7 +131,7 @@ package final class DownloadControl: @unchecked Sendable {
     }
     if cancel {
       readWaiters.wake()
-      for stream in lock.withLock({ Array(pendingReads.values) }) { stream.finish() }
+      for stop in lock.withLock({ Array(pendingReads.values) }) { stop() }
     }
     for waiter in blocked { waiter.resume() }
   }

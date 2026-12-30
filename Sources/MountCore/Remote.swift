@@ -239,7 +239,7 @@ final class Remote {
     }
     let rc = ReadWaiters.run(
       h, session: versionRead?.session ?? (bufferedRead ? readSession : nil),
-      control: versionRead?.control ?? (bufferedRead ? readSession?.control : nil)
+      control: versionRead?.control ?? (bufferedRead ? readSession?.control : nil), pipe: pipe
     ) {
       channel_run(
         h, method, sourcePath, snapshot?.descriptor ?? -1,

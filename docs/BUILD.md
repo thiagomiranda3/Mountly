@@ -514,6 +514,16 @@ done
 
 O painel testa a troca de uma tarefa antes de entregar as últimas atualizações e a contagem separada de dois destinos. As imagens `.build/views/<idioma>/copy-resume-progress.png` mostram exemplos de conferência e espera. A medição de bytes usa respostas reais do servidor local na bateria de leituras interrompidas.
 
+### Cancelamento antes do primeiro bloco
+
+```sh
+swift test --filter 'independentCopiesCanRetire|sharedReaderSurvives'
+.build-fixtures/bin/python scripts/listing_failures.py --skip-build --session-reads --delay-ms 40
+LIBDISPATCH_COOPERATIVE_POOL_STRICT=1 .build-fixtures/bin/python scripts/listing_failures.py --thread-sanitizer --session-reads
+```
+
+O servidor retém o primeiro pedido a `silent.bin`. O teste exige o encerramento do canal anterior e uma leitura completa de `recovered.bin` antes de liberar a resposta atrasada. Compare `SILENT_BULK` com `FRESH_BULK` em cada protocolo. Os ensaios com o servidor WebDAV de `scripts/fixtures.py` também mostram `SILENT_COPY` para a tarefa e `SILENT_FREE` para a conexão. Os dois tempos partem do comando de pausa ou cancelamento. O teste consulta o estado a cada 5 ms.
+
 ### Interrupções durante uma substituição por FTP
 
 Execute `MOUNTLY_FTP_STAGE_TEST=1 .build-fixtures/bin/python scripts/fixtures.py`. São 16 casos por protocolo, em FTP, FTPS explícito e FTPS implícito. Dois perdem a resposta de uma renomeação. Em outros oito, um segundo cliente altera a cópia anterior sem mudar o tamanho. O servidor corta a conexão antes de listar ou ler essa cópia, ao verificar se pode restaurá-la, antes ou depois de liberar a reserva e durante a consulta independente do resultado.

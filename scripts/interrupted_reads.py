@@ -32,6 +32,7 @@ FILES = (
     "group-small", "group-bulk", "group-slow",
     "group-panel-reset", "group-panel-cancel", "group-native-cancel", "group-offline-reader",
     "group-offline-limit", "group-offline-sleep", "group-offline-busy",
+    "group-copy-cancel", "group-copy-pause", "group-copy-fast",
     "long",
     "small",
     "video",
@@ -476,7 +477,7 @@ class InterruptedReads(BaseHTTPRequestHandler):
             self.send_error(400)
             return
         first, last = map(int, match.groups())
-        if name in ("group-panel-reset", "group-panel-cancel", "group-native-cancel") or name.startswith("group-offline-"):
+        if name in ("group-panel-reset", "group-panel-cancel", "group-native-cancel") or name.startswith(("group-offline-", "group-copy-")):
             with (self.server.read_barrier / (name + ".ranges")).open("a", encoding="ascii") as log:
                 log.write(f"{first}-{last}\n")
             if first == 0:

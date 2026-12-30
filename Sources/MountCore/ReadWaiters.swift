@@ -28,11 +28,13 @@ struct ReadWaiters: ~Copyable, Sendable {
   }
 
   private struct Watch {
-    let session: Storage.ReadSession
+    let session: Storage.ReadSession?
     let control: DownloadControl?
+    let pipe: ReadPipe?
 
     var stopped: Bool {
-      if session.generation != session.owner.sessionGeneration { return true }
+      if let session, session.generation != session.owner.sessionGeneration { return true }
+      if let pipe, !pipe.active || Task.isCancelled { return true }
       do {
         try control?.checkCancelled()
         return false
@@ -44,16 +46,18 @@ struct ReadWaiters: ~Copyable, Sendable {
   /// cancellation before registration is caught by the first stop check.
   static func run(
     _ handle: OpaquePointer, session: Storage.ReadSession?, control: DownloadControl?,
-    transfer: () -> Int32
+    pipe: ReadPipe? = nil, transfer: () -> Int32
   ) -> Int32 {
-    guard let session else { return transfer() }
-    session.owner.readWaiters.add(handle)
+    guard session != nil || pipe != nil else { return transfer() }
+    session?.owner.readWaiters.add(handle)
     control?.readWaiters.add(handle)
+    pipe?.readWaiters.add(handle)
     defer {
+      pipe?.readWaiters.remove(handle)
       control?.readWaiters.remove(handle)
-      session.owner.readWaiters.remove(handle)
+      session?.owner.readWaiters.remove(handle)
     }
-    return withUnsafePointer(to: Watch(session: session, control: control)) { watch in
+    return withUnsafePointer(to: Watch(session: session, control: control, pipe: pipe)) { watch in
       channel_stop_when(
         handle,
         { context in

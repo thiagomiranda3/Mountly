@@ -80,6 +80,14 @@ def listing_server(handler, plan, text, pause):
     class Interrupt(handler):
         abort_transfer = False
 
+        def ftp_RETR(self, path):
+            if plan.signal and Path(path).name == "silent.bin":
+                self.respond("150 Opening data connection.")
+                print("SILENT_RETR", self.protocol_name, self.remote_port, flush=True)
+                plan.signal.with_suffix(".silent").touch()
+                return
+            return super().ftp_RETR(path)
+
         def ftp_LIST(self, path):
             if os.path.isfile(path):
                 mode = plan.point()
@@ -128,6 +136,9 @@ async def run(base, options):
     last = f"file-{size - 1:06}.txt"
     content = bytes(i % 251 for i in range(65536))
     (root / last).write_bytes(content)
+    if options.session_reads:
+        (root / "silent.bin").write_bytes(content)
+        (root / "recovered.bin").write_bytes(content)
     modified = (int(time.time()) // 60 - 3) * 60 + 5
     os.utime(root / last, (modified, modified))
     delay = options.delay_ms / 1000
@@ -162,6 +173,15 @@ async def run(base, options):
         plans["SFTP"] = Series("abort", "disconnect")
 
         class Files(asyncssh.SFTPServer):
+            async def open(self, path, pflags, attrs):
+                if options.session_reads and path.split(b"/")[-1] == b"silent.bin":
+                    signal = plans["SFTP"].signal
+                    signal.with_suffix(".silent").touch()
+                    deadline = time.monotonic() + 8
+                    while not signal.with_suffix(".resume").exists() and time.monotonic() < deadline:
+                        await asyncio.sleep(0.01)
+                return super().open(path, pflags, attrs)
+
             def format_user(self, uid):
                 return "fixture"
 
@@ -326,6 +346,26 @@ async def run(base, options):
 
             def do_GET(self):
                 url = urlsplit(self.path)
+                if options.session_reads and url.path in ("/recovered.bin", "/listing-test/recovered.bin"):
+                    if self.headers.get("If-Match") != '"v1"' or self.headers.get("Range") != "bytes=0-65535":
+                        self.send_error(412)
+                        return
+                    self.send_response(206)
+                    self.send_header("ETag", '"v1"')
+                    self.send_header("Content-Range", "bytes 0-65535/65536")
+                    self.send_header("Content-Length", str(len(content)))
+                    self.end_headers()
+                    self.wfile.write(content)
+                    return
+                if options.session_reads and url.path in ("/silent.bin", "/listing-test/silent.bin"):
+                    name = "WebDAV" if url.path == "/silent.bin" else "S3"
+                    signal = plans[name].signal
+                    signal.with_suffix(".silent").touch()
+                    deadline = time.monotonic() + 8
+                    while not signal.with_suffix(".resume").exists() and time.monotonic() < deadline:
+                        time.sleep(0.01)
+                    self.close_connection = True
+                    return
                 if url.path == "/listing-test/":
                     query = parse_qs(url.query, keep_blank_values=True)
                     if query.get("list-type") != ["2"] or query.get("delimiter") != ["/"]:
@@ -454,6 +494,8 @@ async def run(base, options):
             plan = plans[name]
             assert not plan.stale_pages, plan.stale_pages
             if options.session_reads:
+                assert f"SILENT_BULK {name} " in report, name
+                assert f"FRESH_BULK {name} 65536" in report, name
                 assert all(f"INTERRUPTED {name} {fault} true " in report for fault in plan.faults)
                 if "late-reuse" in plan.faults:
                     assert plan.reused, f"{name} did not reuse the listing connection"

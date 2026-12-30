@@ -70,6 +70,9 @@ final class ReadPipe: @unchecked Sendable {
   private let condition = NSCondition()
   private var readers: [Int: Reader] = [:]
   private var nextID = 0
+  // The transport is owned by the pipe. Individual copies may detach
+  // independently and only the last one can wake the shared channel.
+  let readWaiters = ReadWaiters()
   private var aborted = false, completed = false
   private var emitted: Int64 = 0
   var published: Int64 { condition.withLock { emitted } }
@@ -146,15 +149,18 @@ final class ReadPipe: @unchecked Sendable {
       }
       return readers
     }
+    if cancelled { readWaiters.wake() }
     for reader in pending.values { reader.output.finish(throwing: error) }
   }
   fileprivate func detach(_ id: Int) {
-    let reader = condition.withLock {
+    let (reader, last) = condition.withLock {
       let removed = readers.removeValue(forKey: id)
-      if readers.isEmpty && !completed { aborted = true }
+      let last = removed != nil && readers.isEmpty && !completed
+      if last { aborted = true }
       condition.signal()
-      return removed
+      return (removed, last)
     }
+    if last { readWaiters.wake() }
     reader?.output.finish(throwing: CancellationError())
   }
   fileprivate func acknowledge(_ id: Int, bytes: Int) {
@@ -332,12 +338,12 @@ final class BulkReader: @unchecked Sendable {
     }
     guard busy else { return }
     let previous = control?.setPhase(.waitingForReader)
-    control?.registerRead(id, stream)
     defer {
       if let previous { control?.setPhase(previous) }
-      control?.unregisterRead(id)
       lock.withLock { waiting[id] = nil }
     }
+    let registration = try control?.registerRead(id) { stream.finish() }
+    defer { control?.unregisterRead(registration) }
     try check()
     for await _ in events {}
     try Task.checkCancellation()
@@ -483,12 +489,15 @@ extension Storage {
     }
     func drain(_ pipe: StreamTicket) async throws {
       defer { pipe.cancel() }
+      let registration = try copyControl?.registerRead { pipe.cancel() }
+      defer { copyControl?.unregisterRead(registration) }
       do {
         try checkReadSession(token)
         try await withTaskCancellationHandler {
           for try await part in pipe.stream {
             try checkReadSession(token)
             try Task.checkCancellation()
+            try copyControl?.checkReading(since: registration)
             try await body(part)
             offset += Int64(part.count)
             pipe.acknowledge(part)
@@ -501,6 +510,11 @@ extension Storage {
         try checkReadSession(token)
       } catch {
         try checkReadSession(token)
+        // A short pause may already have ended by the time the detached
+        // reader sees cancellation. Re-enter through the resume checks.
+        if error is CancellationError {
+          try copyControl?.checkReading(since: registration)
+        }
         throw error
       }
     }

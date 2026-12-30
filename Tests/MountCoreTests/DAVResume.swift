@@ -362,6 +362,115 @@ func davMixedRangesCannotBecomeOneSavedFile() async throws {
 #endif
 
 #if DEBUG
+  @Test(arguments: ["cancel", "pause", "fast"])
+  func independentCopiesCanRetireASilentReader(_ action: String) async throws {
+    var p = Profile()
+    p.name = "Paired readers"
+    p.kind = .demo
+    let store = try Storage(Account(p))
+    let payload = Data((0..<256).map { UInt8($0) })
+    let item = Entry(name: "file", size: Int64(payload.count), etag: "\"pinned\"")
+    let pipe = ReadPipe(expected: payload.count, version: item.etag, paired: true)
+    defer { pipe.cancel() }
+    let first = try #require(pipe.subscribe())
+    let second = try #require(pipe.subscribe())
+    let control = DownloadControl()
+    let other = DownloadControl()
+    let stopped = Task {
+      try await store.consume(
+        item.name, entry: item, range: 0..<item.size, prepared: first, copyControl: control
+      ) { _ in Issue.record("Retired reader consumed data") }
+    }
+    let survivor = Task {
+      var received = Data()
+      try await store.consume(
+        item.name, entry: item, range: 0..<item.size, prepared: second, copyControl: other
+      ) { received.append($0) }
+      return received
+    }
+    defer { stopped.cancel(); survivor.cancel() }
+    try await waitForCondition { control.monitoredReadCount == 1 && other.monitoredReadCount == 1 }
+    if action == "cancel" { control.cancel() } else { control.pause() }
+    if action == "fast" { control.resume() }
+    try await waitForCondition { control.monitoredReadCount == 0 }
+    do {
+      try await stopped.value
+      Issue.record("Inactive copy completed")
+    } catch {
+      #expect((error is CancellationError) == (action == "cancel"))
+    }
+    #expect(pipe.active && other.monitoredReadCount == 1)
+    try #require(
+      payload.withUnsafeBytes {
+        pipe.receive($0.bindMemory(to: UInt8.self).baseAddress, count: $0.count)
+      })
+    pipe.finish()
+    #expect(try await survivor.value == payload)
+    #expect(other.monitoredReadCount == 0)
+  }
+
+  @Test(.enabled(if: enabled), arguments: ["cancel", "pause", "fast"])
+  func davCopyCanStopWhileTheOriginIsSilent(_ action: String) async throws {
+    let storage = try Storage(Account(try davTestProfile()))
+    let base = URL(
+      filePath: try #require(
+        ProcessInfo.processInfo.environment["MOUNTLY_READER_BARRIER"]))
+    let path = "group-copy-" + action
+    let release = base.appending(path: path)
+    let started = base.appending(path: path + ".started")
+    let destination = base.appending(path: "result-" + action)
+    let control = DownloadControl()
+    let ended = Mutex(false)
+    let task = Task {
+      defer { ended.withLock { $0 = true } }
+      try await storage.download(path, to: destination, control: control, verifiedCopy: true) {
+        _, _ in
+      }
+    }
+    defer {
+      try? Data().write(to: release, options: .withoutOverwriting)
+      control.cancel()
+      task.cancel()
+    }
+    try await waitForCondition { FileManager.default.fileExists(atPath: started.path) }
+    let before = ContinuousClock.now
+    if action == "cancel" {
+      control.cancel()
+    } else {
+      control.pause()
+      if action == "fast" { control.resume() }
+    }
+    if action != "fast" {
+      let limit = before + .seconds(2)
+      while !ended.withLock({ $0 }) && control.parkedCount == 0 && ContinuousClock.now < limit {
+        try await Task.sleep(for: .milliseconds(5))
+      }
+      print("SILENT_COPY", action, before.duration(to: .now))
+      #expect(action == "cancel" ? ended.withLock({ $0 }) : control.parkedCount == 1)
+      #expect(!FileManager.default.fileExists(atPath: destination.path))
+      try await waitForCondition { !(await storage.statistics()).streaming }
+      print("SILENT_FREE", action, before.duration(to: .now))
+      #expect((try await storage.stat("small")).size == 4096)
+    }
+    try Data().write(to: release, options: .withoutOverwriting)
+    if action == "cancel" {
+      await #expect(throws: CancellationError.self) { try await task.value }
+      #expect(!FileManager.default.fileExists(atPath: destination.path))
+    } else {
+      control.resume()
+      try await task.value
+      let data = try Data(contentsOf: destination)
+      #expect(data.count == 4 << 20)
+      #expect(
+        data.withUnsafeBytes { (buffer: UnsafeRawBufferPointer) in
+          for index in buffer.indices where buffer[index] != UInt8(truncatingIfNeeded: index) {
+            return false
+          }
+          return true
+        })
+    }
+  }
+
   @Test(.enabled(if: enabled))
   func davNativeCloseCancelsAnUncommittedRequest() async throws {
     let storage = try Storage(Account(try davTestProfile()))

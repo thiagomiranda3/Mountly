@@ -2,6 +2,12 @@
 
 ## RC8 · Em desenvolvimento
 
+### Compilação 156
+
+**[M187 · Pausa e cancelamento com o servidor em silêncio](../README.md#interromper-uma-transferência-em-andamento).** Uma leitura gerenciada ficava aguardando o primeiro bloco durante os dois segundos em que o laboratório reteve a resposta. Depois de separar o leitor da transferência, o painel podia parar a tarefa em 6 ms, mas a conexão continuava ocupada por cerca de um segundo. Ao avisar o transporte quando o último leitor sai, o tempo para liberar a conexão ficou em cerca de 5,5 ms no teste WebDAV local, com amostragem a cada 5 ms. A bateria de 598 testes registrou até 105 ms e a execução simultânea com Thread Sanitizer registrou 284 ms. Nenhum temporizador foi acrescentado ao aplicativo.
+
+O [ensaio do canal de transferência](BUILD.md#cancelamento-antes-do-primeiro-bloco) manteve os servidores locais sem resposta e voltou a usar o mesmo canal para ler e conferir 65.536 bytes em SFTP, FTP, FTPS explícito e implícito, WebDAV e S3. Inclui pausa breve e duas cópias em uma leitura. O outro destino continuou recebendo o conteúdo integral. Os tempos medem o laboratório local. A cobertura é do canal de transferência e não se estende a todas as consultas de metadados, leituras curtas ou envios.
+
 ### Compilação 155
 
 **[M186 · Distinguir a preparação da resposta ao macOS](BUILD.md#atividade-da-leitura-nativa).** Um teste alterou o último byte da cópia temporária antes da conferência. O Mountly recusou o arquivo, mas o painel registrou 600.002 bytes lidos. Agora a preparação aparece separada e só o envio pela conexão local alimenta o contador do sistema. O indicador não confirma que o destino recebeu ou salvou um arquivo.

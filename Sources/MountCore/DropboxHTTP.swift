@@ -135,17 +135,11 @@ final class DropboxHTTP {
     var count = 0
     var mappingLength = 0
     var pointer: UnsafeMutablePointer<UInt8>?
-    if session == nil {
-      channel_stop_when(
-        channel,
-        { context in
-          guard let context else { return 1 }
-          let owner = Unmanaged<DropboxHTTP>.fromOpaque(context).takeUnretainedValue()
-          return Task.isCancelled || owner.pipe?.active == false ? 1 : 0
-        }, Unmanaged.passUnretained(self).toOpaque())
+    if session == nil && pipe == nil {
+      channel_stop_when(channel, { _ in Task.isCancelled ? 1 : 0 }, nil)
     }
     defer { withExtendedLifetime((self, transfer)) {} }
-    let code = ReadWaiters.run(channel, session: session, control: nil) {
+    let code = ReadWaiters.run(channel, session: session, control: nil, pipe: pipe) {
       channel_run(
         channel, "POST", "", -1, range.lowerBound, Int64(range.count), 0, 0, 0, limit,
         &status, &pointer, &count, &mappingLength)

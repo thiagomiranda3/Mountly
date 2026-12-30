@@ -178,6 +178,58 @@ private func checkDuplicateAction(_ mode: String, profile: Profile, root: URL) a
   }
 }
 
+// Hold the first content response open until the actual transport has
+// stopped. An early UI result alone must not satisfy this test.
+private func cancelSilentStream(_ profile: Profile, in base: URL) async throws {
+  let account = Account(profile, secret: "test-only")
+  let store = try Storage(account)
+  let kind = profile.kind.rawValue
+  let marker = base.appending(path: "request-\(kind).silent")
+  let resume = base.appending(path: "request-\(kind).resume")
+  let entry = Entry(name: "silent.bin", size: 65536, etag: profile.kind.web ? "\"v1\"" : "")
+  let stream = BulkReader()
+  let range = 0..<entry.size
+  let ticket = try #require(
+    stream.start(account: account, path: entry.name, entry: entry, range: range))
+  let control = DownloadControl()
+  let task = Task {
+    try await store.consume(
+      entry.name, entry: entry, range: range, prepared: ticket, copyControl: control
+    ) { _ in Issue.record("Silent reader delivered data") }
+  }
+  defer {
+    try? Data().write(to: resume, options: .withoutOverwriting)
+    stream.stop()
+    task.cancel()
+  }
+  let limit = ContinuousClock.now + .seconds(8)
+  while !FileManager.default.fileExists(atPath: marker.path) {
+    try #require(!stream.available && ContinuousClock.now < limit)
+    try await Task.sleep(for: .milliseconds(5))
+  }
+  let start = ContinuousClock.now
+  control.cancel()
+  while !stream.available {
+    try #require(ContinuousClock.now - start < .seconds(4))
+    try await Task.sleep(for: .milliseconds(5))
+  }
+  await #expect(throws: CancellationError.self) { try await task.value }
+  #expect(stream.totals.0 == 1 && stream.totals.1 == 0)
+  print("SILENT_BULK", kind, start.duration(to: .now))
+
+  // Reuse the same slot before allowing the first server request to end.
+  let next = Entry(name: "recovered.bin", size: entry.size, etag: entry.etag)
+  let live = try #require(
+    stream.start(account: account, path: next.name, entry: next, range: range))
+  var received = Data()
+  try await store.consume(
+    next.name, entry: next, range: range, prepared: live, copyControl: DownloadControl()
+  ) { received.append($0) }
+  #expect(received == Data((0..<Int(entry.size)).map { UInt8($0 % 251) }))
+  #expect(stream.totals.0 == 2 && stream.totals.1 == entry.size)
+  print("FRESH_BULK", kind, received.count)
+}
+
 @Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_LIST_LAB"] != nil))
 func interruptedCatalogRoundTrip() async throws {
   let env = ProcessInfo.processInfo.environment
@@ -207,6 +259,10 @@ func interruptedCatalogRoundTrip() async throws {
     if packed {
       p.largeCatalog = true
       p.ttl = 3600
+    }
+    if plan.faults.contains("late-list") {
+      try await cancelSilentStream(
+        p, in: URL(fileURLWithPath: try #require(env["MOUNTLY_LIST_SCRATCH"])))
     }
     let storage = try Storage(Account(p, secret: "test-only"))
     let last = String(format: "file-%06d.txt", count - 1)

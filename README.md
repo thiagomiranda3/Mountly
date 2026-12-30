@@ -450,6 +450,12 @@ A partir da compilação 154, o painel mostra **Conferindo a parte salva** e o p
 
 Se a parte salva não conferir, o Mountly interrompe a operação e preserva o ponto de retomada. Confira a origem e escolha um nome novo para salvar a outra versão. O S3 mantém a retomada a partir do primeiro byte que falta.
 
+### Interromper uma transferência em andamento
+
+A partir da compilação 156, uma cópia gerenciada que usa o canal de transferência aceita **Pausar** ou **Cancelar cópia** mesmo quando o servidor demora para enviar o primeiro bloco. Se dois destinos compartilham uma leitura, o outro continua recebendo os dados. Quando todos saem, o Mountly libera a conexão. Uma pausa curta também exige que a cópia volte pelas verificações de retomada.
+
+Aguarde a confirmação no painel antes de ejetar o volume. Uma consulta de metadados, uma leitura pequena ou uma etapa de gravação já iniciada pode levar mais tempo. Para cancelar um arraste ou uma colagem, use a janela de transferência do Finder.
+
 ## Ações do Mountly no Finder
 
 Selecione até 256 arquivos ou pastas da mesma pasta do volume e abra **Serviços → Ações do Mountly…** no Finder. Em inglês, procure **Services → Mountly Actions…**. Para uma seleção múltipla, escolha um nome novo para a pasta de destino. Para retomar, repita a seleção e use o mesmo destino. O Mountly verifica os arquivos antes de mostrar a pasta. No disco de edição, a seleção múltipla prepara os originais para uso offline. Em volumes de leitura e na ponte de rede você pode salvar uma cópia local independente. No disco de edição, prepare os originais do índice para uso offline. Ao selecionar um único arquivo, consulte os metadados remotos atuais. Essa consulta não compara o conteúdo da edição. Um arquivo S3 fora do disco de edição também oferece o link temporário com a AWS CLI disponível. A montagem nativa SMB/NFS fica fora desse serviço.
