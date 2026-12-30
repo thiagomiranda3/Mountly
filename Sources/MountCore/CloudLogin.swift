@@ -176,6 +176,57 @@ package struct CloudApproval: Sendable {
     return confirmed
   }
 
+  package func checking(_ choice: SharePointCatalog.Choice) throws -> Self {
+    guard choice.matches(access.identity) else { throw Self.wrongAccount }
+    return self
+  }
+
+  @concurrent package static func libraries(for account: Account, at site: SharePointSite)
+    async throws -> SharePointCatalog
+  {
+    try await libraries(
+      for: account, at: site, binary: Helper.installed("rclone"),
+      base: CloudConfiguration.root)
+  }
+
+  /// Use the same isolated, encrypted rclone setup as the existing login.
+  /// The lookup config goes away before displaying a list or asking for a
+  /// library login. No credential or config is returned to the chooser.
+  @concurrent static func libraries(
+    for account: Account, at site: SharePointSite, binary: URL, base: URL,
+    response: CloudConsent.Response = CloudIdentityRequest.fetch
+  ) async throws -> SharePointCatalog {
+    guard account.profile.kind == .onedrive, account.maySignIn, account.loginExpectation == nil
+    else { throw Self.wrongAccount }
+    let remote = account.profile.loginRemote
+    do {
+      let consent = try await RecoveryIO.readCopy(on: worker) {
+        let config = try CloudConfiguration(base: base)
+        defer { config.discard() }
+        try config.initialize(with: binary)
+        let args = siteParameters(account.profile)
+        _ = try config.run(binary, args, limit: 4096, timeout: 180, cancellable: true)
+        let result = try config.run(
+          binary, ["config", "dump"], limit: 128 << 10, timeout: 8, cancellable: true)
+        return try CloudConsent(result, remote: remote, provider: .onedrive, siteLookup: true)
+      }
+      try Task.checkCancellation()
+      return try await consent.catalog(at: site, with: response)
+    } catch {
+      try Task.checkCancellation()
+      if error is CloudIdentityRequest.Denied { throw SharePointSite.denied }
+      throw SharePointSite.unavailable
+    }
+  }
+
+  static func siteParameters(_ profile: Profile) -> [String] {
+    [
+      "config", "create", profile.loginRemote, "onedrive", "access_scopes",
+      Provider.siteLookupScopes, "config_type", "onedrive", "config_is_local", "true",
+      "--no-output",
+    ]
+  }
+
   static func parameters(_ profile: Profile, library: SharePointID? = nil) throws -> [String] {
     guard profile.kind.supportsRcloneLogin, let type = profile.kind.rcloneType else {
       throw CloudIdentity.unverified

@@ -5,6 +5,9 @@ extension Provider {
   var supportsRcloneLogin: Bool { self == .drive || self == .onedrive }
 
   static let oneDriveLoginScopes = "Files.Read User.Read offline_access"
+  // Used only to locate libraries. This temporary request never asks
+  // for offline access and cannot authenticate a saved connection.
+  static let siteLookupScopes = "Files.Read User.Read Sites.Read.All"
   static let libraryLoginScopes = "Files.Read.All User.Read offline_access"
   static let googleLoginScope = "drive.readonly"
 
@@ -94,6 +97,7 @@ struct CloudConsent: Sendable, CustomStringConvertible, CustomDebugStringConvert
   private let driveID: String?
   private let driveType: String?
   private let library: SharePointID?
+  private let siteLookup: Bool
   var description: String { "CloudConsent" }
   var debugDescription: String { description }
 
@@ -101,9 +105,15 @@ struct CloudConsent: Sendable, CustomStringConvertible, CustomDebugStringConvert
     let tokenType: String, accessToken: String
   }
 
-  init(_ data: Data, remote: String, provider: Provider, library: SharePointID? = nil) throws {
-    guard library == nil || provider == .onedrive else { throw CloudIdentity.unverified }
+  init(
+    _ data: Data, remote: String, provider: Provider, library: SharePointID? = nil,
+    siteLookup: Bool = false
+  ) throws {
+    guard library == nil || provider == .onedrive,
+      !siteLookup || (provider == .onedrive && library == nil)
+    else { throw CloudIdentity.unverified }
     self.library = library
+    self.siteLookup = siteLookup
     let decoder = JSONDecoder()
     guard provider.supportsRcloneLogin, !data.isEmpty, data.count <= 128 << 10,
       let settings = try? decoder.decode([String: [String: String]].self, from: data),
@@ -124,6 +134,10 @@ struct CloudConsent: Sendable, CustomStringConvertible, CustomDebugStringConvert
       if let library {
         guard entry["access_scopes"] == Provider.libraryLoginScopes,
           type == "documentLibrary", id.utf8.elementsEqual(library.value.utf8)
+        else { throw CloudIdentity.unverified }
+      } else if siteLookup {
+        guard entry["access_scopes"] == Provider.siteLookupScopes,
+          type == CloudIdentity.OneDriveKind.business.rawValue
         else { throw CloudIdentity.unverified }
       } else {
         guard entry["access_scopes"] == Provider.oneDriveLoginScopes,
@@ -173,8 +187,23 @@ struct CloudConsent: Sendable, CustomStringConvertible, CustomDebugStringConvert
     let webUrl: String?
   }
 
+  func catalog(at site: SharePointSite, with response: Response) async throws -> SharePointCatalog {
+    guard siteLookup else { throw CloudIdentity.unverified }
+    let user = try await identity(with: response)
+    let details = try await read(
+      SharePointSite.Details.self, from: site.metadataURL, with: response)
+    return try await SharePointCatalog.load(for: user, at: site, details: details) { url in
+      try await read(SharePointCatalog.Page.self, from: url, with: response)
+    }
+  }
+
   func identify(with response: Response = CloudIdentityRequest.fetch) async throws -> CloudIdentity
   {
+    guard !siteLookup else { throw CloudIdentity.unverified }
+    return try await identity(with: response)
+  }
+
+  private func identity(with response: Response) async throws -> CloudIdentity {
     do {
       let identity: CloudIdentity
       switch provider {
@@ -207,6 +236,7 @@ struct CloudConsent: Sendable, CustomStringConvertible, CustomDebugStringConvert
       return identity
     } catch {
       try Task.checkCancellation()
+      if siteLookup, error is CloudIdentityRequest.Denied { throw error }
       if library != nil, error is CloudIdentityRequest.Denied { throw SharePointID.denied }
       throw CloudIdentity.unverified
     }

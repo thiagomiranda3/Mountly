@@ -125,10 +125,82 @@
       print("PASS Dropbox explicit public client, code, cancel, duplicate submit, review and close")
     }
 
+    private static func sharePointSite(_ model: Manager, base: URL) async throws {
+      var profile = Profile()
+      profile.kind = .onedrive
+      profile.name = "Equipe"
+      let calls = Mutex(0)
+      let logins = Mutex(0)
+      let flow = CloudLoginWindow(
+        model, account: Account(profile),
+        sites: { _, site in
+          let first = calls.withLock {
+            $0 += 1; return $0 == 1
+          }
+          if first { try? await Task.sleep(for: .seconds(6)) }
+          return try await .preview(site: site)
+        },
+        login: { draft, id in
+          let first = logins.withLock {
+            $0 += 1; return $0 == 1
+          }
+          return try .preview(for: draft, base: base, library: first ? nil : id)
+        })
+      model.cloudWindow = flow
+      defer { flow.window.close() }
+      flow.selectLibrary = true
+      flow.libraryText = "https://exemplo.sharepoint.com/sites/Equipe"
+      try await render(flow, "login-site")
+      guard flow.canStart, calls.withLock({ $0 == 0 }) else {
+        throw Failure("Site lookup needs explicit consent")
+      }
+      flow.start()
+      flow.start()
+      try await wait { calls.withLock { $0 == 1 } }
+      flow.cancel()
+      try await wait { !flow.working }
+      guard case .introduction = flow.phase else { throw Failure("Late catalog after cancel") }
+      for attempt in 1...2 {
+        flow.start()
+        try await wait { !flow.working }
+        guard case .libraries = flow.phase, flow.libraries.count == 2, flow.selectedLibrary == nil,
+          flow.libraryFilter.isEmpty, flow.draft.cloudAddress == nil
+        else { throw Failure("Unexpected library default") }
+        flow.connectLibrary()
+        guard !flow.working else { throw Failure("Connected before selection") }
+        flow.selectedLibrary = flow.libraries[0].id
+        flow.libraryFilter = "Sháred"
+        guard flow.selectedLibrary == nil, flow.libraries.count == 1,
+          let library = flow.libraries.first, library.title == "Projetos"
+        else { throw Failure("Filter did not reset the library selection") }
+        flow.libraryFilter = ""
+        flow.selectedLibrary = library.id
+        if attempt == 1 { try await render(flow, "login-libraries") }
+        flow.connectLibrary()
+        flow.connectLibrary()
+        try await wait { !flow.working }
+        if attempt == 1 {
+          guard case .failed = flow.phase, flow.draft.cloudAddress == nil else {
+            throw Failure("Switched to a different drive")
+          }
+        }
+      }
+      guard case .review = flow.phase, flow.draft.cloudAddress == nil,
+        calls.withLock({ $0 == 3 }), logins.withLock({ $0 == 2 })
+      else { throw Failure("Unexpected site login count or early confirmation") }
+      flow.confirm()
+      guard case .editing = flow.phase, flow.draft.usesSharePoint,
+        flow.draft.cloudDestination?.contains("Shared Documents") == true,
+        flow.libraryText.isEmpty, !model.profiles.contains(where: { $0.id == profile.id })
+      else { throw Failure("Library confirmation saved or lost the draft") }
+      print("PASS SharePoint site lookup, cancel, filter, mismatched login and explicit review")
+    }
+
     static func exercise(_ model: Manager) async throws {
       let base = URL.temporaryDirectory.appending(path: UUID().uuidString)
       defer { try? FileManager.default.removeItem(at: base) }
       try await dropbox(model, base: base)
+      try await sharePointSite(model, base: base.appending(path: "Cloud.noindex"))
       for (provider, library) in [(Provider.drive, false), (.onedrive, false), (.onedrive, true)] {
         let mock = LoginSample(base: base.appending(path: "Cloud.noindex"))
         var profile = Profile()

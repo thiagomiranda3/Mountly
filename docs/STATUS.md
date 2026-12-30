@@ -2,6 +2,10 @@
 
 ## RC12 · Em desenvolvimento
 
+### Compilação 185
+
+**[M217 · Escolher uma biblioteca pelo site do SharePoint](../README.md#biblioteca-do-sharepoint).** Na criação da conexão, cole o endereço de um site corporativo para consultar as bibliotecas. O filtro funciona localmente e exige uma seleção explícita. O acesso de busca é temporário. A conexão de leitura usa outra autorização e exige a mesma conta e biblioteca. O ID direto continua disponível. Veja os [limites da consulta](BUILD.md#login-guiado-sem-contas-reais).
+
 ### Compilação 184
 
 **[M216 · Preparar arquivos ausentes de uma lista ao conectar](../README.md#baixar-os-originais-que-faltam-ao-conectar).** A opção adicional do S3 e WebDAV baixa até 128 originais e 64 MiB de conteúdo por conexão, depois de conferir a lista. Exige identificador forte, uma única resposta condicionada para cada arquivo e espaço para manter 256 MiB livres. O painel mostra o resultado e permite cancelar. Não substitui uma versão existente nem consulta o servidor em repouso. Consulte o [ensaio de memória e interrupção](BUILD.md#preparação-opcional-da-lista-ao-conectar).

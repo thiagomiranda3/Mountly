@@ -824,9 +824,16 @@ Para interromper o acesso no servidor, ejete o volume, abra o editor da conexão
 
 ### Biblioteca do SharePoint
 
-A partir da compilação 142, em **OneDrive → Entrar pelo navegador…**, escolha **SharePoint**. Informe o ID da unidade da biblioteca no Microsoft Graph. Peça o valor iniciado por `b!` ao administrador. Links de compartilhamento e IDs de arquivos ou de sites não servem. O fluxo experimental atende a bibliotecas do serviço global com endereço `https://<organização>.sharepoint.com/…`.
+Em **OneDrive → Entrar pelo navegador…**, escolha **SharePoint**. O login experimental aceita bibliotecas de documentos do serviço global. Use uma das duas opções.
 
-A [permissão delegada de leitura](https://learn.microsoft.com/en-us/graph/permissions-reference#filesreadall) pode abranger todos os arquivos aos quais a conta tem acesso. O Mountly usa a biblioteca indicada, sem enumerar outros sites nem pedir escrita. O administrador pode bloquear o aplicativo ou exigir aprovação. Caso o acesso seja recusado, confira o ID e a permissão com a organização. Nenhuma conexão existente será trocada por uma unidade pessoal.
+- **Pelo endereço do site** (compilação 185). Cole um endereço como `https://empresa.sharepoint.com/sites/Equipe` ou `https://empresa.sharepoint.com/teams/Equipe`. Clique em **Buscar bibliotecas…**, entre com sua conta corporativa e filtre por nome ou endereço. Selecione uma biblioteca e clique em **Conectar biblioteca…**. O navegador abrirá novamente para confirmar o acesso com a mesma conta.
+- **Pelo ID** (desde a compilação 142). Peça ao administrador o ID da unidade no Microsoft Graph, iniciado por `b!`. Esse caminho pula a consulta ao site e pede um único login. Links de compartilhamento e IDs de arquivos ou sites não servem.
+
+<img src="docs/images/login-site.png" alt="Endereço de exemplo e explicação do acesso temporário" width="360"> <img src="docs/images/login-libraries.png" alt="Filtro de bibliotecas e seleção de Projetos pelo endereço" width="360">
+
+A busca pelo endereço requer um OneDrive corporativo ativo e solicita [leitura dos sites acessíveis à conta](https://learn.microsoft.com/en-us/graph/api/site-getbypath?view=graph-rest-1.0) (`Sites.Read.All`). Esse consentimento pode continuar registrado na Microsoft. O Mountly descarta a configuração temporária e não guarda a lista ao fechar a janela. Se a organização restringir a busca, use o ID.
+
+Nos dois caminhos, a [permissão delegada de leitura](https://learn.microsoft.com/en-us/graph/permissions-reference#filesreadall) pode abranger todos os arquivos aos quais a conta tem acesso. O Mountly usa a biblioteca indicada, sem enumerar outros sites nem pedir escrita. O administrador pode bloquear o aplicativo ou exigir aprovação. Caso o acesso seja recusado, confira o ID e a permissão com a organização. Nenhuma conexão existente será trocada por uma unidade pessoal.
 
 <img src="docs/images/sharepoint-review.png" alt="Conta e biblioteca de teste, com o endereço do site para distinguir bibliotecas de mesmo nome" width="414">
 

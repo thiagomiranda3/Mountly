@@ -233,6 +233,19 @@ func sharePointRealRcloneStopsAtConsentAndUsesOnlyTheGivenDrive() throws {
   #expect(entry["access_scopes"] == Provider.libraryLoginScopes)
   #expect(entry["token"] == nil && entry["drive_id"] == nil)
 
+  let lookup = try CloudConfiguration(base: base)
+  try lookup.initialize(with: helper)
+  let args = CloudApproval.siteParameters(profile)
+  let prompt = try lookup.run(
+    helper, Array(args.dropLast(3)) + ["config_is_local", "false", "--non-interactive"],
+    limit: 1 << 16)
+  #expect(try decoder.decode(Prompt.self, from: prompt).option.name == "config_token")
+  let data = try lookup.run(helper, ["config", "dump"], limit: 1 << 16)
+  let lookupRecords = try decoder.decode([String: [String: String]].self, from: data)
+  let temp = try #require(lookupRecords[profile.loginRemote])
+  #expect(temp["access_scopes"] == Provider.siteLookupScopes)
+  #expect(temp["token"] == nil && temp["drive_id"] == nil)
+
   // Exercise only rclone's two local, pre-Graph questions. Use a synthetic
   // response in an unrelated temporary config, no browser or authorization.
   let mock = home.appending(path: "mock.conf")

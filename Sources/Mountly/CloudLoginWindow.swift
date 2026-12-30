@@ -5,18 +5,21 @@ import SwiftUI
 /// Authentication must outlive a transient menu that loses focus when the
 /// browser opens. The window owns exactly one draft until a normal editor save.
 @MainActor final class CloudLoginWindow: NSObject, NSWindowDelegate, ObservableObject {
+  typealias Sites = @Sendable (Account, SharePointSite) async throws -> SharePointCatalog
   typealias Login = @Sendable (Account, SharePointID?) async throws -> CloudApproval
   enum Phase {
     case introduction, waiting, stopping
     case enterCode(DropboxLogin)
     case revoking, revoked, revocationUnknown
     case failed(String)
+    case libraries(SharePointCatalog)
     case review(CloudApproval)
     case editing
   }
   let window: NSWindow
   private weak var manager: Manager?
   private let login: Login
+  private let sites: Sites
   #if DEBUG
     var previewBrowser: ((URL) -> Bool)?
     var previewExchange: (@Sendable (Account) async throws -> CloudApproval)?
@@ -30,6 +33,10 @@ import SwiftUI
   @Published private(set) var phase: Phase = .introduction
   @Published var selectLibrary = false
   @Published var libraryText = ""
+  @Published var selectedLibrary: UUID?
+  @Published var libraryFilter = "" {
+    didSet { if oldValue != libraryFilter { selectedLibrary = nil } }
+  }
   @Published var appKeyText = ""
   @Published var code = ""
   var isDropbox: Bool { draft.profile.kind == .dropbox }
@@ -48,19 +55,30 @@ import SwiftUI
       && draft.requiredCloudAddress == nil
   }
   var needsLibraryID: Bool { offersLibrary && selectLibrary }
+  var site: SharePointSite? { needsLibraryID ? SharePointSite(libraryText) : nil }
   var canStart: Bool {
     if isDropbox { return DropboxLogin.acceptsAppKey(appKey) }
-    return !needsLibraryID || SharePointID(libraryText) != nil
+    return !needsLibraryID || SharePointID(libraryText) != nil || site != nil
+  }
+  var libraries: [SharePointCatalog.Choice] {
+    guard case .libraries(let list) = phase, site == list.site else { return [] }
+    let filter = libraryFilter.trimmingCharacters(in: .whitespacesAndNewlines)
+    if filter.isEmpty { return list.choices }
+    return list.choices.filter {
+      $0.title.localizedStandardContains(filter) || $0.location.localizedStandardContains(filter)
+    }
   }
 
   init(
     _ manager: Manager, account: Account, restoring: SettingsArchive.Connection? = nil,
     didRestore: (() -> Void)? = nil,
+    sites: @escaping Sites = { try await CloudApproval.libraries(for: $0, at: $1) },
     login: @escaping Login = { try await CloudApproval.request(for: $0, library: $1) }
   ) {
     self.manager = manager
     draft = account
     self.login = login
+    self.sites = sites
     self.didRestore = didRestore
     window = NSWindow(
       contentRect: NSRect(x: 0, y: 0, width: 414, height: 340),
@@ -100,6 +118,7 @@ import SwiftUI
     phase = .introduction
     draft = Account(Profile())
     libraryText = ""
+    clearSelection()
     releaseIfClosed()
   }
 
@@ -126,8 +145,26 @@ import SwiftUI
       } catch { phase = .failed(error.localizedDescription) }
       return
     }
+    if let site {
+      clearSelection()
+      waitForResult(Phase.libraries) { [draft, sites] in try await sites(draft, site) }
+    } else {
+      waitForLogin { [login, draft] in try await login(draft, library) }
+    }
+  }
+
+  private func clearSelection() {
+    selectedLibrary = nil
+    libraryFilter = ""
+  }
+
+  func connectLibrary() {
+    guard !closed, task == nil, draft.maySignIn, let selectedLibrary,
+      let choice = libraries.first(where: { $0.id == selectedLibrary })
+    else { return }
+    clearSelection()
     waitForLogin { [login, draft] in
-      try await login(draft, library)
+      try await login(draft, choice.drive).checking(choice)
     }
   }
 
@@ -160,6 +197,12 @@ import SwiftUI
   }
 
   private func waitForLogin(_ operation: @escaping @Sendable () async throws -> CloudApproval) {
+    waitForResult(Phase.review, operation)
+  }
+
+  private func waitForResult<Value: Sendable>(
+    _ show: @escaping (Value) -> Phase, _ operation: @escaping @Sendable () async throws -> Value
+  ) {
     phase = .waiting
     task = Task {
       defer {
@@ -171,7 +214,7 @@ import SwiftUI
         let result = try await operation()
         try Task.checkCancellation()
         guard !self.closed else { return }
-        self.phase = .review(result)
+        self.phase = show(result)
       } catch {
         guard !self.closed else { return }
         if Task.isCancelled {
@@ -204,6 +247,7 @@ import SwiftUI
     guard !closed else { return }
     if case .revoking = phase { return }
     clearCode()
+    clearSelection()
     if let task {
       phase = .stopping
       task.cancel()
@@ -238,6 +282,7 @@ import SwiftUI
       return
     }
     draft = account
+    clearSelection()
     appKeyText = ""
     libraryText = ""
     selectLibrary = false
@@ -307,17 +352,28 @@ private struct CloudLoginView: View {
         Text("SharePoint").tag(true)
       }.pickerStyle(.segmented)
       if flow.needsLibraryID {
-        TextField(L("ID da biblioteca do SharePoint"), text: $flow.libraryText)
+        TextField(L("Endereço do site ou ID da biblioteca"), text: $flow.libraryText)
           .textFieldStyle(.roundedBorder).privacySensitive()
         Text(
           L(
-            "Peça o ID da unidade do Microsoft Graph ao administrador. Use o ID que começa com “b!” e evite links de compartilhamento."
+            "Use https://empresa.sharepoint.com/sites/Equipe ou o ID que começa com “b!”. Evite links de compartilhamento."
           )
         )
         .font(.callout).foregroundStyle(.secondary)
       }
     }
-    if flow.needsLibraryID || flow.draft.usesSharePoint {
+    if flow.site != nil {
+      Text(
+        L(
+          "O rclone abrirá o navegador duas vezes. Primeiro, autorize a leitura dos sites da conta corporativa (Sites.Read.All). Depois, conecte uma biblioteca."
+        ))
+      Text(
+        L(
+          "O Mountly descarta o acesso de busca. A permissão pode permanecer na Microsoft. Para pular a busca, use o ID."
+        )
+      )
+      .font(.callout).foregroundStyle(.secondary)
+    } else if flow.needsLibraryID || flow.draft.usesSharePoint {
       Text(
         L(
           "A Microsoft pede permissão para ler todos os arquivos aos quais sua conta tem acesso. O Mountly monta só a biblioteca indicada. A organização pode exigir aprovação."
@@ -377,17 +433,21 @@ private struct CloudLoginView: View {
             }
         }
       } else {
-      microsoftChoice
-      Text(
-        L(
-          "O rclone abrirá o navegador padrão. Autorize a leitura dos arquivos e confira a conta ao voltar."
-        ))
-      Text(
-        L(
-          "O Mountly guarda a autorização separada dos seus outros remotos. É preciso ter o rclone instalado."
-        )
-      ).foregroundStyle(.secondary)
+        microsoftChoice
+        if flow.site == nil {
+          Text(
+            L(
+              "O rclone abrirá o navegador padrão. Autorize a leitura dos arquivos e confira a conta ao voltar."
+            ))
+          Text(
+            L(
+              "O Mountly guarda a autorização separada dos seus outros remotos. É preciso ter o rclone instalado."
+            )
+          ).foregroundStyle(.secondary)
+        }
       }
+    case .libraries(let catalog):
+      SharePointLibraryList(flow: flow, catalog: catalog)
     case .enterCode:
       Text(L("Concluir no Dropbox")).font(.headline)
       Text(
@@ -441,8 +501,16 @@ private struct CloudLoginView: View {
     case .introduction, .failed:
       Button(L("Voltar"), action: flow.edit).keyboardShortcut(.cancelAction)
       Spacer()
-      Button(L("Continuar no navegador"), action: flow.start)
+      Button(
+        flow.site == nil ? L("Continuar no navegador") : L("Buscar bibliotecas…"),
+        action: flow.start
+      )
         .buttonStyle(.borderedProminent).disabled(!flow.canStart)
+    case .libraries:
+      Button(L("Voltar"), action: flow.cancel).keyboardShortcut(.cancelAction)
+      Spacer()
+      Button(L("Conectar biblioteca…"), action: flow.connectLibrary)
+        .buttonStyle(.borderedProminent).disabled(flow.selectedLibrary == nil)
     case .enterCode:
       Button(L("Cancelar"), action: flow.cancel).keyboardShortcut(.cancelAction)
       Spacer()
@@ -461,6 +529,53 @@ private struct CloudLoginView: View {
       Spacer()
       Button(L("Usar esta conta"), action: flow.confirm).buttonStyle(.borderedProminent)
     case .editing: EmptyView()
+    }
+  }
+}
+
+private struct SharePointLibraryList: View {
+  @ObservedObject var flow: CloudLoginWindow
+  let catalog: SharePointCatalog
+
+  var body: some View {
+    let choices = flow.libraries
+    Text(L("Escolha uma biblioteca")).font(.headline)
+    Text(verbatim: catalog.address).privacySensitive().textSelection(.enabled)
+    Text(
+      L(
+        "Entre de novo com a mesma conta. A Microsoft pede acesso de leitura a todos os arquivos disponíveis para ela. O Mountly monta só a biblioteca escolhida."
+      )
+    )
+    .font(.callout).foregroundStyle(.secondary)
+    TextField(L("Filtrar por nome ou endereço"), text: $flow.libraryFilter)
+      .textFieldStyle(.roundedBorder).privacySensitive()
+    if choices.isEmpty {
+      Text(L("Nenhuma biblioteca corresponde ao filtro.")).foregroundStyle(.secondary)
+    } else {
+      LazyVStack(alignment: .leading, spacing: 0) {
+        ForEach(choices) { choice in
+          let selected = choice.id == flow.selectedLibrary
+          Button {
+            flow.selectedLibrary = choice.id
+          } label: {
+            HStack(alignment: .top, spacing: 9) {
+              Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                .foregroundStyle(selected ? Color.accentColor : Color.secondary)
+              VStack(alignment: .leading, spacing: 3) {
+                Text(verbatim: choice.title).fontWeight(.medium)
+                Text(verbatim: choice.location).font(.caption).foregroundStyle(.secondary)
+              }.fixedSize(horizontal: false, vertical: true).privacySensitive()
+            }
+            .frame(maxWidth: .infinity, alignment: .leading).padding(8)
+            .background(
+              RoundedRectangle(cornerRadius: 7).fill(Color.accentColor.opacity(selected ? 0.12 : 0))
+            )
+            .contentShape(Rectangle())
+          }
+          .buttonStyle(.plain)
+          .accessibilityAddTraits(selected ? .isSelected : [])
+        }
+      }
     }
   }
 }

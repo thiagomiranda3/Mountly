@@ -1296,8 +1296,6 @@
 "OneDrive corporativo" = "OneDrive for Business";
 "OneDrive principal" = "My OneDrive";
 "Unidade" = "Drive";
-"ID da biblioteca do SharePoint" = "SharePoint library ID";
-"Peça o ID da unidade do Microsoft Graph ao administrador. Use o ID que começa com “b!” e evite links de compartilhamento." = "Ask your administrator for the Microsoft Graph drive ID. Use the ID starting with “b!”. Sharing links cannot be used here.";
 "A Microsoft pede permissão para ler todos os arquivos aos quais sua conta tem acesso. O Mountly monta só a biblioteca indicada. A organização pode exigir aprovação." = "Microsoft requests access to read all files available to your account. Mountly only mounts the specified library. Your organization may require approval.";
 "Não foi possível abrir o navegador." = "Could not open the browser.";
 "Use a App key pública do seu aplicativo Dropbox. Mantenha a App secret fora deste formulário." = "Use your Dropbox app’s public App key. Keep the App secret out of this form.";
@@ -1548,3 +1546,15 @@
 "Baixar também os originais que faltam" = "Also download missing originals";
 "Até 128 arquivos e 64 MiB por conexão, em rede sem restrições. Só baixa versões confirmadas. Preserva originais e rascunhos." = "Up to 128 files and 64 MiB per connection on an unrestricted network. Only confirmed versions are downloaded. Existing originals and drafts are preserved.";
 "Lista offline · preparação não concluída" = "Offline list · preparation incomplete";
+"A organização recusou a consulta ao site. Tente pelo ID da biblioteca." = "The organization denied the site lookup. Try using the library ID.";
+"Não foi possível listar as bibliotecas. Confira o endereço do site e a conta corporativa ou use o ID da biblioteca." = "Could not list the libraries. Check the site address and work account, or use the library ID.";
+"Endereço do site ou ID da biblioteca" = "Site URL or library ID";
+"Use https://empresa.sharepoint.com/sites/Equipe ou o ID que começa com “b!”. Evite links de compartilhamento." = "Use https://company.sharepoint.com/sites/Team or the ID starting with “b!”. Avoid sharing links.";
+"O rclone abrirá o navegador duas vezes. Primeiro, autorize a leitura dos sites da conta corporativa (Sites.Read.All). Depois, conecte uma biblioteca." = "rclone will open your browser twice. First allow it to read sites available to your work account (Sites.Read.All). Then connect a library.";
+"O Mountly descarta o acesso de busca. A permissão pode permanecer na Microsoft. Para pular a busca, use o ID." = "Mountly discards the lookup token. Microsoft may retain your consent. Use the ID to skip the lookup.";
+"Buscar bibliotecas…" = "Find libraries…";
+"Conectar biblioteca…" = "Connect library…";
+"Escolha uma biblioteca" = "Choose a library";
+"Entre de novo com a mesma conta. A Microsoft pede acesso de leitura a todos os arquivos disponíveis para ela. O Mountly monta só a biblioteca escolhida." = "Sign in again with the same account. Microsoft requests read access to all files available to it. Mountly mounts only the selected library.";
+"Filtrar por nome ou endereço" = "Filter by name or address";
+"Nenhuma biblioteca corresponde ao filtro." = "No libraries match this filter.";
