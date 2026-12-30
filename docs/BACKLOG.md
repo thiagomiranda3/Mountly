@@ -2,7 +2,7 @@
 
 **Meta para a 1.0** — editar documentos comuns no Finder, trabalhar offline e conciliar o disco com o servidor sem perder alterações locais ou sobrescrever outra versão silenciosamente. Manter o app na barra de menus, sem driver adicional ou conta paga da Apple.
 
-**Situação da 1.0.0-rc.12** — A comparação, a resolução de conflitos e a recuperação estão disponíveis. O envio automático continua opcional. Os [resultados e a matriz de protocolos](STATUS.md) registram o que foi testado. Veja também o [guia de recuperação](RECOVERY.md).
+**Situação da 1.0.0-rc.13 em desenvolvimento** — A comparação, a resolução de conflitos e a recuperação estão disponíveis. O envio automático continua opcional. Os [resultados e a matriz de protocolos](STATUS.md) registram o que foi testado. Veja também o [guia de recuperação](RECOVERY.md).
 
 **Para promover a versão estável**, concluir os itens de campo de M10 e M11 no [roteiro em dois Macs](BUILD.md#verificação-em-dois-macs). Os testes locais usaram processos e discos independentes no mesmo computador, pausa do processo durante a publicação, notificações locais, invalidação das sessões e cortes nas conexões de teste. Falta observar dois Macs, o retorno de uma suspensão do sistema e a troca real de rede. Não há propagação automática de exclusões nem garantia de bloqueio distribuído.
 
@@ -361,3 +361,4 @@ A [comparação por aplicativo](CONCORRENTES.md#dez-opções-de-acesso-pelo-find
 - [x] **[M217 · Escolher uma biblioteca pelo site do SharePoint](STATUS.md#compilação-185).** Localizar o site pelo endereço, listar bibliotecas e confirmar a seleção no segundo login. Recusar outra unidade, uma resposta parcial e um resultado tardio depois de cancelar. O teste externo continua em M161.
 - [x] **[M218 · Instalar originais sem substituir tabelas de blocos](STATUS.md#compilação-186).** Simular uma troca de arquivo ou de pasta e duas tabelas de mesmo tamanho com dados diferentes. Confirmar que uma tentativa posterior aproveita uma tabela idêntica sem substituí-la.
 - [x] **[M219 · Receber versões alteradas em separado](STATUS.md#compilação-187).** Exigir adesão por lista e versões estáveis. Guardar um único lote verificado, preservar originais e rascunhos, exportar em uma pasta nova mesmo depois de ejetar e retirar o lote apenas com confirmação.
+- [x] **[M220 · Recriar uma tabela de blocos ausente](STATUS.md#compilação-188).** Permitir recuperar a leitura por blocos sem baixar outra versão. Recusar dados sem marca de integridade, acesso concorrente, troca de arquivo ou pasta, montagem tardia e colisão na instalação.

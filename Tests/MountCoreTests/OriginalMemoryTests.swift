@@ -170,4 +170,26 @@ func boundedOriginalMemory() async throws {
   #expect(samples.withLock { $0.peak } - recoveryBefore.memory < 32 << 20)
   #expect(try fileDigest(disk.destination) == hash)
   #expect(try fileDigest(movie) == hash)
+
+  let expectedTable = try fileDigest(saved.appendingPathExtension("blocks"))
+  let original = try CopyStamp(at: movie.path)
+  try #require(item.canRecreateTable)
+  let repairStart = ContinuousClock.now
+  let repairBefore = try ProcessSample()
+  let rebuilding = Mutex((steps: 0, peak: repairBefore.memory))
+  try await catalog.recreateMissingTable(item) { _ in
+    rebuilding.withLock { state in
+      if state.steps.isMultiple(of: 16), let sample = try? ProcessSample() {
+        state.peak = max(state.peak, sample.memory)
+      }
+      state.steps += 1
+    }
+  }
+  try report("rebuildTable", repairStart, repairBefore)
+  #expect(rebuilding.withLock { $0.peak } - repairBefore.memory < 32 << 20)
+  #expect(rebuilding.withLock { $0.steps } == 4 * mib + 2)
+  #expect(try CopyStamp(at: movie.path) == original)
+  #expect(try fileDigest(movie.appendingPathExtension("blocks")) == expectedTable)
+  let checked = try await catalog.audit(selection)
+  #expect(checked.verified.count == 1 && checked.verified.bytes == size)
 }

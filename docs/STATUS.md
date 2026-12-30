@@ -1,4 +1,10 @@
-# Mountly 1.0.0-rc.12
+# Mountly 1.0.0-rc.13
+
+## RC13 · Em desenvolvimento
+
+### Compilação 188
+
+**[M220 · Recriar uma tabela de blocos ausente](../README.md#recriar-uma-tabela-de-blocos-ausente).** Com o disco ejetado, a conferência distingue uma tabela ausente de uma tabela danificada. A recriação exige confirmação, acesso exclusivo e a soma original do arquivo inteiro. O Mountly confere a nova tabela antes de instalá-la e preserva qualquer tabela já existente.
 
 ## RC12 · 30 de dezembro de 2026
 

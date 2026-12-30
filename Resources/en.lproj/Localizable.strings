@@ -1572,3 +1572,12 @@
 "Guarde primeiro uma cópia do lote inteiro. Os originais, os rascunhos e o servidor permanecem intactos. Uma nova conexão poderá baixar os mesmos arquivos." = "Save a copy of the entire batch first. Originals, drafts and the server will stay intact. Reconnecting may download the same files.";
 "Cópias do servidor guardadas neste Mac. Salvar o lote cria uma pasta nova com todos os arquivos, sem alterar o disco de edição." = "Server copies stored on this Mac. Saving the batch creates a new folder with all files and leaves the editing disk intact.";
 "Nenhuma versão aguardando revisão." = "No incoming versions to review.";
+"Recriar tabela ausente…" = "Rebuild missing table…";
+"Recriando tabela de blocos…" = "Rebuilding block table…";
+"Recriar tabela de blocos?" = "Rebuild block table?";
+"Recriar tabela" = "Rebuild table";
+"Dados a conferir" = "Data to verify";
+"O Mountly vai ler o arquivo inteiro e criar a tabela ausente se a soma original conferir. O arquivo, as edições e o servidor permanecerão intactos." = "Mountly will read the entire file and create the missing table if the original checksum matches. The file, your edits and the server will remain unchanged.";
+"Tabela recriada. Confira a lista novamente." = "Table rebuilt. Check the list again.";
+"Resgatar salva uma cópia à parte. Recriar a tabela permite ler o original no disco. Ambas as opções conferem o arquivo inteiro." = "Recover saves a separate copy. Rebuilding the table lets the disk read the original. Both options verify the entire file.";
+"Já existe uma tabela de blocos. Confira a lista novamente." = "A block table already exists. Check the list again.";

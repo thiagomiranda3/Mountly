@@ -1,9 +1,10 @@
 import Darwin
 import Foundation
 
-/// Read-only access to one ejected disk. This never creates a session,
-/// opens the write shadow, loads the change queue or contacts a provider.
-/// Hold the shared lock only for a scan or export, never while browsing.
+/// Access to one ejected disk. This never creates a session, opens the
+/// write shadow, loads the change queue or contacts a provider. Scans
+/// and exports use a shared lease. Repair requires an exclusive lease.
+/// Browsing the results keeps no lock or descriptor.
 final class StoredOriginalAccess: Sendable {
   struct Identity: Equatable, Sendable {
     let folder: CopyNode
@@ -22,7 +23,7 @@ final class StoredOriginalAccess: Sendable {
     Failure(L("Disco de edição em uso ou indisponível."))
   }
 
-  init(_ folder: URL, expected: Identity? = nil) throws {
+  init(_ folder: URL, expected: Identity? = nil, exclusive: Bool = false) throws {
     try Task.checkCancellation()
     self.folder = folder
     archive = folder.appendingPathComponent("Originals", isDirectory: true)
@@ -45,7 +46,7 @@ final class StoredOriginalAccess: Sendable {
     guard fstatfs(fd, &fs) == 0, fs.f_flags & UInt32(MNT_LOCAL) != 0 else {
       throw Self.unavailable
     }
-    lock = try openHandle(fd, "session.lock", O_SHLOCK)
+    lock = try openHandle(fd, "session.lock", exclusive ? O_EXLOCK : O_SHLOCK)
     originals = try openHandle(fd, "Originals", O_DIRECTORY)
     let root = try node(directory)
     let archiveNode = try node(originals)

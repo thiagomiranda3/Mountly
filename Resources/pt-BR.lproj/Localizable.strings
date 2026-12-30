@@ -1572,3 +1572,12 @@
 "Guarde primeiro uma cópia do lote inteiro. Os originais, os rascunhos e o servidor permanecem intactos. Uma nova conexão poderá baixar os mesmos arquivos." = "Guarde primeiro uma cópia do lote inteiro. Os originais, os rascunhos e o servidor permanecem intactos. Uma nova conexão poderá baixar os mesmos arquivos.";
 "Cópias do servidor guardadas neste Mac. Salvar o lote cria uma pasta nova com todos os arquivos, sem alterar o disco de edição." = "Cópias do servidor guardadas neste Mac. Salvar o lote cria uma pasta nova com todos os arquivos, sem alterar o disco de edição.";
 "Nenhuma versão aguardando revisão." = "Nenhuma versão aguardando revisão.";
+"Recriar tabela ausente…" = "Recriar tabela ausente…";
+"Recriando tabela de blocos…" = "Recriando tabela de blocos…";
+"Recriar tabela de blocos?" = "Recriar tabela de blocos?";
+"Recriar tabela" = "Recriar tabela";
+"Dados a conferir" = "Dados a conferir";
+"O Mountly vai ler o arquivo inteiro e criar a tabela ausente se a soma original conferir. O arquivo, as edições e o servidor permanecerão intactos." = "O Mountly vai ler o arquivo inteiro e criar a tabela ausente se a soma original conferir. O arquivo, as edições e o servidor permanecerão intactos.";
+"Tabela recriada. Confira a lista novamente." = "Tabela recriada. Confira a lista novamente.";
+"Resgatar salva uma cópia à parte. Recriar a tabela permite ler o original no disco. Ambas as opções conferem o arquivo inteiro." = "Resgatar salva uma cópia à parte. Recriar a tabela permite ler o original no disco. Ambas as opções conferem o arquivo inteiro.";
+"Já existe uma tabela de blocos. Confira a lista novamente." = "Já existe uma tabela de blocos. Confira a lista novamente.";

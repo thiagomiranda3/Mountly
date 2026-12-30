@@ -25,6 +25,8 @@ struct StoredOriginalsView: View {
   @State private var request = Request()
   @State private var page: StoredOriginals.Page?
   @State private var offer: StoredOriginals.Selection?
+  @State private var table: StoredOriginals.Item?
+  @State private var rebuilt = false
   @State private var checking: UUID?
   @State private var report: StoredOriginals.Audit?
   @State private var sample: EditSession.OfflineAudit?
@@ -62,6 +64,8 @@ struct StoredOriginalsView: View {
     report = nil
     sample = nil
     offer = nil
+    table = nil
+    rebuilt = false
     page = nil
     catalog = nil
     error = nil
@@ -120,6 +124,17 @@ struct StoredOriginalsView: View {
     model.saveStoredOriginal(
       item, from: listing, profile: summary, choosing: panel, recoverWhole: recoverWhole,
       progress: { fileProgress = $0 }, saved: { saved = $0 })
+  }
+
+  private func recreate(_ item: StoredOriginals.Item, in listing: StoredOriginals) {
+    fileProgress = nil
+    model.recreateStoredTable(
+      item, from: listing, profile: summary, progress: { fileProgress = .checkingOriginal($0) },
+      finished: {
+        table = nil
+        report = nil
+        rebuilt = true
+      })
   }
 
   private func chooseFolder(_ selection: StoredOriginals.Selection, in listing: StoredOriginals) {
@@ -203,6 +218,7 @@ struct StoredOriginalsView: View {
             Button {
               saved = nil
               sample = nil
+              rebuilt = false
               checking = UUID()
             } label: {
               Label(
@@ -221,7 +237,9 @@ struct StoredOriginalsView: View {
     VStack(alignment: .leading, spacing: 11) {
       HStack {
         icon("chevron.backward", L("Voltar")) {
-          if offer != nil {
+          if table != nil {
+            table = nil
+          } else if offer != nil {
             offer = nil
           } else if report != nil {
             report = nil
@@ -233,7 +251,7 @@ struct StoredOriginalsView: View {
         }.disabled(busy)
         Text(summary.name).font(.headline).lineLimit(1)
         Spacer()
-        if offer == nil && checking == nil {
+        if table == nil && offer == nil && checking == nil {
           icon("arrow.clockwise", L("Atualizar"), reload).disabled(busy)
         }
       }
@@ -247,7 +265,12 @@ struct StoredOriginalsView: View {
       if let error {
         Text(error).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
       } else if let catalog {
-        if let offer {
+        if let table {
+          StoredTableOffer(
+            item: table, confirm: { recreate(table, in: catalog) },
+            cancel: { self.table = nil }
+          ).disabled(!model.canReviewPending(id))
+        } else if let offer {
           StoredOriginalFolderOffer(
             catalog: catalog, selection: offer, skipped: report?.unconfirmed.count
           ) {
@@ -258,6 +281,10 @@ struct StoredOriginalsView: View {
             catalog: catalog, report: report,
             recover: { item in
               choose(item, in: catalog, recoverWhole: true)
+            },
+            repair: { item in
+              saved = nil
+              table = item
             }
           ) {
             offer = report.verified
@@ -265,6 +292,10 @@ struct StoredOriginalsView: View {
         } else if checking != nil, let page {
           StoredOriginalAuditProgress(selection: page.selection, sample: sample) { checking = nil }
         } else {
+          if rebuilt {
+            Label(L("Tabela recriada. Confira a lista novamente."), systemImage: "checkmark.circle")
+              .foregroundStyle(.teal).font(.callout)
+          }
           entries(catalog).disabled(busy)
         }
       } else {
@@ -308,6 +339,8 @@ struct StoredOriginalsView: View {
       report = nil
       sample = nil
       offer = nil
+      table = nil
+      rebuilt = false
       page = nil
       catalog = nil
       request = Request()

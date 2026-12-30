@@ -52,6 +52,15 @@
             try content.write(to: file, options: .withoutOverwriting)
           }
         }
+        let sample = "Studio-mix.wav"
+        let bytes = Data(repeating: 0x41, count: 1_048_585)
+        let source = folder.appending(path: UUID().uuidString)
+        let stored = EditSession.savedFile(originals, sample)
+        try bytes.write(to: source, options: .withoutOverwriting)
+        try OriginalIntegrity.install(
+          source, as: stored, size: Int64(bytes.count), expected: Data(SHA256.hash(data: bytes)))
+        try fm.removeItem(at: stored.appendingPathExtension("blocks"))
+        entries.append(Entry(name: sample, size: Int64(bytes.count)))
         try DiskState.write(
           Index(
             target: EditSession.diskTarget(profile),

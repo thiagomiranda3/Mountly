@@ -25,6 +25,7 @@ struct StoredOriginalAuditView: View {
   let catalog: StoredOriginals
   let report: StoredOriginals.Audit
   let recover: @MainActor (StoredOriginals.Item) -> Void
+  let repair: @MainActor (StoredOriginals.Item) -> Void
   let save: @MainActor () -> Void
   @State private var problems: Bool
   @State private var index = 0
@@ -33,11 +34,13 @@ struct StoredOriginalAuditView: View {
   init(
     catalog: StoredOriginals, report: StoredOriginals.Audit,
     recover: @escaping @MainActor (StoredOriginals.Item) -> Void,
+    repair: @escaping @MainActor (StoredOriginals.Item) -> Void,
     save: @escaping @MainActor () -> Void
   ) {
     self.catalog = catalog
     self.report = report
     self.recover = recover
+    self.repair = repair
     self.save = save
     _problems = State(initialValue: report.unconfirmed.count > 0)
   }
@@ -85,6 +88,10 @@ struct StoredOriginalAuditView: View {
               Button(L("Resgatar…")) { recover(item) }.controlSize(.small)
             }
           }
+          if item.canRecreateTable {
+            Button(L("Recriar tabela ausente…")) { repair(item) }
+              .buttonStyle(.link).font(.caption).accessibilityHint(item.path)
+          }
         }
         if shown.count > limit {
           RecoveryPageControls(
@@ -93,9 +100,13 @@ struct StoredOriginalAuditView: View {
         }
         if page.items.contains(where: \.canTryWholeFile) {
           Text(
-            L(
-              "Se apenas a tabela de blocos falhou, tente resgatar o arquivo pela soma do conteúdo inteiro."
-            )
+            page.items.contains(where: \.canRecreateTable)
+              ? L(
+                "Resgatar salva uma cópia à parte. Recriar a tabela permite ler o original no disco. Ambas as opções conferem o arquivo inteiro."
+              )
+              : L(
+                "Se apenas a tabela de blocos falhou, tente resgatar o arquivo pela soma do conteúdo inteiro."
+              )
           )
           .font(.caption).foregroundStyle(.secondary)
         }
@@ -118,6 +129,32 @@ struct StoredOriginalAuditView: View {
         }
       } else {
         Text(L("O disco de edição não está disponível.")).foregroundStyle(.orange)
+      }
+    }.fixedSize(horizontal: false, vertical: true)
+  }
+}
+
+struct StoredTableOffer: View {
+  let item: StoredOriginals.Item
+  let confirm: @MainActor () -> Void
+  let cancel: @MainActor () -> Void
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      Text(L("Recriar tabela de blocos?")).font(.headline)
+      Text(verbatim: item.path).lineLimit(3).truncationMode(.middle).help(item.path)
+        .textSelection(.enabled).privacySensitive()
+      OfflineDetail(L("Dados a conferir"), StoredOriginals.formattedSize(item.size))
+      Text(
+        L(
+          "O Mountly vai ler o arquivo inteiro e criar a tabela ausente se a soma original conferir. O arquivo, as edições e o servidor permanecerão intactos."
+        )
+      )
+      .font(.callout).foregroundStyle(.secondary)
+      HStack {
+        Button(L("Cancelar"), action: cancel)
+        Spacer()
+        Button(L("Recriar tabela"), action: confirm).buttonStyle(.borderedProminent)
       }
     }.fixedSize(horizontal: false, vertical: true)
   }

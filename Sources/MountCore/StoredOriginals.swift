@@ -12,6 +12,7 @@ package struct StoredOriginals: Sendable {
     fileprivate let scan: UUID
     fileprivate let stamp: CopyStamp?
     package let canTryWholeFile: Bool
+    package let canRecreateTable: Bool
   }
 
   /// Preserve all matches, not only one page. A later save must not
@@ -23,6 +24,7 @@ package struct StoredOriginals: Sendable {
     fileprivate let scan: UUID
     fileprivate let positions: [UInt32]?
     fileprivate var unconfirmed = false
+    fileprivate var missingTables = IndexSet()
 
     fileprivate func position(_ rank: Int) -> Int {
       positions.map { Int($0[rank]) } ?? rank
@@ -56,12 +58,14 @@ package struct StoredOriginals: Sendable {
   private let files: [Record]
   private let stamps: [CopyStamp]
 
-  private func item(_ record: Record, unconfirmed: Bool = false) -> Item {
+  private func item(_ record: Record, unconfirmed: Bool = false, missingTable: Bool = false) -> Item
+  {
     let stamp = record.index.map { stamps[Int($0)] }
     let size = stamp?.modified.bytes ?? 0
     return Item(
       path: record.path, size: size, scan: scan, stamp: stamp,
-      canTryWholeFile: unconfirmed && size > OriginalIntegrity.blockSize)
+      canTryWholeFile: unconfirmed && size > OriginalIntegrity.blockSize,
+      canRecreateTable: unconfirmed && missingTable && size > OriginalIntegrity.blockSize)
   }
 
   package func matches(_ current: Profile) -> Bool {
@@ -213,7 +217,10 @@ package struct StoredOriginals: Sendable {
     let end = min(selection.count, first + limit)
     return Page(
       items: (first..<end).map {
-        item(files[selection.position($0)], unconfirmed: selection.unconfirmed)
+        let index = selection.position($0)
+        return item(
+          files[index], unconfirmed: selection.unconfirmed,
+          missingTable: selection.missingTables.contains(index))
       }, selection: selection)
   }
 
@@ -221,6 +228,25 @@ package struct StoredOriginals: Sendable {
     case checkingOriginal(Double)
     case copying(Double)
     case checkingCopy(Double)
+  }
+
+  package func recreateMissingTable(
+    _ item: Item, progress: @escaping @Sendable (Double) -> Void = { _ in }
+  ) async throws {
+    guard item.scan == scan, item.canRecreateTable, let stamp = item.stamp else {
+      throw CopyNode.changed
+    }
+    try await RecoveryIO.transfer(for: profile) {
+      let access = try StoredOriginalAccess(folder, expected: identity, exclusive: true)
+      try await access.requireDetached()
+      let archive = try SelectedDirectory(access.archive, owned: true)
+      guard archive.node == identity.archive else { throw CopyNode.changed }
+      progress(0)
+      try await OriginalIntegrity.rebuildTable(
+        for: EditSession.savedFile(access.archive, item.path), in: archive, expected: stamp,
+        progress: progress, detached: { try await access.requireDetached() },
+        validate: { try access.validate() })
+    }
   }
 
   private enum ReadMode { case blocks, wholeFile }
@@ -413,6 +439,7 @@ extension StoredOriginals {
   ) throws -> Audit {
     var valid = [UInt32]()
     var failed = [UInt32]()
+    var missingTables = IndexSet()
     var read: Int64 = 0
     var confirmed: Int64 = 0
     for rank in 0..<selection.count {
@@ -434,6 +461,15 @@ extension StoredOriginals {
         // A broken disk lease invalidates the entire report. Only problems
         // with an individual original belong in the unconfirmed list.
         try access.validate()
+        if value.size > OriginalIntegrity.blockSize, let stamp = value.stamp {
+          let name = EditSession.savedName(value.path)
+          var info = stat()
+          if fstatat(access.descriptor, name + ".blocks", &info, AT_SYMLINK_NOFOLLOW) != 0,
+            errno == ENOENT, (try? CopyStamp(at: name, in: access.descriptor)) == stamp
+          {
+            missingTables.insert(index)
+          }
+        }
         failed.append(UInt32(index))
       }
       progress(.init(files: rank + 1, bytes: read))
@@ -442,7 +478,7 @@ extension StoredOriginals {
       Selection(
         filter: selection.filter, count: positions.count, bytes: bytes, scan: scan,
         positions: positions.count == selection.count ? selection.positions : positions,
-        unconfirmed: unconfirmed)
+        unconfirmed: unconfirmed, missingTables: unconfirmed ? missingTables : IndexSet())
     }
     return Audit(
       verified: subset(valid, bytes: confirmed, unconfirmed: false),

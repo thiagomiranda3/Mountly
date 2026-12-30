@@ -140,7 +140,9 @@
         initial: (listing, try await listing.page(matching: "", limit: 6)), back: {}
       ).padding(16).frame(width: 368), "stored-list")
     try capture(
-      StoredOriginalAuditView(catalog: listing, report: report, recover: { _ in }, save: {})
+      StoredOriginalAuditView(
+        catalog: listing, report: report, recover: { _ in }, repair: { _ in }, save: {}
+      )
         .padding(16).frame(width: 368), "stored-check")
     try capture(
       StoredOriginalFolderOffer(
@@ -177,6 +179,38 @@
     try await checkWholeFileRecovery(
       model, profile: summary, catalog: listing, report: report, at: base)
     print("PASS ejected audit, 15 matches, 7 unconfirmed, 8 verified copies, no mount")
+    try await exerciseTableRepair(model, summary: summary, catalog: listing)
+  }
+
+  @MainActor private func exerciseTableRepair(
+    _ model: Manager, summary: Summary, catalog: StoredOriginals
+  ) async throws {
+    let selection = try await catalog.page(matching: ".wav").selection
+    let audit = try await model.auditStoredOriginals(selection, from: catalog, profile: summary)
+    guard let item = try catalog.page(of: audit.unconfirmed, offset: 0).items.first,
+      item.canRecreateTable, item.canTryWholeFile, item.path == "Studio-mix.wav"
+    else { throw Failure("Missing table was not distinguished from a damaged table") }
+    try capture(
+      StoredOriginalAuditView(
+        catalog: catalog, report: audit, recover: { _ in }, repair: { _ in }, save: {}
+      ).padding(16).frame(width: 335), "stored-missing-table")
+    try capture(
+      StoredTableOffer(item: item, confirm: {}, cancel: {}).padding(16).frame(width: 335),
+      "stored-repair")
+    var done = false
+    var fraction = -1.0
+    guard
+      let task = model.recreateStoredTable(
+        item, from: catalog, profile: summary, progress: { fraction = $0 },
+        finished: { done = true })
+    else { throw Failure("Missing repair job") }
+    await task.value
+    let result = try await model.auditStoredOriginals(selection, from: catalog, profile: summary)
+    guard done, fraction == 1, result.unconfirmed.count == 0, result.verified.bytes == item.size,
+      model.mounts[summary.id] == nil, model.bridges[summary.id] == nil,
+      model.recoveryJobs[summary.id] == nil, model.working[summary.id] == nil
+    else { throw Failure("Rebuilt table failed independent audit") }
+    print("PASS explicit missing table repair with 1048585 original bytes, no mount")
   }
 
   @MainActor private func checkWholeFileRecovery(
@@ -187,6 +221,7 @@
     let candidates = failed.items.filter(\.canTryWholeFile)
     let ordinary = try catalog.page(of: report.verified, offset: 0)
     guard candidates.count == 1, let file = candidates.first, file.path == "Project-1.txt",
+      !file.canRecreateTable,
       let small = ordinary.items.first,
       model.saveStoredOriginal(
         small, from: catalog, profile: profile, choosing: HeldFilePanel(), recoverWhole: true)

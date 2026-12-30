@@ -651,6 +651,8 @@ Execute `MOUNTLY_ORIGINAL_MIB=128 swift test --no-parallel --filter boundedOrigi
 
 A etapa `wholeRecovery` mantém o original e a marca de integridade em um disco de teste sem a tabela de blocos. A conferência individual lê o arquivo por inteiro antes de gravar e confere o destino de forma independente. O teste mede o processo inteiro, por isso roda isolado. Cada linha `ORIGINAL_MEMORY` mostra a diferença de memória física entre o início e o fim de uma etapa (`footprint_delta`), a alta do maior RSS registrado pelo processo (`peak_rss_delta`), o tempo de CPU em microssegundos e a duração. Os dois indicadores de memória estão em bytes. Um pico registrado em etapa anterior pode esconder um pico menor no RSS. O ensaio exige crescimento inferior a 32 MiB por etapa nos dois indicadores, inclusive ao preparar originais, reler os dados, escrever no diário, ler setores e exportar o original para uma pasta nova. As somas do conteúdo permitem detectar troca, omissão ou repetição de trechos. A leitura por setores também testa a tabela de blocos.
 
+A etapa `rebuildTable` recria a tabela ausente do mesmo arquivo e compara sua soma com a da tabela inicial. Confere a identidade e os horários do original e repete a auditoria normal. Com 1 GiB mais 131 bytes, a etapa levou 0,858 s no Mac de teste e a memória física terminou 16 KiB acima do início. O pico residente do processo já tinha sido alcançado nas etapas anteriores.
+
 ### Publicação de originais e tabelas de blocos
 
 Execute `swift test --filter originalInstallation`. Os casos criam uma pasta temporária e simulam interrupção entre a tabela e o arquivo, conflito com outra tabela de mesmo tamanho, links, substituição do conteúdo e troca de pasta após a leitura. Um arquivo de mais de 256 KiB recebe uma tabela de 32 bytes por bloco. A instalação confere todos os registros já presentes e compara a soma com a tabela calculada a partir dos bytes do original. Somente uma tabela idêntica e íntegra pode ser reaproveitada. Primeiro o Mountly instala a tabela, depois o original. A criação de ambos é exclusiva. Uma interrupção antes de publicar o arquivo pode deixar uma tabela sem original. A próxima tentativa repete a comparação.
@@ -668,13 +670,13 @@ O mesmo teste confere que 16 atualizações de outra conexão não reabrem os ar
 ### Originais com o disco ejetado
 
 ```sh
-swift test --filter 'ejectedOriginals|storedFolder|storedAudit|storedWholeFile'
+swift test --filter 'ejectedOriginals|storedFolder|storedAudit|storedWholeFile|storedRebuild'
 MOUNTLY_OFFLINE_SCALE=1 swift test --skip-build --no-parallel --filter ejectedOriginalsLargeIndex
 ```
 
 O primeiro comando cobre disco em uso, imagem ainda anexada, destino ocupado, troca de diretório, substituição do índice, seleção de outra consulta, tabela de blocos danificada e cópia de um arquivo vazio. Também verifica a seleção de várias páginas, o cancelamento durante uma pausa, a tentativa de remontagem, a retomada após nova consulta e a recusa de publicar uma pasta incompleta. O segundo mede a leitura de 100 mil entradas, a busca na lista e a passagem por todas as páginas encontradas. Os resultados usam `EJECTED_SCALE`, com tempos de leitura e busca separados e variação de memória em bytes.
 
-Para testar a conferência sem criar um volume, execute `MOUNTLY_STORED_AUDIT_TEST=1 scripts/smoke.sh pt-BR` e repita em inglês com `en`. O disco de exemplo contém uma tabela de blocos alterada, seis arquivos sem a marca de integridade, um ausente, um incompleto e um fora do filtro. O teste confere os oito arquivos que entram na pasta, inclusive um vazio, e impede uma segunda conferência enquanto o seletor de destino está aberto.
+Para testar a conferência sem criar um volume, execute `MOUNTLY_STORED_AUDIT_TEST=1 scripts/smoke.sh pt-BR` e repita em inglês com `en`. O disco de exemplo contém uma tabela de blocos alterada, seis arquivos sem a marca de integridade, um ausente, um incompleto e dois fora do filtro. Um destes últimos tem tabela ausente. O teste recria essa tabela e confere a leitura por blocos. A tabela alterada permanece intacta. O teste confere os oito arquivos que entram na pasta, inclusive um vazio, e impede uma segunda conferência enquanto o seletor de destino está aberto.
 
 O ensaio com `MOUNTLY_MANAGER_TEST=1` altera um arquivo local e sua versão no servidor, ejeta o disco e salva um original e depois uma lista com uma linha por página usando o painel de destino simulado. Confere os bytes e exige que o volume continue ejetado nos seis protocolos. No SFTP também testa o cancelamento enquanto o painel está aberto e gera `ejected-originals.png` e `ejected-folder.png`.
 

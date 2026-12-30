@@ -4,7 +4,7 @@
 
 Volumes remotos no Finder, controlados por um único ícone na barra de menus. Feito para macOS 27 em Swift 6, SwiftUI e AppKit. Código aberto sob [licença MIT](LICENSE).
 
-**1.0.0-rc.12** — [Receba versões alteradas em separado](#receber-versões-alteradas-em-separado), [prepare uma lista ao conectar](#baixar-os-originais-que-faltam-ao-conectar) ou [confira apenas as versões](#conferir-uma-lista-ao-montar). Com o disco ejetado, [confira os originais](#conferir-uma-lista-com-o-disco-ejetado), [recupere um arquivo ou uma pasta](#recuperar-originais-com-o-disco-ejetado) ou [resgate um arquivo com a tabela de blocos danificada](#resgatar-um-arquivo-com-a-tabela-de-blocos-danificada). Antes de ficar sem rede, [salve uma seleção offline](#salvar-e-reabrir-uma-seleção-offline), [compare as versões](#comparar-o-conteúdo-da-seleção-offline) e [copie as diferenças para outra pasta](#salvar-diferenças-em-uma-pasta) sem alterar o rascunho.
+**1.0.0-rc.13 em desenvolvimento** — [Receba versões alteradas em separado](#receber-versões-alteradas-em-separado), [prepare uma lista ao conectar](#baixar-os-originais-que-faltam-ao-conectar) ou [confira apenas as versões](#conferir-uma-lista-ao-montar). Com o disco ejetado, [confira os originais](#conferir-uma-lista-com-o-disco-ejetado), [recupere um arquivo ou uma pasta](#recuperar-originais-com-o-disco-ejetado) ou [recrie uma tabela de blocos ausente](#recriar-uma-tabela-de-blocos-ausente). Se a tabela estiver danificada, [resgate o arquivo](#resgatar-um-arquivo-com-a-tabela-de-blocos-danificada). Antes de ficar sem rede, [salve uma seleção offline](#salvar-e-reabrir-uma-seleção-offline), [compare as versões](#comparar-o-conteúdo-da-seleção-offline) e [copie as diferenças para outra pasta](#salvar-diferenças-em-uma-pasta) sem alterar o rascunho.
 
 Use dados de teste antes de habilitar a escrita. Consulte os [resultados](docs/STATUS.md), o [guia de recuperação](docs/RECOVERY.md) e os [critérios da 1.0](docs/BACKLOG.md).
 
@@ -151,6 +151,18 @@ Depois de **Conferir lista**, abra **Sem confirmação**. Para arquivos maiores 
 <img src="docs/images/stored-meter.png" alt="Conferência do arquivo inteiro com percentual e opção de cancelar" width="342">
 
 Se o arquivo estiver incompleto, tiver sido trocado ou não tiver uma marca de integridade válida, o resgate para. O original e a tabela permanecem intactos. Salvar uma cópia não repara o disco. O arquivo continua em **Sem confirmação** enquanto houver um problema na leitura por blocos.
+
+### Recriar uma tabela de blocos ausente
+
+Depois de ejetar o disco, clique com o botão direito na conexão e abra **Recuperar originais sem montar…**. Filtre o caminho, clique em **Conferir lista** e veja os itens em **Sem confirmação**.
+
+Se faltar a tabela de blocos de um arquivo maior que 256 KiB, **Recriar tabela ausente…** permite recuperá-la a partir dos bytes guardados no Mac. Para guardar uma cópia à parte antes, use **Resgatar…**. As duas ações dependem da soma registrada quando o Mountly guardou o original.
+
+<img src="docs/images/stored-repair.png" alt="Confirmação do arquivo e da quantidade de dados a conferir antes de recriar a tabela" width="335">
+
+Ao confirmar **Recriar tabela**, o Mountly lê o arquivo inteiro. Só instala a tabela nova se a soma SHA-256 conferir, o disco continuar ejetado e a tabela ainda estiver ausente. A operação preserva o original, as edições e os dados no servidor. Você pode cancelar durante a leitura.
+
+Clique em **Conferir lista** novamente para conferir a leitura por blocos. Se a tabela existir e estiver danificada, use [Resgatar…](#resgatar-um-arquivo-com-a-tabela-de-blocos-danificada) e preserve a pasta do disco.
 
 ### Salvar uma cópia de recuperação
 

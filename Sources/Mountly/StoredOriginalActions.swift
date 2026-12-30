@@ -47,6 +47,28 @@ extension Manager {
   }
 
   @discardableResult
+  func recreateStoredTable(
+    _ item: StoredOriginals.Item, from catalog: StoredOriginals, profile summary: Summary,
+    progress: @escaping @MainActor (Double) -> Void,
+    finished: @escaping @MainActor () -> Void
+  ) -> Task<Void, Never>? {
+    let id = summary.id
+    guard item.canRecreateTable, id == catalog.profile else { return nil }
+    return runRecovery(id, requiresMount: false) { [self] in
+      let phase = L("Recriando tabela de blocos…")
+      working[id] = phase
+      defer { if working[id] == phase { working[id] = nil } }
+      let current = try await storedProfile(summary, catalog: catalog)
+      try await requireCurrentProfile(current)
+      try requireEjected(summary)
+      let updates = LatestUpdate<Double>(spacingMS: 150, progress)
+      defer { updates.finish() }
+      try await catalog.recreateMissingTable(item, progress: updates.submit)
+      finished()
+    }
+  }
+
+  @discardableResult
   func saveStoredOriginal(
     _ item: StoredOriginals.Item, from catalog: StoredOriginals,
     profile summary: Summary, choosing panel: any MountFilePanel, recoverWhole: Bool = false,

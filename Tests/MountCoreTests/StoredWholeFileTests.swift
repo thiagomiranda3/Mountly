@@ -13,7 +13,7 @@ extension EjectedDisk {
     try await catalog.recoverWholeFile(item, to: destination, in: parent, progress: progress)
   }
 
-  fileprivate func unconfirmed(
+  func unconfirmed(
     from catalog: StoredOriginals
   ) async throws -> StoredOriginals.Item {
     let selection = try await catalog.page(matching: "Café").selection
@@ -34,7 +34,7 @@ private func storedWholeFileWithoutWorkingTable(_ fault: TableFault) async throw
   defer { disk.cleanup() }
   let listing = try await disk.catalog()
   let normal = try await disk.first(listing)
-  #expect(!normal.canTryWholeFile)
+  #expect(!normal.canTryWholeFile && !normal.canRecreateTable)
   let table = disk.original.appendingPathExtension("blocks")
   let bytes = try Data(contentsOf: table)
   let other = disk.root.appending(path: "Other")
@@ -53,6 +53,10 @@ private func storedWholeFileWithoutWorkingTable(_ fault: TableFault) async throw
     try FileManager.default.createSymbolicLink(at: table, withDestinationURL: other)
   }
   let failed = try await disk.unconfirmed(from: listing)
+  #expect(failed.canRecreateTable == (fault == .missing))
+  if fault != .missing {
+    await #expect(throws: Failure.self) { try await listing.recreateMissingTable(failed) }
+  }
   await #expect(throws: Failure.self) { try await disk.save(failed, from: listing) }
   await #expect(throws: Failure.self) { try await disk.whole(normal, from: listing) }
   #expect(try CheckedDirectory(disk.output).verified().isEmpty)
@@ -105,6 +109,9 @@ private func storedWholeFileRequiresTheSealAndOriginalIdentity(_ fault: WholeFil
     try FileManager.default.removeItem(at: disk.original)
     try disk.install(disk.data)
   }
+  let contents = try CheckedDirectory(disk.archive).verified().sorted()
+  await #expect(throws: Failure.self) { try await listing.recreateMissingTable(candidate) }
+  #expect(try CheckedDirectory(disk.archive).verified().sorted() == contents)
   let touched = Mutex(false)
   await #expect(throws: Failure.self) {
     try await disk.whole(candidate, from: listing) { update in

@@ -169,8 +169,50 @@ enum OriginalIntegrity {
     return hash
   }
 
+  /// Create only a missing table. Never rewrite a damaged table or the
+  /// original. The file stamp and the disk lease must survive preparation.
+  static func rebuildTable(
+    for url: URL, in directory: SelectedDirectory, expected: CopyStamp,
+    progress: @Sendable (Double) -> Void,
+    detached: @Sendable () async throws -> Void,
+    validate: @Sendable () throws -> Void
+  ) async throws {
+    let fd = directory.handle.fileDescriptor
+    let name = url.lastPathComponent
+    let tableName = name + ".blocks"
+    let size = expected.modified.bytes
+    var info = stat()
+    try directory.requireParent(of: url)
+    if fstatat(fd, tableName, &info, AT_SYMLINK_NOFOLLOW) == 0 {
+      throw Failure(L("Já existe uma tabela de blocos. Confira a lista novamente."), 412)
+    }
+    guard errno == ENOENT else { throw damaged }
+    guard size > blockSize, fstatat(fd, name, &info, AT_SYMLINK_NOFOLLOW) == 0,
+      try CopyStamp(info) == expected
+    else { throw damaged }
+    try Storage.requireLocalSpace(
+      in: url.deletingLastPathComponent(), bytes: ((size - 1) / Int64(blockSize) + 1) * 32)
+    let table = try InstallationTable(for: url, size: size, folder: directory, requireNew: true)
+    _ = try readSealedFile(url, in: fd, observed: info) { file, length, signature in
+      try hashBlocks(file, size: length) { data, offset in
+        try table.append(block(data, index: offset, marker: signature))
+        progress(Double(offset + Int64(data.count)) / Double(length))
+      }
+    }
+    try await detached()
+    let installed = try table.commit {
+      try validate()
+      try directory.requireParent(of: url)
+      guard try CopyStamp(at: name, in: fd) == expected else { throw damaged }
+    }
+    try RecoverySync.commit(fd)
+    guard try CopyStamp(at: name, in: fd) == expected,
+      try CopyStamp(at: tableName, in: fd) == installed
+    else { throw damaged }
+  }
+
   /// Prepare the checks before making the original visible. Producers hold
-  /// the session lock. An orphaned block table can be replaced after a crash.
+  /// the session lock. Never replace an existing table.
   /// A crash after the table rename can leave a valid sidecar without
   /// its original. Reuse it only after hashing all its bytes. An unrelated
   /// file, link or late installation is never replaced.
@@ -184,7 +226,7 @@ enum OriginalIntegrity {
     private var hash = SHA256()
     private var buffer = Data()
 
-    init(for url: URL, size: Int64, folder: SelectedDirectory) throws {
+    init(for url: URL, size: Int64, folder: SelectedDirectory, requireNew: Bool = false) throws {
       self.folder = folder
       let table = url.appendingPathExtension("blocks")
       self.url = table
@@ -192,6 +234,7 @@ enum OriginalIntegrity {
       let fd = folder.handle.fileDescriptor
       var current = stat()
       if fstatat(fd, table.lastPathComponent, &current, AT_SYMLINK_NOFOLLOW) == 0 {
+        guard !requireNew else { throw damaged }
         let stamp = try CopyStamp(current)
         guard stamp.modified.bytes == length else { throw damaged }
         existing = stamp
@@ -224,7 +267,7 @@ enum OriginalIntegrity {
       }
     }
 
-    func commit() throws -> CopyStamp {
+    func commit(beforePublish: () throws -> Void = {}) throws -> CopyStamp {
       try flush()
       let digest = Data(hash.finalize())
       let fd = folder.handle.fileDescriptor
@@ -250,6 +293,7 @@ enum OriginalIntegrity {
           accepting: { try CopyStamp($0) == stamp }) == digest,
         try CopyStamp(at: from, in: fd) == stamp
       else { throw damaged }
+      try beforePublish()
       try Task.checkCancellation()
       guard renameatx_np(fd, from, fd, name, UInt32(RENAME_EXCL)) == 0 else { throw damaged }
       let installed = try CopyStamp(pending.file.fileDescriptor)
