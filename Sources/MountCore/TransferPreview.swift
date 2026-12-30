@@ -68,7 +68,13 @@ package struct TransferPreview: Sendable {
   }
 
   static func folded(_ name: String) -> String {
-    name.folding(options: .caseInsensitive, locale: nil).precomposedStringWithCanonicalMapping
+    // Keep normalization and full case folding for all Unicode input.
+    // ASCII is already normalized and has no multi-scalar case mappings.
+    if name.utf8.withContiguousStorageIfAvailable({ $0.allSatisfy { $0 < 128 } }) == true {
+      return name.lowercased()
+    }
+    return name.folding(options: .caseInsensitive, locale: nil)
+      .precomposedStringWithCanonicalMapping
   }
 
   private static func classify(_ row: FolderComparison.Row, ambiguous: Bool) -> (Action, Conflict?)

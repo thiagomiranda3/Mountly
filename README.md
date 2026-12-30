@@ -4,7 +4,7 @@
 
 Volumes remotos no Finder, controlados por um único ícone na barra de menus. Feito para macOS 27 em Swift 6, SwiftUI e AppKit. Código aberto sob [licença MIT](LICENSE).
 
-**1.0.0-rc.9 · em desenvolvimento** — [Salve uma seleção offline](#salvar-e-reabrir-uma-seleção-offline) para reabrir os arquivos e pastas de um projeto mesmo sem internet. Para comparar versões, [confira o conteúdo da seleção](#comparar-o-conteúdo-da-seleção-offline) e [salve uma cópia do servidor](#salvar-a-versão-do-servidor-sem-mexer-no-rascunho) sem alterar o rascunho. Use dados de teste antes de habilitar a escrita. Consulte os [resultados](docs/STATUS.md), o [guia de recuperação](docs/RECOVERY.md) e os [critérios da 1.0](docs/BACKLOG.md).
+**1.0.0-rc.9 · em desenvolvimento** — [Salve uma seleção offline](#salvar-e-reabrir-uma-seleção-offline) para reabrir os arquivos e pastas de um projeto mesmo sem internet. Para comparar versões, [confira o conteúdo da seleção](#comparar-o-conteúdo-da-seleção-offline) e salve [um arquivo](#salvar-a-versão-do-servidor-sem-mexer-no-rascunho) ou [as diferenças em uma pasta nova](#salvar-diferenças-em-uma-pasta) sem alterar o rascunho. Use dados de teste antes de habilitar a escrita. Consulte os [resultados](docs/STATUS.md), o [guia de recuperação](docs/RECOVERY.md) e os [critérios da 1.0](docs/BACKLOG.md).
 
 <p><img src="docs/images/panel.png" alt="Painel com dois volumes de demonstração montados" width="368"> &nbsp; <img src="docs/images/empty.png" alt="Primeiro acesso" width="368"></p>
 
@@ -581,6 +581,20 @@ A partir da compilação 157, em **Uso offline**, consulte as [versões da sele�
 - Se o arquivo mudar ou a conexão for refeita, repita a consulta. O destino só aparece após a verificação. Novas tentativas podem repetir leituras. O Mountly mantém o rascunho, a referência offline e o arquivo remoto como estavam. A cópia separada deixa uma eventual divergência aberta para você decidir.
 
 <img src="docs/images/offline-server-copy.png" alt="Salvar a versão do servidor em um novo destino com estimativa do tráfego" width="335">
+
+### Salvar diferenças em uma pasta
+
+A partir da compilação 164, se a consulta encontrar pelo menos dois arquivos novos ou alterados que podem ser copiados, clique em **Salvar diferenças em uma pasta…**.
+
+1. Confira os caminhos. A lista começa com todos os arquivos marcados, inclusive eventuais cópias de segurança criadas no servidor. Desmarque o que quiser deixar de fora ou clique em **Limpar** e marque só o que deseja salvar. A seleção vale para todas as páginas. O tamanho e a estimativa de tráfego acompanham as mudanças.
+2. Clique em **Escolher destino…** e informe um nome livre fora dos volumes do Mountly. Cada arquivo conserva o caminho a partir da raiz da conexão. Por exemplo, `Projeto/Notas.txt` será salvo em `Pasta nova/Projeto/Notas.txt`.
+3. Acompanhe a cópia no menu. A pasta só aparece depois que o Mountly termina de conferir os arquivos e os caminhos. A seleção offline, os rascunhos e o servidor permanecem intactos.
+
+Se a cópia for interrompida, refaça a consulta da mesma forma, marque os mesmos arquivos e escolha o mesmo destino. O Mountly pode aproveitar os arquivos completos que ainda passarem na conferência. Um arquivo incompleto começa do início. A retomada pode ler os dados outra vez. Se a versão ou o conteúdo da cópia parcial mudou, preserve a pasta parcial e use outro nome.
+
+Uma pasta nova no servidor pode aparecer no relatório sem que os arquivos dentro dela tenham sido consultados. A cópia inclui apenas os caminhos de arquivos mostrados na seleção. Nenhum diretório é baixado recursivamente por esse botão.
+
+<img src="docs/images/offline-batch.png" alt="Seleção de diferenças com caminho, tamanho e tráfego estimado" width="335">
 
 ## Usar como disco local de leitura
 

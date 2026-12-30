@@ -15,6 +15,7 @@ struct OfflineVersionPane: View {
   @State private var scanned = 0
   @State private var confirming = false
   @State private var server: OfflineServerCopy?
+  @State private var exporting = false
   @State private var page = 0
   @State private var estimate: Int64?
   @State private var reading: OfflineVersionReport.Reading?
@@ -36,6 +37,10 @@ struct OfflineVersionPane: View {
         Text(estimate == nil ? L("Versões no servidor") : L("Conteúdo no servidor")).font(.headline)
         Spacer()
         Button(request == nil ? L("Voltar") : L("Cancelar")) {
+          if exporting {
+            exporting = false
+            return
+          }
           if server != nil {
             server = nil
             return
@@ -48,7 +53,17 @@ struct OfflineVersionPane: View {
           dismiss()
         }
       }
-      if let server {
+      if exporting, let batch = report?.batch {
+        OfflineBatchOffer(choice: OfflineBatchChoice(batch)) { choice in
+          let panel = NSSavePanel()
+          panel.directoryURL = .downloadsDirectory
+          panel.nameFieldStringValue = L("Diferenças do servidor")
+          panel.message = L("Escolha um nome novo para a pasta que vai receber os arquivos.")
+          model.saveOfflineServer(choice, id: id, session: session, panel: panel, started: dismiss)
+        }
+        .disabled(!model.canReviewPending(id))
+        CancelRecovery(model: model, id: id)
+      } else if let server {
         OfflineServerOffer(server: server) {
           let panel = NSSavePanel()
           panel.directoryURL = .downloadsDirectory
@@ -102,6 +117,9 @@ struct OfflineVersionPane: View {
         )
         .font(.caption).foregroundStyle(.secondary)
         if request == nil {
+          if report?.batch != nil {
+            Button(L("Salvar diferenças em uma pasta…")) { exporting = true }
+          }
           if let report, !report.checksContent, report.comparableFiles > 0 {
             Button(L("Conferir conteúdo…")) { confirming = true }
           }

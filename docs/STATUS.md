@@ -2,6 +2,14 @@
 
 ## RC9 · Em desenvolvimento
 
+### Compilação 164
+
+**[M196 · Salvar diferenças em uma pasta](../README.md#salvar-diferenças-em-uma-pasta).** A comparação offline agora permite escolher arquivos novos ou alterados e exportá-los de uma vez. A estimativa considera uma leitura quando a comparação já registrou o conteúdo e duas quando há apenas metadados. Os caminhos e as versões são conferidos no servidor antes de começar e antes de entregar a pasta. Uma pausa ou retomada pode exigir leituras extras.
+
+Nos seis protocolos diretos do [laboratório](BUILD.md#conferência-de-versões-offline), os arquivos exportados conservaram os caminhos e o tráfego de conteúdo coincidiu com a estimativa. A primeira versão usava uma listagem antiga do Finder ao abrir um arquivo S3 e recusava uma versão já confirmada no servidor. A exportação agora abre o caminho exato da listagem nova, em uma leitura independente. Os testes incluem uma pasta de destino ocupada no último instante, uma alteração local de mesmo tamanho e respostas com bytes diferentes sob o mesmo identificador.
+
+Em depuração, preparar um único caminho selecionado entre 100 mil passou de 16,5–18,7 ms para 0,22–0,30 ms. Preparar todos levou 613–624 ms. A conferência dos nomes na listagem inteira levou 194–217 ms para um selecionado e 354–401 ms para todos. O ensaio mede o processamento local fora da interface, sem transferência de conteúdo. As duas mil mudanças de seleção no modelo levaram menos de 1 ms.
+
 ### Compilação 163
 
 **[M195 · Seleções offline salvas](../README.md#salvar-e-reabrir-uma-seleção-offline).** Guarde listas por nome no disco de edição e use uma lista para calcular o que falta baixar. A biblioteca só é consultada quando aberta. O formato registra os caminhos exatos, o tipo de cada item e a origem. Uma seleção com caminho incompatível é recusada por inteiro. A confirmação para remover uma lista mantém os originais, as alterações locais e os arquivos do servidor.

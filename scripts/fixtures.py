@@ -934,9 +934,26 @@ async def main():
                     result = 1
             if result == 0:
                 env.pop("MOUNTLY_PAIR_COST", None)
-                p = await asyncio.create_subprocess_exec(*command, env=env)
+                full_suite = command[:2] == ["swift", "test"] and "--filter" not in command
+                # The server holds a real response for at most 12 s. A
+                # saturated runner can consume that entire window before
+                # scheduling the cancellation itself. Exercise all clients
+                # together without hundreds of unrelated Swift test cases.
+                barriers = "dropQueuedPanelReads|silentBatchVerification|offlineBatchRequiresIndependentProofAtPublication"
+                main = command + ["--skip", barriers] if full_suite else command
+                p = await asyncio.create_subprocess_exec(*main, env=env)
                 result = await p.wait()
-                if not result and command[:2] == ["swift", "test"] and "--filter" not in command:
+                if not result and full_suite:
+                    blocked = await asyncio.create_subprocess_exec(
+                        *command, "--skip-build", "--filter", barriers, env=env)
+                    result = await blocked.wait()
+                    if not result:
+                        for probe in ("group-panel-reset", "group-panel-cancel", "group-verify-folder",
+                                      "group-verify-folder-pause", "group-verify-archive",
+                                      "differences-silent"):
+                            assert (interrupted.read_barrier / (probe + ".started")).exists(), probe
+                        print("PASS stalled transport barriers, cancellations and session resets", flush=True)
+                if not result and full_suite:
                     # Keep the integrity trial under load. Measure one GET for
                     # two ready consumers separately from unrelated disk I/O.
                     pair = await asyncio.create_subprocess_exec(

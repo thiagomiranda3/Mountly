@@ -1445,3 +1445,13 @@
 "Já existe uma seleção com esse nome. Escolha outro nome." = "Já existe uma seleção com esse nome. Escolha outro nome.";
 "Use um nome de até 80 caracteres, sem barras nem quebras de linha." = "Use um nome de até 80 caracteres, sem barras nem quebras de linha.";
 "Remova uma seleção salva antes de criar outra." = "Remova uma seleção salva antes de criar outra.";
+"Diferenças do servidor" = "Diferenças do servidor";
+"Diferenças" = "Diferenças";
+"Escolha um nome novo para a pasta que vai receber os arquivos." = "Escolha um nome novo para a pasta que vai receber os arquivos.";
+"Salvar diferenças em uma pasta…" = "Salvar diferenças em uma pasta…";
+"Selecione ao menos um arquivo." = "Selecione ao menos um arquivo.";
+"Novos ou alterados" = "Novos ou alterados";
+"Outros itens do relatório fora desta lista" = "Outros itens do relatório fora desta lista";
+"Arquivos para salvar" = "Arquivos para salvar";
+"Os caminhos serão mantidos dentro de uma pasta nova. Os rascunhos e o servidor ficam intactos." = "Os caminhos serão mantidos dentro de uma pasta nova. Os rascunhos e o servidor ficam intactos.";
+"Um arquivo sem comparação de conteúdo exige duas leituras. Retomar pode gerar tráfego extra." = "Um arquivo sem comparação de conteúdo exige duas leituras. Retomar pode gerar tráfego extra.";

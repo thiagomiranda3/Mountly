@@ -949,6 +949,15 @@
               try capture(
                 OfflineServerOffer(server: version, choose: {}).padding(16).frame(width: 335),
                 "offline-server-copy")
+              guard let batch = result.batch, batch.count == 2 else {
+                throw Failure("Missing difference batch")
+              }
+              try capture(
+                OfflineBatchOffer(choice: OfflineBatchChoice(batch)) { _ in }.padding(16)
+                  .frame(width: 335), "offline-batch")
+              try await checkOfflineBatchExport(
+                model, id: id, session: session, batch: batch,
+                local: point.appendingPathComponent(version.path))
               try await checkOfflineServerExport(
                 model, id: id, session: session, version: version,
                 local: point.appendingPathComponent(version.path))

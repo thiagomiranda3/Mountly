@@ -43,6 +43,48 @@
     }
   }
 
+  @MainActor func checkOfflineBatchExport(
+    _ model: Manager, id: UUID, session: EditSession, batch: OfflineServerBatch, local: URL
+  ) async throws {
+    let folder = URL.temporaryDirectory.appending(
+      path: UUID().uuidString, directoryHint: .isDirectory)
+    let fm = FileManager.default
+    defer { try? fm.removeItem(at: folder) }
+    try fm.createDirectory(at: folder, withIntermediateDirectories: false)
+    let output = folder.appending(path: "Changes")
+    let panel = HeldFilePanel()
+    var choice = OfflineBatchChoice(batch)
+    choice.selectAll(false)
+    guard let index = batch.files.firstIndex(where: { $0.path == "Relatório.txt" }) else {
+      throw Failure("No report in batch")
+    }
+    choice.set(index, enabled: true)
+    guard choice.count == 1, choice.size == 6, choice.estimatedBytes == 12,
+      let action = model.saveOfflineServer(choice, id: id, session: session, panel: panel)
+    else { throw Failure("Incorrect export budget") }
+    try await panel.waitUntilShown()
+    choice.selectAll(true)
+    guard model.saveOfflineServer(choice, id: id, session: session, panel: HeldFilePanel()) == nil
+    else { throw Failure("A second panel replaced the approved scope") }
+    panel.finish(output)
+    await action.value
+    for _ in 0..<500 where model.copies[id] != nil {
+      try await Task.sleep(for: .milliseconds(20))
+    }
+    guard model.alert == nil, model.copies[id] == nil,
+      try fm.contentsOfDirectory(atPath: output.path) == ["Relatório.txt"],
+      try Data(contentsOf: output.appending(path: "Relatório.txt")) == Data("server".utf8),
+      try Data(contentsOf: local) == Data("changed locally".utf8)
+    else {
+      let names = (try? fm.contentsOfDirectory(atPath: output.path)) ?? []
+      throw Failure(
+        "Unexpected file in server differences, entries=\(names), active=\(model.copies[id] != nil), message=\(model.alert ?? "-"), last=\(model.history.first?.text ?? "-")"
+      )
+    }
+    print(
+      "PASS offline batch chooser, frozen subset, traffic budget, separate folder and local draft")
+  }
+
   @MainActor func checkOfflineServerExport(
     _ model: Manager, id: UUID, session: EditSession, version: OfflineServerCopy, local: URL
   ) async throws {

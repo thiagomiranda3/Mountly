@@ -143,9 +143,65 @@ class InterruptedReads(BaseHTTPRequestHandler):
             if case != "compare-stream":
                 raise  # Only the held stream test deliberately cancels its GET.
 
+    def differences(self):
+        # Per-test roots make the number of directory passes and GETs
+        # observable without changing other clients' directory contents.
+        case, _, name = self.path.lstrip("/").partition("/")
+        root = self.server.read_barrier
+        marker = root / case
+        calls = root / (case + ".calls")
+        history = calls.read_text().splitlines() if calls.exists() else []
+        action = name or "LIST"
+        with calls.open("a") as log:
+            print(action, file=log)
+        if self.command == "PROPFIND":
+            held = case == "differences-silent" and not history
+            if held:
+                self.hold_response(case)
+            entries = []
+            for child in ("first.txt", "last.txt", "unselected.txt"):
+                changed = case == "differences-late" and child == "last.txt" and "first.txt" in history
+                stale = case == "differences-stale" and not history
+                token = "old" if stale else ("new" if changed else "v1")
+                entries.append(
+                    f"<D:response><D:href>/{case}/{child}</D:href><D:propstat><D:prop>"
+                    "<D:resourcetype/><D:getcontentlength>17</D:getcontentlength>"
+                    f'<D:getetag>"{token}"</D:getetag></D:prop>'
+                    "<D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>"
+                )
+            body = ('<D:multistatus xmlns:D="DAV:">' + "".join(entries) + "</D:multistatus>").encode()
+            self.send_response(207)
+            self.send_header("Content-Type", "application/xml")
+        else:
+            if name not in ("first.txt", "last.txt") or self.headers.get("If-Match") != '"v1"':
+                self.send_error(412)
+                return
+            if self.headers.get("Range") not in (None, "bytes=0-16"):
+                self.send_error(416)
+                return
+            # Change the data without changing the reported ETag or length.
+            replaced = name == "first.txt" and (
+                case == "differences-reviewed"
+                or (case == "differences-between" and name in history)
+                or (case in ("differences-paused", "differences-resume") and marker.exists())
+            )
+            body = (b"X" if replaced else name[:1].encode()) * 17
+            self.send_response(206)
+            self.send_header("ETag", '"v1"')
+            self.send_header("Content-Range", "bytes 0-16/17")
+        self.send_header("Content-Length", str(len(body)))
+        try:
+            self.end_headers()
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            if case != "differences-silent":
+                raise
+
     def do_PROPFIND(self):
         check_lock = self.path == "/false-success" and self.headers.get("Depth") == "0"
         read_propfind(self, lock=check_lock)
+        if self.path.startswith("/differences-"):
+            return self.differences()
         if check_lock:
             self.server.false_preflight = True
             body = (
@@ -415,6 +471,8 @@ class InterruptedReads(BaseHTTPRequestHandler):
             pass
 
     def do_GET(self):
+        if self.path.startswith("/differences-"):
+            return self.differences()
         if self.path == "/probe-root/._." and (self.server.read_barrier / "root-sidecar").exists():
             if self.headers.get("If-Match") != '"v1"':
                 self.send_error(412)

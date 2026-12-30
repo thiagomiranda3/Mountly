@@ -256,13 +256,14 @@ extension Storage {
     verifiedCopy: Bool = false, captureOriginalHash: Bool = false, version: S3Revision? = nil,
     workspace: URL? = nil, target: BatchTarget? = nil, shared: PairedSource? = nil,
     required: DownloadProof? = nil, approval: CopyApproval? = nil, session: UInt64? = nil,
+    batchReview: OfflineServerCopy? = nil,
     progress: @Sendable (Int64, Int64) async -> Void
   ) async throws -> Data? {
     try await transfer(
       path, to: dest, control: control, batchEntry: batchEntry, verifiedCopy: verifiedCopy,
       captureOriginalHash: captureOriginalHash, version: version, workspace: workspace,
       target: target, shared: shared, required: required, approval: approval, session: session,
-      progress: progress
+      batchReview: batchReview, progress: progress
     ).digest
   }
 
@@ -312,6 +313,7 @@ extension Storage {
     verifiedCopy: Bool = false, captureOriginalHash: Bool = false, version: S3Revision? = nil,
     workspace: URL? = nil, target: BatchTarget? = nil, shared: PairedSource? = nil,
     required: DownloadProof? = nil, approval: CopyApproval? = nil, session: UInt64? = nil,
+    batchReview: OfflineServerCopy? = nil,
     incoming: Bool = false, incomingParent: FileHandle? = nil,
     progress: @Sendable (Int64, Int64) async -> Void
   ) async throws -> (digest: Data?, stamp: CopyStamp) {
@@ -336,6 +338,17 @@ extension Storage {
       else { throw DownloadProof.unavailable }
       try required.validate()
     }
+    // A batch review is only valid for an unpublished, pinned target.
+    // Its manifest checks the exact path on a fresh connection at both
+    // ends of the batch. Never resolve the entry from Finder's older cache.
+    if let batchReview {
+      try batchReview.validate(self)
+      guard target != nil, workspace != nil, !incoming, required == nil, shared == nil,
+        version == nil, verifiedCopy, captureOriginalHash, session != nil,
+        batchReview.path.utf8.elementsEqual(path.utf8), batchReview.entry == batchEntry
+      else { throw OfflineServerCopy.changed }
+    }
+    let independent = required?.reviewed != nil || batchReview != nil
     let entry: Entry
     let source: String
     let history = version.map { VersionRead($0, on: self, generation: token, control: control) }
@@ -347,6 +360,9 @@ extension Storage {
       }
       entry = version.entry
       _ = try await versionData(history, offset: 0, count: 0)
+    } else if let batchReview {
+      entry = batchReview.entry
+      source = batchReview.path
     } else if let shared {
       // The common preflight just obtained this fresh strong version.
       // Each request is conditional and each destination revalidates at EOF.
@@ -379,7 +395,8 @@ extension Storage {
     try approval?.validate(self, dest)
     let checkpoint: CopyCheckpoint?
     let stage: CopyStage
-    if !incoming && required == nil && version == nil && verifiedCopy && profile.kind.web
+    if !incoming && required == nil && batchReview == nil && version == nil && verifiedCopy
+      && profile.kind.web
       && entry.versioned
       && (workspace == nil || entry.size >= 16 << 20)
     {
@@ -503,12 +520,12 @@ extension Storage {
       }
       do {
         let opening: StreamTicket?
-        if required?.reviewed != nil {
+        if independent {
           // A server export must not use blocks from the mounted disk,
           // the SSD cache, or another client's in-flight response.
           opening = try await independentStream(
             source, entry: entry, range: (dav ? 0 : pos)..<entry.size,
-            browsing: false, session: token, control: control)
+            browsing: false, session: token, control: control, batchReview: batchReview)
         } else if !joined, pos == 0, let shared, let gate = shared.gate {
           joined = true
           opening = try await gate.claim(shared)
@@ -528,7 +545,7 @@ extension Storage {
         }
         try await consume(
           source, entry: entry, range: start..<entry.size, prepared: opening,
-          allowCachedFallback: required?.reviewed == nil,
+          allowCachedFallback: !independent,
           copyControl: verifiedCopy || dav ? control : nil, session: token, singleDAV: dav
         ) { part in
           try control.checkReading()
@@ -588,6 +605,9 @@ extension Storage {
     if verifiedCopy {
       let expected = Data((checkpoint?.hash ?? hash).finalize())
       if let required, expected != required.digest { throw required.mismatch }
+      if let reviewed = batchReview?.reviewedDigest, expected != reviewed {
+        throw OfflineServerCopy.changed(at: path)
+      }
       guard try stage.digest() == expected else {
         throw Failure(
           L("A cópia local diverge dos dados recebidos. O destino foi preservado."), 412)
@@ -601,7 +621,7 @@ extension Storage {
     // result. Never publish against evidence from before a long pause.
     var rechecking = false
     repeat {
-      if version == nil {
+      if version == nil && (batchReview == nil || rechecking) {
         try await checkCopySource(
           source, entry: entry, fresh: batchEntry == nil || rechecking, session: token)
         // A timestamp and length cannot detect a splice. A saved digest
@@ -627,6 +647,7 @@ extension Storage {
       try checkReadSession(token)
     } while rechecking && version == nil
     try required?.validate()
+    try batchReview?.validate(self)
     try control.checkCancelled()
     try checkReadSession(token)
     try approval?.validate(self, dest)
@@ -646,11 +667,13 @@ extension Storage {
   /// Cancelling a read is safe here. The separate verification following
   /// a remote mutation must still establish what the server committed.
   func copySourceDigest(
-    _ path: String, entry: Entry, session: UInt64, control: DownloadControl
+    _ path: String, entry: Entry, session: UInt64, control: DownloadControl,
+    batchReview: OfflineServerCopy? = nil
   ) async throws -> Data {
     while true {
       do {
-        return try await readCopySourceOnce(path, entry: entry, session: session, control: control)
+        return try await readCopySourceOnce(
+          path, entry: entry, session: session, control: control, batchReview: batchReview)
       } catch is DownloadPaused {
         try await control.checkpoint()
         try await checkCopySource(path, entry: entry, session: session)
@@ -661,7 +684,8 @@ extension Storage {
   /// A pause invalidates any partial evidence. Batch callers handle it
   /// at the batch boundary so a resumed file is not fetched twice.
   func readCopySourceOnce(
-    _ path: String, entry: Entry, session: UInt64, control: DownloadControl
+    _ path: String, entry: Entry, session: UInt64, control: DownloadControl,
+    batchReview: OfflineServerCopy? = nil
   ) async throws -> Data {
     let sequence = control.pauseSequence
     try control.checkReading()
@@ -678,9 +702,10 @@ extension Storage {
     // short read already uses one uncached request on the regular
     // connection. Keep its transport warm across small files.
     let ticket: StreamTicket?
-    if entry.versioned || size >= 2 << 20 {
+    if batchReview != nil || entry.versioned || size >= 2 << 20 {
       ticket = try await independentStream(
-        path, entry: entry, range: 0..<size, browsing: false, session: session, control: control
+        path, entry: entry, range: 0..<size, browsing: false, session: session, control: control,
+        batchReview: batchReview
       )
     } else {
       ticket = nil

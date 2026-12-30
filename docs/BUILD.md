@@ -643,12 +643,16 @@ O mesmo teste confere que 16 atualizações de outra conexão não reabrem os ar
 ### Conferência de versões offline
 
 ```sh
-swift test --filter 'offlineVersions|offlineContent|offlineSelectionPlan|offlinePlanRefuses|offlineLists'
-MOUNTLY_OFFLINE_SCALE=1 swift test --no-parallel --filter 'oneOfflinePlanInLargeIndex|offlineContentOneSelectionInLargeFolder|offlineListsInLargeIndex'
+swift test --filter 'offlineVersions|offlineContent|offlineSelectionPlan|offlinePlanRefuses|offlineLists|offlineBatch'
+MOUNTLY_OFFLINE_SCALE=1 swift test --no-parallel --filter 'oneOfflinePlanInLargeIndex|offlineContentOneSelectionInLargeFolder|offlineListsInLargeIndex|offlineBatchLargeSelection'
 MOUNTLY_OFFLINE_VERSIONS=1 MOUNTLY_MINIO="$PWD/.build/tools/minio" .build-fixtures/bin/python scripts/fixtures.py
 ```
 
 O primeiro comando testa seleção aninhada, pasta inicialmente vazia, recibos de envio, identificadores ausentes, nomes com grafias equivalentes, cancelamento e listagem interrompida. O segundo compara uma entrada em duas listagens de 100 mil nomes com ordens diferentes e registra o pico residente. Também mede o cálculo dos caminhos ausentes e a estimativa com consulta de espaço livre em um índice com 100 mil arquivos fora da seleção. Repete a medição para um arquivo, sua pasta e ambos juntos. O terceiro monta um disco editável descartável para cada protocolo direto. No S3, o ensaio segura a fila de leituras do perfil enquanto uma prévia é cancelada e o estado de outra muda. A sessão precisa continuar acessível e rejeitar as duas respostas antigas. Dois clientes alteram o mesmo arquivo, um no disco e o outro no servidor. O segundo também acrescenta um arquivo.
+
+As linhas `OFFLINE_BATCH` medem a seleção, o preparo dos caminhos e a conferência de uma listagem de 100 mil arquivos. Compare um item e a pasta inteira. Com `MOUNTLY_OFFLINE_VERSIONS=1`, verifique seis linhas `PASS nested server differences` para conteúdo, contagem de bytes, destino já ocupado e retomada.
+
+Execute `.build-fixtures/bin/python scripts/fixtures.py` sem filtros para incluir os 11 cenários WebDAV de `BATCH_PROOF`. Incluem um cache desatualizado, bytes trocados sob a mesma versão, alteração da cópia local, troca do destino, pausa, retomada e servidor sem resposta. Depois da bateria principal, os testes de cancelamento com resposta retida rodam juntos, com os mesmos limites de tempo. A linha `PASS stalled transport barriers` exige que o servidor tenha chegado a cada um dos seis pontos de espera.
 
 Para as listas salvas, confira as duas linhas `OFFLINE_LISTS`. Elas medem tempo para salvar, enumerar e abrir, tamanho em disco e variação de memória do processo. O ensaio usa uma pasta e depois 100.005 caminhos. Em `MOUNTLY_OFFLINE_VERSIONS`, a consulta e a remoção de listas devem manter as contagens de requisições e bytes inalteradas. No S3 de teste, duas ações esperam na fila até a ejeção e uma terceira é cancelada antes dela. Confira que só ficou a lista anterior, com os mesmos bytes. Repita com `MOUNTLY_THREAD_SANITIZER=1 LIBDISPATCH_COOPERATIVE_POOL_STRICT=1`.
 

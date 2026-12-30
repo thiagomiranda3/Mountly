@@ -32,6 +32,7 @@ package struct OfflineVersionReport: Sendable {
   package private(set) var folders = 0
   package private(set) var counts = [Finding: Int]()
   package private(set) var completedAt = Date()
+  package private(set) var batch: OfflineServerBatch?
   private var origin: Storage.Session?
   private static let limit = 200_000
 
@@ -290,6 +291,9 @@ package struct OfflineVersionReport: Sendable {
     try report.rows.sort {
       try Task.checkCancellation()
       return $0.path.utf8.lexicographicallyPrecedes($1.path.utf8)
+    }
+    if let origin {
+      report.batch = try OfflineServerBatch(rows: report.rows, origin: origin)
     }
     report.completedAt = Date()
     return report

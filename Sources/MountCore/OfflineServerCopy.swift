@@ -5,9 +5,9 @@ import Foundation
 /// selected version, never the local draft or the mounted storage itself.
 package final class OfflineServerCopy: Sendable {
   package let path: String
-  private let entry: Entry
+  let entry: Entry
   private let origin: Storage.Session
-  private let reviewedDigest: Data?
+  let reviewedDigest: Data?
   package let estimatedBytes: Int64
   package var compared: Bool { reviewedDigest != nil }
   package var size: Int64 { entry.size }
@@ -32,6 +32,10 @@ package final class OfflineServerCopy: Sendable {
 
   static var changed: Failure {
     Failure(L("O arquivo no servidor mudou desde a consulta. Confira as versões novamente."), 412)
+  }
+
+  static func changed(at path: String) -> Failure {
+    Failure(changed.message + " " + path, 412)
   }
 
   @concurrent package func save(

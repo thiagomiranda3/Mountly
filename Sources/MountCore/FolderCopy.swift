@@ -121,7 +121,7 @@ extension Storage {
     guard destination.isFileURL, try FolderCopy.info(destination) == nil else {
       throw Failure(L("Escolha um nome novo para a cópia."))
     }
-    var reviewedAt = control.pauseSequence
+    let reviewedAt = control.pauseSequence
     let plan = try await FolderSnapshot.capture(
       self, source: source, destination: destination, control: control, selection: selection)
     let source = plan.source
@@ -131,6 +131,28 @@ extension Storage {
         self, source: source, destination: destination, control: control, selection: selection)
       guard current.identity == plan.identity else { throw FolderCopy.conflict(source) }
       try checkReadSession(session)
+    }
+    try await downloadBatch(
+      plan, to: destination, control: control, approval: approval,
+      session: session, reviewedAt: reviewedAt, confirmPlan: confirmPlan, progress: progress)
+  }
+
+  /// Both folder downloads and explicitly reviewed differences keep the
+  /// same workspace, local proofs and exclusive publication barrier.
+  func downloadBatch(
+    _ plan: FolderSnapshot, to destination: URL, control: DownloadControl,
+    approval: CopyApproval?, session: UInt64, reviewedAt initialSequence: UInt64,
+    differences: OfflineServerBatch? = nil, confirmPlan: () async throws -> Void,
+    progress: @Sendable (Int64, Int64) async -> Void
+  ) async throws {
+    let source = plan.source
+    var reviewedAt = initialSequence
+    var resumed = Set<Int>()
+    if let differences {
+      try differences.validate(self)
+      guard differences.count == plan.files.count, source.isEmpty, approval != nil else {
+        throw OfflineServerCopy.changed
+      }
     }
     try checkReadSession(session)
     try approval?.validate(self, destination)
@@ -144,6 +166,7 @@ extension Storage {
       let anchor = try batch.target(file.relative)
       let target = anchor.url
       let remotePath = source.appendingRemote(file.relative)
+      let version = differences?.files[index]
       let proof = try batch.proof(index)
       if let local = try FolderCopy.info(target) {
         guard local.st_mode & S_IFMT == S_IFREG, local.st_nlink == 1,
@@ -152,13 +175,20 @@ extension Storage {
           throw FolderCopy.conflict(file.relative)
         }
         let digest = try fileDigest(target)
+        if let version {
+          if let expected = version.reviewedDigest, expected != digest {
+            throw FolderCopy.conflict(file.relative)
+          }
+          resumed.insert(index)
+        }
         if let proof {
           guard proof == digest else { throw FolderCopy.conflict(file.relative) }
         } else {
           // The app may have exited between the exclusive rename and receipt.
           guard
             try await copySourceDigest(
-              remotePath, entry: file.entry, session: session, control: control
+              remotePath, entry: file.entry, session: session, control: control,
+              batchReview: version
             ) == digest
           else {
             throw FolderCopy.conflict(file.relative)
@@ -173,7 +203,7 @@ extension Storage {
           let digest = try await download(
             remotePath, to: target, control: control,
             batchEntry: file.entry, verifiedCopy: true, captureOriginalHash: true, workspace: work,
-            target: anchor,
+            target: anchor, session: session, batchReview: version,
             progress: { value, size in
               if value > 0 && value < size { await progress(offset + value, total) }
             })
@@ -194,17 +224,30 @@ extension Storage {
       #if DEBUG
         control.folderVerificationForTesting()
       #endif
-      // Revalidate weak versions by content, not only size and timestamp.
-      for (index, file) in plan.files.enumerated()
-      where !file.entry.versioned && profile.kind != .demo {
+      // Metadata-only exports need a second independent response, even
+      // with an ETag. A reviewed digest already attests to the first one.
+      // Re-read staged items from an earlier attempt or across a pause.
+      for (index, file) in plan.files.enumerated() {
+        if let differences {
+          if differences.files[index].compared, !resumed.contains(index),
+            sequence == initialSequence
+          {
+            continue
+          }
+        } else if file.entry.versioned || profile.kind == .demo {
+          continue
+        }
         // A pause invalidates earlier files too. Restart at the batch
         // boundary before reading any other payload.
         guard try control.ready(since: sequence) else { continue verification }
         do {
           let remote = try await readCopySourceOnce(
             source.appendingRemote(file.relative), entry: file.entry, session: session,
-            control: control)
-          guard try batch.proof(index) == remote else { throw FolderCopy.conflict(file.relative) }
+            control: control, batchReview: differences?.files[index])
+          guard try batch.proof(index) == remote else {
+            if differences != nil { throw OfflineServerCopy.changed(at: file.relative) }
+            throw FolderCopy.conflict(file.relative)
+          }
         } catch is DownloadPaused {
           continue verification
         }

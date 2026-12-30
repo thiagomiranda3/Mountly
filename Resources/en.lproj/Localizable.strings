@@ -1445,3 +1445,13 @@
 "Já existe uma seleção com esse nome. Escolha outro nome." = "A selection with this name already exists. Choose another name.";
 "Use um nome de até 80 caracteres, sem barras nem quebras de linha." = "Use a name of up to 80 characters with no slashes or line breaks.";
 "Remova uma seleção salva antes de criar outra." = "Remove a saved selection before creating another one.";
+"Diferenças do servidor" = "Server changes";
+"Diferenças" = "Changes";
+"Escolha um nome novo para a pasta que vai receber os arquivos." = "Choose a new name for the folder that will contain the files.";
+"Salvar diferenças em uma pasta…" = "Save changes to a folder…";
+"Selecione ao menos um arquivo." = "Select at least one file.";
+"Novos ou alterados" = "New or changed";
+"Outros itens do relatório fora desta lista" = "Other report items excluded";
+"Arquivos para salvar" = "Files to save";
+"Os caminhos serão mantidos dentro de uma pasta nova. Os rascunhos e o servidor ficam intactos." = "A new folder will preserve the paths. Local drafts and server files stay intact.";
+"Um arquivo sem comparação de conteúdo exige duas leituras. Retomar pode gerar tráfego extra." = "Files without a content comparison require two reads. Resuming may use additional data.";

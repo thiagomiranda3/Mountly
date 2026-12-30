@@ -228,6 +228,9 @@ func offlineVersionsMounted() async throws {
       }
       if kind == .s3 { #expect(untouched == 1) }
       #expect(try Data(contentsOf: file) == pending)
+      // Keep the original folder warm, as it is on a mounted disk.
+      let cached = try await storage.list("Top")
+      #expect(cached.first { $0.name == "Note.txt" }?.size == 5)
       let second = base.appendingPathComponent("second-client")
       try remote.write(to: second)
       let previous = try await peer.stat(path)
@@ -250,6 +253,9 @@ func offlineVersionsMounted() async throws {
       #expect(observed.rows.contains { $0.path == path && $0.finding == .differentBytes })
       #expect(await storage.statistics().bytes - after.bytes == check.estimatedBytes)
 
+      try await exportOfflineChanges(
+        observed, storage: storage, folder: base, remote: remote, original: initial)
+      #expect(try Data(contentsOf: file) == pending)
       let out = base.appending(path: "exported", directoryHint: .isDirectory)
       try FileManager.default.createDirectory(at: out, withIntermediateDirectories: false)
       let folder = try await LocalCopyFolder.inspect(out)
@@ -287,6 +293,15 @@ func offlineVersionsMounted() async throws {
         }
       }
       let retired = await storage.statistics()
+      let old = try #require(observed.batch)
+      let stale = out.appending(path: "Too-late")
+      let rejected = CopyApproval(
+        stale, in: folder, from: storage, generation: storage.sessionGeneration)
+      await #expect(throws: Failure.self) {
+        try await old.save(
+          from: storage, to: stale, approval: rejected, control: DownloadControl()
+        ) { _, _ in }
+      }
       await #expect(throws: Failure.self) { try await export(changed, "Retired.txt") }
       #expect(await storage.statistics().requests == retired.requests)
       #expect(
