@@ -521,3 +521,70 @@ func davMixedRangesCannotBecomeOneSavedFile() async throws {
     print("PASS paused native source, cancellation, exact delivered small and partial responses")
   }
 #endif
+
+@Test(.enabled(if: enabled))
+func offlineServerExportRejectsReusedTagsAndRetiredApprovals() async throws {
+  let storage = try Storage(Account(try davTestProfile()))
+  let peer = try Storage(Account(try davTestProfile()))
+  let directory = URL.temporaryDirectory.appending(
+    path: UUID().uuidString, directoryHint: .isDirectory)
+  let fm = FileManager.default
+  try fm.createDirectory(at: directory, withIntermediateDirectories: false)
+  defer { try? fm.removeItem(at: directory) }
+  let folder = try await LocalCopyFolder.inspect(directory)
+  let destination = directory.appending(path: "Version.bin")
+  func save(
+    _ copy: OfflineServerCopy, using source: Storage, control: DownloadControl = DownloadControl()
+  ) async throws {
+    let approval = CopyApproval(
+      destination, in: folder, from: source, generation: source.sessionGeneration)
+    try await copy.save(from: source, to: destination, approval: approval, control: control) {
+      _, _ in
+    }
+  }
+  let path = "saved-switch"
+  let entry = try await storage.stat(path)
+  let old = Data(SHA256.hash(data: Data(repeating: oldByte, count: Int(entry.size))))
+  let reviewed = try #require(
+    OfflineServerCopy(
+      path: path, entry: entry, digest: old, origin: storage.currentSession))
+  let another = try await storage.stat("export-switch")
+  let listed = try #require(
+    OfflineServerCopy(
+      path: another.name, entry: another, digest: nil, origin: storage.currentSession))
+  for copy in [reviewed, listed] {
+    let before = await storage.statistics()
+    do {
+      try await save(copy, using: storage)
+      Issue.record("Exported a different version")
+    } catch let failure as Failure {
+      #expect(failure.status == 412 && failure.message == OfflineServerCopy.changed.message)
+    }
+    #expect(await storage.statistics().bytes - before.bytes == copy.estimatedBytes)
+    #expect(try fm.contentsOfDirectory(atPath: directory.path).isEmpty)
+  }
+  await #expect(throws: Failure.self) { try await save(reviewed, using: peer) }
+  #expect(await peer.statistics().requests == 0)
+  let current = Data(repeating: newByte, count: Int(entry.size))
+  let snapshot = try #require(
+    OfflineServerCopy(
+      path: path, entry: entry, digest: Data(SHA256.hash(data: current)),
+      origin: storage.currentSession))
+  #expect(
+    OfflineServerCopy(path: "other", entry: entry, digest: nil, origin: storage.currentSession)
+      == nil)
+  #expect(
+    OfflineServerCopy(path: path, entry: entry, digest: Data([1]), origin: storage.currentSession)
+      == nil)
+  let cancelled = DownloadControl()
+  cancelled.cancel()
+  await #expect(throws: CancellationError.self) {
+    try await save(snapshot, using: storage, control: cancelled)
+  }
+  try await save(snapshot, using: storage)
+  #expect(try Data(contentsOf: destination) == current)
+  #expect(try fm.contentsOfDirectory(atPath: directory.path) == ["Version.bin"])
+  print(
+    "PASS offline server export, two inconsistent bodies, pinned bytes, wrong session, exact budget"
+  )
+}

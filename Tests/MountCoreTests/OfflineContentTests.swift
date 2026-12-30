@@ -75,9 +75,13 @@ private func scratchArchive() throws -> URL {
       default: throw FolderComparison.changed
       }
     }, progress: { _ in })
+  var profile = Profile()
+  profile.name = "Offline checks"
+  profile.kind = .dav
+  profile.host = "127.0.0.1"
   let report = try await OfflineVersionReport.run(
     originals: originals, receipts: receipts, selection: ["Top"], kind: .dav,
-    contents: content, list: list)
+    contents: content, origin: try Storage(Account(profile)).currentSession, list: list)
   #expect(report.checksContent && report.matching == 2 && report.compared == 4)
   #expect(report.emptyFiles == 1)
   #expect(
@@ -86,6 +90,10 @@ private func scratchArchive() throws -> URL {
       .added: 1, .unlisted: 1, .differentBytes: 2,
     ])
   #expect(report.rows.first { $0.path == "Top/Changed" }?.finding == .differentBytes)
+  #expect(report.rows.first { $0.path == "Top/Changed" }?.serverCopy?.compared == true)
+  #expect(report.rows.first { $0.finding == .unstable }?.serverCopy == nil)
+  #expect(report.rows.first { $0.finding == .unlisted }?.serverCopy == nil)
+  #expect(report.rows.first { $0.finding == .notPrepared }?.serverCopy?.compared == false)
   #expect(
     calls.withLock { $0 } == ["Top/Same": 2, "Top/Updated": 2, "Top/Busy": 2, "Top/Changed": 2])
   #expect(directories.withLock { $0 } == ["", "Top", "Top"])

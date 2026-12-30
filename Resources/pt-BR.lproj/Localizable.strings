@@ -1416,3 +1416,11 @@
 "Preparando leitura para o macOS" = "Preparando leitura para o macOS";
 "O macOS recebe o trecho solicitado depois da conferência." = "O macOS recebe o trecho solicitado depois da conferência.";
 "Aguardando dados do servidor…" = "Aguardando dados do servidor…";
+"Conferindo a origem" = "Conferindo a origem";
+"O arquivo no servidor mudou desde a consulta. Confira as versões novamente." = "O arquivo no servidor mudou desde a consulta. Confira as versões novamente.";
+"Salvar versão do servidor" = "Salvar versão do servidor";
+"Salvar versão do servidor…" = "Salvar versão do servidor…";
+"O Mountly só salva a cópia se o conteúdo for o mesmo que você comparou." = "O Mountly só salva a cópia se o conteúdo for o mesmo que você comparou.";
+"O Mountly lê o arquivo duas vezes e só salva a cópia se as duas leituras coincidirem." = "O Mountly lê o arquivo duas vezes e só salva a cópia se as duas leituras coincidirem.";
+"Escolha um nome novo. O rascunho e o servidor ficam intactos. Novas tentativas podem gerar tráfego adicional." = "Escolha um nome novo. O rascunho e o servidor ficam intactos. Novas tentativas podem gerar tráfego adicional.";
+"Escolher destino…" = "Escolher destino…";

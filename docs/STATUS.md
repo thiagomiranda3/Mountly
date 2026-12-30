@@ -2,6 +2,12 @@
 
 ## RC8 · Em desenvolvimento
 
+### Compilação 157
+
+**[M188 · Salvar a versão do servidor em outro arquivo](../README.md#salvar-a-versão-do-servidor-sem-mexer-no-rascunho).** A lista de diferenças em Uso offline permite obter uma cópia separada sem preparar o restante do disco. Se a comparação já leu o conteúdo, o resumo SHA-256 acompanha a seleção. Nos demais casos o Mountly pede duas leituras independentes do arquivo não vazio. A autorização é válida somente para a montagem, sessão, arquivo e pasta escolhidos. O conteúdo local temporário passa por outra conferência antes da publicação exclusiva.
+
+Dois clientes locais alteraram o mesmo arquivo em S3, WebDAV, SFTP, FTP e FTPS explícito e implícito. O ensaio conferiu o tráfego, o nome ocupado, a sessão expirada e os bytes das duas versões. O laboratório WebDAV manteve o identificador e o tamanho em duas mudanças de conteúdo. Na primeira, o arquivo mudou depois da comparação. Na segunda, as respostas divergiram durante a exportação. A pasta de destino ficou vazia nos dois casos. A verificação vale para os bytes obtidos pelo Mountly. Ela não impede uma alteração posterior no servidor.
+
 ### Compilação 156
 
 **[M187 · Pausa e cancelamento com o servidor em silêncio](../README.md#interromper-uma-transferência-em-andamento).** Uma leitura gerenciada ficava aguardando o primeiro bloco durante os dois segundos em que o laboratório reteve a resposta. Depois de separar o leitor da transferência, o painel podia parar a tarefa em 6 ms, mas a conexão continuava ocupada por cerca de um segundo. Ao avisar o transporte quando o último leitor sai, o tempo para liberar a conexão ficou em cerca de 5,5 ms no teste WebDAV local, com amostragem a cada 5 ms. A bateria de 598 testes registrou até 105 ms e a execução simultânea com Thread Sanitizer registrou 284 ms. Nenhum temporizador foi acrescentado ao aplicativo.

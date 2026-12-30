@@ -43,6 +43,60 @@
     }
   }
 
+  @MainActor func checkOfflineServerExport(
+    _ model: Manager, id: UUID, session: EditSession, version: OfflineServerCopy, local: URL
+  ) async throws {
+    let destination = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: destination) }
+    let history = model.history.first?.text
+    let cancelled = HeldFilePanel()
+    guard
+      let selection = model.saveOfflineServer(
+        version, id: id, session: session, panel: cancelled)
+    else { throw Failure("Missing offline chooser") }
+    try await cancelled.waitUntilShown()
+    guard model.saveOfflineServer(version, id: id, session: session, panel: HeldFilePanel()) == nil,
+      cancelled.focuses == 1
+    else { throw Failure("Second offline chooser was not rejected") }
+    model.cancelRecovery(id)
+    await selection.value
+    guard cancelled.cancelled, model.filePanels[id] == nil, model.copies[id] == nil,
+      model.history.first?.text == history, model.alert == nil
+    else { throw Failure("Cancelled export left a copy or warning") }
+
+    for collision in [true, false] {
+      let panel = HeldFilePanel()
+      guard
+        let action = model.saveOfflineServer(
+          version, id: id, session: session, panel: panel)
+      else { throw Failure("Cannot reopen export chooser") }
+      try await panel.waitUntilShown()
+      if collision {
+        try Data("already here".utf8).write(to: destination, options: .withoutOverwriting)
+      }
+      panel.finish(destination)
+      await action.value
+      if collision {
+        guard model.alert != nil, model.copies[id] == nil, model.history.first?.text == history,
+          try Data(contentsOf: destination) == Data("already here".utf8)
+        else { throw Failure("Export replaced an existing file") }
+        model.alert = nil
+        try FileManager.default.removeItem(at: destination)
+        continue
+      }
+      for _ in 0..<500 where model.copies[id] != nil {
+        try await Task.sleep(for: .milliseconds(20))
+      }
+      guard model.alert == nil, model.copies[id] == nil, model.recoveryJobs[id] == nil,
+        model.history.first?.text == L("Cópia verificada e salva · ")
+          + destination.lastPathComponent,
+        try Data(contentsOf: destination) == Data("server".utf8),
+        try Data(contentsOf: local) == Data("changed locally".utf8)
+      else { throw Failure("Invalid offline export: \(String(describing: model.alert))") }
+    }
+    print("PASS server export chooser, second click, cancel, name conflict and separate file")
+  }
+
   @MainActor private func checkPanels(
     _ model: Manager, id: UUID, other: UUID, summary: Summary
   ) async throws {

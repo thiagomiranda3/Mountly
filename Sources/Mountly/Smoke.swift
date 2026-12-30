@@ -895,8 +895,19 @@
                   == Data("changed locally".utf8)
               else { throw Failure("Offline review widened the selection or changed the draft") }
               try capture(
-                OfflineVersionResults(report: result).padding(16).frame(width: 335),
+                OfflineVersionResults(report: result, page: .constant(0), save: { _ in }).padding(
+                  16
+                ).frame(width: 335),
                 "offline-versions")
+              guard
+                let version = result.rows.first(where: { $0.path == "Relatório.txt" })?.serverCopy
+              else { throw Failure("Missing server copy for an offline conflict") }
+              try capture(
+                OfflineServerOffer(server: version, choose: {}).padding(16).frame(width: 335),
+                "offline-server-copy")
+              try await checkOfflineServerExport(
+                model, id: id, session: session, version: version,
+                local: point.appendingPathComponent(version.path))
               print(
                 "PASS selected server changes, local draft untouched and unrelated name excluded")
             }
@@ -1029,7 +1040,9 @@
                 throw Failure("SFTP dates and sizes incorrectly confirmed contents")
               }
               try capture(
-                OfflineVersionResults(report: versions).padding(16).frame(width: 335),
+                OfflineVersionResults(report: versions, page: .constant(0), save: { _ in }).padding(
+                  16
+                ).frame(width: 335),
                 "offline-uncertain")
               try capture(
                 OfflineContentOffer(report: versions, confirm: {}).padding(16).frame(width: 335),
@@ -1040,7 +1053,9 @@
                 throw Failure("SFTP reference bytes were not independently confirmed")
               }
               try capture(
-                OfflineVersionResults(report: contents).padding(16).frame(width: 335),
+                OfflineVersionResults(report: contents, page: .constant(0), save: { _ in }).padding(
+                  16
+                ).frame(width: 335),
                 "offline-content-result")
               print("PASS selected SFTP contents, reader with a configured bandwidth limit")
             }

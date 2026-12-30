@@ -6,6 +6,7 @@ package enum CopyPhase: Sendable, Equatable {
   case transferring
   case waitingForReader
   case checkingPrefix(checked: Int64, saved: Int64)
+  case checkingServer(checked: Int64, size: Int64)
 }
 
 /// One control per explicit download. Parking the continuation releases the
@@ -47,7 +48,7 @@ package final class DownloadControl: @unchecked Sendable {
   ) throws -> Registration {
     try lock.withLock {
       if cancelled { throw CancellationError() }
-      if paused { throw Paused() }
+      if paused { throw DownloadPaused() }
       pendingReads[id] = stop
       return Registration(id: id, sequence: sequence)
     }
@@ -100,8 +101,8 @@ package final class DownloadControl: @unchecked Sendable {
     try Task.checkCancellation()
     try lock.withLock {
       if cancelled { throw CancellationError() }
-      if paused { throw Paused() }
-      if let registration, registration.sequence != sequence { throw Paused() }
+      if paused { throw DownloadPaused() }
+      if let registration, registration.sequence != sequence { throw DownloadPaused() }
     }
   }
   var pauseSequence: UInt64 { lock.withLock { sequence } }
@@ -176,9 +177,17 @@ package final class DownloadControl: @unchecked Sendable {
   }
 }
 
-private struct Paused: Error {}
+struct DownloadPaused: Error {}
 
 extension Storage {
+  static func requireLocalSpace(in dir: URL, bytes: Int64) throws {
+    if let free = try dir.resourceValues(forKeys: [.volumeAvailableCapacityKey])
+      .volumeAvailableCapacity, bytes > Int64(free)
+    {
+      throw Failure(L("Espaço insuficiente no Mac."), 507)
+    }
+  }
+
   func checkCopySource(_ source: String, entry: Entry, fresh: Bool = true, session: UInt64? = nil)
     async throws
   {
@@ -333,8 +342,8 @@ extension Storage {
     if let required {
       guard source.utf8.elementsEqual(path.utf8),
         let name = path.remoteName, entry.name.utf8.elementsEqual(name.utf8),
-        entry.size == required.size
-      else { throw DownloadProof.unavailable }
+        entry.size == required.size, required.reviewed.map({ $0 == entry }) ?? true
+      else { throw required.mismatch }
     }
     try checkReadSession(token)
     try approval?.validate(self, dest)
@@ -378,11 +387,7 @@ extension Storage {
       profile.kind == .dropbox && profile.browserLogin == true
       ? try DropboxVersion(entry).hash : ""
     var dropboxDigest = dropboxHash.isEmpty ? nil : DropboxDigest()
-    if let free = try dir.resourceValues(forKeys: [.volumeAvailableCapacityKey])
-      .volumeAvailableCapacity, entry.size - pos > Int64(free)
-    {
-      throw Failure(L("Espaço insuficiente no Mac."), 507)
-    }
+    try Self.requireLocalSpace(in: dir, bytes: entry.size - pos)
     var last = ContinuousClock.now
     // Report the first block on a long managed copy without waiting for
     // the periodic update. Small files still send only their final count.
@@ -468,7 +473,13 @@ extension Storage {
       }
       do {
         let opening: StreamTicket?
-        if !joined, pos == 0, let shared, let gate = shared.gate {
+        if required?.reviewed != nil {
+          // A server export must not use blocks from the mounted disk,
+          // the SSD cache, or another client's in-flight response.
+          opening = try await independentStream(
+            source, entry: entry, range: (dav ? 0 : pos)..<entry.size,
+            browsing: false, session: token, control: control)
+        } else if !joined, pos == 0, let shared, let gate = shared.gate {
           joined = true
           opening = try await gate.claim(shared)
         } else {
@@ -487,6 +498,7 @@ extension Storage {
         }
         try await consume(
           source, entry: entry, range: start..<entry.size, prepared: opening,
+          allowCachedFallback: required?.reviewed == nil,
           copyControl: verifiedCopy || dav ? control : nil, session: token, singleDAV: dav
         ) { part in
           try control.checkReading()
@@ -527,7 +539,7 @@ extension Storage {
       } catch is DAVReaderBehind {
         // Continue independently, checking the entire prefix above.
         continue
-      } catch is Paused {
+      } catch is DownloadPaused {
         // Release the producer and connection for long pauses. Resume only
         // if a fresh listing still matches the original source.
         try await control.checkpoint()
@@ -545,7 +557,7 @@ extension Storage {
     let verified: Data?
     if verifiedCopy {
       let expected = Data((checkpoint?.hash ?? hash).finalize())
-      if let required, expected != required.digest { throw DownloadProof.unavailable }
+      if let required, expected != required.digest { throw required.mismatch }
       guard try stage.digest() == expected else {
         throw Failure(
           L("A cópia local diverge dos dados recebidos. O destino foi preservado."), 412)

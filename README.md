@@ -556,6 +556,16 @@ A partir da compilação 153, clique em **Conferir conteúdo…** no resultado d
 
 <img src="docs/images/offline-content-estimate.png" alt="Dois arquivos selecionados, com estimativa de 2,1 MB de tráfego antes da confirmação" width="335">
 
+### Salvar a versão do servidor sem mexer no rascunho
+
+A partir da compilação 157, em **Uso offline**, consulte as [versões da seleção](#conferir-as-versões-da-seleção-offline). Clique na seta de download ao lado do arquivo novo ou alterado. Confira o caminho e o tráfego estimado. Em **Escolher destino…**, use um nome livre numa pasta local fora dos volumes do Mountly. Acompanhe, pause ou cancele a cópia pelo menu.
+
+- Quando o Mountly já comparou os bytes, a cópia precisa corresponder ao conteúdo conferido. Se apenas o nome, o tamanho ou a versão foram consultados, ele lê o arquivo duas vezes e compara os resultados. Uma mudança anterior à primeira leitura pode passar despercebida se o serviço repetir os mesmos metadados.
+- Para um arquivo vazio, o Mountly confere a listagem. Para um arquivo sem versão confiável, clique em **Conferir conteúdo…** antes de escolher a cópia. Pastas, nomes ambíguos, itens ausentes e leituras instáveis ficam sem a ação de salvar.
+- Se o arquivo mudar ou a conexão for refeita, repita a consulta. O destino só aparece após a verificação. Novas tentativas podem repetir leituras. O Mountly mantém o rascunho, a referência offline e o arquivo remoto como estavam. A cópia separada deixa uma eventual divergência aberta para você decidir.
+
+<img src="docs/images/offline-server-copy.png" alt="Salvar a versão do servidor em um novo destino com estimativa do tráfego" width="335">
+
 ## Usar como disco local de leitura
 
 Em uma conexão de **somente leitura**, marque **Montar como disco local** no editor. Para experimentar uma vez, use o clique secundário em uma conexão desmontada e escolha **Montar como disco local (somente leitura)**. Essa ação preserva as preferências do perfil. A demonstração criada pelo botão de primeiro acesso já usa o modo local.

@@ -33,7 +33,21 @@ struct DownloadProof: Sendable {
   let path: String
   let size: Int64
   let digest: Data
+  let reviewed: Entry?
   let validate: @Sendable () throws -> Void
+
+  init(
+    path: String, size: Int64, digest: Data, reviewed: Entry? = nil,
+    validate: @escaping @Sendable () throws -> Void
+  ) {
+    self.path = path
+    self.size = size
+    self.digest = digest
+    self.reviewed = reviewed
+    self.validate = validate
+  }
+
+  var mismatch: Failure { reviewed == nil ? Self.unavailable : OfflineServerCopy.changed }
   static var unavailable: Failure {
     Failure(L("Não foi possível confirmar a versão anterior. O destino foi preservado."), 412)
   }

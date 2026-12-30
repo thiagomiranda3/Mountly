@@ -302,10 +302,13 @@ package final class Storage: @unchecked Sendable {
     var waitingDAVReaders: Int { bulk.waitingCount }
   #endif
 
-  func singleDAVStream(
+  /// Reserve one fresh response. The client cannot substitute cached
+  /// ranges or share bytes with a concurrent download.
+  func independentStream(
     _ path: String, entry: Entry, range: Range<Int64>, browsing: Bool,
     session: UInt64, control: DownloadControl?
   ) async throws -> StreamTicket {
+    guard profile.kind.web || profile.kind.usesRename else { throw FolderComparison.changed }
     while true {
       try Task.checkCancellation()
       try control?.checkReading()

@@ -1416,3 +1416,11 @@
 "Preparando leitura para o macOS" = "Preparing a read for macOS";
 "O macOS recebe o trecho solicitado depois da conferência." = "macOS receives the requested data once the check is complete.";
 "Aguardando dados do servidor…" = "Waiting for data from the server…";
+"Conferindo a origem" = "Checking the source";
+"O arquivo no servidor mudou desde a consulta. Confira as versões novamente." = "The server file changed since the last check. Check the versions again.";
+"Salvar versão do servidor" = "Save server version";
+"Salvar versão do servidor…" = "Save server version…";
+"O Mountly só salva a cópia se o conteúdo for o mesmo que você comparou." = "Mountly saves the copy only if its contents match the version you compared.";
+"O Mountly lê o arquivo duas vezes e só salva a cópia se as duas leituras coincidirem." = "Mountly reads the file twice and saves the copy only if the two reads match.";
+"Escolha um nome novo. O rascunho e o servidor ficam intactos. Novas tentativas podem gerar tráfego adicional." = "Choose a new name. Your draft and the server stay unchanged. Retries may increase traffic.";
+"Escolher destino…" = "Choose destination…";

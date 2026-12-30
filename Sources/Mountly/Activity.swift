@@ -10,6 +10,7 @@ struct CopyJob: Identifiable {
   var phase = CopyPhase.transferring
   var reviewMeter: S3ReviewMeter?
   var indicatorPaths = [String]()
+  var preparingOffline = false
   var rate = TransferRate()
 }
 
@@ -338,7 +339,7 @@ extension Manager {
     let control = DownloadControl()
     let name = bridges[id]?.storage.profile.name ?? ""
     copies[id] = CopyJob(id: id, path: L("Uso offline") + " · " + name, control: control,
-      indicatorPaths: Array((selection ?? []).prefix(256)))
+      indicatorPaths: Array((selection ?? []).prefix(256)), preparingOffline: true)
     let updates = copyUpdates(id, control: control)
     Task {
       defer {
@@ -487,6 +488,10 @@ private struct SingleCopyProgress: View {
           switch job.phase {
           case .waitingForReader:
             Text(L("Aguardando o canal de leitura…")).font(.caption)
+          case .checkingServer(let checked, let size):
+            let percent = min(99, Int(100 * Double(checked) / Double(max(1, size))))
+            Text(L("Conferindo a origem") + " · " + String(percent) + "%")
+              .font(.caption).monospacedDigit()
           case .checkingPrefix(let checked, let saved):
             let percent = min(99, Int(100 * Double(checked) / Double(max(1, saved))))
             Text(L("Conferindo a parte salva") + " · " + String(percent) + "%")

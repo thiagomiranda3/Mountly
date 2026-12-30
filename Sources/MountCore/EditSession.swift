@@ -1098,7 +1098,8 @@ extension EditSession {
   ) async throws -> OfflineVersionReport {
     try Task.checkCancellation()
     let root = try rootURL()
-    let token = storage.sessionGeneration
+    let source = storage.currentSession
+    let token = source.generation
     let generation = reviewGeneration
     let reader: Storage.OfflineReader?
     let contents: OfflineContentCheck?
@@ -1116,7 +1117,7 @@ extension EditSession {
     }
     let report = try await OfflineVersionReport.run(
       originals: originalEntries, receipts: revisions, selection: selection,
-      kind: storage.profile.kind, contents: contents,
+      kind: storage.profile.kind, contents: contents, origin: source,
       list: { [storage] path in
         if let reader { return try await reader.list(path) }
         return try await storage.offlineListing(path, session: token)

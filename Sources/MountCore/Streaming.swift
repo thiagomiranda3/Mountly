@@ -480,7 +480,7 @@ extension Storage {
         try checkReadSession(token)
         return
       }
-      stream = try await singleDAVStream(
+      stream = try await independentStream(
         path, entry: entry, range: range, browsing: browsing, session: token, control: copyControl)
     } else if stream == nil && range.count >= 2 << 20 {
       stream = try await openStream(

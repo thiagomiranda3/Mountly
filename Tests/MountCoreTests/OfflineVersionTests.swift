@@ -220,6 +220,36 @@ func offlineVersionsMounted() async throws {
       #expect(observed.rows.filter { $0.finding == .added }.map(\.path) == additions)
       #expect(observed.rows.contains { $0.path == path && $0.finding == .differentBytes })
       #expect(await storage.statistics().bytes - after.bytes == check.estimatedBytes)
+
+      let out = base.appending(path: "exported", directoryHint: .isDirectory)
+      try FileManager.default.createDirectory(at: out, withIntermediateDirectories: false)
+      let folder = try await LocalCopyFolder.inspect(out)
+      let changed = try #require(observed.rows.first { $0.path == path }?.serverCopy)
+      let added = try #require(observed.rows.first { $0.path == "Top/Added.txt" }?.serverCopy)
+      #expect(changed.compared == (kind == .s3))
+      #expect(!added.compared)
+      func export(_ version: OfflineServerCopy, _ name: String) async throws {
+        let dest = out.appending(path: name)
+        let approval = CopyApproval(
+          dest, in: folder, from: storage, generation: storage.sessionGeneration)
+        try await version.save(
+          from: storage, to: dest, approval: approval, control: DownloadControl()
+        ) { _, _ in }
+      }
+      for (server, name) in [(changed, "Server.txt"), (added, "New.txt")] {
+        let start = await storage.statistics()
+        try await export(server, name)
+        let end = await storage.statistics()
+        #expect(try Data(contentsOf: out.appending(path: name)) == remote)
+        #expect(end.bytes - start.bytes == server.estimatedBytes)
+        #expect(try Data(contentsOf: file) == pending)
+      }
+      let occupied = out.appending(path: "Keep.txt")
+      try pending.write(to: occupied, options: .withoutOverwriting)
+      let traffic = await storage.statistics()
+      await #expect(throws: Failure.self) { try await export(changed, "Keep.txt") }
+      #expect(await storage.statistics().requests == traffic.requests)
+      #expect(try Data(contentsOf: occupied) == pending)
       await #expect(throws: Failure.self) {
         _ = try await session.checkOfflineContents(
           selection: selected, estimate: check.estimatedBytes
@@ -227,7 +257,16 @@ func offlineVersionsMounted() async throws {
           storage.resetSession()
         }
       }
+      let retired = await storage.statistics()
+      await #expect(throws: Failure.self) { try await export(changed, "Retired.txt") }
+      #expect(await storage.statistics().requests == retired.requests)
+      #expect(
+        try FileManager.default.contentsOfDirectory(atPath: out.path).sorted()
+          == ["Keep.txt", "New.txt", "Server.txt"])
       #expect(try Data(contentsOf: file) == pending)
+      print(
+        "PASS server export, exact budget, collision, stale report and independent draft",
+        kind.rawValue)
       #expect(try await session.offlinePlan().count == untouched)
       #expect(try await session.offlinePlan(selection: selected).ready)
       #expect(try Journal.pending(p.id, base: records).isEmpty)

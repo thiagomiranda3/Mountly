@@ -644,6 +644,8 @@ O primeiro comando testa seleção aninhada, pasta inicialmente vazia, recibos d
 
 Verifique que a consulta lista a raiz e a pasta escolhida, sem baixar conteúdo ou alterar os originais disponíveis. Uma troca de sessão ao fim da leitura deve invalidar o relatório. O laboratório confere de forma independente os bytes originais, as alterações remotas e os arquivos fora da seleção. É um ensaio de dois clientes no mesmo Mac.
 
+O mesmo laboratório exporta um arquivo novo e um alterado para nomes livres fora do disco. Confira o número de bytes recebidos e a recusa de uma versão de sessão anterior. A execução de `scripts/fixtures.py` sem filtro inclui `offlineServerExportRejectsReusedTagsAndRetiredApprovals`. Mantenha o mesmo ETag nas duas respostas diferentes e confira se o diretório permanece vazio. Com `MOUNTLY_MANAGER_TEST=1`, o painel simulado deve permitir cancelar e reabrir a escolha, conservar um arquivo que apareceu durante a escolha e salvar em outro nome sem tocar no rascunho.
+
 Na comparação de conteúdo, a leitura de cada arquivo deve coincidir com a estimativa para as referências presentes. Para um arquivo ausente do disco S3, confirme que nenhum byte foi baixado. A troca de sessão invalida a resposta. A bateria completa com `scripts/fixtures.py` inclui um servidor WebDAV que retém o GET. Uma consulta independente da pasta precisa terminar antes de o servidor liberar o arquivo. O ensaio cobre a conexão auxiliar disponível, outra operação ocupando a conexão, a troca de sessão e o cancelamento com limite de banda.
 
 ### Ejeção durante uma edição

@@ -25,6 +25,7 @@ FILES = (
     "short-switch",
     "cache-switch",
     "verification-switch",
+    "export-switch",
     "pause-switch",
     "saved-switch",
     "reconnect",
@@ -566,6 +567,13 @@ class InterruptedReads(BaseHTTPRequestHandler):
                 # A different generation is now on the server. The opaque
                 # validator and reported length did not change.
                 self.wfile.write((b"F" if first else b"5") * (last - first + 1))
+                return
+            if name == "export-switch":
+                # The metadata-only export needs two independent bodies.
+                mark = self.server.read_barrier / name
+                value = b"F" if mark.exists() else b"5"
+                mark.touch()
+                self.wfile.write(value * (last - first + 1))
                 return
             if name in ("pause-switch", "saved-switch"):
                 # Keep "v1", size and modified date unchanged. One response

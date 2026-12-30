@@ -4,22 +4,25 @@ import SwiftUI
 /// Created only by an explicit click. Closing the pane cancels the
 /// request. Neither a timer nor a network change starts a new one.
 struct OfflineVersionPane: View {
-  let model: Manager
+  @ObservedObject var model: Manager
   let id: UUID
   let session: EditSession
   let selection: Set<String>
-  let dismiss: () -> Void
+  let dismiss: @MainActor () -> Void
   @State private var request: UUID? = UUID()
   @State private var report: OfflineVersionReport?
   @State private var issue: String?
   @State private var scanned = 0
   @State private var confirming = false
+  @State private var server: OfflineServerCopy?
+  @State private var page = 0
   @State private var estimate: Int64?
   @State private var reading: OfflineVersionReport.Reading?
 
   private func start(bytes: Int64? = nil) {
     confirming = false
     report = nil
+    page = 0
     issue = nil
     reading = nil
     scanned = 0
@@ -33,6 +36,10 @@ struct OfflineVersionPane: View {
         Text(estimate == nil ? L("Versões no servidor") : L("Conteúdo no servidor")).font(.headline)
         Spacer()
         Button(request == nil ? L("Voltar") : L("Cancelar")) {
+          if server != nil {
+            server = nil
+            return
+          }
           if confirming {
             confirming = false
             return
@@ -41,11 +48,23 @@ struct OfflineVersionPane: View {
           dismiss()
         }
       }
-      if confirming, let report {
+      if let server {
+        OfflineServerOffer(server: server) {
+          let panel = NSSavePanel()
+          panel.directoryURL = .downloadsDirectory
+          panel.nameFieldStringValue =
+            L("Servidor") + " - " + (server.path.remoteName ?? L("Arquivo"))
+          panel.message = L(
+            "Salve uma cópia independente em uma pasta local. Escolha um nome novo.")
+          model.saveOfflineServer(server, id: id, session: session, panel: panel, started: dismiss)
+        }
+        .disabled(!model.canReviewPending(id))
+        CancelRecovery(model: model, id: id)
+      } else if confirming, let report {
         OfflineContentOffer(report: report) { start(bytes: report.estimatedBytes) }
       } else {
         if let report {
-          OfflineVersionResults(report: report)
+          OfflineVersionResults(report: report, page: $page) { server = $0 }
         } else if let issue {
           Label(L("Conferência incompleta"), systemImage: "exclamationmark.triangle")
             .foregroundStyle(.orange)
@@ -152,7 +171,8 @@ struct OfflineContentOffer: View {
 
 struct OfflineVersionResults: View {
   let report: OfflineVersionReport
-  @State private var page = 0
+  @Binding var page: Int
+  let save: (OfflineServerCopy) -> Void
   private let limit = 5
 
   var body: some View {
@@ -189,6 +209,17 @@ struct OfflineVersionResults: View {
               let note = style.label + (item.otherName.map { " · " + $0 } ?? "")
               Text(note).font(.caption).foregroundStyle(.secondary)
                 .lineLimit(1).truncationMode(.middle).help(note)
+            }
+            if let file = item.serverCopy {
+              Spacer(minLength: 0)
+              Button {
+                save(file)
+              } label: {
+                Image(systemName: "square.and.arrow.down").frame(width: 22, height: 22)
+              }
+              .buttonStyle(.borderless)
+              .help(L("Salvar versão do servidor…"))
+              .accessibilityLabel(L("Salvar versão do servidor…") + " " + item.path)
             }
           }
         }

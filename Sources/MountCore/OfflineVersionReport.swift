@@ -19,6 +19,7 @@ package struct OfflineVersionReport: Sendable {
     package let path: String
     package let finding: Finding
     package let otherName: String?
+    package let serverCopy: OfflineServerCopy?
     package var id: String { path }
   }
   package private(set) var rows = [Row]()
@@ -31,11 +32,20 @@ package struct OfflineVersionReport: Sendable {
   package private(set) var folders = 0
   package private(set) var counts = [Finding: Int]()
   package private(set) var completedAt = Date()
+  private var origin: Storage.Session?
   private static let limit = 200_000
 
-  private mutating func note(_ finding: Finding, _ path: String, other: String? = nil) throws {
+  private mutating func note(
+    _ finding: Finding, _ path: String, other: String? = nil,
+    entry: Entry? = nil, digest: Data? = nil
+  ) throws {
     guard rows.count < Self.limit else { throw Self.tooLarge }
-    rows.append(Row(path: path, finding: finding, otherName: other))
+    // Never attach an export to a missing, unstable or ambiguous spelling.
+    var copy: OfflineServerCopy?
+    if let origin, let entry {
+      copy = OfflineServerCopy(path: path, entry: entry, digest: digest, origin: origin)
+    }
+    rows.append(Row(path: path, finding: finding, otherName: other, serverCopy: copy))
     counts[finding, default: 0] += 1
   }
 
@@ -155,7 +165,7 @@ package struct OfflineVersionReport: Sendable {
     receipt: EditSession.Revision?, passes: Int, lastFile: inout ContinuousClock.Instant
   ) async throws {
     guard entry.size > 0 else {
-      if change == .changed { try note(.changed, path) }
+      if change == .changed { try note(.changed, path, entry: entry) }
       return
     }
     guard estimatedBytes <= contents.estimate else {
@@ -171,12 +181,13 @@ package struct OfflineVersionReport: Sendable {
     let outcome = try await contents.compare(
       path, entry: entry, receipt: receipt, passes: passes, completed: compared)
     switch outcome {
-    case .equal:
+    case .equal(let digest):
       matching += 1
-      if change == .changed { try note(.sameBytesNewVersion, path) }
-    case .different: try note(.differentBytes, path)
+      if change == .changed { try note(.sameBytesNewVersion, path, entry: entry, digest: digest) }
+    case .different(let digest):
+      try note(.differentBytes, path, entry: entry, digest: digest)
     case .notPrepared:
-      try note(.notPrepared, path)
+      try note(.notPrepared, path, entry: entry)
       return
     case .unstable: try note(.unstable, path)
     }
@@ -189,12 +200,13 @@ package struct OfflineVersionReport: Sendable {
   /// of a missing, renamed, new or incompatible path.
   @concurrent static func run(
     originals: [String: Entry], receipts: [String: EditSession.Revision], selection: Set<String>,
-    kind: Provider, contents: OfflineContentCheck? = nil,
+    kind: Provider, contents: OfflineContentCheck? = nil, origin: Storage.Session? = nil,
     list: @Sendable (String) async throws -> [Entry],
     progress: @Sendable (Int) async -> Void = { _ in }
   ) async throws -> Self {
     var scope = try Scope(selection, originals: originals, receipts: receipts)
     var report = Self()
+    report.origin = origin
     report.checksContent = contents != nil
     var pending = [""]
     var last = ContinuousClock.now
@@ -219,7 +231,7 @@ package struct OfflineVersionReport: Sendable {
         try Task.checkCancellation()
         guard let path = waiting.removeValue(forKey: ExFAT.foldedName(now.name)) else {
           if whole {
-            try report.note(.added, parent.appendingRemote(now.name))
+            try report.note(.added, parent.appendingRemote(now.name), entry: now)
           }
           continue
         }
@@ -229,7 +241,7 @@ package struct OfflineVersionReport: Sendable {
         let change = difference(before, now, kind: kind)
         if change != .spelling && !before.directory && !now.directory {
           if before.size != now.size {
-            try report.note(contents == nil ? .changed : .differentBytes, path)
+            try report.note(contents == nil ? .changed : .differentBytes, path, entry: now)
             continue
           }
           let passes = OfflineContentCheck.reads(now, kind: kind)
@@ -242,7 +254,9 @@ package struct OfflineVersionReport: Sendable {
           }
         }
         if let change {
-          try report.note(change, path, other: change == .spelling ? now.name : nil)
+          try report.note(
+            change, path, other: change == .spelling ? now.name : nil,
+            entry: change == .changed && !before.directory ? now : nil)
         } else if now.directory {
           // An initially empty folder had no descendants to contribute
           // to the index. It still belongs to a selected subtree.

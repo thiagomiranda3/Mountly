@@ -444,9 +444,14 @@ struct OfflinePane: View {
         }
       } else if let error {
         Text(error).foregroundStyle(.orange)
-      } else if model.copies[id] != nil {
-        Label(L("Preparando disco…"), systemImage: "arrow.down.circle")
-        Text(L("Ao cancelar, os lotes concluídos ficam no Mac.")).font(.callout)
+      } else if let copy = model.copies[id] {
+        if copy.preparingOffline {
+          Label(L("Preparando disco…"), systemImage: "arrow.down.circle")
+          Text(L("Ao cancelar, os lotes concluídos ficam no Mac.")).font(.callout)
+        } else {
+          Label(copy.path, systemImage: "arrow.down.circle")
+            .lineLimit(1).truncationMode(.middle).help(copy.path)
+        }
       } else if let plan {
         if selection != nil {
           HStack {

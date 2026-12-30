@@ -8,7 +8,7 @@ struct OfflineContentCheck: Sendable {
       _ path: String, _ entry: Entry, _ observe: @escaping @Sendable (Int64) -> Void
     ) async throws -> Data
 
-  enum Outcome: Sendable { case equal, different, unstable, notPrepared }
+  enum Outcome: Sendable { case equal(Data), different(Data), unstable, notPrepared }
 
   let archive: URL
   let sealed: Bool
@@ -57,6 +57,6 @@ struct OfflineContentCheck: Sendable {
     }
     let first = try await fetch(1)
     if passes == 2, try await fetch(2) != first { return .unstable }
-    return first == reference ? .equal : .different
+    return first == reference ? .equal(first) : .different(first)
   }
 }
