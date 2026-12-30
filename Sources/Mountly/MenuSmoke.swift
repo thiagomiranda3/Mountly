@@ -202,6 +202,10 @@
   @MainActor func exerciseMenuFixtures(_ model: Manager, ids: inout [UUID], env: [String: String])
     async throws
   {
+    if env["MOUNTLY_STORED_AUDIT_TEST"] == "1" {
+      try await exerciseStoredAudit(model)
+      exit(0)
+    }
     if env["MOUNTLY_PREVIEW_UI"] == "1" {
       try await previewFixture(model)
       print("PASS preview, two pages, 120 filtered reads, results, close and no disk changes")

@@ -51,7 +51,11 @@
       model.bridges[id] == nil, model.filePanels[id] == nil
     else { throw Failure("Ejected original did not match the initial bytes \(profile.kind)") }
     let filtered = try await catalog.page(matching: ".TXT", limit: 1)
-    guard filtered.matches == (profile.kind == .sftp ? 3 : 2) else {
+    let review = try await model.auditStoredOriginals(
+      filtered.selection, from: catalog, profile: profile)
+    guard filtered.matches == (profile.kind == .sftp ? 3 : 2),
+      review.unconfirmed.count == 0, review.verified.count == filtered.matches
+    else {
       throw Failure("Unexpected original folder count \(filtered.matches)")
     }
     if profile.kind == .sftp {
@@ -64,7 +68,7 @@
     completed = nil
     guard
       let batch = model.saveStoredFolder(
-        filtered.selection, from: catalog, profile: profile, choosing: picker,
+        review.verified, from: catalog, profile: profile, choosing: picker,
         saved: { completed = $0 })
     else { throw Failure("Could not start ejected original folder") }
     try await picker.waitUntilShown()
@@ -88,5 +92,68 @@
     print(
       "PASS ejected disk, verified single and cross-page folder after server and draft edits, no remount",
       profile.kind)
+  }
+
+  @MainActor func exerciseStoredAudit(_ model: Manager) async throws {
+    var profile = Profile()
+    profile.name = "Studio"
+    profile.kind = .demo
+    let id = profile.id
+    try model.save(Account(profile))
+    guard let summary = model.profiles.first(where: { $0.id == id }) else {
+      throw Failure("Missing audit fixture")
+    }
+    let disk = try await StoredOriginals.auditFixture(profile)
+    defer { try? FileManager.default.removeItem(at: disk) }
+    let listing = try await model.readStoredOriginals(summary)
+    let page = try await listing.page(matching: ".txt", limit: 1)
+    let report = try await model.auditStoredOriginals(
+      page.selection, from: listing, profile: summary)
+    guard page.matches == 15, listing.missing == 1, listing.incomplete == 1,
+      report.verified.count == 8, report.unconfirmed.count == 7,
+      report.verified.bytes == 56,
+      model.working[id] == nil, model.recoveryJobs[id] == nil, model.mounts[id] == nil
+    else { throw Failure("Unexpected results of ejected audit") }
+    try capture(
+      StoredOriginalsView(
+        model: model, summary: summary,
+        initial: (listing, try await listing.page(matching: "", limit: 6)), back: {}
+      ).padding(16).frame(width: 368), "stored-list")
+    try capture(
+      StoredOriginalAuditView(catalog: listing, report: report, save: {})
+        .padding(16).frame(width: 368), "stored-check")
+    try capture(
+      StoredOriginalFolderOffer(
+        catalog: listing, selection: report.verified, skipped: report.unconfirmed.count, choose: {}
+      ).padding(16).frame(width: 368), "stored-confirm")
+    let base = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: base, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: base) }
+    let folder = base.appending(path: "Recovered", directoryHint: .isDirectory)
+    let picker = HeldFilePanel()
+    var saved: URL?
+    guard
+      let job = model.saveStoredFolder(
+        report.verified, from: listing, profile: summary, choosing: picker, saved: { saved = $0 })
+    else { throw Failure("Could not request checked subset") }
+    try await picker.waitUntilShown()
+    do {
+      _ = try await model.auditStoredOriginals(page.selection, from: listing, profile: summary)
+      throw Failure("Parallel audit with open picker")
+    } catch let error as Failure where error.message == L("Volume ocupado.") {}
+    picker.finish(folder)
+    await job.value
+    guard saved == folder, model.mounts[id] == nil, model.working[id] == nil,
+      model.copies[id] == nil,
+      try FileManager.default.contentsOfDirectory(atPath: folder.path).count
+        == report.verified.count,
+      try Data(contentsOf: folder.appending(path: "Empty.txt")).isEmpty
+    else { throw Failure("Unexpected contents of checked folder") }
+    for index in stride(from: 2, through: 14, by: 2) {
+      let file = folder.appending(path: "Project-\(index).txt")
+      guard try Data(contentsOf: file) == Data(repeating: UInt8(index), count: index)
+      else { throw Failure("Unexpected checked file") }
+    }
+    print("PASS ejected audit, 15 matches, 7 unconfirmed, 8 verified copies, no mount")
   }
 #endif

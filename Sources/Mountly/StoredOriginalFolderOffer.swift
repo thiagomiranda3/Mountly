@@ -4,21 +4,27 @@ import SwiftUI
 struct StoredOriginalFolderOffer: View {
   let catalog: StoredOriginals
   let selection: StoredOriginals.Selection
+  var skipped: Int? = nil
   let choose: @MainActor () -> Void
 
   var body: some View {
     VStack(alignment: .leading, spacing: 10) {
       Text(L("Salvar originais em pasta")).font(.headline)
-      if selection.filter.isEmpty {
+      if let skipped {
+        OfflineDetail(L("Escopo"), L("Somente os conferidos"))
+        if skipped > 0 { OfflineDetail(L("Sem confirmação"), skipped.formatted()) }
+      } else if selection.filter.isEmpty {
         OfflineDetail(L("Escopo"), L("Todos os originais disponíveis"))
-      } else {
+      }
+      if !selection.filter.isEmpty {
         OfflineDetail(L("Filtro aplicado"), selection.filter).help(selection.filter)
-        OfflineDetail(L("Fora do filtro"), (catalog.count - selection.count).formatted())
+        let outside = catalog.count - selection.count - (skipped ?? 0)
+        OfflineDetail(L("Fora do filtro"), outside.formatted())
       }
       OfflineDetail(L("Arquivos em todas as páginas"), selection.count.formatted())
       OfflineDetail(
         L("Tamanho dos originais"),
-        ByteCountFormatter.string(fromByteCount: selection.bytes, countStyle: .file)
+        StoredOriginals.formattedSize(selection.bytes)
       )
       .help(selection.bytes.formatted() + " bytes")
       if catalog.missing > 0 { OfflineDetail(L("Sem cópia local"), catalog.missing.formatted()) }

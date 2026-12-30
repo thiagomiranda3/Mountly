@@ -5,7 +5,7 @@ import Testing
 @testable import MountCore
 
 extension EjectedDisk {
-  fileprivate func saveFolder(
+  func saveFolder(
     _ selection: StoredOriginals.Selection, from catalog: StoredOriginals,
     control: DownloadControl = DownloadControl(),
     progress: @escaping @Sendable (Int64, Int64) -> Void = { _, _ in }

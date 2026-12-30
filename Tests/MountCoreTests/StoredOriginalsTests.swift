@@ -47,11 +47,12 @@ struct EjectedDisk: Sendable {
 
   func cleanup() { try? FileManager.default.removeItem(at: root) }
 
-  func install(_ bytes: Data) throws {
+  func install(_ bytes: Data, at name: String? = nil) throws {
     let input = root.appending(path: UUID().uuidString)
     try bytes.write(to: input)
     try OriginalIntegrity.install(
-      input, as: original, size: Int64(bytes.count), expected: Data(SHA256.hash(data: bytes)))
+      input, as: EditSession.savedFile(archive, name ?? path), size: Int64(bytes.count),
+      expected: Data(SHA256.hash(data: bytes)))
   }
 
   func writeIndex(sealed: Bool = true, extra: [Entry] = []) throws {
@@ -256,6 +257,12 @@ private func ejectedOriginalsLargeIndex() async throws {
     }
     let pageTime = pageStart.duration(to: .now)
     #expect(visited == first.matches)
+    let all = try await listing.page(matching: "").selection
+    let auditStart = ContinuousClock.now
+    let audit = try await listing.audit(all)
+    let auditTime = auditStart.duration(to: .now)
+    #expect(audit.verified.count == all.count && audit.unconfirmed.count == 0)
+    #expect(audit.verified.bytes == listing.bytes)
     #expect(listing.count == (sparse ? 22 : 100_002))
     #expect(first.matches == (sparse ? 2 : 11_111))
     #expect(first.items.count == min(6, first.matches))
@@ -263,7 +270,8 @@ private func ejectedOriginalsLargeIndex() async throws {
       "EJECTED_SCALE", sparse ? "sparse" : "empty", "index", start.duration(to: loaded),
       "cpu_us", held.cpu - before.cpu, "held", Int64(held.memory) - Int64(before.memory),
       "peak_delta", held.peak - before.peak, "search", loaded.duration(to: searched),
-      "search_delta", Int64(after.memory) - Int64(held.memory), "visit", visited, pageTime)
+      "search_delta", Int64(after.memory) - Int64(held.memory), "visit", visited, pageTime, "audit",
+      auditTime)
   }
 }
 
@@ -306,11 +314,7 @@ private func ejectedOriginalsSparseNamesRequireCompleteKey(_ fallback: Bool) asy
   try disk.writeIndex(extra: entries)
   for entry in entries where entry.size > 0 {
     let data = Data(repeating: UInt8(entry.size), count: Int(entry.size))
-    let input = disk.root.appending(path: UUID().uuidString)
-    try data.write(to: input)
-    try OriginalIntegrity.install(
-      input, as: EditSession.savedFile(disk.archive, entry.name), size: entry.size,
-      expected: Data(SHA256.hash(data: data)))
+    try disk.install(data, at: entry.name)
   }
   let catalog = try await disk.catalog()
   var seen = [String]()

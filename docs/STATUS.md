@@ -1,4 +1,10 @@
-# Mountly 1.0.0-rc.10
+# Mountly 1.0.0-rc.11
+
+## RC11 · Em desenvolvimento
+
+### Compilação 181
+
+**[M213 · Separar os originais conferidos dos que precisam de revisão](../README.md#conferir-uma-lista-com-o-disco-ejetado).** A conferência local opcional examina todos os resultados da busca. Um problema em um arquivo fica na lista de itens sem confirmação. Uma troca de índice, a perda de acesso ao disco ou o cancelamento invalida o resultado inteiro. A nova pasta exige uma escolha explícita e confere os originais novamente durante a cópia.
 
 ## RC10 · 30 de dezembro de 2026
 

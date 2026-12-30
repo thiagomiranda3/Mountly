@@ -655,11 +655,13 @@ O mesmo teste confere que 16 atualizações de outra conexão não reabrem os ar
 ### Originais com o disco ejetado
 
 ```sh
-swift test --filter 'ejectedOriginals|storedFolder'
+swift test --filter 'ejectedOriginals|storedFolder|storedAudit'
 MOUNTLY_OFFLINE_SCALE=1 swift test --skip-build --no-parallel --filter ejectedOriginalsLargeIndex
 ```
 
 O primeiro comando cobre disco em uso, imagem ainda anexada, destino ocupado, troca de diretório, substituição do índice, seleção de outra consulta, tabela de blocos danificada e cópia de um arquivo vazio. Também verifica a seleção de várias páginas, o cancelamento durante uma pausa, a tentativa de remontagem, a retomada após nova consulta e a recusa de publicar uma pasta incompleta. O segundo mede a leitura de 100 mil entradas, a busca na lista e a passagem por todas as páginas encontradas. Os resultados usam `EJECTED_SCALE`, com tempos de leitura e busca separados e variação de memória em bytes.
+
+Para testar a conferência sem criar um volume, execute `MOUNTLY_STORED_AUDIT_TEST=1 scripts/smoke.sh pt-BR` e repita em inglês com `en`. O disco de exemplo contém uma tabela de blocos alterada, seis arquivos sem a marca de integridade, um ausente, um incompleto e um fora do filtro. O teste confere os oito arquivos que entram na pasta, inclusive um vazio, e impede uma segunda conferência enquanto o seletor de destino está aberto.
 
 O ensaio com `MOUNTLY_MANAGER_TEST=1` altera um arquivo local e sua versão no servidor, ejeta o disco e salva um original e depois uma lista com uma linha por página usando o painel de destino simulado. Confere os bytes e exige que o volume continue ejetado nos seis protocolos. No SFTP também testa o cancelamento enquanto o painel está aberto e gera `ejected-originals.png` e `ejected-folder.png`.
 

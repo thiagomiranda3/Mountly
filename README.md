@@ -4,7 +4,7 @@
 
 Volumes remotos no Finder, controlados por um único ícone na barra de menus. Feito para macOS 27 em Swift 6, SwiftUI e AppKit. Código aberto sob [licença MIT](LICENSE).
 
-**1.0.0-rc.10** — [Recupere um arquivo ou uma pasta com o disco ejetado](#recuperar-originais-com-o-disco-ejetado). Antes de ficar sem rede, [confira os originais no Mac](#conferir-os-originais-no-mac). Para trabalhar com um projeto, [salve uma seleção offline](#salvar-e-reabrir-uma-seleção-offline), [compare as versões](#comparar-o-conteúdo-da-seleção-offline) e [copie as diferenças para outra pasta](#salvar-diferenças-em-uma-pasta) sem alterar o rascunho.
+**1.0.0-rc.11 em desenvolvimento** — [Confira uma lista com o disco ejetado](#conferir-uma-lista-com-o-disco-ejetado) e recupere os arquivos íntegros. [Recupere um arquivo ou uma pasta com o disco ejetado](#recuperar-originais-com-o-disco-ejetado). Antes de ficar sem rede, [confira os originais no Mac](#conferir-os-originais-no-mac). Para trabalhar com um projeto, [salve uma seleção offline](#salvar-e-reabrir-uma-seleção-offline), [compare as versões](#comparar-o-conteúdo-da-seleção-offline) e [copie as diferenças para outra pasta](#salvar-diferenças-em-uma-pasta) sem alterar o rascunho.
 
 Use dados de teste antes de habilitar a escrita. Consulte os [resultados](docs/STATUS.md), o [guia de recuperação](docs/RECOVERY.md) e os [critérios da 1.0](docs/BACKLOG.md).
 
@@ -135,6 +135,14 @@ A pasta nova só aparece depois da conferência de todos os arquivos. Ela manté
 Esse caminho funciona sem acesso ao servidor. O Mountly consulta a configuração local da conexão e não abre os rascunhos. Arquivos vazios podem ser recuperados pelo índice. Os outros precisam ter sido lidos ou preparados neste Mac. A presença na lista não garante a integridade dos bytes. Se um arquivo falhar, tente os demais.
 
 Para buscar uma alteração posterior, consulte [as outras versões disponíveis](docs/RECOVERY.md#recuperação-por-volume).
+
+### Conferir uma lista com o disco ejetado
+
+Para separar os originais íntegros quando uma cópia em lote falhar, abra **Recuperar originais sem montar…**, filtre os caminhos se quiser e clique em **Conferir lista**. A conferência percorre todas as páginas, lê os dados locais disponíveis e verifica a tabela de blocos. Você pode cancelar. Sair da tela também interrompe a leitura.
+
+<img src="docs/images/stored-check.png" alt="Originais sem confirmação e conferidos, separados por abas" width="342"> <img src="docs/images/stored-confirm.png" alt="Resumo antes de salvar oito arquivos conferidos, deixando sete de fora" width="342">
+
+Em **Sem confirmação**, confira os nomes que precisam de atenção e preserve os dados do disco. Em **Conferidos**, revise os demais. **Salvar conferidos em pasta…** propõe uma pasta nova com apenas os itens dessa segunda lista. O Mountly volta a conferir cada arquivo ao copiá-lo. Se algo mudou e a cópia parar, atualize o índice pelo botão de recarregar e confira a lista outra vez.
 
 ### Salvar uma cópia de recuperação
 

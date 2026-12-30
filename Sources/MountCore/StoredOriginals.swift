@@ -50,6 +50,7 @@ package struct StoredOriginals: Sendable {
     let path: String
     let index: UInt32?
   }
+  private static let emptyDigest = Data(SHA256.hash(data: Data()))
   private let files: [Record]
   private let stamps: [CopyStamp]
 
@@ -220,24 +221,31 @@ package struct StoredOriginals: Sendable {
     }
   }
 
+  /// A verified read may have delivered a prefix before detecting a bad
+  /// block. Only the final digest authorizes a copy or a positive result.
+  private func verifiedRead(
+    _ item: Item, from access: StoredOriginalAccess, consume: (Data) throws -> Void
+  ) throws -> Data {
+    guard let stamp = item.stamp else {
+      guard item.size == 0 else { throw CopyNode.changed }
+      return Self.emptyDigest
+    }
+    let file = EditSession.savedFile(access.archive, item.path)
+    var info = stat()
+    guard fstatat(access.descriptor, file.lastPathComponent, &info, AT_SYMLINK_NOFOLLOW) == 0,
+      try CopyStamp(info) == stamp
+    else { throw CopyNode.changed }
+    return try OriginalIntegrity.verifiedBytes(
+      file, in: access.descriptor, observed: info, consume: consume)
+  }
+
   private func copy(_ item: Item, from access: StoredOriginalAccess, to target: ExportFile) throws {
     let file = EditSession.savedFile(access.archive, item.path)
     var digest: Data?
     try target.publish(requiredBytes: item.size) { output, _ in
       try access.validate()
-      if let stamp = item.stamp {
-        var info = stat()
-        guard fstatat(access.descriptor, file.lastPathComponent, &info, AT_SYMLINK_NOFOLLOW) == 0,
-          try CopyStamp(info) == stamp
-        else { throw CopyNode.changed }
-        digest = try OriginalIntegrity.verifiedBytes(file, in: access.descriptor, observed: info) {
-          block in
-          try autoreleasepool { try output.write(contentsOf: block) }
-        }
-      } else if item.size == 0 {
-        digest = Data(SHA256.hash(data: Data()))
-      } else {
-        throw CopyNode.changed
+      digest = try verifiedRead(item, from: access) { block in
+        try autoreleasepool { try output.write(contentsOf: block) }
       }
     } verify: { output in
       guard let digest,
@@ -309,5 +317,71 @@ extension StoredOriginals {
     let plan = try builder.finish(source: source, count: nonempty, bytes: selection.bytes)
     guard plan.files.count == selection.count else { throw CopyNode.changed }
     return plan
+  }
+}
+
+extension StoredOriginals {
+  package struct Audit: Sendable {
+    package let verified: Selection
+    package let unconfirmed: Selection
+  }
+
+  /// Each result points into the original snapshot, including after a
+  /// filtered search. A later export must verify the files again.
+  package func audit(
+    _ selection: Selection,
+    progress: @escaping @Sendable (EditSession.OfflineAudit) -> Void = { _ in }
+  ) async throws -> Audit {
+    guard selection.scan == scan, selection.count > 0 else { throw CopyNode.changed }
+    return try await RecoveryIO.transfer(for: profile) {
+      let access = try StoredOriginalAccess(folder, expected: identity)
+      try await access.requireDetached()
+      let result = try classify(selection, from: access, progress: progress)
+      try await access.requireDetached()
+      try Task.checkCancellation()
+      return result
+    }
+  }
+
+  private func classify(
+    _ selection: Selection, from access: StoredOriginalAccess,
+    progress: (EditSession.OfflineAudit) -> Void
+  ) throws -> Audit {
+    var valid = [UInt32]()
+    var failed = [UInt32]()
+    var read: Int64 = 0
+    var confirmed: Int64 = 0
+    for rank in 0..<selection.count {
+      try Task.checkCancellation()
+      let index = selection.position(rank)
+      let value = item(files[index])
+      do {
+        try autoreleasepool {
+          _ = try verifiedRead(value, from: access) { block in
+            read += Int64(block.count)
+            progress(.init(files: rank, bytes: read))
+          }
+        }
+        valid.append(UInt32(index))
+        confirmed += value.size
+      } catch is CancellationError {
+        throw CancellationError()
+      } catch {
+        // A broken disk lease invalidates the entire report. Only problems
+        // with an individual original belong in the unconfirmed list.
+        try access.validate()
+        failed.append(UInt32(index))
+      }
+      progress(.init(files: rank + 1, bytes: read))
+    }
+    func subset(_ positions: [UInt32], bytes: Int64) -> Selection {
+      if positions.count == selection.count { return selection }
+      return Selection(
+        filter: selection.filter, count: positions.count, bytes: bytes,
+        scan: scan, positions: positions)
+    }
+    return Audit(
+      verified: subset(valid, bytes: confirmed),
+      unconfirmed: subset(failed, bytes: selection.bytes - confirmed))
   }
 }

@@ -1521,3 +1521,11 @@
 "Fora do filtro" = "Fora do filtro";
 "A nova pasta inclui os arquivos da lista e suas pastas de origem. Pastas vazias e arquivos indisponíveis ou incompletos ficam de fora." = "A nova pasta inclui os arquivos da lista e suas pastas de origem. Pastas vazias e arquivos indisponíveis ou incompletos ficam de fora.";
 "Para retomar, use a mesma lista, o mesmo nome e o mesmo destino." = "Para retomar, use a mesma lista, o mesmo nome e o mesmo destino.";
+"Conferir lista" = "Conferir lista";
+"Conferidos" = "Conferidos";
+"Salvar conferidos em pasta…" = "Salvar conferidos em pasta…";
+"Arquivos analisados" = "Arquivos analisados";
+"Somente os conferidos" = "Somente os conferidos";
+"Os arquivos sem confirmação ficam de fora. Os demais serão conferidos novamente durante a cópia." = "Os arquivos sem confirmação ficam de fora. Os demais serão conferidos novamente durante a cópia.";
+"Não foi possível confirmar nenhum arquivo desta lista. Preserve a pasta do disco." = "Não foi possível confirmar nenhum arquivo desta lista. Preserve a pasta do disco.";
+"Os arquivos serão conferidos novamente durante a cópia." = "Os arquivos serão conferidos novamente durante a cópia.";

@@ -1521,3 +1521,11 @@
 "Fora do filtro" = "Outside this filter";
 "A nova pasta inclui os arquivos da lista e suas pastas de origem. Pastas vazias e arquivos indisponíveis ou incompletos ficam de fora." = "The new folder includes the listed files and their enclosing folders. Empty folders and unavailable or incomplete files are excluded.";
 "Para retomar, use a mesma lista, o mesmo nome e o mesmo destino." = "To resume, use the same list, name and destination.";
+"Conferir lista" = "Verify list";
+"Conferidos" = "Verified";
+"Salvar conferidos em pasta…" = "Save verified files to folder…";
+"Arquivos analisados" = "Files checked";
+"Somente os conferidos" = "Verified files only";
+"Os arquivos sem confirmação ficam de fora. Os demais serão conferidos novamente durante a cópia." = "Unconfirmed files are excluded. All other files will be verified again during the copy.";
+"Não foi possível confirmar nenhum arquivo desta lista. Preserve a pasta do disco." = "No files in this list could be verified. Keep the disk folder intact.";
+"Os arquivos serão conferidos novamente durante a cópia." = "The files will be verified again during the copy.";
