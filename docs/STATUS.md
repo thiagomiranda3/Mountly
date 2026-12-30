@@ -1,6 +1,16 @@
 # Mountly 1.0.0-rc.8
 
-## RC8 · Em desenvolvimento
+## RC8 · 30 de dezembro de 2026
+
+A RC8 reúne as compilações 153 a 159. A [comparação da seleção offline](../README.md#comparar-o-conteúdo-da-seleção-offline) estima as leituras antes de começar. Para preservar o rascunho e obter uma cópia independente, [salve a versão do servidor em um novo arquivo](../README.md#salvar-a-versão-do-servidor-sem-mexer-no-rascunho). O menu separa a conferência do progresso de cópia e responde à pausa de uma leitura sem dados.
+
+### Compilação 159
+
+**[M190 · Interromper a conferência de uma cópia](BUILD.md#cancelamento-antes-do-primeiro-bloco).** A segunda leitura de arquivos sem versão forte podia continuar bloqueada depois do cancelamento. O laboratório reteve a resposta por dois segundos em arquivos de 128 KiB mais 7 bytes e 4 MiB. Com a correção, pausa e cancelamento foram observados entre 5 e 7 ms no ensaio isolado, com amostragem a cada 5 ms. Ao mudar o conteúdo após a pausa, o Mountly detectou a diferença e deixou o destino ausente. A mudança preserva as verificações posteriores a uma gravação no servidor.
+
+O ensaio também interrompeu a preparação dos originais e a cópia de uma pasta antes de publicar os arquivos. Ao repetir, as duas operações terminaram com os bytes previstos. A retomada da pasta de um arquivo usou três pedidos de conteúdo em vez de quatro, contando a interrupção. A verificação do lote agora coordena a retomada.
+
+**Custo de leitura em cache.** O [ensaio de consultas](BUILD.md#busca-e-cancelamento-da-fila) alternou a leitura normal e a usada pela navegação, com o mesmo índice S3 e arquivos em memória. Cada variante fez duas séries de 144 mil pares de consulta e leitura de nove bytes. As medianas por série foram de 15,67 e 15,28 µs na compilação 157 e de 15,21 e 15,30 µs com a mudança da 158. A memória física mediana ficou entre 12,2 e 12,4 MiB e não houve pedidos extras à rede. Os tempos medem o caminho interno em compilação otimizada.
 
 ### Compilação 158
 

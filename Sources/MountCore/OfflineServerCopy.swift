@@ -55,7 +55,9 @@ package final class OfflineServerCopy: Sendable {
       digest = Data(SHA256.hash(data: Data()))
     } else {
       await progress(0, size)
-      digest = try await inspect(storage, control: control)
+      try await storage.checkCopySource(path, entry: entry, session: origin.generation)
+      digest = try await storage.copySourceDigest(
+        path, entry: entry, session: origin.generation, control: control)
     }
     let proof = DownloadProof(path: path, size: size, digest: digest, reviewed: entry) {
       try storage.checkSession(self.origin)
@@ -63,42 +65,5 @@ package final class OfflineServerCopy: Sendable {
     try await storage.download(
       path, to: destination, control: control, batchEntry: nil, verifiedCopy: true,
       required: proof, approval: approval, session: origin.generation, progress: progress)
-  }
-
-  /// Listing-only results do not identify the bytes. Get a reference
-  /// without writing anything, then require it for the separate download.
-  private func inspect(_ storage: Storage, control: DownloadControl) async throws -> Data {
-    defer { control.setPhase(.transferring) }
-    while true {
-      try await control.checkpoint()
-      try storage.checkSession(origin)
-      control.setPhase(.checkingServer(checked: 0, size: size))
-      try await storage.checkCopySource(path, entry: entry, session: origin.generation)
-      do {
-        let ticket = try await storage.independentStream(
-          path, entry: entry, range: 0..<size, browsing: false, session: origin.generation,
-          control: control)
-        var hash = SHA256()
-        var count: Int64 = 0
-        var last = ContinuousClock.now
-        try await storage.consume(
-          path, entry: entry, range: 0..<size, prepared: ticket, allowCachedFallback: false,
-          copyControl: control, session: origin.generation
-        ) { block in
-          hash.update(data: block)
-          count += Int64(block.count)
-          if last.duration(to: .now) >= .milliseconds(200) {
-            control.setPhase(.checkingServer(checked: count, size: size))
-            last = .now
-          }
-        }
-        try control.checkReading()
-        guard count == size else { throw Self.changed }
-        return Data(hash.finalize())
-      } catch is DownloadPaused {
-        // A paused verification never combines two independent replies.
-        continue
-      }
-    }
   }
 }

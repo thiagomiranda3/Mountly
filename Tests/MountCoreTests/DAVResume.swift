@@ -471,6 +471,144 @@ func davMixedRangesCannotBecomeOneSavedFile() async throws {
     }
   }
 
+  @Test(.enabled(if: enabled), arguments: ["buffer", "stream"], ["pause", "cancel", "changed"])
+  func silentDownloadVerification(_ mode: String, _ action: String) async throws {
+    let storage = try Storage(Account(try davTestProfile()))
+    let name = "group-verify-" + mode + "-" + action
+    let root = URL(
+      filePath: try #require(
+        ProcessInfo.processInfo.environment["MOUNTLY_READER_BARRIER"]))
+    let started = root.appending(path: name + ".started")
+    let release = root.appending(path: name)
+    let output = root.appending(path: name + ".out", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: output, withIntermediateDirectories: false)
+    let target = output.appending(path: "copy")
+    let entry = try await storage.stat(name)
+    try #require(!entry.versioned)
+    let control = DownloadControl()
+    let done = Mutex(false)
+    let task = Task {
+      defer { done.withLock { $0 = true } }
+      try await storage.download(name, to: target, control: control, verifiedCopy: true) { _, _ in }
+    }
+    defer {
+      try? Data().write(to: release, options: .withoutOverwriting)
+      control.cancel()
+      task.cancel()
+    }
+    try await waitForCondition { FileManager.default.fileExists(atPath: started.path) }
+    let before = ContinuousClock.now
+    if action == "cancel" { control.cancel() } else { control.pause() }
+    while !done.withLock({ $0 }) && control.parkedCount == 0
+      && ContinuousClock.now - before < .seconds(2)
+    {
+      try await Task.sleep(for: .milliseconds(5))
+    }
+    print("SILENT_VERIFICATION", mode, action, before.duration(to: .now))
+    try #require(action == "cancel" ? done.withLock({ $0 }) : control.parkedCount == 1)
+    #expect(!FileManager.default.fileExists(atPath: target.path))
+    try await waitForCondition { !(await storage.statistics()).streaming }
+    #expect((try await storage.stat("small")).size == 4096)
+    try Data().write(to: release, options: .withoutOverwriting)
+    if action == "cancel" {
+      await #expect(throws: CancellationError.self) { try await task.value }
+    } else {
+      control.resume()
+      if action == "changed" {
+        do {
+          try await task.value
+          Issue.record("Published a stale staged file after a pause")
+        } catch let problem as Failure {
+          #expect(problem.status == 412)
+        }
+      } else {
+        try await task.value
+        let bytes = try Data(contentsOf: target)
+        #expect(bytes.count == entry.size)
+        #expect(
+          bytes.withUnsafeBytes { (buffer: UnsafeRawBufferPointer) in
+            for i in buffer.indices where buffer[i] != UInt8(truncatingIfNeeded: i) { return false }
+            return true
+          })
+      }
+    }
+    if action != "pause" {
+      #expect(try FileManager.default.contentsOfDirectory(atPath: output.path).isEmpty)
+    }
+    let requests = try String(contentsOf: root.appending(path: name + ".ranges"), encoding: .utf8)
+    #expect(requests.split(separator: "\n").count == (action == "cancel" ? 2 : 3))
+  }
+
+  @Test(.enabled(if: enabled), arguments: ["archive", "folder", "folder-pause"])
+  func silentBatchVerification(_ mode: String) async throws {
+    var profile = try davTestProfile()
+    let offline = mode == "archive"
+    if offline {
+      profile.readOnly = false
+      profile.localEdits = true
+      profile.root = "verify-archive"
+    }
+    let storage = try Storage(Account(profile))
+    let name = "group-verify-" + mode
+    let root = URL(
+      filePath: try #require(
+        ProcessInfo.processInfo.environment["MOUNTLY_READER_BARRIER"]))
+    let started = root.appending(path: name + ".started")
+    let release = root.appending(path: name)
+    let work = root.appending(path: name + ".test", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: work, withIntermediateDirectories: false)
+    let journal = work.appending(path: "Journal", directoryHint: .isDirectory)
+    let folder = work.appending(path: "copy", directoryHint: .isDirectory)
+    let archive = work.appending(path: profile.id.uuidString).appending(path: "Originals")
+    let target = offline ? EditSession.savedFile(archive, name) : folder.appending(path: name)
+    let done = Mutex(false)
+    let stop = DownloadControl()
+    @Sendable func receive(_ control: DownloadControl) async throws {
+      if offline {
+        let bridge = try await Bridge.editing(storage, base: work, journals: journal)
+        bridge.stop()
+      } else {
+        try await storage.downloadFolder(
+          "", to: folder, control: control, selection: [name: false]
+        ) { _, _ in }
+      }
+    }
+    let task = Task {
+      defer { done.withLock { $0 = true } }
+      try await receive(stop)
+    }
+    defer {
+      try? Data().write(to: release, options: .withoutOverwriting)
+      task.cancel()
+      stop.cancel()
+    }
+    try await waitForCondition { FileManager.default.fileExists(atPath: started.path) }
+    let before = ContinuousClock.now
+    let paused = mode == "folder-pause"
+    if offline { task.cancel() } else if paused { stop.pause() } else { stop.cancel() }
+    while !done.withLock({ $0 }) && stop.parkedCount == 0
+      && ContinuousClock.now - before < .seconds(2)
+    {
+      try await Task.sleep(for: .milliseconds(5))
+    }
+    print("SILENT_BATCH", mode, before.duration(to: .now))
+    try #require(paused ? stop.parkedCount == 1 : done.withLock({ $0 }))
+    if !paused { await #expect(throws: CancellationError.self) { try await task.value } }
+    #expect(!FileManager.default.fileExists(atPath: target.path))
+    #expect(!FileManager.default.fileExists(atPath: folder.path))
+    try Data().write(to: release, options: .withoutOverwriting)
+    if paused {
+      stop.resume()
+      try await task.value
+    } else {
+      try await receive(DownloadControl())
+    }
+    #expect(
+      try Data(contentsOf: target) == Data((0..<131_079).map { UInt8(truncatingIfNeeded: $0) }))
+    let ranges = try String(contentsOf: root.appending(path: name + ".ranges"), encoding: .utf8)
+    #expect(ranges.split(separator: "\n").count == (offline ? 4 : 3))
+  }
+
   @Test(.enabled(if: enabled))
   func bufferedCopyWithdrawalKeepsAJoinedRangeAlive() async throws {
     let storage = try Storage(Account(try davTestProfile()))

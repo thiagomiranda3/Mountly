@@ -9,7 +9,14 @@ from fixture_protocols import read_propfind
 
 PAYLOAD = bytes(range(256)) * (16 * 1024)
 SPLIT = 512 * 1024 + 73
+VERIFY = {
+    f"group-verify-{mode}-{action}": length
+    for mode, length in (("buffer", 131_079), ("stream", len(PAYLOAD)))
+    for action in ("cancel", "pause", "changed")
+}
+VERIFY.update({f"group-verify-{case}": 131_079 for case in ("archive", "folder", "folder-pause")})
 FILES = (
+    *VERIFY,
     "resume",
     "no-first-tag",
     "mutating",
@@ -41,6 +48,7 @@ FILES = (
     "video",
 )
 SIZES = {
+    **VERIFY,
     "long": 100_000_000_000,
     "small": 4096,
     "short-switch": 1024 * 1024 + 113,
@@ -177,9 +185,11 @@ class InterruptedReads(BaseHTTPRequestHandler):
             self.send_error(500)
             return
         parts = []
-        for name in FILES:
-            tag = 'W/"v1"' if name in ("weak", "mutating") else '"v1"'
-            parts.append(f"""<D:response><D:href>/{name}</D:href><D:propstat><D:prop>
+        archive = self.path == "/verify-archive/"
+        prefix = "/verify-archive/" if archive else "/"
+        for name in (("group-verify-archive",) if archive else FILES):
+            tag = 'W/"v1"' if name in ("weak", "mutating") or name in VERIFY else '"v1"'
+            parts.append(f"""<D:response><D:href>{prefix}{name}</D:href><D:propstat><D:prop>
               <D:resourcetype/><D:getcontentlength>{SIZES.get(name, len(PAYLOAD))}</D:getcontentlength>
               <D:getetag>{tag}</D:getetag></D:prop>
               <D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>""")
@@ -478,7 +488,7 @@ class InterruptedReads(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
-        name = self.path.lstrip("/")
+        name = self.path.removeprefix("/verify-archive/").lstrip("/")
         match = re.fullmatch(r"bytes=(\d+)-(\d+)", self.headers.get("Range", ""))
         if name not in FILES or not match:
             self.send_error(400)
@@ -489,7 +499,20 @@ class InterruptedReads(BaseHTTPRequestHandler):
                 log.write(f"{first}-{last}\n")
             if first == 0:
                 (self.server.read_barrier / (name + ".started")).touch()
-        if name.startswith("group-") and first == 0:
+        holding = name.startswith("group-") and first == 0
+        if name in VERIFY:
+            # Only the independent check blocks. The initial response
+            # reaches the local temporary file without any delay.
+            if first != 0 or last != VERIFY[name] - 1:
+                self.send_error(416)
+                return
+            log = self.server.read_barrier / (name + ".ranges")
+            with log.open("a", encoding="ascii") as record:
+                record.write(f"{first}-{last}\n")
+            holding = len(log.read_text().splitlines()) == 2
+            if holding:
+                (self.server.read_barrier / (name + ".started")).touch()
+        if holding:
             # A slow CI host must never complete the response *before*
             # the Swift test has attached and cancelled the chosen reader.
             deadline = time.monotonic() + 12
@@ -590,6 +613,10 @@ class InterruptedReads(BaseHTTPRequestHandler):
                     self.wfile.write(value * min(128 * 1024, last - position + 1))
                     if not changed:
                         time.sleep(0.021)
+                return
+            if name in VERIFY and name.endswith("-changed") and not holding and (self.server.read_barrier / name).exists():
+                for position in range(0, last + 1, 128 * 1024):
+                    self.wfile.write(b"Q" * min(128 * 1024, last - position + 1))
                 return
             if name in ("pause", "reconnect", "share") or name.startswith("group-"):
                 for position in range(first, last + 1, 128 * 1024):

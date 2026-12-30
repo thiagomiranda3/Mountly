@@ -1202,24 +1202,34 @@ extension EditSession {
       try await control.checkpoint()
       try storage.checkReadSession(token)
       if mount != nil { _ = try rootURL() }
-      storage.refresh()
-      for path in batch {
-        guard let entry = originalEntries[path],
-          try await storage.stat(path, session: token) == entry
-        else {
-          throw Failure(L("Arquivo modificado durante a cópia.") + " " + path, 412)
-        }
-      }
-      for path in batch {
+      // No original becomes visible based on a check started before
+      // a pause. Only the current bounded batch needs to be rechecked.
+      verification: while true {
         try await control.checkpoint()
-        if let entry = originalEntries[path], !entry.versioned {
-          guard
-            try await Data(storage.verifyUpload(path, entry: entry, session: token))
-              == received[path]
-          else { throw changed }
+        let sequence = control.pauseSequence
+        storage.refresh()
+        for path in batch {
+          guard try control.ready(since: sequence) else { continue verification }
+          guard let entry = originalEntries[path],
+            try await storage.stat(path, session: token) == entry
+          else {
+            throw Failure(L("Arquivo modificado durante a cópia.") + " " + path, 412)
+          }
         }
+        for path in batch {
+          guard try control.ready(since: sequence) else { continue verification }
+          if let entry = originalEntries[path], !entry.versioned {
+            do {
+              let verified = try await storage.readCopySourceOnce(
+                path, entry: entry, session: token, control: control)
+              guard verified == received[path] else { throw changed }
+            } catch is DownloadPaused {
+              continue verification
+            }
+          }
+        }
+        if try control.ready(since: sequence) { break }
       }
-      try await control.checkpoint()
       try storage.checkReadSession(token)
       if mount != nil { _ = try rootURL() }
       for path in batch {

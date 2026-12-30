@@ -156,7 +156,11 @@ extension Storage {
           guard proof == digest else { throw FolderCopy.conflict(file.relative) }
         } else {
           // The app may have exited between the exclusive rename and receipt.
-          guard try await Data(verifyUpload(remotePath, entry: file.entry)) == digest else {
+          guard
+            try await copySourceDigest(
+              remotePath, entry: file.entry, session: session, control: control
+            ) == digest
+          else {
             throw FolderCopy.conflict(file.relative)
           }
           try batch.record(index, digest)
@@ -182,7 +186,7 @@ extension Storage {
     }
     // Read each file's bytes once. Rechecking only the metadata after
     // the network work bounds the memory used by the final proof.
-    while true {
+    verification: while true {
       try await control.checkpoint()
       let sequence = control.pauseSequence
       try checkReadSession(session)
@@ -193,11 +197,17 @@ extension Storage {
       // Revalidate weak versions by content, not only size and timestamp.
       for (index, file) in plan.files.enumerated()
       where !file.entry.versioned && profile.kind != .demo {
-        try await control.checkpoint()
-        try checkReadSession(session)
-        let remote = try await Data(
-          verifyUpload(source.appendingRemote(file.relative), entry: file.entry))
-        guard try batch.proof(index) == remote else { throw FolderCopy.conflict(file.relative) }
+        // A pause invalidates earlier files too. Restart at the batch
+        // boundary before reading any other payload.
+        guard try control.ready(since: sequence) else { continue verification }
+        do {
+          let remote = try await readCopySourceOnce(
+            source.appendingRemote(file.relative), entry: file.entry, session: session,
+            control: control)
+          guard try batch.proof(index) == remote else { throw FolderCopy.conflict(file.relative) }
+        } catch is DownloadPaused {
+          continue verification
+        }
       }
       try await confirmPlan()
       try await control.checkpoint()

@@ -4,7 +4,7 @@
 
 Volumes remotos no Finder, controlados por um único ícone na barra de menus. Feito para macOS 27 em Swift 6, SwiftUI e AppKit. Código aberto sob [licença MIT](LICENSE).
 
-**1.0.0-rc.8 · em desenvolvimento** — [Compare o conteúdo de arquivos offline](#comparar-o-conteúdo-da-seleção-offline), [consulte bloqueios no WebDAV](#conferir-um-bloqueio-webdav) e abra o [Dropbox](#entrar-no-dropbox) ou uma [biblioteca do SharePoint](#biblioteca-do-sharepoint) em modo de leitura. A RC7 também permite [renomear em lote no WebDAV](#renomear-arquivos-em-lote-no-webdav) e corrige uma [leitura além do fim do arquivo no modo de rede](docs/STATUS.md#compilação-146). Use dados de teste antes de habilitar a escrita. Consulte os [resultados](docs/STATUS.md), o [guia de recuperação](docs/RECOVERY.md) e os [critérios da 1.0](docs/BACKLOG.md).
+**1.0.0-rc.8 · candidata a lançamento** — [Compare o conteúdo de uma seleção offline](#comparar-o-conteúdo-da-seleção-offline) e [salve a versão do servidor em separado](#salvar-a-versão-do-servidor-sem-mexer-no-rascunho) sem perder o rascunho. Agora é possível [pausar uma cópia mesmo sem receber o primeiro bloco](#interromper-uma-transferência-em-andamento). Use dados de teste antes de habilitar a escrita. Consulte os [resultados](docs/STATUS.md), o [guia de recuperação](docs/RECOVERY.md) e os [critérios da 1.0](docs/BACKLOG.md).
 
 <p><img src="docs/images/panel.png" alt="Painel com dois volumes de demonstração montados" width="368"> &nbsp; <img src="docs/images/empty.png" alt="Primeiro acesso" width="368"></p>
 
@@ -456,7 +456,9 @@ A partir da compilação 156, uma cópia gerenciada que usa o canal de transfer�
 
 A partir da compilação 158, os mesmos controles interrompem a leitura inicial de um arquivo pequeno, inclusive em SFTP, FTP e FTPS. O Finder pode continuar usando um trecho solicitado em comum.
 
-Aguarde a confirmação no painel antes de ejetar o volume. Uma consulta de metadados, uma conferência final ou uma etapa de gravação já iniciada pode levar mais tempo. Para cancelar um arraste ou uma colagem, use a janela de transferência do Finder.
+A partir da compilação 159, se a origem não tiver um identificador de versão forte, o Mountly também pode interromper a leitura de conferência de arquivos e pastas nos protocolos diretos. Ao continuar, o Mountly confere o arquivo desde o início. A cópia de uma pasta repete a verificação antes de publicar o resultado. Na preparação para uso offline, o Mountly repete apenas o lote em curso. Esses passos podem gerar tráfego adicional.
+
+Aguarde a confirmação no painel antes de ejetar o volume. Uma consulta de metadados, uma conferência local ou uma gravação em curso pode levar mais tempo. Depois de alterar o servidor, o Mountly precisa confirmar o resultado da gravação. Para cancelar um arraste ou uma colagem, use a janela de transferência do Finder.
 
 ## Ações do Mountly no Finder
 

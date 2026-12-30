@@ -582,10 +582,9 @@ extension Storage {
             try await checkCopySource(source, entry: entry, session: token)
           }
           try checkReadSession(token)
-          guard
-            try await Data(verifyUpload(source, entry: entry, session: token))
-              == (verified ?? stage.digest())
-          else {
+          let observed = try await copySourceDigest(
+            source, entry: entry, session: token, control: control)
+          guard try observed == (verified ?? stage.digest()) else {
             throw Failure(L("Arquivo modificado durante a cópia."), 412)
           }
           try await checkCopySource(source, entry: entry, session: token)
@@ -611,5 +610,67 @@ extension Storage {
     }
     completed = true
     return (captureOriginalHash ? (verified ?? Data(hash.finalize())) : nil, stage.stamp)
+  }
+
+  /// Used after a fresh metadata check, before publishing any destination.
+  /// Cancelling a read is safe here. The separate verification following
+  /// a remote mutation must still establish what the server committed.
+  func copySourceDigest(
+    _ path: String, entry: Entry, session: UInt64, control: DownloadControl
+  ) async throws -> Data {
+    while true {
+      do {
+        return try await readCopySourceOnce(path, entry: entry, session: session, control: control)
+      } catch is DownloadPaused {
+        try await control.checkpoint()
+        try await checkCopySource(path, entry: entry, session: session)
+      }
+    }
+  }
+
+  /// A pause invalidates any partial evidence. Batch callers handle it
+  /// at the batch boundary so a resumed file is not fetched twice.
+  func readCopySourceOnce(
+    _ path: String, entry: Entry, session: UInt64, control: DownloadControl
+  ) async throws -> Data {
+    let sequence = control.pauseSequence
+    try control.checkReading()
+    try checkReadSession(session)
+    guard profile.kind.web || profile.kind.usesRename else {
+      return try await Data(verifyUpload(path, entry: entry, session: session))
+    }
+    let size = entry.size
+    guard size >= 0 else { throw Failure(L("Leitura incompleta."), 502) }
+    guard size > 0 else { return Data(SHA256.hash(data: Data())) }
+    defer { control.setPhase(.transferring) }
+    control.setPhase(.checkingServer(checked: 0, size: size))
+    // Pinned objects must not reuse a cached range. An unversioned
+    // short read already uses one uncached request on the regular
+    // connection. Keep its transport warm across small files.
+    let ticket: StreamTicket?
+    if entry.versioned || size >= 2 << 20 {
+      ticket = try await independentStream(
+        path, entry: entry, range: 0..<size, browsing: false, session: session, control: control
+      )
+    } else {
+      ticket = nil
+    }
+    var hash = SHA256()
+    var count: Int64 = 0
+    var last = ContinuousClock.now
+    try await consume(
+      path, entry: entry, range: 0..<size, prepared: ticket, allowCachedFallback: false,
+      copyControl: control, session: session
+    ) { block in
+      hash.update(data: block)
+      count += Int64(block.count)
+      if last.duration(to: .now) >= .milliseconds(200) {
+        control.setPhase(.checkingServer(checked: count, size: size))
+        last = .now
+      }
+    }
+    guard try control.ready(since: sequence) else { throw DownloadPaused() }
+    guard count == size else { throw Failure(L("Leitura incompleta."), 502) }
+    return Data(hash.finalize())
   }
 }
