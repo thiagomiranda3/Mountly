@@ -2,6 +2,14 @@
 
 ## RC4 · 29 de dezembro de 2026
 
+### Compilação 124
+
+**[M158 · Continuar trabalhando durante a revisão](BUILD.md#busca-no-disco-de-edição).** A lista inicial de alterações usa uma fila criada no primeiro pedido. **Cancelar**, trocar de aba e escolher um arquivo interrompem a leitura. Uma resposta antiga não pode substituir outra lista. A sessão confere a conexão, a raiz do disco, as versões e a revisão da fila de pendências antes de mostrar o resultado. O painel precisa conferir os bytes dos arquivos selecionados para pedir autorização de envio.
+
+No disco exFAT com 2.048 objetos e o servidor S3 local desligado, a leitura inicial dos metadados demorou 222 ms em depuração. Ao segurar a pasta aberta, a busca e a revisão de um único arquivo antes aguardavam o limite artificial de 6 s. Agora as duas operações terminaram em 8,5 ms com a pasta ainda retida. O ensaio registra outra edição no mesmo caminho, recusa a lista antiga e conserva o evento mais recente após cancelamento e nova leitura. Nenhum desses passos consultou o servidor.
+
+Com 100 mil arquivos na mesma pasta, só a leitura dos atributos individuais ultrapassou quatro minutos. A amostragem encontrou consultas do sistema de arquivos ao construir o caminho de cada item. A melhoria do tempo total está em M159.
+
 ### Compilação 123
 
 **[M157 · Buscar no disco de edição](../README.md#encontrar-um-arquivo-no-disco).** A busca lê os nomes do disco montado sob demanda, sem criar um segundo índice. Aceita nome, extensão e caminho, ignora diferenças de acento e caixa e inclui arquivos novos ou renomeados neste Mac. Mostra no máximo 60 itens por página. Os resultados servem apenas para localização e cópia do caminho. Antes de uma ação o Mountly confere a sessão, a pasta, o nome atual, o identificador do arquivo, o tamanho e as datas.

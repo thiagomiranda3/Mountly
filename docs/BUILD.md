@@ -635,7 +635,7 @@ MOUNTLY_EDIT_SMOKE=1 "$lab" scripts/network_benchmark.py en
 
 O servidor S3 de teste encerra a escuta ao entregar a última página. O teste cria e renomeia um documento local, recusa a seleção antiga, chega à última página da busca por extensão e encontra o documento pelo caminho sem acentos. Confere o conteúdo local e exige zero novas requisições e zero bytes de rede durante a busca. A linha `EDIT_SEARCH` registra tempo por consulta, CPU e variação da memória física e do pico de RSS. O pico inclui a preparação do volume.
 
-Em depuração, o teste mantém a busca parada durante a revisão de um arquivo. Cancela a consulta e exige que uma nova tentativa termine. O ensaio SFTP remonta um disco após desligar o servidor e confere a seleção de um rascunho local nas duas traduções.
+Em depuração, o teste mantém a busca parada durante a revisão de um arquivo. Cancela a consulta e exige que uma nova tentativa termine. No sentido inverso, interrompe a leitura inicial da lista de alterações com uma pasta aberta. A busca e a revisão de um único arquivo precisam terminar antes de liberar a pasta. Também registra duas edições sucessivas no mesmo caminho e exige que a lista antiga seja recusada. Depois de cancelar uma leitura e repetir a consulta, o identificador da edição mais recente deve continuar na fila. O ensaio SFTP remonta um disco após desligar o servidor e confere a seleção de um rascunho local nas duas traduções.
 
 ### Índice temporário em SFTP, FTP, FTPS e WebDAV
 

@@ -178,6 +178,10 @@ def trial(args, mode):
         args.skip_build = True
         if mode == "edit-search":
             assert f"PASS offline edit search {count}" in result.stdout
+            assert f"EDIT_REVIEW count {count} " in result.stdout
+            if args.configuration == "debug":
+                assert "PASS search and single review while a disk review is paused" in result.stdout
+                assert "PASS late draft invalidates metadata" in result.stdout
             assert not reads and not confirmations
             assert requests == [(n, min(count, n + 1000)) for n in range(0, count, 1000)]
         elif mode == "empty":

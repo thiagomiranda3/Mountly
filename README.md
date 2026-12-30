@@ -59,6 +59,8 @@ A consulta de nomes funciona offline e não envia nem baixa arquivos. Mostrar um
 3. Feche os documentos e abra **Revisar e enviar… → Alterações**. Marque os itens desejados e confirme **Enviar selecionados…**. A revisão rápida usa tamanho, data e avisos de gravação. Para uma edição com tamanho e data preservados, use **Escolher arquivo…** ou **Uso offline → Comparar conteúdo**.
 4. Aguarde a confirmação. Se o servidor recusar a gravação, consulte **Transferências** para salvar a cópia de recuperação ou enviá-la com outro nome. Ao reconectar, revise o estado do servidor antes de tentar novamente.
 
+Ao abrir **Alterações**, a lista é preparada em segundo plano. Durante a leitura, você pode usar **Cancelar**, mudar para **Buscar** ou clicar em **Escolher arquivo…** para revisar um item específico. Nenhuma dessas ações descarta edições. Se houver um novo aviso de gravação durante a leitura, clique em **Revisar alterações** para obter a lista atualizada. O conteúdo dos itens selecionados é conferido antes do pedido de confirmação.
+
 <img src="docs/images/review.png" alt="Revisão de arquivos novos e substituições antes do envio" width="368">
 
 O envio é manual por padrão. O Mountly confirma cada arquivo antes de passar ao seguinte. Se um envio falhar, os anteriores permanecem publicados. A aba **Alterações** cria as pastas necessárias para os arquivos selecionados. Para uma pasta vazia, use a aba **Servidor**. Renomear ou mover um arquivo para um caminho novo preserva o original remoto. A ejeção e a remontagem conservam as edições no Mac.

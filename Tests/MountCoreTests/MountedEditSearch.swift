@@ -33,6 +33,7 @@ func mountedEditSearch(_ profile: Profile, count: Int) async throws {
     await #expect(throws: Failure.self) { _ = try await session.localURL(for: old) }
     #if DEBUG
       try await checkSearchResponsiveness(session)
+      try await checkReviewResponsiveness(session)
     #endif
 
     let baseline = try ProcessSample()
@@ -51,6 +52,18 @@ func mountedEditSearch(_ profile: Profile, count: Int) async throws {
     #expect(local.path == renamed.path)
     #expect(try Data(contentsOf: local) == draft)
     #expect(try await session.searchDisk("anteprojeto").rows.isEmpty)
+    let reviewStart = ContinuousClock.now
+    let resources = try ProcessSample()
+    let preview = try await session.previewChanges()
+    let reviewTime = ContinuousClock.now - reviewStart
+    let sampled = try ProcessSample()
+    try #require(preview.map(\.path) == [hit.path])
+    #expect(
+      preview[0].isNew && preview[0].reviewedContent == nil && preview[0].reviewedAttributes == nil)
+    print(
+      "EDIT_REVIEW count", count, "time", reviewTime, "cpu_us", sampled.cpu - resources.cpu,
+      "footprint_delta", Int64(sampled.memory) - Int64(resources.memory),
+      "peak_rss_delta", sampled.peak - resources.peak)
     let after = await storage.statistics()
     #expect(!after.connected && before.requests == after.requests && before.bytes == after.bytes)
     print(
@@ -68,6 +81,55 @@ func mountedEditSearch(_ profile: Profile, count: Int) async throws {
 }
 
 #if DEBUG
+  private func checkReviewResponsiveness(_ session: EditSession) async throws {
+    let path = "São Paulo/Revisão.txt"
+    let start = ContinuousClock.now
+    let reference = try await session.review(metadataOnly: true)
+    print("EDIT_REVIEW metadata", ContinuousClock.now - start, "candidates", reference.count)
+    try #require(reference.map(\.path) == [path])
+    let gate = StalledIO()
+    defer { gate.release() }
+    let (entered, signal) = AsyncStream<Void>.makeStream()
+    await session.onNextReviewScan { _ in
+      signal.yield()
+      signal.finish()
+      guard gate.hold() else { throw Failure("Review blocked a search on the same edit disk") }
+    }
+    let review = Task {
+      defer { signal.finish() }
+      return try await session.previewChanges()
+    }
+    for await _ in entered { break }
+    let began = ContinuousClock.now
+    gate.request()
+    let hit = try #require(try await session.searchDisk("revisao").rows.first)
+    #expect(try await session.localURL(for: hit).lastPathComponent == "Revisão.txt")
+    let single = try await session.review(only: path, metadataOnly: true)
+    gate.release()
+    print("EDIT_REVIEW concurrent search and single review", ContinuousClock.now - began)
+    #expect(single.map(\.path) == [path])
+    let reviewed = try await review.value
+    #expect(reviewed.map(\.path) == reference.map(\.path))
+    #expect(reviewed.allSatisfy { $0.reviewedContent == nil && $0.reviewedAttributes == nil })
+    print("PASS search and single review while a disk review is paused")
+
+    let visible = await session.visiblePath(path)
+    try session.drafts.register([visible])
+    let initial = try #require(session.drafts.paths[visible])
+    await session.onNextReviewScan { _ in try session.drafts.register([visible]) }
+    await #expect(throws: Failure.self) { _ = try await session.previewChanges() }
+    let later = try #require(session.drafts.paths[visible])
+    #expect(initial != later)
+
+    await session.onNextReviewScan { _ in withUnsafeCurrentTask { $0?.cancel() } }
+    let cancelled = Task { try await session.previewChanges() }
+    await #expect(throws: CancellationError.self) { _ = try await cancelled.value }
+    let fresh = try await session.previewChanges()
+    #expect(fresh.map(\.path) == reference.map(\.path))
+    #expect(session.drafts.paths[visible] == later)
+    print("PASS late draft invalidates metadata, cancelled and retried without losing the event")
+  }
+
   /// Hold a directory descriptor open while the same edit session reviews
   /// an unpublished file. The review must complete before releasing the walk.
   private func checkSearchResponsiveness(_ session: EditSession) async throws {

@@ -38,7 +38,7 @@ extension EditSession {
   /// Enumeration always uses two checked passes, including for display.
   /// Only the caller that requests content comparison provides that step.
   nonisolated func collectChanges(
-    _ tree: ReviewTree, force: Bool, firstOnly: Bool,
+    _ tree: ReviewTree, force: Bool, firstOnly: Bool, hints previewHints: [String: UUID]? = nil,
     inspect: (Change, URL) throws -> Change?
   ) throws -> [Change] {
     #if DEBUG
@@ -62,13 +62,15 @@ extension EditSession {
       throw Failure(
         L("Mova os arquivos da raiz para a pasta virtual de arquivos e revise novamente."))
     }
-    let hints = drafts.paths
+    let hints = previewHints ?? drafts.paths
     var pending = [("", tree.root)]
     var result = [Change]()
     while let (parent, folder) = pending.popLast() {
       try Task.checkCancellation()
       let names = try reviewNames(folder)
-      for name in names where !Self.excluded(name) {
+      for (index, name) in names.enumerated() {
+        if index.isMultiple(of: 64) { try Task.checkCancellation() }
+        guard !Self.excluded(name) else { continue }
         let path = parent.appendingRemote(name)
         let url = folder.appendingPathComponent(name)
         let s = try checkedInfo(url, on: tree.device)
@@ -88,7 +90,9 @@ extension EditSession {
         result.append(change)
       }
     }
+    try Task.checkCancellation()
     result.sort { $0.path < $1.path }
+    try Task.checkCancellation()
     return result
   }
 }

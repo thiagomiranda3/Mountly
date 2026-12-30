@@ -82,9 +82,11 @@ struct ReviewEdits: View {
   }
   @State private var status: String?
   @State private var scanning = false
+  @State private var listing: UUID?
   @State private var confirm = false
   @State private var approved = [EditSession.Change]()
-  private var busy: Bool { scanning || model.working[id] != nil || model.copies[id] != nil }
+  private var occupied: Bool { scanning || model.working[id] != nil || model.copies[id] != nil }
+  private var busy: Bool { occupied || listing != nil }
   private func selectedEdit() async throws -> String? {
     guard !busy else { return nil }
     scanning = true
@@ -96,6 +98,31 @@ struct ReviewEdits: View {
     try origin.requireMounted(model)
     guard origin.bridge.edits === session else { return nil }
     return path
+  }
+
+  private func requestList() {
+    guard !busy, comparison == nil, page == 0, model.bridges[id]?.edits === session else { return }
+    status = nil
+    listing = UUID()
+  }
+
+  private func showList(_ token: UUID) async {
+    guard listing == token, page == 0 else { return }
+    defer { if listing == token { listing = nil } }
+    do {
+      let rows = try await session.previewChanges()
+      guard !Task.isCancelled, listing == token, page == 0, model.bridges[id]?.edits === session
+      else { return }
+      changes = rows
+      selection.removeAll()
+      status = rows.isEmpty ? L("Nenhuma alteração detectada.") : nil
+    } catch {
+      guard !Task.isCancelled, listing == token, page == 0, model.bridges[id]?.edits === session
+      else { return }
+      changes = []
+      selection.removeAll()
+      status = error.localizedDescription
+    }
   }
 
   private func refresh(_ selected: String? = nil, exact: Bool = false) async {
@@ -188,12 +215,22 @@ struct ReviewEdits: View {
         review
       }
     }
-    .task { if page == 0 && changes.isEmpty { await refresh() } }
+    .onAppear { if changes.isEmpty { requestList() } }
+    .task(id: listing) { [listing] in
+      if let listing { await showList(listing) }
+    }
     .onChange(of: page) { previous, current in
-      if previous == 1 && current == 0 { Task { await refresh() } }
+      if current != 0 {
+        listing = nil
+      } else if previous == 1 || (changes.isEmpty && status == nil) {
+        requestList()
+      }
     }
     .onChange(of: selection) { _, _ in checksum = "" }
-    .onDisappear { comparison?.cancel() }
+    .onDisappear {
+      listing = nil
+      comparison?.cancel()
+    }
   }
   private var review: some View {
     VStack(alignment: .leading, spacing: 10) {
@@ -239,10 +276,19 @@ struct ReviewEdits: View {
           )
       ).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       HStack {
-        Button(L("Revisar alterações")) { Task { await refresh() } }
+        if listing != nil {
+          ProgressView().controlSize(.small).accessibilityLabel(L("Revisar alterações"))
+          Button(L("Cancelar")) {
+            listing = nil
+            if changes.isEmpty { status = L("Revisão cancelada.") }
+          }
+        } else {
+          Button(L("Revisar alterações")) { requestList() }.disabled(busy)
+        }
         Spacer()
         Button(L("Escolher arquivo…")) {
           guard comparison == nil else { return }
+          listing = nil
           comparison = Task {
             defer { comparison = nil }
             do {
@@ -251,8 +297,8 @@ struct ReviewEdits: View {
               await refresh(path)
             } catch is CancellationError {} catch { model.alert = error.localizedDescription }
           }
-        }
-      }.disabled(busy)
+        }.disabled(occupied)
+      }
       if !changes.isEmpty {
         ScrollView {
           LazyVStack(alignment: .leading, spacing: 10) {

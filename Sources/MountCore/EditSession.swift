@@ -244,8 +244,16 @@ package actor EditSession {
   private var mount: URL?
   private(set) var device: dev_t?
   private(set) var sealed = true
-  var originalEntries = [String: Entry]()
-  var revisions = [String: Revision]()
+  // Both dictionaries are captured by value for menu previews. Reject a
+  // result if even a same-count update arrived while the scan was away.
+  private var reviewGeneration: UInt64 = 0
+  var originalEntries = [String: Entry]() {
+    didSet { reviewGeneration &+= 1 }
+  }
+  var revisions = [String: Revision]() {
+    didSet { reviewGeneration &+= 1 }
+  }
+  private lazy var reviewWorker = DispatchQueue(label: "Mountly.edit.review", qos: .utility)
   var publishing = false
   private var recentDrafts = [String: (UUID, Data, Data?)]()
   var preparing = false
@@ -520,14 +528,17 @@ package actor EditSession {
   private func reviewTree() throws -> ReviewTree {
     let root = try rootURL()
     guard let device else { throw invalid }
-    var tree = ReviewTree(
+    let tree = ReviewTree(
       root: root, mount: mount, container: container, device: device,
       originalEntries: originalEntries, revisions: revisions)
     #if DEBUG
-      tree.duringScan = duringScan
+      var instrumented = tree
+      instrumented.duringScan = duringScan
       duringScan = nil
+      return instrumented
+    #else
+      return tree
     #endif
-    return tree
   }
 
   /// This mode requires the complete offline base at mount time, so a
@@ -666,6 +677,27 @@ package actor EditSession {
   private func mismatch(_ path: String) -> Failure {
     Failure(
       L("Os bytes mudaram após a revisão. Verifique o arquivo antes de enviar.") + " " + path, 412)
+  }
+
+  /// Populate the menu without holding this actor for directory I/O. A result
+  /// cannot approve a transfer. Selection is still bound to the bytes later.
+  package func previewChanges() async throws -> [Change] {
+    try Task.checkCancellation()
+    guard !publishing, !comparing else { throw invalid }
+    let tree = try reviewTree()
+    let root = CopyNode(try info(tree.root))
+    let generation = reviewGeneration
+    let hints = drafts.review
+    let changes = try await RecoveryIO.readCopy(on: reviewWorker) {
+      try self.collectChanges(tree, force: false, firstOnly: false, hints: hints.paths) { item, _ in
+        item
+      }
+    }
+    try Task.checkCancellation()
+    guard generation == reviewGeneration, !publishing, !comparing, drafts.isCurrent(hints),
+      try rootURL() == tree.root, try CopyNode(info(tree.root)) == root
+    else { throw changed }
+    return changes
   }
 
   package func review(
