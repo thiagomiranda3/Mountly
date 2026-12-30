@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import Synchronization
 import Testing
 
 @testable import MountCore
@@ -47,14 +48,24 @@ func davCheckpointWithReusedTagNeverPublishesMixedBytes() async throws {
     try cachePrefix(profile, path, entry, dest, pos)
     let checkpoint = CopyCheckpoint.folder(for: dest).appending(path: "content")
     let store = try Storage(Account(profile))
+    let control = DownloadControl()
+    let events = Mutex([CopyPhase]())
+    control.observePhases { phase in events.withLock { $0.append(phase) } }
     do {
-      try await store.download(path, to: dest, control: DownloadControl(), verifiedCopy: true) {
+      try await store.download(path, to: dest, control: control, verifiedCopy: true) {
         _, _ in
       }
       Issue.record("Published changed DAV content from checkpoint at \(pos)")
     } catch let error as Failure {
       #expect(error.status == 412)
+      #expect(
+        error.message
+          == L(
+            "A parte salva difere do arquivo no servidor. Confira a origem e escolha outro nome para salvar a nova versão."
+          ))
     }
+    #expect(events.withLock { $0.first } == .checkingPrefix(checked: 0, saved: Int64(pos)))
+    #expect(events.withLock { $0.last } == .transferring)
     #expect(!fm.fileExists(atPath: dest.path))
     if fm.fileExists(atPath: checkpoint.path) {
       #expect(try Data(contentsOf: checkpoint) == original.prefix(pos))
@@ -228,6 +239,59 @@ func davMixedRangesCannotBecomeOneSavedFile() async throws {
     #expect(storage.waitingDAVReaders == 0)
     try await waitForCondition { storage.bulkAvailable }
     #expect(storage.transportHealth.operations["GET"] == 1)
+  }
+
+  @Test(.enabled(if: enabled))
+  func davCheckpointProgressDoesNotCountTheSameBytesTwice() async throws {
+    let profile = try davTestProfile()
+    let storage = try Storage(Account(profile))
+    let root = URL.temporaryDirectory.appending(
+      path: UUID().uuidString, directoryHint: .isDirectory)
+    let fm = FileManager.default
+    try fm.createDirectory(at: root, withIntermediateDirectories: false)
+    defer { try? fm.removeItem(at: root) }
+    let path = "cache-switch"
+    let item = try await storage.stat(path)
+    let file = root.appending(path: "copy")
+    let offset: Int64 = (2 << 20) + 13
+    try cachePrefix(profile, path, item, file, Int(offset))
+    let other = try await storage.stat("saved-switch")
+    let held = try #require(
+      try await storage.openStream(
+        other.name, entry: other, range: 0..<other.size, session: storage.sessionGeneration,
+        independent: true))
+    defer { held.cancel() }
+    try await waitForCondition { held.pipe.published > 0 }
+    let events = Mutex([CopyPhase]())
+    let values = Mutex([Int64]())
+    let control = DownloadControl()
+    control.observePhases { phase in events.withLock { $0.append(phase) } }
+    let task = Task {
+      try await storage.download(path, to: file, control: control, verifiedCopy: true) { done, _ in
+        values.withLock { $0.append(done) }
+      }
+    }
+    defer { control.cancel(); task.cancel() }
+    try await waitForCondition { events.withLock { $0.last == .waitingForReader } }
+    #expect(values.withLock { $0 } == [offset])
+    held.cancel()
+    try await task.value
+    let samples = events.withLock { $0 }
+    let initial = CopyPhase.checkingPrefix(checked: 0, saved: offset)
+    #expect(Array(samples.prefix(3)) == [initial, .waitingForReader, initial])
+    #expect(samples.last == .transferring)
+    #expect(
+      samples.contains {
+        if case .checkingPrefix(let done, let total) = $0 {
+          return done > 0 && done < total && total == offset
+        }
+        return false
+      })
+    let positions = values.withLock { $0 }
+    #expect(positions.first == offset && positions.last == item.size)
+    #expect(positions == positions.sorted() && positions.allSatisfy { $0 <= item.size })
+    #expect(try Data(contentsOf: file) == Data(repeating: oldByte, count: Int(item.size)))
+    print("PASS separate prefix and waiting phases, verified saved bytes counted once")
   }
 
   @Test(.enabled(if: enabled))

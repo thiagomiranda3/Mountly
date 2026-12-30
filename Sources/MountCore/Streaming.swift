@@ -331,8 +331,10 @@ final class BulkReader: @unchecked Sendable {
       return true
     }
     guard busy else { return }
+    let previous = control?.setPhase(.waitingForReader)
     control?.registerRead(id, stream)
     defer {
+      if let previous { control?.setPhase(previous) }
       control?.unregisterRead(id)
       lock.withLock { waiting[id] = nil }
     }

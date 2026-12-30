@@ -7,6 +7,7 @@ struct CopyJob: Identifiable {
   var lastRefresh = ContinuousClock.now
   var paused = false, stopping = false
   var outcome: CopyResult?
+  var phase = CopyPhase.transferring
   var reviewMeter: S3ReviewMeter?
   var indicatorPaths = [String]()
   var rate = TransferRate()
@@ -358,8 +359,24 @@ extension Manager {
       }
     }
   }
+  func updateCopy(
+    _ id: UUID, phase: CopyPhase, control: DownloadControl, secondary: Bool = false
+  ) {
+    guard var job = secondary ? secondaryCopies[id] : copies[id],
+      job.control === control, job.outcome == nil, job.phase != phase
+    else { return }
+    job.phase = phase
+    job.rate = TransferRate()
+    if secondary { secondaryCopies[id] = job } else { copies[id] = job }
+  }
   func copyUpdates(_ id: UUID, control: DownloadControl, secondary: Bool = false) -> CopyUpdates {
-    CopyUpdates { [weak self, weak control] done, total in
+    CopyUpdates(
+      control: control,
+      phase: { [weak self, weak control] phase in
+        guard let control else { return }
+        self?.updateCopy(id, phase: phase, control: control, secondary: secondary)
+      }
+    ) { [weak self, weak control] done, total in
       guard let self, let control else { return }
       self.updateCopy(id, done, total, control: control, secondary: secondary)
     }
@@ -378,7 +395,7 @@ extension Manager {
     job.lastRefresh = .now
     job.done = done
     job.total = total
-    if !job.paused { job.rate.observe(done) }
+    if !job.paused && job.phase == .transferring { job.rate.observe(done) }
     if secondary { secondaryCopies[id] = job } else { copies[id] = job }
   }
   func recover(_ record: PendingUpload, id: UUID) {
@@ -467,10 +484,19 @@ private struct SingleCopyProgress: View {
             + ByteCountFormatter.string(fromByteCount: job.total, countStyle: .file)
         ).font(.caption).foregroundStyle(.secondary)
         if job.outcome == nil && !job.paused && !job.stopping {
-          if job.done == job.total && job.total > 0 {
-            Text(L("Conferindo os dados…")).font(.caption)
-          } else if let estimate = job.rate.estimate(remaining: job.total - job.done) {
-            Text(estimate).font(.caption).monospacedDigit()
+          switch job.phase {
+          case .waitingForReader:
+            Text(L("Aguardando o canal de leitura…")).font(.caption)
+          case .checkingPrefix(let checked, let saved):
+            let percent = min(99, Int(100 * Double(checked) / Double(max(1, saved))))
+            Text(L("Conferindo a parte salva") + " · " + String(percent) + "%")
+              .font(.caption).monospacedDigit()
+          case .transferring:
+            if job.done == job.total && job.total > 0 {
+              Text(L("Conferindo os dados…")).font(.caption)
+            } else if let estimate = job.rate.estimate(remaining: job.total - job.done) {
+              Text(estimate).font(.caption).monospacedDigit()
+            }
           }
         }
       }
@@ -510,7 +536,7 @@ struct VolumeTransferSummary: View {
     for copy in [copy, other].compactMap({ $0 }) where copy.outcome == nil {
       result.include(
         copy.rate, done: copy.done, size: copy.total,
-        active: !copy.paused && !copy.stopping, at: now)
+        active: !copy.paused && !copy.stopping && copy.phase == .transferring, at: now)
     }
     for job in uploads.values {
       result.include(job.rate, done: job.done, size: job.total, at: now)

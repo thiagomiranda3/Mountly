@@ -315,6 +315,18 @@
               CopyProgress(model: model, job: copy)
               UploadDetails(job: job)
             }.padding().frame(width: 330), "volume-progress")
+          let resuming = CopyJob(
+            id: id, path: "Report.pdf", control: DownloadControl(), done: copy.done, total: size,
+            phase: .checkingPrefix(checked: copy.done / 3, saved: copy.done))
+          let queued = CopyJob(
+            id: id, path: "Photos.zip", control: DownloadControl(), total: size,
+            phase: .waitingForReader)
+          try capture(
+            VStack(alignment: .leading, spacing: 12) {
+              CopyProgress(model: model, job: resuming)
+              Divider()
+              CopyProgress(model: model, job: queued)
+            }.padding().frame(width: 330), "copy-resume-progress")
           captured = true
         }
       }

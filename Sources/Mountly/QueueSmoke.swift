@@ -21,14 +21,29 @@
     guard model.copies[id]?.done == 4, model.secondaryCopies[id]?.done == 12 else {
       throw Failure("Misdirected progress")
     }
+    let checking = CopyPhase.checkingPrefix(checked: 2, saved: 4)
+    model.updateCopy(id, phase: checking, control: first)
+    model.updateCopy(id, phase: .waitingForReader, control: second, secondary: true)
+    model.updateCopy(id, phase: .transferring, control: first, secondary: true)
+    let totals = VolumeTransferSummary(
+      copy: model.copies[id], other: model.secondaryCopies[id], uploads: [:]
+    ).progress
+    guard model.copies[id]?.phase == checking,
+      model.secondaryCopies[id]?.phase == .waitingForReader,
+      totals.completed == 16, totals.total == 30, totals.remaining == nil
+    else { throw Failure("Copy verification affected the wrong job or counted saved bytes twice") }
     left.report(10, 10)
     right.report(20, 20)
     model.copies[id] = CopyJob(id: id, path: "next", control: next)
     left.finish()
     right.finish()
+    model.updateCopy(id, phase: checking, control: first)
+    model.updateCopy(id, phase: .transferring, control: second, secondary: true)
     left.report(15, 15)
     await withCheckedContinuation { ready in DispatchQueue.main.async { ready.resume() } }
-    guard model.copies[id]?.done == 0, model.secondaryCopies[id]?.done == 20 else {
+    guard model.copies[id]?.done == 0, model.secondaryCopies[id]?.done == 20,
+      model.copies[id]?.phase == .transferring, model.secondaryCopies[id]?.phase == .transferring
+    else {
       throw Failure("A late counter reached a replacement job")
     }
     print("PASS independent progress and rejected late UI counters")

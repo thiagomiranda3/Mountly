@@ -57,12 +57,31 @@ package final class LatestUpdate<Value: Sendable>: Sendable {
   }
 }
 
-package typealias CopyUpdates = LatestUpdate<(Int64, Int64)>
+/// Keep the last byte count and the last verification state separately.
+/// A fast state change must not drop a byte count, or vice versa.
+package final class CopyUpdates: Sendable {
+  private let counts: LatestUpdate<(Int64, Int64)>
+  private let phases: LatestUpdate<CopyPhase>?
 
-extension LatestUpdate where Value == (Int64, Int64) {
-  package convenience init(_ deliver: @escaping @MainActor @Sendable (Int64, Int64) -> Void) {
-    self.init { pair in deliver(pair.0, pair.1) }
+  package init(_ deliver: @escaping @MainActor @Sendable (Int64, Int64) -> Void) {
+    counts = LatestUpdate { pair in deliver(pair.0, pair.1) }
+    phases = nil
   }
 
-  package func report(_ done: Int64, _ total: Int64) { submit((done, total)) }
+  package init(
+    control: DownloadControl, phase: @escaping @MainActor @Sendable (CopyPhase) -> Void,
+    _ deliver: @escaping @MainActor @Sendable (Int64, Int64) -> Void
+  ) {
+    counts = LatestUpdate { pair in deliver(pair.0, pair.1) }
+    let updates = LatestUpdate<CopyPhase>(spacingMS: 150, phase)
+    phases = updates
+    control.observePhases { [weak updates] in updates?.submit($0) }
+  }
+
+  package func report(_ done: Int64, _ total: Int64) { counts.submit((done, total)) }
+
+  @MainActor package func finish() {
+    phases?.finish()
+    counts.finish()
+  }
 }

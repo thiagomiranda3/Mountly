@@ -61,3 +61,25 @@ import Testing
   #expect(dashboard.samples.count == 1)
   #expect(dashboard.samples.last?.0 == 17)
 }
+
+@Test @MainActor func copyVerificationAndBytesCoalesceIndependently() async {
+  let control = DownloadControl()
+  let dashboard = Dashboard()
+  var phases = [CopyPhase]()
+  let updates = CopyUpdates(control: control, phase: { phases.append($0) }, dashboard.draw)
+  updates.report(500, 2048)
+  for i in 0..<500 {
+    control.setPhase(.checkingPrefix(checked: Int64(i), saved: 500))
+  }
+  await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } }
+  #expect(phases == [.checkingPrefix(checked: 499, saved: 500)])
+  #expect(dashboard.samples.count == 1 && dashboard.samples.last?.0 == 500)
+  control.setPhase(.transferring)
+  updates.report(2048, 2048)
+  updates.finish()
+  control.setPhase(.waitingForReader)
+  updates.report(17, 20)
+  updates.finish()
+  #expect(phases == [.checkingPrefix(checked: 499, saved: 500), .transferring])
+  #expect(dashboard.samples.count == 2 && dashboard.samples.last?.0 == 2048)
+}

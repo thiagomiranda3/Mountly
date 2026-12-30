@@ -1408,3 +1408,6 @@
 "O conteúdo mudou durante a leitura" = "Contents changed during the read";
 "Original indisponível no Mac" = "Original unavailable on this Mac";
 "Arquivos conferidos" = "Files checked";
+"Aguardando o canal de leitura…" = "Waiting for the read connection…";
+"Conferindo a parte salva" = "Checking saved data";
+"A parte salva difere do arquivo no servidor. Confira a origem e escolha outro nome para salvar a nova versão." = "The saved data differs from the file on the server. Check the source and choose another name to save the new version.";

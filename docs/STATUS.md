@@ -2,6 +2,10 @@
 
 ## RC8 · Em desenvolvimento
 
+### Compilação 154
+
+**[M185 · Progresso ao retomar uma cópia WebDAV](../README.md#retomar-uma-cópia-webdav).** O painel distingue a espera pela conexão, a conferência do trecho salvo e a transferência do restante. O total do volume conta uma única vez os bytes já gravados e suspende a previsão de término durante a espera. Quando o conteúdo salvo diverge do servidor, a mensagem orienta a salvar a outra versão com um nome novo. A conferência independe da atualização do painel.
+
 ### Compilação 153
 
 **[M184 · Comparação de conteúdo da seleção offline](../README.md#comparar-o-conteúdo-da-seleção-offline).** A consulta de versões continua usando só metadados. Depois de conferir a estimativa, é possível ler o conteúdo dos arquivos selecionados. A comparação usa o original ou o último envio confirmado e deixa o rascunho em edição livre. As verificações em SFTP, FTP, FTPS explícito e implícito, WebDAV e S3 local preservaram as alterações dos dois clientes e os arquivos fora da seleção.

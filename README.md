@@ -442,7 +442,11 @@ No diagnóstico do volume, `paired_read_fallbacks` conta quantas vezes um destin
 
 Para continuar uma cópia interrompida em **Salvar cópia offline…**, escolha a mesma pasta e o mesmo nome. O servidor precisa fornecer um identificador forte da versão. O Mountly preserva um ponto de retomada local quando a operação permite.
 
-A partir da compilação 150, o Mountly lê novamente o começo do arquivo WebDAV no servidor. Compara essa parte com os dados salvos antes de acrescentar o restante. Isso também vale para pausas e para cópias que já tinham chegado ao último byte antes de fechar o app. O progresso pode ficar no mesmo valor durante a conferência.
+A partir da compilação 150, o Mountly lê novamente o começo do arquivo WebDAV no servidor. Compara essa parte com os dados salvos antes de acrescentar o restante. Isso também vale para pausas e para cópias que já tinham chegado ao último byte antes de fechar o app. O contador de bytes salvos permanece no mesmo valor durante a conferência.
+
+A partir da compilação 154, o painel mostra **Conferindo a parte salva** e o percentual já comparado. No exemplo abaixo, o Mac já tem 524 KB de um arquivo de 2,1 MB. O Mountly conferiu 33% desses 524 KB. A segunda cópia aguarda outra leitura liberar a conexão. Você pode pausar ou cancelar a cópia durante a espera.
+
+<img src="docs/images/copy-resume-progress.png" width="330" alt="Cópia de Report.pdf conferindo a parte salva e Photos.zip aguardando o canal de leitura">
 
 Se a parte salva não conferir, o Mountly interrompe a operação e preserva o ponto de retomada. Confira a origem e escolha um nome novo para salvar a outra versão. O S3 mantém a retomada a partir do primeiro byte que falta.
 

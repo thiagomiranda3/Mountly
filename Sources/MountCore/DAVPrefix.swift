@@ -24,8 +24,14 @@ struct DAVPrefix {
     return count
   }
 
-  mutating func suffix(_ bytes: Data) throws -> Data {
+  mutating func suffix(_ bytes: Data, savedCopy: Bool) throws -> Data {
     guard let skip = bytes.withUnsafeBytes({ consume($0) }) else {
+      if savedCopy {
+        throw Failure(
+          L(
+            "A parte salva difere do arquivo no servidor. Confira a origem e escolha outro nome para salvar a nova versão."
+          ), 412)
+      }
       throw Failure(L("Arquivo modificado durante a cópia."), 412)
     }
     return bytes.dropFirst(skip)

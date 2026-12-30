@@ -500,6 +500,20 @@ O primeiro teste avança um relógio simulado por dez segundos e verifica o limi
 
 Os testes de interface em pt-BR e en verificam as etapas, a taxa de rede no painel do volume, o tempo restante e a remoção dos indicadores. O último comando confere o primeiro e o último valor enviados pelo transporte nas seis conexões, incluindo uma troca local durante o multipart S3.
 
+### Progresso da retomada WebDAV
+
+Execute a bateria de `scripts/fixtures.py` com o servidor local de leituras interrompidas. O teste `davCheckpointProgressDoesNotCountTheSameBytesTwice` retém o canal de transferência, retoma um arquivo com 2 MiB e 13 bytes já salvos e confere o resultado completo. O teste `davCheckpointWithReusedTagNeverPublishesMixedBytes` altera a origem mantendo o identificador e exige a preservação do trecho salvo em quatro tamanhos, inclusive o arquivo inteiro.
+
+```sh
+swift test --filter copyVerificationAndBytesCoalesceIndependently
+scripts/smoke.sh pt-BR
+for lang in pt-BR en; do
+  MOUNTLY_PROGRESS_TEST=1 MOUNTLY_EDIT_SMOKE=1 .build-fixtures/bin/python scripts/network_benchmark.py "$lang"
+done
+```
+
+O painel testa a troca de uma tarefa antes de entregar as últimas atualizações e a contagem separada de dois destinos. As imagens `.build/views/<idioma>/copy-resume-progress.png` mostram exemplos de conferência e espera. A medição de bytes usa respostas reais do servidor local na bateria de leituras interrompidas.
+
 ### Interrupções durante uma substituição por FTP
 
 Execute `MOUNTLY_FTP_STAGE_TEST=1 .build-fixtures/bin/python scripts/fixtures.py`. São 16 casos por protocolo, em FTP, FTPS explícito e FTPS implícito. Dois perdem a resposta de uma renomeação. Em outros oito, um segundo cliente altera a cópia anterior sem mudar o tamanho. O servidor corta a conexão antes de listar ou ler essa cópia, ao verificar se pode restaurá-la, antes ou depois de liberar a reserva e durante a consulta independente do resultado.

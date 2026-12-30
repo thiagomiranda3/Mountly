@@ -323,6 +323,7 @@ A [comparação por aplicativo](CONCORRENTES.md#dez-opções-de-acesso-pelo-find
 - [x] **[M182 · Manter o volume de rede em repouso](STATUS.md#compilação-151).** Evitar que a consulta do macOS a `._.` na raiz acorde o servidor quando a última listagem confirmou a ausência. Conferir o volume montado, a liberação de memória e a criação do arquivo por outro cliente.
 - [x] **[M183 · Conferência WebDAV durante outra leitura](STATUS.md#compilação-152).** Evitar a mistura de versões com ETag repetido na verificação de envio e na comparação. Conferir a segunda cópia após atraso, queda, pausa, cancelamento e alteração silenciosa do primeiro byte.
 
-## Conferência offline seletiva · 30 de dezembro de 2026
+## Cópias e conferência offline · 30 de dezembro de 2026
 
 - [x] **[M184 · Conferir o conteúdo sem preparar o disco inteiro](STATUS.md#compilação-153).** Comparar somente arquivos escolhidos, estimar as leituras antes da confirmação e identificar alterações mesmo com identificador repetido. Preservar os rascunhos, sinalizar originais ausentes e cancelar a verificação sem exigir resposta do servidor.
+- [x] **[M185 · Mostrar a conferência do trecho salvo](STATUS.md#compilação-154).** Separar o progresso da conferência, a espera e os dados novos. Testar dois destinos no mesmo volume, avisos atrasados e a orientação para salvar outra versão após uma divergência.

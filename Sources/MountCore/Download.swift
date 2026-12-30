@@ -1,6 +1,13 @@
 import CryptoKit
 import Foundation
 
+/// Verification reads never advance the destination's byte counter.
+package enum CopyPhase: Sendable, Equatable {
+  case transferring
+  case waitingForReader
+  case checkingPrefix(checked: Int64, saved: Int64)
+}
+
 /// One control per explicit download. Parking the continuation releases the
 /// volume queue, so a paused copy does not stall Finder or the idle timer.
 package final class DownloadControl: @unchecked Sendable {
@@ -8,6 +15,26 @@ package final class DownloadControl: @unchecked Sendable {
   let readWaiters = ReadWaiters()
   private var paused = false, cancelled = false
   private var sequence: UInt64 = 0
+  private var phase: CopyPhase = .transferring
+  private var observePhase: (@Sendable (CopyPhase) -> Void)?
+
+  func observePhases(_ observer: @escaping @Sendable (CopyPhase) -> Void) {
+    lock.withLock { observePhase = observer }
+  }
+
+  // The one copy task for this destination publishes changes in order.
+  // Observers run outside the control lock, including on cancellation.
+  @discardableResult
+  func setPhase(_ value: CopyPhase) -> CopyPhase {
+    let (previous, observer) = lock.withLock {
+      let previous = phase
+      phase = value
+      return (previous, observePhase)
+    }
+    if previous != value { observer?(value) }
+    return previous
+  }
+
   private var pendingReads: [UUID: AsyncStream<Void>.Continuation] = [:]
   func registerRead(_ id: UUID, _ stream: AsyncStream<Void>.Continuation) {
     let ready = lock.withLock {
@@ -440,12 +467,32 @@ extension Storage {
           dav && pos > 0
           ? DAVPrefix(size: pos, digest: (checkpoint?.hash ?? hash).finalize()) : nil
         let start = overlap == nil ? pos : 0
+        var lastPrefixUpdate: ContinuousClock.Instant?
+        if overlap != nil { control.setPhase(.checkingPrefix(checked: 0, saved: pos)) }
+        defer {
+          // A mismatch, pause or cancellation can exit before reaching
+          // the end of the saved bytes. Never leak a phase to another item.
+          if overlap != nil { control.setPhase(.transferring) }
+        }
         try await consume(
           source, entry: entry, range: start..<entry.size, prepared: opening,
           copyControl: verifiedCopy || dav ? control : nil, session: token, singleDAV: dav
         ) { part in
           try control.checkReading()
-          let bytes = try overlap?.suffix(part) ?? part
+          let bytes =
+            try overlap?.suffix(
+              part, savedCopy: checkpoint != nil && workspace == nil && batchEntry == nil
+            ) ?? part
+          if let remaining = overlap?.remaining {
+            if remaining == 0 {
+              overlap = nil
+              control.setPhase(.transferring)
+            } else if lastPrefixUpdate.map({ $0.duration(to: .now) >= .milliseconds(200) }) ?? true
+            {
+              control.setPhase(.checkingPrefix(checked: pos - remaining, saved: pos))
+              lastPrefixUpdate = .now
+            }
+          }
           if bytes.isEmpty { return }
           if let checkpoint {
             try checkpoint.append(bytes)
