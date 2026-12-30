@@ -30,16 +30,26 @@ WRITE_DELAY = write_delay()
 
 
 class SSH(asyncssh.SSHServer):
+    authentication_attempts = 0
+    password_checks = 0
+    public_key_checks = 0
+
+    def begin_auth(self, username):
+        SSH.authentication_attempts += 1
+        return True
+
     def public_key_auth_supported(self):
         return True
 
     def validate_public_key(self, username, key):
+        SSH.public_key_checks += 1
         return username == "fixture" and key == self.testKey
 
     def password_auth_supported(self):
         return True
 
     def validate_password(self, username, password):
+        SSH.password_checks += 1
         return (
             not self.expired.exists()
             and username == "fixture"
@@ -694,6 +704,34 @@ async def main():
         if os.getenv("MOUNTLY_ACCESS_LAB") == "1":
             command += ["--filter", "accessProbe"]
         if os.getenv("MOUNTLY_EDITOR_SERVERS") == "1":
+            # All identity checks use disposable public keys and the normal
+            # connection. Only verified hosts may reach authentication.
+            encrypted = base / "client-encrypted"
+            client_key.write_private_key(encrypted)
+            encrypted.chmod(0o600)
+            # The fixture has no external accounts. Use the system OpenSSH
+            # encoder with a fixed test-only phrase and a disposable key.
+            subprocess.run(
+                ["/usr/bin/ssh-keygen", "-q", "-p", "-P", "", "-N", "local-key-phrase",
+                 "-f", str(encrypted)],
+                check=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            )
+            changed = base / "changed-host"
+            changed.write_text(
+                f"[{host}]:{ssh.get_port()} " + client_key.export_public_key().decode()
+            )
+            missing = base / "other-host"
+            missing.write_text("[other.invalid]:22 " + key.export_public_key().decode())
+            identity_files = {
+                path: (path.read_bytes(), path.stat().st_mtime_ns)
+                for path in (known, missing, changed)
+            }
+            env.update(
+                MOUNTLY_ENCRYPTED_KEY=str(encrypted),
+                MOUNTLY_HOST_MISSING=str(missing),
+                MOUNTLY_HOST_CHANGED=str(changed),
+                MOUNTLY_HOST_FINGERPRINT=key.get_fingerprint("sha256"),
+            )
             command += ["--filter", "connectionEditorProviders"]
         lab = os.getenv("MOUNTLY_LAB_STEPS")
         if lab:
@@ -835,6 +873,13 @@ async def main():
             if result == 0:
                 p = await asyncio.create_subprocess_exec(*command, env=env)
                 result = await p.wait()
+        if os.getenv("MOUNTLY_EDITOR_SERVERS") == "1" and result == 0:
+            assert SSH.authentication_attempts == 2, SSH.authentication_attempts
+            assert SSH.password_checks == 1 and SSH.public_key_checks >= 1
+            print("PASS SSH one password login and one protected-key login", flush=True)
+            for path, expected in identity_files.items():
+                assert (path.read_bytes(), path.stat().st_mtime_ns) == expected
+            print("PASS SSH identity refusal before login, known_hosts unchanged", flush=True)
         if responsive and result == 0:
             responsiveness.verify(root, s3)
         if path_test and result == 0:

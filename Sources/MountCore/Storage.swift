@@ -508,6 +508,10 @@ package final class Storage: @unchecked Sendable {
     }
     return values[i]
   }
+  func checkSSHConnection(session: UInt64) async throws -> ConnectionResult {
+    try await readOnly(session: session) { try $0.remote.checkSSHConnection() }
+  }
+
   func checkS3Connection(session: UInt64? = nil) async throws -> ConnectionResult {
     try await readOnly(session: session) { try $0.remote.checkS3Connection() }
   }

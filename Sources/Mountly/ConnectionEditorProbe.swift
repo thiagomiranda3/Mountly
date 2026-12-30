@@ -27,11 +27,15 @@
       }
     }
 
+    var sshHelp: Binding<Bool>?
+    var knownHosts: Binding<String>?
+    var privateKey: Binding<String>?
+    var sshSecret: Binding<String>?
     var present: (() -> Void)?
     var server: Binding<String>?
     var region: Binding<String>?
     private var account: Binding<Account>?
-    private var status: Binding<String?>?
+    private var status: Binding<EditorFeedback?>?
     private var running: Binding<Task<Void, Never>?>?
     private var start: (() -> Void)?
     private var cancel: (() -> Void)?
@@ -49,7 +53,8 @@
     private var returned = false
 
     func form(
-      account: Binding<Account>, status: Binding<String?>, running: Binding<Task<Void, Never>?>,
+      account: Binding<Account>, status: Binding<EditorFeedback?>,
+      running: Binding<Task<Void, Never>?>,
       start: @escaping () -> Void, cancel: @escaping () -> Void
     ) {
       self.account = account
@@ -71,8 +76,18 @@
       previews += 1
     }
 
+    private let sampleKey = "SHA256:" + String(repeating: "Ab1", count: 14) + "M"
+
     func test() async throws -> ConnectionResult {
       queries += 1
+      if account?.wrappedValue.profile.kind == .sftp {
+        switch queries {
+        case 1: throw SSHHostIssue(reason: .missing, fingerprint: sampleKey)
+        case 2: throw SSHHostIssue(reason: .changed, fingerprint: sampleKey)
+        case 3: return .verifiedSSH(sampleKey)
+        default: throw Failure("Fixture", 403)
+        }
+      }
       let index = queries
       if index == 2 { return .emptyPrefix }
       if index == 3 { throw Failure("Example", 404) }
@@ -104,10 +119,90 @@
     }
 
     static func exercise(_ model: Manager) async throws {
+      for width in [CGFloat(335), 368] {
+        try await ConnectionEditorProbe().runSSH(model, width: width)
+      }
       for width in Array(repeating: [CGFloat(335), 368], count: 6).joined() {
         let probe = ConnectionEditorProbe()
         try await probe.run(model, width: width)
       }
+    }
+
+    private func runSSH(_ model: Manager, width: CGFloat) async throws {
+      var p = Profile()
+      p.kind = .sftp
+      p.name = "Estúdio"
+      p.port = 2222
+      p.host = "files.example"
+      p.user = "example"
+      p.key = "~/Documents/Example"
+      let draft = Account(p, secret: "Example")
+      let host = NSHostingView(
+        rootView: Example(model: model, account: draft, probe: self).frame(width: width))
+      let panel = NSPanel(
+        contentRect: NSRect(origin: .zero, size: host.fittingSize),
+        styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+      panel.isReleasedWhenClosed = false
+      panel.contentView = host
+      defer {
+        panel.close()
+        start = nil
+        cancel = nil
+      }
+      func show(_ label: String) async throws {
+        try await Task.sleep(for: .milliseconds(80))
+        host.layoutSubtreeIfNeeded()
+        let size = host.fittingSize
+        guard abs(size.width - width) < 1, size.height > 240, size.height < 760 else {
+          throw Failure("SSH form sizing \(size)")
+        }
+        panel.setContentSize(size)
+        host.layoutSubtreeIfNeeded()
+        try savePreview(host, name: "ssh-editor-\(label)-\(Int(width))")
+      }
+      try await wait { shown == 1 && self.sshSecret != nil }
+      guard let old = sshSecret, let account, let privateKey, let sshHelp else {
+        throw Failure("Missing SSH fields")
+      }
+      sshHelp.wrappedValue = true
+      try await show("help")
+      guard queries == 0, old.wrappedValue == draft.secret else {
+        throw Failure("SSH guide made a request")
+      }
+      sshHelp.wrappedValue = false
+      privateKey.wrappedValue = ""
+      old.wrappedValue = "Delayed"
+      guard account.wrappedValue.secret.isEmpty else {
+        throw Failure("Late passphrase became a password")
+      }
+      try await show("form")
+      sshSecret?.wrappedValue = "Sample"
+      guard account.wrappedValue.secret == "Sample" else {
+        throw Failure("Password field did not renew")
+      }
+      knownHosts?.wrappedValue = "~/Documents/known_hosts"
+      guard account.wrappedValue.secret.isEmpty else {
+        throw Failure("New trust file retained old password")
+      }
+      try await Task.sleep(for: .milliseconds(70))
+      for (n, label) in ["missing", "changed", "verified", "failure"].enumerated() {
+        start?()
+        try await wait {
+          queries == n + 1 && running?.wrappedValue == nil && status?.wrappedValue != nil
+        }
+        guard let result = status?.wrappedValue, result.success == (n == 2),
+          result.fingerprint == (n == 3 ? nil : sampleKey)
+        else {
+          throw Failure("Unexpected SSH feedback \(n)")
+        }
+        try await show(label)
+      }
+      guard !closed, model.profiles.isEmpty, model.mounts.isEmpty else {
+        throw Failure("SSH check persisted changes")
+      }
+      print(
+        "PASS SSH form controls, late passphrase, absent, changed, verified, discarded fingerprint",
+        Int(width))
     }
 
     private func run(_ model: Manager, width: CGFloat) async throws {
@@ -195,7 +290,7 @@
       try await wait { returned }
       try await show("empty")
       guard status?.wrappedValue == expected,
-        expected
+        expected?.message
           == L(
             "Acesso confirmado. Nenhum item visível nessa pasta. Confira o prefixo antes de salvar."
           ), !closed
@@ -203,7 +298,8 @@
       start?()
       try await wait { queries == 3 && running?.wrappedValue == nil }
       guard
-        status?.wrappedValue?.contains(L("Confira o endpoint, a região e o nome do bucket."))
+        status?.wrappedValue?.message.contains(
+          L("Confira o endpoint, a região e o nome do bucket."))
           == true
       else { throw Failure("Missing endpoint hint") }
       start?()

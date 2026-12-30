@@ -1232,3 +1232,16 @@
 "Confira o código da região." = "Confira o código da região.";
 "Aplique para revisar o formulário. A conexão só muda depois de salvar." = "Aplique para revisar o formulário. A conexão só muda depois de salvar.";
 "Aplicar" = "Aplicar";
+"Chave desconhecida. Confirme o servidor e a porta com o administrador antes de atualizar o known_hosts." = "Chave desconhecida. Confirme o servidor e a porta com o administrador antes de atualizar o known_hosts.";
+"A chave SSH mudou. Conexão recusada. Confirme a troca com o administrador por outro canal." = "A chave SSH mudou. Conexão recusada. Confirme a troca com o administrador por outro canal.";
+"Não foi possível verificar a chave SSH do servidor. Confira o known_hosts." = "Não foi possível verificar a chave SSH do servidor. Confira o known_hosts.";
+"Chave SSH confirmada pelo known_hosts." = "Chave SSH confirmada pelo known_hosts.";
+"Chave apresentada pelo servidor" = "Chave apresentada pelo servidor";
+"Peça a impressão digital SHA-256 ao administrador por um canal independente. Compare com a exibida em Testar conexão." = "Peça a impressão digital SHA-256 ao administrador por um canal independente. Compare com a exibida em Testar conexão.";
+"Chave desconhecida indica que não há uma entrada reconhecida para esse servidor. Se a chave mudou, interrompa o acesso e confirme a troca." = "Chave desconhecida indica que não há uma entrada reconhecida para esse servidor. Se a chave mudou, interrompa o acesso e confirme a troca.";
+"O Mountly só lê o known_hosts. Use um arquivo com a identidade verificada." = "O Mountly só lê o known_hosts. Use um arquivo com a identidade verificada.";
+"Como conferir a identidade SSH" = "Como conferir a identidade SSH";
+"Frase da chave privada (opcional)" = "Frase da chave privada (opcional)";
+"Login SFTP recusado. Confira o usuário e a senha." = "Login SFTP recusado. Confira o usuário e a senha.";
+"Login SFTP com chave recusado. Confira o usuário, a permissão no servidor, o formato da chave e a frase de proteção." = "Login SFTP com chave recusado. Confira o usuário, a permissão no servidor, o formato da chave e a frase de proteção.";
+"Arquivo known_hosts" = "Arquivo known_hosts";

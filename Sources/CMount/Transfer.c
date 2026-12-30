@@ -18,6 +18,8 @@ struct channel {
   CURL *easy;
   CURLM *multi;
   struct ssh_socket *ssh;
+  host_review_fn review;
+  void *review_context;
   struct curl_slist *headers, *quote;
   unsigned char *data;
   size_t size, cap, limit, mapping_length;
@@ -89,6 +91,8 @@ channel *channel_create(void) {
 void channel_free(channel *c) {
   if (!c)
     return;
+  c->review = NULL;
+  c->review_context = NULL;
   curl_easy_cleanup(c->easy);
   curl_multi_cleanup(c->multi);
   curl_slist_free_all(c->headers);
@@ -276,10 +280,51 @@ void channel_progress(channel *c, progress_fn fn, void *ctx) {
   c->context = ctx;
   c->progress = fn;
 }
+// Preserve libcurl's strict known_hosts decision. No first-use trust,
+// retry, interactive prompt, file update or acceptance on parse failure.
+static int review_ssh(CURL *easy, const struct curl_khkey *known,
+                      const struct curl_khkey *found, enum curl_khmatch match,
+                      void *context) {
+  (void)known;
+  channel *c = context;
+  if (!c || c->easy != easy || !c->review)
+    return CURLKHSTAT_REJECT;
+  ssh_host_result result = SSH_HOST_UNVERIFIED;
+  const size_t limit = 16384;
+  size_t length = 0;
+  if (found && found->key) {
+    length = found->len ? found->len : strnlen(found->key, limit + 1);
+    if (length && length <= limit) {
+      if (match == CURLKHMATCH_OK)
+        result = SSH_HOST_MATCH;
+      else if (match == CURLKHMATCH_MISSING)
+        result = SSH_HOST_MISSING;
+      else if (match == CURLKHMATCH_MISMATCH)
+        result = SSH_HOST_MISMATCH;
+    }
+  }
+  if (result == SSH_HOST_UNVERIFIED) {
+    c->review(c->review_context, result, NULL, 0, 0);
+    return CURLKHSTAT_REJECT;
+  }
+  int consistent = c->review(c->review_context, result,
+                             (const uint8_t *)found->key, length,
+                             found->len == 0);
+  return result == SSH_HOST_MATCH && consistent ? CURLKHSTAT_FINE
+                                                 : CURLKHSTAT_REJECT;
+}
+void channel_review_host(channel *c, host_review_fn fn, void *context) {
+  c->review = fn;
+  c->review_context = context;
+  SET(SSH_KEYFUNCTION, review_ssh);
+  SET(SSH_KEYDATA, c);
+}
 void channel_config(channel *c, const char *url, const char *user,
                     const char *password, const char *known, const char *key,
                     const char *region, int tls, int64_t rate) {
   curl_easy_reset(c->easy);
+  c->review = NULL;
+  c->review_context = NULL;
   c->size = c->cap = c->mapping_length = c->invalid = 0;
   c->data = NULL;
   channel_reader(c, NULL, NULL, -1);
@@ -300,7 +345,9 @@ void channel_config(channel *c, const char *url, const char *user,
   SET(MAX_SEND_SPEED_LARGE, (curl_off_t)rate);
   if (*user) {
     SET(USERNAME, user);
-    SET(PASSWORD, password);
+    // A private-key passphrase belongs only to KEYPASSWD below.
+    if (!*known || !*key)
+      SET(PASSWORD, password);
   }
   if (*region) {
     char scope[160];
@@ -452,6 +499,8 @@ int channel_run(channel *c, const char *method, const char *upload,
   else if (*method && strcmp(method, "GET"))
     SET(CUSTOMREQUEST, method);
   CURLcode rc = c->invalid ? CURLE_FAILED_INIT : perform(c);
+  c->review = NULL;
+  c->review_context = NULL;
   if (f)
     fclose(f);
   curl_easy_getinfo(c->easy, CURLINFO_RESPONSE_CODE, status);

@@ -1232,3 +1232,16 @@
 "Confira o código da região." = "Check the region code.";
 "Aplique para revisar o formulário. A conexão só muda depois de salvar." = "Apply to review the form. The connection changes only after you save.";
 "Aplicar" = "Apply";
+"Chave desconhecida. Confirme o servidor e a porta com o administrador antes de atualizar o known_hosts." = "Unknown key. Check the server and port with the administrator before updating known_hosts.";
+"A chave SSH mudou. Conexão recusada. Confirme a troca com o administrador por outro canal." = "The SSH key has changed. Connection refused. Confirm the change with the administrator over another channel.";
+"Não foi possível verificar a chave SSH do servidor. Confira o known_hosts." = "Unable to verify the SSH host key. Check known_hosts.";
+"Chave SSH confirmada pelo known_hosts." = "SSH host key verified against known_hosts.";
+"Chave apresentada pelo servidor" = "Key presented by the server";
+"Peça a impressão digital SHA-256 ao administrador por um canal independente. Compare com a exibida em Testar conexão." = "Ask your administrator for the SHA-256 fingerprint through an independent channel. Compare it with the one shown by Test connection.";
+"Chave desconhecida indica que não há uma entrada reconhecida para esse servidor. Se a chave mudou, interrompa o acesso e confirme a troca." = "Unknown key means there is no recognized entry for this server. If the key changed, stop and confirm the change.";
+"O Mountly só lê o known_hosts. Use um arquivo com a identidade verificada." = "Mountly only reads known_hosts. Use a file with the verified identity.";
+"Como conferir a identidade SSH" = "How to verify the SSH host";
+"Frase da chave privada (opcional)" = "Private key passphrase (optional)";
+"Login SFTP recusado. Confira o usuário e a senha." = "SFTP login denied. Check the username and password.";
+"Login SFTP com chave recusado. Confira o usuário, a permissão no servidor, o formato da chave e a frase de proteção." = "SFTP key login denied. Check the username, server permissions, key format and passphrase.";
+"Arquivo known_hosts" = "known_hosts file";

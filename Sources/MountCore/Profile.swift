@@ -131,9 +131,21 @@ package struct Profile: Identifiable, Codable, Sendable, Equatable {
   package var recordActivity: Bool?
   package init() {}
   package var knownFile: String {
-    known.isEmpty
-      ? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".ssh/known_hosts")
-        .path : known
+    Self.sshPath(known.isEmpty ? "~/.ssh/known_hosts" : known)
+  }
+  var privateKeyFile: String { Self.sshPath(key) }
+
+  private static func sshPath(_ value: String) -> String {
+    if value.hasPrefix("~/") {
+      return FileManager.default.homeDirectoryForCurrentUser.path + value.dropFirst()
+    }
+    return value
+  }
+
+  private static func readableSSHFile(_ path: String) -> Bool {
+    var info = stat()
+    return !path.utf8.contains(0) && stat(path, &info) == 0 && info.st_mode & S_IFMT == S_IFREG
+      && access(path, R_OK) == 0
   }
   package var title: String { kind == .s3 ? "S3 · " + bucket : kind.label }
   package var canWrite: Bool { kind.writable && !readOnly }
@@ -216,10 +228,10 @@ package struct Profile: Identifiable, Codable, Sendable, Equatable {
     if kind == .ftp && !allowPlain { throw Failure(L("Confirme o uso de FTP sem criptografia.")) }
     if user.isEmpty && kind != .dav { throw Failure(L("Informe o usuário ou a chave de acesso.")) }
     if kind == .sftp {
-      guard FileManager.default.isReadableFile(atPath: knownFile) else {
+      guard Self.readableSSHFile(knownFile) else {
         throw Failure(L("Informe um arquivo known_hosts com a identidade verificada do servidor."))
       }
-      if !key.isEmpty && !FileManager.default.isReadableFile(atPath: key) {
+      if !key.isEmpty && !Self.readableSSHFile(privateKeyFile) {
         throw Failure(L("Não foi possível ler a chave privada."))
       }
     }

@@ -1,18 +1,33 @@
 import MountCore
 import SwiftUI
 
+extension Binding where Value == Account {
+  func serverField<T>(_ key: WritableKeyPath<Profile, T> & Sendable) -> Binding<T> {
+    Binding<T>(
+      get: { wrappedValue.profile[keyPath: key] },
+      set: { newValue in wrappedValue.editServer { $0[keyPath: key] = newValue } })
+  }
+
+  func secretField(_ key: WritableKeyPath<Account, String> & Sendable) -> Binding<String> {
+    let target = wrappedValue.profile
+    return Binding<String>(
+      get: {
+        guard wrappedValue.profile.acceptsSecret(from: target) else { return "" }
+        return wrappedValue[keyPath: key]
+      },
+      set: { value in
+        guard wrappedValue.profile.acceptsSecret(from: target) else { return }
+        wrappedValue[keyPath: key] = value
+      })
+  }
+}
+
 struct ServerAddressFields: View {
   @Binding var account: Account
   let chooseService: () -> Void
   #if DEBUG
     @Environment(\.connectionProbe) private var probe
   #endif
-
-  private func field<T>(_ key: WritableKeyPath<Profile, T>) -> Binding<T> {
-    Binding(
-      get: { account.profile[keyPath: key] },
-      set: { newValue in account.editServer { $0[keyPath: key] = newValue } })
-  }
 
   var body: some View {
     let s3 = account.profile.kind == .s3
@@ -22,8 +37,8 @@ struct ServerAddressFields: View {
           #if DEBUG
             .onAppear {
               probe?.present = chooseService
-              probe?.region = field(\.region)
-              probe?.server = field(\.host)
+              probe?.region = $account.serverField(\.region)
+              probe?.server = $account.serverField(\.host)
             }
           #endif
         Spacer(minLength: 0)
@@ -38,13 +53,14 @@ struct ServerAddressFields: View {
     }
     if account.profile.awsProfile == nil {
       HStack {
-        TextField(s3 ? L("Endpoint (vazio para AWS)") : L("Servidor"), text: field(\.host))
-        TextField(L("Porta"), value: field(\.port), format: .number.grouping(.never)).frame(
-          width: 66)
+        TextField(
+          s3 ? L("Endpoint (vazio para AWS)") : L("Servidor"), text: $account.serverField(\.host))
+        TextField(L("Porta"), value: $account.serverField(\.port), format: .number.grouping(.never))
+          .frame(width: 66)
       }
     }
     if s3 {
-      TextField(L("Região"), text: field(\.region))
+      TextField(L("Região"), text: $account.serverField(\.region))
       TextField("Bucket", text: $account.profile.bucket)
     }
   }

@@ -8,6 +8,17 @@ void channel_free(channel *);
 void channel_config(channel *, const char *url, const char *user,
                     const char *password, const char *known, const char *key,
                     const char *region, int tls, int64_t rate);
+// Observation is private to one editor check. The callback cannot
+// authorize a connection, replace a key or change the trust file.
+typedef enum {
+  SSH_HOST_UNVERIFIED,
+  SSH_HOST_MATCH,
+  SSH_HOST_MISSING,
+  SSH_HOST_MISMATCH
+} ssh_host_result;
+typedef int (*host_review_fn)(void *, ssh_host_result, const uint8_t *, size_t,
+                              int encoded);
+void channel_review_host(channel *, host_review_fn, void *);
 void channel_header(channel *, const char *);
 void channel_quote(channel *, const char *);
 typedef void (*progress_fn)(void *, int64_t);

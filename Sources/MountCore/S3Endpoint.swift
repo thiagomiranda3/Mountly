@@ -100,21 +100,6 @@ extension Profile {
 }
 
 extension Account {
-  /// Update credentials in the same mutation as the host field. A delayed
-  /// onChange is too late if the user tests, saves or leaves the form.
-  package mutating func editServer(_ update: (inout Profile) -> Void) {
-    let previous = profile
-    update(&profile)
-    let s3 = profile.kind == .s3
-    guard
-      previous.kind != profile.kind || previous.endpoint != profile.endpoint
-        || previous.port != profile.port
-        || (s3 && (previous.region != profile.region || previous.allowPlain != profile.allowPlain))
-    else { return }
-    clearServerCredentials()
-    if s3, profile.awsProfile != nil { profile.awsProfile = "" }
-  }
-
   package mutating func applyS3Endpoint(_ endpoint: S3Setup.Endpoint) throws {
     guard profile.kind == .s3, profile.awsProfile == nil || endpoint.service == .aws else {
       throw Failure(L("Protocolo incompatível."))
@@ -137,20 +122,5 @@ extension Account {
     }
     profile.awsProfile = enabled ? "default" : nil
     clearServerCredentials()
-  }
-
-  private mutating func clearServerCredentials() {
-    secret = ""
-    token = ""
-    profile.key = ""
-    awsSession = nil
-    guard profile.kind == .s3 else { return }
-    profile.user = ""
-    profile.readOnly = true
-    profile.auto = false
-    profile.autoUpload = nil
-    profile.localEdits = nil
-    profile.s3Class = nil
-    profile.changeClassOnReplacement = nil
   }
 }

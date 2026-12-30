@@ -76,7 +76,8 @@ unset MOUNTLY_LAB_PREFIX MOUNTLY_LAB_DUPLICATE
 unset MOUNTLY_DIRECTORY_TEST MOUNTLY_PENDING_TEST MOUNTLY_PENDING_IDLE MOUNTLY_PROFILE_TEST MOUNTLY_RULES_TEST MOUNTLY_LAB_PAIR MOUNTLY_LAB_ROLE MOUNTLY_INDEX_TEST MOUNTLY_CRASH_WRITES MOUNTLY_CRASH_DIR MOUNTLY_REOPEN_STATE MOUNTLY_TWO_MACS MOUNTLY_PEER MOUNTLY_EDIT_SMOKE MOUNTLY_AUTO_SMOKE MOUNTLY_DRAFT_HISTORY_TEST MOUNTLY_WRITE_DISK_TEST
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
-unset MOUNTLY_EDITOR_SERVERS MOUNTLY_CONNECTION_EDITOR MOUNTLY_S3_PROBE_PORT MOUNTLY_S3_PROBE_COUNT MOUNTLY_S3_CANCEL_SIGNAL
+unset MOUNTLY_SSH_ROTATION MOUNTLY_SSH_PORT MOUNTLY_SSH_ORIGINAL MOUNTLY_SSH_REPLACEMENT
+unset MOUNTLY_THREAD_SANITIZER MOUNTLY_EDITOR_SERVERS MOUNTLY_CONNECTION_EDITOR MOUNTLY_S3_PROBE_PORT MOUNTLY_S3_PROBE_COUNT MOUNTLY_S3_CANCEL_SIGNAL
 unset MOUNTLY_EJECTION_EVENTS MOUNTLY_MOUNT_OUTCOMES MOUNTLY_EDIT_OUTCOME
 echo "Unit and recovery"
 MOUNTLY_EJECTION_EVENTS=1 swift test
@@ -106,6 +107,8 @@ MOUNTLY_PARTIAL_MIB=32 swift test --skip-build --filter checkpointWriterResource
 echo "Paired copies with startup skew, tail delays, cancellation and range recovery"
 MOUNTLY_SHARED_READ_DELAY_MS=135 MOUNTLY_MINIO="$minio" "$python" scripts/fixtures.py
 LIBDISPATCH_COOPERATIVE_POOL_STRICT=1 "$python" scripts/sftp_ranges.py --skip-build
+echo "Change SFTP host key after reviewing local edits, reopen offline, restore server"
+"$python" scripts/sftp_rotation.py --skip-build
 "$python" scripts/copy_stream_lab.py --debug --skip-build
 LIBDISPATCH_COOPERATIVE_POOL_STRICT=1 "$python" scripts/copy_stream_lab.py --debug --skip-build --mib 8 --modes worker interface
 "$python" scripts/copy_stream_lab.py --debug --skip-build --mib 16 --modes pressure cancel split busy changed refused cut paused stopped

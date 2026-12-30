@@ -2,6 +2,7 @@ import Foundation
 
 package enum ConnectionResult: Equatable, Sendable {
   case available, emptyBucket, emptyPrefix, nativeAddress
+  case verifiedSSH(String)
 }
 
 extension Account {
@@ -22,6 +23,9 @@ extension Account {
         try Task.checkCancellation()
         if storage.profile.kind == .s3 {
           return try await storage.checkS3Connection(session: session)
+        }
+        if storage.profile.kind == .sftp {
+          return try await storage.checkSSHConnection(session: session)
         }
         _ = try await storage.list("", session: session)
         try Task.checkCancellation()

@@ -83,7 +83,7 @@ final class Remote {
     start: Int64 = 0, count: Int = 0, upload: URL? = nil, snapshot: UploadSnapshot? = nil,
     partOffset: Int64 = 0,
     partSize: Int64 = 0, fullSize: Int64 = -1, pipe: ReadPipe? = nil, version: String? = nil,
-    listing: Bool = false, smallListing: Bool = false,
+    listing: Bool = false, smallListing: Bool = false, hostReview: SSHHostReview? = nil,
     restoration: Bool = false, catalog: CatalogTransfer? = nil,
     catalogItem: Bool = false, proof: DigestTransfer? = nil, versionRead: VersionRead? = nil
   ) throws -> Data {
@@ -133,9 +133,10 @@ final class Remote {
     }
     channel_config(
       h, url, keys?.user ?? p.user, keys?.secret ?? account.secret, sftp ? p.knownFile : "",
-      sftp ? p.key : "", region,
+      sftp ? p.privateKeyFile : "", region,
       p.kind.protectedFTP ? 1 : 0, Int64(p.bandwidth) * 1024)
     if catalogItem && sftp { channel_request_file_time(h) }
+    if sftp { hostReview?.attach(h) }
     var all = headers
     if p.kind == .s3 {
       let token = keys?.token ?? account.token
@@ -275,6 +276,15 @@ final class Remote {
         throw Failure(prematureFTPList: L("Listagem incompleta."))
       }
       if rc == 60 && sftp { throw Failure(L("Verifique a identidade SSH em known_hosts."), 403) }
+      if rc == 67 && sftp {
+        throw Failure(
+          p.key.isEmpty
+            ? L("Login SFTP recusado. Confira o usuário e a senha.")
+            : L(
+              "Login SFTP com chave recusado. Confira o usuário, a permissão no servidor, o formato da chave e a frase de proteção."
+            ),
+          403)
+      }
       throw Failure(
         String(cString: channel_error(rc)), rc == 78 ? 404 : 502,
         interrupted: channel_interrupted(rc) != 0)
@@ -350,6 +360,24 @@ final class Remote {
       ).0.first, entry.name.utf8.elementsEqual(name.utf8)
     else { throw FolderComparison.changed }
     return entry
+  }
+
+  func checkSSHConnection() throws -> ConnectionResult {
+    guard p.kind == .sftp else { throw Failure(L("Protocolo incompatível.")) }
+    let review = SSHHostReview()
+    let data: Data
+    do {
+      data = try call(p.url("", directory: true), listing: true, hostReview: review)
+    } catch {
+      if let rejection = review.rejection { throw rejection }
+      throw error
+    }
+    if let rejection = review.rejection { throw rejection }
+    guard let fingerprint = review.fingerprint else {
+      throw SSHHostIssue(reason: .unverified, fingerprint: nil)
+    }
+    _ = try Listing.unix(data, in: "")
+    return .verifiedSSH(fingerprint)
   }
 
   /// One bounded LIST, never an authority for absence or an input to the

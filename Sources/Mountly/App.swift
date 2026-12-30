@@ -572,8 +572,7 @@ struct Editor: View {
     var probe: ExpansionProbe?
     @Environment(\.connectionProbe) private var connectionProbe
   #endif
-  @State private var status: String?
-  @State private var success = false
+  @State private var status: EditorFeedback?
   @State private var browser: Storage?
   @State private var setup: S3Setup?
   @State private var choosingRemote: UUID?
@@ -589,8 +588,7 @@ struct Editor: View {
           if restoring?.matches(account.profile) != true { restoreFavorites = false }
           status = nil
         } catch {
-          success = false
-          status = error.localizedDescription
+          status = EditorFeedback(error)
         }
         self.setup = nil
       }
@@ -710,17 +708,17 @@ struct Editor: View {
               )
               .font(.caption).foregroundStyle(.secondary).fixedSize(
                 horizontal: false, vertical: true)
+            } else if kind == .sftp {
+              SSHCredentialFields(account: $account)
             } else {
-              TextField(kind == .s3 ? "Access key ID" : L("Usuário"), text: $account.profile.user)
+              TextField(
+                kind == .s3 ? "Access key ID" : L("Usuário"), text: $account.serverField(\.user))
               SecureField(
-                kind == .s3 ? "Secret access key"
-                  : kind == .sftp ? L("Senha ou frase da chave") : L("Senha"),
-                text: $account.secret)
-              if kind == .s3 { SecureField(L("Token de sessão (opcional)"), text: $account.token) }
-            }
-            if kind == .sftp {
-              pathField(L("Caminho da chave privada (opcional)"), $account.profile.key)
-              pathField(L("known_hosts (padrão ~/.ssh/known_hosts)"), $account.profile.known)
+                kind == .s3 ? "Secret access key" : L("Senha"),
+                text: $account.secretField(\.secret))
+              if kind == .s3 {
+                SecureField(L("Token de sessão (opcional)"), text: $account.secretField(\.token))
+              }
             }
             if kind.protectedFTP {
               Text(
@@ -985,8 +983,7 @@ struct Editor: View {
               ).font(.caption).foregroundStyle(.secondary)
               Button(L("Permitir identificação da rede…")) {
                 do { try model.authorizeWiFi() } catch {
-                  success = false
-                  status = error.localizedDescription
+                  status = EditorFeedback(error)
                 }
               }
             } else if account.profile.networkRule != nil {
@@ -1019,7 +1016,7 @@ struct Editor: View {
         $0.animation = nil
         $0.disablesAnimations = true
       }
-      if let status { Text(status).foregroundStyle(success ? Color.green : .orange).font(.callout) }
+      if let status { status.view }
       HStack {
         Button(
           testing ? L("Testando…") : (kind.native ? L("Validar endereço") : L("Testar conexão")),
@@ -1072,8 +1069,7 @@ struct Editor: View {
             try model.remove(account.profile.id, expecting: account.profile)
             close()
           } catch {
-            success = false
-            status = error.localizedDescription
+            status = EditorFeedback(error)
           }
         }
       } message: {
@@ -1145,24 +1141,10 @@ struct Editor: View {
       try model.save(account, restoring: restoring, restoreFavorites: restoreFavorites)
       close()
     } catch {
-      success = false
-      status = error.localizedDescription
+      status = EditorFeedback(error)
     }
   }
 
-  func pathField(_ label: String, _ path: Binding<String>) -> some View {
-    HStack {
-      TextField(label, text: path)
-      icon("folder", label) {
-        let picker = NSOpenPanel()
-        picker.message = label
-        picker.showsHiddenFiles = true
-        picker.directoryURL = FileManager.default.homeDirectoryForCurrentUser
-          .appendingPathComponent(".ssh")
-        if picker.runModal() == .OK, let url = picker.url { path.wrappedValue = url.path }
-      }
-    }
-  }
   func saveTemplate() {
     let panel = NSSavePanel()
     panel.allowedContentTypes = [.json]
@@ -1176,11 +1158,9 @@ struct Editor: View {
       let data = try ConnectionTemplate(account.profile).encoded()
       _ = try ConnectionTemplate.read(data)
       try data.write(to: url, options: .atomic)
-      success = true
-      status = L("Modelo exportado.")
+      status = EditorFeedback(L("Modelo exportado."), success: true)
     } catch {
-      success = false
-      status = error.localizedDescription
+      status = EditorFeedback(error)
     }
   }
   func limit(_ name: String, _ value: Binding<Int>) -> some View {
@@ -1197,8 +1177,7 @@ struct Editor: View {
         text: $account.profile.root)
       icon("folder", L("Explorar sem montar")) {
         do { browser = try account.browser() } catch {
-          success = false
-          status = error.localizedDescription
+          status = EditorFeedback(error)
         }
       }
     }
@@ -1237,40 +1216,15 @@ struct Editor: View {
   }
 
   private func test(_ draft: Account) async {
-    let result: (Bool, String)
+    let result: EditorFeedback
     do {
-      switch try await check(draft) {
-      case .nativeAddress:
-        result = (true, L("Endereço válido. Monte o volume para testar a conexão."))
-      case .available:
-        result = (
-          true,
-          draft.profile.kind == .s3
-            ? L("Consulta de leitura aceita pelo S3.") : L("Conexão verificada.")
-        )
-      case .emptyBucket:
-        result = (true, L("Acesso confirmado. O bucket não retornou itens."))
-      case .emptyPrefix:
-        result = (
-          false,
-          L(
-            "Acesso confirmado. Nenhum item visível nessa pasta. Confira o prefixo antes de salvar."
-          )
-        )
-      }
+      result = EditorFeedback(try await check(draft), for: draft.profile.kind)
     } catch {
-      var message = error.localizedDescription
-      if draft.profile.kind == .s3, let failure = error as? Failure,
-        [301, 307, 400, 404].contains(failure.status)
-      {
-        message += " " + L("Confira o endpoint, a região e o nome do bucket.")
-      }
-      result = (false, message)
+      result = EditorFeedback(error, testing: draft.profile.kind)
     }
     // Cancellation and publishing this result both run on the main actor.
     guard !Task.isCancelled else { return }
     testTask = nil
-    success = result.0
-    status = result.1
+    status = result
   }
 }
