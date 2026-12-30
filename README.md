@@ -497,7 +497,7 @@ A lista reflete as respostas recebidas durante a montagem. O S3 pode mudar entre
 | SMB | Servidor e nome do compartilhamento. Porta padrão 445. | O macOS cuida da autenticação. Para um compartilhamento público, **Conectar como convidado** pede uma sessão separada sem solicitar uma conta. |
 | NFS | Servidor e caminho exportado, inclusive `/` quando o servidor exporta a raiz. Porta padrão 2049. | Em NFSv3 por TCP, preencha **Porta de montagem (v3)** apenas se precisar indicar a porta do `mountd`. Pode ser diferente da porta NFS. Sem esse campo, o macOS escolhe o serviço de montagem. |
 | rclone crypt | Informe o nome do [remoto crypt](#volumes-rclone-crypt) já configurado. | Disco local somente leitura. Exibe dados descriptografados no Finder. |
-| Google Drive, Dropbox e OneDrive | Instale rclone e crie o remoto com `rclone config`. Escolha o provedor e clique em **Escolher…** ou digite o nome sem dois-pontos. | Somente leitura. Invoca rclone para listar ou ler. Cada processo termina ao concluir a operação. Requer configuração que dispense interação no terminal. |
+| Google Drive, Dropbox e OneDrive | Instale o rclone. Clique em **Escolher…** ou digite o remoto sem dois-pontos. Para o Drive e o OneDrive há também um [login experimental](#entrar-pelo-navegador). | Somente leitura. Invoca rclone para listar ou ler. Cada processo termina ao concluir a operação. Requer configuração que dispense interação no terminal. |
 | Demonstração | Dispensa rede e conta. | Texto, PDF e arquivo virtual de 100 GiB. Evite copiar o arquivo inteiro para o disco. |
 
 ### Escolher um remoto do rclone
@@ -507,6 +507,21 @@ Na compilação 126 ou posterior, abra **Nova conexão**, selecione Google Drive
 <img src="docs/images/remotes.png" alt="Seletor de remotos do Google Drive com nomes de exemplo e filtro" width="305">
 
 Clique no nome desejado, confira a pasta e use **Testar conexão** antes de salvar. Para desistir sem substituir o nome atual, pressione Esc. Também é possível digitar o nome diretamente. Abrir o formulário não consulta o rclone. A lista não faz login nem testa o acesso à nuvem. Se acabou de configurar um remoto no rclone, use a seta circular para atualizar a lista.
+
+### Entrar pelo navegador
+
+Na compilação 127 ou posterior, o primeiro acesso ao Google Drive e ao OneDrive pode ser feito pelo navegador. **Este recurso é experimental.** A validação com contas reais continua pendente. Use o rclone instalado no Mac. Os testes locais usaram a versão 1.76.1.
+
+1. Abra **Nova conexão**, dê um nome ao disco e escolha **Google Drive** ou **OneDrive**. Deixe em branco o nome do remoto.
+2. Clique em **Entrar pelo navegador…** e depois em **Continuar no navegador**. Confira o pedido de leitura feito pelo rclone. A janela do Mountly permanece aberta. Se o navegador fechar, clique em **Cancelar**. A tentativa expira após três minutos.
+3. Volte ao Mountly, confira o endereço da conta e clique em **Usar esta conta**. Para o OneDrive, o disco precisa ser o principal da conta. Para usar uma unidade compartilhada ou outro disco, escolha um remoto configurado separadamente no rclone.
+4. Escolha a pasta, teste a conexão e clique em **Salvar**. A conexão continua somente para leitura. Para renovar o acesso, abra o editor e use **Entrar novamente…**. Para trocar de conta, crie outra conexão.
+
+<img src="docs/images/cloud-confirmation.png" alt="Conferência de uma conta fictícia antes de voltar ao formulário" width="414">
+
+Cada login usa uma configuração criptografada própria em `~/Library/Application Support/Mountly/Cloud.noindex`. O Mountly grava a chave dessa configuração nas Chaves do Mac ao salvar o perfil. Os modelos e os backups de preferências omitem a autorização. Em outro Mac, entre novamente. Criar uma conexão separada para uma subpasta também pede nova autorização da mesma conta. Assim, excluir um perfil não interrompe o outro.
+
+Cancelar uma tentativa encerra a espera local. Para revogar permissões já concedidas ao rclone, use os ajustes da conta no provedor. O Mountly mantém os demais remotos do rclone separados deste fluxo.
 
 ### Volumes rclone crypt
 

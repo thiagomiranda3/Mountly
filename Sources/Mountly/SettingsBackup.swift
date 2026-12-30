@@ -120,7 +120,15 @@ struct BackupReview: View {
             saved.insert(draft.index)
           }
           self.draft = nil
-        }, restoring: archive.connections[draft.index]
+        }, restoring: archive.connections[draft.index],
+        signIn: { pending in
+          if model.showCloudLogin(
+            pending, restoring: archive.connections[draft.index],
+            didRestore: { saved.insert(draft.index) })
+          {
+            self.draft = nil
+          }
+        }
       ).frame(width: 420).id(draft.index)
     } else {
       VStack(alignment: .leading, spacing: 12) {

@@ -160,3 +160,15 @@ package struct CloudApproval: Sendable {
     return try Self(account, identity: identity, configuration: config)
   }
 }
+
+#if DEBUG
+  extension CloudApproval {
+    /// A non-mountable draft. It cannot pass the encrypted file check on save.
+    package static func preview(for draft: Account, base: URL) throws -> Self {
+      let fake = CloudIdentity(
+        provider: draft.profile.kind, subject: "test",
+        address: "teste@example.invalid", drive: draft.profile.kind == .drive ? nil : "Test")
+      return try Self(draft, identity: fake, configuration: CloudConfiguration(base: base))
+    }
+  }
+#endif

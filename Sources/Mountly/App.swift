@@ -23,6 +23,8 @@ import UniformTypeIdentifiers
     if let dialog = sender.modalWindow ?? model.settings?.attachedSheet {
       sender.activate(ignoringOtherApps: true)
       dialog.makeKeyAndOrderFront(nil)
+    } else if let login = model.cloudWindow {
+      login.present()
     } else {
       model.preferences()
     }
@@ -97,7 +99,7 @@ struct Panel: View {
   var body: some View {
     Group {
       if let editing {
-        Editor(model: model, account: editing) { self.editing = nil }
+        Editor(model: model, account: editing, close: { self.editing = nil })
       } else if let exploring {
         RemoteExplorer(
           model: model, storage: exploring, choosingProfile: true, back: { self.exploring = nil }
@@ -564,6 +566,7 @@ struct Editor: View {
   @State var advanced = false
   @State var restoreFavorites = false
   var restoring: SettingsArchive.Connection? = nil
+  var signIn: ((Account) -> Void)? = nil
   #if DEBUG
     var probe: ExpansionProbe?
   #endif
@@ -571,6 +574,9 @@ struct Editor: View {
   @State private var success = false
   @State private var browser: Storage?
   @State private var choosingRemote: UUID?
+  private var needsRemote: Bool {
+    choosingRemote != nil || account.requiredCloudAddress != nil
+  }
   var body: some View {
     if let browser {
       RemoteExplorer(
@@ -658,12 +664,8 @@ struct Editor: View {
               )
             ).font(.caption).foregroundStyle(.secondary)
           } else if kind.cloud {
-            CloudRemoteField(
-              provider: kind, name: $account.profile.host, request: $choosingRemote
-            ).id(kind)
-            folderField(kind).disabled(choosingRemote != nil)
-            Text(L("Requer rclone configurado no Mac. Acesso somente para leitura, sob demanda."))
-              .font(.caption).foregroundStyle(.secondary)
+            cloudFields(kind, editing: editing)
+            folderField(kind).disabled(needsRemote)
             if kind == .crypt {
               Text(
                 L(
@@ -1031,13 +1033,13 @@ struct Editor: View {
           testing ? L("Testando…") : (kind.native ? L("Validar endereço") : L("Testar conexão"))
         ) {
           test()
-        }.disabled(choosingRemote != nil)
+        }.disabled(needsRemote)
         Spacer()
         Button(L("Cancelar")) {
           if choosingRemote != nil { choosingRemote = nil } else { close() }
         }.keyboardShortcut(.cancelAction)
         Button(L("Salvar")) {
-          guard choosingRemote == nil else { return }
+          guard !needsRemote else { return }
           if editing, let next = S3BatchRecord.Destination(account.profile),
             next != originalDestination
           {
@@ -1045,7 +1047,7 @@ struct Editor: View {
           } else {
             save()
           }
-        }.keyboardShortcut(.defaultAction).disabled(choosingRemote != nil)
+        }.keyboardShortcut(.defaultAction).disabled(needsRemote)
       }.disabled(testing)
     }.padding(16)
       .disabled(checkingBatches != nil)
@@ -1107,6 +1109,44 @@ struct Editor: View {
       } message: { _ in
         Text(batchNotice)
       }
+  }
+
+  @ViewBuilder private func cloudFields(_ kind: Provider, editing: Bool) -> some View {
+    if let address = account.cloudAddress ?? account.requiredCloudAddress {
+      Text(verbatim: address).font(.body.weight(.medium)).privacySensitive()
+        .fixedSize(horizontal: false, vertical: true)
+    } else {
+      CloudRemoteField(provider: kind, name: $account.profile.host, request: $choosingRemote)
+        .id(kind)
+    }
+    let firstLogin = !editing && account.cloudAddress == nil
+    let renewal = editing && account.cloudAddress != nil
+    let offersLogin = kind.supportsBrowserLogin && (firstLogin || renewal)
+    if offersLogin {
+      Button(account.cloudAddress == nil ? L("Entrar pelo navegador…") : L("Entrar novamente…")) {
+        if let signIn {
+          signIn(account)
+        } else if model.showCloudLogin(account, restoring: restoring) {
+          close()
+        }
+      }.disabled(testing || !account.maySignIn || choosingRemote != nil)
+        .help(
+          account.maySignIn
+            ? L("Continuar no navegador") : L("Apague o nome do remoto para entrar pelo navegador.")
+        )
+    }
+    Group {
+      if account.requiredCloudAddress != nil {
+        Text(L("Entre de novo para criar uma conexão independente com esta pasta."))
+      } else if account.cloudAddress != nil {
+        Text(L("Esta conta usa o rclone somente para leitura."))
+      } else if offersLogin {
+        Text(
+          L("Escolha um remoto ou entre pelo navegador. Requer rclone instalado. Somente leitura."))
+      } else {
+        Text(L("Requer rclone configurado no Mac. Acesso somente para leitura, sob demanda."))
+      }
+    }.font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
   }
 
   private var batchNotice: String {

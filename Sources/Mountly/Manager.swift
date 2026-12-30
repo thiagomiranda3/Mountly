@@ -185,6 +185,7 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
   @Published private(set) var cacheFolder = CacheFolder.read()
   private(set) var settings: NSWindow?
   var transferPreview: TransferPreviewWindow?
+  var cloudWindow: CloudLoginWindow?
   static var signedExtension: Bool {
     Bundle.main.object(forInfoDictionaryKey: "MountlyKeychainGroup") != nil
   }
@@ -197,7 +198,7 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
     return .standard
   }()
   @Published private(set) var profileRecovery: Task<Void, Never>?
-  var busy: Bool { profileRecovery != nil || volumeWork }
+  var busy: Bool { profileRecovery != nil || volumeWork || cloudWindow?.working == true }
 
   private var volumeWork: Bool {
     !working.isEmpty || !unconfirmed.isEmpty || !transfers.isEmpty || !copies.isEmpty

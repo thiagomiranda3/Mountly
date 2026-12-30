@@ -2,6 +2,14 @@
 
 ## Após a RC4 · 29 de dezembro de 2026
 
+### Compilação 127
+
+**[M161 · Primeiro login pela interface](BUILD.md#login-guiado-sem-contas-reais).** O fluxo experimental para Google Drive e OneDrive abre uma janela independente da barra de menus. A confirmação mostra o endereço devolvido pelo provedor. O Mountly confere a identidade antes de trocar as credenciais e preserva a configuração anterior até a gravação nas Chaves. Um perfil de subpasta exige autorização independente da mesma conta.
+
+O teste com o rclone 1.76.1 chegou ao pedido de autorização manual dos dois provedores sem abrir o navegador. A confirmação de conta, a listagem e a leitura de um trecho do arquivo usaram respostas simuladas. O teste de cancelamento detectou inicialmente resíduos quando o rclone trocava o arquivo logo antes da interrupção. A correção reconhece a nova versão pela chave da tentativa. A limpeza preservou substituições externas, arquivos alterados e links. O fluxo segue experimental até validar contas reais e a renovação nos provedores.
+
+Os 494 testes padrão passaram. Em português e inglês, a janela oculta confirmou o início explícito, o cancelamento, uma falha seguida de nova tentativa, a aceitação da conta e o fechamento durante o login. O rascunho não foi salvo automaticamente. As 60 verificações de rolagem do editor continuaram passando.
+
 ### Compilação 126
 
 **[M160 · Escolher um remoto já configurado](BUILD.md#remotos-do-rclone).** No editor, a lista de Google Drive, Dropbox, OneDrive ou rclone crypt aparece sob demanda. O usuário pode filtrar nomes, avançar de cinco em cinco e voltar à entrada manual. A consulta local tem prazo de oito segundos e limite de 1 MiB. O processo termina ao concluir ou cancelar. O Mountly descarta respostas atrasadas, nomes ambíguos e opções de outros provedores. A montagem verifica novamente a grafia exata e o tipo.
