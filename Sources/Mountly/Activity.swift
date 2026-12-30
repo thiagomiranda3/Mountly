@@ -306,32 +306,45 @@ extension Manager {
     _ storage: Storage, dest: URL, display: String, indicators: [String], queued: UUID? = nil,
     perform: @escaping @MainActor (DownloadControl, @escaping CopyProgress) async throws -> Void
   ) {
-    let id = storage.profile.id
-    guard copies[id] == nil else { return }
-    let control = DownloadControl()
+    guard let job = reserveCopy(for: storage.profile.id, display: display, indicators: indicators)
+    else { return }
     let receipt = storage.profile.kind == .crypt ? storage.profile.name : dest.lastPathComponent
-    copies[id] = CopyJob(id: id, path: display, control: control, indicatorPaths: indicators)
+    Task { await executeCopy(job, receipt: receipt, queued: queued, perform: perform) }
+  }
+
+  /// Reserve synchronously so neither the queue nor a second picker can race a
+  /// newly started copy. Recovery can then run it inside its cancellable task.
+  func reserveCopy(for id: UUID, display: String, indicators: [String]) -> CopyJob? {
+    guard copies[id] == nil else { return nil }
+    let job = CopyJob(id: id, path: display, control: DownloadControl(), indicatorPaths: indicators)
+    copies[id] = job
+    return job
+  }
+
+  func executeCopy(
+    _ job: CopyJob, receipt: String, queued: UUID? = nil,
+    perform: @MainActor (DownloadControl, @escaping CopyProgress) async throws -> Void
+  ) async {
+    let id = job.id, control = job.control
     let updates = copyUpdates(id, control: control)
-    Task {
-      var completed = false
-      defer {
-        updates.finish()
-        if copies[id]?.control === control { copies[id] = nil }
-        if let queued {
-          copyQueue.finish(queued, completed: completed)
-          advanceCopyQueue()
-        }
+    var completed = false
+    defer {
+      updates.finish()
+      if copies[id]?.control === control { copies[id] = nil }
+      if let queued {
+        copyQueue.finish(queued, completed: completed)
+        advanceCopyQueue()
       }
-      do {
-        try await perform(control, updates.report)
-        completed = true
-        remember(L("Cópia verificada e salva · ") + receipt)
-      } catch is CancellationError {
-        remember(L("Cópia cancelada · ") + receipt)
-      } catch {
-        alert = (queued == nil ? "" : L("Fila pausada.") + " ") + error.localizedDescription
-        remember(L("Falha na cópia · ") + receipt)
-      }
+    }
+    do {
+      try await perform(control, updates.report)
+      completed = true
+      remember(L("Cópia verificada e salva · ") + receipt)
+    } catch is CancellationError {
+      remember(L("Cópia cancelada · ") + receipt)
+    } catch {
+      alert = (queued == nil ? "" : L("Fila pausada.") + " ") + error.localizedDescription
+      remember(L("Falha na cópia · ") + receipt)
     }
   }
   func prepareOffline(_ session: EditSession, id: UUID, selection: Set<String>? = nil) {

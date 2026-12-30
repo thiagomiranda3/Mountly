@@ -13,9 +13,24 @@ package struct StoredOriginals: Sendable {
     fileprivate let stamp: CopyStamp?
   }
 
+  /// Preserve all matches, not only one page. A later save must not
+  /// reinterpret a search string or consult a newer catalog.
+  package struct Selection: Sendable {
+    package let filter: String
+    package let count: Int
+    package let bytes: Int64
+    fileprivate let scan: UUID
+    fileprivate let positions: [UInt32]?
+
+    fileprivate func position(_ rank: Int) -> Int {
+      positions.map { Int($0[rank]) } ?? rank
+    }
+  }
+
   package struct Page: Sendable {
     package let items: [Item]
-    package let matches: Int
+    package let selection: Selection
+    package var matches: Int { selection.count }
   }
 
   package let profile: UUID
@@ -25,6 +40,8 @@ package struct StoredOriginals: Sendable {
   package let bytes: Int64
   private let scan: UUID
   private let target: String
+  private let seal: Data
+  private let parents: Set<String>
   private let identity: StoredOriginalAccess.Identity
   private let folder: URL
   /// Keep the complete file identity only for objects that exist on disk.
@@ -57,21 +74,23 @@ package struct StoredOriginals: Sendable {
       let access = try StoredOriginalAccess(folder)
       try await access.requireDetached()
       return try autoreleasepool {
-        try Self(
-          profile: id, target: target, access: access,
-          directories: access.directories(target: target))
+        let (directories, seal) = try access.directories(target: target)
+        return try Self(
+          profile: id, target: target, access: access, directories: directories, seal: seal)
       }
     }
   }
 
   private init(
-    profile: UUID, target: String, access: StoredOriginalAccess, directories: [LocalImage.Directory]
+    profile: UUID, target: String, access: StoredOriginalAccess,
+    directories: [LocalImage.Directory], seal: Data
   ) throws {
     let revision = UUID()
     var items = [Record]()
     var stamps = [CopyStamp]()
     var seen = Set<String>()
     var listed = Set<String>()
+    var declared: Set<String> = [""]
     var missing = 0
     var incomplete = 0
     var bytes: Int64 = 0
@@ -92,7 +111,10 @@ package struct StoredOriginals: Sendable {
         guard validComponent(entry.name), name.utf8.count <= 4096, seen.insert(name).inserted,
           entry.size >= 0
         else { throw invalid }
-        if entry.directory { continue }
+        if entry.directory {
+          guard declared.insert(name).inserted else { throw invalid }
+          continue
+        }
         var index: UInt32?
         if entry.size > 0 {
           var info = stat()
@@ -125,7 +147,14 @@ package struct StoredOriginals: Sendable {
         items.append(Record(path: name, index: index))
       }
     }
-    guard listed.contains("") else { throw invalid }
+    guard listed.count == declared.count else { throw invalid }
+    for path in declared {
+      guard let i = listed.firstIndex(of: path), listed[i].utf8.elementsEqual(path.utf8) else {
+        throw invalid
+      }
+    }
+    self.seal = seal
+    parents = declared
     var comparisons = 0
     try items.sort { lhs, rhs in
       comparisons += 1
@@ -149,20 +178,35 @@ package struct StoredOriginals: Sendable {
     async throws -> Page
   {
     try Task.checkCancellation()
-    guard offset >= 0, (1...64).contains(limit) else { throw CopyNode.changed }
+    let selection: Selection
     if filter.isEmpty {
-      return Page(items: files.dropFirst(offset).prefix(limit).map(item), matches: files.count)
+      selection = Selection(
+        filter: filter, count: files.count, bytes: bytes, scan: scan, positions: nil)
+    } else {
+      var positions = [UInt32]()
+      var size: Int64 = 0
+      for (index, file) in files.enumerated() {
+        try Task.checkCancellation()
+        guard autoreleasepool(invoking: { file.path.localizedCaseInsensitiveContains(filter) })
+        else { continue }
+        positions.append(UInt32(index))
+        if let stored = file.index { size += stamps[Int(stored)].modified.bytes }
+      }
+      selection = Selection(
+        filter: filter, count: positions.count, bytes: size, scan: scan, positions: positions)
     }
-    var total = 0
-    var result = [Item]()
-    for file in files {
-      try Task.checkCancellation()
-      guard autoreleasepool(invoking: { file.path.localizedCaseInsensitiveContains(filter) })
-      else { continue }
-      if total >= offset && result.count < limit { result.append(item(file)) }
-      total += 1
+    return try page(of: selection, offset: offset, limit: limit)
+  }
+
+  package func page(of selection: Selection, offset: Int, limit: Int = 8) throws -> Page {
+    try Task.checkCancellation()
+    guard selection.scan == scan, offset >= 0, (1...64).contains(limit) else {
+      throw CopyNode.changed
     }
-    return Page(items: result, matches: total)
+    let first = min(selection.count, offset)
+    let end = min(selection.count, first + limit)
+    return Page(
+      items: (first..<end).map { item(files[selection.position($0)]) }, selection: selection)
   }
 
   package func export(_ item: Item, to destination: URL, in parent: LocalCopyFolder) async throws {
@@ -207,5 +251,63 @@ package struct StoredOriginals: Sendable {
       }
       try access.validate()
     }
+  }
+}
+
+extension StoredOriginals {
+  package func exportFolder(
+    _ selection: Selection, to destination: URL, in parent: LocalCopyFolder,
+    control: DownloadControl, progress: @escaping @Sendable (Int64, Int64) -> Void
+  ) async throws {
+    guard selection.scan == scan, selection.count > 0 else { throw CopyNode.changed }
+    try await OriginalFolderTransfer.save(
+      for: profile, to: destination, in: parent, control: control, progress: progress
+    ) {
+      let access = try StoredOriginalAccess(folder, expected: identity)
+      try await access.requireDetached()
+      try parent.requireParent(of: destination)
+      try parent.requireOutside(folder.deletingLastPathComponent())
+      let plan = try originalPlan(selection, destination: destination)
+      return OriginalFolderTransfer(
+        archive: access.archive, plan: plan,
+        check: {
+          try parent.requireParent(of: destination)
+          try access.validate()
+        },
+        review: { try await access.requireDetached() },
+        expected: { index, path in
+          guard index < selection.count else { throw CopyNode.changed }
+          let record = files[selection.position(index)]
+          guard path.utf8.elementsEqual(record.path.utf8), let i = record.index else {
+            throw CopyNode.changed
+          }
+          return stamps[Int(i)]
+        })
+    }
+  }
+
+  private func originalPlan(_ selection: Selection, destination: URL) throws -> FolderSnapshot {
+    var builder = try OriginalPlanBuilder(destination)
+    var nonempty = 0
+    for rank in 0..<selection.count {
+      try Task.checkCancellation()
+      let record = files[selection.position(rank)]
+      let size = record.index.map { stamps[Int($0)].modified.bytes } ?? 0
+      guard let leaf = record.path.remoteName else { throw CopyNode.changed }
+      if size > 0 { nonempty += 1 }
+      // All ancestors were checked against the sealed directory list in
+      // this scan. Only parents of selected files can enter the result.
+      try builder.include(record.path, Entry(name: leaf, size: size)) { path in
+        guard let i = parents.firstIndex(of: path), parents[i].utf8.elementsEqual(path.utf8)
+        else { throw FolderCopy.conflict(path) }
+      }
+    }
+    // Bind restart to this disk and the sealed initial index, independently
+    // of the in-memory filter and of device numbers after a restart.
+    let source =
+      "Mountly ejected originals 1/" + profile.uuidString + "/" + target + "/" + lowerHex(seal)
+    let plan = try builder.finish(source: source, count: nonempty, bytes: selection.bytes)
+    guard plan.files.count == selection.count else { throw CopyNode.changed }
+    return plan
   }
 }

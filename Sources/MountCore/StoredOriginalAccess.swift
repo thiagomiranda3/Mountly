@@ -4,7 +4,7 @@ import Foundation
 /// Read-only access to one ejected disk. This never creates a session,
 /// opens the write shadow, loads the change queue or contacts a provider.
 /// Hold the shared lock only for a scan or export, never while browsing.
-final class StoredOriginalAccess {
+final class StoredOriginalAccess: Sendable {
   struct Identity: Equatable, Sendable {
     let folder: CopyNode
     let lock: CopyNode
@@ -90,7 +90,7 @@ final class StoredOriginalAccess {
   }
 
   /// Decode just the names and entries, not the full disk extent map.
-  func directories(target: String) throws -> [LocalImage.Directory] {
+  func directories(target: String) throws -> ([LocalImage.Directory], Data) {
     struct Index: Decodable {
       struct Image: Decodable { let directories: [LocalImage.Directory] }
       let target: String
@@ -98,16 +98,16 @@ final class StoredOriginalAccess {
       let image: Image
     }
     let url = folder.appendingPathComponent("base.plist", isDirectory: false)
-    let index = try DiskState.read(
+    let (index, seal) = try DiskState.readWithSeal(
       Index.self, from: url, maximumBytes: 256 << 20, relativeTo: directory.fileDescriptor,
       allowLegacy: { _ in false })
     try validate()
-    guard index.sealed == true else {
+    guard let seal, index.sealed == true else {
       throw Failure(L("O original não está disponível com integridade verificável neste Mac."))
     }
     guard target == index.target else {
       throw Failure(L("Este disco pertence a outro destino. Restaure a conexão original."))
     }
-    return index.image.directories
+    return (index.image.directories, seal)
   }
 }

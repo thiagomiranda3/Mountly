@@ -50,7 +50,43 @@
       model.working[id] == nil, model.recoveryJobs[id] == nil, model.mounts[id] == nil,
       model.bridges[id] == nil, model.filePanels[id] == nil
     else { throw Failure("Ejected original did not match the initial bytes \(profile.kind)") }
+    let filtered = try await catalog.page(matching: ".TXT", limit: 1)
+    guard filtered.matches == (profile.kind == .sftp ? 3 : 2) else {
+      throw Failure("Unexpected original folder count \(filtered.matches)")
+    }
+    if profile.kind == .sftp {
+      try capture(
+        StoredOriginalFolderOffer(catalog: catalog, selection: filtered.selection, choose: {})
+          .padding(16).frame(width: 368), "ejected-folder")
+    }
+    let folder = base.appending(path: "Originals", directoryHint: .isDirectory)
+    let picker = HeldFilePanel()
+    completed = nil
+    guard
+      let batch = model.saveStoredFolder(
+        filtered.selection, from: catalog, profile: profile, choosing: picker,
+        saved: { completed = $0 })
+    else { throw Failure("Could not start ejected original folder") }
+    try await picker.waitUntilShown()
+    guard
+      model.saveStoredOriginal(initial, from: catalog, profile: profile, choosing: HeldFilePanel())
+        == nil
+    else { throw Failure("Concurrent single recovery during folder picker") }
+    picker.finish(folder)
+    await batch.value
+    var expected = ["Relatório.txt": "original", "Planejamento.txt": "original"]
+    if profile.kind == .sftp { expected["backup-drop.txt"] = "before transfer" }
+    guard completed == folder, model.working[id] == nil, model.recoveryJobs[id] == nil,
+      model.mounts[id] == nil, model.bridges[id] == nil, model.filePanels[id] == nil,
+      model.copies[id] == nil,
+      Set(try FileManager.default.contentsOfDirectory(atPath: folder.path)) == Set(expected.keys)
+    else { throw Failure("Failed to publish exact ejected folder \(profile.kind)") }
+    for (name, value) in expected {
+      guard try Data(contentsOf: folder.appending(path: name)) == Data(value.utf8)
+      else { throw Failure("Unexpected bytes for ejected original \(name)") }
+    }
     print(
-      "PASS ejected disk, sealed original after server and draft edits, no remount", profile.kind)
+      "PASS ejected disk, verified single and cross-page folder after server and draft edits, no remount",
+      profile.kind)
   }
 #endif

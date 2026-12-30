@@ -17,6 +17,43 @@ struct OfflineOriginalExport: Sendable {
     control: DownloadControl, validate: @escaping @Sendable () async throws -> Void,
     progress: @escaping Progress
   ) async throws {
+    try await OriginalFolderTransfer.save(
+      for: storage.profile.id, to: destination, in: approval.folder, control: control,
+      progress: progress
+    ) {
+      try approval.validate(storage, destination)
+      try await validate()
+      try approval.folder.requireOutside(inventory.archive)
+      try approval.folder.requireOutside(EditSession.root)
+      let plan = try inventory.originalPlan(
+        for: selection, approved: approved, source: source, destination: destination)
+      let current = try inventory.estimate(selection: selection)
+      guard current.ready, current.storedCount == approved.storedCount,
+        current.storedBytes == approved.storedBytes
+      else { throw Failure(L("Prepare o disco para uso offline primeiro.")) }
+      return OriginalFolderTransfer(
+        archive: inventory.archive, plan: plan,
+        check: { try approval.validate(storage, destination) },
+        review: validate, expected: nil)
+    }
+  }
+}
+
+/// Source authority is renewed on every attempt, including after a pause.
+/// Hold an ejected disk's read lease only while an attempt is running.
+struct OriginalFolderTransfer: Sendable {
+  typealias Progress = OfflineOriginalExport.Progress
+  let archive: URL
+  let plan: FolderSnapshot
+  let check: @Sendable () throws -> Void
+  let review: @Sendable () async throws -> Void
+  let expected: (@Sendable (Int, String) throws -> CopyStamp)?
+
+  @concurrent static func save(
+    for profile: UUID, to destination: URL, in folder: LocalCopyFolder,
+    control: DownloadControl, progress: @escaping Progress,
+    prepare: @escaping @Sendable () async throws -> Self
+  ) async throws {
     // A pause releases the recovery slot. Reopen the workspace and verify
     // each original again, including files with a complete local receipt.
     let published = Mutex(false)
@@ -24,32 +61,24 @@ struct OfflineOriginalExport: Sendable {
       try await control.checkpoint()
       do {
         try await DownloadControl.interruptibleRead(control) {
-          try await RecoveryIO.transfer(for: storage.profile.id) {
-            try approval.validate(storage, destination)
-            try await validate()
-            try approval.folder.requireOutside(inventory.archive)
-            try approval.folder.requireOutside(EditSession.root)
-            let plan = try inventory.originalPlan(
-              for: selection, approved: approved, source: source, destination: destination)
-            let current = try inventory.estimate(selection: selection)
-            guard current.ready, current.storedCount == approved.storedCount,
-              current.storedBytes == approved.storedBytes
-            else { throw Failure(L("Prepare o disco para uso offline primeiro.")) }
-            try approval.validate(storage, destination)
+          try await RecoveryIO.transfer(for: profile) {
+            let source = try await prepare()
+            let plan = source.plan
+            try source.check()
             try control.checkReading()
             let sequence = control.pauseSequence
             if try FolderCopy.info(FolderCopy.staging(destination)) == nil {
               try Storage.requireLocalSpace(
                 in: destination.deletingLastPathComponent(), bytes: plan.bytes)
             }
-            let batch = try FolderCopy(destination, plan: plan, selected: approval.folder)
-            try stage(plan, in: batch, progress: progress)
+            let batch = try FolderCopy(destination, plan: plan, selected: folder)
+            try source.stage(in: batch, progress: progress)
 
             let reviewed = try await batch.reviewTree(plan: plan, verify: true) {
               try control.checkReading()
             }
-            try await validate()
-            let done = try await batch.publish(destination, selected: approval.folder) {
+            try await source.review()
+            let done = try await batch.publish(destination, selected: folder) {
               let final = try await batch.reviewTree(plan: plan, verify: false) {
                 try control.checkReading()
               }
@@ -57,7 +86,7 @@ struct OfflineOriginalExport: Sendable {
                 throw FolderCopy.conflict(destination.lastPathComponent)
               }
             } ready: {
-              try approval.validate(storage, destination)
+              try source.check()
               return try control.ready(since: sequence)
             }
             guard done else { throw DownloadPaused() }
@@ -75,18 +104,21 @@ struct OfflineOriginalExport: Sendable {
   }
 
   private func verifyOriginal(
-    _ file: FolderSnapshot.File, in descriptor: Int32, batch: FolderCopy,
+    _ file: FolderSnapshot.File, index: Int, in descriptor: Int32, batch: FolderCopy,
     output: CopyStage?, progress: (Int64) -> Void
   ) throws -> Data {
     let path = file.relative
     let size = file.entry.size
     do {
       guard size > 0 else { return Data(SHA256.hash(data: Data())) }
-      let saved = EditSession.savedFile(inventory.archive, path)
+      let saved = EditSession.savedFile(archive, path)
       var info = stat()
       guard fstatat(descriptor, saved.lastPathComponent, &info, AT_SYMLINK_NOFOLLOW) == 0,
         info.st_size == size
       else { throw Failure(L("Cópia local incompleta.")) }
+      if let expected, try expected(index, path) != CopyStamp(info) {
+        throw CopyNode.changed
+      }
       var bytes: Int64 = 0
       var savedBytes = output?.stamp.modified.bytes ?? 0
       return try OriginalIntegrity.verifiedBytes(saved, in: descriptor, observed: info) {
@@ -113,8 +145,7 @@ struct OfflineOriginalExport: Sendable {
     }
   }
 
-  private func stage(_ plan: FolderSnapshot, in batch: FolderCopy, progress: Progress) throws {
-    let archive = inventory.archive
+  private func stage(in batch: FolderCopy, progress: Progress) throws {
     var initial = stat()
     guard lstat(archive.path, &initial) == 0 else { throw CheckedDirectory.incomplete }
     var completed: Int64 = 0
@@ -131,7 +162,7 @@ struct OfflineOriginalExport: Sendable {
           let existing = try target.current()
           let size = file.entry.size
           func read(into output: CopyStage?) throws -> Data {
-            try verifyOriginal(file, in: descriptor, batch: batch, output: output) {
+            try verifyOriginal(file, index: index, in: descriptor, batch: batch, output: output) {
               progress(completed + $0, plan.bytes)
             }
           }

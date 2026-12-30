@@ -1514,3 +1514,10 @@
 "Nenhum original disponível neste Mac." = "No originals available on this Mac.";
 "Filtrar por caminho" = "Filter by path";
 "Escolha o destino…" = "Choose a destination…";
+"Salvar lista em pasta…" = "Save list to folder…";
+"Todos os originais disponíveis" = "All available originals";
+"Filtro aplicado" = "Active filter";
+"Arquivos em todas as páginas" = "Files across all pages";
+"Fora do filtro" = "Outside this filter";
+"A nova pasta inclui os arquivos da lista e suas pastas de origem. Pastas vazias e arquivos indisponíveis ou incompletos ficam de fora." = "The new folder includes the listed files and their enclosing folders. Empty folders and unavailable or incomplete files are excluded.";
+"Para retomar, use a mesma lista, o mesmo nome e o mesmo destino." = "To resume, use the same list, name and destination.";

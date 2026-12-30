@@ -1,6 +1,17 @@
 import MountCore
 import SwiftUI
 
+@MainActor
+func originalFolderPanel() -> NSSavePanel {
+  let panel = NSSavePanel()
+  panel.directoryURL = .downloadsDirectory
+  panel.nameFieldStringValue = L("Originais no Mac")
+  panel.message = L(
+    "Escolha um nome novo para a pasta. Para retomar, use o mesmo nome e local. A pasta só aparecerá após a conferência de todos os arquivos."
+  )
+  return panel
+}
+
 struct OfflineOriginalOffer: View {
   @ObservedObject var model: Manager
   let id: UUID
@@ -11,12 +22,9 @@ struct OfflineOriginalOffer: View {
   let dismiss: @MainActor () -> Void
 
   private func choose() {
-    let panel = NSSavePanel()
-    panel.directoryURL = .downloadsDirectory
-    panel.nameFieldStringValue = L("Originais no Mac")
-    panel.message = L("Escolha um nome novo para a pasta que vai receber os arquivos.")
     model.saveOfflineOriginals(
-      selection, plan: plan, id: id, session: session, panel: panel, started: dismiss)
+      selection, plan: plan, id: id, session: session, panel: originalFolderPanel(),
+      started: dismiss)
   }
 
   var body: some View {

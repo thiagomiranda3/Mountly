@@ -24,14 +24,43 @@ extension Manager {
     profile summary: Summary, choosing panel: any MountFilePanel,
     saved: @escaping @MainActor (URL) -> Void = { _ in }
   ) -> Task<Void, Never>? {
+    saveStored(catalog, profile: summary, choosing: panel) { destination, parent in
+      try await catalog.export(item, to: destination, in: parent)
+      saved(destination)
+    }
+  }
+
+  @discardableResult
+  func saveStoredFolder(
+    _ selection: StoredOriginals.Selection, from catalog: StoredOriginals,
+    profile summary: Summary, choosing panel: any MountFilePanel,
+    saved: @escaping @MainActor (URL) -> Void = { _ in }
+  ) -> Task<Void, Never>? {
+    guard selection.count > 0 else { return nil }
+    return saveStored(catalog, profile: summary, choosing: panel) { [self] destination, parent in
+      guard let job = reserveCopy(for: summary.id, display: L("Originais no Mac"), indicators: [])
+      else { throw Failure(L("Volume ocupado.")) }
+      let receipt = summary.kind == .crypt ? summary.name : destination.lastPathComponent
+      await executeCopy(job, receipt: receipt) { control, progress in
+        try await catalog.exportFolder(
+          selection, to: destination, in: parent, control: control, progress: progress)
+        saved(destination)
+      }
+    }
+  }
+
+  private func saveStored(
+    _ catalog: StoredOriginals, profile summary: Summary, choosing panel: any MountFilePanel,
+    operation: @escaping @MainActor (URL, LocalCopyFolder) async throws -> Void
+  ) -> Task<Void, Never>? {
     guard summary.id == catalog.profile, canReviewPending(summary.id) else { return nil }
     return savePending(panel, id: summary.id) { [self] destination, parent in
       try requireEjected(summary)
       let current = try await accountForRead(summary).profile
       try requireEjected(summary)
       guard catalog.matches(current) else { throw ProfileList.mismatch }
-      try await catalog.export(item, to: destination, in: parent)
-      saved(destination)
+      try Task.checkCancellation()
+      try await operation(destination, parent)
     }
   }
 }
@@ -53,6 +82,7 @@ struct StoredOriginalsView: View {
   @State private var catalog: StoredOriginals?
   @State private var request = Request()
   @State private var page: StoredOriginals.Page?
+  @State private var offer: StoredOriginals.Selection?
   @State private var error: String?
   @State private var saved: URL?
 
@@ -82,6 +112,7 @@ struct StoredOriginalsView: View {
   }
 
   private func reload() {
+    offer = nil
     page = nil
     catalog = nil
     error = nil
@@ -111,6 +142,16 @@ struct StoredOriginalsView: View {
     saved = nil
     model.saveStoredOriginal(item, from: listing, profile: summary, choosing: panel) {
       saved = $0
+    }
+  }
+
+  private func chooseFolder(_ selection: StoredOriginals.Selection, in listing: StoredOriginals) {
+    saved = nil
+    model.saveStoredFolder(
+      selection, from: listing, profile: summary, choosing: originalFolderPanel()
+    ) { destination in
+      offer = nil
+      saved = destination
     }
   }
 
@@ -144,7 +185,9 @@ struct StoredOriginalsView: View {
             request = Request(filter: value)
           })
       ).textFieldStyle(.roundedBorder)
-        .task(id: request) { [request] in await search(request, in: listing) }
+        .task(id: request.filter) { [request] in
+          if page == nil { await search(request, in: listing) }
+        }
       if let page {
         if page.items.isEmpty {
           Text(L("Nenhum arquivo neste filtro.")).foregroundStyle(.secondary)
@@ -164,9 +207,24 @@ struct StoredOriginalsView: View {
           RecoveryPageControls(
             index: request.index, total: page.matches, limit: limit, count: page.items.count
           ) { index in
-            self.page = nil
-            request.index = index
+            do {
+              self.page = try listing.page(of: page.selection, offset: index * limit, limit: limit)
+              request.index = index
+            } catch {
+              self.error = error.localizedDescription
+            }
           }
+        }
+        if page.matches > 0 {
+          Button {
+            saved = nil
+            offer = page.selection
+          } label: {
+            Label(
+              L("Salvar lista em pasta…") + " · " + page.matches.formatted(),
+              systemImage: "folder.badge.plus")
+          }
+          .disabled(!model.canReviewPending(id))
         }
       } else {
         ProgressView().controlSize(.small)
@@ -177,10 +235,12 @@ struct StoredOriginalsView: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 11) {
       HStack {
-        icon("chevron.backward", L("Voltar"), back).disabled(busy)
+        icon("chevron.backward", L("Voltar")) {
+          if offer != nil { offer = nil } else { back() }
+        }.disabled(busy)
         Text(summary.name).font(.headline).lineLimit(1)
         Spacer()
-        icon("arrow.clockwise", L("Atualizar"), reload).disabled(busy)
+        if offer == nil { icon("arrow.clockwise", L("Atualizar"), reload).disabled(busy) }
       }
       Text(L("Originais do disco")).font(.title3.bold())
       Text(
@@ -192,14 +252,22 @@ struct StoredOriginalsView: View {
       if let error {
         Text(error).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
       } else if let catalog {
-        entries(catalog)
+        if let offer {
+          StoredOriginalFolderOffer(catalog: catalog, selection: offer) {
+            chooseFolder(offer, in: catalog)
+          }.disabled(!model.canReviewPending(id))
+        } else {
+          entries(catalog).disabled(busy)
+        }
       } else {
         HStack {
           ProgressView().controlSize(.small)
           Text(L("Lendo o índice local…"))
         }
       }
-      if busy {
+      if busy, let job = model.copies[id] {
+        CopyProgress(model: model, job: job)
+      } else if busy {
         HStack {
           ProgressView().controlSize(.small)
           Text(model.working[id] ?? L("Escolha o destino…")).lineLimit(1)
@@ -219,6 +287,7 @@ struct StoredOriginalsView: View {
     }
     .task(id: revision) { if catalog == nil { await load() } }
     .onDisappear {
+      offer = nil
       page = nil
       catalog = nil
       request = Request()

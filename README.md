@@ -4,7 +4,9 @@
 
 Volumes remotos no Finder, controlados por um único ícone na barra de menus. Feito para macOS 27 em Swift 6, SwiftUI e AppKit. Código aberto sob [licença MIT](LICENSE).
 
-**1.0.0-rc.10 em desenvolvimento** — [Recupere um original com o disco ejetado](#recuperar-originais-com-o-disco-ejetado). [Confira os originais no Mac](#conferir-os-originais-no-mac) antes de ficar sem rede. A RC9 reduz o [uso de memória ao preparar originais grandes](docs/STATUS.md#compilação-172). Você pode [conferir uma lista ao montar](#conferir-uma-lista-ao-montar) e abrir o resultado pelo menu. [Salve uma seleção offline](#salvar-e-reabrir-uma-seleção-offline) para reabrir os arquivos e pastas de um projeto mesmo sem internet. Para comparar versões, [confira o conteúdo da seleção](#comparar-o-conteúdo-da-seleção-offline) e salve [um arquivo](#salvar-a-versão-do-servidor-sem-mexer-no-rascunho) ou [as diferenças em uma pasta nova](#salvar-diferenças-em-uma-pasta) sem alterar o rascunho. Use dados de teste antes de habilitar a escrita. Consulte os [resultados](docs/STATUS.md), o [guia de recuperação](docs/RECOVERY.md) e os [critérios da 1.0](docs/BACKLOG.md).
+**1.0.0-rc.10** — [Recupere um arquivo ou uma pasta com o disco ejetado](#recuperar-originais-com-o-disco-ejetado). Antes de ficar sem rede, [confira os originais no Mac](#conferir-os-originais-no-mac). Para trabalhar com um projeto, [salve uma seleção offline](#salvar-e-reabrir-uma-seleção-offline), [compare as versões](#comparar-o-conteúdo-da-seleção-offline) e [copie as diferenças para outra pasta](#salvar-diferenças-em-uma-pasta) sem alterar o rascunho.
+
+Use dados de teste antes de habilitar a escrita. Consulte os [resultados](docs/STATUS.md), o [guia de recuperação](docs/RECOVERY.md) e os [critérios da 1.0](docs/BACKLOG.md).
 
 <p><img src="docs/images/panel.png" alt="Painel com dois volumes de demonstração montados" width="368"> &nbsp; <img src="docs/images/empty.png" alt="Primeiro acesso" width="368"></p>
 
@@ -125,7 +127,10 @@ Abra os detalhes do volume e use o botão de histórico. **Pendências** reúne 
 
 1. Clique com o botão direito na conexão e escolha **Recuperar originais sem montar…**. A opção aparece quando já existe um disco de edição no Mac.
 2. Filtre pelo nome do arquivo ou por parte do caminho. O painel mostra o tamanho dos arquivos encontrados no Mac e separa os ausentes dos que já parecem incompletos.
-3. Use **Salvar cópia…** e escolha um nome livre em outra pasta local. O Mountly confere o conteúdo guardado na primeira montagem, os blocos de leitura e a cópia gravada.
+3. Para um arquivo, use **Salvar cópia…**. Para vários, use **Salvar lista em pasta…**. O total inclui todas as páginas do filtro. Limpe a busca para incluir todos os originais disponíveis.
+4. Confira o tamanho e escolha um nome livre em outra pasta local. O Mountly confere o conteúdo guardado na primeira montagem, os blocos de leitura e a cópia gravada.
+
+A pasta nova só aparece depois da conferência de todos os arquivos. Ela mantém os caminhos, inclusive os dos arquivos de zero bytes. Pastas vazias, itens ausentes ou já identificados como incompletos e edições posteriores ficam de fora. Para [retomar uma cópia interrompida](docs/RECOVERY.md#recuperar-um-original-com-o-disco-ejetado), use a mesma lista, o mesmo nome e o mesmo destino.
 
 Esse caminho funciona sem acesso ao servidor. O Mountly consulta a configuração local da conexão e não abre os rascunhos. Arquivos vazios podem ser recuperados pelo índice. Os outros precisam ter sido lidos ou preparados neste Mac. A presença na lista não garante a integridade dos bytes. Se um arquivo falhar, tente os demais.
 

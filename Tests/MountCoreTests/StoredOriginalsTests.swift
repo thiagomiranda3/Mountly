@@ -4,7 +4,7 @@ import Testing
 
 @testable import MountCore
 
-private struct EjectedDisk: Sendable {
+struct EjectedDisk: Sendable {
   struct Base: Encodable {
     struct Image: Encodable { let directories: [LocalImage.Directory] }
     let target: String
@@ -249,6 +249,13 @@ private func ejectedOriginalsLargeIndex() async throws {
     let first = try await listing.page(matching: "document-9", limit: 6)
     let searched = ContinuousClock.now
     let after = try ProcessSample()
+    var visited = 0
+    let pageStart = ContinuousClock.now
+    for offset in stride(from: 0, to: first.matches, by: 6) {
+      visited += try listing.page(of: first.selection, offset: offset, limit: 6).items.count
+    }
+    let pageTime = pageStart.duration(to: .now)
+    #expect(visited == first.matches)
     #expect(listing.count == (sparse ? 22 : 100_002))
     #expect(first.matches == (sparse ? 2 : 11_111))
     #expect(first.items.count == min(6, first.matches))
@@ -256,7 +263,7 @@ private func ejectedOriginalsLargeIndex() async throws {
       "EJECTED_SCALE", sparse ? "sparse" : "empty", "index", start.duration(to: loaded),
       "cpu_us", held.cpu - before.cpu, "held", Int64(held.memory) - Int64(before.memory),
       "peak_delta", held.peak - before.peak, "search", loaded.duration(to: searched),
-      "search_delta", Int64(after.memory) - Int64(held.memory))
+      "search_delta", Int64(after.memory) - Int64(held.memory), "visit", visited, pageTime)
   }
 }
 

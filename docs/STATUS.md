@@ -1,6 +1,14 @@
 # Mountly 1.0.0-rc.10
 
-## RC10 · Em desenvolvimento
+## RC10 · 30 de dezembro de 2026
+
+As compilações 173 a 180 permitem verificar e recuperar originais no próprio Mac. Com o disco ejetado, é possível salvar um arquivo ou uma lista filtrada mesmo que o servidor esteja indisponível. Para recuperar alterações posteriores, veja o [guia de recuperação](RECOVERY.md).
+
+### Compilação 180
+
+**[M212 · Recuperar uma lista de originais após a ejeção](../README.md#recuperar-originais-com-o-disco-ejetado).** O menu salva todos os originais disponíveis ou os resultados do filtro em uma pasta local nova. A seleção abrange todas as páginas. A navegação reutiliza as posições encontradas na busca e a confirmação mostra quantos arquivos e bytes serão salvos. A cópia pode ser pausada, cancelada e retomada com a mesma lista. Depois de uma pausa, o Mountly volta a conferir a identidade do disco, dos originais e do destino antes de prosseguir.
+
+Em uma execução otimizada com 100 mil arquivos vazios, ler o índice levou 266 ms. A busca encontrou 11.111 nomes em 86 ms. Percorrer as 1.852 páginas em memória levou 0,38 ms, excluindo o tempo de desenhar a interface. Em 12 reaberturas do catálogo, as alocações adicionais com a lista aberta ficaram abaixo de 8 MiB. O [ensaio em seis protocolos](BUILD.md#originais-com-o-disco-ejetado) recuperou os bytes iniciais depois de alterações no disco e no servidor.
 
 ### Compilação 179
 
