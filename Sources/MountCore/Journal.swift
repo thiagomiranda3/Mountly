@@ -82,6 +82,14 @@ package struct Journal: Sendable {
     guard digest.count == 32 else { throw Failure(L("Registro incompleto.")) }
     try transition("uploading", digest: digest)
   }
+  func recordFailure(_ error: Error) throws {
+    let failure = error as? Failure
+    if failure?.lockedBeforeWriting == true {
+      try record("editing")
+    } else {
+      try record(failure?.status == 412 ? "conflict" : "unconfirmed")
+    }
+  }
   package func record(_ state: String) throws {
     guard ["confirmed", "unconfirmed", "conflict", "editing"].contains(state) else {
       throw Failure(L("Registro incompleto."))

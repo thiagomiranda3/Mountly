@@ -106,6 +106,8 @@ Depois da RC3, **Enviar com novo nome** exige que o perfil montado corresponda a
 3. Se precisar compartilhar sua versão, escolha **Enviar com novo nome…** na conexão original. O Mountly confere os bytes e cria uma cópia independente. A pendência continua disponível para revisão. Só a descarte depois de verificar a cópia.
 4. Se também houver um aviso de publicação sem confirmação, confira o destino e a versão anterior conforme o roteiro abaixo. Uma troca de nomes pode ter começado antes de o sinal aparecer.
 
+No WebDAV, um [bloqueio informado pelo servidor](../README.md#conferir-um-bloqueio-webdav) também pode pausar uma substituição. Se a trava aparecer antes do envio, a edição preparada fica disponível em Recuperação. Uma recusa durante a publicação pode acontecer depois de uma troca de nomes. Nesse caso, preserve a pendência, confira o destino, a cópia anterior e o temporário antes de tentar novamente. O Mountly não desfaz a trava do outro cliente.
+
 ### Após suspensão, queda de rede ou edição em outro Mac
 
 1. Pause o envio automático nos dois Macs. Preserve a edição de cada disco e exporte os envios pendentes para uma pasta local fora das montagens. Confira o arquivo no servidor a partir de uma listagem nova. A perda da resposta pode ocorrer depois da gravação.

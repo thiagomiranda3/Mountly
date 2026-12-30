@@ -829,6 +829,7 @@
             remote.refresh()
             guard try await remote.stat("Local.txt").size == 11 else { throw Failure("No upload") }
             uploads.pause()
+            let previousDAV = kind == .dav ? try await remote.stat("Planejamento.txt") : nil
             let update = EditSession.root.appendingPathComponent("external-\(id)")
             try Data("server".utf8).write(to: update)
             for path in ["Planejamento.txt", "Relatório.txt", "Novo.txt"] {
@@ -837,6 +838,32 @@
             }
             try Data("changed locally".utf8).write(
               to: point.appendingPathComponent("Relatório.txt"), options: .atomic)
+            if let previousDAV, let storage = model.bridges[id]?.storage {
+              let path = "Planejamento.txt"
+              do {
+                _ = try await storage.checkDAVLock(path, entry: previousDAV)
+                throw Failure("DAV accepted a changed item as unlocked")
+              } catch let error as Failure where error.status == 412 {
+                guard
+                  error.message
+                    == L(
+                      "A versão do arquivo mudou. Confira a versão atual no servidor antes de consultar o bloqueio novamente."
+                    )
+                else { throw error }
+              }
+              let entry = try await remote.stat(path)
+              guard try await storage.checkDAVLock(path, entry: entry) == .clear else {
+                throw Failure("DAV did not return a clear lock status")
+              }
+              for (state, name) in [
+                (DAVLockState.clear, "clear"), (.locked, "locked"),
+                (.unsupported, "unsupported"), (.incomplete, "incomplete"),
+              ] {
+                try capture(
+                  DAVLockSummary(state: state).padding(16).frame(width: 335),
+                  "dav-lock-" + name)
+              }
+            }
             if kind == .s3 {
               let wanted: Set<String> = ["Planejamento.txt", "Relatório.txt"]
               let selected = try await session.offlinePlan(selection: wanted)

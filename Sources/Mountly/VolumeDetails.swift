@@ -229,6 +229,7 @@ private struct DirectoryBrowser: View {
   }
   @State private var request = Query()
   @State private var object: (path: String, entry: Entry)?
+  @State private var lockInfo: (path: String, entry: Entry)?
   @State private var incomplete = false
   @State private var historyPath: String?
   @State private var comparing = false
@@ -243,6 +244,11 @@ private struct DirectoryBrowser: View {
       }
     } else if incomplete {
       IncompleteTransfers(model: model, storage: bridge.storage) { incomplete = false }
+    } else if let lockInfo {
+      DAVLockView(model: model, id: id, bridge: bridge, path: lockInfo.path, entry: lockInfo.entry)
+      {
+        self.lockInfo = nil
+      }
     } else if let object {
       S3ClassDetails(model: model, storage: bridge.storage, path: object.path, entry: object.entry)
       {
@@ -468,6 +474,9 @@ private struct DirectoryBrowser: View {
           }
           if !item.directory {
             Divider()
+            if bridge.storage.profile.kind == .dav {
+              Button(L("Conferir bloqueio WebDAV…")) { lockInfo = (path, item) }
+            }
             Button(L("Salvar cópia offline…")) { model.copyOffline(id, source: path) }
               .disabled(model.copies[id] != nil || model.working[id] != nil)
             if bridge.storage.profile.kind.web, item.versioned {

@@ -284,10 +284,17 @@ void channel_propfind(channel *c, dav_properties fields) {
   static const char metadata[] =
       "<propfind xmlns=\"DAV:\"><prop><resourcetype/><getcontentlength/>"
       "<getlastmodified/><getetag/></prop></propfind>";
+  static const char lock[] =
+      "<propfind xmlns=\"DAV:\"><prop><resourcetype/><getcontentlength/>"
+      "<getlastmodified/><getetag/><lockdiscovery/></prop></propfind>";
   switch (fields) {
   case DAV_RESOURCE_TYPE:
     SET(POSTFIELDSIZE, (long)(sizeof(type) - 1));
     SET(POSTFIELDS, type);
+    break;
+  case DAV_FILE_LOCK:
+    SET(POSTFIELDSIZE, (long)(sizeof(lock) - 1));
+    SET(POSTFIELDS, lock);
     break;
   case DAV_ENTRY_METADATA:
     SET(POSTFIELDSIZE, (long)(sizeof(metadata) - 1));

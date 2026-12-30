@@ -164,7 +164,14 @@ extension Remote {
       }
       let marker = error as? EditorSignal
       if let marker, !originalMoved { throw marker }
-      let warning = marker.map { $0.conflict.message + "\n" } ?? ""
+      // A lock may have appeared after the preflight. The first MOVE
+      // may already have completed. Keep the publication unconfirmed.
+      let warning: String
+      if p.kind == .dav, (error as? Failure)?.status == 423 {
+        warning = L("O servidor WebDAV informou um bloqueio durante a publicação.") + "\n"
+      } else {
+        warning = marker.map { $0.conflict.message + "\n" } ?? ""
+      }
       throw Failure(
         warning + L("Publicação sem confirmação. Confira a pasta e a cópia ") + transaction + ".",
         502)

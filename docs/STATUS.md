@@ -2,6 +2,12 @@
 
 ## Depois da RC6 · 30 de dezembro de 2026
 
+### Compilação 141
+
+**[M175 · Conferir bloqueios WebDAV](../README.md#conferir-um-bloqueio-webdav).** O painel permite consultar o estado de um arquivo. Antes de alterar um arquivo existente, o Mountly confere novamente o bloqueio. Uma resposta incompleta interrompe a operação. A recusa explícita do método ou da propriedade mantém as proteções de versão.
+
+O [teste com o WsgiDAV](BUILD.md#bloqueios-webdav-do-servidor) conferiu as duas corridas. O bloqueio anterior ao envio deixou a edição em recuperação. HTTP 423 durante o primeiro movimento preservou o original e manteve a publicação sem confirmação. O volume de rede também recusou mover, apagar e substituir um arquivo bloqueado, preservando os bytes recebidos. Com 512 vizinhos, a proteção acrescentou uma consulta individual, sem novas leituras de conteúdo. Os 16 casos de alteração ou falha na consulta da cópia anterior passaram.
+
 ### Compilação 140
 
 **[M174 · Conferir versões de uma seleção offline](../README.md#conferir-as-versões-da-seleção-offline).** A ação em Uso offline consulta as pastas necessárias sem invalidar o cache de navegação do Finder. O relatório usa a versão indexada ou o último recibo confirmado. A falta de um identificador forte aparece como incerteza quando tamanho e data coincidem.

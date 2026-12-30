@@ -187,7 +187,7 @@ final class HTTP {
       [
         200: "OK", 201: "Created", 204: "No Content", 206: "Partial Content", 207: "Multi-Status",
         304: "Not Modified", 400: "Bad Request", 404: "Not Found",
-        412: "Precondition Failed", 416: "Range Not Satisfiable"
+        412: "Precondition Failed", 416: "Range Not Satisfiable", 423: "Locked"
       ][code] ?? "Error"
     let persistence = reusable && (200...299).contains(code)
       ? "keep-alive\r\nKeep-Alive: timeout=\(ImageConnections.idleSeconds)" : "close"

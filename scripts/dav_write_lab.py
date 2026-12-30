@@ -47,6 +47,7 @@ def exercise(root, large=False, neighbors=0):
     lock = threading.Lock()
     transferred = dict.fromkeys(events, 0)
     metadata = {phase: [] for phase in events}
+    points = {phase: [] for phase in events}
 
     def observed(response, phase):
         try:
@@ -84,6 +85,8 @@ def exercise(root, large=False, neighbors=0):
         payload = quoted_validators(app, environ, respond)
         if phase:
             with lock:
+                if environ.get("HTTP_DEPTH") == "0":
+                    points[phase].append((name, b"lockdiscovery" in b"".join(payload)))
                 metadata[phase].append((environ.get("HTTP_DEPTH"),
                                         int(environ.get("CONTENT_LENGTH") or 0),
                                         sum(map(len, payload))))
@@ -111,7 +114,13 @@ def exercise(root, large=False, neighbors=0):
     for phase in ["replace", "again"]:
         reads = [name for method, name in events[phase] if method == "GET"]
         assert all(0 < sent <= 256 for _, sent, _ in metadata[phase])
-        assert sum(depth == "0" for depth, _, _ in metadata[phase]) == 1
+        # One lock check for the exact original and one verification of the moved backup.
+        assert len(points[phase]) == 2, points[phase]
+        before, after = points[phase]
+        assert before == ("/Proof.bin", True)
+        assert after[0].startswith("/Mountly-backup-") and not after[1]
+        assert actions.index(("PROPFIND", "/Proof.bin")) < next(
+            i for i, (method, _) in enumerate(actions) if method == "PUT")
         moves = [i for i, (method, _) in enumerate(events[phase]) if method == "MOVE"]
         assert len(moves) == 2 and events[phase][moves[-1]-1] == ("PROPFIND", "/")
         # One extra stage verification after checking the backup. Servers

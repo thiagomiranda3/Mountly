@@ -383,7 +383,7 @@ package final class Bridge: @unchecked Sendable {
               conditions: conditions, session: token, journal: journal,
               progress: report)
           } catch {
-            try? journal.record((error as? Failure)?.status == 412 ? "conflict" : "unconfirmed")
+            try? journal.recordFailure(error)
             throw error
           }
           try journal.confirmed()

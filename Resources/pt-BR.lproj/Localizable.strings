@@ -1279,3 +1279,16 @@
 "Não listado pelo servidor" = "Não listado pelo servidor";
 "Nome diferente" = "Nome diferente";
 "Conferir versões no servidor…" = "Conferir versões no servidor…";
+"O servidor WebDAV informou um bloqueio. Tente novamente depois que a edição for liberada." = "O servidor WebDAV informou um bloqueio. Tente novamente depois que a edição for liberada.";
+"Resposta de bloqueio WebDAV incompleta. A operação foi interrompida." = "Resposta de bloqueio WebDAV incompleta. A operação foi interrompida.";
+"O servidor WebDAV informou um bloqueio durante a publicação." = "O servidor WebDAV informou um bloqueio durante a publicação.";
+"Conferir bloqueio WebDAV…" = "Conferir bloqueio WebDAV…";
+"Bloqueio WebDAV" = "Bloqueio WebDAV";
+"Bloqueio ativo" = "Bloqueio ativo";
+"O servidor informou um bloqueio. Aguarde a liberação antes de enviar sua edição." = "O servidor informou um bloqueio. Aguarde a liberação antes de enviar sua edição.";
+"Sem bloqueio informado" = "Sem bloqueio informado";
+"O estado pode mudar. O Mountly confere o arquivo novamente antes de substituir o original." = "O estado pode mudar. O Mountly confere o arquivo novamente antes de substituir o original.";
+"Consulta sem suporte" = "Consulta sem suporte";
+"Este servidor não oferece a consulta de bloqueios. As verificações de versão continuam valendo." = "Este servidor não oferece a consulta de bloqueios. As verificações de versão continuam valendo.";
+"O servidor não confirmou o estado do bloqueio. Uma resposta incompleta impede a substituição." = "O servidor não confirmou o estado do bloqueio. Uma resposta incompleta impede a substituição.";
+"A versão do arquivo mudou. Confira a versão atual no servidor antes de consultar o bloqueio novamente." = "A versão do arquivo mudou. Confira a versão atual no servidor antes de consultar o bloqueio novamente.";

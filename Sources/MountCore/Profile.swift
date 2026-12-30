@@ -50,6 +50,13 @@ package struct Failure: LocalizedError, Sendable {
   enum Interruption: Sendable { case transport, prematureFTPList }
   let interruption: Interruption?
   var interrupted: Bool { interruption != nil }
+  // Only a lock reported before starting a DAV mutation permits the
+  // journal to call this a paused edit. A late HTTP 423 is ambiguous.
+  private(set) var lockedBeforeWriting = false
+  init(lockedBeforeWriting message: String) {
+    self.init(message, 423)
+    lockedBeforeWriting = true
+  }
   package var errorDescription: String? { message }
   init(prematureFTPList message: String) {
     self.message = message

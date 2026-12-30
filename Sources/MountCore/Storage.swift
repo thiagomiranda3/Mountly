@@ -842,6 +842,17 @@ package final class Storage: @unchecked Sendable {
     }
   }
 
+  package func checkDAVLock(_ path: String, entry: Entry) async throws -> DAVLockState {
+    let session = sessionGeneration
+    guard profile.kind == .dav,
+      try pathParts(path).joined(separator: "/").utf8.elementsEqual(path.utf8)
+    else { throw Failure(L("Operação indisponível."), 405) }
+    return try await directoryRead(path, browsing: true, directoryInfo: true, session: session) {
+      storage in
+      try storage.remote.davLock(path, matching: entry)
+    }
+  }
+
   /// The offline check gets a live listing for an exact parent returned
   /// by the server. Leave Finder's hot directory pages and TTLs alone.
   func offlineListing(_ path: String, session: UInt64) async throws -> [Entry] {
@@ -1485,6 +1496,10 @@ package final class Storage: @unchecked Sendable {
         else {
           throw Failure(L("Destino modificado."), 412)
         }
+        if let previous {
+          try s.remote.requireDAVWriteAccess(path, matching: previous)
+          try beforeWrite()
+        }
         publishing = .now
         let folder = parent(path)
         let browsing = UploadReads(
@@ -1519,6 +1534,7 @@ package final class Storage: @unchecked Sendable {
       case .delete:
         guard let e = current else { throw Failure(L("Item inexistente."), 404) }
         if e.directory, try !s.listing(path).0.isEmpty { throw Failure(L("Pasta não vazia."), 409) }
+        try s.remote.requireDAVWriteAccess(path, matching: e)
         try s.checkSession(token)
         try s.remote.delete(path, entry: e) { try s.checkSession(token) }
       case .trashDAV(let dest, let reviewed, let restoring):
@@ -1529,6 +1545,7 @@ package final class Storage: @unchecked Sendable {
           S3Trash.original(retained)?.utf8.elementsEqual(original.utf8) == true,
           try s.lookup(dest) == nil, try s.canonical(dest).utf8.elementsEqual(dest.utf8)
         else { throw Self.deleteBlocked }
+        try s.remote.requireDAVWriteAccess(path, matching: reviewed)
         try s.checkSession(token)
         try s.remote.trashDAV(path, to: dest, entry: reviewed, restoring: restoring) {
           try s.checkSession(token)
@@ -1553,6 +1570,7 @@ package final class Storage: @unchecked Sendable {
         guard let e = current, try s.lookup(dest) == nil
         else { throw Failure(L("Destino indisponível."), 412) }
         let target = try s.canonical(dest)
+        try s.remote.requireDAVWriteAccess(path, matching: e)
         try s.checkSession(token)
         try s.remote.move(path, target, entry: e) { try s.checkSession(token) }
       }

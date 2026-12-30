@@ -1279,3 +1279,16 @@
 "Não listado pelo servidor" = "Not listed by server";
 "Nome diferente" = "Different spelling";
 "Conferir versões no servidor…" = "Check server versions…";
+"O servidor WebDAV informou um bloqueio. Tente novamente depois que a edição for liberada." = "The WebDAV server reported a lock. Try again after the edit is released.";
+"Resposta de bloqueio WebDAV incompleta. A operação foi interrompida." = "The WebDAV lock response was incomplete. The operation was stopped.";
+"O servidor WebDAV informou um bloqueio durante a publicação." = "The WebDAV server reported a lock during publication.";
+"Conferir bloqueio WebDAV…" = "Check WebDAV lock…";
+"Bloqueio WebDAV" = "WebDAV lock";
+"Bloqueio ativo" = "Active lock";
+"O servidor informou um bloqueio. Aguarde a liberação antes de enviar sua edição." = "The server reported a lock. Wait for it to be released before uploading your edit.";
+"Sem bloqueio informado" = "No lock reported";
+"O estado pode mudar. O Mountly confere o arquivo novamente antes de substituir o original." = "The status may change. Mountly checks the file again before replacing the original.";
+"Consulta sem suporte" = "Lock discovery unsupported";
+"Este servidor não oferece a consulta de bloqueios. As verificações de versão continuam valendo." = "This server does not support lock discovery. Version checks still apply.";
+"O servidor não confirmou o estado do bloqueio. Uma resposta incompleta impede a substituição." = "The server did not confirm the lock status. Incomplete responses prevent replacement.";
+"A versão do arquivo mudou. Confira a versão atual no servidor antes de consultar o bloqueio novamente." = "The file version changed. Review the current server version before checking the lock again.";

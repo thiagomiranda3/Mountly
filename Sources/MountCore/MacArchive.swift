@@ -244,7 +244,7 @@ extension Storage {
         .put(journal.file, nil), to: path, expected: archive.digest,
         session: token, journal: journal, progress: progress)
     } catch {
-      try? journal.record((error as? Failure)?.status == 412 ? "conflict" : "unconfirmed")
+      try? journal.recordFailure(error)
       throw error
     }
     try journal.confirmed()

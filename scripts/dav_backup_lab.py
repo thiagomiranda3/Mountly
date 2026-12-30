@@ -55,9 +55,16 @@ def exercise(root):
         events.append((method, name, depth))
         if method != "PROPFIND":
             return app(environ, respond)
+        if depth == "0" and name in (NAME, NAME.encode("utf-8").decode("latin-1")):
+            # The original's lock probe precedes staging. Only the later
+            # post-MOVE probe is eligible for these backup faults.
+            assert environ.get("HTTP_IF_MATCH")
+            return quoted_validators(app, environ, respond)
         if depth == "1":
             # After both digest checks the full listing is still required.
-            if case in ("collision", "late-backup") and any(d == "0" for _, _, d in events):
+            if case in ("collision", "late-backup") and any(
+                d == "0" and n.startswith("Mountly-backup-") for _, n, d in events
+            ):
                 if case not in late:
                     late.add(case)
                     if case == "collision":
@@ -125,7 +132,8 @@ def exercise(root):
     for case, events in actions.items():
         folder = server / case / FOLDER
         probes = [n for m, n, d in events if m == "PROPFIND" and d == "0"]
-        assert len(probes) == 1, (case, events)
+        assert len(probes) == 2 and probes[1].startswith("Mountly-backup-"), (case, events)
+        assert probes[0] in (NAME, NAME.encode("utf-8").decode("latin-1"))
         assert sum(m == "PUT" for m, _, _ in events) == 1
         published = [
             i
@@ -133,7 +141,7 @@ def exercise(root):
             if m == "MOVE" and n.startswith("Mountly-upload-")
         ]
         assert bool(published) == (case in NORMAL), (case, events)
-        backup = folder / probes[0]
+        backup = folder / probes[1]
         final = folder / NAME
         if case in NORMAL:
             assert len(published) == 1 and events[published[0] - 1] == ("PROPFIND", "", "1")

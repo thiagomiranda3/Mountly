@@ -6,7 +6,7 @@ FILES = tuple(name for name in DIRECT if name != "S3")
 RENAME = tuple(name for name in FILES if name != "WebDAV")
 
 
-def read_propfind(handler, *, type_only=False):
+def read_propfind(handler, *, type_only=False, lock=False):
     """Consume the XML before reusing HTTP/1.1 and require one metadata projection."""
     from xml.etree import ElementTree
 
@@ -27,6 +27,9 @@ def read_propfind(handler, *, type_only=False):
         assert handler.headers["Depth"] == "0"
     else:
         expected += ["getcontentlength", "getlastmodified", "getetag"]
+    if lock:
+        assert not type_only and handler.headers["Depth"] == "0"
+        expected.append("lockdiscovery")
     assert sorted(child.tag for child in prop) == sorted("{DAV:}" + field for field in expected)
 
 

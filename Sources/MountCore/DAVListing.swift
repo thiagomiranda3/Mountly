@@ -44,6 +44,7 @@ final class DAVListing: NSObject, XMLParserDelegate {
   private let folder: String
   private let remaining: Int?
   private let query: Query
+  private let lock: DAVLockReader?
   private var sawParent = false
   private var names = [String]()
   private var entries = [Entry]()
@@ -57,7 +58,10 @@ final class DAVListing: NSObject, XMLParserDelegate {
   private let formatter = httpDateFormatter()
   private var times = [String: Date]()
 
-  init(base: URL, folder: String, remaining: Int?, query: Query = .children) {
+  init(
+    base: URL, folder: String, remaining: Int?, query: Query = .children, lock: DAVLockReader? = nil
+  ) {
+    self.lock = lock
     self.query = query
     self.base = base
     let path = base.path(percentEncoded: false)
@@ -106,6 +110,7 @@ final class DAVListing: NSObject, XMLParserDelegate {
       return
     }
     names.append(dav ? name : "")
+    lock?.start(names, namespace: namespaceURI)
     guard dav else {
       if names.count == 1 || (names.count == 2 && name == "response") { stop(parser, Self.invalid) }
       return
@@ -153,6 +158,7 @@ final class DAVListing: NSObject, XMLParserDelegate {
   }
 
   func parser(_ parser: XMLParser, foundCharacters string: String) {
+    lock?.characters(string, in: names)
     guard text != nil, issue == nil else { return }
     text?.append(string)
     if (text?.utf8.count ?? 0) > 16384 { stop(parser, Self.invalid) }
@@ -170,6 +176,7 @@ final class DAVListing: NSObject, XMLParserDelegate {
     qualifiedName: String?
   ) {
     guard issue == nil, let field = names.popLast() else { return }
+    lock?.end(field, in: names)
     do {
       if let value = text {
         text = nil
@@ -194,7 +201,9 @@ final class DAVListing: NSObject, XMLParserDelegate {
         }
       } else if field == "propstat", names.count == 2, names[1] == "response" {
         guard let status else { throw Self.invalid }
-        if try Self.successfulStatus(status) {
+        let code = try Self.statusCode(status)
+        lock?.finishGroup(code)
+        if code == 200 {
           guard hasProperties else { throw Self.invalid }
           try props.merge(current)
           success = true
@@ -211,15 +220,15 @@ final class DAVListing: NSObject, XMLParserDelegate {
     } catch { stop(parser, error) }
   }
 
-  private static func successfulStatus(_ status: String) throws -> Bool {
-    if status == "HTTP/1.1 200 OK" { return true }
+  private static func statusCode(_ status: String) throws -> Int {
+    if status == "HTTP/1.1 200 OK" { return 200 }
     let fields = status.split(separator: " ", maxSplits: 2)
     guard fields.count >= 2, !status.utf8.contains(where: { $0 < 32 || $0 == 127 }),
       ["HTTP/1.0", "HTTP/1.1", "HTTP/2", "HTTP/2.0", "HTTP/3", "HTTP/3.0"].contains(fields[0]),
       fields[1].utf8.count == 3, fields[1].utf8.allSatisfy({ (48...57).contains($0) }),
       let code = Int(fields[1]), (100...599).contains(code)
     else { throw Self.invalid }
-    return code == 200
+    return code
   }
 
   /// A dot segment can only begin with "." or its percent escape. Keep

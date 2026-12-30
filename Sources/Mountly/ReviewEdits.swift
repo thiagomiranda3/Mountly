@@ -70,6 +70,7 @@ struct ReviewEdits: View {
   @State var changes = [EditSession.Change]()
   @State var page = 0
   @State private var draftList = false
+  @State private var lockInfo: (path: String, entry: Entry)?
   @State private var draftListChanged = false
   @State private var comparison: Task<Void, Never>?
   @State var selection = Set<String>()
@@ -211,6 +212,12 @@ struct ReviewEdits: View {
         }.disabled(scanning)
       } else if page == 3 {
         EditSearchView(model: model, id: id, session: session).id(ObjectIdentifier(session))
+      } else if let lockInfo, let bridge = model.bridges[id], bridge.edits === session {
+        DAVLockView(
+          model: model, id: id, bridge: bridge, path: lockInfo.path, entry: lockInfo.entry
+        ) {
+          self.lockInfo = nil
+        }
       } else {
         review
       }
@@ -221,6 +228,7 @@ struct ReviewEdits: View {
     }
     .onChange(of: page) { previous, current in
       if current != 0 {
+        lockInfo = nil
         listing = nil
       } else if previous == 1 || (changes.isEmpty && status == nil) {
         requestList()
@@ -325,6 +333,9 @@ struct ReviewEdits: View {
                   ).foregroundStyle(change.isNew ? Color.secondary : Color.orange).font(.caption)
                 }
               }.contextMenu {
+                if let previous = change.previous, model.bridges[id]?.storage.profile.kind == .dav {
+                  Button(L("Conferir bloqueio WebDAV…")) { lockInfo = (change.path, previous) }
+                }
                 Button(L("Salvar pacote do Mac…")) {
                   model.saveMacArchive(id, change: change, session: session)
                 }.disabled(busy)

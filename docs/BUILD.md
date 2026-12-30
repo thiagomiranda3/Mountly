@@ -382,6 +382,17 @@ O parâmetro `--drop-kib` aceita 64 a 8.000. O teste interrompe uma conexão com
 
 Em seguida, o laboratório abre outra montagem somente para leitura e compara o conteúdo com uma referência local. Verifica uma diferença de um byte sem alteração do tamanho, uma troca de arquivo, uma referência simbólica e o cancelamento. O processo de teste seguinte encerra com código 74 enquanto mantém uma montagem de conferência. O aviso de falha desse processo é esperado. O controlador exige o marcador criado antes da saída e exatamente uma montagem temporária. Um novo processo verifica registros danificados, uma identidade divergente e a limpeza com o registro íntegro. O controlador confere a tabela de montagens e relê os arquivos no servidor.
 
+### Bloqueios WebDAV do servidor
+
+```sh
+swift test --filter davLock
+.build-fixtures/bin/python scripts/test_resources.py -- .build-fixtures/bin/python scripts/dav_lock_lab.py
+```
+
+O segundo comando monta um disco editável e usa dois clientes contra o mesmo WsgiDAV. O cliente externo cria uma trava antes da primeira consulta e outra após o envio temporário, antes de substituir o original. O servidor precisa observar a recusa HTTP 423 no segundo caso. O ensaio também cobre propriedade sem suporte, ausência de resposta para a propriedade, acesso negado, método recusado e resposta para o endereço errado. Confere os bytes dos originais, das edições locais e dos registros de recuperação. Nenhum pedido do Mountly deve assumir ou liberar uma trava. O mesmo ensaio usa o servidor local do volume de rede para tentar mover, excluir e substituir o arquivo bloqueado. As três respostas devem ser HTTP 423 e o diário precisa conservar todos os bytes recebidos.
+
+A consulta solicita [DAV:lockdiscovery](https://www.rfc-editor.org/rfc/rfc4918.html#section-15.8) apenas para o arquivo exato, com profundidade zero e resposta limitada a 64 KiB. A listagem normal de pastas mantém os campos anteriores. O leitor não guarda proprietário nem token. A consulta individual da cópia após mover o original continua separada.
+
 ### Identificador repetido no WebDAV
 
 Execute `.build-fixtures/bin/python scripts/dav_write_lab.py --neighbors 512` em uma sessão gráfica. O teste conta os bytes dos pedidos e das respostas XML por etapa e confere se os 512 arquivos vizinhos continuam vazios e com o mesmo nome. Repita com `--large` para usar 12 MiB mais 131 bytes no lugar de 4 MiB menos 127 bytes. O laboratório monta um disco de edição e um volume de rede descartáveis. Um segundo escritor altera um byte preservando tamanho, data, inode e ETag. O teste confere o diário e os bytes no servidor, inclusive se o destino mudar de novo após a revisão ou durante o recebimento pelo cliente WebDAV nativo. Registra as requisições e os bytes efetivamente devolvidos. Cada GET durante a publicação leva 80 ms adicionais. Uma substituição normal lê cinco vezes o conteúdo, na ordem do temporário, do original, da cópia anterior, do temporário novamente e do resultado final. Uma alteração silenciosa do original deve impedir o primeiro MOVE.

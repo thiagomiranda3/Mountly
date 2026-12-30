@@ -85,7 +85,8 @@ final class Remote {
     partSize: Int64 = 0, fullSize: Int64 = -1, pipe: ReadPipe? = nil, version: String? = nil,
     listing: Bool = false, probe: EditorProbe? = nil,
     restoration: Bool = false, catalog: CatalogTransfer? = nil,
-    catalogItem: Bool = false, proof: DigestTransfer? = nil, versionRead: VersionRead? = nil
+    catalogItem: Bool = false, checkLock: Bool = false, proof: DigestTransfer? = nil,
+    versionRead: VersionRead? = nil
   ) throws -> Data {
     try readSession?.check()
     if let versionRead {
@@ -145,7 +146,8 @@ final class Remote {
       guard p.kind == .dav, upload == nil, snapshot == nil, count == 0, quote.isEmpty,
         headers.contains(catalogItem ? "Depth: 0" : "Depth: 1")
       else { throw Failure(L("Operação indisponível."), 405) }
-      channel_propfind(h, DAV_ENTRY_METADATA)
+      guard !checkLock || catalogItem else { throw Failure(L("Operação indisponível."), 405) }
+      channel_propfind(h, checkLock ? DAV_FILE_LOCK : DAV_ENTRY_METADATA)
     }
     var all = headers
     if p.kind == .s3 {
@@ -300,6 +302,7 @@ final class Remote {
         interrupted: channel_interrupted(rc) != 0)
     }
     if p.kind.web {
+      if p.kind == .dav && status == 423 { throw DAVLockState.lockedFailure }
       if status == 412 {
         throw Failure(L("O destino foi alterado. A cópia local foi preservada."), 412)
       }

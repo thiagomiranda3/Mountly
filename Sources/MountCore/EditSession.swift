@@ -220,7 +220,7 @@ package actor EditSession {
     package var id: String { path }
     package var bytes: Int64 { stamp.bytes }
     let stamp: Stamp
-    let previous: Entry?
+    package let previous: Entry?
     let inode: ino_t
     let session: UUID
     package let metadata: MacMetadata
@@ -956,7 +956,7 @@ extension EditSession {
       try? journal.record("editing")
       throw signal.conflict
     } catch {
-      try? journal.record((error as? Failure)?.status == 412 ? "conflict" : "unconfirmed")
+      try? journal.recordFailure(error)
       throw error
     }
     try journal.confirmed()

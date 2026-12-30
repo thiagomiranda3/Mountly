@@ -5,7 +5,7 @@ import Testing
 @testable import MountCore
 
 /// Exercise the actual loopback listener of a new, disposable volume.
-private struct NetworkVolume {
+struct NetworkVolume {
   let bridge: Bridge
   let root: URL
   let session: URLSession

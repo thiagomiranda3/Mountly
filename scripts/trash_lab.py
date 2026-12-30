@@ -32,14 +32,22 @@ class DAV(BaseHTTPRequestHandler):
         return unquote(urlsplit(self.path).path).lstrip("/")
 
     def do_PROPFIND(self):
-        read_propfind(self)
+        point = self.headers.get("Depth") == "0"
+        read_propfind(self, lock=point)
+        property_xml = "<D:lockdiscovery/>" if point else ""
         with self.server.guard:
+            if point:
+                item = self.server.files.get(self.name)
+                if item is None:
+                    return self.reply(404)
+                if self.headers.get("If-Match") != tag(item):
+                    return self.reply(412)
             parts = [
                 f"""<D:response><D:href>/{escape(name)}</D:href><D:propstat><D:prop>
                 <D:resourcetype/><D:getcontentlength>{len(data)}</D:getcontentlength>
-                <D:getetag>{tag(data)}</D:getetag></D:prop>
+                <D:getetag>{tag(data)}</D:getetag>{property_xml}</D:prop>
                 <D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>"""
-                for name, data in self.server.files.items()
+                for name, data in self.server.files.items() if not point or name == self.name
             ]
         xml = '<D:multistatus xmlns:D="DAV:">' + "".join(parts) + "</D:multistatus>"
         self.reply(207, xml.encode(), **{"Content-Type": "application/xml"})

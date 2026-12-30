@@ -47,7 +47,9 @@ enum CatalogItem: Error {
 extension Remote {
   /// A nil result means the server explicitly rejected the method. Neither
   /// 404 nor a malformed, oversized or interrupted reply can mean absence.
-  func davFileIfSupported(_ path: String, matching expected: Entry? = nil) throws -> Entry? {
+  func davFileIfSupported(
+    _ path: String, matching expected: Entry? = nil, lock: DAVLockReader? = nil
+  ) throws -> Entry? {
     guard p.kind == .dav, let name = path.remoteName else { throw CatalogItem.changed }
     let folder = parent(path)
     guard let base = URL(string: try p.url(folder, directory: true)) else {
@@ -58,11 +60,13 @@ extension Remote {
     let data: Data
     do {
       data = try call(
-        p.url(path), method: "PROPFIND", headers: headers, listing: true, catalogItem: true)
+        p.url(path), method: "PROPFIND", headers: headers, listing: true, catalogItem: true,
+        checkLock: lock != nil)
     } catch let error as Failure where [405, 501].contains(error.status) {
       return nil
     }
-    let parser = DAVListing(base: base, folder: folder, remaining: 1, query: .item(name))
+    let parser = DAVListing(
+      base: base, folder: folder, remaining: 1, query: .item(name), lock: lock)
     let items = try parser.parse(data)
     guard items.count == 1, let actual = items.first, !actual.directory,
       actual.name.utf8.elementsEqual(name.utf8), expected?.matchesExactly(actual) != false

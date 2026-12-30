@@ -168,6 +168,18 @@ Antes de publicar automaticamente, o disco preserva a edição preparada e, quan
 
 O envio automático acompanha gravações locais por eventos do macOS. Ignora exclusões, arquivos vazios e os filtros de segurança da comparação. Mover uma pasta inteira pode gerar apenas um evento de diretório. Confira a revisão depois de movimentações em lote. O envio pausa quando o sistema relata eventos perdidos, a fila ultrapassa 512 caminhos ou há alterações em 32 caminhos distintos em 10 segundos. Renomeações e remoções contam para esse limite. A proteção age sobre eventos recebidos, pode atingir importações legítimas e não desfaz um envio iniciado. Confira a **Fila para revisão** e faça uma comparação completa, pois a lista mostra até 512 caminhos e a observação para durante a pausa. Marque os avisos como vistos depois de revisar. Retomar acompanha apenas novos eventos. A **Fila para revisão** guarda avisos recebidos antes de uma pausa ou interrupção. Use **Comparar conteúdo** para procurar outras mudanças. **Marcar avisos como vistos** limpa os avisos sem publicar as edições.
 
+### Conferir um bloqueio WebDAV
+
+Desde a compilação 141, abra o menu de contexto de um arquivo em **Arquivos** ou de uma substituição em **Revisar e enviar…** e escolha **Conferir bloqueio WebDAV…**. A [consulta de bloqueios do servidor](https://www.rfc-editor.org/rfc/rfc4918.html#section-15.8) é pontual. O Mountly não adquire nem libera travas de edição.
+
+- **Bloqueio ativo** interrompe a operação antes da publicação. Aguarde a liberação e confira a versão do servidor.
+- **Sem bloqueio informado** vale para o momento da consulta. Outra sessão ainda pode obter uma trava.
+- **Consulta sem suporte** mantém as verificações habituais de versão. Uma resposta incompleta impede a substituição.
+
+Antes de substituir, mover ou excluir um arquivo WebDAV existente, o app faz uma nova consulta. Uma trava que aparece durante a publicação pode deixar uma [pendência sem confirmação](docs/RECOVERY.md#possível-edição-simultânea). Não repita o envio até conferir os arquivos.
+
+<img src="docs/images/dav-lock-locked.png" alt="O servidor informou um bloqueio de edição" width="335">
+
 ## Lixeira no S3
 
 Em **Arquivos** de uma conexão S3 de rede gravável, escolha **Mover para a lixeira do S3…** em um arquivo e confira os dois caminhos. A proteção equivalente para o Finder depende da opção de exclusão da conexão de rede.
