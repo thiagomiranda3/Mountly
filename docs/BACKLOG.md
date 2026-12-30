@@ -2,7 +2,7 @@
 
 **Meta para a 1.0** — editar documentos comuns no Finder, trabalhar offline e conciliar o disco com o servidor sem perder alterações locais ou sobrescrever outra versão silenciosamente. Manter o app na barra de menus, sem driver adicional ou conta paga da Apple.
 
-**Situação da 1.0.0-rc.3** — A comparação, a resolução de conflitos e a recuperação estão disponíveis. O envio automático continua opcional. Os [resultados e a matriz de protocolos](STATUS.md) registram o que foi testado. Veja também o [guia de recuperação](RECOVERY.md).
+**Situação da 1.0.0-rc.4** — A comparação, a resolução de conflitos e a recuperação estão disponíveis. O envio automático continua opcional. Os [resultados e a matriz de protocolos](STATUS.md) registram o que foi testado. Veja também o [guia de recuperação](RECOVERY.md).
 
 **Para promover a versão estável**, concluir os itens de campo de M10 e M11 no [roteiro em dois Macs](BUILD.md#verificação-em-dois-macs). Os testes locais usaram processos e discos independentes no mesmo computador, pausa do processo durante a publicação, notificações locais, invalidação das sessões e cortes nas conexões de teste. Falta observar dois Macs, o retorno de uma suspensão do sistema e a troca real de rede. Não há propagação automática de exclusões nem garantia de bloqueio distribuído.
 
@@ -278,3 +278,8 @@ Os testes físicos pendentes de M10 e M11 continuam como critérios para a vers�
 - [x] **M154 · Preservar o original ao recuperar a lista de conexões.** A [compilação 103](STATUS.md#compilação-103) mantém a cópia privada aberta, permite cancelar e [testa](BUILD.md#recuperação-da-lista-de-conexões) a troca de arquivo, pasta ou perfil durante a confirmação.
 - [x] **M155 · Conferir o arquivo escolhido sem bloquear a sessão.** A [compilação 104](STATUS.md#compilação-104) permite cancelar a recuperação, vincula a leitura à seleção e preserva os backups em uso. Os [testes](BUILD.md#comparação-e-cancelamento-de-cópias-locais) trocam a pasta durante a leitura, interrompem o fluxo e conferem os atributos e os bytes na nova tentativa. A [compilação 106](STATUS.md#compilação-106) estende o cancelamento à escolha de destino e evita que a exportação de uma pendência paralise outra conexão.
 - [x] **M156 · Abrir históricos grandes sem conferir todos os arquivos.** A [compilação 105](STATUS.md#compilação-105) abre 12 registros por página, permite buscar e calcular o total sob demanda e [verifica](BUILD.md#páginas-das-cópias-locais) paginação, documentos ambíguos e a troca da pasta durante a leitura.
+
+## Busca local e revisão de discos grandes
+
+- [x] **M157 · Encontrar arquivos novos e renomeados no disco de edição.** A [compilação 123](STATUS.md#compilação-123) cobre a demanda 2 da [comparação de produtos](CONCORRENTES.md). [Validação](BUILD.md#busca-no-disco-de-edição) com 100 mil itens, paginação, cancelamento, SFTP e S3 offline. Revalidar o caminho antes de mostrá-lo no Finder. Nunca usar a busca para autorizar uma alteração.
+- [ ] **M158 · Liberar a sessão durante a revisão inicial de alterações.** A consulta de nomes já permite revisar um arquivo em paralelo. A revisão aberta pelo painel de alterações ainda percorre o disco inteiro na sessão. Medir o custo em uma pasta grande. Permitir mudar de aba, cancelar e pesquisar durante uma leitura lenta. Recusar seleções antigas e manter as verificações completas antes de aprovar qualquer envio.

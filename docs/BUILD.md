@@ -622,6 +622,21 @@ O último comando cria uma imagem local de leitura com nomes sintéticos, sem re
 
 A verificação considera o [intervalo HTTP](https://www.rfc-editor.org/rfc/rfc9110.html#section-14.4), os [resultados de PROPFIND](https://www.rfc-editor.org/rfc/rfc4918.html#section-9.1), os campos de [ListObjectsV2](https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListObjectsV2.html) e os [cabeçalhos e campos finais na libcurl](https://curl.se/libcurl/c/curl_easy_header.html).
 
+### Busca no disco de edição
+
+```sh
+swift test --filter editSearch
+lab=.build-fixtures/bin/python
+"$lab" scripts/test_resources.py -- "$lab" scripts/large_catalog.py --configuration debug --mount --edit-search --count 2048
+"$lab" scripts/test_resources.py -- "$lab" scripts/large_catalog.py --mount --edit-search --count 100000
+MOUNTLY_EDIT_SMOKE=1 "$lab" scripts/network_benchmark.py pt-BR
+MOUNTLY_EDIT_SMOKE=1 "$lab" scripts/network_benchmark.py en
+```
+
+O servidor S3 de teste encerra a escuta ao entregar a última página. O teste cria e renomeia um documento local, recusa a seleção antiga, chega à última página da busca por extensão e encontra o documento pelo caminho sem acentos. Confere o conteúdo local e exige zero novas requisições e zero bytes de rede durante a busca. A linha `EDIT_SEARCH` registra tempo por consulta, CPU e variação da memória física e do pico de RSS. O pico inclui a preparação do volume.
+
+Em depuração, o teste mantém a busca parada durante a revisão de um arquivo. Cancela a consulta e exige que uma nova tentativa termine. O ensaio SFTP remonta um disco após desligar o servidor e confere a seleção de um rascunho local nas duas traduções.
+
 ### Índice temporário em SFTP, FTP, FTPS e WebDAV
 
 Execute com os servidores descartáveis de `scripts/listing_failures.py`. O S3 usa o laboratório próprio abaixo.

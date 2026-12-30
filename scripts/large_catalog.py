@@ -20,7 +20,7 @@ def trial(args, mode):
     reads = []
     confirmations = []
     conflict = mode in ("changed", "wrong-etag", "wrong-size")
-    count = args.count if mode == "normal" else 16385 if mode == "tree" else 3057
+    count = args.count if mode in ("normal", "edit-search") else 16385 if mode == "tree" else 3057
     if mode in ("empty", "boundaries"):
         count = 0 if mode == "empty" else 1024
     subtree = []
@@ -149,6 +149,11 @@ def trial(args, mode):
                 self.close_connection = True
                 return
             self.wfile.write(payload)
+            if mode == "edit-search" and not more:
+                # No service remains available for the local search.
+                self.close_connection = True
+                self.server.shutdown()
+                self.server.server_close()
 
     with ThreadingHTTPServer(("127.0.0.1", 0), Service) as service:
         worker = threading.Thread(target=service.serve_forever, args=(0.05,), daemon=True)
@@ -171,7 +176,11 @@ def trial(args, mode):
         print(result.stdout, flush=True)
         result.check_returncode()
         args.skip_build = True
-        if mode == "empty":
+        if mode == "edit-search":
+            assert f"PASS offline edit search {count}" in result.stdout
+            assert not reads and not confirmations
+            assert requests == [(n, min(count, n + 1000)) for n in range(0, count, 1000)]
+        elif mode == "empty":
             assert "PASS empty catalog" in result.stdout and not reads and requests == [(0, 0)]
         elif mode == "boundaries":
             assert "PASS mixed image ranges" in result.stdout and len(requests) == 2 and reads
@@ -214,6 +223,7 @@ if __name__ == "__main__":
     parser.add_argument("--skip-build", action="store_true")
     parser.add_argument("--faults", action="store_true")
     parser.add_argument("--tree", action="store_true", help="exercise empty, mixed and grouped trees and image ranges")
+    parser.add_argument("--edit-search", action="store_true", help="search edited names after closing the S3 fixture")
     parser.add_argument("--repeat", type=int, default=1)
     options = parser.parse_args()
     if not 1024 <= options.count <= 1_000_000 or not 0 <= options.delay_ms <= 500:
@@ -222,7 +232,12 @@ if __name__ == "__main__":
         parser.error("use --mount with an idle interval up to 300 seconds")
     if not 1 <= options.repeat <= 30:
         parser.error("use 1 to 30 trials")
-    if options.tree:
+    if options.edit_search:
+        if not options.mount or options.count > 200_000 or options.tree or options.faults:
+            parser.error("use --edit-search with --mount and up to 200000 entries")
+        for _ in range(options.repeat):
+            trial(options, "edit-search")
+    elif options.tree:
         for mode in ("empty", "boundaries", "tree"):
             trial(options, mode)
     elif options.faults:

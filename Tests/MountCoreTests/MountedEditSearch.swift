@@ -1,0 +1,96 @@
+import Foundation
+import Testing
+
+@testable import MountCore
+
+/// The fixture closes its listener after the last listing response.
+func mountedEditSearch(_ profile: Profile, count: Int) async throws {
+  var p = profile
+  p.localEdits = true
+  p.readOnly = false
+  p.recordActivity = false
+  let fm = FileManager.default
+  let scratch = fm.temporaryDirectory.resolvingSymlinksInPath().appending(path: UUID().uuidString)
+  let storage = try Storage(
+    Account(p, secret: "fixture-only"), cache: BlockCache(root: scratch.appending(path: "cache")))
+  let disk = try await Bridge.editing(
+    storage, base: scratch.appending(path: "disks"), journals: scratch.appending(path: "logs"))
+  let session = try #require(disk.edits)
+  let point = try await Mount.attach(disk, base: scratch.appending(path: "volumes"))
+  do {
+    storage.resetSession()
+    let before = await storage.statistics()
+    try #require(!before.connected && before.bytes == 0)
+    let root = try await session.rootURL()
+    let subfolder = root.appending(path: "São Paulo")
+    try fm.createDirectory(at: subfolder, withIntermediateDirectories: false)
+    let original = subfolder.appending(path: "Anteprojeto.txt")
+    let renamed = subfolder.appending(path: "Revisão.txt")
+    let draft = Data("unpublished local work".utf8)
+    try draft.write(to: original, options: .withoutOverwriting)
+    let old = try #require(try await session.searchDisk("anteprojeto").rows.first)
+    try fm.moveItem(at: original, to: renamed)
+    await #expect(throws: Failure.self) { _ = try await session.localURL(for: old) }
+    #if DEBUG
+      try await checkSearchResponsiveness(session)
+    #endif
+
+    let baseline = try ProcessSample()
+    let started = ContinuousClock.now
+    let lastOffset = ((count - 1) / EditSearchPage.limit) * EditSearchPage.limit
+    let last = try await session.searchDisk(".BIN", skip: lastOffset)
+    let paged = ContinuousClock.now
+    #expect(!last.more && last.rows.count == count - lastOffset)
+    let result = try await session.searchDisk("SAO PAULO/revisao")
+    let found = ContinuousClock.now
+    let end = try ProcessSample()
+    try #require(result.rows.count == 1)
+    let hit = result.rows[0]
+    #expect(hit.path == "São Paulo/Revisão.txt")
+    let local = try await session.localURL(for: hit)
+    #expect(local.path == renamed.path)
+    #expect(try Data(contentsOf: local) == draft)
+    #expect(try await session.searchDisk("anteprojeto").rows.isEmpty)
+    let after = await storage.statistics()
+    #expect(!after.connected && before.requests == after.requests && before.bytes == after.bytes)
+    print(
+      "EDIT_SEARCH count", count, "page", paged - started, "path", found - paged,
+      "cpu_us", end.cpu - baseline.cpu, "footprint_delta",
+      Int64(end.memory) - Int64(baseline.memory),
+      "peak_rss_delta", end.peak - baseline.peak, "requests", after.requests - before.requests,
+      "bytes", after.bytes - before.bytes)
+    print("PASS offline edit search", count)
+  } catch { Issue.record(error) }
+  try await Mount.ejectImage(point)
+  try await session.sealAfterEjection(point)
+  disk.stop()
+  try fm.removeItem(at: scratch)
+}
+
+#if DEBUG
+  /// Hold a directory descriptor open while the same edit session reviews
+  /// an unpublished file. The review must complete before releasing the walk.
+  private func checkSearchResponsiveness(_ session: EditSession) async throws {
+    let gate = StalledIO()
+    defer { gate.release() }
+    let (started, signal) = AsyncStream<Void>.makeStream()
+    let listing = Task {
+      defer { signal.finish() }
+      return try await EditSearchLocation.$visiting.withValue({ path in
+        guard path.isEmpty else { return }
+        signal.yield()
+        signal.finish()
+        guard gate.hold() else { throw Failure("Directory search blocked review") }
+      }) { try await session.searchDisk("revisao") }
+    }
+    for await _ in started { break }
+    gate.request()
+    let path = "São Paulo/Revisão.txt"
+    let review = try await session.review(only: path, metadataOnly: true)
+    #expect(review.map(\.path) == [path])
+    listing.cancel()
+    gate.release()
+    await #expect(throws: CancellationError.self) { _ = try await listing.value }
+    print("PASS edit review while search is paused, cancellation and retry")
+  }
+#endif

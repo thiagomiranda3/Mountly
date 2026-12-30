@@ -1,4 +1,18 @@
-# Mountly 1.0.0-rc.3
+# Mountly 1.0.0-rc.4
+
+## RC4 · 29 de dezembro de 2026
+
+### Compilação 123
+
+**[M157 · Buscar no disco de edição](../README.md#encontrar-um-arquivo-no-disco).** A busca lê os nomes do disco montado sob demanda, sem criar um segundo índice. Aceita nome, extensão e caminho, ignora diferenças de acento e caixa e inclui arquivos novos ou renomeados neste Mac. Mostra no máximo 60 itens por página. Os resultados servem apenas para localização e cópia do caminho. Antes de uma ação o Mountly confere a sessão, a pasta, o nome atual, o identificador do arquivo, o tamanho e as datas.
+
+No [ensaio com 100 mil objetos](BUILD.md#busca-no-disco-de-edição), o servidor S3 de teste encerrou a escuta após entregar 100 páginas do índice. O teste gravou um documento novo, mudou seu nome e conferiu a recusa da seleção anterior. Com o disco de edição montado em exFAT, a última página de `.BIN` levou 350 ms e a consulta `SAO PAULO/revisao` encontrou `São Paulo/Revisão.txt` em 63 ms. As duas consultas juntas usaram 49,8 ms de CPU. A memória física entre as duas amostras aumentou 16 KiB, sem novo pico de RSS. Esses valores medem uma execução local e excluem montagem e renderização do painel.
+
+O teste de 2.048 itens interrompeu a busca com a pasta aberta. A revisão de um arquivo local terminou enquanto a busca estava suspensa. O cancelamento e a nova tentativa passaram. Em SFTP, a busca encontrou o rascunho depois da ejeção, do desligamento do servidor e da remontagem offline, nas duas traduções. Nenhuma consulta fez uma requisição de rede. A leitura de conteúdo pelo Finder é uma operação separada.
+
+A revisão da busca inclui links simbólicos, substituição da raiz, mudança de caixa no nome da pasta, troca de arquivo pelo mesmo tamanho, cancelamento e caminhos com 128 componentes. A listagem é uma amostra do momento. A revisão para envio continua a conferir a pasta em duas passagens e vincular os itens selecionados ao conteúdo.
+
+**Distribuição.** Os executáveis enviados aos usuários deixam de incluir os caminhos locais do ambiente de compilação. O arquivo de verificação do DMG usa apenas o nome do download. [Preparar um download público](BUILD.md#preparar-um-download-público).
 
 ## Após a RC3 · 29 de dezembro de 2026
 

@@ -1178,3 +1178,9 @@
 "Há um marcador de edição na pasta remota. Ele pode ser antigo ou pertencer a outro documento. Confira com quem está editando ou salve uma cópia com outro nome." = "Há um marcador de edição na pasta remota. Ele pode ser antigo ou pertencer a outro documento. Confira com quem está editando ou salve uma cópia com outro nome.";
 "Envio pausado por possível edição simultânea" = "Envio pausado por possível edição simultânea";
 "Confira se o documento ainda está aberto. Em Ações, salve uma cópia ou envie com outro nome." = "Confira se o documento ainda está aberto. Em Ações, salve uma cópia ou envie com outro nome.";
+"O resultado mudou. Atualize a busca." = "O resultado mudou. Atualize a busca.";
+"Busca local às " = "Busca local às ";
+"Busque no disco de edição, inclusive em arquivos novos ou renomeados. Use / para buscar por caminho." = "Busque no disco de edição, inclusive em arquivos novos ou renomeados. Use / para buscar por caminho.";
+"Não foi possível copiar o caminho." = "Não foi possível copiar o caminho.";
+"1 item" = "1 item";
+"%d itens" = "%d itens";

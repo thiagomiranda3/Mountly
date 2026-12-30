@@ -295,6 +295,10 @@ func mountedLargeCatalog() async throws {
   p.bucket = "packed-catalog"
   p.localDisk = true
   p.hideLocalDisk = true
+  if mode == "edit-search" {
+    try await mountedEditSearch(p, count: count)
+    return
+  }
   p.largeCatalog = true
   p.groupLargeFolders = env["MOUNTLY_PACKED_FLAT"] == "1" ? false : nil
   func peak() -> Int {

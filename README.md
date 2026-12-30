@@ -4,11 +4,13 @@
 
 Volumes remotos no Finder, controlados por um único ícone na barra de menus. Feito para macOS 27 em Swift 6, SwiftUI e AppKit. Código aberto sob [licença MIT](LICENSE).
 
-**1.0.0-rc.3 · candidata a lançamento** — O disco de edição compara versões e recebe alterações do servidor com sua confirmação. Use dados de teste antes de habilitar a escrita. Consulte os [resultados](docs/STATUS.md), o [guia de recuperação](docs/RECOVERY.md) e os [critérios da 1.0](docs/BACKLOG.md).
+**1.0.0-rc.4 · candidata a lançamento** — Encontre arquivos locais, inclusive após renomear ou salvar offline, e confira as alterações antes do envio. Use dados de teste antes de habilitar a escrita. Consulte os [resultados](docs/STATUS.md), o [guia de recuperação](docs/RECOVERY.md) e os [critérios da 1.0](docs/BACKLOG.md).
 
 <p><img src="docs/images/panel.png" alt="Painel com dois volumes de demonstração montados" width="368"> &nbsp; <img src="docs/images/empty.png" alt="Primeiro acesso" width="368"></p>
 
 ## Como começar
+
+Para instalar um pacote, consulte os [pré-lançamentos para Apple Silicon](https://github.com/thiagomiranda3/Mountly/releases). Abra o DMG e copie o Mountly para a pasta de aplicativos de sua preferência. Para atualizar, ejete os volumes pelo Mountly, encerre o app e substitua a instalação existente.
 
 Em um Mac com Xcode 27, ferramentas de linha de comando, Homebrew e Python 3, execute os comandos abaixo.
 
@@ -38,6 +40,17 @@ No formulário de conexão, preencha as credenciais e use o botão de pasta ao l
 A exploração lista metadados sob demanda. Em S3 pede até 60 itens por página. Os demais adaptadores listam um diretório por vez e o painel pagina os resultados. Navegar no S3 pode gerar cobranças de listagem. SMB e NFS continuam com o cliente nativo do Mac.
 
 Após suspensão ou mudança de rede, o explorador conserva o caminho e descarta as páginas anteriores. Use **Atualizar pasta** para conferir o conteúdo atual antes de selecionar. O Mountly espera esse comando para voltar a consultar a pasta.
+
+## Encontrar um arquivo no disco
+
+Abra os detalhes do volume na barra de menus.
+
+- **Disco de leitura** · Em **Arquivos**, ative **Todo o disco**. A busca usa o índice da montagem. A data do índice aparece no painel.
+- **Disco de edição** · Escolha **Buscar** e digite um nome, uma extensão ou parte de um caminho. A busca consulta o disco montado, inclusive arquivos criados ou renomeados no Mac. Clique em um resultado para mostrá-lo no Finder ou use o clique secundário para **Copiar caminho local**.
+
+Use `revisao` para achar `Revisão.txt` e `sao paulo/revisao` para restringir à pasta `São Paulo`. O painel mostra até 60 itens por página. Se você alterar a pasta, use **Atualizar** para repetir a busca. Um item que mudou deve ser selecionado de novo.
+
+A consulta de nomes funciona offline e não envia nem baixa arquivos. Mostrar um resultado no Finder pode fazer o macOS solicitar uma prévia. Para abrir um arquivo cujo conteúdo ainda está no servidor sem depender da conexão, prepare-o antes em **Uso offline**. Use **Alterações** para revisar edições antes do envio.
 
 ## Editar no disco local
 

@@ -167,6 +167,7 @@ struct ReviewEdits: View {
         Text(L("Alterações")).tag(0)
         Text(L("Servidor")).tag(1)
         Text(L("Uso offline")).tag(2)
+        Text(L("Buscar")).tag(3)
       }.pickerStyle(.segmented).labelsHidden().disabled(scanning)
       if let job = model.uploads[id]?.values.first {
         UploadDetails(job: job)
@@ -181,6 +182,8 @@ struct ReviewEdits: View {
             comparison = nil
           }
         }.disabled(scanning)
+      } else if page == 3 {
+        EditSearchView(model: model, id: id, session: session).id(ObjectIdentifier(session))
       } else {
         review
       }

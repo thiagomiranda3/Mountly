@@ -1178,3 +1178,9 @@
 "Há um marcador de edição na pasta remota. Ele pode ser antigo ou pertencer a outro documento. Confira com quem está editando ou salve uma cópia com outro nome." = "The remote folder has an editing marker. It may be old or belong to another document. Check with the editor or save a copy under another name.";
 "Envio pausado por possível edição simultânea" = "Upload paused because the document may be open elsewhere";
 "Confira se o documento ainda está aberto. Em Ações, salve uma cópia ou envie com outro nome." = "Check whether the document is still open. Use Actions to save a copy or upload under another name.";
+"O resultado mudou. Atualize a busca." = "The result has changed. Refresh the search.";
+"Busca local às " = "Local search at ";
+"Busque no disco de edição, inclusive em arquivos novos ou renomeados. Use / para buscar por caminho." = "Search the edit disk, including new and renamed files. Use / to search by path.";
+"Não foi possível copiar o caminho." = "The path couldn’t be copied.";
+"1 item" = "1 item";
+"%d itens" = "%d items";

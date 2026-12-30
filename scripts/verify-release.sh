@@ -152,6 +152,8 @@ echo "S3 disk-backed catalogs, grouped names, selections and version changes"
 "$python" scripts/large_catalog.py --skip-build --mount --count 20053 --flat
 "$python" scripts/large_catalog.py --skip-build --tree
 "$python" scripts/large_catalog.py --skip-build --faults
+echo "Offline edit search after the S3 origin shuts down"
+"$python" scripts/large_catalog.py --skip-build --mount --edit-search --count 100000
 echo "Release build"
 scripts/build.sh
 MOUNTLY_INDICATOR_BUNDLE="$PWD/dist/.build.noindex/Mountly.app" swift test --filter finderIndicatorPackageHasMatchingPairedExecutables

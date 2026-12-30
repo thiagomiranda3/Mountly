@@ -918,6 +918,7 @@
           p.user = "fixture"
           p.readOnly = false
           p.localEdits = true
+          p.hideLocalDisk = true
           let automatic = env["MOUNTLY_AUTO_SMOKE"] == "1" || env["MOUNTLY_EDITOR_SMOKE"] == "1"
           let testProgress = env["MOUNTLY_PROGRESS_TEST"] == "1" && !automatic
           if testProgress { p.bandwidth = 768 }
@@ -1028,6 +1029,19 @@
             try await disk.edits?.review(compareContent: true).map(\.path) == ["Draft.txt"],
             await disk.storage.statistics().requests == 0
           else { throw Failure("Disconnected disk unavailable") }
+          guard let editSession = disk.edits else { throw Failure("Missing edit disk") }
+          let page = try await editSession.searchDisk(".TXT")
+          guard Set(page.rows.map(\.path)) == Set(["Hello.txt", "Draft.txt"]),
+            let draft = page.rows.first(where: { $0.name == "Draft.txt" }),
+            try await editSession.localURL(for: draft).path
+              == reopened.appendingPathComponent("Draft.txt").path,
+            await disk.storage.statistics().requests == 0
+          else { throw Failure("Offline edit search returned stale names or accessed SFTP") }
+          try capture(
+            EditSearchView(
+              model: model, id: p.id, session: editSession, request: .init(term: ".TXT"), page: page
+            ).padding(16).frame(width: 368), "edit-search")
+          print("PASS offline SFTP search and local draft selection without requests")
           if p.historyOnly {
             guard let session = disk.edits, let monitor = model.automatic[p.id],
               monitor.historyOnly, model.automaticStatus[p.id] == .watching(0)

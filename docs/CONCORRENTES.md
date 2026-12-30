@@ -1,6 +1,6 @@
 # Mountly · Análise da concorrência no macOS
 
-27 de dezembro de 2026 · [Mountly 1.0.0-rc.3](../README.md) · [Backlog](BACKLOG.md)
+27 de dezembro de 2026 · [Mountly 1.0.0-rc.4](../README.md) · [Backlog](BACKLOG.md)
 
 **Recomendação.** Preservar o disco local ejetável. Concentrar a 1.0 em demonstrar que uma edição pode ser recuperada e que uma cópia terminou corretamente. Depois, diminuir o trabalho para abrir só uma pasta de um bucket grande, encontrá-la sem internet e mantê-la disponível offline.
 
@@ -58,7 +58,7 @@ A pesquisa cobre dez aplicativos que dão acesso a arquivos remotos pelo Finder 
 - **[Cache em SSD](../README.md#escolher-o-ssd-para-o-cache)** permite escolher outro disco local. A retirada do disco suspende o cache e preserva o acesso pela rede. A volta depende da identidade do volume e da pasta. A validação em duas imagens APFS inclui a mesma pasta copiada para o segundo disco.
 - **Pastas favoritas** já podem ser salvas e abertas pela estrela de cada montagem.
 - **Explorar sem montar** permite escolher a pasta no formulário ou preparar outro perfil a partir de uma pasta de uma conexão salva. O S3 pagina diretamente no serviço. [Uso e limites](../README.md#escolher-uma-pasta-sem-montar).
-- **Busca no índice** já disponível em discos locais de leitura. [Teste de 100 mil entradas](STATUS.md). A visão de edições ainda está em aberto.
+- **[Busca local](../README.md#encontrar-um-arquivo-no-disco)** disponível pelo índice nos discos de leitura. No disco de edição, consulta os nomes presentes no Mac e inclui renomeações e novos arquivos. [Testes de busca e seleção offline](BUILD.md#busca-no-disco-de-edição).
 - **Transferências** já mostram velocidade e estimativa em operações com contagem de bytes. **Salvar cópia offline** verifica o arquivo e oferece retomada com versão forte em S3 e WebDAV. [Limites e recuperação](RECOVERY.md#retomar-uma-cópia-offline).
 
 ## O que o Mac enxerga
@@ -110,7 +110,7 @@ São propostas para avaliação. Os números M indicam dependências ou trabalho
 | Ordem | Proposta e referência | O que acrescenta | Teste de aceitação proposto |
 |---|---|---|---|
 | 1 | **Explorar sem montar** · NetDrive | Antes de M43, listar só o nível escolhido e permitir “Montar esta pasta”. Mostrar estimativa de preparação apenas quando houver dados suficientes. | Em um bucket com um milhão de objetos, entrar em um prefixo pequeno sem percorrer os demais. Cancelar sem criar disco ou gravar no servidor. |
-| 2 | **Pesquisar no índice local** · S3Drive | A [busca atual](../Sources/MountCore/DirectorySearch.swift) filtra a pasta aberta. Buscar por nome, extensão e caminho em todas as pastas já indexadas. Indicar quando o índice foi criado e refletir renomeações locais. M48 trata dos acessos do sistema. | Com 100 mil entradas, desligar a rede, buscar um nome acentuado em subpasta e abrir o resultado se estiver disponível. Exigir zero requisições, resultados paginados e medir a memória extra sem duplicar a árvore. |
+| 2 | **Pesquisar no índice local** · S3Drive | A [busca no índice](../Sources/MountCore/DirectorySearch.swift) indica quando o disco foi montado. A [busca do disco de edição](../Sources/MountCore/EditSearch.swift) confere o nome atual antes de mostrar o arquivo ou copiar o caminho. M48 trata dos acessos do sistema. | Com 100 mil entradas, desligar a rede, buscar um nome acentuado em subpasta e abrir o resultado se estiver disponível. Exigir zero requisições, resultados paginados e medir a memória extra sem duplicar a árvore. |
 | 3 | **Avisar sobre edição concorrente** · Mountain Duck | A [compilação 119](STATUS.md#compilação-119) complementa as reservas de publicação com a detecção de marcadores remotos de editores. Confere antes de publicar no disco de edição, pausa o envio automático e conserva a pendência. | Testar dois Macs, um cliente externo, marcador abandonado e trabalho offline. Nunca remover um marcador alheio nem inferir exclusividade pela ausência dele. Revalidar a versão ao publicar. |
 | 4 | **Configurar sem Terminal** · SimpleMounter, macsh e ExpanDrive | Login guiado para Drive e OneDrive ainda em leitura, predefinições S3 com teste de região e prefixo e explicação da identidade SFTP. M16 cobre escrita e M62 cobre credenciais AWS. | Cancelar o login e repetir com outra conta. Impedir que pendências da conta anterior acompanhem a troca. Não expor tokens em modelos ou registros. |
 | 5 | **Escolher onde guardar o cache** · CloudMounter e [rclone VFS](https://rclone.org/commands/rclone_mount/) | [M111 implementado](STATUS.md#compilação-68) com escolha de outro SSD, validade dos blocos e reserva mínima de espaço livre. Separar o [cache de leitura](../Sources/MountCore/BlockCache.swift) de originais, rascunhos e itens fixados. M26 trata de pressão de memória. | Desconectar o SSD durante uma leitura. Reabrir pela mesma versão remota ou informar indisponibilidade. Garantir que a limpeza nunca remova a última cópia necessária a uma edição. |
