@@ -57,6 +57,12 @@ extension Journal {
   /// Check live state, never the UI count. Stop on the first candidate
   /// without creating URLs or fetching attributes for the other journals.
   package static func hasPending(_ id: UUID, base: URL = root) throws -> Bool {
+    try hasStoredFiles(id, base: base, matching: pendingItem)
+  }
+
+  static func hasStoredFiles(
+    _ id: UUID, base: URL, matching: (String, URL) throws -> Bool
+  ) throws -> Bool {
     try Task.checkCancellation()
     let directory = base.appendingPathComponent(id.uuidString, isDirectory: true)
     guard let rootInfo = try checkedDirectory(at: base.path) else { return false }
@@ -64,7 +70,7 @@ extension Journal {
       try CheckedDirectory.contains(
         directory, initial: folderInfo,
         matching: {
-          pendingItem($0, in: directory)
+          try matching($0, directory)
         })
     {
       return true

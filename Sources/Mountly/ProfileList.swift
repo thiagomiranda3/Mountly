@@ -134,12 +134,17 @@ import MountCore
 
   /// Publish the intent before touching the Keychain. If the process dies,
   /// the saved account revision can distinguish both sides of the edit.
-  func replace(_ updated: [Summary], action: () throws -> Void) throws {
+  func replace(
+    _ updated: [Summary], checking: () throws -> Void = {}, action: () throws -> Void
+  ) throws {
     try check()
     let data = try JSONEncoder().encode(updated)
     guard try Self.decode(data) == updated else { throw Failure(Self.invalid) }
     try ConnectionRecord.locked(in: folder) {
       try check()
+      // Observe pending data after any credential read and before publishing
+      // even a tentative change. A refused edit must leave no new receipt.
+      try checking()
       let prepared = ConnectionRecord(current: original, preparing: data)
       try prepared.save(in: folder)
       record = prepared

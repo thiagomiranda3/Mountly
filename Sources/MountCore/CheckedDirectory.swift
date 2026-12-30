@@ -172,13 +172,13 @@ struct CheckedDirectory {
   /// A single unexpected entry forbids an action. Proving absence requires
   /// two complete passes over the same directory, as in verified().
   static func contains(
-    _ url: URL, initial: stat, matching predicate: (String) -> Bool
+    _ url: URL, initial: stat, matching predicate: (String) throws -> Bool
   ) throws -> Bool {
     let identity = try Identity(initial)
     do {
       for _ in 0..<2 {
         try scan(url, expecting: identity) { name in
-          if predicate(name) { throw Match.found }
+          if try predicate(name) { throw Match.found }
         }
       }
       return false

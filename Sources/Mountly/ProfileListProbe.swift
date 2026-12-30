@@ -248,6 +248,42 @@
       print("PASS held account, independent open, cancellation and stale reader")
     }
 
+    private static func exerciseRetarget(_ manager: Manager, _ editor: Account, _ update: Account)
+      throws
+    {
+      let fm = FileManager.default
+      let id = editor.profile.id
+      let folder = EditSession.directory(id)
+      guard !fm.fileExists(atPath: folder.path),
+        Journal.root.deletingLastPathComponent().path == EditSession.root.path
+      else { throw Failure("Expected isolated disk") }
+      try fm.createDirectory(at: folder, withIntermediateDirectories: false)
+      defer { try? fm.removeItem(at: folder) }
+      let base = folder.appendingPathComponent("base.plist")
+      let payload = Data("keep both copies".utf8)
+      try payload.write(to: base)
+      var equivalent = editor
+      equivalent.profile.root = "Cafe\u{301}"
+      guard equivalent.profile.root == editor.profile.root,
+        !equivalent.profile.root.utf8.elementsEqual(editor.profile.root.utf8)
+      else { throw Failure("Expected different bytes") }
+      try refuses("byte-distinct root with saved disk") { try manager.save(equivalent) }
+      let shadow = folder.appendingPathComponent("writes.shadow")
+      try fm.moveItem(at: base, to: shadow)
+      try refuses("orphan shadow retarget") { try manager.save(update) }
+      try refuses("orphan shadow removal") { try manager.remove(id) }
+      guard try Data(contentsOf: shadow) == payload else { throw Failure("Edited bytes changed") }
+      try fm.removeItem(at: shadow)
+      let records = Journal.root.appendingPathComponent(id.uuidString)
+      try fm.createDirectory(at: records, withIntermediateDirectories: true)
+      defer { try? fm.removeItem(at: records) }
+      let pending = records.appendingPathComponent("pending")
+      try payload.write(to: pending)
+      try refuses("pending upload retarget") { try manager.save(update) }
+      guard try Data(contentsOf: pending) == payload else { throw Failure("Pending bytes changed") }
+      print("PASS retarget blocked for distinct Unicode bytes, orphaned shadow and pending upload")
+    }
+
     static func run(_ model: Manager, capture: (Manager, String) throws -> Void) async throws {
       let args = CommandLine.arguments
       if let i = args.firstIndex(of: "--profile-stop"), i + 2 < args.count,
@@ -319,6 +355,7 @@
       print("PASS malformed, duplicate ID or name, unsupported provider and wrong type stay intact")
 
       let second = Manager()
+      a.root = "Café"
       try model.save(Account(a))
       guard let first = model.profiles.first, first.revision != nil,
         let expected = prefs.data(forKey: "profiles"), let saved = prefs.data(forKey: key)
@@ -330,6 +367,7 @@
       let editor = try second.account(for: first)
       var update = editor
       update.profile.host = "updated.invalid"
+      try exerciseRetarget(second, editor, update)
       try ConnectionRecord.locked(in: folder) {
         try refuses("second lock") { try second.save(update) }
       }

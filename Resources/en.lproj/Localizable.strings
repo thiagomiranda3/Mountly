@@ -1215,3 +1215,4 @@
 "Acesso confirmado. O bucket não retornou itens." = "Access confirmed. The bucket returned no items.";
 "Acesso confirmado. Nenhum item visível nessa pasta. Confira o prefixo antes de salvar." = "Access confirmed. No items are visible in this folder. Check the prefix before saving.";
 "Confira o endpoint, a região e o nome do bucket." = "Check the endpoint, region, and bucket name.";
+"Há envios pendentes. Resolva-os ou crie outra conexão para mudar o destino." = "There are pending uploads. Resolve them or create a separate connection to change the destination.";

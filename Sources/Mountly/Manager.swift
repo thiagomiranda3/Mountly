@@ -340,10 +340,8 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
     defer { if profileIssue != profileList.error { profileIssue = profileList.error } }
     try profileList.check()
     let p = account.profile
-    if restoring != nil {
-      guard !profiles.contains(where: { $0.id == p.id }), !EditSession.exists(p.id),
-        try !Journal.hasPending(p.id)
-      else { throw Failure(L("Este nome já está em uso.")) }
+    if restoring != nil, profiles.contains(where: { $0.id == p.id }) {
+      throw Failure(L("Este nome já está em uso."))
     }
     try p.validate()
     guard mounts[p.id] == nil && working[p.id] == nil && unconfirmed[p.id] == nil else {
@@ -360,15 +358,6 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
     }
     let existing = try previous.map { try self.account(for: $0) }
     try account.checkCloudReplacement(of: existing)
-    if EditSession.exists(p.id), let current = existing?.profile {
-      guard current.kind == p.kind, current.endpoint == p.endpoint, current.port == p.port,
-        current.user == p.user, current.awsProfile == p.awsProfile, current.root == p.root,
-        current.region == p.region,
-        current.bucket == p.bucket
-      else {
-        throw Failure(L("Há um disco de edição salvo. Crie outra conexão para mudar o destino."))
-      }
-    }
     var saved = account
     saved.profile.catalogRevision = UUID()
     let s = Summary(saved.profile)
@@ -379,7 +368,17 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
     } else {
       next.append(s)
     }
-    try profileList.replace(next) {
+    try profileList.replace(
+      next,
+      checking: {
+        if let previous = existing?.profile {
+          try p.checkDestinationChange(from: previous)
+        } else {
+          guard try !EditSession.hasStoredFiles(p.id), try !Journal.hasPending(p.id)
+          else { throw Failure(L("Este nome já está em uso.")) }
+        }
+      }
+    ) {
       if p.kind != .demo {
         try saved.save()
       } else {
@@ -408,17 +407,24 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
         opened.catalogRevision == current.revision
       else { throw ProfileList.mismatch }
     }
-    guard !EditSession.exists(id) else {
-      throw Failure(
-        L("Há um disco de edição salvo. Preserve seus arquivos e remova o disco primeiro."))
-    }
-    guard mounts[id] == nil, working[id] == nil, unconfirmed[id] == nil, try !Journal.hasPending(id)
+    guard mounts[id] == nil, working[id] == nil, unconfirmed[id] == nil
     else {
       throw Failure(L("Ejete e resolva as pendências antes de excluir."))
     }
     let removed = try account(for: current)
     let next = profiles.filter { $0.id != id }
-    try profileList.replace(next) {
+    try profileList.replace(
+      next,
+      checking: {
+        guard try !EditSession.hasStoredFiles(id) else {
+          throw Failure(
+            L("Há um disco de edição salvo. Preserve seus arquivos e remova o disco primeiro."))
+        }
+        guard try !Journal.hasPending(id) else {
+          throw Failure(L("Ejete e resolva as pendências antes de excluir."))
+        }
+      }
+    ) {
       if current.kind == .demo {
         Self.defaults.removeObject(forKey: id.uuidString)
       } else {
