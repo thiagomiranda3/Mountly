@@ -142,20 +142,25 @@ package final class Storage: @unchecked Sendable {
   struct ReadSession: Sendable {
     let owner: Storage
     let generation: UInt64
-    func check() throws { try owner.checkReadSession(generation) }
+    var control: DownloadControl? = nil
+    func check() throws {
+      try control?.checkCancelled()
+      try owner.checkReadSession(generation)
+    }
   }
 
   /// Bind a read to the original volume even if an upload lends it an
   /// auxiliary connection. Never carry the check into a later mutation.
   private func readTurn<T>(
-    _ session: UInt64, on lane: Storage, _ operation: (Storage) throws -> T
+    _ session: UInt64, on lane: Storage, control: DownloadControl? = nil,
+    _ operation: (Storage) throws -> T
   ) -> Result<T, Error> {
     // Check the generation again in the caller *before* unwrapping the
     // result. A late 404 must not establish absence in a new session.
     Result {
       try checkReadSession(session)
       let previous = lane.remote.readSession
-      lane.remote.readSession = ReadSession(owner: self, generation: session)
+      lane.remote.readSession = ReadSession(owner: self, generation: session, control: control)
       defer { lane.remote.readSession = previous }
       return try operation(lane)
     }
@@ -895,6 +900,76 @@ package final class Storage: @unchecked Sendable {
     }
   }
 
+  /// A single review can reuse a connection across listings and small
+  /// files. It owns no idle timer. Large reads still share the bounded
+  /// streaming lane. Retire the reader with the explicit review.
+  struct OfflineReader: Sendable {
+    let owner: Storage
+    let session: UInt64
+    let lane: Storage?
+    private let control = DownloadControl()
+
+    private func read<T: Sendable>(
+      _ operation: @escaping @Sendable (Remote) throws -> T
+    ) async throws -> T {
+      try Task.checkCancellation()
+      try owner.checkReadSession(session)
+      let target = lane ?? owner
+      return try await withTaskCancellationHandler {
+        let value: Result<T, Error> = try await target.run { transport in
+          let work = {
+            owner.readTurn(session, on: transport, control: control) {
+              try control.checkCancelled()
+              return try operation($0.remote)
+            }
+          }
+          if transport === owner { return work() }
+          return owner.countAuxiliary(transport.remote, showingActivity: true, work)
+        }
+        try Task.checkCancellation()
+        try owner.checkReadSession(session)
+        return try value.get()
+      } onCancel: {
+        control.cancel()
+      }
+    }
+
+    func list(_ path: String) async throws -> [Entry] {
+      try await read { try $0.list(path, imageBudget: 200_000) }
+    }
+
+    func digest(
+      _ path: String, entry: Entry, observe: (@Sendable (Int64) -> Void)? = nil
+    ) async throws -> Data {
+      // If another operation owns the endpoint's auxiliary connection,
+      // queue the payload on the existing bulk reader. Never allocate a
+      // third background connection or hold the folder queue for a GET.
+      let stream = entry.size > 0 && lane == nil && owner.offlineParallelismAllowed
+      if entry.size > 4 << 20 || stream {
+        return try await owner.comparisonDigest(
+          path, entry: entry, session: session, streamOnly: stream, observe: observe)
+      }
+      try Storage.requireComparisonFile(path, entry: entry)
+      return try await read { remote in
+        let data = try remote.read(path, entry: entry, at: 0, count: Int(entry.size))
+        guard data.count == entry.size else { throw FolderComparison.changed }
+        return Data(SHA256.hash(data: data))
+      }
+    }
+  }
+
+  private var offlineParallelismAllowed: Bool {
+    profile.bandwidth == 0 && memory.permitsParallelRead
+      && readPolicy.allowsParallel(power: reducedPower)
+      && (profile.kind.usesRename || profile.kind.web)
+  }
+
+  func offlineReader(session: UInt64) -> OfflineReader {
+    OfflineReader(
+      owner: self, session: session,
+      lane: offlineParallelismAllowed ? Storage(reading: self) : nil)
+  }
+
   /// The offline check gets a live listing for an exact parent returned
   /// by the server. Leave Finder's hot directory pages and TTLs alone.
   func offlineListing(_ path: String, session: UInt64) async throws -> [Entry] {
@@ -1200,21 +1275,29 @@ package final class Storage: @unchecked Sendable {
   // The caller has checked the raw path against a complete listing.
   // Never resolve another spelling while fetching a comparison range.
   func comparisonDigest(
-    _ path: String, entry: Entry, session: UInt64, observe: (@Sendable (Int64) -> Void)? = nil
+    _ path: String, entry: Entry, session: UInt64, streamOnly: Bool = false,
+    observe: (@Sendable (Int64) -> Void)? = nil
   ) async throws -> Data {
     try checkReadSession(session)
+    try Self.requireComparisonFile(path, entry: entry)
+    return try await Data(
+      readback(
+        path, entry: entry, exactPath: true, session: session,
+        streamOnly: streamOnly, observe: observe))
+  }
+
+  private static func requireComparisonFile(_ path: String, entry: Entry) throws {
     let parts = try pathParts(path)
     guard !entry.directory, entry.size >= 0,
       parts.last?.utf8.elementsEqual(entry.name.utf8) == true,
       parts.joined(separator: "/").utf8.elementsEqual(path.utf8)
     else { throw FolderComparison.changed }
-    return try await Data(
-      readback(path, entry: entry, exactPath: true, session: session, observe: observe))
   }
 
   private func readback(
     _ path: String, entry: Entry, exactPath: Bool, session token: UInt64,
-    progress: UploadReporter? = nil, observe: (@Sendable (Int64) -> Void)? = nil
+    streamOnly: Bool = false, progress: UploadReporter? = nil,
+    observe: (@Sendable (Int64) -> Void)? = nil
   ) async throws
     -> SHA256.Digest
   {
@@ -1232,7 +1315,9 @@ package final class Storage: @unchecked Sendable {
       }
     }
     progress?.reading(0, of: entry.size)
-    if (entry.versioned && entry.size > 4 << 20 && profile.kind.web) || (weak && exactPath) {
+    if streamOnly || (entry.versioned && entry.size > 4 << 20 && profile.kind.web)
+      || (weak && exactPath)
+    {
       // A DAV ETag may identify two different byte sequences. If Finder
       // owns the connection, wait outside the volume queue. Two ranges
       // could attest to a file that never existed on the server.
@@ -1253,7 +1338,7 @@ package final class Storage: @unchecked Sendable {
           fresh = try await openStream(
             path, entry: entry, range: 0..<entry.size, session: token, independent: true)
         }
-        if fresh != nil || profile.kind != .dav || weak { break }
+        if fresh != nil || (!streamOnly && (profile.kind != .dav || weak)) { break }
         try await bulk.waitIfBusy(control: nil) { try self.checkReadSession(token) }
       } while true
     }

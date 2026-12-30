@@ -1019,6 +1019,18 @@
               try capture(
                 OfflineVersionResults(report: versions).padding(16).frame(width: 335),
                 "offline-uncertain")
+              try capture(
+                OfflineContentOffer(report: versions, confirm: {}).padding(16).frame(width: 335),
+                "offline-content-estimate")
+              let contents = try await session.checkOfflineContents(
+                selection: batch.paths, estimate: versions.estimatedBytes)
+              guard contents.matching == 2, contents.compared == 2, contents.rows.isEmpty else {
+                throw Failure("SFTP reference bytes were not independently confirmed")
+              }
+              try capture(
+                OfflineVersionResults(report: contents).padding(16).frame(width: 335),
+                "offline-content-result")
+              print("PASS selected SFTP contents, reader with a configured bandwidth limit")
             }
             let initialPlan = try await session.offlinePlan()
             guard initialPlan.ready else { throw Failure("Missing items in offline plan") }

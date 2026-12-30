@@ -1081,14 +1081,46 @@ extension EditSession {
   package func checkOfflineVersions(
     selection: Set<String>, progress: @Sendable (Int) async -> Void = { _ in }
   ) async throws -> OfflineVersionReport {
+    try await offlineReport(selection, estimate: nil, reading: { _ in }, progress: progress)
+  }
+
+  package func checkOfflineContents(
+    selection: Set<String>, estimate: Int64,
+    reading: @escaping @Sendable (OfflineVersionReport.Reading) -> Void = { _ in }
+  ) async throws -> OfflineVersionReport {
+    try await offlineReport(selection, estimate: estimate, reading: reading, progress: { _ in })
+  }
+
+  private func offlineReport(
+    _ selection: Set<String>, estimate: Int64?,
+    reading: @escaping @Sendable (OfflineVersionReport.Reading) -> Void,
+    progress: @Sendable (Int) async -> Void
+  ) async throws -> OfflineVersionReport {
     try Task.checkCancellation()
     let root = try rootURL()
     let token = storage.sessionGeneration
     let generation = reviewGeneration
+    let reader: Storage.OfflineReader?
+    let contents: OfflineContentCheck?
+    if let estimate {
+      let connection = storage.offlineReader(session: token)
+      reader = connection
+      contents = OfflineContentCheck(
+        archive: archive, sealed: sealed, estimate: estimate,
+        read: { path, entry, observe in
+          try await connection.digest(path, entry: entry, observe: observe)
+        }, progress: reading)
+    } else {
+      reader = nil
+      contents = nil
+    }
     let report = try await OfflineVersionReport.run(
       originals: originalEntries, receipts: revisions, selection: selection,
-      kind: storage.profile.kind,
-      list: { [storage] in try await storage.offlineListing($0, session: token) },
+      kind: storage.profile.kind, contents: contents,
+      list: { [storage] path in
+        if let reader { return try await reader.list(path) }
+        return try await storage.offlineListing(path, session: token)
+      },
       progress: progress)
     try Task.checkCancellation()
     try storage.checkReadSession(token)

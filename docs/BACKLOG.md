@@ -2,7 +2,7 @@
 
 **Meta para a 1.0** — editar documentos comuns no Finder, trabalhar offline e conciliar o disco com o servidor sem perder alterações locais ou sobrescrever outra versão silenciosamente. Manter o app na barra de menus, sem driver adicional ou conta paga da Apple.
 
-**Situação da 1.0.0-rc.7** — A comparação, a resolução de conflitos e a recuperação estão disponíveis. O envio automático continua opcional. Os [resultados e a matriz de protocolos](STATUS.md) registram o que foi testado. Veja também o [guia de recuperação](RECOVERY.md).
+**Situação da 1.0.0-rc.8 em desenvolvimento** — A comparação, a resolução de conflitos e a recuperação estão disponíveis. O envio automático continua opcional. Os [resultados e a matriz de protocolos](STATUS.md) registram o que foi testado. Veja também o [guia de recuperação](RECOVERY.md).
 
 **Para promover a versão estável**, concluir os itens de campo de M10 e M11 no [roteiro em dois Macs](BUILD.md#verificação-em-dois-macs). Os testes locais usaram processos e discos independentes no mesmo computador, pausa do processo durante a publicação, notificações locais, invalidação das sessões e cortes nas conexões de teste. Falta observar dois Macs, o retorno de uma suspensão do sistema e a troca real de rede. Não há propagação automática de exclusões nem garantia de bloqueio distribuído.
 
@@ -322,3 +322,7 @@ A [comparação por aplicativo](CONCORRENTES.md#dez-opções-de-acesso-pelo-find
 - [x] **[M181 · Evitar a mistura de respostas WebDAV](STATUS.md#compilação-150).** Conferir arquivos menores que dois MiB e leituras com cache no SSD. A espera por outra transferência precisa permitir consultas à pasta, pausa, cancelamento e troca de sessão.
 - [x] **[M182 · Manter o volume de rede em repouso](STATUS.md#compilação-151).** Evitar que a consulta do macOS a `._.` na raiz acorde o servidor quando a última listagem confirmou a ausência. Conferir o volume montado, a liberação de memória e a criação do arquivo por outro cliente.
 - [x] **[M183 · Conferência WebDAV durante outra leitura](STATUS.md#compilação-152).** Evitar a mistura de versões com ETag repetido na verificação de envio e na comparação. Conferir a segunda cópia após atraso, queda, pausa, cancelamento e alteração silenciosa do primeiro byte.
+
+## Conferência offline seletiva · 30 de dezembro de 2026
+
+- [x] **[M184 · Conferir o conteúdo sem preparar o disco inteiro](STATUS.md#compilação-153).** Comparar somente arquivos escolhidos, estimar as leituras antes da confirmação e identificar alterações mesmo com identificador repetido. Preservar os rascunhos, sinalizar originais ausentes e cancelar a verificação sem exigir resposta do servidor.

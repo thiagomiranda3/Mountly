@@ -5,6 +5,15 @@ import Foundation
 package struct OfflineVersionReport: Sendable {
   package enum Finding: Sendable, Equatable, CaseIterable {
     case changed, unlisted, added, spelling, uncertain
+    case differentBytes, sameBytesNewVersion, notPrepared, unstable
+  }
+  package struct Reading: Sendable {
+    package let path: String
+    package let pass: Int
+    package let passes: Int
+    package let bytes: Int64
+    package let size: Int64
+    package let completed: Int
   }
   package struct Row: Sendable, Identifiable {
     package let path: String
@@ -14,6 +23,11 @@ package struct OfflineVersionReport: Sendable {
   }
   package private(set) var rows = [Row]()
   package private(set) var matching = 0
+  package private(set) var checksContent = false
+  package private(set) var estimatedBytes: Int64 = 0
+  package private(set) var comparableFiles = 0
+  package private(set) var emptyFiles = 0
+  package private(set) var compared = 0
   package private(set) var folders = 0
   package private(set) var counts = [Finding: Int]()
   package private(set) var completedAt = Date()
@@ -45,6 +59,45 @@ package struct OfflineVersionReport: Sendable {
       return .changed
     }
     return .uncertain
+  }
+
+  /// Estimate only the payload of exact file pairs. A different size
+  /// already proves a difference. Empty files need no content transfer.
+  private mutating func include(_ entry: Entry, passes: Int) throws {
+    guard entry.size >= 0 else { throw FolderComparison.changed }
+    if entry.size == 0 {
+      emptyFiles += 1
+      return
+    }
+    let (bytes, overflow) = entry.size.multipliedReportingOverflow(by: Int64(passes))
+    let (total, tooMany) = estimatedBytes.addingReportingOverflow(bytes)
+    guard !overflow, !tooMany else { throw Self.tooLarge }
+    estimatedBytes = total
+    comparableFiles += 1
+  }
+
+  /// ExFAT.validate has already checked names and collisions on both
+  /// sides. Sorted listings need no additional index. Otherwise keep
+  /// only the relevant positions, never two complete maps of entries.
+  static func requireSameFiles(_ before: [Entry], _ after: [Entry], wanted: Set<String>?) throws {
+    if before == after { return }
+    let names = wanted.map { Set($0.compactMap { $0.remoteName.map(ExFAT.foldedName) }) }
+    func relevant(_ entry: Entry) -> Bool {
+      names?.contains(ExFAT.foldedName(entry.name)) ?? true
+    }
+    var positions = [String: Int](minimumCapacity: names?.count ?? before.count)
+    for (index, entry) in before.enumerated() {
+      try Task.checkCancellation()
+      if relevant(entry) { positions[entry.name] = index }
+    }
+    for entry in after {
+      try Task.checkCancellation()
+      guard relevant(entry) else { continue }
+      guard let index = positions.removeValue(forKey: entry.name),
+        entry.matchesExactly(before[index])
+      else { throw FolderComparison.changed }
+    }
+    guard positions.isEmpty else { throw FolderComparison.changed }
   }
 
   /// Include only ancestors needed to reach a selection. For a selected
@@ -97,18 +150,55 @@ package struct OfflineVersionReport: Sendable {
     }
   }
 
-  /// The remote is queried once per necessary directory. An unlisted
+  private mutating func checkContents(
+    _ contents: OfflineContentCheck, path: String, entry: Entry, change: Finding?,
+    receipt: EditSession.Revision?, passes: Int, lastFile: inout ContinuousClock.Instant
+  ) async throws {
+    guard entry.size > 0 else {
+      if change == .changed { try note(.changed, path) }
+      return
+    }
+    guard estimatedBytes <= contents.estimate else {
+      throw Failure(L("A seleção mudou. Confira as versões novamente."), 412)
+    }
+    if comparableFiles == 1 || lastFile.duration(to: .now) >= .milliseconds(200) {
+      contents.progress(
+        .init(
+          path: path, pass: 1, passes: passes, bytes: 0,
+          size: entry.size, completed: compared))
+      lastFile = .now
+    }
+    let outcome = try await contents.compare(
+      path, entry: entry, receipt: receipt, passes: passes, completed: compared)
+    switch outcome {
+    case .equal:
+      matching += 1
+      if change == .changed { try note(.sameBytesNewVersion, path) }
+    case .different: try note(.differentBytes, path)
+    case .notPrepared:
+      try note(.notPrepared, path)
+      return
+    case .unstable: try note(.unstable, path)
+    }
+    compared += 1
+  }
+
+  /// The metadata pass queries each necessary directory once. The
+  /// optional content pass rechecks folders after reading. An unlisted
   /// directory represents its entire branch. Never speculate about children
   /// of a missing, renamed, new or incompatible path.
   @concurrent static func run(
     originals: [String: Entry], receipts: [String: EditSession.Revision], selection: Set<String>,
-    kind: Provider, list: @Sendable (String) async throws -> [Entry],
+    kind: Provider, contents: OfflineContentCheck? = nil,
+    list: @Sendable (String) async throws -> [Entry],
     progress: @Sendable (Int) async -> Void = { _ in }
   ) async throws -> Self {
     var scope = try Scope(selection, originals: originals, receipts: receipts)
     var report = Self()
+    report.checksContent = contents != nil
     var pending = [""]
     var last = ContinuousClock.now
+    var lastFile = last
     while let parent = pending.popLast() {
       try Task.checkCancellation()
       let listing = try await list(parent)
@@ -124,6 +214,7 @@ package struct OfflineVersionReport: Sendable {
           waiting.updateValue(path, forKey: ExFAT.foldedName(name)) == nil
         else { throw Failure(L("Listagem incompleta ou ambígua.")) }
       }
+      let comparedBefore = report.compared
       for now in listing {
         try Task.checkCancellation()
         guard let path = waiting.removeValue(forKey: ExFAT.foldedName(now.name)) else {
@@ -135,7 +226,22 @@ package struct OfflineVersionReport: Sendable {
         guard let before = receipts[path]?.remote ?? originals[path] else {
           throw Failure(L("Listagem incompleta ou ambígua."))
         }
-        if let change = difference(before, now, kind: kind) {
+        let change = difference(before, now, kind: kind)
+        if change != .spelling && !before.directory && !now.directory {
+          if before.size != now.size {
+            try report.note(contents == nil ? .changed : .differentBytes, path)
+            continue
+          }
+          let passes = OfflineContentCheck.reads(now, kind: kind)
+          try report.include(now, passes: passes)
+          if let contents {
+            try await report.checkContents(
+              contents, path: path, entry: now, change: change, receipt: receipts[path],
+              passes: passes, lastFile: &lastFile)
+            continue
+          }
+        }
+        if let change {
           try report.note(change, path, other: change == .spelling ? now.name : nil)
         } else if now.directory {
           // An initially empty folder had no descendants to contribute
@@ -145,6 +251,16 @@ package struct OfflineVersionReport: Sendable {
         } else {
           report.matching += 1
         }
+      }
+      if report.compared != comparedBefore {
+        // Check the same complete directory again after the last GET.
+        // Ignore unrelated siblings when only specific files were selected.
+        try Task.checkCancellation()
+        let latest = try await list(parent)
+        try Task.checkCancellation()
+        guard latest.count <= limit else { throw tooLarge }
+        try ExFAT.validate(latest, in: parent)
+        try Self.requireSameFiles(listing, latest, wanted: whole ? nil : expected)
       }
       for path in waiting.values {
         try Task.checkCancellation()

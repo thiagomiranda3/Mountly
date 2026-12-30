@@ -1,4 +1,14 @@
-# Mountly 1.0.0-rc.7
+# Mountly 1.0.0-rc.8
+
+## RC8 · Em desenvolvimento
+
+### Compilação 153
+
+**[M184 · Comparação de conteúdo da seleção offline](../README.md#comparar-o-conteúdo-da-seleção-offline).** A consulta de versões continua usando só metadados. Depois de conferir a estimativa, é possível ler o conteúdo dos arquivos selecionados. A comparação usa o original ou o último envio confirmado e deixa o rascunho em edição livre. As verificações em SFTP, FTP, FTPS explícito e implícito, WebDAV e S3 local preservaram as alterações dos dois clientes e os arquivos fora da seleção.
+
+Uma resposta de 128 KiB e 7 bytes foi retida no servidor durante a comparação. Uma consulta da pasta demorou 2,16 s com a leitura na fila principal do volume. Na repetição com uma conexão temporária, a consulta terminou em 1,24 ms e o cancelamento funcionou com o servidor ainda parado. A conexão respeita o limite de acessos por servidor, a disponibilidade de memória e a política de energia. Com uma consulta concorrente ocupando a conexão auxiliar, uma listagem demorou 2,04 s. Usando o canal de transferência existente, terminou em 0,99 ms no ensaio isolado e em 11 ms durante a bateria com servidores locais. Com limite de banda, os arquivos pequenos usam a fila do volume.
+
+Em um [teste local do índice](BUILD.md#conferência-de-versões-offline) com 100 mil itens, uma única leitura de conteúdo bastou para comparar um item. O ensaio levou 0,57 s e acrescentou 7,1 MiB ao pico residente do processo de testes. As duas listagens já estavam na memória. A ordem mudou e um arquivo fora da seleção foi substituído entre as consultas. O teste mede o trabalho de comparação sem a latência de rede.
 
 ## RC7 · 30 de dezembro de 2026
 

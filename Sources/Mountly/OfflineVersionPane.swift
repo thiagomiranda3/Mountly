@@ -13,41 +13,80 @@ struct OfflineVersionPane: View {
   @State private var report: OfflineVersionReport?
   @State private var issue: String?
   @State private var scanned = 0
+  @State private var confirming = false
+  @State private var estimate: Int64?
+  @State private var reading: OfflineVersionReport.Reading?
+
+  private func start(bytes: Int64? = nil) {
+    confirming = false
+    report = nil
+    issue = nil
+    reading = nil
+    scanned = 0
+    estimate = bytes
+    request = UUID()
+  }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 10) {
       HStack {
-        Text(L("Versões no servidor")).font(.headline)
+        Text(estimate == nil ? L("Versões no servidor") : L("Conteúdo no servidor")).font(.headline)
         Spacer()
         Button(request == nil ? L("Voltar") : L("Cancelar")) {
+          if confirming {
+            confirming = false
+            return
+          }
           request = nil
           dismiss()
         }
       }
-      if let report {
-        OfflineVersionResults(report: report)
-      } else if let issue {
-        Label(L("Conferência incompleta"), systemImage: "exclamationmark.triangle")
-          .foregroundStyle(.orange)
-        Text(issue).font(.callout).lineLimit(4).help(issue)
-      } else if request != nil {
-        HStack {
-          ProgressView().controlSize(.small)
-          Text(L("Pastas consultadas") + " · " + scanned.formatted()).monospacedDigit()
+      if confirming, let report {
+        OfflineContentOffer(report: report) { start(bytes: report.estimatedBytes) }
+      } else {
+        if let report {
+          OfflineVersionResults(report: report)
+        } else if let issue {
+          Label(L("Conferência incompleta"), systemImage: "exclamationmark.triangle")
+            .foregroundStyle(.orange)
+          Text(issue).font(.callout).lineLimit(4).help(issue)
+        } else if request != nil {
+          HStack {
+            ProgressView().controlSize(.small)
+            if estimate != nil {
+              Text(L("Comparando originais…"))
+            } else {
+              Text(L("Pastas consultadas") + " · " + scanned.formatted()).monospacedDigit()
+            }
+          }
+          if let reading {
+            Text(L("Arquivos conferidos") + " · " + reading.completed.formatted())
+              .font(.caption).foregroundStyle(.secondary)
+            Text(reading.path).lineLimit(1).truncationMode(.middle).help(reading.path)
+            HStack {
+              Text(L("Leitura") + " \(reading.pass)/\(reading.passes)")
+              Spacer()
+              Text(
+                OfflineContentOffer.format(reading.bytes) + " / "
+                  + OfflineContentOffer.format(reading.size))
+            }.font(.caption).foregroundStyle(.secondary).monospacedDigit()
+          }
         }
-      }
-      Text(
-        L(
-          "Esta consulta compara o registro do Mountly com o servidor. Os originais e as edições ficam intactos."
+        Text(
+          estimate == nil
+            ? L(
+              "Esta consulta compara o registro do Mountly com o servidor. Os originais e as edições ficam intactos."
+            )
+            : L(
+              "A referência é o último envio confirmado ou o original guardado. Os rascunhos ficam de fora."
+            )
         )
-      )
-      .font(.caption).foregroundStyle(.secondary)
-      if request == nil {
-        Button(L("Conferir novamente")) {
-          report = nil
-          issue = nil
-          scanned = 0
-          request = UUID()
+        .font(.caption).foregroundStyle(.secondary)
+        if request == nil {
+          if let report, !report.checksContent, report.comparableFiles > 0 {
+            Button(L("Conferir conteúdo…")) { confirming = true }
+          }
+          Button(estimate == nil ? L("Conferir novamente") : L("Voltar às versões")) { start() }
         }
       }
     }
@@ -56,9 +95,19 @@ struct OfflineVersionPane: View {
       do {
         let origin = try MountedOrigin(model, id: id)
         guard origin.bridge?.edits === session else { throw Failure(L("Monte o volume primeiro.")) }
-        let result = try await session.checkOfflineVersions(selection: selection) { total in
-          await MainActor.run {
-            if self.request == request { scanned = total }
+        let result: OfflineVersionReport
+        if let estimate {
+          let updates = LatestUpdate<OfflineVersionReport.Reading>(spacingMS: 180) { update in
+            if self.request == request { reading = update }
+          }
+          defer { updates.finish() }
+          result = try await session.checkOfflineContents(
+            selection: selection, estimate: estimate, reading: updates.submit)
+        } else {
+          result = try await session.checkOfflineVersions(selection: selection) { total in
+            await MainActor.run {
+              if self.request == request { scanned = total }
+            }
           }
         }
         try origin.requireMounted(model)
@@ -72,6 +121,35 @@ struct OfflineVersionPane: View {
   }
 }
 
+struct OfflineContentOffer: View {
+  let report: OfflineVersionReport
+  let confirm: () -> Void
+
+  static func format(_ bytes: Int64) -> String {
+    ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+  }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      Text(L("Conferir conteúdo no servidor?")).font(.headline)
+      LabeledContent(L("Arquivos de mesmo tamanho"), value: report.comparableFiles.formatted())
+      LabeledContent(L("Tráfego estimado"), value: Self.format(report.estimatedBytes))
+        .help(report.estimatedBytes.formatted() + " bytes")
+      Text(
+        L(
+          "O Mountly compara os arquivos com o último envio confirmado ou o original guardado. As edições ficam intactas."
+        ))
+      Text(
+        L(
+          "Alguns servidores exigem duas leituras. Listagens e novas tentativas podem gerar tráfego adicional e custos."
+        )
+      )
+      .font(.caption).foregroundStyle(.secondary)
+      Button(L("Comparar agora"), action: confirm)
+    }
+  }
+}
+
 struct OfflineVersionResults: View {
   let report: OfflineVersionReport
   @State private var page = 0
@@ -80,14 +158,24 @@ struct OfflineVersionResults: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 10) {
       HStack {
-        Text(L("Mesma versão") + " · " + report.matching.formatted())
+        Text(
+          (report.checksContent ? L("Conteúdo igual") : L("Mesmo identificador")) + " · "
+            + report.matching.formatted())
         Spacer()
         Text(report.completedAt.formatted(date: .abbreviated, time: .shortened))
           .font(.caption).foregroundStyle(.secondary)
       }.monospacedDigit()
       if report.rows.isEmpty {
-        Label(L("Nenhuma diferença na listagem"), systemImage: "checkmark.circle").foregroundStyle(
-          .teal)
+        if report.checksContent {
+          if report.compared > 0 {
+            Label(L("Conteúdo conferido"), systemImage: "checkmark.circle").foregroundStyle(.teal)
+          } else {
+            Text(L("Nenhum conteúdo para comparar.")).foregroundStyle(.secondary)
+          }
+        } else {
+          Label(L("Nenhuma diferença na listagem"), systemImage: "checkmark.circle")
+            .foregroundStyle(.teal)
+        }
       } else {
         let first = page * limit
         let slice = report.rows.dropFirst(first).prefix(limit)
@@ -110,6 +198,10 @@ struct OfflineVersionResults: View {
           ) { page = $0 }
         }
       }
+      if report.checksContent, report.emptyFiles > 0 {
+        Text(L("Vazios na listagem") + " · " + report.emptyFiles.formatted())
+          .font(.caption).foregroundStyle(.secondary)
+      }
       if let unknown = report.counts[.uncertain] {
         Text(
           L("Sem versão confiável") + " · " + unknown.formatted() + ". "
@@ -129,6 +221,10 @@ struct OfflineVersionResults: View {
     case .unlisted: (L("Não listado pelo servidor"), "questionmark.folder", .orange)
     case .spelling: (L("Nome diferente"), "textformat", .orange)
     case .uncertain: (L("Sem versão confiável"), "questionmark.circle", .secondary)
+    case .differentBytes: (L("Conteúdo diferente"), "exclamationmark.triangle", .orange)
+    case .sameBytesNewVersion: (L("Conteúdo igual, metadados diferentes"), "equal.circle", .teal)
+    case .unstable: (L("O conteúdo mudou durante a leitura"), "exclamationmark.triangle", .orange)
+    case .notPrepared: (L("Original indisponível no Mac"), "arrow.down.circle", .secondary)
     }
   }
 }

@@ -4,7 +4,7 @@
 
 Volumes remotos no Finder, controlados por um único ícone na barra de menus. Feito para macOS 27 em Swift 6, SwiftUI e AppKit. Código aberto sob [licença MIT](LICENSE).
 
-**1.0.0-rc.7 · candidata a lançamento** — [Confira versões de arquivos offline](#conferir-as-versões-da-seleção-offline), [consulte bloqueios no WebDAV](#conferir-um-bloqueio-webdav) e abra o [Dropbox](#entrar-no-dropbox) ou uma [biblioteca do SharePoint](#biblioteca-do-sharepoint) em modo de leitura. A RC7 também permite [renomear em lote no WebDAV](#renomear-arquivos-em-lote-no-webdav) e corrige uma [leitura além do fim do arquivo no modo de rede](docs/STATUS.md#compilação-146). Use dados de teste antes de habilitar a escrita. Consulte os [resultados](docs/STATUS.md), o [guia de recuperação](docs/RECOVERY.md) e os [critérios da 1.0](docs/BACKLOG.md).
+**1.0.0-rc.8 · em desenvolvimento** — [Compare o conteúdo de arquivos offline](#comparar-o-conteúdo-da-seleção-offline), [consulte bloqueios no WebDAV](#conferir-um-bloqueio-webdav) e abra o [Dropbox](#entrar-no-dropbox) ou uma [biblioteca do SharePoint](#biblioteca-do-sharepoint) em modo de leitura. A RC7 também permite [renomear em lote no WebDAV](#renomear-arquivos-em-lote-no-webdav) e corrige uma [leitura além do fim do arquivo no modo de rede](docs/STATUS.md#compilação-146). Use dados de teste antes de habilitar a escrita. Consulte os [resultados](docs/STATUS.md), o [guia de recuperação](docs/RECOVERY.md) e os [critérios da 1.0](docs/BACKLOG.md).
 
 <p><img src="docs/images/panel.png" alt="Painel com dois volumes de demonstração montados" width="368"> &nbsp; <img src="docs/images/empty.png" alt="Primeiro acesso" width="368"></p>
 
@@ -529,11 +529,22 @@ Com ETag forte, o download completo é opcional para editar e obrigatório para 
 
 A partir da compilação 140, abra **Revisar e enviar… → Uso offline → Escolher arquivos e pastas…**. Marque os itens, clique em **Calcular espaço** e depois em **Conferir versões no servidor…**. A consulta usa os caminhos do índice original e considera o último envio confirmado de cada arquivo. Funciona mesmo quando você preparou só uma parte do disco.
 
-- **Mesma versão** exige um identificador de versão forte do S3 ou WebDAV. Em FTP, FTPS e SFTP, tamanho e data iguais ainda deixam o resultado incerto.
+- **Mesmo identificador** indica que o S3 ou WebDAV devolveu o mesmo ETag forte. Um servidor pode reutilizá-lo. Em FTP, FTPS e SFTP, tamanho e data iguais também deixam o conteúdo incerto.
 - A lista mostra mudanças de nome, tipo, versão ou tamanho. Uma pasta nova ou ausente representa o ramo inteiro. Um item ausente na resposta não é uma ordem para apagá-lo no Mac.
-- **Conferir novamente** faz uma nova consulta. A conferência lê apenas metadados e preserva as edições. Para comparar bytes ou receber uma atualização, prepare o disco inteiro e use [Servidor](#receber-alterações-do-servidor) separadamente.
+- **Conferir novamente** faz uma nova consulta de metadados. Para receber uma atualização no disco de edição, prepare o disco inteiro e use [Servidor](#receber-alterações-do-servidor).
 
 <img src="docs/images/offline-selection.png" alt="Seleção offline com a ação de conferir versões no servidor" width="335"> <img src="docs/images/offline-versions.png" alt="Dois arquivos com versão ou metadados diferentes no servidor" width="335">
+
+### Comparar o conteúdo da seleção offline
+
+A partir da compilação 153, clique em **Conferir conteúdo…** no resultado da consulta de versões. Confira a estimativa de tráfego e clique em **Comparar agora**. A opção aparece quando a seleção inclui arquivos não vazios de mesmo nome e tamanho nos dois lados. O restante do disco pode continuar online.
+
+- A referência é o último envio confirmado ou o original guardado pelo Mountly. Você pode continuar editando um rascunho. A conferência não o abre, substitui nem envia.
+- Para arquivos de mesmo tamanho, o Mountly compara os resumos SHA-256. Faz uma leitura de um objeto S3 com versão forte e duas nos outros casos, inclusive WebDAV. Metadados, falhas e novas tentativas podem acrescentar tráfego. Um original ainda ausente no Mac é sinalizado sem buscar o conteúdo.
+- **Conteúdo diferente** indica diferença de tamanho ou de bytes. Duas respostas diferentes do servidor deixam o resultado incerto. Se a pasta mudar durante as leituras ou o plano passar da estimativa, refaça a consulta de versões.
+- **Cancelar** encerra a comparação. O Mountly não a reinicia em segundo plano.
+
+<img src="docs/images/offline-content-estimate.png" alt="Dois arquivos selecionados, com estimativa de 2,1 MB de tráfego antes da confirmação" width="335">
 
 ## Usar como disco local de leitura
 

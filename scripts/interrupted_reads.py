@@ -30,7 +30,8 @@ FILES = (
     "reconnect",
     "share",
     "group-small", "group-bulk", "group-slow",
-    "group-panel-reset", "group-panel-cancel", "group-native-cancel",
+    "group-panel-reset", "group-panel-cancel", "group-native-cancel", "group-offline-reader",
+    "group-offline-limit", "group-offline-sleep", "group-offline-busy",
     "long",
     "small",
     "video",
@@ -40,6 +41,10 @@ SIZES = {
     "small": 4096,
     "short-switch": 1024 * 1024 + 113,
     "verification-switch": len(PAYLOAD) + 113,
+    "group-offline-reader": 128 * 1024 + 7,
+    "group-offline-limit": 128 * 1024 + 7,
+    "group-offline-sleep": 128 * 1024 + 7,
+    "group-offline-busy": 128 * 1024 + 7,
 }
 
 
@@ -471,7 +476,7 @@ class InterruptedReads(BaseHTTPRequestHandler):
             self.send_error(400)
             return
         first, last = map(int, match.groups())
-        if name in ("group-panel-reset", "group-panel-cancel", "group-native-cancel"):
+        if name in ("group-panel-reset", "group-panel-cancel", "group-native-cancel") or name.startswith("group-offline-"):
             with (self.server.read_barrier / (name + ".ranges")).open("a", encoding="ascii") as log:
                 log.write(f"{first}-{last}\n")
             if first == 0:

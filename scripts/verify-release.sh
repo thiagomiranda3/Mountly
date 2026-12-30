@@ -84,7 +84,7 @@ unset MOUNTLY_THREAD_SANITIZER MOUNTLY_EDITOR_SERVERS MOUNTLY_CONNECTION_EDITOR 
 unset MOUNTLY_DAV_LOCK_SERVER MOUNTLY_DAV_LOCK_ROOT
 unset MOUNTLY_DAV_RENAME_PORT MOUNTLY_DAV_RENAME_ROOT MOUNTLY_DAV_RENAME_ID
 unset MOUNTLY_DAV_RENAME_REOPEN MOUNTLY_DAV_RENAME_STOP MOUNTLY_RENAME_UI_PORT
-unset MOUNTLY_OFFLINE_VERSIONS MOUNTLY_DROP_SELECTION
+unset MOUNTLY_OFFLINE_VERSIONS MOUNTLY_OFFLINE_SCALE MOUNTLY_DROP_SELECTION
 unset MOUNTLY_BRIDGE_VERSION_TEST MOUNTLY_BRIDGE_TEST_ROOT
 unset MOUNTLY_EJECTION_EVENTS MOUNTLY_MOUNT_OUTCOMES MOUNTLY_EDIT_OUTCOME
 echo "Unit and recovery"
@@ -96,6 +96,7 @@ echo "Conditional Finder reads, writers and interrupted replacements"
 MOUNTLY_BRIDGE_VERSION_TEST=1 MOUNTLY_MINIO="$minio" "$python" scripts/fixtures.py
 echo "Selected local files, then an offline review with a second client"
 MOUNTLY_DROP_SELECTION=1 MOUNTLY_MINIO="$minio" "$python" scripts/fixtures.py
+MOUNTLY_OFFLINE_SCALE=1 swift test --skip-build --filter offlineContentOneSelectionInLargeFolder
 MOUNTLY_OFFLINE_VERSIONS=1 MOUNTLY_MINIO="$minio" "$python" scripts/fixtures.py
 echo "Connection editor with all direct protocols over loopback"
 MOUNTLY_EDITOR_SERVERS=1 "$python" scripts/fixtures.py

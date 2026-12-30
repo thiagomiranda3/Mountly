@@ -177,6 +177,28 @@ func offlineVersionsMounted() async throws {
       #expect(current.folders == 2 && current.matching + (current.counts[.uncertain] ?? 0) == 2)
       if kind == .s3 { #expect(current.matching == 2) }
       try pending.write(to: file)
+      // A draft is not the common reference. Only the two prepared
+      // originals inside the selection may contribute a proof.
+      let start = await storage.statistics()
+      let contents = try await session.checkOfflineContents(
+        selection: selected, estimate: current.estimatedBytes)
+      let compared = await storage.statistics()
+      #expect(contents.matching == 2 && contents.compared == 2 && contents.rows.isEmpty)
+      #expect(current.estimatedBytes == (kind == .s3 ? 11 : 22))
+      #expect(compared.bytes - start.bytes == current.estimatedBytes)
+      let absent = try await session.checkOfflineContents(
+        selection: ["Elsewhere/Untouched"], estimate: 18)
+      // Weak entries were saved at mount time. A versioned file
+      // outside the prepared subset must not be fetched on demand.
+      if untouched == 0 {
+        #expect(absent.matching == 1 && absent.rows.isEmpty && absent.compared == 1)
+        #expect(await storage.statistics().bytes - compared.bytes == absent.estimatedBytes)
+      } else {
+        #expect(untouched == 1 && absent.counts == [.notPrepared: 1] && absent.compared == 0)
+        #expect(await storage.statistics().bytes == compared.bytes)
+      }
+      if kind == .s3 { #expect(untouched == 1) }
+      #expect(try Data(contentsOf: file) == pending)
       let second = base.appendingPathComponent("second-client")
       try remote.write(to: second)
       let previous = try await peer.stat(path)
@@ -188,6 +210,23 @@ func offlineVersionsMounted() async throws {
       #expect(check.rows.contains { $0.finding == .changed && $0.path == path })
       #expect(check.rows.contains { $0.finding == .added && $0.path == "Top/Added.txt" })
       #expect(check.folders == 2 && after.bytes == before.bytes && after.requests > before.requests)
+      let observed = try await session.checkOfflineContents(
+        selection: selected, estimate: check.estimatedBytes)
+      let additions = check.rows.filter { $0.finding == .added }.map(\.path)
+      #expect(additions.count == (kind == .s3 ? 1 : 2))
+      #expect(additions.allSatisfy { $0 == "Top/Added.txt" || $0.hasPrefix("Top/Mountly-backup-") })
+      #expect(
+        observed.matching == 1 && observed.counts == [.differentBytes: 1, .added: additions.count])
+      #expect(observed.rows.filter { $0.finding == .added }.map(\.path) == additions)
+      #expect(observed.rows.contains { $0.path == path && $0.finding == .differentBytes })
+      #expect(await storage.statistics().bytes - after.bytes == check.estimatedBytes)
+      await #expect(throws: Failure.self) {
+        _ = try await session.checkOfflineContents(
+          selection: selected, estimate: check.estimatedBytes
+        ) { _ in
+          storage.resetSession()
+        }
+      }
       #expect(try Data(contentsOf: file) == pending)
       #expect(try await session.offlinePlan().count == untouched)
       #expect(try await session.offlinePlan(selection: selected).ready)
@@ -199,7 +238,8 @@ func offlineVersionsMounted() async throws {
       }
       #expect(try Data(contentsOf: file) == pending)
       print(
-        "PASS offline metadata only, second client, retained draft, reset", kind.rawValue,
+        "PASS offline metadata, verified selection, missing original, second client, retained draft, reset",
+        kind.rawValue,
         "requests", after.requests - before.requests)
     } catch { problem = error }
     try await Mount.ejectImage(point, owner: bridge)
