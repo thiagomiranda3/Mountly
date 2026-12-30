@@ -206,9 +206,12 @@ package actor EditSession {
   struct Stamp: Codable, Equatable, Sendable {
     let bytes: Int64, seconds: Int, nanos: Int
     init(_ s: stat) {
-      bytes = s.st_size
-      seconds = s.st_mtimespec.tv_sec
-      nanos = s.st_mtimespec.tv_nsec
+      self.init(bytes: s.st_size, time: s.st_mtimespec)
+    }
+    init(bytes: off_t, time: timespec) {
+      self.bytes = bytes
+      seconds = time.tv_sec
+      nanos = time.tv_nsec
     }
   }
   package struct Change: Identifiable, Sendable {

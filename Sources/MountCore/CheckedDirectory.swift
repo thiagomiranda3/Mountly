@@ -100,6 +100,41 @@ struct CheckedDirectory {
     return stable
   }
 
+  /// A third, independent stream can rule out unchanged files for display.
+  /// Compare it with BOTH checked name passes. Do not trust a partial batch,
+  /// a renamed directory, or even a change in a single byte of a name.
+  func previewCandidates(
+    among verified: [String],
+    read: @escaping (Int32, (DirectoryBatch.Row) throws -> Void) throws -> Bool = DirectoryBatch
+      .edit.read,
+    unchanged: (String, off_t, timespec) throws -> Bool
+  ) throws -> [String] {
+    try Task.checkCancellation()
+    var initial = stat()
+    guard lstat(url.path, &initial) == 0, try identity.sameDirectory(Identity(initial))
+    else { throw Self.incomplete }
+    var remaining = Set(verified)
+    guard remaining.count == verified.count else { throw Self.incomplete }
+    var candidates = [String]()
+    let complete = try Self.withDirectory(url, initial: initial) { fd in
+      try read(fd) { row in
+        guard let name = remaining.remove(row.name), name.utf8.elementsEqual(row.name.utf8),
+          row.device == identity.node.device
+        else { throw Self.incomplete }
+        if row.type == VREG.rawValue, let bytes = row.bytes,
+          try unchanged(name, bytes, row.time)
+        {
+          return
+        }
+        candidates.append(name)
+      }
+    }
+    // Without bulk support every name goes through the original lstat path.
+    guard complete else { return verified }
+    guard remaining.isEmpty else { throw Self.incomplete }
+    return candidates
+  }
+
   /// Immutable exFAT images already have a manifest. Compare it directly
   /// without retaining a second copy of the directory. In normal physical
   /// order this has constant overhead, even with one million names.

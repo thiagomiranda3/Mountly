@@ -15,6 +15,15 @@ extension EditSession {
     #endif
   }
 
+  /// Shared by the batch prefilter and individual metadata checks.
+  static func unchanged(_ stamp: Stamp, previous: Revision?, original: Entry?) -> Bool {
+    guard let old = previous?.remote ?? original, !old.directory else { return false }
+    if let previous { return previous.local == stamp }
+    // The synthetic exFAT directory timestamps use two-second UTC units.
+    let time = Int(max(315_532_800, min(4_354_819_199, old.modified.timeIntervalSince1970)))
+    return stamp.seconds == time / 2 * 2 && stamp.nanos == 0 && stamp.bytes == old.size
+  }
+
   nonisolated func candidate(
     _ path: String, _ s: stat, url: URL, force: Bool, previous: Revision?, original: Entry?
   ) throws -> Change? {
@@ -22,13 +31,7 @@ extension EditSession {
     let stamp = Stamp(s)
     let old = previous?.remote ?? original
     guard old?.directory != true else { throw changed }
-    if !force, let previous {
-      if previous.local == stamp { return nil }
-    } else if !force, let old {
-      // The synthetic exFAT directory timestamps use two-second UTC units.
-      let time = Int(max(315_532_800, min(4_354_819_199, old.modified.timeIntervalSince1970)))
-      if stamp.seconds == time / 2 * 2 && stamp.nanos == 0 && stamp.bytes == old.size { return nil }
-    }
+    if !force, Self.unchanged(stamp, previous: previous, original: original) { return nil }
     return Change(
       path: path, isNew: old == nil, stamp: stamp, previous: old, inode: s.st_ino,
       session: identity, metadata: try MacMetadata.inspect(url)
@@ -44,7 +47,7 @@ extension EditSession {
     #if DEBUG
       var duringScan = tree.duringScan
     #endif
-    func reviewNames(_ folder: URL) throws -> [String] {
+    func reviewNames(_ folder: URL, parent: String? = nil) throws -> [String] {
       let captured = try CheckedDirectory(folder, device: tree.device, forReview: true)
       #if DEBUG
         if let action = duringScan {
@@ -52,7 +55,20 @@ extension EditSession {
           try action(folder)
         }
       #endif
-      return try captured.verifiedForReview(ignoring: Self.auxiliary)
+      let names = try captured.verifiedForReview(ignoring: Self.auxiliary)
+      // Only a menu preview may skip individual lookup. Ejection checks,
+      // comparisons and publication never rely on this shortcut.
+      guard let parent, let previewHints, !force, !firstOnly, names.count >= 128 else {
+        return names
+      }
+      return try captured.previewCandidates(among: names) { name, bytes, time in
+        let path = parent.appendingRemote(name)
+        let visible = tree.container.map { $0.appendingRemote(path) } ?? path
+        guard previewHints[visible] == nil else { return false }
+        return Self.unchanged(
+          Stamp(bytes: bytes, time: time), previous: tree.revisions[path],
+          original: tree.originalEntries[path])
+      }
     }
     if let container = tree.container, let mount = tree.mount,
       try reviewNames(mount).contains(where: {
@@ -67,15 +83,16 @@ extension EditSession {
     var result = [Change]()
     while let (parent, folder) = pending.popLast() {
       try Task.checkCancellation()
-      let names = try reviewNames(folder)
+      let names = try reviewNames(folder, parent: parent)
       for (index, name) in names.enumerated() {
         if index.isMultiple(of: 64) { try Task.checkCancellation() }
         guard !Self.excluded(name) else { continue }
         let path = parent.appendingRemote(name)
-        let url = folder.appendingPathComponent(name)
+        // An unspecified directory hint makes Foundation perform a redundant lookup.
+        let url = folder.appendingPathComponent(name, isDirectory: false)
         let s = try checkedInfo(url, on: tree.device)
         if (s.st_mode & S_IFMT) == S_IFDIR {
-          pending.append((path, url))
+          pending.append((path, folder.appendingPathComponent(name, isDirectory: true)))
           continue
         }
         let visible = tree.container.map { $0.appendingRemote(path) } ?? path

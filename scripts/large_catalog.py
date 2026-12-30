@@ -182,6 +182,8 @@ def trial(args, mode):
             if args.configuration == "debug":
                 assert "PASS search and single review while a disk review is paused" in result.stdout
                 assert "PASS late draft invalidates metadata" in result.stdout
+                if count >= 128:
+                    assert "PASS same size and date, late edit retained" in result.stdout
             assert not reads and not confirmations
             assert requests == [(n, min(count, n + 1000)) for n in range(0, count, 1000)]
         elif mode == "empty":

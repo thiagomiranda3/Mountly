@@ -153,7 +153,7 @@ echo "S3 disk-backed catalogs, grouped names, selections and version changes"
 "$python" scripts/large_catalog.py --skip-build --tree
 "$python" scripts/large_catalog.py --skip-build --faults
 echo "Concurrent edit review, cancellation and stale drafts"
-"$python" scripts/large_catalog.py --configuration debug --skip-build --mount --edit-search --count 2048
+"$python" scripts/large_catalog.py --configuration debug --skip-build --mount --edit-search --count 2048 --distinct-dates
 echo "Offline edit search after the S3 origin shuts down"
 "$python" scripts/large_catalog.py --skip-build --mount --edit-search --count 100000
 echo "Release build"

@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Testing
 
@@ -64,6 +65,9 @@ func mountedEditSearch(_ profile: Profile, count: Int) async throws {
       "EDIT_REVIEW count", count, "time", reviewTime, "cpu_us", sampled.cpu - resources.cpu,
       "footprint_delta", Int64(sampled.memory) - Int64(resources.memory),
       "peak_rss_delta", sampled.peak - resources.peak)
+    #if DEBUG
+      if count >= 128 { try await checkEditWithMatchingStamp(session, root: root) }
+    #endif
     let after = await storage.statistics()
     #expect(!after.connected && before.requests == after.requests && before.bytes == after.bytes)
     print(
@@ -81,6 +85,32 @@ func mountedEditSearch(_ profile: Profile, count: Int) async throws {
 }
 
 #if DEBUG
+  private func checkEditWithMatchingStamp(_ session: EditSession, root: URL) async throws {
+    let path = "k-0000000.bin"
+    let url = root.appending(path: path, directoryHint: .notDirectory)
+    var initial = stat()
+    try #require(lstat(url.path, &initial) == 0 && initial.st_size == 1)
+    let data = Data([0x7a])
+    // Replace the synthetic file without fetching its original from S3.
+    try data.write(to: url, options: .atomic)
+    let date = Date(timeIntervalSince1970: Double(initial.st_mtimespec.tv_sec))
+    try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: url.path)
+    var updated = stat()
+    try #require(lstat(url.path, &updated) == 0)
+    try #require(EditSession.Stamp(updated) == EditSession.Stamp(initial))
+    let visible = await session.visiblePath(path)
+    try session.drafts.register([visible])
+    let event = try #require(session.drafts.paths[visible])
+    let preview = try await session.previewChanges()
+    let changed = try #require(preview.first { $0.path == path })
+    #expect(!changed.isNew && changed.reviewedContent == nil)
+    let bound = try await session.bindForReview([changed])
+    #expect(bound.first?.reviewedContent == Data(SHA256.hash(data: data)))
+    #expect(session.drafts.paths[visible] == event)
+    #expect(try Data(contentsOf: url) == data)
+    print("PASS same size and date, late edit retained and checked before approval")
+  }
+
   private func checkReviewResponsiveness(_ session: EditSession) async throws {
     let path = "São Paulo/Revisão.txt"
     let start = ContinuousClock.now

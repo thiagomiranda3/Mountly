@@ -2,13 +2,32 @@
 
 ## RC4 · 29 de dezembro de 2026
 
+### Compilação 125
+
+**[M159 · Revisar alterações em pastas grandes](BUILD.md#busca-no-disco-de-edição).** A lista inicial de alterações usa `getattrlistbulk` em pastas com pelo menos 128 entradas. A consulta em lote precisa corresponder, nome por nome e byte por byte, a duas enumerações independentes. Somente arquivos regulares no mesmo volume e sem aviso de edição podem ser descartados pela comparação rápida de tamanho e data. O Mountly ainda verifica os demais individualmente. Dados inconsistentes interrompem a lista. Se a operação em lote não estiver disponível, a revisão volta à consulta individual. Nenhuma autorização de envio ou ejeção usa esse atalho.
+
+No M3 Max, uma pasta exFAT com 100 mil arquivos recebeu um documento local e uma renomeação após o encerramento do servidor S3 de teste. A medição em modo de produção começa depois de montar o disco e pesquisar os nomes. Termina quando o painel obtém a lista de candidatos. Os dois caminhos localizaram a mesma edição, sem ler o conteúdo dos objetos nem fazer novas requisições.
+
+| Leitura de metadados | Duração | CPU do processo |
+| --- | ---: | ---: |
+| Individual, uma execução | 497,605 s | 10,026 s |
+| Em lote, três execuções | 238,5 a 245,0 ms | 127,2 a 129,5 ms |
+| Em lote, mediana | 239,0 ms | 127,8 ms |
+| Em lote, cada arquivo com data distinta | 239,8 ms | 128,3 ms |
+
+Nas três execuções em lote, a memória física atribuída ao processo aumentou de 2,25 a 2,28 MiB durante a revisão. O pico de memória residente já atingido pelo processo não aumentou. O ensaio mede a lista de metadados de uma pasta grande com uma só alteração. Não mede o tempo de montagem, transferência ou comparação de todos os bytes.
+
+Um segundo ensaio substituiu um arquivo do disco mantendo tamanho e data. Com o aviso de edição na fila, a revisão mostrou o arquivo e a conferência individual identificou os novos bytes. A pendência continuou na fila. Em APFS, os atributos de 850 arquivos foram comparados com consultas individuais. Os testes incluem tamanhos nulos, nomes acentuados, links, registros truncados, duplicatas, troca da pasta, cancelamento e leitura parcial.
+
+Os 471 testes padrão passaram. Com o Thread Sanitizer, passaram 22 testes direcionados e o ensaio do disco montado com 2.048 entradas, incluindo cancelamento e edições concorrentes. A ferramenta não registrou corrida nesses cenários.
+
 ### Compilação 124
 
 **[M158 · Continuar trabalhando durante a revisão](BUILD.md#busca-no-disco-de-edição).** A lista inicial de alterações usa uma fila criada no primeiro pedido. **Cancelar**, trocar de aba e escolher um arquivo interrompem a leitura. Uma resposta antiga não pode substituir outra lista. A sessão confere a conexão, a raiz do disco, as versões e a revisão da fila de pendências antes de mostrar o resultado. O painel precisa conferir os bytes dos arquivos selecionados para pedir autorização de envio.
 
 No disco exFAT com 2.048 objetos e o servidor S3 local desligado, a leitura inicial dos metadados demorou 222 ms em depuração. Ao segurar a pasta aberta, a busca e a revisão de um único arquivo antes aguardavam o limite artificial de 6 s. Agora as duas operações terminaram em 8,5 ms com a pasta ainda retida. O ensaio registra outra edição no mesmo caminho, recusa a lista antiga e conserva o evento mais recente após cancelamento e nova leitura. Nenhum desses passos consultou o servidor.
 
-Com 100 mil arquivos na mesma pasta, só a leitura dos atributos individuais ultrapassou quatro minutos. A amostragem encontrou consultas do sistema de arquivos ao construir o caminho de cada item. A melhoria do tempo total está em M159.
+Com 100 mil arquivos na mesma pasta, a leitura dos atributos individuais levou mais de oito minutos. A amostragem encontrou consultas do sistema de arquivos ao construir o caminho de cada item. Veja o resultado da [leitura em lote](#compilação-125).
 
 ### Compilação 123
 

@@ -625,15 +625,18 @@ A verificação considera o [intervalo HTTP](https://www.rfc-editor.org/rfc/rfc9
 ### Busca no disco de edição
 
 ```sh
-swift test --filter editSearch
+swift test --filter 'editSearch|editBatch|pendingAttributes'
 lab=.build-fixtures/bin/python
-"$lab" scripts/test_resources.py -- "$lab" scripts/large_catalog.py --configuration debug --mount --edit-search --count 2048
-"$lab" scripts/test_resources.py -- "$lab" scripts/large_catalog.py --mount --edit-search --count 100000
+"$lab" scripts/test_resources.py -- "$lab" scripts/large_catalog.py --configuration debug --mount --edit-search --count 2048 --distinct-dates
+"$lab" scripts/test_resources.py -- "$lab" scripts/large_catalog.py --mount --edit-search --count 100000 --repeat 3
+"$lab" scripts/test_resources.py -- "$lab" scripts/large_catalog.py --mount --edit-search --count 100000 --distinct-dates
 MOUNTLY_EDIT_SMOKE=1 "$lab" scripts/network_benchmark.py pt-BR
 MOUNTLY_EDIT_SMOKE=1 "$lab" scripts/network_benchmark.py en
 ```
 
 O servidor S3 de teste encerra a escuta ao entregar a última página. O teste cria e renomeia um documento local, recusa a seleção antiga, chega à última página da busca por extensão e encontra o documento pelo caminho sem acentos. Confere o conteúdo local e exige zero novas requisições e zero bytes de rede durante a busca. A linha `EDIT_SEARCH` registra tempo por consulta, CPU e variação da memória física e do pico de RSS. O pico inclui a preparação do volume.
+
+A linha `EDIT_REVIEW count` registra o tempo da varredura de metadados, CPU em microssegundos e variações de memória física e do pico de memória residente em bytes. A linha `EDIT_SEARCH` separa busca e paginação. As duas medições começam após a montagem. Compare sempre o mesmo número de arquivos e o mesmo tipo de disco. Em depuração, o ensaio também substitui um arquivo de um byte e restaura a data anterior. A fila de edição deve forçar a revisão desse arquivo e manter o evento depois da conferência do SHA-256.
 
 Em depuração, o teste mantém a busca parada durante a revisão de um arquivo. Cancela a consulta e exige que uma nova tentativa termine. No sentido inverso, interrompe a leitura inicial da lista de alterações com uma pasta aberta. A busca e a revisão de um único arquivo precisam terminar antes de liberar a pasta. Também registra duas edições sucessivas no mesmo caminho e exige que a lista antiga seja recusada. Depois de cancelar uma leitura e repetir a consulta, o identificador da edição mais recente deve continuar na fila. O ensaio SFTP remonta um disco após desligar o servidor e confere a seleção de um rascunho local nas duas traduções.
 
