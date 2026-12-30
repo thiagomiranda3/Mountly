@@ -1,6 +1,12 @@
-# Mountly 1.0.0-rc.6
+# Mountly 1.0.0-rc.7
 
-## Depois da RC6 · 30 de dezembro de 2026
+## RC7 · 30 de dezembro de 2026
+
+### Compilação 144
+
+Esta candidata reúne as compilações 140 a 143. É possível conferir as versões da seleção offline, consultar bloqueios no WebDAV, entrar diretamente no Dropbox e escolher uma biblioteca do SharePoint. Os dois novos acessos à nuvem são experimentais e permitem somente leitura.
+
+Na compilação 143, a suíte local registrou 558 testes, incluindo casos condicionais. O laboratório do Dropbox executou quatro cenários também com o Thread Sanitizer e conferiu a interface em português e inglês. Os ensaios usaram serviços locais, credenciais fictícias e um disco temporário. A [validação de campo](BACKLOG.md) continua pendente.
 
 ### Compilação 143
 
@@ -35,6 +41,15 @@ No [laboratório com discos de edição](BUILD.md#conferência-de-versões-offli
 Esta candidata reúne as compilações 133 a 138. O foco é conferir versões antes de gravar, encontrar arquivos por tipo e revisar uma seleção do Finder. Inclui a configuração de MinIO e os ajustes na liberação das cópias compartilhadas. A validação de campo com dois Macs e serviços externos continua no [roteiro da 1.0](BACKLOG.md).
 
 Na compilação 138, a suíte local registrou 537 testes, incluindo casos condicionais. O laboratório de arraste foi executado em separado com MinIO e com a interface em português e inglês.
+
+No [ensaio de repouso após uma leitura de 64 MiB](BUILD.md#repouso-após-ler-um-arquivo), a compilação otimizada com instrumentação manteve um disco montado por vez, sem envio automático. Cada observação durou aproximadamente 31 minutos. O processo registrou zero requisições e bytes remotos no intervalo, sem canais abertos, leituras ou escritas em disco.
+
+| Servidor local | CPU média de um núcleo | Memória física inicial | Memória física final |
+|---|---:|---:|---:|
+| S3 | 0,0127% | 25,4 MiB | 24,8 MiB |
+| SFTP | 0,0072% | 25,1 MiB | 24,9 MiB |
+
+O custo dos serviços do macOS que atendem o disco é separado. A medição não inclui consultas externas do Finder, de indexadores ou de outros aplicativos.
 
 ### Compilação 138
 
