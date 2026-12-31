@@ -68,6 +68,8 @@
           if mode == "outdated", calls == 3 { throw ProfileList.mismatch }
           return account
         }
+        let records = root.appendingPathComponent("records-" + mode, isDirectory: true)
+        flow.probeBase = records
         _ = try model.copyWindows.resolve(flow.connection, mount: UUID()) { flow }
         defer { flow.window.close() }
         var logins = 0
@@ -174,7 +176,27 @@
             throw Failure("Did not check the attempted upload")
           }
           try await render(flow, "attempt-matches")
+          let expected = flow.name
+          flow.window.close()
+          let resumed = OneDriveCopyWindow(model, connection: Summary(account.profile)) { account }
+          var grants = 0
+          resumed.testGrant = { login, current in
+            grants += 1
+            if grants > 1 { throw CancellationError() }
+            return try await login.previewApproval(
+              code: "check-recovered", for: current, port: port)
+          }
+          try await CloudCopyHistoryProbe.exercise(
+            resumed, model: model, records: records, expected: expected, grants: { grants },
+            selectClient: {
+              resumed.clientID =
+                $0 ? "11111111-1234-4567-89ab-100000000001" : "22222222-1234-4567-89ab-100000000002"
+            }, render: { try await render(resumed, $0) })
+          guard try Data(contentsOf: url) == changed else {
+            throw Failure("Recovered reference modified the edited original")
+          }
           try data.write(to: url, options: .atomic)
+          continue
         }
         flow.goBack()
         guard case .selection = flow.step, flow.name.isEmpty, flow.selection == nil,

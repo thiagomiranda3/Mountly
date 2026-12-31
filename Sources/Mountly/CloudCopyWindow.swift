@@ -10,6 +10,26 @@ import UniformTypeIdentifiers
   let window: NSWindow
   let connection: Summary
   @Published var selection: CloudCopySource?
+  @Published var history: CloudCopyHistory?
+  @Published var previousCount: Int?
+  #if DEBUG
+    var probeBase: URL?
+    var approveRemoval: (@MainActor (CloudCopyRecord) -> Bool)?
+    var moveToTrash: (@MainActor (CloudCopyRecord) async throws -> Void)?
+  #endif
+  var recordingBase: URL {
+    #if DEBUG
+      if let probeBase { return probeBase }
+    #endif
+    return CloudCopyRecord.root
+  }
+
+  var canBrowseHistory: Bool { false }
+  var historyAction: String { L("Autorizar e conferir…") }
+  var canCheckRecord: Bool { false }
+  func compareRecord(_ record: CloudCopyRecord, job: UUID) async throws -> CloudCopyHistory.Result {
+    throw ProfileList.mismatch
+  }
   @Published var address = ""
   @Published var issue = ""
   @Published var activity = ""
@@ -64,6 +84,7 @@ import UniformTypeIdentifiers
   func releaseWindow() { manager?.copyWindows.release(self) }
 
   func clear() {
+    history = nil
     selection = nil
     address = ""
     name = ""
@@ -107,7 +128,11 @@ import UniformTypeIdentifiers
       do {
         try await operation(id)
       } catch {
-        recover(from: error)
+        if history != nil {
+          if !closed, !(error is CancellationError) { issue = error.localizedDescription }
+        } else {
+          recover(from: error)
+        }
       }
     }
   }

@@ -6,6 +6,8 @@ Volumes remotos no Finder, controlados por um único ícone na barra de menus. F
 
 **[Baixar RC19 para Apple Silicon](https://github.com/thiagomiranda3/Mountly/releases/tag/v1.0.0-rc.19)** · Para editar por FTP ou FTPS, revise a [confirmação de uso exclusivo](#escrita-em-ftp-e-ftps).
 
+**1.0.0-rc.21 em desenvolvimento** · [Confira uma tentativa depois de reiniciar](#conferir-uma-tentativa-depois-de-reiniciar) no Google Drive e no OneDrive.
+
 **1.0.0-rc.20 em validação** · [Envie uma cópia ao Google Drive](#enviar-uma-cópia-ao-google-drive) e [trabalhe com duas contas do mesmo serviço](#copiar-com-várias-contas).
 
 **1.0.0-rc.19** · [Envie ou confira uma cópia no OneDrive](#enviar-uma-cópia-ao-onedrive), [duplique arquivos no S3 com novos nomes](#duplicar-arquivos-em-lote-no-s3), [recupere um cofre do S3 no Mac](#salvar-um-cofre-do-s3-no-mac), [envie um cofre ao S3](#enviar-um-cofre-ao-s3), [guarde uma cópia no Dropbox](#enviar-uma-cópia-ao-dropbox) ou [crie um cofre local](#cofre-local).
@@ -926,6 +928,17 @@ A partir da compilação 228, cada conexão com [Dropbox](#enviar-uma-cópia-ao-
 
 A janela pertence à montagem em que você a abriu. Se ejetar e montar novamente, confira o resultado anterior antes de fechar a janela e começar outra cópia. Nenhum documento escolhido passa para a nova montagem.
 
+### Conferir uma tentativa depois de reiniciar
+
+Desde a compilação 230, você pode voltar a uma cópia que ficou sem confirmação no Google Drive ou no OneDrive. Guarde o arquivo original. O registro contém uma referência para comparar o conteúdo e não permite reconstruir o documento.
+
+1. Monte a mesma conexão e abra a janela de cópia do serviço. Antes de escolher um arquivo, clique em **Tentativas anteriores**. O número no botão conta os registros locais daquela conexão.
+2. Encontre a data do envio e clique em **Ver registro**. Se houver mais de um, o código curto distingue tentativas do mesmo horário. Confira a conta, o nome, o tamanho e o ID do Drive ou a pasta do OneDrive.
+3. Escolha o JSON do mesmo cliente do Google ou informe o ID do mesmo aplicativo da Microsoft. Clique em **Autorizar e conferir…** para comparar o conteúdo. A leitura pode baixar todo o arquivo. Esta ação nunca repete o envio.
+4. Se os bytes coincidirem, a cópia atual corresponde à tentativa. Isso não identifica quem criou o arquivo. Se houver diferença, preserve as duas versões. Consulte o [guia de recuperação](docs/RECOVERY.md#conferir-um-envio-incerto-no-google-drive) antes de enviar de novo.
+
+O histórico fica neste Mac. Abrir a lista ou um registro não consulta o provedor. O [registro local](docs/BUILD.md#interrupção-depois-do-último-trecho) inclui o nome de destino e o resumo do conteúdo. Não inclui senha, autorização, caminho do original nem o documento. Para remover apenas um registro, abra-o e use a lixeira. Confira o nome antes de confirmar. A cópia remota e o original permanecem intactos.
+
 ### Enviar uma cópia ao Dropbox
 
 A partir da compilação 201, uma conexão direta na raiz do Dropbox oferece **Enviar cópia à raiz do Dropbox…**. É um recurso experimental. O volume do Finder e a credencial guardada nas Chaves continuam em leitura. A [validação em laboratório](docs/BUILD.md#envio-de-cópia-ao-dropbox) usa um serviço simulado e dois clientes. Teste com um arquivo descartável antes de usar uma conta real.
@@ -975,9 +988,9 @@ Disponível para testes a partir da compilação 219. A montagem continua em lei
 3. Clique em **Autorizar e consultar pasta…**. Confirme a conta no navegador. A consulta pode criar a pasta do aplicativo em `Apps` mesmo se você quiser apenas conferir um arquivo. O Mountly descarta o acesso após a operação. A Microsoft pode lembrar seu consentimento.
 4. Confira a conta, a pasta, o nome e o tamanho. **Só conferir** compara o conteúdo sem enviar o arquivo. **Enviar cópia** pede a criação com nome livre e recusa a substituição. O Mountly baixa a cópia para comparar o SHA-256 e conferir se o identificador, a revisão, o tamanho e a pasta continuam os mesmos. Preveja tráfego nos dois sentidos e espaço no Mac para uma cópia temporária. As etiquetas e outros atributos ficam no original. Arquivos com bifurcação de recursos são recusados.
 
-Se aparecer **Envio sem confirmação**, guarde o original. Na compilação 222 ou posterior, mantenha a janela aberta e use **Autorizar e conferir…**. O Mountly pede uma nova autorização e compara a cópia no OneDrive com o conteúdo preparado para aquela tentativa. Você pode ter editado ou movido o arquivo no Mac nesse intervalo. A consulta usa a identificação original da pasta e não a recria se ela tiver desaparecido. Para esse fluxo, o Mountly só permite ler o destino já escolhido. A leitura pode baixar o arquivo inteiro.
+Se aparecer **Envio sem confirmação**, guarde o original. Na compilação 222 ou posterior, use **Autorizar e conferir…** na própria janela. O Mountly pede uma nova autorização e compara a cópia no OneDrive com o conteúdo preparado para aquela tentativa. Você pode ter editado ou movido o arquivo no Mac nesse intervalo. A consulta usa a identificação original da pasta e não a recria se ela tiver desaparecido. Para esse fluxo, o Mountly só permite ler o destino já escolhido. A leitura pode baixar o arquivo inteiro.
 
-Esse registro da tentativa fica apenas na memória da janela. Se fechar ou começar outra operação, use **Só conferir** com uma cópia local que você saiba corresponder ao envio. **Conteúdo igual, sem comprovante** indica que os bytes correspondem, mas outro dispositivo também pode ter criado o arquivo. O Mountly não repete o envio automaticamente.
+A partir da compilação 230, você pode [conferir novamente depois de fechar a janela](#conferir-uma-tentativa-depois-de-reiniciar). Em versões anteriores, use **Só conferir** com uma cópia local que você saiba corresponder ao envio. **Conteúdo igual, sem comprovante** indica que os bytes correspondem, mas outro dispositivo também pode ter criado o arquivo. O Mountly não repete o envio automaticamente.
 
 A criação depende de o servidor respeitar conflitos de nome. Ainda precisamos validar o envio em partes com esse escopo em contas reais. Em caso de recusa, mantenha a permissão restrita. Consulte os [limites e testes do fluxo](docs/BUILD.md#cópia-na-pasta-do-aplicativo-no-onedrive).
 

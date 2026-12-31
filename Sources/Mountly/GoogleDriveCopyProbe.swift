@@ -70,6 +70,8 @@
           if mode == "outdated" && checks == 4 { throw ProfileList.mismatch }
           return account
         }
+        let records = root.appendingPathComponent("records-" + mode, isDirectory: true)
+        flow.probeBase = records
         _ = try model.copyWindows.resolve(flow.connection, mount: UUID()) { flow }
         defer { flow.window.close() }
         var approvals = 0
@@ -227,6 +229,27 @@
             try Data(contentsOf: url) == Data(repeating: 90, count: material.count)
           else { throw Failure("Did not check the bytes originally sent") }
           try await render(flow, "confirmed")
+          let expected = flow.name
+          flow.window.close()
+          let resumed = GoogleDriveCopyWindow(model, connection: Summary(account.profile)) {
+            account
+          }
+          var grants = 0
+          resumed.testGrant = { registration, current, attempt in
+            grants += 1
+            guard attempt != nil else { throw Failure("Unexpected upload after restart") }
+            if grants > 1 { throw CancellationError() }
+            return try await GoogleDriveCopyAccess.preview(
+              registration, for: current, checking: attempt, scenario: "check-recovered", port: port
+            )
+          }
+          try await CloudCopyHistoryProbe.exercise(
+            resumed, model: model, records: records, expected: expected, grants: { grants },
+            selectClient: { resumed.preview($0 ? client : other, json: true) },
+            render: { try await render(resumed, $0) })
+          guard try Data(contentsOf: url) == Data(repeating: 90, count: material.count) else {
+            throw Failure("Recovered reference modified the edited original")
+          }
         }
       }
       guard model.copyWindows.isEmpty else { throw Failure("Retained Drive copy window") }

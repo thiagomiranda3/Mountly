@@ -39,6 +39,15 @@ package struct CloudCopyRecord: Identifiable, Sendable, CustomStringConvertible,
     return nil
   }
 
+  /// The initial button needs only a count. Skip the page scan and
+  /// individual timestamps until the user actually opens the history.
+  @concurrent package static func count(for profile: UUID, base: URL = root) async throws -> Int {
+    try await withTaskExecutorPreference(DispatchQueue.global(qos: .utility)) {
+      try Task.checkCancellation()
+      return try Journal.displayCount(profile, base: base)
+    }
+  }
+
   package static func history(
     for profile: UUID, index: Int = 0, base: URL = root
   ) async throws -> BatchReceipts.HistoryPage {
@@ -129,6 +138,12 @@ package struct CloudCopyRecord: Identifiable, Sendable, CustomStringConvertible,
   @concurrent package func trash() async throws {
     try moveRecord { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }
   }
+
+  #if DEBUG
+    @concurrent package func previewTrash(to destination: URL) async throws {
+      try moveRecord { try FileManager.default.moveItem(at: $0, to: destination) }
+    }
+  #endif
 
   func moveRecord(_ move: (URL) throws -> Void) throws {
     try withReviewedRecord { _ in

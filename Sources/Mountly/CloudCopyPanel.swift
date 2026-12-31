@@ -18,7 +18,11 @@ struct CloudCopyPanel<Content: View, Actions: View>: View {
             .lineLimit(2).truncationMode(.middle).foregroundStyle(.secondary).privacySensitive()
         }
         Spacer()
-        Text(L("Experimental")).font(.caption).foregroundStyle(.secondary)
+        if flow.canBrowseHistory, flow.history == nil {
+          CloudCopyHistoryButton(flow: flow)
+        } else {
+          Text(L("Experimental")).font(.caption).foregroundStyle(.secondary)
+        }
       }
       Divider()
       Group {
@@ -34,7 +38,11 @@ struct CloudCopyPanel<Content: View, Actions: View>: View {
             }
           }
         }
-        content()
+        if let history = flow.history {
+          CloudCopyHistoryView(flow: flow, history: history)
+        } else {
+          content()
+        }
       }.disabled(flow.working)
       if !flow.issue.isEmpty {
         Text(flow.issue).foregroundStyle(.red).font(.callout).fixedSize(
@@ -55,6 +63,8 @@ struct CloudCopyPanel<Content: View, Actions: View>: View {
           Spacer()
           Button(L("Cancelar")) { flow.stop() }.disabled(flow.stopping)
         }
+      } else if let history = flow.history {
+        CloudCopyHistoryActions(flow: flow, history: history)
       } else {
         actions()
       }

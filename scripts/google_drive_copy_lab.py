@@ -416,6 +416,8 @@ def main():
         assert not CALLS["outdated", "create"] and not CALLS["dismiss", "reserve"]
         assert all(not CALLS[key, "create"] for key in ("check-missing", "check-changed", "check-same"))
         assert CALLS["check-same", "read"] == 1 and CALLS["pending", "last"] == 1
+        assert CALLS["check-recovered", "read"] == 1
+        assert not CALLS["check-recovered", "create"] and not CALLS["check-recovered", "last"]
         print("PASS Drive UI", args.gui, "no unapproved writes or replays")
     else:
         verify()

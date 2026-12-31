@@ -97,7 +97,7 @@ Na janela [Cópia no Google Drive](../README.md#enviar-uma-cópia-ao-google-driv
 
 Use a mesma conta e o mesmo registro de cliente. Se o JSON mudou de lugar, clique em **Trocar JSON…**. A conferência exige o ID original do cliente. Se o serviço recusar o acesso, confira a permissão e mantenha o original. Um ID inacessível não prova que o arquivo foi apagado.
 
-**Conteúdo igual ao da tentativa** confirma os bytes. Se houver diferença, preserve as duas versões. Nenhuma conferência repete a gravação. Ao fechar a janela, o resumo da tentativa deixa de estar disponível. Anote o ID se ainda precisar verificar a cópia.
+**Conteúdo igual ao da tentativa** confirma os bytes. Se houver diferença, preserve as duas versões. Nenhuma conferência repete a gravação. A partir da compilação 230, [abra o registro da tentativa](../README.md#conferir-uma-tentativa-depois-de-reiniciar) para conferir novamente depois de fechar a janela ou reiniciar o Mac. Em versões anteriores, mantenha a janela aberta e anote o ID antes de sair.
 
 ## Conferir um envio incerto no OneDrive
 
@@ -105,7 +105,13 @@ Na janela [Cópia no OneDrive](../README.md#enviar-uma-cópia-ao-onedrive), guar
 
 **Conteúdo igual ao da tentativa** indica que o arquivo atual corresponde ao conteúdo preparado para aquela operação. Outro cliente pode tê-lo criado. Se o conteúdo divergir, conserve as duas versões. Um resultado de arquivo ausente vale apenas para o momento da consulta. Nenhuma dessas respostas inicia outro envio.
 
-O resumo da tentativa fica disponível até sair dessa tela. Para conferir depois de fechar a janela, selecione um arquivo local conhecido e use **Só conferir**. O resultado valerá para essa nova seleção.
+Desde a compilação 230, abra [Tentativas anteriores](../README.md#conferir-uma-tentativa-depois-de-reiniciar) para conferir depois de fechar a janela. Sem um registro, selecione um arquivo local conhecido e use **Só conferir**. O resultado valerá para essa nova seleção.
+
+## Se a tentativa estiver ausente ou incompleta
+
+Um registro aparece antes do último trecho que pode publicar o arquivo. O Mountly o remove após conseguir conferir a cópia na própria operação ou receber uma recusa definitiva de criação. Uma interrupção pode ocorrer antes de publicar ou depois de o serviço aceitar os bytes. A presença ou a ausência de um registro, por si só, não confirma o resultado remoto.
+
+A lista oferece até cinco registros por página. Abra **Tentativas anteriores** e clique em **Recarregar** para atualizar. Em caso de erro na leitura ou de troca da conta, conserve o original e os [arquivos de controle](BUILD.md#interrupção-depois-do-último-trecho). Confira no serviço a conta, o destino e o conteúdo antes de decidir se precisa de uma nova cópia. A conferência feita pelo histórico mantém o registro até você optar por removê-lo.
 
 ## Conferir uma renomeação WebDAV
 

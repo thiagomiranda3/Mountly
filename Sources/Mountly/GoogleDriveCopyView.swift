@@ -43,22 +43,6 @@ struct GoogleDriveCopyView: View {
       horizontal: false, vertical: true)
   }
 
-  private var registration: some View {
-    VStack(alignment: .leading, spacing: 6) {
-      HStack {
-        Text(L("Cliente OAuth para computador")).font(.callout.weight(.semibold))
-        Spacer()
-        Button(flow.registration == nil ? L("Escolher JSON…") : L("Trocar JSON…")) {
-          flow.choose(json: true)
-        }
-      }
-      if let registration = flow.registration {
-        Text(registration.id).font(.caption.monospaced()).lineLimit(2).truncationMode(.middle)
-          .textSelection(.enabled).privacySensitive()
-      }
-    }
-  }
-
   private var form: some View {
     VStack(alignment: .leading, spacing: 12) {
       if flow.selection == nil {
@@ -72,7 +56,7 @@ struct GoogleDriveCopyView: View {
           note(L("Escolha um nome de arquivo visível, sem barras nem espaços nas pontas."))
         }
       }
-      registration
+      DriveRegistrationField(flow: flow)
       if flow.sameFile {
         Text(GoogleDriveClient.selectedRegistration.localizedDescription)
           .font(.callout).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
@@ -118,6 +102,10 @@ struct GoogleDriveCopyView: View {
         L(
           "A conferência baixa a cópia inteira. Etiquetas e outros atributos do Mac ficam no original."
         ))
+      note(
+        L(
+          "Se faltar a confirmação do envio, o Mac guarda uma referência para conferir a tentativa mais tarde."
+        ))
     }
   }
 
@@ -137,9 +125,9 @@ struct GoogleDriveCopyView: View {
         .foregroundStyle(.orange)
       note(
         L(
-          "Mantenha o original. Autorize uma nova leitura deste ID para conferir os bytes da tentativa. O envio não será repetido. Esta opção fica disponível até fechar a janela."
+          "Mantenha o original. Autorize uma nova leitura deste ID ou abra Tentativas anteriores mais tarde. Nenhum envio será repetido."
         ))
-      registration
+      DriveRegistrationField(flow: flow)
     }
   }
 
@@ -154,6 +142,26 @@ struct GoogleDriveCopyView: View {
       Label(L("Conteúdo diferente do enviado"), systemImage: "exclamationmark.triangle")
         .foregroundStyle(.orange)
       note(L("Preserve as duas versões. Nenhum arquivo foi alterado durante a conferência."))
+    }
+  }
+}
+
+struct DriveRegistrationField: View {
+  @ObservedObject var flow: GoogleDriveCopyWindow
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 6) {
+      HStack {
+        Text(L("Cliente OAuth para computador")).font(.callout.weight(.semibold))
+        Spacer()
+        Button(flow.registration == nil ? L("Escolher JSON…") : L("Trocar JSON…")) {
+          flow.choose(json: true)
+        }
+      }
+      if let registration = flow.registration {
+        Text(registration.id).font(.caption.monospaced()).lineLimit(2).truncationMode(.middle)
+          .textSelection(.enabled).privacySensitive()
+      }
     }
   }
 }

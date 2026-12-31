@@ -92,6 +92,10 @@ struct OneDriveCopyView: View {
         L(
           "Ao enviar, o Mountly também baixa a cópia para verificar os bytes. Só conferir pode baixar o arquivo inteiro, sem enviá-lo."
         ))
+      note(
+        L(
+          "Se faltar a confirmação do envio, o Mac guarda uma referência para conferir a tentativa mais tarde."
+        ))
     }
   }
 
@@ -125,7 +129,7 @@ struct OneDriveCopyView: View {
         ))
       note(
         L(
-          "Ao fechar esta janela ou iniciar outra operação, o Mountly descarta o resumo desta tentativa."
+          "Você também pode conferir esta cópia em Tentativas anteriores depois de fechar a janela."
         ))
     }
   }

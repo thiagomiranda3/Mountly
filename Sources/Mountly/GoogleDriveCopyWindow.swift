@@ -13,6 +13,12 @@ import SwiftUI
   @Published private(set) var step = Step.selection
   @Published private(set) var registration: GoogleDriveRegistration?
 
+  override var canBrowseHistory: Bool {
+    if case .selection = step { return selection == nil }
+    return false
+  }
+  override var canCheckRecord: Bool { registration != nil && history?.record != nil }
+
   var sameFile: Bool {
     guard let registration, let selection else { return false }
     return !registration.allows(selection)
@@ -76,6 +82,7 @@ import SwiftUI
   }
 
   private func canChoose(json: Bool) -> Bool {
+    if let history { return json && history.record != nil }
     switch step {
     case .selection: return true
     case .result(.uncertain, _): return json
@@ -108,6 +115,7 @@ import SwiftUI
       // Cancelling the panel keeps the current client. Once a replacement
       // was picked, a failed read must never fall back to the previous one.
       registration = nil
+      history?.result = nil
       do {
         let candidate = try await GoogleDriveRegistration(url)
         try Task.checkCancellation()
@@ -187,9 +195,41 @@ import SwiftUI
       guard permit.name.utf8.elementsEqual(name.precomposedStringWithCanonicalMapping.utf8)
       else { throw ProfileList.mismatch }
       let result = try await permit.send(
-        for: current, recordingAt: CloudCopyRecord.root, progress: progress(for: id))
+        for: current, recordingAt: self.recordingBase, progress: progress(for: id))
       step = .result(result, permit.fileID)
       selection = nil
+    }
+  }
+
+  private func compare(
+    _ attempt: GoogleDriveCopyPermit.Check, fileID: String, job: UUID
+  ) async throws -> GoogleDriveCopyPermit.Comparison {
+    guard attempt.fileID == fileID,
+      attempt.name.utf8.elementsEqual(name.precomposedStringWithCanonicalMapping.utf8)
+    else { throw ProfileList.mismatch }
+    let access = try await connect(checking: attempt)
+    let current = try await verified()
+    guard access.application == registration?.id else { throw ProfileList.mismatch }
+    activity = L("Conferindo o conteúdo no Google Drive…")
+    return try await attempt.compare(for: current, using: access, progress: progress(for: job))
+  }
+
+  override func compareRecord(_ record: CloudCopyRecord, job: UUID) async throws
+    -> CloudCopyHistory.Result
+  {
+    guard let client = registration?.id, let fileID = record.fileID else {
+      throw ProfileList.mismatch
+    }
+    let attempt = try await record.googleCheck(for: verified(), clientID: client)
+    try Task.checkCancellation()
+    guard !closed, history?.record?.id == record.id, registration?.id == client else {
+      throw ProfileList.mismatch
+    }
+    switch try await compare(attempt, fileID: fileID, job: job) {
+    case .matches: return .matches
+    case .different: return .different
+    case .unavailable: return .unavailable
+    case .changed: return .changed
     }
   }
 
@@ -198,14 +238,7 @@ import SwiftUI
       registration != nil
     else { return }
     run(L("Conferindo a conta…")) { [self] id in
-      let access = try await connect(checking: attempt)
-      let current = try await verified()
-      guard fileID == attempt.fileID, access.application == registration?.id else {
-        throw ProfileList.mismatch
-      }
-      activity = L("Conferindo o conteúdo no Google Drive…")
-      let result = try await attempt.compare(
-        for: current, using: access, progress: progress(for: id))
+      let result = try await compare(attempt, fileID: fileID, job: id)
       switch result {
       case .changed: issue = L("O arquivo mudou durante a conferência. Confira novamente.")
       case .unavailable:

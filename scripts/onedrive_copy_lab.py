@@ -118,7 +118,7 @@ class Graph(CopyService):
             if mode == "review-other":
                 assert CREATED["race"] == OTHER
                 CREATED[mode] = CREATED["race"]
-            if mode in ("check-same", "check-changed"):
+            if mode in ("check-same", "check-changed", "check-recovered"):
                 assert CREATED["corrupt"] == LOCAL
                 CREATED[mode] = CREATED["corrupt"]
             if mode == "check-other":
@@ -308,6 +308,7 @@ def main():
     parser.add_argument("--docker", action="store_true")
     parser.add_argument("--gui", choices=("pt-BR", "en"))
     parser.add_argument("--skip-build", action="store_true")
+    parser.add_argument("--tsan", action="store_true", help="use .build/tsan-rc with Thread Sanitizer")
     parser.add_argument("--mib", type=int, help="measure one upload from 1 to 1024 MiB")
     parser.add_argument("--connection-ms", type=int, default=0, help="delay on each new connection")
     args = parser.parse_args()
@@ -317,11 +318,13 @@ def main():
         EDGES["measured"] = args.mib << 20
     if not 0 <= args.connection_ms <= 1000 or (args.connection_ms and not args.mib):
         parser.error("Use --connection-ms 0...1000 with --mib")
-    if args.gui and args.docker:
-        parser.error("Use --docker without the GUI")
+    if args.gui and (args.docker or args.tsan):
+        parser.error("Use --docker or --tsan without the GUI")
     if not __debug__:
         raise RuntimeError("Run this fixture with assertions enabled")
     cmd = ["swift", "test", "--filter", "oneDriveCopyCost" if args.mib else "oneDriveCopyLab"]
+    if args.tsan:
+        cmd.extend(["--scratch-path", ".build/tsan-rc", "--sanitize=thread"])
     if args.skip_build:
         cmd.append("--skip-build")
     lab = None
@@ -375,6 +378,8 @@ def main():
         assert CALLS["check-same", "read"] == 1 and not CALLS["check-same", "create"]
         for mode in ("review", "review-other", "review-missing", "review-cancel"):
             assert not CALLS[mode, "create"]
+        assert CALLS["check-recovered", "read"] == 1
+        assert not CALLS["check-recovered", "create"] and not CALLS["check-recovered", "last"]
         print("PASS OneDrive UI", args.gui, "no replay or unapproved writes")
     else:
         verify(args.docker)

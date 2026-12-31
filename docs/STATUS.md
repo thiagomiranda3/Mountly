@@ -10,9 +10,15 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC21 · Em desenvolvimento
 
+### Compilação 230
+
+**[M275 · Tentativas anteriores](../README.md#conferir-uma-tentativa-depois-de-reiniciar).** Ao abrir a janela de cópia no Google Drive ou OneDrive, o contador consulta uma vez os nomes das pastas de registro. A lista mostra a data e distingue registros do mesmo horário. Só a abertura do registro lê o nome de destino. A conferência exige o mesmo aplicativo e outra autorização. A remoção pede confirmação e move só o registro escolhido para o Lixo.
+
+Os 824 testes Swift passaram. Os [ensaios da interface](BUILD.md#interrupção-depois-do-último-trecho) cobriram os dois idiomas, outra montagem, outra janela, troca de cliente, original editado, seis registros em duas páginas, conteúdo incompleto, clique duplo e cancelamento. Nos dois serviços simulados, a conferência após reabrir fez uma leitura, sem novo envio. O cancelamento da consulta seguinte retirou a confirmação anterior. A remoção usou uma pasta de teste.
+
 ### Compilação 229
 
-**[M274 e M276 · Conferência em outro processo](BUILD.md#interrupção-depois-do-último-trecho).** O Mountly guarda uma referência local antes do envio final ao Google Drive ou OneDrive. O êxito após releitura libera um registro intacto. Uma resposta incerta preserva a referência. Cada conferência usa outra autorização e não dá acesso à publicação. A janela para recuperar as referências está prevista em M275.
+**[M274 e M276 · Conferência em outro processo](BUILD.md#interrupção-depois-do-último-trecho).** O Mountly guarda uma referência local antes do envio final ao Google Drive ou OneDrive. O êxito após releitura libera um registro intacto. Uma resposta incerta preserva a referência. Cada conferência usa outra autorização e não dá acesso à publicação. A [compilação 230](#compilação-230) expõe essas referências na janela de cópia.
 
 No laboratório, o cliente saiu depois que o servidor aceitou os últimos 113 bytes de um arquivo de 5 MiB mais 113 bytes. Com o original local alterado, clientes novos distinguiram o conteúdo igual do diferente sem repetir a publicação. A troca de um byte do registro bloqueou a leitura antes de qualquer pedido de rede. Os arquivos de referência tinham 649 bytes para o Drive e 684 para o OneDrive, além do arquivo de controle e dos metadados do sistema. Imagens APFS e HFS+ de 48 MiB sem espaço impediram as duas gravações finais. Os testes usaram serviços simulados.
 

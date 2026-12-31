@@ -11,7 +11,16 @@ import SwiftUI
     case checkedAttempt(OneDriveCopyPermit.Comparison)
   }
   @Published private(set) var step = Step.selection
-  @Published var clientID = ""
+  @Published var clientID = "" {
+    didSet { if oldValue != clientID, history?.result != nil { history?.result = nil } }
+  }
+  override var canBrowseHistory: Bool {
+    if case .selection = step { return selection == nil }
+    return false
+  }
+  override var canCheckRecord: Bool {
+    history?.record != nil && OneDriveCopyLogin.accepts(clientID)
+  }
   @Published var rememberID = false {
     didSet {
       if oldValue && !rememberID {
@@ -72,7 +81,7 @@ import SwiftUI
   }
 
   func choose() {
-    guard case .selection = step else { return }
+    guard case .selection = step, history == nil else { return }
     run(L("Aguardando escolha…")) { _ in
       guard
         let url = await self.chooseFile(
@@ -84,6 +93,7 @@ import SwiftUI
 
   #if DEBUG
     func preview(_ url: URL) {
+      guard case .selection = step, history == nil else { return }
       run(L("Conferindo seleção…")) { _ in try await self.prepare(url) }
     }
   #endif
@@ -134,24 +144,47 @@ import SwiftUI
     return try await login.approve(reply, for: account())
   }
 
+  private func compare(_ check: OneDriveCopyPermit.Check, job id: UUID) async throws
+    -> OneDriveCopyPermit.Comparison
+  {
+    let current = try await self.account()
+    try Task.checkCancellation()
+    guard self.address == current.oneDriveCopyAddress,
+      self.name.utf8.elementsEqual(check.name.utf8)
+    else { throw ProfileList.mismatch }
+    let login = try OneDriveCopyLogin(for: current, clientID: self.clientID, checking: check)
+    self.activity = L("Aguardando a Microsoft…")
+    let permit = try await self.connect(login, for: current)
+    let verified = try await self.account()
+    try Task.checkCancellation()
+    guard !self.closed, self.name.utf8.elementsEqual(check.name.utf8),
+      self.address == permit.address, self.clientID.lowercased() == permit.application
+    else { throw ProfileList.mismatch }
+    self.activity = L("Conferindo o conteúdo no OneDrive…")
+    return try await permit.checkAttempt(for: verified, progress: self.progress(for: id))
+  }
+
+  override func compareRecord(_ record: CloudCopyRecord, job: UUID) async throws
+    -> CloudCopyHistory.Result
+  {
+    let application = clientID
+    let attempt = try await record.oneDriveCheck(for: account(), clientID: application)
+    try Task.checkCancellation()
+    guard !closed, history?.record?.id == record.id, clientID == application else {
+      throw ProfileList.mismatch
+    }
+    switch try await compare(attempt, job: job) {
+    case .matches: return .matches
+    case .different: return .different
+    case .changed: return .changed
+    case .absent: return .missing
+    }
+  }
+
   func checkAttempt() {
     guard case .result(.uncertain(let check)) = step, selection == nil else { return }
     run(L("Conferindo a conta…")) { [self] id in
-      let current = try await self.account()
-      try Task.checkCancellation()
-      guard self.address == current.oneDriveCopyAddress,
-        self.name.utf8.elementsEqual(check.name.utf8)
-      else { throw ProfileList.mismatch }
-      let login = try OneDriveCopyLogin(for: current, clientID: self.clientID, checking: check)
-      self.activity = L("Aguardando a Microsoft…")
-      let permit = try await self.connect(login, for: current)
-      let verified = try await self.account()
-      try Task.checkCancellation()
-      guard !self.closed, self.name.utf8.elementsEqual(check.name.utf8),
-        self.address == permit.address, self.clientID.lowercased() == permit.application
-      else { throw ProfileList.mismatch }
-      self.activity = L("Conferindo o conteúdo no OneDrive…")
-      let result = try await permit.checkAttempt(for: verified, progress: self.progress(for: id))
+      let result = try await compare(check, job: id)
       if result == .changed {
         self.issue = L("O arquivo mudou durante a conferência. Confira novamente.")
       } else {
@@ -175,7 +208,7 @@ import SwiftUI
         self.step = .comparison(result)
       } else {
         let result = try await permit.send(
-          selection, as: target, for: current, recordingAt: CloudCopyRecord.root, progress: update)
+          selection, as: target, for: current, recordingAt: self.recordingBase, progress: update)
         self.step = .result(result)
       }
       self.selection = nil
