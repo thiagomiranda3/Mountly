@@ -24,6 +24,7 @@ package struct S3BatchRecord: Sendable {
     let bytes: Int64
     let witness: ClaimWitness.Identity
     let ledger: CopyNode
+    var vault: Bool { format == 2 }
 
     /// A torn tail can only reduce the number of acknowledged uploads.
     /// There is no random access or parallel publication in a reviewed batch.
@@ -45,7 +46,7 @@ package struct S3BatchRecord: Sendable {
   package var count: Int { items.count }
   package var started: Date { header.started }
   package var bytes: Int64 { header.bytes }
-  package var source: String { header.local }
+  package var source: String { header.vault ? L("Cofre local") : header.local }
   package var prefix: String { header.prefix }
 
   package func paths(_ range: Range<Int>) -> [String] {
@@ -70,13 +71,47 @@ final class S3BatchWriter: Sendable {
   private let lock: ClaimWitness
   private let acknowledgements: JournalFiles.Ledger
 
-  init(selection: S3AdditionSelection, digests: [Int: Data], base: URL) throws {
+  enum Source {
+    case local(URL)
+    case vault
+  }
+
+  convenience init(selection: S3AdditionSelection, digests: [Int: Data], base: URL) throws {
+    guard digests.count == selection.files else { throw S3BatchRecord.damaged }
+    try self.init(
+      profile: selection.storage.profile, prefix: selection.prefix, source: .local(selection.local),
+      count: selection.files + selection.markers, bytes: selection.bytes, base: base,
+      items: selection.items
+    ) { item in
+      if item.directory && !selection.empty.contains(item.key) { return nil }
+      let digest = digests[item.index]
+      guard item.directory == (digest == nil) else { throw S3BatchRecord.damaged }
+      return .init(key: item.key, bytes: item.directory ? 0 : item.size, digest: digest)
+    }
+  }
+
+  init<Items: Sequence>(
+    profile: Profile, prefix: String, source: Source, count: Int, bytes: Int64, base: URL,
+    items: Items, record: (Items.Element) throws -> S3BatchRecord.Item?
+  ) throws {
     typealias Batch = S3BatchRecord
-    let profile = selection.storage.profile
-    let count = selection.files + selection.markers
     guard profile.kind == .s3, (1...Batch.maximum).contains(count),
-      digests.count == selection.files
+      bytes >= 0
     else { throw Batch.damaged }
+    let format: Int
+    let local: String
+    switch source {
+    case .local(let url):
+      guard url.isFileURL, url.path.hasPrefix("/"), url.path.utf8.count <= Int(MAXPATHLEN)
+      else { throw Batch.damaged }
+      format = 1
+      local = url.path
+    case .vault:
+      // The selected directory name is plaintext. Recovery only needs
+      // the encrypted object keys, their sizes and the encrypted digests.
+      format = 2
+      local = ""
+    }
     let id = UUID()
     let parent = base.appendingPathComponent(profile.id.uuidString, isDirectory: true)
     let folder = parent.appendingPathComponent(id.uuidString, isDirectory: true)
@@ -92,9 +127,9 @@ final class S3BatchWriter: Sendable {
     guard fstat(ledger.fileDescriptor, &info) == 0 else { throw Batch.damaged }
     try RecoverySync.commit(ledger.fileDescriptor)
     let metadata = Batch.Header(
-      format: 1, id: id, profile: profile.id, target: profile.recoveryTarget(selection.prefix),
-      prefix: selection.prefix, local: selection.local.path, started: Date(),
-      count: count, bytes: selection.bytes, witness: witness.identity, ledger: CopyNode(info))
+      format: format, id: id, profile: profile.id, target: profile.recoveryTarget(prefix),
+      prefix: prefix, local: local, started: Date(),
+      count: count, bytes: bytes, witness: witness.identity, ledger: CopyNode(info))
 
     func store(_ value: some Encodable, as name: String) throws {
       try DiskState.write(
@@ -105,19 +140,22 @@ final class S3BatchWriter: Sendable {
     var page = [Batch.Item]()
     page.reserveCapacity(Batch.pageSize)
     var n = 0
-    for item in selection.items {
+    var total: Int64 = 0
+    for item in items {
       try Task.checkCancellation()
-      if item.directory && !selection.empty.contains(item.key) { continue }
-      let digest = digests[item.index]
-      guard item.directory ? digest == nil : digest?.count == 32 else { throw Batch.damaged }
-      page.append(.init(key: item.key, bytes: item.directory ? 0 : item.size, digest: digest))
+      guard let row = try record(item) else { continue }
+      guard n < count, row.bytes >= 0, row.bytes <= bytes - total,
+        row.marker ? row.bytes == 0 : row.digest?.count == 32
+      else { throw Batch.damaged }
+      total += row.bytes
+      page.append(row)
       n += 1
       if page.count == Batch.pageSize || n == count {
         try store(page, as: Batch.pageFile((n - 1) / Batch.pageSize))
         page.removeAll(keepingCapacity: true)
       }
     }
-    guard n == count else { throw Batch.damaged }
+    guard n == count, total == bytes else { throw Batch.damaged }
     try store(metadata, as: Batch.headerFile)
     try RecoverySync.directory(parent)
     try RecoverySync.directory(base)

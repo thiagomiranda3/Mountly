@@ -34,7 +34,7 @@ unset MOUNTLY_XPC_DELAY_MS MOUNTLY_XPC_ROUNDS MOUNTLY_PATH_TEST MOUNTLY_PATH_MOU
 unset MOUNTLY_INDICATOR_BUNDLE MOUNTLY_DAV_WRITE_ROOT MOUNTLY_DAV_WRITE_LAB
 unset MOUNTLY_DAV_BACKUP_LAB MOUNTLY_DAV_BACKUP_CASES MOUNTLY_DAV_BACKUP_ROOT
 unset MOUNTLY_STS_TEST MOUNTLY_STS_ROOT MOUNTLY_STS_PORT MOUNTLY_STS_REOPEN
-unset MOUNTLY_CLAIM_FOLDER MOUNTLY_CLAIM_STRESS
+unset MOUNTLY_CLAIM_FOLDER MOUNTLY_CLAIM_STRESS MOUNTLY_VAULT_S3_PHASE MOUNTLY_S3_VAULT
 unset MOUNTLY_OLDER_ORIGIN MOUNTLY_RETURN_DIR MOUNTLY_RETURN_PHASE
 unset MOUNTLY_GALLERY_ROOT MOUNTLY_GALLERY_PORT MOUNTLY_GALLERY_COUNT MOUNTLY_GALLERY_SECONDS
 unset MOUNTLY_MEDIA_ROOT MOUNTLY_MEDIA_PORT
@@ -248,6 +248,8 @@ echo "Read-only rclone crypt, mounted disk and independent export"
 echo "Local vault creation, conflict handling and independent restore"
 "$python" scripts/vault_fixture.py --skip-build
 "$python" scripts/vault_collection.py --skip-build
+echo "Verified vault publication, lost responses, restart and competing S3 client"
+MOUNTLY_MINIO="$minio" MOUNTLY_S3_VAULT=1 "$python" scripts/fixtures.py
 echo "Interrupted cloud requests release the directory queue"
 "$python" scripts/cloud_interrupt.py --skip-build
 "$python" scripts/rclone_write_lab.py

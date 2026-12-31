@@ -471,6 +471,10 @@ async def main():
         )
         s3.create_bucket(Bucket="mountly-test")
         stage("S3-bucket")
+        if os.environ.get("MOUNTLY_S3_VAULT") == "1":
+            from vault_s3 import local
+            await asyncio.to_thread(local, s3, sp)
+            return
         s3.put_object(
             Bucket="mountly-test",
             Key="prefix/" + filename,
@@ -1150,6 +1154,19 @@ async def main():
             assert {item["Key"] for item in actual["Contents"]} == {prefix + name for name in expected}
             for name, data in expected.items():
                 assert s3.get_object(Bucket="mountly-test", Key=prefix + name)["Body"].read() == data
+            if os.environ.get("MOUNTLY_RCLONE"):
+                prefix = "review-panel/Mountly-"
+                listing = s3.list_objects_v2(Bucket="mountly-test", Prefix=prefix)
+                assert len(listing["Contents"]) == 2
+                names = set()
+                for item in listing["Contents"]:
+                    key = item["Key"]
+                    names.add(key.rsplit("/", 1)[0])
+                    obj = s3.get_object(Bucket="mountly-test", Key=key)["Body"].read()
+                    assert b"Vault from the app" not in obj and b"Private input" not in obj
+                    assert "Private input" not in key and obj.startswith(b"RCLONE")
+                assert len(names) == 1
+                print("PASS only two encrypted objects from the mounted vault manager")
             print("PASS S3 panel upload and original bytes")
         if (os.getenv("MOUNTLY_EXPLORER") == "1" and result == 0 and not lab
                 and not any(os.getenv(k) for k in ("MOUNTLY_MANAGER_TEST", "MOUNTLY_TWO_MACS", "MOUNTLY_SYNC_ONLY", "MOUNTLY_INTEGRITY_ONLY"))):

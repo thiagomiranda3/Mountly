@@ -45,9 +45,38 @@
     let board = NSPasteboard.withUniqueName()
     defer { board.releaseGlobally() }
     guard VaultReferenceView.copy(reference, to: board),
-      board.string(forType: .string) == reference.text else { throw Failure("Incomplete vault ID") }
+      board.string(forType: .string) == reference.text
+    else { throw Failure("Incomplete vault ID") }
     try capture(VaultReferenceView(value: reference).padding(20).frame(width: 444), "vault-id")
     try capture(LocalVaultPane(model: model, operation: .restore), "vault-restore")
+    try capture(LocalVaultPane(model: model, operation: .s3), "vault-s3")
+    var vaultProfile = Profile()
+    vaultProfile.kind = .s3
+    vaultProfile.host = "s3.example.invalid"
+    vaultProfile.port = 9443
+    vaultProfile.bucket = "media"
+    vaultProfile.name = "Acervo"
+    vaultProfile.root = "Equipe/Projetos"
+    let location = VaultS3Location(
+      vaultProfile, prefix: "Mountly-5b4fdcdd-2e23-4e4d-a295-bcc75c27da13")
+    guard location.address == "s3.example.invalid:9443",
+      location.path == "s3://media/Equipe/Projetos/Mountly-5b4fdcdd-2e23-4e4d-a295-bcc75c27da13/"
+    else { throw Failure("Incomplete S3 vault target") }
+    try capture(
+      VaultS3Review(target: location, summary: "8 · 4,2 MB", reference: reference)
+        .padding(20).frame(width: 444), "vault-s3-review")
+
+    vaultProfile.root = Array(repeating: String(repeating: "a", count: 204), count: 4)
+      .joined(separator: "/")
+    let longTarget = VaultS3Location(vaultProfile, prefix: "Mountly-" + UUID().uuidString)
+    let longReview = VaultS3Review(
+      target: longTarget, summary: L("1 arquivo"), reference: reference
+    )
+    .padding(20).frame(width: 444)
+    guard NSHostingView(rootView: longReview).fittingSize.height <= 470 else {
+      throw Failure("Long S3 prefix hid confirmation buttons")
+    }
+    try capture(longReview, "vault-s3-long")
     for kind in [Provider.sftp, .dav, .ftp, .ftps, .implicitFTPS, .s3, .nfs, .smb] {
       var profile = Profile()
       profile.port = kind.port

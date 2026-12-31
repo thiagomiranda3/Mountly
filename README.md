@@ -6,7 +6,7 @@ Volumes remotos no Finder, controlados por um único ícone na barra de menus. F
 
 **[Baixar RC14 para Apple Silicon](https://github.com/thiagomiranda3/Mountly/releases/tag/v1.0.0-rc.14)** · Para editar por FTP ou FTPS, revise a [confirmação de uso exclusivo](#escrita-em-ftp-e-ftps).
 
-**1.0.0-rc.16 em desenvolvimento** · [Envie uma cópia ao Dropbox](#enviar-uma-cópia-ao-dropbox) ou [crie um cofre local](#cofre-local).
+**1.0.0-rc.17 em desenvolvimento** · [Envie um cofre ao S3](#enviar-um-cofre-ao-s3), [guarde uma cópia no Dropbox](#enviar-uma-cópia-ao-dropbox) ou [crie um cofre local](#cofre-local).
 
 [Retome um arquivo ou escolha outro nome](#retomar-um-arquivo-ou-escolher-outro-nome), [confira uma cópia de pasta interrompida](#salvar-uma-pasta-offline) e [pause a conferência local](#conferência-antes-de-salvar).
 
@@ -976,6 +976,21 @@ python3 scripts/verify_vault.py "$destino"
 O [verificador](scripts/verify_vault.py) lê a cópia restaurada e compara todos os itens com o recibo recuperado do mesmo cofre. Preserve esse recibo até concluir a conferência. Ele permite detectar uma restauração incompleta ou alterada, mas quem puder substituir a cópia legível e o recibo juntos poderá mudar os dois. Para um cofre de arquivo único, também é possível executar `shasum -a 256 -c Mountly.sha256` dentro da pasta restaurada no Mac. No Linux, use `sha256sum -c Mountly.sha256`.
 
 O próprio rclone guarda a configuração que você cria manualmente. Proteja-a ou remova o remoto temporário depois da recuperação. Confira a [interoperabilidade e as medições](docs/BUILD.md#conferir-o-cofre-local).
+
+### Enviar um cofre ao S3
+
+Na compilação 205 ou posterior, use uma conexão S3 montada no modo de rede com escrita. A operação cria uma pasta nova na raiz configurada. Os volumes rclone crypt continuam em leitura.
+
+1. Abra **Ajustes → Avançado → Dados locais → Cofre local… → Enviar ao S3**. Selecione um [cofre local](#cofre-local) e a conexão. Se você guardou o identificador `MV1-`, cole-o para exigir essa versão.
+2. Informe a senha e clique em **Conferir e revisar…**. Esta etapa é local. Confira o servidor, o bucket e a pasta proposta. Guarde o identificador em outro lugar.
+3. Clique em **Enviar cofre**. O Mountly envia os arquivos cifrados e marca as pastas vazias. O recibo cifrado vai por último. O servidor recebe nomes cifrados, tamanhos, estrutura e horários de envio. A senha do cofre fica no Mac.
+4. Aguarde **Cofre enviado e conferido no S3**. Para testar a restauração, baixe a pasta `Mountly-…` inteira, confira a cópia com seu identificador e use **Restaurar cofre**. Mantenha o original.
+
+<img src="docs/images/vault-s3.png" alt="Escolha da pasta do cofre e da conexão S3 antes da conferência" width="444">
+
+**Se houver uma interrupção**, o destino pode conter parte do cofre. Veja [como conferir o lote](docs/RECOVERY.md#cofre-interrompido-no-s3). Uma nova aprovação escolhe outra pasta. O Mountly não apaga os objetos já enviados.
+
+A proteção contra substituição depende de o serviço respeitar a [criação condicional do S3](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes.html). Cada objeto é protegido separadamente. A pasta inteira pode mudar durante ou depois do envio. Use um prefixo privado e confira a cópia antes de depender dela. A releitura para verificação gera tráfego e pode ter custo.
 
 ### Perfil da AWS CLI
 

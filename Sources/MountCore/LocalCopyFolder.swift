@@ -69,6 +69,14 @@ package struct LocalCopyFolder: Sendable {
     @TaskLocal package static var inspecting: (@Sendable () throws -> Void)?
   #endif
 
+  // Foundation can shorten /private/var back to /var even after
+  // resolvingSymlinksInPath. O_NOFOLLOW_ANY needs the actual directory.
+  static func physicalDirectory(_ url: URL) -> URL? {
+    guard url.isFileURL, let value = realpath(url.path, nil) else { return nil }
+    defer { free(value) }
+    return URL(fileURLWithFileSystemRepresentation: value, isDirectory: true, relativeTo: nil)
+  }
+
   static var changed: Failure {
     SelectedDirectory.changed
   }

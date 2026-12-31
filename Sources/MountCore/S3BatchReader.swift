@@ -12,10 +12,20 @@ extension S3BatchRecord {
   ) throws {
     let id = folder.lastPathComponent
     let witness = lock.identity
-    guard header.format == 1, header.id.uuidString == id,
+    if header.vault {
+      guard header.local.isEmpty, header.prefix.hasPrefix("Mountly-"),
+        let token = UUID(uuidString: String(header.prefix.dropFirst(8))),
+        header.prefix == "Mountly-" + token.uuidString.lowercased(),
+        (2...(VaultCatalog.maxEntries + 1)).contains(header.count), header.bytes > 0
+      else { throw damaged }
+    } else {
+      guard header.format == 1, header.local.hasPrefix("/"),
+        header.local.utf8.count <= Int(MAXPATHLEN)
+      else { throw damaged }
+    }
+    guard header.id.uuidString == id,
       header.profile == profile.id, header.started.timeIntervalSince1970.isFinite,
       (1...maximum).contains(header.count), header.bytes >= 0,
-      header.local.hasPrefix("/"), header.local.utf8.count <= Int(MAXPATHLEN),
       header.witness.volume == witness.volume,
       header.witness.inode == witness.inode,
       header.witness.seconds == witness.seconds, header.witness.nanos == witness.nanos,
@@ -69,6 +79,12 @@ extension S3BatchRecord {
             seen.insert(TransferPreview.folded(key)).inserted
           else { throw damaged }
           bytes += item.bytes
+          if header.vault {
+            let relative = key.remoteParts.dropFirst()
+            guard !relative.isEmpty, relative.allSatisfy(VaultInventory.encryptedName),
+              item.marker || item.bytes > 0
+            else { throw damaged }
+          }
           items.append(item)
         }
       }
@@ -124,7 +140,8 @@ extension S3BatchRecord {
       else { throw Self.damaged }
       names.insert(name)
     }
-    let children = try CheckedDirectory(folder, device: node.device, maxEntries: names.count).verified()
+    let children = try CheckedDirectory(folder, device: node.device, maxEntries: names.count)
+      .verified()
     guard Set(children) == names, ClaimWitness.stillOwns(folder, identity: lock.identity),
       try FolderCopy.info(folder).map(CopyNode.init) == node
     else { throw Self.damaged }

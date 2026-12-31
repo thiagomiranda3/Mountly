@@ -115,6 +115,14 @@ Se a conta, o endereço do serviço, o bucket ou o prefixo mudaram, confira a co
 
 Os registros ficam em `~/Library/Application Support/Mountly/S3Batches/<identificador da conexão>/`. Contêm os caminhos, horário, tamanhos, resumos e recibos. O conteúdo dos arquivos e as credenciais ficam fora do registro. Um lote concluído remove apenas os arquivos de controle que o próprio envio criou e que permaneceram intactos. Para localizar um registro, use **Registro local → Mostrar registro no Finder**. Depois de conferir o resultado, escolha **Mover para o Lixo…** e confirme. Se a pasta tiver mudado ou contiver outros arquivos, preserve-a para revisão manual.
 
+### Cofre interrompido no S3
+
+Preserve a pasta do Mac, a senha e o identificador guardado fora do cofre. Na compilação 205 ou posterior, abra **Recuperação → Lotes do S3…** na mesma conexão e consulte o lote. Ele aparece como **Cofre local** e usa caminhos cifrados. Para conferir os objetos, basta acesso de leitura ao destino. O registro omite o caminho da pasta local e a senha.
+
+**Sem recibo** indica que o Mac não confirmou o envio daquele objeto. Mesmo que o servidor tenha todos os bytes, outra pessoa pode ter gravado a mesma cópia. Se houver itens inesperados, arquivos ausentes ou diferentes, mantenha as duas pastas. Uma consulta não completa nem limpa o cofre. Para publicar outra cópia, [revise o cofre de novo](../README.md#enviar-um-cofre-ao-s3). O destino terá outro nome.
+
+Se o conteúdo estiver completo, baixe a pasta inteira para um local novo. Confira o identificador que você guardou antes do envio e verifique o recibo criptografado na aba **Conferir**. Esse recibo protege o conjunto de arquivos e pastas. Os recibos locais do lote registram o que o Mac conseguiu confirmar durante a transferência.
+
 ### Localizar registros depois de mudar ou excluir a conexão
 
 A troca de destino e a remoção do perfil preservam os registros de lote. Anote os oito primeiros caracteres do identificador da pasta que aparecem no aviso. Acesse **Ajustes → Dados locais → Lotes do S3 neste Mac…**. A lista mostra a conexão atual ou **Sem conexão cadastrada**, o identificador completo da pasta e sua última alteração. Em **Ver lotes**, procure a data e selecione **Mostrar no Finder**. Se houver itens desconhecidos, use **Mostrar pasta no Finder** para inspecioná-los.

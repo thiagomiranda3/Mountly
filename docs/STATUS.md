@@ -1,4 +1,4 @@
-# Mountly 1.0.0-rc.16
+# Mountly 1.0.0-rc.17
 
 ## Validação entre macOS e Linux
 
@@ -8,7 +8,13 @@
 
 Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-existing` retornaram sucesso e sobrescreveram uma criação concorrente confirmada pelo Linux. O ensaio do FTPS registrou respostas de sucesso do servidor com transferências incompletas. O rclone recusou dois desses envios em 12 tentativas na rodada com os seis protocolos. A frequência variou entre as rodadas. Isso reforça a importância da conferência de conteúdo. A causa das interrupções entre esses dois programas continua indeterminada.
 
-## RC16 · Em desenvolvimento
+## RC17 · Em desenvolvimento
+
+### Compilação 205
+
+**[M244 · Publicar um cofre em uma nova pasta do S3](BUILD.md#publicar-um-cofre-novo-no-s3).** Em 31 de dezembro, MinIO e RustFS passaram nos oito cenários com objetos pequenos. Cada rodada teve 27 tentativas de gravação condicional, nenhuma repetição e seis registros reabertos em outro processo sem escrita. O cliente Alpine recuperou toda a coleção diretamente do RustFS. No volume de rede montado, o gerenciador permitiu pausar, recusou dois envios simultâneos e descartou a autorização depois da ejeção. A conta comercial continua em M10.
+
+## RC16 · Preparada para validação
 
 ### Compilação 204
 

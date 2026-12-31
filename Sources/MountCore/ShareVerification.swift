@@ -87,12 +87,9 @@ package struct ShareVerification: Sendable {
     }
   }
 
-  // Foundation can shorten /private/var back to /var even after
-  // resolvingSymlinksInPath. O_NOFOLLOW_ANY needs the actual directory.
   static func directoryPath(_ url: URL) throws -> URL {
-    guard url.isFileURL, let value = realpath(url.path, nil) else { throw invalid }
-    defer { free(value) }
-    return URL(fileURLWithFileSystemRepresentation: value, isDirectory: true, relativeTo: nil)
+    guard let value = LocalCopyFolder.physicalDirectory(url) else { throw invalid }
+    return value
   }
 
   package static func relative(_ file: URL, under volume: URL) throws -> String {

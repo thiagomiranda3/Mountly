@@ -216,6 +216,21 @@ O valor começa com `MV1-` seguido do SHA-256 em hexadecimal minúsculo. O cálc
 
 A bateria `vault_collection.py --docker` confere o identificador no Mac e em um contêiner separado sem a senha. Uma alteração de um byte impede a confirmação. O ensaio Swift verifica a troca por outro cofre válido com a mesma senha e exige que não apareça nenhum destino.
 
+### Publicar um cofre novo no S3
+
+O [laboratório de cofres S3](../scripts/vault_s3.py) usa os mesmos perfis de teste em loopback do [laboratório de protocolos](../scripts/fixtures.py). Use o binário local do rclone e a pasta de dependências de testes. Para comparar com um segundo cliente real, execute também a última linha com o Docker Desktop ativo.
+
+```sh
+export MOUNTLY_RCLONE="$PWD/.build/tools/rclone"
+swift test --filter vaultPublicationRequiresExplicit
+MOUNTLY_MINIO="$PWD/.build/tools/minio" MOUNTLY_S3_VAULT=1 .build-fixtures/bin/python scripts/fixtures.py
+.build-fixtures/bin/python scripts/vault_s3.py --skip-build
+```
+
+A preparação reabre o cofre pelo descritor da pasta e confere recibo, árvores e hashes. O plano resultante contém o inventário cifrado e a identidade da sessão. A configuração temporária do rclone sai de uso antes da aprovação. O Mac registra o lote em disco, envia apenas objetos cifrados e os [marcadores de pastas vazias](https://rclone.org/s3/#s3-directory-markers), relê os arquivos com a versão observada e confere o SHA-256. O recibo cifrado só é enviado depois da revisão dos demais itens. Cada publicação exige [ausência da chave no S3](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes.html). A operação não faz reserva exclusiva da pasta.
+
+O ensaio cobre um arquivo, uma coleção, criação concorrente, resposta perdida no meio e no fim, arquivo inesperado na pasta vazia, mudança de sessão e troca de conteúdo mantendo o tamanho. Depois, outro processo confere os seis lotes interrompidos com acesso de leitura, sem a pasta de origem e sem a senha. No Docker, o rclone no Alpine lê diretamente do RustFS. O teste compara os arquivos recuperados, as pastas e o recibo em memória. Nenhum diretório do Mac é montado no contêiner.
+
 ### Conferir uma coleção sem o Mountly
 
 A [seleção de vários itens](../README.md#cofre-local) usa a mesma configuração local do cofre de um arquivo. O auxiliar recebe um item de cada vez por descritor em uma pasta de trabalho vazia. O destino final só é criado por renomeação exclusiva depois de sincronizar os arquivos e os diretórios, revalidar a origem e conferir os resultados. Uma interrupção antes da publicação só autoriza remover os itens conhecidos que conservaram a identidade conferida.

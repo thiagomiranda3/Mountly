@@ -2,7 +2,7 @@
 
 **Meta para a 1.0** — editar documentos comuns no Finder, trabalhar offline e conciliar o disco com o servidor sem perder alterações locais ou sobrescrever outra versão silenciosamente. Manter o app na barra de menus, sem driver adicional ou conta paga da Apple.
 
-**Situação da 1.0.0-rc.16 em desenvolvimento** — A comparação, a resolução de conflitos e a recuperação estão disponíveis. O envio automático continua opcional. Os [resultados e a matriz de protocolos](STATUS.md) registram o que foi testado. Veja também o [guia de recuperação](RECOVERY.md).
+**Situação da 1.0.0-rc.17 em desenvolvimento** — A comparação, a resolução de conflitos e a recuperação estão disponíveis. O envio automático continua opcional. Os [resultados e a matriz de protocolos](STATUS.md) registram o que foi testado. Veja também o [guia de recuperação](RECOVERY.md).
 
 **Para promover a versão estável**, concluir os itens de campo de M10 e M11 no [roteiro em dois Macs](BUILD.md#verificação-em-dois-macs). Os testes locais usaram processos e discos independentes no mesmo computador, pausa do processo durante a publicação, notificações locais, invalidação das sessões e cortes nas conexões de teste. Falta observar dois Macs, o retorno de uma suspensão do sistema e a troca real de rede. Não há propagação automática de exclusões nem garantia de bloqueio distribuído.
 
@@ -398,4 +398,7 @@ A [comparação por aplicativo](CONCORRENTES.md#dez-opções-de-acesso-pelo-find
 - [x] **[M241 · Conferir uma cópia do Dropbox sem reenviar](STATUS.md#compilação-202).** Depois de perder a confirmação ou reabrir o app, comparar em leitura, detectar uma revisão trocada durante a operação e evitar qualquer nova publicação.
 - [x] **[M242 · Conferir o cofre local sem restaurar](STATUS.md#compilação-203).** Verificar o conteúdo antes de transferir, testar arquivos de tamanho idêntico, cancelamento e a ausência de um destino legível.
 - [x] **[M243 · Identificar a versão de um cofre fora da própria pasta](STATUS.md#compilação-204).** Permitir guardar e conferir uma referência separada, sem registrar nomes nem senhas. Recusar a substituição do conjunto completo por outra versão íntegra.
-- [ ] **M244 · Publicar uma cópia criptografada nova no S3.** Aceitar somente conteúdo verificado, impedir a substituição de uma chave, detectar uma publicação parcial e conferir a cópia com um leitor independente no Linux. Preservar o cofre local.
+- [x] **[M244 · Publicar uma cópia criptografada nova no S3](STATUS.md#compilação-205).** Aceitar somente conteúdo verificado, impedir a substituição de uma chave, detectar uma publicação parcial e conferir a cópia com um leitor independente no Linux. Preservar o cofre local.
+- [ ] **M245 · Reduzir as listagens de um cofre no S3.** Medir por fase, preservar a recusa de chaves inesperadas, alterações e páginas incompletas. Comparar latência e memória com muitas subpastas.
+- [ ] **M246 · Conferir uma cópia no S3 com o identificador guardado.** Permitir acesso em leitura, sem senha nem restauração local, inclusive quando o lote anterior já terminou. Recusar itens incompletos, alterações concorrentes e destinos ambíguos.
+- [ ] **M247 · Testar o envio de cofre em várias partes.** Interromper durante o envio das partes e no fechamento do objeto. Confrontar a gravação de um segundo cliente e conferir as versões publicadas e a recuperação.

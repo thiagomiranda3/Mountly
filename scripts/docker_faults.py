@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 
 
 @contextmanager
-def interruptions(remote, late=False):
+def interruptions(remote, late=False, *, audit=None):
     if remote.kind not in ("S3", "WebDAV"):
         yield remote.port
         return
@@ -60,6 +60,9 @@ def interruptions(remote, late=False):
                     return
                 body = body[:229376]
                 headers["Content-Length"] = str(len(body))
+            if audit is not None and not audit.allow(method, self.path, self.headers, body):
+                self.send_error(409)
+                return
             conn = HTTPConnection("127.0.0.1", remote.port, timeout=20)
             try:
                 conn.request(method, self.path, body if size else None, headers)
@@ -70,6 +73,8 @@ def interruptions(remote, late=False):
                     return
                 answer = conn.getresponse()
                 result = answer.read()
+                if audit is not None and audit.hide(method, self.path, answer.status):
+                    return
                 if (target == "lost.bin" and method in ("PUT", "MOVE")
                         and 200 <= answer.status < 300):
                     events.append("lost")
@@ -98,5 +103,5 @@ def interruptions(remote, late=False):
         finally:
             proxy.shutdown()
             worker.join(5)
-    if events != ([] if late else ["drop", "short", "lost"]):
+    if events != ([] if late or audit is not None else ["drop", "short", "lost"]):
         raise RuntimeError(f"Unexpected {remote.kind} events: {events}")

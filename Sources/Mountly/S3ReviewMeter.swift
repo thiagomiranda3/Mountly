@@ -6,12 +6,13 @@ import SwiftUI
 enum S3ReviewMeter {
   case file(S3ReviewProgress.Item, UploadProgress)
   case folder(S3ReviewProgress.Item)
+  case checkingPrefix
   case checkingBatch
 
   private var item: S3ReviewProgress.Item? {
     switch self {
     case .file(let item, _), .folder(let item): item
-    case .checkingBatch: nil
+    case .checkingPrefix, .checkingBatch: nil
     }
   }
 
@@ -34,6 +35,7 @@ enum S3ReviewMeter {
       guard job.observe(update) else { return nil }
       self = .file(item, job)
     case .folder(let item): self = .folder(item)
+    case .checkingPrefix: self = .checkingPrefix
     case .checkingBatch: self = .checkingBatch
     }
     if let item, let earlier = previous?.item {
@@ -57,6 +59,8 @@ struct S3ReviewDetails: View {
     case .folder(let item):
       Text(S3ReviewMeter.label(item)).lineLimit(1).truncationMode(.middle)
       Text(L("Criando pasta no S3…")).font(.caption)
+    case .checkingPrefix:
+      Text(L("Conferindo os itens antes de enviar o recibo…")).font(.callout)
     case .checkingBatch:
       Text(preparing ? L("Conferindo a seleção…") : L("Conferindo o lote…")).font(.callout)
     }

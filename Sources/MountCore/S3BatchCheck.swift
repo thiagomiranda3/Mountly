@@ -25,6 +25,8 @@ extension S3BatchRecord {
     try await storage.validateS3Base("", session: session)
     storage.refresh()
     var result = Snapshot()
+    let unexpected = Failure(
+      L("Há itens inesperados na pasta do cofre no S3. Preserve as duas cópias."), 412)
     var queue = [""]
     var cursor = 0
     while cursor < queue.count {
@@ -35,7 +37,10 @@ extension S3BatchRecord {
       let entries = try await storage.reviewedChildren(parent, session: session)
       for (index, entry) in entries.enumerated() {
         if index.isMultiple(of: 256) { try Task.checkCancellation() }
-        guard let exact = children[TransferPreview.folded(entry.name)] else { continue }
+        guard let exact = children[TransferPreview.folded(entry.name)] else {
+          if header.vault && !parent.isEmpty { throw unexpected }
+          continue
+        }
         let key = parent.appendingRemote(exact)
         guard exact.utf8.elementsEqual(entry.name.utf8), result.entries[key] == nil else {
           throw FolderComparison.changed
@@ -49,6 +54,9 @@ extension S3BatchRecord {
     }
     for item in items where item.marker && result.entries[item.key]?.directory == true {
       try Task.checkCancellation()
+      if header.vault, try await !storage.reviewedChildren(item.key, session: session).isEmpty {
+        throw unexpected
+      }
       do {
         result.markers[item.key] = try await storage.markerProof(item.key, session: session)
       } catch let failure as Failure where failure.status == 404 {

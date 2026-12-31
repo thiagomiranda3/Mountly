@@ -4,7 +4,7 @@ import Foundation
 /// directory walk. A missing path or a second spelling must never be treated
 /// as an empty directory, even if the backend silently skipped an entry.
 struct VaultIndex: Sendable {
-  private struct Row: Decodable {
+  struct Row: Decodable {
     let path: String
     let encryptedPath: String
     let isDir: Bool
@@ -83,14 +83,18 @@ extension VaultCatalog {
 }
 
 extension LocalVault {
-  func index(_ folder: FileHandle, inventory: VaultInventory) throws -> VaultIndex {
-    let files = Helper.WorkingFiles(directory: folder)
-    let listing = try configuration.runLocalVault(
+  func encryptedListing(_ folder: FileHandle, limit: Int) throws -> Data {
+    try configuration.runLocalVault(
       tool,
       Self.readOptions + [
         "lsjson", "--recursive", "--encrypted", "--no-mimetype", "--no-modtime", "vault:",
       ],
-      files: files, limit: 16 << 20)
+      files: .init(directory: folder), limit: limit)
+  }
+
+  func index(_ folder: FileHandle, inventory: VaultInventory) throws -> VaultIndex {
+    let files = Helper.WorkingFiles(directory: folder)
+    let listing = try encryptedListing(folder, limit: 16 << 20)
     let receipt = try configuration.runLocalVault(
       tool, Self.readOptions + ["cat", "vault:" + VaultCatalog.marker], files: files, limit: 210)
     return try VaultIndex(listing: listing, inventory: inventory, receipt: receipt)

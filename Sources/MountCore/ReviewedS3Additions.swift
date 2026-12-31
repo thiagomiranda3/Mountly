@@ -24,6 +24,7 @@ package enum S3ReviewProgress: Sendable, Equatable {
   }
   case file(Item, UploadSample)
   case folder(Item)
+  case checkingPrefix
   case checkingBatch
 }
 
@@ -40,46 +41,14 @@ package final class ReviewedS3Additions: Sendable {
     self.digests = digests
   }
 
-  private enum Result {
-    case file(Entry)
-    case marker(Data)
-  }
-
   private func confirm(
-    _ completed: [String: Result], control: DownloadControl
+    _ completed: [String: S3BatchObservation], control: DownloadControl
   ) async throws {
     let storage = selection.storage
     let token = selection.plan.destinationGeneration
     try selection.plan.checkSessions()
     try await selection.verifyLocal()
-    // Check the exact name and all ancestors. One fresh listing per
-    // directory also catches new case aliases without scanning all
-    // siblings again for every uploaded file.
-    let groups = try S3ReviewTree(completed.keys).groups
-    storage.refresh()
-    for (parent, children) in groups {
-      try await control.checkpoint()
-      let observed = try await storage.reviewedChildren(parent, session: token)
-      var found = 0
-      for (offset, current) in observed.enumerated() {
-        if offset.isMultiple(of: 256) { try await control.checkpoint() }
-        guard let name = children[TransferPreview.folded(current.name)] else { continue }
-        guard name.utf8.elementsEqual(current.name.utf8) else { throw FolderComparison.changed }
-        let key = parent.appendingRemote(name)
-        switch completed[key] {
-        case .file(let expected):
-          guard current.matchesExactly(expected) else { throw FolderComparison.changed }
-        case .marker(let stamp):
-          try await control.checkpoint()
-          guard current.directory, try await storage.markerProof(key, session: token) == stamp
-          else { throw FolderComparison.changed }
-        case nil:
-          guard current.directory else { throw FolderComparison.changed }
-        }
-        found += 1
-      }
-      guard found == children.count else { throw FolderComparison.changed }
-    }
+    try await storage.confirmS3Batch(completed, session: token, control: control)
     try selection.plan.checkSessions()
   }
 
@@ -114,26 +83,20 @@ package final class ReviewedS3Additions: Sendable {
   private func publish(
     _ item: S3AdditionSelection.Item, under parent: String, control: DownloadControl,
     reporter: UploadReporter?
-  ) async throws -> Result {
+  ) async throws -> S3BatchObservation {
     let storage = selection.storage
     let token = selection.plan.destinationGeneration
     guard let source = selection.plan.items[item.index].source else {
       throw FolderComparison.changed
     }
+    guard item.directory == source.directory,
+      item.directory || source.size == item.size
+    else { throw FolderComparison.changed }
     let file = try selection.original(item)
     do {
-      if item.directory {
-        try await storage.apply(
-          .mkdir, to: item.key, session: token, reviewedParent: parent, reviewedSource: source)
-        return .marker(try await storage.markerProof(item.key, session: token))
-      }
-      guard let digest = digests[item.index],
-        let published = try await storage.apply(
-          .put(file, nil), to: item.key, expected: digest, session: token,
-          progress: reporter, reviewedParent: parent, reviewedSource: source),
-        published.versioned, published.size == item.size
-      else { throw FolderComparison.changed }
-      return .file(published)
+      return try await storage.publishS3Addition(
+        item.key, file: file, source: source, digest: digests[item.index],
+        under: parent, session: token, reporter: reporter)
     } catch let error as Failure
       where error.interrupted || [408, 502, 503, 504].contains(error.status)
     {
@@ -168,7 +131,7 @@ package final class ReviewedS3Additions: Sendable {
     var complete = false
     defer { writer.finish(complete: complete) }
     var missing = Set(selection.items.lazy.filter(\.directory).map(\.key))
-    var completed = [String: Result]()
+    var completed = [String: S3BatchObservation]()
     var done: Int64 = 0
     await progress(0, total)
     for item in selection.items {

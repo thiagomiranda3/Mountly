@@ -62,6 +62,7 @@
     if profile.bandwidth == 4096 {
       try await exerciseReviewMeter(model, storage: bridge.storage, root: base)
     }
+    let vault = try await exerciseMountedVault(model, storage: bridge.storage, base: base)
     let next = try await TransferPreview.load(
       from: .local(source), to: .remote(bridge.storage, "Trabalhos"))
     let later = try await next.selectS3Additions(includingDotFiles: true).prepare()
@@ -75,8 +76,60 @@
       _ = try await model.localSelection([source.appendingPathComponent("Cartaz.pdf")], on: mounted)
       throw Failure("Accepted drop on detached S3 volume")
     } catch let error as Failure where error.status == 412 {}
+    if let vault {
+      do {
+        try await model.sendVault(vault, control: DownloadControl())
+        throw Failure("Accepted vault after eject")
+      } catch let error as Failure
+        where error.message == L("Monte uma conexão S3 de rede com permissão de escrita.")
+      {}
+    }
     try model.remove(id)
     print("PASS reviewed S3 upload, pause, busy guard and stale approval")
+  }
+
+  @MainActor private func exerciseMountedVault(_ model: Manager, storage: Storage, base: URL)
+    async throws -> S3VaultUpload?
+  {
+    guard let binary = ProcessInfo.processInfo.environment["MOUNTLY_RCLONE"] else { return nil }
+    let profile = storage.profile
+    let id = profile.id
+    guard model.writableVaultStores.contains(where: { $0.id == id }),
+      let token = model.beginVaultOperation()
+    else { throw Failure("No S3 vault target") }
+    defer { model.finishVaultOperation(token) }
+    let plan = try await LocalVault.prepareS3Fixture(
+      in: base, storage: storage, tool: URL(filePath: binary))
+    guard plan.count == 2, plan.verified.files == 1 else {
+      throw Failure("Missing encrypted receipt")
+    }
+    try capture(LocalVaultPane(model: model, operation: .s3), "vault-s3-connected")
+    let control = DownloadControl()
+    control.pause()
+    let work = Task { try await model.sendVault(plan, control: control) }
+    defer { control.cancel() }
+    for _ in 0..<100 where model.copies[id] == nil {
+      try await Task.sleep(for: .milliseconds(20))
+    }
+    guard model.copies[id]?.control === control,
+      model.copies[id]?.total == plan.bytes, model.working[id] != nil, model.busy
+    else { throw Failure("Vault upload not tracked") }
+    do {
+      try await model.sendVault(plan, control: DownloadControl())
+      throw Failure("Accepted two vault uploads")
+    } catch let failure as Failure where failure.message == L("Volume ocupado.") {}
+    control.resume()
+    try await work.value
+    guard model.copies[id] == nil, model.working[id] == nil,
+      model.history.first?.text == L("Envio confirmado") + " · " + profile.name
+    else { throw Failure("Vault upload did not finish") }
+    try capture(
+      VaultS3Review(
+        target: VaultS3Location(profile, prefix: plan.prefix),
+        summary: L("1 arquivo"), reference: plan.verified.reference, complete: true
+      ).padding(20).frame(width: 444), "vault-s3-done")
+    print("PASS mounted S3 vault, paused upload, busy guard, completion and released job")
+    return plan
   }
 
   @MainActor private func exerciseBatchHistory(_ model: Manager, storage: Storage, root: URL)
@@ -104,7 +157,9 @@
       throw Failure("Cancelled batch reported success")
     } catch is CancellationError {}
     let history = try await S3BatchRecord.history(id, base: store)
-    guard history.total == 1, let summary = history.records.first else { throw Failure("Missing record") }
+    guard history.total == 1, let summary = history.records.first else {
+      throw Failure("Missing record")
+    }
     let record = try await S3BatchRecord.load(summary, profile: storage.profile, base: store)
     guard record.count == 4, record.confirmed == 1 else { throw Failure("Bad confirmation count") }
     let peer = try Storage(Account(storage.profile, secret: "test-only"))
@@ -163,7 +218,8 @@
     try Data("do not discard".utf8).write(to: unknown)
     let first = try await S3BatchRecord.history(id, base: store)
     let last = try await S3BatchRecord.history(id, index: .max, base: store)
-    guard first.total == 13, first.records.count == 5, first.records.contains(where: { !$0.recognized }),
+    guard first.total == 13, first.records.count == 5,
+      first.records.contains(where: { !$0.recognized }),
       last.index == 2, last.first == 11, last.last == 13, last.records.count == 3,
       try Data(contentsOf: unknown) == Data("do not discard".utf8),
       storage.transportHealth.requests == requests
@@ -190,7 +246,9 @@
       S3BatchArchiveView(profiles: profiles, archive: archive, folder: saved, page: first),
       "s3-batch-archive-page")
     print("PASS S3 archive locates both current and removed profiles without a mount")
-    guard storage.transportHealth.requests == 0 else { throw Failure("S3 request during rendering") }
+    guard storage.transportHealth.requests == 0 else {
+      throw Failure("S3 request during rendering")
+    }
     print("PASS S3 history first and last page of 13 local entries without traffic")
   }
 

@@ -196,7 +196,7 @@ func verifyS3Additions(_ account: Account) async throws {
           n += 1
         }
       }
-    case .checkingBatch: Issue.record("Early batch confirmation")
+    case .checkingPrefix, .checkingBatch: Issue.record("Early batch confirmation")
     }
   }
   #expect(snapshots == 3 && hashes == 3 && uploads == 3 && reads == 3)

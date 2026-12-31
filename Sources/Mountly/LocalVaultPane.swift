@@ -3,9 +3,9 @@ import MountCore
 import SwiftUI
 
 struct LocalVaultPane: View {
-  let model: Manager
+  @ObservedObject var model: Manager
   @Environment(\.dismiss) private var dismiss
-  enum Operation { case create, verify, restore }
+  enum Operation { case create, verify, restore, s3 }
   @State var operation = Operation.create
   private var opening: Bool { operation != .create }
   @State private var verification: LocalVault.Check?
@@ -15,6 +15,10 @@ struct LocalVaultPane: View {
   private var validReference: Bool {
     savedReference.isEmpty || (try? VaultReference(savedReference)) != nil
   }
+  @State private var destination: UUID?
+  @State private var upload: S3VaultUpload?
+  @State private var target: VaultS3Location?
+  @State private var uploadSummary = ""
   @State private var selection: URL?
   @State private var file: LocalVault.Source?
   @State private var collection: LocalVault.Selection?
@@ -33,7 +37,8 @@ struct LocalVaultPane: View {
   }
 
   private var ready: Bool {
-    selection != nil && !password.isEmpty && matches && validReference
+    (operation != .s3 || model.writableVaultStores.contains { $0.id == destination })
+      && selection != nil && !password.isEmpty && matches && validReference
       && (try? LocalVault.validate(password: password)) != nil
   }
 
@@ -47,7 +52,9 @@ struct LocalVaultPane: View {
             .foregroundStyle(.secondary)
         }
       }
-      if let result {
+      if let target {
+        publication(target)
+      } else if let result {
         Divider()
         Label(resultTitle, systemImage: "checkmark.circle.fill").foregroundStyle(.green)
         Text(result.lastPathComponent).lineLimit(2).truncationMode(.middle).privacySensitive()
@@ -78,6 +85,7 @@ struct LocalVaultPane: View {
           Text(L("Criar cofre")).tag(Operation.create)
           Text(L("Conferir")).tag(Operation.verify)
           Text(L("Restaurar cofre")).tag(Operation.restore)
+          Text(L("Enviar ao S3")).tag(Operation.s3)
         }.pickerStyle(.segmented).labelsHidden()
           .onChange(of: operation) { _, _ in reset() }
           .disabled(job != nil)
@@ -88,7 +96,7 @@ struct LocalVaultPane: View {
             if let job { job.cancel() } else { dismiss() }
           }.keyboardShortcut(.cancelAction)
           Spacer()
-          Button(operation == .verify ? L("Conferir conteúdo") : L("Escolher destino…")) {
+          Button(primaryAction) {
             submit()
           }
           .keyboardShortcut(.defaultAction).disabled(!ready || job != nil)
@@ -98,6 +106,19 @@ struct LocalVaultPane: View {
       horizontal: false, vertical: true
     )
     .interactiveDismissDisabled(job != nil)
+    .onChange(of: model.mounts) { _, _ in
+      guard operation == .s3, job == nil, result == nil, let destination else { return }
+      if let upload, let store = model.bridges[destination]?.storage,
+        (try? upload.requireDestination(store)) != nil
+      {
+        return
+      }
+      if upload == nil, model.writableVaultStores.contains(where: { $0.id == destination }) {
+        return
+      }
+      reset()
+      issue = L("A sessão mudou. Confira os dados antes de confirmar novamente.")
+    }
     .onDisappear {
       job?.cancel()
       reset()
@@ -109,11 +130,20 @@ struct LocalVaultPane: View {
       .fixedSize(horizontal: false, vertical: true)
   }
 
+  private var primaryAction: String {
+    switch operation {
+    case .s3: L("Conferir e revisar…")
+    case .verify: L("Conferir conteúdo")
+    case .create, .restore: L("Escolher destino…")
+    }
+  }
+
   private var resultTitle: String {
     switch operation {
     case .create: L("Cofre criado e conferido")
     case .verify: L("Cofre conferido")
     case .restore: L("Cópia restaurada e conferida")
+    case .s3: L("Cofre enviado e conferido no S3")
     }
   }
 
@@ -157,7 +187,20 @@ struct LocalVaultPane: View {
       Spacer()
       Button(L("Escolher…")) { choose() }
     }
-    if operation == .verify {
+    if operation == .s3 {
+      let stores = model.writableVaultStores
+      if stores.isEmpty {
+        note(L("Monte uma conexão S3 de rede com permissão de escrita."))
+      } else {
+        Picker(L("Destino"), selection: $destination) {
+          Text(L("Escolher conexão…")).tag(UUID?.none)
+          ForEach(stores) { item in
+            Text(verbatim: item.name).tag(Optional(item.id))
+          }
+        }.onChange(of: destination) { _, _ in issue = "" }
+        note(L("Primeiro vamos conferir o cofre local. Você revisará o destino antes do envio."))
+      }
+    } else if operation == .verify {
       note(
         L(
           "Selecione a pasta do cofre. O Mountly lê e confere todos os arquivos sem gravar cópias descriptografadas no disco."
@@ -239,7 +282,12 @@ struct LocalVaultPane: View {
     if !keepingReference {
       savedReference = ""
       identify = false
+      destination = nil
     }
+    upload = nil
+    target = nil
+    uploadSummary = ""
+    result = nil
     compared = false
     verification = nil
     selection = nil
@@ -304,7 +352,7 @@ struct LocalVaultPane: View {
       reset(keepingReference: true)
       activity = L("Conferindo seleção…")
       if opening {
-        folder = try await LocalCopyFolder.inspect(url)
+        folder = try await model.inspectCopyFolder(url)
       } else if panel.urls.count == 1 && !url.hasDirectoryPath {
         file = try await LocalVault.select(url)
       } else {
@@ -324,6 +372,78 @@ struct LocalVaultPane: View {
     case .restoring: activity = L("Restaurando arquivo…")
     case .checking: activity = L("Conferindo conteúdo…")
     case .publishing: activity = L("Concluindo…")
+    }
+  }
+
+  @ViewBuilder private func publication(_ location: VaultS3Location) -> some View {
+    Divider()
+    Text(selectionTitle).lineLimit(1).truncationMode(.middle).privacySensitive()
+    VaultS3Review(
+      target: location, summary: uploadSummary, reference: verification?.reference,
+      complete: result != nil)
+    if let upload {
+      if let job {
+        if let copy = model.copies[upload.profileID], let meter = copy.reviewMeter {
+          S3ReviewDetails(meter: meter)
+        } else {
+          status
+        }
+        HStack {
+          Button(L("Cancelar")) { job.cancel() }.keyboardShortcut(.cancelAction)
+          Spacer()
+          if model.copies[upload.profileID]?.paused == true { Text(L("Pausado")) }
+        }
+      } else {
+        status
+        HStack {
+          Button(L("Voltar")) {
+            self.upload = nil
+            target = nil
+            verification = nil
+            issue = ""
+          }.keyboardShortcut(.cancelAction)
+          Spacer()
+          Button(L("Enviar cofre")) { publish(upload) }.buttonStyle(.borderedProminent)
+        }
+      }
+    } else {
+      HStack {
+        if let result {
+          Button(L("Mostrar no Finder")) {
+            NSWorkspace.shared.activateFileViewerSelecting([result])
+          }
+        }
+        Spacer()
+        Button(L("Concluir")) { dismiss() }.keyboardShortcut(.defaultAction)
+      }
+    }
+  }
+
+  private func publish(_ plan: S3VaultUpload) {
+    start { id in
+      activity = L("Copiando e verificando no S3…")
+      let control = DownloadControl()
+      do {
+        try await withTaskCancellationHandler {
+          try await model.sendVault(plan, control: control)
+        } onCancel: {
+          control.cancel()
+        }
+        guard request == id else { return }
+        result = plan.local
+        upload = nil
+        folder = nil
+      } catch {
+        guard request == id else { return }
+        upload = nil
+        target = nil
+        verification = nil
+        let reason =
+          error is CancellationError ? L("Envio interrompido.") : error.localizedDescription
+        issue =
+          reason + " "
+          + L("Antes de enviar de novo, confira o destino em Recuperação → Lotes do S3.")
+      }
     }
   }
 
@@ -350,7 +470,25 @@ struct LocalVaultPane: View {
       if opening {
         guard let folder else { return }
         show(.preparing, for: id)
+        let origin = operation == .s3 ? try model.vaultOrigin(destination) : nil
         let contents = try await LocalVault.contents(selection, in: folder, password: secret)
+        if let origin {
+          show(.checking, for: id)
+          let store = origin.bridge.storage
+          let approved = try await contents.reviewS3Vault(for: store, expecting: expected)
+          try Task.checkCancellation()
+          try origin.requireAvailable(model)
+          try approved.requireDestination(store)
+          guard request == id else { return }
+          verification = approved.verified
+          compared = expected != nil
+          uploadSummary =
+            Self.totals(approved.verified) + " · "
+            + ByteCountFormatter.string(fromByteCount: approved.bytes, countStyle: .file)
+          target = VaultS3Location(store.profile, prefix: approved.prefix)
+          upload = approved
+          return
+        }
         if operation == .verify {
           show(.checking, for: id)
           let check = try await contents.verify(identify: identify, expecting: expected)
