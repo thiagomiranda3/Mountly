@@ -105,6 +105,8 @@ unset MOUNTLY_DAV_RENAME_PORT MOUNTLY_DAV_RENAME_ROOT MOUNTLY_DAV_RENAME_ID
 unset MOUNTLY_DAV_RENAME_FOLLOW MOUNTLY_DAV_RENAME_REOPEN MOUNTLY_DAV_RENAME_STOP MOUNTLY_RENAME_UI_PORT
 unset MOUNTLY_BATCH_FOREGROUND MOUNTLY_NAME_BARRIER MOUNTLY_NAME_BARRIER_PORT MOUNTLY_BATCH_NAMES_COUNT
 unset MOUNTLY_S3_DUPLICATES MOUNTLY_DUPLICATE_ID MOUNTLY_DUPLICATE_SCENARIO
+unset MOUNTLY_S3_DESTINATIONS MOUNTLY_BATCH_FOLDER_UI MOUNTLY_DEST_PORT MOUNTLY_DEST_ID
+unset MOUNTLY_DEST_BASE MOUNTLY_DEST_REOPEN MOUNTLY_DEST_PREFIX
 unset MOUNTLY_DUPLICATE_UI MOUNTLY_DUPLICATE_UI_PREFIX
 unset MOUNTLY_OFFLINE_VERSIONS MOUNTLY_OFFLINE_SCALE MOUNTLY_DROP_SELECTION
 unset MOUNTLY_PRELOAD_PORT MOUNTLY_PRELOAD_S3 MOUNTLY_PRELOAD_INCOMING
@@ -322,6 +324,9 @@ echo "WebDAV repeated ETag, network write and exact verification traffic"
 "$python" scripts/dav_duplicate_lab.py --skip-build
 "$python" scripts/batch_cancel.py
 MOUNTLY_MINIO="$minio" MOUNTLY_S3_DUPLICATES=1 "$python" scripts/fixtures.py
+echo "Verify batch copies to another folder, final conflicts and selected continuations"
+"$python" scripts/batch_destinations.py
+MOUNTLY_MINIO="$minio" MOUNTLY_S3_DESTINATIONS=1 "$python" scripts/fixtures.py
 "$python" scripts/dav_write_lab.py --neighbors 512
 "$python" scripts/dav_write_lab.py --large
 echo "Native Mac metadata and recoverable Finder deletions"
@@ -407,6 +412,8 @@ for lang in pt-BR en; do
     MOUNTLY_PREVIEW_UI=1 scripts/smoke.sh "$lang"
     "$python" scripts/dav_rename_lab.py --ui "$lang"
     "$python" scripts/dav_rename_lab.py --ui "$lang" --duplicate
+    MOUNTLY_BATCH_FOLDER_UI=1 "$python" scripts/dav_rename_lab.py --ui "$lang" --duplicate
+    MOUNTLY_BATCH_FOLDER_UI=1 MOUNTLY_MINIO="$minio" MOUNTLY_S3_DUPLICATES=1 MOUNTLY_DUPLICATE_UI="$lang" "$python" scripts/fixtures.py
     MOUNTLY_MINIO="$minio" MOUNTLY_S3_DUPLICATES=1 MOUNTLY_DUPLICATE_UI="$lang" "$python" scripts/fixtures.py
     scripts/smoke.sh "$lang"
     MOUNTLY_MINIO="$minio" MOUNTLY_LANG="$lang" MOUNTLY_EXPLORER_UI=1 "$python" scripts/fixtures.py

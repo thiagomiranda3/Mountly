@@ -45,6 +45,7 @@ extension Manager {
 
   @Published private(set) var screen = Screen.select
   @Published private(set) var folder: BatchNameFolder?
+  @Published private(set) var copyTo: String?
   @Published private(set) var message: String?
   @Published private(set) var issue: String?
   @Published private(set) var activity: String?
@@ -116,6 +117,7 @@ extension Manager {
     guard !busy, canStart else { return }
     selection.removeAll()
     folder = nil
+    copyTo = nil
     screen = .select
     run(L("Lendo a pasta…")) { [self] in
       try origin.requireMounted(manager)
@@ -164,8 +166,60 @@ extension Manager {
     if folder == nil { reload() }
   }
 
+  func sameFolder() {
+    guard !busy, case .select = screen else { return }
+    clearMessages()
+    copyTo = nil
+  }
+
+  func chooseDestination() {
+    let panel = NSOpenPanel()
+    panel.directoryURL = origin.root
+    panel.canChooseDirectories = true
+    panel.canChooseFiles = false
+    panel.allowsMultipleSelection = false
+    panel.canCreateDirectories = false
+    panel.resolvesAliases = false
+    panel.message = L("Escolha uma pasta neste volume.")
+    chooseDestination(panel)
+  }
+
+  func chooseDestination(_ panel: any MountFilePanel) {
+    guard !busy, duplicating, case .select = screen, let folder, canStart,
+      let bridge = origin.bridge
+    else { return }
+    run(L("Escolhendo a pasta de destino…")) { [self] in
+      guard let url = try await manager.chooseURL(panel, on: origin) else { return }
+      let selected: FinderSelection.LocalItem
+      do {
+        selected = try await FinderSelection.localItem(url, root: origin.root, allowRoot: true)
+      } catch {
+        try origin.requireMounted(manager)
+        throw Failure(L("Escolha uma pasta neste volume."))
+      }
+      try origin.requireMounted(manager)
+      guard selected.directory else { throw Failure(L("Escolha uma pasta neste volume.")) }
+      let path = try await bridge.remotePath(selected.relative)
+      try origin.requireMounted(manager)
+      let destination = try await folder.selectedDestination(path)
+      try origin.requireMounted(manager)
+      copyTo = destination
+    }
+  }
+
   func preview() {
-    guard !busy, let folder else { return }
+    guard !busy, case .select = screen, let folder else { return }
+    if let copyTo {
+      let selected = selection
+      let chosen = rule
+      run(L("Conferindo as duas pastas…")) { [self] in
+        try origin.requireMounted(manager)
+        let plan = try await folder.preview(selected, rule: chosen, copyTo: copyTo)
+        try origin.requireMounted(manager)
+        screen = .preview(plan)
+      }
+      return
+    }
     clearMessages()
     do {
       try origin.requireMounted(manager)
@@ -207,6 +261,7 @@ extension Manager {
       // From here a failed or cancelled operation needs a new preview.
       selection.removeAll()
       folder = nil
+      copyTo = nil
       if let record = approval.preview.predecessor {
         screen = .report(record)
       } else {
@@ -237,6 +292,7 @@ extension Manager {
       screen = .history(page)
       selection.removeAll()
       folder = nil
+      copyTo = nil
     }
   }
 

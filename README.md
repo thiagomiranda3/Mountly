@@ -6,6 +6,8 @@ Volumes remotos no Finder, controlados por um único ícone na barra de menus. F
 
 **[Baixar RC19 para Apple Silicon](https://github.com/thiagomiranda3/Mountly/releases/tag/v1.0.0-rc.19)** · Para editar por FTP ou FTPS, revise a [confirmação de uso exclusivo](#escrita-em-ftp-e-ftps).
 
+**Em desenvolvimento para a RC25** · [Escolher outra pasta para duplicar arquivos no S3 e no WebDAV](#duplicar-em-outra-pasta-do-mesmo-volume).
+
 **1.0.0-rc.24 em validação** · [Proteção ao mover ou apagar no S3](#mover-ou-apagar-no-s3). [Arraste um arquivo do Finder para revisar a cópia](#arrastar-um-arquivo-para-a-nuvem) no Dropbox, OneDrive ou Google Drive.
 
 **Também na RC24** · [Conferência de gravações S3](docs/STATUS.md#compilação-249), [proteção contra reenvio após perda da resposta](docs/STATUS.md#compilação-246) e [cópias de até 1 GiB para a raiz ou uma subpasta do Dropbox](#enviar-uma-cópia-ao-dropbox). [Envie uma cópia ao Google Drive](#enviar-uma-cópia-ao-google-drive), [trabalhe com duas contas do mesmo serviço](#copiar-com-várias-contas) e [confira uma tentativa depois de reiniciar](#conferir-uma-tentativa-depois-de-reiniciar).
@@ -251,11 +253,19 @@ Para abrir um resultado depois de reiniciar, use **Recuperação → Renomeaçõ
 
 A partir da compilação 253, **Revisar itens sem tentativa** prepara outra prévia com os nomes que ainda não foram enviados. Confira o conteúdo e autorize a continuação. A reserva do original de um item incerto continua acessível no lote anterior.
 
+## Duplicar em outra pasta do mesmo volume
+
+Na compilação 257 ou posterior, entre em **Arquivos** e use **Duplicar em lote** no [WebDAV](#duplicar-arquivos-em-lote-no-webdav) ou [S3](#duplicar-arquivos-em-lote-no-s3). Selecione os arquivos, clique em **Escolher pasta…** e escolha uma pasta existente ou a raiz do volume montado. Para manter os nomes, deixe os campos em branco. Para criar as cópias na origem com outros nomes, clique em **Mesma pasta**.
+
+Confira a pasta de destino e os nomes na prévia. A operação exige nomes livres. Se uma cópia ficar sem confirmação, [confira o resultado antes de continuar](docs/RECOVERY.md#retomar-em-outra-pasta-do-mesmo-volume).
+
+<img src="docs/images/batch-folder.png" alt="Seleção de três arquivos para copiar de Studio para Invoices no mesmo volume WebDAV" width="640">
+
 ## Duplicar arquivos em lote no WebDAV
 
 A partir da compilação 252, abra **Arquivos** em um volume WebDAV de rede com escrita habilitada. Na pasta desejada, escolha **Duplicar em lote no WebDAV…**. Os originais ficam no lugar.
 
-1. Selecione até 256 arquivos da mesma pasta. Defina um prefixo, um sufixo ou uma substituição e use **Ver prévia**. O Mountly recusa conflitos entre nomes, inclusive grafias que o Finder trata como equivalentes.
+1. Selecione até 256 arquivos da mesma pasta. Escolha outra pasta ou defina um prefixo, um sufixo ou uma substituição. Clique em **Ver prévia**. O Mountly recusa conflitos entre nomes, inclusive grafias que o Finder trata como equivalentes.
 2. Clique em **Conferir conteúdo**. Confira a estimativa de leitura, escolha **Criar cópias…** e confirme. Cada arquivo é uma operação independente.
 3. Se o lote parar, abra **Recuperação → Duplicações…**. [Confira os itens incertos e revise os que ainda não foram enviados](docs/RECOVERY.md#conferir-uma-duplicação-no-webdav).
 

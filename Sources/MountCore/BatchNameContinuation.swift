@@ -40,7 +40,7 @@ extension BatchNameRecord {
     profile: Profile, _ body: (Finish) throws -> Value
   ) throws -> Value {
     guard canContinue, profile.allowsBatch(header.format),
-      profile.id == header.profile, profile.recoveryTarget(directory) == header.target
+      profile.id == header.profile, try header.directories().target(profile) == header.target
     else { throw BatchNameFolder.changed }
     return try Self.inspect(url, matching: node, profile: profile) { observed in
       guard !observed.continued else {

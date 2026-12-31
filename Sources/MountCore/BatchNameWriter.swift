@@ -71,9 +71,9 @@ private final class BatchNameWriter: Sendable {
     try RecoverySync.commit(ledger.fileDescriptor)
     header = Record.Header(
       format: plan.operation, id: id, profile: profile.id,
-      target: profile.recoveryTarget(plan.path),
+      target: plan.directories.target(profile),
       started: Date(), folder: plan.path, pairs: plan.pairs, digests: review.digests,
-      witness: lock.identity, ledger: CopyNode(info))
+      witness: lock.identity, ledger: CopyNode(info), copyTo: plan.copyTo)
     try header.validate(for: profile, at: folder, lock: lock)
     try DiskState.write(
       header, to: folder.appendingPathComponent(Record.manifest),
@@ -121,7 +121,7 @@ private final class BatchNameWriter: Sendable {
       if current.confirmed > index || current.uncertain == index {
         storage.fileHistory.record(
           .copy, current.confirmed > index ? .confirmed : .needsReview,
-          path: pair.source(in: plan.path), to: pair.destination(in: plan.path))
+          path: pair.source(in: plan.path), to: pair.destination(in: plan.directories.destination))
       }
     }
     let expected = header.digests[index]
@@ -135,14 +135,12 @@ private final class BatchNameWriter: Sendable {
       guard try await channel.digest(source, entry: pair.from) == expected else {
         throw BatchNameFolder.changed
       }
-      try await channel.changeDAV(pair, in: plan.path, action: .copy, prepare: intent)
-      let listed = try await channel.listing(plan.path)
+      try await channel.changeDAV(pair, in: plan.directories, action: .copy, prepare: intent)
       guard
-        try await result.observeDuplicate(
-          pair, entries: listed, expected: expected, on: channel) == .duplicated
+        try await result.observeDuplicate(pair, expected: expected, on: channel) == .duplicated
       else { throw BatchNameFolder.changed }
     case .duplicateS3:
-      try await channel.duplicate(pair, in: plan.path, expected: expected, prepare: intent)
+      try await channel.duplicate(pair, in: plan.directories, expected: expected, prepare: intent)
     case .renameDAV: throw BatchNameFolder.unavailable
     }
     try Task.checkCancellation()
@@ -194,7 +192,7 @@ private final class BatchNameWriter: Sendable {
           path: source, to: destination)
       }
     }
-    try await channel.changeDAV(pair, in: plan.path, action: .move) { [self] in
+    try await channel.changeDAV(pair, in: plan.directories, action: .move) { [self] in
       try copy.files.requireVerified(copy.url, digest: expected)
       try commit(2 * index + 1)
       try copy.files.requireVerified(copy.url, digest: expected)
@@ -234,7 +232,7 @@ extension BatchNameReview {
     try Task.checkCancellation()
     let storage = preview.storage
     let paths = preview.pairs.flatMap {
-      [$0.source(in: preview.path), $0.destination(in: preview.path)]
+      [$0.source(in: preview.path), $0.destination(in: preview.directories.destination)]
     }
     let ticket = try MutationGuard.shared.reserve(storage.profile, paths)
     defer { MutationGuard.shared.release(ticket) }

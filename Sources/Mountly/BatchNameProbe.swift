@@ -101,7 +101,9 @@
       defer { try? FileManager.default.removeItem(at: base) }
       let s3 = storage.profile.kind == .s3
       let copy = operation.duplicating
-      let prefix = copy ? (s3 ? "duplicate-" : "dav-duplicate-") : "rename-"
+      let another = copy && ProcessInfo.processInfo.environment["MOUNTLY_BATCH_FOLDER_UI"] == "1"
+      let prefix =
+        (another ? "folder-" : "") + (copy ? (s3 ? "duplicate-" : "dav-duplicate-") : "rename-")
       let state = BatchNameModel(
         model: model, origin: owner, storage: storage,
         directory: s3 ? "lost" : "Studio", operation: operation, base: base)
@@ -131,13 +133,59 @@
         throw Failure("No initial batch folder " + (state.issue ?? ""))
       }
       state.selection = [0, 1, 2]
-      state.rule.prefix = copy ? "new-" : "2026-"
+      let name = s3 ? "Revisão + #1" : "Invoices"
+      let target = another ? state.directory + "/" + name : nil
+      if another {
+        func choose(_ url: URL?) async throws {
+          let panel = HeldFilePanel()
+          state.chooseDestination(panel)
+          try await panel.waitUntilShown()
+          panel.finish(url)
+          await state.waitForJob()
+          guard state.selection == [0, 1, 2], model.filePanels[id] == nil else {
+            throw Failure("Stale chooser or lost selection")
+          }
+        }
+        let source = owner.root.appending(path: state.directory, directoryHint: .isDirectory)
+        try await choose(owner.root)
+        guard state.copyTo == "" else {
+          throw Failure("Cannot choose volume root " + (state.issue ?? ""))
+        }
+        try await choose(nil)
+        guard state.copyTo == "", state.issue == nil else {
+          throw Failure("Cancellation changed destination")
+        }
+        try await choose(source.appending(path: "Photo-00.jpg"))
+        guard state.copyTo == "", state.issue != nil else {
+          throw Failure("Accepted file as folder")
+        }
+        try await choose(URL.temporaryDirectory)
+        guard state.copyTo == "", state.issue != nil else {
+          throw Failure("Accepted local directory")
+        }
+        state.sameFolder()
+        guard state.copyTo == nil && state.issue == nil else {
+          throw Failure("Cannot reset folder")
+        }
+        try await choose(source)
+        guard state.copyTo == nil, state.issue == nil else {
+          throw Failure("Unexpected source folder")
+        }
+        try await choose(source.appending(path: name, directoryHint: .isDirectory))
+        guard state.copyTo == target, state.issue == nil else {
+          throw Failure("Wrong copy destination " + (state.issue ?? ""))
+        }
+      }
+      state.rule.prefix = another ? "" : copy ? "new-" : "2026-"
       state.rule.suffix = copy ? "" : "-v2"
       try shot("selection")
       try shot("compact", compact: true)
       state.preview()
-      guard case .preview(let plan) = state.screen, plan.pairs.count == 3 else {
-        throw Failure("Missing name preview")
+      await state.waitForJob()
+      guard case .preview(let plan) = state.screen, plan.pairs.count == 3, plan.copyTo == target,
+        !another || plan.pairs.allSatisfy({ $0.from.name.utf8.elementsEqual($0.to.utf8) })
+      else {
+        throw Failure("Missing name preview " + (state.issue ?? ""))
       }
       try shot("preview")
       state.review()
@@ -157,7 +205,7 @@
         throw error
       }
       await state.waitForJob()
-      guard case .report(let result) = state.screen, result.confirmed == 1,
+      guard case .report(let result) = state.screen, result.confirmed == 1, result.copyTo == target,
         result.uncertain == 1, state.issue != nil, model.working[id] == nil
       else {
         throw Failure("Ambiguous batch operation lost " + (state.issue ?? ""))
@@ -191,7 +239,9 @@
       try shot("history")
       state.report(first)
       await state.waitForJob()
-      guard case .report(let reopened) = state.screen, reopened.uncertain == 1 else {
+      guard case .report(let reopened) = state.screen, reopened.uncertain == 1,
+        reopened.copyTo == target
+      else {
         throw Failure("Cannot load rename journal")
       }
       state.observe(reopened)
@@ -221,7 +271,8 @@
         recovery.remaining()
         await recovery.waitForJob()
         guard case .preview(let resumed) = recovery.screen,
-          resumed.path == state.directory, resumed.pairs == [reopened.pairs[2]],
+          resumed.path == state.directory, resumed.copyTo == target,
+          resumed.pairs == [reopened.pairs[2]],
           resumed.predecessor?.url == reopened.url
         else {
           throw Failure("Wrong continuation " + (recovery.issue ?? ""))
@@ -246,7 +297,7 @@
         recovery.execute(second)
         await recovery.waitForJob()
         guard case .report(let copy) = recovery.screen, copy.complete, copy.pairs.count == 1,
-          copy.directory == state.directory, recovery.issue == nil
+          copy.directory == state.directory, copy.copyTo == target, recovery.issue == nil
         else {
           throw Failure("Did not resume " + (recovery.issue ?? ""))
         }

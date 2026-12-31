@@ -2,7 +2,7 @@
 
 **Meta para a 1.0** — editar documentos comuns no Finder, trabalhar offline e conciliar o disco com o servidor sem perder alterações locais ou sobrescrever outra versão silenciosamente. Manter o app na barra de menus, sem driver adicional ou conta paga da Apple.
 
-**Situação da 1.0.0-rc.24 em desenvolvimento** — A comparação, a resolução de conflitos e a recuperação estão disponíveis. O envio automático continua opcional. Os [resultados e a matriz de protocolos](STATUS.md) registram o que foi testado. Veja também o [guia de recuperação](RECOVERY.md).
+**Situação da 1.0.0-rc.25 em desenvolvimento** — A comparação, a resolução de conflitos e a recuperação estão disponíveis. O envio automático continua opcional. Os [resultados e a matriz de protocolos](STATUS.md) registram o que foi testado. Veja também o [guia de recuperação](RECOVERY.md).
 
 **Para promover a versão estável**, concluir os itens de campo de M10 e M11 no [roteiro em dois Macs](BUILD.md#verificação-em-dois-macs). Os testes locais usaram processos e discos independentes no mesmo computador, pausa do processo durante a publicação, notificações locais, invalidação das sessões e cortes nas conexões de teste. Falta observar dois Macs, o retorno de uma suspensão do sistema e a troca real de rede. Não há propagação automática de exclusões nem garantia de bloqueio distribuído.
 
@@ -415,6 +415,7 @@ A [comparação por aplicativo](CONCORRENTES.md#dez-opções-de-acesso-pelo-find
 
 ## Operações em lote no servidor
 
+- [x] **[M304 · Escolher outra pasta para as cópias](STATUS.md#compilação-257).** Duplicar no mesmo volume S3 ou WebDAV, manter os nomes ou aplicar uma regra e retomar apenas linhas sem tentativa na pasta aprovada. Incluir a raiz, grafia Unicode, nomes ocupados, marcadores de edição e perda de resposta.
 - [x] **[M303 · Confirmar também as pastas de uma duplicação S3](STATUS.md#compilação-256).** Introduzir uma segunda pasta de grafia equivalente durante a última publicação. Manter os objetos e reabrir o resultado pendente sem repetir o envio.
 - [x] **[M302 · Evitar novas listagens por consultas tardias do Finder](STATUS.md#compilação-255).** Reproduzir o acesso pelo volume depois de interromper um lote em uma subpasta. Verificar a expiração original, a atualização manual e a leitura de um ícone real no servidor.
 - [x] **[M301 · Concorrência ao concluir um envio S3 multipartes](BUILD.md#concorrência-na-conclusão-multipartes).** Colocar a segunda gravação dentro do pedido de conclusão. Conferir os históricos e os bytes após perder a resposta de uma parte ou da publicação. Exigir uma única tentativa e nenhuma parte abandonada.

@@ -36,13 +36,19 @@ class Audit:
         self.events = set()
         self.barrier = None
         self.foreground = None
+        self.subfolder = False
+        self.directory = ""
         self.tag_reads = 0
 
     def path(self, uri):
         absolute = unquote(urlsplit(uri).path)
         prefix = f"/{BUCKET}/{self.peer.prefix}/"
         check(absolute.startswith(prefix), "Request outside the test prefix")
-        return absolute[len(prefix):]
+        relative = absolute[len(prefix):]
+        if self.subfolder and relative.startswith(self.directory):
+            # Use the existing wire and replay checks for a copy with no rename.
+            return "lost/new-" + relative.removeprefix(self.directory)
+        return relative
 
     def allow(self, method, uri, headers, data):
         try:
@@ -71,6 +77,9 @@ class Audit:
                       "Unpinned read")
                 self.traffic[self.stage, "GET", name] += 1
                 return True
+            if self.subfolder:
+                check(unquote(urlsplit(uri).path).startswith(
+                    f"/{BUCKET}/{self.peer.prefix}/" + self.directory), "Wrong destination folder")
             if continuing:
                 check(name.removeprefix("new-") in RESUMED.get(stage, ()), "Unexpected replay")
             else:
@@ -187,6 +196,11 @@ def interface(peer, language):
         store.put_object(Bucket=BUCKET, Key=prefix + name, Body=bytes([i]) * 128_000)
     audit = Audit(peer)
     audit.stage = "lost"
+    audit.subfolder = os.getenv("MOUNTLY_BATCH_FOLDER_UI") == "1"
+    if audit.subfolder:
+        # The two languages exercise the two Unicode spellings on the wire.
+        audit.directory = "lost/Revisa\u0303o + #1/" if language == "en" else "lost/Revisão + #1/"
+        peer.write(audit.directory + "keep", b"untouched")
     with foreground_read() as barrier, interruptions(peer, audit=audit) as port:
         audit.foreground = barrier
         env = dict(os.environ, MOUNTLY_RENAME_UI_PORT=str(port),
@@ -196,10 +210,17 @@ def interface(peer, language):
     check(audit.events == {"lost"} and not audit.errors, audit.errors)
     for i, name in enumerate(names[:3]):
         check(peer.read("lost/" + name) == bytes([i]) * 128_000, "Original missing")
-        check(peer.read("lost/new-" + name) == bytes([i]) * 128_000, "Bad copy")
+        target = audit.directory if audit.subfolder else "lost/new-"
+        check(peer.read(target + name) == bytes([i]) * 128_000, "Bad copy")
         check(audit.traffic["lost", "create", "new-" + name] == 1, "Duplicate publication")
     results = store.list_objects_v2(Bucket=BUCKET, Prefix=prefix)
-    check(results["KeyCount"] == 73 and not results["IsTruncated"], "Unexpected writes")
+    check(results["KeyCount"] == 73 + int(audit.subfolder) and not results["IsTruncated"],
+          "Unexpected writes")
+    if audit.subfolder:
+        check(peer.read(audit.directory + "keep") == b"untouched", "Sibling changed")
+        keys = {item["Key"] for item in results["Contents"]}
+        check(all(f"{peer.prefix}/{audit.directory}{name}" in keys for name in names[:3]),
+              "Unexpected destination spelling")
     print("PASS mounted S3 duplicate workflow", language, "one lost response, resumed only the third row")
 
 

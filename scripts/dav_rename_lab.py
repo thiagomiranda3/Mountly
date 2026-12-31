@@ -338,6 +338,7 @@ def ui(base, language, duplicate=False):
     )
     writes = []
     write_method = "COPY" if duplicate else "MOVE"
+    subfolder = duplicate and os.getenv("MOUNTLY_BATCH_FOLDER_UI") == "1"
 
     def service(env, respond):
         path = env["PATH_INFO"]
@@ -379,13 +380,17 @@ def ui(base, language, duplicate=False):
     originals = set(names if duplicate else names[changed:])
     additions = (["new-" + name for name in names[:changed]] if duplicate else
                  ["2026-Artboard-v2.png", "2026-Cover-v2.pdf", "2026-Design.tar-v2.gz"])
+    output = folder / "Invoices" if subfolder else folder
+    if subfolder:
+        additions = names[:changed]
+        assert {p.name for p in output.iterdir()} == set(additions)
     assert {p.name for p in folder.iterdir()} == originals | set(additions) | {"Invoices"}
     for i, name in enumerate(names):
         data = bytes([i]) * ((i + 1) * 32768)
         if name in originals:
             assert (folder / name).read_bytes() == data, name
         if i < changed:
-            assert (folder / additions[i]).read_bytes() == data, additions[i]
+            assert (output / additions[i]).read_bytes() == data, additions[i]
     print("PASS DAV AppKit", language, changed, "conditional", write_method,
           "requests including a lost reply and no automatic retry")
 

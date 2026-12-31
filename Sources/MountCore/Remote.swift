@@ -783,7 +783,7 @@ extension Remote {
   // with the conditional completion used by the multipart writer instead.
   @discardableResult func copyS3(
     _ source: String, _ dest: String, entry: Entry, from origin: Remote? = nil,
-    reviewed: (digest: Data, session: Storage.ReadSession)? = nil,
+    reviewed: (digest: Data, session: Storage.ReadSession, directories: BatchDirectories)? = nil,
     moving: S3MoveRecovery? = nil, check: () throws -> Void
   ) throws -> Entry {
     let input = origin ?? self
@@ -795,7 +795,8 @@ extension Remote {
     }
     if let reviewed {
       guard input === self, p.batchNameOperation == .duplicateS3, reviewed.digest.count == 32,
-        parent(source).utf8.elementsEqual(parent(dest).utf8),
+        parent(source).utf8.elementsEqual(reviewed.directories.source.utf8),
+        parent(dest).utf8.elementsEqual(reviewed.directories.destination.utf8),
         source.remoteName?.utf8.elementsEqual(entry.name.utf8) == true,
         reviewed.session.owner.profile.id == p.id
       else { throw BatchNameFolder.unavailable }
@@ -859,12 +860,12 @@ extension Remote {
     try confirmMetadata(metadata, url: p.url(dest), etag: copy.etag)
     try input.confirmMetadata(metadata, url: input.p.url(source), etag: entry.etag)
     try check()
-    if reviewed != nil {
+    if let reviewed {
       // Another client can introduce an ambiguous parent even while the
       // exact object keys, their metadata and both digests still match.
       let pair = BatchNameFolder.Pair(from: entry, to: copy.name)
-      let latest = try BatchNameTransport.list(parent(dest), on: self, check: check)
-      guard BatchNameRecord.Copies(pair, entries: latest)?.duplicate == copy else {
+      let latest = try reviewed.directories.read(check: check) { try list($0) }
+      guard BatchNameRecord.Copies(pair, listings: latest, operation: .duplicateS3)?.duplicate == copy else {
         throw BatchNameFolder.changed
       }
     }

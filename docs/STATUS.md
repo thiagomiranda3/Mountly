@@ -1,4 +1,4 @@
-# Mountly 1.0.0-rc.24
+# Mountly 1.0.0-rc.25
 
 ## Validação entre macOS e Linux
 
@@ -7,6 +7,16 @@
 **[M227 · Escritores independentes em contêineres](BUILD.md#clientes-linux-no-docker).** Em 30 de dezembro, os seis protocolos passaram nos 54 casos de publicação usando o núcleo Swift no Mac, servidores no Docker e outro escritor no Alpine. Em processos novos, com os servidores removidos, o Mountly exportou as 42 edições pendentes. A conferência de todos os bytes passou. A execução com diagnósticos levou cerca de um minuto com as imagens já disponíveis.
 
 Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-existing` retornaram sucesso e sobrescreveram uma criação concorrente confirmada pelo Linux. O ensaio do FTPS registrou respostas de sucesso do servidor com transferências incompletas. O rclone recusou dois desses envios em 12 tentativas na rodada com os seis protocolos. A frequência variou entre as rodadas. Isso reforça a importância da conferência de conteúdo. A causa das interrupções entre esses dois programas continua indeterminada.
+
+## RC25 · Em desenvolvimento
+
+### Compilação 257
+
+**[M304 · Duplicar em outra pasta do mesmo volume](BUILD.md#duplicações-entre-pastas).** No S3 e no WebDAV, a seleção permite manter o nome de até 256 arquivos ou aplicar uma regra. A confirmação mostra o destino e o histórico vincula a retomada às duas pastas. Os registros de pasta única continuam válidos. Uma versão que só conhece uma pasta recusa o novo registro.
+
+No WebDAV e no S3, 12 cenários por serviço conferiram 69 objetos e 19 pedidos condicionais por execução. Repetimos com um cliente Linux em Alpine, usando WsgiDAV e RustFS. A edição concorrente sobreviveu. Depois de perder a resposta do segundo arquivo, o histórico ofereceu apenas o terceiro. Depois de cancelar no primeiro, ofereceu os outros dois. Nenhuma parte de envio ficou aberta.
+
+No volume montado, a primeira implementação recusou a prévia quando o Finder devolveu uma grafia decomposta e a chave S3 usava o acento composto. O Mountly resolve a grafia na escolha inicial, depois exige que os bytes coincidam. O SDK confirmou as chaves completas para as duas formas de `Revisão + #1`. Nos quatro fluxos em inglês e português, a leitura de um arquivo vizinho durante a cópia levou de 9 a 24 ms em loopback. Não houve nova requisição nos 1.250 ms depois da interrupção.
 
 ## RC24 · Em validação
 

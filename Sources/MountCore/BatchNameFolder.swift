@@ -242,27 +242,32 @@ package struct BatchNameFolder: Sendable {
     package let bytes: Int64
     package let operation: BatchNameOperation
     let storage: Storage
-    package let path: String
+    let directories: BatchDirectories
+    package var path: String { directories.source }
+    package var copyTo: String? { directories.copyTo }
     let session: Storage.Session
     package let predecessor: BatchNameRecord?
 
-    fileprivate init(folder: BatchNameFolder, pairs: [Pair], bytes: Int64) {
+    fileprivate init(
+      folder: BatchNameFolder, directories: BatchDirectories, pairs: [Pair], bytes: Int64
+    ) {
       self.pairs = pairs
       self.bytes = bytes
       operation = folder.operation
-      path = folder.path
+      self.directories = directories
       session = folder.session
       storage = folder.storage
       predecessor = nil
     }
 
     fileprivate init(remaining record: BatchNameRecord, storage: Storage, session: Storage.Session)
+      throws
     {
       pairs = Array(record.pairs.suffix(record.unattempted))
       // Receipt validation checked the sum, including for a resumed DAV copy.
       bytes = pairs.reduce(0) { $0 + $1.from.size }
       operation = record.header.format
-      path = record.directory
+      directories = try record.header.directories()
       self.session = session
       self.storage = storage
       predecessor = record
@@ -293,14 +298,57 @@ package struct BatchNameFolder: Sendable {
 
     func validate(on channel: BatchNameTransport) async throws {
       try Task.checkCancellation()
-      let entries = try await channel.listing(path)
-      try BatchNameFolder.validate(pairs, against: entries, in: path, profile: storage.profile)
+      let entries = try await channel.listings(directories)
+      try BatchNameFolder.validate(
+        pairs, against: entries.source, in: path, profile: storage.profile,
+        destination: entries.separate)
       try storage.checkSession(session)
     }
   }
 
   package func preview(_ selection: Set<Int>, rule: Rule) throws -> Preview {
+    try plan(selection, rule: rule, directories: BatchDirectories(path))
+  }
+
+  /// The native panel may return a decomposed name. Resolve that spelling
+  /// only at selection time. Every subsequent preview, write and resumed
+  /// review uses the server's exact UTF-8 bytes.
+  @concurrent package func selectedDestination(_ visible: String) async throws -> String? {
+    guard operation.duplicating else { throw Self.unavailable }
     try storage.checkSession(session)
+    try Self.requirePath(visible)
+    var remote = visible
+    if visible.utf8.contains(where: { $0 >= 128 }) {
+      let (canonical, entry) = try await storage.resolvedItem(
+        visible, session: session.generation)
+      guard entry?.directory == true, canonical == visible else { throw Self.changed }
+      remote = canonical
+    }
+    try Task.checkCancellation()
+    try storage.checkSession(session)
+    if remote.utf8.elementsEqual(path.utf8) { return nil }
+    return try BatchDirectories(path, copyTo: remote).copyTo
+  }
+
+  /// The destination is checked from a fresh listing on the same mount.
+  /// Keep only the two paths and the selected rows once the preview is ready.
+  @concurrent package func preview(
+    _ selection: Set<Int>, rule: Rule, copyTo destination: String
+  ) async throws -> Preview {
+    guard operation.duplicating else { throw Self.unavailable }
+    let directories = try BatchDirectories(path, copyTo: destination)
+    let preview = try plan(selection, rule: rule, directories: directories)
+    try await preview.validate(on: storage.batchNameTransport(session))
+    return preview
+  }
+
+  private func plan(_ selection: Set<Int>, rule: Rule, directories: BatchDirectories) throws
+    -> Preview
+  {
+    try storage.checkSession(session)
+    guard directories.source.utf8.elementsEqual(path.utf8),
+      directories.copyTo == nil || operation.duplicating
+    else { throw Self.unavailable }
     guard (1...Self.limit).contains(selection.count) else { throw Self.unavailable }
     var targets = Set<String>()
     var pairs = [Pair]()
@@ -308,26 +356,29 @@ package struct BatchNameFolder: Sendable {
     for i in selection.sorted() {
       guard files.indices.contains(i) else { throw Self.changed }
       let entry = files[i]
-      let newName = try rule.apply(entry.name)
+      // A plain copy to another folder preserves the exact spelling,
+      // including the Unicode representation of the original S3 key.
+      let newName = try rule == Rule() ? entry.name : rule.apply(entry.name)
       let key = Self.key(newName)
       // Reject even swaps and case-only changes. There are no temporary
       // remote names and no order in which an existing name may be reused.
-      guard !names.contains(key), targets.insert(key).inserted else {
+      guard directories.copyTo != nil || !names.contains(key), targets.insert(key).inserted else {
         throw Failure(L("Nome repetido ou já usado na pasta.") + " " + newName, 409)
       }
       let pair = Pair(from: entry, to: newName)
-      for target in [pair.source(in: path), pair.destination(in: path)] {
+      for target in [pair.source(in: path), pair.destination(in: directories.destination)] {
         try Self.checkKey(target, profile: storage.profile)
       }
       guard entry.size <= operation.byteLimit - total else { throw Self.unavailable }
       total += entry.size
       pairs.append(pair)
     }
-    return Preview(folder: self, pairs: pairs, bytes: total)
+    return Preview(folder: self, directories: directories, pairs: pairs, bytes: total)
   }
 
   static func validate(
     _ pairs: [Pair], against entries: [Entry], in path: String, profile: Profile,
+    destination: (path: String, entries: [Entry])? = nil,
     check: () throws -> Void = { try Task.checkCancellation() }
   ) throws {
     var expected = [String: Entry]()
@@ -344,24 +395,42 @@ package struct BatchNameFolder: Sendable {
       if i.isMultiple(of: 512) { try check() }
       if item.name.hasPrefix("~$") || item.name.hasPrefix(".~lock.") { markers.append(item) }
       let key = key(item.name)
-      guard !targets.contains(key) else { throw changed }
+      guard destination != nil || !targets.contains(key) else { throw changed }
       if let original = expected[key] {
         guard found.insert(key).inserted, original.matchesExactly(item) else { throw changed }
       }
     }
     guard found.count == pairs.count else { throw changed }
     try check()
-    if !markers.isEmpty {
-      for pair in pairs {
-        for target in [pair.source(in: path), pair.destination(in: path)] {
-          if let signal = EditorSignal(target, profile: profile, reviewingBatch: true),
-            signal.present(in: markers)
-          {
-            throw signal
-          }
-        }
+    func checkEditor(_ target: String, markers: [Entry]) throws {
+      if !markers.isEmpty,
+        let signal = EditorSignal(target, profile: profile, reviewingBatch: true),
+        signal.present(in: markers)
+      {
+        throw signal
       }
     }
+    var destinationMarkers = [Entry]()
+    if let destination {
+      for (i, item) in destination.entries.enumerated() {
+        if i.isMultiple(of: 512) { try check() }
+        guard !targets.contains(key(item.name)) else { throw changed }
+        if item.name.hasPrefix("~$") || item.name.hasPrefix(".~lock.") {
+          destinationMarkers.append(item)
+        }
+      }
+    } else {
+      destinationMarkers = markers
+    }
+    if !markers.isEmpty || !destinationMarkers.isEmpty {
+      for pair in pairs {
+        try check()
+        try checkEditor(pair.source(in: path), markers: markers)
+        try checkEditor(
+          pair.destination(in: destination?.path ?? path), markers: destinationMarkers)
+      }
+    }
+    try check()
   }
 }
 
@@ -373,7 +442,7 @@ extension BatchNameRecord {
     try await RecoveryIO.read(for: storage.profile.id) {
       try self.withRemaining(profile: storage.profile) { _ in }
     }
-    let plan = BatchNameFolder.Preview(remaining: self, storage: storage, session: session)
+    let plan = try BatchNameFolder.Preview(remaining: self, storage: storage, session: session)
     try await plan.validate(on: storage.batchNameTransport(session))
     return plan
   }

@@ -26,7 +26,7 @@ private struct S3ReceiptFixture: Sendable {
 
   func create(
     _ count: Int, id: UUID = UUID(), sealed: Bool = true, first: Int = 0,
-    decomposed: Bool = false
+    decomposed: Bool = false, copyTo: String? = nil
   ) throws -> Record {
     try Journal.prepareDirectory(for: profile.id, base: base)
     let dir = base.appendingPathComponent(profile.id.uuidString).appendingPathComponent(
@@ -44,11 +44,13 @@ private struct S3ReceiptFixture: Sendable {
         to: (decomposed ? "Cafe\u{301}-" : "Café-") + name)
     }
     let header = Record.Header(
-      format: .duplicateS3, id: id, profile: profile.id, target: profile.recoveryTarget("Album"),
+      format: .duplicateS3, id: id, profile: profile.id,
+      target: try BatchDirectories("Album", copyTo: copyTo).target(profile),
       started: Date(timeIntervalSince1970: 2), folder: "Album", pairs: pairs,
       digests: (first..<3).map { Data(repeating: UInt8($0), count: 32) },
       witness: lock.identity,
-      ledger: try JournalFiles.File(at: dir.appendingPathComponent(Record.steps).path).node
+      ledger: try JournalFiles.File(at: dir.appendingPathComponent(Record.steps).path).node,
+      copyTo: copyTo
     )
     try DiskState.write(header, to: dir.appendingPathComponent(Record.manifest), exclusive: true)
     for i in 0..<count {
@@ -144,4 +146,47 @@ private struct S3ReceiptFixture: Sendable {
     try handle.truncate(atOffset: count)
     #expect(throws: Failure.self) { try damaged.withRemaining(profile: lab.profile) { _ in } }
   }
+}
+
+@Test func batchDirectoriesBindBothFoldersWhenResuming() async throws {
+  let lab = S3ReceiptFixture()
+  defer { try? FileManager.default.removeItem(at: lab.base) }
+  // The previous reader decodes these two fields, ignores unknown
+  // keys and compares the target against the source folder alone.
+  struct LegacyPaths: Decodable {
+    let folder, target: String
+  }
+  func oldReaderAccepts(_ record: BatchNameRecord) throws -> Bool {
+    let saved = try BatchReceipts.read(
+      LegacyPaths.self, BatchNameRecord.manifest, in: record.url, maximum: 1 << 20)
+    return saved.target == lab.profile.recoveryTarget(saved.folder)
+  }
+  let same = try lab.create(2)
+  #expect(try oldReaderAccepts(same))
+  #expect(try lab.load(same).copyTo == nil)
+  #expect(same.header.target == lab.profile.recoveryTarget("Album"))
+  let original = try lab.create(2, copyTo: "A/Cafe\u{301}")
+  #expect(try !oldReaderAccepts(original))
+  let reopened = try lab.load(original)
+  #expect(reopened.copyTo?.utf8.elementsEqual("A/Cafe\u{301}".utf8) == true)
+  #expect(reopened.header.target != same.header.target)
+  try reopened.withRemaining(profile: lab.profile) { _ in }
+  let childID = UUID()
+  try reopened.follow(with: childID, profile: lab.profile, base: lab.base) {
+    _ = try lab.create(4, id: childID, first: 1, copyTo: "A/Café")
+  }
+  let linked = try lab.load(original)
+  await #expect(throws: Failure.self) { try await linked.continuation(profile: lab.profile) }
+  for path in [nil, "Archive", "", "A/Café", "A/../B", "Album"] as [String?] {
+    let row = try lab.create(3, copyTo: "A/Cafe\u{301}")
+    var edited = row.header
+    edited.copyTo = path
+    try DiskState.write(
+      edited, to: row.url.appendingPathComponent(BatchNameRecord.manifest),
+      durable: true)
+    #expect(throws: Failure.self) { try lab.load(row) }
+  }
+  let toRoot = try lab.create(2, copyTo: "")
+  #expect(try lab.load(toRoot).copyTo == "")
+  #expect(toRoot.header.target != same.header.target)
 }

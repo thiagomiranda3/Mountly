@@ -103,14 +103,14 @@ struct FinderSelection: Sendable {
 
   /// Neither an open panel nor a Finder service can assume the same disk
   /// still occupies a given path. Inspect the mount on a blocking worker.
-  @concurrent static func localItem(_ file: URL, root: URL) async throws -> LocalItem {
+  @concurrent static func localItem(_ file: URL, root: URL, allowRoot: Bool = false) async throws -> LocalItem {
     try await withTaskExecutorPreference(DispatchQueue.global(qos: .utility)) {
       try Task.checkCancellation()
       let prefix = root.pathComponents
       let parts = file.pathComponents
       guard root.isFileURL, file.isFileURL, file.query == nil, file.fragment == nil,
         file.host == nil || file.host == "" || file.host == "localhost",
-        parts.count > prefix.count, parts.starts(with: prefix)
+        parts.starts(with: prefix), allowRoot || parts.count > prefix.count
       else { throw invalid }
       let relative = parts.dropFirst(prefix.count).joined(separator: "/")
       guard try pathParts(relative).joined(separator: "/").utf8.elementsEqual(relative.utf8)
@@ -125,6 +125,7 @@ struct FinderSelection: Sendable {
       guard lstat(root.path, &mount) == 0, mount.st_mode & S_IFMT == S_IFDIR,
         lstat(root.deletingLastPathComponent().path, &info) == 0, mount.st_dev != info.st_dev
       else { throw invalid }
+      info = mount
       var current = root.path
       for part in parts.dropFirst(prefix.count) {
         try Task.checkCancellation()

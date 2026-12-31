@@ -412,6 +412,23 @@ A configuração começa vazia e recebe [criptografia do rclone](https://rclone.
 
 Para testar a remoção de uma conta após a renovação, o laboratório substitui o arquivo criptografado por gravação atômica e retém a verificação no rclone enquanto o ator principal executa outra operação. O fluxo deve preservar o novo login. O teste com um remoto local real também cobre uma chave diferente, um arquivo com os mesmos bytes trocado durante a consulta, links e ausência do executável. A conferência usa apenas `listremotes --json` no arquivo da conta. Não há acesso à nuvem.
 
+## Duplicações entre pastas
+
+Com o ambiente de testes ativo, execute os cenários de cópia com destino no mesmo volume. A primeira bateria usa WebDAV local, a segunda usa MinIO e a terceira repete com um cliente Alpine independente para WebDAV e RustFS.
+
+```sh
+swift test --filter 'batchDirectories|batchDestinationLab|s3Continuation'
+python scripts/batch_destinations.py
+MOUNTLY_MINIO="$PWD/.build/tools/minio" MOUNTLY_S3_DESTINATIONS=1 python scripts/fixtures.py
+python scripts/batch_destinations.py --docker
+```
+
+O [cliente Swift](../Tests/MountCoreTests/BatchDestinationLab.swift) cobre pasta irmã com espaço, `+` e `#`, nomes preservados, prefixo, raiz, destino ocupado, marcador de edição, pasta ausente, sessão antiga e cancelamento. O [servidor de teste](../scripts/batch_destinations.py) introduz uma alteração depois da revisão e outra durante a publicação, oculta a resposta de uma cópia aceita e acrescenta uma pasta com grafia equivalente. Outra execução confere o histórico e aprova as duas continuações. Confira os bytes e os nomes dos 69 objetos, os 19 pedidos condicionais e a ausência de envios multipartes abertos.
+
+Use `MOUNTLY_BATCH_FOLDER_UI=1` junto das opções de interface de [WebDAV](#duplicações-em-lote-no-webdav) e [S3](#duplicações-em-lote-no-s3). O teste fornece ao seletor uma URL do volume de rede montado e verifica cancelamento, raiz, seleção da própria pasta e recusa de arquivos e de outra unidade. No S3, execute nos dois idiomas para verificar as chaves em Unicode composto e decomposto. A leitura vizinha deve terminar antes de liberar a primeira publicação e a retomada deve manter o destino escolhido.
+
+O teste de caminhos conta cada consulta em uma travessia. Ao copiar de `Fotos/2026` para `Fotos/2027`, a raiz, `Fotos` e as duas pastas são consultadas uma vez por conferência. Uma alteração exige novas leituras.
+
 ## Duplicações em lote no WebDAV
 
 Após `swift test`, use o servidor WsgiDAV descartável. O teste compara o conjunto dos nomes e cada conteúdo diretamente na pasta do servidor. Um segundo processo Swift abre o histórico, consulta a operação incerta e continua apenas a linha ainda sem tentativa.

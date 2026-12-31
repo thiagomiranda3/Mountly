@@ -1958,3 +1958,8 @@
 "Confira a exclusão no S3 · " = "Review deletion on S3 · ";
 "Exclusão sem confirmação. Confira o arquivo e o histórico no S3." = "Deletion unconfirmed. Check the file and version history on S3.";
 "Mover ou apagar exige versionamento ativo e acesso ao histórico. Para mover, reserve espaço no Mac para uma cópia do arquivo." = "Moving or deleting requires active versioning and access to version history. To move a file, allow space for one copy on your Mac.";
+"Escolhendo a pasta de destino…" = "Choosing a destination folder…";
+"Conferindo as duas pastas…" = "Checking both folders…";
+"Mesma pasta" = "Same folder";
+"Para manter os nomes, deixe os campos em branco." = "Leave the fields blank to keep the original names.";
+"Nome da cópia" = "Copy name";

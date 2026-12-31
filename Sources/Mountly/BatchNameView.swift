@@ -17,6 +17,11 @@ struct BatchNameView: View {
           )
           .font(.callout).foregroundStyle(.secondary).lineLimit(1)
           .truncationMode(.middle).help(path)
+          if let target {
+            Label(L("Destino") + " · /" + target, systemImage: "folder")
+              .font(.callout).lineLimit(1).truncationMode(.middle).help("/" + target)
+              .textSelection(.enabled)
+          }
         }
         Spacer()
         actions.disabled(state.busy)
@@ -80,6 +85,7 @@ struct BatchNameView: View {
         String(
           format: L("Arquivos selecionados em %@ · %d"), state.storage.profile.name,
           approval.preview.pairs.count)
+          + (approval.preview.copyTo.map { "\n" + L("Destino") + " · /" + $0 } ?? "")
           + "\n\n"
           + (state.duplicating
             ? String(
@@ -90,6 +96,11 @@ struct BatchNameView: View {
               "Cada arquivo será renomeado separadamente no servidor. Se o lote parar, as alterações confirmadas serão mantidas."
             )))
     }
+  }
+
+  private var target: String? {
+    if case .report(let record) = state.screen { return record.copyTo }
+    return state.currentPlan?.copyTo
   }
 
   private var path: String {
@@ -183,7 +194,8 @@ struct BatchNameView: View {
       HStack(spacing: 12) {
         Text(L("Nome original")).frame(maxWidth: .infinity, alignment: .leading)
         Color.clear.frame(width: 14, height: 1)
-        Text(L("Novo nome")).frame(maxWidth: .infinity, alignment: .leading)
+        Text(target == nil ? L("Novo nome") : L("Nome da cópia")).frame(
+          maxWidth: .infinity, alignment: .leading)
         Text(record == nil ? L("Tamanho") : L("Resultado")).frame(width: 136, alignment: .trailing)
       }.font(.caption.bold()).foregroundStyle(.secondary).padding(.horizontal, 12).padding(
         .vertical, 8)
@@ -396,6 +408,20 @@ private struct BatchSelectionView: View {
       }
     }
     Divider()
+    if state.duplicating {
+      HStack(spacing: 8) {
+        Label(L("Destino"), systemImage: "folder").foregroundStyle(.secondary)
+        if let target = state.copyTo {
+          Text(verbatim: "/" + target).lineLimit(1).truncationMode(.middle).help("/" + target)
+          Spacer(minLength: 0)
+          Button(L("Mesma pasta")) { state.sameFolder() }
+        } else {
+          Text(L("Mesma pasta"))
+          Spacer()
+        }
+        Button(L("Escolher pasta…")) { state.chooseDestination() }
+      }
+    }
     Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
       GridRow {
         Text(L("Adicionar"))
@@ -413,8 +439,13 @@ private struct BatchSelectionView: View {
       Text(String(format: L("Seleção · %d/%d"), state.selection.count, limit))
         .foregroundStyle(.secondary)
       Spacer()
+      if state.copyTo != nil && state.rule == BatchNameFolder.Rule() {
+        Text(L("Para manter os nomes, deixe os campos em branco."))
+          .font(.caption).foregroundStyle(.secondary).lineLimit(2)
+      }
       Button(L("Ver prévia")) { state.preview() }.buttonStyle(.borderedProminent)
-        .disabled(state.selection.isEmpty || state.rule == BatchNameFolder.Rule())
+        .disabled(
+          state.selection.isEmpty || (state.copyTo == nil && state.rule == BatchNameFolder.Rule()))
     }
   }
 

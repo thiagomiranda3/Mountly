@@ -161,6 +161,10 @@ Para um item marcado **Conferir**, use **Salvar original…** para criar uma có
 
 O histórico fica em `~/Library/Application Support/Mountly/DAVRenames`, separado das cópias offline. Se um registro estiver incompleto ou pertencer a outro destino, use **Mostrar no Finder** e preserve toda a pasta, inclusive os arquivos de recuperação. O aplicativo não confia em um registro danificado para repetir operações ou descartar dados.
 
+## Retomar em outra pasta do mesmo volume
+
+Na compilação 257 ou posterior, se o lote copiou para outra pasta no S3 ou WebDAV, abra o resultado e confira o **Destino** no cabeçalho. A continuação mantém os dois caminhos. Se a pasta tiver mudado, se o nome estiver ocupado ou se houver uma pasta com grafia ambígua, verifique as duas pastas no servidor. Para escolher outro destino, faça uma nova seleção. Preserve os registros do lote anterior para conferir os itens incertos. As versões anteriores à 257 só conseguem revisar lotes de uma pasta.
+
 ## Conferir uma duplicação no WebDAV
 
 Na conexão original, abra **Recuperação → Duplicações…** e escolha o lote. A abertura do histórico é local. Se a conexão já tiver sido removida, escolha **Duplicações WebDAV** em **Registros neste Mac** para localizar os arquivos pelo Finder.

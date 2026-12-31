@@ -500,6 +500,11 @@ async def main():
             from vault_s3 import LocalPeer
             await asyncio.to_thread(exercise, LocalPeer(s3, sp))
             return
+        if os.environ.get("MOUNTLY_S3_DESTINATIONS") == "1":
+            from batch_destinations import s3 as destinations
+            from vault_s3 import LocalPeer
+            await asyncio.to_thread(destinations, LocalPeer(s3, sp))
+            return
         if os.environ.get("MOUNTLY_S3_DUPLICATES") == "1":
             from s3_duplicates import exercise, interface
             from vault_s3 import LocalPeer

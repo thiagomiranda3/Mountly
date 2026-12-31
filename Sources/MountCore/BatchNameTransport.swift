@@ -69,27 +69,24 @@ final class BatchNameTransport: Sendable {
   }
 
   func listing(_ path: String) async throws -> [Entry] {
-    try BatchNameFolder.requirePath(path)
-    return try await run { remote, check in
-      try Self.list(path, on: remote, check: check)
+    try await listings(BatchDirectories(path)).source
+  }
+
+  func listings(_ directories: BatchDirectories) async throws -> BatchDirectories.Listings {
+    try await run { remote, check in
+      try directories.read(check: check) { try remote.list($0) }
     }
   }
 
-  static func list(_ path: String, on remote: Remote, check: () throws -> Void) throws
-    -> [Entry]
-  {
-    var prefix = ""
-    for part in path.remoteParts {
-      let key = BatchNameFolder.key(part)
-      let entries = try remote.list(prefix)
-      try check()
-      let matches = entries.lazy.filter { BatchNameFolder.key($0.name) == key }.prefix(2)
-      guard matches.count == 1, let directory = matches.first, directory.directory,
-        directory.name.utf8.elementsEqual(part.utf8)
-      else { throw BatchNameFolder.changed }
-      prefix = prefix.appendingRemote(part)
-    }
-    return try remote.list(prefix)
+  // Do not hold the listings through the upload, including on a name clash.
+  private static func validate(
+    _ pair: BatchNameFolder.Pair, in directories: BatchDirectories, on remote: Remote,
+    check: () throws -> Void
+  ) throws {
+    let entries = try directories.read(check: check) { try remote.list($0) }
+    try BatchNameFolder.validate(
+      [pair], against: entries.source, in: directories.source, profile: remote.p,
+      destination: entries.separate, check: check)
   }
 
   func digest(_ path: String, entry: Entry, retaining: DigestCopy? = nil) async throws -> Data {
@@ -110,30 +107,28 @@ final class BatchNameTransport: Sendable {
   /// Never route an S3 operation through the WebDAV mutation path.
   /// The reviewed source must still match just before reserving the row.
   func duplicate(
-    _ pair: BatchNameFolder.Pair, in folder: String, expected: Data,
+    _ pair: BatchNameFolder.Pair, in directories: BatchDirectories, expected: Data,
     prepare: @escaping @Sendable () throws -> Void
   ) async throws {
     guard owner.profile.batchNameOperation == .duplicateS3, expected.count == 32,
       BatchNameFolder.eligible(pair.from), BatchNameFolder.canDuplicate(pair.from),
       BatchNameFolder.allowed(pair.to)
     else { throw BatchNameFolder.unavailable }
-    try BatchNameFolder.requirePath(folder)
-    let source = pair.source(in: folder)
-    let destination = pair.destination(in: folder)
+    let source = pair.source(in: directories.source)
+    let destination = pair.destination(in: directories.destination)
     try await run { [owner] remote, check in
       guard let session = remote.readSession,
         try remote.batchS3Digest(source, pair.from, check: check) == expected
       else { throw BatchNameFolder.changed }
-      let entries = try Self.list(folder, on: remote, check: check)
-      try BatchNameFolder.validate(
-        [pair], against: entries, in: folder, profile: remote.p, check: check)
+      try Self.validate(pair, in: directories, on: remote, check: check)
       try check()
       try prepare()
       try check()
       remote.readSession = nil
-      defer { owner.refreshAfterBatch(in: folder) }
+      defer { owner.refreshAfterBatch(in: directories.destination) }
       _ = try remote.copyS3(
-        source, destination, entry: pair.from, reviewed: (expected, session), check: check)
+        source, destination, entry: pair.from, reviewed: (expected, session, directories),
+        check: check)
       #if DEBUG
         remote.onWriteStage?("s3DuplicateVerified")
       #endif
@@ -141,31 +136,29 @@ final class BatchNameTransport: Sendable {
   }
 
   func changeDAV(
-    _ pair: BatchNameFolder.Pair, in folder: String, action: Remote.DAVAction,
+    _ pair: BatchNameFolder.Pair, in directories: BatchDirectories, action: Remote.DAVAction,
     prepare: @escaping @Sendable () throws -> Void
   ) async throws {
     let operation: BatchNameOperation = action == .copy ? .duplicateDAV : .renameDAV
     guard owner.profile.allowsBatch(operation), operation.acceptsVersion(pair.from),
+      operation.duplicating || directories.copyTo == nil,
       BatchNameFolder.eligible(pair.from),
       BatchNameFolder.allowed(pair.to)
     else { throw BatchNameFolder.unavailable }
-    try BatchNameFolder.requirePath(folder)
-    let source = pair.source(in: folder)
-    let destination = try owner.profile.url(pair.destination(in: folder))
+    let source = pair.source(in: directories.source)
+    let destination = try owner.profile.url(pair.destination(in: directories.destination))
     try await run { [owner] remote, check in
       let lock = try remote.davLock(source, matching: pair.from)
       try lock.requireWritable()
       guard lock == .clear else { throw BatchNameFolder.unavailable }
       try check()
-      let entries = try Self.list(folder, on: remote, check: check)
-      try BatchNameFolder.validate(
-        [pair], against: entries, in: folder, profile: remote.p, check: check)
+      try Self.validate(pair, in: directories, on: remote, check: check)
       let url = try remote.p.url(source)
       try check()
       try prepare()
       try check()
       remote.readSession = nil
-      defer { owner.refreshAfterBatch(in: folder) }
+      defer { owner.refreshAfterBatch(in: directories.destination) }
       try remote.publishDAVFile(
         url, to: destination, entry: pair.from, action: action, check: check)
       #if DEBUG

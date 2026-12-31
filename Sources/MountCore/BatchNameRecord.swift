@@ -32,6 +32,13 @@ package struct BatchNameRecord: Sendable {
     let digests: [Data]
     let witness: ClaimWitness.Identity
     let ledger: CopyNode
+    var copyTo: String?
+
+    func directories() throws -> BatchDirectories {
+      guard format.duplicating || copyTo == nil else { throw BatchReceipts.damaged }
+      return try BatchDirectories(folder, copyTo: copyTo)
+    }
+
     var prefix: String {
       let kind =
         switch format {
@@ -44,21 +51,22 @@ package struct BatchNameRecord: Sendable {
 
     func validate(for profile: Profile, at url: URL, lock: ClaimWitness) throws {
       let observed = lock.identity
+      let directories = try directories()
       guard format.provider == profile.kind, id.uuidString == url.lastPathComponent,
-        self.profile == profile.id, target == profile.recoveryTarget(folder),
+        self.profile == profile.id, target == directories.target(profile),
         witness.volume == observed.volume, witness.inode == observed.inode,
         witness.seconds == observed.seconds, witness.nanos == observed.nanos,
         started.timeIntervalSince1970.isFinite,
         (1...BatchNameFolder.limit).contains(pairs.count), digests.count == pairs.count,
         digests.allSatisfy({ $0.count == 32 })
       else { throw BatchReceipts.damaged }
-      try BatchNameFolder.requirePath(folder)
-      var names = Set<String>()
+      var sources = Set<String>()
+      var targets = Set<String>()
       var total: Int64 = 0
       for pair in pairs {
         guard BatchNameFolder.eligible(pair.from), BatchNameFolder.allowed(pair.to),
-          names.insert(BatchNameFolder.key(pair.from.name)).inserted,
-          names.insert(BatchNameFolder.key(pair.to)).inserted
+          sources.insert(BatchNameFolder.key(pair.from.name)).inserted,
+          targets.insert(BatchNameFolder.key(pair.to)).inserted
         else { throw BatchReceipts.damaged }
         guard pair.from.size <= format.byteLimit - total else { throw BatchReceipts.damaged }
         total += pair.from.size
@@ -66,14 +74,17 @@ package struct BatchNameRecord: Sendable {
           throw BatchReceipts.damaged
         }
         try BatchNameFolder.checkKey(pair.source(in: folder), profile: profile)
-        try BatchNameFolder.checkKey(pair.destination(in: folder), profile: profile)
+        try BatchNameFolder.checkKey(
+          pair.destination(in: directories.destination), profile: profile)
       }
+      guard copyTo != nil || sources.isDisjoint(with: targets) else { throw BatchReceipts.damaged }
     }
   }
 
   package enum Outcome: Sendable { case confirmed, uncertain, unattempted, missing }
   package var pairs: [BatchNameFolder.Pair] { header.pairs }
   package var directory: String { header.folder }
+  package var copyTo: String? { header.copyTo }
   package var started: Date { header.started }
   package var confirmed: Int { receipts / 2 }
   package var uncertain: Int? { receipts.isMultiple(of: 2) ? nil : confirmed }
@@ -184,18 +195,17 @@ package struct BatchNameRecord: Sendable {
   @concurrent package func observe(on storage: Storage) async throws -> Observation {
     guard let index = uncertain, storage.profile.kind == header.format.provider,
       storage.profile.id == header.profile,
-      storage.profile.recoveryTarget(directory) == header.target
+      try header.directories().target(storage.profile) == header.target
     else {
       throw BatchNameFolder.changed
     }
     let session = storage.currentSession
     let pair = pairs[index]
     let channel = try await storage.batchNameTransport(session)
-    let entries = try await channel.listing(directory)
     if header.format.duplicating {
-      return try await observeDuplicate(
-        pair, entries: entries, expected: header.digests[index], on: channel)
+      return try await observeDuplicate(pair, expected: header.digests[index], on: channel)
     }
+    let entries = try await channel.listing(directory)
     guard let entry = Self.singleEntry(pair, entries),
       entry.versioned, !entry.directory, entry.size == pair.from.size
     else { return .inconclusive }
