@@ -471,6 +471,11 @@ async def main():
         )
         s3.create_bucket(Bucket="mountly-test")
         stage("S3-bucket")
+        if os.environ.get("MOUNTLY_VAULT_PARTS") == "1":
+            from vault_parts import exercise
+            from vault_s3 import LocalPeer
+            await asyncio.to_thread(exercise, LocalPeer(s3, sp))
+            return
         if os.environ.get("MOUNTLY_S3_VAULT") == "1":
             from vault_s3 import local
             await asyncio.to_thread(local, s3, sp)

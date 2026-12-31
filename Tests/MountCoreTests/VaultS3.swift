@@ -23,7 +23,7 @@ import Testing
 #if DEBUG
   /// The Swift process never receives a production profile. Only the
   /// disposable loopback server from vault_s3.py can participate.
-  private struct VaultPeer {
+  struct VaultPeer {
     let root: URL
     let profile: Profile
     var history: URL { root.appending(path: "History", directoryHint: .isDirectory) }

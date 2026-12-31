@@ -1,0 +1,300 @@
+"""Multipart vault publication, two clients and version accounting on disposable S3."""
+from collections import defaultdict
+import hashlib
+import os
+from pathlib import Path
+import secrets
+import subprocess
+import tempfile
+from urllib.parse import parse_qs, unquote, urlsplit
+import uuid
+from xml.etree import ElementTree
+
+import boto3
+from docker_faults import interruptions
+from docker_lab import ALPINE, DOCKER, Lab, Remote, limits, swift_env
+from vault_fixture import check
+from verify_vault import verify_id
+
+BUCKET = "mountly-test"
+CHUNK = 8 << 20
+PEER = b"Independent writer during completion"
+# Parts attempted, completion requests, abort attempts and ordinary (receipt) PUTs.
+EXPECTED = {
+    "valid": (3, 1, 0, 1),
+    "cut": (2, 0, 1, 0),
+    "lostPart": (2, 0, 1, 0),
+    "sleep": (1, 0, 1, 0),
+    "race": (3, 1, 1, 0),
+    "failure": (3, 1, 1, 0),
+    "lostCommit": (3, 1, 1, 0),
+    "exit": (1, 0, 0, 0),
+}
+
+
+def checksum(source):
+    with source.open("rb") as f:
+        digest = hashlib.sha256()
+        while block := f.read(256 << 10):
+            digest.update(block)
+        return digest.digest()
+
+
+class Protocol:
+    """No real credentials, arbitrary paths or unscoped DELETE operations."""
+    request_limit = CHUNK
+
+    def __init__(self, peer, base):
+        self.peer, self.base = peer, base
+        self.stage = "build"
+        self.errors = []
+        self.counts = defaultdict(lambda: [0, 0, 0, 0])
+        self.started = set()
+        self.sessions = {}
+        self.hidden = set()
+        self.injected = set()
+        self.codes = {}
+        self.large = self.receipt = None
+
+    def identify(self, uri):
+        target = urlsplit(uri)
+        root = "/" + BUCKET + "/" + self.peer.prefix + "/"
+        key = unquote(target.path)
+        check(key.startswith(root), "Outside multipart fixture")
+        relative = key[len(root):]
+        prefix, child = relative.split("/", 1)
+        names = [p.stem for p in self.base.glob("*.prefix") if p.read_text() == prefix]
+        check(len(names) == 1 and names[0] in EXPECTED, "Unknown multipart prefix")
+        return names[0], relative, child, parse_qs(target.query, keep_blank_values=True)
+
+    def allow(self, method, uri, headers, data):
+        try:
+            if method in ("GET", "HEAD"):
+                if method == "GET" and "list-type=" not in uri:
+                    self.identify(uri)
+                    tags = headers.get_all("If-Match", [])
+                    check(len(tags) == 1 and tags[0].startswith('"'), "Unpinned multipart read")
+                return True
+            name, key, child, query = self.identify(uri)
+            check(self.stage == ("exit" if name == "exit" else "send"), "Unexpected mutation")
+            counts = self.counts[name]
+            if method == "PUT" and not query:
+                check(name == "valid" and child == self.receipt.name and data == self.receipt.read_bytes(),
+                      "Premature or incorrect receipt")
+                check(headers.get_all("If-None-Match") == ["*"], "Unconditional receipt")
+                counts[3] += 1
+                check(counts[3] == 1, "Repeated receipt")
+                return True
+            check(child == self.large.name, "Multipart target differs from the sealed copy")
+            if method == "POST" and query == {"uploads": [""]}:
+                check(name not in self.started and not data, "Repeated multipart start")
+                self.started.add(name)
+                return True
+            check(name in self.started, "No multipart initiation")
+            ids = query.get("uploadId", [])
+            check(len(ids) == 1 and ids[0] and ids[0] == self.sessions.setdefault(name, ids[0]),
+                  "Upload ID changed")
+            if method == "PUT" and set(query) == {"partNumber", "uploadId"}:
+                counts[0] += 1
+                index = counts[0]
+                check(index <= EXPECTED[name][0] and query["partNumber"] == [str(index)], "Repeated part")
+                with self.large.open("rb") as f:
+                    f.seek((index - 1) * CHUNK)
+                    check(data and f.read(CHUNK) == data, "Wrong multipart bytes")
+                return True
+            check(set(query) == {"uploadId"}, "Unexpected multipart fields")
+            if method == "DELETE":
+                counts[2] += 1
+                check(not data and counts[2] <= EXPECTED[name][2], "Unexpected abort")
+                return True
+            check(method == "POST" and counts[0] == 3 and counts[1] == 0, "Unexpected finish")
+            counts[1] += 1
+            check(headers.get_all("If-None-Match") == ["*"], "Unconditional multipart finish")
+            xml = ElementTree.fromstring(data)
+            check(xml.tag == "CompleteMultipartUpload" and
+                  [part.findtext("PartNumber") for part in xml] == ["1", "2", "3"] and
+                  all(part.findtext("ETag") for part in xml), "Unexpected commit manifest")
+            if name == "race":
+                self.peer.write(key, PEER)
+                self.injected.add(name)
+            return True
+        except Exception as error:
+            self.errors.append(str(error))
+            return False
+
+    def simulate(self, method, uri):
+        if method in ("GET", "HEAD"):
+            return None
+        name, _, _, query = self.identify(uri)
+        if name == "cut" and query.get("partNumber") == ["2"]:
+            self.injected.add(name)
+            return "cut"
+        if name == "failure" and method == "POST" and "uploadId" in query:
+            self.injected.add(name)
+            return "embedded"
+        return None
+
+    def hide(self, method, uri, status, _):
+        if method in ("GET", "HEAD"):
+            return False
+        name, _, _, query = self.identify(uri)
+        if method == "POST" and "uploadId" in query:
+            self.codes[name] = status
+        if status // 100 == 2 and (
+            (name == "lostPart" and query.get("partNumber") == ["2"]) or
+            (name == "lostCommit" and method == "POST" and "uploadId" in query)
+        ):
+            self.hidden.add(name)
+            return True
+        return False
+
+    def verify(self, store, before):
+        check(not self.errors, self.errors)
+        check(self.started == set(EXPECTED), self.started)
+        counts = {k: tuple(v) for k, v in self.counts.items()}
+        check(counts == EXPECTED, counts)
+        check(self.injected == {"cut", "race", "failure"}, self.injected)
+        check(self.hidden == {"lostPart", "lostCommit"}, self.hidden)
+        check(self.codes["valid"] == 200 and self.codes["lostCommit"] == 200 and
+              self.codes["race"] in (409, 412), self.codes)
+
+        def key(scenario, item):
+            prefix = (self.base / (scenario + ".prefix")).read_text()
+            return f"{self.peer.prefix}/{prefix}/{item.name}"
+
+        expected = {
+            self.peer.prefix + "/keep": hashlib.sha256(b"Unrelated").digest(),
+            key("valid", self.large): before[self.large.name],
+            key("valid", self.receipt): before[self.receipt.name],
+            key("lostCommit", self.large): before[self.large.name],
+            key("race", self.large): hashlib.sha256(PEER).digest(),
+        }
+        total = 0
+        for page in store.get_paginator("list_object_versions").paginate(
+                Bucket=BUCKET, Prefix=self.peer.prefix + "/"):
+            check(not page.get("DeleteMarkers"), "Data was deleted")
+            for version in page.get("Versions", []):
+                total += 1
+                which = version["Key"]
+                check(which in expected and version["IsLatest"] and version["VersionId"] != "null",
+                      "Extra, missing or overwritten version")
+                body = store.get_object(Bucket=BUCKET, Key=which, VersionId=version["VersionId"])["Body"]
+                digest = hashlib.sha256()
+                try:
+                    for data in body.iter_chunks(256 << 10):
+                        digest.update(data)
+                finally:
+                    body.close()
+                check(digest.digest() == expected.pop(which), "Wrong version content")
+        check(not expected and total == 5, "Missing publication")
+        print("PASS four published versions, unchanged sibling, competing writer retained, no delete markers", flush=True)
+        # Some compatible servers list an unfinished upload only with
+        # the exact object key, even for a prefix that contains it.
+        folder = store.list_multipart_uploads(Bucket=BUCKET, Prefix=self.peer.prefix + "/")
+        check(not folder.get("IsTruncated"), "Incomplete folder response")
+        sessions = set()
+        for scenario in EXPECTED:
+            target = key(scenario, self.large)
+            uploads = store.list_multipart_uploads(Bucket=BUCKET, Prefix=target)
+            check(not uploads.get("IsTruncated"), "Unknown incomplete uploads")
+            for upload in uploads.get("Uploads", []):
+                check(upload["Key"] == target, "Unexpected upload target")
+                sessions.add((target, upload["UploadId"]))
+        from_folder = {(u["Key"], u["UploadId"]) for u in folder.get("Uploads", [])}
+        check(from_folder <= sessions, "Unknown pending upload")
+        print("PENDING folder", len(from_folder), "exact", len(sessions), flush=True)
+        check(sessions == {(key("exit", self.large), self.sessions["exit"])},
+              f"Unexpected number of incomplete uploads: {len(sessions)}")
+        parts = store.list_parts(Bucket=BUCKET, Key=key("exit", self.large),
+                                 UploadId=self.sessions["exit"])
+        check(not parts.get("IsTruncated") and
+              [(p["PartNumber"], p["Size"]) for p in parts["Parts"]] == [(1, CHUNK)],
+              "Wrong orphaned parts")
+        print("PASS eight multipart cases, no replay, only the stopped process left an unfinished upload",
+              self.codes, flush=True)
+
+
+def linux_check(remote, base, expected):
+    """Read the complete encrypted copy directly with the independent Linux client."""
+    script = r"""
+        umask 077
+        token="$(rclone --config /dev/null obscure -)"
+        printf '[read]\ntype = crypt\nremote = %s\npassword = %s\n' "$1" "$token" >read.conf
+        unset token
+        shift
+        rclone --config read.conf --retries 1 --low-level-retries 1 "$@" \
+            hashsum sha256 --download read:input.bin
+    """
+    path = remote.root + "/" + (base / "valid.prefix").read_text()
+    run = subprocess.run(
+        [*DOCKER, "run", "-i", *limits(), "--network", remote.lab.name, "--label", remote.lab.label,
+         "--entrypoint", "/bin/sh", ALPINE, "-ec", script, "independent", path, *remote.args],
+        input=(base / "held-secret").read_bytes(), stdout=subprocess.PIPE, timeout=120, check=True)
+    check(run.stdout.decode().strip().split() == [expected.hex(), "input.bin"],
+          "Independent Linux plaintext verification failed")
+    print("PASS independent decryption of multipart file by Linux", flush=True)
+
+
+def exercise(peer):
+    store = (boto3.client("s3", endpoint_url=f"http://127.0.0.1:{peer.port}",
+                          aws_access_key_id="fixture", aws_secret_access_key="test-only",
+                          region_name="us-east-1") if isinstance(peer, Remote) else peer.store)
+    store.put_bucket_versioning(Bucket=BUCKET, VersioningConfiguration={"Status": "Enabled"})
+    check(store.get_bucket_versioning(Bucket=BUCKET)["Status"] == "Enabled", "Need versioning")
+    # The configured base must already exist. Its sibling is also a canary.
+    peer.write("keep", b"Unrelated")
+    with tempfile.TemporaryDirectory(prefix="mountly-alpine-vault-parts-") as directory:
+        base = Path(directory).resolve()
+        (base / "secret").write_bytes(secrets.token_urlsafe(32).encode())
+        source = base / "input.bin"
+        with source.open("xb") as out:
+            for _ in range(16):
+                out.write(os.urandom(1 << 20))
+            out.write(b"multipart")
+        original = checksum(source)
+        audit = Protocol(peer, base)
+        with interruptions(peer, audit=audit) as port:
+            env = swift_env(peer, base, port)
+            env["MOUNTLY_VAULT_S3_ID"] = str(uuid.uuid4())
+            env["MOUNTLY_RCLONE"] = str(Path(env.get("MOUNTLY_RCLONE", ".build/tools/rclone")).resolve(strict=True))
+            env.pop("MOUNTLY_VAULT_PARTS", None)
+
+            def test(phase):
+                audit.stage = phase
+                result = subprocess.run(["swift", "test", "--skip-build", "--filter", "s3VaultPartsFixture"],
+                                        env=dict(env, MOUNTLY_VAULT_PARTS_STAGE=phase), timeout=300,
+                                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                print(result.stdout.decode(errors="replace")[-2200:], flush=True)
+                check(not audit.errors, audit.errors)
+                if phase == "exit":
+                    check(result.returncode and audit.counts["exit"] == [1, 0, 0, 0],
+                          "No controlled exit after the first part")
+                else:
+                    if result.returncode:
+                        print("Multipart counts", dict(audit.counts), "complete codes", audit.codes)
+                    result.check_returncode()
+                    check(b"s3VaultPartsFixture" in result.stdout, "Missing Swift test")
+
+            test("build")
+            folder = base / "one"
+            audit.large, audit.receipt = sorted(folder.iterdir(), key=lambda p: -p.stat().st_size)
+            check(2 * CHUNK < audit.large.stat().st_size < 3 * CHUNK, "Need three parts")
+            before = {p.name: checksum(p) for p in folder.iterdir()}
+            verify_id(folder, (base / "one.id").read_text())
+            test("send")
+            test("exit")
+            check({p.name: checksum(p) for p in folder.iterdir()} == before, "Vault modified")
+            check(checksum(source) == original, "Original modified")
+            for item in ("one", "secret", "input.bin"):
+                (base / item).rename(base / ("held-" + item))
+            env.pop("MOUNTLY_RCLONE", None)
+            test("inspect")
+            audit.verify(store, before)
+        if isinstance(peer, Remote):
+            linux_check(peer, base, original)
+
+
+if __name__ == "__main__":
+    lab = Lab()
+    with lab.network():
+        exercise(Remote(lab, "S3"))

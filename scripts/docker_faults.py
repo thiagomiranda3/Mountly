@@ -13,6 +13,10 @@ def interruptions(remote, late=False, *, audit=None):
         return
 
     events = []
+    limit = getattr(audit, "request_limit", 1024 * 1024)
+    if not 0 < limit <= 8 * 1024 * 1024:
+        raise ValueError("Invalid test request limit")
+    simulate = getattr(audit, "simulate", None)
 
     class Relay(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -29,7 +33,7 @@ def interruptions(remote, late=False, *, audit=None):
         def forward(self):
             method = self.command
             size = int(self.headers.get("Content-Length", 0))
-            if not 0 <= size <= 1024 * 1024 or self.headers.get("Transfer-Encoding"):
+            if not 0 <= size <= limit or self.headers.get("Transfer-Encoding"):
                 self.send_error(413)
                 return
             self.close_connection = True
@@ -63,13 +67,25 @@ def interruptions(remote, late=False, *, audit=None):
             if audit is not None and not audit.allow(method, self.path, self.headers, body):
                 self.send_error(409)
                 return
+            fault = simulate(method, self.path) if simulate else None
+            if fault == "embedded":
+                result = b"  <Error><Code>InternalError</Code></Error>"
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(result)))
+                self.send_header("Connection", "close")
+                self.end_headers()
+                self.wfile.write(result)
+                return
+            if fault == "cut":
+                body = prefix
             conn = HTTPConnection("127.0.0.1", remote.port, timeout=20)
             try:
                 conn.request(method, self.path, body if size else None, headers)
-                if drop:
+                if drop or fault == "cut":
                     # The upstream has a real request with a length but
                     # received only the first block. Break both sockets.
-                    events.append("drop")
+                    if drop:
+                        events.append("drop")
                     return
                 answer = conn.getresponse()
                 result = answer.read()

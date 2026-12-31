@@ -257,6 +257,31 @@ A consulta de tamanho é cancelada antes de baixar qualquer arquivo. Nesse ponto
 
 O [cálculo do identificador](../Sources/MountCore/VaultReference.swift) é comum às duas origens. No S3, o Mountly reconstrói as pastas implícitas a partir dos caminhos, exige os marcadores das vazias e compara listagens antes e depois da leitura. A verificação usa um leitor temporário sujeito aos limites do volume, sem consultar ou invalidar o cache do Finder. A leitura confirma os bytes observados. Ela não congela o bucket nem impede uma edição posterior.
 
+### Cofre S3 em várias partes
+
+O [laboratório multipart](../scripts/vault_parts.py) cria um bucket temporário com versões, um arquivo de 16 MiB mais nove bytes e um cofre de arquivo único. O arquivo cifrado exige três partes. A última é menor que 8 MiB. Use o MinIO para o teste local e a [rede descartável de contêineres](#clientes-linux-no-docker) com RustFS e Alpine para a verificação independente.
+
+```sh
+export MOUNTLY_RCLONE="$PWD/.build/tools/rclone"
+swift test --filter vaultPublicationRequiresExplicit
+MOUNTLY_MINIO="$PWD/.build/tools/minio" MOUNTLY_VAULT_PARTS=1 .build-fixtures/bin/python scripts/fixtures.py
+.build-fixtures/bin/python scripts/vault_parts.py
+```
+
+| Momento da interrupção | Resultado esperado |
+|---|---|
+| Controle sem interrupção | Arquivo e recibo completos, identificador válido |
+| Segunda parte interrompida ou resposta perdida | Nenhum objeto publicado |
+| Mudança da sessão após a primeira parte | Nenhuma parte seguinte e nenhum recibo |
+| Segunda gravação antes de concluir | O segundo cliente conserva sua versão |
+| Erro dentro de HTTP 200 | Envio sem confirmação |
+| Resposta final perdida depois da publicação | Arquivo íntegro sem confirmação, recibo ausente |
+| Processo encerrado após a primeira parte | Lote reaberto e uma sessão multipart de 8 MiB no servidor |
+
+O intermediário confere todas as partes, a ordem, a condição de criação na [conclusão](https://docs.aws.amazon.com/AmazonS3/latest/API/API_CompleteMultipartUpload.html) e os pedidos de [cancelamento](https://docs.aws.amazon.com/AmazonS3/latest/API/API_AbortMultipartUpload.html). Uma resposta HTTP 200 pode trazer um erro no corpo. O código do servidor e os bytes efetivamente publicados são verificados separadamente. O teste proíbe apagar objetos e repetir partes. O cancelamento de uma sessão em curso pode deixar partes no servidor. O cliente de verificação lista as sessões por pasta e por chave completa e cruza os identificadores com os observados na rede.
+
+Depois de remover os caminhos locais da origem, da senha e do cofre, outro processo verifica os sete registros interrompidos em modo de leitura. O SDK confere o hash de cada versão, a ausência de marcadores de exclusão e a preservação de um arquivo vizinho. O Linux lê o arquivo do cofre íntegro com o rclone e compara o SHA-256 do conteúdo original. O ensaio de troca de sessão usa uma interrupção no processo Swift. O Mac permanece acordado.
+
 ### Conferir uma coleção sem o Mountly
 
 A [seleção de vários itens](../README.md#cofre-local) usa a mesma configuração local do cofre de um arquivo. O auxiliar recebe um item de cada vez por descritor em uma pasta de trabalho vazia. O destino final só é criado por renomeação exclusiva depois de sincronizar os arquivos e os diretórios, revalidar a origem e conferir os resultados. Uma interrupção antes da publicação só autoriza remover os itens conhecidos que conservaram a identidade conferida.

@@ -10,6 +10,12 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC17 · Em desenvolvimento
 
+### Compilação 208
+
+**[M247 · Envio de cofre em várias partes](BUILD.md#cofre-s3-em-várias-partes).** Em 31 de dezembro, MinIO e RustFS passaram nos oito cenários. Cada servidor preservou as quatro versões esperadas e o arquivo vizinho, sem exclusão. A publicação concorrente foi preservada com HTTP 412 na tentativa do Mountly. Uma resposta HTTP 200 com erro no corpo não foi aceita. A perda da resposta final deixou o arquivo íntegro sem confirmação e impediu o envio do recibo.
+
+Um novo processo leu os sete registros interrompidos. Só o encerramento abrupto deixou uma parte de 8 MiB no servidor. O MinIO retornou zero envios ao consultar a pasta e um ao consultar a chave completa. O RustFS retornou um nas duas consultas. O rclone no Alpine conferiu o SHA-256 do arquivo recuperado diretamente do cofre no RustFS. O ensaio simulou a mudança de sessão durante o envio. A suspensão física permanece em M11.
+
 ### Compilação 207
 
 **[M246 · Conferir um cofre no S3](BUILD.md#conferir-um-cofre-no-s3-com-acesso-de-leitura).** Em 31 de dezembro, uma nova sessão de leitura no MinIO e no RustFS reconheceu pelo identificador salvo uma cópia simples, uma coleção e um envio que perdeu a confirmação final. A prévia de cinco objetos fez quatro listagens, uma consulta HEAD e nenhuma leitura de conteúdo. A verificação recusou um identificador diferente, coleções incompletas e uma substituição de arquivo pelo segundo cliente após a primeira leitura. A versão concorrente permaneceu intacta.
