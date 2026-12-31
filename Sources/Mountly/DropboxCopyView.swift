@@ -4,59 +4,27 @@ import SwiftUI
 struct DropboxCopyView: View {
   @ObservedObject var flow: DropboxCopyWindow
 
+  private var changeFile: (() -> Void)? {
+    guard case .selection = flow.step else { return nil }
+    return { flow.choose() }
+  }
+
   var body: some View {
-    VStack(alignment: .leading, spacing: 14) {
-      HStack(spacing: 10) {
-        Image(systemName: flow.comparing ? "doc.text.magnifyingglass" : "arrow.up.doc")
-          .font(.title).foregroundStyle(.tint)
-        VStack(alignment: .leading, spacing: 4) {
-          Text(flow.title).font(.headline)
-          Text(flow.address.isEmpty ? flow.connection.name : flow.address).foregroundStyle(
-            .secondary
-          )
-          .fixedSize(horizontal: false, vertical: true).privacySensitive()
-        }
+    CloudCopyPanel(flow: flow, title: flow.title, changeFile: changeFile) {
+      switch flow.step {
+      case .selection: selection
+      case .browser: browser
+      case .review: review
+      case .result(let outcome): result(outcome)
+      case .comparison(let state): comparison(state)
       }
-      Divider()
-      if let file = flow.selection {
-        HStack(spacing: 10) {
-          Text(file.name).lineLimit(3).truncationMode(.middle).privacySensitive()
-          Spacer()
-          Text(ByteCountFormatter.string(fromByteCount: file.size, countStyle: .file))
-            .foregroundStyle(.secondary)
-          if case .selection = flow.step {
-            Button(L("Trocar…")) { flow.choose() }.disabled(flow.working)
-          }
-        }
-      }
-      Group {
-        switch flow.step {
-        case .selection: selection
-        case .browser: browser
-        case .review: review
-        case .result(let outcome): result(outcome)
-        case .comparison(let state): comparison(state)
-        }
-      }.disabled(flow.working)
-      if !flow.issue.isEmpty {
-        Text(flow.issue).font(.callout).foregroundStyle(.red).fixedSize(
-          horizontal: false, vertical: true)
-      }
-      Spacer(minLength: 0)
+    } actions: {
       HStack {
-        if flow.working {
-          ProgressView().controlSize(.small)
-          Text(flow.activity).font(.callout)
-          Spacer()
-          Button(L("Cancelar")) { flow.stop() }.disabled(flow.stopping)
-        } else {
-          Button(L("Fechar")) { flow.window.performClose(nil) }.keyboardShortcut(.cancelAction)
-          Spacer()
-          actions
-        }
+        Button(L("Fechar")) { flow.window.performClose(nil) }.keyboardShortcut(.cancelAction)
+        Spacer()
+        actions
       }
-    }.padding(20).frame(
-      minWidth: 450, idealWidth: 456, maxWidth: .infinity, minHeight: 372, alignment: .topLeading)
+    }
   }
 
   private func explanation(_ text: String) -> some View {
@@ -122,6 +90,10 @@ struct DropboxCopyView: View {
           "Confira o nome completo e a conta acima. O Mountly cria um arquivo novo e baixa a versão enviada para conferir os bytes."
         ))
       explanation(L("Se outro cliente criar esse nome primeiro, a cópia dele será preservada."))
+      explanation(
+        L(
+          "Se faltar a confirmação do envio, o Mac guarda uma referência para conferir a tentativa mais tarde."
+        ))
     }
   }
 
@@ -149,6 +121,10 @@ struct DropboxCopyView: View {
       explanation(
         L(
           "O arquivo pode ter chegado ao Dropbox. O Mountly não repetiu o envio. Preserve o original e confira o destino antes de tentar novamente."
+        ))
+      explanation(
+        L(
+          "Você também pode conferir esta cópia em Tentativas anteriores depois de fechar a janela."
         ))
     }
   }

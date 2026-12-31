@@ -5,7 +5,7 @@ import SwiftUI
 /// The menu disappears when the browser opens. Keep one short-lived
 /// confirmation window and no persistent write-capable account.
 @MainActor
-final class DropboxCopyWindow: NSObject, NSWindowDelegate, ObservableObject, CloudCopyPresenting {
+final class DropboxCopyWindow: CloudCopyWindow {
   enum Step {
     case selection
     case browser(DropboxLogin)
@@ -13,31 +13,30 @@ final class DropboxCopyWindow: NSObject, NSWindowDelegate, ObservableObject, Clo
     case result(DropboxCopyPermit.Outcome)
     case comparison(DropboxCopyReview.Result?)
   }
-  let window: NSWindow
-  let connection: Summary
   @Published private(set) var step = Step.selection {
     didSet { window.title = title + " · " + connection.name + " · Mountly" }
   }
   var comparing: Bool {
+    if history != nil { return true }
     if case .comparison = step { return true }
     return false
   }
   var title: String { comparing ? L("Conferir cópia no Dropbox") : L("Enviar cópia ao Dropbox") }
-  @Published private(set) var selection: CloudCopySource?
-  @Published private(set) var address = ""
-  @Published var name = "" { didSet { if !issue.isEmpty { issue = "" } } }
+  override var name: String {
+    didSet { if !issue.isEmpty { issue = "" } }
+  }
+  override var history: CloudCopyHistory? {
+    didSet { window.title = title + " · " + connection.name + " · Mountly" }
+  }
+  override var canBrowseHistory: Bool {
+    if case .selection = step { return selection == nil }
+    return false
+  }
+  override var canCheckRecord: Bool { history?.record != nil }
+  override var historyAction: String { L("Apenas conferir") }
+
   @Published var code = ""
-  @Published private(set) var issue = ""
-  @Published private(set) var activity = ""
-  @Published private(set) var stopping = false
-  private let account: @MainActor () async throws -> Account
-  private weak var manager: Manager?
-  private var job: Task<Void, Never>?
-  private var ticket: UUID?
-  var recordingBase = CloudCopyRecord.root
   private var reference: DropboxCopyReview?
-  private(set) var closed = false
-  var working: Bool { ticket != nil }
   #if DEBUG
     var previewBrowser: ((URL) -> Bool)?
   #endif
@@ -46,106 +45,39 @@ final class DropboxCopyWindow: NSObject, NSWindowDelegate, ObservableObject, Clo
     _ manager: Manager, connection: Summary,
     account: @escaping @MainActor () async throws -> Account
   ) {
-    self.manager = manager
-    self.connection = connection
-    self.account = account
-    window = NSWindow(
-      contentRect: NSRect(x: 0, y: 0, width: 456, height: 408),
-      styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false
-    )
-    super.init()
-    window.title = title + " · " + connection.name + " · Mountly"
-    window.delegate = self
-    window.isReleasedWhenClosed = false
-    window.hidesOnDeactivate = false
-    let host = NSHostingController(rootView: DropboxCopyView(flow: self))
-    host.sizingOptions = .minSize
-    window.contentViewController = host
-    window.setContentSize(NSSize(width: 456, height: 408))
-    window.center()
+    super.init(
+      manager, connection: connection, size: NSSize(width: 510, height: 470), account: account)
+    install(DropboxCopyView(flow: self), title: title)
   }
 
-  func windowShouldClose(_ sender: NSWindow) -> Bool { !working }
-  func windowWillClose(_ notification: Notification) {
-    guard !closed else { return }
-    closed = true
-    job?.cancel()
-    reset()
-    window.contentViewController = nil
-    if !working { releaseWindow() }
-  }
-
-  private func releaseWindow() {
-    manager?.copyWindows.release(self)
-  }
-
-  private func reset() {
+  override func clear() {
     if case .browser(let login) = step { login.cancel() }
     step = .selection
     reference = nil
-    selection = nil
-    address = ""
     code = ""
-    name = ""
-    issue = ""
+    super.clear()
+  }
+
+  override func recover(from error: Error) {
+    if (error as? Failure)?.status == 409 {
+      // A conflict consumes this permission. Keep the selection editable.
+      step = .selection
+      code = ""
+      issue = error.localizedDescription
+    } else {
+      super.recover(from: error)
+    }
   }
 
   func startOver() {
     guard !closed, !working else { return }
-    reset()
-  }
-
-  func stop() {
-    guard working else { return }
-    stopping = true
-    activity = L("Interrompendo…")
-    job?.cancel()
-  }
-
-  private func run(_ label: String, work: @escaping @MainActor (UUID) async throws -> Void) {
-    guard !closed, !working, let manager, !manager.updates.staging else { return }
-    let id = UUID()
-    ticket = id
-    issue = ""
-    activity = label
-    window.standardWindowButton(.closeButton)?.isEnabled = false
-    job = Task { @MainActor in
-      defer {
-        ticket = nil
-        job = nil
-        activity = ""
-        stopping = false
-        if closed {
-          reset()
-          releaseWindow()
-        } else {
-          window.standardWindowButton(.closeButton)?.isEnabled = true
-        }
-      }
-      do { try await work(id) } catch is CancellationError { reset() } catch let problem as Failure
-        where problem.status == 409
-      {
-        // A conflict consumes this permission. Keep the local selection
-        // available for renaming and require a new explicit approval.
-        step = .selection
-        code = ""
-        issue = problem.localizedDescription
-      } catch {
-        reset()
-        issue = error.localizedDescription
-      }
-    }
+    clear()
   }
 
   func choose() {
+    guard case .selection = step, history == nil else { return }
     run(L("Aguardando escolha…")) { _ in
-      let panel = NSOpenPanel()
-      panel.canChooseDirectories = false
-      panel.canChooseFiles = true
-      panel.resolvesAliases = false
-      panel.allowsMultipleSelection = false
-      panel.message = L("Selecione um arquivo local de até 150 MiB.")
-      guard await panel.beginSheetModal(for: self.window) == .OK, let url = panel.url else {
+      guard let url = await self.chooseFile(L("Selecione um arquivo local de até 150 MiB.")) else {
         return
       }
       try await self.prepare(url)
@@ -154,12 +86,13 @@ final class DropboxCopyWindow: NSObject, NSWindowDelegate, ObservableObject, Clo
 
   #if DEBUG
     func preview(_ url: URL) {
+      guard case .selection = step, history == nil else { return }
       run(L("Conferindo seleção…")) { _ in try await self.prepare(url) }
     }
   #endif
 
   private func prepare(_ url: URL) async throws {
-    reset()
+    clear()
     activity = L("Conferindo seleção…")
     let source = try await CloudCopySource.select(url, for: .dropbox)
     let selected = try await account()
@@ -204,6 +137,24 @@ final class DropboxCopyWindow: NSObject, NSWindowDelegate, ObservableObject, Clo
       try Task.checkCancellation()
       guard permit.address == self.address else { throw ProfileList.mismatch }
       self.step = .review(permit)
+    }
+  }
+
+  override func compareRecord(_ record: CloudCopyRecord, job: UUID) async throws
+    -> CloudCopyHistory.Result
+  {
+    let reference = try await record.dropboxCheck(for: account())
+    try Task.checkCancellation()
+    let current = try await account()
+    try Task.checkCancellation()
+    guard !closed, history?.record?.id == record.id, name.utf8.elementsEqual(reference.name.utf8),
+      current.dropboxCopyAddress == address
+    else { throw ProfileList.mismatch }
+    activity = L("Conferindo o destino em leitura…")
+    switch try await reference.compare(for: current) {
+    case .matches: return .matches
+    case .differs: return .different
+    case .missing: return .missing
     }
   }
 
@@ -261,8 +212,8 @@ final class DropboxCopyWindow: NSObject, NSWindowDelegate, ObservableObject, Clo
         source, as: destination, for: current, recordingAt: recordingBase
       ) {
         [weak self] phase in
-        Task { @MainActor [weak self] in
-          guard let self, self.ticket == id, !self.stopping else { return }
+        DispatchQueue.main.async { [weak self] in
+          guard let self, self.isActive(id) else { return }
           switch phase {
           case .preparing: self.activity = L("Conferindo seleção…")
           case .sending: self.activity = L("Enviando cópia ao Dropbox…")

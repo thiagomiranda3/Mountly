@@ -181,12 +181,16 @@ import UniformTypeIdentifiers
     if fraction != value { fraction = value }
   }
 
+  func isActive(_ id: UUID) -> Bool {
+    ticket == id && !stopping && !closed
+  }
+
   func progress(for id: UUID) -> @Sendable (CloudCopyPhase) -> Void {
     { [weak self] phase in
       // The worker emits on one queue. Preserve that order, including
       // the switch from bytes sent to bytes read back.
       DispatchQueue.main.async { [weak self] in
-        guard let self, self.ticket == id, !self.stopping, !self.closed else { return }
+        guard let self, self.isActive(id) else { return }
         self.advance(phase)
       }
     }

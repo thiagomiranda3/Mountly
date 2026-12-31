@@ -372,6 +372,8 @@ def main():
         assert not any(COUNTS["guibefore", op] for op in ("grant", "upload"))
         assert COUNTS["before", "compareMeta"] == 1 and COUNTS["lost", "compareRead"] == 3
         assert COUNTS["preview-only", "renew"] == 1
+        assert COUNTS["damage", "compareRead"] == 2 and COUNTS["damage", "upload"] == 1
+        assert COUNTS["guidamage", "grant"] == 1
         print("PASS Dropbox copy UI, stale profile, conflict, read-only recheck and cancellation", args.gui)
         return
     assert CREATED == {

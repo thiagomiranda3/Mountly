@@ -91,6 +91,14 @@ O arquivo `content` nessa pasta pode estar incompleto. Para liberar espaço, dep
 
 Essas verificações se aplicam à cópia iniciada pelo Mountly. Na cópia comum com ⌘C e ⌘V o Finder controla o destino. O Mountly não pode confirmar o conteúdo final apenas pelos bytes lidos no volume.
 
+## Conferir um envio incerto no Dropbox
+
+Mantenha o arquivo original. Se a janela de envio estiver aberta, use **Conferir destino**. Mesmo depois de reiniciar, na compilação 233 ou posterior, monte a mesma conexão direta na raiz e abra **Enviar cópia à raiz do Dropbox… → Tentativas anteriores**. Use **Ver registro** e confira a conta e o nome. Clique em **Apenas conferir**. A leitura usa a conta montada e não pede acesso de escrita.
+
+O Mountly compara o tamanho e o resumo de conteúdo original. Quando coincidem, confere os bytes da revisão atual e consulta novamente a identidade e a revisão do arquivo. A verificação funciona mesmo se você já moveu ou editou o original. Se o Dropbox mudar de revisão durante a conferência, confira novamente antes de tomar qualquer decisão.
+
+Sem registro, [selecione o arquivo no Mac](../README.md#enviar-uma-cópia-ao-dropbox). Nesse caso, a comparação usa o conteúdo da nova seleção.
+
 ## Conferir um envio incerto no Google Drive
 
 Na janela [Cópia no Google Drive](../README.md#enviar-uma-cópia-ao-google-drive), mantenha o original e confira o ID mostrado. O Google Drive pode ter vários arquivos de mesmo nome. **Autorizar e conferir…** pede outra autorização para reler o mesmo ID e comparar com os bytes preparados para a tentativa. O arquivo atual no Mac pode ter mudado.

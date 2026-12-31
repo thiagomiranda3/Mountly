@@ -1892,3 +1892,4 @@
 "Mantenha o original. Autorize uma nova leitura deste ID ou abra Tentativas anteriores mais tarde. Nenhum envio será repetido." = "Mantenha o original. Autorize uma nova leitura deste ID ou abra Tentativas anteriores mais tarde. Nenhum envio será repetido.";
 "Você também pode conferir esta cópia em Tentativas anteriores depois de fechar a janela." = "Você também pode conferir esta cópia em Tentativas anteriores depois de fechar a janela.";
 "ID do registro" = "ID do registro";
+"A conferência usa a permissão de leitura desta conta e pode baixar o arquivo inteiro. Nenhum envio será repetido." = "A conferência usa a permissão de leitura desta conta e pode baixar o arquivo inteiro. Nenhum envio será repetido.";

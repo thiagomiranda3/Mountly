@@ -101,13 +101,16 @@
         throw Failure("Unprotected history comparison")
       }
       try await settle(flow)
-      guard grants() == 1, flow.history?.result == .matches, flow.selection == nil,
+      guard grants() == (selectClient == nil ? 0 : 1), flow.history?.result == .matches,
+        flow.selection == nil,
         flow.issue.isEmpty
       else { throw Failure("Original bytes did not match through a new window") }
       try await render("recovered")
       flow.checkRecord()
+      if selectClient == nil { flow.stop() }
+      let expectedGrants = selectClient == nil ? 0 : 2
       try await settle(flow)
-      guard grants() == 2, flow.history?.result == nil, flow.issue.isEmpty,
+      guard grants() == expectedGrants, flow.history?.result == nil, flow.issue.isEmpty,
         flow.history?.record?.id == record.id
       else { throw Failure("Cancelled comparison retained stale success") }
       let trash = records.appendingPathComponent("simulated-trash")
@@ -124,7 +127,7 @@
       try await settle(flow)
       guard FileManager.default.fileExists(atPath: trash.path),
         flow.history?.page.total == 0, flow.history?.record == nil,
-        flow.previousCount == 0, flow.issue.isEmpty, grants() == 2
+        flow.previousCount == 0, flow.issue.isEmpty, grants() == expectedGrants
       else { throw Failure("Did not remove exactly the reviewed reference") }
       flow.closeHistory()
       guard flow.history == nil, flow.selection == nil, flow.name.isEmpty,

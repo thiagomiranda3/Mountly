@@ -928,12 +928,14 @@ A janela pertence à montagem em que você a abriu. Se ejetar e montar novamente
 
 ### Conferir uma tentativa depois de reiniciar
 
-Desde a compilação 230, você pode voltar a uma cópia que ficou sem confirmação no Google Drive ou no OneDrive. Guarde o arquivo original. O registro contém uma referência para comparar o conteúdo e não permite reconstruir o documento.
+Você pode voltar a uma cópia que ficou sem confirmação no Google Drive ou no OneDrive a partir da compilação 230 e no Dropbox direto a partir da compilação 233. Guarde o arquivo original. O registro contém uma referência para comparar o conteúdo e não permite reconstruir o documento.
 
 1. Monte a mesma conexão e abra a janela de cópia do serviço. Antes de escolher um arquivo, clique em **Tentativas anteriores**. O número no botão conta os registros locais daquela conexão.
-2. Encontre a data do envio e clique em **Ver registro**. Se houver mais de um, o código curto distingue tentativas do mesmo horário. Confira a conta, o nome, o tamanho e o ID do Drive ou a pasta do OneDrive.
-3. Escolha o JSON do mesmo cliente do Google ou informe o ID do mesmo aplicativo da Microsoft. Clique em **Autorizar e conferir…** para comparar o conteúdo. A leitura pode baixar todo o arquivo. Esta ação nunca repete o envio.
+2. Encontre a data do envio e clique em **Ver registro**. Se houver mais de um, o código curto distingue tentativas do mesmo horário. Confira a conta, o nome, o tamanho e o destino. Confira o ID no Google Drive, a pasta no OneDrive e o nome na raiz no Dropbox.
+3. No Dropbox, use **Apenas conferir** com o acesso de leitura do volume. No Google Drive, escolha o JSON do mesmo cliente. No OneDrive, informe o ID do mesmo aplicativo. Nesses dois serviços, clique em **Autorizar e conferir…**. A leitura pode baixar todo o arquivo. Esta ação nunca repete o envio.
 4. Se os bytes coincidirem, a cópia atual corresponde à tentativa. Isso não identifica quem criou o arquivo. Se houver diferença, preserve as duas versões. Consulte o [guia de recuperação](docs/RECOVERY.md#conferir-um-envio-incerto-no-google-drive) antes de enviar de novo.
+
+<img src="docs/images/onedrive-recovered.png" alt="Conferência de uma tentativa anterior no OneDrive com arquivo e conta de exemplo" width="445">
 
 O histórico fica neste Mac. Abrir a lista ou um registro não consulta o provedor. O [registro local](docs/BUILD.md#interrupção-depois-do-último-trecho) inclui o nome de destino e o resumo do conteúdo. Não inclui senha, autorização, caminho do original nem o documento. Para remover apenas um registro, abra-o e use a lixeira. Confira o nome antes de confirmar. A cópia remota e o original permanecem intactos.
 
@@ -950,7 +952,7 @@ A partir da compilação 201, uma conexão direta na raiz do Dropbox oferece **E
 
 O Mountly preserva o original local. Se o nome já existir, inclusive com os mesmos bytes, escolha outro nome e autorize novamente. Se a confirmação se perder, o Mountly consulta o destino sem repetir o envio. **Conteúdo igual, envio sem confirmação** indica que a cópia atual tem os bytes esperados, mas a criação pode ter vindo de outro cliente. **Envio sem confirmação** exige conferir a cópia no Dropbox antes de decidir o próximo passo. Cancelar depois da publicação não desfaz a criação. Uma montagem com índice local pode precisar de atualização ou remontagem para mostrar o novo arquivo.
 
-**Conferir sem reenviar.** A partir da compilação 202, depois de um envio incerto, clique em **Conferir destino**. Se você já fechou o Mountly, reabra o mesmo disco, volte a **Enviar cópia à raiz do Dropbox…**, selecione o original, informe o nome utilizado no Dropbox e escolha **Apenas conferir**. Esse caminho funciona com as permissões de leitura. Ele consulta o arquivo atual e, quando tamanho e hash correspondem, baixa os bytes para confirmar. Não requer o navegador nem registra uma nova tarefa de envio.
+**Conferir sem reenviar.** A partir da compilação 202, depois de um envio incerto, clique em **Conferir destino**. Depois de fechar a janela, prefira [o registro da tentativa](docs/RECOVERY.md#conferir-um-envio-incerto-no-dropbox). Se não houver registro, reabra o mesmo disco, volte a **Enviar cópia à raiz do Dropbox…**, selecione o original, informe o nome usado no Dropbox e escolha **Apenas conferir**. Esse caminho funciona com as permissões de leitura. Ele consulta o arquivo atual e, quando tamanho e hash correspondem, baixa os bytes para confirmar. Não requer o navegador nem registra uma nova tarefa de envio.
 
 Um nome ausente indica apenas o que o servidor respondeu naquele momento. Se dois usuários criaram conteúdo idêntico, o resultado não identifica o autor. Se os conteúdos divergirem ou a leitura for interrompida, guarde o original. Use **Conferir de novo** depois que a rede voltar.
 

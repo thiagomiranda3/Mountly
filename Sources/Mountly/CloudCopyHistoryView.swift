@@ -125,6 +125,11 @@ struct CloudCopyHistoryView: View {
       }
       if let result = history.result {
         comparison(result)
+      } else if flow.connection.kind == .dropbox {
+        note(
+          L(
+            "A conferência usa a permissão de leitura desta conta e pode baixar o arquivo inteiro. Nenhum envio será repetido."
+          ))
       } else {
         note(
           L(

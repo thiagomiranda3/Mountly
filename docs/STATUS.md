@@ -10,6 +10,12 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC21 · Em desenvolvimento
 
+### Compilação 233
+
+**[M277 · Tentativas anteriores no Dropbox](RECOVERY.md#conferir-um-envio-incerto-no-dropbox).** As três janelas de cópia agora compartilham o controle de operação, cancelamento e fechamento. O Dropbox usa a permissão de leitura do volume para conferir o conteúdo mesmo depois de encerrar o aplicativo.
+
+Passaram 828 testes Swift. A validação das três janelas em português e inglês usou arquivos locais de teste e serviços simulados. No Dropbox, um novo controlador de janela leu o registro, protegeu o original já editado e conferiu os bytes sem novo consentimento de escrita. O teste cancelou outra consulta, verificou a remoção do resultado anterior e simulou a retirada de um único registro. O servidor observou uma autorização de escrita, um envio e duas leituras manuais de conferência.
+
 ### Compilação 232
 
 **[M279 · Leitura do Finder durante a entrega do último bloco](BUILD.md#memória-durante-a-cópia-de-rede).** Na reprodução com um arquivo de 8 MiB mais 113 bytes, o pedido de 32 KiB chegou 0,347 ms antes do fim da resposta completa. Quando a consulta dos metadados terminou, 0,199 ms depois do fim da resposta, o Mountly já havia liberado o temporário. A ponte agora identifica um pedido já em andamento mesmo se o envio terminar antes da análise dos cabeçalhos ou da consulta dos metadados. O limite continua em uma continuação por até 8 ms.

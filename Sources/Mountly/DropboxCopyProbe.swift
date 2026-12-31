@@ -5,13 +5,14 @@
   @MainActor enum DropboxCopyProbe {
     private static func render(_ flow: DropboxCopyWindow, _ name: String) async throws {
       try await Task.sleep(for: .milliseconds(60))
-      guard let host = flow.window.contentView, host.frame.width <= 480, host.frame.height <= 610
+      guard let host = flow.window.contentView, host.frame.width <= 550, host.frame.height <= 610
       else {
         throw Failure("Dropbox copy window size")
       }
       host.layoutSubtreeIfNeeded()
       try capture(
-        DropboxCopyView(flow: flow).frame(width: 456, height: 408), "dropbox-copy-" + name)
+        DropboxCopyView(flow: flow).frame(width: host.frame.width, height: host.frame.height),
+        "dropbox-copy-" + name)
     }
 
     private static func settle(_ flow: DropboxCopyWindow) async throws {
@@ -48,7 +49,8 @@
           if mode == "stale" && calls == 4 { throw ProfileList.mismatch }
           return account
         }
-        flow.recordingBase = folder.appendingPathComponent("records-" + mode)
+        let records = folder.appendingPathComponent("records-" + mode)
+        flow.probeBase = records
         _ = try model.copyWindows.resolve(flow.connection, mount: UUID()) { flow }
         defer { flow.window.close() }
         flow.previewBrowser = { url in
@@ -151,6 +153,25 @@
               throw Failure("Stale match after cancellation")
             }
           }
+        }
+        if mode == "damage" {
+          let name = flow.name
+          flow.window.close()
+          let modified = Data(repeating: 90, count: data.count)
+          try modified.write(to: source, options: .atomic)
+          let restored = DropboxCopyWindow(model, connection: Summary(account.profile)) { account }
+          var approvals = 0
+          restored.previewBrowser = { _ in
+            approvals += 1
+            return false
+          }
+          try await CloudCopyHistoryProbe.exercise(
+            restored, model: model, records: records, expected: name, grants: { approvals },
+            selectClient: nil, render: { try await render(restored, $0) })
+          guard try Data(contentsOf: source) == modified else {
+            throw Failure("Dropbox verification changed the local edit")
+          }
+          try data.write(to: source, options: .atomic)
         }
         guard try Data(contentsOf: source) == data else { throw Failure("Local file changed") }
       }

@@ -1892,3 +1892,4 @@
 "Mantenha o original. Autorize uma nova leitura deste ID ou abra Tentativas anteriores mais tarde. Nenhum envio será repetido." = "Keep the original. Authorize another read of this ID or open Previous attempts later. No upload will be repeated.";
 "Você também pode conferir esta cópia em Tentativas anteriores depois de fechar a janela." = "You can also check this copy in Previous attempts after closing this window.";
 "ID do registro" = "Record ID";
+"A conferência usa a permissão de leitura desta conta e pode baixar o arquivo inteiro. Nenhum envio será repetido." = "Verification uses this account’s read access and may download the entire file. No upload will be repeated.";
