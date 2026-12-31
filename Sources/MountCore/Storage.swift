@@ -310,10 +310,14 @@ package final class Storage: @unchecked Sendable {
     }
   #endif
   deinit { memory.remove(instanceID) }
-  var nativeRootSidecarAbsent: Bool { folders.rootSidecarAbsent }
 
-  private func clear(scheduled: Bool = false, idle: Bool = false) {
-    folders.removeAll(scheduled: scheduled, idle: idle)
+  func nativeRootProbeAbsent(_ name: String) -> Bool {
+    folders.rootProbeAbsent(name, ttl: listingTTL)
+  }
+  private func clear(
+    scheduled: Bool = false, idle: Bool = false, preserveRootProbes: Bool = false
+  ) {
+    folders.removeAll(scheduled: scheduled, idle: idle, preserveRootProbes: preserveRootProbes)
     catalogDates.removeAll()
     confirmedCatalogFiles.removeAll()
     currentDirectory = nil
@@ -326,9 +330,20 @@ package final class Storage: @unchecked Sendable {
     queue.async { self.ahead = ReadAhead() }
   }
   package func refresh() {
-    foreground.position.upload?.currentReader?.refresh()
+    refresh(preserveRootProbes: false)
+  }
+
+  // A batch in a child folder never targets an item in the root. Drop
+  // all listings and positive data as usual. Native metadata lookups
+  // can reuse a known absence until the original expiry.
+  func refreshAfterBatch(in folder: String) {
+    refresh(preserveRootProbes: !folder.isEmpty)
+  }
+
+  private func refresh(preserveRootProbes: Bool) {
+    foreground.position.upload?.currentReader?.refresh(preserveRootProbes: preserveRootProbes)
     folders.willClear()
-    queue.async { self.clear(scheduled: true) }
+    queue.async { self.clear(scheduled: true, preserveRootProbes: preserveRootProbes) }
   }
   /// Bypass independently cached blocks for a verified DAV download.
   /// The same validator is sometimes attached to two different contents.

@@ -254,8 +254,8 @@ package final class Bridge: @unchecked Sendable {
         // Only the native, unconditional, depth-zero root metadata probe
         // can use this hint. A real entry, listing, content request, write
         // or conditional lookup must follow the usual resolution path.
-        if visible == "._.", h["depth"] == "0", h["user-agent"]?.hasPrefix("WebDAVFS/") == true,
-          h["if"] == nil, !conditions.needsCurrentEntry, storage.nativeRootSidecarAbsent
+        if h["depth"] == "0", h["user-agent"]?.hasPrefix("WebDAVFS/") == true,
+          h["if"] == nil, !conditions.needsCurrentEntry, storage.nativeRootProbeAbsent(visible)
         {
           try storage.checkReadSession(readSession)
           try await io.respond(404, ["Cache-Control": "no-store"])

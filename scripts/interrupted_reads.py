@@ -264,12 +264,14 @@ class InterruptedReads(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
-        if self.path == "/probe-root/":
+        if self.path in ("/probe-root/", "/probe-icons/"):
             names = ["example.txt"]
-            if (self.server.read_barrier / "root-sidecar").exists():
+            if self.path == "/probe-root/" and (self.server.read_barrier / "root-sidecar").exists():
                 names.append("._.")
+            if self.path == "/probe-icons/" and (self.server.read_barrier / "volume-icon").exists():
+                names.append(".VolumeIcon.icns")
             responses = "".join(
-                f"<D:response><D:href>/probe-root/{name}</D:href><D:propstat><D:prop>"
+                f"<D:response><D:href>{self.path}{name}</D:href><D:propstat><D:prop>"
                 "<D:resourcetype/><D:getcontentlength>8</D:getcontentlength>"
                 '<D:getetag>"v1"</D:getetag></D:prop>'
                 "<D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>"
@@ -601,7 +603,9 @@ class InterruptedReads(BaseHTTPRequestHandler):
             return self.multipart_review()
         if self.path.startswith("/differences-"):
             return self.differences()
-        if self.path == "/probe-root/._." and (self.server.read_barrier / "root-sidecar").exists():
+        if ((self.path == "/probe-root/._." and (self.server.read_barrier / "root-sidecar").exists())
+                or (self.path == "/probe-icons/.VolumeIcon.icns"
+                    and (self.server.read_barrier / "volume-icon").exists())):
             if self.headers.get("If-Match") != '"v1"':
                 self.send_error(412)
                 return

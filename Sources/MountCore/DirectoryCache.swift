@@ -11,6 +11,14 @@ final class DirectoryCache: Sendable {
     let index: [String: Int]
     var verifier: UInt64?
   }
+  // A few depth-zero metadata requests may arrive after the initial
+  // listing. Preserve only negative answers, with their original date.
+  private static let nativeProbes: [String: UInt8] = [
+    ".VolumeIcon.icns": 1, ".DS_Store": 2, ".Spotlight-V100": 4,
+    ".metadata_never_index_unless_rootfs": 8, ".metadata_never_index": 16,
+    ".metadata_direct_scope_only": 32,
+  ]
+
   private struct State {
     var listings = [String: Listing]()
     var hits = 0
@@ -18,6 +26,7 @@ final class DirectoryCache: Sendable {
     // The native client frequently probes the root's AppleDouble metadata,
     // even on a closed window. Remember absence only from a complete listing.
     var rootSidecarAbsent = false
+    var absent: (since: ContinuousClock.Instant, mask: UInt8)?
   }
   private let state = Mutex(State())
 
@@ -34,11 +43,28 @@ final class DirectoryCache: Sendable {
     state.withLock { $0.clearing == 0 && $0.rootSidecarAbsent }
   }
 
-  func removeAll(scheduled: Bool = false, idle: Bool = false) {
+  func rootProbeAbsent(
+    _ name: String, ttl: Duration, now: ContinuousClock.Instant = .now
+  ) -> Bool {
+    if name == "._." { return rootSidecarAbsent }
+    guard name.utf8.first == 46, let bit = Self.nativeProbes[name] else { return false }
+    return state.withLock {
+      guard $0.clearing == 0, let absent = $0.absent, absent.since.duration(to: now) < ttl
+      else { return false }
+      return absent.mask & bit != 0
+    }
+  }
+
+  func removeAll(
+    scheduled: Bool = false, idle: Bool = false, preserveRootProbes: Bool = false
+  ) {
     let previous = state.withLock {
       let old = $0.listings
       $0.listings = [:]
-      if !idle { $0.rootSidecarAbsent = false }
+      if !idle && !preserveRootProbes {
+        $0.rootSidecarAbsent = false
+        $0.absent = nil
+      }
       if scheduled { $0.clearing -= 1 }
       return old
     }
@@ -97,9 +123,16 @@ final class DirectoryCache: Sendable {
     var index = [String: Int](minimumCapacity: entries.count)
     for (offset, item) in entries.enumerated() { index[item.name] = offset }
     let listing = Listing(date: .now, entries: entries, index: index)
+    var absent: UInt8 = 0
+    if path.isEmpty {
+      for (name, bit) in Self.nativeProbes where index[name] == nil { absent |= bit }
+    }
     state.withLock {
       $0.listings[path] = listing
-      if path.isEmpty { $0.rootSidecarAbsent = index["._."] == nil }
+      if path.isEmpty {
+        $0.rootSidecarAbsent = index["._."] == nil
+        $0.absent = (listing.date, absent)
+      }
     }
     return index
   }

@@ -10,6 +10,14 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC24 · Em validação
 
+### Compilação 255
+
+**[M302 · Repouso depois de um lote](BUILD.md#cancelamento-durante-um-lote).** O macOS consultou o ícone do volume depois da interrupção de um lote em uma subpasta. No MinIO, reproduzir o pedido elevou o total de listagens de 16 para 17 na compilação 254. Na 255, o total permaneceu em 16. O Mountly libera as listas e guarda apenas quais dos seis nomes de metadados estavam ausentes na raiz, pelo prazo original da listagem. A atualização manual, uma nova sessão e alterações na raiz descartam essa informação.
+
+Na duplicação S3, na renomeação WebDAV e na duplicação WebDAV, em português e inglês, as seis leituras de um arquivo vizinho pelo volume levaram de 18 a 45 ms em loopback, enquanto o servidor segurava a resposta da gravação. Nos 1.250 ms seguintes à interrupção, o ensaio consultou o ícone e observou zero pedidos adicionais e zero reservas ativas.
+
+**[M301 · Concorrência na conclusão multipartes](BUILD.md#concorrência-na-conclusão-multipartes).** Dez cenários em cada um dos dois servidores, MinIO e RustFS, cobrem conflito na última etapa, perda de resposta e substituição logo após o envio. O segundo cliente em Alpine conferiu as versões separadamente. Nenhum envio parcial ficou aberto.
+
 ### Compilação 254
 
 **[M300 · Mover e apagar no S3](BUILD.md#mover-e-apagar-no-s3).** No MinIO sem versionamento, uma alteração do destino durante a remoção da origem deixou a compilação 249 sem os 24.000 bytes originais e com uma resposta de sucesso. Separadamente, no MinIO de 15 de outubro de 2025, o SDK recebeu seis respostas 204 ao apagar com um ETag antigo. Sem versionamento, as três edições mais recentes se perderam. Com versionamento, os três marcadores ocultaram as edições. No mesmo ensaio, o servidor recusou quatro gravações com ETag antigo, inclusive as multipartes.

@@ -164,7 +164,16 @@
       }
       if ProcessInfo.processInfo.environment["MOUNTLY_BATCH_FOREGROUND"] != nil {
         let requests = storage.transportHealth.requests
-        try await Task.sleep(for: .milliseconds(1250))
+        try await Task.sleep(for: .milliseconds(350))
+        // Trigger a delayed volume metadata lookup even on a quiet desktop.
+        let iconPath = point.appending(path: ".VolumeIcon.icns").path
+        let exists = await withCheckedContinuation { done in
+          DispatchQueue.global(qos: .userInitiated).async {
+            done.resume(returning: FileManager.default.fileExists(atPath: iconPath))
+          }
+        }
+        guard !exists else { throw Failure("Unexpected test volume icon") }
+        try await Task.sleep(for: .milliseconds(900))
         let extra = storage.transportHealth.requests - requests
         guard storage.activeReservations == 0, extra == 0 else {
           throw Failure("Activity after interrupted batch: \(extra) requests")

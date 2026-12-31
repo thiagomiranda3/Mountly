@@ -131,7 +131,7 @@ final class BatchNameTransport: Sendable {
       try prepare()
       try check()
       remote.readSession = nil
-      defer { owner.refresh() }
+      defer { owner.refreshAfterBatch(in: folder) }
       _ = try remote.copyS3(
         source, destination, entry: pair.from, reviewed: (expected, session), check: check)
       #if DEBUG
@@ -165,7 +165,7 @@ final class BatchNameTransport: Sendable {
       try prepare()
       try check()
       remote.readSession = nil
-      defer { owner.refresh() }
+      defer { owner.refreshAfterBatch(in: folder) }
       try remote.publishDAVFile(
         url, to: destination, entry: pair.from, action: action, check: check)
       #if DEBUG
