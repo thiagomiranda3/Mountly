@@ -168,6 +168,11 @@ func integrityS3Copy() async throws {
   p.readOnly = false
   let client = try Storage(Account(p, secret: "test-only"))
   let original = try await client.stat("source")
+  await #expect(throws: Failure.self) {
+    try await client.apply(.move("ambiguous-init"), to: "source")
+  }
+  #expect(client.transportHealth.operations["PUT"] == nil)
+  #expect(client.transportHealth.operations["DELETE"] == nil)
   await #expect(throws: Failure.self) { try await client.apply(.move("copy"), to: "source") }
   client.refresh()
   let items = try await client.list("")
@@ -186,6 +191,38 @@ func integrityS3Copy() async throws {
   try Data("new".utf8).write(to: staged)
   await #expect(throws: Failure.self) { try await client.apply(.put(staged, denied), to: "denied") }
   #expect(client.transportHealth.operations["PUT"] == nil)
+  #expect(client.transportHealth.operations["DELETE"] == nil)
+}
+
+@Test(.enabled(if: fixtureEnv["MOUNTLY_INTERRUPTED_PORT"] != nil))
+func integrityS3MultipartReview() async throws {
+  var p = Profile()
+  p.kind = .s3
+  p.port = try #require(fixtureEnv["MOUNTLY_INTERRUPTED_PORT"].flatMap(Int.init))
+  p.name = "Multipart"
+  p.bucket = "mountly-test"
+  p.user = "fixture"
+  p.allowPlain = true
+  p.host = "127.0.0.1"
+  p.readOnly = false
+  let client = try Storage(Account(p, secret: "test-only"))
+  let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: base) }
+  for path in ["review-tag", "review-token", "review-extra"] {
+    let journal = try Journal(profile: p, path: path, size: 5, version: "old", base: base)
+    let payload = Data("local".utf8)
+    try payload.write(to: journal.file)
+    try journal.beginUpload(fileDigest(journal.file))
+    let lease = try #require(
+      try MultipartRecord.attach(p, path: path, file: journal.file, upload: "known"))
+    lease.finish()
+    let item = IncompleteUpload(
+      path: path, id: "known", started: .now, target: p.recoveryTarget(path))
+    let review = try await client.reviewUpload(item, base: base)
+    try #require(review.origin == .pending && review.bytes == 5)
+    await #expect(throws: Failure.self) { try await client.abortReviewed(review) }
+    #expect(try PendingUpload(folder: journal.folder).hasVerifiedPayload())
+  }
   #expect(client.transportHealth.operations["DELETE"] == nil)
 }
 

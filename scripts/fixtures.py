@@ -713,6 +713,9 @@ async def main():
             (batch / str(i)).touch()
         def read_server():
             server = ReadServer((host, 0), InterruptedReads)
+            server.ambiguous_starts = 0
+            server.unsafe_attempt = False
+            server.reviews = {}
             server.read_barrier = base / "read-barrier"
             server.read_barrier.mkdir(exist_ok=True)
             daemon(lambda: server.serve_forever(poll_interval=0.05))
@@ -1219,6 +1222,14 @@ async def main():
             assert s3.get_object(**parts)["Body"].read() == b"live"
             assert s3.list_parts(**parts, UploadId=uploads[1])["Parts"][0]["Size"] == 7
             print("PASS foreign upload and published bytes remain unchanged")
+        if result == 0:
+            assert not interrupted.unsafe_attempt, "Ambiguous multipart response led to mutation"
+            if interrupted.reviews:
+                assert interrupted.reviews == {"review-tag": 2, "review-token": 2, "review-extra": 2}
+                print("PASS three changed multipart reviews, no DELETE")
+            if interrupted.ambiguous_starts:
+                assert interrupted.ambiguous_starts == 1
+                print("PASS ambiguous upload ID, no part or automatic cleanup")
         if getattr(interrupted, "false_preflight", False) and result == 0:
             assert getattr(interrupted, "false_acknowledgments", 0) == 1, "missing or repeated PUT"
             print("PASS rejected false DAV success after lock discovery and one staged PUT")

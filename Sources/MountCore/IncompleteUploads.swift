@@ -5,6 +5,11 @@ package struct IncompleteUpload: Sendable, Identifiable, Equatable {
   package let id: String
   package let started: Date
   let target: String
+
+  package static func == (lhs: Self, rhs: Self) -> Bool {
+    lhs.path.utf8.elementsEqual(rhs.path.utf8) && lhs.id.utf8.elementsEqual(rhs.id.utf8)
+      && lhs.started == rhs.started && lhs.target == rhs.target
+  }
   static var invalid: Failure { Failure(L("Não foi possível conferir o envio multipart."), 409) }
 }
 
@@ -13,6 +18,10 @@ package struct UploadReview: Sendable {
     package let id: Int
     package let bytes: Int64
     let tag: String
+
+    package static func == (lhs: Self, rhs: Self) -> Bool {
+      lhs.id == rhs.id && lhs.bytes == rhs.bytes && lhs.tag.utf8.elementsEqual(rhs.tag.utf8)
+    }
   }
   package enum Origin: Sendable { case active, pending, unknown }
   package let upload: IncompleteUpload
@@ -25,6 +34,10 @@ package struct UploadReview: Sendable {
 
 package struct UploadCursor: Sendable, Hashable {
   let key: String, upload: String
+
+  package static func == (lhs: Self, rhs: Self) -> Bool {
+    lhs.key.utf8.elementsEqual(rhs.key.utf8) && lhs.upload.utf8.elementsEqual(rhs.upload.utf8)
+  }
 }
 
 package struct IncompletePage: Sendable {
@@ -88,77 +101,24 @@ extension Remote {
     }
     let data = try call(
       bucket.url("", directory: true) + "?" + query.sorted().joined(separator: "&"), listing: true)
-    guard let top = try Listing.document(data).rootElement(),
-      top.localName == "ListMultipartUploadsResult", Listing.value(top, "Bucket") == p.bucket,
-      Listing.children(top, "IsTruncated").count == 1
-    else { throw invalid }
-    var items = [IncompleteUpload]()
-    let iso = ISO8601DateFormatter()
-    let fractional = ISO8601DateFormatter()
-    fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    var seen = Set<String>()
-    for item in Listing.children(top, "Upload") {
-      let key = Listing.value(item, "Key")
-      let id = Listing.value(item, "UploadId")
-      let stamp = Listing.value(item, "Initiated")
-      guard key.utf8.starts(with: requested.utf8), !id.isEmpty, id.utf8.count <= 2048,
-        seen.insert(id).inserted, items.count < 1000,
-        let date = fractional.date(from: stamp) ?? iso.date(from: stamp)
-      else { throw invalid }
-      let path = String(decoding: key.utf8.dropFirst(prefix.utf8.count), as: UTF8.self)
-      guard !path.isEmpty, try p.path(path).utf8.elementsEqual(key.utf8) else { throw invalid }
-      items.append(
-        IncompleteUpload(path: path, id: id, started: date, target: p.recoveryTarget(path)))
-    }
-    var next: UploadCursor?
-    switch Listing.value(top, "IsTruncated") {
-    case "false": break
-    case "true":
-      let key = Listing.value(top, "NextKeyMarker")
-      let id = Listing.value(top, "NextUploadIdMarker")
-      guard !items.isEmpty, !key.isEmpty, key.utf8.starts(with: requested.utf8), !id.isEmpty else {
-        throw invalid
-      }
-      next = UploadCursor(key: key, upload: id)
-      guard next != cursor else { throw invalid }
-    default: throw invalid
-    }
-    return IncompletePage(uploads: items, next: next)
+    return try MultipartListing.uploads(
+      data, profile: p, prefix: prefix, requested: requested, after: cursor)
   }
 
   func parts(_ item: IncompleteUpload, check: () throws -> Void) throws -> [UploadReview.Part] {
     let invalid = IncompleteUpload.invalid
     guard p.kind == .s3, p.recoveryTarget(item.path) == item.target else { throw invalid }
     let url = try p.url(item.path)
-    var result = [UploadReview.Part]()
-    var marker = 0
-    while true {
+    let key = try p.path(item.path)
+    var page = MultipartListing.Parts()
+    repeat {
       try check()
       var params = ["uploadId=" + escape(item.id), "max-parts=1000"]
-      if marker > 0 { params.append("part-number-marker=" + String(marker)) }
+      if page.marker > 0 { params.append("part-number-marker=" + String(page.marker)) }
       let data = try call(url + "?" + params.sorted().joined(separator: "&"), listing: true)
-      guard let top = try Listing.document(data).rootElement(), top.localName == "ListPartsResult",
-        Listing.value(top, "Bucket") == p.bucket,
-        try p.path(item.path).utf8.elementsEqual(Listing.value(top, "Key").utf8),
-        Listing.value(top, "UploadId").utf8.elementsEqual(item.id.utf8),
-        Listing.children(top, "IsTruncated").count == 1
-      else { throw invalid }
-      for part in Listing.children(top, "Part") {
-        let tag = Listing.value(part, "ETag")
-        guard let number = Int(Listing.value(part, "PartNumber")), number > (result.last?.id ?? 0),
-          number <= 10000,
-          let bytes = Int64(Listing.value(part, "Size")), (0...(5 << 30)).contains(bytes),
-          !tag.isEmpty
-        else { throw invalid }
-        result.append(.init(id: number, bytes: bytes, tag: tag))
-      }
-      let status = Listing.value(top, "IsTruncated")
-      if status == "false" { return result }
-      guard status == "true", let next = Int(Listing.value(top, "NextPartNumberMarker")),
-        next > marker, next == result.last?.id
-      else { throw invalid }
-      marker = next
-    }
+      try page.accept(data, bucket: p.bucket, key: key, upload: item.id)
+    } while !page.finished
+    return page.records
   }
   func reviewParts(
     _ item: IncompleteUpload, journals: [URL], session: Storage.Session, check: () throws -> Void

@@ -2,7 +2,7 @@ import Foundation
 
 /// Keep existing fractional dates exactly as stored in old disk indexes.
 /// UTC object timestamps at whole-second precision can use the value parser.
-private final class S3Timestamps {
+final class S3Timestamps {
   private let seconds = Date.ISO8601FormatStyle(includingFractionalSeconds: false)
   private let zero = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
   private lazy var legacy = ISO8601DateFormatter()

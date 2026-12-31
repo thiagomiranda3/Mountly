@@ -822,13 +822,13 @@ extension Remote {
     }
     let chunk = max(minimum, (length - 1) / 10000 + 1)
     guard chunk <= 5 << 30 else { throw Failure(L("Arquivo inválido.")) }
+    let key = try p.path(path)
     let initData = try call(
       dest + "?uploads=", method: "POST", headers: ["Content-Length: 0"] + headers
     )
-    guard let top = try Listing.document(initData).rootElement(),
-      !Listing.value(top, "UploadId").isEmpty
-    else { throw Failure(L("O servidor não iniciou o upload multipart.")) }
-    let query = "uploadId=" + escape(Listing.value(top, "UploadId"))
+    // Only use a verified ID for the first part or for automatic cleanup.
+    let upload = try MultipartListing.initiated(initData, bucket: p.bucket, key: key)
+    let query = "uploadId=" + escape(upload)
     var published = false
     var lease: ExclusiveLease?
     defer {
@@ -837,7 +837,7 @@ extension Remote {
     }
     if case .file(let file, _) = source {
       lease = try MultipartRecord.attach(
-        p, path: path, file: file, upload: Listing.value(top, "UploadId"))
+        p, path: path, file: file, upload: upload)
       if lease != nil { try journalFiles?.remember("multipart.plist") }
     }
     var xml = "<CompleteMultipartUpload>"
@@ -852,7 +852,7 @@ extension Remote {
       case .file(let file, let snapshot):
         try call(part, upload: file, snapshot: snapshot, partOffset: offset, partSize: size)
         guard let handle else { throw Failure(L("Sessão indisponível.")) }
-        tag = String(cString: channel_etag(handle))
+        tag = try MultipartListing.tag(String(cString: channel_etag(handle)))
         #if DEBUG
           if number == 1 { onWriteStage?("firstPart") }
         #endif
@@ -867,14 +867,7 @@ extension Remote {
           headers.append("x-amz-copy-source-range: bytes=\(offset)-\(offset+size-1)")
         }
         let data = try call(part, method: "PUT", headers: headers)
-        guard let top = try Listing.document(data).rootElement(), top.localName == "CopyPartResult"
-        else {
-          throw Failure(L("Cópia não confirmada."))
-        }
-        tag = Listing.value(top, "ETag")
-      }
-      guard !tag.isEmpty, !tag.contains("<"), !tag.contains("&") else {
-        throw Failure(L("ETag inválida."))
+        tag = try MultipartListing.copied(data)
       }
       xml += "<Part><PartNumber>\(number)</PartNumber><ETag>\(tag)</ETag></Part>"
       offset += size
@@ -899,10 +892,10 @@ extension Remote {
     let result = try call(
       dest + "?" + query, method: "POST", headers: [condition, "Content-Type: application/xml"],
       upload: manifest)
-    guard let top = try Listing.document(result).rootElement(),
-      top.localName == "CompleteMultipartUploadResult"
+    guard let tag = try? MultipartListing.completed(
+      result, bucket: p.bucket, key: key, upload: upload)
     else { throw Failure(L("Publicação não confirmada."), 502) }
     published = true
-    return Listing.value(top, "ETag")
+    return tag
   }
 }

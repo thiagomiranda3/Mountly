@@ -394,6 +394,10 @@ class InterruptedReads(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_DELETE(self):
+        if self.path.startswith(("/mountly-test/review-", "/mountly-test/ambiguous-init?")):
+            self.server.unsafe_attempt = True
+            self.send_error(405)
+            return
         if self.path.startswith("/mountly-test/marker-"):
             if self.headers.get("If-Match") != '"marker"' or self.path not in (
                 "/mountly-test/marker-empty/", "/mountly-test/marker-stale/"
@@ -440,8 +444,15 @@ class InterruptedReads(BaseHTTPRequestHandler):
             self.send_header("Content-Length", "0")
             self.end_headers()
             return
+        if name == "ambiguous-init" and query == "uploads=":
+            self.server.ambiguous_starts += 1
+            self.xml("<InitiateMultipartUploadResult><Bucket>mountly-test</Bucket>"
+                     "<Key>ambiguous-init</Key><UploadId>1</UploadId>"
+                     "<UploadId>foreign</UploadId></InitiateMultipartUploadResult>")
+            return
         if query == "uploads=":
-            self.xml("<InitiateMultipartUploadResult><UploadId>1</UploadId></InitiateMultipartUploadResult>")
+            self.xml("<InitiateMultipartUploadResult><Bucket>mountly-test</Bucket>"
+                     f"<Key>{name}</Key><UploadId>1</UploadId></InitiateMultipartUploadResult>")
             return
         if query != "uploadId=1" or self.headers.get("If-None-Match") != "*":
             self.send_error(400)
@@ -450,9 +461,14 @@ class InterruptedReads(BaseHTTPRequestHandler):
             self.server.copied = True
         elif name == "no-attributes":
             self.server.stripped = True
-        self.xml(f'<CompleteMultipartUploadResult><ETag>"{name}"</ETag></CompleteMultipartUploadResult>')
+        self.xml('<CompleteMultipartUploadResult><Bucket>mountly-test</Bucket>'
+                 f'<Key>{name}</Key><ETag>"{name}"</ETag></CompleteMultipartUploadResult>')
 
     def do_PUT(self):
+        if self.path.startswith("/mountly-test/ambiguous-init?"):
+            self.server.unsafe_attempt = True
+            self.send_error(405)
+            return
         if self.path.endswith("?partNumber=1&uploadId=1"):
             if self.headers.get("x-amz-copy-source-if-match") != '"source"':
                 self.send_error(412)
@@ -515,7 +531,34 @@ class InterruptedReads(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError):
             pass
 
+    def multipart_review(self):
+        target = urlsplit(self.path)
+        name = target.path.split("/")[-1]
+        query = parse_qs(target.query)
+        if query != {"uploadId": ["known"], "max-parts": ["1000"]}:
+            self.send_error(400)
+            return
+        counts = self.server.reviews
+        counts[name] = counts.get(name, 0) + 1
+        reply = counts[name]
+        tag = '"é"'
+        extra = ""
+        token = "<UploadId>known</UploadId>"
+        if reply == 2:
+            if name == "review-tag":
+                tag = '"e&#769;"'
+            elif name == "review-token":
+                token += "<UploadId>foreign</UploadId>"
+            elif name == "review-extra":
+                extra = '<ETag>"foreign"</ETag>'
+        self.xml("<ListPartsResult><Bucket>mountly-test</Bucket>"
+                 f"<Key>{name}</Key>{token}<IsTruncated>false</IsTruncated>"
+                 f"<Part><PartNumber>1</PartNumber><Size>5</Size><ETag>{tag}</ETag>{extra}</Part>"
+                 "</ListPartsResult>")
+
     def do_GET(self):
+        if self.path.startswith("/mountly-test/review-"):
+            return self.multipart_review()
         if self.path.startswith("/differences-"):
             return self.differences()
         if self.path == "/probe-root/._." and (self.server.read_barrier / "root-sidecar").exists():

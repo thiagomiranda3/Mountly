@@ -1120,6 +1120,19 @@ Execute `swift test --filter 'pendingDiscard|recoveryQueue'`. Os testes substitu
 
 Na terceira montagem, outro processo exporta os oito arquivos e compara os dados preservados com os encontrados em disco. O teste exige que as duas edições divergentes sejam recusadas sem requisições e que os bytes de todos os diários, comprovantes e arquivos permaneçam intactos. O teste modela os efeitos de escritas perdidas. A ejeção é controlada e não mede o comportamento elétrico de um SSD ou controlador.
 
+### Respostas multipart ambíguas no S3
+
+O Mountly confere o bucket e a chave que o servidor devolve ao [iniciar](https://docs.aws.amazon.com/AmazonS3/latest/API/API_CreateMultipartUpload.html) e ao [concluir](https://docs.aws.amazon.com/AmazonS3/latest/API/API_CompleteMultipartUpload.html) o envio. Sem identidade inequívoca na abertura, ele não envia partes nem tenta cancelar um identificador que pode pertencer a outro cliente. Se faltar a confirmação final, preserve a origem e confira o destino antes de tentar novamente.
+
+A [listagem de envios](https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListMultipartUploads.html) e a [consulta de partes](https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListParts.html) usam marcadores diferentes. O cliente exige correspondência byte a byte para os campos de identidade e valida a sequência de páginas. Em uma página final de partes, o MinIO devolveu zero no próximo marcador. O Moto e o RustFS devolveram o número da última parte. O cliente admite as duas formas. Uma página truncada precisa avançar até o número da última parte recebida.
+
+```sh
+swift test --filter MultipartListingTests
+MOUNTLY_MINIO="$PWD/.build/tools/minio" MOUNTLY_INTEGRITY_ONLY=1 .build-fixtures/bin/python scripts/fixtures.py
+```
+
+O servidor de teste devolve dois identificadores no início de uma cópia. Ele falha se receber uma parte ou um pedido de cancelamento. Em três outras tentativas, o cliente abre o diário e consulta as partes antes de pedir o cancelamento. Só na segunda leitura o servidor repete a ETag, repete o identificador ou troca os bytes da ETag por uma grafia Unicode equivalente. Confirme que não houve DELETE e que o diário manteve os bytes verificados.
+
 ### Reconexão durante uma decisão no S3
 
 Execute `MOUNTLY_PARTS_TEST=1 .build-fixtures/bin/python scripts/fixtures.py` com Moto e repita com `MOUNTLY_MINIO="$PWD/.build/tools/minio"` antes do comando. O primeiro processo para com três partes enviadas. O segundo revisa o envio, tenta usar a revisão em outra montagem do mesmo perfil e depois na montagem original após reconectar. Ambos os casos devem ser recusados sem consultas ao serviço. Só uma nova revisão permite cancelar. O controlador confere as partes do outro cliente, o objeto publicado e a cópia do diário.

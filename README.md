@@ -303,6 +303,8 @@ Para um lote interrompido, abra **Recuperação → Lotes do S3… → Revisar**
 
 ![Consulta de partes pendentes de um lote do S3](docs/images/s3-pending-parts.png)
 
+Se o servidor [devolver identificadores contraditórios ou uma página incompleta](docs/BUILD.md#respostas-multipart-ambíguas-no-s3), o Mountly interrompe a operação. Mantenha a origem e confira o arquivo publicado antes de iniciar outro envio. A falta de confirmação pode ocorrer mesmo depois de o servidor ter recebido todos os dados.
+
 O cancelamento manual é individual. Ele exige um perfil gravável, o registro local desse identificador e uma cópia íntegra do arquivo neste Mac. O Mountly bloqueia envios ativos e de origem desconhecida. Isso inclui envios antigos sem registro do identificador. O Mountly confere novamente as partes antes de [cancelar o envio](https://docs.aws.amazon.com/AmazonS3/latest/API/API_AbortMultipartUpload.html) e verifica que o identificador deixou de responder. A pendência local fica disponível para recuperação. O bloqueio é local. Evite compartilhar o mesmo identificador de envio com outro cliente, pois ele ainda pode enviar uma parte após a última conferência.
 
 ## Object Lock no S3

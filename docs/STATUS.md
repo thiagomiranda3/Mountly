@@ -8,7 +8,15 @@
 
 Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-existing` retornaram sucesso e sobrescreveram uma criação concorrente confirmada pelo Linux. O ensaio do FTPS registrou respostas de sucesso do servidor com transferências incompletas. O rclone recusou dois desses envios em 12 tentativas na rodada com os seis protocolos. A frequência variou entre as rodadas. Isso reforça a importância da conferência de conteúdo. A causa das interrupções entre esses dois programas continua indeterminada.
 
-## RC17 · Em desenvolvimento
+## RC17 · Preparada para validação
+
+### Compilação 210
+
+**[M249 · Respostas multipart ambíguas](BUILD.md#respostas-multipart-ambíguas-no-s3).** Em 31 de dezembro, um servidor local respondeu com dois identificadores ao iniciar um envio. O Mountly não enviou a primeira parte nem tentou cancelar um identificador duvidoso. Em três consultas com a resposta alterada depois da revisão, o servidor recebeu zero pedidos de exclusão. Os três diários continuaram íntegros.
+
+Passaram 783 testes Swift, as cópias entre buckets no MinIO e no Moto, os cenários de credenciais temporárias com reabertura e os oito casos do cofre em partes no MinIO e no RustFS. O rclone no Linux leu a cópia. O ensaio de credenciais usa a troca controlada do arquivo de sessão. O prazo de reabertura venceu durante uma compilação concorrente e a repetição em sequência passou.
+
+Em [M17](BUILD.md#laboratório-de-versões), dois processos concluíram 2.000 operações com 836 versões e 215 exclusões. As 197 edições que perderam a disputa continuaram recuperáveis. As 48 interrupções não produziram nenhum PUT duplicado.
 
 ### Compilação 209
 
@@ -83,6 +91,8 @@ Oito chamadas simultâneas com a mesma autorização produziram um único envio.
 ## RC15 · Publicada em 31 de dezembro de 2026
 
 [Baixar o pacote e o SHA-256](https://github.com/thiagomiranda3/Mountly/releases/tag/v1.0.0-rc.15). A revisão `3413d55` passou nos 756 testes Swift da etapa inicial, nas 80 interrupções de gravação, em 2.000 operações com dois processos independentes e nas 60 combinações de **Limites de conexão** em português e inglês. A inspeção da imagem incluiu o aplicativo, a extensão do Finder, o rclone 1.76.1 e a licença do auxiliar. A imagem baixada do GitHub e o arquivo de verificação coincidiram byte a byte com a distribuição testada.
+
+**[Processo instalado](BUILD.md#medir-o-aplicativo-instalado).** Em 30 minutos de observação com a RC15, o processo acumulou 0,289 s de CPU, média de 0,016% de um núcleo. A memória física terminou em 19,06 MiB e o RSS em 72,20 MiB. Os contadores de leitura e escrita em disco do processo não avançaram. A medição não inclui os serviços do macOS nem o custo do sistema de arquivos no kernel.
 
 ### Compilação 200
 
