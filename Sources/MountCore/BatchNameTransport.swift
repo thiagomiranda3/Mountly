@@ -97,8 +97,7 @@ final class BatchNameTransport: Sendable {
     }
     return try await run { remote, check in
       if remote.p.kind == .s3 {
-        guard retaining == nil else { throw BatchNameFolder.unavailable }
-        return try remote.batchS3Digest(path, entry, check: check)
+        return try remote.batchS3Digest(path, entry, retaining: retaining, check: check)
       }
       return try remote.digestDAVFile(path, entry: entry, retaining: retaining, check: check)
     }
@@ -132,6 +131,40 @@ final class BatchNameTransport: Sendable {
       #if DEBUG
         remote.onWriteStage?("s3DuplicateVerified")
       #endif
+    }
+  }
+
+  func reviewS3Rename(_ path: String, entry: Entry) async throws -> Data {
+    guard owner.profile.allowsBatch(.renameS3) else { throw BatchNameFolder.unavailable }
+    return try await run { remote, check in
+      try remote.s3RenameRevision(path, entry: entry, check: check).identity
+    }
+  }
+
+  func renameS3(
+    _ pair: BatchNameFolder.Pair, in directories: BatchDirectories, expected: Data, revision: Data,
+    prepare: @escaping @Sendable () throws -> Void,
+    protect: @escaping @Sendable () throws -> Void
+  ) async throws {
+    guard owner.profile.allowsBatch(.renameS3), directories.copyTo == nil,
+      expected.count == 32, revision.count == 32,
+      BatchNameFolder.eligible(pair.from), BatchNameOperation.renameS3.acceptsVersion(pair.from),
+      BatchNameFolder.allowed(pair.to)
+    else { throw BatchNameFolder.unavailable }
+    let source = pair.source(in: directories.source)
+    try await run { [owner] remote, check in
+      let pinned = try remote.s3RenameRevision(
+        source, entry: pair.from, check: check)
+      guard pinned.identity == revision, let session = remote.readSession else {
+        throw BatchNameFolder.changed
+      }
+      try Self.validate(pair, in: directories, on: remote, check: check)
+      try check()
+      try prepare()
+      defer { owner.refreshAfterBatch(in: directories.source) }
+      try remote.renameReviewedS3(
+        pair, in: directories, expected: expected, pinned: pinned, session: session,
+        protect: protect, check: check)
     }
   }
 

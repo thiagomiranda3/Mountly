@@ -65,9 +65,10 @@ struct S3Removal {
 extension Remote {
   @discardableResult
   func removalHistory(
-    _ path: String, entry: Entry, version: String?, tag: String, check: () throws -> Void
+    _ path: String, entry: Entry, version: String?, tag: String,
+    requireVersion: Bool = false, check: () throws -> Void
   ) throws -> S3Removal? {
-    guard p.requiresS3RemovalHistory else { return nil }
+    guard requireVersion || p.requiresS3RemovalHistory else { return nil }
     guard let version, !version.isEmpty, version != "null" else { throw S3Removal.unavailable }
     try check()
     do {

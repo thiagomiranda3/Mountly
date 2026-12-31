@@ -29,7 +29,9 @@
       }
       let operation: BatchNameOperation
       if s3Prefix != nil {
-        operation = .duplicateS3
+        operation =
+          ProcessInfo.processInfo.environment["MOUNTLY_S3_RENAME_UI"] == "1"
+          ? .renameS3 : .duplicateS3
       } else if ProcessInfo.processInfo.environment["MOUNTLY_DAV_DUPLICATE_UI"] == "1" {
         operation = .duplicateDAV
       } else {
@@ -103,7 +105,8 @@
       let copy = operation.duplicating
       let another = copy && ProcessInfo.processInfo.environment["MOUNTLY_BATCH_FOLDER_UI"] == "1"
       let prefix =
-        (another ? "folder-" : "") + (copy ? (s3 ? "duplicate-" : "dav-duplicate-") : "rename-")
+        (another ? "folder-" : "")
+        + (copy ? (s3 ? "duplicate-" : "dav-duplicate-") : (s3 ? "s3-rename-" : "rename-"))
       let state = BatchNameModel(
         model: model, origin: owner, storage: storage,
         directory: s3 ? "lost" : "Studio", operation: operation, base: base)

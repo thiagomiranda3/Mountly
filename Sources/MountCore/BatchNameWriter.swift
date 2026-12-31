@@ -73,7 +73,8 @@ private final class BatchNameWriter: Sendable {
       format: plan.operation, id: id, profile: profile.id,
       target: plan.directories.target(profile),
       started: Date(), folder: plan.path, pairs: plan.pairs, digests: review.digests,
-      witness: lock.identity, ledger: CopyNode(info), copyTo: plan.copyTo)
+      witness: lock.identity, ledger: CopyNode(info), copyTo: plan.copyTo,
+      revisions: review.revisions)
     try header.validate(for: profile, at: folder, lock: lock)
     try DiskState.write(
       header, to: folder.appendingPathComponent(Record.manifest),
@@ -141,7 +142,7 @@ private final class BatchNameWriter: Sendable {
       else { throw BatchNameFolder.changed }
     case .duplicateS3:
       try await channel.duplicate(pair, in: plan.directories, expected: expected, prepare: intent)
-    case .renameDAV: throw BatchNameFolder.unavailable
+    case .renameDAV, .renameS3: throw BatchNameFolder.unavailable
     }
     try Task.checkCancellation()
     try await RecoveryIO.readCopy(on: RecoveryIO.files) { [self] in
@@ -192,21 +193,33 @@ private final class BatchNameWriter: Sendable {
           path: source, to: destination)
       }
     }
-    try await channel.changeDAV(pair, in: plan.directories, action: .move) { [self] in
+    let protect: @Sendable () throws -> Void = { [self] in
+      try files.requireOriginal(Record.manifest)
+      try copy.files.requireVerified(copy.url, digest: expected)
+    }
+    let intent: @Sendable () throws -> Void = { [self] in
       try copy.files.requireVerified(copy.url, digest: expected)
       try commit(2 * index + 1)
       try copy.files.requireVerified(copy.url, digest: expected)
     }
-    let observed = try await channel.listing(plan.path)
-    guard let final = Record.singleEntry(pair, observed),
-      final.name.utf8.elementsEqual(pair.to.utf8), !final.directory, final.versioned,
-      final.size == pair.from.size
-    else { throw BatchNameFolder.changed }
-    let digest = try await channel.digest(
-      destination, entry: final)
-    let after = try await channel.listing(plan.path)
-    guard digest == expected, Record.singleEntry(pair, after) == final else {
-      throw BatchNameFolder.changed
+    if header.format == .renameS3 {
+      guard let revision = header.revisions?[index] else { throw BatchReceipts.damaged }
+      try await channel.renameS3(
+        pair, in: plan.directories, expected: expected, revision: revision, prepare: intent,
+        protect: protect)
+    } else {
+      try await channel.changeDAV(pair, in: plan.directories, action: .move, prepare: intent)
+      let observed = try await channel.listing(plan.path)
+      guard let final = Record.singleEntry(pair, observed),
+        final.name.utf8.elementsEqual(pair.to.utf8), !final.directory, final.versioned,
+        final.size == pair.from.size
+      else { throw BatchNameFolder.changed }
+      let digest = try await channel.digest(
+        destination, entry: final)
+      let after = try await channel.listing(plan.path)
+      guard digest == expected, Record.singleEntry(pair, after) == final else {
+        throw BatchNameFolder.changed
+      }
     }
     try await RecoveryIO.readCopy(on: RecoveryIO.files) { [self] in
       try storage.checkSession(session)
@@ -247,7 +260,7 @@ extension BatchNameReview {
         try Task.checkCancellation()
         try storage.checkSession(preview.session)
         switch preview.operation {
-        case .renameDAV: try await writer.move(i, plan: preview, on: channel)
+        case .renameDAV, .renameS3: try await writer.move(i, plan: preview, on: channel)
         case .duplicateS3, .duplicateDAV: try await writer.duplicate(i, plan: preview, on: channel)
         }
         await progress(i + 1)

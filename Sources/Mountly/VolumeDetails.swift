@@ -283,12 +283,11 @@ private struct DirectoryBrowser: View {
           }
         }
         if !bridge.isLocal, let primary = bridge.storage.profile.batchNameOperation {
-          if primary == .renameDAV {
-            icon("pencil.and.list.clipboard", L("Renomear em lote…")) {
-              model.showBatchNames(
-                id: id, bridge: bridge, directory: directory, operation: .renameDAV)
-            }.disabled(model.working[id] != nil || model.copies[id] != nil)
-          }
+          icon("pencil.and.list.clipboard", L("Renomear em lote…")) {
+            model.showBatchNames(
+              id: id, bridge: bridge, directory: directory,
+              operation: primary.provider == .s3 ? .renameS3 : .renameDAV)
+          }.disabled(model.working[id] != nil || model.copies[id] != nil)
           let duplicate: BatchNameOperation = primary == .renameDAV ? .duplicateDAV : .duplicateS3
           icon(
             "doc.on.doc", String(format: L("Duplicar em lote no %@…"), duplicate.provider.rawValue)

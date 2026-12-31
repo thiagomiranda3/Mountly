@@ -7,6 +7,7 @@ extension BatchNameRecord {
       && other.directory.utf8.elementsEqual(directory.utf8)
       && other.header.target == header.target
       && header.digests.suffix(count).elementsEqual(other.header.digests)
+      && header.revisions?.suffix(count) == other.header.revisions?.suffix(count)
       && zip(pairs.suffix(count), other.pairs).allSatisfy {
         $0.from.matchesExactly($1.from) && $0.to.utf8.elementsEqual($1.to.utf8)
       }

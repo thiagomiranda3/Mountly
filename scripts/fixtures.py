@@ -495,6 +495,15 @@ async def main():
             from vault_s3 import LocalPeer
             await asyncio.to_thread(exercise, LocalPeer(s3, sp))
             return
+        if os.environ.get("MOUNTLY_S3_RENAMES") == "1":
+            from s3_renames import exercise, interface
+            from vault_s3 import LocalPeer
+            peer = LocalPeer(s3, sp)
+            if language := os.environ.get("MOUNTLY_S3_RENAME_UI"):
+                await asyncio.to_thread(interface, peer, language)
+            else:
+                await asyncio.to_thread(exercise, peer)
+            return
         if os.environ.get("MOUNTLY_S3_MOVES") == "1":
             from s3_moves import exercise
             from vault_s3 import LocalPeer

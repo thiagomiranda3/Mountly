@@ -39,17 +39,11 @@ extension Remote {
     guard let version = info.version, !info.protected, info.state == .online,
       info == (try objectInfo(path, entry: entry, session: info.session))
     else { throw S3Trash.unavailable }
-    if p.requiresS3RemovalHistory {
-      try removalHistory(path, entry: entry, version: version, tag: entry.etag, check: check)
-    } else {
-      guard let source = try history(path, after: nil, limit: 4).versions.first(where: { $0.latest }),
-        source.downloadable, source.id.utf8.elementsEqual(version.utf8),
-        source.entry.etag.utf8.elementsEqual(entry.etag.utf8),
-        source.entry.size == entry.size
-      else { throw S3Trash.unavailable }
-    }
+    let pinned = try relocationRevision(path, entry: entry, check: check)
+    guard version.utf8.elementsEqual(pinned.version.utf8) else { throw S3Trash.unavailable }
+    let operation = S3Relocation(path, entry: entry, to: dest, original: pinned)
     try check()
-    let copy = try copyS3(path, dest, entry: entry, check: check)
+    let copy = try copyS3(path, dest, entry: entry, relocating: operation, check: check)
     let saved = try objectInfo(dest, entry: copy, session: info.session)
     guard let stored = saved.version,
       let retained = try history(dest, after: nil, limit: 4).versions.first(where: { $0.latest }),
@@ -63,17 +57,13 @@ extension Remote {
       onWriteStage?("trashStored")
     #endif
     try check()
+    try operation.confirmCopy(copy, on: self)
+    try operation.confirmSource(on: self)
     // Require the exact source version at the last HEAD before conditional DELETE.
     try deleteS3(path, entry: entry, expectedVersion: version, check: check)
     try check()
-    if !p.requiresS3RemovalHistory {
-      let after = try history(path, after: nil, limit: 4)
-      guard after.versions.contains(where: { $0.latest && $0.deleted }),
-        after.versions.contains(where: { $0.downloadable && $0.id.utf8.elementsEqual(version.utf8) })
-      else {
-        throw Failure(L("Remoção não confirmada. Confira as duas versões no servidor."))
-      }
-    }
+    try operation.confirmSource(on: self, underMarker: true)
+    try operation.confirmCopy(copy, on: self)
     _ = try versionData(retained, offset: 0, count: 0)
     try check()
   }

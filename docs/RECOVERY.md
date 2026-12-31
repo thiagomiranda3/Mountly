@@ -144,6 +144,17 @@ Um registro aparece antes do último trecho que pode publicar o arquivo. O Mount
 
 A lista oferece até cinco registros por página. Abra **Tentativas anteriores** e clique em **Recarregar** para atualizar. Em caso de erro na leitura ou de troca da conta, conserve o original e os [arquivos de controle](BUILD.md#interrupção-depois-do-último-trecho). Confira no serviço a conta, o destino e o conteúdo antes de decidir se precisa de uma nova cópia. A conferência feita pelo histórico mantém o registro até você optar por removê-lo.
 
+## Conferir uma renomeação S3
+
+Abra a conexão original e escolha **Recuperação → Renomeações…**. Se a resposta de uma criação ou remoção se perder, o lote para na linha **Conferir**. Outros programas podem ter alterado o arquivo nesse intervalo.
+
+1. Use **Salvar original…** para exportar os bytes conferidos para um nome livre em uma pasta local. As tags do S3 ficam no serviço. Guarde também o histórico do objeto.
+2. Use **Conferir no servidor** para consultar os dois nomes. Um conteúdo igual no destino não comprova que a versão foi criada pelo Mountly. Se os dois nomes existirem, preserve ambos até esclarecer a diferença.
+3. Confira as versões da origem e do destino. Um marcador de exclusão pode ocultar uma gravação de outro cliente. Verifique as tags da versão anterior mesmo se o ETag estiver igual.
+4. **Revisar itens sem tentativa** abre uma nova prévia. A conferência exige as versões, os metadados e o conteúdo do lote inicial. A linha incerta fica de fora. Se o processo terminou sem registrar a contagem final, a retomada fica indisponível.
+
+Os recibos ficam em `~/Library/Application Support/Mountly/S3Renames`. Preserve a pasta inteira se o registro estiver incompleto. Para uma movimentação individual feita pelo Finder, procure a cópia local nas pendências da conexão.
+
 ## Conferir uma renomeação WebDAV
 
 Em **Recuperação → Renomeações…**, escolha o registro pela data e abra **Ver resultado**. A consulta usa o histórico local da conexão. A abertura do registro nunca retoma o lote.

@@ -6,11 +6,11 @@ Volumes remotos no Finder, controlados por um único ícone na barra de menus. F
 
 **[Baixar RC19 para Apple Silicon](https://github.com/thiagomiranda3/Mountly/releases/tag/v1.0.0-rc.19)** · Para editar por FTP ou FTPS, revise a [confirmação de uso exclusivo](#escrita-em-ftp-e-ftps).
 
-**Em desenvolvimento para a RC25** · [Escolher outra pasta para duplicar arquivos no S3 e no WebDAV](#duplicar-em-outra-pasta-do-mesmo-volume).
+**Em desenvolvimento para a RC25** · [Renomear arquivos em lote no S3](#renomear-arquivos-em-lote-no-s3) e [escolher outra pasta para duplicar arquivos no S3 e no WebDAV](#duplicar-em-outra-pasta-do-mesmo-volume).
 
-**1.0.0-rc.24 em validação** · [Proteção ao mover ou apagar no S3](#mover-ou-apagar-no-s3). [Arraste um arquivo do Finder para revisar a cópia](#arrastar-um-arquivo-para-a-nuvem) no Dropbox, OneDrive ou Google Drive.
+**Segurança dos arquivos** · [Proteção ao mover ou apagar no S3](#mover-ou-apagar-no-s3). [Arraste um arquivo do Finder para revisar a cópia](#arrastar-um-arquivo-para-a-nuvem) no Dropbox, OneDrive ou Google Drive.
 
-**Também na RC24** · [Conferência de gravações S3](docs/STATUS.md#compilação-249), [proteção contra reenvio após perda da resposta](docs/STATUS.md#compilação-246) e [cópias de até 1 GiB para a raiz ou uma subpasta do Dropbox](#enviar-uma-cópia-ao-dropbox). [Envie uma cópia ao Google Drive](#enviar-uma-cópia-ao-google-drive), [trabalhe com duas contas do mesmo serviço](#copiar-com-várias-contas) e [confira uma tentativa depois de reiniciar](#conferir-uma-tentativa-depois-de-reiniciar).
+**Outras melhorias** · [Conferência de gravações S3](docs/STATUS.md#compilação-249), [proteção contra reenvio após perda da resposta](docs/STATUS.md#compilação-246) e [cópias de até 1 GiB para a raiz ou uma subpasta do Dropbox](#enviar-uma-cópia-ao-dropbox). [Envie uma cópia ao Google Drive](#enviar-uma-cópia-ao-google-drive), [trabalhe com duas contas do mesmo serviço](#copiar-com-várias-contas) e [confira uma tentativa depois de reiniciar](#conferir-uma-tentativa-depois-de-reiniciar).
 
 **1.0.0-rc.19** · [Envie ou confira uma cópia no OneDrive](#enviar-uma-cópia-ao-onedrive), [duplique arquivos no S3 com novos nomes](#duplicar-arquivos-em-lote-no-s3), [recupere um cofre do S3 no Mac](#salvar-um-cofre-do-s3-no-mac), [envie um cofre ao S3](#enviar-um-cofre-ao-s3), [guarde uma cópia no Dropbox](#enviar-uma-cópia-ao-dropbox) ou [crie um cofre local](#cofre-local).
 
@@ -235,6 +235,18 @@ Antes de substituir, mover ou excluir um arquivo WebDAV existente, o app faz uma
 
 <img src="docs/images/dav-lock-locked.png" alt="O servidor informou um bloqueio de edição" width="335">
 
+## Renomear arquivos em lote no S3
+
+A partir da compilação 258, abra **Arquivos** no volume S3 de rede com escrita habilitada. Entre na pasta, escolha **Renomear em lote…** e selecione até 256 arquivos. Combine prefixo, sufixo e substituição de texto. Confira os nomes na prévia, clique em **Conferir conteúdo** e revise antes de autorizar a renomeação.
+
+O bucket precisa de versionamento ativo e acesso ao histórico e às tags das versões. A conferência lê o conteúdo sem alterar o servidor. Depois da aprovação, o Mac lê cerca de quatro vezes o tamanho da seleção em um lote concluído, além das consultas de nomes e metadados. O serviço pode cobrar por tráfego, requisições e versões armazenadas. Reserve espaço no Mac para o maior arquivo e a margem de segurança.
+
+O Mountly preserva uma cópia local durante cada renomeação. Cria o novo objeto com a condição de que o nome esteja livre, confere a versão publicada e só então solicita um marcador de exclusão na origem. O serviço precisa respeitar a criação condicional. Esses pedidos são separados e uma interrupção pode deixar os dois nomes visíveis.
+
+<img src="docs/images/s3-rename.png" alt="Lote S3 com uma renomeação confirmada, outra para conferir e uma terceira sem tentativa" width="640">
+
+Se houver um conflito, o lote para. Em **Recuperação → Renomeações…**, [salve o original e confira o histórico](docs/RECOVERY.md#conferir-uma-renomeação-s3). **Revisar itens sem tentativa** oferece uma nova prévia apenas dos arquivos que ficaram de fora.
+
 ## Renomear arquivos em lote no WebDAV
 
 A partir da compilação 145, abra **Arquivos** em um volume WebDAV de rede com escrita habilitada. Entre na pasta e escolha **Renomear em lote…** na barra de ferramentas.
@@ -297,7 +309,7 @@ Desde a compilação 254, mover ou renomear pelo Finder requer espaço livre no 
 
 Se a remoção ou a cópia final ficar sem confirmação, abra **Recuperação** e [salve o original em uma pasta local](docs/RECOVERY.md#movimentação-interrompida-no-s3). Nunca há nova tentativa automática de exclusão. A cópia temporária contém os dados do arquivo. Ela fica no Mac até a confirmação ou sua revisão.
 
-Para remover, mover ou renomear em um **serviço S3 com endpoint personalizado**, o Mountly precisa confirmar o versionamento ativo do bucket, consultar o histórico e acessar a versão atual pelo identificador. Isso vale também para marcadores de pasta. Se faltar uma dessas condições, use **Copiar** e mantenha a origem. A configuração do bucket continua sob seu controle. O endpoint padrão da AWS usa [exclusão condicional](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-deletes.html).
+Desde a compilação 258, **mover ou renomear no S3**, inclusive na AWS, exige versionamento ativo, acesso ao histórico e leitura da versão original com suas tags. Ao usar um endpoint personalizado, a exigência de versionamento e histórico também vale para remover arquivos e marcadores de pasta. Se faltar uma dessas condições, use **Copiar** e mantenha a origem. A configuração do bucket continua sob seu controle. O endpoint padrão da AWS usa [exclusão condicional](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-deletes.html).
 
 Alguns serviços compatíveis aceitam uma exclusão mesmo após uma alteração concorrente. Um marcador pode ocultar a edição mais recente. Diante de um aviso, confira [o histórico do caminho original](#histórico-no-s3) e salve as versões importantes antes de repetir qualquer operação.
 

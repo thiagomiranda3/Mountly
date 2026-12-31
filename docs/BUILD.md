@@ -155,7 +155,7 @@ done
 
 O comando com `scripts/s3_moves.py` usa o RustFS e um cliente Alpine no Docker. Os demais usam o MinIO descartável. O intermediário bloqueia gravações inesperadas. Quando o pedido de exclusão chega, outro cliente pode trocar a origem, trocar o destino ou apagar a cópia. O ensaio também interrompe a sessão, altera uma resposta com ETag igual, omite a confirmação e recusa a consulta final. A versão de cada escritor é conferida pelo segundo cliente. Nos ensaios de espaço, nenhuma publicação pode acontecer se o Mac não conseguir reservar a cópia local.
 
-No endpoint padrão da AWS, a [exclusão condicional](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-deletes.html) depende do ETag. Para um endpoint personalizado, confira [GetBucketVersioning](https://docs.aws.amazon.com/AmazonS3/latest/API/API_GetBucketVersioning.html), [ListObjectVersions](https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListObjectVersions.html) e a leitura por identificador. As permissões correspondentes incluem `s3:GetBucketVersioning`, `s3:ListBucketVersions` e `s3:GetObjectVersion`. O Mountly só aceita `Enabled`, uma versão acessível diferente de `null` e um histórico coerente. Enviar `DELETE` com `versionId` pode [remover uma versão permanentemente](https://docs.aws.amazon.com/AmazonS3/latest/API/API_DeleteObject.html). O Mountly mantém o identificador fora da requisição de exclusão.
+No endpoint padrão da AWS, a [exclusão condicional](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-deletes.html) depende do ETag. Para mover ou renomear no S3 e para excluir em serviços personalizados, confira [GetBucketVersioning](https://docs.aws.amazon.com/AmazonS3/latest/API/API_GetBucketVersioning.html), [ListObjectVersions](https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListObjectVersions.html) e a leitura por identificador. As permissões correspondentes incluem `s3:GetBucketVersioning`, `s3:ListBucketVersions` e `s3:GetObjectVersion`. O Mountly só aceita `Enabled`, uma versão acessível diferente de `null` e um histórico coerente. Enviar `DELETE` com `versionId` pode [remover uma versão permanentemente](https://docs.aws.amazon.com/AmazonS3/latest/API/API_DeleteObject.html). O Mountly mantém o identificador fora da requisição de exclusão.
 
 ### Uma leitura para dois destinos
 
@@ -411,6 +411,25 @@ O teste do rclone real para antes do consentimento. Verifica ainda as duas pergu
 A configuração começa vazia e recebe [criptografia do rclone](https://rclone.org/commands/rclone_config_encryption_set/) antes do login. O [comando de senha](https://rclone.org/docs/#password-command-spaceseplist) recebe a chave por um canal privado de entrada. A consulta de identidade lê apenas a configuração isolada na memória. Não herda cookies, não aceita redirecionamentos e limita a resposta a 32 KiB. O rclone pode renovar a autorização e substituir o arquivo. O Mountly só assume a nova versão após abrir com a mesma chave e verificar se o arquivo permaneceu estável.
 
 Para testar a remoção de uma conta após a renovação, o laboratório substitui o arquivo criptografado por gravação atômica e retém a verificação no rclone enquanto o ator principal executa outra operação. O fluxo deve preservar o novo login. O teste com um remoto local real também cobre uma chave diferente, um arquivo com os mesmos bytes trocado durante a consulta, links e ausência do executável. A conferência usa apenas `listremotes --json` no arquivo da conta. Não há acesso à nuvem.
+
+## Renomeações em lote no S3
+
+Use o MinIO descartável ou o laboratório Docker com RustFS. Os comandos criam chaves de teste em um prefixo aleatório. A segunda execução Swift consulta os recibos em outro processo. No Docker, um cliente Alpine altera a origem ou o destino e o SDK confere as versões.
+
+```sh
+swift test --filter 's3BatchRename|s3RenameApproval|s3Removal'
+MOUNTLY_MINIO="$PWD/.build/tools/minio" MOUNTLY_S3_RENAMES=1 .build-fixtures/bin/python scripts/fixtures.py
+.build-fixtures/bin/python scripts/s3_renames.py
+swift test --scratch-path .build/tsan-rc --sanitize=thread --filter 's3BatchRename|s3RenameApproval'
+MOUNTLY_THREAD_SANITIZER=1 MOUNTLY_S3_RENAMES=1 MOUNTLY_MINIO="$PWD/.build/tools/minio" .build-fixtures/bin/python scripts/fixtures.py
+for lang in pt-BR en; do
+  MOUNTLY_S3_RENAME_UI="$lang" MOUNTLY_S3_RENAMES=1 MOUNTLY_MINIO="$PWD/.build/tools/minio" .build-fixtures/bin/python scripts/fixtures.py
+done
+```
+
+Os 28 casos incluem bucket sem versão ou com versionamento suspenso, negação de acesso ao histórico, alterações de tags, outra publicação com os mesmos bytes e ETag, interrupção da sessão, encerramento do processo nos dois lados da exclusão e recuperação após perda da resposta. A prova de uma cópia concluída exige três leituras da origem, incluindo a prévia, e duas do destino. Uma mutação não pode ser repetida.
+
+No fluxo montado, o serviço retém a primeira resposta de exclusão até o Finder conseguir ler outro arquivo. O teste interrompe a segunda resposta, abre o histórico e aceita uma nova prévia para o terceiro item. Confira as três criações condicionais e os três marcadores de exclusão. Para executar com serviços que cobram por tráfego, considere também o acesso às tags da versão histórica.
 
 ## Duplicações entre pastas
 

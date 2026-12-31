@@ -105,6 +105,8 @@ unset MOUNTLY_DAV_RENAME_PORT MOUNTLY_DAV_RENAME_ROOT MOUNTLY_DAV_RENAME_ID
 unset MOUNTLY_DAV_RENAME_FOLLOW MOUNTLY_DAV_RENAME_REOPEN MOUNTLY_DAV_RENAME_STOP MOUNTLY_RENAME_UI_PORT
 unset MOUNTLY_BATCH_FOREGROUND MOUNTLY_NAME_BARRIER MOUNTLY_NAME_BARRIER_PORT MOUNTLY_BATCH_NAMES_COUNT
 unset MOUNTLY_S3_DUPLICATES MOUNTLY_DUPLICATE_ID MOUNTLY_DUPLICATE_SCENARIO
+unset MOUNTLY_S3_RENAMES MOUNTLY_S3_RENAME_UI MOUNTLY_RENAMES_ID MOUNTLY_RENAMES_PORT
+unset MOUNTLY_RENAMES_PREFIX MOUNTLY_RENAMES_MODE MOUNTLY_RENAMES_ROOT MOUNTLY_RENAMES_REOPEN
 unset MOUNTLY_S3_DESTINATIONS MOUNTLY_BATCH_FOLDER_UI MOUNTLY_DEST_PORT MOUNTLY_DEST_ID
 unset MOUNTLY_DEST_BASE MOUNTLY_DEST_REOPEN MOUNTLY_DEST_PREFIX
 unset MOUNTLY_DUPLICATE_UI MOUNTLY_DUPLICATE_UI_PREFIX
@@ -324,6 +326,8 @@ echo "WebDAV repeated ETag, network write and exact verification traffic"
 "$python" scripts/dav_duplicate_lab.py --skip-build
 "$python" scripts/batch_cancel.py
 MOUNTLY_MINIO="$minio" MOUNTLY_S3_DUPLICATES=1 "$python" scripts/fixtures.py
+echo "Check versioned S3 renames with concurrent updates, lost replies and process restarts"
+MOUNTLY_MINIO="$minio" MOUNTLY_S3_RENAMES=1 "$python" scripts/fixtures.py
 echo "Verify batch copies to another folder, final conflicts and selected continuations"
 "$python" scripts/batch_destinations.py
 MOUNTLY_MINIO="$minio" MOUNTLY_S3_DESTINATIONS=1 "$python" scripts/fixtures.py
@@ -413,6 +417,7 @@ for lang in pt-BR en; do
     "$python" scripts/dav_rename_lab.py --ui "$lang"
     "$python" scripts/dav_rename_lab.py --ui "$lang" --duplicate
     MOUNTLY_BATCH_FOLDER_UI=1 "$python" scripts/dav_rename_lab.py --ui "$lang" --duplicate
+    MOUNTLY_MINIO="$minio" MOUNTLY_S3_RENAMES=1 MOUNTLY_S3_RENAME_UI="$lang" "$python" scripts/fixtures.py
     MOUNTLY_BATCH_FOLDER_UI=1 MOUNTLY_MINIO="$minio" MOUNTLY_S3_DUPLICATES=1 MOUNTLY_DUPLICATE_UI="$lang" "$python" scripts/fixtures.py
     MOUNTLY_MINIO="$minio" MOUNTLY_S3_DUPLICATES=1 MOUNTLY_DUPLICATE_UI="$lang" "$python" scripts/fixtures.py
     scripts/smoke.sh "$lang"

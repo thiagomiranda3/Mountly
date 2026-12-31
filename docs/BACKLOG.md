@@ -415,6 +415,8 @@ A [comparação por aplicativo](CONCORRENTES.md#dez-opções-de-acesso-pelo-find
 
 ## Operações em lote no servidor
 
+- [x] **[M306 · Confirmar versões e tags nas movimentações S3](STATUS.md#compilação-258).** Usar o identificador devolvido na publicação, conferir a origem histórica sob o marcador de exclusão e reter a cópia local em caso de dúvida. Simular a troca do destino pelo mesmo ETag e a alteração das tags durante a exclusão.
+- [x] **[M305 · Renomear em lote no S3](STATUS.md#compilação-258).** Exigir versionamento e acesso ao histórico, vincular as revisões à confirmação, preservar o original de uma linha incerta e reabrir somente os itens sem tentativa.
 - [x] **[M304 · Escolher outra pasta para as cópias](STATUS.md#compilação-257).** Duplicar no mesmo volume S3 ou WebDAV, manter os nomes ou aplicar uma regra e retomar apenas linhas sem tentativa na pasta aprovada. Incluir a raiz, grafia Unicode, nomes ocupados, marcadores de edição e perda de resposta.
 - [x] **[M303 · Confirmar também as pastas de uma duplicação S3](STATUS.md#compilação-256).** Introduzir uma segunda pasta de grafia equivalente durante a última publicação. Manter os objetos e reabrir o resultado pendente sem repetir o envio.
 - [x] **[M302 · Evitar novas listagens por consultas tardias do Finder](STATUS.md#compilação-255).** Reproduzir o acesso pelo volume depois de interromper um lote em uma subpasta. Verificar a expiração original, a atualização manual e a leitura de um ícone real no servidor.

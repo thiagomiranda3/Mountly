@@ -87,14 +87,19 @@ struct BatchNameView: View {
           approval.preview.pairs.count)
           + (approval.preview.copyTo.map { "\n" + L("Destino") + " · /" + $0 } ?? "")
           + "\n\n"
-          + (state.duplicating
-            ? String(
-              format: L(
-                "Os originais serão mantidos. Se o lote parar, as cópias já criadas ficarão no %@."),
-              state.service)
-            : L(
-              "Cada arquivo será renomeado separadamente no servidor. Se o lote parar, as alterações confirmadas serão mantidas."
-            )))
+          + (state.operation == .renameS3
+            ? L(
+              "O S3 cria uma cópia e marca o nome antigo como excluído. Uma interrupção pode deixar ambos os nomes. O Mountly para no primeiro problema."
+            )
+            : state.duplicating
+              ? String(
+                format: L(
+                  "Os originais serão mantidos. Se o lote parar, as cópias já criadas ficarão no %@."
+                ),
+                state.service)
+              : L(
+                "Cada arquivo será renomeado separadamente no servidor. Se o lote parar, as alterações confirmadas serão mantidas."
+              )))
     }
   }
 
@@ -152,14 +157,19 @@ struct BatchNameView: View {
     pairs(plan.pairs)
     if let approval {
       Text(
-        state.duplicating
+        state.operation == .renameS3
           ? String(
             format: L(
-              "Após a confirmação, o Mac lerá cerca de %@ para verificar as cópias. Use um serviço que respeite a criação condicional."
-            ), bytes(plan.bytes * 3))
-          : L(
-            "O Mountly confere o original antes de cada alteração e mantém uma cópia local se a resposta do servidor for incerta."
-          )
+              "O Mac lerá cerca de %@ após a confirmação. Se houver dúvida, o original ficará disponível em Recuperação → Renomeações."
+            ), bytes(plan.bytes * 4))
+          : state.duplicating
+            ? String(
+              format: L(
+                "Após a confirmação, o Mac lerá cerca de %@ para verificar as cópias. Use um serviço que respeite a criação condicional."
+              ), bytes(plan.bytes * 3))
+            : L(
+              "O Mountly confere o original antes de cada alteração e mantém uma cópia local se a resposta do servidor for incerta."
+            )
       )
       .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       HStack {
@@ -171,14 +181,19 @@ struct BatchNameView: View {
       }
     } else {
       Text(
-        state.duplicating
+        state.operation == .renameS3
           ? String(
             format: L(
-              "Conferir lê %@ sem criar cópias. O serviço pode cobrar pelo tráfego e pelo armazenamento."
+              "Requer versionamento ativo e acesso ao histórico do S3. A conferência lê %@ sem alterar arquivos. Pode haver cobrança por tráfego e armazenamento."
             ), bytes(plan.bytes))
-          : L(
-            "Conferir lê o conteúdo dos arquivos selecionados sem renomear nada. Você ainda poderá revisar a seleção."
-          )
+          : state.duplicating
+            ? String(
+              format: L(
+                "Conferir lê %@ sem criar cópias. O serviço pode cobrar pelo tráfego e pelo armazenamento."
+              ), bytes(plan.bytes))
+            : L(
+              "Conferir lê o conteúdo dos arquivos selecionados sem renomear nada. Você ainda poderá revisar a seleção."
+            )
       )
       .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       HStack {

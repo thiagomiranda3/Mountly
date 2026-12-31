@@ -811,8 +811,12 @@ struct Editor: View {
                   .fixedSize(horizontal: false, vertical: true)
                 }
                 if !account.profile.requestsEditingDisk {
-                  if account.profile.requiresS3RemovalHistory {
-                    Text(L("Mover ou apagar exige versionamento ativo e acesso ao histórico. Para mover, reserve espaço no Mac para uma cópia do arquivo."))
+                  if kind == .s3 {
+                    Text(
+                      account.profile.requiresS3RemovalHistory
+                        ? L("Mover ou apagar exige versionamento ativo e acesso ao histórico. Para mover, reserve espaço no Mac para uma cópia do arquivo.")
+                        : L("Para mover ou renomear, ative o versionamento, permita o acesso ao histórico e reserve espaço no Mac para uma cópia do arquivo.")
+                    )
                       .font(.caption).foregroundStyle(.secondary)
                       .fixedSize(horizontal: false, vertical: true)
                   }

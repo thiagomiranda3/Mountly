@@ -225,7 +225,7 @@ struct ReceiptArchiveView: View {
 }
 
 enum ReceiptSection: CaseIterable, Hashable {
-  case cloud, publications, duplicates, renames, davDuplicates
+  case cloud, publications, duplicates, renames, davDuplicates, s3Renames
 
   var title: String {
     switch self {
@@ -233,6 +233,7 @@ enum ReceiptSection: CaseIterable, Hashable {
     case .publications: L("Envios S3")
     case .duplicates: L("Duplicações S3")
     case .renames: L("Renomeações WebDAV")
+    case .s3Renames: L("Renomeações S3")
     case .davDuplicates: L("Duplicações WebDAV")
     }
   }
@@ -243,6 +244,7 @@ enum ReceiptSection: CaseIterable, Hashable {
     case .publications: S3BatchRecord.root
     case .duplicates: BatchNameOperation.duplicateS3.root
     case .renames: BatchNameOperation.renameDAV.root
+    case .s3Renames: BatchNameOperation.renameS3.root
     case .davDuplicates: BatchNameOperation.duplicateDAV.root
     }
   }
@@ -250,7 +252,7 @@ enum ReceiptSection: CaseIterable, Hashable {
   func matches(_ kind: Provider) -> Bool {
     switch self {
     case .cloud: kind == .drive || kind == .onedrive || kind == .dropbox
-    case .publications, .duplicates: kind == .s3
+    case .publications, .duplicates, .s3Renames: kind == .s3
     case .renames, .davDuplicates: kind == .dav
     }
   }
@@ -273,6 +275,8 @@ enum ReceiptSection: CaseIterable, Hashable {
       L(
         "Localize as duplicações no WebDAV. Para verificar o resultado, abra Recuperação → Duplicações na conexão original."
       )
+    case .s3Renames:
+      L("Localize as renomeações no S3. Para conferir ou salvar o original, abra Recuperação → Renomeações na conexão original.")
     case .renames:
       L(
         "Localize as renomeações no WebDAV. Para verificar o resultado, abra Recuperação → Renomeações na conexão original."

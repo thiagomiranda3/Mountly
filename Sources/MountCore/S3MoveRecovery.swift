@@ -11,13 +11,10 @@ final class S3MoveRecovery {
   private var reservation: StagingSpace.Reservation?
   private var closed = false
   private var retained = false
-  let attributes: S3Metadata
 
   fileprivate init(
-    profile: Profile, source: String, entry: Entry, root: URL, session: Storage.ReadSession,
-    attributes: S3Metadata
+    profile: Profile, source: String, entry: Entry, root: URL, session: Storage.ReadSession
   ) throws {
-    self.attributes = attributes
     self.session = session
     guard profile.kind == .s3, !entry.directory, entry.size >= 0, entry.versioned else {
       throw Self.unconfirmed
@@ -154,23 +151,22 @@ extension Remote {
     try check()
     // Do not allocate an entire local file on a volume which cannot
     // safely remove the source, even for a very large object.
-    var version: String?
-    let metadata = try s3Metadata(
-      p.url(source), matching: entry.etag, reading: session, onVersion: { version = $0 })
-    try removalHistory(source, entry: entry, version: version, tag: entry.etag, check: check)
+    let pinned = try relocationRevision(source, entry: entry, reading: session, check: check)
+    let operation = S3Relocation(source, entry: entry, to: dest, original: pinned)
     try check()
     let backup = try S3MoveRecovery(
-      profile: p, source: source, entry: entry, root: root, session: session, attributes: metadata)
+      profile: p, source: source, entry: entry, root: root, session: session)
     var confirmed = false
     defer { backup.finish(confirmed: confirmed) }
-    let copy = try copyS3(source, dest, entry: entry, moving: backup, check: check)
+    let copy = try copyS3(
+      source, dest, entry: entry, relocating: operation, moving: backup, check: check)
     try check()
     try backup.prepare(destination: dest)
     #if DEBUG
       onWriteStage?("moveSealed")
     #endif
     try check()
-    try deleteS3(source, entry: entry, expectedVersion: version) {
+    try deleteS3(source, entry: entry, expectedVersion: pinned.version) {
       try check()
       try backup.requireBackup()
     }
@@ -183,9 +179,10 @@ extension Remote {
     defer { readSession = prior }
     // Only a confirmed removal followed by independent proof of the
     // destination releases the local original. Never undo a peer's edit.
+    try operation.confirmSource(on: self, underMarker: true)
     guard try moveDigest(dest, entry: copy, check: check) == backup.output.written
     else { throw S3MoveRecovery.unconfirmed }
-    try confirmMetadata(metadata, url: p.url(dest), etag: copy.etag)
+    try operation.confirmCopy(copy, on: self)
     try requireMovePath(dest, entry: copy, source: source, original: nil, check: check)
     try check()
     try backup.requireBackup()

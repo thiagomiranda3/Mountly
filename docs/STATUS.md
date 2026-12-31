@@ -10,6 +10,16 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC25 · Em desenvolvimento
 
+### Compilação 258
+
+**[M305 · Renomear arquivos em lote no S3](BUILD.md#renomeações-em-lote-no-s3).** A aprovação vincula conteúdo, versão, tags e metadados às linhas. O app usa o histórico para recuperar uma interrupção e reabre apenas itens sem tentativa com nova autorização. Em um lote normal, reserva espaço para um original de cada vez. Em caso de dúvida, conserva o arquivo já conferido.
+
+**[M306 · Confirmar a versão exata ao mover no S3](BUILD.md#mover-e-apagar-no-s3).** A movimentação, a renomeação em lote e a lixeira vinculam a cópia ao identificador recebido na publicação e consultam a versão original depois do marcador de exclusão. Mover no endpoint padrão da AWS também exige versionamento ativo, histórico e leitura das tags da versão original.
+
+No MinIO, a movimentação individual com alteração de tags durante a exclusão passou de HTTP 201 a 409. O arquivo de 24.000 bytes pôde ser salvo depois de reabrir o processo e a tag ficou acessível pelo identificador da versão de origem. Quando o segundo cliente recriou o destino com o mesmo ETag, a origem permaneceu intacta. As movimentações sem conflito, inclusive de um arquivo vazio, retornaram 201.
+
+MinIO e RustFS passaram nos 28 cenários de renomeação em lote e nos 30 de movimentação e remoção por serviço. Em ambos, o ensaio interrompeu o processo antes e depois da exclusão. Com o Thread Sanitizer, passaram os 28 casos do lote e seis de movimentação, incluindo as duas novas corridas. Em volumes montados, as execuções em português e inglês criaram três cópias e três marcadores cada, sem repetir a segunda linha após a perda da resposta. Enquanto o serviço retinha a primeira resposta, o volume leu outro arquivo em 21 a 27 ms. Não houve novas requisições na janela de 1,25 s após o lote.
+
 ### Compilação 257
 
 **[M304 · Duplicar em outra pasta do mesmo volume](BUILD.md#duplicações-entre-pastas).** No S3 e no WebDAV, a seleção permite manter o nome de até 256 arquivos ou aplicar uma regra. A confirmação mostra o destino e o histórico vincula a retomada às duas pastas. Os registros de pasta única continuam válidos. Uma versão que só conhece uma pasta recusa o novo registro.
@@ -18,7 +28,11 @@ No WebDAV e no S3, 12 cenários por serviço conferiram 69 objetos e 19 pedidos 
 
 No volume montado, a primeira implementação recusou a prévia quando o Finder devolveu uma grafia decomposta e a chave S3 usava o acento composto. O Mountly resolve a grafia na escolha inicial, depois exige que os bytes coincidam. O SDK confirmou as chaves completas para as duas formas de `Revisão + #1`. Nos quatro fluxos em inglês e português, a leitura de um arquivo vizinho durante a cópia levou de 9 a 24 ms em loopback. Não houve nova requisição nos 1.250 ms depois da interrupção.
 
-## RC24 · Em validação
+## RC24 · Substituída durante a validação
+
+A verificação posterior à cópia ainda podia aceitar um destino recriado com os mesmos bytes e ETag. No MinIO, uma alteração das tags durante a exclusão da origem retornou sucesso no Finder, embora a tag só estivesse na versão histórica. A distribuição foi suspensa. Veja a [correção na compilação 258](#compilação-258).
+
+Na medição de repouso da compilação 256, o disco local S3 ficou 8,51 s sem pedidos nem conexões novas, com CPU média de 0,0037% e pico de 43,1 MiB de memória física do processo. O SFTP ficou 8,22 s nas mesmas condições, com CPU média de 0,0096% e pico de 34,1 MiB. A amostra curta cobre o período após a liberação da conexão.
 
 ### Compilação 256
 

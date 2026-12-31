@@ -1963,3 +1963,9 @@
 "Mesma pasta" = "Mesma pasta";
 "Para manter os nomes, deixe os campos em branco." = "Para manter os nomes, deixe os campos em branco.";
 "Nome da cópia" = "Nome da cópia";
+"Renomeações S3" = "Renomeações S3";
+"Localize as renomeações no S3. Para conferir ou salvar o original, abra Recuperação → Renomeações na conexão original." = "Localize as renomeações no S3. Para conferir ou salvar o original, abra Recuperação → Renomeações na conexão original.";
+"O S3 cria uma cópia e marca o nome antigo como excluído. Uma interrupção pode deixar ambos os nomes. O Mountly para no primeiro problema." = "O S3 cria uma cópia e marca o nome antigo como excluído. Uma interrupção pode deixar ambos os nomes. O Mountly para no primeiro problema.";
+"O Mac lerá cerca de %@ após a confirmação. Se houver dúvida, o original ficará disponível em Recuperação → Renomeações." = "O Mac lerá cerca de %@ após a confirmação. Se houver dúvida, o original ficará disponível em Recuperação → Renomeações.";
+"Requer versionamento ativo e acesso ao histórico do S3. A conferência lê %@ sem alterar arquivos. Pode haver cobrança por tráfego e armazenamento." = "Requer versionamento ativo e acesso ao histórico do S3. A conferência lê %@ sem alterar arquivos. Pode haver cobrança por tráfego e armazenamento.";
+"Para mover ou renomear, ative o versionamento, permita o acesso ao histórico e reserve espaço no Mac para uma cópia do arquivo." = "Para mover ou renomear, ative o versionamento, permita o acesso ao histórico e reserve espaço no Mac para uma cópia do arquivo.";

@@ -18,7 +18,23 @@ BLOCKED = ("unversioned", "suspended", "config-denied", "history-denied", "versi
            "bad-config", "missing-history")
 CASES = BLOCKED + ("race", "clean", "empty", "gone", "lost", "deny", "reset", "before", "after",
          "copy-denied", "source", "damaged", "replaced", "large", "versioned",
-         "local-change", "delete-clean", "delete-source", "bad-post", "denied-post", "delete-bad-post")
+         "local-change", "dest-version", "late-tags", "delete-clean", "delete-source", "bad-post", "denied-post", "delete-bad-post")
+
+
+def replace_identical(peer, path, payload):
+    # Recreate a one-part object using the same bytes, headers and ETag.
+    # Only the opaque publication version identifies the original copy.
+    sdk = peer.store
+    key = peer.prefix + "/" + path
+    before = sdk.head_object(Bucket=BUCKET, Key=key)
+    upload = sdk.create_multipart_upload(Bucket=BUCKET, Key=key, ContentType=before["ContentType"])
+    info = dict(Bucket=BUCKET, Key=key, UploadId=upload["UploadId"])
+    part = sdk.upload_part(**info, PartNumber=1, Body=payload)
+    sdk.complete_multipart_upload(**info, MultipartUpload={
+        "Parts": [{"PartNumber": 1, "ETag": part["ETag"]}]})
+    after = sdk.head_object(Bucket=BUCKET, Key=key)
+    check(before["ETag"] == after["ETag"] and before["VersionId"] != after["VersionId"],
+          "Replacement did not recreate the same ETag")
 
 
 class Audit:
@@ -74,6 +90,10 @@ class Audit:
                         self.peer.write(target, OTHER)
                     else:
                         self.peer.store.delete_object(Bucket=BUCKET, Key=self.peer.prefix + "/" + target)
+                if self.mode == "late-tags":
+                    self.peer.store.put_object_tagging(Bucket=BUCKET, Key=self.peer.prefix + "/" + self.mode + "/source.bin",
+                        Tagging={"TagSet":[{"Key":"review", "Value":"preserve"}]})
+                    self.calls["retagged"] += 1
                 if self.mode in ("source", "delete-source"):
                     self.peer.write(self.mode + "/source.bin", OTHER)
                 return self.mode != "deny"
@@ -104,6 +124,13 @@ class Audit:
         return result
 
     def hide(self, method, uri, status, length):
+        if method == "POST" and "uploadId=" in uri and self.mode == "dest-version" and 200 <= status < 300:
+            try:
+                replace_identical(self.peer, self.mode + "/new.bin", ORIGINAL)
+                self.calls["recreated"] += 1
+            except Exception as exc:
+                self.errors.append(repr(exc))
+                return True
         if method == "DELETE" and uri.endswith("/source.bin") and self.mode == "replaced":
             self.peer.write("replaced/source.bin", OTHER)
         if method == "DELETE" and uri.endswith("/source.bin") and self.mode == "lost":
@@ -169,8 +196,16 @@ def run(peer, cases, tmp):
                 point = "moveSealed" if mode == "before" else "moveDeleted"
                 check((tmp / (mode + "-stopped")).read_text() == point, "Did not reach stop point")
             n = audit.calls.copy()
-            check(n["remove"] == int(mode not in BLOCKED + ("local-change", "before", "copy-denied", "no-space")), (mode, n))
+            check(n["remove"] == int(mode not in BLOCKED + ("local-change", "dest-version", "before", "copy-denied", "no-space")), (mode, n))
             check(n["changed"] == int(mode == "local-change"), (mode, n))
+            check(n["recreated"] == int(mode == "dest-version"), (mode, n))
+            if mode == "late-tags":
+                key = peer.prefix + "/" + source
+                page = peer.store.list_object_versions(Bucket=BUCKET, Prefix=key)
+                original, = page["Versions"]
+                tags = peer.store.get_object_tagging(Bucket=BUCKET, Key=key, VersionId=original["VersionId"])
+                check(n["retagged"] == 1 and tags["TagSet"] == [{"Key":"review", "Value":"preserve"}],
+                      "Missing version-specific tag")
             check(n["hidden"] == int(mode == "lost"), (mode, n))
             check(n["damaged"] == int(mode == "damaged"), (mode, n))
             subprocess.run(cmd, env=dict(env, MOUNTLY_S3_MOVE_PHASE="inspect"), check=True, timeout=60)
@@ -178,7 +213,7 @@ def run(peer, cases, tmp):
             found = peer.store.list_objects_v2(Bucket=BUCKET, Prefix=peer.prefix + "/" + mode + "/")
             keys = {item["Key"][len(peer.prefix) + 1:] for item in found.get("Contents", [])}
             expected = {}
-            if mode in BLOCKED + ("local-change", "before", "copy-denied", "deny", "no-space"):
+            if mode in BLOCKED + ("local-change", "dest-version", "before", "copy-denied", "deny", "no-space"):
                 expected[source] = payload
             if mode in ("source", "delete-source") and source not in keys:
                 # Some compatible servers ignore a stale If-Match on DELETE.
@@ -197,7 +232,7 @@ def run(peer, cases, tmp):
             check(keys == set(expected), (mode, keys))
             for key, body in expected.items():
                 check(peer.read(key) == body, key)
-            if not mode.startswith("delete-") and mode not in BLOCKED + ("clean", "empty", "large", "versioned", "copy-denied", "no-space"):
+            if not mode.startswith("delete-") and mode not in BLOCKED + ("clean", "empty", "large", "versioned", "copy-denied", "dest-version", "no-space"):
                 saved = b"X" + payload[1:] if mode == "local-change" else payload
                 check((Path(tmp) / (mode + "-saved.bin")).read_bytes() == saved, mode)
             print("PASS S3 MOVE", mode, len(payload), "bytes", dict(n), flush=True)

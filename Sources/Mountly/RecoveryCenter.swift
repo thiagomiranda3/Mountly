@@ -196,11 +196,10 @@ struct RecoveryCenter: View {
   @ViewBuilder private var historyActions: some View {
     Button(L("Atividades por arquivo")) { activities = true }
     if bridge.storage.profile.kind == .dav || hasS3 {
-      if !hasS3 {
-        Button(L("Renomeações…")) {
-          model.showBatchNames(
-            id: id, bridge: bridge, directory: "", operation: .renameDAV, history: true)
-        }
+      Button(L("Renomeações…")) {
+        model.showBatchNames(
+          id: id, bridge: bridge, directory: "",
+          operation: hasS3 ? .renameS3 : .renameDAV, history: true)
       }
       Button(L("Duplicações…")) {
         model.showBatchNames(

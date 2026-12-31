@@ -784,7 +784,7 @@ extension Remote {
   @discardableResult func copyS3(
     _ source: String, _ dest: String, entry: Entry, from origin: Remote? = nil,
     reviewed: (digest: Data, session: Storage.ReadSession, directories: BatchDirectories)? = nil,
-    moving: S3MoveRecovery? = nil, check: () throws -> Void
+    relocating: S3Relocation? = nil, moving: S3MoveRecovery? = nil, check: () throws -> Void
   ) throws -> Entry {
     let input = origin ?? self
     guard input === self || input.p.canCopyOnService(to: p) else {
@@ -802,8 +802,13 @@ extension Remote {
       else { throw BatchNameFolder.unavailable }
       try reviewed.session.check()
     }
-    if moving != nil && (reviewed != nil || input !== self) { throw S3MoveRecovery.unconfirmed }
-    let metadata = try moving?.attributes ?? input.s3Metadata(
+    if moving != nil && (reviewed != nil || relocating == nil) { throw S3MoveRecovery.unconfirmed }
+    if let relocating {
+      guard input === self, relocating.matches(source, entry: entry, destination: dest) else {
+        throw S3MoveRecovery.unconfirmed
+      }
+    }
+    let metadata = try relocating?.original.attributes ?? input.s3Metadata(
       input.p.url(source), matching: entry.etag, reading: reviewed?.session)
     try check()
     let tag: String
@@ -825,6 +830,11 @@ extension Remote {
         p.url(dest), source: .object(source, entry, input, reviewed?.session), length: entry.size,
         condition: "If-None-Match: *", path: dest, metadata: metadata,
         headers: metadata.writeHeaders, previous: nil, check: check)
+    }
+    // Capture the ID before a listing or HEAD replaces the response headers.
+    if let relocating {
+      guard let handle else { throw S3MoveRecovery.unconfirmed }
+      try relocating.recordPublication(handle)
     }
     // The conditional write has returned. All calls below are reads,
     // including the listing and the final metadata checks.
@@ -857,8 +867,13 @@ extension Remote {
         try lookup(self, dest) == copy, try lookup(input, source) == entry
       else { throw Failure(L("Cópia não confirmada.")) }
     }
-    try confirmMetadata(metadata, url: p.url(dest), etag: copy.etag)
-    try input.confirmMetadata(metadata, url: input.p.url(source), etag: entry.etag)
+    if let relocating {
+      try relocating.confirmCopy(copy, on: self)
+      try relocating.confirmSource(on: self)
+    } else {
+      try confirmMetadata(metadata, url: p.url(dest), etag: copy.etag)
+      try input.confirmMetadata(metadata, url: input.p.url(source), etag: entry.etag)
+    }
     try check()
     if let reviewed {
       // Another client can introduce an ambiguous parent even while the

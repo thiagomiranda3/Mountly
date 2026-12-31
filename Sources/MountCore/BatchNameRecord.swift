@@ -33,6 +33,8 @@ package struct BatchNameRecord: Sendable {
     let witness: ClaimWitness.Identity
     let ledger: CopyNode
     var copyTo: String?
+    // Only S3 renames can remove a key and require an immutable revision.
+    var revisions: [Data]?
 
     func directories() throws -> BatchDirectories {
       guard format.duplicating || copyTo == nil else { throw BatchReceipts.damaged }
@@ -45,6 +47,7 @@ package struct BatchNameRecord: Sendable {
         case .renameDAV: "rename"
         case .duplicateS3: "s3-copy"
         case .duplicateDAV: "dav-copy"
+        case .renameS3: "s3-rename"
         }
       return "\(kind)/\(id.uuidString)/\(target)/"
     }
@@ -60,6 +63,12 @@ package struct BatchNameRecord: Sendable {
         (1...BatchNameFolder.limit).contains(pairs.count), digests.count == pairs.count,
         digests.allSatisfy({ $0.count == 32 })
       else { throw BatchReceipts.damaged }
+      if format == .renameS3 {
+        guard let revisions, revisions.count == pairs.count, revisions.allSatisfy({ $0.count == 32 })
+        else { throw BatchReceipts.damaged }
+      } else if revisions != nil {
+        throw BatchReceipts.damaged
+      }
       var sources = Set<String>()
       var targets = Set<String>()
       var total: Int64 = 0
@@ -163,7 +172,7 @@ package struct BatchNameRecord: Sendable {
   @concurrent package func saveOriginal(to destination: URL, in parent: LocalCopyFolder)
     async throws
   {
-    guard header.format == .renameDAV, let i = uncertain else { throw BatchReceipts.damaged }
+    guard !header.format.duplicating, let i = uncertain else { throw BatchReceipts.damaged }
     try await RecoveryIO.perform(for: header.profile) {
       try Journal.checkDirectory(url)
       guard try JournalFiles.Directory(url).node == node else { throw BatchReceipts.damaged }

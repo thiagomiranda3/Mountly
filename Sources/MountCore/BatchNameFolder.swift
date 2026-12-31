@@ -7,24 +7,28 @@ package enum BatchNameOperation: Int, Codable, Sendable {
   case renameDAV = 1
   case duplicateS3 = 2
   case duplicateDAV = 3
+  case renameS3 = 4
 
   package var provider: Provider {
     switch self {
     case .renameDAV, .duplicateDAV: .dav
-    case .duplicateS3: .s3
+    case .duplicateS3, .renameS3: .s3
     }
   }
-  package var duplicating: Bool { self != .renameDAV }
+  package var duplicating: Bool { self == .duplicateDAV || self == .duplicateS3 }
 
-  // After approval each duplicate reads the original once before the
-  // request and both files afterwards. Keep the displayed estimate exact.
-  var byteLimit: Int64 { duplicating ? Int64.max / 3 : Int64.max }
+  // Duplicates check both streams after copying. S3 renames also
+  // verify the destination after a confirmed deletion marker.
+  var byteLimit: Int64 {
+    if self == .renameS3 { return Int64.max / 4 }
+    return duplicating ? Int64.max / 3 : Int64.max
+  }
 
   func acceptsVersion(_ entry: Entry) -> Bool {
     switch self {
     case .renameDAV: true
     case .duplicateDAV: entry.etag.utf8.count > 2
-    case .duplicateS3: BatchNameFolder.canDuplicate(entry)
+    case .duplicateS3, .renameS3: BatchNameFolder.canDuplicate(entry)
     }
   }
 
@@ -42,6 +46,7 @@ package enum BatchNameOperation: Int, Codable, Sendable {
       case .renameDAV: "DAVRenames"
       case .duplicateDAV: "DAVDuplicates"
       case .duplicateS3: "S3Duplicates"
+      case .renameS3: "S3Renames"
       }
     return Journal.root.deletingLastPathComponent().appendingPathComponent(
       folder, isDirectory: true)
@@ -281,10 +286,22 @@ package struct BatchNameFolder: Sendable {
       let channel = try await storage.batchNameTransport(session)
       try await validate(on: channel)
       var digests = [Data]()
+      var revisions = [Data]()
       for pair in pairs {
         try Task.checkCancellation()
         try storage.checkSession(session)
-        let digest = try await channel.digest(pair.source(in: path), entry: pair.from)
+        let source = pair.source(in: path)
+        if operation == .renameS3 {
+          let revision = try await channel.reviewS3Rename(source, entry: pair.from)
+          if let previous = predecessor {
+            let index = previous.pairs.count - pairs.count + digests.count
+            guard previous.header.revisions?[index] == revision else {
+              throw BatchNameFolder.changed
+            }
+          }
+          revisions.append(revision)
+        }
+        let digest = try await channel.digest(source, entry: pair.from)
         if let previous = predecessor {
           let index = previous.pairs.count - pairs.count + digests.count
           guard previous.header.digests[index] == digest else { throw BatchNameFolder.changed }
@@ -293,7 +310,8 @@ package struct BatchNameFolder: Sendable {
         await progress(digests.count)
       }
       try await validate(on: channel)
-      return BatchNameReview(preview: self, digests: digests)
+      return BatchNameReview(
+        preview: self, digests: digests, revisions: revisions.isEmpty ? nil : revisions)
     }
 
     func validate(on channel: BatchNameTransport) async throws {
@@ -453,8 +471,10 @@ extension BatchNameRecord {
 package final class BatchNameReview: Sendable {
   package let preview: BatchNameFolder.Preview
   let digests: [Data]
+  let revisions: [Data]?
   private let used = Mutex(false)
-  fileprivate init(preview: BatchNameFolder.Preview, digests: [Data]) {
+  fileprivate init(preview: BatchNameFolder.Preview, digests: [Data], revisions: [Data]?) {
+    self.revisions = revisions
     self.preview = preview
     self.digests = digests
   }

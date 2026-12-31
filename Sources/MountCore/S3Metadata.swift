@@ -69,6 +69,16 @@ struct S3Metadata: Equatable {
     }
   }
 
+  static func publishedVersion(_ handle: OpaquePointer) throws -> String {
+    let bag = Response()
+    guard channel_visit_response_headers(
+      handle, Response.visit, Unmanaged.passUnretained(bag).toOpaque()) == 1,
+      bag.fields["x-amz-delete-marker"] == nil,
+      let version = bag.fields["x-amz-version-id"], version != "null"
+    else { throw S3MoveRecovery.unconfirmed }
+    return version
+  }
+
   static func deletionMarker(_ handle: OpaquePointer) throws -> String {
     let bag = Response()
     guard
@@ -167,7 +177,8 @@ extension Remote {
       throw Failure(L("Destino modificado."), 412)
     }
     let proof = try removalHistory(
-      path, entry: entry, version: fields["x-amz-version-id"], tag: tag, check: check)
+      path, entry: entry, version: fields["x-amz-version-id"], tag: tag,
+      requireVersion: expectedVersion != nil, check: check)
     try check()
     try call(url, method: "DELETE", headers: ["If-Match: " + tag])
     if let proof {
@@ -218,7 +229,7 @@ extension Remote {
 
   func s3Metadata(
     _ url: String, matching etag: String?, reading session: Storage.ReadSession? = nil,
-    onVersion: ((String?) -> Void)? = nil
+    historical version: String? = nil, onVersion: ((String?) -> Void)? = nil
   ) throws -> S3Metadata {
     // A batch may check the source a second time between COPY and
     // CompleteMultipartUpload. Scope the wake handler to HEAD and GET.
@@ -226,8 +237,10 @@ extension Remote {
     if let session { readSession = session }
     defer { readSession = prior }
     do {
-      try call(url, method: "HEAD", headers: etag.map { ["If-Match: " + $0] } ?? [])
+      let address = url + (version.map { "?versionId=" + escape($0) } ?? "")
+      try call(address, method: "HEAD", headers: etag.map { ["If-Match: " + $0] } ?? [])
       guard let handle else { throw S3Metadata.unavailable }
+      if let version, channel_has_version(handle, version) != 1 { throw S3Removal.conflict }
       let fields = try S3Metadata.response(handle, expected: etag)
       onVersion?(fields["x-amz-version-id"])
       var query = "?tagging="
