@@ -1,4 +1,4 @@
-# Mountly 1.0.0-rc.18
+# Mountly 1.0.0-rc.17
 
 ## Validação entre macOS e Linux
 
@@ -8,15 +8,23 @@
 
 Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-existing` retornaram sucesso e sobrescreveram uma criação concorrente confirmada pelo Linux. O ensaio do FTPS registrou respostas de sucesso do servidor com transferências incompletas. O rclone recusou dois desses envios em 12 tentativas na rodada com os seis protocolos. A frequência variou entre as rodadas. Isso reforça a importância da conferência de conteúdo. A causa das interrupções entre esses dois programas continua indeterminada.
 
-## RC18 · Em desenvolvimento
+## RC17 · Preparada para validação
+
+### Compilação 212
+
+**[M251 · Falhas ao baixar o cofre](BUILD.md#salvar-um-cofre-do-s3-no-mac).** Em 31 de dezembro, sete disputas e falhas controladas por servidor preservaram os dados de outro processo, inclusive o objeto alterado durante a leitura, a pasta ou o link criado no destino e um arquivo temporário trocado por outro com mesmo tamanho e data. A troca de sessão e o cancelamento interromperam a operação depois da primeira leitura de conteúdo.
+
+Nos seis [cenários de transferência](BUILD.md#cofre-s3-em-várias-partes), o MinIO e o RustFS receberam um novo pedido a partir do byte 4.194.304 após a interrupção. Uma continuação adulterada foi recusada mesmo com tamanho e ETag preservados. A pausa manual reiniciou a leitura do arquivo em andamento. Em uma execução com 16.781.493 bytes cifrados, o pico de RSS do processo de teste cresceu 2,30 MiB no MinIO e 2,06 MiB no RustFS durante a cópia normal. Na retomada, cresceu 2,42 e 2,73 MiB, respectivamente. Esses valores não incluem os servidores.
+
+**[M252 · Compatibilidade multipart com o rclone](BUILD.md#respostas-multipart-ambíguas-no-s3).** O servidor S3 do rclone 1.76.1 revelou uma regressão na abertura de envios introduzida na compilação 210. Dois testes falharam. A correção reconhece o elemento de abertura sem o sufixo `Result` e mantém a conferência do bucket, da chave e do identificador único. Passaram os 771 testes com os servidores locais e os 783 testes Swift da bateria geral.
+
+A nova execução de [M17](BUILD.md#laboratório-de-versões) completou 2.000 operações. Passaram as verificações de 836 versões, 215 exclusões, 197 edições recuperadas e 48 interrupções sem repetição de PUT.
 
 ### Compilação 211
 
 **[M250 · Salvar um cofre do S3 no Mac](BUILD.md#salvar-um-cofre-do-s3-no-mac).** Em 31 de dezembro, o Mountly recuperou um cofre de arquivo único e outro com uma coleção, usando um processo novo sem o histórico, a senha ou a pasta original. Cada servidor recebeu seis leituras de conteúdo, uma por arquivo. Os dois identificadores e todas as pastas e arquivos cifrados conferiram no MinIO e no RustFS. A repetição no destino ocupado foi recusada antes da primeira requisição.
 
 No Alpine sem acesso à rede, o rclone restaurou a coleção baixada do RustFS e devolveu os arquivos, as pastas vazias e o recibo esperados. No Mac, a ação do gerenciador produziu uma cópia idêntica e liberou o volume ao final. A bateria Swift passou em 783 testes. As telas foram verificadas em português e inglês.
-
-## RC17 · Preparada para validação
 
 ### Compilação 210
 
@@ -65,7 +73,9 @@ O caso maior chegou a 71 objetos em 266 pastas e voltou às verificações por c
 
 **[M244 · Publicar um cofre em uma nova pasta do S3](BUILD.md#publicar-um-cofre-novo-no-s3).** Em 31 de dezembro, MinIO e RustFS passaram nos oito cenários com objetos pequenos. Cada rodada teve 27 tentativas de gravação condicional, nenhuma repetição e seis registros reabertos em outro processo sem escrita. O cliente Alpine recuperou toda a coleção diretamente do RustFS. No volume de rede montado, o gerenciador permitiu pausar, recusou dois envios simultâneos e descartou a autorização depois da ejeção. A conta comercial continua em M10.
 
-## RC16 · Em validação
+## RC16 · Publicada em 31 de dezembro de 2026
+
+[Pacote e SHA-256](https://github.com/thiagomiranda3/Mountly/releases/tag/v1.0.0-rc.16). A revisão `19b7ae0` passou nos 763 testes Swift iniciais, em 80 interrupções de gravação, em 2.000 operações com dois processos e nas 60 combinações de **Limites de conexão** nos dois idiomas. O aplicativo, a extensão do Finder, o rclone 1.76.1 e sua licença foram conferidos na imagem montada. O pacote e o arquivo de verificação baixados do GitHub coincidiram byte a byte com os que passaram nos testes.
 
 ### Compilação 204
 

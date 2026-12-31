@@ -6,6 +6,7 @@ from pathlib import Path
 import secrets
 import subprocess
 import tempfile
+import time
 from urllib.parse import parse_qs, unquote, urlsplit
 import uuid
 from xml.etree import ElementTree
@@ -55,6 +56,9 @@ class Protocol:
         self.exact = set()
         self.inspected = set()
         self.detail_reads = 0
+        self.reads = defaultdict(int)
+        self.pinned = {}
+        self.starts = defaultdict(list)
         self.hidden = set()
         self.injected = set()
         self.codes = {}
@@ -98,9 +102,13 @@ class Protocol:
                         self.detail_reads += 1
                     return True
                 if method == "GET" and "list-type=" not in uri:
-                    self.identify(uri)
+                    _, _, child, _ = self.identify(uri)
                     tags = headers.get_all("If-Match", [])
                     check(len(tags) == 1 and tags[0].startswith('"'), "Unpinned multipart read")
+                    if self.stage.startswith("read-") and child == self.large.name:
+                        check(self.pinned.setdefault(self.stage, tags) == tags, "Validator changed")
+                        first = headers.get("Range", "bytes=0-").partition("=")[2].partition("-")[0]
+                        self.starts[self.stage].append(int(first))
                 return True
             name, key, child, query = self.identify(uri)
             check(self.stage == ("exit" if name == "exit" else "send"), "Unexpected mutation")
@@ -148,6 +156,44 @@ class Protocol:
         except Exception as error:
             self.errors.append(str(error))
             return False
+
+    def deliver(self, method, uri, result, wire):
+        # The relay is a separate process from Mountly. Keep the original
+        # length and ETag, including for a deliberately torn or altered body.
+        if method != "GET" or not self.stage.startswith("read-") or "list-type=" in uri:
+            return False
+        try:
+            name, _, child, _ = self.identify(uri)
+            check(name == "valid" and child in (self.large.name, self.receipt.name),
+                  "Download left the approved tree")
+            part = "large" if child == self.large.name else "receipt"
+            key = (self.stage, part)
+            self.reads[key] += 1
+            check(self.reads[key] <= 4, "Repeated payload request")
+            if part != "large":
+                return False
+            if self.stage in ("read-resume", "read-mixed") and self.reads[key] == 1:
+                wire.write(result[:CHUNK // 2])
+                return True
+            if self.stage in ("read-wrong", "read-mixed"):
+                middle = len(result) // 2
+                wire.write(result[:middle] + bytes([result[middle] ^ 1]) + result[middle + 1:])
+                return True
+            if self.stage == "read-short":
+                wire.write(result[:min(len(result) // 2, CHUNK // 2)])
+                return True
+            if self.stage == "read-pause" and self.reads[key] == 1:
+                wire.write(result[:CHUNK // 2])
+                wire.flush()
+                time.sleep(0.35)
+                wire.write(result[CHUNK // 2:])
+                return True
+        except (BrokenPipeError, ConnectionResetError):
+            return True
+        except Exception as error:
+            self.errors.append(str(error))
+            return True
+        return False
 
     def simulate(self, method, uri):
         if method in ("GET", "HEAD"):
@@ -339,6 +385,28 @@ def exercise(peer):
                 parts = store.list_parts(Bucket=BUCKET, Key=key, UploadId=token)
                 check([p["Size"] for p in parts["Parts"]] == [size], "Pending upload changed")
             print("PASS original, parallel and sibling parts remained unchanged", flush=True)
+            for attempt in ("read-short", "read-wrong", "read-pause", "read-resume", "read-mixed", "read-ok"):
+                test(attempt)
+                content = audit.reads[attempt, "large"]
+                receipt = audit.reads[attempt, "receipt"]
+                saved = base / attempt
+                if attempt in ("read-resume", "read-mixed", "read-short"):
+                    starts = [0, CHUNK // 2]
+                else:
+                    starts = [0, 0] if attempt == "read-pause" else [0]
+                check(audit.starts[attempt] == starts and content == len(starts) and receipt <= 1,
+                      f"Unexpected retry range {attempt} {audit.starts[attempt]}")
+                if attempt in ("read-short", "read-wrong", "read-mixed"):
+                    check(not saved.exists(), "Partial or altered data published")
+                else:
+                    check(receipt == 1,
+                          f"Unexpected transfer counts {attempt} {content} {receipt}")
+                    check({p.name: checksum(p) for p in saved.iterdir()} == before,
+                          "Recovered multipart vault differs")
+                    verify_id(saved, (base / "one.id").read_text())
+                print("PASS read traffic", attempt, starts, "starting offsets", receipt, "receipt", flush=True)
+            check(checksum(base / "held-input.bin") == original, "Local original changed")
+            check(not list(base.glob(".Mountly-*.vault.noindex")), "Unexpected residue")
         if isinstance(peer, Remote):
             linux_check(peer, base, original)
 

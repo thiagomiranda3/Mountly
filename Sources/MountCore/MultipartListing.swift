@@ -14,8 +14,10 @@ enum MultipartListing {
       self.node = node
     }
 
-    init(_ data: Data, root: String) throws {
-      guard let node = try Listing.document(data).rootElement(), node.localName == root else {
+    init(_ data: Data, root: String, alternate: String? = nil) throws {
+      guard let node = try Listing.document(data).rootElement(), let name = node.localName,
+        name == root || name == alternate
+      else {
         throw invalid
       }
       try self.init(node)
@@ -78,7 +80,10 @@ enum MultipartListing {
   }
 
   static func initiated(_ data: Data, bucket: String, key: String) throws -> String {
-    let row = try Row(data, root: "InitiateMultipartUploadResult")
+    // rclone serve s3 1.76.1 omits the Result suffix on initiation only.
+    // Both responses must identify the requested target and exactly one upload.
+    let row = try Row(
+      data, root: "InitiateMultipartUploadResult", alternate: "InitiateMultipartUpload")
     try row.identify(bucket, key)
     return try row.upload()
   }

@@ -104,7 +104,9 @@ def interruptions(remote, late=False, *, audit=None):
                 self.send_header("Content-Length", length)
                 self.send_header("Connection", "close")
                 self.end_headers()
-                self.wfile.write(result)
+                deliver = getattr(audit, "deliver", None)
+                if deliver is None or not deliver(method, self.path, result, self.wfile):
+                    self.wfile.write(result)
             finally:
                 conn.close()
 

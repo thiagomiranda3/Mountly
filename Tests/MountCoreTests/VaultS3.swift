@@ -199,6 +199,11 @@ import Testing
         return try await S3VaultCheck.review(
           on: store, location: location, expecting: ref, control: DownloadControl())
       }
+      if phase.hasPrefix("save-") {
+        let plan = try await review("one", as: phase == "save-wrong" ? "many" : "one")
+        try await interruptedSave(phase, plan: plan, store: store)
+        return
+      }
       if phase == "download" {
         let parent = try await LocalCopyFolder.inspect(root)
         for name in ["one", "many"] {
@@ -357,7 +362,9 @@ import Testing
       }
     case "scale": try await peer.measure(URL(filePath: try #require(env["MOUNTLY_RCLONE"])))
     case "inspect": try await peer.inspect()
-    case let stage? where ["preview", "confirm", "download", "late", "corrupt"].contains(stage):
+    case let stage?
+    where stage.hasPrefix("save-")
+      || ["preview", "confirm", "download", "late", "corrupt"].contains(stage):
       try await S3VaultListing.$pageLimit.withValue(2) {
         try await peer.verifyRemote(stage)
       }

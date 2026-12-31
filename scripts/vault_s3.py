@@ -17,6 +17,7 @@ from docker_faults import interruptions
 from docker_lab import ALPINE, DOCKER, Lab, Remote, limits, swift_env
 from vault_collection import check, linux_decrypt, receipt, tree
 from verify_vault import verify_id
+from vault_download import DownloadFaults
 
 
 class LocalPeer:
@@ -48,6 +49,7 @@ class Audit:
         self.writes = {}
         self.errors = []
         self.late = None
+        self.downloading = DownloadFaults(base, remote)
         self.first = {}
         self.phase = "build"
 
@@ -68,7 +70,10 @@ class Audit:
             if self.delay:
                 time.sleep(self.delay / 1000)
             if method in ("GET", "HEAD"):
-                if self.phase in ("confirm", "download", "late", "corrupt") and kind == "GET":
+                saving = self.phase.startswith("save-")
+                if saving:
+                    self.downloading.inject(self.phase, kind, self.traffic[self.phase, "GET"])
+                if (saving or self.phase in ("confirm", "download", "late", "corrupt")) and kind == "GET":
                     self.key(path)
                     tags = headers.get_all("If-Match", [])
                     check(len(tags) == 1 and tags[0].startswith('"') and tags[0].endswith('"'),
@@ -97,6 +102,13 @@ class Audit:
     def hide(self, method, path, status, length):
         if method == "GET" and "list-type=" in path:
             self.list_bytes[self.phase] += length
+        if method == "GET" and self.phase == "save-late" and "list-type=" not in path:
+            try:
+                name, relative, _ = self.key(path)
+                check(name == "one" and status in (200, 206), "Unexpected download target")
+                self.downloading.edit_after_read(relative, len(self.writes[relative]))
+            except Exception as error:
+                self.errors.append(error)
         if method == "GET" and self.phase == "late" and "list-type=" not in path and not self.late:
             try:
                 name, relative, child = self.key(path)
@@ -266,6 +278,7 @@ def exercise(peer):
                       "Downloaded ciphertext differed from the original")
             check(not list(base.glob(".Mountly-*.vault.noindex")), "Workspace left after success")
             print("PASS six objects read once, exact ciphertext and independent IDs", flush=True)
+            audit.downloading.exercise(test, audit.traffic, audit.writes)
             test("late")
             check(audit.late and audit.traffic["late", "GET"] == 4, "Missing late edit")
             test("corrupt")

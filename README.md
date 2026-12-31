@@ -4,9 +4,9 @@
 
 Volumes remotos no Finder, controlados por um único ícone na barra de menus. Feito para macOS 27 em Swift 6, SwiftUI e AppKit. Código aberto sob [licença MIT](LICENSE).
 
-**[Baixar RC15 para Apple Silicon](https://github.com/thiagomiranda3/Mountly/releases/tag/v1.0.0-rc.15)** · Para editar por FTP ou FTPS, revise a [confirmação de uso exclusivo](#escrita-em-ftp-e-ftps).
+**[Baixar RC16 para Apple Silicon](https://github.com/thiagomiranda3/Mountly/releases/tag/v1.0.0-rc.16)** · Para editar por FTP ou FTPS, revise a [confirmação de uso exclusivo](#escrita-em-ftp-e-ftps).
 
-**1.0.0-rc.18 em desenvolvimento** · [Recupere um cofre do S3 no Mac](#salvar-um-cofre-do-s3-no-mac), [envie um cofre ao S3](#enviar-um-cofre-ao-s3), [guarde uma cópia no Dropbox](#enviar-uma-cópia-ao-dropbox) ou [crie um cofre local](#cofre-local).
+**1.0.0-rc.17 em desenvolvimento** · [Recupere um cofre do S3 no Mac](#salvar-um-cofre-do-s3-no-mac), [envie um cofre ao S3](#enviar-um-cofre-ao-s3), [guarde uma cópia no Dropbox](#enviar-uma-cópia-ao-dropbox) ou [crie um cofre local](#cofre-local).
 
 [Retome um arquivo ou escolha outro nome](#retomar-um-arquivo-ou-escolher-outro-nome), [confira uma cópia de pasta interrompida](#salvar-uma-pasta-offline) e [pause a conferência local](#conferência-antes-de-salvar).
 
@@ -1015,7 +1015,7 @@ Na compilação 207 ou posterior, basta uma conexão S3 montada no modo de rede 
 
 Na compilação 211 ou posterior, clique em **Salvar no Mac…** na [prévia do cofre](#conferir-um-cofre-no-s3). Escolha um nome novo em um disco local fora dos volumes do Mountly. Você precisa de espaço para todos os dados criptografados. A senha só será necessária ao abrir a cópia.
 
-O Mountly lê os arquivos em uma pasta temporária, confere o identificador da transferência e lê os arquivos locais de novo. A pasta aparece no destino depois que as verificações passam. Se outro programa criar uma pasta com o mesmo nome, o Mountly preserva essa pasta. Uma pausa durante a transferência pode exigir reler o arquivo em andamento.
+O Mountly lê os arquivos em uma pasta temporária, confere o identificador da transferência e lê os arquivos locais de novo. A pasta aparece no destino depois que as verificações passam. Se outro programa criar uma pasta com o mesmo nome, o Mountly preserva essa pasta. Em caso de queda breve, uma nova tentativa pode pedir só os bytes que faltam. Se você usar **Pausar**, o Mountly pode reler o arquivo em andamento. Se o app encerrar, comece uma nova transferência em outro destino. Preserve as pastas temporárias que contiverem alterações suas.
 
 Após **Cofre salvo e conferido no Mac**, clique em **Mostrar no Finder**. Para recuperar os arquivos legíveis, escolha **Restaurar cofre**, selecione a pasta salva e informe a senha. Preserve a cópia criptografada até conferir a restauração.
 

@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 
 @testable import MountCore
@@ -11,6 +12,55 @@ import Testing
   extension VaultPeer {
     private func saved(_ path: String) throws -> String {
       try String(contentsOf: root.appending(path: path), encoding: .utf8)
+    }
+
+    func downloadLarge(_ phase: String) async throws {
+      var config = profile
+      config.readOnly = true
+      let reader = try Storage(Account(config, secret: "test-only"))
+      let plan = try await S3VaultCheck.review(
+        on: reader, location: saved("valid.prefix"), expecting: VaultReference(saved("one.id")),
+        control: DownloadControl())
+      let parent = try await LocalCopyFolder.inspect(root)
+      let target = root.appending(path: phase, directoryHint: .isDirectory)
+      let control = DownloadControl()
+      let start = try ProcessSample()
+      if ["read-short", "read-wrong", "read-mixed"].contains(phase) {
+        do {
+          try await plan.save(on: reader, to: target, in: parent, control: control)
+          Issue.record("Unexpected publication after an interrupted or altered response")
+        } catch let failure as Failure {
+          if phase != "read-short" {
+            try #require(failure.message == VaultReference.mismatch.message)
+          }
+        }
+        try #require(!fm.fileExists(atPath: target.path))
+      } else {
+        let paused = Mutex<Int64>(0)
+        try await plan.save(on: reader, to: target, in: parent, control: control) { done, total in
+          guard phase == "read-pause", done > 1 << 20, total - done > 1 << 20 else { return }
+          let hold = paused.withLock { value in
+            guard value == 0 else { return false }
+            value = done
+            return true
+          }
+          if hold {
+            control.pause()
+            control.resume()
+          }
+        }
+        if phase == "read-pause" { try #require(paused.withLock { $0 } > 0) }
+      }
+      let end = try ProcessSample()
+      let residue = try fm.contentsOfDirectory(atPath: root.path).filter {
+        $0.hasPrefix(".Mountly-") && $0.hasSuffix(".vault.noindex")
+      }
+      try #require(residue.isEmpty)
+      print(
+        "PASS large ciphertext destination", phase, plan.bytes,
+        "physical_delta", Int64(end.memory) - Int64(start.memory), "peak_RSS_delta",
+        end.peak - start.peak,
+        "cpu_us", end.cpu - start.cpu)
     }
 
     func largeVault(_ tool: URL) async throws {
@@ -159,6 +209,12 @@ import Testing
     let env = ProcessInfo.processInfo.environment
     let peer = try VaultPeer(env)
     let stage = try #require(env["MOUNTLY_VAULT_PARTS_STAGE"])
+    if ["read-short", "read-pause", "read-wrong", "read-ok", "read-resume", "read-mixed"].contains(
+      stage)
+    {
+      try await peer.downloadLarge(stage)
+      return
+    }
     if stage == "inspect" || stage == "peers" {
       try await peer.largeInspect(overlap: stage == "peers")
       return

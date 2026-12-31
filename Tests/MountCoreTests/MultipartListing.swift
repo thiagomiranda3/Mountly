@@ -24,7 +24,10 @@ struct MultipartListingTests {
     }
     let valid = identity + token
     #expect(try start(valid) == id)
-    #expect(throws: Failure.self) { try start(valid, root: "Error") }
+    #expect(try start(valid, root: "InitiateMultipartUpload") == id)
+    for root in ["Error", "InitiateMultipartUploadResponse", "CompleteMultipartUploadResult"] {
+      #expect(throws: Failure.self) { try start(valid, root: root) }
+    }
     for invalid in [
       token, identity, valid + token, valid + "<UploadId>other</UploadId>", valid + "<Error/>",
       valid + "<Bucket>demo</Bucket>", valid + "<Key>root/é</Key>",
@@ -35,6 +38,7 @@ struct MultipartListingTests {
       "<Bucket>demo</Bucket><Key>root/e\u{0301}</Key>" + token,
     ] {
       #expect(throws: Failure.self) { try start(invalid) }
+      #expect(throws: Failure.self) { try start(invalid, root: "InitiateMultipartUpload") }
     }
   }
 

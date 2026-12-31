@@ -265,6 +265,8 @@ O programa de controle confere os dois identificadores, todos os bytes cifrados 
 
 A transferência escreve no mesmo fluxo que calcula o identificador remoto. O aplicativo reabre os arquivos locais e recalcula o identificador antes da publicação exclusiva. Essa segunda leitura usa o disco do Mac. O botão de salvar depois de **Conferir conteúdo** começa uma transferência nova porque a conferência anterior descartou o conteúdo lido.
 
+O [teste de concorrência](../scripts/vault_download.py) cria uma pasta ou um link no destino durante a leitura. Também troca um arquivo temporário depois da conferência local, mantendo tamanho e data, e substitui um objeto remoto entre a leitura pelo servidor e a entrega ao Mac. Verifique que o outro conteúdo permaneceu intacto e que nenhuma dessas tentativas publicou a pasta local. O cancelamento e a troca de sessão devem interromper a transferência após um GET. Com o identificador errado, os dois GETs terminam e a cópia é recusada.
+
 ### Cofre S3 em várias partes
 
 O [laboratório multipart](../scripts/vault_parts.py) cria um bucket temporário com versões, um arquivo de 16 MiB mais nove bytes e um cofre de arquivo único. O arquivo cifrado exige três partes. A última é menor que 8 MiB. Use o MinIO para o teste local e a [rede descartável de contêineres](#clientes-linux-no-docker) com RustFS e Alpine para a verificação independente.
@@ -285,6 +287,17 @@ MOUNTLY_MINIO="$PWD/.build/tools/minio" MOUNTLY_VAULT_PARTS=1 .build-fixtures/bi
 | Erro dentro de HTTP 200 | Envio sem confirmação |
 | Resposta final perdida depois da publicação | Arquivo íntegro sem confirmação, recibo ausente |
 | Processo encerrado após a primeira parte | Lote reaberto e uma sessão multipart de 8 MiB no servidor |
+
+O mesmo teste simula falhas durante a leitura da cópia boa pelo Mac. Compare os deslocamentos solicitados em bytes, o número de leituras do recibo, o identificador e os resumos de cada arquivo. Nenhum caso deve afetar a origem nem deixar arquivos temporários.
+
+| Leitura do arquivo cifrado | Início dos pedidos de conteúdo | Resultado esperado |
+|---|---|---|
+| Sem falha | 0 | Pasta idêntica |
+| Queda após 4 MiB | 0 e 4.194.304 | Pasta idêntica |
+| Nova queda durante a retomada | 0 e 4.194.304 | Nenhuma pasta publicada |
+| Troca de um byte na continuação | 0 e 4.194.304 | Nenhuma pasta publicada |
+| Troca de um byte na primeira resposta | 0 | Nenhuma pasta publicada |
+| Pausa manual no meio do arquivo | 0 e 0 | Pasta idêntica |
 
 Após reabrir os sete lotes em modo de leitura, confirme que só o processo encerrado deixou uma parte pendente. O teste cria uma segunda tentativa de 37 bytes para essa chave e uma de 99 bytes para uma chave com o mesmo prefixo. O Mountly deve listar duas tentativas ao consultar o lote. O cliente independente confere os três envios antes e depois da consulta.
 
@@ -1131,6 +1144,12 @@ Na terceira montagem, outro processo exporta os oito arquivos e compara os dados
 ### Respostas multipart ambíguas no S3
 
 O Mountly confere o bucket e a chave que o servidor devolve ao [iniciar](https://docs.aws.amazon.com/AmazonS3/latest/API/API_CreateMultipartUpload.html) e ao [concluir](https://docs.aws.amazon.com/AmazonS3/latest/API/API_CompleteMultipartUpload.html) o envio. Sem identidade inequívoca na abertura, ele não envia partes nem tenta cancelar um identificador que pode pertencer a outro cliente. Se faltar a confirmação final, preserve a origem e confira o destino antes de tentar novamente.
+
+No teste com `rclone serve s3` 1.76.1, a resposta inicial usou `InitiateMultipartUpload` em vez de `InitiateMultipartUploadResult`. O leitor admite esses dois nomes somente nessa etapa, com as mesmas exigências para os campos. Teste também esse servidor antes de fechar uma versão.
+
+```sh
+MOUNTLY_SYNC_ONLY=1 MOUNTLY_S3_SERVER="$PWD/.build/tools/rclone" .build-fixtures/bin/python scripts/fixtures.py
+```
 
 A [listagem de envios](https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListMultipartUploads.html) e a [consulta de partes](https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListParts.html) usam marcadores diferentes. O cliente exige correspondência byte a byte para os campos de identidade e valida a sequência de páginas. Em uma página final de partes, o MinIO devolveu zero no próximo marcador. O Moto e o RustFS devolveram o número da última parte. O cliente admite as duas formas. Uma página truncada precisa avançar até o número da última parte recebida.
 
