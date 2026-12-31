@@ -25,6 +25,7 @@ struct FinderWrites: Sendable {
   struct Attempt {
     var id: UUID?
     var path = ""
+    var unfinished: HTTP.Body?
     var pending = false
     var verified = false
   }
@@ -173,6 +174,7 @@ struct FinderWrites: Sendable {
     let file = try JournalWriter(journal, progress: report.step(.receiving))
     if expectsContinue { try await io.send(Data("HTTP/1.1 100 Continue\r\n\r\n".utf8)) }
     let expected = try await io.consume(body, to: file)
+    attempt.unfinished = nil
     try file.finish()
     try journal.beginUpload(expected)
     do {

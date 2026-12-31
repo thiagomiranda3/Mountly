@@ -208,7 +208,7 @@ package final class Bridge: @unchecked Sendable {
           if let ticket = arrival { nativeReads.abandon(ticket) }
           arrival = nil
         }
-        guard io.readyForNext, connections.next(conn) else { return }
+        guard io.readyForNext, connections.watchInput(conn) else { return }
       }
     } catch {
       io.reusable = false
@@ -256,6 +256,7 @@ package final class Bridge: @unchecked Sendable {
       if request.method == "PUT" { upload.path = visible }
       let conditions = try HTTPConditions(h)
       let body = try HTTP.Body(h, upload: request.method == "PUT")
+      if webDAVFS, request.method == "PUT", body.size != 0 { upload.unfinished = body }
       let readSession = storage.sessionGeneration
       let result = try await resolve(visible, browsing: browsing)
       let path = result.path
@@ -448,7 +449,7 @@ package final class Bridge: @unchecked Sendable {
           // Still refuse it explicitly, but never report that refusal as
           // a document save failure or replace a real recovery warning.
           if request.method == "PUT", path.remoteName == ".DS_Store", webDAVFS {
-            try? await io.respond(403)
+            try? await io.refuse(403, unfinished: upload.unfinished, connections: connections)
             return
           }
           throw Failure(L("Metadado reservado."), 403)
@@ -501,7 +502,11 @@ package final class Bridge: @unchecked Sendable {
         // WebDAVFS retries 503 on open in a tight loop. Return one failed
         // dependency to the caller and preserve the original cause above.
         let dependency = nativeGET && (500...599).contains(status) && status != 507
-        try? await io.respond(dependency ? 424 : status)
+        if let unfinished = upload.unfinished {
+          try? await io.refuse(status, unfinished: unfinished, connections: connections)
+        } else {
+          try? await io.respond(dependency ? 424 : status)
+        }
       }
     }
   }

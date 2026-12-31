@@ -254,6 +254,49 @@ extension NetworkVolume {
     #expect(bridge.connections.statistics.accepted == 1)
   }
 
+  #if DEBUG
+    /// WebDAVFS can receive a refusal before it starts sending the body,
+    /// but wait on the writer until *all* its buffered data has gone out.
+    func checkEarlyRefusal(chunked: Bool, stopped: Bool) async throws {
+      let tracker = bridge.connections
+      func waitUntil(_ predicate: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(3)
+        while !predicate(), .now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+        try #require(predicate())
+      }
+      let result = try await withSocket { io, port in
+        let block = Data(repeating: 90, count: 128 << 10)
+        let length = block.count * 64 + 17
+        let fields = [
+          "PUT \(root.appendingPathComponent("Leia-me.txt").path) HTTP/1.1",
+          "Host: 127.0.0.1:\(port)", "Authorization: \(authorization)",
+          "User-Agent: WebDAVFS/3.0.0", "Connection: keep-alive",
+          chunked ? "Transfer-Encoding: chunked" : "Content-Length: \(length)", "", "",
+        ].joined(separator: "\r\n")
+        try await io.send(Data(fields.utf8))
+        let reply = try await io.headers()
+        try #require(reply.target == "403" && reply.fields["connection"] == "close")
+        try #require(reply.fields["content-length"] == "0")
+        try await waitUntil { tracker.timerArmed && tracker.statistics.live == 1 }
+        if stopped {
+          // A stalled client does not keep a volume or its timer alive.
+          tracker.expire(at: .now() + .seconds(LoopbackConnections.idleSeconds + 1))
+        } else {
+          for _ in 0..<64 {
+            if chunked { try await io.send(Data("20000\r\n".utf8)) }
+            try await io.send(block)
+            if chunked { try await io.send(Data("\r\n".utf8)) }
+          }
+          let tail = chunked ? Data("0\r\n\r\n".utf8) : Data(block.prefix(17))
+          try await io.send(tail, ending: true)
+        }
+        try await waitUntil { !tracker.timerArmed && tracker.statistics.live == 0 }
+        return tracker.statistics.requests
+      }
+      #expect(result == 1)
+    }
+  #endif
+
   /// URLSession may select another connection without an Authorization
   /// header. Keep both requests on a specific socket for this check.
   func checkAnonymousFollowUp(_ path: String) async throws {

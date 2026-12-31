@@ -1,4 +1,5 @@
 """Exercise the macOS WebDAV client when the journal volume is almost full."""
+import argparse
 import os
 from pathlib import Path
 import shutil
@@ -27,7 +28,7 @@ def fill_journal(root, disk):
         os.fsync(f.fileno())
 
 
-def run(root):
+def run(root, mib):
     remote = root / "server"
     remote.mkdir()
     original = b"Q" * (128 << 10)
@@ -54,21 +55,26 @@ def run(root):
         fill_journal(root, disk)
         remaining = shutil.disk_usage(disk).free
         check(65 << 20 < remaining < 69 << 20, f"Unexpected free space: {remaining}")
-        env = dict(os.environ, MOUNTLY_JOURNAL_PRESSURE=str(port), MOUNTLY_JOURNAL_ROOT=str(root))
+        check(shutil.disk_usage(root).free > (mib + 1024) << 20, "Not enough room for the native Mac copy")
+        env = dict(os.environ, MOUNTLY_JOURNAL_PRESSURE=str(port), MOUNTLY_JOURNAL_ROOT=str(root),
+                   MOUNTLY_JOURNAL_MIB=str(mib))
         result = subprocess.run(["swift", "test", "-j", "4", "--filter", "finderJournalSpace"],
                                 env=env, timeout=300)
         after = shutil.disk_usage(disk).free
         print("Finder pressure", remaining, after, "remote mutations", writes, flush=True)
-        assert proof.read_bytes() == original and after >= 64 << 20
-        assert writes == []
+        check(proof.read_bytes() == original and after >= 64 << 20, "Original or safety margin changed")
+        check(not writes, "The server received a mutation after refusing this edit")
         result.check_returncode()
-        print("PASS mounted edit out of space, original intact, no remote mutation")
+        print(f"PASS mounted edit out of space, original intact, no remote mutation ({mib} MiB)")
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--mib", type=int, default=8, choices=(8, 96, 512))
+    args = parser.parse_args()
     root = Path(tempfile.mkdtemp(prefix="mountly-writer-")).resolve()
     try:
-        run(root)
+        run(root, args.mib)
     finally:
         mounts = root / "volumes"
         if (root / "disk").is_mount() or (mounts.is_dir() and any(p.is_mount() for p in mounts.iterdir())):

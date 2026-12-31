@@ -68,11 +68,11 @@ private func localImage() async throws -> Bridge {
     clients.expire(at: past)
     #expect(clients.statistics.live == 1 && !clients.timerArmed)
     #expect(!clients.received(header, reusable: false))
-    clients.next(body)
+    clients.watchInput(body)
     #expect(clients.statistics.live == 1 && clients.timerArmed)
     clients.expire(at: .now() + .seconds(LoopbackConnections.idleSeconds))
     #expect(clients.statistics.live == 0 && !clients.timerArmed)
-    clients.next(body)
+    clients.watchInput(body)
     #expect(!clients.timerArmed)
     #expect(clients.statistics.accepted == 2 && clients.statistics.requests == 1)
   }

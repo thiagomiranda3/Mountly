@@ -2,7 +2,8 @@ import Foundation
 import Network
 
 /// HTTP/1.1 connections from DiskImages or the WebDAV client on this Mac.
-/// One shared header deadline per volume. No timer during an active body.
+/// One shared idle timer per volume for headers and closing failed uploads.
+/// There is no timer during a normal transfer or once all clients leave.
 final class LoopbackConnections: @unchecked Sendable {
   struct Counts: Sendable {
     var accepted = 0
@@ -50,12 +51,12 @@ final class LoopbackConnections: @unchecked Sendable {
       counts.accepted += 1
       counts.live = clients.count
       counts.peak = max(counts.peak, clients.count)
-      waitForHeader(connection)
+      armDeadline(connection)
       return true
     }
   }
 
-  private func waitForHeader(_ connection: NWConnection) {
+  private func armDeadline(_ connection: NWConnection) {
     // A late completion for an already retired client must not arm a
     // stray wake-up on a mounted but otherwise idle volume.
     guard let index = clients.index(forKey: ObjectIdentifier(connection)) else { return }
@@ -67,10 +68,10 @@ final class LoopbackConnections: @unchecked Sendable {
     }
   }
 
-  @discardableResult func next(_ connection: NWConnection) -> Bool {
+  @discardableResult func watchInput(_ connection: NWConnection) -> Bool {
     lock.withLock {
       guard !stopped, clients[ObjectIdentifier(connection)] != nil else { return false }
-      waitForHeader(connection)
+      armDeadline(connection)
       return true
     }
   }

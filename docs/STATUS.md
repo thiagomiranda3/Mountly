@@ -10,6 +10,14 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC25 · Em desenvolvimento
 
+### Compilação 266
+
+**[M311 · Resposta ao salvar sem espaço local](BUILD.md#recepção-de-um-documento-com-pouco-espaço).** Na validação da compilação 264, a sincronização de um documento ficou presa em `fsync` por mais de cinco minutos. A ponte local respondeu 507 antes do primeiro byte. O macOS ainda estava enviando o arquivo quando a ponte encerrou a conexão. O original de 128 KiB permaneceu intacto.
+
+A ponte passou a [encerrar a conexão em duas etapas](https://www.rfc-editor.org/rfc/rfc9112.html#section-9.6). Ao recusar um envio nativo, devolve o erro imediatamente e deixa o Mac concluir os dados que já estão a caminho. Os blocos restantes ficam apenas na memória durante a leitura, sem gravação no diário ou no servidor. O limite de inatividade usa o temporizador das conexões locais. A última conexão encerrada desarma esse temporizador.
+
+Com cerca de 66 MiB livres na imagem APFS de teste, as gravações de 8, 96 e 512 MiB retornaram o erro 640 do macOS em 0,19, 0,27 e 0,64 segundo, respectivamente. Tempos do ensaio com o volume montado, sem incluir a preparação da imagem e a compilação. O espaço livre continuou em 69.787.648 bytes nos três casos e o servidor recebeu zero operações de alteração. O ensaio de conexão também cobriu quatro combinações de tamanho conhecido ou em blocos e envio completo ou interrompido.
+
 ### Compilação 265
 
 **[M310 · Renomear enquanto o arquivo continua aberto](BUILD.md#cópia-entre-volumes-e-conflitos-no-finder).** Ao salvar um documento novo, o macOS gravou em um temporário e o moveu antes de liberar o bloqueio. O Mountly procurou o nome antigo e respondeu 423 nos seis serviços. Agora o bloqueio acompanha o documento. Durante a troca, os dois nomes ficam reservados até o destino ser verificado. Depois, o nome antigo recusa uma gravação atrasada que poderia substituir um arquivo novo.

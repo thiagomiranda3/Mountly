@@ -8,6 +8,8 @@ import Testing
 func finderJournalSpace() async throws {
   let env = ProcessInfo.processInfo.environment
   let root = URL(filePath: try #require(env["MOUNTLY_JOURNAL_ROOT"]))
+  let size = try #require(env["MOUNTLY_JOURNAL_MIB"].flatMap(Int.init))
+  try #require([8, 96, 512].contains(size))
   let volume = root.appendingPathComponent("disk", isDirectory: true)
   var host = stat()
   var target = stat()
@@ -38,7 +40,7 @@ func finderJournalSpace() async throws {
     var reportedError = false
     do {
       let part = Data(repeating: 90, count: 1 << 20)
-      for _ in 0..<8 { try handle.write(contentsOf: part) }
+      for _ in 0..<size { try handle.write(contentsOf: part) }
       try handle.synchronize()
       try handle.close()
     } catch {

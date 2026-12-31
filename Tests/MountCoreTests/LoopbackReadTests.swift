@@ -92,6 +92,17 @@ private func demoConnection() async throws -> NetworkVolume {
 }
 
 #if DEBUG
+  @Test(arguments: [false, true], [false, true])
+  func loopbackRejectsAPutBeforeTheFirstByteAndClosesAfterward(chunked: Bool, stopped: Bool)
+    async throws
+  {
+    let volume = try await demoConnection()
+    defer { volume.stop() }
+    try await volume.checkEarlyRefusal(chunked: chunked, stopped: stopped)
+    let original = try await volume.call("GET", "Leia-me.txt", [:])
+    #expect(original.status == 200 && original.data == Demo.hello)
+  }
+
   @Test func loopbackRetirementNeverWaitsForAnotherHeader() throws {
     let clients = LoopbackConnections()
     let waiting = NWConnection(host: .ipv4(.loopback), port: 1, using: .tcp)
@@ -100,7 +111,7 @@ private func demoConnection() async throws -> NetworkVolume {
     try #require(clients.received(active, reusable: true))
     clients.stop(finishingActive: true)
     #expect(!clients.timerArmed)
-    #expect(!clients.next(active))
+    #expect(!clients.watchInput(active))
     #expect(!clients.received(waiting, reusable: false))
     #expect(!clients.accept(waiting))
     #expect(clients.statistics.live == 0)

@@ -250,6 +250,35 @@ final class HTTP {
     payload.append(contentsOf: [13, 10])
     try await send(payload)
   }
+  /// A WebDAVFS writer can still be sending when a save is refused.
+  /// Send the final status before reading anything else, then keep the
+  /// receive half open. Cancelling with bytes in flight can leave the Mac
+  /// stuck in fsync even though the remote was never modified (RFC 9112 §9.6).
+  func refuse(_ status: Int, unfinished: Body?, connections: LoopbackConnections) async throws {
+    reusable = false
+    try await respond(status)
+    guard let unfinished, connections.watchInput(conn) else { return }
+    // Only an authenticated native PUT can get here. Never parse a second
+    // request or write any remaining bytes to the journal. A stopped client
+    // has the same deadline as a stalled header. A declared, large body can
+    // extend it with real progress. Unbounded bodies get just one interval.
+    var remaining = unfinished.size
+    var credit = 1 << 20
+    while true {
+      if let left = remaining {
+        guard left > buffer.count else { return }
+        remaining = left - Int64(buffer.count)
+        credit -= buffer.count
+        if credit <= 0 {
+          guard connections.watchInput(conn) else { return }
+          credit = 1 << 20
+        }
+      }
+      buffer.removeAll(keepingCapacity: true)
+      do { try await receive() } catch { return }
+    }
+  }
+
   func respond(
     _ code: Int, _ headers: [String: String] = [:], _ data: Data = Data(), length: Int? = nil
   ) async throws {
@@ -272,7 +301,8 @@ final class HTTP {
     }
     sent = true
     try await send(
-      Data((head + "\r\n").utf8) + data, ending: method == "HEAD" && !reusable)
+      Data((head + "\r\n").utf8) + data,
+      ending: !reusable && (method == "HEAD" || (method == "PUT" && code >= 400)))
     if reusable { body.begin(method == "HEAD" ? 0 : (length ?? data.count) - data.count) }
   }
 }
