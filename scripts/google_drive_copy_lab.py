@@ -301,7 +301,7 @@ class Drive(CopyService):
             return self.response(200, body, [("Content-Encoding", "gzip")])
         if mode == "partial-read":
             return self.response(206, body, [("Content-Range", f"bytes 0-{SIZE-1}/{SIZE}")])
-        if mode == "cancel":
+        if mode in ("cancel", "sleep"):
             try:
                 self.response(200, body)
                 self.connection.settimeout(6)
@@ -412,7 +412,9 @@ def main():
               "connections", sum(n for k, n in counts.items() if k.startswith("socket-")),
               "upload_requests", counts["socket-send"], "one commit, all blocks match")
     elif args.gui:
-        assert CREATED == {mode: LOCAL for mode in ("new", "lost", "pending", "cancel")}
+        assert CREATED == {mode: LOCAL for mode in ("new", "lost", "pending", "cancel", "sleep")}
+        assert not CALLS["paused", "create"] and CALLS["paused", "reserve"] == 1
+        assert CALLS["sleep", "cancelled"] == CALLS["sleep", "last"] == 1
         assert CALLS["cancel", "cancelled"] == 1
         assert not CALLS["outdated", "create"] and not CALLS["dismiss", "reserve"]
         assert all(not CALLS[key, "create"] for key in ("check-missing", "check-changed", "check-same"))

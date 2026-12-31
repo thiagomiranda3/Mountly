@@ -57,7 +57,7 @@
       try data.write(to: url, options: .withoutOverwriting)
       let modes = [
         "new", "dismiss", "outdated", "lost", "race", "corrupt", "review", "review-other",
-        "review-missing", "review-cancel",
+        "review-missing", "review-cancel", "paused", "sleep",
       ]
       for mode in modes {
         var account = original
@@ -122,6 +122,14 @@
         }
         guard case .review = flow.step else { throw Failure("Missing review") }
         if mode == "new" { try await render(flow, "review") }
+        if mode == "paused" {
+          model.invalidateSessions()
+          flow.confirm(comparing: false)
+          guard !flow.working, case .selection = flow.step, flow.canAuthorize,
+            !flow.issue.isEmpty, flow.selection != nil
+          else { throw Failure("Stale OneDrive permission or lost local selection") }
+          continue
+        }
         let compare = mode.hasPrefix("review")
         flow.confirm(comparing: compare)
         flow.confirm(comparing: !compare)
@@ -132,6 +140,19 @@
         if mode == "new" || mode == "review" {
           try await observe(
             flow, label: L("Conferindo o conteúdo no OneDrive…"), phase: mode + "-reading")
+        }
+        if mode == "sleep" {
+          try await observe(flow, label: L("Conferindo o conteúdo no OneDrive…"), phase: mode)
+          model.invalidateSessions()
+          try await settle(flow)
+          model.invalidateSessions()
+          flow.confirm(comparing: false)
+          guard !flow.working, !flow.detached, flow.issue.isEmpty,
+            case .result(.uncertain) = flow.step, flow.selection == nil,
+            try await CloudCopyRecord.count(for: flow.connection.id, base: records) == 1,
+            try Data(contentsOf: url) == data
+          else { throw Failure("OneDrive lost the pending receipt after session invalidation") }
+          continue
         }
         if mode == "review-cancel" {
           try await observe(flow, label: L("Conferindo o conteúdo no OneDrive…"), phase: mode)

@@ -10,6 +10,12 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC22 · Em desenvolvimento
 
+### Compilação 241
+
+**[M287 · Interromper as cópias ao mudar de sessão](BUILD.md#troca-de-sessão-durante-uma-cópia).** O teste reproduziu um trabalho que ficava agendado depois do encerramento da sessão de rede. O aviso de suspensão, retorno ou troca de rede agora interrompe os trabalhos remotos das janelas. A seleção de arquivo, a abertura e a remoção de registros locais continuam disponíveis. A janela descarta a permissão anterior e mantém a referência de um envio com resultado incerto.
+
+Passaram os 831 testes e os seis cenários de interface com contas simuladas em português e inglês. Nos três serviços uma interrupção durante a leitura de volta preservou uma referência e o documento local. Nenhum segundo envio ocorreu após dois avisos de mudança. Para o Dropbox, o teste também interrompeu a autorização no navegador, a consulta anterior ao envio e a confirmação de uma gravação já aceita. A suspensão física e a troca de Wi-Fi em campo continuam em M11.
+
 ### Compilação 240
 
 **[M286 · Servidores FTP e política de substituição](BUILD.md#políticas-de-substituição-em-ftp-e-ftps).** Dois clientes gravaram no mesmo nome depois da última listagem do Mac. No ProFTPD 1.3.9g do Alpine, com `AllowOverwrite off`, os seis casos de criação e atualização em FTP, FTPS explícito e FTPS implícito preservaram a gravação confirmada pelo Linux. O Mac exportou a edição recusada e conferiu o original anterior. Com `AllowOverwrite on`, os seis casos substituíram os bytes do outro cliente. O servidor FTP do rclone 1.76.1 também substituiu o conteúdo nas duas disputas. Mantenha a [restrição a um único escritor](../README.md#escrita-em-ftp-e-ftps).

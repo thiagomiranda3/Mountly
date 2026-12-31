@@ -82,6 +82,17 @@
         throw Failure("Selections crossed")
       }
       try check.requireIdle()
+      var staleWork = false
+      left.run("Awaiting transfer") { _ in staleWork = true }
+      try select(second, in: right)
+      model.invalidateSessions()
+      guard left.stopping, !right.stopping else {
+        throw Failure("Session change kept a remote job or cancelled a local selection")
+      }
+      for _ in 0..<1000 where windows.working { try await Task.sleep(for: .milliseconds(10)) }
+      guard !staleWork, !windows.working, left.selection?.name == "A.txt",
+        right.selection?.name == "B.txt", !left.issue.isEmpty
+      else { throw Failure("Session change lost a selection or replayed work") }
       try select(second, in: right)
       var started = false
       model.working[a.profile.id] = check.phase

@@ -59,6 +59,17 @@ final class DropboxCopyWindow: CloudCopyWindow {
 
   override func discardSetup() { reference = nil }
 
+  override func discardConsent() -> Bool {
+    switch step {
+    case .browser(let login): login.cancel()
+    case .review: break
+    default: return false
+    }
+    code = ""
+    step = .selection
+    return true
+  }
+
   override func clear() {
     if case .browser(let login) = step { login.cancel() }
     step = .selection
@@ -85,7 +96,7 @@ final class DropboxCopyWindow: CloudCopyWindow {
 
   func choose() {
     guard case .selection = step, history == nil else { return }
-    run(L("Aguardando escolha…")) { _ in
+    run(L("Aguardando escolha…"), local: true) { _ in
       guard let url = await self.chooseFile(L("Selecione um arquivo local de até 150 MiB.")) else {
         return
       }
@@ -96,7 +107,7 @@ final class DropboxCopyWindow: CloudCopyWindow {
   #if DEBUG
     func preview(_ url: URL) {
       guard case .selection = step, history == nil else { return }
-      run(L("Conferindo seleção…")) { _ in try await self.prepare(url) }
+      run(L("Conferindo seleção…"), local: true) { _ in try await self.prepare(url) }
     }
   #endif
 

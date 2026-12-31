@@ -543,6 +543,10 @@ O primeiro caso abre duas janelas, tenta ejetar pelo app enquanto a seleção es
 
 No Dropbox, a primeira ejeção simulada entre a autorização e o envio deve descartar a permissão. Em outro caso, o servidor guarda os bytes e espera o fechamento do canal sem responder. O aplicativo deve preservar o aviso de incerteza, o documento original e um registro de conferência. O simulador exige um único envio e nenhuma leitura posterior pela janela antiga.
 
+### Troca de sessão durante uma cópia
+
+Os mesmos laboratórios de interface simulam a invalidação de sessão que o Mountly recebe ao suspender, acordar ou mudar de rede. A seleção local de uma janela deve prosseguir enquanto o trabalho de rede da outra é cancelado. A autorização anterior deve perder a validade antes de um novo envio. Para os três serviços há uma interrupção da conferência após o servidor aceitar o arquivo. O servidor exige um envio, mesmo depois de uma segunda invalidação. O Mac precisa preservar a referência e o original. O teste não coloca o computador em repouso físico.
+
 ## Interrupção depois do último trecho
 
 Na compilação 229, o Google Drive e o OneDrive passaram a guardar uma referência de comparação antes do último pedido de envio. Os arquivos ficam em `~/Library/Application Support/Mountly/CloudChecks.noindex`, separados por conexão e tentativa. O registro contém o nome de destino, o tamanho, o SHA-256, a data, o ID do arquivo no Drive ou os dados da pasta de aplicativo no OneDrive, incluindo o servidor. A conta e o ID do cliente são vinculados por resumos locais. O registro não contém caminho de origem, conteúdo do documento, código de autorização, token, URL de envio ou JSON do cliente. O nome do arquivo pode ser privado.

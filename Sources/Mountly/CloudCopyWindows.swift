@@ -51,6 +51,10 @@ extension CloudCopyWindow {
     }
   }
 
+  func sessionChanged() {
+    for entry in entries { entry.panel.sessionChanged() }
+  }
+
   func mountEnded(_ id: UUID, mount: UUID) {
     entries.first { $0.mount == mount && $0.panel.connection.id == id }?.panel.mountEnded()
   }

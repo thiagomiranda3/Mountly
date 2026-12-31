@@ -61,9 +61,9 @@
         throw Failure("Extension or base name changed")
       }
 
-      for mode in ["new", "dismiss", "outdated", "lost", "cancel", "pending"] {
+      for mode in ["new", "dismiss", "outdated", "lost", "cancel", "pending", "paused", "sleep"] {
         var account = original
-        if mode == "new" || mode == "cancel" { account.profile.bandwidth = 1536 }
+        if mode == "new" || mode == "cancel" || mode == "sleep" { account.profile.bandwidth = 1536 }
         var checks = 0
         let flow = GoogleDriveCopyWindow(model, connection: Summary(account.profile)) {
           checks += 1
@@ -161,8 +161,29 @@
           }
           try await render(flow, "review")
         }
+        if mode == "paused" {
+          model.invalidateSessions()
+          flow.confirm()
+          guard !flow.working, case .selection = flow.step, flow.canAuthorize,
+            !flow.issue.isEmpty, flow.name == "Relatório 2026.bin"
+          else { throw Failure("Stale Drive permission or lost local selection") }
+          continue
+        }
         flow.confirm()
         flow.confirm()
+        if mode == "sleep" {
+          try await wait(flow, for: L("Conferindo o conteúdo no Google Drive…"))
+          model.invalidateSessions()
+          try await wait(flow)
+          model.invalidateSessions()
+          flow.confirm()
+          guard !flow.working, !flow.detached, flow.issue.isEmpty,
+            case .result(.uncertain, _) = flow.step, flow.selection == nil,
+            try await CloudCopyRecord.count(for: flow.connection.id, base: records) == 1,
+            try Data(contentsOf: url) == material
+          else { throw Failure("Drive lost the pending receipt after session invalidation") }
+          continue
+        }
         if mode == "new" || mode == "cancel" {
           try await wait(flow, for: L("Enviando cópia ao Google Drive…"))
           if mode == "new" { try await render(flow, "upload") }
@@ -250,6 +271,8 @@
           guard try Data(contentsOf: url) == Data(repeating: 90, count: material.count) else {
             throw Failure("Recovered reference modified the edited original")
           }
+          // Restore the fixture only after confirming the newer local edit survived.
+          try material.write(to: url, options: .atomic)
         }
       }
       guard model.copyWindows.isEmpty else { throw Failure("Retained Drive copy window") }

@@ -22,7 +22,7 @@ extension CloudCopyWindow {
 
   func browseHistory(_ index: Int = 0) {
     guard canBrowseHistory, selection == nil else { return }
-    run(L("Lendo registros locais…")) { [self] _ in
+    run(L("Lendo registros locais…"), local: true) { [self] _ in
       let items = try await CloudCopyRecord.history(
         for: connection.id, index: index, base: recordingBase)
       try Task.checkCancellation()
@@ -38,7 +38,7 @@ extension CloudCopyWindow {
     guard let current = history, current.record == nil, selection == nil, row.recognized,
       current.page.records.contains(where: { $0.id == row.id })
     else { return }
-    run(L("Conferindo a conta…")) { [self] _ in
+    run(L("Conferindo a conta…"), local: true) { [self] _ in
       let owner = try await account()
       try Task.checkCancellation()
       guard owner.profile.id == connection.id, owner.profile.kind == connection.kind else {
@@ -95,7 +95,7 @@ extension CloudCopyWindow {
 
   func removeRecord() {
     guard let record = history?.record, let page = history?.page, selection == nil else { return }
-    run(L("Aguardando confirmação…")) { [self] _ in
+    run(L("Aguardando confirmação…"), local: true) { [self] _ in
       guard await confirmRemoval(record), !Task.isCancelled, !closed,
         history?.record?.id == record.id
       else { return }

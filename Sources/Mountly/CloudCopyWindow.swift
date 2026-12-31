@@ -40,6 +40,8 @@ import UniformTypeIdentifiers
   let account: @MainActor () async throws -> Account
   weak var removalSheet: NSWindow?
   private var job: Task<Void, Never>?
+  private enum Session { case local, live, expired }
+  private var session = Session.local
   private var ticket: UUID?
   private(set) var closed = false
   var working: Bool { ticket != nil }
@@ -101,6 +103,22 @@ import UniformTypeIdentifiers
   }
 
   func discardSetup() {}
+  func discardConsent() -> Bool { false }
+
+  private var sessionNotice: String {
+    L("A sessão de rede mudou. Confira a conta antes de continuar.")
+  }
+
+  func sessionChanged() {
+    guard !closed, !detached else { return }
+    if working {
+      guard session == .live else { return }
+      session = .expired
+      stop()
+    } else if discardConsent() {
+      issue = sessionNotice
+    }
+  }
 
   private func finishDetaching() {
     if !showsOutcome { clear() }
@@ -144,17 +162,23 @@ import UniformTypeIdentifiers
     job?.cancel()
   }
 
-  func run(_ label: String, _ operation: @escaping @MainActor (UUID) async throws -> Void) {
+  func run(
+    _ label: String, local: Bool = false,
+    _ operation: @escaping @MainActor (UUID) async throws -> Void
+  ) {
     guard !working, !closed, !detached, let manager, !manager.updates.staging,
       manager.working[connection.id] == nil
     else { return }
     let id = UUID()
     ticket = id
+    session = local ? .local : .live
     activity = label
     issue = ""
     window.standardWindowButton(.closeButton)?.isEnabled = false
     job = Task { @MainActor in
       defer {
+        let expired = session == .expired
+        session = .local
         ticket = nil
         job = nil
         stopping = false
@@ -164,15 +188,20 @@ import UniformTypeIdentifiers
           clear()
           releaseWindow()
         } else {
-          if detached { finishDetaching() }
+          if detached {
+            finishDetaching()
+          } else if expired {
+            _ = discardConsent()
+            if !showsOutcome && issue.isEmpty { issue = sessionNotice }
+          }
           window.standardWindowButton(.closeButton)?.isEnabled = true
         }
       }
-      guard !detached, !closed else { return }
+      guard !detached, !closed, session != .expired else { return }
       do {
         try await operation(id)
       } catch {
-        if history != nil {
+        if history != nil || session == .expired {
           if !closed, !(error is CancellationError) { issue = error.localizedDescription }
         } else {
           recover(from: error)

@@ -52,6 +52,12 @@ import SwiftUI
 
   override func discardSetup() { registration = nil }
 
+  override func discardConsent() -> Bool {
+    guard case .review = step else { return false }
+    step = .selection
+    return true
+  }
+
   override func clear() {
     step = .selection
     super.clear()
@@ -96,7 +102,7 @@ import SwiftUI
 
   func choose(json: Bool = false) {
     guard canChoose(json: json) else { return }
-    run(L("Aguardando escolha…")) { _ in
+    run(L("Aguardando escolha…"), local: true) { _ in
       let message =
         json
         ? L("Escolha o JSON de um cliente OAuth para computador do Google.")
@@ -109,7 +115,7 @@ import SwiftUI
   #if DEBUG
     func preview(_ url: URL, json: Bool = false) {
       guard canChoose(json: json) else { return }
-      run(L("Conferindo seleção…")) { _ in try await self.select(url, json: json) }
+      run(L("Conferindo seleção…"), local: true) { _ in try await self.select(url, json: json) }
     }
   #endif
 

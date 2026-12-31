@@ -61,6 +61,12 @@ import SwiftUI
 
   override func discardSetup() { clientID = "" }
 
+  override func discardConsent() -> Bool {
+    guard case .review = step else { return false }
+    step = .selection
+    return true
+  }
+
   override func clear() {
     step = .selection
     super.clear()
@@ -86,7 +92,7 @@ import SwiftUI
 
   func choose() {
     guard case .selection = step, history == nil else { return }
-    run(L("Aguardando escolha…")) { _ in
+    run(L("Aguardando escolha…"), local: true) { _ in
       guard
         let url = await self.chooseFile(
           L("Escolha um arquivo de 1 byte a 1 GiB para enviar ao OneDrive."))
@@ -98,7 +104,7 @@ import SwiftUI
   #if DEBUG
     func preview(_ url: URL) {
       guard case .selection = step, history == nil else { return }
-      run(L("Conferindo seleção…")) { _ in try await self.prepare(url) }
+      run(L("Conferindo seleção…"), local: true) { _ in try await self.prepare(url) }
     }
   #endif
 

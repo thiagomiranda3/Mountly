@@ -1904,3 +1904,4 @@
 "Não foi possível confirmar o certificado do servidor FTPS. Confira o nome do servidor e a validade do certificado." = "Não foi possível confirmar o certificado do servidor FTPS. Confira o nome do servidor e a validade do certificado.";
 "Não foi possível iniciar o TLS. Confira a porta e o modo FTPS, explícito ou implícito." = "Não foi possível iniciar o TLS. Confira a porta e o modo FTPS, explícito ou implícito.";
 "O servidor FTPS recusou o acesso. Confira a conta e a permissão de acesso." = "O servidor FTPS recusou o acesso. Confira a conta e a permissão de acesso.";
+"A sessão de rede mudou. Confira a conta antes de continuar." = "A sessão de rede mudou. Confira a conta antes de continuar.";

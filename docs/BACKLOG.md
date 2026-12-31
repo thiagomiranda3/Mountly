@@ -456,8 +456,10 @@ A [comparação por aplicativo](CONCORRENTES.md#dez-opções-de-acesso-pelo-find
 - [x] **[M282 · Progresso das cópias na nuvem](STATUS.md#compilação-238).** Distinguir a espera na fila do envio, da resposta do servidor e da conferência. Mostrar o avanço em bytes no Dropbox e verificar o comportamento de arquivos vazios e cancelamentos.
 - [x] **[M283 · Confirmação antecipada](STATUS.md#compilação-236).** Simular o recebimento de sucesso no Dropbox antes do fim da transferência. Conferir quantos bytes o cliente transmitiu e impedir uma confirmação de criação sem envio completo.
 - [x] **[M284 · Resposta antes do fim do envio em outros protocolos](STATUS.md#compilação-237).** Conferir a quantidade transmitida nos envios de arquivos e partes pelo transporte comum. Testar sucesso antecipado em S3 e WebDAV, rejeição por conflito e arquivos vazios, sem repetir escritas.
-- [ ] **M287 · Troca de rede e suspensão nas cópias na nuvem.** Interromper as transferências em espera ou em andamento quando a sessão mudar. Preservar a seleção local e referências de tentativas incertas. Conferir que acordar o Mac não repete envios.
 - [x] **[M285 · Ejeção durante uma cópia na nuvem](STATUS.md#compilação-239).** Bloquear a ejeção pelo app durante uma transferência. Se a montagem desaparecer, cancelar a operação da janela correspondente, impedir o envio em fila e preservar a referência para conferir uma tentativa incerta.
+- [x] **[M287 · Troca de rede e suspensão nas cópias na nuvem](STATUS.md#compilação-241).** Interromper as transferências em espera ou em andamento quando a sessão mudar. Preservar a seleção local e referências de tentativas incertas. Conferir que acordar o Mac não repete envios.
+- [ ] **M288 · Localizar registros sem a montagem.** Oferecer o acesso aos registros de conferência nos ajustes mesmo depois da remoção de uma conexão. Exibir o identificador antes de excluir. Preservar a vinculação de conta para leituras remotas.
+- [ ] **M289 · Comparar um arquivo local com a tentativa de envio.** Permitir uma conferência offline dos bytes de um documento escolhido no Mac sem recuperar credenciais, enviar dados ou confundir a igualdade local com confirmação de publicação.
 
 ## Leituras no Finder e confirmações de gravação
 

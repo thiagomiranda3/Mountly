@@ -934,6 +934,8 @@ A janela pertence à montagem em que você a abriu. Para ejetar pelo Mountly, te
 
 Se o servidor já recebeu o arquivo, a ejeção não desfaz o envio. Em caso de dúvida, guarde o original, feche a janela e monte a mesma conexão para [conferir a tentativa](#conferir-uma-tentativa-depois-de-reiniciar).
 
+Se o Mac suspender ou mudar de rede, a janela cancela a operação que depende da conexão e descarta a autorização de envio. Você pode continuar escolhendo o arquivo ou consultando o histórico local. Antes de autorizar novamente, confira a conta e veja se já existe uma tentativa sem confirmação. O retorno à rede não repete o envio.
+
 ### Conferir uma tentativa depois de reiniciar
 
 Você pode voltar a uma cópia que ficou sem confirmação no Google Drive ou no OneDrive a partir da compilação 230 e no Dropbox direto a partir da compilação 233. Guarde o arquivo original. O registro contém uma referência para comparar o conteúdo e não permite reconstruir o documento.

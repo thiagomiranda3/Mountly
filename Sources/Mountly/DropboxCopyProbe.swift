@@ -46,7 +46,10 @@
       for _ in 0..<20480 { data.append(block) }
       data.append(Data(0..<17))
       try data.write(to: source, options: .withoutOverwriting)
-      for mode in ["stale", "ok", "lost", "damage", "race", "before", "holdfinal", "ejectreview"] {
+      for mode in [
+        "stale", "ok", "lost", "damage", "race", "before", "holdfinal", "ejectreview",
+        "pausebrowser", "paused", "holdbefore", "holdconfirm", "holdread",
+      ] {
         var account = mounted
         if mode == "ok" { account.profile.bandwidth = 1536 }
         var calls = 0
@@ -111,12 +114,28 @@
         }
         if mode == "ok" { try await render(flow, "browser") }
         flow.code = "gui" + mode + "|" + challenge
+        if mode == "pausebrowser" {
+          model.invalidateSessions()
+          flow.confirmAccount()
+          guard !flow.working, calls == 2, flow.code.isEmpty, flow.selection != nil,
+            !flow.issue.isEmpty, case .selection = flow.step
+          else { throw Failure("Kept a stale Dropbox browser approval") }
+          continue
+        }
         flow.confirmAccount()
         try await settle(flow)
         guard case .review = flow.step, flow.code.isEmpty, calls == 3 else {
           throw Failure("Missing review")
         }
         if mode == "ok" { try await render(flow, "review") }
+        if mode == "paused" {
+          model.invalidateSessions()
+          flow.send()
+          guard !flow.working, calls == 3, flow.selection != nil,
+            !flow.issue.isEmpty, case .selection = flow.step
+          else { throw Failure("Kept a stale Dropbox copy permission") }
+          continue
+        }
         if mode == "ejectreview" {
           await model.receivedUnmount(folder)
           flow.send()
@@ -129,7 +148,7 @@
         }
         flow.send()
         flow.send()
-        if mode == "holdfinal" {
+        if mode.hasPrefix("hold") {
           guard let signals = ProcessInfo.processInfo.environment["MOUNTLY_DROPBOX_SIGNALS"] else {
             throw Failure("Missing server signal directory")
           }
@@ -138,9 +157,14 @@
             try await Task.sleep(for: .milliseconds(5))
           }
           guard flow.working, FileManager.default.fileExists(atPath: marker.path) else {
-            throw Failure("No server commit before ejection")
+            throw Failure("Missing expected pause in Dropbox request")
           }
-          await model.receivedUnmount(folder)
+          if mode == "holdfinal" {
+            await model.receivedUnmount(folder)
+          } else {
+            model.invalidateSessions()
+            model.invalidateSessions()
+          }
         }
         if mode == "ok" {
           try await settle(flow, at: L("Enviando cópia ao Dropbox…"))
@@ -151,6 +175,15 @@
         try await settle(flow)
         guard flow.activity.isEmpty, flow.fraction == nil else {
           throw Failure("Stale Dropbox progress after completion")
+        }
+        if mode == "holdbefore" {
+          flow.send()
+          guard calls == 4, !flow.working, !flow.issue.isEmpty, case .selection = flow.step,
+            flow.selection?.name == source.lastPathComponent, !flow.detached,
+            try await CloudCopyRecord.count(for: flow.connection.id, base: records) == 0
+          else { throw Failure("Stale upload or lost source after network change") }
+          try await render(flow, "network")
+          continue
         }
         guard calls == 4, (flow.selection != nil) == (mode == "race"),
           flow.windowShouldClose(flow.window)
@@ -167,6 +200,14 @@
           guard case .result(let outcome) = flow.step, outcome == expected else {
             throw Failure("Unexpected result for \(mode)")
           }
+        }
+        if mode == "holdconfirm" || mode == "holdread" {
+          model.invalidateSessions()
+          flow.send()
+          guard !flow.detached, !flow.working, flow.showsOutcome, flow.issue.isEmpty,
+            try await CloudCopyRecord.count(for: flow.connection.id, base: records) == 1
+          else { throw Failure("Lost snapshot after network change") }
+          continue
         }
         if mode == "holdfinal" {
           flow.compare()

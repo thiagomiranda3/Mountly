@@ -252,7 +252,7 @@ class Graph(CopyService):
         if mode == "replaced":
             self.peer(mode)
         CALLS[mode, "read"] += 1
-        if mode == "review-cancel":
+        if mode in ("review-cancel", "sleep"):
             self.send_response(200)
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
@@ -376,6 +376,8 @@ def main():
               "upload_requests", counts["connection-send"], "one commit, all blocks match")
     elif args.gui:
         assert CREATED["lost"] == CREATED["corrupt"] == CREATED["new"] == LOCAL
+        assert CREATED["sleep"] == LOCAL and not CALLS["paused", "create"]
+        assert CALLS["sleep", "cancelled"] == CALLS["sleep", "last"] == 1
         assert CREATED["race"] == OTHER and not CALLS["outdated", "create"]
         assert not CALLS["dismiss", "token"]
         assert CALLS["review-cancel", "cancelled"] == 1

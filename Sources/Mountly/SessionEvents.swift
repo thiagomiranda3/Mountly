@@ -81,6 +81,7 @@ extension Manager {
     }
   }
   func invalidateSessions() {
+    copyWindows.sessionChanged()
     dropQueuedCopies()
     for id in Array(listChecks.keys) { clearListCheck(id) }
     for pending in openingSessions.values {
