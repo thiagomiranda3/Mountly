@@ -129,6 +129,62 @@
         }
       }
       try shot("observed", compact: true)
+      if copy {
+        let recovery = BatchNameModel(
+          model: model, origin: owner, storage: storage, directory: "", history: true, base: base)
+        recovery.start()
+        await recovery.waitForJob()
+        recovery.report(first)
+        await recovery.waitForJob()
+        recovery.remaining()
+        await recovery.waitForJob()
+        guard case .preview(let resumed) = recovery.screen,
+          resumed.path == "lost", resumed.pairs == [reopened.pairs[2]],
+          resumed.predecessor?.url == reopened.url
+        else {
+          throw Failure("Wrong continuation " + (recovery.issue ?? ""))
+        }
+        try capture(
+          BatchNameView(state: recovery).frame(width: 640, height: 480),
+          "duplicate-remainder")
+        recovery.select()
+        guard case .report(let previous) = recovery.screen, previous.url == reopened.url else {
+          throw Failure("Lost previous batch on back")
+        }
+        recovery.remaining()
+        await recovery.waitForJob()
+        recovery.review()
+        await recovery.waitForJob()
+        guard case .reviewed(let second) = recovery.screen,
+          second.preview.pairs == [reopened.pairs[2]]
+        else { throw Failure("No continuation review " + (recovery.issue ?? "")) }
+        recovery.execute(approved)
+        guard !recovery.busy else { throw Failure("Accepted stale approval") }
+        recovery.execute(second)
+        recovery.execute(second)
+        await recovery.waitForJob()
+        guard case .report(let copy) = recovery.screen, copy.complete, copy.pairs.count == 1,
+          copy.directory == "lost", recovery.issue == nil
+        else {
+          throw Failure("Did not resume " + (recovery.issue ?? ""))
+        }
+        recovery.report(first)
+        await recovery.waitForJob()
+        guard case .report(let old) = recovery.screen, old.continued, !old.canContinue,
+          old.uncertain == 1
+        else { throw Failure("Original batch not retired") }
+        try capture(
+          BatchNameView(state: recovery).frame(width: 640, height: 480),
+          "duplicate-continued")
+        let requests = storage.transportHealth.requests
+        recovery.continuation()
+        await recovery.waitForJob()
+        guard case .report(let linked) = recovery.screen, linked.url == copy.url, linked.complete,
+          requests == storage.transportHealth.requests
+        else {
+          throw Failure("Cannot find continuation locally")
+        }
+      }
     }
   }
 #endif

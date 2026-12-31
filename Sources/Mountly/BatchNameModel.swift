@@ -118,9 +118,41 @@ extension Manager {
     }
   }
 
+  var currentPlan: BatchNameFolder.Preview? {
+    switch screen {
+    case .preview(let plan): plan
+    case .reviewed(let checked): checked.preview
+    default: nil
+    }
+  }
+
+  func continuation() {
+    guard !busy, case .report(let record) = screen, record.continued else { return }
+    run(L("Abrindo continuação…")) { [self] in
+      let linked = try await record.continuation(profile: storage.profile)
+      try Task.checkCancellation()
+      screen = .report(linked)
+    }
+  }
+
+  func remaining() {
+    guard !busy, canStart, case .report(let record) = screen, record.canContinue else { return }
+    run(L("Conferindo nomes no S3…")) { [self] in
+      try origin.requireMounted(manager)
+      let plan = try await record.remaining(on: storage)
+      try origin.requireMounted(manager)
+      try Task.checkCancellation()
+      screen = .preview(plan)
+    }
+  }
+
   func select() {
     guard !busy else { return }
     clearMessages()
+    if let source = currentPlan?.predecessor {
+      screen = .report(source)
+      return
+    }
     screen = .select
     if folder == nil { reload() }
   }
@@ -165,7 +197,11 @@ extension Manager {
       // From here a failed or cancelled operation needs a new preview.
       selection.removeAll()
       folder = nil
-      screen = .select
+      if let record = approval.preview.predecessor {
+        screen = .report(record)
+      } else {
+        screen = .select
+      }
       let result = try await approval.execute(base: base) { [weak self] count in
         await self?.progress(text, count, approval.preview.pairs.count)
       }

@@ -1772,3 +1772,14 @@
 "Histórico de duplicações" = "Duplicate History";
 "O servidor recusou a operação porque uma condição mudou. Confira a origem e o destino." = "A precondition changed, so the server refused the operation. Check the source and destination.";
 "A conexão caiu antes da confirmação. Confira os dois nomes no servidor." = "The connection dropped before confirmation. Check both names on the server.";
+"Este lote já teve uma continuação. Confira o histórico de duplicações." = "This batch was already resumed. Check the duplicate history.";
+"Conferindo nomes no S3…" = "Checking names on S3…";
+"Voltar ao lote" = "Back to batch";
+"Só os itens sem tentativa estão nesta prévia. Os originais precisam coincidir com os do lote anterior." = "Only unattempted items are shown. The originals must match the previous batch.";
+"O S3 pode ter criado esta cópia." = "S3 may have created this copy.";
+"O encerramento do lote não foi registrado. Confira o S3 antes de fazer outra seleção." = "No final count was recorded. Check S3 before making a new selection.";
+"Revisar itens sem tentativa (%d)…" = "Review unattempted items (%d)…";
+"Sem registro" = "Not recorded";
+"Os itens sem tentativa seguiram em outro lote." = "Unattempted items were carried over to a new batch.";
+"Ver continuação" = "View next batch";
+"Abrindo continuação…" = "Opening next batch…";

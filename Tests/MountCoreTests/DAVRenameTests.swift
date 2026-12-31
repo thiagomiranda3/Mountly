@@ -179,7 +179,7 @@ private func rule(
       }
       let crash = try #require(found["crash"])
       try #require(crash.uncertain == 0 && crash.confirmed == 0)
-      #expect(crash.outcome(1) == .unattempted)
+      #expect(crash.outcome(1) == .missing)
       #expect(try await crash.observe(on: storage) == .renamed)
       let stable = try #require(found["double"])
       try #require(stable.complete)

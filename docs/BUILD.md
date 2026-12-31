@@ -375,7 +375,11 @@ A segunda execução usa o RustFS e um cliente Linux independente no [Docker](#c
 | Origem alterada após a criação da cópia | Nova versão mantida, observação inconclusiva |
 | Encerramento depois da verificação, antes do registro final | Registro reaberto em outro processo, sem repetir a criação |
 
-Em outra execução, defina `MOUNTLY_DUPLICATE_UI=pt-BR` ou `en` junto das duas variáveis do MinIO. O app monta um volume de rede, mostra a seleção, recebe duas confirmações para a mesma prévia e perde a resposta do segundo arquivo. O segundo comando de confirmação deve ser ignorado. Após reabrir o histórico, a conferência usa somente leitura. O processo ejeta o volume ao sair.
+Em outra execução, defina `MOUNTLY_DUPLICATE_UI=pt-BR` ou `en` junto das duas variáveis do MinIO. O app monta um volume de rede, mostra a seleção, recebe duas confirmações para a mesma prévia e perde a resposta do segundo arquivo. O segundo comando de confirmação deve ser ignorado. Após reabrir o histórico, a conferência usa somente leitura. A retomada parte da raiz e deve abrir apenas a terceira linha na subpasta certa. Uma nova aprovação cria a última cópia. O atalho da continuação abre o resultado sem acessar a rede. O processo ejeta o volume ao sair.
+
+A etapa de retomada usa processos novos para conferir o histórico, gerar uma nova prévia e validar o vínculo entre as tentativas. O intermediário recusa até leituras de conteúdo dos itens anteriores. Uma falha de confirmação no segundo arquivo deve permitir copiar apenas o terceiro. Uma troca de versão, alteração nos bytes sem mudar a ETag ou nome ocupado na última linha deve bloquear a seleção inteira. A remoção de um registro de intenção após a revisão deve impedir a escrita. Ao final, cada servidor deve conter exatamente 67 objetos.
+
+Os [testes locais](../Tests/MountCoreTests/S3ContinuationTests.swift) reproduzem o formato da compilação 213. Confira a disputa entre dois leitores do mesmo registro, a rejeição de uma grafia Unicode diferente e a perda parcial e integral do último registro.
 
 ## Cancelamento durante um lote
 

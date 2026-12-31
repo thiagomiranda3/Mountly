@@ -90,7 +90,7 @@ struct BatchNameView: View {
   private var path: String {
     if case .report(let record) = state.screen { return record.directory }
     if case .history = state.screen { return "" }
-    return state.directory
+    return state.currentPlan?.path ?? state.directory
   }
 
   @ViewBuilder private var actions: some View {
@@ -101,7 +101,9 @@ struct BatchNameView: View {
       }
       Button(L("Histórico")) { state.history(0) }
     case .preview, .reviewed:
-      Button(L("Editar seleção")) { state.select() }
+      Button(state.currentPlan?.predecessor == nil ? L("Editar seleção") : L("Voltar ao lote")) {
+        state.select()
+      }
     case .history:
       icon("arrow.clockwise", L("Atualizar")) { state.history() }
       if state.canStart { Button(L("Nova seleção")) { state.reload() } }
@@ -122,6 +124,14 @@ struct BatchNameView: View {
       .font(.headline).foregroundStyle(approval == nil ? Color.primary : Color.green)
       Spacer()
       Text("\(plan.pairs.count) · " + bytes(plan.bytes)).foregroundStyle(.secondary)
+    }
+    if plan.predecessor != nil {
+      Text(
+        L(
+          "Só os itens sem tentativa estão nesta prévia. Os originais precisam coincidir com os do lote anterior."
+        )
+      )
+      .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }
     pairs(plan.pairs)
     if let approval {
@@ -212,6 +222,8 @@ struct BatchNameView: View {
       Label(L("Conferir"), systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
     case .unattempted:
       Label(L("Sem tentativa"), systemImage: "minus.circle").foregroundStyle(.secondary)
+    case .missing:
+      Label(L("Sem registro"), systemImage: "questionmark.circle").foregroundStyle(.secondary)
     }
   }
 
@@ -227,7 +239,7 @@ struct BatchNameView: View {
     if let index = record.uncertain {
       Text(
         state.duplicating
-          ? L("Confira a origem e o destino no S3. Nenhuma operação foi repetida.")
+          ? L("O S3 pode ter criado esta cópia.")
           : L(
             "Confira os dois nomes antes de tentar novamente. O original está reservado para recuperação."
           )
@@ -245,6 +257,28 @@ struct BatchNameView: View {
     } else {
       Text(L("O resultado mostra o que este Mac confirmou durante o lote."))
         .font(.callout).foregroundStyle(.secondary)
+    }
+    if state.duplicating && record.unattempted > 0 {
+      if record.continued {
+        HStack {
+          Text(L("Os itens sem tentativa seguiram em outro lote."))
+            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+          Spacer()
+          Button(L("Ver continuação")) { state.continuation() }
+        }
+      } else if !record.canContinue {
+        Text(
+          L("O encerramento do lote não foi registrado. Confira o S3 antes de fazer outra seleção.")
+        )
+        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+      } else if state.canStart {
+        HStack {
+          Spacer()
+          Button(String(format: L("Revisar itens sem tentativa (%d)…"), record.unattempted)) {
+            state.remaining()
+          }
+        }
+      }
     }
   }
 

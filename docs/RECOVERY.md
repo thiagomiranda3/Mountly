@@ -113,7 +113,12 @@ Em **Recuperação → Duplicações…**, abra **Ver resultado**. O histórico 
 |---|---|
 | **Confirmado** | O Mac leu e conferiu origem e cópia. Verifique a versão atual se alguém puder ter escrito depois. |
 | **Conferir** | Use **Conferir no servidor**. Se os dois conteúdos coincidirem com a prévia, não é preciso criar outra cópia. A consulta não identifica quem criou o objeto. Se houver divergência, preserve as duas versões e confira o histórico do bucket. |
-| **Sem tentativa** | Nenhum pedido de criação desse item saiu do lote. Se ainda quiser copiá-lo, faça uma nova seleção. |
+| **Sem tentativa** | Este lote terminou antes do envio do item. Se já houver uma continuação, use **Ver continuação** para ver o resultado mais recente. |
+| **Sem registro** | O processo terminou sem registrar a contagem final. Confira os dois nomes no S3 antes de fazer uma nova seleção. |
+
+A partir da compilação 215, **Revisar itens sem tentativa** abre uma nova prévia com os mesmos nomes. Ela deixa de fora os itens confirmados e os que precisam de conferência. Clique em **Conferir conteúdo** e aprove apenas se a seleção estiver correta. Uma mudança de versão, de conteúdo ou um destino ocupado impede a retomada da seleção. Se uma publicação foi interrompida, a cópia pode existir mesmo sem confirmação.
+
+A continuação tem um registro próprio. **Ver continuação** abre esse registro sem acessar o S3. Cada lote permite uma única continuação. Se o aplicativo foi interrompido antes de salvar o resultado, use o histórico para localizar as tentativas. O Mountly nunca repete um envio ao abrir o histórico.
 
 O Mountly mantém os originais no S3 e não salva uma cópia de recuperação no Mac nesse fluxo. A consulta não repete a criação e não apaga objetos. Se o serviço ainda listar um [envio multipart aberto](../README.md#envios-multipart-incompletos), confirme quem o iniciou antes de intervir.
 

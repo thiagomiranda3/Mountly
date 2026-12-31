@@ -19,6 +19,9 @@ CASES = ("stale", "good", "tamper", "session", "cancel", "zero", "lost", "race",
 A, B, C = "A.bin", "B +#.txt", "Café.dat"
 DATA = {A: b"Reviewed!" * 4097, B: b"copy bytes", C: b""}
 PEER = b"peer bytes"
+RESUMED = {"lost": (C,), "cancel": (B, C)}
+RECOVERY = ("observe", "resume-session", "resume-race", "resume-stop-tags",
+            "resume-lost", "resume-cancel", "continued", "resume-stop-check")
 
 
 class Audit:
@@ -49,7 +52,12 @@ class Audit:
                 return True
             path = self.path(uri)
             stage, name = path.split("/", 1)
-            check(stage in CASES and self.stage in (stage, "observe"), "Wrong directory")
+            check(stage in CASES and self.stage in (stage, "observe", "resume-" + stage),
+                  "Wrong directory")
+            continuing = self.stage.startswith("resume-")
+            if continuing:
+                pending = (C,) if stage in ("lost", "race") else (B, C)
+                check(name.removeprefix("new-") in pending, "Previous item touched")
             if method == "HEAD" or (method == "GET" and "tagging" in query):
                 self.traffic[self.stage, "metadata"] += 1
                 return True
@@ -59,7 +67,10 @@ class Audit:
                       "Unpinned read")
                 self.traffic[self.stage, "GET", name] += 1
                 return True
-            check(stage == self.stage and stage not in ("tamper", "stale"), "Unapproved write")
+            if continuing:
+                check(name.removeprefix("new-") in RESUMED.get(stage, ()), "Unexpected replay")
+            else:
+                check(stage == self.stage and stage not in ("tamper", "stale"), "Unapproved write")
             check(name.startswith("new-") and name[4:] in DATA, "Original targeted")
             if method == "POST" and "uploads" in query:
                 action = "start"
@@ -146,6 +157,7 @@ class Audit:
             return False
         name = self.path(uri).split("/", 1)[1]
         if ((self.stage == "tamper" and name == A and self.traffic["tamper", "GET", A] == 2)
+                or (self.stage == "resume-stop-tags" and name == B)
                 or (self.stage == "wrong" and name == "new-" + B)):
             self.events.add(self.stage)
             wire.write(bytes([result[0] ^ 1]) + result[1:])
@@ -170,11 +182,11 @@ def interface(peer, language):
     check(audit.events == {"lost"} and not audit.errors, audit.errors)
     for i, name in enumerate(names[:3]):
         check(peer.read("lost/" + name) == bytes([i]) * 128_000, "Original missing")
-        if i < 2:
-            check(peer.read("lost/new-" + name) == bytes([i]) * 128_000, "Bad copy")
+        check(peer.read("lost/new-" + name) == bytes([i]) * 128_000, "Bad copy")
+        check(audit.traffic["lost", "create", "new-" + name] == 1, "Duplicate publication")
     results = store.list_objects_v2(Bucket=BUCKET, Prefix=prefix)
-    check(results["KeyCount"] == 72 and not results["IsTruncated"], "Unexpected writes")
-    print("PASS mounted S3 duplicate workflow", language, "one lost response, no replay")
+    check(results["KeyCount"] == 73 and not results["IsTruncated"], "Unexpected writes")
+    print("PASS mounted S3 duplicate workflow", language, "one lost response, resumed only the third row")
 
 
 def exercise(peer):
@@ -194,7 +206,11 @@ def exercise(peer):
         with interruptions(peer, audit=audit) as port:
             env = swift_env(peer, Path(path), port)
             env["MOUNTLY_DUPLICATE_ID"] = str(uuid.uuid4())
-            for stage in CASES + ("observe",):
+            for stage in CASES + RECOVERY:
+                if stage in ("resume-session", "resume-race"):
+                    path = "session/new-" + C if stage == "resume-session" else "race/" + C
+                    peer.write(path, PEER)
+                    expected[peer.prefix + "/" + path] = PEER
                 audit.stage = stage
                 audit.barrier = Path(path)
                 audit.tag_reads = 0
@@ -216,7 +232,14 @@ def exercise(peer):
                 print("TRAFFIC", stage, counts, flush=True)
 
     check(audit.events == {"lost", "tamper", "race", "changed", "wrong", "zero",
-                           "stop-read", "stop-commit", "stop-tags", "stop-check"}, "Missing faults")
+                           "stop-read", "stop-commit", "stop-tags", "stop-check",
+                           "resume-stop-tags"}, "Missing faults")
+    check(not any(k[0] == "continued" for k in audit.traffic), "Retired receipt contacted S3")
+    for stage, names in RESUMED.items():
+        for name in names:
+            check(audit.traffic["resume-" + stage, "create", "new-" + name] == 1,
+                  "Expected a single conditional copy of the remaining item")
+            expected[f"{peer.prefix}/{stage}/new-{name}"] = DATA[name]
     for stage in ("stop-tags", "stop-check", "stop-commit", "stop-read"):
         check(audit.traffic[stage, "abort", "new-" + A] == int(stage == "stop-check"),
               "Expected an abort only for the open multipart upload")

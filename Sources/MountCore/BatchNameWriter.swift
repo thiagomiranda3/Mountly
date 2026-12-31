@@ -42,10 +42,21 @@ private final class BatchNameWriter: Sendable {
   private let receipts = Mutex(0)
   let folder: URL
 
-  init(_ review: BatchNameReview, base: URL) throws {
+  static func prepare(_ review: BatchNameReview, base: URL) throws -> BatchNameWriter {
+    let plan = review.preview
+    let id = UUID()
+    guard let prior = plan.predecessor else {
+      return try BatchNameWriter(review, base: base, id: id)
+    }
+    try plan.storage.checkSession(plan.session)
+    return try prior.follow(with: id, profile: plan.storage.profile, base: base) {
+      try BatchNameWriter(review, base: base, id: id)
+    }
+  }
+
+  private init(_ review: BatchNameReview, base: URL, id: UUID) throws {
     let plan = review.preview
     let profile = plan.storage.profile
-    let id = UUID()
     try Journal.prepareDirectory(for: profile.id, base: base)
     let parent = base.appendingPathComponent(profile.id.uuidString, isDirectory: true)
     folder = parent.appendingPathComponent(id.uuidString, isDirectory: true)
@@ -73,8 +84,11 @@ private final class BatchNameWriter: Sendable {
     try RecoverySync.directory(base.deletingLastPathComponent())
   }
 
-  var result: BatchNameRecord {
-    BatchNameRecord(url: folder, header: header, receipts: receipts.withLock { $0 }, node: node)
+  var result: BatchNameRecord { snapshot(finish: nil) }
+
+  private func snapshot(finish: Record.Finish?) -> Record {
+    Record(
+      url: folder, header: header, receipts: receipts.withLock { $0 }, node: node, finish: finish)
   }
 
   /// An odd ordinal is the durable intent immediately before a mutation.
@@ -87,13 +101,14 @@ private final class BatchNameWriter: Sendable {
     receipts.withLock { $0 = ordinal }
   }
 
-  func finish() throws {
+  func finish() throws -> BatchNameRecord {
     try files.requireOriginal(Record.manifest)
     try files.requireOriginal(Record.steps)
     let record = Record.Finish(id: header.id, count: result.receipts)
     try DiskState.write(
       record, to: folder.appendingPathComponent(Record.completion),
       durable: true, exclusive: true)
+    return snapshot(finish: record)
   }
 
   func duplicate(_ index: Int, plan: BatchNameFolder.Preview, on channel: BatchNameTransport)
@@ -210,7 +225,7 @@ extension BatchNameReview {
     let channel = try await storage.batchNameTransport(preview.session)
     try await preview.validate(on: channel)
     let writer = try await RecoveryIO.readCopy(on: RecoveryIO.files) {
-      try BatchNameWriter(self, base: base ?? self.preview.operation.root)
+      try BatchNameWriter.prepare(self, base: base ?? self.preview.operation.root)
     }
     var interruption: String?
     do {
@@ -233,7 +248,8 @@ extension BatchNameReview {
     // Record the final count on ordinary cancellation too. This never
     // authorizes cleanup of a pending copy, completion or another mutation.
     do {
-      try await withTaskExecutorPreference(RecoveryIO.files) { try writer.finish() }
+      let record = try await withTaskExecutorPreference(RecoveryIO.files) { try writer.finish() }
+      return Result(record: record, interruption: interruption)
     } catch {
       interruption = interruption ?? error.localizedDescription
     }

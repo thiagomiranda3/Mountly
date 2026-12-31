@@ -10,6 +10,12 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC18 · Em desenvolvimento
 
+### Compilação 215
+
+**[M256 · Retomar duplicações no S3](RECOVERY.md#conferir-uma-duplicação-no-s3).** A nova prévia exclui os itens confirmados e os que ainda precisam de conferência. Exige os nomes exatos, a versão e os bytes do lote original. Cada lote só pode gerar uma continuação, mesmo com aprovações em duas janelas. O histórico abre o novo resultado sem consultar o servidor. Sem uma contagem final válida, a retomada fica bloqueada.
+
+No [laboratório](BUILD.md#duplicações-em-lote-no-s3), o MinIO e o RustFS terminaram com 67 objetos cada. Após perder a resposta do segundo arquivo, o Mountly copiou apenas o terceiro. Após uma pausa no primeiro, copiou os dois restantes. Nos dois servidores, o teste recusou nomes ocupados, mudanças de conteúdo com a mesma ETag e a perda de um registro inteiro entre a revisão e a aprovação. A interface nas duas línguas reabriu o lote na subpasta correta e ignorou uma aprovação antiga. Os 791 testes Swift passaram. O Thread Sanitizer acompanhou as duas aprovações concorrentes, os cancelamentos de leituras silenciosas e o ensaio do MinIO. A conferência das renomeações WebDAV também passou ao reabrir registros da compilação 212. Em 2.000 operações com dois processos, as 197 edições que perderam a disputa permaneceram recuperáveis e não houve envio repetido nas 48 interrupções.
+
 ### Compilação 214
 
 **[M255 · Cancelar uma consulta sem resposta](BUILD.md#cancelamento-durante-um-lote).** Uma listagem WebDAV que bloqueava a fila compartilhada ainda estava pendente dois segundos depois de cancelar. O cancelamento agora interrompe apenas a leitura da operação. No ensaio com o servidor em silêncio, as 12 interrupções foram observadas em 6 a 8 ms. A requisição seguinte terminou antes de liberar a anterior no servidor. O teste verifica o resultado a cada 5 ms.

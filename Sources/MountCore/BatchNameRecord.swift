@@ -9,6 +9,9 @@ package struct BatchNameRecord: Sendable {
   struct Finish: Codable, Sendable {
     let id: UUID
     let count: Int
+    // A receipt can have at most one successor, including when two
+    // processes reviewed the same pending rows before either approved.
+    var successor: UUID?
   }
   struct Header: Codable, Sendable {
     let format: BatchNameOperation
@@ -51,7 +54,7 @@ package struct BatchNameRecord: Sendable {
     }
   }
 
-  package enum Outcome: Sendable { case confirmed, uncertain, unattempted }
+  package enum Outcome: Sendable { case confirmed, uncertain, unattempted, missing }
   package var pairs: [BatchNameFolder.Pair] { header.pairs }
   package var directory: String { header.folder }
   package var started: Date { header.started }
@@ -62,9 +65,18 @@ package struct BatchNameRecord: Sendable {
   let header: Header
   let receipts: Int
   let node: CopyNode
+  let finish: Finish?
+  package var unattempted: Int { pairs.count - (receipts + 1) / 2 }
+  package var continued: Bool { finish?.successor != nil }
+  package var canContinue: Bool {
+    header.format == .duplicateS3 && unattempted > 0 && finish != nil && !continued
+  }
+
   package func outcome(_ index: Int) -> Outcome {
     if index == uncertain { return .uncertain }
-    return index >= 0 && index < confirmed ? .confirmed : .unattempted
+    guard pairs.indices.contains(index) else { return .missing }
+    if index < confirmed { return .confirmed }
+    return finish == nil ? .missing : .unattempted
   }
 
   @concurrent package static func load(
@@ -74,29 +86,42 @@ package struct BatchNameRecord: Sendable {
       let url = base.appendingPathComponent(profile.id.uuidString, isDirectory: true)
         .appendingPathComponent(summary.id.lastPathComponent, isDirectory: true)
       guard summary.recognized else { throw BatchReceipts.damaged }
-      try Journal.checkDirectory(url)
-      let directory = try JournalFiles.Directory(url)
-      guard directory.node == summary.node else { throw BatchReceipts.damaged }
-      let lock = try ClaimWitness(folder: url, create: false)
-      defer { lock.finishReview() }
-      let header = try BatchReceipts.read(Header.self, manifest, in: url, maximum: 8 << 20)
-      try header.validate(for: profile, at: url, lock: lock)
-      let receipts = try BatchReceipts.acknowledged(
-        in: url, file: steps, limit: header.pairs.count * 2,
-        node: header.ledger, prefix: header.prefix)
-      // A stopped process may not have a final count. If present, it
-      // must agree even when damage erased a whole number of records.
-      if try FolderCopy.info(url.appendingPathComponent(completion)) != nil {
-        let finish = try BatchReceipts.read(Finish.self, completion, in: url, maximum: 4096)
-        guard finish.id == header.id, finish.count == receipts,
-          try JournalFiles.File(at: url.appendingPathComponent(steps).path).stamp.bytes
-            == Int64(receipts * 32)
-        else { throw BatchReceipts.damaged }
-      }
-      try directory.check()
-      try Task.checkCancellation()
-      return Self(url: url, header: header, receipts: receipts, node: directory.node)
+      return try inspect(url, matching: summary.node, profile: profile) { $0 }
     }
+  }
+
+  /// Keep the exclusive claim until the caller finishes checking or
+  /// recording the successor. No network work happens under this lock.
+  static func inspect<Value>(
+    _ url: URL, matching node: CopyNode, profile: Profile, _ body: (Self) throws -> Value
+  ) throws -> Value {
+    try Journal.checkDirectory(url)
+    let directory = try JournalFiles.Directory(url)
+    guard directory.node == node else { throw BatchReceipts.damaged }
+    let lock = try ClaimWitness(folder: url, create: false)
+    defer { lock.finishReview() }
+    let header = try BatchReceipts.read(Header.self, manifest, in: url, maximum: 8 << 20)
+    try header.validate(for: profile, at: url, lock: lock)
+    let receipts = try BatchReceipts.acknowledged(
+      in: url, file: steps, limit: header.pairs.count * 2,
+      node: header.ledger, prefix: header.prefix)
+    // A stopped process may not have a final count. If present, it
+    // must agree even when damage erased a whole number of records.
+    var finish: Finish?
+    if try FolderCopy.info(url.appendingPathComponent(completion)) != nil {
+      let marker = try BatchReceipts.read(Finish.self, completion, in: url, maximum: 4096)
+      guard marker.id == header.id, marker.count == receipts,
+        marker.successor == nil
+          || (header.format == .duplicateS3 && marker.successor != header.id
+            && (receipts + 1) / 2 < header.pairs.count),
+        try JournalFiles.File(at: url.appendingPathComponent(steps).path).stamp.bytes
+          == Int64(receipts * 32)
+      else { throw BatchReceipts.damaged }
+      finish = marker
+    }
+    try directory.check()
+    try Task.checkCancellation()
+    return try body(Self(url: url, header: header, receipts: receipts, node: node, finish: finish))
   }
 
   /// Only the unresolved operation can have a retained original.

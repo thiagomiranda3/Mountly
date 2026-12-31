@@ -176,6 +176,10 @@ private func duplicateRule() -> Names.Rule {
       #expect(store.activeReservations == 0)
       #expect(row.pairs.count == 3)
       #expect(row.header.format == .duplicateS3)
+      #expect(row.canContinue == (row.unattempted > 0))
+      if row.canContinue {
+        try row.withRemaining(profile: profile) { _ in }
+      }
       #expect(row.complete == (scenario == "good"))
       #expect((result.interruption == nil) == row.complete)
       switch scenario {
@@ -206,15 +210,15 @@ private func duplicateRule() -> Names.Rule {
 
 #if DEBUG
   extension DuplicateLab {
-    func reopen() async throws {
-      let store = try Storage(Account(profile, secret: "test-only"))
-      var results = [String: BatchNameRecord]()
+    private func reports() async throws -> [BatchNameRecord] {
+      var records = [BatchNameRecord]()
       var page = 0
       repeat {
         let history = try await BatchReceipts.history(profile.id, index: page, base: base)
         for summary in history.records {
           let record = try await BatchNameRecord.load(summary, profile: profile, base: base)
-          try #require(results.updateValue(record, forKey: record.directory) == nil)
+          records.append(record)
+          if scenario != "observe" { continue }
           var other = profile
           other.kind = .dav
           await #expect(throws: Failure.self) {
@@ -222,9 +226,90 @@ private func duplicateRule() -> Names.Rule {
           }
         }
         page += 1
-        if results.count >= history.total { break }
+        if records.count >= history.total { break }
         try #require(!history.records.isEmpty && page < 8)
       } while true
+      return records
+    }
+
+    func resume(_ name: String) async throws {
+      let store = try Storage(Account(profile, secret: "test-only"))
+      let history = try await reports()
+      let row = try #require(history.first { $0.directory == name })
+      try #require(row.canContinue)
+      var wrong = profile
+      wrong.bucket += "-other"
+      let other = try Storage(Account(wrong, secret: "test-only"))
+      await #expect(throws: Failure.self) { try await row.remaining(on: other) }
+      if name == "race" || name == "session" {
+        // Source changed or another client already took the last name.
+        await #expect(throws: Failure.self) { try await row.remaining(on: store) }
+        print("PASS S3 duplicate refused a stale selection", name)
+        return
+      }
+      let plan = try await row.remaining(on: store)
+      let count = name == "lost" ? 1 : 2
+      try #require(plan.pairs == Array(row.pairs.suffix(count)))
+      #expect(plan.pairs.count == row.unattempted)
+      #expect(plan.bytes == (count == 1 ? 0 : 10))
+      if name == "stop-tags" {
+        await #expect(throws: Failure.self) { try await plan.review() }
+        print("PASS S3 duplicate rejected changed bytes behind the same ETag")
+        return
+      }
+      let checked = try await plan.review()
+      try #require(checked.digests == Array(row.header.digests.suffix(count)))
+      if name == "stop-check" {
+        let ledger = row.url.appendingPathComponent(BatchNameRecord.steps)
+        let file = try FileHandle(forWritingTo: ledger)
+        try file.truncate(atOffset: 0)
+        try file.close()
+        await #expect(throws: Failure.self) { try await row.remaining(on: store) }
+        await #expect(throws: Failure.self) { try await checked.execute(base: base) }
+        print("PASS S3 duplicate rejected missing intent even after review")
+        return
+      }
+      let otherApproval = try await plan.review()
+      let result = try await checked.execute(base: base)
+      try #require(result.record.complete && result.interruption == nil)
+      #expect(result.record.header.id != row.header.id)
+      #expect(result.record.pairs == plan.pairs)
+      await #expect(throws: Failure.self) { try await row.remaining(on: store) }
+      await #expect(throws: Failure.self) { try await otherApproval.execute(base: base) }
+      await #expect(throws: Failure.self) { try await checked.execute(base: base) }
+      #expect(store.activeReservations == 0)
+      print("PASS S3 duplicate continued", name, count)
+    }
+
+    func continued() async throws {
+      let store = try Storage(Account(profile, secret: "test-only"))
+      let history = try await reports()
+      try #require(history.count == 16)
+      for name in ["lost", "cancel"] {
+        let records = history.filter { $0.directory == name }
+        try #require(records.count == 2)
+        let row = try #require(records.first { $0.continued })
+        let copy = try #require(records.first { $0.complete })
+        #expect(row.finish?.successor == copy.header.id)
+        let linked = try await row.continuation(profile: profile)
+        #expect(linked.url == copy.url && linked.complete)
+        await #expect(throws: Failure.self) { try await copy.continuation(profile: profile) }
+        #expect(copy.pairs == Array(row.pairs.suffix(row.unattempted)))
+        #expect(row.uncertain == (name == "lost" ? 1 : nil))
+        for record in records {
+          #expect(!record.canContinue)
+          await #expect(throws: Failure.self) { try await record.remaining(on: store) }
+        }
+      }
+      print("PASS S3 duplicate continuation survived restart without replay")
+    }
+
+    func reopen() async throws {
+      let store = try Storage(Account(profile, secret: "test-only"))
+      var results = [String: BatchNameRecord]()
+      for record in try await reports() {
+        try #require(results.updateValue(record, forKey: record.directory) == nil)
+      }
       try #require(results.count == 14)
       for label in ["lost", "wrong", "crash", "race", "changed"] {
         let row = try #require(results[label])
@@ -251,6 +336,12 @@ private func duplicateRule() -> Names.Rule {
       #expect(results["session"]?.confirmed == 1)
       #expect(results["cancel"]?.confirmed == 1)
       #expect(results["zero"]?.confirmed == 2)
+      for key in ["good", "crash"] {
+        let record = try #require(results[key])
+        #expect(!record.canContinue)
+        if key == "crash" { #expect(record.outcome(1) == .missing) }
+        await #expect(throws: Failure.self) { try await record.remaining(on: store) }
+      }
       print("PASS S3 duplicate history and uncertain copies without replay")
     }
   }
@@ -262,6 +353,10 @@ private func duplicateRule() -> Names.Rule {
     let lab = try DuplicateLab(env, scenario: stage)
     if stage == "observe" {
       try await lab.reopen()
+    } else if stage.hasPrefix("resume-") {
+      try await lab.resume(String(stage.dropFirst("resume-".count)))
+    } else if stage == "continued" {
+      try await lab.continued()
     } else {
       try await lab.execute()
     }

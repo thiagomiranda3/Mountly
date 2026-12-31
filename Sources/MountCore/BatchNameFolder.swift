@@ -154,8 +154,9 @@ package struct BatchNameFolder: Sendable {
     package let bytes: Int64
     package let operation: BatchNameOperation
     let storage: Storage
-    let path: String
+    package let path: String
     let session: Storage.Session
+    package let predecessor: BatchNameRecord?
 
     fileprivate init(folder: BatchNameFolder, pairs: [Pair], bytes: Int64) {
       self.pairs = pairs
@@ -164,6 +165,19 @@ package struct BatchNameFolder: Sendable {
       path = folder.path
       session = folder.session
       storage = folder.storage
+      predecessor = nil
+    }
+
+    fileprivate init(remaining record: BatchNameRecord, storage: Storage, session: Storage.Session)
+    {
+      pairs = Array(record.pairs.suffix(record.unattempted))
+      // At most 256 rows, each limited to the maximum multipart size.
+      bytes = pairs.reduce(0) { $0 + $1.from.size }
+      operation = .duplicateS3
+      path = record.directory
+      self.session = session
+      self.storage = storage
+      predecessor = record
     }
 
     /// Bind the user's confirmation to the exact bytes seen in the
@@ -178,6 +192,10 @@ package struct BatchNameFolder: Sendable {
         try Task.checkCancellation()
         try storage.checkSession(session)
         let digest = try await channel.digest(pair.source(in: path), entry: pair.from)
+        if let previous = predecessor {
+          let index = previous.pairs.count - pairs.count + digests.count
+          guard previous.header.digests[index] == digest else { throw BatchNameFolder.changed }
+        }
         digests.append(digest)
         await progress(digests.count)
       }
@@ -252,6 +270,20 @@ package struct BatchNameFolder: Sendable {
         }
       }
     }
+  }
+}
+
+extension BatchNameRecord {
+  /// Return names only. The separate content review checks the original
+  /// digests and a new explicit approval is required before publication.
+  @concurrent package func remaining(on storage: Storage) async throws -> BatchNameFolder.Preview {
+    let session = storage.currentSession
+    try await RecoveryIO.read(for: storage.profile.id) {
+      try self.withRemaining(profile: storage.profile) { _ in }
+    }
+    let plan = BatchNameFolder.Preview(remaining: self, storage: storage, session: session)
+    try await plan.validate(on: storage.batchNameTransport(session))
+    return plan
   }
 }
 

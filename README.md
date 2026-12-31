@@ -257,6 +257,8 @@ A cópia acontece dentro do serviço. Para conferir o que foi criado, o Mac lê 
 
 Use um serviço que respeite a criação condicional, inclusive ao concluir um envio em partes. Cada arquivo é publicado separadamente. Ao cancelar, o Mountly interrompe as leituras e aguarda a resposta de uma gravação já enviada. Uma intervenção de outro cliente, um cancelamento ou uma resposta perdida pode deixar parte das cópias no S3. Use [Recuperação → Duplicações…](docs/RECOVERY.md#conferir-uma-duplicação-no-s3) antes de repetir.
 
+Na compilação 215 ou posterior, **Revisar itens sem tentativa** prepara uma nova prévia só com os arquivos que o lote não chegou a enviar. O Mountly confere se os originais continuam iguais e pede uma nova aprovação. **Ver continuação** abre o resultado desse novo lote.
+
 <img src="docs/images/s3-duplicates.png" alt="Resultado de três duplicações com um item confirmado, um para conferir e um sem tentativa" width="640">
 
 ## Lixeira no S3
