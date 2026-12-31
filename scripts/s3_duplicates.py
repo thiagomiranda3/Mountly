@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+import time
 from urllib.parse import parse_qs, unquote, urlsplit
 import uuid
 
@@ -13,7 +14,8 @@ from docker_lab import Lab, Remote, swift_env
 from vault_fixture import check
 
 BUCKET = "mountly-test"
-CASES = ("stale", "good", "tamper", "session", "cancel", "zero", "lost", "race", "changed", "wrong", "crash")
+CASES = ("stale", "good", "tamper", "session", "cancel", "zero", "lost", "race", "changed", "wrong", "crash",
+         "stop-read", "stop-commit", "stop-tags", "stop-check")
 A, B, C = "A.bin", "B +#.txt", "Café.dat"
 DATA = {A: b"Reviewed!" * 4097, B: b"copy bytes", C: b""}
 PEER = b"peer bytes"
@@ -28,6 +30,8 @@ class Audit:
         self.errors = []
         self.traffic = Counter()
         self.events = set()
+        self.barrier = None
+        self.tag_reads = 0
 
     def path(self, uri):
         absolute = unquote(urlsplit(uri).path)
@@ -85,7 +89,36 @@ class Audit:
             self.errors.append(repr(exc))
             return False
 
+    def block(self, method, uri):
+        stage = self.stage
+        query = parse_qs(urlsplit(uri).query, keep_blank_values=True)
+        if not stage.startswith("stop-") or stage in self.events or "list-type" in query:
+            return
+        path = self.path(uri)
+        destination = f"{stage}/new-{A}"
+        if stage == "stop-read":
+            block = method == "GET" and path == destination and not query
+        elif stage == "stop-commit":
+            block = method == "POST" and path == destination and "uploadId" in query
+        elif method == "GET" and path == f"{stage}/{A}" and "tagging" in query:
+            self.tag_reads += 1
+            block = self.tag_reads == {"stop-tags": 1, "stop-check": 2}[stage]
+        else:
+            return
+        if not block:
+            return
+        self.events.add(stage)
+        (self.barrier / (stage + ".ready")).touch()
+        deadline = time.monotonic() + 8
+        while not (self.barrier / (stage + ".release")).exists():
+            if time.monotonic() > deadline:
+                self.errors.append("Client did not release " + stage)
+                return
+            time.sleep(0.01)
+
     def hide(self, method, uri, status, length):
+        if 200 <= status < 300:
+            self.block(method, uri)
         if (method == "POST" and "uploadId=" in uri and 200 <= status < 300
                 and self.path(uri).endswith("/new-" + B)):
             if self.stage == "lost":
@@ -163,6 +196,8 @@ def exercise(peer):
             env["MOUNTLY_DUPLICATE_ID"] = str(uuid.uuid4())
             for stage in CASES + ("observe",):
                 audit.stage = stage
+                audit.barrier = Path(path)
+                audit.tag_reads = 0
                 run = subprocess.run(["swift", "test", "--skip-build", "--filter", "s3DuplicateLab"],
                                      env=dict(env, MOUNTLY_DUPLICATE_SCENARIO=stage), timeout=120,
                                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
@@ -180,13 +215,17 @@ def exercise(peer):
                 counts = {k[1:]: v for k, v in audit.traffic.items() if k[0] == stage}
                 print("TRAFFIC", stage, counts, flush=True)
 
-    check(audit.events == {"lost", "tamper", "race", "changed", "wrong", "zero"}, "Missing faults")
+    check(audit.events == {"lost", "tamper", "race", "changed", "wrong", "zero",
+                           "stop-read", "stop-commit", "stop-tags", "stop-check"}, "Missing faults")
+    for stage in ("stop-tags", "stop-check", "stop-commit", "stop-read"):
+        check(audit.traffic[stage, "abort", "new-" + A] == int(stage == "stop-check"),
+              "Expected an abort only for the open multipart upload")
     check(audit.traffic["good", "list"] == 20, "Redundant folder listings")
     for name in DATA:
         check(audit.traffic["good", "GET", name] == 3 and
               audit.traffic["good", "GET", "new-" + name] == 1, "Missing or redundant proof")
     for stage in CASES:
-        copied = [] if stage in ("stale", "tamper") else [A]
+        copied = [] if stage in ("stale", "tamper", "stop-tags", "stop-check") else [A]
         if stage in ("good", "lost", "changed", "wrong", "zero"):
             copied.append(B)
         if stage == "good":

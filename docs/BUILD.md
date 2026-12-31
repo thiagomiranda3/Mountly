@@ -377,6 +377,12 @@ A segunda execução usa o RustFS e um cliente Linux independente no [Docker](#c
 
 Em outra execução, defina `MOUNTLY_DUPLICATE_UI=pt-BR` ou `en` junto das duas variáveis do MinIO. O app monta um volume de rede, mostra a seleção, recebe duas confirmações para a mesma prévia e perde a resposta do segundo arquivo. O segundo comando de confirmação deve ser ignorado. Após reabrir o histórico, a conferência usa somente leitura. O processo ejeta o volume ao sair.
 
+## Cancelamento durante um lote
+
+Execute `swift test --filter cancelSilentBatchReads` para compilar e depois `.build-fixtures/bin/python scripts/batch_cancel.py` para iniciar o servidor descartável e o teste com as variáveis necessárias. O servidor segura a resposta de uma listagem, de um arquivo com conteúdo ou de um objeto vazio. Cada caso roda no WebDAV e no S3, na fila compartilhada e na conexão independente. O cliente deve sair por cancelamento, liberar a espera e ler outro arquivo enquanto o servidor ainda retém a primeira resposta.
+
+Os [testes de duplicação](#duplicações-em-lote-no-s3) também suspendem a resposta durante o envio. A primeira consulta de etiquetas pode ser interrompida antes de abrir o multipart. Na segunda, é preciso encerrar o envio já aberto. Uma vez enviado o pedido de publicação, o cliente deve aguardar a resposta. Se cancelar ao ler o destino, a cópia continua no servidor para conferência.
+
 ## Renomeações WebDAV em lote
 
 Os testes usam uma pasta temporária e um WsgiDAV de loopback. A camada HTTP apresenta ETags entre aspas, semelhante a um servidor com validador forte. O ensaio de interface monta um volume de rede de teste em cada idioma.

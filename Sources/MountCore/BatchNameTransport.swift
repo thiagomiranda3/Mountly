@@ -1,5 +1,4 @@
 import Foundation
-import Synchronization
 
 /// One short-lived connection for an explicit operation. A review, a
 /// confirmation and a history query never share or hold an idle handle.
@@ -39,15 +38,19 @@ final class BatchNameTransport: Sendable {
   ) async throws -> Value {
     try Task.checkCancellation()
     try owner.checkSession(session)
-    let cancelled = Mutex(false)
+    // A flag checked between callbacks cannot stop a peer that sends
+    // nothing. Wake only this operation's read, including on the shared
+    // queue. Mutations detach the session before going on the wire.
+    let control = DownloadControl()
     let work: @Sendable (Remote) throws -> Value = { [self] remote in
       func check() throws {
-        if cancelled.withLock({ $0 }) { throw CancellationError() }
+        try control.checkCancelled()
         try owner.checkSession(session)
       }
       try check()
       let prior = remote.readSession
-      remote.readSession = Storage.ReadSession(owner: owner, generation: session.generation)
+      remote.readSession = Storage.ReadSession(
+        owner: owner, generation: session.generation, control: control)
       defer { remote.readSession = prior }
       let result = try operation(remote, check)
       try check()
@@ -61,7 +64,7 @@ final class BatchNameTransport: Sendable {
         }.get()
       }
     } onCancel: {
-      cancelled.withLock { $0 = true }
+      control.cancel()
     }
   }
 

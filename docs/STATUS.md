@@ -10,6 +10,12 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC18 · Em desenvolvimento
 
+### Compilação 214
+
+**[M255 · Cancelar uma consulta sem resposta](BUILD.md#cancelamento-durante-um-lote).** Uma listagem WebDAV que bloqueava a fila compartilhada ainda estava pendente dois segundos depois de cancelar. O cancelamento agora interrompe apenas a leitura da operação. No ensaio com o servidor em silêncio, as 12 interrupções foram observadas em 6 a 8 ms. A requisição seguinte terminou antes de liberar a anterior no servidor. O teste verifica o resultado a cada 5 ms.
+
+No MinIO e no RustFS, o cancelamento também interrompeu a consulta de etiquetas e a leitura da nova cópia. Entre a cópia de uma parte e a publicação, o Mountly encerrou exatamente um envio pendente. Durante a confirmação final, esperou pela resposta e preservou o registro para conferência. O inventário de cada servidor terminou com os 63 objetos previstos e nenhum envio incompleto.
+
 ### Compilação 213
 
 **[M253 · Duplicar arquivos em lote no S3](../README.md#duplicar-arquivos-em-lote-no-s3).** A prévia recusa colisões e chaves longas. A aprovação vale para uma sessão e para os bytes conferidos. O comando usa a operação de cópia dentro do S3 e preserva os nomes originais. O histórico é separado das renomeações WebDAV. O leitor novo reabriu registros feitos pela compilação 212, inclusive um MOVE sem confirmação, sem repetir o pedido.
@@ -88,6 +94,8 @@ O caso maior chegou a 71 objetos em 266 pastas e voltou às verificações por c
 ## RC16 · Publicada em 31 de dezembro de 2026
 
 [Pacote e SHA-256](https://github.com/thiagomiranda3/Mountly/releases/tag/v1.0.0-rc.16). A revisão `19b7ae0` passou nos 763 testes Swift iniciais, em 80 interrupções de gravação, em 2.000 operações com dois processos e nas 60 combinações de **Limites de conexão** nos dois idiomas. O aplicativo, a extensão do Finder, o rclone 1.76.1 e sua licença foram conferidos na imagem montada. O pacote e o arquivo de verificação baixados do GitHub coincidiram byte a byte com os que passaram nos testes.
+
+**[Processo instalado](BUILD.md#medir-o-aplicativo-instalado).** Na observação de 30 minutos da RC16, o aplicativo acumulou 0,234 s de CPU, média de 0,013% de um núcleo. Ao final, a memória física era de 18,91 MiB e o RSS de 71,56 MiB. Os contadores de leitura e escrita em disco do processo permaneceram em zero. A medição exclui os serviços do sistema e a memória do kernel.
 
 ### Compilação 204
 

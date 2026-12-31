@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 
 @testable import MountCore
@@ -106,6 +107,37 @@ private func duplicateRule() -> Names.Rule {
       base = peer.base.appending(path: "records", directoryHint: .isDirectory)
     }
 
+    private func cancelDuringRequest(
+      _ task: Task<BatchNameReview.Result, Error>, done: borrowing Mutex<Bool>
+    ) async throws {
+      let folder = base.deletingLastPathComponent()
+      let ready = folder.appending(path: scenario + ".ready")
+      let release = folder.appending(path: scenario + ".release")
+      defer {
+        try? Data().write(to: release, options: .withoutOverwriting)
+        task.cancel()
+      }
+      let limit = ContinuousClock.now + .seconds(6)
+      while !FileManager.default.fileExists(atPath: ready.path) {
+        try #require(!done.withLock({ $0 }) && ContinuousClock.now < limit)
+        try await Task.sleep(for: .milliseconds(5))
+      }
+      let start = ContinuousClock.now
+      task.cancel()
+      if scenario == "stop-commit" {
+        // Never abandon a submitted mutation on the transport. The client
+        // should wait for this response and not start another operation.
+        try await Task.sleep(for: .milliseconds(180))
+        #expect(!done.withLock { $0 })
+      } else {
+        while !done.withLock({ $0 }) && ContinuousClock.now < start + .seconds(2) {
+          try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(done.withLock { $0 })
+      }
+      print("CANCEL_BATCH", scenario, "returned", done.withLock { $0 }, start.duration(to: .now))
+    }
+
     func execute() async throws {
       let store = try Storage(Account(profile, secret: "test-only"))
       let folder = try await Names.open(store, path: scenario)
@@ -125,14 +157,20 @@ private func duplicateRule() -> Names.Rule {
         #expect(!FileManager.default.fileExists(atPath: base.path))
         return
       }
-      let result = try await Task {
-        try await approval.execute(base: base) { count in
+      let ended = Mutex(false)
+      let writing = Task {
+        defer { ended.withLock { $0 = true } }
+        return try await approval.execute(base: base) { count in
           if scenario == "session", count == 1 { store.resetSession() }
           if scenario == "cancel", count == 1 {
             withUnsafeCurrentTask { $0?.cancel() }
           }
         }
-      }.value
+      }
+      if scenario.hasPrefix("stop-") {
+        try await cancelDuringRequest(writing, done: ended)
+      }
+      let result = try await writing.value
       await #expect(throws: Failure.self) { try await approval.execute(base: base) }
       let row = result.record
       #expect(store.activeReservations == 0)
@@ -149,6 +187,10 @@ private func duplicateRule() -> Names.Rule {
         #expect(row.confirmed == 1 && row.uncertain == nil)
       case "zero":
         #expect(row.confirmed == 2 && row.uncertain == nil)
+      case "stop-read", "stop-commit", "stop-tags", "stop-check":
+        #expect(row.confirmed == 0 && row.uncertain == 0)
+        #expect(row.outcome(1) == .unattempted)
+        #expect(result.interruption == L("Operação cancelada."))
       case "lost", "race", "changed", "wrong":
         #expect(row.confirmed == 1 && row.uncertain == 1)
         #expect(row.outcome(2) == .unattempted)
@@ -183,7 +225,7 @@ private func duplicateRule() -> Names.Rule {
         if results.count >= history.total { break }
         try #require(!history.records.isEmpty && page < 8)
       } while true
-      try #require(results.count == 10)
+      try #require(results.count == 14)
       for label in ["lost", "wrong", "crash", "race", "changed"] {
         let row = try #require(results[label])
         let i = try #require(row.uncertain)
@@ -196,6 +238,13 @@ private func duplicateRule() -> Names.Rule {
         }
         let names = try FileManager.default.contentsOfDirectory(atPath: row.url.path)
         #expect(!names.contains(String(i)))
+      }
+      for label in ["stop-read", "stop-commit", "stop-tags", "stop-check"] {
+        let record = try #require(results[label])
+        let checked = try await record.observe(on: store)
+        #expect(record.uncertain == 0)
+        #expect(
+          checked == (label == "stop-read" || label == "stop-commit" ? .duplicated : .original))
       }
       #expect(results["good"]?.complete == true)
       #expect(results["tamper"]?.confirmed == 0)

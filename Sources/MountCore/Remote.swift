@@ -775,7 +775,8 @@ extension Remote {
       else { throw BatchNameFolder.unavailable }
       try reviewed.session.check()
     }
-    let metadata = try input.s3Metadata(input.p.url(source), matching: entry.etag)
+    let metadata = try input.s3Metadata(
+      input.p.url(source), matching: entry.etag, reading: reviewed?.session)
     try check()
     let tag: String
     if entry.size == 0 {
@@ -785,17 +786,23 @@ extension Remote {
       #if DEBUG
         try beforePublish?(dest)
       #endif
-      try input.confirmMetadata(metadata, url: input.p.url(source), etag: entry.etag)
+      try input.confirmMetadata(
+        metadata, url: input.p.url(source), etag: entry.etag, reading: reviewed?.session)
       try check()
       try call(p.url(dest), headers: ["If-None-Match: *"] + metadata.writeHeaders, upload: empty)
       guard let handle else { throw Failure(L("Sessão indisponível.")) }
       tag = String(cString: channel_etag(handle))
     } else {
       tag = try multipart(
-        p.url(dest), source: .object(source, entry, input), length: entry.size,
+        p.url(dest), source: .object(source, entry, input, reviewed?.session), length: entry.size,
         condition: "If-None-Match: *", path: dest, metadata: metadata,
         headers: metadata.writeHeaders, previous: nil, check: check)
     }
+    // The conditional write has returned. All calls below are reads,
+    // including the two listings and the final metadata checks.
+    let previous = readSession
+    if let reviewed { readSession = reviewed.session }
+    defer { readSession = previous }
     func lookup(_ remote: Remote, _ path: String) throws -> Entry? {
       guard let name = path.remoteName else { return nil }
       return try remote.list(parent(path)).first { $0.name.utf8.elementsEqual(name.utf8) }
@@ -805,11 +812,7 @@ extension Remote {
       copy.etag.utf8.elementsEqual(tag.utf8), copy.size == entry.size
     else { throw Failure(L("Cópia não confirmada.")) }
     if let reviewed {
-      // Restore cancellation only for independent reads, never for the
-      // mutation. Comparing two current copies alone cannot prove approval.
-      let previous = readSession
-      readSession = reviewed.session
-      defer { readSession = previous }
+      // Comparing two current copies alone cannot prove approval.
       let pair = BatchNameFolder.Pair(from: entry, to: copy.name)
       guard try batchS3Digest(source, entry, check: check) == reviewed.digest,
         try batchS3Digest(dest, copy, check: check) == reviewed.digest,
@@ -830,7 +833,7 @@ extension Remote {
 
   private enum MultipartSource {
     case file(URL, UploadSnapshot)
-    case object(String, Entry, Remote)
+    case object(String, Entry, Remote, Storage.ReadSession?)
   }
 
   @discardableResult private func multipart(
@@ -879,7 +882,7 @@ extension Remote {
         #if DEBUG
           if number == 1 { onWriteStage?("firstPart") }
         #endif
-      case .object(let original, let entry, let input):
+      case .object(let original, let entry, let input, _):
         let key = try (input.p.bucket + "/" + input.p.path(original)).remoteParts
           .map(escape).joined(separator: "/")
         var headers = [
@@ -907,8 +910,9 @@ extension Remote {
     if let metadata {
       switch source {
       case .file: try confirmMetadata(metadata, url: dest, etag: previous?.etag)
-      case .object(let original, let entry, let input):
-        try input.confirmMetadata(metadata, url: input.p.url(original), etag: entry.etag)
+      case .object(let original, let entry, let input, let reading):
+        try input.confirmMetadata(
+          metadata, url: input.p.url(original), etag: entry.etag, reading: reading)
       }
     }
     try check()

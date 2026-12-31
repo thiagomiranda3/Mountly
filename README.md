@@ -255,7 +255,7 @@ Na compilação 213 ou posterior, abra **Arquivos** em um volume S3 de rede com 
 
 A cópia acontece dentro do serviço. Para conferir o que foi criado, o Mac lê os originais antes e depois da operação e os arquivos novos após a publicação. Incluindo a prévia de conteúdo, isso equivale a cerca de quatro vezes o tamanho selecionado em leituras. O servidor pode cobrar por tráfego, requisições e armazenamento. O histórico local guarda os nomes e os resumos de conteúdo. Não guarda o corpo dos objetos.
 
-Use um serviço que respeite a criação condicional, inclusive ao concluir um envio em partes. Cada arquivo é publicado separadamente. Uma intervenção de outro cliente, um cancelamento ou uma resposta perdida pode deixar parte das cópias no S3. Use [Recuperação → Duplicações…](docs/RECOVERY.md#conferir-uma-duplicação-no-s3) antes de repetir.
+Use um serviço que respeite a criação condicional, inclusive ao concluir um envio em partes. Cada arquivo é publicado separadamente. Ao cancelar, o Mountly interrompe as leituras e aguarda a resposta de uma gravação já enviada. Uma intervenção de outro cliente, um cancelamento ou uma resposta perdida pode deixar parte das cópias no S3. Use [Recuperação → Duplicações…](docs/RECOVERY.md#conferir-uma-duplicação-no-s3) antes de repetir.
 
 <img src="docs/images/s3-duplicates.png" alt="Resultado de três duplicações com um item confirmado, um para conferir e um sem tentativa" width="640">
 

@@ -199,7 +199,14 @@ extension Remote {
     return try S3ObjectInfo(profile: p, path: path, entry: entry, fields: fields, session: session)
   }
 
-  func s3Metadata(_ url: String, matching etag: String?) throws -> S3Metadata {
+  func s3Metadata(
+    _ url: String, matching etag: String?, reading session: Storage.ReadSession? = nil
+  ) throws -> S3Metadata {
+    // A batch may check the source a second time between COPY and
+    // CompleteMultipartUpload. Scope the wake handler to HEAD and GET.
+    let prior = readSession
+    if let session { readSession = session }
+    defer { readSession = prior }
     do {
       try call(url, method: "HEAD", headers: etag.map { ["If-Match: " + $0] } ?? [])
       guard let handle else { throw S3Metadata.unavailable }
@@ -210,6 +217,8 @@ extension Remote {
       }
       let tags = try call(url + query)
       return try S3Metadata(fields: fields, tags: tags)
+    } catch is CancellationError {
+      throw CancellationError()
     } catch let error as Failure where error.status == 412 || error.status == 423 {
       throw error
     } catch {
@@ -217,8 +226,11 @@ extension Remote {
     }
   }
 
-  func confirmMetadata(_ attributes: S3Metadata, url: String, etag: String?) throws {
-    guard try s3Metadata(url, matching: etag) == attributes else {
+  func confirmMetadata(
+    _ attributes: S3Metadata, url: String, etag: String?,
+    reading session: Storage.ReadSession? = nil
+  ) throws {
+    guard try s3Metadata(url, matching: etag, reading: session) == attributes else {
       throw Failure(L("Os metadados do S3 mudaram. Confira as versões antes de continuar."), 412)
     }
   }
