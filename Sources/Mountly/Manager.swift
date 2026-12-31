@@ -813,6 +813,13 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
       issues[id] = error
       remember(L("Confira a exclusão no S3 · ") + name)
       notify("Mountly", L("Exclusão sem confirmação. Confira o arquivo e o histórico no S3."))
+    case .deletionBlocked:
+      let message = L(
+        "O Mountly bloqueou a exclusão pelo Finder. Se estiver copiando, use outro nome para manter os dois arquivos."
+      )
+      issues[id] = message
+      remember(L("Exclusão bloqueada · ") + name)
+      notify("Mountly", message)
     case .retaining:
       uploads[id, default: [:]][event.id] = UploadProgress(
         path: event.path,

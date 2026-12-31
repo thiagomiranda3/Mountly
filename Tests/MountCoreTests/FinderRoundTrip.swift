@@ -65,6 +65,7 @@
           return
         }
         switch event.stage {
+        case .deletionBlocked: failures.withLock { $0.append(event.path + " blocked") }
         case .refused(let error), .failed(let error), .retentionFailed(let error),
           .moveFailed(let error), .s3DeletionFailed(let error):
           failures.withLock { $0.append(event.path + " " + error) }
@@ -211,6 +212,8 @@
     switch env["MOUNTLY_FINDER_ROUNDTRIP"] {
     case "copy": try await lab.exerciseCopies()
     case "return": try await lab.exerciseReturn()
+    case "occupied": try await lab.exerciseOccupied()
+    case "actions": try await lab.exerciseActions()
     case "metadata": try await lab.exerciseMetadata()
     case "visibility": try await lab.exerciseVisibility()
     case "conflict", "flush", "move-failure":

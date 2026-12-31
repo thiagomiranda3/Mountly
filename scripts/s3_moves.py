@@ -16,7 +16,8 @@ ORIGINAL = b"original" * 3000
 OTHER = b"other-client-change"
 BLOCKED = ("unversioned", "suspended", "config-denied", "history-denied", "version-denied",
            "bad-config", "missing-history")
-CASES = BLOCKED + ("race", "clean", "empty", "gone", "lost", "deny", "reset", "before", "after",
+EMPTY_PROBE = ("empty-missing", "empty-wrong", "empty-weak", "empty-repeated")
+CASES = BLOCKED + EMPTY_PROBE + ("race", "clean", "empty", "gone", "lost", "deny", "reset", "before", "after",
          "copy-denied", "source", "damaged", "replaced", "large", "versioned",
          "local-change", "dest-version", "late-tags", "delete-clean", "delete-source", "bad-post", "denied-post", "delete-bad-post")
 
@@ -110,6 +111,21 @@ class Audit:
             self.errors.append(error)
             return False
 
+    def response_fields(self, method, uri, status, fields):
+        # A successful GET with no body does not invoke libcurl's writer.
+        # Distort only its version evidence, on both sides of a MOVE.
+        leaf = "/source.bin" if self.mode in ("empty-missing", "empty-wrong") else "/new.bin"
+        if self.mode not in EMPTY_PROBE or method != "GET" or not uri.endswith(leaf) or status != 200:
+            return fields
+        self.calls["altered"] += 1
+        etag, = [v for k, v in fields if k.lower() == "etag"]
+        other = [(k, v) for k, v in fields if k.lower() != "etag"]
+        if self.mode == "empty-missing":
+            return other
+        if self.mode == "empty-repeated":
+            return fields + [("ETag", etag)]
+        return other + [("ETag", '"other"' if self.mode == "empty-wrong" else "W/" + etag)]
+
     def transform(self, method, uri, status, result):
         if method == "GET" and "versioning=" in uri and self.mode == "bad-config":
             return b"<VersioningConfiguration><Status>Enabled</Status><Status>Suspended</Status></VersioningConfiguration>"
@@ -174,7 +190,7 @@ def run(peer, cases, tmp):
             if mode != "unversioned" and state != "Enabled":
                 peer.store.put_bucket_versioning(Bucket=BUCKET, VersioningConfiguration={"Status": "Enabled"})
                 state = "Enabled"
-            payload = (b"" if mode == "empty" else bytes(range(256)) * 65536 + b"tail"
+            payload = (b"" if mode in EMPTY_PROBE + ("empty",) else bytes(range(256)) * 65536 + b"tail"
                        if mode == "large" else ORIGINAL)
             source, target = mode + "/source.bin", mode + "/new.bin"
             peer.write(source, payload)
@@ -196,7 +212,7 @@ def run(peer, cases, tmp):
                 point = "moveSealed" if mode == "before" else "moveDeleted"
                 check((tmp / (mode + "-stopped")).read_text() == point, "Did not reach stop point")
             n = audit.calls.copy()
-            check(n["remove"] == int(mode not in BLOCKED + ("local-change", "dest-version", "before", "copy-denied", "no-space")), (mode, n))
+            check(n["remove"] == int(mode not in BLOCKED + EMPTY_PROBE + ("local-change", "dest-version", "before", "copy-denied", "no-space")), (mode, n))
             check(n["changed"] == int(mode == "local-change"), (mode, n))
             check(n["recreated"] == int(mode == "dest-version"), (mode, n))
             if mode == "late-tags":
@@ -208,12 +224,13 @@ def run(peer, cases, tmp):
                       "Missing version-specific tag")
             check(n["hidden"] == int(mode == "lost"), (mode, n))
             check(n["damaged"] == int(mode == "damaged"), (mode, n))
+            check(n["altered"] == int(mode in EMPTY_PROBE), (mode, n))
             subprocess.run(cmd, env=dict(env, MOUNTLY_S3_MOVE_PHASE="inspect"), check=True, timeout=60)
             check(audit.calls == n, "Reopening recovery contacted the server")
             found = peer.store.list_objects_v2(Bucket=BUCKET, Prefix=peer.prefix + "/" + mode + "/")
             keys = {item["Key"][len(peer.prefix) + 1:] for item in found.get("Contents", [])}
             expected = {}
-            if mode in BLOCKED + ("local-change", "dest-version", "before", "copy-denied", "deny", "no-space"):
+            if mode in BLOCKED + EMPTY_PROBE + ("local-change", "dest-version", "before", "copy-denied", "deny", "no-space"):
                 expected[source] = payload
             if mode in ("source", "delete-source") and source not in keys:
                 # Some compatible servers ignore a stale If-Match on DELETE.
@@ -232,7 +249,7 @@ def run(peer, cases, tmp):
             check(keys == set(expected), (mode, keys))
             for key, body in expected.items():
                 check(peer.read(key) == body, key)
-            if not mode.startswith("delete-") and mode not in BLOCKED + ("clean", "empty", "large", "versioned", "copy-denied", "dest-version", "no-space"):
+            if not mode.startswith("delete-") and mode not in BLOCKED + EMPTY_PROBE + ("clean", "empty", "large", "versioned", "copy-denied", "dest-version", "no-space"):
                 saved = b"X" + payload[1:] if mode == "local-change" else payload
                 check((Path(tmp) / (mode + "-saved.bin")).read_bytes() == saved, mode)
             print("PASS S3 MOVE", mode, len(payload), "bytes", dict(n), flush=True)

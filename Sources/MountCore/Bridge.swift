@@ -16,6 +16,7 @@ package struct UploadEvent: Sendable {
     case retaining
     case retained(String)
     case retentionFailed(String)
+    case deletionBlocked
   }
   package let id: UUID
   package let path: String
@@ -108,7 +109,7 @@ package final class Bridge: @unchecked Sendable {
     let versions =
       storage.profile.protectFinderDeletes == true && storage.profile.kind.web
         && storage.profile.canWrite && image == nil
-      ? FinderVersions() : nil
+      ? FinderVersions(webDAV: kind == .dav) : nil
     self.image = image
     self.edits = edits
     self.writes = FinderWrites(

@@ -179,6 +179,17 @@ int channel_no_content_range(channel *c) {
   return channel_lacks_header(c, "Content-Range");
 }
 
+// A trailer cannot supply a missing validator or override the one used
+// to authorize the first body byte.
+static int valid_version(channel *c, long status) {
+  if (!c->expected_etag || status < 200 || status >= 300)
+    return 1;
+  const char *etag = channel_unique_header(c, "ETag");
+  if (etag)
+    return strcmp(etag, c->expected_etag) == 0;
+  return !c->require_etag && channel_lacks_header(c, "ETag");
+}
+
 // Check the response *before* exposing a byte to Finder. An HTTP server
 // ignoring Range must not silently serve the beginning of the wrong extent.
 static int valid_extent(channel *c) {
@@ -187,18 +198,8 @@ static int valid_extent(channel *c) {
   long status = 0;
   if (curl_easy_getinfo(c->easy, CURLINFO_RESPONSE_CODE, &status) != CURLE_OK)
     return 0;
-  if (status >= 200 && status < 300 && c->expected_etag) {
-    struct curl_header *etag = NULL;
-    CURLHcode result =
-        curl_easy_header(c->easy, "ETag", 0, CURLH_HEADER, -1, &etag);
-    // Require the same validator on the first range and after a retry.
-    if (result == CURLHE_OK) {
-      if (etag->amount != 1 || strcmp(etag->value, c->expected_etag) != 0)
-        return 0;
-    } else if (c->require_etag || result != CURLHE_MISSING) {
-      return 0;
-    }
-  }
+  if (!valid_version(c, status))
+    return 0;
   if (status == 200)
     return c->first == 0 && c->length == c->full &&
            channel_no_content_range(c);
@@ -631,6 +632,10 @@ int channel_run(channel *c, const char *method, const char *upload,
   if (f)
     fclose(f);
   curl_easy_getinfo(c->easy, CURLINFO_RESPONSE_CODE, status);
+  // A zero-length GET has no body callback. Also recheck streamed
+  // responses once trailers have arrived, before reporting success.
+  if (rc == CURLE_OK && !valid_version(c, *status))
+    rc = CURLE_WEIRD_SERVER_REPLY;
   curl_slist_free_all(c->headers);
   c->headers = NULL;
   curl_slist_free_all(c->quote);
@@ -649,11 +654,8 @@ int channel_run(channel *c, const char *method, const char *upload,
 const char *channel_error(int rc) { return curl_easy_strerror((CURLcode)rc); }
 
 const char *channel_etag(channel *c) {
-  struct curl_header *header = NULL;
-  if (curl_easy_header(c->easy, "ETag", 0, CURLH_HEADER, -1, &header) ==
-      CURLHE_OK)
-    return header->value;
-  return "";
+  const char *etag = channel_unique_header(c, "ETag");
+  return etag ? etag : "";
 }
 
 channel_metrics channel_last_metrics(channel *c) {

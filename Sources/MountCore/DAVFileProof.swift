@@ -1,6 +1,23 @@
 import CryptoKit
 import Foundation
 
+extension Entry {
+  /// Some DAV servers omit the quotes in XML. This token is only a
+  /// candidate for a conditional GET. Never change the original listing,
+  /// treat a weak ETag as strong or publish based on the token alone.
+  var davRetentionProbe: Entry? {
+    guard !directory, size >= 0 else { return nil }
+    if versioned { return self }
+    guard (1...254).contains(etag.utf8.count), let tag = try? writeValidator(.dav)
+    else { return nil }
+    var proposed = self
+    proposed.etag = tag
+    return proposed
+  }
+
+  package var canCheckDAVRetention: Bool { davRetentionProbe != nil }
+}
+
 extension Remote {
   /// An empty range normally skips the request. Before moving even a
   /// zero-length DAV file, verify the validator and the empty body.

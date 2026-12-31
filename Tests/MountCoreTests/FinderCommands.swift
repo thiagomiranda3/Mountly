@@ -3,6 +3,8 @@
   import Carbon
   import Testing
 
+  @testable import MountCore
+
   /// Use the Finder's file operations on synthetic fixtures. The optional
   /// checks never activate a window, access the global pasteboard or ask
   /// for Automation permission.
@@ -23,6 +25,56 @@
         end copyItems
         """, "copyitems", [destination] + selected, under: root)
       try #require(result.int32Value == selected.count)
+    }
+
+    static func copyOnConflict(
+      _ source: URL, to folder: URL, replacing: Bool, under root: URL
+    ) throws -> Int32 {
+      let result = try run(
+        """
+        on copyToOccupied(paths)
+          set chosen to (POSIX file (item 1 of paths)) as alias
+          set destinationFolder to (POSIX file (item 2 of paths)) as alias
+          try
+            tell application "Finder" to duplicate chosen to destinationFolder \(replacing ? "with" : "without") replacing
+            return 0
+          on error theError number theNumber
+            return theNumber
+          end try
+        end copyToOccupied
+        """, "copytooccupied", [source, folder], under: root)
+      return result.int32Value
+    }
+
+    static func duplicate(_ item: URL, under root: URL) throws -> URL {
+      let reply = try run(
+        """
+        on copyBeside(paths)
+          set chosen to (POSIX file (item 1 of paths)) as alias
+          tell application "Finder"
+            set copyItem to duplicate chosen
+            if class of copyItem is list then set copyItem to item 1 of copyItem
+            return name of copyItem
+          end tell
+        end copyBeside
+        """, "copybeside", [item], under: root)
+      let name = try #require(reply.stringValue)
+      try #require(validComponent(name) && !name.contains(":") && name != item.lastPathComponent)
+      return item.deletingLastPathComponent().appending(path: name, directoryHint: .notDirectory)
+    }
+
+    static func rename(_ item: URL, to name: String, under root: URL) throws -> URL {
+      let reply = try run(
+        """
+        on renameItem(paths)
+          set chosen to (POSIX file (item 1 of paths)) as alias
+          set newName to item 2 of paths
+          tell application "Finder" to set name of chosen to newName
+          return true
+        end renameItem
+        """, "renameitem", [item], under: root, leaf: name)
+      try #require(reply.booleanValue)
+      return item.deletingLastPathComponent().appending(path: name, directoryHint: .notDirectory)
     }
 
     static func move(_ item: URL, to folder: URL, under root: URL) throws {
@@ -49,7 +101,9 @@
       try #require(result.stringValue == file.lastPathComponent)
     }
 
-    static func run(_ source: String, _ method: String, _ urls: [URL], under root: URL) throws
+    static func run(
+      _ source: String, _ method: String, _ urls: [URL], under root: URL, leaf: String? = nil
+    ) throws
       -> NSAppleEventDescriptor
     {
       try #require(enabled && root.lastPathComponent.hasPrefix("mountly-finder-"))
@@ -70,6 +124,10 @@
           url.isFileURL
             && url.standardizedFileURL.path.hasPrefix(root.standardizedFileURL.path + "/"))
         args.insert(NSAppleEventDescriptor(string: url.path), at: index + 1)
+      }
+      if let leaf {
+        try #require(validComponent(leaf) && !leaf.contains(":"))
+        args.insert(NSAppleEventDescriptor(string: leaf), at: urls.count + 1)
       }
       let parameters = NSAppleEventDescriptor.list()
       parameters.insert(args, at: 1)

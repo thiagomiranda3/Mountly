@@ -10,6 +10,18 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC25 · Em desenvolvimento
 
+### Compilação 264
+
+**[M309 · Duplicação, renomeação e nomes ocupados](BUILD.md#cópia-entre-volumes-e-conflitos-no-finder).** O Finder criou duas cópias na mesma pasta, renomeou ambas e moveu uma delas. O teste usa os nomes devolvidos pelo Finder no idioma do Mac. Após a ejeção, o verificador encontrou o original e as duas cópias com os mesmos bytes e os nomes esperados nos seis serviços. A recusa de uma substituição manteve intactos ambos os arquivos.
+
+Ao substituir, o Finder pediu para apagar o destino antes de criar a nova versão. Com a proteção ativa, o S3 com histórico e o WebDAV guardaram os bytes anteriores numa cópia de recuperação. Em FTP, FTPS explícito, FTPS implícito e SFTP, o bloqueio de exclusões recusou o pedido. O menu agora explica o bloqueio e sugere outro nome. O ensaio usa o comando do Finder sem interagir com a caixa de diálogo nem enviar teclas.
+
+**WebDAV.** Alguns servidores devolvem um identificador sem aspas na listagem e um ETag forte ao consultar o arquivo. Para um documento já aberto, o Mountly exige uma leitura completa e recente pelo Mac e compara o conteúdo na releitura condicional. Para um arquivo nunca aberto, exige que a data e o tamanho continuem iguais, confirma os cabeçalhos com HEAD e verifica o arquivo com GET. Uma leitura parcial ou contraditória impede usar esse caminho. A conferência acontece durante a operação. O servidor de teste registrou a retenção e a restauração dos quatro documentos válidos, incluindo dois vazios. Nos 18 casos de falha, o cliente recusou a operação antes de enviar MOVE.
+
+**Arquivos vazios.** A validação do ETag só ocorria na entrega do corpo da resposta. O ensaio retirou o ETag de uma resposta sem corpo e o cliente aceitou mover o arquivo. Agora o transporte verifica a versão também ao encerrar a resposta e rejeita valores repetidos ou enviados no final. Nos 34 cenários de movimentação e remoção com o MinIO, quatro alteraram o ETag na verificação de um objeto vazio. O servidor manteve a origem e o destino nos quatro casos e não recebeu DELETE.
+
+**Conexão local.** Na execução da compilação 263 no GitHub, o cliente de teste usou duas conexões em vez de uma. O ensaio agora envia quatro consultas de propriedades e duas leituras numa conexão explícita. Confere os limites de cada resposta e o fechamento após a leitura de um arquivo inexistente. O teste de reaproveitamento com URLSession continua separado.
+
 ### Compilação 263
 
 **[M30 · Consultas em pastas grandes](BUILD.md#consultas-em-pastas-grandes-pelo-finder).** O Finder pode consultar os nomes de uma página um a um. A ponte agora reutiliza o índice da listagem e guarda as posições visíveis só quando encontra uma reserva válida. Ao trocar a lista, mesmo por outra do mesmo tamanho, ou liberar a pasta em repouso, o cache descarta essas posições. A busca pode ler diretamente a mesma sequência.

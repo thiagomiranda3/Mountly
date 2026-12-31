@@ -509,7 +509,8 @@ private struct DirectoryBrowser: View {
             }
             if bridge.storage.profile.kind == .dav, !bridge.isLocal,
               bridge.storage.profile.canWrite,
-              item.versioned, S3Trash.original(path) != nil || S3Trash.destination(path) != nil
+              item.versioned || (S3Trash.original(path) != nil && item.canCheckDAVRetention),
+              S3Trash.original(path) != nil || S3Trash.destination(path) != nil
             {
               Button(
                 S3Trash.original(path) != nil

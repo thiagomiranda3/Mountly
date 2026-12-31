@@ -92,6 +92,12 @@ def verify(scope, entries, expected, *, placeholders=False):
             check(content == expected[name], f"{scope} wrong content in {raw!r}, got {len(content)} bytes")
         elif name.endswith("/") and any(key.startswith(name) for key in expected):
             check(content == b"", f"{scope} nonempty directory marker")
+        elif placeholders == "occupied" and name.startswith("Mountly-Trash-"):
+            suffix = name.removeprefix("Mountly-Trash-")
+            check(content == b"Previous remote version\n" and suffix.endswith("-Contrato.txt")
+                  and str(uuid.UUID(suffix.removesuffix("-Contrato.txt"))).upper() == suffix.removesuffix("-Contrato.txt"),
+                  f"{scope} wrong retained copy {name!r}")
+            saved += 1
         elif placeholders == "race" and name.startswith("Mountly-backup-"):
             suffix = name.removeprefix("Mountly-backup-")
             check(content == b"" and str(uuid.UUID(suffix)).upper() == suffix,
@@ -114,6 +120,11 @@ def verify(scope, entries, expected, *, placeholders=False):
               f"{scope} lost the empty document or the creation record")
     elif placeholders == "companions":
         check(retained == {"": 1}, f"{scope} unexpected reservations")
+    elif placeholders == "occupied":
+        check(saved == 1 and retained == ({"": 1} if scope == "WebDAV" else {}),
+              f"{scope} unexpected retained copies {saved}, reservations {retained}")
+    elif placeholders == "actions":
+        check(retained == {"Trabalho": 2}, f"{scope} incorrect duplicate reservations {retained}")
     elif placeholders == "return":
         check(retained == {"De volta": 3, "De volta/Dados São José": 1, "De volta/Rascunho.rtfd": 2},
               f"{scope} wrong server reservations {retained}")
@@ -129,10 +140,10 @@ def run(base, root, store, env):
     # Never recurse into the mount points from a TemporaryDirectory cleanup.
     target = Path(tempfile.mkdtemp(prefix="mountly-finder-", dir=base))
     mode = env["MOUNTLY_FINDER_ROUNDTRIP"]
-    check(mode in ("copy", "return", "visibility", "race", "companions", "conflict", "flush", "move-failure", "metadata"), "Unknown roundtrip")
+    check(mode in ("occupied", "actions", "copy", "return", "visibility", "race", "companions", "conflict", "flush", "move-failure", "metadata"), "Unknown roundtrip")
     if env.get("MOUNTLY_FINDER_S3_UNVERSIONED") == "1":
         check(mode in ("copy", "metadata", "return"), "Unversioned test requires a copy")
-    elif mode in ("copy", "return", "race", "companions", "conflict", "flush", "move-failure", "metadata"):
+    elif mode in ("occupied", "actions", "copy", "return", "race", "companions", "conflict", "flush", "move-failure", "metadata"):
         store.put_bucket_versioning(Bucket=BUCKET, VersioningConfiguration={"Status": "Enabled"})
     if mode == "copy":
         put_disk(target / "Input", selection("Mac"))
@@ -147,6 +158,11 @@ def run(base, root, store, env):
             (target / f"Download-{kind}").mkdir()
             seed = {"Upload/": b"", "Between/": b""}
             seed.update({"Remote/" + k: v for k, v in selection(kind).items()})
+        elif mode == "occupied":
+            seed = {"Contrato.txt": b"Previous remote version\n"}
+        elif mode == "actions":
+            body = ("A copy from " + kind + "\n").encode()
+            seed = {"Trabalho/Relatório + #1.txt": body, "Arquivo/": b""}
         elif mode in ("return", "race", "companions", "conflict", "flush", "move-failure", "metadata"):
             seed = {"ready": b"ready"}
         else:
@@ -164,6 +180,8 @@ def run(base, root, store, env):
     elif mode == "return":
         verify("Original directory", observed_disk(target / "Original"), tree())
     for i, kind in enumerate(DIRECT):
+        replace = (mode == "occupied" and env.get("MOUNTLY_FINDER_NATIVE") == "1"
+                   and kind in ("S3", "WebDAV"))
         if mode == "copy":
             expected = {}
             for folder, origin in (("Remote", kind), ("Upload", "Mac"), ("Between", DIRECT[i-1])):
@@ -172,6 +190,15 @@ def run(base, root, store, env):
                 verify("Mac from " + kind, observed_disk(target / f"Download-{kind}"), selection(kind))
             except RuntimeError as exc:
                 errors.append(str(exc))
+        elif mode == "occupied":
+            check((target / "Contrato.txt").read_bytes() == b"The incoming version, a new text.\n",
+                  "Local source changed during name conflict")
+            expected = {"Contrato.txt": (b"The incoming version, a new text.\n" if replace
+                                         else b"Previous remote version\n")}
+        elif mode == "actions":
+            body = ("A copy from " + kind + "\n").encode()
+            expected = {"Trabalho/Relatório + #1.txt": body, "Trabalho/Outra cópia.txt": body,
+                        "Arquivo/Relatório d'hoje \"2\".txt": body, "Arquivo/": b""}
         elif mode == "return":
             expected = {"ready": b"ready", **tree()}
             try:
@@ -230,8 +257,9 @@ def run(base, root, store, env):
         else:
             expected = {LEAF: b"Finder fixture"}
         try:
+            reservations = mode in ("actions", "return", "race", "copy", "companions") and kind != "S3"
             verify(kind, observed_server(root, store, kind), expected,
-                   placeholders=mode if mode in ("return", "race", "copy", "companions") and kind != "S3" else None)
+                   placeholders=mode if replace or reservations else None)
         except RuntimeError as exc:
             errors.append(str(exc))
     check(not errors, "\n".join(errors))

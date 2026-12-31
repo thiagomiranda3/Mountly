@@ -831,7 +831,7 @@
 "Exigir lixeira pelo Finder" = "Require trash protection in Finder";
 "Bloquear exclusões pelo Finder" = "Block deletions in Finder";
 "Somente arquivos com versão confirmada. A cópia fica na pasta até remoção manual ou por regra do servidor. Pastas e exclusões sem garantia são bloqueadas." = "Only files with a confirmed version. The retained file stays in the folder until removed manually or by a server policy. Folder deletions and unsafe requests are blocked.";
-"O servidor não permite conferir a versão durante a remoção. A ponte recusará exclusões." = "The server cannot check versions during removal. The bridge will refuse deletions.";
+"O Finder pode apagar o destino ao substituir. Com o bloqueio ativo, copie com outro nome." = "Finder may delete the destination before replacing it. With protection on, copy under a different name.";
 "Restaurar cópia no WebDAV…" = "Restore WebDAV copy…";
 "Mover para a lixeira do WebDAV…" = "Move to WebDAV trash…";
 "Restaurar cópia no WebDAV?" = "Restore WebDAV copy?";
@@ -1974,3 +1974,5 @@
 "O Mac guardou uma cópia verificada. Abra “Ver pendências” para salvá-la." = "A verified copy is on this Mac. Open “Pending files” to save it.";
 "A cópia pode estar incompleta. Mantenha o original e confira as pendências." = "The copy may be incomplete. Keep the original and check pending files.";
 "O envio não foi confirmado." = "The upload was not confirmed.";
+"O Mountly bloqueou a exclusão pelo Finder. Se estiver copiando, use outro nome para manter os dois arquivos." = "Mountly blocked a Finder deletion. If you're copying, use a different name to keep both files.";
+"Exclusão bloqueada · " = "Deletion blocked · ";

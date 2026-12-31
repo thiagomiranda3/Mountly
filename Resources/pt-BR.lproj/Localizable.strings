@@ -831,7 +831,7 @@
 "Exigir lixeira pelo Finder" = "Exigir lixeira pelo Finder";
 "Bloquear exclusões pelo Finder" = "Bloquear exclusões pelo Finder";
 "Somente arquivos com versão confirmada. A cópia fica na pasta até remoção manual ou por regra do servidor. Pastas e exclusões sem garantia são bloqueadas." = "Somente arquivos com versão confirmada. A cópia fica na pasta até remoção manual ou por regra do servidor. Pastas e exclusões sem garantia são bloqueadas.";
-"O servidor não permite conferir a versão durante a remoção. A ponte recusará exclusões." = "O servidor não permite conferir a versão durante a remoção. A ponte recusará exclusões.";
+"O Finder pode apagar o destino ao substituir. Com o bloqueio ativo, copie com outro nome." = "O Finder pode apagar o destino ao substituir. Com o bloqueio ativo, copie com outro nome.";
 "Restaurar cópia no WebDAV…" = "Restaurar cópia no WebDAV…";
 "Mover para a lixeira do WebDAV…" = "Mover para a lixeira do WebDAV…";
 "Restaurar cópia no WebDAV?" = "Restaurar cópia no WebDAV?";
@@ -1974,3 +1974,5 @@
 "O Mac guardou uma cópia verificada. Abra “Ver pendências” para salvá-la." = "O Mac guardou uma cópia verificada. Abra “Ver pendências” para salvá-la.";
 "A cópia pode estar incompleta. Mantenha o original e confira as pendências." = "A cópia pode estar incompleta. Mantenha o original e confira as pendências.";
 "O envio não foi confirmado." = "O envio não foi confirmado.";
+"O Mountly bloqueou a exclusão pelo Finder. Se estiver copiando, use outro nome para manter os dois arquivos." = "O Mountly bloqueou a exclusão pelo Finder. Se estiver copiando, use outro nome para manter os dois arquivos.";
+"Exclusão bloqueada · " = "Exclusão bloqueada · ";

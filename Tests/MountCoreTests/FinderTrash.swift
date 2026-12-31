@@ -92,6 +92,8 @@ func finderTrashLaboratory() async throws {
     #expect(try await strong.stat(retained) == saved)
   }
 
+  try await checkFinderDAVToken(strong)
+
   for client in [strong, s3] {
     client.refresh()
     let bridge = try Bridge(client)

@@ -210,6 +210,50 @@ extension NetworkVolume {
     return try await perform(io, port)
   }
 
+  /// URLSession can select a different connection between probes. Exercise
+  /// the wire contract on one socket and check exact response boundaries,
+  /// including the spaces in "404 Not Found".
+  func checkMetadataReuse() async throws {
+    let requests = try await withSocket { io, port in
+      func check(
+        _ method: String, _ path: String, status: Int, keep: Bool, expected: Data = Data()
+      ) async throws {
+        let body = method == "PROPFIND" ? "<propfind/>" : ""
+        let request = [
+          "\(method) \(root.appendingPathComponent(path).path) HTTP/1.1",
+          "Host: 127.0.0.1:\(port)", "Authorization: \(authorization)",
+          "User-Agent: WebDAVFS/3.0.0", "Depth: 0", "Content-Length: \(body.utf8.count)", "", body,
+        ].joined(separator: "\r\n")
+        try await io.send(Data(request.utf8))
+        let reply = try await io.line().split(separator: " ", maxSplits: 2)
+        try #require(reply.count == 3 && reply.first == "HTTP/1.1" && Int(reply[1]) == status)
+        var fields = [String]()
+        while true {
+          let field = try await io.line()
+          if field.isEmpty { break }
+          fields.append(field.lowercased())
+          try #require(fields.count <= 32)
+        }
+        let connection = keep ? "keep-alive" : "close"
+        try #require(fields.filter { $0.hasPrefix("connection:") } == ["connection: " + connection])
+        try #require(
+          fields.filter { $0.hasPrefix("content-length:") } == ["content-length: \(expected.count)"]
+        )
+        while io.buffer.count < expected.count { try await io.receive() }
+        try #require(io.buffer == expected)
+        io.buffer.removeAll(keepingCapacity: true)
+      }
+      for name in [".DS_Store", "absent", "absent", "._Notas"] {
+        try await check("PROPFIND", name, status: 404, keep: true)
+      }
+      try await check("GET", "Leia-me.txt", status: 200, keep: true, expected: Demo.hello)
+      try await check("GET", "absent", status: 404, keep: false)
+      return bridge.connections.statistics.requests
+    }
+    #expect(requests == 6)
+    #expect(bridge.connections.statistics.accepted == 1)
+  }
+
   /// URLSession may select another connection without an Authorization
   /// header. Keep both requests on a specific socket for this check.
   func checkAnonymousFollowUp(_ path: String) async throws {

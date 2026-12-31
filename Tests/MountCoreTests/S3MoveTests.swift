@@ -38,7 +38,9 @@ import Testing
     let success = ["clean", "empty", "large", "versioned"].contains(mode)
     if phase == "inspect" {
       let page = try await PendingPage.load(id: p.id, profile: p, index: 0, base: logs)
-      if success || direct || denied || mode == "no-space" || mode == "copy-denied" || mode == "dest-version" {
+      if success || direct || denied || mode.hasPrefix("empty-") || mode == "no-space"
+        || mode == "copy-denied" || mode == "dest-version"
+      {
         #expect(page.total == 0)
       } else {
         try #require(page.total == 1)

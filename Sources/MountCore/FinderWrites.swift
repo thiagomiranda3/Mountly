@@ -272,6 +272,12 @@ struct FinderWrites: Sendable {
     }
     var conditions = conditions
     conditions.finderFile = file
+    // With the explicit deletion block no remote action is possible.
+    // Don't report a failed recycle attempt or suggest a nonexistent trash.
+    if protect && storage.profile.kind.usesRename {
+      events(UploadEvent(id: requestID, path: path, stage: .deletionBlocked))
+      throw Storage.deleteBlocked
+    }
     if protect { events(UploadEvent(id: requestID, path: path, stage: .retaining)) }
     do {
       if let saved = try await storage.deleteFromFinder(

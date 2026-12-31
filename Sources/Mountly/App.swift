@@ -836,7 +836,7 @@ struct Editor: View {
                           "Somente arquivos com versão confirmada. A cópia fica na pasta até remoção manual ou por regra do servidor. Pastas e exclusões sem garantia são bloqueadas."
                         )
                         : L(
-                          "O servidor não permite conferir a versão durante a remoção. A ponte recusará exclusões."
+                          "O Finder pode apagar o destino ao substituir. Com o bloqueio ativo, copie com outro nome."
                         )
                     )
                     .font(.caption).foregroundStyle(.secondary).fixedSize(

@@ -87,7 +87,7 @@ final class Remote {
     return Data(bytesNoCopy: address, count: count, deallocator: release)
   }
 
-  enum ExpectedResponse { case created, empty }
+  enum ExpectedResponse { case created, empty, davIdentity }
 
   @discardableResult
   func call(
@@ -302,6 +302,13 @@ final class Remote {
         p.kind == .implicitFTPS && bufferedRead && listing && !catalogItem
         && method == "GET" && count == 0 && status == 0 && size == 0
         && channel_implicit_ftps_reset(h, rc) != 0
+      if p.kind.web, (200..<300).contains(status), channel_interrupted(rc) == 0,
+        let expected = pipe?.version ?? version,
+        !expected.isEmpty, !String(cString: channel_etag(h)).utf8.elementsEqual(expected.utf8)
+      {
+        disconnect()
+        throw Failure(L("O servidor não confirmou a versão escolhida."), 502)
+      }
       // Retire broken sessions. The next user request may reconnect, but a
       // failed publication is never automatically replayed.
       disconnect()
@@ -358,6 +365,14 @@ final class Remote {
       }
       if expectedResponse == .empty && (status != 200 || size != 0) {
         throw BatchNameFolder.changed
+      }
+      if expectedResponse == .davIdentity {
+        guard p.kind == .dav, method == "HEAD", status == 200, size == 0,
+          version?.isEmpty == false, fullSize >= 0, channel_identity_coding(h) != 0,
+          channel_lacks_header(h, "Transfer-Encoding") != 0,
+          let length = channel_unique_header(h, "Content-Length"),
+          String(cString: length) == String(fullSize)
+        else { throw FinderVersions.missing }
       }
       if expectedResponse == .created && status != 201 {
         throw Failure(L("Confira os dois nomes no servidor antes de repetir."), 502)

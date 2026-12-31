@@ -5,7 +5,18 @@ import Foundation
 /// presented by this bridge. Store no file names. A miss, a new network
 /// session or a stale entry requires a fresh review, never a blind delete.
 final class FinderVersions: @unchecked Sendable {
+  fileprivate struct Metadata: Equatable {
+    let size: Int64
+    let modified: Date
+
+    init(_ entry: Entry) {
+      size = entry.size
+      modified = entry.modified
+    }
+  }
+
   private struct Witness {
+    let metadata: Metadata
     let tag: String
     let session: UInt64
     let seen: ContinuousClock.Instant
@@ -13,10 +24,22 @@ final class FinderVersions: @unchecked Sendable {
   private let lock = NSLock()
   private var seen = [SHA256.Digest: Witness]()
   private var proofs = FinderReadProofs()
+  private let webDAV: Bool
+
+  init(webDAV: Bool = false) {
+    self.webDAV = webDAV
+  }
 
   struct Selection {
     let tag: String
     let delivery: FinderDelivery?
+    fileprivate let metadata: Metadata?
+
+    func matches(_ entry: Entry, on provider: Provider) -> Bool {
+      guard !entry.directory, entry.etag.utf8.elementsEqual(tag.utf8) else { return false }
+      if entry.versioned { return true }
+      return provider == .dav && entry.canCheckDAVRetention && metadata == Metadata(entry)
+    }
   }
 
   func beginRead(_ path: String, _ entry: Entry, range: Range<Int64>, session: UInt64)
@@ -24,7 +47,8 @@ final class FinderVersions: @unchecked Sendable {
   {
     let key = SHA256.hash(data: Data(path.utf8))
     return lock.withLock {
-      proofs.begin(key, entry: entry, range: range, session: session, at: .now)
+      proofs.begin(
+        key, entry: entry, range: range, session: session, at: .now, webDAV: webDAV)
     }
   }
 
@@ -48,15 +72,18 @@ final class FinderVersions: @unchecked Sendable {
   ) {
     guard !path.isEmpty else { return }
     let key = SHA256.hash(data: Data(path.utf8))
+    let eligible =
+      !entry.directory && entry.etag.utf8.count <= 256
+      && (entry.versioned || (webDAV && entry.canCheckDAVRetention))
     lock.withLock {
-      guard !entry.directory, entry.versioned, entry.etag.utf8.count <= 256 else {
+      guard eligible else {
         seen[key] = nil
         return
       }
       if seen.count >= FinderReadProofs.capacity && seen[key] == nil {
         seen.removeAll(keepingCapacity: true)
       }
-      seen[key] = Witness(tag: entry.etag, session: session, seen: now)
+      seen[key] = Witness(metadata: Metadata(entry), tag: entry.etag, session: session, seen: now)
     }
   }
 
@@ -78,8 +105,11 @@ final class FinderVersions: @unchecked Sendable {
         else { throw Self.missing }
         tag = witness.tag
       }
-      return Selection(
-        tag: tag, delivery: try proofs.expected(key, tag: tag, session: session, at: now))
+      let delivery = try proofs.expected(key, tag: tag, session: session, at: now)
+      // A listing token is a candidate, never a precondition by itself.
+      // A partial or conflicting read throws above. Only an unread file
+      // may use the independent HEAD + GET path on the transport queue.
+      return Selection(tag: tag, delivery: delivery, metadata: witness?.metadata)
     }
   }
 }
@@ -109,8 +139,7 @@ extension Storage {
     refresh()
     let entry = try await stat(path)
     try conditions?.require(entry)
-    guard !entry.directory, entry.versioned, entry.etag.utf8.elementsEqual(tag.utf8)
-    else { throw FinderVersions.missing }
+    guard selection.matches(entry, on: profile.kind) else { throw FinderVersions.missing }
     try checkSession(token)
     let action: Change
     if profile.kind == .s3 {
@@ -119,7 +148,11 @@ extension Storage {
     } else {
       action = .trashDAV(dest, entry, restoring: false, delivered: selection.delivery)
     }
-    try await apply(action, to: path, ifMatch: tag, conditions: conditions, session: token)
+    // The storage writer rechecks the exact reviewed entry. An unquoted
+    // token isn't an HTTP precondition. Keep all caller conditions intact.
+    try await apply(
+      action, to: path, ifMatch: entry.versioned ? tag : nil, conditions: conditions, session: token
+    )
     return dest
   }
 }
@@ -132,22 +165,34 @@ extension Remote {
     _ path: String, to dest: String, entry: Entry, restoring: Bool, delivered: FinderDelivery?,
     check: () throws -> Void
   ) throws {
-    guard p.kind == .dav, !entry.directory, entry.versioned, entry.size >= 0 else {
+    guard p.kind == .dav, let probe = entry.davRetentionProbe else {
       throw Storage.deleteBlocked
     }
     func lookup(_ name: String) throws -> Entry? {
       guard let last = name.remoteName else { throw Storage.deleteBlocked }
       return try list(parent(name)).first { $0.name.utf8.elementsEqual(last.utf8) }
     }
+    // The Finder need not open a destination before replacing it. If
+    // there is no byte receipt and PROPFIND omitted quotes, first require
+    // an independent strong HEAD response with the reviewed size. Never
+    // switch to this path after a partial read or a failed comparison.
+    if !entry.versioned && !restoring && delivered == nil {
+      try check()
+      try call(
+        p.url(path), method: "HEAD", headers: ["If-Match: " + probe.etag],
+        fullSize: entry.size, version: probe.etag, expectedResponse: .davIdentity)
+    }
+    // Require the exact strong ETag on the GET response, even for an
+    // empty file. The GET and the MOVE/COPY share the same If-Match.
     let before = try digestDAVFile(
-      path, entry: entry, verifying: delivered?.ranges ?? [], check: check)
+      path, entry: probe, verifying: delivered?.ranges ?? [], check: check)
     if let delivered, delivered.digest != before { throw FinderVersions.changed }
     guard try lookup(path) == entry, try lookup(dest) == nil else { throw FinderVersions.missing }
     try publishDAVFile(
-      p.url(path), to: p.url(dest), entry: entry, action: restoring ? .copy : .move, check: check)
+      p.url(path), to: p.url(dest), entry: probe, action: restoring ? .copy : .move, check: check)
     try check()
-    guard let saved = try lookup(dest), !saved.directory, saved.versioned,
-      saved.size == entry.size, try digestDAVFile(dest, entry: saved, check: check) == before,
+    guard let saved = try lookup(dest), let savedProbe = saved.davRetentionProbe,
+      saved.size == entry.size, try digestDAVFile(dest, entry: savedProbe, check: check) == before,
       try lookup(dest) == saved, try lookup(path) == (restoring ? entry : nil)
     else { throw Failure(L("Confira os dois nomes no servidor antes de repetir."), 502) }
     try check()

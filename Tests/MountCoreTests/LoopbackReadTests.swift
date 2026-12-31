@@ -73,17 +73,7 @@ private func demoConnection() async throws -> NetworkVolume {
 @Test func loopbackSeparatesMetadataProbesFromFailedReads() async throws {
   let volume = try await demoConnection()
   defer { volume.stop() }
-  let headers = ["User-Agent": "WebDAVFS/3.0.0", "Depth": "0"]
-  for name in [".DS_Store", "absent", "absent", "._Notas"] {
-    let reply = try await volume.call("PROPFIND", name, headers, data: Data("<propfind/>".utf8))
-    try #require(reply.status == 404 && reply.data.isEmpty)
-    #expect(reply["Connection"] == "keep-alive")
-  }
-  let valid = try await volume.call("GET", "Leia-me.txt", headers)
-  try #require(valid.status == 200 && valid.data == Demo.hello)
-  #expect(volume.bridge.connections.statistics.accepted == 1)
-  let missing = try await volume.call("GET", "absent", headers)
-  #expect(missing.status == 404 && missing["Connection"] == "close")
+  try await volume.checkMetadataReuse()
 }
 
 @Test func loopbackRechecksAuthorizationAndRefusesWriteReuse() async throws {

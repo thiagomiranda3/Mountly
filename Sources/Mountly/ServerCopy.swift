@@ -52,7 +52,9 @@ extension Manager {
     _ id: UUID, path: String, entry: Entry, refresh: @escaping @MainActor () -> Void
   ) {
     guard let bridge = bridges[id], bridge.storage.profile.kind.web,
-      bridge.storage.profile.canWrite, !bridge.isLocal, !entry.directory, entry.versioned,
+      bridge.storage.profile.canWrite, !bridge.isLocal, !entry.directory,
+      entry.versioned || (bridge.storage.profile.kind == .dav && S3Trash.original(path) != nil
+        && entry.canCheckDAVRetention),
       entry.size >= 0, entry.size <= Int64.max / 2, working[id] == nil, copies[id] == nil,
       transfers[id] == nil
     else { return }

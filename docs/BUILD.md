@@ -153,7 +153,7 @@ for format in APFS HFS+; do
 done
 ```
 
-O comando com `scripts/s3_moves.py` usa o RustFS e um cliente Alpine no Docker. Os demais usam o MinIO descartável. O intermediário bloqueia gravações inesperadas. Quando o pedido de exclusão chega, outro cliente pode trocar a origem, trocar o destino ou apagar a cópia. O ensaio também interrompe a sessão, altera uma resposta com ETag igual, omite a confirmação e recusa a consulta final. A versão de cada escritor é conferida pelo segundo cliente. Nos ensaios de espaço, nenhuma publicação pode acontecer se o Mac não conseguir reservar a cópia local.
+O comando com `scripts/s3_moves.py` usa o RustFS e um cliente Alpine no Docker. Os demais usam o MinIO descartável. O intermediário bloqueia gravações inesperadas. Para objetos vazios, omite ou troca o ETag da origem e envia um ETag fraco ou repetido na conferência do destino. Nos quatro casos, confirme que ambos os nomes continuam presentes e que não houve pedido de exclusão. Quando o pedido de exclusão chega, outro cliente pode trocar a origem, trocar o destino ou apagar a cópia. O ensaio também interrompe a sessão, altera uma resposta com ETag igual, omite a confirmação e recusa a consulta final. A versão de cada escritor é conferida pelo segundo cliente. Nos ensaios de espaço, nenhuma publicação pode acontecer se o Mac não conseguir reservar a cópia local.
 
 No endpoint padrão da AWS, a [exclusão condicional](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-deletes.html) depende do ETag. Para mover ou renomear no S3 e para excluir em serviços personalizados, confira [GetBucketVersioning](https://docs.aws.amazon.com/AmazonS3/latest/API/API_GetBucketVersioning.html), [ListObjectVersions](https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListObjectVersions.html) e a leitura por identificador. As permissões correspondentes incluem `s3:GetBucketVersioning`, `s3:ListBucketVersions` e `s3:GetObjectVersion`. O Mountly só aceita `Enabled`, uma versão acessível diferente de `null` e um histórico coerente. Enviar `DELETE` com `versionId` pode [remover uma versão permanentemente](https://docs.aws.amazon.com/AmazonS3/latest/API/API_DeleteObject.html). O Mountly mantém o identificador fora da requisição de exclusão.
 
@@ -1857,7 +1857,7 @@ MOUNTLY_MINIO="$PWD/.build/tools/minio" MOUNTLY_TRASH_TEST=1 .build-fixtures/bin
 
 - A ampliação encerra um processo deliberadamente antes da troca. Outro processo monta o disco ampliado sem credencial válida. O verificador externo compara os arquivos internos do disco anterior e todos os objetos S3. Com 257 GiB livres, a rotina também amplia de 64 para 128 GiB e confere novamente as duas cópias anteriores.
 - O transporte de atributos testa as seis conexões com um arquivo com nome acentuado. O utilitário `aa` do macOS restaura os seis pacotes baixados para conferência independente.
-- A retenção exercita o cliente WebDAV do macOS em duas montagens privadas, a troca de versão e uma resposta perdida após MOVE. Os serviços verificam as versões e os nomes finais.
+- A retenção exercita o cliente WebDAV do macOS em duas montagens privadas, a troca de versão e uma resposta perdida após MOVE. Os serviços verificam as versões e os nomes finais. No WebDAV, o teste também fornece um identificador sem aspas na listagem. Uma releitura condicional com resposta forte permite guardar e restaurar os arquivos abertos pelo Mac. Para os documentos ainda fechados, verifique também a consulta HEAD anterior à leitura. Ambos incluem um caso com arquivo vazio. Verifique no servidor que uma leitura incompleta, uma versão ausente, fraca, alterada, ambígua ou enviada no final da resposta, uma troca de conteúdo ou uma desconexão impedem o MOVE.
 
 ### Preparar um download público
 
@@ -2303,7 +2303,7 @@ A saída mostra as requisições na montagem, durante 800 ms de espera e ao esco
 Use o ambiente de testes e o MinIO descritos acima. O exemplo não usa a área de transferência do sistema. Cada execução gera as próprias contas, arquivos, servidores e montagens de teste.
 
 ```sh
-for caso in race companions conflict flush move-failure copy metadata return; do
+for caso in race companions conflict flush move-failure copy metadata return actions occupied; do
   MOUNTLY_MINIO="$PWD/.build/tools/minio" MOUNTLY_FINDER_ROUNDTRIP="$caso" \
     .build-fixtures/bin/python scripts/test_resources.py -- .build-fixtures/bin/python scripts/fixtures.py || break
 done
@@ -2315,6 +2315,8 @@ Por padrão as cópias usam `FileManager`. Para usar o processo do Finder nos ca
 | --- | --- |
 | `copy` | Nos seis protocolos, copiar uma seleção do Mac para o volume, do volume para o Mac e de um volume para o próximo. Após ejetar, comparar os arquivos diretamente nos servidores e nas pastas locais, inclusive os nomes Unicode, o arquivo vazio e a subpasta vazia. |
 | `return` | Copiar a pasta inteira e ejetar. Montar para leitura com um perfil novo, trazer a pasta de volta e verificar arquivos ocultos, aspas, acentos, emoji, o pacote RTFD e os nomes que imitam reservas. Comparar também as reservas que permaneceram no servidor. Em SFTP, testar a criação, renomeação e remoção de nomes com aspas e barras invertidas e conferir seis posições em uma listagem de 5.001 arquivos. |
+| `actions` | Duplicar duas vezes na mesma pasta. Usar os nomes escolhidos pelo Finder, renomear ambas as cópias com acentos e aspas e mover uma delas. Conferir os três arquivos e as reservas vazias depois da ejeção. |
+| `occupied` | Recusar cópia sobre nome existente. Com o Finder, ler o arquivo e testar o mesmo comando com substituição. Conferir o anterior preservado no S3 e WebDAV e a recusa protegida nos servidores FTP, FTPS e SFTP. Repetir com `MOUNTLY_FINDER_DAV_QUOTED=1` para comparar listagens com e sem aspas no ETag. Testar ambas as opções com `MOUNTLY_FINDER_UNOPENED=1` para colar sem primeiro abrir o destino. |
 | `metadata` | Gravar texto, tag, atributo próprio e um recurso de 70.001 bytes. Ejetar, remontar com outro perfil de leitura e copiar de volta. Comparar também a representação AppleDouble no servidor. |
 | `race` | Alternar 24 leituras de dados e propriedades pela mesma conexão. Recusar uma criação quando o outro cliente já ocupou o nome desde a última consulta à pasta. Reproduzir por HTTP a sequência de criação, bloqueio, gravação, fechamento e limpeza. Intervir com outro cliente antes e depois do bloqueio, mudar um arquivo já existente, retirar a origem, gravar duas vezes com o mesmo tamanho e renovar a sessão. Conferir cada pendência, inclusive o último envio após o desbloqueio quando o cache já mostra a edição de outro cliente. |
 | `companions` | Reproduzir a abertura dupla do Finder, o arquivo vazio, o progresso de uma pasta e a chegada de atributos reais. Repetir o envio após o desbloqueio, sem identificador. Conferir a gravação do atributo verdadeiro e preservar tanto a edição concorrente quanto a cópia recuperável em caso de conflito. |
@@ -2322,7 +2324,7 @@ Por padrão as cópias usam `FileManager`. Para usar o processo do Finder nos ca
 | `flush` | Intervir depois da abertura ao receber o conteúdo. Exigir falha no Mountly e recuperação da edição mesmo se o chamador ignorar a falha de fechamento. |
 | `move-failure` | Repetir a intervenção tardia com o comando de mover. Registrar se o chamador removeu a origem. Conferir o arquivo exportado por Pendências e os bytes do outro cliente. |
 
-Com `MOUNTLY_FINDER_GUARD=1`, os perfis de gravação usam a proteção contra exclusões do Finder, como nas novas conexões do aplicativo. O caso `return` sempre usa essa proteção. Repita `copy`, `metadata` e `return` com essa opção e com `MOUNTLY_FINDER_S3_UNVERSIONED=1` para validar também o S3 sem histórico. Nos outros ensaios de gravação, o MinIO tem versionamento ativo.
+Com `MOUNTLY_FINDER_GUARD=1`, os perfis de gravação usam a proteção contra exclusões do Finder, como nas novas conexões do aplicativo. Os casos `return`, `actions` e `occupied` sempre usam essa proteção. Repita `copy`, `metadata` e `return` com essa opção e com `MOUNTLY_FINDER_S3_UNVERSIONED=1` para validar também o S3 sem histórico. Nos outros ensaios de gravação, o MinIO tem versionamento ativo.
 
 Com `MOUNTLY_FINDER_ROUNDTRIP=copy`, `MOUNTLY_FINDER_NATIVE=1`, `MOUNTLY_FINDER_GUARD=1` e `MOUNTLY_FINDER_DELAY=1`, o servidor FTPS implícito aguarda onze segundos antes de criar a pasta da seleção enviada pelo Mac. Confira se a pausa ocorreu uma vez, os arquivos chegaram completos e não houve aviso de exclusão nem cópia de segurança visível de uma reserva vazia. A pausa só existe no servidor de teste.
 

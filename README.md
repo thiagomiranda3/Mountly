@@ -53,6 +53,8 @@ Selecione arquivos ou pastas, pressione ⌘C, abra o destino e pressione ⌘V. O
 
 Em um disco de edição, a cópia entra no disco local. O envio ao servidor segue a configuração dessa conexão. Em um volume de rede gravável, o Mountly registra os dados no Mac e confere a publicação no servidor. Consulte as [restrições de cada modo](docs/BACKLOG.md#experiência-nativa-do-finder-para-a-10).
 
+**Se o nome já existir**, o Finder pode tentar apagar o destino antes de substituir. No S3 com histórico e no WebDAV, a [proteção de exclusão](#proteger-exclusões-de-rede-pelo-finder) exige que a versão anterior seja preservada. Em FTP, FTPS e SFTP, essa proteção bloqueia o pedido de apagar. Escolha **Manter Ambos** quando disponível ou use outro nome para a cópia. Para duplicar na mesma pasta, selecione o arquivo e pressione ⌘D.
+
 **Se a barra de menus mostrar uma exclamação**, abra o Mountly e confira **Ver pendências**. O Finder pode indicar que a cópia terminou mesmo se o servidor recusar a gravação ao fechar o arquivo. Alguns aplicativos podem até remover a origem ao mover entre discos. Se houver um aviso, [resgate o arquivo no Mac](docs/RECOVERY.md#conflito-ao-copiar-ou-mover-pelo-finder) antes de repetir a operação.
 
 ## Escolher uma pasta sem montar
@@ -344,6 +346,8 @@ Em conexões de rede com escrita, **Exigir lixeira pelo Finder** protege pedidos
 Quando falta o identificador na requisição do Finder, a ponte exige uma versão vista na mesma sessão há menos de dois minutos. A memória desse controle é limitada a 512 registros por ponte. Sem referência válida, escolha o item em **Arquivos** e revise a operação. A proteção recusa pastas e exclusões de itens já retidos. Ela não converte uma gravação de substituição ou uma renomeação comum em exclusão.
 
 Na conexão WebDAV protegida, a partir da compilação 146, o Mountly também compara os bytes entregues ao macOS com a leitura que antecede a remoção. Se o servidor reutilizar o mesmo identificador para outro conteúdo, o Mountly interrompe a operação antes de mover o arquivo. Uma leitura parcial, concorrente, antiga ou de outra sessão pode exigir revisão em **Arquivos**. Há espaço para até 512 registros de conteúdo por ponte. Quando o limite é atingido e o histórico precisa ser renovado, uma listagem sozinha deixa de autorizar exclusões. A conferência acontece durante o uso, sem consultas periódicas.
+
+Desde a compilação 264, o Mountly também reconhece servidores WebDAV que omitem aspas no [identificador da listagem](https://www.rfc-editor.org/rfc/rfc4918.html#section-15.6). Se o arquivo já foi lido pelo Mac, a leitura precisa estar completa e corresponder ao que o servidor entregar novamente. Para um arquivo ainda fechado, o Mountly confirma primeiro o tamanho e a versão com uma consulta de cabeçalhos. A leitura condicional precisa devolver o [identificador forte](https://www.rfc-editor.org/rfc/rfc9110.html#section-13.1.1) esperado. A conferência inclui arquivos vazios. Sem confirmação, use outro nome para a cópia.
 
 A retenção é manual, sem expiração pelo app. A cópia permanece visível na mesma pasta e pode gerar custos. As regras do servidor e operações de outros clientes continuam valendo. Em **Arquivos**, escolha **Restaurar cópia** no item retido. O nome precisa estar livre. Em caso de erro, confira os dois caminhos antes de repetir. Um servidor que ignora condições HTTP não oferece a mesma garantia.
 

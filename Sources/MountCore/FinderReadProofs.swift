@@ -139,7 +139,7 @@ struct FinderReadProofs {
 
   mutating func begin(
     _ key: Key, entry: Entry, range: Range<Int64>, session: UInt64,
-    at now: ContinuousClock.Instant
+    at now: ContinuousClock.Instant, webDAV: Bool = false
   ) -> Reader? {
     if reads.count >= Self.capacity, reads[key] == nil {
       // Losing the oldest proof must not permit a metadata-only delete.
@@ -153,7 +153,10 @@ struct FinderReadProofs {
       session: session, version: version, size: entry.size, touched: now, state: .incomplete)
     let prior = take(key)
     defer { put(key, read) }
-    guard entry.versioned, !entry.directory, range.lowerBound >= 0, range.upperBound <= entry.size
+    // Keep the exact raw listing token in the receipt even for a DAV
+    // candidate. The subsequent conditional GET must prove it separately.
+    guard entry.versioned || (webDAV && entry.canCheckDAVRetention),
+      !entry.directory, range.lowerBound >= 0, range.upperBound <= entry.size
     else { return nil }
     var hash = SHA256()
     var start: Int64 = 0

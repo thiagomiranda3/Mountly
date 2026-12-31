@@ -100,7 +100,11 @@ def interruptions(remote, late=False, *, audit=None):
                 if transform is not None:
                     result = transform(method, self.path, answer.status, result)
                 self.send_response(answer.status)
-                for name, value in answer.getheaders():
+                response_fields = answer.getheaders()
+                alter_fields = getattr(audit, "response_fields", None)
+                if alter_fields is not None:
+                    response_fields = alter_fields(method, self.path, answer.status, response_fields)
+                for name, value in response_fields:
                     if name.lower() not in {"connection", "date", "server", "transfer-encoding",
                                              "keep-alive", "content-length"}:
                         self.send_header(name, value)
