@@ -170,7 +170,7 @@ class Graph(BaseHTTPRequestHandler):
                 return self.json({"error": {"code": "accessDenied"}}, 403)
             if mode == "exists" or (mode == "between" and CALLS[mode, "first"]):
                 CREATED[mode] = OTHER
-            if mode == "review":
+            if mode in ("review", "review-cancel"):
                 assert CREATED["lost"] == LOCAL
                 CREATED[mode] = CREATED["lost"]
             if mode == "review-other":
@@ -307,6 +307,13 @@ class Graph(BaseHTTPRequestHandler):
         if mode == "replaced":
             self.peer(mode)
         CALLS[mode, "read"] += 1
+        if mode == "review-cancel":
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            time.sleep(0.15)
+            self.wfile.write(body[:512 << 10])
+            return self.stall(mode)
         if mode == "stall-read":
             return self.stall(mode)
         if mode == "short":
@@ -416,7 +423,8 @@ def main():
         assert CREATED["lost"] == CREATED["corrupt"] == CREATED["new"] == LOCAL
         assert CREATED["race"] == OTHER and not CALLS["outdated", "create"]
         assert not CALLS["dismiss", "token"]
-        for mode in ("review", "review-other", "review-missing"):
+        assert CALLS["review-cancel", "cancelled"] == 1
+        for mode in ("review", "review-other", "review-missing", "review-cancel"):
             assert not CALLS[mode, "create"]
         print("PASS OneDrive UI", args.gui, "no replay or unapproved writes")
     else:

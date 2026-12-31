@@ -1798,7 +1798,6 @@
 "Enviando cópia ao OneDrive…" = "Enviando cópia ao OneDrive…";
 "Não foi possível concluir o acesso à Microsoft. Confira o ID do aplicativo e o endereço de retorno." = "Não foi possível concluir o acesso à Microsoft. Confira o ID do aplicativo e o endereço de retorno.";
 "Experimental" = "Experimental";
-"Progresso do envio" = "Progresso do envio";
 "Nome no OneDrive" = "Nome no OneDrive";
 "Use um nome visível, sem barras, caracteres reservados ou espaços nas pontas." = "Use um nome visível, sem barras, caracteres reservados ou espaços nas pontas.";
 "Um arquivo local de 1 byte a 1 GiB" = "Um arquivo local de 1 byte a 1 GiB";
@@ -1828,3 +1827,5 @@
 "Nova consulta ou envio" = "Nova consulta ou envio";
 "Lembrar ID neste Mac" = "Lembrar ID neste Mac";
 "Guarda apenas o ID público para esta conexão após a autorização." = "Guarda apenas o ID público para esta conexão após a autorização.";
+"Aguardando a resposta do OneDrive…" = "Aguardando a resposta do OneDrive…";
+"Conferindo a versão no OneDrive…" = "Conferindo a versão no OneDrive…";

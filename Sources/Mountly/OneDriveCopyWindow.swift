@@ -218,6 +218,30 @@ import SwiftUI
     return try await login.approve(reply, for: account())
   }
 
+  private func advance(_ phase: OneDriveCopyPermit.Phase) {
+    let label: String
+    let value: Double?
+    switch phase {
+    case .preparing:
+      label = L("Conferindo seleção…")
+      value = nil
+    case .sending(let done, let size):
+      label = L("Enviando cópia ao OneDrive…")
+      value = Double(done) / Double(size)
+    case .awaitingReceipt:
+      label = L("Aguardando a resposta do OneDrive…")
+      value = nil
+    case .verifying(let done, let size):
+      label = L("Conferindo o conteúdo no OneDrive…")
+      value = Double(done) / Double(size)
+    case .checkingVersion:
+      label = L("Conferindo a versão no OneDrive…")
+      value = nil
+    }
+    if activity != label { activity = label }
+    if fraction != value { fraction = value }
+  }
+
   func confirm(comparing: Bool) {
     guard case .review(let permit, let target) = step, let selection else { return }
     run(L("Conferindo a conta…")) { [self] id in
@@ -226,27 +250,20 @@ import SwiftUI
       guard !self.closed, self.name.utf8.elementsEqual(target.utf8),
         self.clientID.lowercased() == permit.application
       else { throw ProfileList.mismatch }
+      let update: @Sendable (OneDriveCopyPermit.Phase) -> Void = { [weak self] phase in
+        // The worker emits on one queue. Preserve that order, including
+        // the switch from bytes sent to bytes read back.
+        DispatchQueue.main.async { [weak self] in
+          guard let self, self.ticket == id, !self.stopping, !self.closed else { return }
+          self.advance(phase)
+        }
+      }
       if comparing {
         self.activity = L("Conferindo o conteúdo no OneDrive…")
-        let result = try await permit.compare(selection, as: target, for: current)
+        let result = try await permit.compare(selection, as: target, for: current, progress: update)
         self.step = .comparison(result)
       } else {
-        let result = try await permit.send(selection, as: target, for: current) {
-          [weak self] phase in
-          Task { @MainActor in
-            guard let self, self.ticket == id, !self.stopping else { return }
-            switch phase {
-            case .preparing:
-              self.activity = L("Conferindo seleção…")
-            case .sending(let offset, let size):
-              self.fraction = Double(offset) / Double(size)
-              self.activity = L("Enviando cópia ao OneDrive…")
-            case .verifying:
-              self.fraction = nil
-              self.activity = L("Lendo a versão enviada para conferir os bytes…")
-            }
-          }
-        }
+        let result = try await permit.send(selection, as: target, for: current, progress: update)
         self.step = .result(result)
       }
       self.selection = nil

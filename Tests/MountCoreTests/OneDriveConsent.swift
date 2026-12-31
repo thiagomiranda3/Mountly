@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 
 @testable import MountCore
@@ -24,6 +25,36 @@ import Testing
     let state = try #require(sent.queryItems?.first { $0.name == "state" }?.value)
     return try #require(
       URL(string: OneDriveCopyLogin.callback + "?code=" + code + "&state=" + state))
+  }
+
+  @Test func oneDriveProgressKeepsAcknowledgementAndVerificationDistinct() {
+    let events = Mutex<[OneDriveCopyPermit.Phase]>([])
+    let meter = OneDriveProgress(size: 4096) { phase in events.withLock { $0.append(phase) } }
+    let start = ContinuousClock.now
+    meter.sending(0, at: start)
+    for index in 1...299 {
+      meter.sending(Int64(index), at: start.advanced(by: .milliseconds(index)))
+    }
+    meter.sending(299, at: start.advanced(by: .milliseconds(300)))
+    meter.sending(299, at: start.advanced(by: .milliseconds(500)))
+    meter.sending(90, at: start.advanced(by: .seconds(1)))
+    meter.sending(4096, at: start.advanced(by: .seconds(1)))
+    meter.sending(4096, at: start.advanced(by: .seconds(2)))
+    meter.startReading(at: start.advanced(by: .seconds(3)))
+    meter.sending(1024, at: start.advanced(by: .seconds(4)))
+    meter.readBytes(512, at: start.advanced(by: .milliseconds(3010)))
+    meter.readBytes(0, at: start.advanced(by: .milliseconds(3100)))
+    meter.readBytes(0, at: start.advanced(by: .milliseconds(3300)))
+    meter.readBytes(2048, at: start.advanced(by: .milliseconds(3301)))
+    meter.readBytes(1536, at: start.advanced(by: .milliseconds(3302)))
+    meter.readBytes(1024, at: start.advanced(by: .seconds(6)))
+    let actual = events.withLock { $0 }
+    #expect(
+      actual == [
+        .sending(0, 4096), .sending(100, 4096), .sending(200, 4096), .sending(299, 4096),
+        .awaitingReceipt,
+        .verifying(0, 4096), .verifying(512, 4096), .verifying(2560, 4096), .checkingVersion,
+      ])
   }
 
   @Test func oneDrivePartSizesGrowOnlyAfterTwoQuickAcknowledgements() {

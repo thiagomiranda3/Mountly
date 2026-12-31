@@ -10,6 +10,12 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC19 · Em desenvolvimento
 
+### Compilação 221
+
+**M265 · Progresso no OneDrive.** A janela mostra o percentual do envio e da releitura separadamente. A espera pela resposta e a conferência da revisão aparecem como etapas próprias. Os avisos de progresso usam as chamadas do transporte, com intervalo mínimo de 100 ms dentro de cada etapa. Ocioso, o indicador não mantém nenhum temporizador. Uma transferência em rajadas podia ficar em 0% até o último bloco. Agora o transporte pode exibir o último valor durante a pausa, sem somar os mesmos bytes duas vezes.
+
+Os 803 testes Swift passaram. Com limite de 1,5 MiB/s, a interface em português e inglês exibiu o avanço antes de concluir uma parte, durante a conferência e em **Só conferir**. O cancelamento no meio da leitura fechou a conexão e limpou o progresso. Em uma cópia de 1 GiB, o laboratório conferiu todos os blocos com 104 pedidos de envio e aumento de 5,63 MiB na memória residente máxima.
+
 ### Compilação 220
 
 **[M264 · Custo de uma cópia no OneDrive](BUILD.md#tamanho-das-partes-e-custo-da-conferência-no-onedrive).** O Mountly reaproveita o canal de consultas durante uma operação e aumenta as partes após duas confirmações rápidas. Cada gravação ainda parte de uma conexão nova. O canal de consultas fecha ao terminar.

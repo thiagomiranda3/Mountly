@@ -22,7 +22,9 @@ package final class OneDriveCopyPermit: Sendable, CustomStringConvertible,
   package enum Phase: Sendable, Equatable {
     case preparing
     case sending(Int64, Int64)
-    case verifying
+    case awaitingReceipt
+    case verifying(Int64, Int64)
+    case checkingVersion
   }
   package enum Outcome: Sendable, Equatable { case created, matchingWithoutReceipt, uncertain }
   package enum Comparison: Sendable, Equatable { case matches, different, changed, absent }
@@ -55,7 +57,7 @@ package final class OneDriveCopyPermit: Sendable, CustomStringConvertible,
 
   private func use<T: Sendable>(
     _ current: Account, _ source: CloudCopySource,
-    _ name: String,
+    _ name: String, progress: @escaping @Sendable (Phase) -> Void,
     _ job: @escaping @Sendable (OneDriveAddition, OneDriveHTTP) throws -> T
   )
     async throws -> T
@@ -73,7 +75,8 @@ package final class OneDriveCopyPermit: Sendable, CustomStringConvertible,
       try await RecoveryIO.readCopy(on: Self.worker) { [grant, api, profile] in
         try grant.check()
         let http = OneDriveHTTP(
-          api: api, control: control, bandwidth: profile.bandwidth, reuseReads: true)
+          api: api, control: control, bandwidth: profile.bandwidth,
+          copy: OneDriveProgress(size: source.size, emit: progress))
         return try job(destination, http)
       }
     } onCancel: {
@@ -81,10 +84,11 @@ package final class OneDriveCopyPermit: Sendable, CustomStringConvertible,
     }
   }
 
-  package func compare(_ source: CloudCopySource, as name: String, for current: Account)
-    async throws -> Comparison
-  {
-    try await use(current, source, name) { [grant] destination, http in
+  package func compare(
+    _ source: CloudCopySource, as name: String, for current: Account,
+    progress: @escaping @Sendable (Phase) -> Void = { _ in }
+  ) async throws -> Comparison {
+    try await use(current, source, name, progress: progress) { [grant] destination, http in
       try source.confirmSelection()
       let result = try destination.compare(http, grant, receipt: nil)
       try source.check()
@@ -96,7 +100,8 @@ package final class OneDriveCopyPermit: Sendable, CustomStringConvertible,
     _ source: CloudCopySource, as name: String, for current: Account,
     progress: @escaping @Sendable (Phase) -> Void
   ) async throws -> Outcome {
-    try await use(current, source, name) { [grant, directory] destination, http in
+    try await use(current, source, name, progress: progress) {
+      [grant, directory] destination, http in
       progress(.preparing)
       try destination.checkDirectory(http, grant)
       guard try destination.lookup(http, grant) == nil else { throw OneDriveIssue.conflict }
@@ -107,7 +112,6 @@ package final class OneDriveCopyPermit: Sendable, CustomStringConvertible,
       while snapshot.size - start > part.bytes {
         try source.check()
         try grant.check()
-        progress(.sending(start, snapshot.size))
         let end = start + part.bytes
         let began = ContinuousClock.now
         let response = try http.send(snapshot, range: start..<end, to: link)
@@ -122,7 +126,6 @@ package final class OneDriveCopyPermit: Sendable, CustomStringConvertible,
       guard try destination.lookup(http, grant) == nil else { throw OneDriveIssue.conflict }
       try source.check()
       try grant.check()
-      progress(.sending(start, snapshot.size))
       try Task.checkCancellation()
 
       let receipt: OneDriveItem?
@@ -137,7 +140,6 @@ package final class OneDriveCopyPermit: Sendable, CustomStringConvertible,
         receipt = nil
       }
       if Task.isCancelled { return .uncertain }
-      progress(.verifying)
       do {
         let result = try destination.compare(http, grant, receipt: receipt)
         try source.check()

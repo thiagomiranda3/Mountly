@@ -40,6 +40,8 @@ final class OneDriveHTTP {
 
   private final class Digest {
     var hash = SHA256()
+    let meter: OneDriveProgress?
+    init(_ meter: OneDriveProgress?) { self.meter = meter }
   }
 
   struct Reply {
@@ -69,12 +71,14 @@ final class OneDriveHTTP {
   let control: DownloadControl
   let bandwidth: Int
   private let graphReader: OpaquePointer?
+  private let meter: OneDriveProgress?
 
-  init(api: OneDriveAPI, control: DownloadControl, bandwidth: Int, reuseReads: Bool = false) {
+  init(api: OneDriveAPI, control: DownloadControl, bandwidth: Int, copy: OneDriveProgress? = nil) {
     self.api = api
     self.control = control
     self.bandwidth = bandwidth
-    graphReader = reuseReads ? channel_create() : nil
+    meter = copy
+    graphReader = copy == nil ? nil : channel_create()
   }
 
   deinit {
@@ -103,6 +107,7 @@ final class OneDriveHTTP {
     _ path: String, in folder: OneDriveDirectory, bearer: String,
     size: Int64
   ) throws -> Data {
+    meter?.startReading()
     let reply = try graph(path, bearer: bearer)
     _ = try reply.require(302)
     guard let raw = reply.redirect else { throw OneDriveIssue.invalid }
@@ -150,17 +155,33 @@ final class OneDriveHTTP {
       guard !body.isEmpty else { throw OneDriveIssue.invalid }
       body.withUnsafeBytes { channel_post_body(channel, $0.baseAddress, $0.count) }
     }
-    let digest = size == nil ? nil : Digest()
+    if let upload, let meter {
+      meter.sending(upload.1.lowerBound)
+      channel_progress(
+        channel,
+        { context, sent in
+          guard let context else { return }
+          Unmanaged<OneDriveProgress>.fromOpaque(context).takeUnretainedValue().sending(sent)
+        }, Unmanaged.passUnretained(meter).toOpaque())
+    }
+    defer { if upload != nil { channel_progress(channel, nil, nil) } }
+    let digest = size == nil ? nil : Digest(meter)
     if let digest {
       channel_reader(
         channel,
         { context, data, count in
           // The C transport uses an empty callback to check for cancellation
           // before its first byte and while the connection is idle.
-          if count == 0 { return Task.isCancelled ? 0 : 1 }
-          guard let context, let data else { return 0 }
+          guard let context else { return 0 }
           let value = Unmanaged<Digest>.fromOpaque(context).takeUnretainedValue()
+          if count == 0 {
+            if Task.isCancelled { return 0 }
+            value.meter?.readBytes(0)
+            return 1
+          }
+          guard let data else { return 0 }
           value.hash.update(bufferPointer: UnsafeRawBufferPointer(start: data, count: count))
+          value.meter?.readBytes(count)
           return 1
         }, Unmanaged.passUnretained(digest).toOpaque(), -1)
     }
@@ -171,7 +192,7 @@ final class OneDriveHTTP {
     var pointer: UnsafeMutablePointer<UInt8>?
     let limit = size.map { Int(clamping: $0) } ?? (128 << 10)
     let method = upload != nil ? "PUT" : body == nil ? "GET" : "POST"
-    defer { withExtendedLifetime((digest, upload)) {} }
+    defer { withExtendedLifetime((digest, upload, meter)) {} }
     let code = ReadWaiters.run(channel, session: nil, control: control) {
       channel_run(
         channel, method, "", upload?.0.descriptor ?? -1, 0, 0, 0,

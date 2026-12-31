@@ -1798,7 +1798,6 @@
 "Enviando cópia ao OneDrive…" = "Uploading a copy to OneDrive…";
 "Não foi possível concluir o acesso à Microsoft. Confira o ID do aplicativo e o endereço de retorno." = "Microsoft sign-in failed. Check the application ID and redirect URI.";
 "Experimental" = "Experimental";
-"Progresso do envio" = "Upload progress";
 "Nome no OneDrive" = "Name in OneDrive";
 "Use um nome visível, sem barras, caracteres reservados ou espaços nas pontas." = "Use a visible name without slashes, reserved characters or leading or trailing spaces.";
 "Um arquivo local de 1 byte a 1 GiB" = "One local file from 1 byte to 1 GiB";
@@ -1828,3 +1827,5 @@
 "Nova consulta ou envio" = "Verify or Upload Another";
 "Lembrar ID neste Mac" = "Remember ID on this Mac";
 "Guarda apenas o ID público para esta conexão após a autorização." = "Saves only the public ID for this connection after authorization.";
+"Aguardando a resposta do OneDrive…" = "Waiting for OneDrive to respond…";
+"Conferindo a versão no OneDrive…" = "Checking the OneDrive version…";

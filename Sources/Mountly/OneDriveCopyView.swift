@@ -45,8 +45,10 @@ struct OneDriveCopyView: View {
       if flow.working {
         HStack {
           if let progress = flow.fraction {
-            ProgressView(value: progress).frame(width: 76).accessibilityLabel(
-              L("Progresso do envio"))
+            ProgressView(value: progress).frame(width: 76).accessibilityLabel(flow.activity)
+            Text(progress, format: .percent.precision(.fractionLength(0)).rounded(rule: .down))
+              .monospacedDigit().font(.caption).frame(width: 40, alignment: .trailing)
+              .accessibilityHidden(true)
           } else {
             ProgressView().controlSize(.small)
           }

@@ -16,6 +16,20 @@
         "onedrive-" + phase)
     }
 
+    private static func observe(_ flow: OneDriveCopyWindow, label: String, phase: String)
+      async throws
+    {
+      for _ in 0..<1000 {
+        if !flow.working { break }
+        if flow.activity == label, let progress = flow.fraction, progress > 0 && progress < 0.98 {
+          try await render(flow, phase)
+          return
+        }
+        try await Task.sleep(for: .milliseconds(10))
+      }
+      throw Failure("No intermediate progress in " + phase)
+    }
+
     private static func settle(_ flow: OneDriveCopyWindow) async throws {
       for _ in 0..<1000 {
         if !flow.working { return }
@@ -36,15 +50,17 @@
       defer { try? FileManager.default.removeItem(at: root) }
       let login = try CloudApproval.preview(
         for: draft, base: root.appendingPathComponent("preview"))
-      let account = try login.confirming(draft)
+      let original = try login.confirming(draft)
       let url = root.appendingPathComponent("Material.bin")
       let data = Data(repeating: 77, count: (5 << 20) + 113)
       try data.write(to: url, options: .withoutOverwriting)
       let modes = [
         "new", "dismiss", "outdated", "lost", "race", "corrupt", "review", "review-other",
-        "review-missing",
+        "review-missing", "review-cancel",
       ]
       for mode in modes {
+        var account = original
+        if mode == "new" || mode == "review" { account.profile.bandwidth = 1536 }
         var calls = 0
         let flow = OneDriveCopyWindow(model, connection: Summary(account.profile)) {
           calls += 1
@@ -102,6 +118,20 @@
         flow.confirm(comparing: compare)
         flow.confirm(comparing: !compare)
         guard model.busy else { throw Failure("Did not protect active operation") }
+        if mode == "new" {
+          try await observe(flow, label: L("Enviando cópia ao OneDrive…"), phase: "sending")
+        }
+        if mode == "new" || mode == "review" {
+          try await observe(
+            flow, label: L("Conferindo o conteúdo no OneDrive…"), phase: mode + "-reading")
+        }
+        if mode == "review-cancel" {
+          try await observe(flow, label: L("Conferindo o conteúdo no OneDrive…"), phase: mode)
+          flow.stop()
+          guard flow.stopping, flow.fraction == nil else {
+            throw Failure("Late progress after stop")
+          }
+        }
         try await settle(flow)
         guard calls == 3 else { throw Failure("Missing final account check") }
         switch (mode, flow.step) {
@@ -109,6 +139,10 @@
           ("corrupt", .result(.uncertain)), ("review", .comparison(.matches)),
           ("review-other", .comparison(.different)), ("review-missing", .comparison(.absent)):
           guard flow.selection == nil, flow.issue.isEmpty else { throw Failure("Stale selection") }
+        case ("review-cancel", .selection):
+          guard flow.fraction == nil, flow.activity.isEmpty, flow.issue.isEmpty,
+            flow.selection != nil
+          else { throw Failure("Stale progress or selection after cancellation") }
         case ("outdated", .selection), ("race", .selection):
           guard !flow.issue.isEmpty else { throw Failure("Unreported conflict") }
         default: throw Failure("Unexpected OneDrive result in \(mode)")
