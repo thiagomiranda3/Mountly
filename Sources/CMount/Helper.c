@@ -1,4 +1,5 @@
 #include "CMount.h"
+#include "ResponseBuffer.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
@@ -14,6 +15,7 @@
 // Remote object names are byte-sensitive, so pass UTF-8 directly to spawn.
 int helper_run(char *const argv[], char *const envp[], size_t limit,
                int timeout, unsigned char **output, size_t *size,
+               size_t *mapping_length,
                receive_fn reader, void *context, helper_cancel_fn cancelled,
                const void *cancel_context, const uint8_t *input, size_t input_size,
                int working_directory, int input_file) {
@@ -30,6 +32,7 @@ int helper_run(char *const argv[], char *const envp[], size_t limit,
   int result = -1;
   pid_t child = -1;
   *output = NULL;
+  *mapping_length = 0;
   *size = 0;
   if (pipe(fds) < 0 ||
       posix_spawnattr_setflags(&attr, POSIX_SPAWN_CLOEXEC_DEFAULT))
@@ -141,11 +144,34 @@ int helper_run(char *const argv[], char *const envp[], size_t limit,
                  (uint64_t)timeout * 1000;
       continue;
     }
+    // A range read normally fills the entire buffer. Check for EOF with
+    // a separate byte instead of reallocating a multi-MiB result for it.
+    if (*size == limit) {
+      unsigned char extra;
+      ssize_t count = read(fds[0], &extra, 1);
+      if (count < 0 && errno == EINTR)
+        continue;
+      if (count != 0)
+        break;
+      close(fds[0]);
+      fds[0] = -1;
+      continue;
+    }
     if (*size == capacity) {
+      // Range reads can use the same bounded pages as native transfers.
+      // Larger, variable-size directory listings still grow on demand.
+      if (*mapping_length)
+        break;
       size_t next = capacity ? capacity * 2 : 65536;
-      if (next > limit + 1)
-        next = limit + 1;
-      unsigned char *data = realloc(*output, next);
+      if (!capacity && limit <= (8 << 20))
+        next = limit;
+      if (next > limit)
+        next = limit;
+      unsigned char *data = NULL;
+      if (!capacity && next == limit)
+        data = mountly_map_response(limit, mapping_length);
+      if (!data)
+        data = realloc(*output, next);
       if (!data)
         break;
       *output = data;

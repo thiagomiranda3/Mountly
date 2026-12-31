@@ -90,3 +90,41 @@ private func exerciseHelperCancellation(observer: DispatchQueue) async throws {
     try Helper.run(URL(filePath: "/bin/echo"), ["short"], limit: 6, cancellable: true)
       == Data("short\n".utf8))
 }
+
+@Test(arguments: [0, 1, 65535, 65536, 65537, 1 << 20, (2 << 20) + 1])
+func helperQueryBoundsAndSliceLifetime(length: Int) throws {
+  let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+  defer { try? FileManager.default.removeItem(at: dir) }
+  let path = dir.appendingPathComponent("payload")
+  var contents = Data(repeating: 0x5a, count: length)
+  if length > 0 { contents[length - 1] = 0x92 }
+  try contents.write(to: path)
+  let tool = URL(filePath: "/bin/cat")
+  let limit = max(1, length)
+  let start = length / 2
+  let tail = try autoreleasepool {
+    let bytes = try Helper.run(tool, [path.path], limit: limit, cancellable: true)
+    try #require(bytes == contents)
+    return bytes[start...]
+  }
+  if length > 1 {
+    #expect(throws: Failure.self) {
+      try Helper.run(tool, [path.path], limit: length - 1, cancellable: true)
+    }
+  }
+  if length <= 65537 {
+    let short = try Helper.run(tool, [path.path], limit: (1 << 20) + 17)
+    #expect(short == contents)
+  }
+  let second = try Helper.run(tool, [path.path], limit: limit + 1)
+  #expect(second == contents)
+  #expect(tail == contents[start...])
+  // A child can deliver every expected byte and then report an error.
+  // The parent must not hand that allocation to the caller.
+  if length == 1 << 20 {
+    #expect(throws: Failure.self) {
+      try Helper.run(tool, [path.path, dir.appendingPathComponent("missing").path], limit: limit)
+    }
+  }
+}

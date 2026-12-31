@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 
 @testable import MountCore
@@ -38,7 +39,11 @@ import Testing
     let config = URL(filePath: try #require(env["MOUNTLY_CRYPT_FIXTURE"]))
     let binary = URL(filePath: try #require(env["MOUNTLY_RCLONE"]))
     let base = config.deletingLastPathComponent()
-    let expected = try Data(contentsOf: base.appending(path: "source"))
+    let original = base.appending(path: "source")
+    let source = try FileHandle(forReadingFrom: original)
+    defer { try? source.close() }
+    let length = try Int(source.seekToEnd())
+    let window = Int(env["MOUNTLY_CRYPT_WINDOW"] ?? "0") ?? 0
     var p = Profile()
     p.name = "Vault " + String(p.id.uuidString.prefix(6))
     p.kind = .crypt
@@ -55,12 +60,13 @@ import Testing
     let file = try #require(try client.list(folder.name).first { $0.size > 0 })
     let path = folder.name + "/" + file.name
     #expect(path == "Café/Água.bin")
-    #expect(file.size == expected.count)
+    #expect(file.size == length)
     let start = ContinuousClock.now
-    for offset in [0, 17, 65531, 1_048_575, expected.count - 137] {
-      let end = min(expected.count, offset + 131_101)
+    for offset in [0, 17, 65531, 1_048_575, length - 137] {
+      let end = min(length, offset + 131_101)
       let part = try client.read(path, at: Int64(offset), count: end - offset)
-      #expect(part == expected[offset..<end])
+      try source.seek(toOffset: UInt64(offset))
+      #expect(try source.read(upToCount: end - offset) == part)
     }
     print("crypt 5 range reads \(start.duration(to: .now))")
     #expect(throws: Failure.self) { try client.read(path, at: file.size - 1, count: 2) }
@@ -68,7 +74,7 @@ import Testing
     account.fixtureRemote = client
     let cache = BlockCache(root: base.appending(path: "ssd"))
     cache.configure(bytes: 8 << 20)
-    let storage = try Storage(account, idleSeconds: 1, cache: cache)
+    let storage = try Storage(account, idleSeconds: 1, blockKiB: window, cache: cache)
     await #expect(throws: Failure.self) { try await storage.apply(.delete, to: path) }
     let bulk = BulkReader()
     let pipe = try #require(
@@ -76,12 +82,13 @@ import Testing
         account: account, path: path, entry: file, range: 13..<(file.size - 19), cloud: client))
     defer { pipe.cancel() }
     var cursor = 13
+    try source.seek(toOffset: UInt64(cursor))
     for try await bytes in pipe.stream {
-      #expect(bytes == expected[cursor..<(cursor + bytes.count)])
+      #expect(try source.read(upToCount: bytes.count) == bytes)
       cursor += bytes.count
       pipe.acknowledge(bytes)
     }
-    #expect(cursor == expected.count - 19 && bulk.totals.0 == 1)
+    #expect(cursor == length - 19 && bulk.totals.0 == 1)
     if env["MOUNTLY_CRYPT_MOUNT"] == "1" {
       let bridge = try await Bridge.local(storage)
       defer { bridge.stop() }
@@ -89,10 +96,59 @@ import Testing
       do {
         let info = try point.resourceValues(forKeys: [.volumeIsReadOnlyKey, .volumeIsLocalKey])
         #expect(info.volumeIsReadOnly == true && info.volumeIsLocal == true)
+        let initial = storage.transportHealth
+        let snapshot = try ProcessSample()
+        let copy = base.appending(path: "mounted-copy")
         let begin = ContinuousClock.now
-        let actual = try Data(contentsOf: point.appending(path: path))
-        #expect(expected == actual)
-        print("crypt mounted \(actual.count) bytes \(begin.duration(to: .now))")
+        let requests = Mutex<[Int: Int]>([:])
+        storage.readActivity.observeRequests { range in
+          requests.withLock { $0[range.count, default: 0] += 1 }
+        }
+        let method = env["MOUNTLY_CRYPT_METHOD"] ?? "manager"
+        switch method {
+        case "reader":
+          let input = try FileHandle(forReadingFrom: point.appending(path: path))
+          defer { try? input.close() }
+          try Data().write(to: copy, options: .withoutOverwriting)
+          let output = try FileHandle(forWritingTo: copy)
+          defer { try? output.close() }
+          var more = true
+          while more {
+            more = try autoreleasepool {
+              guard let bytes = try input.read(upToCount: 8 << 20), !bytes.isEmpty else {
+                return false
+              }
+              try output.write(contentsOf: bytes)
+              return true
+            }
+          }
+          try output.synchronize()
+        case "offline":
+          try await storage.download(
+            path, to: copy, control: DownloadControl(), verifiedCopy: true
+          ) { _, _ in }
+        default:
+          try FileManager.default.copyItem(at: point.appending(path: path), to: copy)
+        }
+        let elapsed = begin.duration(to: .now)
+        let sample = try ProcessSample()
+        let actual = storage.transportHealth
+        let calls = actual.operations["GET", default: 0] - initial.operations["GET", default: 0]
+        let received = actual.downloaded - initial.downloaded
+        print(
+          "CRYPT_COPY", method, length, "window", window, "limit", storage.imageReadLimit,
+          "GETs", calls, "received", received, "elapsed", elapsed,
+          "swift_cpu_us", sample.cpu - snapshot.cpu, "footprint", sample.memory, "peak_rss",
+          sample.peak)
+        let usage = storage.imageTransfers.usage
+        print(
+          "CRYPT_DEMAND", requests.withLock { $0 }, "reserved_peak", usage.peak,
+          "footprint_before", snapshot.memory)
+        #expect(calls > 0 && received >= length)
+        if method == "offline" {
+          #expect(calls == 2 && received == 2 * length)
+        }
+        #expect(try fileDigest(copy) == fileDigest(original))
         #expect(try Data(contentsOf: point.appending(path: "empty")).isEmpty)
         try await Task.sleep(for: .milliseconds(1500))
         let before = await storage.statistics()
@@ -100,6 +156,9 @@ import Testing
         let after = await storage.statistics()
         #expect(after.requests == before.requests && !after.streaming && !after.connected)
         #expect(after.volumeBytes == 0 && after.diskHits == 0 && cache.byteCount == 0)
+        #expect(storage.imageTransfers.usage.active == 0)
+        let idle = try ProcessSample()
+        print("CRYPT_IDLE", "footprint", idle.memory, "reserved", storage.imageTransfers.usage.active)
         print(
           "crypt idle requests \(after.requests - before.requests) block cache \(after.volumeBytes) SSD \(cache.byteCount)"
         )

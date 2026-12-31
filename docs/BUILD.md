@@ -152,6 +152,20 @@ O primeiro ensaio cria configuração privada, senha descartável e um armazenam
 
 O segundo ensaio usa um servidor WebDAV de loopback. Insere um arquivo diferente logo antes do pedido de publicação e observa se os [modos de cópia do rclone](https://rclone.org/docs/#immutable) preservam a versão recém-criada. O resultado descreve o binário e o adaptador medidos. Uma resposta bem-sucedida do comando, isoladamente, não prova que o outro arquivo foi preservado.
 
+### Demanda de leitura no cofre montado
+
+```sh
+for window in 512 0; do
+  .build-fixtures/bin/python scripts/crypt_fixture.py --mount --mib 64 --method reader --window "$window"
+done
+.build-fixtures/bin/python scripts/crypt_fixture.py --mount --mib 64 --method manager
+.build-fixtures/bin/python scripts/crypt_fixture.py --mount --mib 64 --method offline
+```
+
+O ensaio usa um disco de leitura, uma pasta local temporária e um arquivo aleatório de 2 a 512 MiB mais 137 bytes. Compara o SHA-256 da origem, do destino e de uma recuperação independente. `reader` pede até 8 MiB por leitura ao macOS. `manager` usa `FileManager.copyItem`. `offline` usa a cópia verificada do Mountly, com releitura integral do remoto. O modo `manager` mede uma operação pela API de arquivos do Mac. A cadência do Finder pode variar. A janela 0 usa o ajuste automático. A janela fixa de 512 KiB conserva a divisão anterior em requisições de até 1 MiB para a imagem.
+
+`CRYPT_DEMAND` agrupa as requisições recebidas do macOS pelo tamanho em bytes e informa o máximo de bytes reservados para os dados em trânsito. `CRYPT_COPY` conta leituras de conteúdo pedidas pelo Mountly ao rclone e bytes já decifrados. Consultas de diretórios e operações internas do provedor ficam fora dessa conta. `CRYPT_IDLE` mede a memória física do processo Swift de teste após o intervalo de repouso. O teste inclui leitor e servidor no mesmo processo. O RSS máximo incorpora a preparação do teste e os resultados de memória excluem o subprocesso do rclone.
+
 ### Incluir o rclone no pacote
 
 O build padrão permanece pequeno e não busca ferramentas na rede. Para distribuir um pacote Apple Silicon com o cliente incluído, passe o caminho do [ZIP oficial da versão 1.76.1](https://downloads.rclone.org/v1.76.1/) na variável `MOUNTLY_RCLONE_ARCHIVE`. O empacotamento recusa qualquer arquivo que não corresponda à [soma SHA-256 publicada](https://downloads.rclone.org/v1.76.1/SHA256SUMS) e fixada em [rclone_bundle.py](../scripts/rclone_bundle.py). Extrai apenas o executável e o aviso de [licença](https://rclone.org/licence/), confirma a arquitetura e assina o executável antes do aplicativo.

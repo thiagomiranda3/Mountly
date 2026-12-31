@@ -1,4 +1,5 @@
 #include "CMount.h"
+#include "ResponseBuffer.h"
 #include <curl/curl.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -6,7 +7,6 @@
 #include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 
@@ -249,17 +249,10 @@ static size_t collect(char *p, size_t n, size_t k, void *ctx) {
     if (c->mapping_length)
       return 0;
     void *data = NULL;
-    if (!c->data && c->length >= (1 << 20) && c->length <= (16 << 20) &&
-        (size_t)c->length == c->limit) {
-      void *region = mmap(NULL, c->limit, PROT_READ | PROT_WRITE,
-                          MAP_ANON | MAP_PRIVATE, -1, 0);
-      if (region == NULL) {
-        // NULL represents "no body" at the Swift boundary.
-        munmap(region, c->limit);
-      } else if (region != MAP_FAILED) {
-        data = region;
-        cap = c->mapping_length = c->limit;
-      }
+    if (!c->data && c->length > 0 && (size_t)c->length == c->limit) {
+      data = mountly_map_response(c->limit, &c->mapping_length);
+      if (data)
+        cap = c->limit;
     }
     if (!data)
       data = realloc(c->data, cap);

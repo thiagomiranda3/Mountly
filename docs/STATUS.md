@@ -10,6 +10,24 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC15 · Em validação
 
+### Compilação 199
+
+**[M237 · Ler intervalos maiores pelo rclone](BUILD.md#demanda-de-leitura-no-cofre-montado).** Quando o macOS solicita intervalos de 2 MiB em paralelo, a política automática mantém cada pedido inteiro e pode combinar vizinhos que já estejam na fila. A leitura respeita a pressão de memória, a economia de energia e os limites manuais. Os remotos sem revisão fixa continuam sem cache de conteúdo, leitura especulativa ou compartilhamento de uma transferência em andamento. O Dropbox com login direto mantém seu fluxo por revisão.
+
+No Mac com rclone 1.76.1 e armazenamento local descartável, as duas primeiras linhas comparam três execuções por ajuste, intercaladas. Os valores são medianas. A leitura de 256 MiB teve duas execuções e as demais, uma. Cada arquivo inclui mais 137 bytes. O processo Swift de teste inclui o consumidor, com buffer de 8 MiB no leitor, e exclui o subprocesso rclone.
+
+| Operação | Arquivo | Pedidos de conteúdo | Tempo | Memória após repouso |
+|---|---:|---:|---:|---:|
+| Leitor de 8 MiB, janela fixa | 64 MiB | 54 | 3,408 s | 24,1 MiB |
+| Leitor de 8 MiB, automática | 64 MiB | 10 | 0,774 s | 24,7 MiB |
+| Leitor de 8 MiB, automática | 256 MiB | 38 | 2,842 s | 24,6 MiB |
+| Leitor de 8 MiB, automática | 512 MiB | 68 | 5,184 s | 24,8 MiB |
+| FileManager, automática | 64 MiB | 65 | 4,162 s | 15,4 MiB |
+| Salvar cópia offline, com conferência | 64 MiB | 2 | 0,776 s | 16,4 MiB |
+| Salvar cópia offline, com conferência | 256 MiB | 2 | 1,701 s | 16,8 MiB |
+
+Na cópia pelo FileManager o macOS pediu 1 MiB por vez. Foram 65 chamadas também antes da mudança. A cópia offline leu o conteúdo duas vezes. Os 12 ensaios terminaram com SHA-256 igual, sem reservas ativas, novos pedidos no repouso ou blocos persistidos, inclusive com cache em SSD habilitado para o teste. A memória dos intervalos grandes usa o mesmo mecanismo de páginas anônimas dos transportes diretos. O AddressSanitizer passou nos limites de tamanho, na cópia montada, nas interrupções e na recuperação do cofre.
+
 ### Compilação 198
 
 **[M236 · Cancelar leituras pelo rclone antes da resposta](BUILD.md#cancelar-pedidos-do-rclone-no-volume).** Uma mudança de sessão ou o cancelamento de uma consulta do Finder, da navegação ou de uma cópia interrompe o processo auxiliar que aguardava a rede. A fila de outra leitura fica livre sem esperar o prazo do servidor. Antes da correção, três listagens canceladas entregavam respostas tardias e o pedido seguinte levava entre 5,10 e 5,24 s com o servidor bloqueado por cinco segundos. Em três rodadas dos oito cenários, a interrupção terminou em 63 a 101 ms e os novos bytes chegaram em 165 a 316 ms. O servidor local reteve a resposta anterior até a comparação da nova leitura em todos os 24 casos. O ensaio usou rclone crypt sobre WebDAV.

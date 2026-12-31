@@ -354,6 +354,9 @@ package struct Account: Codable, Sendable {
   var awsSession: AWSSession?
   var cloudAccess: CloudAccess?
   var dropboxAccess: DropboxAccess?
+  var usesDropboxAPI: Bool {
+    dropboxAccess != nil || (profile.kind == .dropbox && profile.browserLogin == true)
+  }
   var requiredIdentity: CloudIdentity?
   #if DEBUG
     // Explicit injection keeps interoperability fixtures out of the user's rclone config.

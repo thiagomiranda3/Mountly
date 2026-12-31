@@ -82,11 +82,10 @@ enum Helper {
     let argv = args.map { strdup($0) } + [nil]
     let envp = vars.map { strdup($0) } + [nil]
     var ptr: UnsafeMutablePointer<UInt8>?
-    var count = 0
+    var count = 0, mappingLength = 0
     defer {
       argv.forEach { free($0) }
       envp.forEach { free($0) }
-      free(ptr)
     }
     let receiver: receive_fn?
     let context: UnsafeMutableRawPointer?
@@ -118,17 +117,22 @@ enum Helper {
     let result = withUnsafePointer(to: session) { signal in
       standardInput.withUnsafeBytes { input in
         helper_run(
-          argv, envp, limit, Int32(timeout), &ptr, &count, receiver, context,
+          argv, envp, limit, Int32(timeout), &ptr, &count, &mappingLength, receiver, context,
           interruptible ? stop : nil, signal,
           input.bindMemory(to: UInt8.self).baseAddress, input.count,
           files?.directory.fileDescriptor ?? -1, files?.input?.fileDescriptor ?? -1)
       }
     }
+    // Take ownership before the postchecks. A cancelled helper can leave
+    // an empty or partial range, or deliver all bytes and then exit in error.
+    let response = Remote.takeResponse(ptr, count: count, mappingLength: mappingLength)
     try session?.check()
     if interruptible { try Task.checkCancellation() }
     guard result == 0 else { throw failure }
-    guard let ptr else { return Data() }
-    return Data(bytes: ptr, count: count)
+    if !response.isEmpty && (count < 64 << 10 || count < limit / 2) {
+      return response.withUnsafeBytes { Data($0) }
+    }
+    return response
   }
 }
 

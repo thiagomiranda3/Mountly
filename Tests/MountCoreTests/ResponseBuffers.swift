@@ -11,6 +11,22 @@ private struct Release: Equatable, Sendable {
   let status: Int32
 }
 
+@Test func emptyRangeReleasesFullMapping() throws {
+  let capacity = (1 << 20) + 17
+  let base = try #require(
+    mmap(nil, capacity, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0))
+  try #require(base != MAP_FAILED)
+  let address = UInt(bitPattern: base)
+  let releases = Mutex<[Release]>([])
+  let reply = Remote.takeResponse(base, count: 0, mappingLength: capacity) { start, bytes in
+    let record = Release(
+      address: UInt(bitPattern: start), bytes: bytes, status: munmap(start, bytes))
+    releases.withLock { $0.append(record) }
+  }
+  #expect(reply.isEmpty)
+  #expect(releases.withLock { $0 } == [Release(address: address, bytes: capacity, status: 0)])
+}
+
 @Test(arguments: [1, 4097, (1 << 20) - 37, (2 << 20) + 91])
 func rangeBufferReleasesTheFullMappingAfterTheLastSlice(received: Int) async throws {
   let capacity = (2 << 20) + 91

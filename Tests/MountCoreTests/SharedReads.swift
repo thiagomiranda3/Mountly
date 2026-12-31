@@ -222,6 +222,7 @@ private func imageProfile() -> Profile {
 private func localReadProfile(_ kind: Provider, in root: URL) throws -> Profile {
   var p = imageProfile()
   p.kind = kind
+  if kind.cloud { p.host = "remote" }
   if kind == .sftp {
     let known = root.appendingPathComponent("known_hosts")
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -282,11 +283,48 @@ func imageBurstBudgets(kind: Provider) throws {
   #expect(client.imageReadLimit == 2 * unit)
 }
 
-@Test func sftpImageDoesNotShareAnUnversionedReadInProgress() async throws {
+@Test(arguments: [Provider.crypt, .drive, .onedrive, .dropbox])
+func rcloneImageBudgets(kind: Provider) throws {
+  let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: root) }
+  let unit = 1 << 20
+  let ssd = BlockCache(root: root)
+  ssd.configure(bytes: 8 * unit)
+  let memory = ReadMemory(bytes: 8 * unit)
+  func store(_ p: Profile, _ window: Int = 0) throws -> Storage {
+    try Storage(Account(p), blockKiB: window, cache: ssd, memory: memory)
+  }
+  var p = try localReadProfile(kind, in: root)
+  let client = try store(p)
+  #expect(client.imageReadLimit == 2 * unit)
+  #expect(try store(p, 512).imageReadLimit == unit)
+  for level: DispatchSource.MemoryPressureEvent in [.warning, .critical] {
+    memory.adjust(level)
+    #expect(client.imageReadLimit == unit)
+    memory.adjust(.normal)
+    #expect(client.imageReadLimit == 2 * unit)
+  }
+  for budget in VolumeMemory.allCases where budget != .automatic {
+    var other = p
+    other.volumeMemory = budget
+    #expect(try store(other).imageReadLimit == (budget.bytes < 2 * unit ? unit : 2 * unit))
+  }
+  if kind == .dropbox {
+    var native = p
+    native.browserLogin = true
+    native.host = native.loginRemote
+    #expect(try store(native).imageReadLimit == unit)
+  }
+  p.bandwidth = 64
+  #expect(try store(p).imageReadLimit == unit)
+}
+
+@Test(arguments: [Provider.sftp, .crypt, .drive, .onedrive, .dropbox])
+func imageDoesNotShareAnUnversionedReadInProgress(kind: Provider) async throws {
   let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: root) }
   let client = try Storage(
-    Account(localReadProfile(.sftp, in: root), secret: "fixture"), blockKiB: 0,
+    Account(localReadProfile(kind, in: root), secret: "fixture"), blockKiB: 0,
     cache: BlockCache(root: root), memory: ReadMemory(bytes: 8 << 20))
   let length = 2 << 20
   let file = Entry(name: "x", size: Int64(4 * length))

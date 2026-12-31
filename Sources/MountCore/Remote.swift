@@ -17,7 +17,7 @@ final class Remote {
   private var cloudClient: (any CloudReader)?
   func cloud() throws -> any CloudReader {
     if let cloudClient { return cloudClient }
-    if account.dropboxAccess != nil || (p.kind == .dropbox && p.browserLogin == true) {
+    if account.usesDropboxAPI {
       let client = try DropboxReader(account)
       cloudClient = client
       return client
@@ -76,6 +76,10 @@ final class Remote {
     }
   ) -> Data {
     guard let address else { return Data() }
+    if count == 0 {
+      if mappingLength == 0 { free(address) } else { unmap(address, mappingLength) }
+      return Data()
+    }
     let release: Data.Deallocator =
       mappingLength == 0
       ? .free : .custom { base, _ in unmap(base, mappingLength) }

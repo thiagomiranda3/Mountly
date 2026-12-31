@@ -57,6 +57,7 @@ package final class Storage: @unchecked Sendable {
   private let cache: BlockCache
   private let idleSeconds: Int
   private let readPolicy: ReadPolicy
+  private let rcloneReads: Bool
   private let power: PowerEvents?
   private var reducedPower: Bool { power?.limited == true }
   // Coalescing covers actual readers, not speculative bytes. On a custom
@@ -72,11 +73,11 @@ package final class Storage: @unchecked Sendable {
   // each in half interleaves their first halves and creates artificial holes.
   // Preserve the system's demand when resource limits allow it.
   var imageReadLimit: Int {
-    // SFTP can serve the whole requested interval in one open. Its
-    // unversioned entries still cannot join a transfer in progress or
-    // populate the read-ahead cache.
-    guard readPolicy.adaptive, profile.kind.web || profile.kind == .sftp,
-      profile.readOnly, !cache.enabled
+    // One rclone process can serve the entire interval. Its unversioned
+    // entries bypass the SSD even when another volume uses that cache.
+    // Never join an in-flight read or speculate on an unversioned entry.
+    guard readPolicy.adaptive, profile.readOnly,
+      rcloneReads || ((profile.kind.web || profile.kind == .sftp) && !cache.enabled)
     else {
       return 1 << 20
     }
@@ -102,6 +103,7 @@ package final class Storage: @unchecked Sendable {
     auxiliary = nil
     health = TransportHealth()
     self.profile = account.profile
+    rcloneReads = account.profile.kind.cloud && !account.usesDropboxAPI
     self.fileHistory = FileHistory(account.profile)
     self.memory = memory
     self.cache = cache
@@ -129,6 +131,7 @@ package final class Storage: @unchecked Sendable {
     memory = source.memory
     cache = source.cache
     readPolicy = source.readPolicy
+    rcloneReads = source.rcloneReads
     power = source.power
     health = source.health
     remote = Remote(source.remote.account, health: source.health)
