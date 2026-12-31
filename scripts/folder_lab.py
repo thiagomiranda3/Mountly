@@ -1,7 +1,8 @@
 """Restart Swift after item 8000, independently audit all local bytes and GETs."""
 from collections import Counter
 from contextlib import contextmanager
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
+from loopback_server import ThreadingHTTPServer
 import argparse
 import os
 from pathlib import Path

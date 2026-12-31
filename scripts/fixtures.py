@@ -11,9 +11,30 @@ import asyncssh, boto3
 from pyftpdlib.authorizers import DummyAuthorizer
 from pyftpdlib.handlers import FTPHandler, TLS_FTPHandler
 from pyftpdlib.servers import FTPServer
-from moto.server import ThreadedMotoServer
+from loopback_server import LoopbackBind
+from moto.moto_server.werkzeug_app import (
+    DomainDispatcherApplication, MotoRequestHandler, create_backend_app,
+)
+from werkzeug.serving import ThreadedWSGIServer
 from wsgidav.wsgidav_app import WsgiDAVApp
 from cheroot.wsgi import Server
+
+
+class MotoServer(LoopbackBind, ThreadedWSGIServer):
+    """Moto's threaded WSGI server with the same application and request handler."""
+
+
+@contextmanager
+def moto_listener(host):
+    app = DomainDispatcherApplication(create_backend_app)
+    with MotoServer(host, 0, app, handler=MotoRequestHandler) as server:
+        thread = threading.Thread(target=server.serve_forever, args=(0.05,), daemon=True)
+        thread.start()
+        try:
+            yield server.server_port
+        finally:
+            server.shutdown()
+            thread.join()
 
 
 def write_delay():
@@ -404,7 +425,7 @@ async def main():
         services.callback(dav.stop)
         daemon(dav.serve)
         stage("WebDAV")
-        moto = None
+        using_moto = False
         binary = os.getenv("MOUNTLY_MINIO")
         alternate = os.getenv("MOUNTLY_S3_SERVER")
         if binary or alternate:
@@ -457,10 +478,8 @@ async def main():
                 except OSError:
                     time.sleep(0.1)
         else:
-            moto = ThreadedMotoServer(ip_address=host, port=0, verbose=False)
-            moto.start()
-            services.callback(moto.stop)
-            sp = moto.get_host_and_port()[1]
+            using_moto = True
+            sp = services.enter_context(moto_listener(host))
         stage("S3-server")
         s3 = boto3.client(
             "s3",
@@ -581,7 +600,7 @@ async def main():
                 s3.put_object(Bucket="mountly-test", Key="case-probe/" + name, Body=name.encode())
             observed = s3.list_objects_v2(Bucket="mountly-test", Prefix="case-probe/")
             distinct_keys = {row["Key"] for row in observed["Contents"]} == {"case-probe/item", "case-probe/ITEM"}
-            assert distinct_keys or moto is None, "Moto must exercise distinct spellings"
+            assert distinct_keys or not using_moto, "Moto must exercise distinct spellings"
             print("S3 distinct upper/lowercase keys", distinct_keys, flush=True)
             reviewed = {"Inbox/keep": b"prior", "Inbox/CASE": b"prior",
                         "Inbox/Existing/pin": b"prior", "Cafe\u0301/pin": b"prior"}

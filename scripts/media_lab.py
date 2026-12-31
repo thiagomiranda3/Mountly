@@ -1,7 +1,8 @@
 """Measure the ranges actually consumed through a hidden macOS exFAT mount."""
 import argparse
 import json
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
+from loopback_server import ThreadingHTTPServer
 import os
 from pathlib import Path
 import re

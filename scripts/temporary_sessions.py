@@ -4,7 +4,8 @@ from collections import Counter
 from datetime import datetime, timezone
 import hashlib
 import http.client
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
+from loopback_server import ThreadingHTTPServer
 import json
 import os
 import select

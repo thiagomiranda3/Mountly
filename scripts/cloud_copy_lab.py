@@ -1,6 +1,7 @@
 """Common loopback server, test pattern and Alpine peer for cloud copies."""
 from collections import Counter
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
+from loopback_server import ThreadingHTTPServer
 import json
 from pathlib import Path
 import socket

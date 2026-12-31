@@ -1,6 +1,7 @@
 """Ephemeral loopback WebDAV fixture for interrupted and changed objects."""
 
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
+from loopback_server import ThreadingHTTPServer
 import re
 import socket
 import time

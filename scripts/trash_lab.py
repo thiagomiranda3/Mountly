@@ -2,7 +2,8 @@
 import asyncio
 from collections import Counter
 import hashlib
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
+from loopback_server import ThreadingHTTPServer
 import re
 from threading import Thread, Lock
 from urllib.parse import unquote, urlsplit

@@ -1,7 +1,8 @@
 """Loopback-only fault injector between the Mac test process and its own HTTP container."""
 from contextlib import contextmanager
 from http.client import HTTPConnection
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
+from loopback_server import ThreadingHTTPServer
 from threading import Thread
 from urllib.parse import urlsplit
 

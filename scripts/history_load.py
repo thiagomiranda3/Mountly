@@ -1,6 +1,7 @@
 """Measure foreground reads through a mounted disk during an S3 version download."""
 import argparse
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
+from loopback_server import ThreadingHTTPServer
 import json
 import os
 from pathlib import Path

@@ -1,6 +1,7 @@
 """Count S3 directory reads and inject missing or ambiguous paths after a PUT."""
 import argparse
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
+from loopback_server import ThreadingHTTPServer
 import os
 import subprocess
 from threading import Thread

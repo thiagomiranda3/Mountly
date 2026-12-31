@@ -14,7 +14,8 @@ import tempfile
 import threading
 import time
 from urllib.parse import parse_qs, urlsplit
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
+from loopback_server import ThreadingHTTPServer
 
 BLOCK = 1 << 20
 SEED = random.Random(81173).randbytes(BLOCK)

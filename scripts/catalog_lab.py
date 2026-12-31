@@ -1,7 +1,8 @@
 """Measure complete listings and budget failures using generated loopback FTP/WebDAV data."""
 import argparse
 from contextlib import ExitStack
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
+from loopback_server import ThreadingHTTPServer
 import os
 import re
 from pathlib import Path

@@ -2,7 +2,8 @@
 import argparse
 import asyncio
 from contextlib import ExitStack
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
+from loopback_server import ThreadingHTTPServer
 import io
 import json
 import os

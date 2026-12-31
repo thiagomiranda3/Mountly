@@ -678,6 +678,10 @@ Com MinIO, o ensaio de configuração parte do modelo com uma porta local tempor
 
 O laboratório de protocolos usa SFTP, FTP, WebDAV e FTPS explícito e implícito, além de S3 em Moto, MinIO ou rclone. O teste de interface usa o painel oculto de 335 e 368 pontos. Verifica o descarte de credenciais no formulário, a preservação do rascunho ao cancelar, a repetição rápida de consultas, uma resposta tardia, uma falha e o cancelamento ao fechar. O teste de perfis verifica bytes distintos no caminho, a sobrevivência de `writes.shadow` sem índice e uma publicação pendente. A preparação da release verifica no AppKit os nomes dos símbolos usados pelos controles e pela extensão do Finder.
 
+Os servidores de teste HTTP e Moto usam portas dinâmicas em `127.0.0.1` e identificam o servidor pelo endereço numérico. A abertura da porta dispensa a consulta de nome reverso. O teste `.build-fixtures/bin/python scripts/test_loopback_server.py` bloqueia essa consulta dentro do teste, confirma o endereço e faz uma gravação condicional com leitura de volta no Moto. A política de resolução dos provedores no aplicativo permanece intacta.
+
+Use `MOUNTLY_FIXTURE_TIMINGS=1` ao rodar `scripts/fixtures.py` para separar a abertura do servidor S3 da preparação do bucket e do tempo de operação. No GitHub Actions, a suíte comum tem até 60 minutos e a de interface até 90. Os limites individuais de cada cenário continuam valendo.
+
 ## Condições de versão no volume de rede
 
 O [ensaio](../Tests/MountCoreTests/BridgeConditionsTests.swift) usa o servidor local do Mountly. Os testes do volume de demonstração exercitam os cabeçalhos sem depender de um serviço externo. Para os dois clientes, use MinIO e WebDAV descartáveis. A última etapa de cada um dos dois comandos finais também passa pelo cliente nativo do Mac.

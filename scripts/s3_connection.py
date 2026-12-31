@@ -3,7 +3,8 @@
 
 from argparse import ArgumentParser
 from collections import Counter
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
+from loopback_server import ThreadingHTTPServer
 import os
 import socket
 import subprocess

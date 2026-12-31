@@ -14,6 +14,7 @@ if [[ -z "${MOUNTLY_TEST_WATCH_ACTIVE:-}" ]]; then
 fi
 "$python" scripts/test_resource_watch.py
 "$python" scripts/test_idle_report.py
+"$python" scripts/test_loopback_server.py
 "$python" scripts/test_observe_images.py
 xcrun swiftc -typecheck -swift-version 6 -warnings-as-errors scripts/observe_app.swift
 "$python" scripts/test_version_lab.py

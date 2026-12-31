@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Bounded, read-only S3 catalog. Loopback only, no cloud credentials or files."""
 import argparse
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
+from loopback_server import ThreadingHTTPServer
 import os
 import re
 import socket

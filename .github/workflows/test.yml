@@ -14,7 +14,7 @@ permissions:
 jobs:
   test:
     runs-on: xcode-27
-    timeout-minutes: ${{ inputs.gui && 60 || 40 }}
+    timeout-minutes: ${{ inputs.gui && 90 || 60 }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -44,6 +44,7 @@ jobs:
           python3 -m venv .build-fixtures
           .build-fixtures/bin/python -m pip install -r scripts/requirements.txt
           if [[ "$RUN_GUI" != true ]]; then
+            .build-fixtures/bin/python scripts/test_loopback_server.py
             .build-fixtures/bin/python scripts/s3_connection.py --skip-build
             .build-fixtures/bin/python scripts/dav_connection.py --skip-build
             .build-fixtures/bin/python scripts/folder_lab.py --recheck-only

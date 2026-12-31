@@ -1,7 +1,8 @@
 """Measure the automatic-preparation transfer in isolated Swift processes."""
 
 from itertools import product
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
+from loopback_server import ThreadingHTTPServer
 import os
 from pathlib import Path
 import subprocess

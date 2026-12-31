@@ -3,7 +3,8 @@ import contextlib
 import http.client
 import json
 import re
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
+from loopback_server import ThreadingHTTPServer
 from pathlib import Path
 import sqlite3
 import sys
