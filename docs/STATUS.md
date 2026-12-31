@@ -10,6 +10,12 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC24 · Em validação
 
+### Compilação 256
+
+**[M303 · Caminho completo ao duplicar no S3](BUILD.md#duplicações-em-lote-no-s3).** Em um lote de três arquivos, outra gravação criou a pasta `ＧＯＯＤ` enquanto o Mountly publicava a última cópia em `good`. O SDK encontrou as duas pastas e os seis arquivos originais e copiados com os bytes esperados. A compilação 255 registrou três confirmações sem perceber a ambiguidade para o Finder.
+
+A compilação 256 volta a conferir o caminho depois de verificar os dois conteúdos e os metadados. As primeiras duas cópias ficaram confirmadas e a terceira exigiu revisão. Reabrir o histórico preservou o resultado sem nova tentativa. Para três arquivos em uma subpasta sem conflito, a conferência passou de 20 para 23 listagens. Não houve nova leitura de conteúdo.
+
 ### Compilação 255
 
 **[M302 · Repouso depois de um lote](BUILD.md#cancelamento-durante-um-lote).** O macOS consultou o ícone do volume depois da interrupção de um lote em uma subpasta. No MinIO, reproduzir o pedido elevou o total de listagens de 16 para 17 na compilação 254. Na 255, o total permaneceu em 16. O Mountly libera as listas e guarda apenas quais dos seis nomes de metadados estavam ausentes na raiz, pelo prazo original da listagem. A atualização manual, uma nova sessão e alterações na raiz descartam essa informação.

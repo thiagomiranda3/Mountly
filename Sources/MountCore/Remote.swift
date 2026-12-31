@@ -826,7 +826,7 @@ extension Remote {
         headers: metadata.writeHeaders, previous: nil, check: check)
     }
     // The conditional write has returned. All calls below are reads,
-    // including the two listings and the final metadata checks.
+    // including the listing and the final metadata checks.
     let previous = readSession
     if let session = reviewed?.session ?? moving?.session { readSession = session }
     defer { readSession = previous }
@@ -840,10 +840,8 @@ extension Remote {
     else { throw Failure(L("Cópia não confirmada.")) }
     if let reviewed {
       // Comparing two current copies alone cannot prove approval.
-      let pair = BatchNameFolder.Pair(from: entry, to: copy.name)
       guard try batchS3Digest(source, entry, check: check) == reviewed.digest,
-        try batchS3Digest(dest, copy, check: check) == reviewed.digest,
-        try BatchNameRecord.Copies(pair, entries: list(parent(dest)))?.duplicate == copy
+        try batchS3Digest(dest, copy, check: check) == reviewed.digest
       else { throw BatchNameFolder.changed }
     } else if let moving {
       let original = try moveDigest(source, entry: entry, retaining: moving.output, check: check)
@@ -861,6 +859,15 @@ extension Remote {
     try confirmMetadata(metadata, url: p.url(dest), etag: copy.etag)
     try input.confirmMetadata(metadata, url: input.p.url(source), etag: entry.etag)
     try check()
+    if reviewed != nil {
+      // Another client can introduce an ambiguous parent even while the
+      // exact object keys, their metadata and both digests still match.
+      let pair = BatchNameFolder.Pair(from: entry, to: copy.name)
+      let latest = try BatchNameTransport.list(parent(dest), on: self, check: check)
+      guard BatchNameRecord.Copies(pair, entries: latest)?.duplicate == copy else {
+        throw BatchNameFolder.changed
+      }
+    }
     return copy
   }
 

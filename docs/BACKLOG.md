@@ -415,6 +415,7 @@ A [comparação por aplicativo](CONCORRENTES.md#dez-opções-de-acesso-pelo-find
 
 ## Operações em lote no servidor
 
+- [x] **[M303 · Confirmar também as pastas de uma duplicação S3](STATUS.md#compilação-256).** Introduzir uma segunda pasta de grafia equivalente durante a última publicação. Manter os objetos e reabrir o resultado pendente sem repetir o envio.
 - [x] **[M302 · Evitar novas listagens por consultas tardias do Finder](STATUS.md#compilação-255).** Reproduzir o acesso pelo volume depois de interromper um lote em uma subpasta. Verificar a expiração original, a atualização manual e a leitura de um ícone real no servidor.
 - [x] **[M301 · Concorrência ao concluir um envio S3 multipartes](BUILD.md#concorrência-na-conclusão-multipartes).** Colocar a segunda gravação dentro do pedido de conclusão. Conferir os históricos e os bytes após perder a resposta de uma parte ou da publicação. Exigir uma única tentativa e nenhuma parte abandonada.
 - [x] **[M300 · Preservar as duas edições ao mover no S3](STATUS.md#compilação-254).** Alterar a origem e o destino durante o DELETE. Exigir uma cópia local recuperável antes da remoção, conferir o conteúdo final, recusar exclusões em serviços compatíveis sem histórico verificável e sinalizar versões ocultas. Reabrir após queda antes e depois da remoção.

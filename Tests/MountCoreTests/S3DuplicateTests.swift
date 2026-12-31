@@ -191,6 +191,9 @@ private func duplicateRule() -> Names.Rule {
         #expect(row.confirmed == 1 && row.uncertain == nil)
       case "zero":
         #expect(row.confirmed == 2 && row.uncertain == nil)
+      case "alias":
+        #expect(row.confirmed == 2 && row.uncertain == 2)
+        #expect(!row.canContinue)
       case "stop-read", "stop-commit", "stop-tags", "stop-check":
         #expect(row.confirmed == 0 && row.uncertain == 0)
         #expect(row.outcome(1) == .unattempted)
@@ -284,7 +287,7 @@ private func duplicateRule() -> Names.Rule {
     func continued() async throws {
       let store = try Storage(Account(profile, secret: "test-only"))
       let history = try await reports()
-      try #require(history.count == 16)
+      try #require(history.count == 17)
       for name in ["lost", "cancel"] {
         let records = history.filter { $0.directory == name }
         try #require(records.count == 2)
@@ -310,7 +313,10 @@ private func duplicateRule() -> Names.Rule {
       for record in try await reports() {
         try #require(results.updateValue(record, forKey: record.directory) == nil)
       }
-      try #require(results.count == 14)
+      try #require(results.count == 15)
+      let ambiguous = try #require(results["alias"])
+      #expect(ambiguous.uncertain == 2 && !ambiguous.canContinue)
+      await #expect(throws: Failure.self) { try await ambiguous.observe(on: store) }
       for label in ["lost", "wrong", "crash", "race", "changed"] {
         let row = try #require(results[label])
         let i = try #require(row.uncertain)

@@ -438,7 +438,7 @@ MOUNTLY_MINIO="$PWD/.build/tools/minio" MOUNTLY_S3_DUPLICATES=1 .build-fixtures/
 .build-fixtures/bin/python scripts/s3_duplicates.py
 ```
 
-A segunda execução usa o RustFS e um cliente Linux independente no [Docker](#clientes-linux-no-docker). Confira o inventário inteiro e os metadados com o SDK. No controle, espere uma leitura de prévia, uma imediatamente antes da cópia e outra depois, além de uma leitura por destino. Uma única listagem final confere os dois nomes juntos. A leitura de um objeto vazio exige uma resposta vazia e a ETag solicitada.
+A segunda execução usa o RustFS e um cliente Linux independente no [Docker](#clientes-linux-no-docker). Confira o inventário inteiro e os metadados com o SDK. No controle, espere uma leitura de prévia, uma imediatamente antes da cópia e outra depois, além de uma leitura por destino. A conferência final verifica uma vez cada pasta do caminho e confere os dois nomes juntos na última listagem. Para três arquivos em uma subpasta, o controle exige 23 listagens em todo o fluxo. A leitura de um objeto vazio exige uma resposta vazia e a ETag solicitada.
 
 | Cenário | Resultado esperado |
 |---|---|
@@ -447,8 +447,11 @@ A segunda execução usa o RustFS e um cliente Linux independente no [Docker](#c
 | Corpo inesperado em arquivo vazio | Duas cópias e nenhuma gravação para a terceira linha |
 | Destino criado por outro cliente durante o último POST | Versão do outro cliente intacta |
 | Resposta perdida ou leitura do destino adulterada | Sem confirmação, original mantido, nova consulta compara as duas cópias |
+| Outra pasta com grafia equivalente aparece durante a última publicação | Duas confirmações e uma cópia para conferir, sem nova tentativa ao reabrir |
 | Origem alterada após a criação da cópia | Nova versão mantida, observação inconclusiva |
 | Encerramento depois da verificação, antes do registro final | Registro reaberto em outro processo, sem repetir a criação |
+
+No ensaio de pastas equivalentes, o segundo cliente grava em `ＡＬＩＡＳ/other` durante a última publicação em `alias/`. O SDK precisa encontrar as duas grafias exatas. Com o MinIO local em APFS sem distinção de maiúsculas, trocar apenas a caixa das letras reuniu as duas chaves sob um só prefixo. O ensaio usa letras largas para garantir duas pastas distintas no servidor.
 
 Em outra execução, defina `MOUNTLY_DUPLICATE_UI=pt-BR` ou `en` junto das duas variáveis do MinIO. O app monta um volume de rede, mostra a seleção, recebe duas confirmações para a mesma prévia e perde a resposta do segundo arquivo. O segundo comando de confirmação deve ser ignorado. Após reabrir o histórico, a conferência usa somente leitura. A retomada parte da raiz e deve abrir apenas a terceira linha na subpasta certa. Uma nova aprovação cria a última cópia. O atalho da continuação abre o resultado sem acessar a rede. O processo ejeta o volume ao sair.
 

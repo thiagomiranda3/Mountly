@@ -16,7 +16,7 @@ from vault_fixture import check
 
 BUCKET = "mountly-test"
 CASES = ("stale", "good", "tamper", "session", "cancel", "zero", "lost", "race", "changed", "wrong", "crash",
-         "stop-read", "stop-commit", "stop-tags", "stop-check")
+         "stop-read", "stop-commit", "stop-tags", "stop-check", "alias")
 A, B, C = "A.bin", "B +#.txt", "Café.dat"
 DATA = {A: b"Reviewed!" * 4097, B: b"copy bytes", C: b""}
 PEER = b"peer bytes"
@@ -134,6 +134,11 @@ class Audit:
     def hide(self, method, uri, status, length):
         if 200 <= status < 300:
             self.block(method, uri)
+            if self.stage == "alias" and method == "PUT" and self.path(uri) == "alias/new-" + C:
+                # On case-insensitive APFS the local MinIO fixture can merge
+                # paths that differ only in case. Require distinct SDK keys.
+                self.peer.write("ＡＬＩＡＳ/other", PEER)
+                self.events.add("alias")
             if (self.foreground and method == "POST" and "uploadId=" in uri
                     and self.path(uri) == "lost/new-" + A):
                 self.foreground.hold()
@@ -215,6 +220,9 @@ def exercise(peer):
         with interruptions(peer, audit=audit) as port:
             env = swift_env(peer, Path(path), port)
             env["MOUNTLY_DUPLICATE_ID"] = str(uuid.uuid4())
+            command = ["swift", "test", "--skip-build", "--filter", "s3DuplicateLab"]
+            if os.getenv("MOUNTLY_THREAD_SANITIZER") == "1":
+                command += ["--scratch-path", ".build/tsan-rc", "--sanitize=thread"]
             for stage in CASES + RECOVERY:
                 if stage in ("resume-session", "resume-race"):
                     path = "session/new-" + C if stage == "resume-session" else "race/" + C
@@ -223,9 +231,8 @@ def exercise(peer):
                 audit.stage = stage
                 audit.barrier = Path(path)
                 audit.tag_reads = 0
-                run = subprocess.run(["swift", "test", "--skip-build", "--filter", "s3DuplicateLab"],
-                                     env=dict(env, MOUNTLY_DUPLICATE_SCENARIO=stage), timeout=120,
-                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                run = subprocess.run(command, env=dict(env, MOUNTLY_DUPLICATE_SCENARIO=stage),
+                                     timeout=120, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
                 output = run.stdout.decode(errors="replace")
                 print(stage, output[-1300:], flush=True)
                 check(not audit.errors, audit.errors)
@@ -242,7 +249,8 @@ def exercise(peer):
 
     check(audit.events == {"lost", "tamper", "race", "changed", "wrong", "zero",
                            "stop-read", "stop-commit", "stop-tags", "stop-check",
-                           "resume-stop-tags"}, "Missing faults")
+                           "resume-stop-tags", "alias"}, "Missing faults")
+    expected[f"{peer.prefix}/ＡＬＩＡＳ/other"] = PEER
     check(not any(k[0] == "continued" for k in audit.traffic), "Retired receipt contacted S3")
     for stage, names in RESUMED.items():
         for name in names:
@@ -252,15 +260,16 @@ def exercise(peer):
     for stage in ("stop-tags", "stop-check", "stop-commit", "stop-read"):
         check(audit.traffic[stage, "abort", "new-" + A] == int(stage == "stop-check"),
               "Expected an abort only for the open multipart upload")
-    check(audit.traffic["good", "list"] == 20, "Redundant folder listings")
+    # Every final copy proof must include the exact parent, once per file.
+    check(audit.traffic["good", "list"] == 23, "Missing or redundant folder listing")
     for name in DATA:
         check(audit.traffic["good", "GET", name] == 3 and
               audit.traffic["good", "GET", "new-" + name] == 1, "Missing or redundant proof")
     for stage in CASES:
         copied = [] if stage in ("stale", "tamper", "stop-tags", "stop-check") else [A]
-        if stage in ("good", "lost", "changed", "wrong", "zero"):
+        if stage in ("good", "lost", "changed", "wrong", "zero", "alias"):
             copied.append(B)
-        if stage == "good":
+        if stage in ("good", "alias"):
             copied.append(C)
         prefix = f"{peer.prefix}/{stage}/"
         for name in copied:

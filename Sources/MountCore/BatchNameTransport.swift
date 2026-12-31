@@ -75,7 +75,7 @@ final class BatchNameTransport: Sendable {
     }
   }
 
-  private static func list(_ path: String, on remote: Remote, check: () throws -> Void) throws
+  static func list(_ path: String, on remote: Remote, check: () throws -> Void) throws
     -> [Entry]
   {
     var prefix = ""
