@@ -10,6 +10,12 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC20 · Em desenvolvimento
 
+### Compilação 227
+
+**[M273 · Troca de cliente do Google Drive](../README.md#enviar-uma-cópia-ao-google-drive).** Ao escolher outro JSON, a janela descarta o cliente anterior antes de abrir o arquivo. Um documento inválido ou trocado bloqueia a autorização. O ID e a assinatura do conteúdo de um envio incerto continuam disponíveis para conferência. Cancelar a escolha no seletor do Mac preserva a configuração anterior.
+
+A leitura da origem reconhece também o JSON válido de outro cliente de computador no formato aceito pelo Mountly, mesmo com outro nome. Essa proteção usa a mesma leitura do cálculo do SHA-256, analisa apenas arquivos de até 64 KiB e descarta os dados após a seleção. A validação cobriu um JSON comum, dois clientes diferentes e um arquivo alterado antes da conferência. A interface passou nos dois idiomas com contas simuladas.
+
 ### Reserva de memória durante a entrega ao Finder
 
 **M271.** Uma execução no GitHub ainda encontrou 2 MiB reservados depois da espera do teste. A liberação de `DispatchData` pode ocorrer em outra fila. Não reproduzimos retenção permanente no Mac. O teste agora pede os 8 MiB do limite para a próxima leitura e compara todos os bytes. Duas respostas também dividem uma reserva enquanto outro volume usa o espaço restante. Se uma resposta mantiver parte do limite presa, a próxima leitura não consegue terminar e o teste falha.

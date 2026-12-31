@@ -84,7 +84,7 @@ package final class GoogleDriveCopyPermit: Sendable, CustomStringConvertible,
     let api = access.api
     let grant = try access.claim(for: current)
     guard source.service == .googleDrive else { throw GoogleDriveIssue.invalid }
-    guard source.fingerprint != access.registrationDigest else {
+    guard source.allowsGoogleDriveUpload(using: access.registrationDigest) else {
       throw GoogleDriveClient.selectedRegistration
     }
     let name = try GoogleDriveAddition.fileName(name)

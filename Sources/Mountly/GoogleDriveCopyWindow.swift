@@ -75,12 +75,16 @@ import SwiftUI
     return GoogleDriveCopyPermit.validName(base) ? base : ""
   }
 
-  func choose(json: Bool = false) {
+  private func canChoose(json: Bool) -> Bool {
     switch step {
-    case .selection: break
-    case .result(.uncertain, _) where json: break
-    default: return
+    case .selection: return true
+    case .result(.uncertain, _): return json
+    default: return false
     }
+  }
+
+  func choose(json: Bool = false) {
+    guard canChoose(json: json) else { return }
     run(L("Aguardando escolha…")) { _ in
       let message =
         json
@@ -93,6 +97,7 @@ import SwiftUI
 
   #if DEBUG
     func preview(_ url: URL, json: Bool = false) {
+      guard canChoose(json: json) else { return }
       run(L("Conferindo seleção…")) { _ in try await self.select(url, json: json) }
     }
   #endif
@@ -100,6 +105,9 @@ import SwiftUI
   private func select(_ url: URL, json: Bool) async throws {
     activity = L("Conferindo seleção…")
     if json {
+      // Cancelling the panel keeps the current client. Once a replacement
+      // was picked, a failed read must never fall back to the previous one.
+      registration = nil
       do {
         let candidate = try await GoogleDriveRegistration(url)
         try Task.checkCancellation()
@@ -133,7 +141,13 @@ import SwiftUI
     -> GoogleDriveCopyAccess
   {
     guard let registration else { throw ProfileList.mismatch }
-    let client = try await registration.open()
+    let client: GoogleDriveClient
+    do {
+      client = try await registration.open()
+    } catch {
+      if !(error is CancellationError) { self.registration = nil }
+      throw error
+    }
     let current = try await verified()
     activity = L("Aguardando o Google…")
     #if DEBUG
@@ -179,7 +193,9 @@ import SwiftUI
   }
 
   func checkAttempt() {
-    guard case .result(.uncertain(let attempt), let fileID) = step, selection == nil else { return }
+    guard case .result(.uncertain(let attempt), let fileID) = step, selection == nil,
+      registration != nil
+    else { return }
     run(L("Conferindo a conta…")) { [self] id in
       let access = try await connect(checking: attempt)
       let current = try await verified()

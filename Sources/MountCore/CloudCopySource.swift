@@ -12,6 +12,12 @@ package struct CloudCopySource: Sendable {
   private let resolved: URL
   let fingerprint: Data
   let dropboxHash: String?
+  private let isDriveClient: Bool
+
+  func allowsGoogleDriveUpload(using registration: Data) -> Bool {
+    service == .googleDrive && !isDriveClient && fingerprint != registration
+  }
+
   package var name: String { entry.name }
   package var size: Int64 { entry.size }
   package let metadata: MacMetadata
@@ -53,8 +59,23 @@ package struct CloudCopySource: Sendable {
       let review = try ComparisonFolder.localEntry(resolved)
       guard !review.directory, review.size == file.bytes else { throw changed }
       var digest = service == .dropbox ? DropboxDigest() : nil
+      // A registration rejected as a document must stay rejected if
+      // another client is chosen. Inspect only small Drive selections in
+      // the same pass as the hash, without reopening the path.
+      var candidate: Data? =
+        service == .googleDrive && file.bytes <= GoogleDriveClient.registrationLimit ? Data() : nil
       let fingerprint = try fileDigest(
-        descriptor: handle.fileDescriptor, observing: { digest?.append($0) }
+        descriptor: handle.fileDescriptor,
+        observing: { bytes in
+          digest?.append(bytes)
+          if let count = candidate?.count {
+            if bytes.count <= GoogleDriveClient.registrationLimit - count {
+              candidate?.append(contentsOf: bytes)
+            } else {
+              candidate = nil
+            }
+          }
+        }
       ) {
         try CopyStamp($0) == stamp
       }
@@ -62,6 +83,7 @@ package struct CloudCopySource: Sendable {
       return Self(
         service: service, local: file, entry: review, resolved: resolved, fingerprint: fingerprint,
         dropboxHash: digest?.finish(),
+        isDriveClient: candidate.flatMap { try? GoogleDriveClient($0) } != nil,
         metadata: metadata)
     }
   }

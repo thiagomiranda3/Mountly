@@ -109,6 +109,34 @@ import Testing
     } catch let problem as Failure { #expect(problem.status == 400) }
   }
 
+  @Test func googleDriveCannotUploadASecondClientEvenAfterSwitchingRegistrations() async throws {
+    let root = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let account = try googleDriveTestAccount(at: root)
+    let first = root.appendingPathComponent("client.json")
+    let second = root.appendingPathComponent("notes.txt")
+    let document = root.appendingPathComponent("document.json")
+    try Data(googleDriveRegistration.utf8).write(to: first, options: .withoutOverwriting)
+    let alternate = googleDriveRegistration.replacingOccurrences(
+      of: googleDriveFixtureID, with: "123456789012-second.apps.googleusercontent.com")
+    try Data(alternate.utf8).write(to: second, options: .withoutOverwriting)
+    let client = try await GoogleDriveRegistration(first)
+    let other = try await GoogleDriveRegistration(second)
+    #expect(other.id != client.id)
+    let file = try await CloudCopySource.select(second, for: .googleDrive)
+    #expect(!client.allows(file) && !other.allows(file))
+    let access = try await simulatedDriveCopy(account)
+    do {
+      _ = try await GoogleDriveCopyPermit.prepare(
+        file, as: "notes.txt", for: account, using: access)
+      Issue.record("Second desktop client accepted as file")
+    } catch let problem as Failure { #expect(problem.status == 400) }
+    try Data(#"{"installed":{"title":"notes","client_id":"example"}}"#.utf8)
+      .write(to: document, options: .withoutOverwriting)
+    let notes = try await CloudCopySource.select(document, for: .googleDrive)
+    #expect(client.allows(notes) && other.allows(notes))
+  }
+
   @Test func googleDriveRejectsSelectionForAnotherProviderBeforeReservingAnID() async throws {
     let root = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }

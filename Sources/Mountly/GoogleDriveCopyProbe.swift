@@ -50,6 +50,11 @@
         "client_secret":"synthetic","redirect_uris":["http://localhost"]}}
         """
       try Data(settings.utf8).write(to: client, options: .withoutOverwriting)
+      let invalid = root.appendingPathComponent("invalid.json")
+      try Data("{}".utf8).write(to: invalid, options: .withoutOverwriting)
+      let other = root.appendingPathComponent("other.json")
+      try Data(settings.replacingOccurrences(of: "-testclient.", with: "-second.").utf8)
+        .write(to: other, options: .withoutOverwriting)
       let sample = GoogleDriveCopyWindow.suggestion("Relatório.pdf", marker: "LAB123")
       guard sample == "Relatório (Mountly LAB123).pdf" else {
         throw Failure("Extension or base name changed")
@@ -97,6 +102,14 @@
             throw Failure("JSON chosen as source")
           }
           try await render(flow, "same-file")
+          flow.preview(other, json: true)
+          try await wait(flow)
+          flow.authorize()
+          guard flow.registration?.id.contains("-second.") == true, flow.sameFile,
+            !flow.canAuthorize, !flow.working, approvals == 0
+          else { throw Failure("Previous JSON allowed as source after client change") }
+          flow.preview(client, json: true)
+          try await wait(flow)
         }
 
         flow.preview(url)
@@ -110,7 +123,18 @@
         flow.authorize()
         guard !flow.working, !flow.canAuthorize else { throw Failure("Accepted nested name") }
         flow.name = "Relatório 2026.bin"
-        if mode == "new" { try await render(flow, "selection") }
+        if mode == "new" {
+          flow.preview(invalid, json: true)
+          try await wait(flow)
+          flow.authorize()
+          guard flow.registration == nil, !flow.canAuthorize, !flow.working, approvals == 0,
+            !flow.issue.isEmpty, flow.selection != nil, flow.name == "Relatório 2026.bin"
+          else { throw Failure("Fell back to previous client or discarded document") }
+          flow.preview(client, json: true)
+          try await wait(flow)
+          guard flow.canAuthorize, flow.issue.isEmpty else { throw Failure("Could not recover") }
+          try await render(flow, "selection")
+        }
         flow.authorize()
         flow.authorize()
         guard model.busy, !model.canReloadProfiles, !flow.windowShouldClose(flow.window) else {
@@ -127,7 +151,13 @@
         guard case .review(let ticket) = flow.step, ticket.fileID == "Drive_id_" + mode else {
           throw Failure("Missing Google Drive review")
         }
-        if mode == "new" { try await render(flow, "review") }
+        if mode == "new" {
+          flow.preview(other, json: true)
+          guard !flow.working, flow.registration?.id.contains("-testclient.") == true else {
+            throw Failure("Client changed after review")
+          }
+          try await render(flow, "review")
+        }
         flow.confirm()
         flow.confirm()
         if mode == "new" || mode == "cancel" {
@@ -158,6 +188,24 @@
         try await render(flow, "outcome-" + mode)
         if mode == "pending" {
           try Data(repeating: 90, count: material.count).write(to: url, options: .atomic)
+          flow.preview(invalid, json: true)
+          try await wait(flow)
+          flow.checkAttempt()
+          flow.preview(url)
+          guard case .result(.uncertain, "Drive_id_pending") = flow.step, !flow.working,
+            flow.registration == nil, !flow.issue.isEmpty, approvals == 1, flow.selection == nil
+          else { throw Failure("Invalid JSON replaced an uncertain attempt or reused a client") }
+          flow.preview(client, json: true)
+          try await wait(flow)
+          try Data((settings + " ").utf8).write(to: client, options: .atomic)
+          flow.checkAttempt()
+          try await wait(flow)
+          guard case .result(.uncertain, "Drive_id_pending") = flow.step,
+            flow.registration == nil, !flow.issue.isEmpty, approvals == 1
+          else { throw Failure("Changed client after uncertain attempt") }
+          try Data(settings.utf8).write(to: client, options: .atomic)
+          flow.preview(client, json: true)
+          try await wait(flow)
           for round in 2...5 {
             flow.checkAttempt()
             flow.checkAttempt()

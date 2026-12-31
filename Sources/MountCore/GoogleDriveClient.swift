@@ -29,6 +29,7 @@ package struct GoogleDriveClient: Sendable, CustomStringConvertible, CustomDebug
   package let id: String
   private let secret: String?
   let registrationDigest: Data
+  static let registrationLimit = 65_536
 
   package static var selectedRegistration: Failure {
     Failure(
@@ -43,10 +44,10 @@ package struct GoogleDriveClient: Sendable, CustomStringConvertible, CustomDebug
     let folder = try await LocalCopyFolder.inspect(url.deletingLastPathComponent())
     let file = try await EditSession.RetainedCopy.select(url, in: folder)
     return try await RecoveryIO.readCopy(on: RecoveryIO.files) {
-      guard (1...65536).contains(file.bytes) else { throw invalid }
+      guard (1...Int64(registrationLimit)).contains(file.bytes) else { throw invalid }
       let reader = try file.independentReader()
       let stamp = try CopyStamp(reader.fileDescriptor)
-      let data = try reader.read(upToCount: 65537) ?? Data()
+      let data = try reader.read(upToCount: registrationLimit + 1) ?? Data()
       guard data.count == file.bytes, try CopyStamp(reader.fileDescriptor) == stamp else {
         throw invalid
       }
@@ -72,7 +73,8 @@ package struct GoogleDriveClient: Sendable, CustomStringConvertible, CustomDebug
       }
       let installed: Installed
     }
-    guard data.count <= 65536, let settings = try? JSONDecoder().decode(Config.self, from: data)
+    guard data.count <= Self.registrationLimit,
+      let settings = try? JSONDecoder().decode(Config.self, from: data)
     else { throw Self.invalid }
     let client = settings.installed
     guard Self.accepts(client.clientID),
@@ -129,7 +131,7 @@ package struct GoogleDriveRegistration: Sendable, CustomStringConvertible,
   }
 
   package func allows(_ source: CloudCopySource) -> Bool {
-    source.service == .googleDrive && source.fingerprint != digest
+    source.allowsGoogleDriveUpload(using: digest)
   }
 
   package func open() async throws -> GoogleDriveClient {
