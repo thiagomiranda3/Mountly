@@ -178,6 +178,10 @@ extension Storage {
     let source = plan.source
     var reviewedAt = initialSequence
     var resumed = Set<Int>()
+    // Receipts are consecutive. For WebDAV only the prefix predating
+    // this attempt or the most recent pause needs another response.
+    // A torn receipt already requires an independent read below.
+    var davRecheckEnd = 0
     if let differences {
       try differences.validate(self)
       guard differences.count == plan.files.count, source.isEmpty, approval != nil else {
@@ -195,6 +199,7 @@ extension Storage {
     for (index, file) in plan.files.enumerated() {
       if try !control.ready(since: reviewedAt) {
         reviewedAt = try await control.review(confirmPlan).sequence
+        davRecheckEnd = index
       }
       try checkReadSession(session)
       let anchor = try batch.target(file.relative)
@@ -216,6 +221,7 @@ extension Storage {
             // Renew the complete manifest before reusing a local receipt,
             // even if pause and resume both arrived within one disk read.
             reviewedAt = try await control.review(confirmPlan).sequence
+            davRecheckEnd = index
             try checkReadSession(session)
             try approval?.validate(self, destination)
             try batch.validate()
@@ -230,6 +236,7 @@ extension Storage {
         }
         if let proof {
           guard proof == digest else { throw FolderCopy.conflict(file.relative) }
+          davRecheckEnd = index + 1
         } else {
           // The app may have exited between the exclusive rename and receipt.
           guard
@@ -288,8 +295,16 @@ extension Storage {
           {
             continue
           }
-        } else if file.entry.versioned || profile.kind == .demo {
+        } else if profile.kind == .demo {
           continue
+        } else if file.entry.versioned {
+          // A WebDAV server may reuse a strong-looking ETag. The
+          // current listing cannot attest to bytes saved before a
+          // pause or process exit. A pause during verification makes
+          // every file older than the current sequence.
+          if profile.kind != .dav || (sequence == reviewedAt && index >= davRecheckEnd) {
+            continue
+          }
         }
         // A pause invalidates earlier files too. Restart at the batch
         // boundary before reading any other payload.

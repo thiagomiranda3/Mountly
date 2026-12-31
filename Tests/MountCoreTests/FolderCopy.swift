@@ -35,6 +35,10 @@ func folderRestart() async throws {
   let storage = try Storage(Account(p))
   let dest = base.appendingPathComponent("Recovered")
   let action = env["MOUNTLY_BATCH_ACTION"]
+  if let action, action.hasPrefix("recheck-") {
+    try await recheckSavedDAVBatch(storage, profile: p, destination: dest, mode: action)
+    return
+  }
   if action == "preview" {
     let start = ContinuousClock.now
     let plan = try await TransferPreview.load(from: .remote(storage, name), to: .local(base))
@@ -122,6 +126,58 @@ func folderRestart() async throws {
     }
   }
   #expect(action == "resume")
+}
+
+private func recheckSavedDAVBatch(
+  _ storage: Storage, profile: Profile, destination: URL, mode: String
+) async throws {
+  let fm = FileManager.default
+  let selected: [String: Bool]? =
+    mode.hasSuffix("-picked") ? ["00000000": false, "00000001": false, "00000002": false] : nil
+  let control = DownloadControl()
+  if mode == "recheck-final" {
+    control.observeFolderVerification { current in
+      current.pause()
+      current.resume()
+    }
+  }
+  let afterFirstTwo = mode == "recheck-paused" || mode == "recheck-stable"
+  let resume = mode == "recheck-resume" || selected != nil
+  let staged = FolderCopy.staging(destination).appendingPathComponent("contents")
+  if resume {
+    let interrupted = DownloadControl()
+    await #expect(throws: CancellationError.self) {
+      try await storage.downloadFolder(
+        "Batch", to: destination, control: interrupted, selection: selected
+      ) { done, _ in
+        if done == 16 { interrupted.cancel() }
+      }
+    }
+    try #require(!fm.fileExists(atPath: destination.path))
+    try #require(try fm.contentsOfDirectory(atPath: staged.path).count == 2)
+  }
+  let source = resume ? try Storage(Account(profile)) : storage
+  @Sendable func copy() async throws {
+    try await source.downloadFolder(
+      "Batch", to: destination, control: control, selection: selected
+    ) { done, _ in
+      if afterFirstTwo && done == 16 {
+        control.pause()
+        control.resume()
+      }
+    }
+  }
+  let expected: URL
+  if mode == "recheck-stable" {
+    try await copy()
+    expected = destination
+  } else {
+    await #expect(throws: Failure.self) { try await copy() }
+    try #require(!fm.fileExists(atPath: destination.path))
+    expected = staged
+  }
+  let item = expected.appendingPathComponent("00000001")
+  #expect(try Data(contentsOf: item) == Data("00000001".utf8))
 }
 
 func verifyFolderCopy(_ account: Account) async throws {

@@ -1,6 +1,12 @@
 # Mountly 1.0.0-rc.13
 
-## RC13 · Em desenvolvimento
+## RC13 · 30 de dezembro de 2026
+
+A RC13 reúne as compilações 173 a 194 desde a RC9. A RC12 passou na validação anterior. Um novo ensaio encontrou um risco na retomada de pastas WebDAV em servidores que reutilizam identificadores. A RC13 inclui a correção e o ensaio.
+
+### Compilação 194
+
+**[M226 · Conferir os arquivos já concluídos no WebDAV](../README.md#salvar-uma-pasta-offline).** Ao retomar uma pasta ou seleção, o Mountly relê os bytes que vieram de outra tentativa ou de antes da pausa. Na [simulação de ETag reutilizado](BUILD.md#retomada-de-pastas), a versão anterior publicou uma pasta desatualizada. A nova interrompeu as quatro tentativas com alteração e preservou os arquivos locais. Na retomada dos 10 mil arquivos, o teste contou uma leitura adicional para cada um dos 8 mil arquivos já salvos e uma única leitura para cada um dos 2 mil pendentes.
 
 ### Compilação 193
 
@@ -26,7 +32,7 @@
 
 **[M220 · Recriar uma tabela de blocos ausente](../README.md#recriar-uma-tabela-de-blocos-ausente).** Com o disco ejetado, a conferência distingue uma tabela ausente de uma tabela danificada. A recriação exige confirmação, acesso exclusivo e a soma original do arquivo inteiro. O Mountly confere a nova tabela antes de instalá-la e preserva qualquer tabela já existente.
 
-## RC12 · 30 de dezembro de 2026
+## RC12 · Validação interna de 30 de dezembro de 2026
 
 ### Compilação 187
 
