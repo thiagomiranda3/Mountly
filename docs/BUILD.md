@@ -1350,6 +1350,31 @@ O teste `swift test --filter folderPreparation` interrompe a criação de pastas
 
 Execute `.build-fixtures/bin/python scripts/original_restart.py` após compilar os testes de depuração. O primeiro processo termina durante a preparação da árvore, antes do cabeçalho. O teste coloca um arquivo independente na pasta abandonada, interrompe o segundo processo durante a cópia do conteúdo, tenta retomar após três alterações indevidas e confere o resultado em um novo processo. A pasta nova deve sair íntegra e o arquivo independente deve continuar no lugar.
 
+### Lote entre duas inicializações do Mac
+
+Para ensaiar o procedimento sem reiniciar, execute um dos comandos na raiz do repositório.
+
+```sh
+.build-fixtures/bin/python scripts/folder_boot.py rehearse
+.build-fixtures/bin/python scripts/folder_boot.py remount
+```
+
+O primeiro encerra o processo de cópia no arquivo 8.000 e interrompe o último registro do diário sintético. Confirma que uma nova execução no mesmo Mac, sem reinício, não satisfaz o critério de campo. Em seguida, simula o restante do ensaio. O segundo usa duas imagens APFS descartáveis. Remonta a primeira no mesmo caminho com outro número de dispositivo. Uma cópia do lote parcial no segundo volume deve continuar intacta, sem receber dados.
+
+O teste de campo usa duas etapas em inicializações diferentes. Para preparar os dados, execute uma vez
+
+```sh
+.build-fixtures/bin/python scripts/folder_boot.py prepare
+```
+
+A saída `PREPARED` confirma os 8.000 arquivos e o encerramento do servidor. Preserve `.build/folder-restart.noindex` e a pasta do repositório. O ensaio usa cerca de 32 MiB de dados sintéticos no APFS. Não há montagem, serviço persistente nem alteração dos itens de login. O comando não reinicia a máquina. Depois do próximo reinício normal, execute
+
+```sh
+.build-fixtures/bin/python scripts/folder_boot.py resume
+```
+
+A segunda etapa verifica a troca de sessão de inicialização do macOS antes de reabrir a porta em `127.0.0.1`. Se a porta estiver ocupada, o ensaio falha sem encerrar o outro serviço. O cliente deve recusar uma mudança externa, preservar a pasta e, com a revisão original disponível, reconhecer 7.999 registros completos, um incompleto e 2.000 pendentes. O servidor conta uma leitura de cada arquivo após a retomada, inclusive a revalidação dos anteriores. Só `PASS AFTER MACOS RESTART` confirma o resultado de campo. Os arquivos finais ficam no diretório do ensaio para inspeção. A pasta não é reutilizada automaticamente.
+
 ### Integridade da comparação de pastas
 
 `swift test --filter comparisonPinsLocalDirectory` troca a pasta local por um link e depois por outra pasta com um link físico para o mesmo arquivo. A lupa precisa recusar as duas trocas. `.build-fixtures/bin/python scripts/fixtures.py` também altera a grafia de um ancestral remoto, reconecta antes da conferência, muda apenas os bytes de uma origem WebDAV durante a leitura do destino e ocupa o canal de leitura. As contagens de GETs separam validadores fortes e fracos. Uma versão incerta exige uma resposta independente por leitura, sem juntar intervalos diferentes.

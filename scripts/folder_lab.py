@@ -1,5 +1,6 @@
 """Restart Swift after item 8000, independently audit all local bytes and GETs."""
 from collections import Counter
+from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import argparse
 import os
@@ -114,33 +115,48 @@ def recheck_batches(server, env, run):
             print("PASS WebDAV same ETag", mode, dict(server.reads), flush=True)
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--recheck-only", action="store_true")
-    options = parser.parse_args()
-    with tempfile.TemporaryDirectory() as folder, ThreadingHTTPServer(("127.0.0.1", 0), Batch) as server:
+@contextmanager
+def batch_service(folder, profile=None, port=0, skip_build=False):
+    """A new loopback service and fresh read counters for every session."""
+    with ThreadingHTTPServer(("127.0.0.1", port), Batch) as server:
         server.reads = Counter()
         server.methods = Counter()
         server.changed = False
         server.mode = ""
         server.size = 10_000
         threading.Thread(target=server.serve_forever, daemon=True).start()
-        base = Path(folder)
-        env = dict(os.environ, MOUNTLY_BATCH_ID=str(uuid.uuid4()), MOUNTLY_BATCH_LAB=folder,
+        env = dict(os.environ, MOUNTLY_BATCH_ID=str(profile or uuid.uuid4()), MOUNTLY_BATCH_LAB=folder,
                    MOUNTLY_BATCH_PORT=str(server.server_port))
 
         def run(action, target=folder):
-            result = subprocess.run(["swift", "test", "--filter", "folderRestart"],
+            command = ["swift", "test"]
+            if skip_build:
+                command.append("--skip-build")
+            result = subprocess.run([*command, "--filter", "folderRestart"],
                                     env=dict(env, MOUNTLY_BATCH_LAB=target, MOUNTLY_BATCH_ACTION=action),
                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             print(result.stdout[-800:], flush=True)
             if action == "stop":
-                assert result.returncode and "INTERRUPT after 8000" in result.stdout
+                if not result.returncode or "INTERRUPT after 8000" not in result.stdout:
+                    raise RuntimeError("The copy did not stop at 8000 files")
             else:
                 result.check_returncode()
-                assert "folderRestart() passed" in result.stdout
+                if "folderRestart() passed" not in result.stdout:
+                    raise RuntimeError("The folder test did not run")
 
         try:
+            yield server, env, run
+        finally:
+            server.shutdown()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--recheck-only", action="store_true")
+    options = parser.parse_args()
+    with tempfile.TemporaryDirectory() as folder:
+        base = Path(folder)
+        with batch_service(folder) as (server, env, run):
             recheck_batches(server, env, run)
             if options.recheck_only:
                 return
@@ -217,8 +233,6 @@ def main():
                 assert (base / "Recovered" / item).read_bytes() == item.encode()
                 assert server.reads[item] == (2 if i < 8000 else 1)
             print("PASS 10000 files, restart at 8000, 7999 receipts and one torn record rechecked, 2000 pending, both edits preserved")
-        finally:
-            server.shutdown()
 
 
 if __name__ == "__main__":
