@@ -35,6 +35,7 @@ func resetDuringPreparation() async throws {
       p.readOnly = stage == "index"
       p.localEdits = !p.readOnly
       p.keepDrafts = !p.readOnly
+      if kind.usesFTP && !p.readOnly { p.exclusiveFTPWriter = true }
       let account = Account(p, secret: "test-only")
       let storage = try Storage(account)
       let directory = base.appending(path: p.id.uuidString)
