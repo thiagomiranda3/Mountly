@@ -23,6 +23,43 @@ package struct VaultReference: Sendable, Equatable, CustomStringConvertible {
   }
 }
 
+extension VaultReference {
+  /// One canonical encoder for the local filesystem and S3. The caller
+  /// supplies relative paths, including every implicit directory.
+  struct Inventory {
+    private var digest = SHA256()
+    private var previous = ""
+    private var hasFile = false
+
+    init() {
+      digest.update(data: Data("Mountly sealed 1\n".utf8))
+    }
+
+    mutating func append(_ path: String, file: (bytes: Int64, hash: Data)? = nil) throws {
+      let parts = path.remoteParts
+      guard previous.utf8.lexicographicallyPrecedes(path.utf8),
+        parts.count <= VaultCatalog.maxDepth, parts.allSatisfy(VaultInventory.encryptedName),
+        parts.joined(separator: "/").utf8.elementsEqual(path.utf8)
+      else { throw LocalVault.invalid }
+      let line: String
+      if let file {
+        guard file.bytes > 0, file.hash.count == 32 else { throw LocalVault.invalid }
+        line = "F \(file.bytes) \(lowerHex(file.hash)) \(path)\n"
+        hasFile = true
+      } else {
+        line = "D \(path)\n"
+      }
+      digest.update(data: Data(line.utf8))
+      previous = path
+    }
+
+    func reference() throws -> VaultReference {
+      guard hasFile else { throw LocalVault.invalid }
+      return try VaultReference("MV1-" + lowerHex(digest.finalize()))
+    }
+  }
+}
+
 /// The hashes also bind a future copy to the encrypted bytes that were
 /// actually verified. Never retain a decrypting client with this snapshot.
 struct VaultCiphertext: Sendable {
@@ -36,33 +73,27 @@ struct VaultCiphertext: Sendable {
     try folder.validate()
     guard inventory.root == folder.node, inventory.rows.count >= 2 else { throw LocalVault.invalid }
     var hashes = [String: Data]()
-    var digest = SHA256()
-    digest.update(data: Data("Mountly sealed 1\n".utf8))
+    var signature = VaultReference.Inventory()
     for key in inventory.rows.keys.sorted(by: { $0.utf8.lexicographicallyPrecedes($1.utf8) }) {
       try Task.checkCancellation()
-      guard let entry = inventory.rows[key],
-        key.remoteParts.allSatisfy(VaultInventory.encryptedName)
-      else { throw LocalVault.invalid }
-      let line: String
+      guard let entry = inventory.rows[key] else { throw LocalVault.invalid }
       switch entry.version {
       case .directory:
-        line = "D \(key)\n"
+        try signature.append(key)
       case .file(let stamp):
         let file = try inventory.open(key, from: folder.handle)
         let bytes = try fileDigest(descriptor: file.fileDescriptor) {
           try CopyStamp($0) == stamp
         }
         hashes[key] = bytes
-        line = "F \(stamp.modified.bytes) \(lowerHex(bytes)) \(key)\n"
+        try signature.append(key, file: (stamp.modified.bytes, bytes))
       }
-      digest.update(data: Data(line.utf8))
     }
-    guard !hashes.isEmpty else { throw LocalVault.invalid }
     self.url = url
     self.folder = folder
     self.inventory = inventory
     digests = hashes
-    reference = try VaultReference("MV1-" + lowerHex(digest.finalize()))
+    reference = try signature.reference()
     try check()
   }
 

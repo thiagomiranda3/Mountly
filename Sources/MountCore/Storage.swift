@@ -699,17 +699,19 @@ package final class Storage: @unchecked Sendable {
     }
   }
 
-  // One page per queue turn leaves room for Finder operations between
-  // responses. Recursive listings never populate the directory cache.
-  func vaultPage(
-    _ root: String, token: String, limit: Int, session: UInt64
-  ) async throws -> ([Entry], String) {
-    try await run { storage in
-      try storage.checkReadSession(session)
-      let result = try storage.remote.vaultPage(root, token: token, limit: limit)
-      try storage.checkReadSession(session)
-      return result
-    }
+  private static func markerProof(_ path: String, on remote: Remote) throws -> Data {
+    guard remote.p.kind == .s3, !path.isEmpty else { throw FolderCopy.conflict(path) }
+    try remote.call(remote.p.url(path, directory: true), method: "HEAD")
+    guard let handle = remote.handle else { throw S3Metadata.unavailable }
+    let fields = try S3Metadata.response(handle, expected: nil, inspectOnly: true)
+    guard let tag = fields["etag"], Entry(name: path, etag: tag).versioned,
+      fields["content-length"] == "0"
+    else { throw FolderCopy.conflict(path) }
+    let stamp = [
+      "Mountly S3 marker", path, tag, fields["last-modified"] ?? "",
+      fields["x-amz-version-id"] ?? "",
+    ]
+    return Data(SHA256.hash(data: Data(stamp.joined(separator: "\0").utf8)))
   }
 
   // A directory in ListObjects can be an implicit CommonPrefix created
@@ -717,19 +719,7 @@ package final class Storage: @unchecked Sendable {
   func markerProof(_ path: String, session: UInt64) async throws -> Data {
     let result = try await run { storage in
       try storage.checkSession(session)
-      let remote = storage.remote
-      guard remote.p.kind == .s3, !path.isEmpty else { throw FolderCopy.conflict(path) }
-      try remote.call(remote.p.url(path, directory: true), method: "HEAD")
-      guard let handle = remote.handle else { throw S3Metadata.unavailable }
-      let fields = try S3Metadata.response(handle, expected: nil, inspectOnly: true)
-      guard let tag = fields["etag"], Entry(name: path, etag: tag).versioned,
-        fields["content-length"] == "0"
-      else { throw FolderCopy.conflict(path) }
-      let stamp = [
-        "Mountly S3 marker", path, tag, fields["last-modified"] ?? "",
-        fields["x-amz-version-id"] ?? "",
-      ]
-      return Data(SHA256.hash(data: Data(stamp.joined(separator: "\0").utf8)))
+      return try Self.markerProof(path, on: storage.remote)
     }
     try checkSession(session)
     return result
@@ -1010,6 +1000,20 @@ package final class Storage: @unchecked Sendable {
       try await owner.retryDirectoryRead(session: session) {
         try await read { try $0.list(path, imageBudget: 200_000) }
       }
+    }
+
+    // Every page is a separate queue turn. The directory cache must
+    // neither supply nor receive this private verification inventory.
+    func vaultPage(_ root: String, token: String, limit: Int) async throws -> ([Entry], String) {
+      try await read { try $0.vaultPage(root, token: token, limit: limit) }
+    }
+
+    func vaultSiblings() async throws -> [Entry] {
+      try await read { try $0.list("") }
+    }
+
+    func vaultMarker(_ path: String) async throws -> Data {
+      try await read { try Storage.markerProof(path, on: $0) }
     }
 
     func stage(_ item: OfflinePreload.Item, in folder: URL, confirm: Bool = false)

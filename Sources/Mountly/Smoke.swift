@@ -50,6 +50,7 @@
     try capture(VaultReferenceView(value: reference).padding(20).frame(width: 444), "vault-id")
     try capture(LocalVaultPane(model: model, operation: .restore), "vault-restore")
     try capture(LocalVaultPane(model: model, operation: .s3), "vault-s3")
+    try capture(LocalVaultPane(model: model, operation: .verify, checkS3: true), "vault-s3-read")
     var vaultProfile = Profile()
     vaultProfile.kind = .s3
     vaultProfile.host = "s3.example.invalid"
@@ -66,6 +67,11 @@
       VaultS3Review(target: location, summary: "8 · 4,2 MB", reference: reference)
         .padding(20).frame(width: 444), "vault-s3-review")
 
+    try capture(
+      VaultS3CheckReview(
+        target: location, summary: String(format: L("%d objetos"), 8) + " · 4,2 MB"
+      )
+      .padding(20).frame(width: 444), "vault-s3-check")
     vaultProfile.root = Array(repeating: String(repeating: "a", count: 204), count: 4)
       .joined(separator: "/")
     let longTarget = VaultS3Location(vaultProfile, prefix: "Mountly-" + UUID().uuidString)

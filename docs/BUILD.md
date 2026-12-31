@@ -249,6 +249,14 @@ A linha `S3VAULT` mede o intervalo do envio aprovado até a última verificaçã
 
 Para uma chave aninhada, entre a primeira e a 64ª publicação confirmada, a revisão pode conferir o prefixo inteiro de uma vez. Ela exige a grafia exata da raiz, o pai já confirmado e a ausência do primeiro componente novo. Depois disso, o envio volta a consultar o caminho de cada item. Assim, o tamanho das respostas de revisão por objeto não cresce indefinidamente com o cofre. O inventário final sempre percorre todas as páginas, antes e depois de publicar o recibo. Cada marcador de pasta vazia tem confirmação própria. A revisão não coloca uma árvore parcial no cache do Finder.
 
+### Conferir um cofre no S3 com acesso de leitura
+
+Use os comandos de [publicação de um cofre](#publicar-um-cofre-novo-no-s3). O ensaio remove do caminho de teste a pasta original, os cofres locais, o histórico e o arquivo com a senha. Um novo processo recebe o endereço e um identificador `MV1-`. O servidor intermediário rejeita qualquer gravação e exige o validador de versão em cada leitura de conteúdo.
+
+A consulta de tamanho é cancelada antes de baixar qualquer arquivo. Nesse ponto, a contagem de GETs de conteúdo deve continuar em zero. O processo seguinte confere um arquivo, uma coleção e um envio com resposta final perdida. Repete a listagem a cada duas chaves para exercitar a paginação, pausa entre leituras e testa o cancelamento e a troca de sessão. Um segundo cliente grava novos bytes de mesmo tamanho depois que o servidor já leu o primeiro objeto, antes de o Mac receber a resposta. A revisão final precisa recusar a mudança. Outro processo volta a ler todo o cofre e precisa recusar a cópia pelo identificador. O programa externo confere que o objeto do segundo cliente foi preservado.
+
+O [cálculo do identificador](../Sources/MountCore/VaultReference.swift) é comum às duas origens. No S3, o Mountly reconstrói as pastas implícitas a partir dos caminhos, exige os marcadores das vazias e compara listagens antes e depois da leitura. A verificação usa um leitor temporário sujeito aos limites do volume, sem consultar ou invalidar o cache do Finder. A leitura confirma os bytes observados. Ela não congela o bucket nem impede uma edição posterior.
+
 ### Conferir uma coleção sem o Mountly
 
 A [seleção de vários itens](../README.md#cofre-local) usa a mesma configuração local do cofre de um arquivo. O auxiliar recebe um item de cada vez por descritor em uma pasta de trabalho vazia. O destino final só é criado por renomeação exclusiva depois de sincronizar os arquivos e os diretórios, revalidar a origem e conferir os resultados. Uma interrupção antes da publicação só autoriza remover os itens conhecidos que conservaram a identidade conferida.

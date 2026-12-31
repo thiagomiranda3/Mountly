@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 
 @testable import MountCore
@@ -182,6 +183,85 @@ import Testing
 
 #if DEBUG
   extension VaultPeer {
+    func verifyRemote(_ phase: String) async throws {
+      var readOnly = profile
+      readOnly.readOnly = true
+      let store = try Storage(Account(readOnly, secret: "test-only"))
+      for missing in ["History", "secret", "one", "many", "input"] {
+        try #require(!fm.fileExists(atPath: root.appending(path: missing).path))
+      }
+      func review(_ scenario: String, as source: String) async throws -> S3VaultCheck {
+        let prefix = try String(
+          contentsOf: root.appending(path: scenario + ".prefix"), encoding: .utf8)
+        let ref = try VaultReference(
+          String(contentsOf: root.appending(path: source + ".id"), encoding: .utf8))
+        let location = scenario == "one" ? prefix : readOnly.vaultAddress(prefix)
+        return try await S3VaultCheck.review(
+          on: store, location: location, expecting: ref, control: DownloadControl())
+      }
+      if phase == "preview" {
+        let plan = try await review("many", as: "many")
+        try #require(plan.count == 5 && plan.bytes > 262147)
+        let cancelled = DownloadControl()
+        cancelled.cancel()
+        await #expect(throws: CancellationError.self) {
+          try await plan.verify(on: store, control: cancelled)
+        }
+        print("PASS preview and cancellation without payloads")
+        return
+      }
+      if phase == "late" || phase == "corrupt" {
+        let selected = try await review("last", as: "many")
+        await #expect(throws: Failure.self) {
+          try await selected.verify(on: store, control: DownloadControl())
+        }
+        print("PASS rejecting remote ciphertext", phase)
+        return
+      }
+      for name in ["one", "many", "last"] {
+        let plan = try await review(name, as: name == "one" ? "one" : "many")
+        try #require(plan.count == (name == "one" ? 2 : 5) && plan.bytes > 262147)
+        let control = DownloadControl()
+        let completed = Mutex<Int64>(0)
+        try await plan.verify(on: store, control: control) { done, total in
+          #expect(total == plan.bytes && done <= total)
+          let first = completed.withLock { value in
+            defer { value = done }
+            return value == 0
+          }
+          if first && name == "many" {
+            control.pause()
+            control.resume()
+          }
+        }
+        let observed = completed.withLock { $0 }
+        try #require(observed == plan.bytes)
+      }
+      for name in ["race", "lost", "extra", "pause", "tamper", "one"] {
+        await #expect(throws: Failure.self) {
+          let invalid = try await review(name, as: "many")
+          try await invalid.verify(on: store, control: DownloadControl())
+        }
+      }
+      let plan = try await review("many", as: "many")
+      let stop = DownloadControl()
+      await #expect(throws: CancellationError.self) {
+        try await plan.verify(on: store, control: stop) { _, _ in stop.cancel() }
+      }
+      await #expect(throws: Failure.self) {
+        try await plan.verify(on: store, control: DownloadControl()) { _, _ in store.resetSession()
+        }
+      }
+      let other = try Storage(Account(readOnly, secret: "test-only"))
+      await #expect(throws: Failure.self) {
+        try await plan.verify(on: other, control: DownloadControl())
+      }
+      try #require(!fm.fileExists(atPath: history.path))
+      print(
+        "PASS S3 ID without history, password or source, pause, cancellation, remount, wrong ID and incomplete trees"
+      )
+    }
+
     func inspect() async throws {
       var readOnly = profile
       readOnly.readOnly = true
@@ -249,6 +329,10 @@ import Testing
       }
     case "scale": try await peer.measure(URL(filePath: try #require(env["MOUNTLY_RCLONE"])))
     case "inspect": try await peer.inspect()
+    case let stage? where ["preview", "confirm", "late", "corrupt"].contains(stage):
+      try await S3VaultListing.$pageLimit.withValue(2) {
+        try await peer.verifyRemote(stage)
+      }
     default: Issue.record("Unknown S3 vault phase")
     }
   }

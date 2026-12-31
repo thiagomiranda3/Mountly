@@ -10,6 +10,12 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC17 · Em desenvolvimento
 
+### Compilação 207
+
+**[M246 · Conferir um cofre no S3](BUILD.md#conferir-um-cofre-no-s3-com-acesso-de-leitura).** Em 31 de dezembro, uma nova sessão de leitura no MinIO e no RustFS reconheceu pelo identificador salvo uma cópia simples, uma coleção e um envio que perdeu a confirmação final. A prévia de cinco objetos fez quatro listagens, uma consulta HEAD e nenhuma leitura de conteúdo. A verificação recusou um identificador diferente, coleções incompletas e uma substituição de arquivo pelo segundo cliente após a primeira leitura. A versão concorrente permaneceu intacta.
+
+A janela de conferência passou nos ensaios em português e inglês, com pausa, rejeição de trabalho simultâneo e liberação do volume. A compilação corrige uma barra extra no endereço exibido ao enviar um cofre diretamente à raiz do bucket. Os testes de caminho cobrem a raiz, subpastas, espaços e grafias Unicode distintas. A repetição de M17 preservou as 197 edições concorrentes e não duplicou publicações nas 48 interrupções.
+
 ### Compilação 206
 
 **[M245 · Reduzir as listagens de um cofre no S3](BUILD.md#consultas-durante-o-envio-de-um-cofre).** Em 31 de dezembro, o envio aprovado de 21 objetos em 66 pastas no MinIO local levou 62% menos tempo. A tabela mostra a mediana de três processos Swift em depuração por versão, com atraso artificial de 8 ms por pedido HTTP. A medição exclui a criação e a verificação local anterior à aprovação.
@@ -31,7 +37,7 @@ O caso maior chegou a 71 objetos em 266 pastas e voltou às verificações por c
 
 **[M244 · Publicar um cofre em uma nova pasta do S3](BUILD.md#publicar-um-cofre-novo-no-s3).** Em 31 de dezembro, MinIO e RustFS passaram nos oito cenários com objetos pequenos. Cada rodada teve 27 tentativas de gravação condicional, nenhuma repetição e seis registros reabertos em outro processo sem escrita. O cliente Alpine recuperou toda a coleção diretamente do RustFS. No volume de rede montado, o gerenciador permitiu pausar, recusou dois envios simultâneos e descartou a autorização depois da ejeção. A conta comercial continua em M10.
 
-## RC16 · Preparada para validação
+## RC16 · Em validação
 
 ### Compilação 204
 
@@ -62,7 +68,9 @@ Em 31 de dezembro, a mediana de três processos Swift de depuração por tamanho
 
 Oito chamadas simultâneas com a mesma autorização produziram um único envio. O cancelamento depois da gravação deixou o estado sem confirmação. Um byte acima do limite foi recusado na seleção. A validação de campo continua aberta.
 
-## RC15 · Em validação
+## RC15 · Publicada em 31 de dezembro de 2026
+
+[Baixar o pacote e o SHA-256](https://github.com/thiagomiranda3/Mountly/releases/tag/v1.0.0-rc.15). A revisão `3413d55` passou nos 756 testes Swift da etapa inicial, nas 80 interrupções de gravação, em 2.000 operações com dois processos independentes e nas 60 combinações de **Limites de conexão** em português e inglês. A inspeção da imagem incluiu o aplicativo, a extensão do Finder, o rclone 1.76.1 e a licença do auxiliar. A imagem baixada do GitHub e o arquivo de verificação coincidiram byte a byte com a distribuição testada.
 
 ### Compilação 200
 

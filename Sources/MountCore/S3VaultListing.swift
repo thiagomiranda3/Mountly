@@ -124,19 +124,18 @@ struct S3VaultListing: Sendable {
   }
 
   static func read(
-    _ root: String, from storage: Storage, session: UInt64, limit: Int, control: DownloadControl
+    _ root: String, from reader: Storage.OfflineReader, limit: Int, control: DownloadControl
   ) async throws -> Self {
     try await control.checkpoint()
     var tree = try Self(root, limit: limit)
-    storage.refresh()
-    try tree.requireRoot(in: await storage.reviewedChildren("", session: session))
+    try tree.requireRoot(in: await reader.vaultSiblings())
     repeat {
       try await control.checkpoint()
-      let (page, token) = try await storage.vaultPage(
-        root, token: tree.cursor, limit: tree.pageSize, session: session)
+      let (page, token) = try await reader.vaultPage(
+        root, token: tree.cursor, limit: tree.pageSize)
       try tree.append(page, next: token)
     } while !tree.finished
-    try storage.checkReadSession(session)
+    try reader.owner.checkReadSession(reader.session)
     return tree
   }
 }

@@ -128,6 +128,36 @@
         target: VaultS3Location(profile, prefix: plan.prefix),
         summary: L("1 arquivo"), reference: plan.verified.reference, complete: true
       ).padding(20).frame(width: 444), "vault-s3-done")
+    guard let reference = plan.verified.reference else { throw Failure("Missing vault ID") }
+    try capture(
+      LocalVaultPane(model: model, operation: .verify, checkS3: true), "vault-s3-read-connected")
+    let check = try await model.reviewStoredVault(
+      id, location: profile.vaultAddress(plan.prefix), reference: reference,
+      control: DownloadControl())
+    guard check.bytes == plan.bytes, check.count == plan.count, model.working[id] == nil else {
+      throw Failure("Wrong metadata in stored vault review")
+    }
+    let pause = DownloadControl()
+    pause.pause()
+    let verifying = Task { try await model.verifyStoredVault(check, control: pause) }
+    defer { pause.cancel() }
+    for _ in 0..<100 where model.copies[id] == nil {
+      try await Task.sleep(for: .milliseconds(20))
+    }
+    guard model.copies[id]?.control === pause, model.copies[id]?.total == plan.bytes else {
+      throw Failure("Untracked S3 vault verification")
+    }
+    do {
+      try await model.verifyStoredVault(check, control: DownloadControl())
+      throw Failure("Two simultaneous S3 vault checks")
+    } catch let failure as Failure where failure.message == L("Volume ocupado.") {}
+    pause.resume()
+    try await verifying.value
+    guard model.copies[id] == nil, model.working[id] == nil,
+      model.history.first?.text == L("Cofre conferido no S3") + " · " + profile.name
+    else { throw Failure("No S3 vault check result") }
+    print(
+      "PASS verified stored vault in mounted session, exact size, pause, busy guard and release")
     print("PASS mounted S3 vault, paused upload, busy guard, completion and released job")
     return plan
   }

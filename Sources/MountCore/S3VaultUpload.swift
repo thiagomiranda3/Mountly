@@ -147,7 +147,8 @@ extension S3VaultUpload {
       }
     } else {
       let inventory = try await S3VaultListing.read(
-        prefix, from: storage, session: session.generation, limit: completed.count, control: control
+        prefix, from: .init(owner: storage, session: session.generation, lane: nil),
+        limit: completed.count, control: control
       )
       try inventory.require(completed)
       for (key, item) in completed {

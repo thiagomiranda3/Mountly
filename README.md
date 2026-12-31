@@ -4,7 +4,7 @@
 
 Volumes remotos no Finder, controlados por um único ícone na barra de menus. Feito para macOS 27 em Swift 6, SwiftUI e AppKit. Código aberto sob [licença MIT](LICENSE).
 
-**[Baixar RC14 para Apple Silicon](https://github.com/thiagomiranda3/Mountly/releases/tag/v1.0.0-rc.14)** · Para editar por FTP ou FTPS, revise a [confirmação de uso exclusivo](#escrita-em-ftp-e-ftps).
+**[Baixar RC15 para Apple Silicon](https://github.com/thiagomiranda3/Mountly/releases/tag/v1.0.0-rc.15)** · Para editar por FTP ou FTPS, revise a [confirmação de uso exclusivo](#escrita-em-ftp-e-ftps).
 
 **1.0.0-rc.17 em desenvolvimento** · [Envie um cofre ao S3](#enviar-um-cofre-ao-s3), [guarde uma cópia no Dropbox](#enviar-uma-cópia-ao-dropbox) ou [crie um cofre local](#cofre-local).
 
@@ -991,6 +991,19 @@ Na compilação 205 ou posterior, use uma conexão S3 montada no modo de rede co
 **Se houver uma interrupção**, o destino pode conter parte do cofre. Veja [como conferir o lote](docs/RECOVERY.md#cofre-interrompido-no-s3). Uma nova aprovação escolhe outra pasta. O Mountly não apaga os objetos já enviados.
 
 A proteção contra substituição depende de o serviço respeitar a [criação condicional do S3](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes.html). Cada objeto é protegido separadamente. A pasta inteira pode mudar durante ou depois do envio. Use um prefixo privado e confira a cópia antes de depender dela. A releitura para verificação gera tráfego e pode ter custo.
+
+### Conferir um cofre no S3
+
+Na compilação 207 ou posterior, basta uma conexão S3 montada no modo de rede com leitura. Tenha à mão o [identificador da cópia](#cofre-local) guardado fora do cofre e a pasta `Mountly-…` criada no envio. A conferência funciona mesmo em outro Mac, sem o histórico da transferência.
+
+1. Abra **Ajustes → Avançado → Dados locais → Cofre local… → Conferir** e escolha **S3**.
+2. Selecione a conexão que contém a pasta. Cole o nome completo `Mountly-…` ou o caminho `s3://…` exibido após o envio. Cole o identificador `MV1-…`. A senha do cofre fica fora desta operação.
+3. Clique em **Consultar tamanho…**. O Mountly consulta nomes cifrados, tamanhos e marcadores de pastas vazias. Confira o servidor, o caminho e o volume de dados antes de prosseguir.
+4. Clique em **Conferir conteúdo** para ler todos os arquivos cifrados diretamente do S3. Essa leitura pode gerar cobrança. Uma pausa pode exigir reler o arquivo em andamento.
+
+<img src="docs/images/vault-s3-check.png" alt="Revisão do endereço e tamanho de uma cópia criptografada antes da leitura no S3" width="444">
+
+**Cofre conferido no S3** indica que os bytes e a estrutura observados correspondem à cópia identificada. A operação não abre o cofre nem salva uma cópia local. Para confirmar a senha e testar a recuperação, baixe a pasta inteira e use **Restaurar cofre**. Se a leitura falhar ou o conteúdo divergir, preserve os originais e consulte a [recuperação de um cofre interrompido](docs/RECOVERY.md#cofre-interrompido-no-s3).
 
 ### Perfil da AWS CLI
 

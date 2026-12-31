@@ -47,6 +47,7 @@ class Audit:
         self.calls = {}
         self.writes = {}
         self.errors = []
+        self.late = None
         self.first = {}
         self.phase = "build"
 
@@ -67,6 +68,11 @@ class Audit:
             if self.delay:
                 time.sleep(self.delay / 1000)
             if method in ("GET", "HEAD"):
+                if self.phase in ("confirm", "late", "corrupt") and kind == "GET":
+                    self.key(path)
+                    tags = headers.get_all("If-Match", [])
+                    check(len(tags) == 1 and tags[0].startswith('"') and tags[0].endswith('"'),
+                          "Remote vault verification needs a strong validator on every read")
                 return True
             check(self.phase in ("send", "scale") and method == "PUT", "Unexpected mutation")
             name, relative, child = self.key(path)
@@ -91,6 +97,14 @@ class Audit:
     def hide(self, method, path, status, length):
         if method == "GET" and "list-type=" in path:
             self.list_bytes[self.phase] += length
+        if method == "GET" and self.phase == "late" and "list-type=" not in path and not self.late:
+            try:
+                name, relative, child = self.key(path)
+                check(name == "last" and status in (200, 206), "Unexpected verification target")
+                self.late = relative
+                self.remote.write(relative, b"Z" * len(self.writes[relative]))
+            except Exception as error:
+                self.errors.append(error)
         if method != "PUT":
             return False
         try:
@@ -236,6 +250,19 @@ def exercise(peer):
                 (base / name).rename(base / ("kept-" + name))
             (base / "secret").rename(base / "private")
             test("inspect")
+            source.rename(base / "kept-input")
+            (base / "History").rename(base / "kept-history")
+            env.pop("MOUNTLY_RCLONE", None)
+            test("preview")
+            check(audit.traffic["preview", "GET"] == 0 and audit.traffic["preview", "HEAD"] == 1,
+                  "Preview downloaded content or skipped the empty folder")
+            test("confirm")
+            test("late")
+            check(audit.late and audit.traffic["late", "GET"] == 4, "Missing late edit")
+            test("corrupt")
+            check(audit.traffic["corrupt", "GET"] == 4, "Missing fresh ID comparison")
+            check(peer.read(audit.late) == b"Z" * len(audit.writes[audit.late]), "Lost peer edit")
+            check(not (base / "History").exists(), "Read-only workflow created a journal")
             check(not any((base / "config").iterdir()), "Unexpected key material")
             (base / "private").rename(base / "secret")
         if isinstance(peer, Remote):
