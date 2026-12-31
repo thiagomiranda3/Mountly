@@ -842,25 +842,7 @@ struct Editor: View {
                   limit(L("Transferência (KiB/s)"), $account.profile.bandwidth)
                   Text(L("Zero usa os ajustes gerais.")).font(.caption).foregroundStyle(.secondary)
                 }
-                Picker(
-                  L("RAM para leitura"),
-                  selection: Binding(
-                    get: { account.profile.volumeMemory ?? .automatic },
-                    set: { account.profile.volumeMemory = $0 == .automatic ? nil : $0 }
-                  )
-                ) {
-                  ForEach(VolumeMemory.allCases, id: \.self) { value in
-                    switch value {
-                    case .automatic: Text(L("Automático")).tag(value)
-                    case .disabled: Text(L("Desativado")).tag(value)
-                    default:
-                      Text(
-                        value.rawValue < 1024
-                          ? "\(value.rawValue) KiB" : "\(value.rawValue / 1024) MiB"
-                      ).tag(value)
-                    }
-                  }
-                }
+                memoryPicker
                 if kind != .crypt {
                   Toggle(
                     L("Registrar atividades por arquivo"),
@@ -1130,7 +1112,7 @@ struct Editor: View {
           }
         }
       } message: {
-        if kind == .s3 { Text(batchNotice) }
+        removalNotice
       }
       .confirmationDialog(
         L("Mudar o destino desta conexão S3?"),
@@ -1198,11 +1180,51 @@ struct Editor: View {
     }.font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
   }
 
+  private var memoryPicker: some View {
+    Picker(
+      L("RAM para leitura"),
+      selection: Binding(
+        get: { account.profile.volumeMemory ?? .automatic },
+        set: { account.profile.volumeMemory = $0 == .automatic ? nil : $0 }
+      )
+    ) {
+      ForEach(VolumeMemory.allCases, id: \.self) { value in
+        switch value {
+        case .automatic: Text(L("Automático")).tag(value)
+        case .disabled: Text(L("Desativado")).tag(value)
+        default:
+          Text(
+            value.rawValue < 1024
+              ? "\(value.rawValue) KiB" : "\(value.rawValue / 1024) MiB"
+          ).tag(value)
+        }
+      }
+    }
+  }
+
+  @ViewBuilder private var removalNotice: some View {
+    let kind = account.profile.kind
+    if kind == .s3 || kind == .dav {
+      Text(batchNotice)
+    } else if ReceiptSection.cloud.matches(kind),
+      (account.cloudAddress ?? account.requiredCloudAddress) != nil
+    {
+      Text(
+        L(
+          "Confira os envios sem confirmação antes de remover a conexão. Os registros permanecem em Ajustes → Avançado → Dados locais → Registros neste Mac, mas a conferência remota exige esta conexão."
+        ) + folderCode)
+    }
+  }
+
+  private var folderCode: String {
+    "\n" + L("Pasta") + " · " + String(account.profile.id.uuidString.prefix(8))
+  }
+
   private var batchNotice: String {
     L(
-      "Os registros de lotes permanecem no Mac. Para localizá-los, abra Dados locais → Lotes do S3 neste Mac nos ajustes. As confirmações valem apenas para o destino original."
+      "Os registros de lotes permanecem no Mac. Abra Ajustes → Avançado → Dados locais → Registros neste Mac. As confirmações valem apenas para o destino original."
     )
-      + "\n" + L("Pasta") + " · " + String(account.profile.id.uuidString.prefix(8))
+      + folderCode
   }
 
   private func save() {

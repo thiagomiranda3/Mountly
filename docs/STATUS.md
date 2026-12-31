@@ -10,6 +10,12 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC22 · Em desenvolvimento
 
+### Compilação 242
+
+**[M288 · Localizar registros sem a montagem](RECOVERY.md#localizar-registros-depois-de-mudar-ou-excluir-a-conexão).** Os ajustes reúnem tentativas do Dropbox, Google Drive e OneDrive, envios e duplicações no S3 e renomeações no WebDAV. A lista mostra o código da pasta mesmo depois de remover a conexão. O aviso de remoção indica onde procurar. A consulta remota continua exigindo a conexão original.
+
+Passaram 832 testes. A consulta local reconheceu perfis removidos sem autorizar contas. Os testes trocaram pastas e registros depois da listagem e verificaram que o Mountly recusou a seleção antiga. A interface mostrou quatro pastas ou cinco registros por página. Em português e inglês, os testes de expansão dos limites da conexão cobriram dez tipos de conexão e três tamanhos de janela por idioma. A barra de rolagem mudou de visibilidade no máximo uma vez por clique.
+
 ### Compilação 241
 
 **[M287 · Interromper as cópias ao mudar de sessão](BUILD.md#troca-de-sessão-durante-uma-cópia).** O teste reproduziu um trabalho que ficava agendado depois do encerramento da sessão de rede. O aviso de suspensão, retorno ou troca de rede agora interrompe os trabalhos remotos das janelas. A seleção de arquivo, a abertura e a remoção de registros locais continuam disponíveis. A janela descarta a permissão anterior e mantém a referência de um envio com resultado incerto.

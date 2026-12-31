@@ -2,20 +2,21 @@ import MountCore
 import SwiftUI
 
 /// A Finder locator independent of the Keychain, mount state and network.
-/// A UUID can refer to multiple past buckets, so never show receipts here.
-struct S3BatchArchiveView: View {
+/// A UUID can refer to multiple past targets. Do not open the receipt here.
+struct ReceiptArchiveView: View {
   let profiles: [Summary]
+  @State var source: ReceiptSection = .cloud
   @Environment(\.dismiss) private var dismiss
-  @State var archive: S3BatchRecord.Archive?
-  @State var folder: S3BatchRecord.ArchiveFolder?
-  @State var page: S3BatchRecord.HistoryPage?
+  @State var archive: BatchReceipts.Archive?
+  @State var folder: BatchReceipts.ArchiveFolder?
+  @State var page: BatchReceipts.HistoryPage?
   @State private var index = 0
   @State var folderIndex = 0
   @State private var generation = 0
   @State private var issue: String?
   @State private var locating = false
 
-  private func show(_ selected: S3BatchRecord.ArchiveFolder?, at position: Int = 0) {
+  private func show(_ selected: BatchReceipts.ArchiveFolder?, at position: Int = 0) {
     if selected == nil { archive = nil }
     folder = selected
     page = nil
@@ -24,7 +25,7 @@ struct S3BatchArchiveView: View {
     generation &+= 1
   }
 
-  private func locate(_ item: S3BatchRecord.Summary? = nil) {
+  private func locate(_ item: BatchReceipts.Summary? = nil) {
     guard let archive, !locating else { return }
     let revision = generation
     locating = true
@@ -51,7 +52,7 @@ struct S3BatchArchiveView: View {
     VStack(alignment: .leading, spacing: 12) {
       HStack(spacing: 10) {
         if folder != nil { icon("chevron.backward", L("Voltar")) { show(nil) } }
-        Label(L("Lotes do S3 neste Mac"), systemImage: "folder")
+        Label(L("Registros neste Mac"), systemImage: "folder")
           .font(.title3.bold())
         Spacer()
         if let folder {
@@ -60,12 +61,24 @@ struct S3BatchArchiveView: View {
         }
         icon("arrow.clockwise", L("Atualizar")) { show(folder, at: index) }
       }
-      Text(
-        L(
-          "Cada pasta pode reunir destinos anteriores. Para consultar os recibos, abra Recuperação na conexão com o destino original."
+      Picker(
+        L("Tipo de registro"),
+        selection: Binding(
+          get: { source },
+          set: { category in
+            guard source != category else { return }
+            source = category
+            folderIndex = 0
+            show(nil)
+          }
         )
-      )
-      .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+      ) {
+        ForEach(ReceiptSection.allCases, id: \.self) { area in
+          Text(area.title).tag(area)
+        }
+      }.pickerStyle(.segmented).labelsHidden()
+      Text(source.explanation)
+        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       Group {
         if let folder {
           if let page {
@@ -105,7 +118,7 @@ struct S3BatchArchiveView: View {
           try Task.checkCancellation()
           if revision == generation { page = result }
         } else if archive == nil {
-          let result = try await S3BatchRecord.archive()
+          let result = try await BatchReceipts.archive(base: source.root)
           try Task.checkCancellation()
           if revision == generation { archive = result }
         }
@@ -116,9 +129,9 @@ struct S3BatchArchiveView: View {
     }
   }
 
-  @ViewBuilder private func folders(_ archive: S3BatchRecord.Archive) -> some View {
+  @ViewBuilder private func folders(_ archive: BatchReceipts.Archive) -> some View {
     if archive.folders.isEmpty {
-      ContentUnavailableView(L("Nenhum lote para revisar."), systemImage: "folder")
+      ContentUnavailableView(L("Nenhum registro para revisar."), systemImage: "folder")
     } else {
       let limit = 4
       let current = min(folderIndex, (archive.folders.count - 1) / limit)
@@ -128,7 +141,8 @@ struct S3BatchArchiveView: View {
           HStack(spacing: 10) {
             Image(systemName: "folder").foregroundStyle(.secondary)
             VStack(alignment: .leading, spacing: 2) {
-              if let saved = profiles.first(where: { $0.id == group.id && $0.kind == .s3 }) {
+              if let saved = profiles.first(where: { $0.id == group.id && source.matches($0.kind) })
+              {
                 Text(verbatim: L("Conexão atual") + " · " + saved.name)
                   .lineLimit(1).truncationMode(.middle).help(saved.name)
               } else {
@@ -140,7 +154,7 @@ struct S3BatchArchiveView: View {
             Spacer()
             Text(group.updated.formatted(date: .numeric, time: .shortened))
               .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-            Button(L("Ver lotes")) { show(group) }.controlSize(.small)
+            Button(L("Ver registros")) { show(group) }.controlSize(.small)
           }.frame(height: 36)
           if group.id != slice.last?.id { Divider() }
         }
@@ -155,11 +169,11 @@ struct S3BatchArchiveView: View {
   }
 
   @ViewBuilder private func records(
-    _ page: S3BatchRecord.HistoryPage, folder: S3BatchRecord.ArchiveFolder
+    _ page: BatchReceipts.HistoryPage, folder: BatchReceipts.ArchiveFolder
   ) -> some View {
     VStack(alignment: .leading, spacing: 8) {
       if page.records.isEmpty {
-        ContentUnavailableView(L("Nenhum lote para revisar."), systemImage: "folder")
+        ContentUnavailableView(L("Nenhum registro para revisar."), systemImage: "folder")
       } else {
         ForEach(page.records) { item in
           HStack(spacing: 10) {
@@ -177,12 +191,63 @@ struct S3BatchArchiveView: View {
           if item.id != page.records.last?.id { Divider() }
         }
         Spacer(minLength: 0)
-        if page.total > S3BatchRecord.HistoryPage.limit {
+        if page.total > BatchReceipts.HistoryPage.limit {
           RecoveryPageControls(
-            index: page.index, total: page.total, limit: S3BatchRecord.HistoryPage.limit,
+            index: page.index, total: page.total, limit: BatchReceipts.HistoryPage.limit,
             count: page.records.count, select: { show(folder, at: $0) })
         }
       }
     }.padding(12).background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 9))
+  }
+}
+
+enum ReceiptSection: CaseIterable, Hashable {
+  case cloud, publications, duplicates, renames
+
+  var title: String {
+    switch self {
+    case .cloud: L("Nuvem")
+    case .publications: L("Envios S3")
+    case .duplicates: L("Duplicações S3")
+    case .renames: L("WebDAV")
+    }
+  }
+
+  var root: URL {
+    switch self {
+    case .cloud: CloudCopyRecord.root
+    case .publications: S3BatchRecord.root
+    case .duplicates: BatchNameOperation.duplicateS3.root
+    case .renames: BatchNameOperation.renameDAV.root
+    }
+  }
+
+  func matches(_ kind: Provider) -> Bool {
+    switch self {
+    case .cloud: kind == .drive || kind == .onedrive || kind == .dropbox
+    case .publications, .duplicates: kind == .s3
+    case .renames: kind == .dav
+    }
+  }
+
+  var explanation: String {
+    switch self {
+    case .cloud:
+      L(
+        "Localize tentativas no Dropbox, no Google Drive e no OneDrive. Para conferir o destino, abra Tentativas anteriores na conexão original."
+      )
+    case .publications:
+      L(
+        "Cada pasta pode reunir destinos anteriores. Para consultar os recibos, abra Recuperação na conexão com o destino original."
+      )
+    case .duplicates:
+      L(
+        "Localize as duplicações de objetos no S3. Para verificar o resultado, abra Recuperação → Duplicações na conexão original."
+      )
+    case .renames:
+      L(
+        "Localize as renomeações no WebDAV. Para verificar o resultado, abra Recuperação → Renomeações na conexão original."
+      )
+    }
   }
 }

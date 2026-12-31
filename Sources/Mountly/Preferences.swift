@@ -26,7 +26,7 @@ struct Preferences: View {
   @State var backup: BackupFile?
   @State var backupJob: Task<Void, Never>?
   @State private var showCacheFolder = false
-  @State private var showBatchArchive = false
+  @State private var showReceiptArchive = false
   @State private var showVault = false
   @State private var clearing = false
   var body: some View {
@@ -169,7 +169,7 @@ struct Preferences: View {
           Section(L("Dados locais")) {
             Button(L("Cofre local…")) { showVault = true }
               .disabled(model.vaultOperation != nil)
-            Button(L("Lotes do S3 neste Mac…")) { showBatchArchive = true }
+            Button(L("Registros neste Mac…")) { showReceiptArchive = true }
             Button(L("Limpar cache de leitura")) {
               clearing = true
               model.clear()
@@ -211,8 +211,8 @@ struct Preferences: View {
         CacheSettings(model: model, diskMiB: diskMiB)
       }
       .sheet(isPresented: $showVault) { LocalVaultPane(model: model).presentationSizing(.fitted) }
-      .sheet(isPresented: $showBatchArchive) {
-        S3BatchArchiveView(profiles: model.profiles).presentationSizing(.fitted)
+      .sheet(isPresented: $showReceiptArchive) {
+        ReceiptArchiveView(profiles: model.profiles).presentationSizing(.fitted)
       }
       .sheet(item: $backup) { file in BackupReview(model: model, archive: file.archive) }
   }

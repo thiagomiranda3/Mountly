@@ -1328,6 +1328,12 @@ done
 
 Para incluir a montagem da tela e registros com conteúdo, execute `MOUNTLY_PENDING_TEST=1024 scripts/smoke.sh pt-BR`. O relatório `PENDING` inclui a quantidade de registros abertos na primeira página e reabertos durante o progresso de outro volume.
 
+### Localizar registros sem uma montagem
+
+Execute `swift test --filter 'batchArchive|cloudCopyRecordArchive'`. Abra **Ajustes → Avançado → Dados locais → Registros neste Mac…** com e sem perfis cadastrados. A tela deve listar as pastas sem abrir as tentativas nem solicitar credenciais. A troca de pasta ou de registro durante a consulta deve interromper a navegação.
+
+`MOUNTLY_PENDING_TEST=192 scripts/smoke.sh pt-BR` inclui os três tipos de lote e a troca de perfis. Os ensaios `--gui pt-BR` de `google_drive_copy_lab.py`, `onedrive_copy_lab.py` e `dropbox_copy_lab.py` localizam uma tentativa preservada sem o perfil e verificam a contagem de autorizações antes da consulta remota. Repita com `en`.
+
 ### Histórico local de lotes do S3
 
 `swift test --filter 'batchArchive|batchHistory|batchRecord|prematureCompletion'` exercita páginas com pastas de recibos, itens desconhecidos e um link simbólico. A verificação mantém o gravador aberto, tenta reaproveitar o nome de uma pasta e confere que o conteúdo local e o contador de requisições continuam intactos. Para renderizar a primeira e a última página sem servidor nem montagem, use `MOUNTLY_PENDING_TEST=192 scripts/smoke.sh pt-BR`. `MOUNTLY_MANAGER_TEST=1 MOUNTLY_REVIEW_PROGRESS=1 MOUNTLY_MINIO="$PWD/.build/tools/minio" .build-fixtures/bin/python scripts/fixtures.py` exercita a interface e um lote interrompido em loopback.

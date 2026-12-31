@@ -178,9 +178,15 @@ Se o conteúdo estiver completo, baixe a pasta inteira para um local novo. Confi
 
 ### Localizar registros depois de mudar ou excluir a conexão
 
-A troca de destino e a remoção do perfil preservam os registros de lote. Anote os oito primeiros caracteres do identificador da pasta que aparecem no aviso. Acesse **Ajustes → Dados locais → Lotes do S3 neste Mac…**. A lista mostra a conexão atual ou **Sem conexão cadastrada**, o identificador completo da pasta e sua última alteração. Em **Ver lotes**, procure a data e selecione **Mostrar no Finder**. Se houver itens desconhecidos, use **Mostrar pasta no Finder** para inspecioná-los.
+Antes de remover uma conexão, confira os envios pendentes e anote os oito primeiros caracteres do identificador da pasta mostrados no aviso. A remoção do perfil preserva os registros neste Mac.
 
-Uma conexão pode ter usado mais de um bucket. O nome atual da conexão serve apenas para localizar a pasta. Esta tela funciona sem credenciais e sem montagem. Para ler as confirmações pelo Mountly, ainda é preciso o mesmo identificador de conexão e a configuração de destino correspondente. Recriar um perfil com o mesmo nome gera outro identificador. Preserve os registros antigos e os arquivos de origem.
+1. Acesse **Ajustes → Avançado → Dados locais → Registros neste Mac…**. Escolha **Nuvem** para tentativas do Dropbox, Google Drive ou OneDrive, **Envios S3** para lotes publicados, **Duplicações S3** para cópias entre chaves ou **WebDAV** para renomeações em lote.
+2. Localize o código na lista. Cada pasta mostra o identificador completo, a última alteração e o nome atual da conexão ou **Sem conexão cadastrada**.
+3. Em **Ver registros**, procure a data e o código da operação. Selecione **Mostrar no Finder**. Para inspecionar itens desconhecidos use **Mostrar pasta no Finder**.
+
+<img src="images/receipt-archive.png" alt="Registros de envios S3 de uma conexão atual e de três conexões removidas" width="565">
+
+A lista funciona sem credenciais e sem montagem. Ela não repete operações. Uma pasta pode reunir destinos anteriores. Para conferir o destino pelo Mountly é preciso usar a conexão original e a mesma conta ou o mesmo destino. Recriar um perfil com o mesmo nome gera outro identificador. Preserve os registros e os arquivos de origem.
 
 ## Retomar uma transferência para S3
 

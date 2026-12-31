@@ -55,6 +55,45 @@ import Testing
   }
 
   @Test(arguments: [true, false])
+  func cloudCopyRecordArchiveNeedsNoLoginAndRejectsReplacement(google: Bool) async throws {
+    let root = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let fm = FileManager.default
+    defer { try? fm.removeItem(at: root) }
+    let fixture = try CloudRecordFixture(root, google: google)
+    let missing = try await BatchReceipts.archive(base: fixture.base)
+    #expect(missing.folders.isEmpty && !fm.fileExists(atPath: fixture.base.path))
+    let pending = try fixture.leaveUnconfirmed()
+    let group = pending.deletingLastPathComponent()
+    let listed = try await BatchReceipts.archive(base: fixture.base)
+    let folder = try #require(listed.folders.first)
+    let page = try await folder.history()
+    let row = try #require(page.records.first)
+    #expect(listed.folders.count == 1 && folder.id == fixture.account.profile.id)
+    #expect(!listed.unidentified && page.total == 1)
+    #expect(try await folder.locate(row).path == pending.path)
+    let other = fixture.base.appendingPathComponent(UUID().uuidString)
+    try fm.createDirectory(at: other, withIntermediateDirectories: false)
+    let sameName = other.appendingPathComponent(pending.lastPathComponent)
+    try fm.createDirectory(at: sameName, withIntermediateDirectories: false)
+    let fresh = try await BatchReceipts.archive(base: fixture.base)
+    let wrong = try #require(fresh.folders.first { $0.id != folder.id })
+    await #expect(throws: Failure.self) { try await wrong.locate(row) }
+
+    // A directory with the same name is not the same receipt.
+    let retained = root.appendingPathComponent("retained")
+    try fm.moveItem(at: pending, to: retained)
+    try fm.createSymbolicLink(at: pending, withDestinationURL: retained)
+    await #expect(throws: Failure.self) { try await folder.locate(row) }
+    try fm.removeItem(at: pending)
+    try fm.createDirectory(at: pending, withIntermediateDirectories: false)
+    await #expect(throws: Failure.self) { try await folder.locate(row) }
+    try fm.moveItem(at: group, to: root.appendingPathComponent("old-group"))
+    try fm.createDirectory(at: group, withIntermediateDirectories: false)
+    await #expect(throws: Failure.self) { try await folder.history() }
+    #expect(fm.fileExists(atPath: retained.appendingPathComponent(CloudCopyRecord.filename).path))
+  }
+
+  @Test(arguments: [true, false])
   func cloudCopyRecordRestoresOnlyAnIndependentComparison(google: Bool) async throws {
     let root = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }

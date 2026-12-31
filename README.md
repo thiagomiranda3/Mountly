@@ -479,7 +479,7 @@ Se **Enviar novos** parar, monte a mesma conexão e abra **Recuperação → Lot
 
 A revisão preserva o servidor. Para enviar o que falta, faça uma nova simulação. O registro guarda caminhos, tamanhos, resumos de conteúdo e confirmações no Mac. Ele não contém uma cópia dos arquivos. Conserve a origem. Consulte as [instruções de recuperação](docs/RECOVERY.md#conferir-um-lote-enviado-do-mac-ao-s3) para localizar ou descartar o registro.
 
-Se você trocou o destino ou removeu a conexão, abra **Ajustes → Dados locais → Lotes do S3 neste Mac…**. Procure o código da pasta mostrado no aviso da edição ou remoção. Use **Ver lotes → Mostrar no Finder**. A lista local funciona sem montar o volume e pode reunir vários destinos usados pelo mesmo perfil. Os recibos só podem ser consultados na conexão com o destino original.
+Se você trocou o destino ou removeu a conexão, abra **Ajustes → Avançado → Dados locais → Registros neste Mac… → Envios S3**. Procure o código da pasta mostrado no aviso da edição ou remoção. Use **Ver registros → Mostrar no Finder**. A lista local funciona sem montar o volume e pode reunir vários destinos usados pelo mesmo perfil. Os recibos só podem ser consultados na conexão com o destino original.
 
 ### Ordenar cópias na fila
 
@@ -946,6 +946,8 @@ Você pode voltar a uma cópia que ficou sem confirmação no Google Drive ou no
 4. Se os bytes coincidirem, a cópia atual corresponde à tentativa. Isso não identifica quem criou o arquivo. Se houver diferença, preserve as duas versões. Consulte o [guia de recuperação](docs/RECOVERY.md#conferir-um-envio-incerto-no-google-drive) antes de enviar de novo.
 
 <img src="docs/images/onedrive-recovered.png" alt="Conferência de uma tentativa anterior no OneDrive com arquivo e conta de exemplo" width="445">
+
+Se a conexão não está montada ou foi removida, você pode [localizar os registros](docs/RECOVERY.md#localizar-registros-depois-de-mudar-ou-excluir-a-conexão) em **Ajustes → Avançado → Dados locais → Registros neste Mac… → Nuvem**. Anote o código da pasta ao remover uma conexão. Recriar o mesmo nome não recupera o vínculo da conta.
 
 O histórico fica neste Mac. Abrir a lista ou um registro não consulta o provedor. O [registro local](docs/BUILD.md#interrupção-depois-do-último-trecho) inclui o nome de destino e o resumo do conteúdo. Não inclui senha, autorização, caminho do original nem o documento. Para remover apenas um registro, abra-o e use a lixeira. Confira o nome antes de confirmar. A cópia remota e o original permanecem intactos.
 

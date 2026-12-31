@@ -275,13 +275,30 @@
       let original = try await detached.history().records.first,
       try await detached.locate(original).lastPathComponent == former.lastPathComponent
     else { throw Failure("Offline archives no longer include both profile directories") }
-    try capture(S3BatchArchiveView(profiles: profiles, archive: archive), "s3-batch-archive")
     try capture(
-      S3BatchArchiveView(profiles: profiles, archive: archive, folderIndex: 1),
+      ReceiptArchiveView(profiles: profiles, source: .publications, archive: archive),
+      "s3-batch-archive")
+    try capture(
+      ReceiptArchiveView(
+        profiles: profiles, source: .publications, archive: archive, folderIndex: 1),
       "s3-batch-archive-last")
     try capture(
-      S3BatchArchiveView(profiles: profiles, archive: archive, folder: saved, page: first),
+      ReceiptArchiveView(
+        profiles: profiles, source: .publications, archive: archive, folder: saved, page: first),
       "s3-batch-archive-page")
+    let groups = ReceiptSection.allCases
+    guard Set(groups.map(\.root)).count == groups.count,
+      Set(groups.map(\.explanation)).count == groups.count,
+      ReceiptSection.publications.matches(.s3), ReceiptSection.duplicates.matches(.s3),
+      ReceiptSection.renames.matches(.dav), !ReceiptSection.cloud.matches(.s3),
+      !ReceiptSection.renames.matches(.dropbox)
+    else { throw Failure("Crossed receipt locations or incorrect labels") }
+    try capture(
+      ReceiptArchiveView(profiles: profiles, source: .duplicates, archive: archive),
+      "s3-duplicate-archive")
+    try capture(
+      ReceiptArchiveView(profiles: [], source: .renames, archive: archive),
+      "dav-rename-archive")
     print("PASS S3 archive locates both current and removed profiles without a mount")
     guard storage.transportHealth.requests == 0 else {
       throw Failure("S3 request during rendering")

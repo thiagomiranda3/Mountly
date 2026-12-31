@@ -60,6 +60,23 @@
       grants: () -> Int, selectClient: ((Bool) -> Void)?,
       render: (String) async throws -> Void
     ) async throws {
+      // The user no longer needs a profile or a mount to locate the folder.
+      let archive = try await BatchReceipts.archive(base: records)
+      guard let saved = archive.folders.first, archive.folders.count == 1,
+        saved.id == flow.connection.id, !archive.unidentified,
+        ReceiptSection.cloud.matches(flow.connection.kind)
+      else { throw Failure("Missing offline cloud receipt folder") }
+      let archivedPage = try await saved.history()
+      guard archivedPage.total == 1, let first = archivedPage.records.first,
+        try await saved.locate(first).path == first.id.path, grants() == 0
+      else { throw Failure("Offline receipt lookup requested a login or lost the entry") }
+      if flow.connection.kind == .dropbox {
+        try capture(ReceiptArchiveView(profiles: [], archive: archive), "cloud-records-removed")
+        try capture(
+          ReceiptArchiveView(
+            profiles: [flow.connection], archive: archive, folder: saved, page: archivedPage),
+          "cloud-records-page")
+      }
       flow.probeBase = records
       _ = try model.copyWindows.resolve(flow.connection, mount: UUID()) { flow }
       defer { flow.window.close() }
