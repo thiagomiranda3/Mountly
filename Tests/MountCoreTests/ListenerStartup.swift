@@ -10,6 +10,15 @@ private enum StartupInterruption: CaseIterable, Sendable {
 
 @Test(arguments: StartupInterruption.allCases)
 private func listenerStartupSettlesOnce(_ interruption: StartupInterruption) async throws {
+  // Model Network.framework's callbacks on their own queue. A busy
+  // cooperative pool must not delay the test driver past a real timeout.
+  let driver = DispatchQueue(label: "Test.listener.callbacks", qos: .userInitiated)
+  try await withTaskExecutorPreference(driver) {
+    try await exerciseStartup(interruption)
+  }
+}
+
+private func exerciseStartup(_ interruption: StartupInterruption) async throws {
   let startup = ListenerStartup()
   let cancellations = Mutex(0)
   let (started, send) = AsyncStream<ListenerStartup.Signal>.makeStream()
@@ -24,11 +33,12 @@ private func listenerStartupSettlesOnce(_ interruption: StartupInterruption) asy
   let pending = await events.next()
   let signal = try #require(pending)
   if interruption != .silent {
-    await #expect(throws: Failure.self) {
+    let duplicate = await #expect(throws: Failure.self) {
       try await startup.port(
         start: { _ in Issue.record("Started a second listener") },
         cancel: { Issue.record("Cancelled the original listener") })
     }
+    #expect(duplicate?.message == L("A sessão local já foi iniciada."))
   }
 
   switch interruption {
@@ -42,10 +52,12 @@ private func listenerStartupSettlesOnce(_ interruption: StartupInterruption) asy
     signal.finish(throwing: POSIXError(.EADDRINUSE))
     await #expect(throws: POSIXError.self) { try await operation.value }
   case .silent:
-    await #expect(throws: Failure.self) { try await operation.value }
+    let error = await #expect(throws: Failure.self) { try await operation.value }
+    #expect(error?.message == L("O serviço local demorou para iniciar. Tente novamente."))
   case .missingPort:
     signal.yield(0)
-    await #expect(throws: Failure.self) { try await operation.value }
+    let error = await #expect(throws: Failure.self) { try await operation.value }
+    #expect(error?.message == L("Falha ao preparar a sessão local."))
   case .ready:
     signal.yield(64512)
     signal.finish()
