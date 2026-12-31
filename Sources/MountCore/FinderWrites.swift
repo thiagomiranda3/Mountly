@@ -413,8 +413,14 @@ struct FinderWrites: Sendable {
       transfer = try await locks.beginMove(
         path, to: dest, header: h["if"], reviewing: candidate ? versions : nil)
     } catch let conflict as FinderLocks.RefusedDocument {
-      let verified = retainFailure(
-        conflict.journal, digest: conflict.digest, error: conflict.failure)
+      let journal =
+        conflict.journal
+        ?? (try? FinderDocumentSave.emptyJournal(
+          for: conflict.file, target: dest, profile: storage.profile, root: journalRoot))
+      let verified =
+        journal.map {
+          retainFailure($0, digest: conflict.digest, error: conflict.failure)
+        } ?? false
       events(
         UploadEvent(
           id: requestID, path: dest, stage: .failed(conflict.failure.localizedDescription),
@@ -430,6 +436,9 @@ struct FinderWrites: Sendable {
       events(UploadEvent(id: requestID, path: path, stage: .moving))
     }
     do {
+      if let save = transfer.save, let file = transfer.file, file.emptyDocument == dest {
+        try save.prepareEmpty(file, profile: storage.profile, root: journalRoot)
+      }
       try await storage.apply(
         .move(dest), to: path, conditions: conditions, session: readSession,
         moveRoot: journalRoot)

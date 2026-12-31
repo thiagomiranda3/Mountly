@@ -57,6 +57,13 @@
       _ p: Profile, observe: (@Sendable (UploadEvent) -> Void)? = nil,
       test: (URL, Bridge) async throws -> Void
     ) async throws {
+      try await Self.mounted(p, root: root, observe: observe, test: test)
+    }
+
+    static func mounted(
+      _ p: Profile, root: URL, observe: (@Sendable (UploadEvent) -> Void)? = nil,
+      test: (URL, Bridge) async throws -> Void
+    ) async throws {
       let storage = try Storage(Account(p, secret: "test-only"))
       let failures = Mutex<[String]>([])
       let bridge = try Bridge(storage, journalRoot: root.appending(path: "journal")) { event in
@@ -214,15 +221,18 @@
     case "copy": try await lab.exerciseCopies()
     case "return": try await lab.exerciseReturn()
     case "document": try await lab.exerciseDocuments()
+    case "document-empty": try await lab.exerciseEmptyDocuments()
     case "document-interrupt":
       for kind in fixtureProviders {
-        do { try await lab.exerciseInterruptedDocument(kind) }
-        catch { Issue.record(error, "Interrupted save on \(kind.rawValue)") }
+        do { try await lab.exerciseInterruptedDocument(kind) } catch {
+          Issue.record(error, "Interrupted save on \(kind.rawValue)")
+        }
       }
     case "document-race":
       for kind in fixtureProviders {
-        do { try await lab.exerciseDocumentRace(kind) }
-        catch { Issue.record(error, "Concurrent safe save on \(kind.rawValue)") }
+        do { try await lab.exerciseDocumentRace(kind) } catch {
+          Issue.record(error, "Concurrent safe save on \(kind.rawValue)")
+        }
       }
     case "occupied": try await lab.exerciseOccupied()
     case "actions": try await lab.exerciseActions()

@@ -53,8 +53,16 @@ import Testing
     /// the spawned test process is suspended, never the user's Mac.
     func requestPeer(_ target: String) throws {
       guard target == path else { throw Failure("Unexpected publication path") }
-      let signal = base.appendingPathComponent(scenario + ".ready")
-      let ack = base.appendingPathComponent(scenario + ".done")
+      try waitForPeer(scenario)
+    }
+
+    func waitForPeer(_ operation: String) throws {
+      guard
+        operation == scenario
+          || (scenario == "document" && ["Atomic.txt", "Report.txt"].contains(operation))
+      else { throw Failure("Unexpected peer operation") }
+      let signal = base.appendingPathComponent(operation + ".ready")
+      let ack = base.appendingPathComponent(operation + ".done")
       if scenario == "sleep" {
         let child = Process()
         let env = ProcessInfo.processInfo.environment
@@ -73,6 +81,9 @@ import Testing
       while !FileManager.default.fileExists(atPath: ack.path) {
         guard ContinuousClock.now < end else { throw Failure("Linux peer did not finish") }
         Thread.sleep(forTimeInterval: 0.01)
+      }
+      if scenario == "document", try Data(contentsOf: ack) != Data("peer-value".utf8) {
+        throw Failure("Missing the independent writer's confirmation")
       }
     }
 
@@ -205,6 +216,23 @@ import Testing
         try #require(stats.requests == 1 && stats.bytes == 0 && !stats.connected)
         print("PASS FTPS refused without a retry or a partial listing")
       }
+      return
+    }
+    if env["MOUNTLY_DOCKER_DOCS"] == "1" {
+      let peer = try ContainerPeer(env, kind: kind, scenario: "document")
+      var writable = peer.profile
+      writable.localDisk = false
+      writable.localEdits = false
+      writable.hiddenInFinder = true
+      writable.protectFinderDeletes = true
+      writable.name = "Volume-" + String(writable.id.uuidString.prefix(8))
+      let marker = peer.base.appending(path: "mount.in-progress")
+      try Data().write(to: marker, options: .withoutOverwriting)
+      try await FinderRoundTrip.verifyDocumentRace(writable, root: peer.base) { name in
+        try peer.waitForPeer(name)
+      }
+      try FileManager.default.removeItem(at: marker)
+      print("PASS mounted editor", kind.rawValue, "protected both local copies")
       return
     }
     if env["MOUNTLY_DOCKER_DISK"] == "1" {

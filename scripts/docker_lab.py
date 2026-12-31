@@ -2,9 +2,10 @@
 """Real local Linux peers on a private Docker network. No host mounts."""
 
 import argparse
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, closing, contextmanager
 import os
 from pathlib import Path
+import re
 import secrets
 import shutil
 import socket
@@ -270,6 +271,7 @@ def swift_env(remote, base, port):
     env.pop("MOUNTLY_DOCKER_LATE", None)
     env.pop("MOUNTLY_DOCKER_CLIENT_BARRIER", None)
     env.pop("MOUNTLY_DOCKER_FTPS_REFUSAL", None)
+    env.pop("MOUNTLY_DOCKER_DOCS", None)
     env.pop("MOUNTLY_DOCKER_DISK", None)
     if remote.mac_trust:
         trust = base / "public"
@@ -352,6 +354,77 @@ def lab_workspace():
             print("Retained workspace for disk inspection", base, flush=True)
         else:
             shutil.rmtree(base)
+
+
+def run_documents(remote, base):
+    """Intervene after the Mac sent the temporary and before the bridge's MOVE."""
+    if remote.kind == "S3":
+        import boto3
+        from botocore.config import Config
+        with closing(boto3.client("s3", endpoint_url=f"http://127.0.0.1:{remote.port}",
+                          aws_access_key_id="fixture", aws_secret_access_key="test-only",
+                          region_name="us-east-1", config=Config(
+                              s3={"addressing_style": "path"}, retries={"total_max_attempts": 1}))) as client:
+            client.put_bucket_versioning(Bucket="mountly-test",
+                                         VersioningConfiguration={"Status": "Enabled"})
+            require(client.get_bucket_versioning(Bucket="mountly-test").get("Status") == "Enabled",
+                    "The test bucket must have versioning enabled")
+    names = ("Atomic.txt", "Report.txt")
+    for name in names:
+        remote.write(name, b"base-value")
+    env = dict(swift_env(remote, base, remote.port), MOUNTLY_DOCKER_DOCS="1")
+    active = base / "client.in-progress"
+    log = base / "documents.log"
+    active.touch(exist_ok=False)
+    staged = {}
+    with log.open("wb") as output:
+        mac = subprocess.Popen(MAC_TEST, cwd=ROOT, env=env, stdout=output, stderr=subprocess.STDOUT)
+        try:
+            deadline = time.monotonic() + 180
+            for name in names:
+                while not (base / (name + ".ready")).is_file():
+                    require(mac.poll() is None and time.monotonic() < deadline,
+                            f"Client did not stage {name} on {remote.kind}")
+                    time.sleep(.03)
+                entries = remote.command("lsf", "--files-only", "--recursive", remote.root).decode().splitlines()
+                if name == "Atomic.txt":
+                    matches = [p for p in entries if re.fullmatch(
+                        r"Atomic\.txt\.sb-[0-9A-Fa-f]{8}-[0-9A-Za-z]{6}", p)]
+                else:
+                    matches = [p for p in entries if re.fullmatch(
+                        r"\(A Document Being Saved By [^/]+\)/Report\.txt", p)]
+                require(len(matches) == 1, f"Expected one Mac stage for {name}, found {matches!r}")
+                temp = matches[0]
+                edit = f"My new edit of {name}\n".encode()
+                require(remote.read(name) == b"base-value" and remote.read(temp) == edit,
+                        "The Linux client did not observe both the old file and the editor's stage")
+                staged[temp] = edit
+                remote.write(name, b"peer-value")
+                # The Mac may continue only after another container read the new bytes.
+                ticket = base / (name + ".verified")
+                ticket.write_bytes(b"peer-value")
+                ticket.rename(base / (name + ".done"))
+        finally:
+            for name in names:
+                (base / (name + ".done")).touch(exist_ok=True)
+            # No forced termination during a mounted operation. A failure
+            # leaves the workspace in place if Swift cannot finish ejection.
+            mac.wait()
+            active.unlink()
+            report = log.read_text(errors="replace")
+            print(report[-1700:], flush=True)
+    require(mac.returncode == 0 and f"PASS mounted editor {remote.kind}" in report,
+            f"The {remote.kind} editor or its recovery check failed")
+    require(not (base / "mount.in-progress").exists(), "Editor test disk remained mounted")
+    for name in names:
+        require(remote.read(name) == b"peer-value", f"The Linux file changed at {name}")
+        exported = base / f"Recovered-{remote.kind}-{name}"
+        require(exported.read_bytes() == f"My new edit of {name}\n".encode(),
+                f"Wrong copy exported for {name}")
+    for temp, expected in staged.items():
+        require(remote.read(temp) == expected, f"Mac temporary changed at {temp}")
+    print("PASS", remote.kind, "Linux intervened after both editor uploads, originals and exports checked",
+          flush=True)
 
 
 def run_disks(remote, base):
@@ -528,13 +601,15 @@ def main():
     exclusive = parser.add_mutually_exclusive_group()
     exclusive.add_argument("--ftps-refusal", action="store_true",
                            help="exercise a refused FTPS data channel on the rclone server")
+    exclusive.add_argument("--documents", action="store_true",
+                           help="let Alpine change a file after a live macOS editor uploaded its stage")
     exclusive.add_argument("--mounted", action="store_true", help="use native macOS test disks")
     exclusive.add_argument("--last-write", action="store_true", help="characterize final server conflicts")
     exclusive.add_argument("--rclone-checks", action="store_true", help="also characterize generic rclone writes")
     exclusive.add_argument("--observe-overwrite", action="store_true",
                            help="observe unsafe RNTO with ordinary FTP servers on synthetic files")
     args = parser.parse_args()
-    if args.mounted and not os.getenv("MOUNTLY_TEST_WATCH_ACTIVE"):
+    if (args.mounted or args.documents) and not os.getenv("MOUNTLY_TEST_WATCH_ACTIVE"):
         os.execv(sys.executable, [sys.executable, str(ROOT / "scripts/test_resources.py"), "--",
                                   sys.executable, str(Path(__file__).resolve()), *sys.argv[1:]])
     kinds = args.provider or PROVIDERS
@@ -568,6 +643,9 @@ def main():
                 remote = Remote(lab, kind, no_replace=args.last_write)
                 if args.ftps_refusal:
                     check_ftps_refusal(remote, workspace)
+                    continue
+                if args.documents:
+                    run_documents(remote, workspace)
                     continue
                 if args.mounted:
                     run_disks(remote, workspace)

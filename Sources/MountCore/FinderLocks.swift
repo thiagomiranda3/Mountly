@@ -18,13 +18,17 @@ actor FinderLocks {
     enum Origin { case opened, created, written }
     var origin: Origin = .opened
     var document: FinderDocumentSave.Stage?
+    // Set only for a fresh creation opened under a native lock. A
+    // subsequent PUT supplies its own stage and clears this evidence.
+    var emptyDocument: String?
     var transient = false
     var reservedAt: ContinuousClock.Instant?
 
     var reopened: Self {
       Self(
         path: path, entry: entry, digest: digest, session: session, initial: false,
-        origin: origin, document: document, transient: transient, reservedAt: reservedAt)
+        origin: origin, document: document, emptyDocument: emptyDocument, transient: transient,
+        reservedAt: reservedAt)
     }
 
     static func open(
@@ -101,7 +105,8 @@ actor FinderLocks {
   /// stage before the native client can retry either name.
   struct RefusedDocument: Error {
     let failure: Failure
-    let journal: Journal
+    let journal: Journal?
+    let file: File
     let digest: Data
   }
 
@@ -112,14 +117,17 @@ actor FinderLocks {
     guard path != target else { throw blocked }
     let file = try mutation(path, header, now: now)
     guard file?.transient != true else { throw blocked }
+    let empty = file?.emptyDocument == target
+    let editor = empty || file?.document?.proposed == target
     var save: FinderDocumentSave?
     do {
       guard moving[target] == nil, (items[target]?.expires ?? now) <= now else { throw blocked }
       // Overwrite:F, a lost session or an expired directory claim must
       // not turn a known editor save into an ordinary unguarded rename.
       // It still needs both cleanup holds if the client tries to unwind.
-      if reviewing == nil, file?.document?.proposed == target { throw changed }
-      if let reviewing, let file, file.origin == .created, !file.initial, file.digest != nil {
+      if reviewing == nil, editor { throw changed }
+      if let reviewing, let file, file.origin == .created, file.digest != nil {
+        guard !file.initial || empty else { throw changed }
         let prior = try previous(target, now: now)
         guard prior?.failed != true, prior?.closed != false else { throw changed }
         save = FinderDocumentSave(
@@ -127,14 +135,13 @@ actor FinderLocks {
         )
       }
     } catch let failure as Failure {
-      guard let file, let digest = file.digest, let stage = file.document,
-        stage.proposed == target, let journal = stage.take()
-      else { throw failure }
+      guard editor, let file, let digest = file.digest else { throw failure }
+      let journal = file.document?.take()
       // After a 423 the editor may automatically issue DELETE(temp)
       // and MOVE(original, secondTemp). An UNLOCK can arrive in between.
       refuseCleanup(path, now: now)
       if moving[target] == nil { refuseCleanup(target, now: now) }
-      throw RefusedDocument(failure: failure, journal: journal, digest: digest)
+      throw RefusedDocument(failure: failure, journal: journal, file: file, digest: digest)
     }
     let move = Move(source: path, target: target, file: file, save: save)
     moving[path] = move
@@ -329,7 +336,13 @@ actor FinderLocks {
     }
     let token = "opaquelocktoken:" + UUID().uuidString
     let record = try previous(path, now: now)
-    let file = record?.closed == true ? record?.file.reopened : record?.file
+    var file = record?.closed == true ? record?.file.reopened : record?.file
+    if native, let original = file, record?.failed == false, original.initial,
+      !original.transient, original.origin == .created, original.entry.size == 0,
+      original.reservedAt != nil, original.document == nil
+    {
+      file?.emptyDocument = FinderDocumentSave.destination(original.path)
+    }
     items[path] = Lock(
       token: token, expires: now + .seconds(600), file: file, failed: record?.failed == true)
     return (token, file)

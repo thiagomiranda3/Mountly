@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Synchronization
 
@@ -8,7 +9,8 @@ final class FinderDocumentSave: Sendable {
   let target: String
   private let versions: FinderVersions
   private let previous: FinderLocks.File?
-  let journal: Journal?
+  private let staged: Mutex<Journal?>
+  var journal: Journal? { staged.withLock { $0 } }
 
   /// A lock, its recent close and a pending MOVE may all refer to a
   /// stage. Transfer the journal's writer lease to exactly one operation.
@@ -34,7 +36,40 @@ final class FinderDocumentSave: Sendable {
     self.target = target
     self.versions = versions
     self.previous = previous
-    self.journal = journal
+    staged = Mutex(journal)
+  }
+
+  /// WebDAVFS can issue just PUT(0), LOCK and MOVE when an editor
+  /// intentionally clears a document. AppKit can also close the lock
+  /// before MOVE. Create a local export only when that actual MOVE is
+  /// requested. Most initial zeros are followed by a normal upload.
+  static func emptyJournal(
+    for file: FinderLocks.File, target: String, profile: Profile, root: URL
+  ) throws -> Journal {
+    guard file.emptyDocument == target, file.origin == .created, !file.transient,
+      !file.entry.directory, file.entry.size == 0, file.reservedAt != nil,
+      file.document == nil, let digest = file.digest, digest == Data(SHA256.hash(data: Data())),
+      destination(file.path) == target
+    else { throw FinderVersions.documentChanged }
+    let receipt = try Journal(
+      profile: profile, path: file.path, size: 0, version: file.entry.etag, base: root)
+    try JournalWriter(receipt).finish()
+    guard try receipt.files.verifiedDigest(receipt.file) == digest else {
+      throw FinderVersions.documentChanged
+    }
+    try receipt.beginUpload(digest)
+    try receipt.awaitDocument(target, digest: digest)
+    return receipt
+  }
+
+  /// The lock actor has reserved both names. Keep local I/O outside
+  /// that actor and finish sealing the export before any remote change.
+  func prepareEmpty(_ file: FinderLocks.File, profile: Profile, root: URL) throws {
+    let receipt = try Self.emptyJournal(for: file, target: target, profile: profile, root: root)
+    try staged.withLock { current in
+      guard current == nil else { throw FinderVersions.documentChanged }
+      current = receipt
+    }
   }
 
   /// A syntactic hint for display and for recording the proposed name.
@@ -95,7 +130,8 @@ final class FinderDocumentSave: Sendable {
   func requireStage(
     _ source: String, file: FinderLocks.File, as path: String, on remote: Remote
   ) throws {
-    guard let journal, path == target, file.origin == .created, !file.initial,
+    guard let journal, path == target, file.origin == .created,
+      !file.initial || file.emptyDocument == target,
       file.path.utf8.elementsEqual(source.utf8), let expected = file.digest,
       journal.destination == remote.p.recoveryTarget(source)
     else { throw FinderVersions.documentChanged }

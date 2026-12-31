@@ -23,7 +23,7 @@ xcrun swift -swift-version 6 -warnings-as-errors scripts/check_symbols.swift Sou
 git cat-file -e 'd33cda4^{commit}'
 unset MOUNTLY_LAB_FILESYSTEM
 unset MOUNTLY_DOCKER_PEER MOUNTLY_DOCKER_LATE MOUNTLY_DOCKER_REOPEN MOUNTLY_DOCKER_PREFIX MOUNTLY_DOCKER_PORT
-unset MOUNTLY_DOCKER_DISK MOUNTLY_DOCKER_PROVIDER MOUNTLY_DOCKER_PAUSE MOUNTLY_DOCKER_PYTHON
+unset MOUNTLY_DOCKER_DOCS MOUNTLY_DOCKER_DISK MOUNTLY_DOCKER_PROVIDER MOUNTLY_DOCKER_PAUSE MOUNTLY_DOCKER_PYTHON
 unset MOUNTLY_UNTRUSTED_FTPS MOUNTLY_FTPS_CHECK MOUNTLY_TEST_CA
 unset MOUNTLY_HISTORY_LOAD_ROOT MOUNTLY_HISTORY_LOAD_PORT MOUNTLY_HISTORY_LOAD_MODE MOUNTLY_HISTORY_LOAD_BLOCKS
 unset MOUNTLY_NATIVE_ROOT MOUNTLY_NATIVE_PORT MOUNTLY_NATIVE_SHARE MOUNTLY_NATIVE_KIND MOUNTLY_NATIVE_MOUNT_PORT MOUNTLY_NATIVE_ACTION
@@ -319,12 +319,12 @@ echo "Reviewed S3 uploads with concurrent case-sensitive keys"
 MOUNTLY_MINIO="" MOUNTLY_S3_SERVER="" MOUNTLY_EXPLORER=1 "$python" scripts/fixtures.py
 echo "Protocols, disk images, Finder and Quick Look"
 for operation in visibility race companions conflict flush move-failure copy metadata return actions occupied \
-    document document-race document-interrupt; do
+    document document-empty document-race document-interrupt; do
   echo "Finder $operation across the six direct providers"
   MOUNTLY_MINIO="$minio" MOUNTLY_FINDER_ROUNDTRIP="$operation" "$python" scripts/fixtures.py
 done
 MOUNTLY_MINIO="$minio" MOUNTLY_FINDER_ROUNDTRIP=race MOUNTLY_FINDER_GUARD=1 "$python" scripts/fixtures.py
-for operation in document document-race document-interrupt; do
+for operation in document document-empty document-race document-interrupt; do
     bulk=""
     if [[ "$operation" == document ]]; then bulk=all; fi
     MOUNTLY_FINDER_BULK_READ="$bulk" MOUNTLY_MINIO="$minio" MOUNTLY_FINDER_ROUNDTRIP="$operation" MOUNTLY_FINDER_GUARD=1 \

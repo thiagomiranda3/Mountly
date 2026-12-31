@@ -180,3 +180,74 @@ private let originalHash = Data(SHA256.hash(data: body))
   }
   #expect(try await locks.mutation(documentPath, nil, now: start + .seconds(600)) == nil)
 }
+
+@Test func finderDocumentEmptySaveNeedsANativeOpenAndDoesNotSurviveARealWrite() async throws {
+  let hash = Data(SHA256.hash(data: Data()))
+  let leaf = try #require(sibling.remoteName)
+  let blank = FinderLocks.File(
+    path: sibling, entry: Entry(name: leaf), digest: hash, session: 9, initial: true)
+  let versions = FinderVersions(editing: true)
+  for proof in ["unopened", "foreign", "open", "closed", "failed", "filled"] {
+    let locks = FinderLocks()
+    try await locks.remember(sibling, creation: blank)
+    var header: String?
+    if proof != "unopened" {
+      let info = try await locks.acquire(sibling, nil, native: proof != "foreign")
+      if proof == "open" {
+        header = info.token
+      } else {
+        if proof == "filled" {
+          let ticket = try await locks.begin(sibling, info.token, native: true, request: UUID())
+          let update = try #require(ticket)
+          let result = FinderLocks.File(
+            path: sibling, entry: Entry(name: leaf, size: 8), digest: originalHash, session: 9,
+            initial: false)
+          try await locks.confirm(sibling, update: update, result: result)
+        }
+        try await locks.release(sibling, info.token, failed: proof == "failed")
+      }
+    }
+    if ["unopened", "foreign", "failed"].contains(proof) {
+      await #expect(throws: Failure.self) {
+        try await locks.beginMove(sibling, to: documentPath, header: header, reviewing: versions)
+      }
+      continue
+    }
+    let move = try await locks.beginMove(
+      sibling, to: documentPath, header: header, reviewing: versions)
+    let file = try #require(move.file)
+    let save = try #require(move.save)
+    let base = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: base) }
+    var profile = Profile()
+    profile.kind = .sftp
+    profile.root = "Project"
+    profile.host = "fixture.invalid"
+    if proof == "filled" {
+      #expect(file.emptyDocument == nil)
+      #expect(throws: Failure.self) {
+        try save.prepareEmpty(file, profile: profile, root: base)
+      }
+      continue
+    }
+    #expect(file.emptyDocument == documentPath && save.journal == nil)
+    let changed = FinderLocks.File(
+      path: file.path, entry: file.entry, digest: originalHash, session: file.session,
+      initial: file.initial, origin: file.origin, emptyDocument: file.emptyDocument,
+      reservedAt: file.reservedAt)
+    #expect(throws: Failure.self) {
+      try save.prepareEmpty(changed, profile: profile, root: base)
+    }
+    try save.prepareEmpty(file, profile: profile, root: base)
+    let journal = try #require(save.journal)
+    let record = try PendingUpload(folder: journal.folder)
+    #expect(record.path == sibling && record.documentDestination == documentPath)
+    #expect(record.sealedUpload == hash && !record.canRecover)
+    let remote = Remote(Account(profile, secret: "test-only"))
+    try save.requireStage(sibling, file: file, as: documentPath, on: remote)
+    try Data("Later content".utf8).write(to: journal.file)
+    #expect(throws: Failure.self) {
+      try save.requireStage(sibling, file: file, as: documentPath, on: remote)
+    }
+  }
+}

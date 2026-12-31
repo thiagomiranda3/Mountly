@@ -95,6 +95,55 @@
         }
       }
       var expected = [String: Data]()
+      // The native empty save uses no second PUT. Hold the temp lock
+      // through MOVE as Foundation does, or close first as AppKit does.
+      let zeroCases = ["zero-locked", "zero-stage", "zero-target"]
+      for test in zeroCases {
+        let target = test + ".txt"
+        let temp = target + ".sb-12345678-Abc012"
+        let original = try await client.call("GET", target, native)
+        try #require(original.status == 200 && original.data == Data("Original".utf8))
+        let created = try await client.call("PUT", temp, native, data: Data())
+        try #require(created.status == 201)
+        let held = try await client.call("LOCK", temp, native)
+        let token = try #require(held["Lock-Token"])
+        let closed = test == "zero-stage"
+        if closed {
+          let close = try await client.call("UNLOCK", temp, ["Lock-Token": token])
+          try #require(close.status == 204)
+        }
+        var heldByPeer: String?
+        if test == "zero-locked" {
+          let other = try await client.call("LOCK", target, ["User-Agent": "Other/1.0"])
+          let key = try #require(other["Lock-Token"])
+          heldByPeer = key
+        } else if test == "zero-stage" {
+          try Remote(account).call(p.url(temp), upload: peer)
+        } else {
+          let peerWrite = root.appending(path: "New-original-" + kind.rawValue)
+          try Data("Modified".utf8).write(to: peerWrite, options: .withoutOverwriting)
+          try Remote(account).call(p.url(target), upload: peerWrite)
+        }
+        var headers = native
+        if !closed { headers["If"] = "(" + token + ")" }
+        headers["Destination"] = client.root.appending(path: target).absoluteString
+        let reply = try await client.call("MOVE", temp, headers)
+        print("EMPTY INTERRUPTION", kind.rawValue, test, reply.status)
+        #expect(reply.status >= 400)
+        if !closed {
+          let close = try await client.call("UNLOCK", temp, ["Lock-Token": token])
+          #expect(close.status == 204)
+        }
+        if let heldByPeer {
+          let close = try await client.call("UNLOCK", target, ["Lock-Token": heldByPeer])
+          #expect(close.status == 204)
+        }
+        let cleanup = try await client.call("DELETE", temp, native)
+        #expect(cleanup.status >= 400)
+        let reverse = try await publish(target, temp + ".other")
+        #expect(reverse >= 400)
+        expected[target] = Data()
+      }
       for (index, test) in ["stage", "stop", "locked", "busy", "exclusive", "wake"].enumerated() {
         let target = test + ".txt"
         let temp = target + ".sb-12345678-abc123"
@@ -134,7 +183,10 @@
       let observed = trace.withLock { $0 }
       #expect(observed.published == [saved, "replay.txt", "empty.txt"])
       #expect(
-        observed.failures == ["stage.txt", "wake.txt", "locked.txt", "busy.txt", "exclusive.txt"])
+        observed.failures
+          == Set(
+            ["stage.txt", "wake.txt", "locked.txt", "busy.txt", "exclusive.txt"]
+              + zeroCases.map { $0 + ".txt" }))
       let directory = logs.appending(path: p.id.uuidString)
       let folders = try FileManager.default.contentsOfDirectory(
         at: directory, includingPropertiesForKeys: nil)

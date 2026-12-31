@@ -10,6 +10,16 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC25 · Em desenvolvimento
 
+### Compilação 271
+
+**[M310 · Apagar o conteúdo e salvar](BUILD.md#cópia-entre-volumes-e-conflitos-no-finder).** Quando se apaga todo o texto, o cliente WebDAV do Mac pode criar e bloquear o arquivo de trabalho e pedir a troca de nome sem enviar outro PUT. Antes, 18 de 30 gravações falharam nesse cenário. Depois da correção, as 30 passaram nos seis protocolos, tanto na rodada normal quanto na que usou etiquetas entre aspas no WebDAV. A conferência no servidor incluiu as versões anteriores e a origem do Salvar Como.
+
+O Mountly só aceita essa sequência para um arquivo vazio que a própria montagem criou e que o cliente nativo abriu. Uma escrita posterior invalida essa autorização. A ponte sela uma edição vazia no diário quando chega a solicitação de troca e verifica os dois arquivos antes da publicação. O aparecimento de um arquivo de zero bytes, por si só, não gera uma pendência.
+
+**[M311 · Edição simultânea](BUILD.md#clientes-linux-no-docker).** O cliente Alpine conferiu o original e o arquivo temporário antes de intervir em 12 gravações do Mac, duas por serviço. O Mac recusou as trocas, a versão do Linux permaneceu no servidor e as 12 edições do Mac puderam ser exportadas. A simulação usa um segundo cliente em contêiner. O editor e a montagem rodam no Mac.
+
+Nos conflitos com edições vazias, o laboratório alterou o original, preencheu o temporário depois do desbloqueio ou ocupou o destino. Nas 36 tentativas, com a proteção de exclusões ligada e desligada, a troca foi recusada e o verificador recuperou cada edição vazia. A mesma bateria passou com o Thread Sanitizer.
+
 ### Compilação 270
 
 **[M308 e M310 · Salvar depois de uma cópia grande](BUILD.md#cópia-entre-volumes-e-conflitos-no-finder).** Ao copiar uma pasta com 520 arquivos de um volume WebDAV para o Mac, a leitura 513 esvaziava a tabela de verificações. O volume recusava até nomes novos. Falharam três de cinco operações seguintes, entre elas criar um arquivo e usar Salvar Como. Depois da correção, as 30 gravações passaram nos seis serviços. A conferência independente comparou os 3.120 arquivos baixados e os documentos no servidor depois da ejeção.

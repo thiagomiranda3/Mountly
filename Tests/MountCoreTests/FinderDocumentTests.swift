@@ -96,19 +96,30 @@
     func exerciseDocumentRace(_ kind: Provider) async throws {
       let p = try profile(kind, hidden: true, writable: true)
       let account = Account(p, secret: "test-only")
-      let version = Data("base-value".utf8)
       let peer = root.appending(path: "Peer-\(kind.rawValue).txt")
       try Data("peer-value".utf8).write(to: peer, options: .withoutOverwriting)
+      try await Self.verifyDocumentRace(p, root: root) { name in
+        try Remote(account).call(p.url(name), upload: peer)
+      }
+    }
+
+    /// Reuse the identical mounted editor and recovery checks with either
+    /// the protocol fixture or an independently scheduled Alpine writer.
+    static func verifyDocumentRace(
+      _ p: Profile, root: URL, replace: @escaping @Sendable (String) throws -> Void
+    ) async throws {
+      let kind = p.kind
+      let version = Data("base-value".utf8)
       let state = Mutex(DocumentRaceResult())
       try await mounted(
-        p,
+        p, root: root,
         observe: { event in
           guard conflictingNames.contains(event.path) else { return }
           switch event.stage {
           case .receiving where !event.provisional:
             if state.withLock({ $0.began.insert(event.path).inserted }) {
               do {
-                try Remote(account).call(p.url(event.path), upload: peer)
+                try replace(event.path)
                 _ = state.withLock { $0.replaced.insert(event.path) }
               } catch { Issue.record(error, "Second document writer failed") }
             }
@@ -154,6 +165,47 @@
         let rescue = root.appending(path: "Recovered-\(kind.rawValue)-\(name)")
         try #require(try item.export(to: rescue))
         #expect(try Data(contentsOf: rescue) == Data(("My new edit of " + name + "\n").utf8))
+      }
+    }
+  }
+#endif
+
+#if DEBUG
+  extension FinderRoundTrip {
+    /// An editor can clear a real document, save a second time and reopen
+    /// it. An intentional empty save must not be treated as an unused
+    /// reservation or as permission to discard a previous version.
+    func exerciseEmptyDocuments() async throws {
+      for kind in fixtureProviders {
+        var p = try profile(kind, hidden: true, writable: true)
+        p.protectFinderDeletes = true
+        try await mounted(p) { point, _ in
+          for name in ["Direct.txt", "Atomic.txt", "AppKit.txt", "New.txt", "Blank.txt"] {
+            let item = point.appending(path: name, directoryHint: .notDirectory)
+            let source = name == "Blank.txt" ? point.appending(path: "Source.txt") : item
+            let before = Data(("Initial " + source.lastPathComponent + "\n").utf8)
+            do {
+              if name != "New.txt" { try #require(try Data(contentsOf: source) == before) }
+              switch name {
+              case "Direct.txt": try Data().write(to: item)
+              case "AppKit.txt", "Blank.txt":
+                try await TestTextDocument.save(source, to: item, before: before, after: Data())
+              default: try Data().write(to: item, options: .atomic)
+              }
+              let saved = try Data(contentsOf: item)
+              print("SAVE EMPTY", kind.rawValue, name, "success", saved.count)
+              #expect(saved.isEmpty)
+              if name == "Blank.txt" { try #require(try Data(contentsOf: source) == before) }
+            } catch {
+              let problem = error as NSError
+              let cause = problem.userInfo[NSUnderlyingErrorKey] as? NSError
+              print(
+                "SAVE EMPTY", kind.rawValue, name, problem.domain, problem.code, cause?.code ?? -1)
+              Issue.record("Save empty \(kind.rawValue) \(name): \(error.localizedDescription)")
+            }
+          }
+        }
+        #expect(try !Journal.hasPending(p.id, base: root.appending(path: "journal")))
       }
     }
   }

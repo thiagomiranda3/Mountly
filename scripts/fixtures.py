@@ -416,7 +416,7 @@ async def main():
 
         finder_replacement = (
             os.getenv("MOUNTLY_FINDER_ROUNDTRIP") in (
-                "occupied", "document", "document-race", "document-interrupt")
+                "occupied", "document", "document-empty", "document-race", "document-interrupt")
             and os.getenv("MOUNTLY_FINDER_DAV_QUOTED") == "1"
         )
 
