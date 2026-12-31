@@ -32,7 +32,7 @@ package struct CloudCopySource: Sendable {
   private let entry: Entry
   private let resolved: URL
   let fingerprint: Data
-  let dropboxHash: String?
+  let dropboxHash: Data?
   private let isDriveClient: Bool
 
   func allowsGoogleDriveUpload(using registration: Data) -> Bool {
@@ -103,7 +103,7 @@ package struct CloudCopySource: Sendable {
       try file.validate()
       return Self(
         service: service, local: file, entry: review, resolved: resolved, fingerprint: fingerprint,
-        dropboxHash: digest?.finish(),
+        dropboxHash: digest?.finishBytes(),
         isDriveClient: candidate.flatMap { try? GoogleDriveClient($0) } != nil,
         metadata: metadata)
     }

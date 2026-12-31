@@ -34,6 +34,7 @@ final class DropboxCopyWindow: NSObject, NSWindowDelegate, ObservableObject, Clo
   private weak var manager: Manager?
   private var job: Task<Void, Never>?
   private var ticket: UUID?
+  var recordingBase = CloudCopyRecord.root
   private var reference: DropboxCopyReview?
   private(set) var closed = false
   var working: Bool { ticket != nil }
@@ -256,7 +257,9 @@ final class DropboxCopyWindow: NSObject, NSWindowDelegate, ObservableObject, Clo
       let current = try await self.account()
       try Task.checkCancellation()
       let reviewed = try DropboxCopyReview(source, as: destination, for: current)
-      let result = try await permit.send(source, as: destination, for: current) {
+      let result = try await permit.send(
+        source, as: destination, for: current, recordingAt: recordingBase
+      ) {
         [weak self] phase in
         Task { @MainActor [weak self] in
           guard let self, self.ticket == id, !self.stopping else { return }

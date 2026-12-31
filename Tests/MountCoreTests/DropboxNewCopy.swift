@@ -4,8 +4,9 @@ import Testing
 @testable import MountCore
 
 #if DEBUG
-  private func newCopyAccount(_ api: DropboxAPI) throws -> Account {
+  func newCopyAccount(_ api: DropboxAPI, id: UUID = UUID()) throws -> Account {
     var profile = Profile()
+    profile.id = id
     profile.name = "New copy"
     profile.kind = .dropbox
     let account = Account(profile)
@@ -83,9 +84,10 @@ import Testing
       DropboxAPI.service.address(.metadata) == "https://api.dropboxapi.com/2/files/get_metadata")
   }
 
-  private struct DropboxCopyLab: Sendable {
+  struct DropboxCopyLab: Sendable {
     let account: Account
     let source: CloudCopySource
+    let records: URL
 
     func authorize(_ mode: String) async throws -> DropboxCopyPermit {
       let auth = try DropboxLogin(copyFor: account)
@@ -100,10 +102,15 @@ import Testing
       try #require(permit.address == "info@example.invalid")
       try #require(String(reflecting: permit) == "DropboxCopyPermit")
       let name = "Relatório \(mode) 😀.bin"
-      let outcome = try await permit.send(source, as: name, for: account) { _ in }
-      await #expect(throws: Failure.self) {
-        try await permit.send(source, as: name, for: account) { _ in }
+      let before = try await CloudCopyRecord.count(for: account.profile.id, base: records)
+      let outcome = try await permit.send(source, as: name, for: account, recordingAt: records) {
+        _ in
       }
+      await #expect(throws: Failure.self) {
+        try await permit.send(source, as: name, for: account, recordingAt: records) { _ in }
+      }
+      let after = try await CloudCopyRecord.count(for: account.profile.id, base: records)
+      try #require(after == before + (outcome == .uncertain ? 1 : 0))
       print("Dropbox copy", mode, outcome)
       return outcome
     }
@@ -111,7 +118,9 @@ import Testing
     func interruptions() async throws {
       let permit = try await authorize("stop")
       let late = Task.detached {
-        try await permit.send(source, as: "Relatório stop 😀.bin", for: account) { phase in
+        try await permit.send(
+          source, as: "Relatório stop 😀.bin", for: account, recordingAt: records
+        ) { phase in
           if phase == .verifying { withUnsafeCurrentTask { $0?.cancel() } }
         }
       }
@@ -122,7 +131,7 @@ import Testing
           group.addTask {
             do {
               let result = try await concurrent.send(
-                source, as: "Relatório double 😀.bin", for: account
+                source, as: "Relatório double 😀.bin", for: account, recordingAt: records
               ) { _ in }
               return result == .created
             } catch { return false }
@@ -154,7 +163,9 @@ import Testing
       }
       let permit = try await authorize("cancel")
       let task = Task.detached {
-        try await permit.send(source, as: "Relatório cancel 😀.bin", for: account) { phase in
+        try await permit.send(
+          source, as: "Relatório cancel 😀.bin", for: account, recordingAt: records
+        ) { phase in
           if phase == .sending { withUnsafeCurrentTask { $0?.cancel() } }
         }
       }
@@ -230,6 +241,8 @@ import Testing
     let mib = try #require(env["MOUNTLY_DROPBOX_COPY_MIB"].flatMap(Int64.init))
     try #require((1...150).contains(mib))
     let account = try newCopyAccount(.loopback(port))
+    let records = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: records) }
     let path = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try Data().write(to: path, options: .withoutOverwriting)
     defer { try? FileManager.default.removeItem(at: path) }
@@ -241,7 +254,7 @@ import Testing
     let before = try ProcessSample()
     let start = ContinuousClock.now
     let source = try await CloudCopySource.select(path, for: .dropbox)
-    let lab = DropboxCopyLab(account: account, source: source)
+    let lab = DropboxCopyLab(account: account, source: source, records: records)
     let outcome = try await lab.send("cost")
     let seconds = start.duration(to: .now)
     let after = try ProcessSample()
@@ -269,27 +282,33 @@ import Testing
     data.append(Data(0..<17))
     try data.write(to: path, options: .withoutOverwriting)
     let source = try await CloudCopySource.select(path, for: .dropbox)
-    let lab = DropboxCopyLab(account: account, source: source)
+    let records = root.appendingPathComponent("records")
+    let lab = DropboxCopyLab(account: account, source: source, records: records)
     try await lab.checkBlocked()
     try await lab.interruptions()
     try #require(try await lab.send("ok") == .created)
     for mode in ["lost", "badrefusal"] {
       try #require(try await lab.send(mode) == .matchingWithoutReceipt)
     }
-    for mode in ["badreceipt", "damage", "late", "moved", "before", "redirect", "replaced"] {
+    for mode in [
+      "badreceipt", "damage", "late", "moved", "before", "redirect", "replaced",
+      "lostauth", "lostscope", "lostlimit",
+    ] {
       try #require(try await lab.send(mode) == .uncertain, "\(mode) must not confirm the copy")
     }
     let empty = root.appendingPathComponent("empty")
     try Data().write(to: empty, options: .withoutOverwriting)
     let small = try await CloudCopySource.select(empty, for: .dropbox)
-    let other = DropboxCopyLab(account: account, source: small)
+    let other = DropboxCopyLab(account: account, source: small, records: records)
     try #require(try await other.send("empty") == .created)
     try #require(try Data(contentsOf: path) == data)
     let permit = try await lab.authorize("changed")
     data[3] ^= 1
     try data.write(to: path, options: .atomic)
     await #expect(throws: Failure.self) {
-      try await permit.send(source, as: "Relatório changed 😀.bin", for: account) { _ in }
+      try await permit.send(
+        source, as: "Relatório changed 😀.bin", for: account, recordingAt: records
+      ) { _ in }
     }
     try #require(try Data(contentsOf: path) == data)
     try #require(account.profile.readOnly && !account.profile.canWrite)

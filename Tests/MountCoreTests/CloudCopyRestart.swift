@@ -24,21 +24,29 @@ import Testing
       records = root.appendingPathComponent("records", isDirectory: true)
     }
     let google = service == "drive"
-    try #require(google || service == "onedrive")
+    let dropbox = service == "dropbox"
+    try #require(google || dropbox || service == "onedrive")
     var profile = Profile()
     profile.id = id
     profile.kind = google ? .drive : .onedrive
     profile.name = "Crash Lab"
     let draft = Account(profile)
-    let account = try CloudApproval.preview(
-      for: draft, base: root.appendingPathComponent(UUID().uuidString)
-    ).confirming(draft)
-    let mode = google ? "pending" : "corrupt"
-    let name = "Relatório 2026.bin"
-    let size = (5 << 20) + 113
+    let account: Account
+    if dropbox {
+      account = try newCopyAccount(.loopback(port), id: id)
+    } else {
+      account = try CloudApproval.preview(
+        for: draft, base: root.appendingPathComponent(UUID().uuidString)
+      ).confirming(draft)
+    }
+    let mode = dropbox ? "relaunch" : (google ? "pending" : "corrupt")
+    let name = dropbox ? "Relatório relaunch 😀.bin" : "Relatório 2026.bin"
+    let size = (5 << 20) + (dropbox ? 17 : 113)
 
     if stage == "send" || stage == "blocked" {
-      let file = try await CloudCopySource.select(original, for: google ? .googleDrive : .oneDrive)
+      let file = try await CloudCopySource.select(
+        original,
+        for: dropbox ? .dropbox : (google ? .googleDrive : .oneDrive))
       let event = root.appendingPathComponent(mode)
       try #require(!FileManager.default.fileExists(atPath: event.path))
       let watcher = Task {
@@ -53,7 +61,10 @@ import Testing
       }
       defer { watcher.cancel() }
       do {
-        if google {
+        if dropbox {
+          let lab = DropboxCopyLab(account: account, source: file, records: records)
+          _ = try await lab.send(mode)
+        } else if google {
           let access = try await simulatedDriveCopy(account, scenario: mode, port: port)
           let permit = try await GoogleDriveCopyPermit.prepare(
             file, as: name, for: account, using: access)
@@ -93,7 +104,11 @@ import Testing
     try #require(record.name == name && record.size == size)
     let same = stage == "matching"
     try #require(same || stage == "different")
-    if account.profile.kind == .drive {
+    if account.profile.kind == .dropbox {
+      let check = try await record.dropboxCheck(for: account)
+      let result = try await check.compare(for: account)
+      try #require(result == (same ? .matches : .differs))
+    } else if account.profile.kind == .drive {
       let check = try await record.googleCheck(for: account, clientID: googleDriveFixtureID)
       try #require(check.fileID == "Drive_id_pending")
       let access = try await simulatedDriveCopy(

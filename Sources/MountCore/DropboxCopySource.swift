@@ -1,13 +1,12 @@
 import Foundation
 
-/// The only remote mutation this flow can encode is creating one new
-/// file at the root of the chosen Dropbox. Never ask for an alternative
-/// path on conflict, even for two files with the same contents.
-struct DropboxAddition: Sendable {
+/// A content reference can be rebuilt after restart, without any
+/// representation of a write request or an upload credential.
+struct DropboxCopyTarget: Sendable {
   let path: String
+  let contentHash: Data
   let hash: String
   let size: Int64
-  let header: String
 
   static func fileName(_ value: String) throws -> String {
     let name = value.precomposedStringWithCanonicalMapping
@@ -22,34 +21,27 @@ struct DropboxAddition: Sendable {
   }
 
   init(_ proposed: String, source: CloudCopySource) throws {
-    guard let contentHash = source.dropboxHash else { throw CloudIdentity.unverified }
-    let path = "/" + (try Self.fileName(proposed))
-    struct Arguments: Encodable {
-      let path: String
-      let contentHash: String
-      let mode = "add"
-      let autorename = false
-      let strictConflict = true
-      enum CodingKeys: String, CodingKey {
-        case path, mode, autorename
-        case contentHash = "content_hash"
-        case strictConflict = "strict_conflict"
-      }
+    guard let digest = source.dropboxHash else { throw CloudIdentity.unverified }
+    try self.init(proposed, size: source.size, contentHash: digest)
+  }
+
+  init(_ name: String, size: Int64, contentHash: Data) throws {
+    guard Self.accepts(size: size, contentHash: contentHash) else { throw DropboxHTTP.invalid }
+    path = "/" + (try Self.fileName(name))
+    self.size = size
+    self.contentHash = contentHash
+    hash = DropboxDigest.hex(contentHash)
+  }
+
+  static func accepts(size: Int64, contentHash: Data) -> Bool {
+    guard (0...CloudCopySource.dropboxLimit).contains(size), contentHash.count == 32 else {
+      return false
     }
-    let json = try JSONEncoder().encode(Arguments(path: path, contentHash: contentHash))
-    // Dropbox-API-Arg is a JSON header, not a URL, including surrogate pairs.
-    var ascii = ""
-    for unit in String(decoding: json, as: UTF8.self).utf16 {
-      if (32...126).contains(unit) {
-        ascii.append(Character(UnicodeScalar(UInt8(unit))))
-      } else {
-        ascii += String(format: "\\u%04x", unit)
-      }
+    if size == 0 {
+      var empty = DropboxDigest()
+      return contentHash == empty.finishBytes()
     }
-    header = ascii
-    self.path = path
-    hash = contentHash
-    size = source.size
+    return true
   }
 
   struct Receipt: Equatable, Sendable {
@@ -94,5 +86,40 @@ struct DropboxAddition: Sendable {
     let version = try DropboxVersion(revision: meta.revision, contentHash: meta.hash)
     guard meta.size == size, meta.hash == hash else { return nil }
     return Receipt(id: meta.id, version: version)
+  }
+}
+
+/// Only the live, reviewed source can supply an upload argument.
+struct DropboxAddition: Sendable {
+  let target: DropboxCopyTarget
+  let header: String
+  var size: Int64 { target.size }
+
+  init(_ proposed: String, source: CloudCopySource) throws {
+    let target = try DropboxCopyTarget(proposed, source: source)
+    self.target = target
+    struct Arguments: Encodable {
+      let path: String
+      let contentHash: String
+      let mode = "add"
+      let autorename = false
+      let strictConflict = true
+      enum CodingKeys: String, CodingKey {
+        case path, mode, autorename
+        case contentHash = "content_hash"
+        case strictConflict = "strict_conflict"
+      }
+    }
+    let json = try JSONEncoder().encode(Arguments(path: target.path, contentHash: target.hash))
+    // Dropbox-API-Arg is a JSON header, not a URL, including surrogate pairs.
+    var ascii = ""
+    for unit in String(decoding: json, as: UTF8.self).utf16 {
+      if (32...126).contains(unit) {
+        ascii.append(Character(UnicodeScalar(UInt8(unit))))
+      } else {
+        ascii += String(format: "\\u%04x", unit)
+      }
+    }
+    header = ascii
   }
 }

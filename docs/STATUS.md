@@ -10,6 +10,12 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC21 · Em desenvolvimento
 
+### Compilação 231
+
+**[M277 e M280 · Conferência do Dropbox em outro processo](BUILD.md#interrupção-depois-do-último-trecho).** O cliente grava uma referência antes do único pedido de criação. Ela guarda o resumo de conteúdo do Dropbox, o nome e o tamanho. A recuperação exige a conexão, a conta e o aplicativo originais. A permissão de leitura permite conferir o conteúdo sem outra autorização de escrita. Uma resposta 401 truncada, 403 com codificação inesperada ou 429 com intervalo inválido depois da gravação não descarta a referência se a conferência for inconclusiva.
+
+Com o servidor simulado, o processo saiu depois de enviar 5 MiB mais 17 bytes. A referência ocupou 627 bytes além do controle e dos metadados locais. Dois processos novos reconheceram o arquivo original e a alteração concorrente. O ensaio fez um único envio. Imagens APFS e HFS+ sem espaço bloquearam a publicação. O cliente Alpine venceu as disputas com conteúdo diferente e idêntico. A cópia de 150 MiB em loopback aumentou o pico residente em 6,08 MiB. Os 825 testes Swift da primeira rodada passaram.
+
 ### Compilação 230
 
 **[M275 · Tentativas anteriores](../README.md#conferir-uma-tentativa-depois-de-reiniciar).** Ao abrir a janela de cópia no Google Drive ou OneDrive, o contador consulta uma vez os nomes das pastas de registro. A lista mostra a data e distingue registros do mesmo horário. Só a abertura do registro lê o nome de destino. A conferência exige o mesmo aplicativo e outra autorização. A remoção pede confirmação e move só o registro escolhido para o Lixo.
@@ -22,7 +28,9 @@ Os 824 testes Swift passaram. Os [ensaios da interface](BUILD.md#interrupção-d
 
 No laboratório, o cliente saiu depois que o servidor aceitou os últimos 113 bytes de um arquivo de 5 MiB mais 113 bytes. Com o original local alterado, clientes novos distinguiram o conteúdo igual do diferente sem repetir a publicação. A troca de um byte do registro bloqueou a leitura antes de qualquer pedido de rede. Os arquivos de referência tinham 649 bytes para o Drive e 684 para o OneDrive, além do arquivo de controle e dos metadados do sistema. Imagens APFS e HFS+ de 48 MiB sem espaço impediram as duas gravações finais. Os testes usaram serviços simulados.
 
-## RC20 · Em validação
+## RC20 · Substituída durante a validação
+
+A compilação 228 não foi publicada. Uma cópia de 8.388.721 bytes no volume de rede passou na comparação independente, mas um salto para 6 MiB durante o teste de leitura pediu 32 KiB adicionais ao WebDAV. As funcionalidades da RC20 passam à RC21, com nova validação da leitura nativa.
 
 ### Compilação 228
 
@@ -71,6 +79,8 @@ Os 809 testes Swift passaram. O Thread Sanitizer não apontou corridas nos sete 
 ## RC19 · Publicada em 31 de dezembro de 2026
 
 [Baixar o pacote e o SHA-256](https://github.com/thiagomiranda3/Mountly/releases/tag/v1.0.0-rc.19). A revisão `68c493d` passou na validação local de 59 minutos e no GitHub Actions. A rodada incluiu 803 testes Swift iniciais, 80 interrupções de gravação, 2.000 operações em processos separados e os fluxos de interface em português e inglês. As 197 disputas preservaram a edição que perdeu a corrida. Em 48 interrupções combinadas, não houve repetição de PUT. O NFS voltou à rede e o servidor conferiu os 8.388.921 bytes. Ficaram de fora os ensaios opcionais de SMB local e da expansão de 128 GiB, que requer 257 GiB livres.
+
+**[Processo instalado](BUILD.md#medir-o-aplicativo-instalado).** Em 30 minutos de repouso, a RC19 acumulou 0,212 s de CPU, média de 0,0118% de um núcleo. A memória física terminou em 19,58 MiB, com pico de 22,20 MiB desde o início do processo. O conjunto residente terminou em 62,70 MiB. Houve 31 ativações por interrupção, sem leitura ou gravação de disco nos contadores do processo. A observação não inclui processos auxiliares do macOS.
 
 ### Compilação 222
 

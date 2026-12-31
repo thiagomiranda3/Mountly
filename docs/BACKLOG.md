@@ -451,3 +451,8 @@ A [comparação por aplicativo](CONCORRENTES.md#dez-opções-de-acesso-pelo-find
 - [x] **[M276 · Comparar duas sessões independentes](STATUS.md#compilação-229).** Interromper o processo depois que o servidor aceitar o último trecho e antes da resposta. Recuperar em outro processo, comparar os bytes da tentativa mesmo após mudar o original e confirmar que a conferência não faz novas gravações.
 - [ ] **M277 · Cobrir o Dropbox.** Preservar o resumo aceito pelo Dropbox, conferir com acesso de leitura depois de reiniciar e recusar uma conta, aplicativo ou revisão incompatíveis.
 - [ ] **M278 · Duas contas sem espera em série.** Manter o limite de memória durante duas cópias simultâneas no mesmo serviço. Verificar se uma cópia pequena termina enquanto a primeira aguarda a rede e se cancelar a próxima da fila libera a janela sem esperar a resposta de outra conexão. Medir memória, vazão e repouso.
+
+## Leituras no Finder e confirmações de gravação
+
+- [ ] **M279 · Completar uma leitura durante a consulta dos metadados.** Reproduzir a corrida entre a resposta completa do volume de rede e os pedidos de intervalos do macOS. Conferir cada byte, limitar a retenção e descartar a possibilidade de uso após troca de versão, nova abertura ou troca de sessão.
+- [x] **[M280 · Preservar a tentativa em caso de recusa incompleta](STATUS.md#compilação-231).** Cobrir as respostas inválidas 401, 403 e 429 de um intermediário depois da criação no Dropbox. Exigir uma publicação e nenhum reenvio.

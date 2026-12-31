@@ -8,6 +8,7 @@ import tempfile
 import threading
 import uuid
 
+import dropbox_copy_lab as box
 import google_drive_copy_lab as drive
 import onedrive_copy_lab as graph
 from cloud_copy_lab import CALLS, ERRORS, CopyServer
@@ -15,20 +16,24 @@ from cloud_copy_lab import CALLS, ERRORS, CopyServer
 
 def trial(service, blocked, cmd, full=None):
     google = service == "drive"
-    protocol = drive if google else graph
-    handler = drive.Drive if google else graph.Graph
-    mode = "pending" if google else "corrupt"
-    CALLS.clear()
-    ERRORS.clear()
+    dropbox = service == "dropbox"
+    if dropbox:
+        protocol, handler, mode = box, box.CopyService, "relaunch"
+        server_type, local, counts, errors, last = box.Server, box.DATA, box.COUNTS, box.ERRORS, "upload"
+    else:
+        protocol, handler, mode = (drive, drive.Drive, "pending") if google else (graph, graph.Graph, "corrupt")
+        server_type, local, counts, errors, last = CopyServer, protocol.LOCAL, CALLS, ERRORS, "last"
+    counts.clear()
+    errors.clear()
     protocol.CREATED.clear()
     if google:
         drive.DIGESTS.clear()
         drive.PENDING.clear()
 
-    with tempfile.TemporaryDirectory() as temp, CopyServer(("127.0.0.1", 0), handler) as server:
+    with tempfile.TemporaryDirectory() as temp, server_type(("127.0.0.1", 0), handler) as server:
         root = Path(temp)
         original = root / "original"
-        original.write_bytes(protocol.LOCAL)
+        original.write_bytes(local)
         connection = str(uuid.uuid4()).upper()
         records = root / "records"
         server.connection_ms = 0
@@ -49,51 +54,60 @@ def trial(service, blocked, cmd, full=None):
                                     stderr=subprocess.STDOUT)
             if (result.returncode != 0) != crash or message not in result.stdout:
                 raise RuntimeError((service, stage, result.returncode, result.stdout[-2200:]))
-            assert not ERRORS, ERRORS[:2]
+            assert not errors, errors[:2]
 
         try:
             if blocked:
                 records.write_bytes(b"preserve")
                 run("blocked", "PASS cloud record unavailable before final request")
                 assert records.read_bytes() == b"preserve"
-                assert not protocol.CREATED and CALLS[mode, "last"] == 0
-                assert CALLS[mode, "accepted"] == protocol.PART
-                assert original.read_bytes() == protocol.LOCAL
-                print("PASS", service, "refused final PUT", "full image" if full else "occupied path")
+                assert not protocol.CREATED and counts[mode, last] == 0
+                if not dropbox:
+                    assert counts[mode, "accepted"] == protocol.PART
+                assert original.read_bytes() == local
+                print("PASS", service, "refused final request", "full image" if full else "occupied path")
                 return
             run("send", "CLOUD_COPY_COMMITTED_EXIT", crash=True)
-            assert CALLS[mode, "cancelled"] == 1 and CALLS[mode, "last"] == 1
-            assert protocol.CREATED == {mode: protocol.LOCAL}
-            assert original.read_bytes() == protocol.LOCAL
+            assert counts[mode, "cancelled"] == 1 and counts[mode, last] == 1
+            assert protocol.CREATED == {mode: local}
+            assert original.read_bytes() == local
             [folder] = (records / connection).iterdir()
             receipt = folder / "attempt.plist"
             saved = receipt.read_bytes()
             assert 0 < len(saved) <= 16 << 10
             assert {p.name for p in folder.iterdir()} == {"writer.lock", "attempt.plist"}
-            original.write_bytes(b"Z" * protocol.SIZE)
+            original.write_bytes(b"Z" * len(local))
             for case in ("matching", "different"):
+                if dropbox and case == "different":
+                    box.CREATED[mode] = bytes([local[0] ^ 1]) + local[1:]
+                    box.READ_REVS[mode] += "e"
                 run(case, "PASS recovered cloud attempt " + case)
                 assert receipt.read_bytes() == saved
-                assert original.read_bytes() == b"Z" * protocol.SIZE
-            assert CALLS["check-same", "read"] == 1
-            assert CALLS["check-different" if google else "check-other", "read"] == 1
-            assert sum(n for (_, key), n in CALLS.items() if key == "last") == 1
-            assert sum(n for (_, key), n in CALLS.items() if key == "create") == 1
-            assert sum(n for (_, key), n in CALLS.items() if key == "reserve") == int(google)
-            assert protocol.CREATED[mode] == protocol.LOCAL
+                assert original.read_bytes() == b"Z" * len(local)
+            assert sum(n for (_, key), n in counts.items() if key == last) == 1
+            if dropbox:
+                assert counts[mode, "grant"] == 1 and counts["reader", "renew"] == 2
+                assert counts[mode, "compareMeta"] == 3 and counts[mode, "compareRead"] == 1
+                assert protocol.CREATED[mode] != local
+            else:
+                assert counts["check-same", "read"] == 1
+                assert counts["check-different" if google else "check-other", "read"] == 1
+                assert sum(n for (_, key), n in counts.items() if key == "create") == 1
+                assert sum(n for (_, key), n in counts.items() if key == "reserve") == int(google)
+                assert protocol.CREATED[mode] == local
 
             with receipt.open("r+b") as output:
                 output.write(bytes([saved[0] ^ 1]))
-            before = CALLS.copy()
+            before = counts.copy()
             run("damaged", "PASS damaged cloud attempt refused")
-            assert CALLS == before
+            assert counts == before
             print("PASS", service, "exit after commit, changed source, match, mismatch,",
-                  "corruption without traffic, one final PUT,", len(saved), "bytes in record")
+                  "corruption without traffic, one final request,", len(saved), "bytes in record")
         finally:
             server.shutdown()
             server_thread.join()
-            if ERRORS:
-                raise RuntimeError(ERRORS[:2])
+            if errors:
+                raise RuntimeError(errors[:2])
 
 
 def full_volume(cmd):
@@ -122,7 +136,7 @@ def full_volume(cmd):
                             exhausted = True
                             break
                 check(exhausted, "Expected ENOSPC on tiny fixture")
-                for service in ("drive", "onedrive"):
+                for service in ("drive", "onedrive", "dropbox"):
                     check(point.stat().st_dev == device and point.is_mount(), "Volume changed")
                     trial(service, True, cmd, full=point)
     finally:
@@ -144,7 +158,7 @@ def main():
     if not args.skip_build:
         subprocess.run(["swift", "test", "--filter", "cloudCopyRecord"], check=True)
     cmd = ["swift", "test", "--skip-build", "--filter", "cloudCopyRestartLab"]
-    for service in ("drive", "onedrive"):
+    for service in ("drive", "onedrive", "dropbox"):
         trial(service, True, cmd)
         trial(service, False, cmd)
     if args.full_volume:

@@ -92,7 +92,7 @@ package final class DropboxCopyPermit: Sendable, CustomStringConvertible,
     case created, matchingWithoutReceipt, uncertain
   }
   package static func validName(_ name: String) -> Bool {
-    (try? DropboxAddition.fileName(name)) != nil
+    (try? DropboxCopyTarget.fileName(name)) != nil
   }
 
   static var denied: Failure {
@@ -105,7 +105,7 @@ package final class DropboxCopyPermit: Sendable, CustomStringConvertible,
   }
 
   package func send(
-    _ source: CloudCopySource, as name: String, for account: Account,
+    _ source: CloudCopySource, as name: String, for account: Account, recordingAt base: URL,
     progress: @escaping @Sendable (Phase) -> Void
   ) async throws -> Outcome {
     guard
@@ -116,7 +116,9 @@ package final class DropboxCopyPermit: Sendable, CustomStringConvertible,
       account.profile == profile, try account.dropboxCopyIdentity() == identity,
       ContinuousClock.now < lease.expires
     else { throw CloudIdentity.unverified }
-    let destination = try DropboxAddition(name, source: source)
+    let upload = try DropboxAddition(name, source: source)
+    let destination = upload.target
+    let intent = try CloudCopyIntent(DropboxCopyReview(destination, for: account))
     return try await RecoveryIO.readCopy(on: Self.worker) { [self] in
       progress(.preparing)
       let snapshot = try source.snapshot()
@@ -127,17 +129,24 @@ package final class DropboxCopyPermit: Sendable, CustomStringConvertible,
       // Use a dedicated transport for the only mutation. Do not pass it
       // through the read client's renewal or retry logic.
       let channel = try DropboxHTTP(api, bandwidth: profile.bandwidth)
-      progress(.sending)
-      try Task.checkCancellation()
-      let receipt: DropboxAddition.Receipt?
+      let record = try CloudCopyWriter.prepare(intent, base: base) {
+        try source.check()
+        guard ContinuousClock.now < lease.expires else { throw DropboxHTTP.needsLogin }
+        progress(.sending)
+      }
+      defer { withExtendedLifetime(record) {} }
+      let receipt: DropboxCopyTarget.Receipt?
       do {
-        let data = try channel.add(destination, snapshot: snapshot, bearer: lease.bearer)
+        let data = try channel.add(upload, snapshot: snapshot, bearer: lease.bearer)
         receipt = try destination.receipt(data, listing: false)
       } catch DropboxCopyRefusal.occupied {
+        record.finish()
         throw Self.conflict
       } catch let problem as Failure where problem.status == 403 {
+        record.finish()
         throw Self.denied
       } catch let problem as Failure where problem.status == 401 || problem.status == 429 {
+        record.finish()
         throw problem
       } catch {
         // A lost or malformed acknowledgement cannot prove non-publication.
@@ -150,12 +159,15 @@ package final class DropboxCopyPermit: Sendable, CustomStringConvertible,
         let http = try DropboxHTTP(api, bandwidth: profile.bandwidth)
         let proof = try destination.compare(via: http, using: .oneTime(lease), commit: receipt)
         guard proof == .matches else { return .uncertain }
+        try source.check()
+        try Task.checkCancellation()
+        record.finish()
         return receipt == nil ? .matchingWithoutReceipt : .created
       } catch { return .uncertain }
     }
   }
 
-  private func requireFree(_ destination: DropboxAddition) throws {
+  private func requireFree(_ destination: DropboxCopyTarget) throws {
     let http = try DropboxHTTP(api)
     do {
       _ = try destination.metadata(via: http, using: .oneTime(lease))

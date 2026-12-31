@@ -21,9 +21,10 @@ OTHER = b"another writer"
 # independently of the order in which clients make requests.
 READS = ("ok", "lost", "race", "damage", "before", "empty", "changedhash",
          "renamed", "vanished", "corrupt", "different", "fault", "unknown",
-         "expiredread", "invalidread", "badsize", "otherrev", "deleted")
+         "expiredread", "invalidread", "badsize", "otherrev", "deleted", "relaunch")
 READ_REVS = {name: f"a10c1d0{number:05x}" for number, name in enumerate(READS)}
 SCOPES = SCOPE + " files.content.write"
+AMBIGUOUS_DENIALS = {"lostauth": 401, "lostscope": 403, "lostlimit": 429}
 
 
 class CopyService(DropboxFixture):
@@ -212,6 +213,8 @@ class CopyService(DropboxFixture):
             assert 0 < size <= 1024
             assert json.loads(self.rfile.read(size)) == {"path": path}
             turn = mark(mode, "metadata")
+            if mode in AMBIGUOUS_DENIALS and turn > 1:
+                return self.reply({"error": {".tag": "access_denied"}}, 403)
             if mode == "unreadable":
                 return self.reply({"error": {".tag": "path", "path": {".tag": "restricted_content"}}}, 409)
             if mode in ("partial", "encoded"):
@@ -257,11 +260,35 @@ class CopyService(DropboxFixture):
                 }}}, 409)
             if mode != "before":
                 CREATED[mode] = expected
+            if mode == getattr(self.server, "stop_after_commit", None):
+                (self.server.signals / mode).touch(exist_ok=False)
+                self.connection.settimeout(4)
+                try:
+                    assert self.connection.recv(1) == b""
+                except ConnectionResetError:
+                    pass
+                self.close_connection = True
+                mark(mode, "cancelled")
+                return
             if mode == "replaced":
                 self.compete(mode)
             if mode in ("lost", "before", "replaced"):
                 self.close_connection = True
                 return
+            if mode in AMBIGUOUS_DENIALS:
+                # The bytes reached the service, but a broken intermediary
+                # returned an incomplete or encoded denial. Do not discard
+                # the reference without an independent confirmation.
+                status = AMBIGUOUS_DENIALS[mode]
+                if status == 401:
+                    self.send_response(status)
+                    self.send_header("Content-Length", "128")
+                    self.end_headers()
+                    self.wfile.write(b"{")
+                    self.close_connection = True
+                    return
+                header = ("Content-Encoding", "gzip") if status == 403 else ("Content-Range", "bytes 0-1/50")
+                return self.response(status, b"{}", [header])
             if mode == "badrefusal":
                 body = json.dumps({"error": {".tag": "path", "path": {
                     "reason": {".tag": "conflict", "conflict": {".tag": "file"}}
@@ -348,16 +375,18 @@ def main():
         print("PASS Dropbox copy UI, stale profile, conflict, read-only recheck and cancellation", args.gui)
         return
     assert CREATED == {
-        **{mode: DATA for mode in ("ok", "lost", "badrefusal", "badreceipt", "damage", "late", "moved", "identical", "stop", "double")},
+        **{mode: DATA for mode in (*AMBIGUOUS_DENIALS, "ok", "lost", "badrefusal", "badreceipt", "damage", "late", "moved", "identical", "stop", "double")},
         **{mode: OTHER for mode in ("exists", "race", "replaced")},
         "empty": b"",
     }
     for mode in ("offline", "more", "less", "other", "changed", "cancel", "exists", "unreadable",
                  "partial", "encoded"):
         assert COUNTS[mode, "upload"] == 0, mode
-    for mode in ("ok", "lost", "badrefusal", "badreceipt", "damage", "late", "moved", "empty", "identical",
+    for mode in (*AMBIGUOUS_DENIALS, "ok", "lost", "badrefusal", "badreceipt", "damage", "late", "moved", "empty", "identical",
                  "race", "replaced", "before", "redirect", "expired", "limit", "stop", "double"):
         assert COUNTS[mode, "upload"] == 1, mode
+    for mode in AMBIGUOUS_DENIALS:
+        assert COUNTS[mode, "metadata"] == 2 and not COUNTS[mode, "readback"]
     assert COUNTS["ok", "readback"] == COUNTS["lost", "readback"] == 1
     assert not any(key[1] == "renew" and key[0] != "reader" for key in COUNTS)
     print("PASS create-only Dropbox copies, stable revisions, independent reread and no replay")

@@ -48,6 +48,7 @@
           if mode == "stale" && calls == 4 { throw ProfileList.mismatch }
           return account
         }
+        flow.recordingBase = folder.appendingPathComponent("records-" + mode)
         _ = try model.copyWindows.resolve(flow.connection, mount: UUID()) { flow }
         defer { flow.window.close() }
         flow.previewBrowser = { url in

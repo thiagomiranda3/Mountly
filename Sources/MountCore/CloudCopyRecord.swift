@@ -121,6 +121,10 @@ package struct CloudCopyRecord: Identifiable, Sendable, CustomStringConvertible,
     return try body(observed.intent)
   }
 
+  @concurrent package func dropboxCheck(for current: Account) async throws -> DropboxCopyReview {
+    try withReviewedRecord { try $0.dropboxCheck(for: current) }
+  }
+
   @concurrent package func googleCheck(for current: Account, clientID: String) async throws
     -> GoogleDriveCopyPermit.Check
   {

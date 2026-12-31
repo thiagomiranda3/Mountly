@@ -7,6 +7,7 @@ struct CloudCopyIntent: Codable, Sendable, Equatable, CustomStringConvertible,
   CustomDebugStringConvertible
 {
   enum Destination: Codable, Sendable, Equatable {
+    case dropbox
     case googleDrive(fileID: String)
     case oneDrive(folderID: String, name: String, host: String)
   }
@@ -48,6 +49,19 @@ struct CloudCopyIntent: Codable, Sendable, Equatable, CustomStringConvertible,
       owner.drive ?? "", owner.homeKind?.rawValue ?? "", owner.appKey ?? "")
   }
 
+  init(_ attempt: DropboxCopyReview) throws {
+    guard let key = attempt.identity.appKey else { throw Self.mismatch }
+    connection = attempt.connection
+    accountBinding = Self.account(connection, attempt.identity)
+    clientBinding = Self.binding(connection, "client-v1", key)
+    destination = .dropbox
+    name = attempt.name
+    size = attempt.destination.size
+    // Dropbox binds the 4 MiB block digest in both the request and
+    // the revision metadata. Preserve exactly that algorithm here.
+    fingerprint = attempt.destination.contentHash
+  }
+
   init(_ attempt: GoogleDriveCopyPermit.Check) {
     connection = attempt.connection
     accountBinding = Self.account(connection, attempt.identity)
@@ -70,16 +84,22 @@ struct CloudCopyIntent: Codable, Sendable, Equatable, CustomStringConvertible,
   }
 
   func validate() throws {
-    guard (1...CloudCopySource.chunkedLimit).contains(size), fingerprint.count == 32,
+    guard fingerprint.count == 32,
       accountBinding.count == 32, clientBinding.count == 32
     else { throw Self.damaged }
     switch destination {
+    case .dropbox:
+      guard DropboxCopyTarget.accepts(size: size, contentHash: fingerprint),
+        let canonical = try? DropboxCopyTarget.fileName(name),
+        canonical.utf8.elementsEqual(name.utf8)
+      else { throw Self.damaged }
     case .googleDrive(let id):
-      guard GoogleDriveID.accepts(id), let canonical = try? GoogleDriveAddition.fileName(name),
+      guard (1...CloudCopySource.chunkedLimit).contains(size), GoogleDriveID.accepts(id),
+        let canonical = try? GoogleDriveAddition.fileName(name),
         canonical.utf8.elementsEqual(name.utf8)
       else { throw Self.damaged }
     case .oneDrive(let id, let folder, let host):
-      guard OneDriveDirectory.accepts(name),
+      guard (1...CloudCopySource.chunkedLimit).contains(size), OneDriveDirectory.accepts(name),
         OneDriveDirectory.validFolder(id: id, name: folder, host: host)
       else { throw Self.damaged }
     }
@@ -90,11 +110,22 @@ struct CloudCopyIntent: Codable, Sendable, Equatable, CustomStringConvertible,
     guard connection == current.profile.id else { throw Self.mismatch }
     let owner: CloudIdentity
     switch destination {
+    case .dropbox:
+      owner = try current.dropboxCopyIdentity()
+      guard let key = owner.appKey, clientBinding == Self.binding(connection, "client-v1", key)
+      else { throw Self.mismatch }
     case .googleDrive: owner = try current.googleDriveCopyIdentity()
     case .oneDrive: owner = try current.oneDriveCopyIdentity()
     }
     guard accountBinding == Self.account(connection, owner) else { throw Self.mismatch }
     return owner
+  }
+
+  func dropboxCheck(for current: Account) throws -> DropboxCopyReview {
+    guard case .dropbox = destination else { throw Self.mismatch }
+    _ = try owner(for: current)
+    let target = try DropboxCopyTarget(name, size: size, contentHash: fingerprint)
+    return try DropboxCopyReview(target, for: current)
   }
 
   func googleCheck(for current: Account, clientID: String) throws -> GoogleDriveCopyPermit.Check {

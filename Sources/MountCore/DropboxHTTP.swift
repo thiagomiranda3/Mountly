@@ -170,6 +170,14 @@ final class DropboxHTTP {
     let data = Remote.takeResponse(pointer, count: count, mappingLength: mappingLength)
     try check()
     if transfer?.rejected == true { throw Self.changed }
+    if route == .upload {
+      // Only an intact acknowledgement can establish a refusal. An
+      // intermediary may have replaced or truncated the response after
+      // publication. Preserve the attempt and never replay that POST.
+      guard code == 0, channel_no_content_range(channel) != 0,
+        channel_identity_coding(channel) != 0, count <= route.limit
+      else { throw Self.invalid }
+    }
     if status == 401 { throw Self.needsLogin }
     if status == 403 { throw Self.denied }
     if status == 429 {

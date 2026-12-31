@@ -8,15 +8,19 @@ package struct DropboxCopyReview: Sendable, CustomStringConvertible, CustomDebug
   package var description: String { "DropboxCopyReview" }
   package var debugDescription: String { description }
   private static let worker = DispatchQueue(label: "Mountly.dropbox.compare", qos: .utility)
-  private let connection: UUID
-  private let identity: CloudIdentity
-  private let destination: DropboxAddition
+  let connection: UUID
+  let identity: CloudIdentity
+  let destination: DropboxCopyTarget
   package var name: String { String(destination.path.dropFirst()) }
 
   package init(_ source: CloudCopySource, as name: String, for account: Account) throws {
+    try self.init(DropboxCopyTarget(name, source: source), for: account)
+  }
+
+  init(_ target: DropboxCopyTarget, for account: Account) throws {
     connection = account.profile.id
     identity = try account.dropboxCopyIdentity()
-    destination = try DropboxAddition(name, source: source)
+    destination = target
   }
 
   /// The mounted account can renew only its existing read permission.
@@ -29,7 +33,7 @@ package struct DropboxCopyReview: Sendable, CustomStringConvertible, CustomDebug
     else { throw CloudIdentity.unverified }
     return try await RecoveryIO.readCopy(on: Self.worker) {
       if let source {
-        guard source.dropboxHash == destination.hash, source.size == destination.size else {
+        guard source.dropboxHash == destination.contentHash, source.size == destination.size else {
           throw CloudCopySource.changed
         }
         try source.check()
@@ -43,7 +47,7 @@ package struct DropboxCopyReview: Sendable, CustomStringConvertible, CustomDebug
   }
 }
 
-extension DropboxAddition {
+extension DropboxCopyTarget {
   enum ReadAccess {
     case oneTime(DropboxLease)
     case reader(DropboxAccess)

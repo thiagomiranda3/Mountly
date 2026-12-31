@@ -59,9 +59,17 @@ struct DropboxDigest {
     used = 0
   }
 
-  mutating func finish() -> String {
+  mutating func finishBytes() -> Data {
     if used > 0 { flush() }
-    return whole.finalize().map { String(format: "%02x", $0) }.joined()
+    return Data(whole.finalize())
+  }
+
+  static func hex(_ bytes: Data) -> String {
+    bytes.map { String(format: "%02x", $0) }.joined()
+  }
+
+  mutating func finish() -> String {
+    Self.hex(finishBytes())
   }
 }
 
