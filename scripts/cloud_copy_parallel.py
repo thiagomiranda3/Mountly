@@ -15,7 +15,7 @@ from cloud_copy_lab import CALLS, ERRORS, CopyServer, owner
 
 class ParallelDropbox(box.CopyService):
     def reply(self, body, status=200):
-        if "account_id" in body:
+        if isinstance(body, dict) and "account_id" in body:
             token = body.get("access_token") or self.headers["Authorization"].removeprefix("Bearer ")
             mode = re.fullmatch(r"sample-([a-z]+)-first", token).group(1)
             subject = owner(mode)
@@ -59,6 +59,9 @@ def run(service, args, cmd):
         server.lab = None
         server.connection_ms = 0
         server.mib = args.mib
+        if service == "dropbox" and args.mib > 150:
+            modes = (first, second) if args.pair else (first,)
+            server.sessions = {mode: box.SessionFile(mode, args.mib << 20) for mode in modes}
         worker = threading.Thread(target=server.serve_forever, daemon=True)
         worker.start()
         try:
@@ -76,6 +79,10 @@ def run(service, args, cmd):
         assert not server.idle_traffic.is_set(), "network traffic after the transfers"
         for mode in (first, second):
             assert counts[mode, upload] == counts[mode, read] == 1, counts
+        if service == "dropbox" and args.mib > 150:
+            assert not counts["queued", "start"]
+            for mode in server.sessions:
+                assert counts[mode, "start"] == 1 and counts[mode, "append"] == (args.mib - 1) // 16
         # All three users had completed approval before starting. Even the
         # small metadata probe after admission must be absent for the third.
         if service == "drive":
@@ -99,7 +106,7 @@ def main():
     args = parser.parse_args()
     if not __debug__:
         raise RuntimeError("Run this fixture with assertions enabled")
-    limit = 1024 if args.service in ("drive", "onedrive") else 150
+    limit = 1024
     if not 1 <= args.mib <= limit or not 0 <= args.idle <= 60:
         parser.error(f"Use --mib 1...{limit} and --idle 0...60")
     cmd = ["swift", "test", "--filter", "cloudCopyParallelLab"]

@@ -40,6 +40,13 @@ struct DropboxDigest {
   private var block = SHA256()
   private var whole = SHA256()
   private var used = 0
+  private(set) var recordedBlocks: Data?
+
+  // Only large, user-selected uploads need the block digests again to
+  // authenticate each part. At 1 GiB the table takes 8 KiB.
+  init(recordBlocks: Bool = false) {
+    if recordBlocks { recordedBlocks = Data() }
+  }
 
   mutating func append(_ bytes: UnsafeRawBufferPointer) {
     var offset = 0
@@ -54,7 +61,10 @@ struct DropboxDigest {
   }
 
   private mutating func flush() {
-    block.finalize().withUnsafeBytes { whole.update(bufferPointer: $0) }
+    block.finalize().withUnsafeBytes {
+      whole.update(bufferPointer: $0)
+      recordedBlocks?.append(contentsOf: $0)
+    }
     block = SHA256()
     used = 0
   }

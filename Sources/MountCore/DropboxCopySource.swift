@@ -88,38 +88,3 @@ struct DropboxCopyTarget: Sendable {
     return Receipt(id: meta.id, version: version)
   }
 }
-
-/// Only the live, reviewed source can supply an upload argument.
-struct DropboxAddition: Sendable {
-  let target: DropboxCopyTarget
-  let header: String
-  var size: Int64 { target.size }
-
-  init(_ proposed: String, source: CloudCopySource) throws {
-    let target = try DropboxCopyTarget(proposed, source: source)
-    self.target = target
-    struct Arguments: Encodable {
-      let path: String
-      let contentHash: String
-      let mode = "add"
-      let autorename = false
-      let strictConflict = true
-      enum CodingKeys: String, CodingKey {
-        case path, mode, autorename
-        case contentHash = "content_hash"
-        case strictConflict = "strict_conflict"
-      }
-    }
-    let json = try JSONEncoder().encode(Arguments(path: target.path, contentHash: target.hash))
-    // Dropbox-API-Arg is a JSON header, not a URL, including surrogate pairs.
-    var ascii = ""
-    for unit in String(decoding: json, as: UTF8.self).utf16 {
-      if (32...126).contains(unit) {
-        ascii.append(Character(UnicodeScalar(UInt8(unit))))
-      } else {
-        ascii += String(format: "\\u%04x", unit)
-      }
-    }
-    header = ascii
-  }
-}

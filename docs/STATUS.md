@@ -1,4 +1,4 @@
-# Mountly 1.0.0-rc.22
+# Mountly 1.0.0-rc.23
 
 ## Validação entre macOS e Linux
 
@@ -8,11 +8,21 @@
 
 Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-existing` retornaram sucesso e sobrescreveram uma criação concorrente confirmada pelo Linux. O ensaio do FTPS registrou respostas de sucesso do servidor com transferências incompletas. O rclone recusou dois desses envios em 12 tentativas na rodada com os seis protocolos. A frequência variou entre as rodadas. Isso reforça a importância da conferência de conteúdo. A causa das interrupções entre esses dois programas continua indeterminada.
 
-## RC22 · Em desenvolvimento
+## RC23 · Em desenvolvimento
+
+### Compilação 247
+
+**[M293 · Enviar até 1 GiB ao Dropbox](BUILD.md#envio-de-cópia-ao-dropbox).** A ação da janela de cópia mantém o consentimento separado e a criação exclusiva na raiz. Acima de 150 MiB, envia partes de até 16 MiB, verifica a resposta de cada uma e reserva a publicação para uma última chamada. O disco no Finder permanece em leitura. A validação com uma conta real continua em M240.
+
+A cópia de 1 GiB no serviço simulado usou 64 partes e a conferência releu todos os bytes. O aumento no pico de memória residente ficou entre 5,42 e 6,42 MiB nas duas medições. Com duas contas, dois arquivos distintos de 1 GiB e uma terceira operação cancelada na fila, o pico aumentou 10,58 MiB. A operação cancelada não iniciou uma sessão de envio. Nos 5 s seguintes, o processo Swift consumiu 263 µs de CPU e o servidor não recebeu novas requisições.
+
+Passaram os 840 testes e as janelas em português e inglês. O laboratório de sessões cobriu 18 situações de falha. O cliente Alpine publicou antes da consulta final e durante a confirmação. Nos dois casos, seus bytes permaneceram intactos. Depois de encerrar o processo com um arquivo de 151 MiB já aceito, outro processo conferiu a cópia usando um registro de 631 bytes, reconheceu a alteração de um byte e recusou um registro adulterado sem tráfego. Houve uma única publicação.
+
+## RC22 · Em validação
 
 ### Compilação 246
 
-**[M292 · Resposta perdida ao reutilizar a conexão](BUILD.md#perda-de-resposta-em-uma-conexão-reutilizada).** Depois de receber uma alteração, o servidor HTTP local fechou a conexão antes de devolver a confirmação. Na compilação 245, cada uma das cinco operações do S3 e das seis do WebDAV chegou duas vezes ao servidor. O cliente podia receber a recusa da segunda tentativa como se a primeira tivesse falhado. A contagem de chamadas no Swift, por si só, escondia a repetição interna do libcurl.
+**[M292 · Resposta perdida ao reutilizar a conexão](BUILD.md#perda-de-resposta-em-uma-conexão-reutilizada).** Depois de receber uma alteração, o servidor HTTP local fechou a conexão antes de devolver a confirmação. Nas compilações 222 e 245, cada uma das cinco operações do S3 e das seis do WebDAV chegou duas vezes ao servidor. O cliente podia receber a recusa da segunda tentativa como se a primeira tivesse falhado. A contagem de chamadas no Swift, por si só, escondia a repetição interna do libcurl.
 
 Com a correção, o servidor recebeu exatamente 11 alterações. As 11 interrupções chegaram ao cliente e a leitura independente encontrou o conteúdo do outro escritor. Seis envios seguintes usaram uma conexão saudável por protocolo. O ensaio passou também com o Thread Sanitizer e entrou na verificação de cada lançamento. A simulação usa HTTP/1.1 local e o transporte do Mountly. Não cobre repetições iniciadas por intermediários.
 

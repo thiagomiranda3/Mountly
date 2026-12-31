@@ -24,7 +24,8 @@ import Testing
       records = root.appendingPathComponent("records", isDirectory: true)
     }
     let google = service == "drive"
-    let dropbox = service == "dropbox"
+    let session = service == "dropbox-session"
+    let dropbox = service == "dropbox" || session
     try #require(google || dropbox || service == "onedrive")
     var profile = Profile()
     profile.id = id
@@ -39,9 +40,9 @@ import Testing
         for: draft, base: root.appendingPathComponent(UUID().uuidString)
       ).confirming(draft)
     }
-    let mode = dropbox ? "relaunch" : (google ? "pending" : "corrupt")
-    let name = dropbox ? "Relatório relaunch 😀.bin" : "Relatório 2026.bin"
-    let size = (5 << 20) + (dropbox ? 17 : 113)
+    let mode = dropbox ? (session ? "partreopen" : "relaunch") : (google ? "pending" : "corrupt")
+    let name = dropbox ? "Relatório \(mode) 😀.bin" : "Relatório 2026.bin"
+    let size = session ? 151 << 20 : (5 << 20) + (dropbox ? 17 : 113)
 
     if stage == "send" || stage == "blocked" {
       let file = try await CloudCopySource.select(
@@ -83,12 +84,12 @@ import Testing
     }
     try await recoveredCloudComparison(
       stage, account: account, port: port, records: records, original: original, name: name,
-      size: size)
+      size: size, changedSize: session ? 1 : size)
   }
 
   private func recoveredCloudComparison(
     _ stage: String, account: Account, port: UInt16, records: URL, original: URL, name: String,
-    size: Int
+    size: Int, changedSize: Int
   ) async throws {
     let index = try await CloudCopyRecord.history(for: account.profile.id, base: records)
     try #require(index.total == 1)
@@ -124,7 +125,7 @@ import Testing
       let result = try await permit.checkAttempt(for: account) { _ in }
       try #require(result == (same ? .matches : .different))
     }
-    try #require(try Data(contentsOf: original) == Data(repeating: 90, count: size))
+    try #require(try Data(contentsOf: original) == Data(repeating: 90, count: changedSize))
     print("PASS recovered cloud attempt " + stage)
   }
 #endif

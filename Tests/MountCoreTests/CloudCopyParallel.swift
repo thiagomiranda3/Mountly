@@ -78,10 +78,14 @@ import Testing
     if mode == "smallcopy" {
       try Data([77]).write(to: url, options: .withoutOverwriting)
     } else if service == .dropbox {
-      let bytes = Data(repeating: mode == "cost" ? 0 : 77, count: 1 << 20)
       try Data().write(to: url, options: .withoutOverwriting)
       let file = try FileHandle(forWritingTo: url)
-      for _ in 0..<mib { try file.write(contentsOf: bytes) }
+      if mib > 150 {
+        try markDropboxBlocks(file, mib: Int64(mib), second: mode == "together")
+      } else {
+        let bytes = Data(repeating: mode == "cost" ? 0 : 77, count: 1 << 20)
+        for _ in 0..<mib { try file.write(contentsOf: bytes) }
+      }
       try file.close()
     } else {
       try await cloudCopyPattern(
@@ -107,7 +111,7 @@ import Testing
     default: throw Failure("Unknown parallel copy fixture")
     }
     try #require(
-      (1...(service == .dropbox ? 150 : 1024)).contains(mib) && (0...60).contains(seconds))
+      (1...1024).contains(mib) && (0...60).contains(seconds))
     let first = service == .dropbox ? "cost" : "measured"
     let next = pair ? "together" : "smallcopy"
     func waitForCommit(_ mode: String) async throws {

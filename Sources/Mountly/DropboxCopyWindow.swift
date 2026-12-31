@@ -97,7 +97,7 @@ final class DropboxCopyWindow: CloudCopyWindow {
   func choose() {
     guard case .selection = step, history == nil else { return }
     run(L("Aguardando escolha…"), local: true) { _ in
-      guard let url = await self.chooseFile(L("Selecione um arquivo local de até 150 MiB.")) else {
+      guard let url = await self.chooseFile(L("Selecione um arquivo local de até 1 GiB.")) else {
         return
       }
       try await self.prepare(url)

@@ -48,7 +48,7 @@ struct DropboxCopyView: View {
             "Se enviar, apenas o conteúdo será copiado. Etiquetas e outros atributos do Mac ficam no original."
           ))
       } else {
-        Label(L("Um arquivo local de até 150 MiB"), systemImage: "doc")
+        Label(L("Um arquivo local de até 1 GiB"), systemImage: "doc")
         explanation(
           L(
             "A cópia vai para a raiz desta conta. Se o nome já existir, o envio será recusado. O disco no Finder continua em leitura."

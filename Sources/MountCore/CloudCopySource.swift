@@ -25,7 +25,8 @@ extension Account {
 /// the browser, not an additional copy of the file or a writable token.
 package struct CloudCopySource: Sendable {
   package enum Service: Sendable { case dropbox, oneDrive, googleDrive }
-  static let dropboxLimit: Int64 = 150 << 20
+  static let dropboxDirectLimit: Int64 = 150 << 20
+  static let dropboxLimit = chunkedLimit
   static let chunkedLimit: Int64 = 1 << 30
   let service: Service
   private let local: EditSession.RetainedCopy
@@ -33,6 +34,7 @@ package struct CloudCopySource: Sendable {
   private let resolved: URL
   let fingerprint: Data
   let dropboxHash: Data?
+  let dropboxBlocks: Data?
   private let isDriveClient: Bool
 
   func allowsGoogleDriveUpload(using registration: Data) -> Bool {
@@ -79,7 +81,8 @@ package struct CloudCopySource: Sendable {
       guard try CopyStamp(at: resolved.path) == stamp else { throw changed }
       let review = try ComparisonFolder.localEntry(resolved)
       guard !review.directory, review.size == file.bytes else { throw changed }
-      var digest = service == .dropbox ? DropboxDigest() : nil
+      var digest =
+        service == .dropbox ? DropboxDigest(recordBlocks: file.bytes > dropboxDirectLimit) : nil
       // A registration rejected as a document must stay rejected if
       // another client is chosen. Inspect only small Drive selections in
       // the same pass as the hash, without reopening the path.
@@ -101,9 +104,10 @@ package struct CloudCopySource: Sendable {
         try CopyStamp($0) == stamp
       }
       try file.validate()
+      let hash = digest?.finishBytes()
       return Self(
         service: service, local: file, entry: review, resolved: resolved, fingerprint: fingerprint,
-        dropboxHash: digest?.finishBytes(),
+        dropboxHash: hash, dropboxBlocks: digest?.recordedBlocks,
         isDriveClient: candidate.flatMap { try? GoogleDriveClient($0) } != nil,
         metadata: metadata)
     }
@@ -138,6 +142,6 @@ package struct CloudCopySource: Sendable {
   }
 
   static var tooLarge: Failure {
-    Failure(L("Escolha um arquivo de até 150 MiB para enviar ao Dropbox."), 413)
+    Failure(L("Escolha um arquivo de até 1 GiB para enviar ao Dropbox."), 413)
   }
 }

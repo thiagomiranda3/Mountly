@@ -17,6 +17,16 @@ enum DropboxAPI: Sendable {
     case download = "/2/files/download"
     case metadata = "/2/files/get_metadata"
     case upload = "/2/files/upload"
+    case start = "/2/files/upload_session/start"
+    case append = "/2/files/upload_session/append_v2"
+    case finish = "/2/files/upload_session/finish"
+    var writing: Bool {
+      switch self {
+      case .upload, .start, .append, .finish: true
+      default: false
+      }
+    }
+
     var limit: Int {
       switch self {
       case .list, .next: 8 << 20
@@ -29,7 +39,7 @@ enum DropboxAPI: Sendable {
     #if DEBUG
       if case .loopback(let port) = self { return "http://127.0.0.1:\(port)" + route.rawValue }
     #endif
-    let service = route == .download || route == .upload ? "content" : "api"
+    let service = route == .download || route.writing ? "content" : "api"
     return "https://\(service).dropboxapi.com" + route.rawValue
   }
 }
@@ -101,7 +111,7 @@ final class DropboxHTTP {
 
   func get(_ route: DropboxAPI.Route, bearer: String, body: Data = Data("null".utf8)) throws -> Data
   {
-    guard route != .download && route != .upload && route != .token else { throw Self.invalid }
+    guard route != .download && !route.writing && route != .token else { throw Self.invalid }
     return try send(route, bearer: bearer, body: body)
   }
 
@@ -115,10 +125,20 @@ final class DropboxHTTP {
     return try send(.download, bearer: bearer, transfer: transfer)
   }
 
-  func add(_ destination: DropboxAddition, snapshot: UploadSnapshot, bearer: String) throws -> Data
+  func post(_ request: DropboxAddition.Request, snapshot: UploadSnapshot, bearer: String) throws
+    -> Data
   {
-    guard snapshot.size == destination.size, pipe == nil, session == nil else { throw Self.invalid }
-    return try send(.upload, bearer: bearer, upload: (destination, snapshot))
+    guard pipe == nil, session == nil, request.route.writing, request.range.lowerBound >= 0,
+      request.range.upperBound <= snapshot.size,
+      request.range.count <= CloudCopySource.dropboxDirectLimit
+    else { throw Self.invalid }
+    switch request.route {
+    case .upload: guard request.range == 0..<snapshot.size else { throw Self.invalid }
+    case .start, .append: guard !request.range.isEmpty else { throw Self.invalid }
+    case .finish: guard request.range.isEmpty else { throw Self.invalid }
+    default: throw Self.invalid
+    }
+    return try send(request.route, bearer: bearer, upload: (request, snapshot))
   }
 
   func verify(_ entry: Entry, bearer: String) throws {
@@ -130,11 +150,11 @@ final class DropboxHTTP {
 
   private func send(
     _ route: DropboxAPI.Route, bearer: String? = nil, body: Data? = nil,
-    transfer: DropboxDownload? = nil, upload: (DropboxAddition, UploadSnapshot)? = nil
+    transfer: DropboxDownload? = nil, upload: (DropboxAddition.Request, UploadSnapshot)? = nil
   ) throws -> Data {
     try check()
     let dataRequest = route == .download
-    guard dataRequest == (transfer != nil), (route == .upload) == (upload != nil),
+    guard dataRequest == (transfer != nil), route.writing == (upload != nil),
       (dataRequest || upload != nil) == (body == nil),
       (route == .token) == (bearer == nil)
     else { throw Self.invalid }
@@ -151,11 +171,17 @@ final class DropboxHTTP {
           ? "Content-Type: application/x-www-form-urlencoded" : "Content-Type: application/json")
       body.withUnsafeBytes { channel_post_body(channel, $0.baseAddress, $0.count) }
     }
-    if let (destination, _) = upload {
+    if let (request, _) = upload {
       channel_header(channel, "Content-Type: application/octet-stream")
-      channel_header(channel, "Dropbox-API-Arg: " + destination.header)
+      channel_header(channel, "Dropbox-API-Arg: " + request.header)
       channel_header(channel, "Expect:")
-      meter?.reportUpload(on: channel, from: 0)
+      if route == .finish {
+        // The session was closed by the last append. Never pass the
+        // descriptor: a zero count on the file path means the entire file.
+        channel_header(channel, "Content-Length: 0")
+      } else {
+        meter?.reportUpload(on: channel, from: request.range.lowerBound)
+      }
     }
     defer { if upload != nil { channel_progress(channel, nil, nil) } }
     transfer?.prepare()
@@ -171,14 +197,15 @@ final class DropboxHTTP {
     defer { withExtendedLifetime((self, transfer, upload)) {} }
     let code = ReadWaiters.run(channel, session: session, control: control, pipe: pipe) {
       channel_run(
-        channel, "POST", "", upload?.1.descriptor ?? -1, range.lowerBound, Int64(range.count), 0, 0,
-        upload?.1.size ?? 0, limit,
+        channel, "POST", "", route == .finish ? -1 : upload?.1.descriptor ?? -1,
+        range.lowerBound, Int64(range.count), 0, upload?.0.range.lowerBound ?? 0,
+        Int64(upload?.0.range.count ?? 0), limit,
         &status, &pointer, &count, &mappingLength)
     }
     let data = Remote.takeResponse(pointer, count: count, mappingLength: mappingLength)
     try check()
     if transfer?.rejected == true { throw Self.changed }
-    if route == .upload {
+    if route.writing {
       // Only an intact acknowledgement can establish a refusal. An
       // intermediary may have replaced or truncated the response after
       // publication. Preserve the attempt and never replay that POST.
@@ -191,7 +218,7 @@ final class DropboxHTTP {
     if status == 429 {
       throw Failure(L("O Dropbox limitou as consultas. Aguarde e tente novamente."), 429)
     }
-    if status == 409 && code == 0 && (route == .metadata || route == .upload) {
+    if status == 409 && code == 0 && (route == .metadata || route == .upload || route == .finish) {
       guard channel_no_content_range(channel) != 0, channel_identity_coding(channel) != 0,
         count <= route.limit
       else { throw Self.invalid }
@@ -209,8 +236,10 @@ final class DropboxHTTP {
     guard status == 200 || (dataRequest && status == 206) else { throw Self.invalid }
     // A peer can finish the response while curl is still streaming the
     // request. Identical bytes at the path do not establish who wrote them.
-    if let (_, snapshot) = upload {
-      guard channel_last_metrics(channel).uploaded == snapshot.size else { throw Self.invalid }
+    if let (request, _) = upload {
+      guard channel_last_metrics(channel).uploaded == request.range.count else {
+        throw Self.invalid
+      }
     }
     if let transfer {
       try transfer.verify(data, count: count)

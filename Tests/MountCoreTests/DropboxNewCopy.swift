@@ -257,7 +257,7 @@ import Testing
     let env = ProcessInfo.processInfo.environment
     let port = try #require(env["MOUNTLY_DROPBOX_COPY_FIXTURE"].flatMap(UInt16.init))
     let mib = try #require(env["MOUNTLY_DROPBOX_COPY_MIB"].flatMap(Int64.init))
-    try #require((1...150).contains(mib))
+    try #require((1...1024).contains(mib))
     let account = try newCopyAccount(.loopback(port))
     let records = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: records) }
@@ -267,12 +267,23 @@ import Testing
     let writing = try FileHandle(forWritingTo: path)
     try writing.truncate(atOffset: UInt64(CloudCopySource.dropboxLimit) + 1)
     await #expect(throws: Failure.self) { try await CloudCopySource.select(path, for: .dropbox) }
-    try writing.truncate(atOffset: UInt64(mib) << 20)
+    if mib > 150 {
+      try markDropboxBlocks(writing, mib: mib)
+    } else {
+      try writing.truncate(atOffset: UInt64(mib) << 20)
+    }
     try writing.close()
     let before = try ProcessSample()
     let start = ContinuousClock.now
     let source = try await CloudCopySource.select(path, for: .dropbox)
     let lab = DropboxCopyLab(account: account, source: source, records: records)
+    if env["MOUNTLY_DROPBOX_SESSIONS"] == "1" {
+      let limited = try newCopyAccount(.loopback(port), id: account.profile.id, bandwidth: 4096)
+      let early = DropboxCopyLab(account: limited, source: source, records: records)
+      await #expect(throws: Failure.self) { try await early.send("partearly") }
+      try await lab.checkUploadSessions(path: path)
+      return
+    }
     let outcome = try await lab.send("cost")
     let seconds = start.duration(to: .now)
     let after = try ProcessSample()
@@ -365,13 +376,17 @@ import Testing
       _ = try await peer.authorize("independent")
     }
 
-    func cancelUnresponsiveRequests() async throws {
+    func cancelUnresponsiveRequests(
+      _ modes: [String] = [
+        "holdgrant", "holdbefore", "holdfinal", "holdconfirm", "holdread", "holdlogin",
+      ]
+    ) async throws {
       let signals = try #require(ProcessInfo.processInfo.environment["MOUNTLY_DROPBOX_SIGNALS"])
       let root = URL(fileURLWithPath: signals, isDirectory: true)
-      for mode in ["holdgrant", "holdbefore", "holdfinal", "holdconfirm", "holdread", "holdlogin"] {
+      for mode in modes {
         let signal = root.appendingPathComponent(mode)
         let before = try await CloudCopyRecord.count(for: account.profile.id, base: records)
-        let committed = ["holdfinal", "holdconfirm", "holdread"].contains(mode)
+        let committed = ["holdfinal", "holdconfirm", "holdread", "partfinishhold"].contains(mode)
         let login = try DropboxLogin(copyFor: account)
         let transfer = Task {
           let permit = try await authorize(mode, using: login)

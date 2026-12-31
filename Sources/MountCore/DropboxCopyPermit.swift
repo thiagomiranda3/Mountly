@@ -127,20 +127,36 @@ package final class DropboxCopyPermit: Sendable, CustomStringConvertible,
       try source.check()
       try Task.checkCancellation()
       guard ContinuousClock.now < lease.expires else { throw DropboxHTTP.needsLogin }
-      // Use a dedicated transport for the only mutation. Do not pass it
-      // through the read client's renewal or retry logic.
+      // The entire upload bypasses the read client's renewal and retry
+      // logic. Only a direct POST or finish can expose a file at the path.
       let meter = CloudCopyProgress(size: snapshot.size, emit: progress)
       let channel = try DropboxHTTP(
         api, bandwidth: profile.bandwidth, control: control, meter: meter)
-      let record = try CloudCopyWriter.prepare(intent, base: base) {
+      func check() throws {
+        try channel.check()
         try source.check()
         guard ContinuousClock.now < lease.expires else { throw DropboxHTTP.needsLogin }
-        meter.sending(0)
+      }
+      let commit = try upload.prepare(
+        snapshot: snapshot, via: channel, bearer: lease.bearer, check: check)
+      let publisher: DropboxHTTP
+      if commit.route == .finish {
+        try check()
+        try requireFree(destination, control: control)
+        // Do not expose the one publication POST to libcurl's stale
+        // keep-alive recovery on a connection used for previous parts.
+        publisher = try DropboxHTTP(api, bandwidth: profile.bandwidth, control: control)
+      } else {
+        publisher = channel
+      }
+      let record = try CloudCopyWriter.prepare(intent, base: base) {
+        try check()
+        if commit.route == .upload { meter.sending(0) }
       }
       defer { withExtendedLifetime(record) {} }
       let receipt: DropboxCopyTarget.Receipt?
       do {
-        let data = try channel.add(upload, snapshot: snapshot, bearer: lease.bearer)
+        let data = try publisher.post(commit, snapshot: snapshot, bearer: lease.bearer)
         receipt = try destination.receipt(data, listing: false)
       } catch DropboxCopyRefusal.occupied {
         record.finish()

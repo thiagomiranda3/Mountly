@@ -6,7 +6,9 @@ Volumes remotos no Finder, controlados por um único ícone na barra de menus. F
 
 **[Baixar RC19 para Apple Silicon](https://github.com/thiagomiranda3/Mountly/releases/tag/v1.0.0-rc.19)** · Para editar por FTP ou FTPS, revise a [confirmação de uso exclusivo](#escrita-em-ftp-e-ftps).
 
-**1.0.0-rc.22 em desenvolvimento** · [Proteção contra uma segunda gravação após perda da resposta](docs/STATUS.md#compilação-246). [Envie uma cópia ao Google Drive](#enviar-uma-cópia-ao-google-drive), [trabalhe com duas contas do mesmo serviço](#copiar-com-várias-contas) e [confira uma tentativa depois de reiniciar](#conferir-uma-tentativa-depois-de-reiniciar).
+**1.0.0-rc.23 em desenvolvimento** · [Cópias de até 1 GiB para o Dropbox](#enviar-uma-cópia-ao-dropbox).
+
+**1.0.0-rc.22 em validação** · [Proteção contra uma segunda gravação após perda da resposta](docs/STATUS.md#compilação-246). [Envie uma cópia ao Google Drive](#enviar-uma-cópia-ao-google-drive), [trabalhe com duas contas do mesmo serviço](#copiar-com-várias-contas) e [confira uma tentativa depois de reiniciar](#conferir-uma-tentativa-depois-de-reiniciar).
 
 **1.0.0-rc.19** · [Envie ou confira uma cópia no OneDrive](#enviar-uma-cópia-ao-onedrive), [duplique arquivos no S3 com novos nomes](#duplicar-arquivos-em-lote-no-s3), [recupere um cofre do S3 no Mac](#salvar-um-cofre-do-s3-no-mac), [envie um cofre ao S3](#enviar-um-cofre-ao-s3), [guarde uma cópia no Dropbox](#enviar-uma-cópia-ao-dropbox) ou [crie um cofre local](#cofre-local).
 
@@ -958,11 +960,13 @@ O histórico fica neste Mac. Abrir a lista ou um registro não consulta o proved
 A partir da compilação 201, uma conexão direta na raiz do Dropbox oferece **Enviar cópia à raiz do Dropbox…**. É um recurso experimental. O volume do Finder e a credencial guardada nas Chaves continuam em leitura. A [validação em laboratório](docs/BUILD.md#envio-de-cópia-ao-dropbox) usa um serviço simulado e dois clientes. Teste com um arquivo descartável antes de usar uma conta real.
 
 1. Configure o [login direto de leitura](#entrar-no-dropbox) e deixe a pasta inicial vazia ou em `/`. Para permitir o envio, habilite também `files.content.write` na App key do console do Dropbox. Se o aplicativo usar **App folder**, a raiz corresponde à pasta dele na conta.
-2. Com o disco montado, abra o menu de contexto da conexão ou os detalhes do volume. Clique em **Enviar cópia à raiz do Dropbox…** e selecione um arquivo local de até 150 MiB. Se precisar preservar atributos do Mac, comprima o item no Finder e confira o ZIP antes de enviar.
+2. Com o disco montado, abra o menu de contexto da conexão ou os detalhes do volume. Clique em **Enviar cópia à raiz do Dropbox…** e selecione um arquivo local de até 1 GiB na compilação 247 ou posterior. Nas anteriores, o limite é 150 MiB. Se precisar preservar atributos do Mac, comprima o item no Finder e confira o ZIP antes de enviar.
 3. Confira o nome do destino. Clique em **Autorizar no navegador…**. A permissão de escrita do Dropbox é ampla. O Mountly só usa essa autorização para a cópia solicitada, sem salvar o acesso de escrita nem renovar a autorização. Confira a conta no navegador e no app.
 4. Cole o código na janela e clique em **Conferir conta**. Confira o nome final e o destino. Só o botão **Enviar cópia** inicia a publicação. A conferência baixa a versão publicada e usa tráfego adicional equivalente ao tamanho do arquivo.
 
 <img src="docs/images/dropbox-copy-review.png" alt="Revisão do arquivo e da conta antes de enviar uma cópia ao Dropbox" width="456">
+
+Para arquivos acima de 150 MiB, o Mountly envia [partes de até 16 MiB](docs/BUILD.md#envio-de-cópia-ao-dropbox) e confere de novo se o nome está livre antes de publicar. Uma interrupção durante as partes exige começar outra sessão. Se a interrupção ocorrer durante a confirmação, confira o destino antes de tentar de novo.
 
 O Mountly preserva o original local. Se o nome já existir, inclusive com os mesmos bytes, escolha outro nome e autorize novamente. Se a confirmação se perder ou chegar antes de o Mac transmitir todos os bytes, o Mountly consulta o destino sem repetir o envio. **Conteúdo igual, envio sem confirmação** indica que a cópia atual tem os bytes esperados, mas a criação pode ter vindo de outro cliente. **Envio sem confirmação** exige conferir a cópia no Dropbox antes de decidir o próximo passo. Cancelar depois da publicação não desfaz a criação. Uma montagem com índice local pode precisar de atualização ou remontagem para mostrar o novo arquivo.
 

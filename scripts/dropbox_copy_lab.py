@@ -13,6 +13,7 @@ import tempfile
 from threading import Thread
 
 from cloud_copy_lab import before_receipt
+from dropbox_parts import SessionFile
 from dropbox_lab import (
     COUNTS, DATA, ERRORS, HASH, REV, SCOPE, USER, DropboxFixture, Server, mark,
 )
@@ -78,7 +79,7 @@ class CopyService(DropboxFixture):
     def competing_request(self):
         assert self.server.lab is not None and self.path == "/2/files/upload"
         args = json.loads(self.headers["Dropbox-API-Arg"])
-        mode = next(name for name in ("race", "identical", "replaced")
+        mode = next(name for name in ("race", "identical", "replaced", "partrace", "partpreempt")
                     if args["path"] == f"/Relatório {name} 😀.bin")
         assert mark(mode, "peer") == 1
         assert args["strict_conflict"] is True and args["autorename"] is False
@@ -204,6 +205,8 @@ class CopyService(DropboxFixture):
         auth = self.headers["Authorization"] or ""
         if auth in ("Bearer sample-preview-only-fresh", "Bearer sample-reader-fresh"):
             if self.path != "/2/users/get_current_account":
+                if "partreopen" in getattr(self.server, "sessions", {}):
+                    return self.server.sessions["partreopen"].handle(self, int(self.headers["Content-Length"]))
                 return self.compare_file()
         if self.path == "/2/users/get_current_account" and (
                 auth.startswith("Bearer sample-gui") or auth == "Bearer sample-preview-only-fresh"):
@@ -216,6 +219,17 @@ class CopyService(DropboxFixture):
         assert match
         mode = match[1].removeprefix("gui")
         size = int(self.headers["Content-Length"])
+        if mode.startswith("part") and getattr(self.server, "sessions", None) is not None:
+            if mode not in self.server.sessions:
+                self.server.sessions[mode] = SessionFile(mode, 151 << 20)
+            try:
+                return self.server.sessions[mode].handle(self, size)
+            except AssertionError:
+                print("Rejected Dropbox exchange", mode, self.path, size, self.server.sessions[mode].offset,
+                      "append calls", COUNTS[mode, "append"], flush=True)
+                raise
+        if mode in ("cost", "together") and self.server.mib and self.server.mib > 150:
+            return self.server.sessions[mode].handle(self, size)
         if mode in ("cost", "smallcopy", "together") and self.server.mib:
             return self.cost(mode, size)
         expected = b"" if mode == "empty" else DATA
@@ -344,10 +358,13 @@ def main():
     parser.add_argument("--gui", choices=("pt-BR", "en"))
     parser.add_argument("--docker", action="store_true")
     parser.add_argument("--mib", type=int)
+    parser.add_argument("--sessions", action="store_true")
     parser.add_argument("--tsan", action="store_true", help="use .build/tsan-rc with Thread Sanitizer")
     args = parser.parse_args()
-    if args.mib is not None and (args.gui or args.docker or not 1 <= args.mib <= 150):
-        parser.error("--mib accepts 1 to 150 MiB without --gui or --docker")
+    if args.mib is not None and (args.gui or args.docker or not 1 <= args.mib <= 1024):
+        parser.error("--mib accepts 1 to 1024 MiB without --gui or --docker")
+    if args.sessions and (args.gui or args.mib):
+        parser.error("Use --sessions without --gui or --mib")
     if args.gui and args.tsan:
         parser.error("Use --tsan without the GUI")
     if not __debug__:
@@ -355,7 +372,7 @@ def main():
     swift = ["swift", "test"]
     if args.tsan:
         swift.extend(["--scratch-path", ".build/tsan-rc", "--sanitize=thread"])
-    cmd = [*swift, "--filter", "dropboxNewCopyCost" if args.mib else "dropboxNewCopyLab"]
+    cmd = [*swift, "--filter", "dropboxNewCopyCost" if args.mib or args.sessions else "dropboxNewCopyLab"]
     if args.skip_build:
         cmd.append("--skip-build")
     lab = None
@@ -369,18 +386,24 @@ def main():
             pull_if_missing(PYTHON)
         server.lab = lab
         server.mib = args.mib
+        if args.mib and args.mib > 150:
+            server.sessions = {"cost": SessionFile("cost", args.mib << 20)}
         worker = Thread(target=server.serve_forever, daemon=True)
         worker.start()
         try:
             env = dict(os.environ, MOUNTLY_DROPBOX_COPY_FIXTURE=str(server.server_port),
                        MOUNTLY_DROPBOX_SIGNALS=temp)
+            env.pop("MOUNTLY_DROPBOX_SESSIONS", None)
+            if args.sessions:
+                server.sessions = {}
+                env.update(MOUNTLY_DROPBOX_COPY_MIB="151", MOUNTLY_DROPBOX_SESSIONS="1")
             if args.mib:
                 env["MOUNTLY_DROPBOX_COPY_MIB"] = str(args.mib)
             if args.gui:
                 env["MOUNTLY_DROPBOX_COPY_UI"] = env.pop("MOUNTLY_DROPBOX_COPY_FIXTURE")
                 cmd = ["scripts/smoke.sh", args.gui]
             subprocess.run(cmd, env=env, check=True, timeout=240)
-            if not args.mib and not args.gui:
+            if not (args.mib or args.gui or args.sessions):
                 assert not any(key[1] == "renew" for key in COUNTS)
                 before = {mode: count for (mode, action), count in COUNTS.items() if action == "upload"}
                 subprocess.run([*swift, "--skip-build", "--filter", "dropboxCompareRelaunch"],
@@ -396,8 +419,31 @@ def main():
             if ERRORS:
                 print("Unexpected fixture calls", ERRORS)
     assert not ERRORS
+    if args.sessions:
+        failures = {"partearly", "partbadid", "partbadack", "partcut", "partlostack", "partoffset", "partdigest", "parthold"}
+        closed = {"partchanged", "partpreempt", "partdisk"}
+        published = {"partfinishhold", "partabsent", "partrace", "partcorrupt", "partcutread",
+                     "partlost", "partwrongrev"}
+        assert set(server.sessions) == failures | closed | published
+        assert COUNTS["partearly", "incomplete"] == 1
+        for mode in server.sessions:
+            assert COUNTS[mode, "start"] == 1 and not COUNTS[mode, "renew"], mode
+            assert COUNTS[mode, "upload"] == int(mode in published), mode
+            assert COUNTS[mode, "append"] == (0 if mode in ("partbadid", "partearly")
+                                                      else 1 if mode in failures else 9), mode
+            assert COUNTS[mode, "readback"] == int(mode in {"partlost", "partcorrupt", "partcutread", "partwrongrev"}), mode
+        assert COUNTS["parthold", "cancelled"] == COUNTS["partfinishhold", "cancelled"] == 1
+        assert CREATED == {"partrace": OTHER, "partpreempt": OTHER}
+        if args.docker:
+            assert COUNTS["partrace", "peer"] == COUNTS["partpreempt", "peer"] == 1
+        print("PASS 18 Dropbox session faults, refused conflicting paths and no duplicate publication")
+        return
     if args.mib:
-        assert COUNTS["cost", "metadata"] == 3
+        if args.mib > 150:
+            assert COUNTS["cost", "start"] == 1
+            assert COUNTS["cost", "append"] == (args.mib - 1) // 16
+            print("PASS closed Dropbox session with", COUNTS["cost", "append"] + 1, "verified parts")
+        assert COUNTS["cost", "metadata"] == (4 if args.mib > 150 else 3)
         assert COUNTS["cost", "upload"] == COUNTS["cost", "readback"] == 1
         print("PASS bounded upload and independent byte verification", args.mib, "MiB")
         return

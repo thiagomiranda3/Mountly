@@ -16,9 +16,10 @@ from cloud_copy_lab import CALLS, ERRORS, CopyServer
 
 def trial(service, blocked, cmd, full=None):
     google = service == "drive"
-    dropbox = service == "dropbox"
+    parts = service == "dropbox-session"
+    dropbox = service == "dropbox" or parts
     if dropbox:
-        protocol, handler, mode = box, box.CopyService, "relaunch"
+        protocol, handler, mode = box, box.CopyService, "partreopen" if parts else "relaunch"
         server_type, local, counts, errors, last = box.Server, box.DATA, box.COUNTS, box.ERRORS, "upload"
     else:
         protocol, handler, mode = (drive, drive.Drive, "pending") if google else (graph, graph.Graph, "corrupt")
@@ -33,7 +34,13 @@ def trial(service, blocked, cmd, full=None):
     with tempfile.TemporaryDirectory() as temp, server_type(("127.0.0.1", 0), handler) as server:
         root = Path(temp)
         original = root / "original"
-        original.write_bytes(local)
+        if parts:
+            assert not blocked and not full
+            session = box.SessionFile(mode, 151 << 20)
+            server.sessions = {mode: session}
+            session.make_original(original)
+        else:
+            original.write_bytes(local)
         connection = str(uuid.uuid4()).upper()
         records = root / "records"
         server.connection_ms = 0
@@ -69,26 +76,39 @@ def trial(service, blocked, cmd, full=None):
                 return
             run("send", "CLOUD_COPY_COMMITTED_EXIT", crash=True)
             assert counts[mode, "cancelled"] == 1 and counts[mode, last] == 1
-            assert protocol.CREATED == {mode: local}
-            assert original.read_bytes() == local
+            if parts:
+                session.check_original(original)
+                assert session.offset == session.count
+            else:
+                assert protocol.CREATED == {mode: local}
+                assert original.read_bytes() == local
             [folder] = (records / connection).iterdir()
             receipt = folder / "attempt.plist"
             saved = receipt.read_bytes()
             assert 0 < len(saved) <= 16 << 10
             assert {p.name for p in folder.iterdir()} == {"writer.lock", "attempt.plist"}
-            original.write_bytes(b"Z" * len(local))
+            if parts:
+                assert session.session.encode() not in saved and b"sample-partreopen" not in saved
+            changed = b"Z" if parts else b"Z" * len(local)
+            original.write_bytes(changed)
             for case in ("matching", "different"):
-                if dropbox and case == "different":
+                if parts and case == "different":
+                    session.change_first_byte()
+                elif dropbox and case == "different":
                     box.CREATED[mode] = bytes([local[0] ^ 1]) + local[1:]
                     box.READ_REVS[mode] += "e"
                 run(case, "PASS recovered cloud attempt " + case)
                 assert receipt.read_bytes() == saved
-                assert original.read_bytes() == b"Z" * len(local)
+                assert original.read_bytes() == changed
             assert sum(n for (_, key), n in counts.items() if key == last) == 1
             if dropbox:
                 assert counts[mode, "grant"] == 1 and counts["reader", "renew"] == 2
-                assert counts[mode, "compareMeta"] == 3 and counts[mode, "compareRead"] == 1
-                assert protocol.CREATED[mode] != local
+                if parts:
+                    assert counts[mode, "start"] == 1 and counts[mode, "append"] == 9
+                    assert counts[mode, "metadata"] == 5 and counts[mode, "readback"] == 1
+                else:
+                    assert counts[mode, "compareMeta"] == 3 and counts[mode, "compareRead"] == 1
+                    assert protocol.CREATED[mode] != local
             else:
                 assert counts["check-same", "read"] == 1
                 assert counts["check-different" if google else "check-other", "read"] == 1
@@ -161,6 +181,7 @@ def main():
     for service in ("drive", "onedrive", "dropbox"):
         trial(service, True, cmd)
         trial(service, False, cmd)
+    trial("dropbox-session", False, cmd)
     if args.full_volume:
         from test_resources import watching
         with watching():
