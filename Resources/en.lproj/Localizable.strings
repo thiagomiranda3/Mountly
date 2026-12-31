@@ -1736,8 +1736,6 @@
 "Mountly-… ou s3://…" = "Mountly-… or s3://…";
 "Identificador salvo" = "Saved ID";
 "Confira a cópia criptografada sem senha. Primeiro vamos consultar o tamanho, sem baixar os arquivos." = "Verify the encrypted copy without a password. First, check its size without downloading the files.";
-"A cópia criptografada corresponde ao identificador salvo. Guarde a senha para restaurar o cofre." = "The encrypted copy matches the saved ID. Keep the password to restore this vault.";
-"O Mountly vai ler todo o conteúdo pelo S3. Pode haver cobrança pelo tráfego. Nenhum arquivo será restaurado ou alterado." = "Mountly will read the entire copy over S3. Transfer charges may apply. No files will be restored or changed.";
 "Consultando o tamanho do cofre…" = "Checking vault size…";
 "%d objetos" = "%d objects";
 "Partes pendentes no S3" = "Pending parts on S3";
@@ -1750,3 +1748,12 @@
 "Fim do identificador" = "End of upload ID";
 "Consultar partes…" = "Check parts…";
 "Consultar partes do primeiro item sem recibo." = "Check parts of the first item without a receipt.";
+"Salvar no Mac…" = "Save to Mac…";
+"Cópia cancelada." = "Copy canceled.";
+"Salvando cofre no Mac…" = "Saving vault to Mac…";
+"Salvar cofre no Mac" = "Save vault to Mac";
+"Cofre salvo e conferido no Mac" = "Vault saved and verified on Mac";
+"Escolha uma pasta nova. O Mountly vai baixar os dados criptografados e conferir a cópia antes de salvá-la." = "Choose a new folder. Mountly will download the encrypted data and verify the copy before saving it.";
+"Para abrir os arquivos, escolha Restaurar cofre e informe a senha. A pasta salva continua criptografada." = "To open your files, choose Restore Vault and enter the password. The saved folder stays encrypted.";
+"A cópia corresponde ao identificador salvo. Salvar no Mac exige um novo download." = "The copy matches your saved ID. Saving it to your Mac requires another download.";
+"As duas opções leem o cofre inteiro e podem gerar custos de transferência. Salvar no Mac também guarda uma cópia criptografada e verificada em uma pasta nova." = "Both options read the entire vault and may incur transfer charges. Save to Mac also stores a verified, encrypted copy in a new folder.";

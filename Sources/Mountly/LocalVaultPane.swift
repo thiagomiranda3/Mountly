@@ -73,6 +73,11 @@ struct LocalVaultPane: View {
         if let verification {
           Text(Self.totals(verification)).font(.callout)
           note(L("O conteúdo conferiu com o recibo do cofre. Nenhum arquivo foi restaurado."))
+        } else if operation == .verify && checkS3 {
+          note(
+            L(
+              "Para abrir os arquivos, escolha Restaurar cofre e informe a senha. A pasta salva continua criptografada."
+            ))
         } else if !opening {
           note(
             L(
@@ -188,7 +193,7 @@ struct LocalVaultPane: View {
   private var resultTitle: String {
     switch operation {
     case .create: L("Cofre criado e conferido")
-    case .verify: L("Cofre conferido")
+    case .verify: checkS3 ? L("Cofre salvo e conferido no Mac") : L("Cofre conferido")
     case .restore: L("Cópia restaurada e conferida")
     case .s3: L("Cofre enviado e conferido no S3")
     }
@@ -500,50 +505,66 @@ struct LocalVaultPane: View {
     Divider()
     VaultS3CheckReview(
       target: selection.target, summary: selection.summary, complete: selection.complete)
-    if selection.complete {
-      HStack {
-        Spacer()
-        Button(L("Concluir")) { dismiss() }.keyboardShortcut(.defaultAction)
-      }
-    } else if job != nil, let copy = model.copies[selection.check.profileID] {
+    if job != nil, let copy = model.copies[selection.check.profileID] {
       CopyProgress(model: model, job: copy)
+    } else if let job {
+      status
+      Button(L("Cancelar")) { job.cancel() }.keyboardShortcut(.cancelAction)
     } else {
       status
-      HStack {
-        Button(job == nil ? L("Voltar") : L("Cancelar")) {
-          if let job {
-            job.cancel()
-          } else {
-            storedVault = nil
-            issue = ""
-          }
-        }.keyboardShortcut(.cancelAction)
-        Spacer()
-        Button(L("Conferir conteúdo")) { verifyStored(selection.check) }
-          .buttonStyle(.borderedProminent).disabled(job != nil)
+      VaultS3CheckActions(complete: selection.complete) {
+        if selection.complete {
+          dismiss()
+        } else {
+          storedVault = nil
+          issue = ""
+        }
+      } save: {
+        verifyStored(selection, save: true)
+      } verify: {
+        verifyStored(selection, save: false)
       }
     }
   }
 
-  private func verifyStored(_ plan: S3VaultCheck) {
+  private func verifyStored(_ selection: VaultS3Selection, save: Bool) {
+    let plan = selection.check
     start { id in
-      activity = L("Conferindo cofre no S3…")
+      var target: URL?
+      if save {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = plan.prefix
+        panel.message =
+          selection.summary + "\n"
+          + L(
+            "Escolha uma pasta nova. O Mountly vai baixar os dados criptografados e conferir a cópia antes de salvá-la."
+          )
+        guard let destination = await pick(panel), request == id else { return }
+        target = destination
+      }
+      activity = save ? L("Salvando cofre no Mac…") : L("Conferindo cofre no S3…")
       let control = DownloadControl()
       do {
         try await withTaskCancellationHandler {
-          try await model.verifyStoredVault(plan, control: control)
+          try await model.verifyStoredVault(plan, savingTo: target, control: control)
         } onCancel: {
           control.cancel()
         }
         guard request == id else { return }
-        storedVault?.complete = true
+        if let target {
+          reset()
+          compared = true
+          result = target
+        } else {
+          storedVault?.complete = true
+        }
       } catch {
         guard request == id else { return }
         storedVault = nil
         if error is CancellationError {
-          issue = L("Conferência cancelada.")
+          issue = save ? L("Cópia cancelada.") : L("Conferência cancelada.")
         } else {
-          issue = error.localizedDescription
+          throw error
         }
       }
     }

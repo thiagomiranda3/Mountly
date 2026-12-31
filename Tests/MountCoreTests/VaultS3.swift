@@ -199,6 +199,34 @@ import Testing
         return try await S3VaultCheck.review(
           on: store, location: location, expecting: ref, control: DownloadControl())
       }
+      if phase == "download" {
+        let parent = try await LocalCopyFolder.inspect(root)
+        for name in ["one", "many"] {
+          let target = root.appending(path: "saved-" + name, directoryHint: .isDirectory)
+          let plan = try await review(name, as: name)
+          let control = DownloadControl()
+          let completed = Mutex<Int64>(0)
+          try await plan.save(on: store, to: target, in: parent, control: control) { done, total in
+            #expect(total == plan.bytes && done <= total)
+            let first = completed.withLock { amount in
+              defer { amount = done }
+              return amount == 0
+            }
+            if name == "many" && first {
+              control.pause()
+              control.resume()
+            }
+          }
+          try #require(completed.withLock { $0 } == plan.bytes)
+          let before = await store.statistics().requests
+          await #expect(throws: Failure.self) {
+            try await plan.save(on: store, to: target, in: parent, control: DownloadControl())
+          }
+          #expect(await store.statistics().requests == before)
+        }
+        print("PASS two local ciphertext copies, pause, no password, no overwrite or repeated GET")
+        return
+      }
       if phase == "preview" {
         let plan = try await review("many", as: "many")
         try #require(plan.count == 5 && plan.bytes > 262147)
@@ -329,7 +357,7 @@ import Testing
       }
     case "scale": try await peer.measure(URL(filePath: try #require(env["MOUNTLY_RCLONE"])))
     case "inspect": try await peer.inspect()
-    case let stage? where ["preview", "confirm", "late", "corrupt"].contains(stage):
+    case let stage? where ["preview", "confirm", "download", "late", "corrupt"].contains(stage):
       try await S3VaultListing.$pageLimit.withValue(2) {
         try await peer.verifyRemote(stage)
       }

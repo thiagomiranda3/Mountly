@@ -1,4 +1,4 @@
-# Mountly 1.0.0-rc.17
+# Mountly 1.0.0-rc.18
 
 ## Validação entre macOS e Linux
 
@@ -7,6 +7,14 @@
 **[M227 · Escritores independentes em contêineres](BUILD.md#clientes-linux-no-docker).** Em 30 de dezembro, os seis protocolos passaram nos 54 casos de publicação usando o núcleo Swift no Mac, servidores no Docker e outro escritor no Alpine. Em processos novos, com os servidores removidos, o Mountly exportou as 42 edições pendentes. A conferência de todos os bytes passou. A execução com diagnósticos levou cerca de um minuto com as imagens já disponíveis.
 
 Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-existing` retornaram sucesso e sobrescreveram uma criação concorrente confirmada pelo Linux. O ensaio do FTPS registrou respostas de sucesso do servidor com transferências incompletas. O rclone recusou dois desses envios em 12 tentativas na rodada com os seis protocolos. A frequência variou entre as rodadas. Isso reforça a importância da conferência de conteúdo. A causa das interrupções entre esses dois programas continua indeterminada.
+
+## RC18 · Em desenvolvimento
+
+### Compilação 211
+
+**[M250 · Salvar um cofre do S3 no Mac](BUILD.md#salvar-um-cofre-do-s3-no-mac).** Em 31 de dezembro, o Mountly recuperou um cofre de arquivo único e outro com uma coleção, usando um processo novo sem o histórico, a senha ou a pasta original. Cada servidor recebeu seis leituras de conteúdo, uma por arquivo. Os dois identificadores e todas as pastas e arquivos cifrados conferiram no MinIO e no RustFS. A repetição no destino ocupado foi recusada antes da primeira requisição.
+
+No Alpine sem acesso à rede, o rclone restaurou a coleção baixada do RustFS e devolveu os arquivos, as pastas vazias e o recibo esperados. No Mac, a ação do gerenciador produziu uma cópia idêntica e liberou o volume ao final. A bateria Swift passou em 783 testes. As telas foram verificadas em português e inglês.
 
 ## RC17 · Preparada para validação
 

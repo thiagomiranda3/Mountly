@@ -1062,7 +1062,8 @@ package final class Storage: @unchecked Sendable {
     }
 
     func digest(
-      _ path: String, entry: Entry, observe: (@Sendable (Int64) -> Void)? = nil
+      _ path: String, entry: Entry, retaining output: CopyStage.Writer? = nil,
+      observe: (@Sendable (Int64) -> Void)? = nil
     ) async throws -> Data {
       // If another operation owns the endpoint's auxiliary connection,
       // queue the payload on the existing bulk reader. Never allocate a
@@ -1070,14 +1071,18 @@ package final class Storage: @unchecked Sendable {
       let stream = entry.size > 0 && lane == nil && owner.offlineParallelismAllowed
       if entry.size > 4 << 20 || stream {
         return try await owner.comparisonDigest(
-          path, entry: entry, session: session, streamOnly: stream, observe: observe)
+          path, entry: entry, session: session, streamOnly: stream, retaining: output,
+          observe: observe)
       }
       try Storage.requireComparisonFile(path, entry: entry)
-      return try await read { remote in
-        let data = try remote.read(path, entry: entry, at: 0, count: Int(entry.size))
-        guard data.count == entry.size else { throw FolderComparison.changed }
-        return Data(SHA256.hash(data: data))
+      let data = try await read { remote in
+        try remote.read(path, entry: entry, at: 0, count: Int(entry.size))
       }
+      // Never wait for the local destination on the volume's directory queue.
+      try Task.checkCancellation()
+      guard data.count == entry.size else { throw FolderComparison.changed }
+      try output?.append(data)
+      return Data(SHA256.hash(data: data))
     }
   }
 
@@ -1426,14 +1431,14 @@ package final class Storage: @unchecked Sendable {
   // Never resolve another spelling while fetching a comparison range.
   func comparisonDigest(
     _ path: String, entry: Entry, session: UInt64, streamOnly: Bool = false,
-    observe: (@Sendable (Int64) -> Void)? = nil
+    retaining output: CopyStage.Writer? = nil, observe: (@Sendable (Int64) -> Void)? = nil
   ) async throws -> Data {
     try checkReadSession(session)
     try Self.requireComparisonFile(path, entry: entry)
     return try await Data(
       readback(
         path, entry: entry, exactPath: true, session: session,
-        streamOnly: streamOnly, observe: observe))
+        streamOnly: streamOnly, retaining: output, observe: observe))
   }
 
   private static func requireComparisonFile(_ path: String, entry: Entry) throws {
@@ -1447,7 +1452,7 @@ package final class Storage: @unchecked Sendable {
   private func readback(
     _ path: String, entry: Entry, exactPath: Bool, session token: UInt64,
     streamOnly: Bool = false, progress: UploadReporter? = nil,
-    observe: (@Sendable (Int64) -> Void)? = nil
+    retaining output: CopyStage.Writer? = nil, observe: (@Sendable (Int64) -> Void)? = nil
   ) async throws
     -> SHA256.Digest
   {
@@ -1499,6 +1504,7 @@ package final class Storage: @unchecked Sendable {
         session: token
       ) { chunk in
         try checkSession(token)
+        try output?.append(chunk)
         hash.update(data: chunk)
         received += Int64(chunk.count)
         advanced(received)
@@ -1523,6 +1529,7 @@ package final class Storage: @unchecked Sendable {
       }
       guard data.count == n else { throw Failure(L("Leitura incompleta.")) }
       try Task.checkCancellation()
+      try output?.append(data)
       hash.update(data: data)
       offset += Int64(n)
       advanced(offset)

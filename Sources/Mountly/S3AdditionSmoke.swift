@@ -158,6 +158,13 @@
     else { throw Failure("No S3 vault check result") }
     print(
       "PASS verified stored vault in mounted session, exact size, pause, busy guard and release")
+    let saved = base.appending(path: "Downloaded vault", directoryHint: .isDirectory)
+    try await model.verifyStoredVault(check, savingTo: saved, control: DownloadControl())
+    guard model.copies[id] == nil, model.working[id] == nil,
+      model.history.first?.text == L("Cofre salvo e conferido no Mac") + " · " + profile.name,
+      FileManager.default.contentsEqual(atPath: saved.path, andPath: plan.local.path)
+    else { throw Failure("Wrong vault download or job still active") }
+    print("PASS saved vault matches the entire encrypted folder, idle after publication")
     print("PASS mounted S3 vault, paused upload, busy guard, completion and released job")
     return plan
   }

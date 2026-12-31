@@ -67,11 +67,16 @@
       VaultS3Review(target: location, summary: "8 · 4,2 MB", reference: reference)
         .padding(20).frame(width: 444), "vault-s3-review")
 
-    try capture(
-      VaultS3CheckReview(
-        target: location, summary: String(format: L("%d objetos"), 8) + " · 4,2 MB"
-      )
-      .padding(20).frame(width: 444), "vault-s3-check")
+    for done in [false, true] {
+      try capture(
+        VStack(alignment: .leading, spacing: 16) {
+          VaultS3CheckReview(
+            target: location, summary: String(format: L("%d objetos"), 8) + " · 4,2 MB",
+            complete: done)
+          VaultS3CheckActions(complete: done, back: {}, save: {}, verify: {})
+        }
+        .padding(20).frame(width: 444), done ? "vault-s3-checked" : "vault-s3-check")
+    }
     let lookup = BatchPartLayout(
       profile: vaultProfile,
       key: "Mountly-5b4fdcdd-2e23-4e4d-a295-bcc75c27da13/86g9v8b5vrkhptf79cna0ar7fg"

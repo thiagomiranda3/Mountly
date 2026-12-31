@@ -1,6 +1,6 @@
 import Foundation
 
-/// Used on the serial recovery worker only. No existing tree is ever a
+/// Used by one recovery task at a time. No existing tree is ever a
 /// destination. The workspace becomes visible in one exclusive rename.
 final class VaultTreeStage {
   private struct Placed {
@@ -82,7 +82,9 @@ final class VaultTreeStage {
       }
   }
 
-  func finish(_ snapshot: VaultInventory, validate: () throws -> Void) throws {
+  func finish(
+    _ snapshot: VaultInventory, beforeInstall: () throws -> Void = {}, validate: () throws -> Void
+  ) throws {
     for path in order.reversed() where known[path]?.version.bytes == nil {
       try Task.checkCancellation()
       let (_, folder) = try directory(path)
@@ -92,6 +94,7 @@ final class VaultTreeStage {
     try validate()
     guard try inventory() == snapshot else { throw LocalVault.invalid }
     try Task.checkCancellation()
+    try beforeInstall()
     try LocalCopyFolder.install(
       stage.url.lastPathComponent, from: stage.parent.handle.fileDescriptor, to: stage.target,
       parent: stage.parent, failure: Failure(L("Escolha um nome novo para a cópia.")))

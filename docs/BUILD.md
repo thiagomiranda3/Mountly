@@ -257,6 +257,14 @@ A consulta de tamanho é cancelada antes de baixar qualquer arquivo. Nesse ponto
 
 O [cálculo do identificador](../Sources/MountCore/VaultReference.swift) é comum às duas origens. No S3, o Mountly reconstrói as pastas implícitas a partir dos caminhos, exige os marcadores das vazias e compara listagens antes e depois da leitura. A verificação usa um leitor temporário sujeito aos limites do volume, sem consultar ou invalidar o cache do Finder. A leitura confirma os bytes observados. Ela não congela o bucket nem impede uma edição posterior.
 
+### Salvar um cofre do S3 no Mac
+
+O mesmo [ensaio](../scripts/vault_s3.py) executa a fase `download` com a conta de leitura em outro processo, sem a senha, a configuração do rclone ou os originais. Use os comandos de [publicação do cofre](#publicar-um-cofre-novo-no-s3). No MinIO e no RustFS, os seis arquivos dos dois cofres devem gerar seis GETs de conteúdo. A medição separa listagens e HEADs. A pausa acontece entre arquivos. A tentativa de repetir a cópia no mesmo destino deve falhar antes da primeira requisição.
+
+O programa de controle confere os dois identificadores, todos os bytes cifrados e as pastas vazias. O `.DS_Store` do Finder fica fora do cofre. No ensaio com Docker, um contêiner Alpine sem rede recebe a pasta baixada e a senha de teste, abre a coleção com o rclone e devolve uma árvore para comparação com o original. Um segundo ensaio lê o bucket diretamente.
+
+A transferência escreve no mesmo fluxo que calcula o identificador remoto. O aplicativo reabre os arquivos locais e recalcula o identificador antes da publicação exclusiva. Essa segunda leitura usa o disco do Mac. O botão de salvar depois de **Conferir conteúdo** começa uma transferência nova porque a conferência anterior descartou o conteúdo lido.
+
 ### Cofre S3 em várias partes
 
 O [laboratório multipart](../scripts/vault_parts.py) cria um bucket temporário com versões, um arquivo de 16 MiB mais nove bytes e um cofre de arquivo único. O arquivo cifrado exige três partes. A última é menor que 8 MiB. Use o MinIO para o teste local e a [rede descartável de contêineres](#clientes-linux-no-docker) com RustFS e Alpine para a verificação independente.

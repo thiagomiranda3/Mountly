@@ -60,6 +60,38 @@ extension VaultReference {
   }
 }
 
+extension VaultInventory {
+  /// Both the original and a freshly downloaded tree must be identified
+  /// by reading the local files through their pinned parent directory.
+  func ciphertextReference(
+    in folder: LocalCopyFolder, using verification: CopyVerification? = nil,
+    remember: (String, Data) -> Void = { _, _ in }
+  ) throws -> VaultReference {
+    try folder.validate()
+    guard root == folder.node, rows.count >= 2 else { throw LocalVault.invalid }
+    var signature = VaultReference.Inventory()
+    for key in rows.keys.sorted(by: { $0.utf8.lexicographicallyPrecedes($1.utf8) }) {
+      try Task.checkCancellation()
+      guard let entry = rows[key] else { throw LocalVault.invalid }
+      switch entry.version {
+      case .directory:
+        try signature.append(key)
+      case .file(let stamp):
+        let file = try open(key, from: folder.handle)
+        let bytes: Data
+        if let verification {
+          bytes = try verification.digest(file.fileDescriptor, matching: stamp)
+        } else {
+          bytes = try fileDigest(descriptor: file.fileDescriptor) { try CopyStamp($0) == stamp }
+        }
+        remember(key, bytes)
+        try signature.append(key, file: (stamp.modified.bytes, bytes))
+      }
+    }
+    return try signature.reference()
+  }
+}
+
 /// The hashes also bind a future copy to the encrypted bytes that were
 /// actually verified. Never retain a decrypting client with this snapshot.
 struct VaultCiphertext: Sendable {
@@ -70,30 +102,12 @@ struct VaultCiphertext: Sendable {
   let reference: VaultReference
 
   init(_ url: URL, folder: LocalCopyFolder, inventory: VaultInventory) throws {
-    try folder.validate()
-    guard inventory.root == folder.node, inventory.rows.count >= 2 else { throw LocalVault.invalid }
     var hashes = [String: Data]()
-    var signature = VaultReference.Inventory()
-    for key in inventory.rows.keys.sorted(by: { $0.utf8.lexicographicallyPrecedes($1.utf8) }) {
-      try Task.checkCancellation()
-      guard let entry = inventory.rows[key] else { throw LocalVault.invalid }
-      switch entry.version {
-      case .directory:
-        try signature.append(key)
-      case .file(let stamp):
-        let file = try inventory.open(key, from: folder.handle)
-        let bytes = try fileDigest(descriptor: file.fileDescriptor) {
-          try CopyStamp($0) == stamp
-        }
-        hashes[key] = bytes
-        try signature.append(key, file: (stamp.modified.bytes, bytes))
-      }
-    }
+    reference = try inventory.ciphertextReference(in: folder) { hashes[$0] = $1 }
     self.url = url
     self.folder = folder
     self.inventory = inventory
     digests = hashes
-    reference = try signature.reference()
     try check()
   }
 

@@ -125,6 +125,8 @@ A partir da compilação 209, **Consultar partes…** aparece se o primeiro item
 
 Na compilação 207 ou posterior, você também pode [conferir todo o cofre no S3](../README.md#conferir-um-cofre-no-s3) pelo identificador salvo. Isso funciona com uma conexão de leitura mesmo depois de remover o registro de lote. Confira o servidor e o caminho exibidos antes de autorizar o tráfego.
 
+Para recuperar a pasta criptografada, escolha [Salvar no Mac…](../README.md#salvar-um-cofre-do-s3-no-mac) na prévia do tamanho. Se o Mountly indicar uma pasta temporária após uma falha, use **Mostrar pasta temporária no Finder**. Preserve o conteúdo até conferir se outro aplicativo alterou a pasta. Só use **Restaurar cofre** após a confirmação da cópia completa.
+
 Se o conteúdo estiver completo, baixe a pasta inteira para um local novo. Confira o identificador que você guardou antes do envio e verifique o recibo criptografado na aba **Conferir**. Esse recibo protege o conjunto de arquivos e pastas. Os recibos locais do lote registram o que o Mac conseguiu confirmar durante a transferência.
 
 ### Localizar registros depois de mudar ou excluir a conexão

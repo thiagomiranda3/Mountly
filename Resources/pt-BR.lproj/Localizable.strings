@@ -1736,8 +1736,6 @@
 "Mountly-… ou s3://…" = "Mountly-… ou s3://…";
 "Identificador salvo" = "Identificador salvo";
 "Confira a cópia criptografada sem senha. Primeiro vamos consultar o tamanho, sem baixar os arquivos." = "Confira a cópia criptografada sem senha. Primeiro vamos consultar o tamanho, sem baixar os arquivos.";
-"A cópia criptografada corresponde ao identificador salvo. Guarde a senha para restaurar o cofre." = "A cópia criptografada corresponde ao identificador salvo. Guarde a senha para restaurar o cofre.";
-"O Mountly vai ler todo o conteúdo pelo S3. Pode haver cobrança pelo tráfego. Nenhum arquivo será restaurado ou alterado." = "O Mountly vai ler todo o conteúdo pelo S3. Pode haver cobrança pelo tráfego. Nenhum arquivo será restaurado ou alterado.";
 "Consultando o tamanho do cofre…" = "Consultando o tamanho do cofre…";
 "%d objetos" = "%d objetos";
 "Partes pendentes no S3" = "Partes pendentes no S3";
@@ -1750,3 +1748,12 @@
 "Fim do identificador" = "Fim do identificador";
 "Consultar partes…" = "Consultar partes…";
 "Consultar partes do primeiro item sem recibo." = "Consultar partes do primeiro item sem recibo.";
+"Salvar no Mac…" = "Salvar no Mac…";
+"Cópia cancelada." = "Cópia cancelada.";
+"Salvando cofre no Mac…" = "Salvando cofre no Mac…";
+"Salvar cofre no Mac" = "Salvar cofre no Mac";
+"Cofre salvo e conferido no Mac" = "Cofre salvo e conferido no Mac";
+"Escolha uma pasta nova. O Mountly vai baixar os dados criptografados e conferir a cópia antes de salvá-la." = "Escolha uma pasta nova. O Mountly vai baixar os dados criptografados e conferir a cópia antes de salvá-la.";
+"Para abrir os arquivos, escolha Restaurar cofre e informe a senha. A pasta salva continua criptografada." = "Para abrir os arquivos, escolha Restaurar cofre e informe a senha. A pasta salva continua criptografada.";
+"A cópia corresponde ao identificador salvo. Salvar no Mac exige um novo download." = "A cópia corresponde ao identificador salvo. Salvar no Mac exige um novo download.";
+"As duas opções leem o cofre inteiro e podem gerar custos de transferência. Salvar no Mac também guarda uma cópia criptografada e verificada em uma pasta nova." = "As duas opções leem o cofre inteiro e podem gerar custos de transferência. Salvar no Mac também guarda uma cópia criptografada e verificada em uma pasta nova.";

@@ -94,6 +94,13 @@ package struct S3VaultCheck: Sendable {
     on storage: Storage, control: DownloadControl,
     observe: (@Sendable (Int64, Int64) -> Void)? = nil
   ) async throws {
+    try await readContents(on: storage, control: control, saving: nil, observe: observe)
+  }
+
+  func readContents(
+    on storage: Storage, control: DownloadControl, saving tree: VaultTreeStage?,
+    observe: (@Sendable (Int64, Int64) -> Void)?
+  ) async throws {
     try requireSource(storage)
     let lease = storage.offlineReader(session: session.generation)
     func freshReader() -> Storage.OfflineReader {
@@ -120,8 +127,15 @@ package struct S3VaultCheck: Sendable {
       let relative = String(path.dropFirst(prefix.count + 1))
       guard let entry = snapshot.entries[path], !entry.directory else {
         try signature.append(relative)
+        if let tree {
+          try await control.checkpoint()
+          try tree.addDirectory(relative)
+        }
         continue
       }
+      let output = try tree?.writer(for: relative)
+      var recorded = false
+      defer { if !recorded { output?.discard() } }
       let base = done
       let result = try await control.review { current in
         if current != sequence {
@@ -130,25 +144,51 @@ package struct S3VaultCheck: Sendable {
         }
         try requireSource(storage)
         let source = reader
+        try output?.restart()
         return try await DownloadControl.interruptibleRead(control) {
-          try await source.digest(path, entry: entry) { part in
+          try await source.digest(path, entry: entry, retaining: output) { part in
             observe?(base + part, bytes)
           }
         }
       }
       sequence = result.sequence
       try signature.append(relative, file: (entry.size, result.value))
+      if let tree, let output {
+        try tree.record(relative, file: output, bytes: entry.size)
+        recorded = true
+      }
       done += entry.size
       observe?(done, bytes)
-    }
-    _ = try await control.review { current in
-      if current != sequence { reader = freshReader() }
-      try await compare(reader)
     }
     try control.checkCancelled()
     try requireSource(storage)
     guard done == bytes, try signature.reference() == expected else {
       throw VaultReference.mismatch
+    }
+    while true {
+      let final = try await control.review { current in
+        try requireSource(storage)
+        let local = try tree?.verify(
+          expecting: expected, using: CopyVerification(control: control, sequence: current))
+        if current != sequence { reader = freshReader() }
+        try await compare(reader)
+        return local
+      }
+      try control.checkCancelled()
+      try requireSource(storage)
+      guard let tree, let local = final.value else { return }
+      func ready() throws {
+        try requireSource(storage)
+        guard try control.ready(since: final.sequence) else { throw DownloadPaused() }
+      }
+      // Publication cannot be retried after a successful rename. Keep it
+      // outside the read loop that discards results on a late pause.
+      do {
+        try tree.finish(local, beforeInstall: ready, validate: ready)
+        return
+      } catch is DownloadPaused {
+        continue
+      }
     }
   }
 }

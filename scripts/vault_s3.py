@@ -15,7 +15,7 @@ import uuid
 
 from docker_faults import interruptions
 from docker_lab import ALPINE, DOCKER, Lab, Remote, limits, swift_env
-from vault_collection import check, receipt, tree
+from vault_collection import check, linux_decrypt, receipt, tree
 from verify_vault import verify_id
 
 
@@ -68,7 +68,7 @@ class Audit:
             if self.delay:
                 time.sleep(self.delay / 1000)
             if method in ("GET", "HEAD"):
-                if self.phase in ("confirm", "late", "corrupt") and kind == "GET":
+                if self.phase in ("confirm", "download", "late", "corrupt") and kind == "GET":
                     self.key(path)
                     tags = headers.get_all("If-Match", [])
                     check(len(tags) == 1 and tags[0].startswith('"') and tags[0].endswith('"'),
@@ -257,6 +257,15 @@ def exercise(peer):
             check(audit.traffic["preview", "GET"] == 0 and audit.traffic["preview", "HEAD"] == 1,
                   "Preview downloaded content or skipped the empty folder")
             test("confirm")
+            test("download")
+            check(audit.traffic["download", "GET"] == 6, "Unexpected payload count on download")
+            for name, before in copies.items():
+                saved = base / ("saved-" + name)
+                verify_id(saved, (base / (name + ".id")).read_text())
+                check(tree(saved) == {k: v for k, v in before.items() if k != ".DS_Store"},
+                      "Downloaded ciphertext differed from the original")
+            check(not list(base.glob(".Mountly-*.vault.noindex")), "Workspace left after success")
+            print("PASS six objects read once, exact ciphertext and independent IDs", flush=True)
             test("late")
             check(audit.late and audit.traffic["late", "GET"] == 4, "Missing late edit")
             test("corrupt")
@@ -266,6 +275,9 @@ def exercise(peer):
             check(not any((base / "config").iterdir()), "Unexpected key material")
             (base / "private").rename(base / "secret")
         if isinstance(peer, Remote):
+            saved = {"sealed/" + k: v for k, v in tree(base / "saved-many").items()}
+            linux_decrypt(base, saved, {**expected, "Mountly.collection": receipt(expected)})
+            print("PASS offline Linux recovery from the downloaded ciphertext", flush=True)
             linux_read(peer, base, expected)
 
 

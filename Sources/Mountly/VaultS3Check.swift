@@ -34,16 +34,28 @@ extension Manager {
     return plan
   }
 
-  func verifyStoredVault(_ plan: S3VaultCheck, control: DownloadControl) async throws {
+  func verifyStoredVault(
+    _ plan: S3VaultCheck, savingTo target: URL? = nil, control: DownloadControl
+  ) async throws {
     let id = plan.profileID
     let origin = try vaultReader(id)
     let storage = origin.bridge.storage
     try plan.requireSource(storage)
     try control.checkCancelled()
-    let phase = L("Conferindo cofre no S3…")
+    let folder: LocalCopyFolder?
+    if let target {
+      folder = try await validateCopyDestination(target, freeName: true)
+      try origin.requireAvailable(self)
+      try plan.requireSource(storage)
+      try control.checkCancelled()
+    } else {
+      folder = nil
+    }
+    let phase = target == nil ? L("Conferindo cofre no S3…") : L("Salvando cofre no Mac…")
     working[id] = phase
     copies[id] = CopyJob(
-      id: id, path: L("Conferir cofre no S3"), control: control,
+      id: id, path: target == nil ? L("Conferir cofre no S3") : L("Salvar cofre no Mac"),
+      control: control,
       total: plan.bytes, indicatorPaths: [plan.prefix])
     let updates = copyUpdates(id, control: control)
     defer {
@@ -52,6 +64,13 @@ extension Manager {
         copies[id] = nil
         working[id] = nil
       }
+    }
+    if let target, let folder {
+      try await plan.save(
+        on: storage, to: target, in: folder, control: control, observe: updates.report)
+      // The exclusive rename has already committed the new local folder.
+      remember(L("Cofre salvo e conferido no Mac") + " · " + storage.profile.name)
+      return
     }
     try await plan.verify(on: storage, control: control, observe: updates.report)
     try origin.requireAvailable(self, working: phase, control: control)
@@ -135,13 +154,35 @@ struct VaultS3CheckReview: View {
       Text(
         complete
           ? L(
-            "A cópia criptografada corresponde ao identificador salvo. Guarde a senha para restaurar o cofre."
+            "A cópia corresponde ao identificador salvo. Salvar no Mac exige um novo download."
           )
           : L(
-            "O Mountly vai ler todo o conteúdo pelo S3. Pode haver cobrança pelo tráfego. Nenhum arquivo será restaurado ou alterado."
+            "As duas opções leem o cofre inteiro e podem gerar custos de transferência. Salvar no Mac também guarda uma cópia criptografada e verificada em uma pasta nova."
           )
       )
       .font(.callout).foregroundStyle(.secondary)
     }.fixedSize(horizontal: false, vertical: true)
+  }
+}
+
+struct VaultS3CheckActions: View {
+  let complete: Bool
+  let back: () -> Void
+  let save: () -> Void
+  let verify: () -> Void
+
+  var body: some View {
+    HStack {
+      if !complete {
+        Button(L("Voltar"), action: back).keyboardShortcut(.cancelAction)
+      }
+      Spacer()
+      Button(L("Salvar no Mac…"), action: save)
+      if complete {
+        Button(L("Concluir"), action: back).keyboardShortcut(.defaultAction)
+      } else {
+        Button(L("Conferir conteúdo"), action: verify).buttonStyle(.borderedProminent)
+      }
+    }
   }
 }

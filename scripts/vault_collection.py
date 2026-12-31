@@ -87,8 +87,8 @@ def mac_recovery(root, binary, expected):
     print("PASS macOS rclone recovered nested paths, empty directory and exact receipt")
 
 
-def linux_recovery(root, encrypted, expected):
-    from docker_lab import ALPINE, DOCKER, PYTHON, Lab, limits, pull_if_missing
+def linux_decrypt(root, encrypted, expected):
+    from docker_lab import ALPINE, DOCKER, Lab, limits
 
     stream = io.BytesIO()
     with tarfile.open(fileobj=stream, mode="w") as tar:
@@ -130,6 +130,14 @@ def linux_recovery(root, encrypted, expected):
             check(member.isdir() or member.isfile(), "Unexpected returned entry type")
             recovered[name] = None if member.isdir() else tar.extractfile(member).read()
     check(recovered == expected, "Alpine tree or data mismatch")
+    return recovered
+
+
+def linux_recovery(root, encrypted, expected):
+    from docker_lab import DOCKER, PYTHON, Lab, limits, pull_if_missing
+
+    recovered = linux_decrypt(root, encrypted, expected)
+    lab = Lab()
     # Send only synthetic fixture bytes and the expected ID. No password or host mounts.
     pull_if_missing(PYTHON)
     request = io.BytesIO()
