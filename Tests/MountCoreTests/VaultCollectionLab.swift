@@ -145,6 +145,9 @@
         throw LocalVault.invalid
       }
       try #require(changed.index.catalog.items == archive.index.catalog.items)
+      await #expect(throws: Failure.self) {
+        try await LocalVault.Contents.collection(changed).verify()
+      }
       #expect(throws: Failure.self) { try changed.restore(to: target, in: parent) { _, _, _ in } }
       try #require(!fm.fileExists(atPath: target.path))
       try noUnclaimedFiles()
@@ -165,6 +168,9 @@
       }
       try #require(!fm.fileExists(atPath: target.path))
       try #require(try Data(contentsOf: part) == before)
+      await #expect(throws: Failure.self) {
+        try await LocalVault.Contents.collection(stale).verify()
+      }
       try Data(before.dropLast(1)).write(to: part, options: .atomic)
       #expect(throws: Failure.self) { try writer.inspectContents(copy, in: folder) }
       try fm.removeItem(at: part)

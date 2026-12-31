@@ -10,6 +10,12 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC16 · Em desenvolvimento
 
+### Compilação 203
+
+**[M242 · Conferir um cofre sem extrair os arquivos](BUILD.md#conferir-o-cofre-local).** A aba **Conferir** mostra o total de arquivos e pastas depois de ler o conteúdo e reconstruir o recibo. Em 31 de dezembro, o ensaio local verificou um cofre de um arquivo e uma coleção de quatro arquivos e três pastas. Recusou arquivos trocados do mesmo tamanho, truncamento e uma pasta alterada. O teste de catálogo cobriu os 4.096 caminhos e rejeitou outra grafia Unicode. Os clientes independentes do macOS e do Alpine recuperaram os bytes de teste.
+
+O conteúdo é comparado com o recibo guardado no próprio cofre. Uma troca da pasta inteira por outra cópia íntegra com a mesma senha pode passar nessa conferência. Guarde uma referência externa quando precisar confirmar uma versão específica.
+
 ### Compilação 202
 
 **[M241 · Conferir o destino do Dropbox depois de uma interrupção](BUILD.md#envio-de-cópia-ao-dropbox).** Uma nova consulta usa a permissão de leitura do disco, compara o tamanho e o hash, lê a revisão quando os metadados correspondem e consulta o caminho novamente. Nenhuma autorização de escrita é necessária. Fechar a janela libera a referência da seleção. Depois de reiniciar o app, selecione o arquivo original e informe o nome usado no destino.
@@ -75,7 +81,9 @@ Em cada tamanho, quatro leituras independentes de 8.193 bytes pelo rclone crypt 
 
 **[M235 · Cliente opcional dentro do pacote](BUILD.md#incluir-o-rclone-no-pacote).** A variante Apple Silicon validada inclui o rclone 1.76.1 e sua licença. Não altera programas instalados no sistema. O pacote sem esse cliente continua aceitando uma instalação externa. A verificação confere a versão, a localização, a licença e a assinatura e executa uma recuperação com o próprio cliente empacotado.
 
-## RC14 · Em validação
+## RC14 · Publicada em 31 de dezembro de 2026
+
+[Baixar o pacote e o SHA-256](https://github.com/thiagomiranda3/Mountly/releases/tag/v1.0.0-rc.14). A validação da revisão `17a90bd` incluiu 742 testes Swift na etapa inicial, 80 pontos de interrupção de gravação e 2.000 operações em um bucket de teste. As 197 edições que perderam uma disputa entre processos ficaram disponíveis para recuperação. O teste de **Limites de conexão** passou nas 60 combinações de protocolo, tamanho e idioma. A imagem montada em leitura passou na verificação do aplicativo e da extensão. O download do pacote publicado coincidiu byte a byte com a imagem de distribuição.
 
 ### Compilação 196
 

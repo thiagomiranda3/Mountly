@@ -75,13 +75,19 @@ struct VaultCatalog: Sendable {
 
   func receipt(_ checks: [String: Data]) throws -> Data {
     guard checks.count == files else { throw LocalVault.invalid }
+    return try assemble { path in
+      guard let sum = checks[path], sum.count == 32 else { throw LocalVault.invalid }
+      return lowerHex(sum)
+    }
+  }
+
+  private func assemble(_ checksum: (String) throws -> String) throws -> Data {
     var digest = SHA256()
     for item in items {
       try Task.checkCancellation()
       let line: String
       if let size = item.size {
-        guard let sum = checks[item.path], sum.count == 32 else { throw LocalVault.invalid }
-        line = "F \(size) \(lowerHex(sum)) \(item.path)\n"
+        line = "F \(size) \(try checksum(item.path)) \(item.path)\n"
       } else {
         line = "D \(item.path)\n"
       }
@@ -91,22 +97,38 @@ struct VaultCatalog: Sendable {
       "\(header)\(lowerHex(digest.finalize()))\n".utf8)
   }
 
-  /// Parse a bounded rclone SHA-256 listing by comparing with the complete
-  /// set of expected records. Any extra line, duplicate or omission fails.
-  func verify(_ listing: Data, checks: [String: Data], receipt: Data) throws {
-    guard listing.last == 10, checks.count == files else { throw LocalVault.invalid }
-    var expected = Set<Data>()
-    for item in items where !item.directory {
-      try Task.checkCancellation()
-      guard let sum = checks[item.path], sum.count == 32 else { throw LocalVault.invalid }
-      expected.insert(Data("\(lowerHex(sum))  \(item.path)".utf8))
+  /// Rebuild a receipt from a bounded independent read of every file,
+  /// including the encrypted receipt. The index supplies directory rows
+  /// and sizes. The checksum listing supplies file contents, never paths
+  /// to open. Invalid UTF-8, aliases and duplicate records all fail closed.
+  func verifyContents(_ listing: Data, receipt: Data) throws {
+    guard listing.last == 10, listing.count <= 8 << 20, matchesHeader(receipt) else {
+      throw LocalVault.invalid
     }
-    expected.insert(Data("\(lowerHex(SHA256.hash(data: receipt)))  \(Self.marker)".utf8))
+    var entries = [Data: String]()
     var start = listing.startIndex
     for end in listing.indices where listing[end] == 10 {
-      guard expected.remove(listing[start..<end]) != nil else { throw LocalVault.invalid }
+      try Task.checkCancellation()
+      let row = listing[start..<end]
+      guard entries.count <= files, (67...1089).contains(row.count),
+        row.dropFirst(64).starts(with: [32, 32]),
+        row.prefix(64).allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }),
+        entries.updateValue(
+          String(decoding: row.prefix(64), as: UTF8.self),
+          forKey: Data(row.dropFirst(66))) == nil
+      else { throw LocalVault.invalid }
       start = end + 1
     }
-    guard expected.isEmpty else { throw LocalVault.invalid }
+    let marker = entries.removeValue(forKey: Data(Self.marker.utf8))
+    guard marker == lowerHex(SHA256.hash(data: receipt)), entries.count == files else {
+      throw LocalVault.invalid
+    }
+    let computed = try assemble { path in
+      guard let sum = entries.removeValue(forKey: Data(path.utf8)) else {
+        throw LocalVault.invalid
+      }
+      return sum
+    }
+    guard entries.isEmpty, computed == receipt else { throw LocalVault.invalid }
   }
 }

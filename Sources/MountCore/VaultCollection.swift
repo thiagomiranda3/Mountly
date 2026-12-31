@@ -106,7 +106,7 @@ extension LocalVault {
     let listing = try configuration.runLocalVault(
       tool, Self.options + ["hashsum", "SHA-256", "--download", "vault:"],
       files: .init(directory: tree.stage.folder), limit: 8 << 20)
-    try source.catalog.verify(listing, checks: checks, receipt: receipt)
+    try source.catalog.verifyContents(listing, receipt: receipt)
     progress(.publishing, count, count)
     try tree.finish(snapshot) { try source.check() }
   }

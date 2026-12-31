@@ -40,7 +40,8 @@
     model.finishVaultOperation(token)
     guard model.vaultOperation == nil else { throw Failure("Vault did not release the app") }
     try capture(LocalVaultPane(model: model), "vault-create")
-    try capture(LocalVaultPane(model: model, restoring: true), "vault-restore")
+    try capture(LocalVaultPane(model: model, operation: .verify), "vault-verify")
+    try capture(LocalVaultPane(model: model, operation: .restore), "vault-restore")
     for kind in [Provider.sftp, .dav, .ftp, .ftps, .implicitFTPS, .s3, .nfs, .smb] {
       var profile = Profile()
       profile.port = kind.port

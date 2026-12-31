@@ -19,20 +19,48 @@ import Testing
   let marker = "\(lowerHex(SHA256.hash(data: receipt)))  Mountly.collection\n"
   let first = "\(lowerHex(contents))  B\n"
   let second = "\(lowerHex(empty))  A/F\n"
-  try catalog.verify(Data((first + marker + second).utf8), checks: checks, receipt: receipt)
+  try catalog.verifyContents(Data((first + marker + second).utf8), receipt: receipt)
+  try catalog.verifyContents(Data((marker + second + first).utf8), receipt: receipt)
+  let noFiles = try VaultCatalog([.init(path: "Empty", size: nil)])
+  let only = try noFiles.receipt([:])
+  let record = "\(lowerHex(SHA256.hash(data: only)))  Mountly.collection\n"
+  try noFiles.verifyContents(Data(record.utf8), receipt: only)
+  #expect(throws: Failure.self) { try noFiles.verifyContents(Data(marker.utf8), receipt: only) }
   for bad in [
     first + marker, marker + first + first, first + second, marker + first + second + "\n",
+    marker + second + first.replacingOccurrences(of: "  B", with: "  b"),
+    marker + second + first.replacingOccurrences(of: "  B", with: " B"),
+    marker + first + second.dropLast(),
+    marker + second + first.uppercased(),
+    marker + second + first.replacingOccurrences(of: lowerHex(contents), with: lowerHex(empty)),
   ] {
-    #expect(throws: Failure.self) {
-      try catalog.verify(Data(bad.utf8), checks: checks, receipt: receipt)
-    }
+    #expect(throws: Failure.self) { try catalog.verifyContents(Data(bad.utf8), receipt: receipt) }
   }
   let renamed = try VaultCatalog(
     catalog.items.map {
       $0.path == "A/Empty" ? .init(path: "A/Other", size: nil) : $0
     })
   #expect(try renamed.receipt(checks) != receipt)
+  #expect(throws: Failure.self) {
+    try renamed.verifyContents(Data((first + marker + second).utf8), receipt: receipt)
+  }
   #expect(throws: Failure.self) { try catalog.receipt(["B": contents]) }
+}
+
+@Test func collectionVerificationRequiresExactPathsAtCapacity() throws {
+  let paths = (0..<VaultCatalog.maxEntries).map { "Café \($0)" }
+  let catalog = try VaultCatalog(paths.map { .init(path: $0, size: 0) })
+  let hash = Data(SHA256.hash(data: Data()))
+  let expected = try catalog.receipt(Dictionary(uniqueKeysWithValues: paths.map { ($0, hash) }))
+  var listing = Data("\(lowerHex(SHA256.hash(data: expected)))  Mountly.collection\n".utf8)
+  let digest = lowerHex(hash)
+  for path in paths.reversed() { listing.append(Data("\(digest)  \(path)\n".utf8)) }
+  try catalog.verifyContents(listing, receipt: expected)
+  let other = Data(
+    String(decoding: listing, as: UTF8.self).decomposedStringWithCanonicalMapping.utf8)
+  #expect(throws: Failure.self) { try catalog.verifyContents(other, receipt: expected) }
+  listing.append(Data("\(digest)  Extra\n".utf8))
+  #expect(throws: Failure.self) { try catalog.verifyContents(listing, receipt: expected) }
 }
 
 @Test func collectionRefusesAmbiguousPathsAndOverflows() throws {
@@ -85,6 +113,17 @@ import Testing
     let contents = try reader.inspectContents(sealed, in: directory)
     guard case .collection(let archive) = contents else { throw LocalVault.invalid }
     #expect(archive.bytes == selection.bytes && archive.count == selection.count)
+    let diskBefore = try FileManager.default.contentsOfDirectory(atPath: root.path).sorted()
+    let verification = try await contents.verify()
+    try #require(verification == LocalVault.Check(files: 4, folders: 3))
+    try #require(
+      try FileManager.default.contentsOfDirectory(atPath: root.path).sorted() == diskBefore)
+    let cancelled = Task.detached {
+      withUnsafeCurrentTask { $0?.cancel() }
+      return try await contents.verify()
+    }
+    await #expect(throws: CancellationError.self) { try await cancelled.value }
+    print("PASS checked encrypted collection without a destination and cancelled a new check")
     let restored = root.appending(path: "returned", directoryHint: .isDirectory)
     try await contents.restore(to: restored, in: parent) { phase, step, total in
       print("RESTORE", phase, step, total)

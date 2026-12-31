@@ -58,6 +58,10 @@ import Testing
         throw LocalVault.invalid
       }
       try #require(archive.name == source.name)
+      let check = try await LocalVault.Contents.file(archive).verify()
+      try #require(check == LocalVault.Check(files: 1, folders: 0))
+      try #require(!FileManager.default.fileExists(atPath: recovered.path))
+      print("PASS single vault checked without extracting")
       try await archive.restore(to: recovered, in: parent) { phase in print("Restore phase", phase)
       }
       try #require(try fileDigest(recovered) == reference)
@@ -273,6 +277,7 @@ import Testing
     try file.truncate(atOffset: 129)
     try file.close()
     let truncated = try reader.inspect(copy, in: altered)
+    await #expect(throws: Failure.self) { try await LocalVault.Contents.file(truncated).verify() }
     await #expect(throws: Failure.self) {
       try await truncated.restore(to: destination, in: parent) { _ in }
     }

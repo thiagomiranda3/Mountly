@@ -4,6 +4,8 @@
 
 Volumes remotos no Finder, controlados por um único ícone na barra de menus. Feito para macOS 27 em Swift 6, SwiftUI e AppKit. Código aberto sob [licença MIT](LICENSE).
 
+**[Baixar RC14 para Apple Silicon](https://github.com/thiagomiranda3/Mountly/releases/tag/v1.0.0-rc.14)** · Para editar por FTP ou FTPS, revise a [confirmação de uso exclusivo](#escrita-em-ftp-e-ftps).
+
 **1.0.0-rc.16 em desenvolvimento** · [Envie uma cópia ao Dropbox](#enviar-uma-cópia-ao-dropbox) ou [crie um cofre local](#cofre-local).
 
 [Retome um arquivo ou escolha outro nome](#retomar-um-arquivo-ou-escolher-outro-nome), [confira uma cópia de pasta interrompida](#salvar-uma-pasta-offline) e [pause a conferência local](#conferência-antes-de-salvar).
@@ -948,7 +950,8 @@ Em **Ajustes → Avançado → Dados locais → Cofre local…**, guarde uma có
 1. Em **Criar cofre**, escolha até 256 itens de uma mesma pasta local. Entram subpastas vazias e arquivos ocultos, exceto `.DS_Store`. Confira a quantidade de itens e o tamanho antes de prosseguir.
 2. Escolha uma senha longa e exclusiva, repita-a e guarde-a em um gerenciador de senhas. São aceitos 12 caracteres ou mais, até 180 bytes, sem quebras de linha ou espaços nas pontas. O Mountly não salva a senha nas Chaves do Mac e não consegue recuperá-la.
 3. Clique em **Escolher destino…** e dê um nome neutro à nova pasta. O Mountly relê a cópia e confere nomes, tamanhos e conteúdo antes de publicá-la. Guarde a pasta inteira, inclusive o recibo criptografado.
-4. Em **Restaurar cofre**, selecione a pasta inteira e digite a senha. Escolha um nome livre fora do cofre. Um arquivo volta como arquivo. Uma coleção volta como uma nova pasta com a estrutura original. O Mountly preserva um destino que surgir durante a operação.
+4. Para testar a integridade sem extrair os arquivos, use **Conferir** na compilação 203 ou posterior. Selecione a pasta do cofre, digite a senha e clique em **Conferir conteúdo**. O Mountly lê todo o conteúdo e compara o resultado com o recibo da criação. Uma alteração durante a leitura ou um arquivo ausente impede a confirmação.
+5. Em **Restaurar cofre**, selecione a pasta inteira e digite a senha. Escolha um nome livre fora do cofre. Um arquivo volta como arquivo. Uma coleção volta como uma nova pasta com a estrutura original. O Mountly preserva um destino que surgir durante a operação.
 
 **O que é preservado.** O cofre guarda o conteúdo principal, a estrutura e os nomes normalizados em Unicode NFC. A coleção admite até 4.096 itens, 32 níveis e 143 bytes por nome, dentro do limite de caminho do disco. A raiz reserva `Mountly.collection` para a lista de conferência. O formato de um arquivo reserva `Mountly.sha256`. Nomes ambíguos, links, aliases, pacotes e bifurcações de recursos podem impedir a operação. Se precisar de etiquetas, permissões ou outros metadados, use o Finder para comprimir os itens antes e confira o que foi preservado ao descompactar. Mantenha os originais.
 

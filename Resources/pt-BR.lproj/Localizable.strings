@@ -1693,3 +1693,6 @@
 "O Dropbox não encontrou esse nome agora. A resposta pode mudar. Guarde o original e confira de novo antes de enviar." = "O Dropbox não encontrou esse nome agora. A resposta pode mudar. Guarde o original e confira de novo antes de enviar.";
 "Nenhum arquivo foi enviado nesta conferência." = "Nenhum arquivo foi enviado nesta conferência.";
 "Conferir cópia no Dropbox" = "Conferir cópia no Dropbox";
+"Cofre conferido" = "Cofre conferido";
+"O conteúdo conferiu com o recibo do cofre. Nenhum arquivo foi restaurado." = "O conteúdo conferiu com o recibo do cofre. Nenhum arquivo foi restaurado.";
+"Selecione a pasta do cofre. O Mountly lê e confere todos os arquivos sem gravar cópias descriptografadas no disco." = "Selecione a pasta do cofre. O Mountly lê e confere todos os arquivos sem gravar cópias descriptografadas no disco.";

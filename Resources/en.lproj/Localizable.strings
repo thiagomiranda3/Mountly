@@ -1693,3 +1693,6 @@
 "O Dropbox não encontrou esse nome agora. A resposta pode mudar. Guarde o original e confira de novo antes de enviar." = "Dropbox could not find that name right now. This may change. Keep the original and check again before uploading.";
 "Nenhum arquivo foi enviado nesta conferência." = "No file was uploaded during this check.";
 "Conferir cópia no Dropbox" = "Check Copy in Dropbox";
+"Cofre conferido" = "Vault checked";
+"O conteúdo conferiu com o recibo do cofre. Nenhum arquivo foi restaurado." = "The contents match the vault receipt. No files were restored.";
+"Selecione a pasta do cofre. O Mountly lê e confere todos os arquivos sem gravar cópias descriptografadas no disco." = "Choose the vault folder. Mountly reads and checks every file without writing decrypted copies to disk.";

@@ -5,7 +5,10 @@ import SwiftUI
 struct LocalVaultPane: View {
   let model: Manager
   @Environment(\.dismiss) private var dismiss
-  @State var restoring = false
+  enum Operation { case create, verify, restore }
+  @State var operation = Operation.create
+  private var opening: Bool { operation != .create }
+  @State private var verification: LocalVault.Check?
   @State private var selection: URL?
   @State private var file: LocalVault.Source?
   @State private var collection: LocalVault.Selection?
@@ -20,7 +23,7 @@ struct LocalVaultPane: View {
   @State private var job: Task<Void, Never>?
 
   private var matches: Bool {
-    restoring || password.utf8.elementsEqual(confirmation.utf8)
+    opening || password.utf8.elementsEqual(confirmation.utf8)
   }
 
   private var ready: Bool {
@@ -40,12 +43,12 @@ struct LocalVaultPane: View {
       }
       if let result {
         Divider()
-        Label(
-          restoring ? L("Cópia restaurada e conferida") : L("Cofre criado e conferido"),
-          systemImage: "checkmark.circle.fill"
-        ).foregroundStyle(.green)
-        Text(result.lastPathComponent).lineLimit(2).truncationMode(.middle)
-        if !restoring {
+        Label(resultTitle, systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+        Text(result.lastPathComponent).lineLimit(2).truncationMode(.middle).privacySensitive()
+        if let verification {
+          Text(Self.totals(verification)).font(.callout)
+          note(L("O conteúdo conferiu com o recibo do cofre. Nenhum arquivo foi restaurado."))
+        } else if !opening {
           note(
             L(
               "Guarde a pasta inteira. Para restaurar, selecione a pasta e informe a mesma senha."
@@ -59,11 +62,12 @@ struct LocalVaultPane: View {
           Button(L("Concluir")) { dismiss() }.keyboardShortcut(.defaultAction)
         }
       } else {
-        Picker(L("Operação"), selection: $restoring) {
-          Text(L("Criar cofre")).tag(false)
-          Text(L("Restaurar cofre")).tag(true)
+        Picker(L("Operação"), selection: $operation) {
+          Text(L("Criar cofre")).tag(Operation.create)
+          Text(L("Conferir")).tag(Operation.verify)
+          Text(L("Restaurar cofre")).tag(Operation.restore)
         }.pickerStyle(.segmented).labelsHidden()
-          .onChange(of: restoring) { _, _ in reset() }
+          .onChange(of: operation) { _, _ in reset() }
           .disabled(job != nil)
         content.disabled(job != nil)
         status
@@ -72,8 +76,10 @@ struct LocalVaultPane: View {
             if let job { job.cancel() } else { dismiss() }
           }.keyboardShortcut(.cancelAction)
           Spacer()
-          Button(L("Escolher destino…")) { submit() }
-            .keyboardShortcut(.defaultAction).disabled(!ready || job != nil)
+          Button(operation == .verify ? L("Conferir conteúdo") : L("Escolher destino…")) {
+            submit()
+          }
+          .keyboardShortcut(.defaultAction).disabled(!ready || job != nil)
         }
       }
     }.padding(20).frame(width: 444, alignment: .leading).fixedSize(
@@ -91,12 +97,33 @@ struct LocalVaultPane: View {
       .fixedSize(horizontal: false, vertical: true)
   }
 
+  private var resultTitle: String {
+    switch operation {
+    case .create: L("Cofre criado e conferido")
+    case .verify: L("Cofre conferido")
+    case .restore: L("Cópia restaurada e conferida")
+    }
+  }
+
+  private static func totals(_ check: LocalVault.Check) -> String {
+    var parts = [String]()
+    if check.files > 0 {
+      parts.append(
+        check.files == 1 ? L("1 arquivo") : String(format: L("%d arquivos"), check.files))
+    }
+    if check.folders > 0 {
+      parts.append(
+        check.folders == 1 ? L("1 pasta") : String(format: L("%d pastas"), check.folders))
+    }
+    return parts.joined(separator: " · ")
+  }
+
   private var selectionTitle: String {
     if let collection, collection.selectedCount > 1 {
       return String(format: L("%d itens selecionados"), collection.selectedCount)
     }
     return selection?.lastPathComponent
-      ?? (restoring ? L("Pasta do cofre") : L("Arquivos ou pastas"))
+      ?? (opening ? L("Pasta do cofre") : L("Arquivos ou pastas"))
   }
 
   private static func summary(count: Int, bytes: Int64) -> String {
@@ -118,7 +145,12 @@ struct LocalVaultPane: View {
       Spacer()
       Button(L("Escolher…")) { choose() }
     }
-    if restoring {
+    if operation == .verify {
+      note(
+        L(
+          "Selecione a pasta do cofre. O Mountly lê e confere todos os arquivos sem gravar cópias descriptografadas no disco."
+        ))
+    } else if opening {
       note(
         L(
           "Selecione um cofre criado pelo Mountly. O conteúdo restaurado ficará legível no destino."
@@ -132,15 +164,15 @@ struct LocalVaultPane: View {
     VStack(alignment: .leading, spacing: 8) {
       SecureField(L("Senha do cofre"), text: $password)
         .privacySensitive().onChange(of: password) { _, _ in issue = "" }
-      if !restoring {
+      if !opening {
         SecureField(L("Repita a senha"), text: $confirmation)
           .privacySensitive()
       }
-      if !restoring && !confirmation.isEmpty && !matches {
+      if !opening && !confirmation.isEmpty && !matches {
         Text(L("As senhas não coincidem.")).font(.callout).foregroundStyle(.red)
       } else if !password.isEmpty, let reason = passwordError {
         note(reason)
-      } else if !restoring {
+      } else if !opening {
         note(
           L(
             "Use 12 caracteres ou mais. Guarde a senha em um local seguro. O Mountly não consegue recuperá-la."
@@ -174,6 +206,7 @@ struct LocalVaultPane: View {
   }
 
   private func reset() {
+    verification = nil
     selection = nil
     file = nil
     collection = nil
@@ -227,15 +260,15 @@ struct LocalVaultPane: View {
     start { _ in
       let panel = NSOpenPanel()
       panel.canChooseDirectories = true
-      panel.canChooseFiles = !restoring
-      panel.allowsMultipleSelection = !restoring
+      panel.canChooseFiles = !opening
+      panel.allowsMultipleSelection = !opening
       panel.resolvesAliases = false
       panel.message =
-        restoring ? L("Selecione a pasta do cofre.") : L("Até 256 itens de uma mesma pasta local.")
+        opening ? L("Selecione a pasta do cofre.") : L("Até 256 itens de uma mesma pasta local.")
       guard let url = await pick(panel) else { return }
       reset()
       activity = L("Conferindo seleção…")
-      if restoring {
+      if opening {
         folder = try await LocalCopyFolder.inspect(url)
       } else if panel.urls.count == 1 && !url.hasDirectoryPath {
         file = try await LocalVault.select(url)
@@ -278,9 +311,21 @@ struct LocalVaultPane: View {
         }
       }
       let opened: LocalVault.Contents?
-      if restoring, let folder {
+      if opening {
+        guard let folder else { return }
         show(.preparing, for: id)
-        opened = try await LocalVault.contents(selection, in: folder, password: secret)
+        let contents = try await LocalVault.contents(selection, in: folder, password: secret)
+        if operation == .verify {
+          show(.checking, for: id)
+          let check = try await contents.verify()
+          try Task.checkCancellation()
+          guard request == id else { return }
+          reset()
+          verification = check
+          result = selection
+          return
+        }
+        opened = contents
       } else {
         opened = nil
       }
