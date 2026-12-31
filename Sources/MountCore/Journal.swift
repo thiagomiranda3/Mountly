@@ -355,14 +355,16 @@ package struct WriteLocations: Codable, Sendable {
     case empty, metadata
   }
   fileprivate let companion: Companion?
+  fileprivate let reservationProof: Data?
   package var backup: String? {
-    let prefix: String =
+    guard replacing else { return nil }
+    let name =
       switch companion {
-      case .empty: ".Mountly-empty-"
-      case .metadata: ".Mountly-metadata-"
-      case nil: "Mountly-backup-"
+      case .empty: FinderReservations.name(transaction, proof: reservationProof)
+      case .metadata: ".Mountly-metadata-" + transaction.uuidString
+      case nil: "Mountly-backup-" + transaction.uuidString
       }
-    return replacing ? parent(path).appendingRemote(prefix + transaction.uuidString) : nil
+    return parent(path).appendingRemote(name)
   }
   package var temporary: String {
     parent(path).appendingRemote("Mountly-upload-" + transaction.uuidString + ".partial")
@@ -395,11 +397,20 @@ extension Journal {
       record.path.utf8.elementsEqual(path.utf8), let target = record.target,
       !FileManager.default.fileExists(atPath: url.path)
     else { throw Failure(L("Pendência incompatível.")) }
+    let transaction = UUID()
+    let proof: Data?
+    if replacing, companion == .empty {
+      let root = folder.deletingLastPathComponent().deletingLastPathComponent()
+      proof = FinderReservations(profile: profile, root: root).issue(
+        transaction, directory: parent(path))
+    } else {
+      proof = nil
+    }
     let names = WriteLocations(
-      target: target, path: path, transaction: UUID(),
+      target: target, path: path, transaction: transaction,
       claim: profile.kind.usesRename ? UUID() : nil, replacing: replacing,
       witness: writer?.identity, issuer: profile.kind.usesRename ? profile.writerCode : nil,
-      companion: replacing ? companion : nil)
+      companion: replacing ? companion : nil, reservationProof: proof)
     try DiskState.write(names, to: url, durable: true, exclusive: true)
     try files.remember("locations.plist")
     return names

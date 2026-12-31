@@ -51,7 +51,7 @@ package final class Bridge: @unchecked Sendable {
     autoreleaseFrequency: .workItem)
   package let storage: Storage
   let attachment = Mutex<Mount.Attachment?>(nil)
-  let pages = FolderPages()
+  let pages: FolderPages
   let image: LocalImage?
   let connections = LoopbackConnections()
   var imageConnections: LoopbackConnections? { image == nil ? nil : connections }
@@ -98,6 +98,10 @@ package final class Bridge: @unchecked Sendable {
       throw Failure(L("Protocolo incompatível."))
     }
     self.storage = storage
+    let kind = storage.profile.kind
+    self.pages = FolderPages(
+      reservations: image == nil && (kind.usesRename || kind == .dav)
+        ? FinderReservations(profile: storage.profile, root: journalRoot) : nil)
     let password = UUID().uuidString + UUID().uuidString
     self.password = password
     authorization = "Basic " + Data(("mountly:" + password).utf8).base64EncodedString()
@@ -303,7 +307,8 @@ package final class Bridge: @unchecked Sendable {
           if let slice = result.items {
             children = Array(slice)
           } else {
-            children = pages.entries(try await storage.finderList(path))
+            let items = try await storage.finderList(path)
+            children = pages.entries(pages.visible(items, in: path))
             for marker in write ? writes.checkpoints.children(of: path, session: generation) : []
             where !children.contains(where: { $0.name == marker.name }) {
               children.append(marker)

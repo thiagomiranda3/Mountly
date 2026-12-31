@@ -10,6 +10,18 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC25 · Em desenvolvimento
 
+### Compilação 262
+
+**[M308 · Trazer de volta a pasta inteira](BUILD.md#cópia-entre-volumes-e-conflitos-no-finder).** A cópia de uma árvore inteira mostrou dois comportamentos que uma seleção de arquivos isolados não revelava. O SFTP recusava aspas nos comandos de publicação. Em cinco protocolos, o Finder também copiava reservas vazias do servidor para dentro da pasta e do pacote RTFD. O cliente SFTP agora trata aspas e barras invertidas como partes literais de cada nome. O teste inclui uma marca combinante depois da barra invertida e compara os nomes em UTF-8 antes e depois da renomeação.
+
+Para reconhecer uma reserva, a montagem de rede exige um arquivo vazio e uma identificação HMAC-SHA256 válida para aquela transação, pasta e destino. O Mac cria uma única chave local como atributo da pasta de recuperação ao registrar a primeira reserva. As listagens comuns não precisam abrir essa pasta. Se a identificação estiver ausente ou inválida, o arquivo permanece na listagem. O filtro vale para o Finder, a busca e a paginação dessa montagem. A [recuperação](RECOVERY.md#conflito-ao-copiar-ou-mover-pelo-finder) e as conferências de gravação continuam consultando os arquivos do servidor.
+
+O laboratório usa o Finder e `FileManager` para copiar uma pasta, ejetar, remontar com um novo perfil de leitura e trazer a pasta de volta. Compara separadamente a origem, o servidor e o destino. Inclui nomes reservados simulados, arquivo vazio, pasta vazia, pacote e símbolos. Também exercita as duas formas observadas do registro de progresso do Finder, com 288 e 416 bytes no atributo de origem. O reconhecimento exige a estrutura completa de controle e um recurso vazio.
+
+Em uma repetição pelo Finder, o macOS registrou `dsHelperCrashedErr` com erro `-8003` no auxiliar de cópia. A conferência detectou a interrupção. A origem continuou íntegra e o destino no FTPS implícito continha apenas a criação vazia do arquivo de 3.145.733 bytes. A causa do encerramento permanece desconhecida. As repetições com registro das operações e com atraso não reproduziram esse erro. Se o Finder interromper a cópia antes de enviar os dados, preserve o original e confira o destino antes de tentar novamente.
+
+Um atraso superior a dez segundos reproduziu outro problema. O Mountly tratava uma tentativa de recriação como exclusão do usuário. Agora, enquanto o Finder atualiza o registro de progresso de uma pasta recém-criada na mesma seleção, a proteção continua a recusar a remoção da reserva sem disparar um alerta indevido. A exceção exige a mesma pasta de destino, sessão e versão vazia, duas aberturas prévias e progresso nos últimos dez segundos. Expira em um minuto. A abertura e a gravação continuam verificando o estado do arquivo. Os 18 trajetos passaram com uma pausa de onze segundos no servidor FTPS implícito. A conferência depois da ejeção também passou nos seis serviços.
+
 ### Compilação 261
 
 **[Custo da ponte de leitura](BUILD.md#custo-da-ponte-de-leitura).** O cliente WebDAV do macOS pode reutilizar uma conexão local em até 4.096 pedidos. A ponte autentica cada pedido, confere os limites da resposta e encerra a conexão ao fim de uma gravação, falha de transferência ou cinco segundos à espera de outro pedido. Uma consulta de propriedades que confirma a ausência de um item pode devolver uma resposta vazia e continuar. O cancelamento de uma leitura em preparação libera a transferência no servidor.

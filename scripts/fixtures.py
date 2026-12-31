@@ -218,6 +218,19 @@ class ImplicitFTPS(FixtureFTPS):
     login_attempts = 0
     handshakes = 0
 
+    paused = 0
+
+    def ftp_MKD(self, path):
+        # Pause the folder creation after Finder reserved the two adjacent
+        # files. A slow server must not turn cleanup into a user deletion.
+        folder = Path(path)
+        if (os.getenv("MOUNTLY_FINDER_DELAY") == "1" and os.getenv("MOUNTLY_FINDER_ROUNDTRIP") == "copy"
+                and folder.parts[-3:-1] == ("Finder-" + IMPLICIT_FTPS, "Upload")
+                and folder.name.endswith(" (1)")):
+            type(self).paused += 1
+            time.sleep(11)
+        return super().ftp_MKD(path)
+
     def handle(self):
         self.secure_connection(self.ssl_context)
 
@@ -975,6 +988,10 @@ async def main():
         if os.getenv("MOUNTLY_FINDER_ROUNDTRIP"):
             import finder_roundtrip
             await asyncio.to_thread(finder_roundtrip.run, base, root, s3, env)
+            if os.getenv("MOUNTLY_FINDER_DELAY") == "1":
+                if ImplicitFTPS.paused != 1:
+                    raise RuntimeError("Expected one delayed implicit FTPS folder creation")
+                print("PASS Finder delay at the FTPS server")
             return
         if os.getenv("MOUNTLY_NAME_RACE") == "delivery":
             import delivery_lab

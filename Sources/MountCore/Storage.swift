@@ -1174,26 +1174,33 @@ package final class Storage: @unchecked Sendable {
       // Resolve synthetic pages against the same directory Finder sees.
       // A temporary or claim must not shift an item into another page.
       let folder = real
-      let (item, i, count): (Entry, Int, Int) = try await directoryRead(
+      let (items, i): ([Entry], Int) = try await directoryRead(
         folder, browsing: true, session: session,
         display: { window in
           guard let items = window.listing(folder),
             let position = items.firstIndex(where: { $0.name == name })
           else { return nil }
-          return (items[position], position, items.count)
+          return (items, position)
         },
         cachedDisplay: { listing in
           guard let i = listing.index[name] else { throw Failure(L("Item não encontrado."), 404) }
-          return (listing.entries[i], i, listing.entries.count)
+          return (listing.entries, i)
         }
       ) { store in
         let (items, index) = try store.listCanonical(folder)
         guard let i = index[name] else { throw Failure(L("Item não encontrado."), 404) }
-        return (items[i], i, items.count)
+        return (items, i)
       }
       try checkReadSession(session)
-      if count > FolderPages.limit {
-        visible = visible.appendingRemote(pages.name(i - i % FolderPages.size, count))
+      let item = items[i]
+      if items.count > FolderPages.limit {
+        let shown = pages.visible(items, in: folder)
+        let position = shown.count == items.count ? i : shown.firstIndex(of: item)
+        guard let position else { throw Failure(L("Item não encontrado."), 404) }
+        if shown.count > FolderPages.limit {
+          let first = position - position % FolderPages.size
+          visible = visible.appendingRemote(pages.name(first, shown.count))
+        }
       }
       real = real.appendingRemote(item.name)
       visible = visible.appendingRemote(item.name)

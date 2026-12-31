@@ -157,7 +157,6 @@
 "Nenhuma versão estável publicada." = "No stable release published.";
 "Nesta sessão" = "This session";
 "Nome do remoto no rclone" = "rclone remote name";
-"Nome incompatível com gravação SFTP." = "This filename cannot be written over SFTP.";
 "Nome inválido." = "Invalid name.";
 "Nome no Finder" = "Name in Finder";
 "Nomes incompatíveis ou duplicados nesta pasta." = "Unsupported or duplicate names in this folder.";

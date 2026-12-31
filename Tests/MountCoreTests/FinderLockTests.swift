@@ -183,3 +183,46 @@ import Testing
   let retry = try await locks.acquire(path, nil, native: true)
   #expect(retry.expected?.entry == saved.entry)
 }
+
+@Test func finderSlowSelectionUsesOnlyLiveProgressFromTheSameFolderAndSession() async throws {
+  let now = ContinuousClock.now
+  let name = "Café/Notas"
+  let marker = "Café/._Dados"
+  let folder = "Café/Dados"
+  for scenario in [
+    "live", "missing", "no-progress", "other", "spelling", "session",
+    "prior", "forgotten", "expired", "too-old", "future",
+  ] {
+    let locks = FinderLocks()
+    let controls = FinderCheckpoints()
+    let created = FinderLocks.File(
+      path: name, entry: Entry(name: "Notas"), digest: Data(repeating: 0, count: 32), session: 4,
+      initial: true)
+    try await locks.remember(name, creation: created, now: now)
+    for _ in 0..<2 {
+      let token = try await locks.acquire(name, nil, native: true, now: now).token
+      try await locks.release(name, token, now: now)
+    }
+    let at = now + .seconds(scenario == "too-old" ? 60 : 18)
+    let path =
+      scenario == "other"
+      ? "A/Dados" : (scenario == "spelling" ? folder.decomposedStringWithCanonicalMapping : folder)
+    let session: UInt64 = scenario == "session" ? 5 : 4
+    if scenario != "missing" {
+      controls.createdFolder(
+        path, session: session, now: now + .seconds(scenario == "prior" ? -1 : 3))
+    }
+    if scenario != "no-progress" {
+      let age = scenario == "future" ? -1 : scenario == "expired" ? 10 : 1
+      let key = path == folder ? marker : "A/._Dados"
+      controls.progress(key, session: session, now: at - .seconds(age))
+    }
+    if scenario == "forgotten" { controls.remove(marker) }
+    let file = try #require(try await locks.mutation(name, nil, now: at))
+    let resumed = await locks.resumeAfterRefusal(name, file: file, checkpoints: controls, now: at)
+    #expect(resumed == (scenario == "live"), "case \(scenario)")
+    let expected = try await locks.acquire(name, nil, native: true, now: at).expected
+    #expect(expected?.initial == (scenario == "live"), "case \(scenario)")
+    #expect(expected?.entry == file.entry && expected?.digest == file.digest)
+  }
+}

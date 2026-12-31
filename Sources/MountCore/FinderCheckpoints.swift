@@ -20,6 +20,7 @@ final class FinderCheckpoints: Sendable {
   private struct Created {
     let session: UInt64
     let time: ContinuousClock.Instant
+    var progress: ContinuousClock.Instant?
   }
   private let folders = Mutex<[String: Created]>([:])
 
@@ -42,6 +43,33 @@ final class FinderCheckpoints: Sendable {
         now - created.time < .seconds(60)
       else { return false }
       return true
+    }
+  }
+
+  /// A mixed selection can take more than ten seconds to reserve. Only
+  /// extend a sibling's cleanup refusal while this Finder is still sending
+  /// verified, live copy-control records for a folder in that selection.
+  func progress(_ path: String, session: UInt64, now: ContinuousClock.Instant = .now) {
+    folders.withLock { table in
+      guard let item = table[path], item.session == session, item.time <= now,
+        now - item.time < .seconds(60)
+      else { return }
+      table[path]?.progress = now
+    }
+  }
+
+  func copyingSibling(
+    of path: String, session: UInt64, since start: ContinuousClock.Instant,
+    now: ContinuousClock.Instant
+  ) -> Bool {
+    let folder = parent(path)
+    return folders.withLock { table in
+      table.contains { marker, item in
+        guard item.session == session, start <= item.time, let progress = item.progress,
+          progress <= now, now - progress < .seconds(10)
+        else { return false }
+        return parent(marker).utf8.elementsEqual(folder.utf8)
+      }
     }
   }
 
@@ -126,6 +154,7 @@ final class FinderCheckpoints: Sendable {
       }
       table[file.path] = Value(original: file, entry: entry, bytes: bytes, waiting: nil)
     }
+    progress(file.path, session: file.session)
     try? previous.waiting?.confirmed()
     return true
   }
@@ -168,7 +197,10 @@ final class FinderCheckpoints: Sendable {
       else { return false }
       switch key {
       case "com.apple.finder.copy.source":
-        guard size == 416 else { return false }
+        // Finder uses both lengths for the source attribute. The
+        // payload itself is opaque. Require the rest of the control
+        // record to match exactly, including a blank resource map.
+        guard size == 288 || size == 416 else { return false }
       case "com.apple.metadata:kMDItemResumableCopy":
         guard b[next..<(next + size)].elementsEqual(resumable) else { return false }
       case "com.apple.finder.copy.checkpoint#N":

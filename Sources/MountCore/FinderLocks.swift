@@ -136,15 +136,21 @@ actor FinderLocks {
   /// A protected volume refuses to delete a just-created empty reservation.
   /// Finder can continue by filling that same file. Treat the next locked
   /// save as a first write, not a replacement of a user document.
-  func resumeAfterRefusal(_ path: String, file: File, now: ContinuousClock.Instant = .now) -> Bool {
+  func resumeAfterRefusal(
+    _ path: String, file: File, checkpoints: FinderCheckpoints? = nil,
+    now: ContinuousClock.Instant = .now
+  ) -> Bool {
     guard !file.initial, !file.transient, file.entry.size == 0,
-      let start = file.reservedAt, start <= now, now - start < .seconds(10),
+      let start = file.reservedAt, start <= now, now - start < .seconds(60),
       (items[path]?.expires ?? now) <= now, let record = recent[path] ?? older[path],
       record.closed, !record.failed, record.file.reservedAt == start,
       record.file.entry == file.entry,
       record.file.session == file.session, record.file.digest == file.digest,
       record.file.path.utf8.elementsEqual(file.path.utf8),
-      record.expires > now + .seconds(590)
+      record.expires > now + .seconds(540),
+      now - start < .seconds(10)
+        || checkpoints?.copyingSibling(
+          of: file.path, session: file.session, since: start, now: now) == true
     else { return false }
     let resumed = File(
       path: file.path, entry: file.entry, digest: file.digest,

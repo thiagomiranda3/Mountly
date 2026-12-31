@@ -264,7 +264,7 @@ struct FinderWrites: Sendable {
     // Finder can still write under the original expectation.
     if webDAVFS, protect || storage.profile.kind == .s3, !conditions.needsCurrentEntry,
       h["if"] == nil, let file, file.reservedAt != nil,
-      await locks.resumeAfterRefusal(path, file: file)
+      await locks.resumeAfterRefusal(path, file: file, checkpoints: checkpoints)
     {
       try await file.verify(on: storage)
       try await io.respond(403)

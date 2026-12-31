@@ -210,6 +210,7 @@
     let lab = try FinderRoundTrip(env)
     switch env["MOUNTLY_FINDER_ROUNDTRIP"] {
     case "copy": try await lab.exerciseCopies()
+    case "return": try await lab.exerciseReturn()
     case "metadata": try await lab.exerciseMetadata()
     case "visibility": try await lab.exerciseVisibility()
     case "conflict", "flush", "move-failure":

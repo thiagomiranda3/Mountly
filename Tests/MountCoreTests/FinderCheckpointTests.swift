@@ -47,6 +47,12 @@ func checkpointSample(key: String = "com.apple.finder.copy.source", payload: Dat
 @Test func finderCheckpointOnlyAcceptsCopyControls() throws {
   let item = checkpointSample()
   #expect(FinderCheckpoints.isCopyProgress(item, continuing: false))
+  let single = checkpointSample(payload: Data(repeating: 7, count: 288))
+  #expect(FinderCheckpoints.isCopyProgress(single, continuing: false))
+  for length in [1, 287, 289, 415, 417] {
+    let unknown = checkpointSample(payload: Data(repeating: 7, count: length))
+    #expect(!FinderCheckpoints.isCopyProgress(unknown, continuing: true))
+  }
   #expect(!FinderCheckpoints.isCopyProgress(item.dropLast(), continuing: true))
   #expect(!FinderCheckpoints.isCopyProgress(item + Data([0]), continuing: true))
   for key in [

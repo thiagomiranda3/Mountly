@@ -583,10 +583,17 @@ final class Remote {
   }
   func sshArgument(_ path: String) throws -> String {
     let full = try p.path(path)
-    guard !full.contains("'"), !full.contains("\\"), !full.contains("\"") else {
-      throw Failure(L("Nome incompatível com gravação SFTP."))
+    // CURLOPT_QUOTE parses SFTP arguments locally. Escape literal quote
+    // and backslash bytes even when followed by a combining character.
+    // https://curl.se/libcurl/c/CURLOPT_QUOTE.html
+    var argument: [UInt8] = [0x22, 0x2f]
+    argument.reserveCapacity(full.utf8.count + 3)
+    for byte in full.utf8 {
+      if byte == 0x22 || byte == 0x27 || byte == 0x5c { argument.append(0x5c) }
+      argument.append(byte)
     }
-    return "'/" + full + "'"
+    argument.append(0x22)
+    return String(decoding: argument, as: UTF8.self)
   }
   func sshCommand(_ command: String) throws {
     try call(p.url("", directory: true), method: "HEAD", quote: [command])

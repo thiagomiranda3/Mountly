@@ -5,6 +5,13 @@ import Foundation
 /// These names exist only in the bridge namespace, never on the server.
 struct FolderPages: Sendable {
   let prefix = "Mountly-" + UUID().uuidString.prefix(8) + " "
+  let reservations: FinderReservations?
+  init(reservations: FinderReservations? = nil) {
+    self.reservations = reservations
+  }
+  func visible(_ items: [Entry], in path: String) -> [Entry] {
+    reservations?.visible(items, in: path) ?? items
+  }
   static let limit = 5000
   static let size = 2000
   func name(_ start: Int, _ count: Int) -> String {
@@ -50,7 +57,7 @@ extension Bridge {
         let directory =
           try await browsing
           ? storage.finderList(result.path) : storage.list(result.path)
-        result.items = try pages.page(part, items: directory)
+        result.items = try pages.page(part, items: pages.visible(directory, in: result.path))
         result.page = Entry(name: part, directory: true)
       } else {
         result.path = result.path.appendingRemote(part)

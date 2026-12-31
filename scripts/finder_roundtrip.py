@@ -1,4 +1,5 @@
 """Disposable macOS mounts, with independent server-side checks."""
+from collections import Counter
 from pathlib import Path
 import subprocess
 import tempfile
@@ -11,6 +12,21 @@ from vault_fixture import check
 BUCKET = "mountly-test"
 LEAF = "Studio/Localização + #1.txt"
 EMPTY = "Árvore (1)/Pasta vazia/"
+
+
+def tree():
+    return {"De volta/" + key: value for key, value in {
+        "Notas.txt": b"from the source Mac",
+        '.preferencias': b'{"finder":true}',
+        ".Mountly-empty-11111111-1111-4111-8111-111111111111": b"user data",
+        ".Mountly-empty-22222222-2222-4222-8222-222222222222": b"",
+        ".Mountly-empty-33333333-3333-4333-8333-333333333333-" + "0" * 64: b"",
+        "Vazio.txt": b"",
+        'Dados São José/Foto d\'hoje "janeiro" + # 📷.bin': bytes(range(256)) * 2048 + b"\0",
+        "Dados São José/Subpasta sem arquivos/": b"",
+        "Rascunho.rtfd/TXT.rtf": b"{\\rtf1\\ansi Hello}",
+        "Rascunho.rtfd/Imagem.png": b"original package bytes",
+    }.items()}
 
 
 def selection(origin):
@@ -66,7 +82,7 @@ def observed_server(root, store, kind):
 def verify(scope, entries, expected, *, placeholders=False):
     # The Finder and the Mac file system can return different Unicode forms.
     seen = set()
-    retained = set()
+    retained = Counter()
     saved = 0
     for raw, content in entries:
         name = unicodedata.normalize("NFC", raw)
@@ -84,22 +100,26 @@ def verify(scope, entries, expected, *, placeholders=False):
         elif placeholders and name.split("/")[-1].startswith(".Mountly-empty-"):
             parent, _, marker = name.rpartition("/")
             suffix = marker.removeprefix(".Mountly-empty-")
-            check(content == b"" and str(uuid.UUID(suffix)).upper() == suffix,
+            token, _, proof = suffix.rpartition("-")
+            check(content == b"" and len(proof) == 64 and set(proof) <= set("0123456789abcdef")
+                  and str(uuid.UUID(token)).upper() == token,
                   f"{scope} unexpected placeholder {name!r}")
-            check(parent not in retained, f"{scope} duplicate placeholder {parent!r}")
-            retained.add(parent)
+            retained[parent] += 1
         elif name.split("/")[-1] == ".DS_Store":
             continue
         else:
             raise RuntimeError(f"{scope} unexpected file {raw!r}")
     if placeholders == "race":
-        check(retained == {""} and saved == 1,
+        check(retained == {"": 1} and saved == 1,
               f"{scope} lost the empty document or the creation record")
     elif placeholders == "companions":
-        check(retained == {""}, f"{scope} unexpected reservations")
+        check(retained == {"": 1}, f"{scope} unexpected reservations")
+    elif placeholders == "return":
+        check(retained == {"De volta": 3, "De volta/Dados São José": 1, "De volta/Rascunho.rtfd": 2},
+              f"{scope} wrong server reservations {retained}")
     elif placeholders:
         folders = {"Upload", "Between"}
-        check(retained == folders | {f + "/Árvore (1)/Dados" for f in folders},
+        check(retained == Counter(folders | {f + "/Árvore (1)/Dados" for f in folders}),
               f"{scope} expected exactly four protected empty placeholders, got {retained}")
     check(not expected.keys() - seen, f"{scope} missing {expected.keys() - seen}")
 
@@ -109,19 +129,25 @@ def run(base, root, store, env):
     # Never recurse into the mount points from a TemporaryDirectory cleanup.
     target = Path(tempfile.mkdtemp(prefix="mountly-finder-", dir=base))
     mode = env["MOUNTLY_FINDER_ROUNDTRIP"]
-    check(mode in ("copy", "visibility", "race", "companions", "conflict", "flush", "move-failure", "metadata"), "Unknown roundtrip")
+    check(mode in ("copy", "return", "visibility", "race", "companions", "conflict", "flush", "move-failure", "metadata"), "Unknown roundtrip")
     if env.get("MOUNTLY_FINDER_S3_UNVERSIONED") == "1":
-        check(mode in ("copy", "metadata"), "Unversioned test requires a copy")
-    elif mode in ("copy", "race", "companions", "conflict", "flush", "move-failure", "metadata"):
+        check(mode in ("copy", "metadata", "return"), "Unversioned test requires a copy")
+    elif mode in ("copy", "return", "race", "companions", "conflict", "flush", "move-failure", "metadata"):
         store.put_bucket_versioning(Bucket=BUCKET, VersioningConfiguration={"Status": "Enabled"})
     if mode == "copy":
         put_disk(target / "Input", selection("Mac"))
+    elif mode == "return":
+        put_disk(target / "Original", tree())
+        pages = root / "Finder-SFTP-pages"
+        pages.mkdir()
+        for index in range(5001):
+            (pages / f"file-{index:04d}").touch()
     for kind in DIRECT:
         if mode == "copy":
             (target / f"Download-{kind}").mkdir()
             seed = {"Upload/": b"", "Between/": b""}
             seed.update({"Remote/" + k: v for k, v in selection(kind).items()})
-        elif mode in ("race", "companions", "conflict", "flush", "move-failure", "metadata"):
+        elif mode in ("return", "race", "companions", "conflict", "flush", "move-failure", "metadata"):
             seed = {"ready": b"ready"}
         else:
             seed = {LEAF: b"Finder fixture"}
@@ -135,6 +161,8 @@ def run(base, root, store, env):
     errors = []
     if mode == "copy":
         verify("Mac input", observed_disk(target / "Input"), selection("Mac"))
+    elif mode == "return":
+        verify("Original directory", observed_disk(target / "Original"), tree())
     for i, kind in enumerate(DIRECT):
         if mode == "copy":
             expected = {}
@@ -143,6 +171,12 @@ def run(base, root, store, env):
             try:
                 verify("Mac from " + kind, observed_disk(target / f"Download-{kind}"), selection(kind))
             except RuntimeError as exc:
+                errors.append(str(exc))
+        elif mode == "return":
+            expected = {"ready": b"ready", **tree()}
+            try:
+                verify("Mac return from " + kind, observed_disk(target / f"Returned-{kind}"), tree())
+            except (RuntimeError, OSError) as exc:
                 errors.append(str(exc))
         elif mode == "metadata":
             name = "Notas + #.txt"
@@ -197,7 +231,7 @@ def run(base, root, store, env):
             expected = {LEAF: b"Finder fixture"}
         try:
             verify(kind, observed_server(root, store, kind), expected,
-                   placeholders=mode if mode in ("race", "copy", "companions") and kind != "S3" else None)
+                   placeholders=mode if mode in ("return", "race", "copy", "companions") and kind != "S3" else None)
         except RuntimeError as exc:
             errors.append(str(exc))
     check(not errors, "\n".join(errors))
