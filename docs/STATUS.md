@@ -10,6 +10,14 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC22 · Em desenvolvimento
 
+### Compilação 244
+
+**[M290 · Intervalos pequenos no SFTP](BUILD.md#intervalos-pequenos-no-sftp).** Nos 16 pedidos de até 32 KiB, os bytes lidos a mais na origem caíram de 434.755 para 29.236, redução de 93%. Uma leitura de 16 KiB no meio do arquivo deixou de trazer 60.000 bytes extras. Os 18 pedidos, inclusive os dois maiores, entregaram os bytes corretos. Os sete ensaios de interrupção e resposta parcial passaram também com o Thread Sanitizer.
+
+Em três cópias por configuração de 128 MiB pelo disco local, a mediana dos bytes extras caiu de 1.003.616 para 788.304 sem atraso e para 818.304 com atraso de 15 ou 75 ms por abertura. Os tempos variaram nas duas direções. Sem atraso, as medianas foram 0,924 e 0,938 s. Com 15 ms, 2,351 e 1,572 s. Com 75 ms, 3,449 e 3,841 s. As 18 cópias conferiram o conteúdo e passaram pelo período de repouso. Outras compilações estavam em andamento.
+
+Para separar o efeito do tamanho do buffer do número de aberturas, outro ensaio adicionou metade do atraso em cada sentido da conexão local. Com três repetições de 17 tamanhos de leitura na faixa do ajuste, as medianas por tamanho tiveram valor central de 118,7 e 118,2 ms com 25 ms de ida e volta, e 319,0 e 319,4 ms com 75 ms. Os resultados demonstram a redução dos bytes extras. A duração de uma cópia inteira depende também de como o macOS agrupa os pedidos.
+
 ### Compilação 243
 
 **[M289 · Comparar uma tentativa com um arquivo local](BUILD.md#comparar-uma-tentativa-com-um-arquivo-local).** Em **Ajustes → Avançado → Dados locais → Registros neste Mac… → Nuvem**, a ação **Comparar…** reconhece arquivos renomeados e distingue alterações do mesmo tamanho. A conferência verifica a identidade do arquivo, da pasta e do registro. Ela independe de credenciais e não confirma uma publicação remota.

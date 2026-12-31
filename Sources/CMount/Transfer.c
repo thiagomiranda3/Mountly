@@ -34,6 +34,7 @@ struct channel {
   int64_t upload_offset, upload_length;
   char *expected_etag;
   int require_etag;
+  int sftp;
   int invalid;
 };
 // A channel is serial and has exactly one peer. Track its SFTP connections
@@ -412,6 +413,7 @@ void channel_config(channel *c, const char *url, const char *user,
                     const char *password, const char *known, const char *key,
                     const char *region, int tls, int64_t rate) {
   curl_easy_reset(c->easy);
+  c->sftp = strncmp(url, "sftp://", 7) == 0;
   c->review = NULL;
   c->review_context = NULL;
   c->size = c->cap = c->mapping_length = c->invalid = 0;
@@ -522,6 +524,14 @@ int channel_run(channel *c, const char *method, const char *upload,
   if (c->reader) {
     SET(TIMEOUT, 0L);
     SET(BUFFERSIZE, 128L * 1024);
+  } else if (c->sftp && count > 1024 && count <= 32 * 1024 &&
+             !*upload && snapshot_fd < 0 && !c->quote && !strcmp(method, "GET")) {
+    // libssh2 can queue four receive buffers for a single SFTP read.
+    // Scale the hint to short ranges, including DiskImages' 16 KiB
+    // startup reads. Keep the normal window for sustained transfers.
+    // Request length, allocation limit and exact-byte checks stay separate.
+    const long window = (long)((count + 3) / 4);
+    SET(BUFFERSIZE, window < 1024 ? 1024L : window);
   }
   if (c->reader || c->stop) {
     SET(XFERINFODATA, c);

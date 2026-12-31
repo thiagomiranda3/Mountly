@@ -25,6 +25,24 @@ func sftpBatchFailures() async throws {
     cache: BlockCache(root: root.appendingPathComponent("cache")), memory: memory)
   try #require(storage.imageReadLimit == 2 * unit && storage.readBatchLimit == 8 * unit)
   let warmup = try await storage.stat("other.bin")
+  let small = try await storage.stat("small.bin")
+  let sizes = try #require(env["MOUNTLY_SFTP_RANGE_LENGTHS"])
+    .split(separator: ",", omittingEmptySubsequences: false)
+  try #require((1...32).contains(sizes.count))
+  let lengths = try sizes.map { size in
+    let value = try #require(Int(size))
+    try #require((1...131072).contains(value))
+    return value
+  }
+  for (index, count) in lengths.enumerated() {
+    let start = index == lengths.count - 1 ? unit - count : 127 + index * 43
+    let actual = try await storage.readMounted(
+      "small.bin", entry: small, at: Int64(start), count: count, image: true)
+    let expected = Data(
+      (start..<(start + count)).map { UInt8(truncatingIfNeeded: $0 ^ ($0 >> 8) ^ ($0 >> 16)) })
+    try #require(actual == expected)
+  }
+  print("PASS SFTP small ranges, odd offsets, suffix and large-to-small transition")
 
   func waitFor(_ condition: () async -> Bool) async throws {
     for _ in 0..<1500 {

@@ -1639,6 +1639,12 @@ O relatório `SSH_READ` conta as aberturas do arquivo e soma os intervalos efeti
 
 A verificação de versão em `scripts/verify-release.sh` faz uma leitura de 64 MiB em cada serviço e exige 8 s de repouso após os 35 s de espera. O teste falha se o conteúdo não conferir, faltar uma amostra, houver tráfego remoto ou restarem conexões ou blocos em cache. Os tempos de leitura, CPU e memória ficam no relatório para comparar entre execuções.
 
+### Intervalos pequenos no SFTP
+
+O ensaio abaixo lê 18 intervalos de um arquivo de 1 MiB, entre 1 byte e 128 KiB. O cliente compara o conteúdo com uma sequência gerada a partir da posição de cada byte. O servidor AsyncSSH soma os bytes atendidos por abertura, inclusive além do intervalo entregue ao Mac. A última leitura termina no fim do arquivo. A contagem mede os dados do arquivo, sem os cabeçalhos ou a criptografia do transporte.
+
+O [libssh2 1.11.1](https://github.com/libssh2/libssh2/blob/libssh2-1.11.1/src/sftp.c#L1369) pode antecipar várias leituras de uma vez. Em pedidos SFTP acima de 1 KiB e até 32 KiB, o Mountly sugere ao libcurl um quarto do tamanho pedido, arredondado para cima, com mínimo de 1 KiB. O [tamanho do buffer](https://curl.se/libcurl/c/CURLOPT_BUFFERSIZE.html) é uma sugestão. O limite de dados e a verificação do intervalo continuam independentes desse ajuste. O pedido seguinte configura a transferência de novo, inclusive quando reutiliza a conexão.
+
 ### Falhas de leitura SFTP
 
 Execute com a biblioteca SSH de teste instalada. Este ensaio usa o caminho de leitura do disco com quatro consumidores, sem criar um volume.

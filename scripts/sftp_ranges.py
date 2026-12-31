@@ -11,6 +11,8 @@ from network_benchmark import SSH
 from test_resources import watching
 
 MIB = 1 << 20
+SMALL = (1, 1024, 2048, 4095, 4096, 4097, 8192, 16384, 16385, 29999, 30000, 30001,
+         32767, 32768, 32769, 131072, 4096, 16384)
 LIMITS = dict(empty=0, short=17, last=8 * MIB - 1, drop=3 * MIB, fragment=2 * MIB + 17,
               reset=2 * MIB, cancel=2 * MIB)
 
@@ -26,7 +28,11 @@ class Files(asyncssh.SFTPServer):
             raise asyncssh.SFTPPermissionDenied("Expected a read")
         file = super().open(path, pflags, attrs)
         case = Path(os.fsdecode(file.name)).stem
-        if case in LIMITS:
+        if case == "small":
+            record = dict(sent=0)
+            self.events[case].append(record)
+            self.opened[file] = (case, record)
+        elif case in LIMITS:
             fresh = (self.base / f"{case}.fresh").exists()
             record = dict(fresh=fresh, fault=False, sent=0)
             self.events[case].append(record)
@@ -41,6 +47,10 @@ class Files(asyncssh.SFTPServer):
         if file not in self.opened:
             return super().read(file, offset, size)
         case, record = self.opened[file]
+        if case == "small":
+            data = super().read(file, offset, size)
+            record["sent"] += len(data)
+            return data
         if not record["fresh"]:
             limit = LIMITS[case]
             if case == "fragment":
@@ -81,7 +91,8 @@ async def run(base, args):
         with (root / f"{case}.bin").open("xb") as output:
             for index in range(8):
                 output.write(bytes([index]) * MIB)
-    events = {case: [] for case in LIMITS}
+    (root / "small.bin").write_bytes(bytes((i ^ (i >> 8) ^ (i >> 16)) & 255 for i in range(MIB)))
+    events = {case: [] for case in (*LIMITS, "small")}
     key = asyncssh.generate_private_key("ssh-ed25519")
     host = "127.0.0.1"
     async with await asyncssh.create_server(
@@ -90,7 +101,8 @@ async def run(base, args):
     ) as server:
         port = server.get_port()
         (base / "known").write_bytes(f"[{host}]:{port} ".encode() + key.export_public_key())
-        env = dict(os.environ, MOUNTLY_SFTP_RANGES=str(base), MOUNTLY_SFTP_RANGE_PORT=str(port))
+        env = dict(os.environ, MOUNTLY_SFTP_RANGES=str(base), MOUNTLY_SFTP_RANGE_PORT=str(port),
+                   MOUNTLY_SFTP_RANGE_LENGTHS=",".join(map(str, SMALL)))
         command = ["swift", "test", "--filter", "sftpBatchFailures"]
         if args.skip_build:
             command.append("--skip-build")
@@ -102,6 +114,18 @@ async def run(base, args):
             for case, records in events.items():
                 print("Observed SFTP opens", case, records, flush=True)
             raise SystemExit(result)
+    reads = [row["sent"] for row in events.pop("small")]
+    if len(reads) != len(SMALL) or any(n < expected for n, expected in zip(reads, SMALL)):
+        raise RuntimeError(f"Unexpected short-read coverage {reads}")
+    overhead = [n - expected for n, expected in zip(reads, SMALL)]
+    print("SFTP small read excess", overhead)
+    # The two probes after the larger ranges read the middle and the suffix.
+    # Reject a regression to the default 60,000 extra bytes per 16 KiB read.
+    if any(extra > 4096 for length, extra in zip(SMALL, overhead) if length <= 30000):
+        raise RuntimeError("SFTP served too far past a small request")
+    if overhead[-1] or any(excess > 16384 for size, excess in zip(SMALL, overhead)
+                           if 30000 < size <= 32768):
+        raise RuntimeError("Excess SFTP traffic near the range boundary")
     for case, records in events.items():
         if len(records) != 2:
             raise RuntimeError(f"{case}: expected one initial and one independent open, got {len(records)}")

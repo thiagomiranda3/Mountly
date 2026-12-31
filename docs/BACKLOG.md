@@ -465,3 +465,4 @@ A [comparação por aplicativo](CONCORRENTES.md#dez-opções-de-acesso-pelo-find
 
 - [x] **[M279 · Completar uma leitura durante a consulta dos metadados](STATUS.md#compilação-232).** Reproduzir a corrida entre a resposta completa do volume de rede e os pedidos de intervalos do macOS. Conferir cada byte, limitar a retenção e descartar a possibilidade de uso após troca de versão, nova abertura ou troca de sessão.
 - [x] **[M280 · Preservar a tentativa em caso de recusa incompleta](STATUS.md#compilação-231).** Cobrir as respostas inválidas 401, 403 e 429 de um intermediário depois da criação no Dropbox. Exigir uma publicação e nenhum reenvio.
+- [x] **[M290 · Reduzir os bytes extras nas leituras pequenas do SFTP](STATUS.md#compilação-244).** Medir os bytes atendidos na origem durante aberturas, conferir o conteúdo de cada intervalo e comparar cópias longas com e sem atraso de rede.
