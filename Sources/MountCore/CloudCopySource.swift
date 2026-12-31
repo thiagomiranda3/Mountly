@@ -3,9 +3,10 @@ import Foundation
 /// A reviewed local file. Retain an open descriptor while the user is at
 /// the browser, not an additional copy of the file or a writable token.
 package struct CloudCopySource: Sendable {
-  package enum Service: Sendable { case dropbox, oneDrive }
+  package enum Service: Sendable { case dropbox, oneDrive, googleDrive }
   static let dropboxLimit: Int64 = 150 << 20
-  static let oneDriveLimit: Int64 = 1 << 30
+  static let chunkedLimit: Int64 = 1 << 30
+  let service: Service
   private let local: EditSession.RetainedCopy
   private let entry: Entry
   private let resolved: URL
@@ -23,8 +24,12 @@ package struct CloudCopySource: Sendable {
       switch service {
       case .dropbox:
         guard (0...dropboxLimit).contains(file.bytes) else { throw tooLarge }
-      case .oneDrive:
-        guard (1...oneDriveLimit).contains(file.bytes) else {
+      case .oneDrive, .googleDrive:
+        guard (1...chunkedLimit).contains(file.bytes) else {
+          if service == .googleDrive {
+            throw Failure(
+              L("Escolha um arquivo de 1 byte a 1 GiB para enviar ao Google Drive."), 413)
+          }
           throw Failure(L("Escolha um arquivo de 1 byte a 1 GiB para enviar ao OneDrive."), 413)
         }
       }
@@ -55,7 +60,7 @@ package struct CloudCopySource: Sendable {
       }
       try file.validate()
       return Self(
-        local: file, entry: review, resolved: resolved, fingerprint: fingerprint,
+        service: service, local: file, entry: review, resolved: resolved, fingerprint: fingerprint,
         dropboxHash: digest?.finish(),
         metadata: metadata)
     }

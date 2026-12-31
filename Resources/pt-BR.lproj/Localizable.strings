@@ -1839,3 +1839,9 @@
 "Volte ao Mountly para concluir. Você pode fechar esta aba." = "Volte ao Mountly para concluir. Você pode fechar esta aba.";
 "O acesso ao Google Drive expirou. Autorize novamente." = "O acesso ao Google Drive expirou. Autorize novamente.";
 "Não foi possível confirmar a autorização do Google Drive." = "Não foi possível confirmar a autorização do Google Drive.";
+"O Google Drive não confirmou os dados esperados." = "O Google Drive não confirmou os dados esperados.";
+"A comunicação com o Google Drive foi interrompida." = "A comunicação com o Google Drive foi interrompida.";
+"O Google Drive recusou o acesso. Confira a conta e a permissão do aplicativo." = "O Google Drive recusou o acesso. Confira a conta e a permissão do aplicativo.";
+"O identificador já existe no Google Drive. A cópia foi interrompida." = "O identificador já existe no Google Drive. A cópia foi interrompida.";
+"O Google Drive limitou as consultas. Aguarde e tente novamente." = "O Google Drive limitou as consultas. Aguarde e tente novamente.";
+"Escolha um arquivo de 1 byte a 1 GiB para enviar ao Google Drive." = "Escolha um arquivo de 1 byte a 1 GiB para enviar ao Google Drive.";

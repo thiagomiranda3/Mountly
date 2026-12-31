@@ -51,31 +51,39 @@ package struct GoogleDriveClient: Sendable, CustomStringConvertible, CustomDebug
   init(_ data: Data) throws {
     struct Config: Decodable {
       struct Installed: Decodable {
-        let client_id, auth_uri, token_uri: String
-        let client_secret: String?
-        let redirect_uris: [String]
+        let clientID, authURI, tokenURI: String
+        let clientSecret: String?
+        let redirectURIs: [String]
+
+        enum CodingKeys: String, CodingKey {
+          case clientID = "client_id"
+          case authURI = "auth_uri"
+          case tokenURI = "token_uri"
+          case clientSecret = "client_secret"
+          case redirectURIs = "redirect_uris"
+        }
       }
       let installed: Installed
     }
     guard data.count <= 65536, let settings = try? JSONDecoder().decode(Config.self, from: data)
     else { throw Self.invalid }
     let client = settings.installed
-    guard Self.accepts(client.client_id),
+    guard Self.accepts(client.clientID),
       ["https://accounts.google.com/o/oauth2/auth", "https://accounts.google.com/o/oauth2/v2/auth"]
-        .contains(client.auth_uri),
-      client.token_uri == "https://oauth2.googleapis.com/token",
-      client.redirect_uris.contains(where: {
+        .contains(client.authURI),
+      client.tokenURI == "https://oauth2.googleapis.com/token",
+      client.redirectURIs.contains(where: {
         ["http://localhost", "http://localhost/", "http://127.0.0.1", "http://127.0.0.1/"].contains(
           $0)
       })
     else { throw Self.invalid }
-    if let secret = client.client_secret {
+    if let secret = client.clientSecret {
       guard (1...512).contains(secret.utf8.count),
         secret.utf8.allSatisfy({ 33...126 ~= $0 })
       else { throw Self.invalid }
     }
-    id = client.client_id
-    secret = client.client_secret
+    id = client.clientID
+    secret = client.clientSecret
   }
 
   static func accepts(_ id: String) -> Bool {

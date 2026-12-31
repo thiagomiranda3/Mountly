@@ -186,6 +186,8 @@ final class CloudCopyHTTP<Service: CloudCopyService> {
     return Reply(
       status: status, body: data,
       location: status == 302 || status == 200 ? header("Location") : nil,
-      acceptedRange: status == 308 ? header("Range") : nil)
+      // A redirect is never an acknowledgement, even with a Range field.
+      acceptedRange: status == 308 && channel_lacks_header(channel, "Location") != 0
+        ? header("Range") : nil)
   }
 }

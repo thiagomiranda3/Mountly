@@ -167,12 +167,15 @@ void channel_expected_etag(channel *c, const char *tag, int required) {
 
 // Check the last response only, including trailers once a listing has
 // finished. Any Content-Range contradicts a claimed whole representation.
-int channel_no_content_range(channel *c) {
+int channel_lacks_header(channel *c, const char *name) {
   struct curl_header *field = NULL;
-  CURLHcode result =
-      curl_easy_header(c->easy, "Content-Range", 0,
-                       CURLH_HEADER | CURLH_TRAILER, -1, &field);
+  CURLHcode result = curl_easy_header(
+      c->easy, name, 0, CURLH_HEADER | CURLH_TRAILER, -1, &field);
   return result == CURLHE_MISSING || result == CURLHE_NOHEADERS;
+}
+
+int channel_no_content_range(channel *c) {
+  return channel_lacks_header(c, "Content-Range");
 }
 
 // Check the response *before* exposing a byte to Finder. An HTTP server

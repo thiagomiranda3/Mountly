@@ -450,6 +450,25 @@ swift test --scratch-path .build/tsan-rc --sanitize=thread --filter googleDrive
 
 Os testes simulam o navegador com requisições HTTP reais na interface de loopback e usam respostas locais de identidade e consentimento. Cobrem duas respostas simultâneas, interrupção, recusa, tempo limite, troca de conta, permissão ampla e disputa pela mesma autorização. O teste não abre o navegador do usuário nem solicita acesso a contas reais.
 
+## Cópia por ID em Meu Drive
+
+O cliente pede [um identificador único](https://developers.google.com/workspace/drive/api/reference/rest/v3/files/generateIds) para um arquivo binário. Usa esse ID em uma [criação nova](https://developers.google.com/workspace/drive/api/guides/create-file), sem informar uma pasta. O destino padrão é a raiz de Meu Drive. O Google Drive [aceita nomes repetidos](https://developers.google.com/workspace/drive/api/reference/rest/v3/files). O Mountly usa o ID para consultar e reler o arquivo e não altera outros itens de mesmo nome.
+
+A sessão de [envio em partes](https://developers.google.com/workspace/drive/api/guides/manage-uploads) recebe blocos de 5 ou 10 MiB, exceto o último. Cada resposta intermediária precisa confirmar exatamente todos os bytes anteriores, com um único `Range` e sem redirecionamento. O endereço temporário precisa corresponder à rota de criação do Google, não recebe a autorização da conta e não é armazenado. Se a conexão cair, a gravação não é repetida.
+
+A confirmação exige o mesmo ID, nome, proprietário, pasta, tamanho, versão e revisão nas duas consultas em torno da releitura. O cliente compara o SHA-256 com o do arquivo local, inclusive quando o serviço não informa um checksum. Uma resposta final perdida pode resultar em conteúdo correspondente sem confirmação da criação. O código 404 também pode indicar perda de acesso. O Mountly não conclui que o arquivo foi removido.
+
+```sh
+swift test --filter googleDrive
+.build-fixtures/bin/python scripts/google_drive_copy_lab.py --skip-build
+.build-fixtures/bin/python scripts/google_drive_copy_lab.py --skip-build --docker
+.build-fixtures/bin/python scripts/google_drive_copy_lab.py --skip-build --mib 64 --connection-ms 10
+.build-fixtures/bin/python scripts/google_drive_copy_lab.py --skip-build --mib 1024
+.build-fixtures/bin/python scripts/google_drive_copy_lab.py --tsan
+```
+
+Com `--docker`, outro processo no Alpine reserva um ID, publica um arquivo homônimo enquanto o Mac aguarda a resposta final e relê a versão que gravou. Em outro cenário, altera o ID já publicado durante a conferência do Mac. As credenciais, a API e os arquivos são de teste. A execução sem Docker também injeta trocas de revisão, deslocamentos incorretos, quedas, cancelamento e edições locais, inclusive entre partes. O ensaio por tamanho identifica cada bloco de 64 KiB pela posição e limita o uso de memória independentemente do tamanho total.
+
 ## Cópia na pasta do aplicativo no OneDrive
 
 O laboratório usa uma conta fictícia. Testa o código Swift e o transporte real contra um serviço local que implementa o subconjunto esperado da API. A opção `--docker` executa um segundo escritor no Alpine, sem pastas do Mac compartilhadas.

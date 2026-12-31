@@ -11,18 +11,25 @@ struct GoogleDriveGrant: Sendable, CustomStringConvertible, CustomDebugStringCon
     // Desktop clients can receive a refresh token. Never decode or retain
     // that field. The mount uses a completely separate read-only account.
     struct Reply: Decodable {
-      let access_token, token_type, scope: String
-      let expires_in: Int
+      let accessToken, tokenType, scope: String
+      let expiresIn: Int
+
+      enum CodingKeys: String, CodingKey {
+        case accessToken = "access_token"
+        case tokenType = "token_type"
+        case expiresIn = "expires_in"
+        case scope
+      }
     }
     guard data.count <= CloudConsent.responseLimit,
       let reply = try? JSONDecoder().decode(Reply.self, from: data),
-      reply.token_type.lowercased() == "bearer",
-      reply.access_token.utf8.count <= 16384,
-      reply.access_token.wholeMatch(of: /[a-zA-Z0-9._~+\/\-]+=*/) != nil,
-      reply.scope == GoogleDriveBrowser.scope, (90...86400).contains(reply.expires_in)
+      reply.tokenType.lowercased() == "bearer",
+      reply.accessToken.utf8.count <= 16384,
+      reply.accessToken.wholeMatch(of: /[a-zA-Z0-9._~+\/\-]+=*/) != nil,
+      reply.scope == GoogleDriveBrowser.scope, (90...86400).contains(reply.expiresIn)
     else { throw CloudIdentity.unverified }
-    bearer = reply.access_token
-    expires = started.advanced(by: .seconds(reply.expires_in - 60))
+    bearer = reply.accessToken
+    expires = started.advanced(by: .seconds(reply.expiresIn - 60))
   }
 
   func check(at now: ContinuousClock.Instant = .now) throws {
@@ -43,24 +50,31 @@ package final class GoogleDriveCopyAccess: Sendable, CustomStringConvertible,
   let identity: CloudIdentity
   let profile: Profile
   private let grant: GoogleDriveGrant
+  private let pinned: GoogleDriveCopyPermit.Check?
   private let used = Mutex(false)
 
   fileprivate init(
-    grant: GoogleDriveGrant, application: String, profile: Profile, identity: CloudIdentity
+    grant: GoogleDriveGrant, application: String, profile: Profile, identity: CloudIdentity,
+    pinned: GoogleDriveCopyPermit.Check?
   ) {
     self.grant = grant
     self.application = application
     self.profile = profile
     self.identity = identity
+    self.pinned = pinned
   }
 
-  func claim(for account: Account) throws -> GoogleDriveGrant {
+  func claim(for account: Account, checking attempt: GoogleDriveCopyPermit.Check? = nil) throws
+    -> GoogleDriveGrant
+  {
     guard
       used.withLock({ used in
         defer { used = true }
         return !used
-      }), account.profile == profile, try account.googleDriveCopyIdentity() == identity
+      }), account.profile == profile, pinned == attempt,
+      try account.googleDriveCopyIdentity() == identity
     else { throw CloudIdentity.unverified }
+    try attempt?.validate(identity, profile: profile, client: application)
     try grant.check()
     return grant
   }
@@ -69,12 +83,14 @@ package final class GoogleDriveCopyAccess: Sendable, CustomStringConvertible,
 extension GoogleDriveCopyAccess {
   package static func authorize(
     _ client: GoogleDriveClient, for selected: Account,
+    checking attempt: GoogleDriveCopyPermit.Check? = nil,
     open: @MainActor @Sendable (URL) -> Bool,
     current: @MainActor @Sendable () async throws -> Account
   )
     async throws -> GoogleDriveCopyAccess
   {
     let identity = try selected.googleDriveCopyIdentity()
+    try attempt?.validate(identity, profile: selected.profile, client: client.id)
     let answer = try await GoogleDriveBrowser(client).authorize(open: open)
     let account = try await current()
     try Task.checkCancellation()
@@ -82,15 +98,16 @@ extension GoogleDriveCopyAccess {
       try account.googleDriveCopyIdentity() == identity
     else { throw CloudIdentity.unverified }
     return try await exchange(
-      answer, client: client, for: account, using: CloudIdentityRequest.fetch)
+      answer, client: client, for: account, checking: attempt, using: CloudIdentityRequest.fetch)
   }
 
   static func exchange(
     _ answer: GoogleDriveBrowser.Answer, client: GoogleDriveClient, for account: Account,
-    using response: CloudConsent.Response
+    checking attempt: GoogleDriveCopyPermit.Check? = nil, using response: CloudConsent.Response
   ) async throws -> GoogleDriveCopyAccess {
     try Task.checkCancellation()
     let expected = try account.googleDriveCopyIdentity()
+    try attempt?.validate(expected, profile: account.profile, client: client.id)
     var request = URLRequest(
       url: URL(string: "https://oauth2.googleapis.com/token")!,
       cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 12)
@@ -111,7 +128,8 @@ extension GoogleDriveCopyAccess {
       else { throw CloudIdentity.unverified }
       try grant.check()
       return GoogleDriveCopyAccess(
-        grant: grant, application: client.id, profile: account.profile, identity: actual)
+        grant: grant, application: client.id, profile: account.profile, identity: actual,
+        pinned: attempt)
     } catch {
       try Task.checkCancellation()
       throw CloudIdentity.unverified

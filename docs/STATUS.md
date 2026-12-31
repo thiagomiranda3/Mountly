@@ -10,6 +10,14 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC20 · Em desenvolvimento
 
+### Compilação 225
+
+**[M268 · Cópias por ID em Meu Drive](BUILD.md#cópia-por-id-em-meu-drive).** Cada autorização permite reservar um identificador e aprovar um envio. A sessão de conferência de uma tentativa fica restrita a esse ID, à conexão, à conta e ao cliente OAuth originais. A releitura compara a versão, a revisão, a pasta, a identidade e os bytes. O volume do Finder continua em leitura.
+
+Os 815 testes Swift passaram. O Thread Sanitizer também passou pelos 13 testes selecionados e pelo laboratório de transferência. O Mac pediu 62 reservas simuladas e fez 39 pedidos finais, sem repetição. O Alpine reservou outros IDs e releu os arquivos homônimos. Ao alterar o arquivo do Mac durante a conferência, o segundo cliente impediu uma confirmação indevida. Uma edição local entre blocos impediu o pedido final. A troca do original depois do último bloco deixou a confirmação pendente e preservou o arquivo novo. A simulação de 1 GiB verificou 16.384 blocos, com 104 envios e aumento de 5,11 MiB no pico de memória residente.
+
+No laboratório de versões S3, dois processos executaram 2.000 operações. As 197 edições que perderam a disputa foram recuperadas intactas. Nenhuma das 48 interrupções provocou repetição do envio.
+
 ### Compilação 224
 
 **Transporte para cópias em partes.** O núcleo compartilha o envio de blocos, a releitura por fluxo, o progresso e o controle de banda. Cada serviço define seus próprios endereços, respostas e permissões. A conexão é reutilizada apenas nas consultas de metadados da mesma operação. Nem o acesso da conta nem o endereço da sessão são gravados no disco.
@@ -64,6 +72,8 @@ Os 800 testes Swift passaram. As janelas de cópia do Dropbox em português e in
 ## RC18 · Publicada em 31 de dezembro de 2026
 
 [Baixar o pacote e o SHA-256](https://github.com/thiagomiranda3/Mountly/releases/tag/v1.0.0-rc.18). A revisão `399970f` passou na validação local de 57 minutos e no GitHub Actions. O ensaio incluiu 796 testes Swift iniciais, 80 interrupções de gravação, 2.000 operações entre processos, 60 combinações de expansão do editor e os fluxos de retomada no S3 em português e inglês. O DMG baixado do GitHub coincidiu byte a byte com o pacote validado.
+
+**[Processo instalado](BUILD.md#medir-o-aplicativo-instalado).** Em 30 minutos em repouso, a RC18 acumulou 0,318 s de CPU, média de 0,0176% de um núcleo. A memória física terminou em 18,80 MiB, com pico de 21,41 MiB desde a abertura. O RSS final foi de 70,98 MiB. Os contadores de leitura e escrita em disco não avançaram. A amostra exclui serviços do macOS e o kernel.
 
 ### Compilação 217
 

@@ -1839,3 +1839,9 @@
 "Volte ao Mountly para concluir. Você pode fechar esta aba." = "Return to Mountly to finish. You can close this tab.";
 "O acesso ao Google Drive expirou. Autorize novamente." = "Google Drive authorization expired. Authorize again.";
 "Não foi possível confirmar a autorização do Google Drive." = "Could not verify Google Drive authorization.";
+"O Google Drive não confirmou os dados esperados." = "Google Drive did not confirm the expected data.";
+"A comunicação com o Google Drive foi interrompida." = "The connection to Google Drive was interrupted.";
+"O Google Drive recusou o acesso. Confira a conta e a permissão do aplicativo." = "Google Drive denied access. Check the account and app permission.";
+"O identificador já existe no Google Drive. A cópia foi interrompida." = "This ID already exists in Google Drive. The copy stopped.";
+"O Google Drive limitou as consultas. Aguarde e tente novamente." = "Google Drive has limited requests. Wait and try again.";
+"Escolha um arquivo de 1 byte a 1 GiB para enviar ao Google Drive." = "Choose a file from 1 byte to 1 GiB to upload to Google Drive.";

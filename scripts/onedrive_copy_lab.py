@@ -1,20 +1,18 @@
 """A local Graph contract, two processes and an optional independent Alpine writer."""
 import argparse
-from collections import Counter
 from contextlib import nullcontext
 from hashlib import sha256
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
 import re
-import socket
 import subprocess
 import tempfile
 import threading
 import time
-import traceback
 from urllib.parse import parse_qs, quote
+
+from cloud_copy_lab import BLOCK, CALLS, ERRORS, CopyServer, CopyService, sample
 
 PART = 5 << 20
 SIZE = PART + 113
@@ -28,82 +26,20 @@ DESTINATION = FOLDER + ":/" + quote(NAME)
 SCOPE = "User.Read Files.ReadWrite.AppFolder"
 BASE = "https://tenant.sharepoint.com"
 CREATED = {}
-CALLS = Counter()
-ERRORS = []
 PEERS = ("race", "identical", "replaced")
 CONFLICT = {"error": {"code": "nameAlreadyExists"}}
 ABSENT = {"error": {"code": "itemNotFound"}}
 
 
-class GraphServer(ThreadingHTTPServer):
-    request_queue_size = 32
-
-    def handle_error(self, request, address):
-        ERRORS.append(traceback.format_exc())
-
-
-BLOCK = 64 << 10
-
-
-def sample(index):
-    # Mark each position independently, including offsets beyond 16 MiB.
-    return index.to_bytes(8, "little") + bytes([index % 256]) * (BLOCK - 8)
-
-
-class Graph(BaseHTTPRequestHandler):
-    protocol_version = "HTTP/1.1"
-    disable_nagle_algorithm = True
-
-    def setup(self):
-        super().setup()
-        self.connection.settimeout(15)
-        self.owner = None
-        if self.server.connection_ms:
-            time.sleep(self.server.connection_ms / 1000)
-
+class Graph(CopyService):
     def classify(self, kind, mode):
         # A reusable connection must never cross clients or leave read-only Graph.
         if self.owner is None:
             self.owner = (mode, kind)
+            self.force_close = self.owner == ("closed", "graph")
             CALLS[mode, "connection-" + kind] += 1
         else:
             assert self.owner == (mode, kind) and kind == "graph"
-
-    def log_message(self, *args):
-        pass
-
-    def response(self, status, body=b"", headers=()):
-        self.send_response(status)
-        self.send_header("Content-Length", str(len(body)))
-        if self.owner == ("closed", "graph"):
-            self.send_header("Connection", "close")
-        for key, value in headers:
-            self.send_header(key, value)
-        self.end_headers()
-        self.wfile.write(body)
-
-    def json(self, body, status=200):
-        self.response(status, json.dumps(body).encode(), [("Content-Type", "application/json")])
-
-    def body(self, maximum):
-        length = int(self.headers["Content-Length"])
-        assert 0 < length <= maximum and not self.headers.get("Transfer-Encoding")
-        data = self.rfile.read(length)
-        assert len(data) == length
-        return data
-
-    def stall(self, mode):
-        (self.server.signals / mode).touch(exist_ok=False)
-        self.connection.settimeout(4)
-        try:
-            assert self.connection.recv(1) == b""
-        except ConnectionResetError:
-            pass
-        CALLS[mode, "cancelled"] += 1
-
-    def cut(self):
-        self.close_connection = True
-        self.connection.shutdown(socket.SHUT_RDWR)
 
     def mode(self):
         auth = self.headers["Authorization"]
@@ -225,15 +161,9 @@ class Graph(BaseHTTPRequestHandler):
         if self.server.lab is None:
             CREATED[mode] = bytes_wanted
             return
-        from docker_lab import DOCKER, PYTHON, limits
-        lab = self.server.lab
-        peer = Path(__file__).with_name("onedrive_peer.py").read_bytes()
-        result = subprocess.run([*DOCKER, "run", "-i", *limits(), "--label", lab.label,
-                                 "--network", lab.name, "--entrypoint", "python", PYTHON,
-                                 "-I", "-", str(self.server.server_port), mode],
-                                input=peer, stdout=subprocess.PIPE, check=True, timeout=30)
+        digest = self.alpine_writer(mode, "onedrive_peer.py")
         assert CREATED[mode] == bytes_wanted
-        assert result.stdout.decode().strip() == sha256(bytes_wanted).hexdigest()
+        assert digest == sha256(bytes_wanted).hexdigest()
         print("PASS independent Alpine writer", mode, SIZE, "bytes", flush=True)
 
     def do_PUT(self):
@@ -401,7 +331,7 @@ def main():
         pull_if_missing(PYTHON)
 
     with (lab.network() if lab else nullcontext()), tempfile.TemporaryDirectory() as temp, \
-            GraphServer(("127.0.0.1", 0), Graph) as server:
+            CopyServer(("127.0.0.1", 0), Graph) as server:
         server.lab = lab
         server.connection_ms = args.connection_ms
         server.signals = Path(temp)

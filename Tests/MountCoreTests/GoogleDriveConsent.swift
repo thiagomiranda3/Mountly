@@ -168,13 +168,18 @@ import Testing
     #expect(expired.state != denied.state && denied.challenge != cancelled.challenge)
   }
 
-  func simulatedDriveCopy(_ account: Account, mode: String = "ok") async throws
+  func simulatedDriveCopy(
+    _ account: Account, mode: String = "ok", scenario: String = "unit",
+    checking attempt: GoogleDriveCopyPermit.Check? = nil
+  ) async throws
     -> GoogleDriveCopyAccess
   {
     let registration = try GoogleDriveClient(Data(googleDriveRegistration.utf8))
     let answer = GoogleDriveBrowser.Answer(
       code: "example/code", redirect: "http://127.0.0.1:54321/", verifier: "fake-verifier")
-    return try await GoogleDriveCopyAccess.exchange(answer, client: registration, for: account) {
+    return try await GoogleDriveCopyAccess.exchange(
+      answer, client: registration, for: account, checking: attempt
+    ) {
       request in
       if request.url?.host == "oauth2.googleapis.com" {
         guard request.httpMethod == "POST",
@@ -190,14 +195,15 @@ import Testing
           GoogleDriveBrowser.scope
           + (mode == "wide" ? " https://www.googleapis.com/auth/drive" : "")
         return try JSONSerialization.data(withJSONObject: [
-          "access_token": "google-test", "token_type": mode == "denied" ? "unsupported" : "Bearer",
+          "access_token": "google-test." + scenario,
+          "token_type": mode == "denied" ? "unsupported" : "Bearer",
           "scope": scope,
           "expires_in": mode == "expired" ? 30 : 3600, "refresh_token": "never-retained",
         ])
       }
       guard request.httpMethod == "GET", request.url?.host == "www.googleapis.com",
         request.url?.path == "/drive/v3/about",
-        request.value(forHTTPHeaderField: "Authorization") == "Bearer google-test",
+        request.value(forHTTPHeaderField: "Authorization") == "Bearer google-test." + scenario,
         !request.httpShouldHandleCookies, request.httpBody == nil
       else { throw Failure("Unexpected Google identity request") }
       let address = mode == "address" ? "outro@example.invalid" : "teste@example.invalid"

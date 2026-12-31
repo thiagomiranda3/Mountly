@@ -37,8 +37,8 @@ struct OneDriveAddition: Sendable, Equatable {
   let fingerprint: Data
 
   init(_ proposed: String, source: CloudCopySource, in directory: OneDriveDirectory) throws {
-    guard OneDriveDirectory.accepts(proposed), source.dropboxHash == nil,
-      (1...CloudCopySource.oneDriveLimit).contains(source.size)
+    guard OneDriveDirectory.accepts(proposed), source.service == .oneDrive,
+      (1...CloudCopySource.chunkedLimit).contains(source.size)
     else { throw OneDriveIssue.invalid }
     self.directory = directory
     name = proposed
