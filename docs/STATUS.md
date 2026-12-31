@@ -10,6 +10,14 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC25 · Em desenvolvimento
 
+### Compilação 260
+
+**[M308 a M311 · Cópias nativas e recuperação](BUILD.md#cópia-entre-volumes-e-conflitos-no-finder).** A ponte vincula a criação vazia, a abertura para escrita e as gravações seguintes à versão observada pelo Mac. Antes de mover ou excluir o arquivo recém-gravado, confere novamente a versão. Uma atualização de progresso do Finder não aparece como confirmação de envio. Uma recusa de gravação do layout `.DS_Store` não apaga alertas de documentos.
+
+O laboratório verificou 18 trajetos de cópia por FileManager e outros 18 pelo comando do Finder, com seleção múltipla. A verificação posterior à ejeção incluiu as pastas vazias, nomes, tamanhos e conteúdo. Outro ensaio gravou e releu tags, recurso e um atributo próprio nos seis protocolos. Durante o desenvolvimento ocorreu uma falha isolada do Finder no S3, com código −8058. Em outra passagem houve um alerta de conflito no arquivo auxiliar de progresso de uma pasta. As três repetições seguintes completaram os 54 trajetos e a investigação dos dois sintomas continua.
+
+O segundo cliente interveio em momentos diferentes. Quando a edição ocorreu antes da abertura, o Mac recusou a cópia. No conflito tardio, tanto o Finder quanto FileManager chegaram a informar conclusão. O Mountly preservou os bytes enviados em Pendências e manteve a edição concorrente no servidor. O comando de mover do Finder manteve a origem local nesse teste, enquanto `FileManager.moveItem` a removeu nos seis protocolos. A cópia local merece atenção especial nesse caso. A barra de menus indica pendências mesmo depois de outro envio bem-sucedido.
+
 ### Compilação 259
 
 **[M307 · Visibilidade e navegação no Finder](BUILD.md#visibilidade-e-navegação-pelo-finder).** O menu informa quando um volume está em modo de leitura. O comando de abertura usa a pasta da montagem atual e aguarda o Finder de forma assíncrona. Ocultar o volume de rede na barra lateral é opcional e independente da preferência do disco local.

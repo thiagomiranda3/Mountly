@@ -1675,7 +1675,7 @@ package final class Storage: @unchecked Sendable {
     ifMatch: String? = nil, conditions: HTTPConditions? = nil, session: UInt64? = nil,
     journal: Journal? = nil, moveRoot: URL = Journal.root,
     progress: UploadReporter? = nil, reviewedParent: String? = nil, reviewedSource: Entry? = nil,
-    vault: S3VaultWriteScope? = nil
+    vault: S3VaultWriteScope? = nil, finderCreation: Bool = false
   ) async throws -> Entry? {
     guard profile.canWrite, !path.isEmpty, try pathParts(path).joined(separator: "/") == path else {
       throw Failure(L("Somente leitura."), 403)
@@ -1835,8 +1835,17 @@ package final class Storage: @unchecked Sendable {
           journal.destination == s.profile.recoveryTarget(path)
         else { throw Failure(L("Pendência incompatível."), 412) }
         if s.profile.kind.usesRename || s.profile.kind == .dav {
+          let companion: WriteLocations.Companion?
+          if finderCreation, prior?.size == 0, snapshot?.size != 0 {
+            companion = .empty
+          } else if finderCreation, prior?.name.hasPrefix("._") == true {
+            companion = .metadata
+          } else {
+            companion = nil
+          }
           names = try journal.saveLocations(
-            profile: s.profile, path: path, replacing: prior != nil, content: content)
+            profile: s.profile, path: path, replacing: prior != nil, content: content,
+            companion: companion)
         }
       }
       let targets = reservations.count == 1 ? [path] : try reservations.map { try s.canonical($0) }
@@ -1869,6 +1878,19 @@ package final class Storage: @unchecked Sendable {
       try editor?.check(s.folders[parent(path)])
       try beforeWrite()
       try conditions?.require(current)
+      if let file = conditions?.finderFile {
+        guard file.session == token, file.path.utf8.elementsEqual(resolved.utf8) else {
+          throw Failure(L("Destino modificado."), 412)
+        }
+        if let digest = file.digest {
+          guard try s.remote.digest(resolved, entry: file.entry, check: check) == digest else {
+            throw Failure(L("Destino modificado."), 412)
+          }
+        } else if s.profile.kind != .s3 || !file.entry.versioned {
+          throw Failure(L("Destino modificado."), 412)
+        }
+        try beforeWrite()
+      }
       if let ifMatch {
         guard let current,
           ifMatch == "*" || (current.versioned && current.etag.utf8.elementsEqual(ifMatch.utf8))
@@ -1908,7 +1930,7 @@ package final class Storage: @unchecked Sendable {
         defer { s.remote.track(nil) }
         try s.remote.put(
           path, source: file, previous: previous, snapshot: snapshot, baseline: baseline,
-          transaction: names?.transaction, journalFiles: journal?.files,
+          locations: names, journalFiles: journal?.files,
           recordOriginal: { size, digest in
             guard let journal else { return }
             guard let names else { throw Failure(L("Registro incompleto.")) }

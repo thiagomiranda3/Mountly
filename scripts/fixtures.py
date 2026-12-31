@@ -488,6 +488,20 @@ async def main():
             aws_secret_access_key="test-only",
             region_name="us-east-1",
         )
+        if binary and not alternate:
+            # The TCP listener can open before MinIO's object layer is ready.
+            # Retry only a read, never the first mutation.
+            from botocore.exceptions import ClientError
+            deadline = time.monotonic() + 15
+            while True:
+                try:
+                    s3.list_buckets()
+                    break
+                except ClientError as exc:
+                    if (exc.response["Error"]["Code"] != "XMinioServerNotInitialized"
+                            or time.monotonic() >= deadline):
+                        raise
+                    time.sleep(0.1)
         s3.create_bucket(Bucket="mountly-test")
         stage("S3-bucket")
         if os.environ.get("MOUNTLY_S3_COMPLETION") == "1":

@@ -1,0 +1,328 @@
+import Foundation
+
+/// Write requests from one mounted volume. The read path does not need
+/// an upload identifier, disk reservation or a trip through the lock actor.
+struct FinderWrites: Sendable {
+  let storage: Storage
+  let journalRoot: URL
+  let versions: FinderVersions?
+  let events: @Sendable (UploadEvent) -> Void
+  let checkpoints = FinderCheckpoints()
+  private let locks = FinderLocks()
+
+  init(
+    storage: Storage, journalRoot: URL, versions: FinderVersions?,
+    events: @escaping @Sendable (UploadEvent) -> Void
+  ) {
+    self.storage = storage
+    self.journalRoot = journalRoot
+    self.versions = versions
+    self.events = events
+  }
+
+  /// One instance per request. Mark the phase before the next operation
+  /// can fail, even if the client goes away during request parsing.
+  struct Attempt {
+    var id: UUID?
+    var path = ""
+    var pending = false
+    var verified = false
+  }
+
+  func report(_ error: Error, attempt: Attempt) {
+    let stage: UploadEvent.Stage =
+      attempt.pending
+      ? .failed(error.localizedDescription) : .refused(error.localizedDescription)
+    events(
+      UploadEvent(
+        id: attempt.id ?? UUID(), path: attempt.path, stage: stage,
+        localCopyVerified: attempt.verified))
+  }
+
+  func lock(
+    _ io: HTTP, path: String, headers h: [String: String], native webDAVFS: Bool,
+    session readSession: UInt64
+  ) async throws {
+    let (token, expected) = try await locks.acquire(path, h["if"], native: webDAVFS)
+    // Fail before opening the file. Some copy engines disregard a
+    // close error, even when WebDAVFS has already reported a conflict.
+    // A native write to an existing file need not start with a PUT.
+    if webDAVFS && h["if"] == nil {
+      do {
+        if let expected {
+          try await expected.verify(on: storage)
+        } else {
+          let original = try await FinderLocks.File.open(
+            path, on: storage, session: readSession)
+          try await locks.pin(path, token: token, original: original)
+        }
+      } catch {
+        try? await locks.release(path, token)
+        events(
+          UploadEvent(id: UUID(), path: path, stage: .refused(error.localizedDescription)))
+        throw error
+      }
+    }
+    let body =
+      "<D:prop xmlns:D=\"DAV:\"><D:lockdiscovery><D:activelock><D:locktype><D:write/></D:locktype><D:lockscope><D:exclusive/></D:lockscope><D:depth>0</D:depth><D:timeout>Second-600</D:timeout><D:locktoken><D:href>\(token)</D:href></D:locktoken></D:activelock></D:lockdiscovery></D:prop>"
+    try await io.respond(
+      200, ["Lock-Token": "<\(token)>", "Content-Type": "application/xml"], Data(body.utf8))
+
+  }
+
+  func unlock(_ io: HTTP, path: String, headers h: [String: String], session readSession: UInt64)
+    async throws
+  {
+    if let record = checkpoints.value(path, session: readSession),
+      let journal = record.waiting
+    {
+      // Even a truly empty file named ._Folder must reach the server
+      // if it was closed without any recognizable progress metadata.
+      let requestID = UUID()
+      do {
+        guard
+          let update = try await locks.begin(
+            path, h["lock-token"], native: true, request: requestID),
+          update.file.transient, update.file.entry == record.original.entry,
+          let entry = try await storage.apply(
+            .put(journal.file, nil), to: update.file.path,
+            expected: update.file.digest, session: update.file.session, journal: journal)
+        else { throw Failure(L("Destino modificado."), 412) }
+        let result = FinderLocks.File(
+          path: update.file.path, entry: entry,
+          digest: update.file.digest, session: update.file.session, initial: false)
+        try await locks.confirm(path, update: update, result: result)
+        checkpoints.remove(path)
+      } catch {
+        try? journal.recordFailure(error)
+        try? await locks.release(path, h["lock-token"])
+        events(
+          UploadEvent(id: requestID, path: path, stage: .failed(error.localizedDescription)))
+        throw error
+      }
+    }
+    try await locks.release(path, h["lock-token"])
+    try await io.respond(204)
+
+  }
+
+  func put(
+    _ io: HTTP, path: String, headers h: [String: String], native webDAVFS: Bool,
+    session readSession: UInt64, conditions: HTTPConditions, body: HTTP.Body,
+    expectsContinue: Bool, attempt: inout Attempt
+  ) async throws {
+    let requestID = UUID()
+    attempt.id = requestID
+    attempt.path = path
+    let lockPath = path
+    let update = try await locks.begin(path, h["if"], native: webDAVFS, request: requestID)
+    let token = update?.file.session ?? readSession
+    let creating =
+      webDAVFS && body.size == 0 && h["if"] == nil && !conditions.needsCurrentEntry
+    let (path, prior): (String, Entry?)
+    if let file = update?.file {
+      // Preserve the bytes before failing on a stale session or conflict.
+      // Storage.apply rechecks this expectation before any publication.
+      (path, prior) = (file.path, file.transient ? nil : file.entry)
+    } else {
+      (path, prior) = try await storage.resolvedItem(
+        lockPath, fresh: conditions.needsCurrentEntry, session: token)
+    }
+    if creating && prior != nil { throw Failure(L("Destino modificado."), 412) }
+    let placeholder = checkpoints.value(path, session: token)
+    if let placeholder {
+      guard update?.file.transient == true, placeholder.original.entry == update?.file.entry
+      else { throw Failure(L("Destino modificado."), 412) }
+    }
+    try conditions.require(placeholder?.entry ?? prior)
+    let baseline: Data?
+    // Freeze the DAV precondition before consuming the Mac's PUT.
+    // Some servers reuse the ETag after an in-place replacement.
+    if let update {
+      baseline = update.file.transient ? nil : update.file.digest
+    } else if let prior, !prior.versioned || storage.profile.kind == .dav {
+      baseline = try await Data(storage.verifyUpload(path, entry: prior, session: token))
+    } else {
+      baseline = nil
+    }
+    let journal = try Journal(
+      profile: storage.profile, path: path, size: body.size,
+      version: prior?.etag ?? "", base: journalRoot)
+    attempt.pending = true
+    events(UploadEvent(id: requestID, path: path, stage: .receiving, provisional: creating))
+    let report = UploadReporter { [events] value in
+      events(UploadEvent(id: requestID, path: path, stage: .progress(value)))
+    }
+    let file = try JournalWriter(journal, progress: report.step(.receiving))
+    if expectsContinue { try await io.send(Data("HTTP/1.1 100 Continue\r\n\r\n".utf8)) }
+    let expected = try await io.consume(body, to: file)
+    try file.finish()
+    try journal.beginUpload(expected)
+    do {
+      if creating,
+        let marker = try await checkpoints.reserve(
+          path, session: token, journal: journal, digest: expected, storage: storage)
+      {
+        try await locks.remember(lockPath, creation: marker)
+        events(UploadEvent(id: requestID, path: path, stage: .confirmed, provisional: true))
+        try? await io.respond(201)
+        return
+      }
+      if webDAVFS, let update, file.count == FinderCheckpoints.length,
+        try await checkpoints.stage(
+          update.file, journal: journal, digest: expected, storage: storage)
+      {
+        try await locks.confirm(lockPath, update: update, result: update.file.reopened)
+        try journal.confirmed()
+        events(UploadEvent(id: requestID, path: path, stage: .confirmed, provisional: true))
+        try? await io.respond(204)
+        return
+      }
+      // A second flush may race an edit with the same length,
+      // timestamp and even DAV ETag. Verify after sealing our bytes
+      // and before creating any remote stage. StagedPut will check
+      // the original again before displacing it.
+      if let update, let prior, prior.size > 0,
+        !prior.versioned || storage.profile.kind == .dav,
+        try await storage.comparisonDigest(
+          path, entry: prior, session: token, streamOnly: prior.size > 4 << 20
+        ) != update.file.digest
+      {
+        throw Failure(L("Destino modificado."), 412)
+      }
+      let entry = try await storage.apply(
+        .put(journal.file, prior), to: path, expected: expected, baseline: baseline,
+        conditions: placeholder == nil ? conditions : nil, session: token, journal: journal,
+        progress: report,
+        finderCreation: update?.file.initial == true
+          || (webDAVFS && update?.file.entry.name.hasPrefix("._") == true))
+      checkpoints.remove(path)
+      if creating || update != nil {
+        guard let entry else { throw Failure(L("Destino modificado."), 412) }
+        let file = FinderLocks.File(
+          path: path, entry: entry, digest: expected, session: token, initial: creating)
+        if let update {
+          try await locks.confirm(lockPath, update: update, result: file)
+        } else {
+          try await locks.remember(lockPath, creation: file)
+        }
+      }
+    } catch {
+      try? journal.recordFailure(error)
+      if let job = try? PendingUpload(folder: journal.folder), job.canRecover,
+        job.sealedUpload == expected,
+        (try? journal.files.requireVerified(journal.file, digest: expected)) != nil
+      {
+        attempt.verified = true
+      }
+      throw error
+    }
+    try journal.confirmed()
+    events(UploadEvent(id: requestID, path: path, stage: .confirmed, provisional: creating))
+    // A lost reply cannot turn a verified, retired journal into a pending job.
+    try? await io.respond(prior == nil && placeholder == nil ? 201 : 204)
+
+  }
+
+  func delete(
+    _ io: HTTP, path: String, headers h: [String: String], native webDAVFS: Bool,
+    session readSession: UInt64, conditions: HTTPConditions
+  ) async throws {
+    let requestID = UUID()
+    let file = try await locks.mutation(path, h["if"])
+    let protect = storage.profile.protectFinderDeletes == true
+    if let marker = checkpoints.value(path, session: readSession) {
+      guard let file, file.transient, marker.original.entry == file.entry else {
+        throw Failure(L("Destino modificado."), 412)
+      }
+      try conditions.require(marker.entry)
+      try await file.verify(on: storage)
+      checkpoints.remove(path)
+      await locks.removed(path, previous: file)
+      try await io.respond(204)
+      return
+    }
+    guard file?.transient != true else { throw Failure(L("Destino modificado."), 412) }
+    // Finder tries to delete and recreate a new reservation before
+    // filling it. Refuse the DELETE, leaving the server untouched.
+    // Finder can still write under the original expectation.
+    if webDAVFS, protect || storage.profile.kind == .s3, !conditions.needsCurrentEntry,
+      h["if"] == nil, let file, file.reservedAt != nil,
+      await locks.resumeAfterRefusal(path, file: file)
+    {
+      try await file.verify(on: storage)
+      try await io.respond(403)
+      return
+    }
+    var conditions = conditions
+    conditions.finderFile = file
+    if protect { events(UploadEvent(id: requestID, path: path, stage: .retaining)) }
+    do {
+      if let saved = try await storage.deleteFromFinder(
+        path, ifMatch: conditions.singleStrongMatch, versions: versions,
+        conditions: conditions)
+      {
+        events(UploadEvent(id: requestID, path: path, stage: .retained(saved)))
+      }
+    } catch {
+      if protect {
+        events(
+          UploadEvent(
+            id: requestID, path: path, stage: .retentionFailed(error.localizedDescription)))
+      } else if storage.profile.kind == .s3 {
+        events(
+          UploadEvent(
+            id: requestID, path: path, stage: .s3DeletionFailed(error.localizedDescription)))
+      }
+      throw error
+    }
+    checkpoints.remove(path)
+    checkpoints.forgetFolder(path)
+    await locks.removed(path, previous: conditions.finderFile)
+    try await io.respond(204)
+
+  }
+
+  func move(
+    _ io: HTTP, path: String, to dest: String, headers h: [String: String],
+    session readSession: UInt64, conditions: HTTPConditions
+  ) async throws {
+    let requestID = UUID()
+    var conditions = conditions
+    conditions.finderFile = try await locks.mutation(path, h["if"])
+    if conditions.finderFile?.transient == true
+      || checkpoints.value(path, session: readSession) != nil
+    {
+      throw Failure(L("Bloqueado."), 423)
+    }
+    if storage.profile.protectFinderDeletes == true,
+      S3Trash.original(dest) != nil
+        || dest.remoteParts.contains(where: {
+          [".trashes", ".trash"].contains($0.lowercased())
+            || $0.lowercased().hasPrefix(".trash-")
+        })
+    {
+      throw Storage.deleteBlocked
+    }
+    try await locks.check(dest, h["if"])
+    let protect = storage.profile.kind == .s3
+    if protect { events(UploadEvent(id: requestID, path: path, stage: .moving)) }
+    do {
+      try await storage.apply(
+        .move(dest), to: path, conditions: conditions, session: readSession,
+        moveRoot: journalRoot)
+      checkpoints.forgetFolder(path)
+      checkpoints.remove(path)
+      await locks.removed(path, previous: conditions.finderFile)
+      if protect { events(UploadEvent(id: requestID, path: path, stage: .moved)) }
+    } catch {
+      if protect {
+        events(
+          UploadEvent(
+            id: requestID, path: path, stage: .moveFailed(error.localizedDescription)))
+      }
+      throw error
+    }
+    try await io.respond(201)
+  }
+}

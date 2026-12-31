@@ -64,16 +64,16 @@ extension Remote {
   /// another writer preserved the timestamp and length. Never replay a failed rename.
   func stagedPut(
     _ path: String, source: URL, previous: Entry?, snapshot: UploadSnapshot, baseline: Data?,
-    transaction id: UUID,
+    locations: WriteLocations?,
     recordOriginal: (Int64, Data) throws -> Void,
     check: () throws -> Void
   )
     throws
   {
     let folder = parent(path)
-    let transaction = id.uuidString
+    let transaction = (locations?.transaction ?? UUID()).uuidString
     let temporaryName = "Mountly-upload-" + transaction + ".partial"
-    let backupName = "Mountly-backup-" + transaction
+    let backupName = locations?.backup?.remoteName ?? "Mountly-backup-" + transaction
     let temp = folder.appendingRemote(temporaryName)
     let backup = folder.appendingRemote(backupName)
     let bytes = snapshot.size

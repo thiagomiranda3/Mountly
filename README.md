@@ -6,7 +6,7 @@ Volumes remotos no Finder, controlados por um único ícone na barra de menus. F
 
 **[Baixar RC19 para Apple Silicon](https://github.com/thiagomiranda3/Mountly/releases/tag/v1.0.0-rc.19)** · Para editar por FTP ou FTPS, revise a [confirmação de uso exclusivo](#escrita-em-ftp-e-ftps).
 
-**Em desenvolvimento para a RC25** · [Renomear arquivos em lote no S3](#renomear-arquivos-em-lote-no-s3) e [escolher outra pasta para duplicar arquivos no S3 e no WebDAV](#duplicar-em-outra-pasta-do-mesmo-volume).
+**Em desenvolvimento para a RC25** · [Cópias pelo Finder](#copiar-pelo-finder), [renomear arquivos em lote no S3](#renomear-arquivos-em-lote-no-s3) e [escolher outra pasta para duplicar arquivos no S3 e no WebDAV](#duplicar-em-outra-pasta-do-mesmo-volume).
 
 **Segurança dos arquivos** · [Proteção ao mover ou apagar no S3](#mover-ou-apagar-no-s3). [Arraste um arquivo do Finder para revisar a cópia](#arrastar-um-arquivo-para-a-nuvem) no Dropbox, OneDrive ou Google Drive.
 
@@ -46,6 +46,14 @@ O script de instalação copia o app para `~/Applications` e o abre. Para atuali
 6. **Sair** tenta ejetar os volumes antes de encerrar o app. Não force a saída durante transferências.
 
 <p><img src="docs/images/edit.png" alt="Editor de conexão SFTP" width="304"> &nbsp; <img src="docs/images/preferences.png" alt="Ajustes gerais do Mountly" width="440"></p>
+
+## Copiar pelo Finder
+
+Selecione arquivos ou pastas, pressione ⌘C, abra o destino e pressione ⌘V. O volume pode ser a origem ou, se aceitar escrita, o destino. Também é possível copiar entre duas montagens. O Mountly atende às operações de arquivo do macOS. Ele não lê a área de transferência nem intercepta teclas.
+
+Em um disco de edição, a cópia entra no disco local. O envio ao servidor segue a configuração dessa conexão. Em um volume de rede gravável, o Mountly registra os dados no Mac e confere a publicação no servidor. Consulte as [restrições de cada modo](docs/BACKLOG.md#experiência-nativa-do-finder-para-a-10).
+
+**Se a barra de menus mostrar uma exclamação**, abra o Mountly e confira **Ver pendências**. O Finder pode indicar que a cópia terminou mesmo se o servidor recusar a gravação ao fechar o arquivo. Alguns aplicativos podem até remover a origem ao mover entre discos. Se houver um aviso, [resgate o arquivo no Mac](docs/RECOVERY.md#conflito-ao-copiar-ou-mover-pelo-finder) antes de repetir a operação.
 
 ## Escolher uma pasta sem montar
 

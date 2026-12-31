@@ -1,6 +1,7 @@
 #if DEBUG
   import AppKit
   import Foundation
+  import Synchronization
   import Testing
 
   @testable import MountCore
@@ -41,6 +42,9 @@
       p.known = hosts
       p.root = "Finder-" + kind.rawValue
       p.readOnly = !writable
+      if writable && ProcessInfo.processInfo.environment["MOUNTLY_FINDER_GUARD"] == "1" {
+        p.protectFinderDeletes = true
+      }
       p.localDisk = false
       p.localEdits = false
       if kind == .s3 { p.bucket = "mountly-test" }
@@ -50,11 +54,22 @@
     }
 
     func mounted(
-      _ p: Profile, test: (URL, Bridge) async throws -> Void
+      _ p: Profile, observe: (@Sendable (UploadEvent) -> Void)? = nil,
+      test: (URL, Bridge) async throws -> Void
     ) async throws {
       let storage = try Storage(Account(p, secret: "test-only"))
+      let failures = Mutex<[String]>([])
       let bridge = try Bridge(storage, journalRoot: root.appending(path: "journal")) { event in
-        print("ROUNDTRIP event", p.kind.rawValue, event.path, event.stage)
+        if let observe {
+          observe(event)
+          return
+        }
+        switch event.stage {
+        case .refused(let error), .failed(let error), .retentionFailed(let error),
+          .moveFailed(let error), .s3DeletionFailed(let error):
+          failures.withLock { $0.append(event.path + " " + error) }
+        default: break
+        }
       }
       let point = try await Mount.attach(bridge, base: root.appending(path: "Volumes"))
       do {
@@ -69,6 +84,93 @@
       try await Mount.detach(point, owner: bridge)
       bridge.stop()
       rmdir(point.path)
+      let warnings = failures.withLock { $0 }
+      #expect(warnings.isEmpty, "Unexpected save warnings from \(p.kind.rawValue): \(warnings)")
+    }
+
+    func transfer(_ source: URL, to folder: URL) async throws {
+      let requested = [
+        source.appending(path: "vazio.txt", directoryHint: .notDirectory),
+        source.appending(path: "Amostra + #1.bin", directoryHint: .notDirectory),
+        source.appending(path: "Árvore (1)", directoryHint: .isDirectory),
+      ]
+      let selected = try await transferURLs(requested)
+      try #require(selected.map(\.path) == requested.map(\.path))
+      if await FinderCommands.enabled {
+        try await FinderCommands.copy(selected, to: folder, under: root)
+      } else {
+        for file in selected {
+          try FileManager.default.copyItem(
+            at: file, to: folder.appending(path: file.lastPathComponent))
+        }
+      }
+      for file in selected {
+        var directory: ObjCBool = false
+        let copy = folder.appending(path: file.lastPathComponent)
+        try #require(FileManager.default.fileExists(atPath: copy.path, isDirectory: &directory))
+        try #require(directory.boolValue == file.hasDirectoryPath)
+      }
+    }
+
+    func exerciseCopies() async throws {
+      for (i, kind) in fixtureProviders.enumerated() {
+        let next = fixtureProviders[(i + 1) % fixtureProviders.count]
+        let from = try profile(kind, hidden: true, writable: false)
+        let to = try profile(next, hidden: true, writable: true)
+        try #require(to.canWrite)
+        try await mounted(from) { source, _ in
+          let remote = source.appending(path: "Remote", directoryHint: .isDirectory)
+          let download = root.appending(
+            path: "Download-" + kind.rawValue, directoryHint: .isDirectory)
+          try await transfer(remote, to: download)
+          print("PASS copied", kind.rawValue, "to Mac")
+          try await mounted(to) { destination, _ in
+            try await transfer(
+              root.appending(path: "Input", directoryHint: .isDirectory),
+              to: destination.appending(path: "Upload", directoryHint: .isDirectory))
+            print("PASS copied Mac to", next.rawValue)
+            try await transfer(
+              remote, to: destination.appending(path: "Between", directoryHint: .isDirectory))
+            print("PASS copied", kind.rawValue, "to", next.rawValue)
+          }
+        }
+      }
+    }
+
+    func exerciseMetadata() async throws {
+      let name = "Notas + #.txt"
+      let bytes = Data("a document with Mac metadata".utf8)
+      let input = root.appending(path: name)
+      try bytes.write(to: input, options: .withoutOverwriting)
+      try AttributeFixture.attach(input)
+      for kind in fixtureProviders {
+        let physical = root.appending(path: "Mac-" + kind.rawValue, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: physical, withIntermediateDirectories: false)
+        let p = try profile(kind, hidden: true, writable: true)
+        try await mounted(p) { point, _ in
+          if await FinderCommands.enabled {
+            try await FinderCommands.copy([input], to: point, under: root)
+          } else {
+            try FileManager.default.copyItem(at: input, to: point.appending(path: name))
+          }
+        }
+        let reader = try profile(kind, hidden: true, writable: false)
+        try await mounted(reader) { point, _ in
+          let remote = point.appending(path: name)
+          if await FinderCommands.enabled {
+            try await FinderCommands.copy([remote], to: physical, under: root)
+          } else {
+            try FileManager.default.copyItem(at: remote, to: physical.appending(path: name))
+          }
+        }
+        do {
+          let local = physical.appending(path: name)
+          try #require(try Data(contentsOf: local) == bytes)
+          try AttributeFixture.verify(local)
+          print("PASS Finder Mac metadata after remount", kind.rawValue)
+        } catch { Issue.record(error, "Mac metadata for \(kind.rawValue)") }
+      }
+      try AttributeFixture.verify(input)
     }
 
     func exerciseVisibility() async throws {
@@ -102,6 +204,33 @@
   func finderRoundTripLab() async throws {
     let env = ProcessInfo.processInfo.environment
     let lab = try FinderRoundTrip(env)
-    try await lab.exerciseVisibility()
+    switch env["MOUNTLY_FINDER_ROUNDTRIP"] {
+    case "copy": try await lab.exerciseCopies()
+    case "metadata": try await lab.exerciseMetadata()
+    case "visibility": try await lab.exerciseVisibility()
+    case "conflict", "flush", "move-failure":
+      for kind in fixtureProviders {
+        do {
+          try await lab.exerciseNativeConflict(
+            kind, late: env["MOUNTLY_FINDER_ROUNDTRIP"] != "conflict",
+            moving: env["MOUNTLY_FINDER_ROUNDTRIP"] == "move-failure")
+        } catch {
+          Issue.record(error, "Native write on \(kind.rawValue)")
+        }
+      }
+    case "companions":
+      for kind in fixtureProviders {
+        do { try await lab.exerciseCompanions(kind) } catch {
+          Issue.record(error, "Metadata staging on \(kind.rawValue)")
+        }
+      }
+    case "race":
+      for kind in fixtureProviders {
+        do { try await lab.exerciseContention(kind) } catch {
+          Issue.record(error, "Concurrency on \(kind.rawValue)")
+        }
+      }
+    default: Issue.record("Unknown Finder laboratory mode")
+    }
   }
 #endif

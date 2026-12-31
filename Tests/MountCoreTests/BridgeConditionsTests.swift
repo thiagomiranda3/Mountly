@@ -35,6 +35,16 @@ struct NetworkVolume {
     root = try await bridge.start()
   }
 
+  // An isolated benchmark client keeps URLSession allocations outside
+  // the server's process. Pass only the disposable demo over a local pipe.
+  func sendDemoEndpoint(to writer: FileHandle) throws {
+    guard bridge.storage.profile.kind == .demo, root.host == "127.0.0.1" else {
+      throw Failure("Expected the local demo")
+    }
+    try writer.write(contentsOf: Data((root.appendingPathComponent("Leia-me.txt").absoluteString
+      + "\n" + authorization + "\n").utf8))
+  }
+
   func stop() {
     session.invalidateAndCancel()
     bridge.stop()

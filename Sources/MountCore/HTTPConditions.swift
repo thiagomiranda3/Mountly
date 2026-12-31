@@ -60,6 +60,9 @@ package struct HTTPConditions: Sendable {
     }
   }
 
+  // A native cleanup of a just-created file has no wire precondition.
+  // Retain the original expectation even after the Mac releases its lock.
+  var finderFile: FinderLocks.File?
   private let match: Tags?
   private let excluded: Tags?
   private let unmodifiedSince: Date?
@@ -75,7 +78,8 @@ package struct HTTPConditions: Sendable {
   }
 
   var needsCurrentEntry: Bool {
-    match != nil || excluded != nil || unmodifiedSince != nil || modifiedSince != nil
+    finderFile != nil || match != nil || excluded != nil || unmodifiedSince != nil
+      || modifiedSince != nil
       || rangeValidator != nil
   }
 
@@ -109,6 +113,7 @@ package struct HTTPConditions: Sendable {
   }
 
   func require(_ current: Entry?) throws {
+    if let finderFile, current != finderFile.entry { throw Failure(L("Destino modificado."), 412) }
     try checkMatch(current)
     if excluded?.matches(current, strong: false) == true {
       throw Failure(L("Destino modificado."), 412)

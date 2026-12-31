@@ -2,6 +2,14 @@
 
 O disco de edição, o diário de envios e o servidor podem conter versões diferentes. Antes de tentar corrigir uma delas, pause o envio automático e feche os documentos. Salve o que ainda estiver aberto em outra pasta do Mac. Escolha sempre um destino novo fora do volume montado.
 
+## Conflito ao copiar ou mover pelo Finder
+
+1. Se o arquivo ainda estiver aberto, salve uma cópia no Mac com um nome novo. Mantenha o original quando ele ainda estiver disponível.
+2. Clique no ícone do Mountly e em **Ver pendências**. Localize o volume e o caminho. Em caso de conflito tardio, o macOS pode informar que terminou a movimentação e remover o arquivo de origem. A indicação de cópia verificada exige que o arquivo recebido corresponda ao registro local. O aviso de cópia possivelmente incompleta exige conferir também o original.
+3. Salve os bytes disponíveis em uma pasta local com outro nome. Confirme o conteúdo e compare com a versão disponível no servidor. Uma segunda cópia bem-sucedida não resolve uma pendência anterior. O símbolo de atenção continua enquanto houver registros pendentes ou a pasta de recuperação estiver inacessível.
+
+Nas montagens de rede por SFTP, FTP, FTPS e WebDAV, uma gravação pode deslocar um arquivo anterior. O nome normal da versão anterior começa com `Mountly-backup-`. Em uma criação pelo Finder, o nome de uma reserva vazia deslocada começa com `.Mountly-empty-`. Para uma versão intermediária de um arquivo de atributos do Mac, ele pode começar com `.Mountly-metadata-`. Use ⇧⌘. para ver itens ocultos no Finder. Confira os dados antes de retirar qualquer um desses arquivos. O nome sozinho não prova que sejam descartáveis.
+
 ## Recuperação por volume
 
 Nos detalhes do volume, abra **Recuperação**. **Pendências** permite salvar os bytes disponíveis em um arquivo novo fora do Mountly. O app confere a cópia temporária e a publica sem substituir arquivos existentes. Se o diário estiver incompleto ou a soma registrada divergir, a cópia pode conter apenas parte da edição. Confira o conteúdo em outro aplicativo e preserve o diário original.

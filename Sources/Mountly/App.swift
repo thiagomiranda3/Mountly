@@ -71,15 +71,12 @@ import UniformTypeIdentifiers
     MenuBarExtra {
       Panel(model: manager)
     } label: {
+      let attention = manager.menuNeedsAttention
       Image(
-        systemName: manager.profileIssue == nil && manager.issues.isEmpty
-          && !manager.automaticStatus.values.contains(where: {
-            if case .paused(.some) = $0 { return true }
-            return false
-          })
-          ? "externaldrive.connected.to.line.below" : "externaldrive.badge.exclamationmark"
+        systemName: attention
+          ? "externaldrive.badge.exclamationmark" : "externaldrive.connected.to.line.below"
       )
-      .accessibilityLabel("Mountly")
+      .accessibilityLabel(attention ? L("Mountly, requer atenção") : "Mountly")
     }.menuBarExtraStyle(.window)
   }
 }

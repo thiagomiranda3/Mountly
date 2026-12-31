@@ -20,11 +20,24 @@ package struct UploadEvent: Sendable {
   package let id: UUID
   package let path: String
   package let stage: Stage
+  /// A native create or Finder progress record is not a receipt for
+  /// the user's document. Never clear a save warning on its behalf.
+  package let provisional: Bool
 
-  package init(id: UUID, path: String, stage: Stage) {
+  /// A complete, sealed journal matched the received bytes and the
+  /// file was unchanged at the time of the failure. Never infer this
+  /// from a path or from the existence of a receiving journal alone.
+  package let localCopyVerified: Bool
+
+  package init(
+    id: UUID, path: String, stage: Stage, provisional: Bool = false,
+    localCopyVerified: Bool = false
+  ) {
     self.id = id
     self.path = path
     self.stage = stage
+    self.provisional = provisional
+    self.localCopyVerified = localCopyVerified
   }
 }
 
@@ -71,11 +84,9 @@ package final class Bridge: @unchecked Sendable {
     return file
   }
   private let route = "/" + UUID().uuidString.lowercased()
-  private let events: @Sendable (UploadEvent) -> Void
-  private let locks = Locks()
-  private let versions: FinderVersions?
+  private let writes: FinderWrites
+  private var versions: FinderVersions? { writes.versions }
   private let nativeReads = NativeReadDelivery()
-  private let journalRoot: URL
   package init(
     _ storage: Storage, image: LocalImage? = nil, edits: EditSession? = nil,
     journalRoot: URL = Journal.root,
@@ -85,15 +96,15 @@ package final class Bridge: @unchecked Sendable {
       throw Failure(L("Protocolo incompatível."))
     }
     self.storage = storage
-    versions =
+    let versions =
       storage.profile.protectFinderDeletes == true && storage.profile.kind.web
         && storage.profile.canWrite && image == nil
       ? FinderVersions() : nil
     self.image = image
     imageConnections = image == nil ? nil : ImageConnections()
     self.edits = edits
-    self.events = events
-    self.journalRoot = journalRoot
+    self.writes = FinderWrites(
+      storage: storage, journalRoot: journalRoot, versions: versions, events: events)
     let tcp = NWProtocolTCP.Options()
     tcp.noDelay = true
     let params = NWParameters(tls: nil, tcp: tcp)
@@ -181,9 +192,7 @@ package final class Bridge: @unchecked Sendable {
     // session validation still precede any access to the shared bytes.
     defer { if let arrival { nativeReads.abandon(arrival) } }
     let io = HTTP(conn)
-    let requestID = UUID()
-    var uploadPath = ""
-    var pendingCreated = false
+    var upload = FinderWrites.Attempt()
     var activeRead: (path: String, session: UInt64)?
     var nativeGET = false
     defer { conn.cancel() }
@@ -203,6 +212,7 @@ package final class Bridge: @unchecked Sendable {
         try await io.respond(401, ["WWW-Authenticate": "Basic realm=\"Mountly\""])
         return
       }
+      let webDAVFS = h["user-agent"]?.hasPrefix("WebDAVFS/") == true
       let write = storage.profile.canWrite
       let dav = [
         "DAV": write ? "1, 2" : "1",
@@ -215,13 +225,13 @@ package final class Bridge: @unchecked Sendable {
       }
       nativeGET =
         request.method == "GET"
-        && (h["user-agent"]?.hasPrefix("WebDAVFS/") == true || attachment.withLock { $0 != nil })
+        && (webDAVFS || attachment.withLock { $0 != nil })
       let visible = try parse(request.target)
       let browsing = ["PROPFIND", "GET", "HEAD"].contains(request.method)
       if !browsing, pages.contains(visible) {
         throw Failure(L("Somente leitura."), 403)
       }
-      if request.method == "PUT" { uploadPath = visible }
+      if request.method == "PUT" { upload.path = visible }
       let conditions = try HTTPConditions(h)
       let body = try HTTP.Body(h, upload: request.method == "PUT")
       let readSession = storage.sessionGeneration
@@ -254,7 +264,7 @@ package final class Bridge: @unchecked Sendable {
         // Only the native, unconditional, depth-zero root metadata probe
         // can use this hint. A real entry, listing, content request, write
         // or conditional lookup must follow the usual resolution path.
-        if h["depth"] == "0", h["user-agent"]?.hasPrefix("WebDAVFS/") == true,
+        if h["depth"] == "0", webDAVFS,
           h["if"] == nil, !conditions.needsCurrentEntry, storage.nativeRootProbeAbsent(visible)
         {
           try storage.checkReadSession(readSession)
@@ -262,18 +272,24 @@ package final class Bridge: @unchecked Sendable {
           return
         }
         let generation = readSession
-        let e = try await requestedEntry()
+        let checkpoint = write ? writes.checkpoints.value(path, session: generation) : nil
+        let e: Entry
+        if let checkpoint { e = checkpoint.entry } else { e = try await requestedEntry() }
         try conditions.require(e)
         let formatter = httpDateFormatter()
         var xml = "<?xml version=\"1.0\" encoding=\"utf-8\"?><D:multistatus xmlns:D=\"DAV:\">"
         xml += properties(visible, e, formatter)
-        versions?.observe(path, e, session: generation)
+        if checkpoint == nil { versions?.observe(path, e, session: generation) }
         var children = [Entry]()
         if e.directory && h["depth"] != "0" {
           if let slice = result.items {
             children = Array(slice)
           } else {
             children = pages.entries(try await storage.finderList(path))
+            for marker in write ? writes.checkpoints.children(of: path, session: generation) : []
+            where !children.contains(where: { $0.name == marker.name }) {
+              children.append(marker)
+            }
           }
         }
         try storage.checkReadSession(generation)
@@ -299,7 +315,9 @@ package final class Bridge: @unchecked Sendable {
         }
       case "GET", "HEAD":
         let token = readSession
-        let e = try await requestedEntry()
+        let checkpoint = write ? writes.checkpoints.value(path, session: token) : nil
+        let e: Entry
+        if let checkpoint { e = checkpoint.entry } else { e = try await requestedEntry() }
         try storage.checkReadSession(token)
         var fields = [
           "Accept-Ranges": "bytes", "Content-Type": "application/octet-stream",
@@ -335,11 +353,19 @@ package final class Bridge: @unchecked Sendable {
             416, ["Content-Range": "bytes */\(e.size)", "Cache-Control": "no-store"])
           return
         }
-        versions?.observe(path, e, session: token)
+        if checkpoint == nil { versions?.observe(path, e, session: token) }
         if requested != nil {
           fields["Content-Range"] = "bytes \(range.lowerBound)-\(range.upperBound-1)/\(e.size)"
         }
         let status = requested == nil ? 200 : 206
+        if let checkpoint {
+          let data =
+            request.method == "GET"
+            ? checkpoint.bytes.subdata(in: Int(range.lowerBound)..<Int(range.upperBound)) : Data()
+          try await io.respond(status, fields, data, length: range.count)
+          complete = true
+          return
+        }
         // Only a protected, writable WebDAV network volume needs a
         // receipt. Hash on the request task, never under the shared lock.
         var receipt =
@@ -374,8 +400,7 @@ package final class Bridge: @unchecked Sendable {
           var delivered = start
           try await storage.consume(
             path, entry: e, range: start..<range.upperBound, browsing: true, session: token
-          )
-          { data in
+          ) { data in
             try storage.checkReadSession(token)
             let probe = !io.sent && start == 0 && range.count >= 2 << 20 && !e.versioned
             if !io.sent { try await io.respond(status, fields, length: range.count) }
@@ -395,6 +420,13 @@ package final class Bridge: @unchecked Sendable {
         if path.remoteParts.contains(where: {
           [".DS_Store", ".Spotlight-V100", ".Trashes", ".fseventsd"].contains($0)
         }) {
+          // Finder writes folder layout metadata during ordinary copies.
+          // Still refuse it explicitly, but never report that refusal as
+          // a document save failure or replace a real recovery warning.
+          if request.method == "PUT", path.remoteName == ".DS_Store", webDAVFS {
+            try? await io.respond(403)
+            return
+          }
           throw Failure(L("Metadado reservado."), 403)
         }
         if storage.profile.protectFinderDeletes == true, S3Trash.original(path) != nil,
@@ -408,108 +440,26 @@ package final class Bridge: @unchecked Sendable {
         }
         switch request.method {
         case "LOCK":
-          let token = try await locks.acquire(path, h["if"])
-          let body =
-            "<D:prop xmlns:D=\"DAV:\"><D:lockdiscovery><D:activelock><D:locktype><D:write/></D:locktype><D:lockscope><D:exclusive/></D:lockscope><D:depth>0</D:depth><D:timeout>Second-600</D:timeout><D:locktoken><D:href>\(token)</D:href></D:locktoken></D:activelock></D:lockdiscovery></D:prop>"
-          try await io.respond(
-            200, ["Lock-Token": "<\(token)>", "Content-Type": "application/xml"], Data(body.utf8))
+          try await writes.lock(io, path: path, headers: h, native: webDAVFS, session: readSession)
         case "UNLOCK":
-          try await locks.release(path, h["lock-token"])
-          try await io.respond(204)
+          try await writes.unlock(io, path: path, headers: h, session: readSession)
         case "PUT":
-          uploadPath = path
-          let token = storage.sessionGeneration
-          try await locks.check(path, h["if"])
-          let (path, prior) = try await storage.resolvedItem(
-            path, fresh: conditions.needsCurrentEntry, session: token)
-          try conditions.require(prior)
-          let baseline: Data?
-          // Freeze the DAV precondition before consuming the Mac's PUT.
-          // Some servers reuse the ETag after an in-place replacement.
-          if let prior, !prior.versioned || storage.profile.kind == .dav {
-            baseline = try await Data(storage.verifyUpload(path, entry: prior))
-          } else {
-            baseline = nil
-          }
-          let journal = try Journal(
-            profile: storage.profile, path: path, size: body.size,
-            version: prior?.etag ?? "", base: journalRoot)
-          pendingCreated = true
-          events(UploadEvent(id: requestID, path: path, stage: .receiving))
-          let report = UploadReporter { [events] value in
-            events(UploadEvent(id: requestID, path: path, stage: .progress(value)))
-          }
-          let file = try JournalWriter(journal, progress: report.step(.receiving))
-          if expectsContinue { try await io.send(Data("HTTP/1.1 100 Continue\r\n\r\n".utf8)) }
-          let expected = try await io.consume(body, to: file)
-          try file.finish()
-          try journal.beginUpload(expected)
-          do {
-            try await storage.apply(
-              .put(journal.file, prior), to: path, expected: expected, baseline: baseline,
-              conditions: conditions, session: token, journal: journal,
-              progress: report)
-          } catch {
-            try? journal.recordFailure(error)
-            throw error
-          }
-          try journal.confirmed()
-          events(UploadEvent(id: requestID, path: path, stage: .confirmed))
-          try await io.respond(prior == nil ? 201 : 204)
+          try await writes.put(
+            io, path: path, headers: h, native: webDAVFS, session: readSession,
+            conditions: conditions, body: body, expectsContinue: expectsContinue, attempt: &upload)
         case "MKCOL":
           try await storage.apply(.mkdir, to: path, conditions: conditions, session: readSession)
+          if webDAVFS { writes.checkpoints.createdFolder(path, session: readSession) }
           try await io.respond(201)
         case "DELETE":
-          try await locks.check(path, h["if"])
-          let protect = storage.profile.protectFinderDeletes == true
-          if protect { events(UploadEvent(id: requestID, path: path, stage: .retaining)) }
-          do {
-            if let saved = try await storage.deleteFromFinder(
-              path, ifMatch: conditions.singleStrongMatch, versions: versions,
-              conditions: conditions)
-            {
-              events(UploadEvent(id: requestID, path: path, stage: .retained(saved)))
-            }
-          } catch {
-            if protect {
-              events(
-                UploadEvent(
-                  id: requestID, path: path, stage: .retentionFailed(error.localizedDescription)))
-            } else if storage.profile.kind == .s3 {
-              events(UploadEvent(
-                id: requestID, path: path, stage: .s3DeletionFailed(error.localizedDescription)))
-            }
-            throw error
-          }
-          try await io.respond(204)
+          try await writes.delete(
+            io, path: path, headers: h, native: webDAVFS, session: readSession,
+            conditions: conditions)
         case "MOVE":
-          try await locks.check(path, h["if"])
           let dest = try parse(h["destination"] ?? "")
-          if storage.profile.protectFinderDeletes == true,
-            S3Trash.original(dest) != nil
-              || dest.remoteParts.contains(where: {
-                [".trashes", ".trash"].contains($0.lowercased())
-                  || $0.lowercased().hasPrefix(".trash-")
-              })
-          {
-            throw Storage.deleteBlocked
-          }
           guard !pages.contains(dest) else { throw Failure(L("Somente leitura."), 403) }
-          try await locks.check(dest, h["if"])
-          let protect = storage.profile.kind == .s3
-          if protect { events(UploadEvent(id: requestID, path: path, stage: .moving)) }
-          do {
-            try await storage.apply(
-              .move(dest), to: path, conditions: conditions, session: readSession,
-              moveRoot: journalRoot)
-            if protect { events(UploadEvent(id: requestID, path: path, stage: .moved)) }
-          } catch {
-            if protect {
-              events(UploadEvent(id: requestID, path: path, stage: .moveFailed(error.localizedDescription)))
-            }
-            throw error
-          }
-          try await io.respond(201)
+          try await writes.move(
+            io, path: path, to: dest, headers: h, session: readSession, conditions: conditions)
         default: throw Failure(L("Operação indisponível."), 405)
         }
       }
@@ -518,12 +468,7 @@ package final class Bridge: @unchecked Sendable {
       if let activeRead, activeRead.session == storage.sessionGeneration {
         storage.readActivity.failed(activeRead.path, error: error)
       }
-      if io.method == "PUT" {
-        let stage: UploadEvent.Stage =
-          pendingCreated
-          ? .failed(error.localizedDescription) : .refused(error.localizedDescription)
-        events(UploadEvent(id: requestID, path: uploadPath, stage: stage))
-      }
+      if io.method == "PUT" { writes.report(error, attempt: upload) }
       if !io.sent {
         // WebDAVFS retries 503 on open in a tight loop. Return one failed
         // dependency to the caller and preserve the original cause above.
@@ -560,23 +505,5 @@ extension String {
   fileprivate var xml: String {
     replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;")
       .replacingOccurrences(of: ">", with: "&gt;")
-  }
-}
-private actor Locks {
-  var items = [String: (String, Date)]()
-  func check(_ path: String, _ header: String?) throws {
-    if let (token, date) = items[path], date > Date(), header?.contains(token) != true {
-      throw Failure(L("Bloqueado."), 423)
-    }
-  }
-  func acquire(_ path: String, _ header: String?) throws -> String {
-    try check(path, header)
-    let token = items[path]?.0 ?? "opaquelocktoken:" + UUID().uuidString
-    items[path] = (token, Date().addingTimeInterval(600))
-    return token
-  }
-  func release(_ path: String, _ header: String?) throws {
-    try check(path, header)
-    items[path] = nil
   }
 }

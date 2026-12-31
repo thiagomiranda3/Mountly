@@ -276,6 +276,10 @@
       try capture(Panel(model: model), "upload-refused")
       model.changed(p.id, UploadEvent(id: UUID(), path: "Other.bin", stage: .confirmed))
       guard model.issues[p.id] == issue else { throw Failure("Cleared an unrelated warning") }
+      model.changed(p.id, UploadEvent(id: UUID(), path: path, stage: .confirmed, provisional: true))
+      guard model.issues[p.id] == issue, model.menuNeedsAttention else {
+        throw Failure("Finder's empty file cleared a save warning")
+      }
       model.changed(p.id, UploadEvent(id: UUID(), path: path, stage: .confirmed))
       guard model.issues[p.id] == nil else { throw Failure("Stale refusal") }
       let event = UUID()
@@ -285,8 +289,29 @@
       model.changed(
         p.id, UploadEvent(id: event, path: path, stage: .progress(.sending(64, 64))))
       guard let saved = model.issues[p.id], !saved.contains(advice),
+        saved.contains(
+          L("A cópia pode estar incompleta. Mantenha o original e confira as pendências.")),
         model.transfers[p.id] == nil, model.uploads[p.id]?.isEmpty == true
       else { throw Failure("Incorrect pending warning") }
+      model.changed(
+        p.id,
+        UploadEvent(
+          id: UUID(), path: path, stage: .failed(reason),
+          localCopyVerified: true))
+      let verified = L("O Mac guardou uma cópia verificada. Abra “Ver pendências” para salvá-la.")
+      guard model.issues[p.id]?.contains(verified) == true else {
+        throw Failure("Missing access to a verified recovery")
+      }
+      await model.waitForPending()
+      model.applyPending([.init(p.id, 1)])
+      model.changed(p.id, UploadEvent(id: UUID(), path: path, stage: .confirmed))
+      guard model.issues[p.id] == nil, model.menuNeedsAttention else {
+        throw Failure("A confirmed save concealed another local recovery")
+      }
+      model.applyPending([.init(p.id, nil)])
+      guard model.menuNeedsAttention else { throw Failure("Unavailable recovery hidden") }
+      model.applyPending([.init(p.id, 0)])
+      guard !model.menuNeedsAttention else { throw Failure("Stale recovery badge") }
       print(
         "PASS rejected before staging, deduplicated, saved locally, confirmed and pending states"
       )

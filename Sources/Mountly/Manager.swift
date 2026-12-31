@@ -265,6 +265,15 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
   }
   private(set) var unavailableJournals = Set<UUID>()
   func pendingGeneration(_ id: UUID) -> UInt64 { pendingGenerations[id, default: 0] }
+  var menuNeedsAttention: Bool {
+    profileIssue != nil || !issues.isEmpty || !unavailableJournals.isEmpty
+      || pending.values.contains { $0 > 0 }
+      || automaticStatus.values.contains {
+        if case .paused(.some) = $0 { return true }
+        return false
+      }
+  }
+
   func pendingCount(_ id: UUID) -> Int? {
     if let count = pending[id] { return count }
     return unavailableJournals.contains(id) || pendingCounts.isLoading(id) ? nil : 0
@@ -748,12 +757,18 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
       if bridges[id] === bridge { issues[id] = error.localizedDescription }
     }
   }
-  private func saveWarning(_ id: UUID, path: String, error: String, refused: Bool) {
-    let advice =
-      refused
-      ? L("Salve uma cópia local antes de fechar o arquivo.")
-      : L("Um envio falhou. Consulte as pendências.")
-    let issue = L("Falha ao salvar. ") + error + (refused ? " " + advice : "")
+  private func saveWarning(
+    _ id: UUID, path: String, error: String, refused: Bool, localCopyVerified: Bool = false
+  ) {
+    let advice: String
+    if refused {
+      advice = L("Salve uma cópia local antes de fechar o arquivo.")
+    } else if localCopyVerified {
+      advice = L("O Mac guardou uma cópia verificada. Abra “Ver pendências” para salvá-la.")
+    } else {
+      advice = L("A cópia pode estar incompleta. Mantenha o original e confira as pendências.")
+    }
+    let issue = L("Falha ao salvar. ") + error + " " + advice
     // A single failed flush can generate multiple identical PUT requests.
     if let prior = saveWarnings[id], prior.path == path, prior.issue == issue,
       issues[id] == issue, prior.time.duration(to: .now) < .seconds(2)
@@ -767,7 +782,9 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
     } else {
       remember(issue)
     }
-    notify("Mountly", refused ? L("O envio não começou.") + " " + advice : advice)
+    notify(
+      "Mountly",
+      (refused ? L("O envio não começou.") : L("O envio não foi confirmado.")) + " " + advice)
   }
 
   func changed(_ id: UUID, _ event: UploadEvent) {
@@ -788,7 +805,9 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
       uploads[id]?[event.id] = nil
       issues[id] = error
       remember(L("Confira a movimentação no S3 · ") + name)
-      notify("Mountly", L("Movimentação sem confirmação. Confira os dois nomes no S3 e as pendências no Mac."))
+      notify(
+        "Mountly",
+        L("Movimentação sem confirmação. Confira os dois nomes no S3 e as pendências no Mac."))
       refreshPending(id)
     case .s3DeletionFailed(let error):
       issues[id] = error
@@ -808,6 +827,7 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
       notify("Mountly", L("Exclusão não confirmada. Confira a origem e a lixeira."))
     case .confirmed:
       uploads[id]?[event.id] = nil
+      if event.provisional { break }
       remember(L("Enviado · ") + name)
       if let warning = saveWarnings[id], warning.path == event.path {
         if issues[id] == warning.issue { issues[id] = nil }
@@ -818,7 +838,9 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
       saveWarning(id, path: event.path, error: error, refused: true)
     case .failed(let error):
       uploads[id]?[event.id] = nil
-      saveWarning(id, path: event.path, error: error, refused: false)
+      saveWarning(
+        id, path: event.path, error: error, refused: false,
+        localCopyVerified: event.localCopyVerified)
       refreshPending(id)
     }
     indicators.changed(id)

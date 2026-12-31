@@ -2298,6 +2298,44 @@ Para incluir uma consulta pelo próprio Finder, acrescente `MOUNTLY_FINDER_NATIV
 
 A saída mostra as requisições na montagem, durante 800 ms de espera e ao escolher o arquivo. A janela de tempo inclui a preparação inicial do volume pelo macOS. Em testes da janela de recuperação, prefira um volume oculto para medir pedidos adicionais da janela. Confira também a leitura de outro arquivo enquanto uma gravação aguarda resposta e a ausência de tráfego extra após o lote.
 
+## Cópia entre volumes e conflitos no Finder
+
+Use o ambiente de testes e o MinIO descritos acima. O exemplo não usa a área de transferência do sistema. Cada execução gera as próprias contas, arquivos, servidores e montagens de teste.
+
+```sh
+for caso in race companions conflict flush move-failure copy metadata; do
+  MOUNTLY_MINIO="$PWD/.build/tools/minio" MOUNTLY_FINDER_ROUNDTRIP="$caso" \
+    .build-fixtures/bin/python scripts/test_resources.py -- .build-fixtures/bin/python scripts/fixtures.py || break
+done
+```
+
+Por padrão as cópias usam `FileManager`. Para usar o processo do Finder nos casos com montagem, acrescente `MOUNTLY_FINDER_NATIVE=1` ao ambiente somente se o processo de teste já tiver autorização de Automação. O comando de cópia do Finder pode tocar o som de conclusão do Mac. O ensaio não muda o volume do som e não envia atalhos. A seleção passa por uma área de transferência privada. A verificação de atalhos na sessão gráfica é separada.
+
+| Caso | O que conferir |
+| --- | --- |
+| `copy` | Nos seis protocolos, copiar uma seleção do Mac para o volume, do volume para o Mac e de um volume para o próximo. Após ejetar, comparar os arquivos diretamente nos servidores e nas pastas locais, inclusive os nomes Unicode, o arquivo vazio e a subpasta vazia. |
+| `metadata` | Gravar texto, tag, atributo próprio e um recurso de 70.001 bytes. Ejetar, remontar com outro perfil de leitura e copiar de volta. Comparar também a representação AppleDouble no servidor. |
+| `race` | Reproduzir por HTTP a sequência de criação, bloqueio, gravação, fechamento e limpeza. Intervir com outro cliente antes e depois do bloqueio, mudar um arquivo já existente, retirar a origem, gravar duas vezes com o mesmo tamanho e renovar a sessão. Conferir cada pendência. |
+| `companions` | Reproduzir a abertura dupla do Finder, o arquivo vazio, o progresso de uma pasta e a chegada de atributos reais. Uma edição concorrente precisa sobreviver mesmo quando o nome coincide com o do progresso. |
+| `conflict` | Gravar pelo segundo cliente depois da criação vazia e antes do primeiro bloqueio nativo. Exigir erro de abertura, alerta e originais intactos. |
+| `flush` | Intervir depois da abertura ao receber o conteúdo. Exigir falha no Mountly e recuperação da edição mesmo se o chamador ignorar a falha de fechamento. |
+| `move-failure` | Repetir a intervenção tardia com o comando de mover. Registrar se o chamador removeu a origem. Conferir o arquivo exportado por Pendências e os bytes do outro cliente. |
+
+Com `MOUNTLY_FINDER_GUARD=1`, os perfis de gravação usam a proteção contra exclusões do Finder, como nas novas conexões do aplicativo. Repita `copy` e `metadata` com essa opção e com `MOUNTLY_FINDER_S3_UNVERSIONED=1` para validar também o S3 sem histórico. Nos outros ensaios de gravação, o MinIO tem versionamento ativo.
+
+As contas FTP e FTPS são descartáveis e o ensaio força deliberadamente uma violação da regra de escritor exclusivo. Os resultados não garantem exclusão mútua contra clientes que desrespeitam essa regra. O laboratório testa os serviços em loopback e não substitui a validação em servidores reais.
+
+### Custo da ponte de leitura
+
+Os dois ensaios abaixo usam o perfil de demonstração em loopback, sem montar discos. Cada número representa a quantidade de chamadas de cada método por rodada. O primeiro mede o custo conjunto do cliente e do servidor. O segundo executa o cliente Python em outro processo e mede a CPU e a memória do servidor Swift. Ele repete três rodadas por método e acompanha o repouso após a última consulta.
+
+```sh
+MOUNTLY_BRIDGE_READ_COST=800 swift test --filter finderBridgeReadCost
+MOUNTLY_BRIDGE_PEER_COST=2400 MOUNTLY_BRIDGE_PEER_QUIET=120 swift test --filter finderBridgePeerCost
+```
+
+Confira a mediana e o percentil 95 em microssegundos, o tempo de CPU por consulta e a memória física em KiB. Durante o repouso, o tempo de CPU é o total do intervalo desde a amostra anterior. A contagem de requisições ao armazenamento deve permanecer estável.
+
 ## Cópia nativa pelo Finder
 
 Com MinIO e o ambiente Python de testes, execute o comando abaixo. O laboratório cria apenas dados sintéticos. A cópia usa a área de transferência normal do Finder.

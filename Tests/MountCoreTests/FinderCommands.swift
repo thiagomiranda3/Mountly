@@ -9,11 +9,40 @@
   @MainActor enum FinderCommands {
     static let enabled = ProcessInfo.processInfo.environment["MOUNTLY_FINDER_NATIVE"] == "1"
 
+    static func copy(_ selected: [URL], to destination: URL, under root: URL) throws {
+      let result = try run(
+        """
+        on copyItems(paths)
+          set targetFolder to (POSIX file (item 1 of paths)) as alias
+          set chosen to {}
+          repeat with n from 2 to count of paths
+            set end of chosen to (POSIX file (item n of paths)) as alias
+          end repeat
+          tell application "Finder" to duplicate chosen to targetFolder
+          return count of chosen
+        end copyItems
+        """, "copyitems", [destination] + selected, under: root)
+      try #require(result.int32Value == selected.count)
+    }
+
+    static func move(_ item: URL, to folder: URL, under root: URL) throws {
+      let result = try run(
+        """
+        on moveItem(paths)
+          set chosen to (POSIX file (item 1 of paths)) as alias
+          set targetFolder to (POSIX file (item 2 of paths)) as alias
+          tell application "Finder" to move chosen to targetFolder
+          return true
+        end moveItem
+        """, "moveitem", [item, folder], under: root)
+      try #require(result.booleanValue)
+    }
+
     static func inspect(_ file: URL, under root: URL) throws {
       let result = try run(
         """
-        on inspectItem(itemPath)
-          set theFile to POSIX file itemPath as alias
+        on inspectItem(paths)
+          set theFile to (POSIX file (item 1 of paths)) as alias
           tell application "Finder" to return name of theFile
         end inspectItem
         """, "inspectitem", [file], under: root)
@@ -42,10 +71,16 @@
             && url.standardizedFileURL.path.hasPrefix(root.standardizedFileURL.path + "/"))
         args.insert(NSAppleEventDescriptor(string: url.path), at: index + 1)
       }
-      command.setParam(args, forKeyword: AEKeyword(keyDirectObject))
+      let parameters = NSAppleEventDescriptor.list()
+      parameters.insert(args, at: 1)
+      command.setParam(parameters, forKeyword: AEKeyword(keyDirectObject))
       var error: NSDictionary?
       let response = script.executeAppleEvent(command, error: &error)
-      try #require(error == nil, "Finder \(method) failed: \(String(describing:error))")
+      if let error {
+        throw NSError(
+          domain: "FinderCommands", code: error["NSAppleScriptErrorNumber"] as? Int ?? -1,
+          userInfo: [NSLocalizedDescriptionKey: "Finder \(method) failed: \(error)"])
+      }
       return response
     }
   }

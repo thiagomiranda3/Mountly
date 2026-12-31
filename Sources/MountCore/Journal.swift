@@ -349,8 +349,20 @@ package struct WriteLocations: Codable, Sendable {
   fileprivate let replacing: Bool
   let witness: ClaimWitness.Identity?
   package let issuer: String?
+  // Never delete a displaced file. Keep newly created WebDAVFS
+  // placeholders and AppleDouble history hidden like the sidecars.
+  enum Companion: String, Codable, Sendable {
+    case empty, metadata
+  }
+  fileprivate let companion: Companion?
   package var backup: String? {
-    replacing ? parent(path).appendingRemote("Mountly-backup-" + transaction.uuidString) : nil
+    let prefix: String =
+      switch companion {
+      case .empty: ".Mountly-empty-"
+      case .metadata: ".Mountly-metadata-"
+      case nil: "Mountly-backup-"
+      }
+    return replacing ? parent(path).appendingRemote(prefix + transaction.uuidString) : nil
   }
   package var temporary: String {
     parent(path).appendingRemote("Mountly-upload-" + transaction.uuidString + ".partial")
@@ -371,7 +383,10 @@ package struct WriteLocations: Codable, Sendable {
 }
 
 extension Journal {
-  func saveLocations(profile: Profile, path: String, replacing: Bool, content: Data) throws
+  func saveLocations(
+    profile: Profile, path: String, replacing: Bool, content: Data,
+    companion: WriteLocations.Companion? = nil
+  ) throws
     -> WriteLocations
   {
     let record = try PendingUpload(folder: folder)
@@ -383,7 +398,8 @@ extension Journal {
     let names = WriteLocations(
       target: target, path: path, transaction: UUID(),
       claim: profile.kind.usesRename ? UUID() : nil, replacing: replacing,
-      witness: writer?.identity, issuer: profile.kind.usesRename ? profile.writerCode : nil)
+      witness: writer?.identity, issuer: profile.kind.usesRename ? profile.writerCode : nil,
+      companion: replacing ? companion : nil)
     try DiskState.write(names, to: url, durable: true, exclusive: true)
     try files.remember("locations.plist")
     return names

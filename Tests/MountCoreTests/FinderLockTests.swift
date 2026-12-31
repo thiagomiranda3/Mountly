@@ -1,0 +1,148 @@
+import Foundation
+import Testing
+
+@testable import MountCore
+
+@Test func finderTracksTheFirstWriteThroughCloseAndCleanup() async throws {
+  let table = FinderLocks()
+  let entry = Entry(name: "Café.txt")
+  let initial = FinderLocks.File(
+    path: entry.name, entry: entry, digest: Data(repeating: 0, count: 32), session: 5, initial: true
+  )
+  let path = entry.name.decomposedStringWithCanonicalMapping
+  try await table.remember(path, creation: initial)
+  let (token, created) = try await table.acquire(path, nil, native: true)
+  try #require(created?.entry == entry)
+  let headers = "(<" + token + ">)"
+  let refreshed = try await table.acquire(path, headers, native: true)
+  #expect(refreshed.token == token && refreshed.expected == nil)
+  let update = try await table.begin(path, headers, native: true, request: UUID())
+  let ticket = try #require(update)
+  #expect(ticket.file.initial)
+  await #expect(throws: Failure.self) {
+    try await table.begin(path, headers, native: true, request: UUID())
+  }
+  await #expect(throws: Failure.self) {
+    try await table.mutation(path, headers)
+  }
+  let changed = FinderLocks.File(
+    path: initial.path, entry: Entry(name: entry.name, size: 7),
+    digest: Data(repeating: 12, count: 32), session: 5, initial: false)
+  try await table.confirm(path, update: ticket, result: changed)
+  await #expect(throws: Failure.self) {
+    try await table.confirm(path, update: ticket, result: changed)
+  }
+  try await table.release(path, token)
+  let pinned = try await table.mutation(entry.name, nil)
+  #expect(pinned?.entry == changed.entry && pinned?.digest == changed.digest)
+  await table.removed(path, previous: initial)
+  #expect(try await table.mutation(path, nil) != nil)
+  await table.removed(path, previous: changed)
+  #expect(try await table.mutation(path, nil) == nil)
+}
+
+@Test func finderClosedEmptyFileBecomesAnOrdinaryDocument() async throws {
+  let table = FinderLocks()
+  let path = "blank"
+  let now = ContinuousClock.now
+  let initial = FinderLocks.File(
+    path: path, entry: Entry(name: path), digest: Data(repeating: 0, count: 32), session: 6,
+    initial: true)
+  try await table.remember(path, creation: initial, now: now)
+  let first = try await table.acquire(path, nil, native: true, now: now)
+  try await table.release(path, first.token, now: now)
+  let next = try await table.acquire(path, nil, native: true, now: now)
+  #expect(next.expected?.initial == false && next.token != first.token)
+  let pending = try await table.begin(path, next.token, native: true, request: UUID(), now: now)
+  #expect(pending?.file.initial == false)
+  let past = now + .seconds(601)
+  await #expect(throws: Failure.self) {
+    try await table.begin(path, next.token, native: true, request: UUID(), now: past)
+  }
+  await #expect(throws: Failure.self) {
+    try await table.acquire(path, next.token, native: true, now: past)
+  }
+}
+
+@Test func finderOverflowRefusesCleanupInsteadOfForgettingAnUnexpiredCreation() async throws {
+  let table = FinderLocks()
+  let now = ContinuousClock.now
+  let payload = Data(repeating: 0, count: 32)
+  for index in 0...1024 {
+    let name = "File-\(index)"
+    let created = FinderLocks.File(
+      path: name, entry: Entry(name: name), digest: payload, session: 5, initial: true)
+    try await table.remember(name, creation: created, now: now)
+  }
+  await #expect(throws: Failure.self) {
+    try await table.mutation("File-0", nil, now: now)
+  }
+  await #expect(throws: Failure.self) {
+    try await table.acquire("File-3", nil, native: true, now: now)
+  }
+  for name in ["File-1024", "File-1000"] {
+    let ticket = try await table.acquire(name, nil, native: true, now: now)
+    #expect(ticket.expected?.initial == true)
+    try await table.release(name, ticket.token, now: now)
+  }
+  let later = now + .seconds(601)
+  #expect(try await table.mutation("File-0", nil, now: later) == nil)
+}
+
+@Test func finderDoesNotWriteWhileAcquiringAnExistingFile() async throws {
+  let table = FinderLocks()
+  let name = "Café.pdf"
+  let opened = try await table.acquire(name, nil, native: true)
+  await #expect(throws: Failure.self) {
+    try await table.begin(name, opened.token, native: true, request: UUID())
+  }
+  let original = FinderLocks.File(
+    path: name, entry: Entry(name: name, size: 5), digest: Data(repeating: 2, count: 32),
+    session: 1, initial: false)
+  try await table.pin(name, token: opened.token, original: original)
+  await #expect(throws: Failure.self) {
+    try await table.pin(name, token: opened.token, original: original)
+  }
+  let ticket = try await table.begin(name, opened.token, native: true, request: UUID())
+  #expect(ticket?.file.entry == original.entry)
+}
+
+@Test func finderFailedCloseCannotAuthorizeCleanupOfAnUnchangedFile() async throws {
+  let locks = FinderLocks()
+  let path = "kept"
+  let original = FinderLocks.File(
+    path: path, entry: Entry(name: path, size: 42),
+    digest: Data(repeating: 7, count: 32), session: 5, initial: false)
+  let first = try await locks.acquire(path, nil, native: true)
+  try await locks.pin(path, token: first.token, original: original)
+  _ = try await locks.begin(path, first.token, native: true, request: UUID())
+  try await locks.release(path, first.token)
+  await #expect(throws: Failure.self) { try await locks.mutation(path, nil) }
+  let next = try await locks.acquire(path, nil, native: true)
+  await #expect(throws: Failure.self) { try await locks.mutation(path, next.token) }
+  let saved = try await locks.begin(path, next.token, native: true, request: UUID())
+  try await locks.confirm(path, update: try #require(saved), result: original)
+  try await locks.release(path, next.token)
+  #expect(try await locks.mutation(path, nil)?.entry == original.entry)
+}
+
+@Test func finderCleanupOnlyResumesANewTwiceOpenedEmptyFile() async throws {
+  let table = FinderLocks()
+  let now = ContinuousClock.now
+  for name in ["timely", "late"] {
+    let created = FinderLocks.File(
+      path: name, entry: Entry(name: name), digest: Data(repeating: 0, count: 32), session: 4,
+      initial: true)
+    try await table.remember(name, creation: created, now: now)
+    for step in 1...2 {
+      let token = try await table.acquire(name, nil, native: true, now: now).token
+      try await table.release(name, token, now: now)
+      let file = try #require(try await table.mutation(name, nil, now: now))
+      let start = name == "late" ? now + .seconds(11) : now
+      let resumed = await table.resumeAfterRefusal(name, file: file, now: start)
+      #expect(resumed == (step == 2 && name == "timely"))
+    }
+    let save = try await table.acquire(name, nil, native: true, now: now + .seconds(12))
+    #expect(save.expected?.initial == (name == "timely"))
+  }
+}

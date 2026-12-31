@@ -1,0 +1,220 @@
+#if DEBUG
+  import Foundation
+  import Synchronization
+  import Testing
+
+  @testable import MountCore
+
+  extension FinderRoundTrip {
+    /// Intervene between WebDAVFS's empty PUT and the first locked flush.
+    /// In particular, observe what the copy engine does after a failed close.
+    func exerciseNativeConflict(_ kind: Provider, late: Bool, moving: Bool) async throws {
+      let name = "Writing.bin"
+      let p = try profile(kind, hidden: true, writable: true)
+      let account = Account(p, secret: "test-only")
+      let folder = root.appending(path: "edit-" + kind.rawValue)
+      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+      let input = folder.appending(path: name)
+      let peer = root.appending(path: "external-" + kind.rawValue)
+      let bytes = Data(repeating: 0x62, count: 131073)
+      try bytes.write(to: input, options: .withoutOverwriting)
+      try Data("from another Mac".utf8).write(to: peer, options: .withoutOverwriting)
+      let state = Mutex((began: false, intervened: false, failure: false, retries: 0))
+      try await mounted(
+        p,
+        observe: { event in
+          guard event.path == name else { return }
+          switch event.stage {
+          case .confirmed where !late && event.provisional,
+            .receiving where late && !event.provisional:
+            let first = state.withLock { value in
+              defer { value.began = true }
+              return !value.began
+            }
+            if first {
+              do {
+                try Remote(account).call(p.url(name), upload: peer)
+                state.withLock { $0.intervened = true }
+              } catch { Issue.record(error, "Independent write failed") }
+            }
+          case .failed:
+            #expect(event.localCopyVerified)
+            state.withLock { $0.failure = true }
+          case .refused:
+            state.withLock { $0.retries += 1 }
+          default: break
+          }
+        },
+        test: { point, _ in
+          let destination = point.appending(path: name, directoryHint: .notDirectory)
+          var result: Error?
+          do {
+            if await FinderCommands.enabled {
+              if moving {
+                try await FinderCommands.move(input, to: point, under: root)
+              } else {
+                try await FinderCommands.copy([input], to: point, under: root)
+              }
+            } else if moving {
+              try FileManager.default.moveItem(at: input, to: destination)
+            } else {
+              try FileManager.default.copyItem(at: input, to: destination)
+            }
+          } catch { result = error }
+          let info = state.withLock { $0 }
+          print(
+            "CONFLICT", kind.rawValue, late ? "flush" : "open", moving ? "move" : "copy",
+            (result as NSError?)?.code ?? 0, "peer",
+            info.intervened, "warning", info.failure, "retries", info.retries)
+          try #require(info.intervened)
+          if late {
+            // WebDAVFS may report success to the caller on a failed close.
+            // Require the bridge to report the failure independently.
+            try #require(info.failure)
+          } else {
+            #expect(result != nil, "The copy engine must report an open failure")
+            #expect(info.retries > 0)
+          }
+        })
+      let present = FileManager.default.fileExists(atPath: input.path)
+      print("ORIGINAL", kind.rawValue, "retained", present)
+      if present || !moving { try #require(try Data(contentsOf: input) == bytes) }
+      if !late && !state.withLock({ $0.failure }) {
+        print("PASS Finder refused the open with the local original intact", kind.rawValue)
+        return
+      }
+      let jobs = root.appending(path: "journal/" + p.id.uuidString)
+      let files = try FileManager.default.contentsOfDirectory(
+        at: jobs, includingPropertiesForKeys: nil)
+      try #require(files.count == 1)
+      let job = try PendingUpload(folder: #require(files.first))
+      try #require(job.path == name)
+      try #require(try job.hasVerifiedPayload())
+      try #require(try Data(contentsOf: job.file) == bytes)
+      // Use the same export that the menu offers after ejection. A move
+      // can already have removed its input by the time the app sees this.
+      let rescue = root.appending(path: "Recovered-" + kind.rawValue + ".bin")
+      try #require(try job.export(to: rescue))
+      try #require(try Data(contentsOf: rescue) == bytes)
+      #expect(throws: (any Error).self) { try job.export(to: rescue) }
+      try #require(try PendingUpload(folder: job.id) == job)
+      print("PASS bridge reported a collision and retained the complete local edit", kind.rawValue)
+    }
+
+    /// Replay the native create, lock and flush order. The other writer
+    /// talks directly to its test server, never through this volume.
+    func exerciseContention(_ kind: Provider) async throws {
+      let p = try profile(kind, hidden: true, writable: true)
+      let account = Account(p, secret: "test-only")
+      let logs = root.appending(path: "Failed")
+      let storage = try Storage(account)
+      let client = try await NetworkVolume(storage, logs: logs)
+      defer { client.stop() }
+      let server = Remote(account)
+      let native = ["User-Agent": "WebDAVFS/3.0.0"]
+      let other = root.appending(path: "peer-" + kind.rawValue)
+      try Data("from peer".utf8).write(to: other, options: .withoutOverwriting)
+      func replace(_ name: String) throws {
+        try server.call(p.url(name), upload: other)
+      }
+      func lock(_ name: String) async throws -> String {
+        let result = try await client.call("LOCK", name, native)
+        try #require(result.status == 200)
+        return try #require(result["Lock-Token"])
+      }
+      func unlock(_ name: String, _ token: String) async throws {
+        let result = try await client.call("UNLOCK", name, ["Lock-Token": token])
+        try #require(result.status == 204)
+      }
+      func flush(_ name: String, _ token: String, _ data: Data) async throws -> Int {
+        var fields = native
+        fields["If"] = "(" + token + ")"
+        return try await client.call("PUT", name, fields, data: data).status
+      }
+      func create(_ name: String) async throws {
+        let result = try await client.call("PUT", name, native, data: Data())
+        try #require(result.status == 201, "Unexpected creation status \(result.status) on \(kind)")
+      }
+
+      try replace("occupied")
+      let raced = try await client.call("PUT", "occupied", native, data: Data())
+      try #require(raced.status == 412)
+
+      // A closed empty document is a real user file. Its next save is
+      // an ordinary replacement and keeps the regular recovery name.
+      try await create("document")
+      let openEmpty = try await lock("document")
+      try await unlock("document", openEmpty)
+      let saved = try await lock("document")
+      let status = try await flush("document", saved, Data("saved".utf8))
+      try #require(status == 204)
+      try await unlock("document", saved)
+
+      for method in ["MOVE", "DELETE"] {
+        let path = "unlocked-" + method
+        try await create(path)
+        let token = try await lock(path)
+        try await unlock(path, token)
+        try replace(path)
+        var fields = native
+        if method == "MOVE" {
+          fields["Destination"] = client.root.appending(path: "renamed").absoluteString
+        }
+        let cleanup = try await client.call(method, path, fields)
+        try #require(cleanup.status == 412)
+        print("PASS Finder refused stale operation after unlock", kind.rawValue, method)
+      }
+      var expected = [String: Data]()
+      for path in ["before-lock", "during-lock", "existing", "removed", "second-flush", "woke-up"] {
+        if path == "existing" {
+          let opened = root.appending(path: "prior-" + kind.rawValue)
+          try Data("from here".utf8).write(to: opened, options: .withoutOverwriting)
+          try server.call(p.url(path), upload: opened)
+        } else {
+          try await create(path)
+        }
+        if path == "before-lock" {
+          try replace(path)
+          let open = try await client.call("LOCK", path, native)
+          try #require(open.status == 412)
+          let cleanup = try await client.call("DELETE", path, native)
+          try #require(cleanup.status == 412)
+          print("PASS Finder refused stale open and cleanup", kind.rawValue)
+          continue
+        }
+        let token = try await lock(path)
+        if path == "during-lock" || path == "existing" { try replace(path) }
+        if path == "removed" {
+          let current = try #require(try server.list("").first { $0.name == path })
+          try server.delete(path, entry: current)
+        }
+        if path == "second-flush" {
+          let first = try await flush(path, token, Data("from here".utf8))
+          try #require(first == 204)
+          try replace(path)
+        }
+        if path == "woke-up" { storage.resetSession() }
+        let bytes = Data(("my edit " + path).utf8)
+        expected[path] = bytes
+        let failed = try await flush(path, token, bytes)
+        try #require(!(200..<300).contains(failed), "Unexpected replacement \(kind) \(path)")
+        let repeatStatus = try await flush(path, token, bytes)
+        try #require(!(200..<300).contains(repeatStatus))
+        try await unlock(path, token)
+        print("PASS Finder conflict", kind.rawValue, path, failed, repeatStatus)
+      }
+      let files = try FileManager.default.contentsOfDirectory(
+        at: logs.appending(path: p.id.uuidString), includingPropertiesForKeys: nil)
+      try #require(files.count == expected.count)
+      for file in files {
+        let record = try PendingUpload(folder: file)
+        let removed = expected.removeValue(forKey: record.path)
+        let bytes = try #require(removed)
+        try #require(try record.hasVerifiedPayload())
+        try #require(try Data(contentsOf: record.file) == bytes)
+      }
+      try #require(expected.isEmpty)
+      print("PASS Finder retained edits", kind.rawValue, files.count)
+    }
+  }
+#endif

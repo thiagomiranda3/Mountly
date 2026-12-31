@@ -1,0 +1,239 @@
+import Foundation
+
+/// WebDAVFS creates an empty file, obtains a lock and then sends the data
+/// under that lock. Finder can also unlock, delete and re-create the empty
+/// entry before sending a single byte. Bind both paths to the exact file
+/// the Mac just created. No timers or background refresh.
+actor FinderLocks {
+  struct File: Sendable {
+    let path: String
+    let entry: Entry
+    /// A versioned S3 object opened in place can use conditional
+    /// publication without downloading the entire object on open.
+    /// Other providers must carry a digest of the original bytes.
+    let digest: Data?
+    let session: UInt64
+    let initial: Bool
+    var transient = false
+    var reservedAt: ContinuousClock.Instant?
+
+    var reopened: Self {
+      Self(
+        path: path, entry: entry, digest: digest, session: session, initial: false,
+        transient: transient, reservedAt: reservedAt)
+    }
+
+    static func open(_ path: String, on storage: Storage, session: UInt64) async throws -> Self {
+      let (remote, entry) = try await storage.resolvedFile(path, fresh: true, session: session)
+      let digest: Data?
+      if storage.profile.kind == .s3 && entry.versioned {
+        digest = nil
+      } else {
+        digest = try await storage.comparisonDigest(
+          remote, entry: entry, session: session, streamOnly: entry.size > 4 << 20)
+      }
+      try storage.checkReadSession(session)
+      return Self(path: remote, entry: entry, digest: digest, session: session, initial: false)
+    }
+
+    func verify(on storage: Storage) async throws {
+      let fresh = try await storage.resolvedItem(path, fresh: true, session: session)
+      guard fresh.0.utf8.elementsEqual(path.utf8), fresh.1 == (transient ? nil : entry) else {
+        throw Failure(L("Destino modificado."), 412)
+      }
+    }
+  }
+
+  struct Update: Sendable {
+    let token: String
+    let file: File
+    let request: UUID
+  }
+  private struct Lock {
+    let token: String
+    var expires: ContinuousClock.Instant
+    var file: File?
+    var request: UUID?
+    var failed: Bool = false
+  }
+  private struct Recent {
+    let file: File
+    let expires: ContinuousClock.Instant
+    let closed: Bool
+    let failed: Bool
+  }
+  private var items = [String: Lock]()
+  private static let capacity = 512
+  // Rotate in batches. A large copy must not scan the whole history
+  // for every PUT. Locked files always live in items independently.
+  private var recent = [String: Recent]()
+  private var older = [String: Recent]()
+  private var displaced = [Int: ContinuousClock.Instant]()
+  private var unknownUntil: ContinuousClock.Instant?
+
+  private var blocked: Failure { Failure(L("Bloqueado."), 423) }
+  private var changed: Failure { Failure(L("O destino mudou durante o envio."), 412) }
+
+  func check(_ path: String, _ header: String?, now: ContinuousClock.Instant = .now) throws {
+    if let lock = items[path], lock.expires > now, header?.contains(lock.token) != true {
+      throw blocked
+    }
+  }
+
+  private func previous(_ path: String, now: ContinuousClock.Instant) throws -> Recent? {
+    if let record = recent[path] ?? older[path] {
+      if record.expires > now { return record }
+      recent[path] = nil
+      older[path] = nil
+    }
+    // A missing witness after a busy batch is not permission to use
+    // the latest server version. A hash collision can only refuse a
+    // mutation. No names, timers or disk I/O for overflow records.
+    if (unknownUntil ?? now) > now || (displaced[path.hashValue] ?? now) > now {
+      throw changed
+    }
+    return nil
+  }
+
+  private func remember(
+    _ path: String, file: File, closed: Bool, failed: Bool = false, now: ContinuousClock.Instant
+  ) {
+    if recent.count >= Self.capacity / 2, recent[path] == nil {
+      if displaced.count + older.count > 16384 {
+        displaced = displaced.filter { $0.value > now }
+        if displaced.count + older.count > 16384 {
+          unknownUntil = now + .seconds(600)
+          displaced.removeAll(keepingCapacity: true)
+        }
+      }
+      for (name, record) in older where record.expires > now {
+        let key = name.hashValue
+        displaced[key] = max(displaced[key] ?? now, record.expires)
+      }
+      swap(&older, &recent)
+      recent.removeAll(keepingCapacity: true)
+    }
+    older[path] = nil
+    recent[path] = Recent(file: file, expires: now + .seconds(600), closed: closed, failed: failed)
+  }
+
+  func mutation(_ path: String, _ header: String?, now: ContinuousClock.Instant = .now) throws
+    -> File?
+  {
+    try check(path, header, now: now)
+    if let item = items[path], item.expires > now {
+      guard item.request == nil, !item.failed else { throw blocked }
+      if let file = item.file { return file }
+    }
+    // An automatic cleanup after a failed PUT must not remove even
+    // the unchanged original. A later verified save clears this hold.
+    let record = try previous(path, now: now)
+    guard record?.failed != true else { throw changed }
+    return record?.file
+  }
+
+  /// A protected volume refuses to delete a just-created empty reservation.
+  /// Finder can continue by filling that same file. Treat the next locked
+  /// save as a first write, not a replacement of a user document.
+  func resumeAfterRefusal(_ path: String, file: File, now: ContinuousClock.Instant = .now) -> Bool {
+    guard !file.initial, !file.transient, file.entry.size == 0,
+      let start = file.reservedAt, start <= now, now - start < .seconds(10),
+      (items[path]?.expires ?? now) <= now, let record = recent[path] ?? older[path],
+      record.closed, !record.failed, record.file.reservedAt == start,
+      record.file.entry == file.entry,
+      record.file.session == file.session, record.file.digest == file.digest,
+      record.file.path.utf8.elementsEqual(file.path.utf8),
+      record.expires > now + .seconds(590)
+    else { return false }
+    let resumed = File(
+      path: file.path, entry: file.entry, digest: file.digest,
+      session: file.session, initial: true)
+    remember(path, file: resumed, closed: false, now: now)
+    return true
+  }
+
+  func removed(_ path: String, previous file: File?) {
+    guard let file, let record = recent[path] ?? older[path], record.file.entry == file.entry,
+      record.file.path.utf8.elementsEqual(file.path.utf8),
+      record.file.session == file.session, record.file.digest == file.digest
+    else { return }
+    recent[path] = nil
+    older[path] = nil
+  }
+
+  func acquire(_ path: String, _ header: String?, native: Bool, now: ContinuousClock.Instant = .now)
+    throws -> (token: String, expected: File?)
+  {
+    if var current = items[path], current.expires > now {
+      guard header?.contains(current.token) == true else { throw blocked }
+      current.expires = now + .seconds(600)
+      items[path] = current
+      return (current.token, nil)
+    }
+    if native && header != nil { throw changed }
+    if items.count >= Self.capacity {
+      items = items.filter { $0.value.expires > now }
+    }
+    let token = "opaquelocktoken:" + UUID().uuidString
+    let record = try previous(path, now: now)
+    let file = record?.closed == true ? record?.file.reopened : record?.file
+    items[path] = Lock(
+      token: token, expires: now + .seconds(600), file: file, failed: record?.failed == true)
+    return (token, file)
+  }
+
+  func pin(_ path: String, token: String, original: File) throws {
+    guard var lock = items[path], lock.token == token, lock.file == nil,
+      lock.expires > .now, lock.request == nil, original.path == path, !original.initial
+    else { throw changed }
+    lock.file = original
+    items[path] = lock
+  }
+
+  func release(_ path: String, _ header: String?, now: ContinuousClock.Instant = .now) throws {
+    guard let lock = items[path], header?.contains(lock.token) == true else { throw blocked }
+    items[path] = nil
+    if let file = lock.file {
+      remember(path, file: file, closed: true, failed: lock.failed || lock.request != nil, now: now)
+    }
+  }
+
+  func remember(_ path: String, creation: File, now: ContinuousClock.Instant = .now) throws {
+    guard creation.initial, !creation.entry.directory, creation.entry.size == 0,
+      (items[path]?.expires ?? now) <= now
+    else { throw changed }
+    var initial = creation
+    if !creation.transient { initial.reservedAt = now }
+    remember(path, file: initial, closed: false, now: now)
+  }
+
+  func begin(
+    _ path: String, _ header: String?, native: Bool, request: UUID,
+    now: ContinuousClock.Instant = .now
+  ) throws -> Update? {
+    guard var lock = items[path], lock.expires > now else {
+      guard !native || header == nil else { throw changed }
+      return nil
+    }
+    guard header?.contains(lock.token) == true else { throw blocked }
+    guard let file = lock.file else {
+      guard !native else { throw changed }
+      return nil
+    }
+    guard lock.request == nil else { throw changed }
+    lock.request = request
+    items[path] = lock
+    return Update(token: lock.token, file: file, request: request)
+  }
+
+  func confirm(_ path: String, update: Update, result: File) throws {
+    guard var lock = items[path], lock.token == update.token, lock.request == update.request,
+      lock.expires > .now, !result.initial, result.session == update.file.session,
+      result.path.utf8.elementsEqual(update.file.path.utf8)
+    else { throw changed }
+    lock.file = result
+    lock.request = nil
+    lock.failed = false
+    items[path] = lock
+  }
+}

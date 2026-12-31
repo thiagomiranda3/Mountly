@@ -595,7 +595,7 @@ final class Remote {
 
   func put(
     _ path: String, source: URL, previous: Entry?, snapshot: UploadSnapshot, baseline: Data?,
-    transaction: UUID? = nil, journalFiles: JournalFiles? = nil,
+    locations: WriteLocations? = nil, journalFiles: JournalFiles? = nil,
     recordOriginal: (Int64, Data) throws -> Void = { _, _ in },
     check: () throws -> Void
   ) throws {
@@ -603,7 +603,7 @@ final class Remote {
     if p.kind.usesRename || p.kind == .dav {
       try stagedPut(
         path, source: source, previous: previous, snapshot: snapshot, baseline: baseline,
-        transaction: transaction ?? UUID(), recordOriginal: recordOriginal, check: check
+        locations: locations, recordOriginal: recordOriginal, check: check
       )
     } else {
       try check()
