@@ -33,7 +33,7 @@ enum S3BatchObservation: Sendable {
 extension Storage {
   func confirmS3Batch(
     _ completed: [String: S3BatchObservation], session token: UInt64,
-    control: DownloadControl, exclusiveRoot root: String? = nil
+    control: DownloadControl
   ) async throws {
     try checkSession(token)
     // Check the exact name and all ancestors. One fresh listing per
@@ -44,11 +44,6 @@ extension Storage {
     for (parent, children) in groups {
       try await control.checkpoint()
       let observed = try await self.reviewedChildren(parent, session: token)
-      // An ordinary selection permits unrelated siblings. A new vault
-      // must account for the entire tree below its private, fresh root.
-      if let root, parent == root || parent.hasPrefix(root + "/") {
-        guard observed.count == children.count else { throw FolderComparison.changed }
-      }
       var found = 0
       for (offset, current) in observed.enumerated() {
         if offset.isMultiple(of: 256) { try await control.checkpoint() }
@@ -62,11 +57,6 @@ extension Storage {
           try await control.checkpoint()
           guard current.directory, try await self.markerProof(key, session: token) == stamp
           else { throw FolderComparison.changed }
-          if root != nil {
-            guard try await reviewedChildren(key, session: token).isEmpty else {
-              throw FolderComparison.changed
-            }
-          }
         case nil:
           guard current.directory else { throw FolderComparison.changed }
         }
@@ -83,18 +73,19 @@ extension Storage {
   /// must match the sealed local review before sending a single byte.
   func publishS3Addition(
     _ key: String, file: URL, source: Entry, digest: Data?, under parent: String,
-    session token: UInt64, reporter: UploadReporter?
+    session token: UInt64, reporter: UploadReporter?, vault: S3VaultWriteScope? = nil
   ) async throws -> S3BatchObservation {
     if source.directory {
       guard digest == nil else { throw FolderComparison.changed }
       try await apply(
-        .mkdir, to: key, session: token, reviewedParent: parent, reviewedSource: source)
+        .mkdir, to: key, session: token, reviewedParent: parent, reviewedSource: source,
+        vault: vault)
       return .marker(try await markerProof(key, session: token))
     }
     guard let digest, digest.count == 32,
       let published = try await apply(
         .put(file, nil), to: key, expected: digest, session: token,
-        progress: reporter, reviewedParent: parent, reviewedSource: source),
+        progress: reporter, reviewedParent: parent, reviewedSource: source, vault: vault),
       published.versioned, published.size == source.size
     else { throw FolderComparison.changed }
     return .file(published)

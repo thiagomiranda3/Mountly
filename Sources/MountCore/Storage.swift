@@ -699,6 +699,19 @@ package final class Storage: @unchecked Sendable {
     }
   }
 
+  // One page per queue turn leaves room for Finder operations between
+  // responses. Recursive listings never populate the directory cache.
+  func vaultPage(
+    _ root: String, token: String, limit: Int, session: UInt64
+  ) async throws -> ([Entry], String) {
+    try await run { storage in
+      try storage.checkReadSession(session)
+      let result = try storage.remote.vaultPage(root, token: token, limit: limit)
+      try storage.checkReadSession(session)
+      return result
+    }
+  }
+
   // A directory in ListObjects can be an implicit CommonPrefix created
   // by an unrelated object. Confirm the exact, zero-length marker via HEAD.
   func markerProof(_ path: String, session: UInt64) async throws -> Data {
@@ -1522,12 +1535,26 @@ package final class Storage: @unchecked Sendable {
 
   // A Finder lookup accepts canonically equivalent spellings. Confirmation
   // must instead attest to the exact remote name, including every parent.
-  private func publishedEntry(_ path: String, session: UInt64, reviewing: Bool = false) async throws
+  private func publishedEntry(
+    _ path: String, session: UInt64, reviewing: Bool = false, vault: S3VaultWriteScope? = nil
+  ) async throws
     -> Entry
   {
     try await run { storage in
       try storage.checkSession(session)
       storage.clear()
+      if let vault {
+        guard reviewing, storage.profile.acceptsS3Vault, storage.activeCatalog == nil else {
+          throw FolderComparison.changed
+        }
+        let fresh = try vault.checked(
+          using: storage.remote, siblings: storage.listCanonical("").0, adding: path
+        ) { try storage.checkSession(session) }
+        guard let file = fresh.entries[path], !file.directory else {
+          throw FolderComparison.changed
+        }
+        return file
+      }
       guard try storage.canonical(path, reviewing: reviewing).utf8.elementsEqual(path.utf8),
         let entry = try storage.lookup(path), !entry.directory,
         entry.name.utf8.elementsEqual((path.remoteName ?? "").utf8)
@@ -1558,7 +1585,8 @@ package final class Storage: @unchecked Sendable {
     _ change: Change, to path: String, expected: Data? = nil, baseline: Data? = nil,
     ifMatch: String? = nil, conditions: HTTPConditions? = nil, session: UInt64? = nil,
     journal: Journal? = nil,
-    progress: UploadReporter? = nil, reviewedParent: String? = nil, reviewedSource: Entry? = nil
+    progress: UploadReporter? = nil, reviewedParent: String? = nil, reviewedSource: Entry? = nil,
+    vault: S3VaultWriteScope? = nil
   ) async throws -> Entry? {
     guard profile.canWrite, !path.isEmpty, try pathParts(path).joined(separator: "/") == path else {
       throw Failure(L("Somente leitura."), 403)
@@ -1654,11 +1682,28 @@ package final class Storage: @unchecked Sendable {
           }
         }
       }
-      let resolved =
-        try reviewedSource == nil
-        ? s.initialPath(path, upload: content != nil, check: beforeWrite)
-        : s.canonical(path, reviewing: true)
-      if let reviewedParent {
+      let resolved: String
+      let vaultListing: S3VaultListing?
+      if let vault {
+        guard s.profile.acceptsS3Vault, s.activeCatalog == nil,
+          let reviewedParent, reviewedSource != nil
+        else { throw FolderComparison.changed }
+        // The recursive listing proves the identity of every prior file,
+        // the existence of all required parents and the absence of the
+        // first new component. Keep this evidence private to the mutation.
+        let fresh = try vault.checked(
+          using: s.remote, siblings: s.listCanonical("").0, check: beforeWrite)
+        try fresh.requireVacancy(path, under: reviewedParent)
+        vaultListing = fresh
+        resolved = path
+      } else {
+        vaultListing = nil
+        resolved =
+          try reviewedSource == nil
+          ? s.initialPath(path, upload: content != nil, check: beforeWrite)
+          : s.canonical(path, reviewing: true)
+      }
+      if let reviewedParent, vaultListing == nil {
         // A missing prefix can resolve to the same spelling that a
         // brand new key would get. Require the pre-existing parent too.
         guard s.profile.kind == .s3, resolved.utf8.elementsEqual(path.utf8),
@@ -1725,7 +1770,13 @@ package final class Storage: @unchecked Sendable {
       defer { s.remote.releaseNames(claims, check: check) }
       try beforeWrite()
       if !singleUpload && !claims.isEmpty { s.clear() }
-      let current = try s.lookup(path)
+      let current: Entry?
+      if let vaultListing {
+        guard claims.isEmpty else { throw FolderComparison.changed }
+        current = vaultListing.entries[path]
+      } else {
+        current = try s.lookup(path)
+      }
       try editor?.check(s.folders[parent(path)])
       try beforeWrite()
       try conditions?.require(current)
@@ -1865,7 +1916,7 @@ package final class Storage: @unchecked Sendable {
       try await run { $0.remote.onWriteStage?("checkedBytes") }
     #endif
     let confirmed = try await publishedEntry(
-      published, session: token, reviewing: reviewedSource != nil)
+      published, session: token, reviewing: reviewedSource != nil, vault: vault)
     guard confirmed.matchesExactly(uploaded) else {
       throw Failure(L("O destino mudou durante o envio."), 412)
     }

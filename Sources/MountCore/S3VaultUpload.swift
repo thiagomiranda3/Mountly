@@ -146,8 +146,18 @@ extension S3VaultUpload {
         throw FolderComparison.changed
       }
     } else {
-      try await storage.confirmS3Batch(
-        completed, session: session.generation, control: control, exclusiveRoot: prefix)
+      let inventory = try await S3VaultListing.read(
+        prefix, from: storage, session: session.generation, limit: completed.count, control: control
+      )
+      try inventory.require(completed)
+      for (key, item) in completed {
+        if case .marker(let stamp) = item {
+          try await control.checkpoint()
+          guard try await storage.markerProof(key, session: session.generation) == stamp else {
+            throw FolderComparison.changed
+          }
+        }
+      }
     }
     try requireDestination(storage)
   }
@@ -194,9 +204,11 @@ extension S3VaultUpload {
       var parent = object.key.remoteParent
       // Only prefixes established by earlier confirmed objects are shared.
       while !parent.isEmpty && existing.insert(parent).inserted { parent = parent.remoteParent }
+      let scope = S3VaultWriteScope(root: prefix, prior: completed, path: object.key)
       completed[object.key] = try await storage.publishS3Addition(
         object.key, file: url, source: entry, digest: object.digest, under: parent,
-        session: session.generation, reporter: object.marker ? nil : step.reporter(observe))
+        session: session.generation, reporter: object.marker ? nil : step.reporter(observe),
+        vault: scope)
       try writer.acknowledge(completed.count)
       try requireDestination(storage)
       _ = try original(object)

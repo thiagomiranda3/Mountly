@@ -231,6 +231,24 @@ A preparação reabre o cofre pelo descritor da pasta e confere recibo, árvores
 
 O ensaio cobre um arquivo, uma coleção, criação concorrente, resposta perdida no meio e no fim, arquivo inesperado na pasta vazia, mudança de sessão e troca de conteúdo mantendo o tamanho. Depois, outro processo confere os seis lotes interrompidos com acesso de leitura, sem a pasta de origem e sem a senha. No Docker, o rclone no Alpine lê diretamente do RustFS. O teste compara os arquivos recuperados, as pastas e o recibo em memória. Nenhum diretório do Mac é montado no contêiner.
 
+### Consultas durante o envio de um cofre
+
+Para medir o custo de navegar por várias subpastas, acrescente grupos de quatro diretórios dentro de uma pasta comum. O laboratório do MinIO introduz o atraso indicado em cada pedido HTTP ao intermediário e conta as operações separadamente da criação do cofre. Execute a partir da raiz do repositório, depois de preparar as ferramentas descritas acima.
+
+```sh
+export MOUNTLY_RCLONE="$PWD/.build/tools/rclone"
+export MOUNTLY_MINIO="$PWD/.build/tools/minio"
+swift test --filter VaultS3ListingTests
+MOUNTLY_S3_VAULT=1 MOUNTLY_VAULT_GROUPS=16 MOUNTLY_VAULT_LATENCY_MS=8 \
+  .build-fixtures/bin/python scripts/fixtures.py
+MOUNTLY_S3_VAULT=1 MOUNTLY_VAULT_GROUPS=66 .build-fixtures/bin/python scripts/fixtures.py
+MOUNTLY_VAULT_GROUPS=16 .build-fixtures/bin/python scripts/vault_s3.py --skip-build
+```
+
+A linha `S3VAULT` mede o intervalo do envio aprovado até a última verificação. Compare o tempo, a CPU em microssegundos e a variação da memória física e do pico residente em bytes. A linha `TRAFFIC scale` informa os pedidos e os bytes dos documentos de listagem sem os cabeçalhos HTTP. Some `LIST` e `probe` para obter o total de [ListObjectsV2](https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListObjectsV2.html) com e sem delimitador. A verificação de 16 grupos com MinIO limita essa soma a 150 e o total dos corpos a 300.000 bytes. A ordem depende dos nomes cifrados. A rodada de 66 grupos atravessa o limite da otimização.
+
+Para uma chave aninhada, entre a primeira e a 64ª publicação confirmada, a revisão pode conferir o prefixo inteiro de uma vez. Ela exige a grafia exata da raiz, o pai já confirmado e a ausência do primeiro componente novo. Depois disso, o envio volta a consultar o caminho de cada item. Assim, o tamanho das respostas de revisão por objeto não cresce indefinidamente com o cofre. O inventário final sempre percorre todas as páginas, antes e depois de publicar o recibo. Cada marcador de pasta vazia tem confirmação própria. A revisão não coloca uma árvore parcial no cache do Finder.
+
 ### Conferir uma coleção sem o Mountly
 
 A [seleção de vários itens](../README.md#cofre-local) usa a mesma configuração local do cofre de um arquivo. O auxiliar recebe um item de cada vez por descritor em uma pasta de trabalho vazia. O destino final só é criado por renomeação exclusiva depois de sincronizar os arquivos e os diretórios, revalidar a origem e conferir os resultados. Uma interrupção antes da publicação só autoriza remover os itens conhecidos que conservaram a identidade conferida.

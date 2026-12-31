@@ -103,6 +103,22 @@ import Testing
       return review
     }
 
+    func measure(_ tool: URL) async throws {
+      let storage = try client()
+      let approved = try await plan("many", tool: tool, client: storage)
+      try record("many.prefix", approved.prefix)
+      let baseline = try ProcessSample()
+      let start = ContinuousClock.now
+      try await approved.send(to: storage, control: DownloadControl(), recordingAt: history)
+      let duration = start.duration(to: .now)
+      let after = try ProcessSample()
+      try #require(try await S3BatchRecord.history(profile.id, base: history).total == 0)
+      print(
+        "S3VAULT", approved.count, "objects", approved.verified.folders, "folders",
+        duration, "CPU_us", after.cpu - baseline.cpu, "physical_delta",
+        Int64(after.memory) - Int64(baseline.memory), "peak_RSS_delta", after.peak - baseline.peak)
+    }
+
     func send(_ tool: URL) async throws {
       let store = try client()
       let first = try await plan("one", tool: tool, client: store, exclusions: true)
@@ -227,7 +243,11 @@ import Testing
     let peer = try VaultPeer(env)
     switch env["MOUNTLY_VAULT_S3_PHASE"] {
     case "build": try await peer.build(URL(filePath: try #require(env["MOUNTLY_RCLONE"])))
-    case "send": try await peer.send(URL(filePath: try #require(env["MOUNTLY_RCLONE"])))
+    case "send":
+      try await S3VaultListing.$pageLimit.withValue(2) {
+        try await peer.send(URL(filePath: try #require(env["MOUNTLY_RCLONE"])))
+      }
+    case "scale": try await peer.measure(URL(filePath: try #require(env["MOUNTLY_RCLONE"])))
     case "inspect": try await peer.inspect()
     default: Issue.record("Unknown S3 vault phase")
     }

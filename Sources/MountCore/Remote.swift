@@ -426,12 +426,22 @@ final class Remote {
     return .available
   }
 
-  private enum ListingMode { case directory, recursive, object, probe }
+  // An entire vault accounts for every physical key, including a
+  // zero-byte marker at the root that a normal directory would hide.
+  func vaultPage(_ root: String, token: String, limit: Int) throws -> ([Entry], String) {
+    guard p.kind == .s3, validComponent(root), (1...1000).contains(limit) else {
+      throw FolderComparison.changed
+    }
+    return try bucketListing(
+      p.path(root) + "/", token: token, limit: limit, requirePrefix: false, mode: .vault)
+  }
+
+  private enum ListingMode { case directory, recursive, object, probe, vault }
 
   private func bucketListing(
     _ prefix: String, token: String, limit: Int?, requirePrefix: Bool, mode: ListingMode
   ) throws -> ([Entry], String) {
-    let flat = mode == .recursive || mode == .object
+    let flat = mode == .recursive || mode == .object || mode == .vault
     var base = p
     base.root = ""
     let endpoint = try base.url("", directory: true)
@@ -449,7 +459,8 @@ final class Remote {
     #endif
     let result = try Listing.s3(
       data, prefix: prefix, requirePrefix: requirePrefix, token: token, limit: limit,
-      flat: flat, exactObject: mode == .object, bucket: p.bucket)
+      flat: flat, exactObject: mode == .object, bucket: p.bucket, rejectPrefixMarker: mode == .vault
+    )
     #if DEBUG
       decoded = result.0
     #endif

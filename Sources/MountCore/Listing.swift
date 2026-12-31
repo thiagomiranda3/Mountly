@@ -127,7 +127,8 @@ enum Listing {
   }
   static func s3(
     _ data: Data, prefix: String, requirePrefix: Bool = false, token: String = "",
-    limit: Int? = nil, flat: Bool = false, exactObject: Bool = false, bucket: String? = nil
+    limit: Int? = nil, flat: Bool = false, exactObject: Bool = false, bucket: String? = nil,
+    rejectPrefixMarker: Bool = false
   ) throws -> ([Entry], String) {
     let xml = try document(data)
     guard let top = xml.rootElement(), top.localName == "ListBucketResult" else {
@@ -221,7 +222,7 @@ enum Listing {
       if key == prefix {
         // Only an empty directory marker can be hidden. An object named
         // like a folder may contain real bytes that DELETE would discard.
-        guard !prefix.isEmpty, !dir, size == 0 else {
+        guard !rejectPrefixMarker, !prefix.isEmpty, !dir, size == 0 else {
           throw Failure(L("Listagem incompleta ou ambígua."))
         }
         continue

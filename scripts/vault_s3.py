@@ -9,6 +9,7 @@ import secrets
 import subprocess
 import tarfile
 import tempfile
+import time
 from urllib.parse import unquote, urlsplit
 import uuid
 
@@ -40,6 +41,9 @@ class Audit:
     def __init__(self, remote, base):
         self.remote, self.base = remote, base
         self.traffic = Counter()
+        self.list_bytes = Counter()
+        self.delay = int(os.environ.get("MOUNTLY_VAULT_LATENCY_MS", "0"))
+        check(0 <= self.delay <= 100, "Invalid vault delay")
         self.calls = {}
         self.writes = {}
         self.errors = []
@@ -60,9 +64,11 @@ class Audit:
         try:
             kind = ("LIST" if "delimiter=" in path else "probe" if "list-type=2" in path else method)
             self.traffic[(self.phase, kind)] += 1
+            if self.delay:
+                time.sleep(self.delay / 1000)
             if method in ("GET", "HEAD"):
                 return True
-            check(self.phase == "send" and method == "PUT", "Unexpected mutation")
+            check(self.phase in ("send", "scale") and method == "PUT", "Unexpected mutation")
             name, relative, child = self.key(path)
             check(headers.get_all("If-None-Match") == ["*"], "Missing create condition")
             check(relative not in self.writes, "A key was retried")
@@ -82,7 +88,9 @@ class Audit:
             self.errors.append(error)
             return False
 
-    def hide(self, method, path, status):
+    def hide(self, method, path, status, length):
+        if method == "GET" and "list-type=" in path:
+            self.list_bytes[self.phase] += length
         if method != "PUT":
             return False
         try:
@@ -166,6 +174,12 @@ def exercise(peer):
         (source / "Photos/.metadata").write_bytes(os.urandom(4096))
         (source / "Photos/empty.bin").touch()
         (source / "Café.bin").write_bytes(os.urandom(262_147))
+        groups = int(os.environ.get("MOUNTLY_VAULT_GROUPS", "0"))
+        check(0 <= groups <= 128, "Invalid vault group count")
+        for index in range(groups):
+            album = source / "Photos" / str(index) / "Projects" / "2026" / "Current"
+            album.mkdir(parents=True)
+            (album / "Data").write_bytes(os.urandom(4096))
         expected = tree(source)
         audit = Audit(peer, base)
         with interruptions(peer, audit=audit) as port:
@@ -180,7 +194,8 @@ def exercise(peer):
                                         env=dict(env, MOUNTLY_VAULT_S3_PHASE=phase), timeout=240,
                                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
                 print(result.stdout.decode(errors="replace")[-2200:], flush=True)
-                print("TRAFFIC", phase, {k: n for (p, k), n in audit.traffic.items() if p == phase}, flush=True)
+                traffic = {k: n for (p, k), n in audit.traffic.items() if p == phase}
+                print("TRAFFIC", phase, traffic, "listing_bytes", audit.list_bytes[phase], flush=True)
                 check(not audit.errors, audit.errors)
                 if result.returncode:
                     print("Observed S3 writes", {k: len(v) for k, v in audit.calls.items()})
@@ -190,6 +205,23 @@ def exercise(peer):
             test("build")
             copies = {name: tree(base / name) for name in ("one", "many")}
             check(not audit.calls, "Network write during preparation")
+            if groups:
+                test("scale")
+                sent = audit.calls["many"]
+                check(len(sent) == groups + 5 and sent[-1] == (base / "receipt").read_text(),
+                      "Incomplete measured upload")
+                check(audit.traffic["scale", "GET"] == len(sent) - 1, "Unexpected readback count")
+                if groups == 16 and isinstance(peer, LocalPeer):
+                    # Flat ListObjectsV2 covers recursive pages and exact-key probes.
+                    total = sum(audit.traffic["scale", k] for k in ("LIST", "probe"))
+                    check(0 < total <= 150, f"Vault list requests regressed: {total}")
+                    size = audit.list_bytes["scale"]
+                    check(0 < size <= 300_000, f"Vault listing bytes regressed: {size}")
+                check(tree(source) == expected and tree(base / "many") == copies["many"], "Source changed")
+                verify_id(base / "many", (base / "many.id").read_text())
+                if isinstance(peer, Remote):
+                    linux_read(peer, base, expected)
+                return
             test("send")
             audit.verify()
             check(tree(source) == expected, "Plaintext source changed")

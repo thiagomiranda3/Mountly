@@ -10,6 +10,23 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC17 · Em desenvolvimento
 
+### Compilação 206
+
+**[M245 · Reduzir as listagens de um cofre no S3](BUILD.md#consultas-durante-o-envio-de-um-cofre).** Em 31 de dezembro, o envio aprovado de 21 objetos em 66 pastas no MinIO local levou 62% menos tempo. A tabela mostra a mediana de três processos Swift em depuração por versão, com atraso artificial de 8 ms por pedido HTTP. A medição exclui a criação e a verificação local anterior à aprovação.
+
+| Durante o envio | Antes | Depois |
+|---|---:|---:|
+| Tempo | 6,634 s | 2,492 s |
+| Tempo de CPU | 353 ms | 199 ms |
+| Consultas de listagem | 436 | 121 |
+| XML das listagens | 370.651 bytes | 234.616 bytes |
+| Variação da memória física | 1,55 MiB | 1,73 MiB |
+| Aumento do pico residente | 6,39 MiB | 6,53 MiB |
+
+Cada execução manteve 21 publicações condicionais, 20 leituras de conteúdo e três consultas de metadados por HEAD. As pequenas variações de memória entre processos não medem o consumo em repouso. O efeito em um serviço comercial depende da latência, dos nomes das chaves e da distribuição em pastas.
+
+O caso maior chegou a 71 objetos em 266 pastas e voltou às verificações por caminho. No RustFS, outro cliente recuperou a coleção de 66 pastas e conferiu a árvore original. A repetição de [M17](BUILD.md#laboratório-de-versões) cobriu 2.000 operações, 836 versões e 48 interrupções sem PUT duplicado. As 197 edições que perderam uma disputa permaneceram recuperáveis.
+
 ### Compilação 205
 
 **[M244 · Publicar um cofre em uma nova pasta do S3](BUILD.md#publicar-um-cofre-novo-no-s3).** Em 31 de dezembro, MinIO e RustFS passaram nos oito cenários com objetos pequenos. Cada rodada teve 27 tentativas de gravação condicional, nenhuma repetição e seis registros reabertos em outro processo sem escrita. O cliente Alpine recuperou toda a coleção diretamente do RustFS. No volume de rede montado, o gerenciador permitiu pausar, recusou dois envios simultâneos e descartou a autorização depois da ejeção. A conta comercial continua em M10.

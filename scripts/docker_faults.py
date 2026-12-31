@@ -73,7 +73,7 @@ def interruptions(remote, late=False, *, audit=None):
                     return
                 answer = conn.getresponse()
                 result = answer.read()
-                if audit is not None and audit.hide(method, self.path, answer.status):
+                if audit is not None and audit.hide(method, self.path, answer.status, len(result)):
                     return
                 if (target == "lost.bin" and method in ("PUT", "MOVE")
                         and 200 <= answer.status < 300):
