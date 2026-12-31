@@ -260,7 +260,7 @@ class Drive(CopyService):
         PENDING.pop(mode)
         if mode == "local-final":
             self.await_local_edit(mode)
-        if mode == "stall-final":
+        if mode == "stall-final" or mode == getattr(self.server, "stop_after_commit", None):
             return self.stall(mode)
         if mode in ("lost", "pending"):
             return self.cut()

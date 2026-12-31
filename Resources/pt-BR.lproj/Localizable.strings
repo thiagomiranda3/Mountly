@@ -1875,3 +1875,6 @@
 "Mantenha o original. Autorize uma nova leitura deste ID para conferir os bytes da tentativa. O envio não será repetido. Esta opção fica disponível até fechar a janela." = "Mantenha o original. Autorize uma nova leitura deste ID para conferir os bytes da tentativa. O envio não será repetido. Esta opção fica disponível até fechar a janela.";
 "O ID não está acessível. Pode ter havido uma mudança de permissão. Mantenha o original." = "O ID não está acessível. Pode ter havido uma mudança de permissão. Mantenha o original.";
 "Feche a janela de cópia da montagem anterior antes de iniciar outra." = "Feche a janela de cópia da montagem anterior antes de iniciar outra.";
+"Esta tentativa pertence a outra conta ou a outro aplicativo." = "Esta tentativa pertence a outra conta ou a outro aplicativo.";
+"O registro da cópia está incompleto ou mudou. Preserve a pasta para revisão." = "O registro da cópia está incompleto ou mudou. Preserve a pasta para revisão.";
+"Não foi possível guardar a referência da cópia. O envio final foi interrompido." = "Não foi possível guardar a referência da cópia. O envio final foi interrompido.";

@@ -1,4 +1,4 @@
-# Mountly 1.0.0-rc.20
+# Mountly 1.0.0-rc.21
 
 ## Validação entre macOS e Linux
 
@@ -7,6 +7,14 @@
 **[M227 · Escritores independentes em contêineres](BUILD.md#clientes-linux-no-docker).** Em 30 de dezembro, os seis protocolos passaram nos 54 casos de publicação usando o núcleo Swift no Mac, servidores no Docker e outro escritor no Alpine. Em processos novos, com os servidores removidos, o Mountly exportou as 42 edições pendentes. A conferência de todos os bytes passou. A execução com diagnósticos levou cerca de um minuto com as imagens já disponíveis.
 
 Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-existing` retornaram sucesso e sobrescreveram uma criação concorrente confirmada pelo Linux. O ensaio do FTPS registrou respostas de sucesso do servidor com transferências incompletas. O rclone recusou dois desses envios em 12 tentativas na rodada com os seis protocolos. A frequência variou entre as rodadas. Isso reforça a importância da conferência de conteúdo. A causa das interrupções entre esses dois programas continua indeterminada.
+
+## RC21 · Em desenvolvimento
+
+### Compilação 229
+
+**[M274 e M276 · Conferência em outro processo](BUILD.md#interrupção-depois-do-último-trecho).** O Mountly guarda uma referência local antes do envio final ao Google Drive ou OneDrive. O êxito após releitura libera um registro intacto. Uma resposta incerta preserva a referência. Cada conferência usa outra autorização e não dá acesso à publicação. A janela para recuperar as referências está prevista em M275.
+
+No laboratório, o cliente saiu depois que o servidor aceitou os últimos 113 bytes de um arquivo de 5 MiB mais 113 bytes. Com o original local alterado, clientes novos distinguiram o conteúdo igual do diferente sem repetir a publicação. A troca de um byte do registro bloqueou a leitura antes de qualquer pedido de rede. Os arquivos de referência tinham 649 bytes para o Drive e 684 para o OneDrive, além do arquivo de controle e dos metadados do sistema. Imagens APFS e HFS+ de 48 MiB sem espaço impediram as duas gravações finais. Os testes usaram serviços simulados.
 
 ## RC20 · Em validação
 

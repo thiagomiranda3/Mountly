@@ -13,6 +13,7 @@ import Testing
     let env = ProcessInfo.processInfo.environment
     let port = try #require(env["MOUNTLY_GOOGLE_COPY_FIXTURE"].flatMap(UInt16.init))
     let root = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let records = root.appendingPathComponent("records", isDirectory: true)
     defer { try? FileManager.default.removeItem(at: root) }
     let account = try googleDriveTestAccount(at: root)
     let url = root.appendingPathComponent("Relatório.bin")
@@ -32,7 +33,7 @@ import Testing
     }
 
     @Sendable func send(_ mode: String) async throws -> GoogleDriveCopyPermit.Outcome {
-      try await prepare(mode, file).send(for: account)
+      try await prepare(mode, file).send(for: account, recordingAt: records)
     }
 
     for mode in [
@@ -65,7 +66,7 @@ import Testing
       let source = try await CloudCopySource.select(path, for: .googleDrive)
       let permit = try await prepare(mode, source)
       let phases = Mutex<[CloudCopyPhase]>([])
-      let result = try await permit.send(for: account) { phase in
+      let result = try await permit.send(for: account, recordingAt: records) { phase in
         phases.withLock { $0.append(phase) }
       }
       #expect(result == .created)
@@ -79,7 +80,7 @@ import Testing
         try data.write(to: path, options: .withoutOverwriting)
         let selected = try await CloudCopySource.select(path, for: .googleDrive)
         let permit = try await prepare(mode, selected)
-        let transfer = Task { try await permit.send(for: account) }
+        let transfer = Task { try await permit.send(for: account, recordingAt: records) }
         let signal = URL(fileURLWithPath: directory).appendingPathComponent(mode)
         let limit = ContinuousClock.now.advanced(by: .seconds(12))
         while !FileManager.default.fileExists(atPath: signal.path) {
@@ -130,7 +131,7 @@ import Testing
     let once = try await prepare("once", file)
     let accepted = await withTaskGroup(of: Bool.self) { copies in
       for _ in 0..<16 {
-        copies.addTask { (try? await once.send(for: account)) == .created }
+        copies.addTask { (try? await once.send(for: account, recordingAt: records)) == .created }
       }
       var count = 0
       for await success in copies where success { count += 1 }
@@ -141,8 +142,10 @@ import Testing
     var changed = account
     changed.profile.id = UUID()
     let replacement = changed
-    await #expect(throws: Failure.self) { try await fresh.send(for: replacement) }
-    await #expect(throws: Failure.self) { try await fresh.send(for: account) }
+    await #expect(throws: Failure.self) {
+      try await fresh.send(for: replacement, recordingAt: records)
+    }
+    await #expect(throws: Failure.self) { try await fresh.send(for: account, recordingAt: records) }
     let local = try await prepare("local", file)
     guard case .uncertain(let check) = try await send("pending") else {
       Issue.record("Expected an uncertain final response")
@@ -163,7 +166,7 @@ import Testing
     }
     let edited = Data(repeating: 90, count: data.count)
     try edited.write(to: url, options: .atomic)
-    await #expect(throws: Error.self) { try await local.send(for: account) }
+    await #expect(throws: Error.self) { try await local.send(for: account, recordingAt: records) }
     let reviews: [(String, GoogleDriveCopyPermit.Comparison)] = [
       ("check-same", .matches), ("check-different", .different), ("check-missing", .unavailable),
       ("check-changed", .changed),
@@ -189,6 +192,7 @@ import Testing
     let port = try #require(env["MOUNTLY_GOOGLE_COPY_FIXTURE"].flatMap(UInt16.init))
     let mib = try #require(env["MOUNTLY_GOOGLE_COST_MIB"].flatMap(Int.init))
     let root = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let records = root.appendingPathComponent("records", isDirectory: true)
     defer { try? FileManager.default.removeItem(at: root) }
     let account = try googleDriveTestAccount(at: root)
     let url = root.appendingPathComponent("measured.bin")
@@ -199,7 +203,7 @@ import Testing
     let access = try await simulatedDriveCopy(account, scenario: "measured", port: port)
     let permit = try await GoogleDriveCopyPermit.prepare(
       source, as: driveCopyName, for: account, using: access)
-    let result = try await permit.send(for: account)
+    let result = try await permit.send(for: account, recordingAt: records)
     let elapsed = start.duration(to: .now)
     let after = try ProcessSample()
     try #require(result == .created)

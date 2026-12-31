@@ -129,7 +129,7 @@ package final class OneDriveCopyPermit: Sendable, CustomStringConvertible,
   }
 
   package func send(
-    _ source: CloudCopySource, as name: String, for current: Account,
+    _ source: CloudCopySource, as name: String, for current: Account, recordingAt base: URL,
     progress: @escaping @Sendable (Phase) -> Void
   ) async throws -> Outcome {
     try await use(current, .selected(source, name), progress: progress) {
@@ -160,26 +160,33 @@ package final class OneDriveCopyPermit: Sendable, CustomStringConvertible,
       try grant.check()
       try Task.checkCancellation()
 
+      let attempt = Check(
+        connection: profile.id, identity: account, application: application,
+        destination: destination)
+      let record = try CloudCopyWriter.prepare(CloudCopyIntent(attempt), base: base) {
+        try source.check()
+        try grant.check()
+      }
+      defer { withExtendedLifetime(record) {} }
       let receipt: OneDriveItem?
       do {
         let reply = try http.send(snapshot, range: start..<snapshot.size, to: link)
         try OneDriveAddition.checkConflict(reply)
         receipt = try OneDriveItem(reply.require(201), named: name, in: directory)
       } catch let error as Failure where error.status == 409 {
+        record.finish()
         throw error
       } catch {
         // Missing or malformed final reply. Never replay an uncertain PUT.
         receipt = nil
       }
-      let unknown = Outcome.uncertain(
-        Check(
-          connection: profile.id, identity: account, application: application,
-          destination: destination))
+      let unknown = Outcome.uncertain(attempt)
       if Task.isCancelled { return unknown }
       do {
         let result = try destination.compare(http, grant, receipt: receipt)
         try source.check()
         guard result == .matches else { return unknown }
+        record.finish()
         return receipt == nil ? .matchingWithoutReceipt : .created
       } catch { return unknown }
     }

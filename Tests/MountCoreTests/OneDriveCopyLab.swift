@@ -9,6 +9,7 @@ import Testing
     let env = ProcessInfo.processInfo.environment
     let port = try #require(UInt16(env["MOUNTLY_ONEDRIVE_COPY_FIXTURE"] ?? ""))
     let root = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let records = root.appendingPathComponent("records", isDirectory: true)
     defer { try? FileManager.default.removeItem(at: root) }
     let account = try oneDriveTestAccount(at: root)
     let url = root.appendingPathComponent("Relatório.bin")
@@ -25,7 +26,7 @@ import Testing
     @Sendable func send(_ mode: String) async throws -> OneDriveCopyPermit.Outcome {
       let access = try await permit(mode)
       #expect(access.folderName == "Example" && access.address == account.cloudAddress)
-      return try await access.send(source, as: name, for: account) { _ in }
+      return try await access.send(source, as: name, for: account, recordingAt: records) { _ in }
     }
 
     if env["MOUNTLY_ONEDRIVE_REVIEW"] == "1" {
@@ -76,7 +77,9 @@ import Testing
       try Data(repeating: 77, count: length).write(to: path, options: .withoutOverwriting)
       let file = try await CloudCopySource.select(path, for: .oneDrive)
       let single = try await permit(mode)
-      #expect(try await single.send(file, as: name, for: account) { _ in } == .created)
+      #expect(
+        try await single.send(file, as: name, for: account, recordingAt: records) { _ in }
+          == .created)
     }
     if let directory = env["MOUNTLY_ONEDRIVE_SIGNALS"] {
       for mode in ["stall-auth", "stall-part", "stall-final", "stall-read"] {
@@ -107,7 +110,8 @@ import Testing
       for _ in 0..<8 {
         copies.addTask {
           do {
-            return try await once.send(source, as: name, for: account) { _ in } == .created
+            return try await once.send(source, as: name, for: account, recordingAt: records) { _ in
+            } == .created
           } catch { return false }
         }
       }
@@ -119,7 +123,7 @@ import Testing
     let swapped = try await permit("local")
     try Data(repeating: 90, count: data.count).write(to: url, options: .atomic)
     await #expect(throws: Error.self) {
-      try await swapped.send(source, as: name, for: account) { _ in }
+      try await swapped.send(source, as: name, for: account, recordingAt: records) { _ in }
     }
     #expect(try Data(contentsOf: url) == Data(repeating: 90, count: data.count))
     // An uncertain response must remain checkable after the user edits the
@@ -139,7 +143,7 @@ import Testing
     let refused = try await reauthorize("check-refused")
     let changed = try await CloudCopySource.select(url, for: .oneDrive)
     await #expect(throws: Failure.self) {
-      try await refused.send(changed, as: name, for: account) { _ in }
+      try await refused.send(changed, as: name, for: account, recordingAt: records) { _ in }
     }
     await #expect(throws: Failure.self) {
       try await refused.checkAttempt(for: account) { _ in }
@@ -169,6 +173,7 @@ import Testing
     let mib = try #require(env["MOUNTLY_ONEDRIVE_COST_MIB"].flatMap(Int.init))
     try #require((1...1024).contains(mib))
     let root = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let records = root.appendingPathComponent("records", isDirectory: true)
     defer { try? FileManager.default.removeItem(at: root) }
     let account = try oneDriveTestAccount(at: root)
     let url = root.appendingPathComponent("measured.bin")
@@ -179,7 +184,9 @@ import Testing
     let reply = try oneDriveReply(login, code: "measured")
     let access = try await login.approve(reply, for: account, via: .loopback(port))
     let source = try await CloudCopySource.select(url, for: .oneDrive)
-    let result = try await access.send(source, as: "Relatório 2026.bin", for: account) { _ in }
+    let result = try await access.send(
+      source, as: "Relatório 2026.bin", for: account, recordingAt: records
+    ) { _ in }
     let elapsed = start.duration(to: .now)
     let after = try ProcessSample()
     try #require(result == .created)

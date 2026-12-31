@@ -509,6 +509,19 @@ O Mountly limita o [reuso da conexão pelo libcurl](https://curl.se/libcurl/c/cu
 
 As [partes de envio](https://learn.microsoft.com/en-us/graph/api/driveitem-createuploadsession?view=graph-rest-1.0#best-practices) começam em 5 MiB. Depois de dois intervalos consecutivos aceitos a pelo menos 5 MiB/s, o próximo pode ter até 10 MiB. Um intervalo mais lento faz o tamanho voltar a 5 MiB. Antes de avançar, o cliente exige que o próximo byte solicitado pelo servidor seja exatamente o esperado. O último pedido pode ser menor e continua sujeito à conferência do nome antes da publicação.
 
+## Interrupção depois do último trecho
+
+Na compilação 229, o Google Drive e o OneDrive passaram a guardar uma referência de comparação antes do último pedido de envio. Os arquivos ficam em `~/Library/Application Support/Mountly/CloudChecks.noindex`, separados por conexão e tentativa. O registro contém o nome de destino, o tamanho, o SHA-256, a data, o ID do arquivo no Drive ou os dados da pasta de aplicativo no OneDrive, incluindo o servidor. A conta e o ID do cliente são vinculados por resumos locais. O registro não contém caminho de origem, conteúdo do documento, código de autorização, token, URL de envio ou JSON do cliente. O nome do arquivo pode ser privado.
+
+O processo mantém um bloqueio até terminar. O registro precisa ser sincronizado, relido e validado antes do último pedido. Em um resultado incerto ou após encerrar o processo, uma nova autorização permite comparar o conteúdo. Um registro com o arquivo de controle substituído, uma soma incorreta ou uma identidade incompatível impede a consulta. A soma detecta corrupção acidental. Ela não autentica uma pessoa que pode escrever nessa pasta.
+
+```sh
+.build-fixtures/bin/python scripts/cloud_copy_restart.py --full-volume
+MOUNTLY_LAB_FILESYSTEM=HFS+ .build-fixtures/bin/python scripts/cloud_copy_restart.py --skip-build --full-volume
+```
+
+O servidor aceita os bytes e suspende a resposta. Um processo Swift dedicado encerra com `_exit`. O teste muda o original local, relê a referência em dois processos novos e compara com conteúdo igual e diferente. Os contadores exigem uma única criação e um único envio final. Depois, altera um byte da referência e exige recusa sem tráfego. Uma pasta ocupada por outro arquivo impede o último envio e preserva esse arquivo. A opção `--full-volume` acrescenta uma imagem descartável de 48 MiB. O teste confere a identidade e a capacidade da imagem antes de provocar `ENOSPC`. A comparação usa serviços simulados no Mac. A [rodada com o segundo cliente no Linux](#cópia-por-id-em-meu-drive) cobre disputas em separado.
+
 ## Envio de cópia ao Dropbox
 
 O [envio explícito](../README.md#enviar-uma-cópia-ao-dropbox) usa uma autorização com [acesso temporário](https://dropbox.tech/developers/migrating-app-permissions-and-access-tokens). Os escopos de leitura da montagem permanecem separados. O fluxo de cópia verifica o identificador, a App key e o endereço confirmado, exige o escopo adicional `files.content.write`, rejeita uma autorização de renovação e aceita um só envio. A operação usa apenas a raiz. Para oferecer um destino dentro de outra pasta ainda é preciso confirmar que o servidor permite vinculá-la a uma identidade estável durante a gravação.

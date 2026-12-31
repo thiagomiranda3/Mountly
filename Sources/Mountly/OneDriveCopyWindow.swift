@@ -174,7 +174,8 @@ import SwiftUI
         let result = try await permit.compare(selection, as: target, for: current, progress: update)
         self.step = .comparison(result)
       } else {
-        let result = try await permit.send(selection, as: target, for: current, progress: update)
+        let result = try await permit.send(
+          selection, as: target, for: current, recordingAt: CloudCopyRecord.root, progress: update)
         self.step = .result(result)
       }
       self.selection = nil

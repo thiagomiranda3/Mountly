@@ -104,7 +104,7 @@ package final class GoogleDriveCopyPermit: Sendable, CustomStringConvertible,
   }
 
   package func send(
-    for current: Account,
+    for current: Account, recordingAt base: URL,
     progress: @escaping @Sendable (CloudCopyPhase) -> Void = { _ in }
   ) async throws -> Outcome {
     guard
@@ -138,6 +138,11 @@ package final class GoogleDriveCopyPermit: Sendable, CustomStringConvertible,
 
       // From the first byte of the final PUT the new ID might be visible.
       // Never retry it. Preserve the fingerprint even after cancellation.
+      let record = try CloudCopyWriter.prepare(CloudCopyIntent(attempt), base: base) {
+        try source.check()
+        try grant.check()
+      }
+      defer { withExtendedLifetime(record) {} }
       let unknown = Outcome.uncertain(attempt)
       let receipt: GoogleDriveVersion?
       do {
@@ -154,6 +159,7 @@ package final class GoogleDriveCopyPermit: Sendable, CustomStringConvertible,
         let result = try item.compare(http, receipt: receipt)
         try source.check()
         guard result == .matches else { return unknown }
+        record.finish()
         return receipt == nil ? .matchingWithoutReceipt : .created
       } catch {
         return unknown

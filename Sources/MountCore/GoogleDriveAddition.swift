@@ -19,14 +19,20 @@ struct GoogleDriveAddition: Sendable, Equatable {
   }
 
   init(_ file: GoogleDriveID, name: String, source: CloudCopySource, owner: String) throws {
-    guard source.service == .googleDrive, (1...CloudCopySource.chunkedLimit).contains(source.size),
+    guard source.service == .googleDrive else { throw GoogleDriveIssue.invalid }
+    try self.init(
+      file, name: name, size: source.size, fingerprint: source.fingerprint, owner: owner)
+  }
+
+  init(_ file: GoogleDriveID, name: String, size: Int64, fingerprint: Data, owner: String) throws {
+    guard (1...CloudCopySource.chunkedLimit).contains(size), fingerprint.count == 32,
       !owner.isEmpty
     else { throw GoogleDriveIssue.invalid }
     self.file = file
     self.name = try Self.fileName(name)
     self.owner = owner
-    size = source.size
-    fingerprint = source.fingerprint
+    self.size = size
+    self.fingerprint = fingerprint
   }
 
   func version(_ data: Data) throws -> GoogleDriveVersion {

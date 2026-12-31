@@ -76,18 +76,28 @@ struct OneDriveDirectory: Equatable, Sendable {
   }
 
   init(_ data: Data, drive: String) throws {
-    guard Self.identifier(drive), let entry = try? JSONDecoder().decode(Folder.self, from: data),
-      Self.identifier(entry.id), entry.parentReference.driveId == drive,
-      entry.specialFolder.name == "approot", entry.remoteItem == nil, entry.file == nil,
-      entry.deleted == nil, entry.package == nil, validComponent(entry.name),
-      !entry.name.unicodeScalars.contains(where: { $0.properties.isDefaultIgnorableCodePoint }),
-      let server = OneDriveLink.host(entry.webUrl),
-      server == "onedrive.live.com" || server.hasSuffix(".sharepoint.com")
+    guard let entry = try? JSONDecoder().decode(Folder.self, from: data),
+      entry.parentReference.driveId == drive, entry.specialFolder.name == "approot",
+      entry.remoteItem == nil, entry.file == nil, entry.deleted == nil, entry.package == nil,
+      let server = OneDriveLink.host(entry.webUrl)
+    else { throw OneDriveIssue.invalid }
+    try self.init(drive: drive, id: entry.id, name: entry.name, host: server)
+  }
+
+  static func validFolder(id: String, name: String, host: String) -> Bool {
+    identifier(id) && validComponent(name)
+      && !name.unicodeScalars.contains(where: { $0.properties.isDefaultIgnorableCodePoint })
+      && OneDriveLink.host("https://" + host + "/") == host
+      && (host == "onedrive.live.com" || host.hasSuffix(".sharepoint.com"))
+  }
+
+  init(drive: String, id: String, name: String, host: String) throws {
+    guard Self.identifier(drive), Self.validFolder(id: id, name: name, host: host)
     else { throw OneDriveIssue.invalid }
     self.drive = drive
-    id = entry.id
-    name = entry.name
-    host = server
+    self.id = id
+    self.name = name
+    self.host = host
   }
 
   var route: String { "/drives/" + escape(drive) + "/items/" + escape(id) }

@@ -186,7 +186,8 @@ import SwiftUI
       let current = try await verified()
       guard permit.name.utf8.elementsEqual(name.precomposedStringWithCanonicalMapping.utf8)
       else { throw ProfileList.mismatch }
-      let result = try await permit.send(for: current, progress: progress(for: id))
+      let result = try await permit.send(
+        for: current, recordingAt: CloudCopyRecord.root, progress: progress(for: id))
       step = .result(result, permit.fileID)
       selection = nil
     }

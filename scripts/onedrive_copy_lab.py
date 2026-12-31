@@ -221,7 +221,7 @@ class Graph(CopyService):
             CREATED[mode] = size
         else:
             CREATED[mode] = b"M" * size if mode in EDGES else LOCAL
-        if mode == "stall-final":
+        if mode == "stall-final" or mode == getattr(self.server, "stop_after_commit", None):
             return self.stall(mode)
         if mode == "lost":
             return self.cut()

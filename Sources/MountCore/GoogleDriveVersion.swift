@@ -40,9 +40,14 @@ struct GoogleDriveID: Equatable, Sendable {
     }
     guard let result = try? JSONDecoder().decode(Generated.self, from: data),
       result.kind == "drive#generatedIds", result.space == "drive",
-      result.ids.count == 1, Self.accepts(result.ids[0])
+      result.ids.count == 1
     else { throw GoogleDriveIssue.invalid }
-    value = result.ids[0]
+    try self.init(reviewed: result.ids[0])
+  }
+
+  init(reviewed: String) throws {
+    guard Self.accepts(reviewed) else { throw GoogleDriveIssue.invalid }
+    value = reviewed
   }
 }
 

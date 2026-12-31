@@ -1,0 +1,157 @@
+"""Stop a disposable Swift sender after commit. Compare again in new processes."""
+import argparse
+import errno
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import threading
+import uuid
+
+import google_drive_copy_lab as drive
+import onedrive_copy_lab as graph
+from cloud_copy_lab import CALLS, ERRORS, CopyServer
+
+
+def trial(service, blocked, cmd, full=None):
+    google = service == "drive"
+    protocol = drive if google else graph
+    handler = drive.Drive if google else graph.Graph
+    mode = "pending" if google else "corrupt"
+    CALLS.clear()
+    ERRORS.clear()
+    protocol.CREATED.clear()
+    if google:
+        drive.DIGESTS.clear()
+        drive.PENDING.clear()
+
+    with tempfile.TemporaryDirectory() as temp, CopyServer(("127.0.0.1", 0), handler) as server:
+        root = Path(temp)
+        original = root / "original"
+        original.write_bytes(protocol.LOCAL)
+        connection = str(uuid.uuid4()).upper()
+        records = root / "records"
+        server.connection_ms = 0
+        server.signals = root
+        server.lab = None
+        server.stop_after_commit = mode
+        server_thread = threading.Thread(target=server.serve_forever, daemon=True)
+        server_thread.start()
+
+        def run(stage, message, *, crash=False):
+            env = dict(os.environ, MOUNTLY_CLOUD_ATTEMPT_RESTART="1", MOUNTLY_CLOUD_ATTEMPT_STAGE=stage,
+                       MOUNTLY_CLOUD_ATTEMPT_SERVICE=service, MOUNTLY_CLOUD_ATTEMPT_PORT=str(server.server_port),
+                       MOUNTLY_CLOUD_ATTEMPT_CONNECTION=connection, MOUNTLY_CLOUD_ATTEMPT_ROOT=temp)
+            env.pop("MOUNTLY_CLOUD_ATTEMPT_FULL_VOLUME", None)
+            if full:
+                env["MOUNTLY_CLOUD_ATTEMPT_FULL_VOLUME"] = str(full)
+            result = subprocess.run(cmd, env=env, timeout=90, text=True, stdout=subprocess.PIPE,
+                                    stderr=subprocess.STDOUT)
+            if (result.returncode != 0) != crash or message not in result.stdout:
+                raise RuntimeError((service, stage, result.returncode, result.stdout[-2200:]))
+            assert not ERRORS, ERRORS[:2]
+
+        try:
+            if blocked:
+                records.write_bytes(b"preserve")
+                run("blocked", "PASS cloud record unavailable before final request")
+                assert records.read_bytes() == b"preserve"
+                assert not protocol.CREATED and CALLS[mode, "last"] == 0
+                assert CALLS[mode, "accepted"] == protocol.PART
+                assert original.read_bytes() == protocol.LOCAL
+                print("PASS", service, "refused final PUT", "full image" if full else "occupied path")
+                return
+            run("send", "CLOUD_COPY_COMMITTED_EXIT", crash=True)
+            assert CALLS[mode, "cancelled"] == 1 and CALLS[mode, "last"] == 1
+            assert protocol.CREATED == {mode: protocol.LOCAL}
+            assert original.read_bytes() == protocol.LOCAL
+            [folder] = (records / connection).iterdir()
+            receipt = folder / "attempt.plist"
+            saved = receipt.read_bytes()
+            assert 0 < len(saved) <= 16 << 10
+            assert {p.name for p in folder.iterdir()} == {"writer.lock", "attempt.plist"}
+            original.write_bytes(b"Z" * protocol.SIZE)
+            for case in ("matching", "different"):
+                run(case, "PASS recovered cloud attempt " + case)
+                assert receipt.read_bytes() == saved
+                assert original.read_bytes() == b"Z" * protocol.SIZE
+            assert CALLS["check-same", "read"] == 1
+            assert CALLS["check-different" if google else "check-other", "read"] == 1
+            assert sum(n for (_, key), n in CALLS.items() if key == "last") == 1
+            assert sum(n for (_, key), n in CALLS.items() if key == "create") == 1
+            assert sum(n for (_, key), n in CALLS.items() if key == "reserve") == int(google)
+            assert protocol.CREATED[mode] == protocol.LOCAL
+
+            with receipt.open("r+b") as output:
+                output.write(bytes([saved[0] ^ 1]))
+            before = CALLS.copy()
+            run("damaged", "PASS damaged cloud attempt refused")
+            assert CALLS == before
+            print("PASS", service, "exit after commit, changed source, match, mismatch,",
+                  "corruption without traffic, one final PUT,", len(saved), "bytes in record")
+        finally:
+            server.shutdown()
+            server_thread.join()
+            if ERRORS:
+                raise RuntimeError(ERRORS[:2])
+
+
+def full_volume(cmd):
+    from lab_image import LabImage, check, identity
+    root = Path(tempfile.mkdtemp(prefix="mountly-cloud-full-")).resolve()
+    image = LabImage(root / "test.dmg", 48, "MountlyCopySpace")
+    point = root / "volume"
+    try:
+        with image.attached(point):
+            device = point.stat().st_dev
+            check(device != root.stat().st_dev and point.is_mount(), "Missing tiny test volume")
+            stats = os.statvfs(point)
+            check(stats.f_blocks * stats.f_frsize <= image.size, "Unexpected test capacity")
+            with (point / "filler").open("xb", buffering=0) as output:
+                check(os.fstat(output.fileno()).st_dev == device, "Wrong test volume")
+                exhausted = False
+                for size in (1 << 20, 1 << 15, 4096, 512):
+                    data = b"X" * size
+                    exhausted = False
+                    while output.tell() < image.size:
+                        try:
+                            check(output.write(data) > 0, "No progress on tiny fixture")
+                        except OSError as error:
+                            if error.errno != errno.ENOSPC:
+                                raise
+                            exhausted = True
+                            break
+                check(exhausted, "Expected ENOSPC on tiny fixture")
+                for service in ("drive", "onedrive"):
+                    check(point.stat().st_dev == device and point.is_mount(), "Volume changed")
+                    trial(service, True, cmd, full=point)
+    finally:
+        check(not point.is_mount() and identity(image.path) == image.file_id,
+              "Preserve unexpected volume for inspection")
+        if point.exists():
+            point.rmdir()
+        image.path.unlink()
+        root.rmdir()
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--skip-build", action="store_true")
+    parser.add_argument("--full-volume", action="store_true")
+    args = parser.parse_args()
+    if not __debug__:
+        raise RuntimeError("Use assertions in the test fixture")
+    if not args.skip_build:
+        subprocess.run(["swift", "test", "--filter", "cloudCopyRecord"], check=True)
+    cmd = ["swift", "test", "--skip-build", "--filter", "cloudCopyRestartLab"]
+    for service in ("drive", "onedrive"):
+        trial(service, True, cmd)
+        trial(service, False, cmd)
+    if args.full_volume:
+        from test_resources import watching
+        with watching():
+            full_volume(cmd)
+
+
+if __name__ == "__main__":
+    main()
