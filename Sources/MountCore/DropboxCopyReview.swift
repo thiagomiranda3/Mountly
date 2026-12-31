@@ -30,14 +30,15 @@ package struct DropboxCopyReview: Sendable, CustomStringConvertible, CustomDebug
     guard account.profile.id == connection, try account.dropboxCopyIdentity() == identity,
       let access = account.dropboxAccess
     else { throw CloudIdentity.unverified }
-    return try await CloudCopyTransfers.dropbox.run(for: connection) {
+    return try await CloudCopyTransfers.dropbox.run(for: connection) { control in
       if let source {
         guard source.dropboxHash == destination.contentHash, source.size == destination.size else {
           throw CloudCopySource.changed
         }
         try source.check()
       }
-      let channel = try DropboxHTTP(access.api, bandwidth: account.profile.bandwidth)
+      let channel = try DropboxHTTP(
+        access.api, bandwidth: account.profile.bandwidth, control: control)
       let result = try destination.compare(via: channel, using: .reader(access))
       try source?.confirmSelection()
       try Task.checkCancellation()

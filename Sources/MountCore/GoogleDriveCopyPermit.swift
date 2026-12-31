@@ -62,17 +62,12 @@ package final class GoogleDriveCopyPermit: Sendable, CustomStringConvertible,
     size: Int64? = nil, progress: @escaping @Sendable (CloudCopyPhase) -> Void = { _ in },
     _ operation: @escaping @Sendable (GoogleDriveHTTP) throws -> T
   ) async throws -> T {
-    let control = DownloadControl()
-    return try await withTaskCancellationHandler {
-      try await CloudCopyTransfers.googleDrive.run(for: profile.id) {
-        try grant.check()
-        let meter = size.map { CloudCopyProgress(size: $0, emit: progress) }
-        let http = GoogleDriveHTTP(
-          api: api, grant: grant, control: control, bandwidth: profile.bandwidth, meter: meter)
-        return try operation(http)
-      }
-    } onCancel: {
-      control.cancel()
+    return try await CloudCopyTransfers.googleDrive.run(for: profile.id) { control in
+      try grant.check()
+      let meter = size.map { CloudCopyProgress(size: $0, emit: progress) }
+      let http = GoogleDriveHTTP(
+        api: api, grant: grant, control: control, bandwidth: profile.bandwidth, meter: meter)
+      return try operation(http)
     }
   }
 

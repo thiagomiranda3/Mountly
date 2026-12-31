@@ -89,6 +89,12 @@ import Testing
           try #require(ContinuousClock.now < deadline)
           try await Task.sleep(for: .milliseconds(5))
         }
+        if mode == "stall-auth" {
+          let peer = try oneDriveTestAccount(at: root.appendingPathComponent("peer"))
+          let login = try OneDriveCopyLogin(for: peer, clientID: oneDriveTestClient)
+          _ = try await login.approve(
+            oneDriveReply(login, code: "independent"), for: peer, via: .loopback(port))
+        }
         let at = ContinuousClock.now
         request.cancel()
         let outcome = await request.result

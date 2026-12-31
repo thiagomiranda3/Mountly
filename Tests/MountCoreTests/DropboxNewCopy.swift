@@ -89,8 +89,10 @@ import Testing
     let source: CloudCopySource
     let records: URL
 
-    func authorize(_ mode: String) async throws -> DropboxCopyPermit {
-      let auth = try DropboxLogin(copyFor: account)
+    func authorize(_ mode: String, using login: DropboxLogin? = nil) async throws
+      -> DropboxCopyPermit
+    {
+      let auth = try login ?? DropboxLogin(copyFor: account)
       let url = try #require(
         URLComponents(url: auth.authorizationURL, resolvingAgainstBaseURL: false))
       let challenge = try #require(url.queryItems?.first { $0.name == "code_challenge" }?.value)
@@ -285,6 +287,7 @@ import Testing
     let records = root.appendingPathComponent("records")
     let lab = DropboxCopyLab(account: account, source: source, records: records)
     try await lab.checkBlocked()
+    try await lab.cancelUnresponsiveRequests()
     try await lab.interruptions()
     try #require(try await lab.send("ok") == .created)
     for mode in ["lost", "badrefusal"] {
@@ -313,5 +316,72 @@ import Testing
     try #require(try Data(contentsOf: path) == data)
     try #require(account.profile.readOnly && !account.profile.canWrite)
     print("PASS checked large and zero-byte files, no false success, local replacement preserved")
+  }
+#endif
+
+#if DEBUG
+  extension DropboxCopyLab {
+    private func checkLoginQueue() async throws {
+      // Another request for the same connection is still in the server.
+      let login = try DropboxLogin(copyFor: account)
+      let (events, notification) = AsyncStream<Void>.makeStream()
+      let waiting = Task {
+        defer { notification.finish() }
+        return try await RecoveryTurns.$queued.withValue({ notification.yield() }) {
+          try await authorize("queuedlogin", using: login)
+        }
+      }
+      defer { waiting.cancel() }
+      var listener = events.makeAsyncIterator()
+      try #require(await listener.next() != nil)
+      let start = ContinuousClock.now
+      login.cancel()
+      await #expect(throws: CancellationError.self) { try await waiting.value }
+      #expect(start.duration(to: .now) < .milliseconds(500))
+
+      let api = try #require(account.dropboxAccess?.api)
+      let other = try newCopyAccount(api)
+      let peer = DropboxCopyLab(account: other, source: source, records: records)
+      _ = try await peer.authorize("independent")
+    }
+
+    func cancelUnresponsiveRequests() async throws {
+      let signals = try #require(ProcessInfo.processInfo.environment["MOUNTLY_DROPBOX_SIGNALS"])
+      let root = URL(fileURLWithPath: signals, isDirectory: true)
+      for mode in ["holdgrant", "holdbefore", "holdfinal", "holdconfirm", "holdread", "holdlogin"] {
+        let signal = root.appendingPathComponent(mode)
+        let before = try await CloudCopyRecord.count(for: account.profile.id, base: records)
+        let committed = ["holdfinal", "holdconfirm", "holdread"].contains(mode)
+        let login = try DropboxLogin(copyFor: account)
+        let transfer = Task {
+          let permit = try await authorize(mode, using: login)
+          return try await permit.send(
+            source, as: "Relatório \(mode) 😀.bin", for: account, recordingAt: records
+          ) { _ in }
+        }
+        defer { transfer.cancel() }
+        let deadline = ContinuousClock.now + .seconds(8)
+        while !FileManager.default.fileExists(atPath: signal.path) {
+          guard .now < deadline else { throw Failure("No blocked Dropbox request for \(mode)") }
+          try await Task.sleep(for: .milliseconds(5))
+        }
+        if mode == "holdgrant" { try await checkLoginQueue() }
+        // Let the channel settle in its network wait before cancelling.
+        try await Task.sleep(for: .milliseconds(60))
+        let start = ContinuousClock.now
+        if mode == "holdlogin" { login.cancel() } else { transfer.cancel() }
+        do {
+          let result = try await transfer.value
+          #expect(committed && result == .uncertain)
+        } catch is CancellationError {
+          #expect(!committed)
+        }
+        let elapsed = start.duration(to: .now)
+        let after = try await CloudCopyRecord.count(for: account.profile.id, base: records)
+        try #require(after == before + (committed ? 1 : 0))
+        print("DROPBOX_STOP", mode, elapsed, "pending", after - before)
+        #expect(elapsed < .milliseconds(500), "Stalled request did not wake for \(mode)")
+      }
+    }
   }
 #endif

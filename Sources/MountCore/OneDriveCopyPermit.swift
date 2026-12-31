@@ -90,17 +90,13 @@ package final class OneDriveCopyPermit: Sendable, CustomStringConvertible,
     default:
       throw CloudIdentity.unverified
     }
-    let control = DownloadControl()
-    return try await withTaskCancellationHandler {
-      try await CloudCopyTransfers.oneDrive.run(for: profile.id) { [grant, api, profile] in
-        try grant.check()
-        let http = OneDriveHTTP(
-          api: api, control: control, bandwidth: profile.bandwidth,
-          copy: CloudCopyProgress(size: destination.size, emit: progress))
-        return try job(destination, http)
-      }
-    } onCancel: {
-      control.cancel()
+    return try await CloudCopyTransfers.oneDrive.run(for: profile.id) {
+      [grant, api, profile] control in
+      try grant.check()
+      let http = OneDriveHTTP(
+        api: api, control: control, bandwidth: profile.bandwidth,
+        copy: CloudCopyProgress(size: destination.size, emit: progress))
+      return try job(destination, http)
     }
   }
 

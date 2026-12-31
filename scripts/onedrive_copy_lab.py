@@ -299,6 +299,7 @@ def verify(docker):
         assert len(CREATED[key]) == length and CALLS[key, "last"] == CALLS[key, "read"] == 1
     for key in ("stall-auth", "stall-part", "stall-final", "stall-read"):
         assert CALLS[key, "cancelled"] == 1
+    assert CALLS["independent", "user"] == 1 and not CALLS["independent", "create"]
     assert "stall-part" not in CREATED and CREATED["stall-final"] == CREATED["stall-read"] == LOCAL
     if docker:
         assert all(CALLS[mode, "peer"] == 1 for mode in PEERS)

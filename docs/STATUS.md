@@ -10,6 +10,14 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC21 · Em desenvolvimento
 
+### Compilação 235
+
+**[M281 · Cancelar uma chamada em andamento](BUILD.md#cancelamento-de-uma-chamada-em-espera).** No Dropbox simulado, a espera após cancelar a tarefa variava de 925 a 933 ms. Cancelar diretamente a autorização deixou a conexão aberta até o servidor encerrar a chamada quatro segundos depois. O cliente mostrou um erro de rede.
+
+O cancelamento agora acorda apenas o canal da operação em espera. Autorizações no Dropbox e no OneDrive usam uma fila separada das transferências e podem avançar em duas conexões diferentes ao mesmo tempo. A fila libera a vaga quando a operação termina, inclusive em caso de erro.
+
+Na rodada com o cliente Alpine, os seis cancelamentos do Dropbox levaram de 0,21 a 0,57 ms. Os três anteriores ao envio deixaram zero registros. Em cada uma das três interrupções após a criação remota, sobrou uma referência para conferir. O segundo login do mesmo perfil foi cancelado antes de transmitir o código. Outra conexão concluiu a autorização antes de o primeiro login terminar nos dois serviços. Esses casos passaram também com Thread Sanitizer.
+
 ### Compilação 234
 
 **[M278 · Cópias entre contas independentes](BUILD.md#duas-contas-do-mesmo-serviço).** Cada serviço aceita dois envios ou conferências em conexões diferentes. Uma conexão tem uma operação ativa por vez. O acesso ao Finder continua separado. O mesmo controle de fila usado na recuperação permite cancelar operações em espera sem criar uma cópia temporária ou iniciar o envio.

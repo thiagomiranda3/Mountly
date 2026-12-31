@@ -11,7 +11,6 @@ package final class OneDriveCopyLogin: Sendable, CustomStringConvertible,
   package static let scheme = "msauth.io.github.thiagomiranda3.Mountly"
   package static let callback = scheme + "://auth"
   static let scopes = "User.Read Files.ReadWrite.AppFolder"
-  static let worker = DispatchQueue(label: "Mountly.onedrive.consent", qos: .userInitiated)
   package let authorizationURL: URL
   private let application: String
   private let pinned: OneDriveCopyPermit.Check?
@@ -100,51 +99,45 @@ package final class OneDriveCopyLogin: Sendable, CustomStringConvertible,
     -> OneDriveCopyPermit
   {
     let code = try consume(callback, for: source, at: .now)
-    let control = DownloadControl()
-    return try await withTaskCancellationHandler {
-      try await RecoveryIO.readCopy(on: Self.worker) { [self] in
-        try control.checkCancelled()
-        guard let drive = account.drive, ContinuousClock.now < deadline else {
-          throw CloudIdentity.unverified
-        }
-        let service = OneDriveHTTP(api: api, control: control, bandwidth: profile.bandwidth)
-        let started = ContinuousClock.now
-        let data = try service.grant([
-          ("client_id", application), ("grant_type", "authorization_code"),
-          ("code", code), ("redirect_uri", Self.callback),
-          ("scope", Self.scopes), ("code_verifier", verifier),
-        ])
-        let access = try OneDriveGrant(data, at: started)
-        struct User: Decodable {
-          let id: String
-          let mail, userPrincipalName: String?
-        }
-        let person = try service.graph(
-          "/me?$select=id,mail,userPrincipalName", bearer: access.bearer
-        ).require()
-        guard let user = try? JSONDecoder().decode(User.self, from: person),
-          user.id.utf8.elementsEqual(account.subject.utf8),
-          let address = user.mail ?? user.userPrincipalName,
-          address.utf8.elementsEqual(account.address.utf8)
-        else { throw CloudIdentity.unverified }
-
-        try access.check()
-        let folder: OneDriveDirectory
-        if let pinned {
-          // Looking up approot would create a new folder after deletion.
-          // Reuse only the identifier checked before the uncertain PUT.
-          try pinned.destination.checkDirectory(service, access)
-          folder = pinned.destination.directory
-        } else {
-          folder = try service.appFolder(on: drive, bearer: access.bearer)
-        }
-        try control.checkCancelled()
-        return OneDriveCopyPermit(
-          profile: profile, account: account, application: application,
-          grant: access, directory: folder, api: api, pinned: pinned)
+    return try await CloudCopyTransfers.oneDriveConsent.run(for: profile.id) { [self] control in
+      guard let drive = account.drive, ContinuousClock.now < deadline else {
+        throw CloudIdentity.unverified
       }
-    } onCancel: {
-      control.cancel()
+      let service = OneDriveHTTP(api: api, control: control, bandwidth: profile.bandwidth)
+      let started = ContinuousClock.now
+      let data = try service.grant([
+        ("client_id", application), ("grant_type", "authorization_code"),
+        ("code", code), ("redirect_uri", Self.callback),
+        ("scope", Self.scopes), ("code_verifier", verifier),
+      ])
+      let access = try OneDriveGrant(data, at: started)
+      struct User: Decodable {
+        let id: String
+        let mail, userPrincipalName: String?
+      }
+      let person = try service.graph(
+        "/me?$select=id,mail,userPrincipalName", bearer: access.bearer
+      ).require()
+      guard let user = try? JSONDecoder().decode(User.self, from: person),
+        user.id.utf8.elementsEqual(account.subject.utf8),
+        let address = user.mail ?? user.userPrincipalName,
+        address.utf8.elementsEqual(account.address.utf8)
+      else { throw CloudIdentity.unverified }
+
+      try access.check()
+      let folder: OneDriveDirectory
+      if let pinned {
+        // Looking up approot would create a new folder after deletion.
+        // Reuse only the identifier checked before the uncertain PUT.
+        try pinned.destination.checkDirectory(service, access)
+        folder = pinned.destination.directory
+      } else {
+        folder = try service.appFolder(on: drive, bearer: access.bearer)
+      }
+      try control.checkCancelled()
+      return OneDriveCopyPermit(
+        profile: profile, account: account, application: application,
+        grant: access, directory: folder, api: api, pinned: pinned)
     }
   }
 }

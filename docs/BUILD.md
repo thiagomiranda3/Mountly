@@ -564,6 +564,17 @@ A opção `--mib` usa um arquivo esparso de zeros, verifica o limite de tamanho 
 
 A partir da compilação 202, o mesmo laboratório abre outro processo Swift depois do envio e executa `dropboxCompareRelaunch` usando apenas as permissões de leitura. O teste mede as tentativas de envio nos dois processos. Inclui uma transferência cortada após 32 KiB, uma renovação por expiração, um nome ausente, dois arquivos de mesmo tamanho com conteúdo diferente, troca de identificador ou revisão, arquivo vazio, remoção, metadados inválidos e substituição da seleção local. Quando há divergência nos metadados, a conferência termina sem baixar o corpo. Em uma conexão direta o Mountly consulta o nome antes e depois da leitura por revisão. A janela usa o mesmo caminho após uma resposta incerta e permite repetir só a conferência.
 
+### Cancelamento de uma chamada em espera
+
+Os laboratórios do [Dropbox](../scripts/dropbox_copy_lab.py) e [OneDrive](../scripts/onedrive_copy_lab.py) seguram a resposta do primeiro login até o cliente encerrar a chamada. Uma conexão diferente deve conseguir concluir a autorização nesse intervalo. O Dropbox também verifica o cancelamento direto de um segundo login na fila da mesma conexão, sem transmitir o código.
+
+No Dropbox, cada linha `DROPBOX_STOP` mostra a espera a partir do cancelamento e quantas referências locais surgiram. Antes do envio e nas duas formas de cancelar o login, o resultado esperado é zero. Na espera pela resposta final, pela confirmação dos metadados ou pelos bytes enviados, deve restar uma referência. O servidor confirma o encerramento da conexão e conta as chamadas de envio.
+
+```sh
+.build-fixtures/bin/python scripts/dropbox_copy_lab.py --tsan
+.build-fixtures/bin/python scripts/onedrive_copy_lab.py --tsan --skip-build
+```
+
 ## Editor de conexões e teste S3
 
 Execute na raiz do repositório. Os servidores escutam apenas no endereço local e usam contas descartáveis. Os ensaios não montam volumes e não precisam de um serviço em nuvem.

@@ -118,17 +118,17 @@ package final class DropboxCopyPermit: Sendable, CustomStringConvertible,
     let upload = try DropboxAddition(name, source: source)
     let destination = upload.target
     let intent = try CloudCopyIntent(DropboxCopyReview(destination, for: account))
-    return try await CloudCopyTransfers.dropbox.run(for: profile.id) { [self] in
+    return try await CloudCopyTransfers.dropbox.run(for: profile.id) { [self] control in
       guard ContinuousClock.now < lease.expires else { throw DropboxHTTP.needsLogin }
       progress(.preparing)
       let snapshot = try source.snapshot()
-      try requireFree(destination)
+      try requireFree(destination, control: control)
       try source.check()
       try Task.checkCancellation()
       guard ContinuousClock.now < lease.expires else { throw DropboxHTTP.needsLogin }
       // Use a dedicated transport for the only mutation. Do not pass it
       // through the read client's renewal or retry logic.
-      let channel = try DropboxHTTP(api, bandwidth: profile.bandwidth)
+      let channel = try DropboxHTTP(api, bandwidth: profile.bandwidth, control: control)
       let record = try CloudCopyWriter.prepare(intent, base: base) {
         try source.check()
         guard ContinuousClock.now < lease.expires else { throw DropboxHTTP.needsLogin }
@@ -156,7 +156,7 @@ package final class DropboxCopyPermit: Sendable, CustomStringConvertible,
       if Task.isCancelled { return .uncertain }
       progress(.verifying)
       do {
-        let http = try DropboxHTTP(api, bandwidth: profile.bandwidth)
+        let http = try DropboxHTTP(api, bandwidth: profile.bandwidth, control: control)
         let proof = try destination.compare(via: http, using: .oneTime(lease), commit: receipt)
         guard proof == .matches else { return .uncertain }
         try source.check()
@@ -167,8 +167,8 @@ package final class DropboxCopyPermit: Sendable, CustomStringConvertible,
     }
   }
 
-  private func requireFree(_ destination: DropboxCopyTarget) throws {
-    let http = try DropboxHTTP(api)
+  private func requireFree(_ destination: DropboxCopyTarget, control: DownloadControl) throws {
+    let http = try DropboxHTTP(api, control: control)
     do {
       _ = try destination.metadata(via: http, using: .oneTime(lease))
       throw Self.conflict

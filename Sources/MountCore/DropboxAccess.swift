@@ -63,8 +63,8 @@ struct DropboxAccess: Sendable, Codable, CustomStringConvertible, CustomDebugStr
   }
 
   func revoke() async throws {
-    try await RecoveryIO.readCopy(on: DropboxLogin.worker) {
-      let connection = try DropboxHTTP(api)
+    try await CloudCopyTransfers.dropboxConsent.run(for: owner) { control in
+      let connection = try DropboxHTTP(api, control: control)
       let lease = try cache.acquire(connection) { try renew(connection) }
       // A lost response can mean revocation already succeeded. Do not retry.
       let receipt = try connection.get(.revoke, bearer: lease.bearer)

@@ -4,19 +4,32 @@ import Foundation
 /// connection serial, including readback, and limit live upload snapshots
 /// independently for each provider. No slot is held across user consent.
 struct CloudCopyTransfers: Sendable {
-  static let googleDrive = Self()
-  static let oneDrive = Self()
-  static let dropbox = Self()
+  static let googleDrive = Self("googleDrive.copy")
+  static let oneDrive = Self("onedrive.copy")
+  static let dropbox = Self("dropbox.copy")
+  static let oneDriveConsent = Self("onedrive.consent", qos: .userInitiated)
+  static let dropboxConsent = Self("dropbox.consent", qos: .userInitiated)
 
-  private static let work = DispatchQueue(
-    label: "Mountly.cloud.copy", qos: .utility, attributes: .concurrent)
+  private let work: DispatchQueue
   private let turns = RecoveryTurns(limit: 2)
 
-  private init() {}
+  private init(_ name: String, qos: DispatchQoS = .utility) {
+    work = DispatchQueue(label: "Mountly." + name, qos: qos, attributes: .concurrent)
+  }
 
   func run<T: Sendable>(
-    for connection: UUID, _ operation: @Sendable () throws -> T
+    for connection: UUID, _ operation: @Sendable (DownloadControl) throws -> T
   ) async throws -> T {
-    try await turns.run(for: connection, on: Self.work, operation)
+    let control = DownloadControl()
+    return try await withTaskCancellationHandler {
+      try await turns.run(for: connection, on: work) {
+        try control.checkCancelled()
+        return try operation(control)
+      }
+    } onCancel: {
+      // Wake only this operation's active channel. A cancelled final
+      // request still returns its uncertain receipt to the caller.
+      control.cancel()
+    }
   }
 }

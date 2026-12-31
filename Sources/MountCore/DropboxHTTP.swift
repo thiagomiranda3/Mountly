@@ -60,10 +60,11 @@ final class DropboxHTTP {
   private var session: Storage.ReadSession?
   private let pipe: ReadPipe?
   private let bandwidth: Int64
+  private let control: DownloadControl?
 
   init(
     _ api: DropboxAPI, session: Storage.ReadSession? = nil, pipe: ReadPipe? = nil,
-    bandwidth: Int = 0
+    bandwidth: Int = 0, control: DownloadControl? = nil
   ) throws {
     guard bandwidth >= 0, bandwidth <= Int.max / 1024, let channel = channel_create() else {
       throw Self.failed
@@ -73,6 +74,7 @@ final class DropboxHTTP {
     self.session = session
     self.pipe = pipe
     self.bandwidth = Int64(bandwidth) * 1024
+    self.control = control
   }
   deinit { channel_free(channel) }
 
@@ -91,6 +93,7 @@ final class DropboxHTTP {
   func check() throws {
     try Task.checkCancellation()
     try session?.check()
+    try control?.checkCancelled()
     if pipe?.active == false { throw CancellationError() }
   }
 
@@ -157,11 +160,11 @@ final class DropboxHTTP {
     var count = 0
     var mappingLength = 0
     var pointer: UnsafeMutablePointer<UInt8>?
-    if session == nil && pipe == nil {
+    if session == nil && pipe == nil && control == nil {
       channel_stop_when(channel, { _ in Task.isCancelled ? 1 : 0 }, nil)
     }
     defer { withExtendedLifetime((self, transfer, upload)) {} }
-    let code = ReadWaiters.run(channel, session: session, control: nil, pipe: pipe) {
+    let code = ReadWaiters.run(channel, session: session, control: control, pipe: pipe) {
       channel_run(
         channel, "POST", "", upload?.1.descriptor ?? -1, range.lowerBound, Int64(range.count), 0, 0,
         upload?.1.size ?? 0, limit,

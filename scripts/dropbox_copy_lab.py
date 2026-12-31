@@ -8,6 +8,7 @@ import json
 import os
 import re
 import subprocess
+import tempfile
 from threading import Thread
 
 from cloud_copy_lab import before_receipt
@@ -29,7 +30,19 @@ AMBIGUOUS_DENIALS = {"lostauth": 401, "lostscope": 403, "lostlimit": 429}
 
 
 class CopyService(DropboxFixture):
+    def stall(self, mode):
+        (self.server.signals / mode).touch(exist_ok=False)
+        self.close_connection = True
+        self.connection.settimeout(4)
+        try:
+            assert self.connection.recv(1) == b""
+        except ConnectionResetError:
+            pass
+        mark(mode, "cancelled")
+
     def initial_grant(self, mode):
+        if mode in ("holdgrant", "holdlogin"):
+            return self.stall(mode)
         grant = dict(
             access_token=f"sample-{mode}-first", expires_in=14400, account_id=USER,
             token_type="Bearer", scope=SCOPES,
@@ -215,6 +228,8 @@ class CopyService(DropboxFixture):
             assert 0 < size <= 1024
             assert json.loads(self.rfile.read(size)) == {"path": path}
             turn = mark(mode, "metadata")
+            if mode == "holdbefore" or (mode == "holdconfirm" and turn == 2):
+                return self.stall(mode)
             if mode in AMBIGUOUS_DENIALS and turn > 1:
                 return self.reply({"error": {".tag": "access_denied"}}, 403)
             if mode == "unreadable":
@@ -262,16 +277,8 @@ class CopyService(DropboxFixture):
                 }}}, 409)
             if mode != "before":
                 CREATED[mode] = expected
-            if mode == getattr(self.server, "stop_after_commit", None):
-                (self.server.signals / mode).touch(exist_ok=False)
-                self.connection.settimeout(4)
-                try:
-                    assert self.connection.recv(1) == b""
-                except ConnectionResetError:
-                    pass
-                self.close_connection = True
-                mark(mode, "cancelled")
-                return
+            if mode == "holdfinal" or mode == getattr(self.server, "stop_after_commit", None):
+                return self.stall(mode)
             if mode == "replaced":
                 self.compete(mode)
             if mode in ("lost", "before", "replaced"):
@@ -304,6 +311,8 @@ class CopyService(DropboxFixture):
         assert self.headers["Range"] == f"bytes=0-{len(expected) - 1}"
         assert json.loads(self.headers["Dropbox-API-Arg"]) == {"path": "rev:" + REV}
         mark(mode, "readback")
+        if mode == "holdread":
+            return self.stall(mode)
         payload = CREATED[mode]
         if mode == "damage":
             payload = payload[:-1] + bytes([payload[-1] ^ 1])
@@ -337,7 +346,9 @@ def main():
     if args.docker:
         from docker_lab import Lab, PYTHON, pull_if_missing
         lab = Lab()
-    with (lab.network() if lab else nullcontext()), Server(("127.0.0.1", 0), CopyService) as server:
+    with (lab.network() if lab else nullcontext()), tempfile.TemporaryDirectory() as temp, \
+            Server(("127.0.0.1", 0), CopyService) as server:
+        server.signals = Path(temp)
         if lab:
             pull_if_missing(PYTHON)
         server.lab = lab
@@ -345,7 +356,8 @@ def main():
         worker = Thread(target=server.serve_forever, daemon=True)
         worker.start()
         try:
-            env = dict(os.environ, MOUNTLY_DROPBOX_COPY_FIXTURE=str(server.server_port))
+            env = dict(os.environ, MOUNTLY_DROPBOX_COPY_FIXTURE=str(server.server_port),
+                       MOUNTLY_DROPBOX_SIGNALS=temp)
             if args.mib:
                 env["MOUNTLY_DROPBOX_COPY_MIB"] = str(args.mib)
             if args.gui:
@@ -386,7 +398,13 @@ def main():
         assert COUNTS["guidamage", "grant"] == 1
         print("PASS Dropbox copy UI, stale profile, conflict, read-only recheck and cancellation", args.gui)
         return
+    assert not COUNTS["queuedlogin", "grant"] and COUNTS["independent", "identity"] == 1
+    committed = ("holdfinal", "holdconfirm", "holdread")
+    for mode in ("holdgrant", "holdlogin", "holdbefore", *committed):
+        assert COUNTS[mode, "cancelled"] == 1 and COUNTS[mode, "upload"] == int(mode in committed), mode
+        assert COUNTS[mode, "readback"] == int(mode == "holdread")
     assert CREATED == {
+        **{mode: DATA for mode in committed},
         **{mode: DATA for mode in (*AMBIGUOUS_DENIALS, "ok", "lost", "badrefusal", "badreceipt", "damage", "late", "moved", "identical", "stop", "double")},
         **{mode: OTHER for mode in ("exists", "race", "replaced")},
         "empty": b"",

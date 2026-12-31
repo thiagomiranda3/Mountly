@@ -9,13 +9,12 @@ package final class DropboxLogin: Sendable, CustomStringConvertible, CustomDebug
   static let scopes = "account_info.read files.metadata.read files.content.read"
   static let copyScopes = scopes + " files.content.write"
   private let forCopy: Bool
-  static let worker = DispatchQueue(label: "Mountly.dropbox.login", qos: .userInitiated)
   private let appKey: String
   private let verifier: String
   private let draft: Profile
   private let expected: CloudIdentity?
   private let used = Mutex(false)
-  private let cancelled = Mutex(false)
+  private let cancellation = DownloadControl()
   private let until: ContinuousClock.Instant
   package let authorizationURL: URL
 
@@ -62,12 +61,7 @@ package final class DropboxLogin: Sendable, CustomStringConvertible, CustomDebug
     until = .now.advanced(by: .seconds(600))
   }
 
-  package func cancel() { cancelled.withLock { $0 = true } }
-
-  private func check() throws {
-    try Task.checkCancellation()
-    if cancelled.withLock({ $0 }) { throw CancellationError() }
-  }
+  package func cancel() { cancellation.cancel() }
 
   package func finish(_ code: String, for draft: Account) async throws -> CloudApproval {
     try await finish(code, for: draft, api: .service)
@@ -101,7 +95,7 @@ package final class DropboxLogin: Sendable, CustomStringConvertible, CustomDebug
   )
     async throws -> (DropboxGrant, CloudIdentity)
   {
-    try check()
+    try cancellation.checkCancelled()
     guard
       used.withLock({ old in
         defer { old = true }
@@ -118,27 +112,31 @@ package final class DropboxLogin: Sendable, CustomStringConvertible, CustomDebug
     else {
       throw Self.invalidCode
     }
-    return try await RecoveryIO.readCopy(on: Self.worker) { [self] in
-      try check()
-      let http = try DropboxHTTP(api)
-      let data: Data
-      do {
-        data = try http.grant([
-          ("grant_type", "authorization_code"), ("client_id", appKey),
-          ("code", code), ("code_verifier", verifier),
-        ])
-      } catch let problem as Failure where problem.status == 401 {
-        throw Self.invalidCode
+    // A login can also be cancelled directly when its sheet is dismissed.
+    // Withdraw it while queued as well as during the token exchange.
+    return try await DownloadControl.interruptibleRead(cancellation) { [self] in
+      try await CloudCopyTransfers.dropboxConsent.run(for: draft.id) { [self] control in
+        guard ContinuousClock.now < until else { throw Self.invalidCode }
+        let http = try DropboxHTTP(api, control: control)
+        let data: Data
+        do {
+          data = try http.grant([
+            ("grant_type", "authorization_code"), ("client_id", appKey),
+            ("code", code), ("code_verifier", verifier),
+          ])
+        } catch let problem as Failure where problem.status == 401 {
+          throw Self.invalidCode
+        }
+        try control.checkCancelled()
+        let grant = try DropboxGrant(data, initial: true, forCopy: forCopy)
+        guard let id = grant.subject else {
+          throw CloudIdentity.unverified
+        }
+        let identity = try grant.identify(http, appKey: appKey, subject: id)
+        try control.checkCancelled()
+        guard ContinuousClock.now < until else { throw Self.invalidCode }
+        return (grant, identity)
       }
-      try check()
-      let grant = try DropboxGrant(data, initial: true, forCopy: forCopy)
-      guard let id = grant.subject else {
-        throw CloudIdentity.unverified
-      }
-      let identity = try grant.identify(http, appKey: appKey, subject: id)
-      try check()
-      guard ContinuousClock.now < until else { throw Self.invalidCode }
-      return (grant, identity)
     }
   }
 
