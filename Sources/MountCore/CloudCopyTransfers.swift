@@ -18,11 +18,12 @@ struct CloudCopyTransfers: Sendable {
   }
 
   func run<T: Sendable>(
-    for connection: UUID, _ operation: @Sendable (DownloadControl) throws -> T
+    for connection: UUID, progress: @Sendable (CloudCopyPhase) -> Void = { _ in },
+    _ operation: @Sendable (DownloadControl) throws -> T
   ) async throws -> T {
     let control = DownloadControl()
     return try await withTaskCancellationHandler {
-      try await turns.run(for: connection, on: work) {
+      try await turns.run(for: connection, on: work, onWait: { progress(.queued) }) {
         try control.checkCancelled()
         return try operation(control)
       }

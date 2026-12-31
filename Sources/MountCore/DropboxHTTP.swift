@@ -61,10 +61,11 @@ final class DropboxHTTP {
   private let pipe: ReadPipe?
   private let bandwidth: Int64
   private let control: DownloadControl?
+  private let meter: CloudCopyProgress?
 
   init(
     _ api: DropboxAPI, session: Storage.ReadSession? = nil, pipe: ReadPipe? = nil,
-    bandwidth: Int = 0, control: DownloadControl? = nil
+    bandwidth: Int = 0, control: DownloadControl? = nil, meter: CloudCopyProgress? = nil
   ) throws {
     guard bandwidth >= 0, bandwidth <= Int.max / 1024, let channel = channel_create() else {
       throw Self.failed
@@ -75,6 +76,7 @@ final class DropboxHTTP {
     self.pipe = pipe
     self.bandwidth = Int64(bandwidth) * 1024
     self.control = control
+    self.meter = meter
   }
   deinit { channel_free(channel) }
 
@@ -121,7 +123,8 @@ final class DropboxHTTP {
 
   func verify(_ entry: Entry, bearer: String) throws {
     let transfer = try DropboxDownload(
-      channel: channel, entry: entry, range: 0..<entry.size, output: nil, verifyOnly: true)
+      channel: channel, entry: entry, range: 0..<entry.size, output: nil, verifyOnly: true,
+      meter: meter)
     _ = try send(.download, bearer: bearer, transfer: transfer)
   }
 
@@ -152,7 +155,9 @@ final class DropboxHTTP {
       channel_header(channel, "Content-Type: application/octet-stream")
       channel_header(channel, "Dropbox-API-Arg: " + destination.header)
       channel_header(channel, "Expect:")
+      meter?.reportUpload(on: channel, from: 0)
     }
+    defer { if upload != nil { channel_progress(channel, nil, nil) } }
     transfer?.prepare()
     let range = transfer?.range ?? 0..<0
     let limit = transfer == nil ? route.limit : range.count

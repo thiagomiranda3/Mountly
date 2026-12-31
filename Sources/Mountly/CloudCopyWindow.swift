@@ -152,29 +152,46 @@ import UniformTypeIdentifiers
   }
 
   private func advance(_ phase: CloudCopyPhase) {
-    let google = connection.kind == .drive
     let label: String
     let value: Double?
     switch phase {
+    case .queued:
+      label = L("Na fila de transferências…")
+      value = nil
     case .preparing:
       label = L("Conferindo seleção…")
       value = nil
     case .sending(let done, let size):
-      label = google ? L("Enviando cópia ao Google Drive…") : L("Enviando cópia ao OneDrive…")
-      value = Double(done) / Double(size)
+      label =
+        switch connection.kind {
+        case .drive: L("Enviando cópia ao Google Drive…")
+        case .dropbox: L("Enviando cópia ao Dropbox…")
+        default: L("Enviando cópia ao OneDrive…")
+        }
+      value = size > 0 ? Double(done) / Double(size) : nil
     case .awaitingReceipt:
       label =
-        google
-        ? L("Aguardando a resposta do Google Drive…") : L("Aguardando a resposta do OneDrive…")
+        switch connection.kind {
+        case .drive: L("Aguardando a resposta do Google Drive…")
+        case .dropbox: L("Aguardando a resposta do Dropbox…")
+        default: L("Aguardando a resposta do OneDrive…")
+        }
       value = nil
     case .verifying(let done, let size):
       label =
-        google
-        ? L("Conferindo o conteúdo no Google Drive…") : L("Conferindo o conteúdo no OneDrive…")
-      value = Double(done) / Double(size)
+        switch connection.kind {
+        case .drive: L("Conferindo o conteúdo no Google Drive…")
+        case .dropbox: L("Conferindo o conteúdo no Dropbox…")
+        default: L("Conferindo o conteúdo no OneDrive…")
+        }
+      value = size > 0 ? Double(done) / Double(size) : nil
     case .checkingVersion:
       label =
-        google ? L("Conferindo a versão no Google Drive…") : L("Conferindo a versão no OneDrive…")
+        switch connection.kind {
+        case .drive: L("Conferindo a versão no Google Drive…")
+        case .dropbox: L("Conferindo a versão no Dropbox…")
+        default: L("Conferindo a versão no OneDrive…")
+        }
       value = nil
     }
     if activity != label { activity = label }

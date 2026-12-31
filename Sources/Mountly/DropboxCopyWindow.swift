@@ -151,7 +151,7 @@ final class DropboxCopyWindow: CloudCopyWindow {
       current.dropboxCopyAddress == address
     else { throw ProfileList.mismatch }
     activity = L("Conferindo o destino em leitura…")
-    switch try await reference.compare(for: current) {
+    switch try await reference.compare(for: current, progress: progress(for: job)) {
     case .matches: return .matches
     case .differs: return .different
     case .missing: return .missing
@@ -172,7 +172,7 @@ final class DropboxCopyWindow: CloudCopyWindow {
       file = nil
     default: return
     }
-    run(L("Conferindo o destino em leitura…")) { [self] _ in
+    run(L("Conferindo o destino em leitura…")) { [self] id in
       // Retire a previous match before starting a fresh read. A later
       // cancellation or failure must not leave a green result on screen.
       if file == nil { step = .comparison(nil) }
@@ -187,7 +187,8 @@ final class DropboxCopyWindow: CloudCopyWindow {
         } else {
           throw ProfileList.mismatch
         }
-        let comparison = try await reviewed.compare(for: current, checking: file)
+        let comparison = try await reviewed.compare(
+          for: current, checking: file, progress: progress(for: id))
         try Task.checkCancellation()
         guard !closed, name.utf8.elementsEqual(target.utf8) else { throw ProfileList.mismatch }
         reference = reviewed
@@ -209,18 +210,8 @@ final class DropboxCopyWindow: CloudCopyWindow {
       try Task.checkCancellation()
       let reviewed = try DropboxCopyReview(source, as: destination, for: current)
       let result = try await permit.send(
-        source, as: destination, for: current, recordingAt: recordingBase
-      ) {
-        [weak self] phase in
-        DispatchQueue.main.async { [weak self] in
-          guard let self, self.isActive(id) else { return }
-          switch phase {
-          case .preparing: self.activity = L("Conferindo seleção…")
-          case .sending: self.activity = L("Enviando cópia ao Dropbox…")
-          case .verifying: self.activity = L("Lendo a versão enviada para conferir os bytes…")
-          }
-        }
-      }
+        source, as: destination, for: current, recordingAt: recordingBase,
+        progress: progress(for: id))
       self.reference = result == .created ? nil : reviewed
       self.step = .result(result)
       self.selection = nil

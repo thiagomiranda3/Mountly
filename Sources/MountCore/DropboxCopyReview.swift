@@ -24,21 +24,27 @@ package struct DropboxCopyReview: Sendable, CustomStringConvertible, CustomDebug
 
   /// The mounted account can renew only its existing read permission.
   /// Always use a separate channel so Finder listings can proceed.
-  package func compare(for account: Account, checking source: CloudCopySource? = nil)
+  package func compare(
+    for account: Account, checking source: CloudCopySource? = nil,
+    progress: @escaping @Sendable (CloudCopyPhase) -> Void = { _ in }
+  )
     async throws -> Result
   {
     guard account.profile.id == connection, try account.dropboxCopyIdentity() == identity,
       let access = account.dropboxAccess
     else { throw CloudIdentity.unverified }
-    return try await CloudCopyTransfers.dropbox.run(for: connection) { control in
+    return try await CloudCopyTransfers.dropbox.run(for: connection, progress: progress) {
+      control in
       if let source {
         guard source.dropboxHash == destination.contentHash, source.size == destination.size else {
           throw CloudCopySource.changed
         }
         try source.check()
       }
+      let meter = CloudCopyProgress(size: destination.size, emit: progress)
+      meter.startReading()
       let channel = try DropboxHTTP(
-        access.api, bandwidth: account.profile.bandwidth, control: control)
+        access.api, bandwidth: account.profile.bandwidth, control: control, meter: meter)
       let result = try destination.compare(via: channel, using: .reader(access))
       try source?.confirmSelection()
       try Task.checkCancellation()

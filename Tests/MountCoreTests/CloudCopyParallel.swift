@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 
 @testable import MountCore
@@ -10,7 +11,10 @@ import Testing
     let profile: UUID
     let send: @Sendable () async throws -> Bool
 
-    static func prepare(_ mode: String, source: CloudCopySource, port: UInt16, root: URL)
+    static func prepare(
+      _ mode: String, source: CloudCopySource, port: UInt16, root: URL,
+      progress: @escaping @Sendable (CloudCopyPhase) -> Void = { _ in }
+    )
       async throws -> Self
     {
       let records = root.appendingPathComponent("records", isDirectory: true)
@@ -32,8 +36,8 @@ import Testing
         let permit = try await lab.authorize(mode)
         return Self(profile: profile.id) {
           let result = try await permit.send(
-            source, as: "Relatório \(mode) 😀.bin", for: account, recordingAt: records
-          ) { _ in }
+            source, as: "Relatório \(mode) 😀.bin", for: account, recordingAt: records,
+            progress: progress)
           return result == .created
         }
       }
@@ -53,16 +57,15 @@ import Testing
         let permit = try await GoogleDriveCopyPermit.prepare(
           source, as: name, for: account, using: access)
         return Self(profile: profile.id) {
-          try await permit.send(for: account, recordingAt: records) == .created
+          try await permit.send(for: account, recordingAt: records, progress: progress) == .created
         }
       }
       let login = try OneDriveCopyLogin(for: account, clientID: oneDriveTestClient)
       let permit = try await login.approve(
         oneDriveReply(login, code: mode), for: account, via: .loopback(port))
       return Self(profile: profile.id) {
-        let result = try await permit.send(source, as: name, for: account, recordingAt: records) {
-          _ in
-        }
+        let result = try await permit.send(
+          source, as: name, for: account, recordingAt: records, progress: progress)
         return result == .created
       }
     }
@@ -126,7 +129,11 @@ import Testing
       first, source: CloudCopySource.select(left, for: service), port: port, root: root)
     let source = try await CloudCopySource.select(right, for: service)
     let b = try await ParallelUpload.prepare(next, source: source, port: port, root: root)
-    let c = try await ParallelUpload.prepare("queued", source: source, port: port, root: root)
+    let phases = Mutex<[CloudCopyPhase]>([])
+    let c = try await ParallelUpload.prepare("queued", source: source, port: port, root: root) {
+      phase in
+      phases.withLock { $0.append(phase) }
+    }
     let begin = ContinuousClock.now
     let slow = Task { try await a.send() }
     defer {
@@ -158,6 +165,7 @@ import Testing
     await #expect(throws: CancellationError.self) { try await pending.value }
     let elapsed = start.duration(to: .now)
     try #require(elapsed < .seconds(2))
+    #expect(phases.withLock { $0 } == [.queued])
     try reply(next)
     if pair { try reply(first) }
     try #require(try await fast.value)

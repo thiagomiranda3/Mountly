@@ -452,9 +452,10 @@ A [comparação por aplicativo](CONCORRENTES.md#dez-opções-de-acesso-pelo-find
 - [x] **[M277 · Cobrir o Dropbox](STATUS.md#compilação-233).** Preservar o resumo aceito pelo Dropbox, conferir com acesso de leitura depois de reiniciar e recusar uma conta, aplicativo ou revisão incompatíveis.
 - [x] **[M278 · Duas contas sem espera em série](STATUS.md#compilação-234).** Manter o limite de memória durante duas cópias simultâneas no mesmo serviço. Verificar se uma cópia pequena termina enquanto a primeira aguarda a rede e se cancelar a próxima da fila libera a janela sem esperar a resposta de outra conexão. Medir memória, vazão e repouso.
 - [x] **[M281 · Cancelamento com a rede parada](STATUS.md#compilação-235).** Liberar a chamada do Dropbox mesmo sem novos bytes, preservar referências de envios que podem ter terminado e permitir que outra conexão se autorize durante a espera no Dropbox e no OneDrive.
-- [ ] **M282 · Progresso das cópias na nuvem.** Distinguir a espera na fila do envio, da resposta do servidor e da conferência. Mostrar o avanço em bytes no Dropbox e verificar o comportamento de arquivos vazios e cancelamentos.
+- [x] **[M282 · Progresso das cópias na nuvem](STATUS.md#compilação-238).** Distinguir a espera na fila do envio, da resposta do servidor e da conferência. Mostrar o avanço em bytes no Dropbox e verificar o comportamento de arquivos vazios e cancelamentos.
 - [x] **[M283 · Confirmação antecipada](STATUS.md#compilação-236).** Simular o recebimento de sucesso no Dropbox antes do fim da transferência. Conferir quantos bytes o cliente transmitiu e impedir uma confirmação de criação sem envio completo.
 - [x] **[M284 · Resposta antes do fim do envio em outros protocolos](STATUS.md#compilação-237).** Conferir a quantidade transmitida nos envios de arquivos e partes pelo transporte comum. Testar sucesso antecipado em S3 e WebDAV, rejeição por conflito e arquivos vazios, sem repetir escritas.
+- [ ] **M285 · Ejeção durante uma cópia na nuvem.** Bloquear a ejeção pelo app durante uma transferência. Se a montagem desaparecer, cancelar a operação da janela correspondente, impedir o envio em fila e preservar a referência para conferir uma tentativa incerta.
 
 ## Leituras no Finder e confirmações de gravação
 

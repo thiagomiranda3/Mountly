@@ -10,6 +10,12 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC21 · Em desenvolvimento
 
+### Compilação 238
+
+**[M282 · Progresso por etapa](../README.md#copiar-com-várias-contas).** As três janelas distinguem a fila, o envio e a conferência da cópia. O Dropbox passou a medir a transmissão e a leitura de volta separadamente, com até dez atualizações por segundo além das mudanças de etapa. A versão ainda precisa ser confirmada quando a leitura termina. Arquivos vazios passam por essa confirmação sem porcentagem.
+
+Passaram 830 testes, 48 testes selecionados com Thread Sanitizer e as janelas de três serviços em português e inglês. Em pares de 128 MiB nos simuladores locais, o aumento de memória residente foi de 7,69 a 9,84 MiB. Os oito segundos seguintes consumiram entre 139 e 149 µs de CPU por processo, sem tráfego. A medição cobre o cliente de teste e os servidores locais, sem credenciais reais.
+
 ### Compilação 237
 
 **[M284 · Transferência curta com resposta de sucesso](BUILD.md#requisições-para-conferir-gravações-grandes).** O transporte confere a quantidade transmitida com a prevista no descritor aberto ou no intervalo da parte. Uma resposta positiva com envio incompleto interrompe a operação antes da próxima parte, da verificação ou da renomeação. Permanecem as verificações independentes de conteúdo e versão.

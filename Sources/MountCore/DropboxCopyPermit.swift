@@ -86,7 +86,7 @@ package final class DropboxCopyPermit: Sendable, CustomStringConvertible,
     self.api = api
   }
 
-  package enum Phase: Sendable { case preparing, sending, verifying }
+  package typealias Phase = CloudCopyPhase
   package enum Outcome: Sendable, Equatable {
     case created, matchingWithoutReceipt, uncertain
   }
@@ -118,7 +118,8 @@ package final class DropboxCopyPermit: Sendable, CustomStringConvertible,
     let upload = try DropboxAddition(name, source: source)
     let destination = upload.target
     let intent = try CloudCopyIntent(DropboxCopyReview(destination, for: account))
-    return try await CloudCopyTransfers.dropbox.run(for: profile.id) { [self] control in
+    return try await CloudCopyTransfers.dropbox.run(for: profile.id, progress: progress) {
+      [self] control in
       guard ContinuousClock.now < lease.expires else { throw DropboxHTTP.needsLogin }
       progress(.preparing)
       let snapshot = try source.snapshot()
@@ -128,11 +129,13 @@ package final class DropboxCopyPermit: Sendable, CustomStringConvertible,
       guard ContinuousClock.now < lease.expires else { throw DropboxHTTP.needsLogin }
       // Use a dedicated transport for the only mutation. Do not pass it
       // through the read client's renewal or retry logic.
-      let channel = try DropboxHTTP(api, bandwidth: profile.bandwidth, control: control)
+      let meter = CloudCopyProgress(size: snapshot.size, emit: progress)
+      let channel = try DropboxHTTP(
+        api, bandwidth: profile.bandwidth, control: control, meter: meter)
       let record = try CloudCopyWriter.prepare(intent, base: base) {
         try source.check()
         guard ContinuousClock.now < lease.expires else { throw DropboxHTTP.needsLogin }
-        progress(.sending)
+        meter.sending(0)
       }
       defer { withExtendedLifetime(record) {} }
       let receipt: DropboxCopyTarget.Receipt?
@@ -154,9 +157,10 @@ package final class DropboxCopyPermit: Sendable, CustomStringConvertible,
         receipt = nil
       }
       if Task.isCancelled { return .uncertain }
-      progress(.verifying)
+      meter.startReading()
       do {
-        let http = try DropboxHTTP(api, bandwidth: profile.bandwidth, control: control)
+        let http = try DropboxHTTP(
+          api, bandwidth: profile.bandwidth, control: control, meter: meter)
         let proof = try destination.compare(via: http, using: .oneTime(lease), commit: receipt)
         guard proof == .matches else { return .uncertain }
         try source.check()

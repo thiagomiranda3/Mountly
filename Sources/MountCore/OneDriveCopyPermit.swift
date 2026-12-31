@@ -90,7 +90,7 @@ package final class OneDriveCopyPermit: Sendable, CustomStringConvertible,
     default:
       throw CloudIdentity.unverified
     }
-    return try await CloudCopyTransfers.oneDrive.run(for: profile.id) {
+    return try await CloudCopyTransfers.oneDrive.run(for: profile.id, progress: progress) {
       [grant, api, profile] control in
       try grant.check()
       let http = OneDriveHTTP(
@@ -106,7 +106,8 @@ package final class OneDriveCopyPermit: Sendable, CustomStringConvertible,
     async throws -> Comparison
   {
     try await use(current, .checkOnly, progress: progress) { [grant] destination, http in
-      try destination.compare(http, grant, receipt: nil)
+      progress(.checkingVersion)
+      return try destination.compare(http, grant, receipt: nil)
     }
   }
 
@@ -116,6 +117,7 @@ package final class OneDriveCopyPermit: Sendable, CustomStringConvertible,
   ) async throws -> Comparison {
     try await use(current, .selected(source, name), progress: progress) {
       [grant] destination, http in
+      progress(.preparing)
       try source.confirmSelection()
       let result = try destination.compare(http, grant, receipt: nil)
       try source.check()

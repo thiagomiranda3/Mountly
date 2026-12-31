@@ -23,7 +23,7 @@ actor RecoveryTurns {
     var counts: (active: Int, waiting: Int) { (active.count, waiting.count) }
   #endif
 
-  private func admit(_ profile: UUID) async throws {
+  private func admit(_ profile: UUID, onWait: @Sendable () -> Void) async throws {
     try Task.checkCancellation()
     if active.count < limit, active.insert(profile).inserted { return }
     let id = UUID()
@@ -33,6 +33,7 @@ actor RecoveryTurns {
           ready.resume(throwing: CancellationError())
         } else {
           waiting.append(Ticket(profile: profile, id: id, ready: ready))
+          onWait()
           #if DEBUG
             Self.queued?()
           #endif
@@ -59,17 +60,18 @@ actor RecoveryTurns {
   }
 
   func run<T: Sendable>(
-    for profile: UUID, on queue: DispatchQueue, _ body: @Sendable () throws -> T
+    for profile: UUID, on queue: DispatchQueue, onWait: @Sendable () -> Void = {},
+    _ body: @Sendable () throws -> T
   ) async throws -> T {
-    try await withSlot(for: profile) {
+    try await withSlot(for: profile, onWait: onWait) {
       try await RecoveryIO.readCopy(on: queue, body)
     }
   }
 
   func withSlot<T: Sendable>(
-    for profile: UUID, _ body: @Sendable () async throws -> T
+    for profile: UUID, onWait: @Sendable () -> Void = {}, _ body: @Sendable () async throws -> T
   ) async throws -> T {
-    try await admit(profile)
+    try await admit(profile, onWait: onWait)
     defer { release(profile) }
     // Admission may have won a race with cancellation. In that case the
     // caller owns the slot and must return it without touching the file.

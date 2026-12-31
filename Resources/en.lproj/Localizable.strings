@@ -1655,7 +1655,6 @@
 "Interrompendo…" = "Stopping…";
 "Selecione um arquivo local de até 150 MiB." = "Choose a local file up to 150 MiB.";
 "Enviando cópia ao Dropbox…" = "Sending the copy to Dropbox…";
-"Lendo a versão enviada para conferir os bytes…" = "Reading back the uploaded version to verify its contents…";
 "Trocar…" = "Change…";
 "Nome na raiz do Dropbox" = "Filename at the root of Dropbox";
 "Se enviar, apenas o conteúdo será copiado. Etiquetas e outros atributos do Mac ficam no original." = "If you upload, only the contents are copied. Finder tags and other Mac attributes stay with the original.";
@@ -1893,3 +1892,7 @@
 "Você também pode conferir esta cópia em Tentativas anteriores depois de fechar a janela." = "You can also check this copy in Previous attempts after closing this window.";
 "ID do registro" = "Record ID";
 "A conferência usa a permissão de leitura desta conta e pode baixar o arquivo inteiro. Nenhum envio será repetido." = "Verification uses this account’s read access and may download the entire file. No upload will be repeated.";
+"Na fila de transferências…" = "Waiting in the transfer queue…";
+"Aguardando a resposta do Dropbox…" = "Waiting for Dropbox to respond…";
+"Conferindo o conteúdo no Dropbox…" = "Verifying the contents in Dropbox…";
+"Conferindo a versão no Dropbox…" = "Verifying the version in Dropbox…";

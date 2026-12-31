@@ -1,6 +1,8 @@
+import CMount
 import Foundation
 
 package enum CloudCopyPhase: Sendable, Equatable {
+  case queued
   case preparing
   case sending(Int64, Int64)
   case awaitingReceipt
@@ -39,6 +41,18 @@ final class CloudCopyProgress {
     self.emit = emit
   }
 
+  // A transport must retain this meter through channel_run and unregister
+  // the callback before releasing the meter or reusing the channel.
+  func reportUpload(on channel: OpaquePointer, from offset: Int64) {
+    sending(offset)
+    channel_progress(
+      channel,
+      { context, sent in
+        guard let context else { return }
+        Unmanaged<CloudCopyProgress>.fromOpaque(context).takeUnretainedValue().sending(sent)
+      }, Unmanaged.passUnretained(self).toOpaque())
+  }
+
   // The C upload callback reports an absolute position across all parts.
   // Do not count a byte twice or announce success before the receipt.
   func sending(_ position: Int64, at now: ContinuousClock.Instant = .now) {
@@ -60,7 +74,7 @@ final class CloudCopyProgress {
     reading = true
     published = 0
     next = now.advanced(by: .milliseconds(100))
-    emit(.verifying(0, size))
+    emit(size > 0 ? .verifying(0, size) : .checkingVersion)
   }
 
   // Streaming reads supply lengths, unlike the absolute upload callback.

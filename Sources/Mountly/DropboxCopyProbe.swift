@@ -15,12 +15,17 @@
         "dropbox-copy-" + name)
     }
 
-    private static func settle(_ flow: DropboxCopyWindow) async throws {
-      for _ in 0..<600 {
-        if !flow.working { return }
+    private static func settle(_ flow: DropboxCopyWindow, at label: String? = nil) async throws {
+      for _ in 0..<1300 {
+        if let label {
+          guard flow.working else { break }
+          if flow.activity == label, let value = flow.fraction, value > 0 && value < 0.98 { return }
+        } else if !flow.working {
+          return
+        }
         try await Task.sleep(for: .milliseconds(10))
       }
-      throw Failure("Dropbox copy did not settle")
+      throw Failure("Missing Dropbox progress or completion")
     }
 
     static func exercise(_ model: Manager, port: UInt16) async throws {
@@ -34,7 +39,7 @@
       defer { try? FileManager.default.removeItem(at: folder) }
       try await CloudCopyWindowsProbe.exercise(model, service: .dropbox, in: folder)
       let approval = try CloudApproval.preview(for: draft, base: folder, dropboxPort: port)
-      let account = try approval.confirming(draft)
+      let mounted = try approval.confirming(draft)
       let source = folder.appendingPathComponent("Material.bin")
       var data = Data()
       let block = Data(0...255)
@@ -42,6 +47,8 @@
       data.append(Data(0..<17))
       try data.write(to: source, options: .withoutOverwriting)
       for mode in ["stale", "ok", "lost", "damage", "race", "before"] {
+        var account = mounted
+        if mode == "ok" { account.profile.bandwidth = 1536 }
         var calls = 0
         var challenge = ""
         let flow = DropboxCopyWindow(model, connection: Summary(account.profile)) {
@@ -107,7 +114,16 @@
         if mode == "ok" { try await render(flow, "review") }
         flow.send()
         flow.send()
+        if mode == "ok" {
+          try await settle(flow, at: L("Enviando cópia ao Dropbox…"))
+          try await render(flow, "upload")
+          try await settle(flow, at: L("Conferindo o conteúdo no Dropbox…"))
+          try await render(flow, "checking")
+        }
         try await settle(flow)
+        guard flow.activity.isEmpty, flow.fraction == nil else {
+          throw Failure("Stale Dropbox progress after completion")
+        }
         guard calls == 4, (flow.selection != nil) == (mode == "race"),
           flow.windowShouldClose(flow.window)
         else {

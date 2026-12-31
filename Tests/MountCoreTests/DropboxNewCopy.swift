@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 
 @testable import MountCore
@@ -106,8 +107,22 @@ import Testing
       try #require(String(reflecting: permit) == "DropboxCopyPermit")
       let name = "Relatório \(mode) 😀.bin"
       let before = try await CloudCopyRecord.count(for: account.profile.id, base: records)
+      let phases = Mutex<[CloudCopyPhase]>([])
       let outcome = try await permit.send(source, as: name, for: account, recordingAt: records) {
-        _ in
+        phase in
+        phases.withLock { $0.append(phase) }
+      }
+      let received = phases.withLock { $0 }
+      #expect(received.first == .preparing)
+      if outcome == .created {
+        #expect(received.last == .checkingVersion)
+        #expect(received.contains(.awaitingReceipt))
+        if source.size == 0 {
+          #expect(received == [.preparing, .awaitingReceipt, .checkingVersion])
+        } else {
+          #expect(received.contains(.sending(0, source.size)))
+          #expect(received.contains(.verifying(0, source.size)))
+        }
       }
       await #expect(throws: Failure.self) {
         try await permit.send(source, as: name, for: account, recordingAt: records) { _ in }
@@ -124,7 +139,7 @@ import Testing
         try await permit.send(
           source, as: "Relatório stop 😀.bin", for: account, recordingAt: records
         ) { phase in
-          if phase == .verifying { withUnsafeCurrentTask { $0?.cancel() } }
+          if case .verifying = phase { withUnsafeCurrentTask { $0?.cancel() } }
         }
       }
       try #require(try await late.value == .uncertain)
@@ -169,7 +184,7 @@ import Testing
         try await permit.send(
           source, as: "Relatório cancel 😀.bin", for: account, recordingAt: records
         ) { phase in
-          if phase == .sending { withUnsafeCurrentTask { $0?.cancel() } }
+          if case .sending = phase { withUnsafeCurrentTask { $0?.cancel() } }
         }
       }
       await #expect(throws: CancellationError.self) { try await task.value }

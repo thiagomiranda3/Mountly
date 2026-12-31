@@ -926,6 +926,10 @@ A partir da compilação 228, cada conexão com [Dropbox](#enviar-uma-cópia-ao-
 
 O Mountly pode [enviar ou conferir duas cópias ao mesmo tempo](docs/BUILD.md#duas-contas-do-mesmo-serviço) por serviço em conexões diferentes. Na mesma conexão, a segunda operação aguarda a primeira. Você pode cancelar uma operação na fila sem interromper as outras nem começar a enviar os dados desse arquivo.
 
+A janela distingue a espera na fila, o envio, a espera pela resposta e a conferência. Cada porcentagem acompanha uma etapa. Depois do envio, a barra recomeça para mostrar quanto da cópia o Mountly já leu de volta. Aguarde o resultado da comparação e a confirmação da versão antes de apagar o original. Para arquivos vazios aceitos pelo serviço, a janela passa direto à confirmação da versão.
+
+<img src="docs/images/dropbox-copy-checking.png" alt="Conferência da cópia no Dropbox em andamento, com o progresso em 33%" width="425">
+
 A janela pertence à montagem em que você a abriu. Se ejetar e montar novamente, confira o resultado anterior antes de fechar a janela e começar outra cópia. Nenhum documento escolhido passa para a nova montagem.
 
 ### Conferir uma tentativa depois de reiniciar

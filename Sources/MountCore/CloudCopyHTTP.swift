@@ -118,15 +118,7 @@ final class CloudCopyHTTP<Service: CloudCopyService> {
       configure(rate, bearer: bearer)
       channel_header(channel, "Cache-Control: no-cache")
     }
-    if let upload, let meter {
-      meter.sending(upload.1.lowerBound)
-      channel_progress(
-        channel,
-        { context, sent in
-          guard let context else { return }
-          Unmanaged<CloudCopyProgress>.fromOpaque(context).takeUnretainedValue().sending(sent)
-        }, Unmanaged.passUnretained(meter).toOpaque())
-    }
+    if let upload { meter?.reportUpload(on: channel, from: upload.1.lowerBound) }
     defer { if upload != nil { channel_progress(channel, nil, nil) } }
     let digest = size == nil ? nil : CloudResponseDigest(meter)
     if let digest {

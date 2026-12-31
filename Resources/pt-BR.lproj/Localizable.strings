@@ -1655,7 +1655,6 @@
 "Interrompendo…" = "Interrompendo…";
 "Selecione um arquivo local de até 150 MiB." = "Selecione um arquivo local de até 150 MiB.";
 "Enviando cópia ao Dropbox…" = "Enviando cópia ao Dropbox…";
-"Lendo a versão enviada para conferir os bytes…" = "Lendo a versão enviada para conferir os bytes…";
 "Trocar…" = "Trocar…";
 "Nome na raiz do Dropbox" = "Nome na raiz do Dropbox";
 "Se enviar, apenas o conteúdo será copiado. Etiquetas e outros atributos do Mac ficam no original." = "Se enviar, apenas o conteúdo será copiado. Etiquetas e outros atributos do Mac ficam no original.";
@@ -1893,3 +1892,7 @@
 "Você também pode conferir esta cópia em Tentativas anteriores depois de fechar a janela." = "Você também pode conferir esta cópia em Tentativas anteriores depois de fechar a janela.";
 "ID do registro" = "ID do registro";
 "A conferência usa a permissão de leitura desta conta e pode baixar o arquivo inteiro. Nenhum envio será repetido." = "A conferência usa a permissão de leitura desta conta e pode baixar o arquivo inteiro. Nenhum envio será repetido.";
+"Na fila de transferências…" = "Na fila de transferências…";
+"Aguardando a resposta do Dropbox…" = "Aguardando a resposta do Dropbox…";
+"Conferindo o conteúdo no Dropbox…" = "Conferindo o conteúdo no Dropbox…";
+"Conferindo a versão no Dropbox…" = "Conferindo a versão no Dropbox…";

@@ -62,7 +62,8 @@ package final class GoogleDriveCopyPermit: Sendable, CustomStringConvertible,
     size: Int64? = nil, progress: @escaping @Sendable (CloudCopyPhase) -> Void = { _ in },
     _ operation: @escaping @Sendable (GoogleDriveHTTP) throws -> T
   ) async throws -> T {
-    return try await CloudCopyTransfers.googleDrive.run(for: profile.id) { control in
+    return try await CloudCopyTransfers.googleDrive.run(for: profile.id, progress: progress) {
+      control in
       try grant.check()
       let meter = size.map { CloudCopyProgress(size: $0, emit: progress) }
       let http = GoogleDriveHTTP(
@@ -172,7 +173,8 @@ extension GoogleDriveCopyPermit.Check {
     return try await GoogleDriveCopyPermit.run(
       grant, profile: current.profile, api: api, size: destination.size, progress: progress
     ) { http in
-      try destination.compare(http, receipt: nil)
+      progress(.checkingVersion)
+      return try destination.compare(http, receipt: nil)
     }
   }
 }

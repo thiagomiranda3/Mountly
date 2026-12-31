@@ -83,13 +83,14 @@ final class DropboxDownload {
   private let channel: OpaquePointer
   private let output: ReadPipe?
   private let verifyOnly: Bool
+  private let meter: CloudCopyProgress?
   private var digest: DropboxDigest?
   private var accepted = false
   private(set) var rejected = false
 
   init(
     channel: OpaquePointer, entry: Entry, range: Range<Int64>, output: ReadPipe?,
-    verifyOnly: Bool = false
+    verifyOnly: Bool = false, meter: CloudCopyProgress? = nil
   ) throws {
     guard !entry.directory, range.lowerBound >= 0, !range.isEmpty, range.upperBound <= entry.size
     else {
@@ -99,6 +100,7 @@ final class DropboxDownload {
     self.range = range
     self.output = output
     self.verifyOnly = verifyOnly
+    self.meter = meter
     self.channel = channel
     version = try DropboxVersion(entry)
     if !version.hash.isEmpty && range.lowerBound == 0 && range.upperBound == entry.size {
@@ -149,7 +151,10 @@ final class DropboxDownload {
 
   private func receive(_ bytes: UnsafePointer<UInt8>?, _ count: Int) -> Bool {
     guard verifyOnly ? !Task.isCancelled : output?.active == true else { return false }
-    guard let bytes, count > 0 else { return true }
+    guard let bytes, count > 0 else {
+      meter?.readBytes(0)
+      return true
+    }
     if !accepted {
       guard matches() else {
         rejected = true
@@ -158,6 +163,7 @@ final class DropboxDownload {
       accepted = true
     }
     digest?.append(UnsafeRawBufferPointer(start: bytes, count: count))
+    meter?.readBytes(count)
     return verifyOnly || output?.receive(bytes, count: count) == true
   }
 
