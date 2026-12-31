@@ -63,7 +63,9 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
   @Published private(set) var mounts: [UUID: URL] = [:] {
     didSet {
       for id in oldValue.keys where oldValue[id] != mounts[id] {
-        mountInstances[id] = nil
+        if let instance = mountInstances.removeValue(forKey: id) {
+          copyWindows.mountEnded(id, mount: instance)
+        }
         filePanels.removeValue(forKey: id)?.cancelPanel()
       }
       for (id, point) in mounts where oldValue[id] != point { mountInstances[id] = UUID() }
@@ -102,6 +104,13 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
   #if DEBUG
     var queuedCopyStarted: ((UUID, DownloadControl) -> Void)?
     var beforeEject: (@MainActor (UUID) async throws -> Void)?
+
+    // Exercise the normal mount-change observer without attaching a disk.
+    func previewCopyMount(_ id: UUID, at point: URL?) {
+      precondition(CommandLine.arguments.contains("--smoke-test"))
+      precondition(bridges[id] == nil && !profiles.contains { $0.id == id })
+      mounts[id] = point
+    }
   #endif
   @Published var copyQueue = CopyQueue() {
     didSet { queueSelectionChanged() }

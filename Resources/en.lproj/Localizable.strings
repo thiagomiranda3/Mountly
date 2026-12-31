@@ -1896,3 +1896,7 @@
 "Aguardando a resposta do Dropbox…" = "Waiting for Dropbox to respond…";
 "Conferindo o conteúdo no Dropbox…" = "Verifying the contents in Dropbox…";
 "Conferindo a versão no Dropbox…" = "Verifying the version in Dropbox…";
+"Volume ejetado" = "Volume ejected";
+"Para conferir um envio sem confirmação, feche esta janela, monte a mesma conexão e abra Tentativas anteriores." = "To check an unconfirmed upload, close this window, mount the same connection, then open Previous attempts.";
+"Esta janela não pode mais iniciar cópias. Feche-a e monte o volume novamente." = "This window can no longer start copies. Close it and mount the volume again.";
+"Guarde o original. O Mountly não repetiu o envio." = "Keep the original. Mountly did not repeat the upload.";

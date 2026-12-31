@@ -122,10 +122,7 @@ struct DropboxCopyView: View {
         L(
           "O arquivo pode ter chegado ao Dropbox. O Mountly não repetiu o envio. Preserve o original e confira o destino antes de tentar novamente."
         ))
-      explanation(
-        L(
-          "Você também pode conferir esta cópia em Tentativas anteriores depois de fechar a janela."
-        ))
+      explanation(flow.previousAttemptsHint)
     }
   }
 

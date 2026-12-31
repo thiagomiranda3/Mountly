@@ -43,10 +43,14 @@ import SwiftUI
     install(GoogleDriveCopyView(flow: self), title: L("Cópia no Google Drive"))
   }
 
-  override func releaseWindow() {
-    registration = nil
-    super.releaseWindow()
+  override var showsOutcome: Bool {
+    switch step {
+    case .result, .checked: true
+    default: false
+    }
   }
+
+  override func discardSetup() { registration = nil }
 
   override func clear() {
     step = .selection

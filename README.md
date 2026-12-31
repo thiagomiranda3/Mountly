@@ -930,7 +930,9 @@ A janela distingue a espera na fila, o envio, a espera pela resposta e a confer�
 
 <img src="docs/images/dropbox-copy-checking.png" alt="Conferência da cópia no Dropbox em andamento, com o progresso em 33%" width="425">
 
-A janela pertence à montagem em que você a abriu. Se ejetar e montar novamente, confira o resultado anterior antes de fechar a janela e começar outra cópia. Nenhum documento escolhido passa para a nova montagem.
+A janela pertence à montagem em que você a abriu. Para ejetar pelo Mountly, termine ou cancele a operação desse volume. Se o volume desaparecer pelo Finder, o Mountly interrompe a operação assim que confirma a ejeção. A janela preserva o resultado e descarta a seleção e a autorização. Os outros volumes continuam funcionando.
+
+Se o servidor já recebeu o arquivo, a ejeção não desfaz o envio. Em caso de dúvida, guarde o original, feche a janela e monte a mesma conexão para [conferir a tentativa](#conferir-uma-tentativa-depois-de-reiniciar).
 
 ### Conferir uma tentativa depois de reiniciar
 

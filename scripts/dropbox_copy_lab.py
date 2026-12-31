@@ -405,7 +405,10 @@ def main():
         modes = ["race"] if args.gui else ["race", "identical", "replaced"]
         assert all(COUNTS[mode, "peer"] == 1 for mode in modes)
     if args.gui:
-        assert CREATED == {"ok": DATA, "lost": DATA, "race": OTHER, "damage": DATA}
+        assert CREATED == {"ok": DATA, "lost": DATA, "race": OTHER, "damage": DATA, "holdfinal": DATA}
+        assert not COUNTS["ejectreview", "upload"] and not COUNTS["ejectreview", "metadata"]
+        assert COUNTS["holdfinal", "upload"] == COUNTS["holdfinal", "cancelled"] == 1
+        assert not COUNTS["holdfinal", "readback"] and not COUNTS["holdfinal", "compareMeta"]
         assert not COUNTS["stale", "upload"] and not COUNTS["stale", "metadata"]
         assert not any(COUNTS["guibefore", op] for op in ("grant", "upload"))
         assert COUNTS["before", "compareMeta"] == 1 and COUNTS["lost", "compareRead"] == 3

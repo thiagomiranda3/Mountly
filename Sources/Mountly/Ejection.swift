@@ -68,7 +68,8 @@ enum EjectionNotice: Equatable {
 
   func requireIdle() throws {
     guard model.transfers[id] == nil, model.copies[id] == nil,
-      model.secondaryCopies[id] == nil, model.serverJobs[id] == nil
+      model.secondaryCopies[id] == nil, model.serverJobs[id] == nil,
+      !model.copyWindows.working(for: id, mount: instance)
     else { throw Failure(L("Conclua a transferência antes de ejetar.")) }
   }
 

@@ -18,7 +18,7 @@ struct CloudCopyPanel<Content: View, Actions: View>: View {
             .lineLimit(2).truncationMode(.middle).foregroundStyle(.secondary).privacySensitive()
         }
         Spacer()
-        if flow.canBrowseHistory, flow.history == nil {
+        if !flow.detached, flow.canBrowseHistory, flow.history == nil {
           CloudCopyHistoryButton(flow: flow)
         } else {
           Text(L("Experimental")).font(.caption).foregroundStyle(.secondary)
@@ -26,7 +26,13 @@ struct CloudCopyPanel<Content: View, Actions: View>: View {
       }
       Divider()
       Group {
-        if let file = flow.selection {
+        if flow.detached {
+          Label(L("Volume ejetado"), systemImage: "eject.fill").font(.headline)
+          if !flow.working && !flow.showsOutcome {
+            Text(L("Esta janela não pode mais iniciar cópias. Feche-a e monte o volume novamente."))
+              .font(.callout).fixedSize(horizontal: false, vertical: true)
+          }
+        } else if let file = flow.selection {
           HStack(spacing: 9) {
             Image(systemName: "doc")
             Text(file.name).lineLimit(2).truncationMode(.middle).privacySensitive()
@@ -38,7 +44,9 @@ struct CloudCopyPanel<Content: View, Actions: View>: View {
             }
           }
         }
-        if let history = flow.history {
+        if flow.detached {
+          if flow.showsOutcome { content() }
+        } else if let history = flow.history {
           CloudCopyHistoryView(flow: flow, history: history)
         } else {
           content()
@@ -63,6 +71,8 @@ struct CloudCopyPanel<Content: View, Actions: View>: View {
           Spacer()
           Button(L("Cancelar")) { flow.stop() }.disabled(flow.stopping)
         }
+      } else if flow.detached {
+        Button(L("Fechar")) { flow.window.performClose(nil) }.keyboardShortcut(.cancelAction)
       } else if let history = flow.history {
         CloudCopyHistoryActions(flow: flow, history: history)
       } else {

@@ -52,10 +52,14 @@ import SwiftUI
     install(OneDriveCopyView(flow: self), title: L("Cópia no OneDrive"))
   }
 
-  override func releaseWindow() {
-    clientID = ""
-    super.releaseWindow()
+  override var showsOutcome: Bool {
+    switch step {
+    case .result, .comparison, .checkedAttempt: true
+    default: false
+    }
   }
+
+  override func discardSetup() { clientID = "" }
 
   override func clear() {
     step = .selection

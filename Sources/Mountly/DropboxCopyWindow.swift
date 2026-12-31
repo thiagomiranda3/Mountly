@@ -50,6 +50,15 @@ final class DropboxCopyWindow: CloudCopyWindow {
     install(DropboxCopyView(flow: self), title: title)
   }
 
+  override var showsOutcome: Bool {
+    switch step {
+    case .result, .comparison(.some): true
+    default: false
+    }
+  }
+
+  override func discardSetup() { reference = nil }
+
   override func clear() {
     if case .browser(let login) = step { login.cancel() }
     step = .selection

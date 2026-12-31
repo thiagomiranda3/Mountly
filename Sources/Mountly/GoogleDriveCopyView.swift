@@ -123,11 +123,16 @@ struct GoogleDriveCopyView: View {
     case .uncertain:
       Label(L("Não foi possível confirmar a cópia."), systemImage: "exclamationmark.triangle")
         .foregroundStyle(.orange)
-      note(
-        L(
-          "Mantenha o original. Autorize uma nova leitura deste ID ou abra Tentativas anteriores mais tarde. Nenhum envio será repetido."
-        ))
-      DriveRegistrationField(flow: flow)
+      if flow.detached {
+        note(L("Guarde o original. O Mountly não repetiu o envio."))
+        note(flow.previousAttemptsHint)
+      } else {
+        note(
+          L(
+            "Mantenha o original. Autorize uma nova leitura deste ID ou abra Tentativas anteriores mais tarde. Nenhum envio será repetido."
+          ))
+        DriveRegistrationField(flow: flow)
+      }
     }
   }
 

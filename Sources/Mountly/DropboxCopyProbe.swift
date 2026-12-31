@@ -46,7 +46,7 @@
       for _ in 0..<20480 { data.append(block) }
       data.append(Data(0..<17))
       try data.write(to: source, options: .withoutOverwriting)
-      for mode in ["stale", "ok", "lost", "damage", "race", "before"] {
+      for mode in ["stale", "ok", "lost", "damage", "race", "before", "holdfinal", "ejectreview"] {
         var account = mounted
         if mode == "ok" { account.profile.bandwidth = 1536 }
         var calls = 0
@@ -58,7 +58,12 @@
         }
         let records = folder.appendingPathComponent("records-" + mode)
         flow.probeBase = records
-        _ = try model.copyWindows.resolve(flow.connection, mount: UUID()) { flow }
+        model.previewCopyMount(flow.connection.id, at: folder)
+        defer { model.previewCopyMount(flow.connection.id, at: nil) }
+        guard let mount = model.mountInstances[flow.connection.id] else {
+          throw Failure("Missing preview mount")
+        }
+        _ = try model.copyWindows.resolve(flow.connection, mount: mount) { flow }
         defer { flow.window.close() }
         flow.previewBrowser = { url in
           guard url.host == "www.dropbox.com", url.scheme == "https",
@@ -112,8 +117,31 @@
           throw Failure("Missing review")
         }
         if mode == "ok" { try await render(flow, "review") }
+        if mode == "ejectreview" {
+          await model.receivedUnmount(folder)
+          flow.send()
+          flow.authorize()
+          guard flow.detached, !flow.working, flow.selection == nil, flow.code.isEmpty,
+            case .selection = flow.step, calls == 3
+          else { throw Failure("Retained write permission after ejection") }
+          try await render(flow, "ejected-review")
+          continue
+        }
         flow.send()
         flow.send()
+        if mode == "holdfinal" {
+          guard let signals = ProcessInfo.processInfo.environment["MOUNTLY_DROPBOX_SIGNALS"] else {
+            throw Failure("Missing server signal directory")
+          }
+          let marker = URL(fileURLWithPath: signals).appendingPathComponent(mode)
+          for _ in 0..<500 where !FileManager.default.fileExists(atPath: marker.path) {
+            try await Task.sleep(for: .milliseconds(5))
+          }
+          guard flow.working, FileManager.default.fileExists(atPath: marker.path) else {
+            throw Failure("No server commit before ejection")
+          }
+          await model.receivedUnmount(folder)
+        }
         if mode == "ok" {
           try await settle(flow, at: L("Enviando cópia ao Dropbox…"))
           try await render(flow, "upload")
@@ -139,6 +167,16 @@
           guard case .result(let outcome) = flow.step, outcome == expected else {
             throw Failure("Unexpected result for \(mode)")
           }
+        }
+        if mode == "holdfinal" {
+          flow.compare()
+          flow.send()
+          guard flow.detached, !flow.working, flow.showsOutcome,
+            try await CloudCopyRecord.count(for: flow.connection.id, base: records) == 1,
+            try Data(contentsOf: source) == data
+          else { throw Failure("Lost uncertain upload after ejection") }
+          try await render(flow, "ejected")
+          continue
         }
         try await render(flow, mode)
         if ["lost", "damage", "race"].contains(mode) {

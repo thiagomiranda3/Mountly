@@ -5,7 +5,7 @@ extension CloudCopySource.Service {
   @MainActor func makeWindow(
     _ model: Manager, for summary: Summary,
     account: @escaping @MainActor () async throws -> Account
-  ) -> any CloudCopyPresenting {
+  ) -> CloudCopyWindow {
     switch self {
     case .googleDrive: GoogleDriveCopyWindow(model, connection: summary, account: account)
     case .oneDrive: OneDriveCopyWindow(model, connection: summary, account: account)
@@ -22,14 +22,7 @@ extension CloudCopySource.Service {
   }
 }
 
-@MainActor protocol CloudCopyPresenting: AnyObject {
-  var window: NSWindow { get }
-  var connection: Summary { get }
-  var working: Bool { get }
-  var closed: Bool { get }
-}
-
-extension CloudCopyPresenting {
+extension CloudCopyWindow {
   func present() {
     guard !closed else { return }
     NSApp.activate(ignoringOtherApps: true)
@@ -44,19 +37,31 @@ extension CloudCopyPresenting {
 @MainActor final class CloudCopyWindows {
   private struct Entry {
     let mount: UUID
-    let panel: any CloudCopyPresenting
+    let panel: CloudCopyWindow
   }
   private var entries: [Entry] = []
 
   var working: Bool { entries.contains { $0.panel.working } }
   var isEmpty: Bool { entries.isEmpty }
 
+  func working(for id: UUID, mount: UUID?) -> Bool {
+    entries.contains { entry in
+      entry.panel.connection.id == id && entry.mount == mount
+        && entry.panel.working
+    }
+  }
+
+  func mountEnded(_ id: UUID, mount: UUID) {
+    entries.first { $0.mount == mount && $0.panel.connection.id == id }?.panel.mountEnded()
+  }
+
   func resolve(
     _ connection: Summary, mount: UUID,
-    create: () -> any CloudCopyPresenting
-  ) throws -> any CloudCopyPresenting {
+    create: () -> CloudCopyWindow
+  ) throws -> CloudCopyWindow {
     if let existing = entries.first(where: { $0.panel.connection.id == connection.id }) {
-      guard !existing.panel.closed, existing.mount == mount, existing.panel.connection == connection
+      guard !existing.panel.closed, !existing.panel.detached, existing.mount == mount,
+        existing.panel.connection == connection
       else {
         // Do not discard an unknown result or silently retarget a reviewed file.
         throw Failure(L("Feche a janela de cópia da montagem anterior antes de iniciar outra."))
@@ -80,11 +85,11 @@ extension CloudCopyPresenting {
     return panel
   }
 
-  func release(_ panel: any CloudCopyPresenting) {
+  func release(_ panel: CloudCopyWindow) {
     entries.removeAll { $0.panel === panel }
   }
 
-  func frontmost(in ordered: [NSWindow]) -> (any CloudCopyPresenting)? {
+  func frontmost(in ordered: [NSWindow]) -> CloudCopyWindow? {
     for window in ordered {
       if let entry = entries.first(where: {
         !$0.panel.closed && ($0.panel.window === window || $0.panel.window.attachedSheet === window)
@@ -99,7 +104,8 @@ extension CloudCopyPresenting {
 extension Manager {
   func showCloudCopy(_ summary: Summary) {
     let id = summary.id
-    guard !updates.staging, profiles.contains(summary), let instance = mountInstances[id],
+    guard !updates.staging, working[id] == nil, profiles.contains(summary),
+      let instance = mountInstances[id],
       let storage = bridges[id]?.storage, storage.profile.id == id,
       storage.profile.kind == summary.kind,
       let service = storage.cloudCopyService

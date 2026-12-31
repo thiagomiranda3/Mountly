@@ -1896,3 +1896,7 @@
 "Aguardando a resposta do Dropbox…" = "Aguardando a resposta do Dropbox…";
 "Conferindo o conteúdo no Dropbox…" = "Conferindo o conteúdo no Dropbox…";
 "Conferindo a versão no Dropbox…" = "Conferindo a versão no Dropbox…";
+"Volume ejetado" = "Volume ejetado";
+"Para conferir um envio sem confirmação, feche esta janela, monte a mesma conexão e abra Tentativas anteriores." = "Para conferir um envio sem confirmação, feche esta janela, monte a mesma conexão e abra Tentativas anteriores.";
+"Esta janela não pode mais iniciar cópias. Feche-a e monte o volume novamente." = "Esta janela não pode mais iniciar cópias. Feche-a e monte o volume novamente.";
+"Guarde o original. O Mountly não repetiu o envio." = "Guarde o original. O Mountly não repetiu o envio.";

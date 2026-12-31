@@ -5,8 +5,7 @@ import UniformTypeIdentifiers
 
 /// Shared lifetime, cancellation and progress for one foreground copy.
 /// There is no timer or network activity while a choice is pending.
-@MainActor class CloudCopyWindow: NSObject, NSWindowDelegate, ObservableObject, CloudCopyPresenting
-{
+@MainActor class CloudCopyWindow: NSObject, NSWindowDelegate, ObservableObject {
   let window: NSWindow
   let connection: Summary
   @Published var selection: CloudCopySource?
@@ -33,11 +32,13 @@ import UniformTypeIdentifiers
   @Published var address = ""
   @Published var issue = ""
   @Published var activity = ""
+  @Published private(set) var detached = false
   @Published private(set) var stopping = false
   @Published private(set) var fraction: Double?
   @Published var name = ""
   private(set) weak var manager: Manager?
   let account: @MainActor () async throws -> Account
+  weak var removalSheet: NSWindow?
   private var job: Task<Void, Never>?
   private var ticket: UUID?
   private(set) var closed = false
@@ -81,7 +82,46 @@ import UniformTypeIdentifiers
     if !working { releaseWindow() }
   }
 
-  func releaseWindow() { manager?.copyWindows.release(self) }
+  private func releaseWindow() {
+    discardSetup()
+    manager?.copyWindows.release(self)
+  }
+
+  // A completed outcome can survive ejection. A permission or a file
+  // selected for this mount must never move to the next one.
+  var showsOutcome: Bool { false }
+
+  var previousAttemptsHint: String {
+    detached
+      ? L(
+        "Para conferir um envio sem confirmação, feche esta janela, monte a mesma conexão e abra Tentativas anteriores."
+      )
+      : L(
+        "Você também pode conferir esta cópia em Tentativas anteriores depois de fechar a janela.")
+  }
+
+  func discardSetup() {}
+
+  private func finishDetaching() {
+    if !showsOutcome { clear() }
+    selection = nil
+    discardSetup()
+  }
+
+  func mountEnded() {
+    guard !closed, !detached else { return }
+    detached = true
+    guard working else {
+      finishDetaching()
+      return
+    }
+    stop()
+    if let picker = window.attachedSheet as? NSSavePanel {
+      picker.cancel(nil)
+    } else if let sheet = removalSheet, sheet === window.attachedSheet {
+      window.endSheet(sheet, returnCode: .cancel)
+    }
+  }
 
   func clear() {
     history = nil
@@ -105,7 +145,9 @@ import UniformTypeIdentifiers
   }
 
   func run(_ label: String, _ operation: @escaping @MainActor (UUID) async throws -> Void) {
-    guard !working, !closed, let manager, !manager.updates.staging else { return }
+    guard !working, !closed, !detached, let manager, !manager.updates.staging,
+      manager.working[connection.id] == nil
+    else { return }
     let id = UUID()
     ticket = id
     activity = label
@@ -122,9 +164,11 @@ import UniformTypeIdentifiers
           clear()
           releaseWindow()
         } else {
+          if detached { finishDetaching() }
           window.standardWindowButton(.closeButton)?.isEnabled = true
         }
       }
+      guard !detached, !closed else { return }
       do {
         try await operation(id)
       } catch {
@@ -199,7 +243,7 @@ import UniformTypeIdentifiers
   }
 
   func isActive(_ id: UUID) -> Bool {
-    ticket == id && !stopping && !closed
+    ticket == id && !stopping && !closed && !detached
   }
 
   func progress(for id: UUID) -> @Sendable (CloudCopyPhase) -> Void {

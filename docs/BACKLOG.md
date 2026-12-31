@@ -455,7 +455,7 @@ A [comparação por aplicativo](CONCORRENTES.md#dez-opções-de-acesso-pelo-find
 - [x] **[M282 · Progresso das cópias na nuvem](STATUS.md#compilação-238).** Distinguir a espera na fila do envio, da resposta do servidor e da conferência. Mostrar o avanço em bytes no Dropbox e verificar o comportamento de arquivos vazios e cancelamentos.
 - [x] **[M283 · Confirmação antecipada](STATUS.md#compilação-236).** Simular o recebimento de sucesso no Dropbox antes do fim da transferência. Conferir quantos bytes o cliente transmitiu e impedir uma confirmação de criação sem envio completo.
 - [x] **[M284 · Resposta antes do fim do envio em outros protocolos](STATUS.md#compilação-237).** Conferir a quantidade transmitida nos envios de arquivos e partes pelo transporte comum. Testar sucesso antecipado em S3 e WebDAV, rejeição por conflito e arquivos vazios, sem repetir escritas.
-- [ ] **M285 · Ejeção durante uma cópia na nuvem.** Bloquear a ejeção pelo app durante uma transferência. Se a montagem desaparecer, cancelar a operação da janela correspondente, impedir o envio em fila e preservar a referência para conferir uma tentativa incerta.
+- [x] **[M285 · Ejeção durante uma cópia na nuvem](STATUS.md#compilação-239).** Bloquear a ejeção pelo app durante uma transferência. Se a montagem desaparecer, cancelar a operação da janela correspondente, impedir o envio em fila e preservar a referência para conferir uma tentativa incerta.
 
 ## Leituras no Finder e confirmações de gravação
 

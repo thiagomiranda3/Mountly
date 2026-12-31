@@ -8,7 +8,13 @@
 
 Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-existing` retornaram sucesso e sobrescreveram uma criação concorrente confirmada pelo Linux. O ensaio do FTPS registrou respostas de sucesso do servidor com transferências incompletas. O rclone recusou dois desses envios em 12 tentativas na rodada com os seis protocolos. A frequência variou entre as rodadas. Isso reforça a importância da conferência de conteúdo. A causa das interrupções entre esses dois programas continua indeterminada.
 
-## RC21 · Em desenvolvimento
+## RC21 · Em validação
+
+### Compilação 239
+
+**[M285 · Ejeção durante uma cópia na nuvem](BUILD.md#ejeção-durante-uma-cópia-na-nuvem).** Antes da correção, o teste com duas janelas aceitou a ejeção de um volume com uma operação em andamento. Agora o Mountly recusa esse pedido até que o trabalho termine ou o usuário o cancele. Uma janela da mesma conexão também recusa novos trabalhos desde a primeira verificação da ejeção. Quando o macOS informa que a montagem acabou e o app confirma a ausência, a janela cancela a operação e preserva o resultado. Uma notificação antiga não encerra uma nova montagem no mesmo caminho.
+
+Passaram 830 testes e os seis cenários de interface dos três provedores em português e em inglês. No Dropbox simulado, uma ejeção depois do consentimento e antes da confirmação impediu o envio. A queda após o servidor aceitar os bytes deixou uma única cópia, o original intacto e uma referência local. A consulta à tabela de volumes foi real. A notificação de ejeção e os pontos de montagem foram simulados.
 
 ### Compilação 238
 

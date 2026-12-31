@@ -127,10 +127,7 @@ struct OneDriveCopyView: View {
         L(
           "Guarde o original. Você pode autorizar uma nova leitura para comparar com o conteúdo preparado para este envio, mesmo que o arquivo do Mac tenha mudado. A conferência pode baixar o arquivo inteiro e não envia nada."
         ))
-      note(
-        L(
-          "Você também pode conferir esta cópia em Tentativas anteriores depois de fechar a janela."
-        ))
+      note(flow.previousAttemptsHint)
     }
   }
 

@@ -88,6 +88,8 @@ extension CloudCopyWindow {
     let cancel = confirmation.addButton(withTitle: L("Cancelar"))
     cancel.keyEquivalent = "\r"
     confirmation.addButton(withTitle: L("Mover para o Lixo")).hasDestructiveAction = true
+    removalSheet = confirmation.window
+    defer { removalSheet = nil }
     return await confirmation.beginSheetModal(for: window) == .alertSecondButtonReturn
   }
 

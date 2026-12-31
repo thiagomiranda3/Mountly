@@ -525,6 +525,24 @@ A opção `--pair` inicia dois envios grandes com conteúdos diferentes e manté
 
 A linha `CLOUD_PARALLEL` registra a variação do pico residente do processo Swift em bytes a partir da seleção dos arquivos. O tempo total começa no primeiro envio, após a autorização das três contas, e inclui a preparação das cópias privadas e a conferência. Divida a soma dos tamanhos enviados pelo tempo total para obter a vazão útil. Durante `--idle`, o servidor recusa tráfego adicional e o processo mede CPU em microssegundos. O resultado depende do Mac e da carga local.
 
+### Ejeção durante uma cópia na nuvem
+
+Os laboratórios de interface passam pelo mesmo observador de mudanças de montagem do app. Usam identificadores novos em diretórios temporários. Para o Dropbox, o teste chama também o tratamento de notificação de ejeção. A consulta à tabela de volumes precisa confirmar que o ponto está ausente. Os cenários de nuvem dispensam montar um disco real, abrir um navegador ou usar uma conta.
+
+```sh
+for lang in pt-BR en
+do
+    for provider in dropbox google_drive onedrive
+    do
+        python3 scripts/test_resources.py -- python3 "scripts/${provider}_copy_lab.py" --gui "$lang" || exit 1
+    done
+done
+```
+
+O primeiro caso abre duas janelas, tenta ejetar pelo app enquanto a seleção está ocupada, tenta começar uma operação durante a verificação de ejeção e retira a montagem antes de o trabalho agendado começar. Remontar no mesmo caminho e receber o evento da montagem anterior precisa preservar a nova janela e a seleção do outro volume.
+
+No Dropbox, a primeira ejeção simulada entre a autorização e o envio deve descartar a permissão. Em outro caso, o servidor guarda os bytes e espera o fechamento do canal sem responder. O aplicativo deve preservar o aviso de incerteza, o documento original e um registro de conferência. O simulador exige um único envio e nenhuma leitura posterior pela janela antiga.
+
 ## Interrupção depois do último trecho
 
 Na compilação 229, o Google Drive e o OneDrive passaram a guardar uma referência de comparação antes do último pedido de envio. Os arquivos ficam em `~/Library/Application Support/Mountly/CloudChecks.noindex`, separados por conexão e tentativa. O registro contém o nome de destino, o tamanho, o SHA-256, a data, o ID do arquivo no Drive ou os dados da pasta de aplicativo no OneDrive, incluindo o servidor. A conta e o ID do cliente são vinculados por resumos locais. O registro não contém caminho de origem, conteúdo do documento, código de autorização, token, URL de envio ou JSON do cliente. O nome do arquivo pode ser privado.
