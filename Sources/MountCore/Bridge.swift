@@ -16,6 +16,7 @@ package struct UploadEvent: Sendable {
     case retaining
     case retained(String)
     case retentionFailed(String)
+    case saveFolderFailed(String)
     case deletionBlocked
   }
   package let id: UUID
@@ -313,6 +314,11 @@ package final class Bridge: @unchecked Sendable {
           } else {
             let items = try await storage.finderList(path)
             children = pages.entries(pages.visible(items, in: path))
+            if write, storage.profile.kind == .s3,
+              let saved = writes.checkpoints.saveFolder(path, session: generation)
+            {
+              children.removeAll(where: saved.isMarker)
+            }
             for marker in write ? writes.checkpoints.children(of: path, session: generation) : []
             where !children.contains(where: { $0.name == marker.name }) {
               children.append(marker)
@@ -475,8 +481,13 @@ package final class Bridge: @unchecked Sendable {
             io, path: path, headers: h, native: webDAVFS, session: readSession,
             conditions: conditions, body: body, expectsContinue: expectsContinue, attempt: &upload)
         case "MKCOL":
-          try await storage.apply(.mkdir, to: path, conditions: conditions, session: readSession)
-          if webDAVFS { writes.checkpoints.createdFolder(path, session: readSession) }
+          var creation = conditions
+          if webDAVFS { creation.finderSaveFolder = FinderSaveFolder(path) }
+          try await storage.apply(.mkdir, to: path, conditions: creation, session: readSession)
+          if webDAVFS {
+            writes.checkpoints.createdFolder(
+              path, session: readSession, save: creation.finderSaveFolder)
+          }
           try await io.respond(201)
         case "DELETE":
           try await writes.delete(

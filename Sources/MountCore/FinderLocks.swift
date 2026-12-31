@@ -15,13 +15,16 @@ actor FinderLocks {
     let digest: Data?
     let session: UInt64
     let initial: Bool
+    enum Origin { case opened, created, written }
+    var origin: Origin = .opened
+    var document: FinderDocumentSave.Stage?
     var transient = false
     var reservedAt: ContinuousClock.Instant?
 
     var reopened: Self {
       Self(
         path: path, entry: entry, digest: digest, session: session, initial: false,
-        transient: transient, reservedAt: reservedAt)
+        origin: origin, document: document, transient: transient, reservedAt: reservedAt)
     }
 
     static func open(
@@ -66,10 +69,12 @@ actor FinderLocks {
     let source: String
     let target: String
     let file: File?
+    let save: FinderDocumentSave?
     private let result = Mutex<File?>(nil)
     var verified: File? { result.withLock { $0 } }
 
-    fileprivate init(source: String, target: String, file: File?) {
+    fileprivate init(source: String, target: String, file: File?, save: FinderDocumentSave?) {
+      self.save = save
       self.source = source
       self.target = target
       self.file = file
@@ -81,7 +86,8 @@ actor FinderLocks {
         file.digest != nil || entry.versioned
       else { throw Failure(L("Destino modificado."), 412) }
       let moved = File(
-        path: resolved, entry: entry, digest: file.digest, session: file.session, initial: false)
+        path: resolved, entry: entry, digest: file.digest, session: file.session, initial: false,
+        origin: file.origin == .opened ? .opened : .written)
       try result.withLock {
         guard $0 == nil else { throw Failure(L("Destino modificado."), 412) }
         $0 = moved
@@ -91,22 +97,58 @@ actor FinderLocks {
 
   private var moving = [String: Move]()
 
+  /// A rejected target lock is a save failure too. Hand off the sealed
+  /// stage before the native client can retry either name.
+  struct RefusedDocument: Error {
+    let failure: Failure
+    let journal: Journal
+    let digest: Data
+  }
+
   func beginMove(
-    _ path: String, to target: String, header: String?,
+    _ path: String, to target: String, header: String?, reviewing: FinderVersions? = nil,
     now: ContinuousClock.Instant = .now
   ) throws -> Move {
-    guard path != target, moving[target] == nil,
-      (items[target]?.expires ?? now) <= now
-    else { throw blocked }
+    guard path != target else { throw blocked }
     let file = try mutation(path, header, now: now)
     guard file?.transient != true else { throw blocked }
-    let move = Move(source: path, target: target, file: file)
+    var save: FinderDocumentSave?
+    do {
+      guard moving[target] == nil, (items[target]?.expires ?? now) <= now else { throw blocked }
+      // Overwrite:F, a lost session or an expired directory claim must
+      // not turn a known editor save into an ordinary unguarded rename.
+      // It still needs both cleanup holds if the client tries to unwind.
+      if reviewing == nil, file?.document?.proposed == target { throw changed }
+      if let reviewing, let file, file.origin == .created, !file.initial, file.digest != nil {
+        let prior = try previous(target, now: now)
+        guard prior?.failed != true, prior?.closed != false else { throw changed }
+        save = FinderDocumentSave(
+          target: target, versions: reviewing, previous: prior?.file, journal: file.document?.take()
+        )
+      }
+    } catch let failure as Failure {
+      guard let file, let digest = file.digest, let stage = file.document,
+        stage.proposed == target, let journal = stage.take()
+      else { throw failure }
+      // After a 423 the editor may automatically issue DELETE(temp)
+      // and MOVE(original, secondTemp). An UNLOCK can arrive in between.
+      refuseCleanup(path, now: now)
+      if moving[target] == nil { refuseCleanup(target, now: now) }
+      throw RefusedDocument(failure: failure, journal: journal, digest: digest)
+    }
+    let move = Move(source: path, target: target, file: file, save: save)
     moving[path] = move
     moving[target] = move
     return move
   }
 
-  func cancelMove(_ move: Move) {
+  func cancelMove(_ move: Move, failed: Bool = false) {
+    // Foundation may attempt the reverse MOVE or DELETE both paths on
+    // failure. Install both holds before dropping either reservation.
+    if failed, move.save != nil, moving[move.source] === move, moving[move.target] === move {
+      refuseCleanup(move.source)
+      refuseCleanup(move.target)
+    }
     if moving[move.source] === move { moving[move.source] = nil }
     if moving[move.target] === move { moving[move.target] = nil }
   }
@@ -185,7 +227,9 @@ actor FinderLocks {
     if var lock = items[path], lock.expires > now {
       lock.failed = true
       items[path] = lock
-      return
+      // A competing LOCK may still be waiting for its original file
+      // or expire without UNLOCK. Keep the independent hold until a
+      // verified write or a fresh creation supersedes this observation.
     }
     if let record = recent[path] ?? older[path] {
       remember(path, file: record.file, closed: true, failed: true, now: now)
@@ -257,7 +301,7 @@ actor FinderLocks {
     else { return false }
     let resumed = File(
       path: file.path, entry: file.entry, digest: file.digest,
-      session: file.session, initial: true)
+      session: file.session, initial: true, origin: .created)
     remember(path, file: resumed, closed: false, now: now)
     return true
   }
@@ -319,7 +363,9 @@ actor FinderLocks {
     guard !file.initial, !file.transient, file.path == path, file.digest != nil,
       !file.entry.directory, moving[path] == nil, (items[path]?.expires ?? now) <= now
     else { throw changed }
-    remember(path, file: file, closed: true, now: now)
+    var written = file
+    written.origin = .written
+    remember(path, file: written, closed: true, now: now)
   }
 
   func remember(_ path: String, creation: File, now: ContinuousClock.Instant = .now) throws {
@@ -328,6 +374,7 @@ actor FinderLocks {
       (items[path]?.expires ?? now) <= now
     else { throw changed }
     var initial = creation
+    initial.origin = .created
     if !creation.transient { initial.reservedAt = now }
     remember(path, file: initial, closed: false, now: now)
   }
@@ -366,6 +413,8 @@ actor FinderLocks {
       lock.expires > .now, !result.initial, result.session == update.file.session,
       result.path.utf8.elementsEqual(update.file.path.utf8)
     else { throw changed }
+    var result = result
+    result.origin = update.file.origin == .created ? .created : .written
     if update.afterUnlock {
       items[path] = nil
       remember(path, file: result, closed: true, now: .now)

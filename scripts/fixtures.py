@@ -414,8 +414,11 @@ async def main():
 
         bridge_test = os.getenv("MOUNTLY_BRIDGE_VERSION_TEST") == "1"
 
-        finder_replacement = (os.getenv("MOUNTLY_FINDER_ROUNDTRIP") == "occupied" and
-                              os.getenv("MOUNTLY_FINDER_DAV_QUOTED") == "1")
+        finder_replacement = (
+            os.getenv("MOUNTLY_FINDER_ROUNDTRIP") in (
+                "occupied", "document", "document-race", "document-interrupt")
+            and os.getenv("MOUNTLY_FINDER_DAV_QUOTED") == "1"
+        )
 
         def measured_delay(environ, respond):
             if (finder_replacement and environ.get("REQUEST_METHOD") == "PROPFIND"

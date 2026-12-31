@@ -35,6 +35,34 @@ extension Remote {
     return digest
   }
 
+  /// Proof before a replacement, rollback or acknowledgement. A DAV
+  /// listing token can be unquoted. Test the proposed strong validator
+  /// against the actual response, including a zero-byte one. A writer
+  /// may borrow a read session for its S3 proof only during this GET.
+  func publicationDigest(
+    _ path: String, entry: Entry, verifying ranges: [DigestTransfer.RangeProof] = [],
+    reading session: Storage.ReadSession? = nil, check: () throws -> Void
+  ) throws -> Data {
+    if p.kind == .dav {
+      guard let candidate = entry.davRetentionProbe else { throw FinderVersions.documentChanged }
+      return try digestDAVFile(path, entry: candidate, verifying: ranges, check: check)
+    }
+    guard p.kind == .s3, let session else {
+      return try digest(path, entry: entry, verifying: ranges, check: check)
+    }
+    guard session.owner.profile.id == p.id, entry.versioned else {
+      throw FinderVersions.documentChanged
+    }
+    let previous = readSession
+    readSession = session
+    defer { readSession = previous }
+    if entry.size == 0 {
+      guard ranges.isEmpty else { throw FinderVersions.documentChanged }
+      return try digestEmptyWebFile(path, entry: entry, check: check)
+    }
+    return try streamDigest(path, entry: entry, retaining: nil, verifying: ranges, check: check)
+  }
+
   /// One response for the complete file, including any retained copy.
   /// A later range can belong to a different version on a server that
   /// reuses a validator. Discard interrupted transfers without splicing.
@@ -84,20 +112,11 @@ extension Remote {
     if p.kind == .sftp { _ = try sshArgument(path) }
     if p.kind == .dav, let previous { _ = try previous.writeValidator(.dav) }
     try check()
-    let original = try baseline ?? previous.map { try digest(path, entry: $0, check: check) }
+    let original =
+      try baseline ?? previous.map { try publicationDigest(path, entry: $0, check: check) }
     let changed = Failure(L("O destino mudou durante o envio."), 412)
     func lookup(_ entries: [Entry], _ key: String) -> Entry? {
       entries.first { $0.name == key }
-    }
-    func movedBackup() throws -> Entry? {
-      if p.kind == .dav {
-        // MOVE can change the validator. Request the exact new name without
-        // conditioning it on the old ETag. The final MOVE still lists the
-        // folder afresh to recheck the backup, stage and destination.
-        if let item = try davFileIfSupported(backup) { return item }
-        try check()
-      }
-      return try lookup(list(folder), backupName)
     }
     // A DAV server may truncate a live file as soon as PUT begins. Only
     // send the body to a fresh name, even when the server accepts If-Match.
@@ -121,25 +140,65 @@ extension Remote {
       let staged = lookup(listing, temporaryName), !staged.directory, staged.size == bytes
     else { throw changed }
     if p.kind == .dav { _ = try staged.writeValidator(.dav) }
-    func verifyStage() throws {
-      try check()
-      guard try digest(temp, entry: staged, check: check) == content else {
-        throw Failure(
-          L("O conteúdo enviado não foi confirmado. A cópia local foi preservada."), 502)
-      }
-      try check()
-    }
     if let previous {
       // Do not displace a good original for a known bad upload, even if the
       // upload could subsequently be repaired or rolled back.
-      try verifyStage()
-      guard let original, try digest(path, entry: previous, check: check) == original else {
+      try verifyStage(temp, staged: staged, content: content, check: check)
+      guard let original, try publicationDigest(path, entry: previous, check: check) == original
+      else {
         throw changed
       }
       try check()
       try recordOriginal(previous.size, original)
     }
 
+    _ = try publishStage(
+      temp, staged: staged, content: content, to: path, replacing: previous,
+      original: original, backup: backup, transaction: transaction, editor: editor,
+      check: check)
+  }
+
+  private func verifyStage(
+    _ temp: String, staged: Entry, content: Data, reading session: Storage.ReadSession? = nil,
+    check: () throws -> Void
+  ) throws {
+    try check()
+    guard try publicationDigest(temp, entry: staged, reading: session, check: check) == content
+    else {
+      throw Failure(
+        L("O conteúdo enviado não foi confirmado. A cópia local foi preservada."), 502)
+    }
+    try check()
+  }
+
+  /// A stage may have been uploaded by Mountly or saved by AppKit on
+  /// this same volume. In both cases verify the displaced bytes, publish
+  /// to a vacant name and never retry a rename after an uncertain reply.
+  func publishStage(
+    _ temp: String, staged: Entry, content: Data, to path: String, replacing previous: Entry?,
+    original: Data?, backup: String, transaction: String, editor: EditorSignal?,
+    moveContext: (root: URL, session: Storage.ReadSession)? = nil,
+    check: () throws -> Void
+  ) throws -> Entry? {
+    let folder = parent(path)
+    let changed = Failure(L("O destino mudou durante o envio."), 412)
+    guard let name = path.remoteName, let backupName = backup.remoteName,
+      parent(backup).utf8.elementsEqual(folder.utf8)
+    else { throw changed }
+    func lookup(_ entries: [Entry], _ key: String) -> Entry? {
+      entries.first { $0.name == key }
+    }
+    func movedBackup() throws -> Entry? {
+      if p.kind == .dav {
+        // MOVE can change the validator. Request the exact new name without
+        // conditioning it on the old ETag. The final MOVE still lists the
+        // folder afresh to recheck the backup, stage and destination.
+        if let item = try davFileIfSupported(backup) { return item }
+        try check()
+      }
+      return try lookup(list(folder), backupName)
+    }
+    var confirmed: Entry?
     // A failed first rename (including a missing reply) does not establish
     // that any file now occupying the backup name was put there by us.
     var originalMoved = false
@@ -149,7 +208,8 @@ extension Remote {
         #if DEBUG
           onWriteStage?("moving")
         #endif
-        try move(path, backup, entry: previous, editor: editor, check: check)
+        try move(
+          path, backup, entry: previous, editor: editor, moveContext: moveContext, check: check)
         originalMoved = true
         #if DEBUG
           onWriteStage?("moved")
@@ -162,14 +222,19 @@ extension Remote {
       var saved: Entry?
       if let previous {
         guard let item = try movedBackup(), !item.directory,
-          item.size == previous.size, try digest(backup, entry: item, check: check) == original
+          item.size == previous.size,
+          try publicationDigest(backup, entry: item, reading: moveContext?.session, check: check)
+            == original
         else { throw changed }
         saved = item
       }
       // Other programs can reuse length, timestamp and even the DAV ETag
       // while we are checking the backup. Re-read the staged bytes now.
-      try verifyStage()
-      try move(temp, path, entry: staged, preserving: saved, editor: editor, check: check)
+      try verifyStage(
+        temp, staged: staged, content: content, reading: moveContext?.session, check: check)
+      confirmed = try move(
+        temp, path, entry: staged, preserving: saved, editor: editor, moveContext: moveContext,
+        check: check)
       #if DEBUG
         onWriteStage?("published")
       #endif
@@ -180,9 +245,10 @@ extension Remote {
         let listing = try? list(folder),
         lookup(listing, name) == nil, let saved = lookup(listing, backupName),
         !saved.directory, saved.size == previous.size,
-        (try? digest(backup, entry: saved, check: check)) == original
+        (try? publicationDigest(backup, entry: saved, reading: moveContext?.session, check: check))
+          == original
       {
-        _ = try? move(backup, path, entry: saved, check: check)
+        _ = try? move(backup, path, entry: saved, moveContext: moveContext, check: check)
       }
       let marker = error as? EditorSignal
       if let marker, !originalMoved { throw marker }
@@ -200,5 +266,6 @@ extension Remote {
     }
     // Even an empty backup could be filled between LIST and an unconditional
     // delete. Keep it under the same recovery policy as all other backups.
+    return confirmed
   }
 }

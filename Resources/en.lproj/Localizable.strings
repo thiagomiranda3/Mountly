@@ -1977,3 +1977,10 @@
 "O Mountly bloqueou a exclusão pelo Finder. Se estiver copiando, use outro nome para manter os dois arquivos." = "Mountly blocked a Finder deletion. If you're copying, use a different name to keep both files.";
 "Exclusão bloqueada · " = "Deletion blocked · ";
 "O documento mudou ou a leitura está incompleta. Confira a versão no servidor e salve a edição com outro nome." = "The document changed or the read was incomplete. Check the server version and save your changes under another name.";
+"Confira a pasta original e a pasta de salvamento" = "Check the original folder and the save folder";
+"Documento sem confirmação · cópia do editor" = "Unconfirmed document · editor copy";
+"Arquivo temporário · %@" = "Temporary file · %@";
+"Salve uma cópia local e confira a versão que ficou no servidor." = "Save a local copy and check the version on the server.";
+"Confira a pasta temporária · " = "Check the temporary folder · ";
+"O documento foi salvo. Confira a pasta temporária no servidor." = "Document saved. Check the temporary folder on the server.";
+"A pasta mudou." = "The folder changed.";

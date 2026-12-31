@@ -659,7 +659,7 @@ final class Remote {
       }
     }
   }
-  func mkdir(_ path: String) throws {
+  func mkdir(_ path: String, saving folder: FinderSaveFolder? = nil) throws {
     switch p.kind {
     case .dav: try call(p.url(path, directory: true), method: "MKCOL")
     case .ftp, .ftps, .implicitFTPS: try ftpCommand(["MKD /" + p.path(path)])
@@ -671,7 +671,16 @@ final class Remote {
       #if DEBUG
         try beforePublish?(path)
       #endif
-      try call(p.url(path, directory: true), headers: ["If-None-Match: *"], upload: empty)
+      if let folder, folder.path.utf8.elementsEqual(path.utf8) {
+        try call(
+          p.url(path.appendingRemote(folder.markerName)), headers: ["If-None-Match: *"],
+          upload: empty)
+        if let handle, let version = try? S3Metadata.publishedVersion(handle) {
+          folder.created(version: version)
+        }
+      } else {
+        try call(p.url(path, directory: true), headers: ["If-None-Match: *"], upload: empty)
+      }
     default: throw Failure(L("Somente leitura."), 403)
     }
   }
@@ -711,11 +720,15 @@ final class Remote {
     let destination = parent(dest)
     let items = try list(origin)
     let received = ContinuousClock.now
-    if let editor, editor.present(in: items) { throw editor }
-    guard items.contains(entry), saved.map(items.contains) != false else { throw changed }
+    guard items.contains(entry) else { throw changed }
     try check()
     let target = try origin.utf8.elementsEqual(destination.utf8) ? items : list(destination)
-    guard !target.contains(where: { $0.name.uppercased() == folded }) else { throw changed }
+    // AppKit can save in a private subfolder. The editor and retained
+    // original belong next to the final document, not the temporary.
+    if let editor, editor.present(in: target) { throw editor }
+    guard saved.map(target.contains) != false,
+      !target.contains(where: { $0.name.uppercased() == folded })
+    else { throw changed }
     try check()
     guard received.duration(to: .now) < .milliseconds(250) else { throw changed }
   }
@@ -740,7 +753,9 @@ final class Remote {
       var headers = ["Destination: " + (try p.url(dest)), "Overwrite: F"]
       if !entry.directory { headers.append("If-Match: " + (try entry.writeValidator(.dav))) }
       try checkRename(source, dest, entry: entry, preserving: saved, editor: editor, check: check)
-      try call(p.url(source), method: "MOVE", headers: headers)
+      // With Overwrite: F and a freshly vacant destination, only 201
+      // confirms a new resource. The transport already forbids replay.
+      try call(p.url(source), method: "MOVE", headers: headers, expectedResponse: .created)
     case .s3:
       guard !entry.directory, entry.versioned else {
         throw Failure(L("Mover pastas S3 está desativado."), 403)

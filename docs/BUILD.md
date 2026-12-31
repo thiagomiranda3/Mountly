@@ -2305,7 +2305,7 @@ A saída mostra as requisições na montagem, durante 800 ms de espera e ao esco
 Use o ambiente de testes e o MinIO descritos acima. O exemplo não usa a área de transferência do sistema. Cada execução gera as próprias contas, arquivos, servidores e montagens de teste.
 
 ```sh
-for caso in race companions conflict flush move-failure copy metadata return actions occupied; do
+for caso in race companions conflict flush move-failure copy metadata return actions occupied document document-race document-interrupt; do
   MOUNTLY_MINIO="$PWD/.build/tools/minio" MOUNTLY_FINDER_ROUNDTRIP="$caso" \
     .build-fixtures/bin/python scripts/test_resources.py -- .build-fixtures/bin/python scripts/fixtures.py || break
 done
@@ -2315,6 +2315,9 @@ Por padrão as cópias usam `FileManager`. Para usar o processo do Finder nos ca
 
 | Caso | O que conferir |
 | --- | --- |
+| `document` | Exercitar gravação direta, criação e substituição por `Data.write(.atomic)`, Salvar e Salvar Como por `NSDocument.writeSafely`. Depois da ejeção, verificar o servidor, as cópias anteriores e o AppleDouble. |
+| `document-race` | Um segundo cliente altera o documento com o mesmo tamanho depois do envio temporário. A troca deve falhar, manter a versão externa e permitir exportar a edição pelo diário. |
+| `document-interrupt` | Interromper antes da publicação, alterar o temporário, bloquear o destino e trocar a sessão. Repetir antes de o bloqueio registrar uma versão e com a condição de não substituir. Simular uma tentativa de mover o original após o desbloqueio e conferir as seis edições pelo diário. Testar leitura sobreposta, arquivo vazio, duas substituições e uma pasta que recebe um arquivo de outro cliente. |
 | `copy` | Nos seis protocolos, copiar uma seleção do Mac para o volume, do volume para o Mac e de um volume para o próximo. Após ejetar, comparar os arquivos diretamente nos servidores e nas pastas locais, inclusive os nomes Unicode, o arquivo vazio e a subpasta vazia. |
 | `return` | Copiar a pasta inteira e ejetar. Montar para leitura com um perfil novo, trazer a pasta de volta e verificar arquivos ocultos, aspas, acentos, emoji, o pacote RTFD e os nomes que imitam reservas. Comparar também as reservas que permaneceram no servidor. Em SFTP, testar a criação, renomeação e remoção de nomes com aspas e barras invertidas e conferir seis posições em uma listagem de 5.001 arquivos. |
 | `actions` | Duplicar duas vezes na mesma pasta. Usar os nomes escolhidos pelo Finder, renomear ambas as cópias com acentos e aspas e mover uma delas. Conferir os três arquivos e as reservas vazias depois da ejeção. |
@@ -2326,7 +2329,7 @@ Por padrão as cópias usam `FileManager`. Para usar o processo do Finder nos ca
 | `flush` | Intervir depois da abertura ao receber o conteúdo. Exigir falha no Mountly e recuperação da edição mesmo se o chamador ignorar a falha de fechamento. |
 | `move-failure` | Repetir a intervenção tardia com o comando de mover. Registrar se o chamador removeu a origem. Conferir o arquivo exportado por Pendências e os bytes do outro cliente. |
 
-Com `MOUNTLY_FINDER_GUARD=1`, os perfis de gravação usam a proteção contra exclusões do Finder, como nas novas conexões do aplicativo. Os casos `return`, `actions` e `occupied` sempre usam essa proteção. Repita `copy`, `metadata` e `return` com essa opção e com `MOUNTLY_FINDER_S3_UNVERSIONED=1` para validar também o S3 sem histórico. Nos outros ensaios de gravação, o MinIO tem versionamento ativo.
+Com `MOUNTLY_FINDER_GUARD=1`, os perfis de gravação usam a proteção contra exclusões do Finder, como nas novas conexões do aplicativo. Os casos `return`, `actions`, `occupied` e `document` sempre usam essa proteção. Na validação da versão, os três casos de documento também rodam com `MOUNTLY_FINDER_GUARD=1` e `MOUNTLY_FINDER_DAV_QUOTED=1` para conferir o formato alternativo de versão no WebDAV. Repita `copy`, `metadata` e `return` com essa opção e com `MOUNTLY_FINDER_S3_UNVERSIONED=1` para validar também o S3 sem histórico. Nos outros ensaios de gravação, o MinIO tem versionamento ativo.
 
 Com `MOUNTLY_FINDER_ROUNDTRIP=copy`, `MOUNTLY_FINDER_NATIVE=1`, `MOUNTLY_FINDER_GUARD=1` e `MOUNTLY_FINDER_DELAY=1`, o servidor FTPS implícito aguarda onze segundos antes de criar a pasta da seleção enviada pelo Mac. Confira se a pausa ocorreu uma vez, os arquivos chegaram completos e não houve aviso de exclusão nem cópia de segurança visível de uma reserva vazia. A pausa só existe no servidor de teste.
 

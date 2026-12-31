@@ -302,6 +302,13 @@
       guard model.issues[p.id]?.contains(verified) == true else {
         throw Failure("Missing access to a verified recovery")
       }
+      let folder = UploadEvent(
+        id: UUID(), path: "(A Document Being Saved By Example)",
+        stage: .saveFolderFailed(L("A pasta mudou.")))
+      model.changed(p.id, folder)
+      guard model.issues[p.id]?.contains(verified) == true else {
+        throw Failure("A folder warning concealed the verified edit")
+      }
       await model.waitForPending()
       model.applyPending([.init(p.id, 1)])
       model.changed(p.id, UploadEvent(id: UUID(), path: path, stage: .confirmed))
@@ -312,6 +319,10 @@
       guard model.menuNeedsAttention else { throw Failure("Unavailable recovery hidden") }
       model.applyPending([.init(p.id, 0)])
       guard !model.menuNeedsAttention else { throw Failure("Stale recovery badge") }
+      model.changed(p.id, folder)
+      guard model.issues[p.id]?.contains(
+        L("O documento foi salvo. Confira a pasta temporária no servidor.")) == true
+      else { throw Failure("Missing folder review after confirmed save") }
       print(
         "PASS rejected before staging, deduplicated, saved locally, confirmed and pending states"
       )

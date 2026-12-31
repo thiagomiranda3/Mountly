@@ -1,0 +1,153 @@
+#if DEBUG
+  import Foundation
+  import Synchronization
+  import Testing
+
+  @testable import MountCore
+
+  private struct SaveTrace: Sendable {
+    var failures = Set<String>()
+    var published = Set<String>()
+    var cleanup = [String]()
+  }
+
+  extension FinderRoundTrip {
+    /// Deliver an entire temporary file, then intervene before publication.
+    /// No native retry may delete a peer's changes, even with Finder
+    /// protection disabled. Check the ordinary export after closing the bridge.
+    func exerciseInterruptedDocument(_ kind: Provider) async throws {
+      let p = try profile(kind, hidden: true, writable: true)
+      let logs = root.appending(path: "journal")
+      let account = Account(p, secret: "test-only")
+      let storage = try Storage(account)
+      let trace = Mutex(SaveTrace())
+      let client = try await NetworkVolume(storage, logs: logs) { event in
+        switch event.stage {
+        case .failed where event.localCopyVerified:
+          _ = trace.withLock { $0.failures.insert(event.path) }
+        case .confirmed where !event.provisional:
+          _ = trace.withLock { $0.published.insert(event.path) }
+        case .saveFolderFailed:
+          trace.withLock { $0.cleanup.append(event.path) }
+        default: break
+        }
+      }
+      defer { client.stop() }
+      let native = ["User-Agent": "WebDAVFS/3.0.0"]
+      let peer = root.appending(path: "peer-stage-" + kind.rawValue)
+      let external = Data(repeating: 0x57, count: 131073)
+      try external.write(to: peer, options: .withoutOverwriting)
+      func stage(_ path: String, data: Data) async throws {
+        let start = try await client.call("PUT", path, native, data: Data())
+        try #require(start.status == 201)
+        let opened = try await client.call("LOCK", path, native)
+        let token = try #require(opened["Lock-Token"])
+        var h = native
+        h["If"] = "(" + token + ")"
+        let sent = try await client.call("PUT", path, h, data: data)
+        try #require(sent.status == 204)
+        let closed = try await client.call("UNLOCK", path, ["Lock-Token": token])
+        try #require(closed.status == 204)
+        try #require(!trace.withLock { $0.published.contains(path) })
+      }
+
+      func publish(_ source: String, _ name: String, overwrite: Bool = true) async throws -> Int {
+        var h = native
+        if !overwrite { h["Overwrite"] = "F" }
+        h["Destination"] = client.root.appending(path: name).absoluteString
+        return try await client.call("MOVE", source, h).status
+      }
+
+      // AppKit cleanup racing another client adding a document.
+      let folder = "(A Document Being Saved By Example)"
+      let created = try await client.call("MKCOL", folder, native)
+      try #require(created.status == 201)
+      let saved = "Saved.txt"
+      let old = folder.appendingRemote(saved)
+      try await stage(old, data: Data("Saved copy".utf8))
+      let complete = try await publish(old, saved)
+      try #require(complete == 201)
+      try Remote(account).call(p.url(folder.appendingRemote("Peer.bin")), upload: peer)
+      let blocked = try await client.call("DELETE", folder, native)
+      #expect(blocked.status == 403)
+      let again = try await client.call("DELETE", folder, native)
+      #expect(again.status == 403)
+      #expect(trace.withLock { $0.cleanup == [folder] })
+
+      // The reader can replay part of a document it already downloaded.
+      // Check the complete body and the replay against one publication proof.
+      for target in ["replay.txt", "empty.txt"] {
+        let original = target == "empty.txt" ? Data() : Data("first version".utf8)
+        let read = try await client.call("GET", target, native)
+        try #require(read.status == 200 && read.data == original)
+        if !original.isEmpty {
+          var tail = native
+          tail["Range"] = "bytes=8-12"
+          let replay = try await client.call("GET", target, tail)
+          try #require(replay.status == 206 && replay.data == original.suffix(5))
+        }
+        for revision in ["first", "second"] {
+          let name = target + ".sb-a5566789-" + (revision == "first" ? "Edit01" : "Edit02")
+          try await stage(name, data: Data((revision + " edit of " + target).utf8))
+          let status = try await publish(name, target)
+          print("DOCUMENT VERSION", kind.rawValue, target, revision, status)
+          try #require(status == 201)
+        }
+      }
+      var expected = [String: Data]()
+      for (index, test) in ["stage", "stop", "locked", "busy", "exclusive", "wake"].enumerated() {
+        let target = test + ".txt"
+        let temp = target + ".sb-12345678-abc123"
+        let edit = Data(repeating: UInt8(index + 1), count: external.count)
+        expected[target] = edit
+        let read = try await client.call("GET", target, native)
+        try #require(read.status == 200 && read.data == Data("Original".utf8))
+        try await stage(temp, data: edit)
+        if test == "stop" { continue }
+        var lock: String?
+        if test == "stage" {
+          // Same length, potentially identical time and DAV validator.
+          try Remote(account).call(p.url(temp), upload: peer)
+        } else if test == "wake" {
+          storage.resetSession()
+        } else if test != "exclusive" {
+          // A conflicting client can hold a DAV lock while the bridge
+          // is still verifying the original, before a file is pinned.
+          let headers = test == "busy" ? ["User-Agent": "Other/1.0"] : native
+          let held = try await client.call("LOCK", target, headers)
+          let token = try #require(held["Lock-Token"])
+          lock = token
+        }
+        let refused = try await publish(temp, target, overwrite: test != "exclusive")
+        print("DOCUMENT INTERRUPTION", kind.rawValue, test, refused)
+        #expect(refused >= 400)
+        if let lock {
+          let close = try await client.call("UNLOCK", target, ["Lock-Token": lock])
+          #expect(close.status == 204)
+        }
+        let cleanup = try await client.call("DELETE", temp, native)
+        #expect(cleanup.status >= 400)
+        let reverse = try await publish(target, temp + ".other")
+        #expect(reverse >= 400)
+      }
+      client.stop()
+      let observed = trace.withLock { $0 }
+      #expect(observed.published == [saved, "replay.txt", "empty.txt"])
+      #expect(
+        observed.failures == ["stage.txt", "wake.txt", "locked.txt", "busy.txt", "exclusive.txt"])
+      let directory = logs.appending(path: p.id.uuidString)
+      let folders = try FileManager.default.contentsOfDirectory(
+        at: directory, includingPropertiesForKeys: nil)
+      for folder in folders {
+        let job = try PendingUpload(folder: folder)
+        let name = try #require(job.documentDestination)
+        let original = expected.removeValue(forKey: name)
+        let bytes = try #require(original)
+        let exported = root.appending(path: "Restored-\(kind.rawValue)-\(name)")
+        try #require(try job.export(to: exported))
+        #expect(try Data(contentsOf: exported) == bytes)
+      }
+      #expect(expected.isEmpty)
+    }
+  }
+#endif

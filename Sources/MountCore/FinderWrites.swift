@@ -182,11 +182,16 @@ struct FinderWrites: Sendable {
     } else {
       baseline = nil
     }
+    let document =
+      webDAVFS && update?.file.origin == .created
+      ? FinderDocumentSave.candidate(path, session: token, folders: checkpoints) : nil
+    let provisional = creating || document != nil
+    let saveFolder = document == nil ? nil : checkpoints.saveFolder(parent(path), session: token)
     let journal = try Journal(
       profile: storage.profile, path: path, size: body.size,
       version: prior?.etag ?? "", base: journalRoot)
     attempt.pending = true
-    events(UploadEvent(id: requestID, path: path, stage: .receiving, provisional: creating))
+    events(UploadEvent(id: requestID, path: path, stage: .receiving, provisional: provisional))
     let report = UploadReporter { [events] value in
       events(UploadEvent(id: requestID, path: path, stage: .progress(value)))
     }
@@ -242,6 +247,8 @@ struct FinderWrites: Sendable {
       {
         throw Failure(L("Destino modificado."), 412)
       }
+      var conditions = conditions
+      if update?.file.initial == true { conditions.finderSaveFolder = saveFolder }
       let entry = try await storage.apply(
         .put(journal.file, prior), to: path, expected: expected, baseline: baseline,
         conditions: placeholder == nil ? conditions : nil, session: token, journal: journal,
@@ -251,10 +258,18 @@ struct FinderWrites: Sendable {
       checkpoints.remove(path)
       if creating || update != nil || unbound {
         guard let entry else { throw Failure(L("Destino modificado."), 412) }
-        let file = FinderLocks.File(
+        var file = FinderLocks.File(
           path: path, entry: entry, digest: expected, session: token, initial: creating)
         if let update {
+          if let document {
+            try journal.awaitDocument(document, digest: expected)
+            file.document = FinderDocumentSave.Stage(journal, proposed: document)
+            checkpoints.completedSave(saveFolder, session: token)
+          }
           try await locks.confirm(lockPath, update: update, result: file)
+          // A later verified flush supersedes a previous provisional PUT.
+          // The last one is kept until the editor's final MOVE succeeds.
+          try? update.file.document?.take()?.confirmed()
         } else if creating {
           try await locks.remember(lockPath, creation: file)
         } else {
@@ -263,19 +278,25 @@ struct FinderWrites: Sendable {
         versions?.advanced(lockPath, entry: entry, digest: expected, session: token)
       }
     } catch {
-      try? journal.recordFailure(error)
-      if let job = try? PendingUpload(folder: journal.folder), job.canRecover,
-        job.sealedUpload == expected,
-        (try? journal.files.requireVerified(journal.file, digest: expected)) != nil
-      {
-        attempt.verified = true
-      }
+      attempt.verified = retainFailure(journal, digest: expected, error: error)
       throw error
     }
-    try journal.confirmed()
-    events(UploadEvent(id: requestID, path: path, stage: .confirmed, provisional: creating))
-    // A lost reply cannot turn a verified, retired journal into a pending job.
+    if document == nil { try journal.confirmed() }
+    events(UploadEvent(id: requestID, path: path, stage: .confirmed, provisional: provisional))
+    // An incomplete editor sequence remains recoverable under both names.
     try? await io.respond(prior == nil && placeholder == nil ? 201 : 204)
+  }
+
+  private func retainFailure(_ journal: Journal, digest: Data, error: Error) -> Bool {
+    if (try? PendingUpload(folder: journal.folder).documentDestination) == nil {
+      try? journal.recordFailure(error)
+    }
+    guard let job = try? PendingUpload(folder: journal.folder),
+      job.canRecover || job.documentDestination != nil,
+      job.sealedUpload == digest,
+      (try? journal.files.requireVerified(journal.file, digest: digest)) != nil
+    else { return false }
+    return true
   }
 
   func delete(
@@ -310,6 +331,28 @@ struct FinderWrites: Sendable {
     }
     var conditions = conditions
     conditions.finderFile = file
+    if webDAVFS, file == nil, !conditions.needsCurrentEntry, h["if"] == nil,
+      let folder = checkpoints.saveFolder(path, session: readSession)
+    {
+      // This is cleanup of a completed document operation, not a
+      // general exception to the user's policy for Finder deletions.
+      guard folder.beginCleanup() else { throw Storage.deleteBlocked }
+      conditions.finderSaveFolder = folder
+      do {
+        try await storage.apply(
+          storage.profile.kind == .s3 ? .delete : .move(folder.archive), to: path,
+          conditions: conditions, session: readSession)
+      } catch {
+        events(
+          UploadEvent(
+            id: requestID, path: path, stage: .saveFolderFailed(error.localizedDescription)))
+        throw error
+      }
+      checkpoints.forgetFolder(path)
+      await locks.removed(path, previous: nil)
+      try await io.respond(204)
+      return
+    }
     // With the explicit deletion block no remote action is possible.
     // Don't report a failed recycle attempt or suggest a nonexistent trash.
     if protect && storage.profile.kind.usesRename {
@@ -362,11 +405,30 @@ struct FinderWrites: Sendable {
     {
       throw Storage.deleteBlocked
     }
-    let transfer = try await locks.beginMove(path, to: dest, header: h["if"])
+    let candidate = FinderDocumentSave.recognizes(
+      path, to: dest, headers: h, session: readSession, folders: checkpoints)
+    let saveFolder = candidate ? checkpoints.saveFolder(parent(path), session: readSession) : nil
+    let transfer: FinderLocks.Move
+    do {
+      transfer = try await locks.beginMove(
+        path, to: dest, header: h["if"], reviewing: candidate ? versions : nil)
+    } catch let conflict as FinderLocks.RefusedDocument {
+      let verified = retainFailure(
+        conflict.journal, digest: conflict.digest, error: conflict.failure)
+      events(
+        UploadEvent(
+          id: requestID, path: dest, stage: .failed(conflict.failure.localizedDescription),
+          localCopyVerified: verified))
+      throw conflict.failure
+    }
     conditions.finderFile = transfer.file
     conditions.finderMove = transfer
     let protect = storage.profile.kind == .s3
-    if protect { events(UploadEvent(id: requestID, path: path, stage: .moving)) }
+    if transfer.save != nil {
+      events(UploadEvent(id: requestID, path: dest, stage: .receiving))
+    } else if protect {
+      events(UploadEvent(id: requestID, path: path, stage: .moving))
+    }
     do {
       try await storage.apply(
         .move(dest), to: path, conditions: conditions, session: readSession,
@@ -377,10 +439,30 @@ struct FinderWrites: Sendable {
       if let landed = transfer.verified, let digest = landed.digest {
         versions?.advanced(dest, entry: landed.entry, digest: digest, session: readSession)
       }
-      if protect { events(UploadEvent(id: requestID, path: path, stage: .moved)) }
+      if transfer.save == nil {
+        // An ordinary verified rename of a candidate is not a replacement.
+        try? transfer.file?.document?.take()?.confirmed()
+      }
+      if let save = transfer.save {
+        try save.journal?.confirmed()
+        saveFolder?.moved(path, to: dest)
+        checkpoints.completedSave(saveFolder, session: readSession)
+        events(UploadEvent(id: requestID, path: dest, stage: .confirmed))
+      } else if protect {
+        events(UploadEvent(id: requestID, path: path, stage: .moved))
+      }
     } catch {
-      await locks.cancelMove(transfer)
-      if protect {
+      await locks.cancelMove(transfer, failed: true)
+      if let save = transfer.save {
+        var verified = false
+        if let journal = save.journal, let digest = transfer.file?.digest {
+          verified = retainFailure(journal, digest: digest, error: error)
+        }
+        events(
+          UploadEvent(
+            id: requestID, path: dest, stage: .failed(error.localizedDescription),
+            localCopyVerified: verified))
+      } else if protect {
         events(
           UploadEvent(
             id: requestID, path: path, stage: .moveFailed(error.localizedDescription)))

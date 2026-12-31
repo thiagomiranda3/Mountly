@@ -92,6 +92,20 @@ package struct Journal: Sendable {
     try transition(PendingUpload.movePrefix + destination, digest: digest)
   }
 
+  /// This local copy belongs to a completed native PUT whose final MOVE
+  /// is still outstanding. Keep both names sealed. It is for export only,
+  /// never for retrying the replacement or releasing a different claim.
+  func awaitDocument(_ target: String, digest: Data) throws {
+    let record = try PendingUpload(folder: folder)
+    guard record.state == "uploading", record.sealedUpload == digest,
+      !target.isEmpty, try pathParts(target).joined(separator: "/").utf8.elementsEqual(target.utf8),
+      FinderDocumentSave.destination(record.path) == target
+    else { throw FinderVersions.documentChanged }
+    try files.requireVerified(file, digest: digest)
+    try files.requireOriginal("payload.plist")
+    try transition(PendingUpload.documentPrefix + target, digest: nil)
+  }
+
   func recordFailure(_ error: Error) throws {
     let failure = error as? Failure
     if failure?.lockedBeforeWriting == true {
@@ -174,6 +188,17 @@ package struct PendingUpload: Sendable, Identifiable, Equatable {
   package let state: String
   package let version: String
   package var file: URL { id.appendingPathComponent("upload.data") }
+  fileprivate static let documentPrefix = "document-save/"
+  package var documentDestination: String? {
+    guard state.utf8.starts(with: Self.documentPrefix.utf8), proof != nil, content?.count == 32
+    else { return nil }
+    let name = String(decoding: state.utf8.dropFirst(Self.documentPrefix.utf8.count), as: UTF8.self)
+    guard let parts = try? pathParts(name), !name.isEmpty,
+      parts.joined(separator: "/").utf8.elementsEqual(name.utf8),
+      FinderDocumentSave.destination(path) == name
+    else { return nil }
+    return name
+  }
   fileprivate static let movePrefix = "s3-move/"
   package var moveDestination: String? {
     guard state.utf8.starts(with: Self.movePrefix.utf8), proof != nil,
@@ -184,6 +209,7 @@ package struct PendingUpload: Sendable, Identifiable, Equatable {
     return value
   }
   package var description: String {
+    if documentDestination != nil { return L("Documento sem confirmação · cópia do editor") }
     if moveDestination != nil { return L("Movimentação no S3 · cópia para conferir") }
     return switch state {
     case "receiving": L("Parcial · envio interrompido")

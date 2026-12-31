@@ -110,9 +110,17 @@ private struct PendingList: View, Equatable {
     if let record = row.record {
       HStack {
         VStack(alignment: .leading) {
-          Text(record.path).lineLimit(1).truncationMode(.middle)
-            .help(Text(verbatim: record.path))
+          let label = record.documentDestination ?? record.path
+          Text(verbatim: label).lineLimit(1).truncationMode(.middle)
+            .help(Text(verbatim: label))
           Text(record.description).font(.caption).foregroundStyle(.secondary)
+          if record.documentDestination != nil {
+            Text(verbatim: String(format: L("Arquivo temporário · %@"), record.path))
+              .font(.caption).lineLimit(1).truncationMode(.middle)
+              .help(Text(verbatim: record.path))
+            Text(L("Salve uma cópia local e confira a versão que ficou no servidor."))
+              .font(.caption).fixedSize(horizontal: false, vertical: true)
+          }
           if let destination = record.moveDestination {
             Text(verbatim: String(format: L("Destino proposto · %@"), destination))
               .font(.caption).lineLimit(1).truncationMode(.middle)

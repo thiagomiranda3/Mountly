@@ -64,6 +64,7 @@ package struct HTTPConditions: Sendable {
   // Retain the original expectation even after the Mac releases its lock.
   var finderFile: FinderLocks.File?
   var finderMove: FinderLocks.Move?
+  var finderSaveFolder: FinderSaveFolder?
   private let match: Tags?
   private let excluded: Tags?
   private let unmodifiedSince: Date?

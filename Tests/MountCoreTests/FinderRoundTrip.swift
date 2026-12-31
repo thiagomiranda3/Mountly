@@ -67,6 +67,7 @@
         switch event.stage {
         case .deletionBlocked: failures.withLock { $0.append(event.path + " blocked") }
         case .refused(let error), .failed(let error), .retentionFailed(let error),
+          .saveFolderFailed(let error),
           .moveFailed(let error), .s3DeletionFailed(let error):
           failures.withLock { $0.append(event.path + " " + error) }
         default: break
@@ -212,6 +213,17 @@
     switch env["MOUNTLY_FINDER_ROUNDTRIP"] {
     case "copy": try await lab.exerciseCopies()
     case "return": try await lab.exerciseReturn()
+    case "document": try await lab.exerciseDocuments()
+    case "document-interrupt":
+      for kind in fixtureProviders {
+        do { try await lab.exerciseInterruptedDocument(kind) }
+        catch { Issue.record(error, "Interrupted save on \(kind.rawValue)") }
+      }
+    case "document-race":
+      for kind in fixtureProviders {
+        do { try await lab.exerciseDocumentRace(kind) }
+        catch { Issue.record(error, "Concurrent safe save on \(kind.rawValue)") }
+      }
     case "occupied": try await lab.exerciseOccupied()
     case "actions": try await lab.exerciseActions()
     case "metadata": try await lab.exerciseMetadata()

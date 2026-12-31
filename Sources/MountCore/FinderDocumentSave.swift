@@ -1,0 +1,144 @@
+import Foundation
+import Synchronization
+
+/// A native safe save first creates and closes a sibling or writes a file
+/// in a newly made AppKit directory. A name alone never authorizes replacing
+/// a document. FinderLocks also requires this mount's verified creation.
+final class FinderDocumentSave: Sendable {
+  let target: String
+  private let versions: FinderVersions
+  private let previous: FinderLocks.File?
+  let journal: Journal?
+
+  /// A lock, its recent close and a pending MOVE may all refer to a
+  /// stage. Transfer the journal's writer lease to exactly one operation.
+  final class Stage: Sendable {
+    let proposed: String
+    private let held: Mutex<Journal?>
+    init(_ journal: Journal, proposed: String) {
+      self.proposed = proposed
+      held = Mutex(journal)
+    }
+
+    func take() -> Journal? {
+      held.withLock { value in
+        defer { value = nil }
+        return value
+      }
+    }
+  }
+
+  init(
+    target: String, versions: FinderVersions, previous: FinderLocks.File?, journal: Journal? = nil
+  ) {
+    self.target = target
+    self.versions = versions
+    self.previous = previous
+    self.journal = journal
+  }
+
+  /// A syntactic hint for display and for recording the proposed name.
+  /// Never grants permission to move, replace or remove anything.
+  static func destination(_ source: String) -> String? {
+    guard let leaf = source.remoteName else { return nil }
+    let directory = parent(source)
+    if let folder = directory.remoteName, FinderSaveFolder.recognizes(folder) {
+      return parent(directory).appendingRemote(leaf)
+    }
+    guard leaf.utf8.count > 19, leaf.contains(".sb-"),
+      leaf.suffix(19).wholeMatch(of: /\.sb-[A-Fa-f0-9]{8}-[A-Za-z0-9]{6}/) != nil
+    else { return nil }
+    let name = String(leaf.dropLast(19))
+    guard !name.isEmpty, name != ".", name != ".." else { return nil }
+    return directory.appendingRemote(name)
+  }
+
+  static func candidate(_ source: String, session: UInt64, folders: FinderCheckpoints) -> String? {
+    guard let proposed = destination(source) else { return nil }
+    let directory = parent(source)
+    guard directory == parent(proposed) || folders.saveFolder(directory, session: session) != nil
+    else { return nil }
+    return proposed
+  }
+
+  static func recognizes(
+    _ source: String, to target: String, headers: [String: String],
+    session: UInt64, folders: FinderCheckpoints
+  ) -> Bool {
+    headers["user-agent"]?.hasPrefix("WebDAVFS/") == true
+      && (headers["overwrite"] ?? "T") == "T"
+      && candidate(source, session: session, folders: folders) == target
+  }
+
+  /// Never infer approval from the latest listing. Require the complete
+  /// bytes delivered to the editor or a preceding verified publication by
+  /// this mounted volume. Reject a missing target if the user had read it.
+  func review(_ path: String, current: Entry?, session: UInt64) throws -> FinderDelivery? {
+    guard path == target, current?.directory != true else { throw FinderVersions.documentChanged }
+    let read = try versions.reviewed(target, entry: current, session: session)
+    if let previous {
+      guard previous.session == session, !previous.transient, previous.entry == current,
+        previous.path.utf8.elementsEqual(path.utf8)
+      else { throw FinderVersions.documentChanged }
+      if let digest = previous.digest {
+        if let read, read.digest != digest { throw FinderVersions.documentChanged }
+        if previous.origin != .opened { return read ?? FinderDelivery(digest: digest) }
+      }
+    }
+    if current != nil && read == nil { throw FinderVersions.documentChanged }
+    return read
+  }
+
+  /// Require the same sealed local bytes received from the Mac. The
+  /// previous PUT has not retired its journal. No second staging file or
+  /// repeat reservation is needed, even when the network disappears here.
+  func requireStage(
+    _ source: String, file: FinderLocks.File, as path: String, on remote: Remote
+  ) throws {
+    guard let journal, path == target, file.origin == .created, !file.initial,
+      file.path.utf8.elementsEqual(source.utf8), let expected = file.digest,
+      journal.destination == remote.p.recoveryTarget(source)
+    else { throw FinderVersions.documentChanged }
+    let record = try PendingUpload(folder: journal.folder)
+    guard record.path.utf8.elementsEqual(source.utf8), record.documentDestination == target,
+      record.sealedUpload == expected
+    else { throw FinderVersions.documentChanged }
+    try journal.files.requireVerified(journal.file, digest: expected)
+    try journal.files.requireOriginal("journal.sqlite")
+    try journal.files.requireOriginal("payload.plist")
+  }
+}
+
+extension FinderDocumentSave {
+  /// A replacement follows the same retained-original path as an ordinary
+  /// upload. A failed inspection never removes a name or publishes a body.
+  func replace(
+    _ source: String, staged: Entry, with content: Data, at path: String, old: Entry,
+    on remote: Remote, using context: (root: URL, session: Storage.ReadSession),
+    check: () throws -> Void
+  ) throws -> Entry? {
+    guard let journal, !staged.directory, !old.directory, let leaf = path.remoteName,
+      old.name.utf8.elementsEqual(leaf.utf8),
+      let observed = try review(path, current: old, session: context.session.generation)
+    else { throw FinderVersions.documentChanged }
+    try check()
+    if remote.p.kind == .dav {
+      _ = try staged.writeValidator(.dav)
+      _ = try old.writeValidator(.dav)
+      try remote.requireDAVWriteAccess(path, matching: old)
+    }
+    let editor = EditorSignal(path, profile: remote.p)
+    let transaction = UUID().uuidString
+    let backup = parent(path).appendingRemote("Mountly-backup-" + transaction)
+    let original = try remote.publicationDigest(
+      path, entry: old, verifying: observed.ranges, reading: context.session, check: check)
+    guard original == observed.digest else { throw FinderVersions.documentChanged }
+    try journal.files.requireVerified(journal.file, digest: content)
+    try journal.files.requireOriginal("journal.sqlite")
+    try journal.files.requireOriginal("payload.plist")
+    try check()
+    return try remote.publishStage(
+      source, staged: staged, content: content, to: path, replacing: old, original: original,
+      backup: backup, transaction: transaction, editor: editor, moveContext: context, check: check)
+  }
+}

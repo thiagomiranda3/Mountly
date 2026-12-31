@@ -1902,6 +1902,9 @@ package final class Storage: @unchecked Sendable {
           names = try journal.saveLocations(
             profile: s.profile, path: path, replacing: prior != nil, content: content,
             companion: companion)
+          if companion == .empty, let backup = names?.backup {
+            conditions?.finderSaveFolder?.displaced(backup)
+          }
         }
       }
       let targets = reservations.count == 1 ? [path] : try reservations.map { try s.canonical($0) }
@@ -1938,8 +1941,22 @@ package final class Storage: @unchecked Sendable {
         guard file.session == token, file.path.utf8.elementsEqual(resolved.utf8) else {
           throw Failure(L("Destino modificado."), 412)
         }
+        if let save = conditions?.finderMove?.save {
+          guard case .move(let dest) = change, dest == save.target else {
+            throw FinderVersions.documentChanged
+          }
+          try save.requireStage(resolved, file: file, as: s.canonical(dest), on: s.remote)
+        }
         if let digest = file.digest {
-          guard try s.remote.digest(resolved, entry: file.entry, check: check) == digest else {
+          let observed: Data
+          if conditions?.finderMove != nil {
+            observed = try s.remote.publicationDigest(
+              resolved, entry: file.entry, reading: ReadSession(owner: s, generation: token),
+              check: check)
+          } else {
+            observed = try s.remote.digest(resolved, entry: file.entry, check: check)
+          }
+          guard observed == digest else {
             throw Failure(L("Destino modificado."), 412)
           }
         } else if s.profile.kind != .s3 || !file.entry.versioned {
@@ -1997,9 +2014,14 @@ package final class Storage: @unchecked Sendable {
         ) { try s.checkSession(token) }
       case .mkdir:
         guard current == nil else { throw Failure(L("Já existe."), 405) }
-        try s.remote.mkdir(path)
+        try s.remote.mkdir(path, saving: conditions?.finderSaveFolder)
       case .delete:
         guard let e = current else { throw Failure(L("Item inexistente."), 404) }
+        if let folder = conditions?.finderSaveFolder {
+          guard e.directory else { throw Self.deleteBlocked }
+          try folder.removeMarker(at: path, on: s.remote, check: check)
+          break
+        }
         if e.directory, try !s.listing(path).0.isEmpty { throw Failure(L("Pasta não vazia."), 409) }
         try s.remote.requireDAVWriteAccess(path, matching: e)
         try s.checkSession(token)
@@ -2036,15 +2058,31 @@ package final class Storage: @unchecked Sendable {
         try s.checkSession(token)
         try s.remote.copyS3(path, s.canonical(dest), entry: reviewed) { try s.checkSession(token) }
       case .move(let dest):
-        guard let e = current, try s.lookup(dest) == nil
+        let save = conditions?.finderMove?.save
+        let existing = try s.lookup(dest)
+        guard let e = current, existing == nil || save != nil
         else { throw Failure(L("Destino indisponível."), 412) }
         let target = try s.canonical(dest)
         try s.remote.requireDAVWriteAccess(path, matching: e)
         try s.checkSession(token)
+        if let folder = conditions?.finderSaveFolder {
+          try folder.retire(path, entry: e, to: target, on: s.remote, check: check)
+          break
+        }
         let moveRead = ReadSession(owner: s, generation: token)
-        let confirmed = try s.remote.move(
-          path, target, entry: e, moveContext: (moveRoot, moveRead)
-        ) { try s.checkSession(token) }
+        let confirmed: Entry?
+        if let existing {
+          guard let save, let content = conditions?.finderFile?.digest else {
+            throw FinderVersions.documentChanged
+          }
+          confirmed = try save.replace(
+            path, staged: e, with: content, at: target, old: existing,
+            on: s.remote, using: (moveRoot, moveRead), check: check)
+        } else {
+          _ = try save?.review(target, current: nil, session: token)
+          confirmed = try s.remote.move(
+            path, target, entry: e, moveContext: (moveRoot, moveRead), check: check)
+        }
         if let transfer = conditions?.finderMove, let original = transfer.file {
           // S3 has already verified both paths and the destination's
           // content. A rename on another service needs fresh evidence.
@@ -2055,7 +2093,7 @@ package final class Storage: @unchecked Sendable {
             s.clear()
             guard let landed = try s.lookup(target), !landed.directory, landed.size == e.size,
               try s.lookup(path) == nil, let expected = original.digest,
-              try s.remote.digest(target, entry: landed, check: { try s.checkSession(token) }) == expected
+              try s.remote.publicationDigest(target, entry: landed, reading: moveRead, check: check) == expected
             else { throw Failure(L("Destino modificado."), 412) }
             try s.checkSession(token)
             try transfer.confirm(target, entry: landed)

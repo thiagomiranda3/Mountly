@@ -74,7 +74,7 @@ extension Manager {
   func export(_ record: PendingUpload, id: UUID) {
     guard canReviewPending(id) else { return }
     let panel = NSSavePanel()
-    panel.nameFieldStringValue = record.path.remoteName ?? L("Recuperado")
+    panel.nameFieldStringValue = (record.documentDestination ?? record.path).remoteName ?? L("Recuperado")
     if record.state == "receiving" { panel.nameFieldStringValue += ".partial" }
     savePending(panel, id: id) { [self] url, folder in
       let confirmed = try await RecoveryIO.perform(for: id) {

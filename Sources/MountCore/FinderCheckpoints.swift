@@ -19,19 +19,53 @@ final class FinderCheckpoints: Sendable {
   private let records = Mutex<[String: Value]>([:])
   private struct Created {
     let session: UInt64
-    let time: ContinuousClock.Instant
+    var time: ContinuousClock.Instant
     var progress: ContinuousClock.Instant?
+    let save: FinderSaveFolder?
   }
   private let folders = Mutex<[String: Created]>([:])
 
   /// Even an exact match of the control bytes must be treated as
   /// ordinary data unless this mount just created its parent item.
-  func createdFolder(_ path: String, session: UInt64, now: ContinuousClock.Instant = .now) {
+  func createdFolder(
+    _ path: String, session: UInt64, save: FinderSaveFolder? = nil,
+    now: ContinuousClock.Instant = .now
+  ) {
     guard let name = path.remoteName else { return }
     let sidecar = parent(path).appendingRemote("._" + name)
     folders.withLock { table in
       if table.count >= 128 { table.removeAll(keepingCapacity: true) }
-      table[sidecar] = Created(session: session, time: now)
+      table[sidecar] = Created(session: session, time: now, save: save)
+    }
+  }
+
+  func saveFolder(_ path: String, session: UInt64, now: ContinuousClock.Instant = .now)
+    -> FinderSaveFolder?
+  {
+    guard let name = path.remoteName, FinderSaveFolder.recognizes(name) else { return nil }
+    let sidecar = parent(path).appendingRemote("._" + name)
+    return folders.withLock { table in
+      guard let created = table[sidecar], session == created.session, created.time <= now,
+        now - created.time < .seconds(60), let save = created.save,
+        save.path.utf8.elementsEqual(path.utf8)
+      else { return nil }
+      return save
+    }
+  }
+
+  /// The initial claim has to be fresh when the upload starts. Completing
+  /// it can take minutes. Only the original in-flight operation, in the
+  /// same session and folder instance, may renew the cleanup window.
+  func completedSave(
+    _ folder: FinderSaveFolder?, session: UInt64, now: ContinuousClock.Instant = .now
+  ) {
+    guard let folder, let name = folder.path.remoteName else { return }
+    let key = parent(folder.path).appendingRemote("._" + name)
+    folders.withLock { table in
+      guard let current = table[key], current.save === folder, current.session == session,
+        current.time <= now
+      else { return }
+      table[key]?.time = now
     }
   }
 

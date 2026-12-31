@@ -1,6 +1,7 @@
 """Disposable macOS mounts, with independent server-side checks."""
 from collections import Counter
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import unicodedata
@@ -79,11 +80,58 @@ def observed_server(root, store, kind):
             yield name[len(prefix):], store.get_object(Bucket=BUCKET, Key=name)["Body"].read()
 
 
+def verify_document_race(kind, entries, protected):
+    # Failing an atomic save also makes Foundation try a reverse rename
+    # via another, empty reservation. Neither edit may replace the peer.
+    rows = list(entries)
+    expected = {"Atomic.txt": b"peer-value", "Report.txt": b"peer-value"}
+    folders = set()
+    atomic = Counter()
+    signed = set()
+    cloud = kind in ("S3", "WebDAV")
+    for name, content in rows:
+        if name in expected:
+            continue
+        parent, _, item = name.rpartition("/")
+        if re.fullmatch(r"\(A Document Being Saved By [^/]+\)/", name):
+            folders.add(name[:-1])
+            expected[name] = b""
+        elif re.fullmatch(r"Atomic\.txt\.sb-[A-Fa-f0-9]{8}-[a-zA-Z0-9]{6}", name):
+            atomic[content] += 1
+            expected[name] = content
+        elif protected and cloud and re.fullmatch(
+                r"Mountly-Trash-[0-9A-F-]{36}-Atomic\.txt\.sb-[A-Fa-f0-9]{8}-[a-zA-Z0-9]{6}", name):
+            check(str(uuid.UUID(name[14:50])).upper() == name[14:50], f"{kind} invalid retained name")
+            atomic[b""] += 1
+            expected[name] = b""
+        elif kind == "S3" and item.startswith(".Mountly-save-"):
+            token = item.removeprefix(".Mountly-save-")
+            check(str(uuid.UUID(token)).upper() == token
+                  and re.fullmatch(r"\(A Document Being Saved By [^/]+\)", parent),
+                  "S3 unexpected private marker")
+            folders.add(parent)
+            signed.add(name)
+            expected[name] = b""
+        elif kind != "S3" and re.fullmatch(r"\.Mountly-empty-[0-9A-F-]{36}-[0-9a-f]{64}", item):
+            signed.add(name)
+            expected[name] = b""
+    check(atomic == Counter({b"My new edit of Atomic.txt\n": 1, b"": int(protected)}),
+          f"{kind} unexpected staged bytes after save failure")
+    check(len(folders) == 1, f"{kind} missing temporary directory")
+    folder = next(iter(folders))
+    expected[folder + "/Report.txt"] = b"My new edit of Report.txt\n"
+    parents = Counter(n.rpartition("/")[0] for n in signed)
+    check(parents == ({folder: 1} if kind == "S3" else {folder: 1, "": 1}),
+          f"{kind} unexpected reservation inventory after conflict")
+    verify(kind, rows, expected)
+
+
 def verify(scope, entries, expected, *, placeholders=False):
     # The Finder and the Mac file system can return different Unicode forms.
     seen = set()
     retained = Counter()
     backups = Counter()
+    archives = set()
     saved = 0
     for raw, content in entries:
         name = unicodedata.normalize("NFC", raw)
@@ -99,7 +147,16 @@ def verify(scope, entries, expected, *, placeholders=False):
                   and str(uuid.UUID(suffix.removesuffix("-Contrato.txt"))).upper() == suffix.removesuffix("-Contrato.txt"),
                   f"{scope} wrong retained copy {name!r}")
             saved += 1
-        elif placeholders == "race" and name.startswith("Mountly-backup-"):
+        elif placeholders == "document" and name == "._Outro.txt":
+            check(len(content) == 4096 and content.startswith(b"\x00\x05\x16\x07\x00\x02\0\0Mac OS X        ")
+                  and content[24:26] == b"\x00\x02" and content[84:88] == b"ATTR",
+                  f"{scope} incomplete Save As AppleDouble")
+        elif placeholders == "document" and name.startswith(".Mountly-save-") and name.endswith("/"):
+            suffix = name[:-1].removeprefix(".Mountly-save-")
+            check(content == b"" and str(uuid.UUID(suffix)).upper() == suffix,
+                  f"{scope} malformed retained directory {name!r}")
+            archives.add(name[:-1])
+        elif placeholders in ("document", "race") and name.startswith("Mountly-backup-"):
             suffix = name.removeprefix("Mountly-backup-")
             check(str(uuid.UUID(suffix)).upper() == suffix, f"{scope} invalid backup name")
             backups[content] += 1
@@ -115,7 +172,21 @@ def verify(scope, entries, expected, *, placeholders=False):
             continue
         else:
             raise RuntimeError(f"{scope} unexpected file {raw!r}")
-    if placeholders == "race":
+    if placeholders == "document":
+        originals = ["Atômico", "Relatório #1"] + ([] if scope == "S3" else ["Direto"])
+        check(backups == Counter(f"Original {item}\n".encode() for item in originals),
+              f"{scope} missing recovery bytes or unrecognized backup {backups}")
+        check("._Outro.txt" in seen, f"{scope} missing AppleDouble from Save As")
+        if scope == "S3":
+            check(not archives and not retained, "S3 unexpected retained folders")
+        else:
+            check(len(archives) == 2 and set(retained) == archives | {""}
+                  and sorted(retained[folder] for folder in archives) == [1, 2] and retained[""] == 2,
+                  f"{scope} unexpected retained folder contents {retained}")
+    elif placeholders == "document-interrupt":
+        check(retained == {"": 10, "(A Document Being Saved By Example)": 1},
+              f"{scope} unexpected save reservation count {retained}")
+    elif placeholders == "race":
         check(retained == {"": 2} and backups == {b"": 1, b"from here": 2, b"first edit": 1},
               f"{scope} lost an original or a creation record")
     elif placeholders == "companions":
@@ -140,10 +211,10 @@ def run(base, root, store, env):
     # Never recurse into the mount points from a TemporaryDirectory cleanup.
     target = Path(tempfile.mkdtemp(prefix="mountly-finder-", dir=base))
     mode = env["MOUNTLY_FINDER_ROUNDTRIP"]
-    check(mode in ("occupied", "actions", "copy", "return", "visibility", "race", "companions", "conflict", "flush", "move-failure", "metadata"), "Unknown roundtrip")
+    check(mode in ("document", "document-interrupt", "document-race", "occupied", "actions", "copy", "return", "visibility", "race", "companions", "conflict", "flush", "move-failure", "metadata"), "Unknown roundtrip")
     if env.get("MOUNTLY_FINDER_S3_UNVERSIONED") == "1":
         check(mode in ("copy", "metadata", "return"), "Unversioned test requires a copy")
-    elif mode in ("occupied", "actions", "copy", "return", "race", "companions", "conflict", "flush", "move-failure", "metadata"):
+    elif mode in ("document", "document-interrupt", "document-race", "occupied", "actions", "copy", "return", "race", "companions", "conflict", "flush", "move-failure", "metadata"):
         store.put_bucket_versioning(Bucket=BUCKET, VersioningConfiguration={"Status": "Enabled"})
     if mode == "copy":
         put_disk(target / "Input", selection("Mac"))
@@ -158,6 +229,14 @@ def run(base, root, store, env):
             (target / f"Download-{kind}").mkdir()
             seed = {"Upload/": b"", "Between/": b""}
             seed.update({"Remote/" + k: v for k, v in selection(kind).items()})
+        elif mode == "document-interrupt":
+            seed = {key + ".txt": b"Original" for key in ("stage", "stop", "locked", "busy", "exclusive", "wake")}
+            seed.update({"empty.txt": b"", "replay.txt": b"first version"})
+        elif mode == "document-race":
+            seed = {"Atomic.txt": b"base-value", "Report.txt": b"base-value"}
+        elif mode == "document":
+            seed = {name + ".txt": f"Original {name}\n".encode()
+                    for name in ("Direto", "Atômico", "Base", "Relatório #1")}
         elif mode == "occupied":
             seed = {"Contrato.txt": b"Previous remote version\n"}
         elif mode == "actions":
@@ -190,6 +269,69 @@ def run(base, root, store, env):
                 verify("Mac from " + kind, observed_disk(target / f"Download-{kind}"), selection(kind))
             except RuntimeError as exc:
                 errors.append(str(exc))
+        elif mode == "document-interrupt":
+            folder = "(A Document Being Saved By Example)"
+            peer = b"W" * 131073
+            expected = {"Saved.txt": b"Saved copy", folder + "/Peer.bin": peer}
+            names = ("empty.txt", "replay.txt")
+            expected.update({name: ("second edit of " + name).encode() for name in names})
+            for index, key in enumerate(("stage", "stop", "locked", "busy", "exclusive", "wake")):
+                name = key + ".txt"
+                edit = bytes([index + 1]) * len(peer)
+                expected[name] = b"Original"
+                expected[name + ".sb-12345678-abc123"] = peer if key == "stage" else edit
+                try:
+                    check((target / f"Restored-{kind}-{name}").read_bytes() == edit,
+                          f"{kind} wrong edit recovered for {name}")
+                except (RuntimeError, OSError) as exc:
+                    errors.append(str(exc))
+            rows = list(observed_server(root, store, kind))
+            originals = Counter([b"", b"first version"] + [("first edit of " + n).encode() for n in names])
+            for key, body in rows:
+                if key.startswith("Mountly-backup-"):
+                    token = key.removeprefix("Mountly-backup-")
+                    check(str(uuid.UUID(token)).upper() == token, f"{kind} invalid backup name")
+                    originals[body] -= 1
+                    expected[key] = body
+            if any(originals.values()):
+                errors.append(f"{kind} wrong retained versions {originals}")
+            if kind == "S3":
+                keys = [name for name, _ in rows if name.startswith(folder + "/.Mountly-save-")]
+                if len(keys) == 1:
+                    expected[keys[0]] = b""
+                else:
+                    errors.append("S3 failed cleanup must retain its own marker")
+            try:
+                verify(kind, rows, expected, placeholders=None if kind == "S3" else mode)
+            except RuntimeError as exc:
+                errors.append(str(exc))
+            continue
+        elif mode == "document-race":
+            try:
+                verify_document_race(kind, observed_server(root, store, kind),
+                                     env.get("MOUNTLY_FINDER_GUARD") == "1")
+            except (RuntimeError, ValueError) as exc:
+                errors.append(str(exc))
+            for name in ("Atomic.txt", "Report.txt"):
+                try:
+                    actual = target / f"Recovered-{kind}-{name}"
+                    check(actual.read_bytes() == f"My new edit of {name}\n".encode(),
+                          f"{kind} wrong recovery for {name}")
+                except (RuntimeError, OSError) as exc:
+                    errors.append(str(exc))
+            continue
+        elif mode == "document":
+            expected = {name + ".txt": f"Conteúdo de {name} · edição nova\n".encode()
+                        for name in ("Direto", "Novo", "Atômico", "Outro", "Relatório #1")}
+            expected["Base.txt"] = b"Original Base\n"
+            if kind == "S3":
+                key = "Finder-S3/Direto.txt"
+                versions = store.list_object_versions(Bucket=BUCKET, Prefix=key)
+                earlier = [row for row in versions.get("Versions", [])
+                           if row["Key"] == key and not row["IsLatest"]]
+                check(len(earlier) == 1 and store.get_object(
+                    Bucket=BUCKET, Key=key, VersionId=earlier[0]["VersionId"]
+                )["Body"].read() == b"Original Direto\n", "S3 missing original document")
         elif mode == "occupied":
             check((target / "Contrato.txt").read_bytes() == b"The incoming version, a new text.\n",
                   "Local source changed during name conflict")
@@ -261,7 +403,7 @@ def run(base, root, store, env):
         try:
             reservations = mode in ("actions", "return", "race", "copy", "companions") and kind != "S3"
             verify(kind, observed_server(root, store, kind), expected,
-                   placeholders=mode if replace or reservations else None)
+                   placeholders=mode if mode == "document" or replace or reservations else None)
         except RuntimeError as exc:
             errors.append(str(exc))
     check(not errors, "\n".join(errors))

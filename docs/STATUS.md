@@ -10,6 +10,18 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC25 · Em desenvolvimento
 
+### Compilação 269
+
+**[M310 · Salvar e Salvar Como pelo macOS](BUILD.md#cópia-entre-volumes-e-conflitos-no-finder).** O teste montou volumes descartáveis SFTP, FTP, FTPS explícito e implícito, WebDAV e S3 versionado. Em cada volume, o Mac gravou diretamente, criou e substituiu arquivos por escrita atômica e usou as duas operações do AppKit. As 30 gravações retornaram os bytes esperados. Depois da ejeção, um verificador independente conferiu os nomes, os dados, as cópias anteriores e o arquivo AppleDouble de Salvar Como.
+
+O Mountly acompanha o temporário de uma gravação nativa até o nome definitivo. Só permite substituir um documento se tiver confirmado sua criação temporária e puder conferir o conteúdo anterior lido ou publicado por esta montagem. A troca mantém o original no servidor. O diário local permanece disponível para exportação se faltar a confirmação final. O painel mostra o nome proposto e o nome temporário. Os ensaios de edição usam [a operação de salvamento seguro do AppKit](https://developer.apple.com/documentation/appkit/nsdocument/writesafely(to:oftype:for:)) sem abrir a janela de um aplicativo.
+
+**[M311 · Conflitos durante a troca](BUILD.md#cópia-entre-volumes-e-conflitos-no-finder).** Com e sem proteção contra exclusões, um cliente independente mudou o destino entre o envio e a troca, sem mudar o tamanho. Nas 24 tentativas, o Mac informou falha, o outro conteúdo permaneceu no destino e as 24 edições locais foram exportadas após a ejeção. A sequência de recuperação do editor tentou trocar o nome do original depois de um bloqueio. A ponte agora protege os dois caminhos antes de responder, inclusive após um desbloqueio.
+
+O teste de interrupções também trocou os bytes do temporário, encerrou a conexão antes da troca, bloqueou o destino e mudou a sessão. Dois casos extras trataram um bloqueio ainda sem versão associada e a exigência de não sobrescrever. Nos seis serviços, os dois casos permitiam renomear o original depois da recusa. No segundo, o cliente conseguia apagar também o temporário. Agora a ponte mantém a proteção após soltar o bloqueio e reconhece o nome de destino anotado durante o envio, sem conceder permissão para substituir. O teste confere os originais e as seis edições em cada serviço, inclusive por exportação do diário após a desconexão. Uma leitura seguida da consulta dos últimos cinco bytes expôs uma falha ao salvar no S3. A publicação passou a usar a sessão de leitura somente para essa conferência, inclusive durante uma segunda gravação.
+
+Quando outro cliente cria um arquivo na pasta de salvamento, a limpeza para e o menu pede para conferir a pasta. O Mountly não envia uma exclusão recursiva. A confirmação de um envio demorado renova o prazo de limpeza apenas para a pasta criada na mesma sessão. As reservas vazias do Mac podem ficar no servidor em pastas ocultas `.Mountly-save-…`. No S3 a pasta temporária usa um objeto de controle com versão própria. O servidor de teste não atribuiu versão aos marcadores terminados em barra. O ensaio não garante exclusão mútua com programas externos em servidores que não oferecem essa operação.
+
 ### Compilação 268
 
 **[M311 · Envio sem tamanho declarado](BUILD.md#recepção-de-um-documento-com-pouco-espaço).** Duas execuções sob carga interromperam a conexão depois de o Mountly recusar uma gravação. Quando o Mac enviava em blocos, o prazo da primeira resposta podia terminar enquanto ainda chegavam dados. Agora cada MiB recebido renova o limite de cinco segundos, com ou sem tamanho declarado. O cliente já recebeu a recusa e os bytes descartados nunca chegam ao diário ou ao servidor.
