@@ -669,37 +669,44 @@ func davMixedRangesCannotBecomeOneSavedFile() async throws {
     #expect(ranges == "0-\(entry.size - 1)\n")
   }
 
-  @Test(.enabled(if: enabled))
-  func davNativeCloseCancelsAnUncommittedRequest() async throws {
+  @Test(.enabled(if: enabled), arguments: [true, false])
+  func davNativeCloseCancelsAnUncommittedRequest(singleSocket: Bool) async throws {
     let storage = try Storage(Account(try davTestProfile()))
     let mount = try await NetworkVolume(storage)
     defer { mount.stop() }
     let directory = URL(
       filePath: try #require(
         ProcessInfo.processInfo.environment["MOUNTLY_READER_BARRIER"]))
-    let name = "group-native-cancel"
+    let name = singleSocket ? "group-native-socket" : "group-native-cancel"
     let release = directory.appending(path: name)
     defer { try? Data().write(to: release, options: .withoutOverwriting) }
     let started = directory.appending(path: name + ".started")
-    let metadata = try await mount.call("HEAD", name, ["User-Agent": "WebDAVFS/3.0.0"])
-    try #require(metadata.status == 200 && metadata["Connection"] == "keep-alive")
-    let active = Task {
-      try await mount.call("GET", name, ["User-Agent": "WebDAVFS/3.0.0"])
+    func requirePending() async throws {
+      try await waitForCondition { FileManager.default.fileExists(atPath: started.path) }
+      try #require((await storage.statistics()).streaming)
+      let pending = try #require(storage.readActivity.preparations.first)
+      #expect(mount.bridge.connections.statistics.requests == 2)
+      #expect(pending.path == name && pending.phase == .loading(0))
+      #expect(storage.readActivity.snapshot() == nil)
     }
-    defer { active.cancel() }
-    try await waitForCondition { FileManager.default.fileExists(atPath: started.path) }
-    try #require((await storage.statistics()).streaming)
-    let pending = try #require(storage.readActivity.preparations.first)
-    #expect(mount.bridge.connections.statistics.accepted == 1)
-    #expect(pending.path == name && pending.phase == .loading(0))
-    #expect(storage.readActivity.snapshot() == nil)
-    active.cancel()
-    do {
-      _ = try await active.value
-      Issue.record("Native request completed after cancellation")
-    } catch is CancellationError {
-    } catch let error as URLError {
-      #expect(error.code == .cancelled)
+    if singleSocket {
+      try await mount.closePendingRead(name, when: requirePending)
+    } else {
+      let metadata = try await mount.call("HEAD", name, ["User-Agent": "WebDAVFS/3.0.0"])
+      try #require(metadata.status == 200 && metadata["Connection"] == "keep-alive")
+      let active = Task {
+        try await mount.call("GET", name, ["User-Agent": "WebDAVFS/3.0.0"])
+      }
+      defer { active.cancel() }
+      try await requirePending()
+      active.cancel()
+      do {
+        _ = try await active.value
+        Issue.record("Native request completed after cancellation")
+      } catch is CancellationError {
+      } catch let error as URLError {
+        #expect(error.code == .cancelled)
+      }
     }
     try await waitForCondition { !(await storage.statistics()).streaming }
     try await waitForCondition { storage.readActivity.preparations.isEmpty }

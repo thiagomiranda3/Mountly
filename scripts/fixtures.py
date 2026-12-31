@@ -3,7 +3,7 @@
 import asyncio, os, subprocess, tempfile, threading, socket, time
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
-from interrupted_reads import InterruptedReads, ReadServer
+from interrupted_reads import InterruptedReads, ReadServer, SIZES as READ_SIZES
 from two_macs import interrupt, run_peers
 from fixture_protocols import DIRECT, FILES, IMPLICIT_FTPS, quoted_validators
 from ftp_staging import MutableTrace, StagedDisconnect
@@ -1064,6 +1064,10 @@ async def main():
                 # scheduling the cancellation itself. Exercise all clients
                 # together without hundreds of unrelated Swift test cases.
                 barriers = (
+                    # Native clients must also drain a refused chunked PUT
+                    # within the real five-second socket deadline.
+                    "loopbackRejectsAPutBeforeTheFirstByteAndClosesAfterward|"
+                    "bufferedCopyWithdrawalKeepsAJoinedRangeAlive|davNativeCloseCancelsAnUncommittedRequest|"
                     "dropQueuedPanelReads|silentBatchVerification|"
                     "davCopyCanStopWhileTheOriginIsSilent|silentDownloadVerification|managedDownloadListing|managedFolderListing|"
                     "managedFolderRestart|heldOfflineVersionListing|pausedPairWithReusedVersion|"
@@ -1103,6 +1107,7 @@ async def main():
                     result = await blocked.wait()
                     if not result:
                         probes = [
+                            "group-native-cancel", "group-native-socket", "group-copy-buffer-shared",
                             "group-panel-reset", "group-panel-cancel", "group-verify-folder",
                             "group-verify-folder-pause", "group-verify-archive",
                             "differences-silent",
@@ -1121,6 +1126,10 @@ async def main():
                                           for action in ("cancel", "pause", "changed"))
                         for probe in probes:
                             assert (interrupted.read_barrier / (probe + ".started")).exists(), probe
+                        shared = "group-copy-buffer-shared"
+                        requests = (interrupted.read_barrier / (shared + ".ranges")).read_text("ascii")
+                        if requests != f"0-{READ_SIZES[shared] - 1}\n":
+                            raise RuntimeError("Cancellation must preserve a single shared request")
                         print("PASS stalled transport barriers, cancellations and session resets", flush=True)
                 if not result and full_suite:
                     # Keep the integrity trial under load. Measure one GET for

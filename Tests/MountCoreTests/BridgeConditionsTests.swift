@@ -255,6 +255,30 @@ extension NetworkVolume {
   }
 
   #if DEBUG
+    /// Keep the HEAD and cancelled GET on the same socket. A URLSession
+    /// may schedule its GET on a new connection even after a keep-alive.
+    func closePendingRead(_ name: String, when pending: () async throws -> Void) async throws {
+      let requests = try await withSocket { io, port in
+        func send(_ method: String) async throws {
+          let fields = [
+            "\(method) \(root.appendingPathComponent(name).path) HTTP/1.1",
+            "Host: 127.0.0.1:\(port)", "Authorization: \(authorization)",
+            "User-Agent: WebDAVFS/3.0.0", "", "",
+          ]
+          try await io.send(Data(fields.joined(separator: "\r\n").utf8))
+        }
+        try await send("HEAD")
+        let head = try await io.headers()
+        try #require(head.target == "200" && head.fields["connection"] == "keep-alive")
+        try #require(io.buffer.isEmpty)
+        try await send("GET")
+        try await pending()
+        return bridge.connections.statistics.requests
+      }
+      #expect(requests == 2)
+      #expect(bridge.connections.statistics.accepted == 1)
+    }
+
     /// WebDAVFS can receive a refusal before it starts sending the body,
     /// but wait on the writer until *all* its buffered data has gone out.
     func checkEarlyRefusal(chunked: Bool, stopped: Bool) async throws {
