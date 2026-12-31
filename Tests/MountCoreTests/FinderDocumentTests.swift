@@ -38,6 +38,15 @@
         var p = try profile(kind, hidden: true, writable: true)
         p.protectFinderDeletes = true
         try await mounted(p) { point, _ in
+          let bulk = ProcessInfo.processInfo.environment["MOUNTLY_FINDER_BULK_READ"]
+          if bulk == "all" || bulk == kind.rawValue {
+            let start = ContinuousClock.now
+            let destination = root.appending(path: "Batch-" + kind.rawValue)
+            try FileManager.default.copyItem(at: point.appending(path: "Batch"), to: destination)
+            let files = try FileManager.default.contentsOfDirectory(atPath: destination.path)
+            try #require(files.count == 520)
+            print("DOCUMENT PRELOAD", kind.rawValue, files.count, start.duration(to: .now))
+          }
           func item(_ name: String) -> URL {
             point.appending(path: name + ".txt", directoryHint: .notDirectory)
           }

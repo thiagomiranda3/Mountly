@@ -380,3 +380,30 @@ private let digest = Data(SHA256.hash(data: bytes))
   #expect(throws: Failure.self) { try owner.reviewed("file", entry: entry, session: 4) }
   #expect(throws: Failure.self) { try owner.reviewed("small", entry: entry, session: 4) }
 }
+
+@Test func finderReadsStillAllowAnUnrelatedNewDocumentAfterCopyingALargeDirectory() throws {
+  let versions = FinderVersions(editing: true)
+  let first = "Batch/caf\u{00e9}.txt"
+  let recent = "A file open for editing"
+  func read(_ path: String) throws {
+    var reader = try #require(versions.beginRead(path, entry, range: 0..<5, session: 7))
+    reader.received(bytes)
+    versions.endRead(reader, success: true)
+  }
+  try read(first)
+  for i in 1..<(FinderReadProofs.capacity - 1) { try read("Batch/\(i)") }
+  try read(recent)
+  try read("One more")
+  for spelling in [first, "Batch/cafe\u{0301}.txt"] {
+    #expect(throws: Failure.self) { try versions.reviewed(spelling, entry: nil, session: 7) }
+    #expect(throws: Failure.self) { try versions.reviewed(spelling, entry: entry, session: 7) }
+    #expect(throws: Failure.self) { try versions.take(spelling, ifMatch: entry.etag, session: 7) }
+  }
+  let selected = try versions.reviewed(recent, entry: entry, session: 7)
+  #expect(selected?.digest == digest)
+  let save = FinderDocumentSave(target: "New.txt", versions: versions, previous: nil)
+  #expect(try save.review("New.txt", current: nil, session: 7) == nil)
+  #expect(throws: Failure.self) { try save.review("New.txt", current: entry, session: 7) }
+  try read(first)
+  #expect(try versions.reviewed(first, entry: entry, session: 7)?.digest == digest)
+}

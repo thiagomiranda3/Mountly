@@ -10,6 +10,16 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC25 · Em desenvolvimento
 
+### Compilação 270
+
+**[M308 e M310 · Salvar depois de uma cópia grande](BUILD.md#cópia-entre-volumes-e-conflitos-no-finder).** Ao copiar uma pasta com 520 arquivos de um volume WebDAV para o Mac, a leitura 513 esvaziava a tabela de verificações. O volume recusava até nomes novos. Falharam três de cinco operações seguintes, entre elas criar um arquivo e usar Salvar Como. Depois da correção, as 30 gravações passaram nos seis serviços. A conferência independente comparou os 3.120 arquivos baixados e os documentos no servidor depois da ejeção.
+
+A ponte conserva até 512 comprovantes completos e libera um de cada vez, sem tirar o lugar de transferências em andamento. Um filtro de Bloom registra os caminhos que perderam a conferência completa. Uma correspondência pode exigir nova leitura, nunca autorizar substituição ou exclusão. Os primeiros 8 KiB são alocados só quando falta espaço na tabela. O histórico de leituras usa até 1,13 MiB para esses filtros. Não existe varredura periódica.
+
+**Limites medidos.** Em um ensaio otimizado do filtro com os resumos já calculados, todos os 500 mil nomes anteriores foram reconhecidos. Entre outros 50 mil, 12 exigiriam conferência desnecessária. Com 250 mil nomes anteriores, a mesma amostra não teve recusa indevida. Em sessões longas, um filtro cheio pode exigir uma nova leitura ou outro nome para salvar. Os tamanhos e tempos desse ensaio não medem a memória total nem o custo de rede do aplicativo.
+
+**M311 · Muitos envios.** Depois de 20 mil registros de criação, o histórico de gravações bloqueava também a abertura de um arquivo sem relação com o lote. A lista de versões deslocadas usa agora blocos com prazo próprio. O teste avança o relógio entre três lotes de 20 mil registros, confere o bloqueio dos nomes anteriores, a abertura de nomes novos e o fim da proteção. Gravações verificadas continuam substituindo a referência anterior de cada arquivo.
+
 ### Compilação 269
 
 **[M310 · Salvar e Salvar Como pelo macOS](BUILD.md#cópia-entre-volumes-e-conflitos-no-finder).** O teste montou volumes descartáveis SFTP, FTP, FTPS explícito e implícito, WebDAV e S3 versionado. Em cada volume, o Mac gravou diretamente, criou e substituiu arquivos por escrita atômica e usou as duas operações do AppKit. As 30 gravações retornaram os bytes esperados. Depois da ejeção, um verificador independente conferiu os nomes, os dados, as cópias anteriores e o arquivo AppleDouble de Salvar Como.

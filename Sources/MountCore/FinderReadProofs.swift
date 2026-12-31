@@ -96,7 +96,9 @@ struct FinderReadProofs {
 
   private var reads = [Key: Read]()
   private var serial: UInt64 = 0
-  private var overflow = false
+  private var history = FinderPathHistory()
+  private var order = [Key]()
+  private var nextSlot = 0
   static let capacity = 512
   static let maxReplays = 8
   private let blockBudget: Int
@@ -139,17 +141,34 @@ struct FinderReadProofs {
     return blockBudget - blocksInUse
   }
 
+  /// Replace one finished receipt at a time. Preserve in-flight native
+  /// transfers and overlapping range checks even while copying a large
+  /// tree. A skipped key must also require a fresh read before mutation.
+  private mutating func admit(_ key: Key) -> Bool {
+    if order.count < Self.capacity {
+      order.append(key)
+      return true
+    }
+    for _ in order.indices {
+      let index = nextSlot
+      nextSlot = (index + 1) % Self.capacity
+      let candidate = order[index]
+      guard let old = reads[candidate], !old.state.collecting, old.checking.isEmpty
+      else { continue }
+      history.add(candidate)
+      _ = take(candidate)
+      order[index] = key
+      return true
+    }
+    history.add(key)
+    return false
+  }
+
   mutating func begin(
     _ key: Key, entry: Entry, range: Range<Int64>, session: UInt64,
     at now: ContinuousClock.Instant, webDAV: Bool = false, editing: Bool = false
   ) -> Reader? {
-    if reads.count >= Self.capacity, reads[key] == nil {
-      // Losing the oldest proof must not permit a metadata-only delete.
-      // Start a new bounded set. Only fresh complete reads can qualify.
-      reads.removeAll(keepingCapacity: true)
-      blocksInUse = 0
-      overflow = true
-    }
+    if reads[key] == nil, !admit(key) { return nil }
     let version = SHA256.hash(data: Data(entry.etag.utf8))
     var read = Read(
       session: session, version: version, size: entry.size,
@@ -249,7 +268,7 @@ struct FinderReadProofs {
     -> FinderDelivery?
   {
     guard let read = reads[key] else {
-      if overflow { throw FinderVersions.missing }
+      if history.contains(key) { throw FinderVersions.missing }
       return nil
     }
     guard read.session == session, read.touched.duration(to: now) < .seconds(120),
@@ -265,7 +284,7 @@ struct FinderReadProofs {
   /// session changes or the bounded table evicts it.
   func forSave(_ key: Key, entry: Entry?, session: UInt64) throws -> FinderDelivery? {
     guard let read = reads[key] else {
-      if overflow { throw FinderVersions.documentChanged }
+      if history.contains(key) { throw FinderVersions.documentChanged }
       return nil
     }
     guard let entry, !entry.directory, read.session == session, read.size == entry.size,

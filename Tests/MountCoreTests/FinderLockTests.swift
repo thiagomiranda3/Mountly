@@ -226,3 +226,51 @@ import Testing
     #expect(expected?.entry == file.entry && expected?.digest == file.digest)
   }
 }
+
+@Test func finderOverflowKeepsUnrelatedPathsAvailableDuringRepeatedLargeCopies() async throws {
+  let table = FinderLocks()
+  let now = ContinuousClock.now
+  let payload = Data(repeating: 0, count: 32)
+  func batch(_ base: Int, at instant: ContinuousClock.Instant) async throws {
+    for n in base..<(base + 20_000) {
+      let name = n == base ? "Caf\u{00e9}-\(base)" : "Image-\(n)"
+      let creation = FinderLocks.File(
+        path: name, entry: Entry(name: name), digest: payload, session: 7, initial: true)
+      try await table.remember(name, creation: creation, now: instant)
+    }
+  }
+
+  try await batch(0, at: now)
+  // A missing witness for the old path is never a grant to remove it.
+  await #expect(throws: Failure.self) {
+    try await table.mutation("Cafe\u{0301}-0", nil, now: now)
+  }
+  // Swift randomizes path hashes per process. An occasional collision
+  // can conservatively refuse one name, never all unrelated names.
+  var accepted = 0
+  for index in 0..<32 {
+    let path = "New document \(index)"
+    if let independent = try? await table.acquire(path, nil, native: true, now: now) {
+      #expect(independent.expected == nil)
+      try await table.release(path, independent.token, now: now)
+      accepted += 1
+    }
+  }
+  #expect(accepted >= 31)
+  let second = now + .seconds(510)
+  try await batch(20_000, at: second)
+  for name in ["Image-5", "Image-20", "Image-19999", "Image-20005", "Image-30000"] {
+    await #expect(throws: Failure.self) {
+      try await table.mutation(name, nil, now: second)
+    }
+  }
+  let third = now + .seconds(610)
+  try await batch(40_000, at: third)
+  for name in ["Image-20005", "Image-39999", "Image-40005"] {
+    await #expect(throws: Failure.self) {
+      try await table.mutation(name, nil, now: third)
+    }
+  }
+  #expect(try await table.mutation("Image-5", nil, now: third + .seconds(600)) == nil)
+  #expect(try await table.mutation("Image-40005", nil, now: third + .seconds(600)) == nil)
+}

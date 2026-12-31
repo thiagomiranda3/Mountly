@@ -194,7 +194,7 @@ actor FinderLocks {
   private var recent = [String: Recent]()
   private var older = [String: Recent]()
   private var displaced = [Int: ContinuousClock.Instant]()
-  private var unknownUntil: ContinuousClock.Instant?
+  private var overflow = FinderLockHistory()
 
   private var blocked: Failure { Failure(L("Bloqueado."), 423) }
   private var changed: Failure { Failure(L("O destino mudou durante o envio."), 412) }
@@ -215,7 +215,8 @@ actor FinderLocks {
     // A missing witness after a busy batch is not permission to use
     // the latest server version. A hash collision can only refuse a
     // mutation. No names, timers or disk I/O for overflow records.
-    if (unknownUntil ?? now) > now || (displaced[path.hashValue] ?? now) > now {
+    let key = path.hashValue
+    if (displaced[key] ?? now) > now || overflow.contains(key, at: now) {
       throw changed
     }
     return nil
@@ -240,12 +241,9 @@ actor FinderLocks {
   }
 
   private func makeRoom(for count: Int, now: ContinuousClock.Instant) {
-    if displaced.count + count > 16384 {
-      displaced = displaced.filter { $0.value > now }
-      if displaced.count + count > 16384 {
-        unknownUntil = now + .seconds(600)
-        displaced.removeAll(keepingCapacity: true)
-      }
+    if displaced.count + count > 4096 {
+      overflow.retain(displaced, now: now)
+      displaced.removeAll(keepingCapacity: true)
     }
   }
 

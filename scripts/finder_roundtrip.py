@@ -211,6 +211,10 @@ def run(base, root, store, env):
     # Never recurse into the mount points from a TemporaryDirectory cleanup.
     target = Path(tempfile.mkdtemp(prefix="mountly-finder-", dir=base))
     mode = env["MOUNTLY_FINDER_ROUNDTRIP"]
+    bulk = env.get("MOUNTLY_FINDER_BULK_READ")
+    if bulk:
+        check(mode == "document" and bulk in ("all", *DIRECT), "Expected a bulk document run")
+        batch = {f"item-{n:04d}.txt": f"Item {n}\n".encode() for n in range(520)}
     check(mode in ("document", "document-interrupt", "document-race", "occupied", "actions", "copy", "return", "visibility", "race", "companions", "conflict", "flush", "move-failure", "metadata"), "Unknown roundtrip")
     if env.get("MOUNTLY_FINDER_S3_UNVERSIONED") == "1":
         check(mode in ("copy", "metadata", "return"), "Unversioned test requires a copy")
@@ -237,6 +241,8 @@ def run(base, root, store, env):
         elif mode == "document":
             seed = {name + ".txt": f"Original {name}\n".encode()
                     for name in ("Direto", "Atômico", "Base", "Relatório #1")}
+            if bulk in ("all", kind):
+                seed.update({"Batch/" + name: body for name, body in batch.items()})
         elif mode == "occupied":
             seed = {"Contrato.txt": b"Previous remote version\n"}
         elif mode == "actions":
@@ -250,7 +256,7 @@ def run(base, root, store, env):
     cmd = ["swift", "test", "--filter", "finderRoundTripLab"]
     if env.get("MOUNTLY_THREAD_SANITIZER") == "1":
         cmd.extend(["--scratch-path", ".build/tsan-rc", "--sanitize=thread"])
-    result = subprocess.run(cmd, env=dict(env, MOUNTLY_ROUNDTRIP_ROOT=str(target)), timeout=420)
+    result = subprocess.run(cmd, env=dict(env, MOUNTLY_ROUNDTRIP_ROOT=str(target)), timeout=1200 if bulk else 420)
     # No inspection of mount points, even on failure. Read local destinations
     # and the servers' objects directly, after the Swift process has exited.
     errors = []
@@ -324,6 +330,12 @@ def run(base, root, store, env):
             expected = {name + ".txt": f"Conteúdo de {name} · edição nova\n".encode()
                         for name in ("Direto", "Novo", "Atômico", "Outro", "Relatório #1")}
             expected["Base.txt"] = b"Original Base\n"
+            if bulk in ("all", kind):
+                expected.update({"Batch/" + name: body for name, body in batch.items()})
+                try:
+                    verify("Mac batch from " + kind, observed_disk(target / ("Batch-" + kind)), batch)
+                except (RuntimeError, OSError) as exc:
+                    errors.append(str(exc))
             if kind == "S3":
                 key = "Finder-S3/Direto.txt"
                 versions = store.list_object_versions(Bucket=BUCKET, Prefix=key)
