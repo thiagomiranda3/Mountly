@@ -1,8 +1,9 @@
-"""Verify a private rclone restore against the Mountly receipt. No network or writes."""
+"""Verify a private restore or match ciphertext against a separately saved vault ID. No network or writes."""
 
 import argparse
 import hashlib
 import os
+import re
 import stat
 import sys
 import unicodedata
@@ -37,7 +38,7 @@ def file_hash(fd, size, small):
     return digest.hexdigest(), record
 
 
-def scan(root, read):
+def scan(root, read, *, encrypted=False):
     """Anchor each lookup to an open parent. Keep at most one file open per level."""
     device = os.fstat(root).st_dev
     entries = {}
@@ -58,7 +59,12 @@ def scan(root, read):
                 name = unicodedata.normalize("NFC", row.name)
                 path = prefix + name
                 key = unicodedata.normalize("NFC", path.casefold())
-                require(1 <= len(name.encode()) <= 143 and len(path.encode()) <= 1023)
+                if encrypted:
+                    require(re.fullmatch(r"[0-9a-v]{26,255}", row.name))
+                    require(directory or info.st_size > 0)
+                else:
+                    require(1 <= len(name.encode()) <= 143)
+                require(len(path.encode()) <= 1023)
                 require(depth <= 32 and len(entries) < 4097 and key not in folded)
                 require(not any(c in name for c in ("\r", "\n", "\\")))
                 folded.add(key)
@@ -85,18 +91,35 @@ def scan(root, read):
     return entries, digests, markers
 
 
-def verify(folder):
-    """Return (entries, bytes). The receipt must come from the same trusted restore."""
+def inventory(folder, *, encrypted=False):
     root = os.open(folder, FLAGS | os.O_DIRECTORY)
     try:
         identity = stamp(os.fstat(root))
-        entries, hashes, markers = scan(root, True)
-        require(entries == scan(root, False)[0])
+        entries, hashes, markers = scan(root, True, encrypted=encrypted)
+        require(entries == scan(root, False, encrypted=encrypted)[0])
         require(stamp(os.fstat(root)) == identity)
         require(stamp(os.stat(folder, follow_symlinks=False)) == identity)
     finally:
         os.close(root)
 
+    return entries, hashes, markers
+
+
+def verify_id(folder, expected):
+    """Match an existing trusted ID against ciphertext. Does not decrypt anything."""
+    require(re.fullmatch(r"MV1-[a-f0-9]{64}", expected))
+    entries, hashes, _ = inventory(folder, encrypted=True)
+    require(len(entries) >= 2 and hashes)
+    proof = hashlib.sha256(b"Mountly sealed 1\n")
+    for path, (_, _, size) in sorted(entries.items()):
+        line = f"D {path}\n" if size is None else f"F {size} {hashes[path]} {path}\n"
+        proof.update(line.encode("ascii"))
+    require(expected == "MV1-" + proof.hexdigest())
+
+
+def verify(folder):
+    """Return (entries, bytes). The receipt must come from the same trusted restore."""
+    entries, hashes, markers = inventory(folder)
     if len(entries) == len(hashes) == 2 and SINGLE in markers:
         name = next(k for k in hashes if k != SINGLE)
         require(markers[SINGLE] == f"{hashes[name]}  {name}\n".encode())
@@ -121,7 +144,17 @@ def verify(folder):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=os.path.normpath)
+    parser.add_argument("--id", dest="expected", metavar="MV1-…",
+                        help="check an encrypted folder against a separately kept ID")
     args = parser.parse_args()
+    if args.expected is not None:
+        try:
+            verify_id(args.folder, args.expected)
+        except (OSError, ValueError):
+            print("Could not verify the vault ID. Keep both copies.", file=sys.stderr)
+            return 1
+        print("Encrypted vault matches the saved ID.")
+        return 0
     try:
         count, size = verify(args.folder)
     except (OSError, ValueError):

@@ -9,6 +9,12 @@ struct LocalVaultPane: View {
   @State var operation = Operation.create
   private var opening: Bool { operation != .create }
   @State private var verification: LocalVault.Check?
+  @State private var identify = false
+  @State private var savedReference = ""
+  @State private var compared = false
+  private var validReference: Bool {
+    savedReference.isEmpty || (try? VaultReference(savedReference)) != nil
+  }
   @State private var selection: URL?
   @State private var file: LocalVault.Source?
   @State private var collection: LocalVault.Selection?
@@ -27,7 +33,7 @@ struct LocalVaultPane: View {
   }
 
   private var ready: Bool {
-    selection != nil && !password.isEmpty && matches
+    selection != nil && !password.isEmpty && matches && validReference
       && (try? LocalVault.validate(password: password)) != nil
   }
 
@@ -53,6 +59,12 @@ struct LocalVaultPane: View {
             L(
               "Guarde a pasta inteira. Para restaurar, selecione a pasta e informe a mesma senha."
             ))
+        }
+        if compared {
+          Label(L("A cópia corresponde ao identificador salvo."), systemImage: "checkmark.seal")
+            .font(.callout)
+        } else if let value = verification?.reference {
+          VaultReferenceView(value: value)
         }
         HStack {
           Button(L("Mostrar no Finder")) {
@@ -161,6 +173,24 @@ struct LocalVaultPane: View {
           "O Mountly protege os nomes e o conteúdo em uma nova pasta. Inclui subpastas e arquivos ocultos. As etiquetas do Finder ficam nos originais."
         ))
     }
+    if opening {
+      VStack(alignment: .leading, spacing: 6) {
+        TextField(L("Identificador salvo (opcional)"), text: $savedReference)
+          .autocorrectionDisabled().privacySensitive()
+          .onChange(of: savedReference) { _, _ in issue = "" }
+        if !validReference {
+          Text(L("Cole o identificador inteiro, incluindo MV1- no início.")).font(.callout)
+            .foregroundStyle(.red)
+        } else if operation == .verify && savedReference.isEmpty {
+          Toggle(L("Gerar identificador desta cópia"), isOn: $identify)
+          if identify {
+            note(L("O cálculo faz uma leitura adicional dos arquivos criptografados."))
+          }
+        } else if !savedReference.isEmpty {
+          note(L("Se a cópia for diferente, o Mountly vai interromper a operação."))
+        }
+      }
+    }
     VStack(alignment: .leading, spacing: 8) {
       SecureField(L("Senha do cofre"), text: $password)
         .privacySensitive().onChange(of: password) { _, _ in issue = "" }
@@ -205,7 +235,12 @@ struct LocalVaultPane: View {
     }
   }
 
-  private func reset() {
+  private func reset(keepingReference: Bool = false) {
+    if !keepingReference {
+      savedReference = ""
+      identify = false
+    }
+    compared = false
     verification = nil
     selection = nil
     file = nil
@@ -266,7 +301,7 @@ struct LocalVaultPane: View {
       panel.message =
         opening ? L("Selecione a pasta do cofre.") : L("Até 256 itens de uma mesma pasta local.")
       guard let url = await pick(panel) else { return }
-      reset()
+      reset(keepingReference: true)
       activity = L("Conferindo seleção…")
       if opening {
         folder = try await LocalCopyFolder.inspect(url)
@@ -295,6 +330,7 @@ struct LocalVaultPane: View {
   private func submit() {
     guard ready, let selection else { return }
     start { id in
+      let expected = savedReference.isEmpty ? nil : try VaultReference(savedReference)
       let secret = password
       password = ""
       confirmation = ""
@@ -317,10 +353,11 @@ struct LocalVaultPane: View {
         let contents = try await LocalVault.contents(selection, in: folder, password: secret)
         if operation == .verify {
           show(.checking, for: id)
-          let check = try await contents.verify()
+          let check = try await contents.verify(identify: identify, expecting: expected)
           try Task.checkCancellation()
           guard request == id else { return }
           reset()
+          compared = expected != nil
           verification = check
           result = selection
           return
@@ -351,7 +388,7 @@ struct LocalVaultPane: View {
       let parent = try await LocalCopyFolder.inspect(
         target.deletingLastPathComponent(), freeName: target.lastPathComponent)
       if let opened {
-        try await opened.restore(to: target, in: parent, progress: update)
+        try await opened.restore(to: target, in: parent, expecting: expected, progress: update)
       } else if let collection {
         try await LocalVault.create(
           collection, password: secret, to: target, in: parent, progress: update)
@@ -362,6 +399,7 @@ struct LocalVaultPane: View {
         return
       }
       reset()
+      compared = expected != nil
       result = target
     }
   }

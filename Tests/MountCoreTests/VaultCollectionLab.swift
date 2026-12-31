@@ -132,6 +132,33 @@
       return (copy, try await LocalCopyFolder.inspect(copy))
     }
 
+    func references(_ original: VaultReference) async throws {
+      let (copy, folder) = try await replica("relocated")
+      let moved = try writer.inspectContents(copy, in: folder)
+      let check = try await moved.verify(expecting: original)
+      try #require(check.reference == original)
+      let priorInput = root.appendingPathComponent("prior", isDirectory: true)
+      try fm.createDirectory(at: priorInput, withIntermediateDirectories: false)
+      let a = priorInput.appendingPathComponent("A")
+      let b = priorInput.appendingPathComponent("B")
+      try Data("before".utf8).write(to: a, options: .withoutOverwriting)
+      try Data("second".utf8).write(to: b, options: .withoutOverwriting)
+      let prior = root.appendingPathComponent("prior-vault", isDirectory: true)
+      try writer.seal(try await LocalVault.collect([a, b]), to: prior, in: parent) { _, _, _ in }
+      let older = try writer.inspectContents(prior, in: try await LocalCopyFolder.inspect(prior))
+      let verified = try await older.verify(identify: true)
+      try #require(verified.files == 2 && verified.reference != original)
+      await #expect(throws: Failure.self) { try await older.verify(expecting: original) }
+      let target = root.appendingPathComponent("mismatched", isDirectory: true)
+      await #expect(throws: Failure.self) {
+        try await older.restore(to: target, in: parent, expecting: original) { _, _, _ in }
+      }
+      try #require(!fm.fileExists(atPath: target.path))
+      try noUnclaimedFiles()
+      print(
+        "PASS verified moved ciphertext, refused a different valid vault under the same password")
+    }
+
     func damagedInput() async throws {
       let first = try #require(archive.index.paths["Café/.oculto"])
       let second = try #require(archive.index.paths["Café/Notas/Relatório 1.bin"])

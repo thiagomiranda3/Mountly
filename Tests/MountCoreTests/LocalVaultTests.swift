@@ -61,6 +61,15 @@ import Testing
       let check = try await LocalVault.Contents.file(archive).verify()
       try #require(check == LocalVault.Check(files: 1, folders: 0))
       try #require(!FileManager.default.fileExists(atPath: recovered.path))
+      let entry = LocalVault.Contents.file(archive)
+      let id = try #require(try await entry.verify(identify: true).reference)
+      let altered = try VaultReference("MV1-" + String(repeating: "0", count: 64))
+      await #expect(throws: Failure.self) {
+        try await entry.restore(to: recovered, in: parent, expecting: altered) { _, _, _ in }
+      }
+      try #require(!FileManager.default.fileExists(atPath: recovered.path))
+      try Data(id.text.utf8).write(
+        to: folder.appending(path: "reference"), options: .withoutOverwriting)
       print("PASS single vault checked without extracting")
       try await archive.restore(to: recovered, in: parent) { phase in print("Restore phase", phase)
       }

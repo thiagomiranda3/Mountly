@@ -10,6 +10,10 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC16 · Em desenvolvimento
 
+### Compilação 204
+
+**[M243 · Identificar um cofre com uma referência externa](BUILD.md#identificador-de-um-cofre).** Gere uma referência na aba **Conferir** e use-a para conferir ou restaurar a cópia desejada. Em 31 de dezembro, Swift e Python reconheceram os mesmos bytes após uma mudança de pasta. O ensaio rejeitou outro cofre íntegro com a mesma senha antes de restaurar. Um contêiner Linux confirmou a cópia sem receber a senha e recusou um arquivo alterado. A opção fica desmarcada por padrão e não cria um histórico automático.
+
 ### Compilação 203
 
 **[M242 · Conferir um cofre sem extrair os arquivos](BUILD.md#conferir-o-cofre-local).** A aba **Conferir** mostra o total de arquivos e pastas depois de ler o conteúdo e reconstruir o recibo. Em 31 de dezembro, o ensaio local verificou um cofre de um arquivo e uma coleção de quatro arquivos e três pastas. Recusou arquivos trocados do mesmo tamanho, truncamento e uma pasta alterada. O teste de catálogo cobriu os 4.096 caminhos e rejeitou outra grafia Unicode. Os clientes independentes do macOS e do Alpine recuperaram os bytes de teste.

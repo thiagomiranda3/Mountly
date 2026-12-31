@@ -7,13 +7,14 @@ extension LocalVault {
 
     package func restore(
       to destination: URL, in parent: LocalCopyFolder,
-      progress: @escaping CollectionProgress
+      expecting expected: VaultReference? = nil, progress: @escaping CollectionProgress
     ) async throws {
-      switch self {
-      case .file(let one):
-        try await one.restore(to: destination, in: parent) { progress($0, 0, 1) }
-      case .collection(let many):
-        try await RecoveryIO.perform(for: LocalVault.work) {
+      try await RecoveryIO.perform(for: LocalVault.work) {
+        if let expected, try ciphertext().reference != expected { throw VaultReference.mismatch }
+        switch self {
+        case .file(let one):
+          try one.write(destination, in: parent) { progress($0, 0, 1) }
+        case .collection(let many):
           try many.restore(to: destination, in: parent, progress: progress)
         }
       }

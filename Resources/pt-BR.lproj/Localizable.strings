@@ -1696,3 +1696,14 @@
 "Cofre conferido" = "Cofre conferido";
 "O conteúdo conferiu com o recibo do cofre. Nenhum arquivo foi restaurado." = "O conteúdo conferiu com o recibo do cofre. Nenhum arquivo foi restaurado.";
 "Selecione a pasta do cofre. O Mountly lê e confere todos os arquivos sem gravar cópias descriptografadas no disco." = "Selecione a pasta do cofre. O Mountly lê e confere todos os arquivos sem gravar cópias descriptografadas no disco.";
+"Cole o identificador inteiro, incluindo MV1- no início." = "Cole o identificador inteiro, incluindo MV1- no início.";
+"Este cofre não corresponde ao identificador salvo. Mantenha as duas cópias e confira a versão escolhida." = "Este cofre não corresponde ao identificador salvo. Mantenha as duas cópias e confira a versão escolhida.";
+"A cópia corresponde ao identificador salvo." = "A cópia corresponde ao identificador salvo.";
+"Identificador salvo (opcional)" = "Identificador salvo (opcional)";
+"Gerar identificador desta cópia" = "Gerar identificador desta cópia";
+"O cálculo faz uma leitura adicional dos arquivos criptografados." = "O cálculo faz uma leitura adicional dos arquivos criptografados.";
+"Se a cópia for diferente, o Mountly vai interromper a operação." = "Se a cópia for diferente, o Mountly vai interromper a operação.";
+"Guarde este identificador em outro lugar para reconhecer esta versão do cofre." = "Guarde este identificador em outro lugar para reconhecer esta versão do cofre.";
+"Copiar identificador" = "Copiar identificador";
+"Identificador copiado" = "Identificador copiado";
+"Não foi possível copiar o identificador." = "Não foi possível copiar o identificador.";

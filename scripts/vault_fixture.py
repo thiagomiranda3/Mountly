@@ -102,6 +102,9 @@ def main():
             command.append("--skip-build")
         subprocess.run([*command, "--filter", "localVaultFixture"], env=env, check=True, timeout=360)
         check((folder / NAME).read_bytes() == payload, "Original changed")
+        from verify_vault import verify_id
+        verify_id(folder / "sealed", (folder / "reference").read_text())
+        print("PASS independent ID of the encrypted single-file vault")
         encrypted = list((folder / "sealed").iterdir())
         check(len(encrypted) == 2, "Expected two encrypted objects")
         for item in encrypted:

@@ -1696,3 +1696,14 @@
 "Cofre conferido" = "Vault checked";
 "O conteúdo conferiu com o recibo do cofre. Nenhum arquivo foi restaurado." = "The contents match the vault receipt. No files were restored.";
 "Selecione a pasta do cofre. O Mountly lê e confere todos os arquivos sem gravar cópias descriptografadas no disco." = "Choose the vault folder. Mountly reads and checks every file without writing decrypted copies to disk.";
+"Cole o identificador inteiro, incluindo MV1- no início." = "Paste the full ID, including MV1- at the start.";
+"Este cofre não corresponde ao identificador salvo. Mantenha as duas cópias e confira a versão escolhida." = "This vault does not match the saved ID. Keep both copies and check the version you selected.";
+"A cópia corresponde ao identificador salvo." = "This copy matches your saved ID.";
+"Identificador salvo (opcional)" = "Saved ID (optional)";
+"Gerar identificador desta cópia" = "Generate an ID for this copy";
+"O cálculo faz uma leitura adicional dos arquivos criptografados." = "This reads the encrypted files one more time.";
+"Se a cópia for diferente, o Mountly vai interromper a operação." = "Mountly will stop if this copy does not match.";
+"Guarde este identificador em outro lugar para reconhecer esta versão do cofre." = "Keep this ID in a separate place to recognize this version of the vault.";
+"Copiar identificador" = "Copy ID";
+"Identificador copiado" = "ID copied";
+"Não foi possível copiar o identificador." = "Couldn't copy the ID.";

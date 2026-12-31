@@ -13,7 +13,7 @@ import tempfile
 import unicodedata
 
 from vault_fixture import check
-from verify_vault import verify
+from verify_vault import verify, verify_id
 
 
 def tree(directory):
@@ -130,11 +130,21 @@ def linux_recovery(root, encrypted, expected):
             check(member.isdir() or member.isfile(), "Unexpected returned entry type")
             recovered[name] = None if member.isdir() else tar.extractfile(member).read()
     check(recovered == expected, "Alpine tree or data mismatch")
-    # Only send the checked fixture tree. No host directories or credentials.
+    # Send only synthetic fixture bytes and the expected ID. No password or host mounts.
     pull_if_missing(PYTHON)
     request = io.BytesIO()
     with tarfile.open(fileobj=request, mode="w") as tar:
         tar.add(Path(__file__).with_name("verify_vault.py"), arcname="verify_vault.py")
+        tar.add(root / "reference", arcname="reference")
+        for path, data in sorted(encrypted.items()):
+            info = tarfile.TarInfo(path)
+            if data is None:
+                info.type = tarfile.DIRTYPE
+                info.mode = 0o700
+                tar.addfile(info)
+            else:
+                info.size = len(data)
+                tar.addfile(info, io.BytesIO(data))
         for path, data in sorted(recovered.items()):
             info = tarfile.TarInfo("tree/" + path)
             if data is None:
@@ -147,6 +157,11 @@ def linux_recovery(root, encrypted, expected):
     script = """
         umask 077
         tar -xf -
+        python -I verify_vault.py sealed --id "$(cat reference)"
+        first="$(find sealed -type f | head -n 1)"
+        printf 0 >> "$first"
+        python -I verify_vault.py sealed --id "$(cat reference)" && exit 2
+        test "$?" -eq 1
         python -I verify_vault.py tree
         rmdir "tree/Café/Notas/Pasta vazia"
         python -I verify_vault.py tree && exit 2
@@ -183,6 +198,16 @@ def main():
         cmd = ["swift", "test"] + (["--skip-build"] if args.skip_build else [])
         subprocess.run([*cmd, "--filter", "collectionVaultFixture"], env=env, check=True, timeout=360)
         check(tree(source) == before, "Source changed")
+        reference = (root / "reference").read_text()
+        verify_id(root / "sealed", reference)
+        verify_id(root / "relocated", reference)
+        for name in ("prior-vault", "swapped"):
+            try:
+                verify_id(root / name, reference)
+            except ValueError:
+                continue
+            raise AssertionError("Another encrypted copy has the same ID")
+        print("PASS independent ID of relocated vault, rejected another vault and swapped files")
         check(tree(root / "returned") == expected, "Restored selection mismatch")
         check(not any((root / "config").iterdir()), "Private configuration still exists")
         expected["Mountly.collection"] = receipt(expected)

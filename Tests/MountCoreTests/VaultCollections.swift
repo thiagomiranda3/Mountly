@@ -118,6 +118,10 @@ import Testing
     try #require(verification == LocalVault.Check(files: 4, folders: 3))
     try #require(
       try FileManager.default.contentsOfDirectory(atPath: root.path).sorted() == diskBefore)
+    let identified = try await contents.verify(identify: true)
+    let reference = try #require(identified.reference)
+    try Data(reference.text.utf8).write(
+      to: root.appending(path: "reference"), options: .withoutOverwriting)
     let cancelled = Task.detached {
       withUnsafeCurrentTask { $0?.cancel() }
       return try await contents.verify()
@@ -125,7 +129,8 @@ import Testing
     await #expect(throws: CancellationError.self) { try await cancelled.value }
     print("PASS checked encrypted collection without a destination and cancelled a new check")
     let restored = root.appending(path: "returned", directoryHint: .isDirectory)
-    try await contents.restore(to: restored, in: parent) { phase, step, total in
+    try await contents.restore(to: restored, in: parent, expecting: reference) {
+      phase, step, total in
       print("RESTORE", phase, step, total)
     }
     for item in selection.catalog.items where !item.directory {
@@ -137,6 +142,7 @@ import Testing
     try archive.check()
     print("PASS collection recovered, all local inputs still intact")
     let lab = VaultCollectionLab(root: root, parent: parent, archive: archive)
+    try await lab.references(reference)
     try lab.collisions(selection)
     try await lab.cancellation(selection)
     try await lab.foreignBytes()

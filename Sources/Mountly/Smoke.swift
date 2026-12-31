@@ -41,6 +41,12 @@
     guard model.vaultOperation == nil else { throw Failure("Vault did not release the app") }
     try capture(LocalVaultPane(model: model), "vault-create")
     try capture(LocalVaultPane(model: model, operation: .verify), "vault-verify")
+    let reference = try VaultReference("MV1-" + String(repeating: "2ae8c6f0", count: 8))
+    let board = NSPasteboard.withUniqueName()
+    defer { board.releaseGlobally() }
+    guard VaultReferenceView.copy(reference, to: board),
+      board.string(forType: .string) == reference.text else { throw Failure("Incomplete vault ID") }
+    try capture(VaultReferenceView(value: reference).padding(20).frame(width: 444), "vault-id")
     try capture(LocalVaultPane(model: model, operation: .restore), "vault-restore")
     for kind in [Provider.sftp, .dav, .ftp, .ftps, .implicitFTPS, .s3, .nfs, .smb] {
       var profile = Profile()

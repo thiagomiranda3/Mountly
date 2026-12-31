@@ -201,6 +201,21 @@ O [ensaio de custo](../scripts/vault_cost.py) usa a configuração otimizada por
 
 Na compilação 203, a [conferência sem extração](../Sources/MountCore/VaultCheck.swift) usa o mesmo leitor de recibos da restauração. O rclone calcula SHA-256 durante a leitura de cada arquivo. O Mountly recebe a lista de somas, limitada a 512 bytes para o formato de um arquivo e a 8 MiB para coleções. O catálogo vincula os dados aos caminhos exatos, aos tamanhos e às pastas vazias. Basta uma linha desconhecida, duplicada ou incompleta para interromper a conferência. Os testes verificam um arquivo truncado, itens trocados com o mesmo tamanho, substituição de uma entrada depois de abrir a pasta, cancelamento e ausência de pasta de saída.
 
+### Identificador de um cofre
+
+O [identificador externo](../Sources/MountCore/VaultReference.swift) é opcional. O [verificador independente](../scripts/verify_vault.py) aceita a pasta ainda criptografada no macOS ou no Linux. Guarde o código fora dela, em um local de confiança. Para comparar, cole o código completo na segunda linha, quando o shell aguardar a entrada.
+
+```sh
+read -r referencia
+python3 scripts/verify_vault.py "/caminho/do/cofre" --id "$referencia"
+```
+
+A comparação confirma que a árvore armazenada é a mesma da referência. Ela não atesta autoria nem testa a senha. Para testar a recuperação, use também **Conferir** no Mountly ou faça uma restauração de teste.
+
+O valor começa com `MV1-` seguido do SHA-256 em hexadecimal minúsculo. O cálculo usa o cabeçalho `Mountly sealed 1` e uma linha por caminho criptografado relativo em ordem de bytes, inclusive o recibo e as pastas vazias. Cada linha termina com LF, inclusive o cabeçalho. As linhas são `D caminho` ou `F tamanho sha256 caminho`, com o tamanho em bytes decimais e a soma sobre os bytes criptografados. Datas, localização da raiz e o arquivo regular `.DS_Store` ficam de fora. Não há nomes originais no código. Uma referência guardada junto do cofre pode ser substituída com ele.
+
+A bateria `vault_collection.py --docker` confere o identificador no Mac e em um contêiner separado sem a senha. Uma alteração de um byte impede a confirmação. O ensaio Swift verifica a troca por outro cofre válido com a mesma senha e exige que não apareça nenhum destino.
+
 ### Conferir uma coleção sem o Mountly
 
 A [seleção de vários itens](../README.md#cofre-local) usa a mesma configuração local do cofre de um arquivo. O auxiliar recebe um item de cada vez por descritor em uma pasta de trabalho vazia. O destino final só é criado por renomeação exclusiva depois de sincronizar os arquivos e os diretórios, revalidar a origem e conferir os resultados. Uma interrupção antes da publicação só autoriza remover os itens conhecidos que conservaram a identidade conferida.
