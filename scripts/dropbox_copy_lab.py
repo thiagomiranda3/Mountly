@@ -10,6 +10,7 @@ import re
 import subprocess
 from threading import Thread
 
+from cloud_copy_lab import before_receipt
 from dropbox_lab import (
     COUNTS, DATA, ERRORS, HASH, REV, SCOPE, USER, DropboxFixture, Server, mark,
 )
@@ -80,34 +81,35 @@ class CopyService(DropboxFixture):
         CREATED[mode] = payload
         return self.reply(dict(content_hash=expected))
 
-    def cost(self, size):
-        count = self.server.mib << 20
-        block = b"\0" * (4 << 20)
+    def cost(self, mode, size):
+        count = 1 if mode == "smallcopy" else self.server.mib << 20
+        block = (b"M" if mode != "cost" else b"\0") * min(count, 4 << 20)
         expected = sha256(b"".join(sha256(block[:min(len(block), count - i)]).digest()
             for i in range(0, count, len(block)))).hexdigest()
-        name = "Relatório cost 😀.bin"
+        name = f"Relatório {mode} 😀.bin"
         meta = dict(name=name, path_display="/" + name, id="id:sample", rev=REV,
                     size=count, content_hash=expected, is_downloadable=True)
         if self.path == "/2/files/get_metadata":
             assert json.loads(self.rfile.read(size)) == {"path": "/" + name}
-            mark("cost", "metadata")
-            if not COUNTS["cost", "upload"]:
+            mark(mode, "metadata")
+            if not COUNTS[mode, "upload"]:
                 return self.reply({"error": {".tag": "path", "path": {".tag": "not_found"}}}, 409)
             meta[".tag"] = "file"
             return self.reply(meta)
         if self.path == "/2/files/upload":
-            assert mark("cost", "upload") == 1 and size == count
+            assert mark(mode, "upload") == 1 and size == count
             assert json.loads(self.headers["Dropbox-API-Arg"]) == dict(
                 path="/" + name, content_hash=expected, mode="add", autorename=False, strict_conflict=True)
             while size:
                 n = min(len(block), size)
                 assert self.rfile.read(n) == block[:n]
                 size -= n
+            before_receipt(self.server, mode)
             return self.reply(meta)
         assert self.path == "/2/files/download" and size == 0
         assert self.headers["Range"] == f"bytes=0-{count - 1}"
         assert json.loads(self.headers["Dropbox-API-Arg"]) == {"path": "rev:" + REV}
-        assert mark("cost", "readback") == 1
+        assert mark(mode, "readback") == 1
         self.send_response(206)
         self.send_header("Content-Length", str(count))
         self.send_header("Content-Range", f"bytes 0-{count - 1}/{count}")
@@ -200,8 +202,8 @@ class CopyService(DropboxFixture):
         assert match
         mode = match[1].removeprefix("gui")
         size = int(self.headers["Content-Length"])
-        if mode == "cost" and self.server.mib:
-            return self.cost(size)
+        if mode in ("cost", "smallcopy", "together") and self.server.mib:
+            return self.cost(mode, size)
         expected = b"" if mode == "empty" else DATA
         digest = sha256().hexdigest() if mode == "empty" else HASH
         name = f"Relatório {mode} 😀.bin"
@@ -317,10 +319,18 @@ def main():
     parser.add_argument("--gui", choices=("pt-BR", "en"))
     parser.add_argument("--docker", action="store_true")
     parser.add_argument("--mib", type=int)
+    parser.add_argument("--tsan", action="store_true", help="use .build/tsan-rc with Thread Sanitizer")
     args = parser.parse_args()
     if args.mib is not None and (args.gui or args.docker or not 1 <= args.mib <= 150):
         parser.error("--mib accepts 1 to 150 MiB without --gui or --docker")
-    cmd = ["swift", "test", "--filter", "dropboxNewCopyCost" if args.mib else "dropboxNewCopyLab"]
+    if args.gui and args.tsan:
+        parser.error("Use --tsan without the GUI")
+    if not __debug__:
+        raise RuntimeError("Run this fixture with assertions enabled")
+    swift = ["swift", "test"]
+    if args.tsan:
+        swift.extend(["--scratch-path", ".build/tsan-rc", "--sanitize=thread"])
+    cmd = [*swift, "--filter", "dropboxNewCopyCost" if args.mib else "dropboxNewCopyLab"]
     if args.skip_build:
         cmd.append("--skip-build")
     lab = None
@@ -345,7 +355,7 @@ def main():
             if not args.mib and not args.gui:
                 assert not any(key[1] == "renew" for key in COUNTS)
                 before = {mode: count for (mode, action), count in COUNTS.items() if action == "upload"}
-                subprocess.run(["swift", "test", "--skip-build", "--filter", "dropboxCompareRelaunch"],
+                subprocess.run([*swift, "--skip-build", "--filter", "dropboxCompareRelaunch"],
                                env=env, check=True, timeout=120)
                 assert before == {mode: count for (mode, action), count in COUNTS.items() if action == "upload"}
                 assert COUNTS["expiredread", "compareMeta"] == 3 and COUNTS["reader", "renew"] == 2

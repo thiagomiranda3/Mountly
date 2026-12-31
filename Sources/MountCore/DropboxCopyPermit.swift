@@ -78,7 +78,6 @@ package final class DropboxCopyPermit: Sendable, CustomStringConvertible,
   private let lease: DropboxLease
   private let api: DropboxAPI
   private let consumed = Mutex(false)
-  private static let worker = DispatchQueue(label: "Mountly.dropbox.copy", qos: .utility)
 
   init(profile: Profile, identity: CloudIdentity, lease: DropboxLease, api: DropboxAPI) {
     self.profile = profile
@@ -119,7 +118,8 @@ package final class DropboxCopyPermit: Sendable, CustomStringConvertible,
     let upload = try DropboxAddition(name, source: source)
     let destination = upload.target
     let intent = try CloudCopyIntent(DropboxCopyReview(destination, for: account))
-    return try await RecoveryIO.readCopy(on: Self.worker) { [self] in
+    return try await CloudCopyTransfers.dropbox.run(for: profile.id) { [self] in
+      guard ContinuousClock.now < lease.expires else { throw DropboxHTTP.needsLogin }
       progress(.preparing)
       let snapshot = try source.snapshot()
       try requireFree(destination)

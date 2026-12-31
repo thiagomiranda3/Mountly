@@ -12,7 +12,7 @@ import threading
 import time
 from urllib.parse import parse_qs, quote, urlsplit
 
-from cloud_copy_lab import BLOCK, CALLS, ERRORS, CopyServer, CopyService, sample
+from cloud_copy_lab import BLOCK, CALLS, ERRORS, CopyServer, CopyService, before_receipt, owner, payload
 
 PART = 5 << 20
 SIZE = PART + 113
@@ -54,7 +54,7 @@ def metadata(mode, after=False):
     digest = DIGESTS[saved].hexdigest()
     result = {
         "id": file_id(saved), "name": NAME, "mimeType": CONTENT,
-        "ownedByMe": True, "owners": [{"permissionId": "test"}],
+        "ownedByMe": True, "owners": [{"permissionId": owner(saved)}],
         "trashed": False, "parents": ["parent_123456"], "size": str(size),
         "version": "17", "headRevisionId": "Revision1", "sha256Checksum": digest,
     }
@@ -218,9 +218,9 @@ class Drive(CopyService):
         assert start == CALLS[mode, "accepted"] and start < end <= size
         data = self.body(2 * PART)
         assert len(data) == end - start
-        if mode == "measured":
+        if mode in ("measured", "together"):
             for pos in range(0, len(data), BLOCK):
-                assert data[pos:pos + BLOCK] == sample((start + pos) // BLOCK)
+                assert data[pos:pos + BLOCK] == payload((start + pos) // BLOCK, mode)
         else:
             assert data == local(mode)[start:end]
         DIGESTS[mode].update(data)
@@ -256,10 +256,11 @@ class Drive(CopyService):
         if mode == "expired-final":
             return self.response(401)
         assert mode not in CREATED
-        CREATED[mode] = size if mode == "measured" else local(mode)
+        CREATED[mode] = size if mode in ("measured", "together") else local(mode)
         PENDING.pop(mode)
         if mode == "local-final":
             self.await_local_edit(mode)
+        before_receipt(self.server, mode)
         if mode == "stall-final" or mode == getattr(self.server, "stop_after_commit", None):
             return self.stall(mode)
         if mode in ("lost", "pending"):
@@ -283,12 +284,12 @@ class Drive(CopyService):
         if mode == "media-redirect":
             return self.response(302, headers=[("Location", "/forbidden")])
         body = CREATED[key]
-        if mode == "measured":
+        if mode in ("measured", "together"):
             self.send_response(200)
             self.send_header("Content-Length", str(body))
             self.end_headers()
             for index in range(body // BLOCK):
-                self.wfile.write(sample(index))
+                self.wfile.write(payload(index, mode))
             return
         if mode == "replaced":
             self.peer(mode)  # The reader still has the previous version.

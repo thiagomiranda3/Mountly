@@ -924,6 +924,8 @@ Para interromper o acesso no servidor, ejete o volume, abra o editor da conexão
 
 A partir da compilação 228, cada conexão com [Dropbox](#enviar-uma-cópia-ao-dropbox), [OneDrive](#enviar-uma-cópia-ao-onedrive) ou [Google Drive](#enviar-uma-cópia-ao-google-drive) tem sua própria janela de cópia. O título mostra o nome do volume. Confira também a conta na janela antes de autorizar. Selecione a mesma ação no menu para voltar ao arquivo que escolheu para aquela conexão.
 
+O Mountly pode [enviar ou conferir duas cópias ao mesmo tempo](docs/BUILD.md#duas-contas-do-mesmo-serviço) por serviço em conexões diferentes. Na mesma conexão, a segunda operação aguarda a primeira. Você pode cancelar uma operação na fila sem interromper as outras nem começar a enviar os dados desse arquivo.
+
 A janela pertence à montagem em que você a abriu. Se ejetar e montar novamente, confira o resultado anterior antes de fechar a janela e começar outra cópia. Nenhum documento escolhido passa para a nova montagem.
 
 ### Conferir uma tentativa depois de reiniciar

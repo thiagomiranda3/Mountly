@@ -7,7 +7,6 @@ package struct DropboxCopyReview: Sendable, CustomStringConvertible, CustomDebug
   package enum Result: Sendable, Equatable { case matches, differs, missing }
   package var description: String { "DropboxCopyReview" }
   package var debugDescription: String { description }
-  private static let worker = DispatchQueue(label: "Mountly.dropbox.compare", qos: .utility)
   let connection: UUID
   let identity: CloudIdentity
   let destination: DropboxCopyTarget
@@ -31,7 +30,7 @@ package struct DropboxCopyReview: Sendable, CustomStringConvertible, CustomDebug
     guard account.profile.id == connection, try account.dropboxCopyIdentity() == identity,
       let access = account.dropboxAccess
     else { throw CloudIdentity.unverified }
-    return try await RecoveryIO.readCopy(on: Self.worker) {
+    return try await CloudCopyTransfers.dropbox.run(for: connection) {
       if let source {
         guard source.dropboxHash == destination.contentHash, source.size == destination.size else {
           throw CloudCopySource.changed

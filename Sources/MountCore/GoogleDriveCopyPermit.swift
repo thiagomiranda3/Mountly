@@ -41,7 +41,6 @@ package final class GoogleDriveCopyPermit: Sendable, CustomStringConvertible,
   private let source: CloudCopySource
   private let attempt: Check
   private let used = Mutex(false)
-  private static let worker = DispatchQueue(label: "Mountly.googleDrive.copy", qos: .utility)
 
   package static func validName(_ name: String) -> Bool {
     (try? GoogleDriveAddition.fileName(name)) != nil
@@ -65,7 +64,7 @@ package final class GoogleDriveCopyPermit: Sendable, CustomStringConvertible,
   ) async throws -> T {
     let control = DownloadControl()
     return try await withTaskCancellationHandler {
-      try await RecoveryIO.readCopy(on: worker) {
+      try await CloudCopyTransfers.googleDrive.run(for: profile.id) {
         try grant.check()
         let meter = size.map { CloudCopyProgress(size: $0, emit: progress) }
         let http = GoogleDriveHTTP(

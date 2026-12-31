@@ -6,7 +6,9 @@ import Testing
 #if DEBUG
   /// Sparse over-limit selection, followed by a position-dependent pattern.
   /// Both providers use exactly the same blocks and local size constraints.
-  func cloudCopyPattern(_ url: URL, mib: Int, service: CloudCopySource.Service) async throws {
+  func cloudCopyPattern(_ url: URL, mib: Int, service: CloudCopySource.Service, offset: Int = 0)
+    async throws
+  {
     try #require((1...1024).contains(mib))
     try Data().write(to: url, options: .withoutOverwriting)
     let writer = try FileHandle(forWritingTo: url)
@@ -14,7 +16,7 @@ import Testing
     await #expect(throws: Failure.self) { try await CloudCopySource.select(url, for: service) }
     try writer.truncate(atOffset: 0)
     try writer.seek(toOffset: 0)
-    for block in 0..<(mib * 16) {
+    for block in offset..<(offset + mib * 16) {
       var bytes = Data(repeating: UInt8(truncatingIfNeeded: block), count: 64 << 10)
       withUnsafeBytes(of: UInt64(block).littleEndian) { bytes.replaceSubrange(0..<8, with: $0) }
       try writer.write(contentsOf: bytes)

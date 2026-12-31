@@ -509,6 +509,20 @@ O Mountly limita o [reuso da conexão pelo libcurl](https://curl.se/libcurl/c/cu
 
 As [partes de envio](https://learn.microsoft.com/en-us/graph/api/driveitem-createuploadsession?view=graph-rest-1.0#best-practices) começam em 5 MiB. Depois de dois intervalos consecutivos aceitos a pelo menos 5 MiB/s, o próximo pode ter até 10 MiB. Um intervalo mais lento faz o tamanho voltar a 5 MiB. Antes de avançar, o cliente exige que o próximo byte solicitado pelo servidor seja exatamente o esperado. O último pedido pode ser menor e continua sujeito à conferência do nome antes da publicação.
 
+## Duas contas do mesmo serviço
+
+O [laboratório de cópias simultâneas](../scripts/cloud_copy_parallel.py) cria três contas de teste, cada uma com um endereço, uma conexão e uma autorização. O servidor local aceita o primeiro arquivo e segura a confirmação. O segundo, de 1 byte, precisa chegar antes dessa resposta. Com as duas respostas pendentes, o teste cancela a terceira operação na fila. O servidor confere que ela não iniciou a consulta do destino nem o envio. O segundo arquivo precisa terminar a releitura enquanto o primeiro continua à espera. Nenhum deles deve deixar uma tentativa incerta.
+
+```sh
+.build-fixtures/bin/python scripts/cloud_copy_parallel.py
+.build-fixtures/bin/python scripts/cloud_copy_parallel.py --skip-build --mib 128 --pair --idle 8
+.build-fixtures/bin/python scripts/cloud_copy_parallel.py --tsan --pair --mib 32
+```
+
+A opção `--pair` inicia dois envios grandes com conteúdos diferentes e mantém as duas respostas pendentes até o cancelamento da terceira operação. O servidor confere o conteúdo de cada envio. O cliente confere todos os bytes recebidos em seguida. Para ir até o tamanho máximo de cada serviço, use `--pair --service drive --mib 1024`, `--pair --service onedrive --mib 1024` ou `--pair --service dropbox --mib 150`.
+
+A linha `CLOUD_PARALLEL` registra a variação do pico residente do processo Swift em bytes a partir da seleção dos arquivos. O tempo total começa no primeiro envio, após a autorização das três contas, e inclui a preparação das cópias privadas e a conferência. Divida a soma dos tamanhos enviados pelo tempo total para obter a vazão útil. Durante `--idle`, o servidor recusa tráfego adicional e o processo mede CPU em microssegundos. O resultado depende do Mac e da carga local.
+
 ## Interrupção depois do último trecho
 
 Na compilação 229, o Google Drive e o OneDrive passaram a guardar uma referência de comparação antes do último pedido de envio. Os arquivos ficam em `~/Library/Application Support/Mountly/CloudChecks.noindex`, separados por conexão e tentativa. O registro contém o nome de destino, o tamanho, o SHA-256, a data, o ID do arquivo no Drive ou os dados da pasta de aplicativo no OneDrive, incluindo o servidor. A conta e o ID do cliente são vinculados por resumos locais. O registro não contém caminho de origem, conteúdo do documento, código de autorização, token, URL de envio ou JSON do cliente. O nome do arquivo pode ser privado.

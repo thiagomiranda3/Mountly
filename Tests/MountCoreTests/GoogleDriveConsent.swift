@@ -175,7 +175,7 @@ import Testing
 
   func simulatedDriveCopy(
     _ account: Account, mode: String = "ok", scenario: String = "unit", port: UInt16 = 0,
-    checking attempt: GoogleDriveCopyPermit.Check? = nil
+    checking attempt: GoogleDriveCopyPermit.Check? = nil, owner: String = "test"
   ) async throws
     -> GoogleDriveCopyAccess
   {
@@ -211,10 +211,13 @@ import Testing
         request.value(forHTTPHeaderField: "Authorization") == "Bearer google-test." + scenario,
         !request.httpShouldHandleCookies, request.httpBody == nil
       else { throw Failure("Unexpected Google identity request") }
-      let address = mode == "address" ? "outro@example.invalid" : "teste@example.invalid"
+      let address =
+        mode == "address"
+        ? "outro@example.invalid"
+        : (owner == "test" ? "teste@example.invalid" : owner + "@example.invalid")
       return try JSONSerialization.data(withJSONObject: [
         "user": [
-          "permissionId": mode == "owner" ? "another" : "test", "emailAddress": address,
+          "permissionId": mode == "owner" ? "another" : owner, "emailAddress": address,
         ]
       ])
     }

@@ -27,6 +27,29 @@ def sample(index):
     return index.to_bytes(8, "little") + bytes([index % 256]) * (BLOCK - 8)
 
 
+def payload(index, mode):
+    return sample(index + (65537 if mode == "together" else 0))
+
+
+def owner(mode):
+    if mode in ("smallcopy", "together", "queued"):
+        return "test_" + mode
+    return "test"
+
+
+def before_receipt(server, mode):
+    if not getattr(server, "hold_receipts", False):
+        return
+    # The upload has committed. A missing cancellation or a serialized
+    # second connection must fail the test, never release the first by time.
+    (server.signals / mode).touch(exist_ok=False)
+    deadline = time.monotonic() + 40
+    release = server.signals / (mode + ".reply")
+    while not release.exists():
+        assert time.monotonic() < deadline, ("response still blocked", mode)
+        time.sleep(0.005)
+
+
 class CopyService(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     disable_nagle_algorithm = True

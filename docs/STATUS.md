@@ -10,6 +10,22 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC21 · Em desenvolvimento
 
+### Compilação 234
+
+**[M278 · Cópias entre contas independentes](BUILD.md#duas-contas-do-mesmo-serviço).** Cada serviço aceita dois envios ou conferências em conexões diferentes. Uma conexão tem uma operação ativa por vez. O acesso ao Finder continua separado. O mesmo controle de fila usado na recuperação permite cancelar operações em espera sem criar uma cópia temporária ou iniciar o envio.
+
+Antes da mudança, na simulação do Google Drive, o segundo envio não chegou ao servidor em seis segundos. Na nova execução, com o primeiro arquivo de 128 MiB já aceito pelo servidor e sem resposta, o de 1 byte terminou em 39 ms no Google Drive, 32 ms no OneDrive e 36 ms no Dropbox. Cancelar o terceiro envio de outra tarefa levou menos de 1 ms nos três casos. Nenhuma consulta de destino ou transferência foi iniciada para ele.
+
+Com dois arquivos de 128 MiB, incluindo a releitura dos dois, os resultados no Mac foram os seguintes. A vazão usa apenas os bytes dos arquivos enviados. O servidor roda no mesmo Mac. Em repouso, não houve novas requisições.
+
+| Serviço simulado | Aumento do pico residente | Tempo total | Vazão útil | CPU nos 8 s seguintes |
+|---|---:|---:|---:|---:|
+| Google Drive | 7,62 MiB | 294 ms | 872 MiB/s | 0,27 ms |
+| OneDrive | 7,91 MiB | 238 ms | 1.075 MiB/s | 0,34 ms |
+| Dropbox | 9,39 MiB | 472 ms | 542 MiB/s | 0,25 ms |
+
+Na rodada com dois arquivos de 1 GiB, o pico aumentou 7,55 MiB no Google Drive e 8,28 MiB no OneDrive. Com dois de 150 MiB no Dropbox, aumentou 9,16 MiB. Passaram 829 testes Swift, a verificação com Thread Sanitizer, as nove disputas com o cliente Alpine e a recuperação dos três serviços após encerrar o processo durante a confirmação.
+
 ### Compilação 233
 
 **[M277 · Tentativas anteriores no Dropbox](RECOVERY.md#conferir-um-envio-incerto-no-dropbox).** As três janelas de cópia agora compartilham o controle de operação, cancelamento e fechamento. O Dropbox usa a permissão de leitura do volume para conferir o conteúdo mesmo depois de encerrar o aplicativo.

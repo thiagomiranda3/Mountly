@@ -12,7 +12,7 @@ import threading
 import time
 from urllib.parse import parse_qs, quote
 
-from cloud_copy_lab import BLOCK, CALLS, ERRORS, CopyServer, CopyService, sample
+from cloud_copy_lab import BLOCK, CALLS, ERRORS, CopyServer, CopyService, before_receipt, owner, payload
 
 PART = 5 << 20
 SIZE = PART + 113
@@ -82,7 +82,9 @@ class Graph(CopyService):
         assert len(self.headers.get_all("Authorization")) == 1
         if self.path == "/graph/me?$select=id,mail,userPrincipalName":
             CALLS[mode, "user"] += 1
-            return self.json({"id": "someone" if mode == "account" else "test", "mail": "teste@example.invalid"})
+            subject = owner(mode)
+            email = "teste" if subject == "test" else subject
+            return self.json({"id": "someone" if mode == "account" else subject, "mail": email + "@example.invalid"})
         if self.path in (DRIVE + "/special/approot", FOLDER):
             CALLS[mode, "folder"] += 1
             assert CALLS[mode, "user"] == 1 and mode != "account"
@@ -195,12 +197,12 @@ class Graph(CopyService):
         assert length <= (PART if start < PART * 2 else PART * 2)
         if end < size:
             assert length in (PART, PART * 2) and length % (320 << 10) == 0
-        if mode == "measured":
+        if mode in ("measured", "together"):
             assert not self.headers.get("Transfer-Encoding")
             assert int(self.headers["Content-Length"]) == end - start
             assert start % BLOCK == end % BLOCK == 0
             for i in range(start // BLOCK, end // BLOCK):
-                assert self.rfile.read(BLOCK) == sample(i), ("wrong block", i)
+                assert self.rfile.read(BLOCK) == payload(i, mode), ("wrong block", i)
         else:
             assert self.body(PART * 2) == b"M" * (end-start)
         CALLS[mode, "accepted"] += length
@@ -217,10 +219,11 @@ class Graph(CopyService):
             return self.json(CONFLICT, 409)
         if mode == "no-commit":
             return self.cut()
-        if mode == "measured":
+        if mode in ("measured", "together"):
             CREATED[mode] = size
         else:
             CREATED[mode] = b"M" * size if mode in EDGES else LOCAL
+        before_receipt(self.server, mode)
         if mode == "stall-final" or mode == getattr(self.server, "stop_after_commit", None):
             return self.stall(mode)
         if mode == "lost":
@@ -238,12 +241,12 @@ class Graph(CopyService):
         assert mode in CREATED and mode not in ("wrong-id", "ambiguous")
         self.classify("download", mode)
         body = CREATED[mode]
-        if mode == "measured":
+        if mode in ("measured", "together"):
             self.send_response(200)
             self.send_header("Content-Length", str(body))
             self.end_headers()
             for index in range(body // BLOCK):
-                self.wfile.write(sample(index))
+                self.wfile.write(payload(index, mode))
             CALLS[mode, "read"] += 1
             return
         if mode == "replaced":

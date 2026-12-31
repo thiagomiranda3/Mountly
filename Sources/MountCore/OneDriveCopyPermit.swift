@@ -45,7 +45,6 @@ package final class OneDriveCopyPermit: Sendable, CustomStringConvertible,
   private let api: OneDriveAPI
   private let pinned: Check?
   private let consumed = Mutex(false)
-  private static let worker = DispatchQueue(label: "Mountly.onedrive.copy", qos: .utility)
 
   init(
     profile: Profile, account: CloudIdentity, application: String,
@@ -93,7 +92,7 @@ package final class OneDriveCopyPermit: Sendable, CustomStringConvertible,
     }
     let control = DownloadControl()
     return try await withTaskCancellationHandler {
-      try await RecoveryIO.readCopy(on: Self.worker) { [grant, api, profile] in
+      try await CloudCopyTransfers.oneDrive.run(for: profile.id) { [grant, api, profile] in
         try grant.check()
         let http = OneDriveHTTP(
           api: api, control: control, bandwidth: profile.bandwidth,

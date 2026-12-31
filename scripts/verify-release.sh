@@ -110,6 +110,8 @@ MOUNTLY_DROPBOX_MOUNTED=1 "$python" scripts/dropbox_lab.py --skip-build
 "$python" scripts/onedrive_copy_lab.py --skip-build --mib 64
 "$python" scripts/google_drive_copy_lab.py --skip-build
 "$python" scripts/google_drive_copy_lab.py --skip-build --mib 64
+"$python" scripts/cloud_copy_parallel.py --skip-build
+"$python" scripts/cloud_copy_parallel.py --skip-build --pair --mib 128
 "$python" scripts/cloud_copy_restart.py --skip-build --full-volume
 "$python" scripts/s3_connection.py --skip-build
 "$python" scripts/dav_connection.py --skip-build
