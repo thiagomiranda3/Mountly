@@ -638,6 +638,27 @@ package final class Storage: @unchecked Sendable {
   {
     try await readOnly { try $0.remote.incomplete(cursor, filter: filter) }
   }
+  func batchUploads(_ path: String, after cursor: UploadCursor?, session: Session)
+    async throws -> IncompletePage
+  {
+    try checkSession(session)
+    return try await runRead("", browsing: false, session: session.generation, interruptible: true) {
+      try $0.remote.incomplete(cursor, filter: path)
+    }
+  }
+
+  func batchParts(_ item: IncompleteUpload, session: Session) async throws -> S3BatchUploads.Total {
+    try checkSession(session)
+    return try await runRead("", browsing: false, session: session.generation, interruptible: true) {
+      lane in
+      let parts = try lane.remote.parts(item) {
+        try self.checkSession(session)
+        try lane.remote.readSession?.check()
+      }
+      return S3BatchUploads.Total(count: parts.count, bytes: parts.reduce(0) { $0 + $1.bytes })
+    }
+  }
+
   package func reviewUpload(_ item: IncompleteUpload, base: URL = Journal.root) async throws
     -> UploadReview
   {

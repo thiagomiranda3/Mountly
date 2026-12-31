@@ -570,6 +570,8 @@ final class Remote {
   func sshCommand(_ command: String) throws {
     try call(p.url("", directory: true), method: "HEAD", quote: [command])
   }
+  static let multipartThreshold: Int64 = 16 << 20
+
   func put(
     _ path: String, source: URL, previous: Entry?, snapshot: UploadSnapshot, baseline: Data?,
     transaction: UUID? = nil, journalFiles: JournalFiles? = nil,
@@ -593,7 +595,7 @@ final class Remote {
       let outgoing = metadata?.selecting(selection)
       let headers = outgoing?.writeHeaders ?? selection?.headers ?? []
       try check()
-      if p.kind == .s3 && length >= 16 << 20 {
+      if p.kind == .s3 && length >= Self.multipartThreshold {
         try multipart(
           dest, source: .file(source, snapshot), length: length, condition: match, path: path,
           metadata: metadata, headers: headers,

@@ -10,6 +10,12 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC17 · Em desenvolvimento
 
+### Compilação 209
+
+**[M248 · Partes pendentes de um lote](../README.md#envios-multipart-incompletos).** No MinIO e no RustFS, o Mountly consultou as sete chaves dos lotes interrompidos. Só uma exigiu a leitura dos metadados das partes. A consulta encontrou os 8 MiB deixados pelo processo encerrado. A troca de sessão e a troca de destino interromperam a operação.
+
+No [ensaio com três envios pendentes](BUILD.md#cofre-s3-em-várias-partes), as duas tentativas para a mesma chave apareceram separadas. A terceira, com nome mais longo, ficou fora da lista. As três partes permaneceram intactas. A consulta usa somente leitura e só ocorre a pedido. A bateria Swift passou nos 777 testes. As telas foram conferidas em português e inglês.
+
 ### Compilação 208
 
 **[M247 · Envio de cofre em várias partes](BUILD.md#cofre-s3-em-várias-partes).** Em 31 de dezembro, MinIO e RustFS passaram nos oito cenários. Cada servidor preservou as quatro versões esperadas e o arquivo vizinho, sem exclusão. A publicação concorrente foi preservada com HTTP 412 na tentativa do Mountly. Uma resposta HTTP 200 com erro no corpo não foi aceita. A perda da resposta final deixou o arquivo íntegro sem confirmação e impediu o envio do recibo.

@@ -299,6 +299,10 @@ Consulte a [operação de restauração](https://docs.aws.amazon.com/AmazonS3/la
 
 Em **Arquivos** no volume S3, escolha **Envios multipart**. A consulta lista os envios do perfil sob demanda. Se um provedor não listar por pasta, pesquise pelo caminho relativo completo. Um resultado vazio pode refletir essa limitação. Abra um envio para consultar seu identificador, idade e tamanho de cada parte. Os pedidos de [listagem de envios](https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListMultipartUploads.html) e [listagem de partes](https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListParts.html) requerem permissões próprias.
 
+Para um lote interrompido, abra **Recuperação → Lotes do S3… → Revisar**. Se o primeiro arquivo sem recibo puder ter sido enviado em partes, clique em **Consultar partes…**. A consulta usa o caminho completo. Quando há mais de uma tentativa, escolha uma para conferir a quantidade de partes e o tamanho acumulado. Esta tela funciona em modo de leitura e preserva os envios de outros clientes. Para verificar se o arquivo foi publicado, volte à [revisão do lote](#conferir-um-lote-interrompido-no-s3).
+
+![Consulta de partes pendentes de um lote do S3](docs/images/s3-pending-parts.png)
+
 O cancelamento manual é individual. Ele exige um perfil gravável, o registro local desse identificador e uma cópia íntegra do arquivo neste Mac. O Mountly bloqueia envios ativos e de origem desconhecida. Isso inclui envios antigos sem registro do identificador. O Mountly confere novamente as partes antes de [cancelar o envio](https://docs.aws.amazon.com/AmazonS3/latest/API/API_AbortMultipartUpload.html) e verifica que o identificador deixou de responder. A pendência local fica disponível para recuperação. O bloqueio é local. Evite compartilhar o mesmo identificador de envio com outro cliente, pois ele ainda pode enviar uma parte após a última conferência.
 
 ## Object Lock no S3

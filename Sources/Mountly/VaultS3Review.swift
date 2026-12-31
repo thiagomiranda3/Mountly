@@ -18,7 +18,7 @@ struct VaultS3Location: Equatable {
 
 /// Generated hyphens can look like part of an object key. Wrap the
 /// selectable, unmodified string at character boundaries instead.
-private struct VaultPathLabel: NSViewRepresentable {
+struct ExactPathLabel: NSViewRepresentable {
   let value: String
 
   func makeNSView(context: Context) -> NSTextField {
@@ -52,8 +52,8 @@ struct VaultS3Address: View {
   private var address: some View {
     VStack(alignment: .leading, spacing: 6) {
       Text(verbatim: target.name).fontWeight(.medium)
-      VaultPathLabel(value: target.address)
-      VaultPathLabel(value: target.path)
+      ExactPathLabel(value: target.address)
+      ExactPathLabel(value: target.path)
     }.frame(maxWidth: .infinity, alignment: .leading)
   }
 

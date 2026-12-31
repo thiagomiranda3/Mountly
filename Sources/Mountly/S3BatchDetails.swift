@@ -16,6 +16,11 @@ struct S3BatchDetails: View {
   @State private var issue: String?
   @State private var moving = false
   @State private var confirmMove = false
+  @State private var checkParts: PendingSession?
+  private struct PendingSession: Identifiable {
+    let id = UUID()
+    let session: Storage.Session
+  }
   @State private var request: Request?
   private struct Request: Equatable {
     let id = UUID()
@@ -33,6 +38,11 @@ struct S3BatchDetails: View {
             .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
           Spacer()
           if request == nil {
+            if record.multipartCandidate != nil {
+              Button(L("Consultar partes…")) {
+                checkParts = PendingSession(session: storage.currentSession)
+              }.controlSize(.small).help(L("Consultar partes do primeiro item sem recibo."))
+            }
             Menu(L("Registro local")) {
               Button(L("Mostrar registro no Finder"), action: reveal)
               Button(L("Mover para o Lixo…")) { confirmMove = true }
@@ -69,6 +79,11 @@ struct S3BatchDetails: View {
       .task(id: request) {
         guard let request, let record else { return }
         await inspect(request, record)
+      }
+      .sheet(item: $checkParts) { job in
+        if let record {
+          BatchPartsSheet(model: model, storage: storage, record: record, session: job.session)
+        }
       }
       .confirmationDialog(
         L("Mover o registro local para o Lixo?"), isPresented: $confirmMove,

@@ -1740,3 +1740,13 @@
 "O Mountly vai ler todo o conteúdo pelo S3. Pode haver cobrança pelo tráfego. Nenhum arquivo será restaurado ou alterado." = "Mountly will read the entire copy over S3. Transfer charges may apply. No files will be restored or changed.";
 "Consultando o tamanho do cofre…" = "Checking vault size…";
 "%d objetos" = "%d objects";
+"Partes pendentes no S3" = "Pending parts on S3";
+"Primeiro item sem recibo neste lote" = "First item without a receipt in this batch";
+"O servidor não listou envios pendentes para esta chave. Para conferir o arquivo publicado, volte ao lote e consulte o S3." = "The server listed no pending uploads for this key. To check the published file, return to the batch and check S3.";
+"Partes soltas não confirmam a publicação do arquivo. Podem pertencer a outro cliente. Esta consulta é somente leitura." = "Individual parts do not confirm the file was published. They may belong to another client. This check is read-only.";
+"Ver todos" = "Show all";
+"Escolha um envio para consultar as partes." = "Choose an upload to check its parts.";
+"Início" = "Started";
+"Fim do identificador" = "End of upload ID";
+"Consultar partes…" = "Check parts…";
+"Consultar partes do primeiro item sem recibo." = "Check parts of the first item without a receipt.";

@@ -278,6 +278,8 @@ MOUNTLY_MINIO="$PWD/.build/tools/minio" MOUNTLY_VAULT_PARTS=1 .build-fixtures/bi
 | Resposta final perdida depois da publicação | Arquivo íntegro sem confirmação, recibo ausente |
 | Processo encerrado após a primeira parte | Lote reaberto e uma sessão multipart de 8 MiB no servidor |
 
+Após reabrir os sete lotes em modo de leitura, confirme que só o processo encerrado deixou uma parte pendente. O teste cria uma segunda tentativa de 37 bytes para essa chave e uma de 99 bytes para uma chave com o mesmo prefixo. O Mountly deve listar duas tentativas ao consultar o lote. O cliente independente confere os três envios antes e depois da consulta.
+
 O intermediário confere todas as partes, a ordem, a condição de criação na [conclusão](https://docs.aws.amazon.com/AmazonS3/latest/API/API_CompleteMultipartUpload.html) e os pedidos de [cancelamento](https://docs.aws.amazon.com/AmazonS3/latest/API/API_AbortMultipartUpload.html). Uma resposta HTTP 200 pode trazer um erro no corpo. O código do servidor e os bytes efetivamente publicados são verificados separadamente. O teste proíbe apagar objetos e repetir partes. O cancelamento de uma sessão em curso pode deixar partes no servidor. O cliente de verificação lista as sessões por pasta e por chave completa e cruza os identificadores com os observados na rede.
 
 Depois de remover os caminhos locais da origem, da senha e do cofre, outro processo verifica os sete registros interrompidos em modo de leitura. O SDK confere o hash de cada versão, a ausência de marcadores de exclusão e a preservação de um arquivo vizinho. O Linux lê o arquivo do cofre íntegro com o rclone e compara o SHA-256 do conteúdo original. O ensaio de troca de sessão usa uma interrupção no processo Swift. O Mac permanece acordado.

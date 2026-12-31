@@ -51,6 +51,10 @@ class Protocol:
         self.counts = defaultdict(lambda: [0, 0, 0, 0])
         self.started = set()
         self.sessions = {}
+        self.lookups = set()
+        self.exact = set()
+        self.inspected = set()
+        self.detail_reads = 0
         self.hidden = set()
         self.injected = set()
         self.codes = {}
@@ -70,6 +74,29 @@ class Protocol:
     def allow(self, method, uri, headers, data):
         try:
             if method in ("GET", "HEAD"):
+                query = parse_qs(urlsplit(uri).query, keep_blank_values=True)
+                if method == "GET" and "uploads" in query:
+                    check(self.stage in ("inspect", "peers"), "Unrequested multipart listing")
+                    prefix, key = query["prefix"][0].split("/", 1)
+                    check(prefix == self.peer.prefix and query["prefix"] == [prefix + "/" + key],
+                          "Multipart query left its mount")
+                    scenario, name = key.split("/", 1)
+                    check(name == self.large.name and scenario not in self.lookups,
+                          "Expected a single query for the exact first key without a receipt")
+                    self.lookups.add(scenario)
+                    return True
+                if method == "GET" and "uploadId" in query:
+                    name, _, child, _ = self.identify(uri)
+                    check(name == "exit" and child == self.large.name and len(query["uploadId"]) == 1,
+                          "Wrong parts lookup target")
+                    token = query["uploadId"][0]
+                    if self.stage == "peers":
+                        check(token in self.exact and token not in self.inspected, "Unknown or repeated ID")
+                        self.inspected.add(token)
+                    else:
+                        check(self.stage == "inspect" and token == self.sessions[name], "Unexpected lookup")
+                        self.detail_reads += 1
+                    return True
                 if method == "GET" and "list-type=" not in uri:
                     self.identify(uri)
                     tags = headers.get_all("If-Match", [])
@@ -151,6 +178,9 @@ class Protocol:
     def verify(self, store, before):
         check(not self.errors, self.errors)
         check(self.started == set(EXPECTED), self.started)
+        paths = {(self.base / (name + ".prefix")).read_text() for name in EXPECTED if name != "valid"}
+        check(self.lookups == paths and self.detail_reads == 1, "Unexpected multipart query or replay")
+        print("PASS seven exact lookups and one read of part metadata", flush=True)
         counts = {k: tuple(v) for k, v in self.counts.items()}
         check(counts == EXPECTED, counts)
         check(self.injected == {"cut", "race", "failure"}, self.injected)
@@ -290,6 +320,25 @@ def exercise(peer):
             env.pop("MOUNTLY_RCLONE", None)
             test("inspect")
             audit.verify(store, before)
+            # A second client can have a different live upload under the
+            # same key. A similar key may be returned by the prefix query.
+            prefix = (base / "exit.prefix").read_text()
+            path = f"{peer.prefix}/{prefix}/{audit.large.name}"
+            audit.lookups.clear()
+            audit.exact.add(audit.sessions["exit"])
+            neighbors = []
+            for key, size in ((path, 37), (path + "-other", 99)):
+                token = store.create_multipart_upload(Bucket=BUCKET, Key=key)["UploadId"]
+                store.upload_part(Bucket=BUCKET, Key=key, UploadId=token, PartNumber=1, Body=b"Q" * size)
+                neighbors.append((key, token, size))
+                if key == path:
+                    audit.exact.add(token)
+            test("peers")
+            check(audit.lookups == {prefix} and audit.inspected == audit.exact, "Missing second client")
+            for key, token, size in neighbors + [(path, audit.sessions["exit"], CHUNK)]:
+                parts = store.list_parts(Bucket=BUCKET, Key=key, UploadId=token)
+                check([p["Size"] for p in parts["Parts"]] == [size], "Pending upload changed")
+            print("PASS original, parallel and sibling parts remained unchanged", flush=True)
         if isinstance(peer, Remote):
             linux_check(peer, base, original)
 

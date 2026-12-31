@@ -58,7 +58,7 @@ import Testing
       }
     }
 
-    func largeInspect() async throws {
+    func largeInspect(overlap: Bool) async throws {
       var config = profile
       config.readOnly = true
       let reader = try Storage(Account(config, secret: "test-only"))
@@ -77,6 +77,53 @@ import Testing
           let name = try #require(removed)
           try #require(record.header.vault && record.header.local.isEmpty)
           try #require(record.count == 2 && record.confirmed == 0)
+          try #require(record.multipartCandidate == record.items[0].key)
+          if overlap && name != "exit" { continue }
+          let session = reader.currentSession
+          let uploads = try await record.pendingUploads(on: reader, session: session)
+          if overlap {
+            try #require(uploads.attempts.count == 2)
+            var sizes = [Int64]()
+            for attempt in uploads.attempts {
+              let total = try await uploads.parts(of: attempt.id, on: reader)
+              try #require(total.count == 1)
+              sizes.append(total.bytes)
+            }
+            try #require(sizes.sorted() == [37, 8 << 20])
+            print("PASS two pending uploads with the same key, ignored a longer sibling")
+            continue
+          }
+          if name == "exit" {
+            try #require(uploads.attempts.count == 1)
+            let attempt = try #require(uploads.attempts.first)
+            let total = try await uploads.parts(of: attempt.id, on: reader)
+            try #require(total.count == 1 && total.bytes == 8 << 20)
+            await #expect(throws: Failure.self) {
+              try await uploads.parts(of: UUID(), on: reader)
+            }
+            let second = try Storage(Account(config, secret: "test-only"))
+            await #expect(throws: Failure.self) {
+              try await uploads.parts(of: attempt.id, on: second)
+            }
+            var otherProfile = config
+            otherProfile.root = "unrelated"
+            let other = try Storage(Account(otherProfile, secret: "test-only"))
+            await #expect(throws: Failure.self) {
+              try await record.pendingUploads(on: other, session: other.currentSession)
+            }
+            reader.resetSession()
+            await #expect(throws: Failure.self) {
+              try await uploads.parts(of: attempt.id, on: reader)
+            }
+            await #expect(throws: Failure.self) {
+              try await record.pendingUploads(on: reader, session: session)
+            }
+            print(
+              "PASS direct multipart lookup, one 8 MiB part, refused stale session and wrong target"
+            )
+          } else {
+            try #require(uploads.attempts.isEmpty)
+          }
           let report = try await record.check(using: reader, session: reader.sessionGeneration)
           switch name {
           case "race":
@@ -92,6 +139,7 @@ import Testing
         page = try await S3BatchRecord.history(profile.id, index: page.index + 1, base: history)
       }
       try #require(pending.isEmpty)
+      if overlap { return }
       let reference = try VaultReference(saved("one.id"))
       let plan = try await S3VaultCheck.review(
         on: reader, location: saved("valid.prefix"), expecting: reference,
@@ -111,8 +159,8 @@ import Testing
     let env = ProcessInfo.processInfo.environment
     let peer = try VaultPeer(env)
     let stage = try #require(env["MOUNTLY_VAULT_PARTS_STAGE"])
-    if stage == "inspect" {
-      try await peer.largeInspect()
+    if stage == "inspect" || stage == "peers" {
+      try await peer.largeInspect(overlap: stage == "peers")
       return
     }
     let tool = URL(filePath: try #require(env["MOUNTLY_RCLONE"]))

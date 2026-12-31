@@ -72,6 +72,24 @@
         target: location, summary: String(format: L("%d objetos"), 8) + " · 4,2 MB"
       )
       .padding(20).frame(width: 444), "vault-s3-check")
+    let lookup = BatchPartLayout(
+      profile: vaultProfile,
+      key: "Mountly-5b4fdcdd-2e23-4e4d-a295-bcc75c27da13/86g9v8b5vrkhptf79cna0ar7fg"
+    ) {
+      BatchPartTotal(
+        started: Date(timeIntervalSince1970: 1_798_693_321), suffix: "e84cb3f8cc12", count: 1,
+        bytes: 8 << 20)
+    } controls: {
+      HStack {
+        Button(L("Atualizar")) {}
+        Spacer()
+        Button(L("Fechar")) {}
+      }
+    }
+    guard NSHostingView(rootView: lookup).fittingSize.height <= 510 else {
+      throw Failure("Batch upload information exceeded its sheet")
+    }
+    try capture(lookup, "s3-pending-parts")
     vaultProfile.root = Array(repeating: String(repeating: "a", count: 204), count: 4)
       .joined(separator: "/")
     let longTarget = VaultS3Location(vaultProfile, prefix: "Mountly-" + UUID().uuidString)
