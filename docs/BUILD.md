@@ -451,6 +451,7 @@ Os testes usam uma pasta temporária e um WsgiDAV de loopback. A camada HTTP apr
 ```sh
 swift test --filter 'davRename'
 .build-fixtures/bin/python scripts/dav_rename_lab.py --skip-build
+.build-fixtures/bin/python scripts/dav_rename_lab.py --skip-build --peers
 LIBDISPATCH_COOPERATIVE_POOL_STRICT=1 .build-fixtures/bin/python scripts/dav_rename_lab.py --thread
 .build-fixtures/bin/python scripts/dav_rename_lab.py --ui pt-BR
 .build-fixtures/bin/python scripts/dav_rename_lab.py --ui en
@@ -461,6 +462,8 @@ O servidor independente verifica o método, os cabeçalhos, os destinos e os arq
 Dois cenários cortam o segundo GET no meio do arquivo, antes de qualquer MOVE. A versão de origem precisa permanecer intacta nos dois. O ensaio exige que o Mountly libere o espaço usado pelo trecho incompleto quando ele corresponde aos bytes recebidos e que o preserve se outro processo tiver escrito no temporário.
 
 Em um lote, o servidor fecha a conexão depois de aplicar a segunda mudança. Em outro, só o processo de teste termina depois da resposta e antes da releitura. Um novo processo abre o histórico, confere o resultado e exporta o original com exclusividade. O ensaio exige que não haja outra renomeação. Em seguida substitui a cópia de teste e danifica os registros, inclusive removendo dois comprovantes completos.
+
+Em outro lote interrompido na segunda linha, a abertura do histórico recusa um destino ocupado por uma variante de maiúsculas. A revisão de conteúdo recusa a troca dos bytes do terceiro arquivo mesmo quando o tamanho, a data e a ETag coincidem. Após restaurar os bytes de teste, somente esse terceiro arquivo pode seguir em uma nova prévia. Com `--peers`, dois processos independentes aprovam a mesma continuação e aguardam um sinal comum. O laboratório exige um único MOVE adicional, um único vínculo com o lote anterior e a exportação intacta da segunda linha depois de reabrir o histórico.
 
 Para validar um serviço real, use uma pasta descartável com acesso por um cliente independente. Verifique se o serviço respeita a versão de origem e a proibição de substituir o destino no MOVE. Confira os dois nomes e os bytes externamente depois de cada interrupção.
 

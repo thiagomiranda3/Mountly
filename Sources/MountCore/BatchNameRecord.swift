@@ -12,6 +12,15 @@ package struct BatchNameRecord: Sendable {
     // A receipt can have at most one successor, including when two
     // processes reviewed the same pending rows before either approved.
     var successor: UUID?
+    // Older releases reject a non-nil successor on MOVE receipts. Keep their
+    // field empty so they can still export the unresolved original.
+    var renameSuccessor: UUID?
+
+    var nextID: UUID? { successor ?? renameSuccessor }
+
+    func matches(_ operation: BatchNameOperation) -> Bool {
+      operation.duplicating ? renameSuccessor == nil : successor == nil
+    }
   }
   struct Header: Codable, Sendable {
     let format: BatchNameOperation
@@ -75,9 +84,9 @@ package struct BatchNameRecord: Sendable {
   let node: CopyNode
   let finish: Finish?
   package var unattempted: Int { pairs.count - (receipts + 1) / 2 }
-  package var continued: Bool { finish?.successor != nil }
+  package var continued: Bool { finish?.nextID != nil }
   package var canContinue: Bool {
-    header.format.duplicating && unattempted > 0 && finish != nil && !continued
+    unattempted > 0 && finish != nil && !continued
   }
 
   package func outcome(_ index: Int) -> Outcome {
@@ -125,9 +134,9 @@ package struct BatchNameRecord: Sendable {
     if try FolderCopy.info(url.appendingPathComponent(completion)) != nil {
       let marker = try BatchReceipts.read(Finish.self, completion, in: url, maximum: 4096)
       guard marker.id == header.id, marker.count == receipts,
-        marker.successor == nil
-          || (header.format.duplicating && marker.successor != header.id
-            && (receipts + 1) / 2 < header.pairs.count),
+        marker.matches(header.format),
+        marker.nextID == nil
+          || (marker.nextID != header.id && (receipts + 1) / 2 < header.pairs.count),
         try JournalFiles.File(at: url.appendingPathComponent(steps).path).stamp.bytes
           == Int64(receipts * 32)
       else { throw BatchReceipts.damaged }

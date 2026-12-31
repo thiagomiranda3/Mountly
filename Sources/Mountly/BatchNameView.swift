@@ -263,7 +263,7 @@ struct BatchNameView: View {
       Text(L("O resultado mostra o que este Mac confirmou durante o lote."))
         .font(.callout).foregroundStyle(.secondary)
     }
-    if state.duplicating && record.unattempted > 0 {
+    if record.unattempted > 0 {
       if record.continued {
         HStack {
           Text(L("Os itens sem tentativa seguiram em outro lote."))

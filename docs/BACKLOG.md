@@ -415,6 +415,8 @@ A [comparação por aplicativo](CONCORRENTES.md#dez-opções-de-acesso-pelo-find
 
 ## Operações em lote no servidor
 
+- [x] **[M299 · Retomar renomeações no WebDAV](STATUS.md#compilação-253).** Reaproveitar a seleção sem repetir operações incertas ou confirmadas. Manter a exportação do original e conferir a concorrência entre aprovações independentes.
+
 - [x] **[M298 · Duplicar arquivos no WebDAV](STATUS.md#compilação-252).** Criar novos nomes sem remover os originais, conferir ambos os conteúdos, separar o histórico de renomeações e só retomar itens sem tentativa após nova aprovação.
 
 - [x] **[M253 · Duplicar arquivos em lote no S3 com novos nomes](STATUS.md#compilação-213).** A prévia impede colisões, a criação é condicional e os dois conteúdos precisam corresponder à versão conferida. Os originais permanecem no servidor.

@@ -249,6 +249,8 @@ Cada mudança é independente. Reserve espaço para o maior arquivo do lote e pa
 
 Para abrir um resultado depois de reiniciar, use **Recuperação → Renomeações…**. Se uma resposta se perder, [confira os dois nomes e salve o original](docs/RECOVERY.md#conferir-uma-renomeação-webdav) antes de iniciar outro lote.
 
+A partir da compilação 253, **Revisar itens sem tentativa** prepara outra prévia com os nomes que ainda não foram enviados. Confira o conteúdo e autorize a continuação. A reserva do original de um item incerto continua acessível no lote anterior.
+
 ## Duplicar arquivos em lote no WebDAV
 
 A partir da compilação 252, abra **Arquivos** em um volume WebDAV de rede com escrita habilitada. Na pasta desejada, escolha **Duplicar em lote no WebDAV…**. Os originais ficam no lugar.

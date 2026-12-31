@@ -143,7 +143,10 @@ Em **Recuperação → Renomeações…**, escolha o registro pela data e abra *
 |---|---|
 | **Confirmado** | O Mac conferiu o novo nome e os bytes após a mudança. Antes de editar, verifique se alguém alterou o arquivo desde então. |
 | **Conferir** | O Mac registrou a intenção de mover. A operação pode ter ocorrido, mesmo se a conexão caiu antes da resposta. |
-| **Sem tentativa** | O lote parou antes de enviar uma operação para aquele item. Prepare uma seleção nova se ainda quiser alterar o nome. |
+| **Sem tentativa** | O lote parou antes de enviar uma operação para aquele item. Use **Revisar itens sem tentativa** para preparar outra prévia. |
+| **Sem registro** | O aplicativo não conseguiu registrar o fim do lote. Confira os nomes individualmente no servidor antes de fazer outra seleção. |
+
+Na compilação 253 ou posterior, confira os nomes e o conteúdo na nova prévia antes de confirmar. A continuação deixa de fora as operações já confirmadas e as incertas. Cada lote admite uma continuação. Use **Ver continuação** para abrir o próximo resultado sem acessar o servidor. Se precisar salvar um original reservado, volte ao histórico e abra o lote que mostra **Conferir**.
 
 Para um item marcado **Conferir**, use **Salvar original…** para criar uma cópia verificada com nome livre fora do volume. **Conferir no servidor** consulta os dois nomes e compara o conteúdo com o original. Essa consulta não altera o histórico nem faz outra renomeação. Se houver duas cópias, nenhuma delas ou dados diferentes, preserve as versões e faça a comparação manual.
 

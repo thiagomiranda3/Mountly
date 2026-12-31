@@ -201,7 +201,7 @@
         }
       }
       try shot("observed", compact: true)
-      if copy {
+      do {
         let recovery = BatchNameModel(
           model: model, origin: owner, storage: storage, directory: "", operation: operation,
           history: true, base: base)

@@ -129,7 +129,7 @@ private func rule(
 }
 
 #if DEBUG
-  private struct DAVRenameLab {
+  struct DAVRenameLab {
     let profile: Account
     let base: URL
     let journal: URL
@@ -180,6 +180,9 @@ private func rule(
       let crash = try #require(found["crash"])
       try #require(crash.uncertain == 0 && crash.confirmed == 0)
       #expect(crash.outcome(1) == .missing)
+      #expect(!crash.canContinue)
+      await #expect(throws: Failure.self) { _ = try await crash.remaining(on: storage) }
+      try await verifyRemaining(try #require(found["resume"]), storage: storage)
       #expect(try await crash.observe(on: storage) == .renamed)
       let stable = try #require(found["double"])
       try #require(stable.complete)
@@ -249,6 +252,10 @@ private func rule(
   @Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_DAV_RENAME_PORT"] != nil))
   func davRenameLaboratory() async throws {
     let lab = try DAVRenameLab()
+    if let phase = ProcessInfo.processInfo.environment["MOUNTLY_DAV_RENAME_FOLLOW"] {
+      try await lab.continueRename(phase)
+      return
+    }
     if lab.reopen {
       try await lab.verifyHistory()
       return
@@ -291,7 +298,8 @@ private func rule(
       _ = try await lab.review("falseempty", on: storage)
     }
     for mode in [
-      "good", "lost", "conflict", "same", "locked", "race", "swap", "corrupt", "session", "cancel",
+      "good", "lost", "resume", "conflict", "same", "locked", "race", "swap", "corrupt", "session",
+      "cancel",
       "double", "stale", "parent", "incomplete", "busy", "interrupted", "interfered",
     ] {
       let change = try await lab.review(mode, on: storage)
@@ -364,7 +372,7 @@ private func rule(
         try #require(record.complete && result.interruption == nil)
         let names = try fm.contentsOfDirectory(atPath: record.url.path)
         #expect(Set(names) == Set(["steps", "writer.lock", "rename.plist", "finish.plist"]))
-      case "lost":
+      case "lost", "resume":
         try #require(record.confirmed == 1 && record.uncertain == 1)
       case "cancel":
         #expect(record.confirmed == 1 && record.uncertain == nil)

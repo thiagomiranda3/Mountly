@@ -1945,3 +1945,4 @@
 "Renomeações WebDAV" = "WebDAV renames";
 "Duplicações WebDAV" = "WebDAV duplicates";
 "Localize as duplicações no WebDAV. Para verificar o resultado, abra Recuperação → Duplicações na conexão original." = "Find WebDAV duplicates. To check the outcome, open Recovery → Duplicates on the original connection.";
+"Este lote já teve uma continuação. Confira o histórico." = "This batch has already been continued. Check the history.";

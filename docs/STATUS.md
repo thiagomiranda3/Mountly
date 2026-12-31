@@ -10,6 +10,12 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC24 · Em desenvolvimento
 
+### Compilação 253
+
+**[M299 · Retomar renomeações no WebDAV](BUILD.md#renomeações-webdav-em-lote).** O histórico abre uma nova prévia só com os itens sem tentativa. As versões e os resumos de conteúdo precisam coincidir com a revisão inicial. O usuário confere os nomes e aprova o lote seguinte. O original de uma renomeação incerta continua disponível no lote anterior.
+
+Em 31 de dezembro, passaram 852 testes Swift. Dois processos aprovaram a mesma continuação, um sob o Thread Sanitizer. O servidor recebeu apenas um MOVE para o terceiro item. Em outro processo, a versão do MountCore da compilação 249 leu o registro atualizado e exportou o original do segundo item sem diferença de conteúdo. As telas em português e inglês mantiveram as três operações separadas e o volume respondeu durante a gravação.
+
 ### Compilação 252
 
 **[M298 · Duplicar arquivos no WebDAV](BUILD.md#duplicações-em-lote-no-webdav).** A tela de arquivos permite criar até 256 cópias com novos nomes na mesma pasta. Antes da confirmação, mostra os nomes propostos e estima as leituras. Cada cópia exige uma nova conferência do original, criação condicional e leitura independente dos dois conteúdos. O histórico de duplicações fica separado das renomeações e só permite retomar itens sem tentativa, após nova aprovação.

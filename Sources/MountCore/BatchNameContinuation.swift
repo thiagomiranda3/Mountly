@@ -15,12 +15,12 @@ extension BatchNameRecord {
   /// Open the linked result locally. A date or position in the history
   /// cannot identify two batches started in the same second.
   @concurrent package func continuation(profile: Profile) async throws -> Self {
-    guard let id = finish?.successor, header.format.duplicating,
+    guard let id = finish?.nextID,
       profile.id == header.profile
     else { throw BatchReceipts.damaged }
     return try await RecoveryIO.read(for: profile.id) {
       try Self.inspect(url, matching: node, profile: profile) { current in
-        guard current.finish?.successor == id, current.receipts == receipts,
+        guard current.finish?.nextID == id, current.receipts == receipts,
           matches(current, last: pairs.count)
         else { throw BatchReceipts.damaged }
       }
@@ -45,7 +45,7 @@ extension BatchNameRecord {
     return try Self.inspect(url, matching: node, profile: profile) { observed in
       guard !observed.continued else {
         throw Failure(
-          L("Este lote já teve uma continuação. Confira o histórico de duplicações."), 412)
+          L("Este lote já teve uma continuação. Confira o histórico."), 412)
       }
       guard let finish = observed.finish, observed.canContinue, observed.receipts == receipts,
         observed.header.id == header.id, observed.header.ledger == header.ledger,
@@ -72,10 +72,15 @@ extension BatchNameRecord {
         try JournalFiles.File(at: marker.path) == before
       else { throw BatchReceipts.damaged }
       var next = original
-      next.successor = id
+      if header.format.duplicating {
+        next.successor = id
+      } else {
+        next.renameSuccessor = id
+      }
       try DiskState.write(next, to: marker, durable: true)
       let saved = try BatchReceipts.read(Finish.self, Self.completion, in: url, maximum: 4096)
-      guard saved.id == header.id, saved.count == receipts, saved.successor == id,
+      guard saved.id == header.id, saved.count == receipts, saved.matches(header.format),
+        saved.nextID == id,
         try JournalFiles.Directory(url).node == node
       else { throw BatchReceipts.damaged }
       return child

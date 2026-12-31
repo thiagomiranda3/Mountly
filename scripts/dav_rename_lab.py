@@ -21,6 +21,7 @@ from fixture_protocols import quoted_validators
 SCENARIOS = (
     "good",
     "lost",
+    "resume",
     "conflict",
     "same",
     "locked",
@@ -46,7 +47,42 @@ LARGE = bytes(range(256)) * (5 * 4096) + b"end"
 RENAMED = "new-"
 
 
-def exercise(directory, skip_build, thread):
+def follow(directory, command, env, peers):
+    def phase(name):
+        return dict(env, MOUNTLY_DAV_RENAME_FOLLOW=name)
+
+    if not peers:
+        subprocess.run(command, env=phase("one"), check=True, timeout=120)
+    else:
+        # Separate build directories avoid SwiftPM serializing the clients.
+        from contextlib import ExitStack
+        from two_macs import wait_for
+
+        second = ["swift", "test", "--skip-build", "--scratch-path", ".build/peer-B",
+                  "--filter", "davRenameLaboratory"]
+        with ExitStack() as stack:
+            workers = []
+            try:
+                for name, args in (("A", command), ("B", second)):
+                    workers.append(stack.enter_context(subprocess.Popen(args, env=phase(name))))
+                for name in ("A", "B"):
+                    wait_for(directory / ("ready-" + name), 25)
+                (directory / "start-both").touch(exist_ok=False)
+                for proc in workers:
+                    if proc.wait(timeout=120) != 0:
+                        raise RuntimeError("Rename continuation worker failed")
+            finally:
+                for proc in workers:
+                    if proc.poll() is None:
+                        proc.terminate()
+    assert len(list(directory.glob("winner-*"))) == 1
+    subprocess.run(command, env=phase("check"), check=True, timeout=120)
+
+
+def exercise(directory, skip_build, thread, peers=False):
+    if peers:
+        subprocess.run(["swift", "build", "--build-tests", "--scratch-path", ".build/peer-B"],
+                       check=True, timeout=480)
     root = directory / "server"
     root.mkdir()
     for mode in SCENARIOS:
@@ -134,7 +170,7 @@ def exercise(directory, skip_build, thread):
                 body = answer.read()
                 if method == "MOVE" and mode not in ("race", "swap"):
                     assert answer.status == 201, (mode, key, answer.status)
-                    if mode == "lost" and key == "B.txt":
+                    if mode in ("lost", "resume") and key == "B.txt":
                         # The server has committed MOVE. Close the actual
                         # client socket without even sending a status line.
                         self.close_connection = True
@@ -203,6 +239,9 @@ def exercise(directory, skip_build, thread):
                 MOUNTLY_DAV_RENAME_ROOT=str(directory),
                 MOUNTLY_DAV_RENAME_ID=str(uuid4()),
             )
+            for name in ("MOUNTLY_DAV_RENAME_REOPEN", "MOUNTLY_DAV_RENAME_FOLLOW",
+                         "MOUNTLY_DAV_RENAME_STOP"):
+                env.pop(name, None)
             command = ["swift", "test", "--filter", "davRenameLaboratory"]
             if thread:
                 command.extend(["--sanitize", "thread", "--scratch-path", ".build/tsan-rc"])
@@ -227,6 +266,8 @@ def exercise(directory, skip_build, thread):
                 timeout=150,
             )
             assert before == moves
+            follow(directory, replay, env, peers)
+            assert moves == before + [("resume", "C.dat")], moves
         finally:
             proxy.shutdown()
             worker.join(5)
@@ -235,7 +276,7 @@ def exercise(directory, skip_build, thread):
             print("Observed MOVEs", moves)
     assert not errors
     assert Counter(moves) == Counter(
-        [(mode, name) for mode in ("good", "double", "busy", "limited") for name in NORMAL]
+        [(mode, name) for mode in ("good", "double", "busy", "limited", "resume") for name in NORMAL]
         + [("lost", "A.bin"), ("lost", "B.txt")]
         + [(mode, "A.bin") for mode in ("race", "swap", "corrupt", "cancel", "crash")]
     )
@@ -267,9 +308,15 @@ def exercise(directory, skip_build, thread):
             expected = b"modified by another Mac" if (mode, key) == ("stale", "C.dat") else ORIGINAL
             assert (root / mode / key).read_bytes() == expected, (mode, key)
     assert (directory / "recovered.bin").read_bytes() == ORIGINAL
+    assert (directory / "after-resume.bin").read_bytes() == ORIGINAL
+    assert {p.name: p.read_bytes() for p in (root / "resume").iterdir()} == {
+        RENAMED + name: ORIGINAL for name in NORMAL
+    }
     print(
         "PASS WebDAV exact targets, conditional moves, late races, lost response, verified recovery and no replay"
     )
+
+    return env
 
 
 def ui(base, language, duplicate=False):
@@ -326,12 +373,12 @@ def ui(base, language, duplicate=False):
                    MOUNTLY_BATCH_FOREGROUND=str(barrier.folder),
                    MOUNTLY_DAV_DUPLICATE_UI="1" if duplicate else "0")
         subprocess.run(["scripts/smoke.sh", language], env=env, timeout=360, check=True)
-    changed = 3 if duplicate else 2
+    changed = 3
     expected = [(write_method, "/Studio/" + name) for name in names[:changed]]
     assert writes == expected, writes
     originals = set(names if duplicate else names[changed:])
     additions = (["new-" + name for name in names[:changed]] if duplicate else
-                 ["2026-Artboard-v2.png", "2026-Cover-v2.pdf"])
+                 ["2026-Artboard-v2.png", "2026-Cover-v2.pdf", "2026-Design.tar-v2.gz"])
     assert {p.name for p in folder.iterdir()} == originals | set(additions) | {"Invoices"}
     for i, name in enumerate(names):
         data = bytes([i]) * ((i + 1) * 32768)
@@ -347,6 +394,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--skip-build", action="store_true")
     parser.add_argument("--thread", action="store_true")
+    parser.add_argument("--peers", action="store_true",
+                        help="Race two processes on the same reviewed remainder")
     parser.add_argument("--ui", choices=("pt-BR", "en"))
     parser.add_argument("--duplicate", action="store_true")
     args = parser.parse_args()
@@ -356,4 +405,4 @@ if __name__ == "__main__":
         if args.ui:
             ui(Path(base), args.ui, duplicate=args.duplicate)
         else:
-            exercise(Path(base), args.skip_build, args.thread)
+            exercise(Path(base), args.skip_build, args.thread, args.peers)
