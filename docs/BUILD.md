@@ -455,9 +455,23 @@ O fluxo separado usa [código de autorização com PKCE](https://learn.microsoft
 
 O servidor precisa aceitar a [sessão de envio com conflito configurado para falhar](https://learn.microsoft.com/en-us/graph/api/driveitem-createuploadsession?view=graph-rest-1.0). A tabela de permissões gerais dessa operação lista `Files.ReadWrite`. Ainda falta confirmar a combinação com a permissão restrita em contas reais. Se houver recusa, o cliente encerra a operação sem pedir permissão mais ampla. O escopo do serviço permite outras alterações dentro da pasta, mas o fluxo do Mountly só oferece criação com nome livre e conferência de conteúdo.
 
-O envio usa uma cópia privada local somente depois da revisão. Cada parte tem até 5 MiB e só avança quando o servidor confirma o próximo deslocamento. O destino é conferido antes da sessão e antes do último PUT. A proteção contra um concorrente que chega durante o último pedido depende da condição aplicada pelo servidor. Para confirmar, o cliente exige criação com status 201, o mesmo identificador, a revisão, o nome e o tamanho, além de uma [segunda leitura do arquivo](https://learn.microsoft.com/en-us/graph/api/driveitem-get-content?view=graph-rest-1.0) com cálculo de SHA-256. A autorização da conta nunca segue para o endereço temporário de transferência. O servidor simulado verifica os cabeçalhos.
+O envio usa uma cópia privada local somente depois da revisão. O tamanho das partes varia de acordo com o tempo de resposta e o cliente só avança quando o servidor confirma o próximo deslocamento. O destino é conferido antes da sessão e antes do último PUT. A proteção contra um concorrente que chega durante o último pedido depende da condição aplicada pelo servidor. Para confirmar, o cliente exige criação com status 201, o mesmo identificador, a revisão, o nome e o tamanho, além de uma [segunda leitura do arquivo](https://learn.microsoft.com/en-us/graph/api/driveitem-get-content?view=graph-rest-1.0) com cálculo de SHA-256. A autorização da conta nunca segue para o endereço temporário de transferência. O servidor simulado verifica os cabeçalhos.
 
 Se a confirmação se perder, o cliente pode reconhecer o conteúdo sem atribuir a criação ao Mac. Nenhum envio é repetido automaticamente. A aplicação não remove o arquivo nem apaga a sessão em caso de dúvida. As partes incompletas ficam sujeitas à expiração no serviço. O teste de cancelamento interrompe as quatro etapas com uma resposta retida, mede até o retorno ao chamador e confere a desconexão no servidor.
+
+### Tamanho das partes e custo da conferência no OneDrive
+
+```sh
+swift test --filter oneDrive
+.build-fixtures/bin/python scripts/onedrive_copy_lab.py --skip-build --mib 64 --connection-ms 10
+.build-fixtures/bin/python scripts/onedrive_copy_lab.py --skip-build --mib 1024
+```
+
+Escolha de 1 a 1.024 MiB e deixe espaço para o arquivo e a cópia de trabalho. O laboratório gera blocos de 64 KiB marcados com a posição, confere cada intervalo e cada byte no recebimento e gera o conteúdo de novo na releitura. O cliente precisa conferir o SHA-256 e a revisão. O cronômetro inclui o consentimento simulado, a leitura local, o envio e a conferência. O parâmetro opcional `--connection-ms` acrescenta um atraso uma vez por conexão TCP. Não representa o tempo de uma rede real. `peak_growth` mede o aumento do máximo de memória residente do processo Swift durante a operação. `phys_delta` é a diferença entre as duas leituras de memória física, em bytes.
+
+O Mountly limita o [reuso da conexão pelo libcurl](https://curl.se/libcurl/c/curl_multi_add_handle.html) aos pedidos GET no Microsoft Graph dentro de uma única cópia ou conferência. A autorização, a primeira consulta de `approot`, os pedidos de criação, as partes e a leitura do endereço temporário usam conexões separadas. Ao sair da operação, o cliente libera o canal de consultas. Os testes também cobrem respostas com `Connection: close`.
+
+As [partes de envio](https://learn.microsoft.com/en-us/graph/api/driveitem-createuploadsession?view=graph-rest-1.0#best-practices) começam em 5 MiB. Depois de dois intervalos consecutivos aceitos a pelo menos 5 MiB/s, o próximo pode ter até 10 MiB. Um intervalo mais lento faz o tamanho voltar a 5 MiB. Antes de avançar, o cliente exige que o próximo byte solicitado pelo servidor seja exatamente o esperado. O último pedido pode ser menor e continua sujeito à conferência do nome antes da publicação.
 
 ## Envio de cópia ao Dropbox
 

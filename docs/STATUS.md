@@ -10,6 +10,19 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC19 · Em desenvolvimento
 
+### Compilação 220
+
+**[M264 · Custo de uma cópia no OneDrive](BUILD.md#tamanho-das-partes-e-custo-da-conferência-no-onedrive).** O Mountly reaproveita o canal de consultas durante uma operação e aumenta as partes após duas confirmações rápidas. Cada gravação ainda parte de uma conexão nova. O canal de consultas fecha ao terminar.
+
+| Arquivo | Conexões antes → depois | Pedidos de envio antes → depois | Tempo antes → depois |
+|---|---:|---:|---:|
+| 5 MiB | 15 → 7 | 1 → 1 | 241 → 125 ms |
+| 64 MiB | 27 → 14 | 13 → 8 | 525 → 332 ms |
+
+Medianas de três execuções em modo de depuração com 10 ms de atraso artificial por nova conexão. Em uma transferência de 1 GiB sem atraso artificial, os pedidos de envio caíram de 205 para 104. O máximo de memória residente do processo Swift subiu 5,56 MiB durante a cópia otimizada. O servidor local conferiu a posição e os bytes de todos os 16.384 blocos de 64 KiB. O cliente releu o arquivo inteiro.
+
+Os 802 testes Swift, as janelas nas duas línguas e as 42 sessões simuladas passaram, incluindo um servidor que fecha a conexão a cada resposta. Nenhum dos 20 pedidos finais de gravação foi repetido. No ensaio de 2.000 operações com dois processos, as 197 edições em conflito permaneceram recuperáveis e as 48 interrupções não geraram envios duplicados.
+
 ### Compilação 219
 
 **[M262 · Enviar ou conferir uma cópia no OneDrive](../README.md#enviar-uma-cópia-ao-onedrive).** A ação está no menu da conexão e nos detalhes do volume. Ela mostra o endereço da conta antes da autorização e o destino para revisão antes de enviar. O usuário pode guardar o ID público do aplicativo por conexão. O Mountly descarta o acesso de escrita após a operação e mantém o volume em leitura.

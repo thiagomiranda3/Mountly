@@ -96,13 +96,13 @@ package final class OneDriveCopyLogin: Sendable, CustomStringConvertible,
   {
     let code = try consume(callback, for: source, at: .now)
     let control = DownloadControl()
-    let service = OneDriveHTTP(api: api, control: control, bandwidth: profile.bandwidth)
     return try await withTaskCancellationHandler {
       try await RecoveryIO.readCopy(on: Self.worker) { [self] in
         try control.checkCancelled()
         guard let drive = account.drive, ContinuousClock.now < deadline else {
           throw CloudIdentity.unverified
         }
+        let service = OneDriveHTTP(api: api, control: control, bandwidth: profile.bandwidth)
         let started = ContinuousClock.now
         let data = try service.grant([
           ("client_id", application), ("grant_type", "authorization_code"),

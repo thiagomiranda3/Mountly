@@ -26,6 +26,26 @@ import Testing
       URL(string: OneDriveCopyLogin.callback + "?code=" + code + "&state=" + state))
   }
 
+  @Test func oneDrivePartSizesGrowOnlyAfterTwoQuickAcknowledgements() {
+    var parts = OneDrivePartSize()
+    let base: Int64 = 5 << 20
+    #expect(parts.bytes == base)
+    parts.accepted(in: .milliseconds(100))
+    #expect(parts.bytes == base)
+    parts.accepted(in: .milliseconds(1001))
+    parts.accepted(in: .milliseconds(100))
+    #expect(parts.bytes == base)
+    parts.accepted(in: .seconds(1))
+    #expect(parts.bytes == base * 2 && parts.bytes % (320 << 10) == 0)
+    parts.accepted(in: .seconds(2))
+    #expect(parts.bytes == base * 2)
+    parts.accepted(in: .milliseconds(2001))
+    #expect(parts.bytes == base)
+    parts.accepted(in: .zero)
+    parts.accepted(in: .seconds(1))
+    #expect(parts.bytes == base)
+  }
+
   @Test func oneDriveLoginBoundToTheReviewedDriveAndOneCallback() throws {
     let root = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }

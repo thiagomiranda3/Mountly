@@ -64,6 +64,7 @@ import Testing
       #expect(try await send(mode) == .uncertain)
     }
     #expect(try await send("new") == .created)
+    #expect(try await send("closed") == .created)
     for (mode, length) in [("byte", 1), ("boundary", 5 << 20), ("several", (15 << 20) + 7)] {
       let path = root.appendingPathComponent(mode)
       try Data(repeating: 77, count: length).write(to: path, options: .withoutOverwriting)
@@ -116,5 +117,46 @@ import Testing
     }
     #expect(try Data(contentsOf: url) == Data(repeating: 90, count: data.count))
     print("PASS OneDrive account, app folder, conflict, missing receipt, reread and 8 callers")
+  }
+
+  /// Include file selection, local snapshot, all requests and independent
+  /// readback. Generating the deterministic fixture is outside the sample.
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_ONEDRIVE_COST_MIB"] != nil))
+  func oneDriveCopyCost() async throws {
+    let env = ProcessInfo.processInfo.environment
+    let port = try #require(env["MOUNTLY_ONEDRIVE_COPY_FIXTURE"].flatMap(UInt16.init))
+    let mib = try #require(env["MOUNTLY_ONEDRIVE_COST_MIB"].flatMap(Int.init))
+    try #require((1...1024).contains(mib))
+    let root = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let account = try oneDriveTestAccount(at: root)
+    let url = root.appendingPathComponent("measured.bin")
+    try Data().write(to: url, options: .withoutOverwriting)
+    let writer = try FileHandle(forWritingTo: url)
+    try writer.truncate(atOffset: UInt64(CloudCopySource.oneDriveLimit) + 1)
+    await #expect(throws: Failure.self) { try await CloudCopySource.select(url, for: .oneDrive) }
+    try writer.truncate(atOffset: 0)
+    try writer.seek(toOffset: 0)
+    for block in 0..<(mib * 16) {
+      var bytes = Data(repeating: UInt8(truncatingIfNeeded: block), count: 64 << 10)
+      withUnsafeBytes(of: UInt64(block).littleEndian) { bytes.replaceSubrange(0..<8, with: $0) }
+      try writer.write(contentsOf: bytes)
+    }
+    try writer.close()
+    let before = try ProcessSample()
+    let start = ContinuousClock.now
+    let login = try OneDriveCopyLogin(for: account, clientID: oneDriveTestClient)
+    let reply = try oneDriveReply(login, code: "measured")
+    let access = try await login.approve(reply, for: account, via: .loopback(port))
+    let source = try await CloudCopySource.select(url, for: .oneDrive)
+    let result = try await access.send(source, as: "Relatório 2026.bin", for: account) { _ in }
+    let elapsed = start.duration(to: .now)
+    let after = try ProcessSample()
+    try #require(result == .created)
+    try #require(try CopyStamp(at: url.path).modified.bytes == Int64(mib) << 20)
+    print(
+      "ONEDRIVE MiB", mib, "maxrss", after.peak, "peak_growth", after.peak - before.peak,
+      "phys_delta", Int64(after.memory) - Int64(before.memory),
+      "cpu_us", after.cpu - before.cpu, "elapsed", elapsed)
   }
 #endif

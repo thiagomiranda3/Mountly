@@ -12,6 +12,7 @@ import socket
 import subprocess
 import tempfile
 import threading
+import time
 import traceback
 from urllib.parse import parse_qs, quote
 
@@ -41,13 +42,41 @@ class GraphServer(ThreadingHTTPServer):
         ERRORS.append(traceback.format_exc())
 
 
+BLOCK = 64 << 10
+
+
+def sample(index):
+    # Mark each position independently, including offsets beyond 16 MiB.
+    return index.to_bytes(8, "little") + bytes([index % 256]) * (BLOCK - 8)
+
+
 class Graph(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    disable_nagle_algorithm = True
+
+    def setup(self):
+        super().setup()
+        self.connection.settimeout(15)
+        self.owner = None
+        if self.server.connection_ms:
+            time.sleep(self.server.connection_ms / 1000)
+
+    def classify(self, kind, mode):
+        # A reusable connection must never cross clients or leave read-only Graph.
+        if self.owner is None:
+            self.owner = (mode, kind)
+            CALLS[mode, "connection-" + kind] += 1
+        else:
+            assert self.owner == (mode, kind) and kind == "graph"
+
     def log_message(self, *args):
         pass
 
     def response(self, status, body=b"", headers=()):
         self.send_response(status)
         self.send_header("Content-Length", str(len(body)))
+        if self.owner == ("closed", "graph"):
+            self.send_header("Connection", "close")
         for key, value in headers:
             self.send_header(key, value)
         self.end_headers()
@@ -79,7 +108,9 @@ class Graph(BaseHTTPRequestHandler):
     def mode(self):
         auth = self.headers["Authorization"]
         assert auth and auth.startswith("Bearer sample.") and not self.headers.get("Cookie")
-        return auth.split(".", 1)[1]
+        mode = auth.split(".", 1)[1]
+        self.classify("graph" if self.command == "GET" else "create", mode)
+        return mode
 
     def token(self):
         assert self.headers.get("Authorization") is None
@@ -90,6 +121,7 @@ class Graph(BaseHTTPRequestHandler):
         assert args["redirect_uri"] == ["msauth.io.github.thiagomiranda3.Mountly://auth"]
         assert re.fullmatch(r"[\w-]{43}", args["code_verifier"][0])
         mode = args["code"][0]
+        self.classify("identity", mode)
         CALLS[mode, "token"] += 1
         if mode == "stall-auth":
             return self.stall(mode)
@@ -110,6 +142,8 @@ class Graph(BaseHTTPRequestHandler):
         if self.path.startswith("/bytes/read/"):
             return self.download()
         mode = self.mode()
+        assert self.headers.get_all("Cache-Control") == ["no-cache"]
+        assert len(self.headers.get_all("Authorization")) == 1
         if self.path == "/graph/me?$select=id,mail,userPrincipalName":
             CALLS[mode, "user"] += 1
             return self.json({"id": "someone" if mode == "account" else "test", "mail": "teste@example.invalid"})
@@ -207,13 +241,27 @@ class Graph(BaseHTTPRequestHandler):
             return self.json({"sha256": sha256(value).hexdigest()}, 201)
 
         mode = re.fullmatch(r"/bytes/up/([a-z-]+)\?authkey=stub", self.path).group(1)
+        assert self.headers.get("Cache-Control") is None
+        self.classify("send", mode)
         assert CALLS[mode, "create"] == 1 and mode not in CREATED
         span = self.headers["Content-Range"]
         size = EDGES.get(mode, SIZE)
-        start = CALLS[mode, "first"] * PART
-        end = min(start + PART, size)
-        assert start < size and span == f"bytes {start}-{end-1}/{size}"
-        assert self.body(PART) == b"M" * (end-start)
+        start = CALLS[mode, "accepted"]
+        length = int(self.headers["Content-Length"])
+        end = start + length
+        assert 0 <= start < end <= size and span == f"bytes {start}-{end-1}/{size}"
+        assert length <= (PART if start < PART * 2 else PART * 2)
+        if end < size:
+            assert length in (PART, PART * 2) and length % (320 << 10) == 0
+        if mode == "measured":
+            assert not self.headers.get("Transfer-Encoding")
+            assert int(self.headers["Content-Length"]) == end - start
+            assert start % BLOCK == end % BLOCK == 0
+            for i in range(start // BLOCK, end // BLOCK):
+                assert self.rfile.read(BLOCK) == sample(i), ("wrong block", i)
+        else:
+            assert self.body(PART * 2) == b"M" * (end-start)
+        CALLS[mode, "accepted"] += length
         if end < size:
             CALLS[mode, "first"] += 1
             if mode == "stall-part":
@@ -227,7 +275,10 @@ class Graph(BaseHTTPRequestHandler):
             return self.json(CONFLICT, 409)
         if mode == "no-commit":
             return self.cut()
-        CREATED[mode] = b"M" * size if mode in EDGES else LOCAL
+        if mode == "measured":
+            CREATED[mode] = size
+        else:
+            CREATED[mode] = b"M" * size if mode in EDGES else LOCAL
         if mode == "stall-final":
             return self.stall(mode)
         if mode == "lost":
@@ -243,7 +294,16 @@ class Graph(BaseHTTPRequestHandler):
         mode = re.fullmatch(r"/bytes/read/([a-z-]+)\?authkey=stub", self.path).group(1)
         assert not self.headers.get("Authorization") and not self.headers.get("Cookie")
         assert mode in CREATED and mode not in ("wrong-id", "ambiguous")
+        self.classify("download", mode)
         body = CREATED[mode]
+        if mode == "measured":
+            self.send_response(200)
+            self.send_header("Content-Length", str(body))
+            self.end_headers()
+            for index in range(body // BLOCK):
+                self.wfile.write(sample(index))
+            CALLS[mode, "read"] += 1
+            return
         if mode == "replaced":
             self.peer(mode)
         CALLS[mode, "read"] += 1
@@ -271,9 +331,12 @@ def verify(docker):
         assert not CALLS[mode, "last"]
     for mode in ("race", "identical", "wrong-id", "ambiguous", "gone", "bad-cdn", "no-commit"):
         assert CALLS[mode, "last"] == 1 and not CALLS[mode, "read"]
-    for mode in ("new", "once", "lost", "bad-receipt", "corrupt", "short", "replaced"):
+    for mode in ("new", "closed", "once", "lost", "bad-receipt", "corrupt", "short", "replaced"):
         assert CALLS[mode, "last"] == CALLS[mode, "read"] == 1
+    assert CREATED["closed"] == LOCAL and CALLS["closed", "connection-graph"] == 11
     assert CALLS["review", "read"] == CALLS["review-other", "read"] == 1
+    assert CALLS["new", "connection-graph"] == 3
+    assert CALLS["new", "connection-send"] == 2
     for key, length in EDGES.items():
         assert len(CREATED[key]) == length and CALLS[key, "last"] == CALLS[key, "read"] == 1
     for key in ("stall-auth", "stall-part", "stall-final", "stall-read"):
@@ -290,12 +353,20 @@ def main():
     parser.add_argument("--docker", action="store_true")
     parser.add_argument("--gui", choices=("pt-BR", "en"))
     parser.add_argument("--skip-build", action="store_true")
+    parser.add_argument("--mib", type=int, help="measure one upload from 1 to 1024 MiB")
+    parser.add_argument("--connection-ms", type=int, default=0, help="delay on each new connection")
     args = parser.parse_args()
+    if args.mib is not None:
+        if not 1 <= args.mib <= 1024 or args.docker or args.gui:
+            parser.error("Use --mib 1...1024 separately from --docker or --gui")
+        EDGES["measured"] = args.mib << 20
+    if not 0 <= args.connection_ms <= 1000 or (args.connection_ms and not args.mib):
+        parser.error("Use --connection-ms 0...1000 with --mib")
     if args.gui and args.docker:
         parser.error("Use --docker without the GUI")
     if not __debug__:
         raise RuntimeError("Run this fixture with assertions enabled")
-    cmd = ["swift", "test", "--filter", "oneDriveCopyLab"]
+    cmd = ["swift", "test", "--filter", "oneDriveCopyCost" if args.mib else "oneDriveCopyLab"]
     if args.skip_build:
         cmd.append("--skip-build")
     lab = None
@@ -307,13 +378,18 @@ def main():
     with (lab.network() if lab else nullcontext()), tempfile.TemporaryDirectory() as temp, \
             GraphServer(("127.0.0.1", 0), Graph) as server:
         server.lab = lab
+        server.connection_ms = args.connection_ms
         server.signals = Path(temp)
         worker = threading.Thread(target=server.serve_forever, daemon=True)
         worker.start()
         try:
             env = dict(os.environ, MOUNTLY_ONEDRIVE_COPY_FIXTURE=str(server.server_port),
                        MOUNTLY_ONEDRIVE_SIGNALS=temp, MOUNTLY_ONEDRIVE_REVIEW="0")
-            if args.gui:
+            env.pop("MOUNTLY_ONEDRIVE_COST_MIB", None)
+            if args.mib:
+                env["MOUNTLY_ONEDRIVE_COST_MIB"] = str(args.mib)
+                subprocess.run(cmd, env=env, check=True, timeout=600)
+            elif args.gui:
                 env["MOUNTLY_ONEDRIVE_COPY_UI"] = env.pop("MOUNTLY_ONEDRIVE_COPY_FIXTURE")
                 subprocess.run(["scripts/smoke.sh", args.gui], env=env, check=True, timeout=240)
             else:
@@ -325,7 +401,18 @@ def main():
             worker.join()
             if ERRORS:
                 raise RuntimeError(ERRORS[:3])
-    if args.gui:
+    if args.mib:
+        counts = {key: value for (mode, key), value in CALLS.items() if mode == "measured"}
+        assert CREATED["measured"] == EDGES["measured"]
+        assert counts["last"] == counts["read"] == counts["create"] == counts["token"] == 1
+        assert counts["connection-send"] == counts.get("first", 0) + 1
+        assert counts["accepted"] == EDGES["measured"]
+        assert 3 <= counts["connection-graph"] <= 4
+        sockets = sum(n for k, n in counts.items() if k.startswith("connection-"))
+        print("PASS measured MiB", args.mib, "new_connection_ms", args.connection_ms,
+              "connections", sockets, "Graph_GET_connections", counts["connection-graph"],
+              "upload_requests", counts["connection-send"], "one commit, all blocks match")
+    elif args.gui:
         assert CREATED["lost"] == CREATED["corrupt"] == CREATED["new"] == LOCAL
         assert CREATED["race"] == OTHER and not CALLS["outdated", "create"]
         assert not CALLS["dismiss", "token"]

@@ -1,6 +1,19 @@
 import Foundation
 import Synchronization
 
+/// Stay in the recommended 5–10 MiB range. Grow only after two
+/// acknowledged parts at ≥5 MiB/s. A slowdown returns immediately to 5 MiB.
+struct OneDrivePartSize {
+  static let base: Int64 = 5 << 20
+  private var fast = 0
+  var bytes: Int64 { fast == 2 ? 2 * Self.base : Self.base }
+
+  mutating func accepted(in elapsed: Duration) {
+    let limit = Duration.seconds(bytes / Self.base)
+    fast = elapsed > .zero && elapsed <= limit ? min(2, fast + 1) : 0
+  }
+}
+
 /// One approval can create or compare one file. No update, deletion, silent
 /// reauthorization or fallback to the mount's read-only credentials.
 package final class OneDriveCopyPermit: Sendable, CustomStringConvertible,
@@ -25,7 +38,6 @@ package final class OneDriveCopyPermit: Sendable, CustomStringConvertible,
   private let api: OneDriveAPI
   private let consumed = Mutex(false)
   private static let worker = DispatchQueue(label: "Mountly.onedrive.copy", qos: .utility)
-  static let part: Int64 = 5 << 20
 
   init(
     profile: Profile, account: CloudIdentity, application: String,
@@ -57,10 +69,11 @@ package final class OneDriveCopyPermit: Sendable, CustomStringConvertible,
     else { throw CloudIdentity.unverified }
     let destination = try OneDriveAddition(name, source: source, in: directory)
     let control = DownloadControl()
-    let http = OneDriveHTTP(api: api, control: control, bandwidth: profile.bandwidth)
     return try await withTaskCancellationHandler {
-      try await RecoveryIO.readCopy(on: Self.worker) { [grant] in
+      try await RecoveryIO.readCopy(on: Self.worker) { [grant, api, profile] in
         try grant.check()
+        let http = OneDriveHTTP(
+          api: api, control: control, bandwidth: profile.bandwidth, reuseReads: true)
         return try job(destination, http)
       }
     } onCancel: {
@@ -90,14 +103,17 @@ package final class OneDriveCopyPermit: Sendable, CustomStringConvertible,
       let snapshot = try source.snapshot()
       let link = try destination.start(http, grant)
       var start: Int64 = 0
-      while snapshot.size - start > Self.part {
+      var part = OneDrivePartSize()
+      while snapshot.size - start > part.bytes {
         try source.check()
         try grant.check()
         progress(.sending(start, snapshot.size))
-        let end = start + Self.part
+        let end = start + part.bytes
+        let began = ContinuousClock.now
         let response = try http.send(snapshot, range: start..<end, to: link)
         try OneDriveAddition.checkConflict(response)
         try OneDriveAddition.checkPart(response.require(202), next: end, total: snapshot.size)
+        part.accepted(in: began.duration(to: .now))
         start = end
       }
       // Only the last PUT can commit a new name. Check both anchors again,

@@ -30,7 +30,8 @@ enum OneDriveAPI: Sendable {
 
 /// A fresh upload channel cannot inherit redirects, credentials or a
 /// retry on a stale connection. Verification reads stream into SHA-256.
-struct OneDriveHTTP: Sendable {
+/// This non-Sendable client lives inside exactly one synchronous worker job.
+final class OneDriveHTTP {
   fileprivate enum Endpoint {
     case consent
     case graph(String, String)
@@ -67,6 +68,18 @@ struct OneDriveHTTP: Sendable {
   let api: OneDriveAPI
   let control: DownloadControl
   let bandwidth: Int
+  private let graphReader: OpaquePointer?
+
+  init(api: OneDriveAPI, control: DownloadControl, bandwidth: Int, reuseReads: Bool = false) {
+    self.api = api
+    self.control = control
+    self.bandwidth = bandwidth
+    graphReader = reuseReads ? channel_create() : nil
+  }
+
+  deinit {
+    if let graphReader { channel_free(graphReader) }
+  }
 
   func grant(_ fields: [(String, String)]) throws -> Data {
     let form = fields.map { escape($0.0) + "=" + escape($0.1) }.joined(separator: "&")
@@ -103,9 +116,17 @@ struct OneDriveHTTP: Sendable {
     verifying size: Int64? = nil
   ) throws -> Reply {
     try control.checkCancelled()
-    guard bandwidth >= 0, bandwidth <= Int.max / 1024, let channel = channel_create()
-    else { throw OneDriveIssue.unavailable }
-    defer { channel_free(channel) }
+    guard bandwidth >= 0, bandwidth <= Int.max / 1024 else { throw OneDriveIssue.unavailable }
+    // Only metadata GETs on graph.microsoft.com may reuse a connection.
+    // Consent (including approot), writes and signed URLs always start fresh.
+    let channel: OpaquePointer
+    if case .graph = route, body == nil, let graphReader {
+      channel = graphReader
+    } else {
+      guard let fresh = channel_create() else { throw OneDriveIssue.unavailable }
+      channel = fresh
+    }
+    defer { if channel != graphReader { channel_free(channel) } }
     let rate: Int64 = size != nil || upload != nil ? Int64(bandwidth) * 1024 : 0
     channel_config(channel, api.address(route), "", "", "", "", "", 0, rate)
     channel_header(channel, "User-Agent: Mountly/1.0")
@@ -115,6 +136,7 @@ struct OneDriveHTTP: Sendable {
       channel_header(channel, "Content-Type: application/x-www-form-urlencoded")
     case .graph(_, let bearer):
       channel_header(channel, "Authorization: Bearer " + bearer)
+      if body == nil { channel_header(channel, "Cache-Control: no-cache") }
       if body != nil { channel_header(channel, "Content-Type: application/json") }
     case .transfer:
       if let (file, range) = upload {
