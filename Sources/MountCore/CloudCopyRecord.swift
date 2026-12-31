@@ -36,7 +36,7 @@ package struct CloudCopyRecord: Identifiable, Sendable, CustomStringConvertible,
   }
   package var folderName: String? {
     if case .oneDrive(_, let name, _) = header.intent.destination { return name }
-    return nil
+    return header.intent.dropboxFolder?.path
   }
 
   /// The initial button needs only a count. Skip the page scan and

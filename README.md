@@ -6,7 +6,7 @@ Volumes remotos no Finder, controlados por um único ícone na barra de menus. F
 
 **[Baixar RC19 para Apple Silicon](https://github.com/thiagomiranda3/Mountly/releases/tag/v1.0.0-rc.19)** · Para editar por FTP ou FTPS, revise a [confirmação de uso exclusivo](#escrita-em-ftp-e-ftps).
 
-**1.0.0-rc.23 em desenvolvimento** · [Cópias de até 1 GiB para o Dropbox](#enviar-uma-cópia-ao-dropbox).
+**1.0.0-rc.23 em desenvolvimento** · [Cópias de até 1 GiB para a raiz ou uma subpasta do Dropbox](#enviar-uma-cópia-ao-dropbox).
 
 **1.0.0-rc.22 em validação** · [Proteção contra uma segunda gravação após perda da resposta](docs/STATUS.md#compilação-246). [Envie uma cópia ao Google Drive](#enviar-uma-cópia-ao-google-drive), [trabalhe com duas contas do mesmo serviço](#copiar-com-várias-contas) e [confira uma tentativa depois de reiniciar](#conferir-uma-tentativa-depois-de-reiniciar).
 
@@ -943,7 +943,7 @@ Se o Mac suspender ou mudar de rede, a janela cancela a operação que depende d
 Você pode voltar a uma cópia que ficou sem confirmação no Google Drive ou no OneDrive a partir da compilação 230 e no Dropbox direto a partir da compilação 233. Guarde o arquivo original. O registro contém uma referência para comparar o conteúdo e não permite reconstruir o documento.
 
 1. Monte a mesma conexão e abra a janela de cópia do serviço. Antes de escolher um arquivo, clique em **Tentativas anteriores**. O número no botão conta os registros locais daquela conexão.
-2. Encontre a data do envio e clique em **Ver registro**. Se houver mais de um, o código curto distingue tentativas do mesmo horário. Confira a conta, o nome, o tamanho e o destino. Confira o ID no Google Drive, a pasta no OneDrive e o nome na raiz no Dropbox.
+2. Encontre a data do envio e clique em **Ver registro**. Se houver mais de um, o código curto distingue tentativas do mesmo horário. Confira a conta, o nome, o tamanho e o destino. No Google Drive, confira o ID. No OneDrive e no Dropbox, confira a pasta.
 3. No Dropbox, use **Apenas conferir** com o acesso de leitura do volume. No Google Drive, escolha o JSON do mesmo cliente. No OneDrive, informe o ID do mesmo aplicativo. Nesses dois serviços, clique em **Autorizar e conferir…**. A leitura pode baixar todo o arquivo. Esta ação nunca repete o envio.
 4. Se os bytes coincidirem, a cópia atual corresponde à tentativa. Isso não identifica quem criou o arquivo. Se houver diferença, preserve as duas versões. Consulte o [guia de recuperação](docs/RECOVERY.md#conferir-um-envio-incerto-no-google-drive) antes de enviar de novo.
 
@@ -957,20 +957,22 @@ O histórico fica neste Mac. Abrir a lista ou um registro não consulta o proved
 
 ### Enviar uma cópia ao Dropbox
 
-A partir da compilação 201, uma conexão direta na raiz do Dropbox oferece **Enviar cópia à raiz do Dropbox…**. É um recurso experimental. O volume do Finder e a credencial guardada nas Chaves continuam em leitura. A [validação em laboratório](docs/BUILD.md#envio-de-cópia-ao-dropbox) usa um serviço simulado e dois clientes. Teste com um arquivo descartável antes de usar uma conta real.
+A ação experimental **Cópia no Dropbox…** cria um arquivo na pasta inicial da conexão direta. Até a compilação 247, o comando se chama **Enviar cópia à raiz do Dropbox…** e atende apenas à raiz. O volume do Finder e a credencial guardada nas Chaves continuam em leitura. A [validação em laboratório](docs/BUILD.md#envio-de-cópia-ao-dropbox) usa um serviço simulado e dois clientes. Teste com um arquivo descartável antes de usar uma conta real.
 
-1. Configure o [login direto de leitura](#entrar-no-dropbox) e deixe a pasta inicial vazia ou em `/`. Para permitir o envio, habilite também `files.content.write` na App key do console do Dropbox. Se o aplicativo usar **App folder**, a raiz corresponde à pasta dele na conta.
-2. Com o disco montado, abra o menu de contexto da conexão ou os detalhes do volume. Clique em **Enviar cópia à raiz do Dropbox…** e selecione um arquivo local de até 1 GiB na compilação 247 ou posterior. Nas anteriores, o limite é 150 MiB. Se precisar preservar atributos do Mac, comprima o item no Finder e confira o ZIP antes de enviar.
+1. Configure o [login direto de leitura](#entrar-no-dropbox) e indique uma subpasta existente ou deixe a pasta inicial vazia para usar a raiz `/`. Para permitir o envio, habilite também `files.content.write` na App key do console do Dropbox. Se o aplicativo usar **App folder**, a raiz corresponde à pasta dele na conta.
+2. Com o disco montado, abra o menu de contexto da conexão ou os detalhes do volume. Clique em **Cópia no Dropbox…** e selecione um arquivo local de até 1 GiB na compilação 247 ou posterior. Nas anteriores, o limite é 150 MiB. Se precisar preservar atributos do Mac, comprima o item no Finder e confira o ZIP antes de enviar.
 3. Confira o nome do destino. Clique em **Autorizar no navegador…**. A permissão de escrita do Dropbox é ampla. O Mountly só usa essa autorização para a cópia solicitada, sem salvar o acesso de escrita nem renovar a autorização. Confira a conta no navegador e no app.
-4. Cole o código na janela e clique em **Conferir conta**. Confira o nome final e o destino. Só o botão **Enviar cópia** inicia a publicação. A conferência baixa a versão publicada e usa tráfego adicional equivalente ao tamanho do arquivo.
+4. Cole o código na janela e clique em **Conferir conta**. Confira o destino completo, o nome e, em subpastas, o identificador da pasta. Se o Dropbox indicar que ela é compartilhada, marque a caixa de confirmação. Só o botão **Enviar cópia** inicia a publicação. A conferência baixa a versão publicada e usa tráfego adicional equivalente ao tamanho do arquivo.
 
-<img src="docs/images/dropbox-copy-review.png" alt="Revisão do arquivo e da conta antes de enviar uma cópia ao Dropbox" width="456">
+<img src="docs/images/dropbox-copy-review.png" alt="Revisão da conta, do caminho e da permissão para enviar uma cópia a uma pasta compartilhada no Dropbox" width="456">
+
+**Se alguém mover a pasta.** Na compilação 248 ou posterior, o Mountly identifica a subpasta antes de abrir o navegador. Ele interrompe o envio se detectar que a pasta mudou antes da publicação. Na última chamada, a cópia acompanha o ID original, mesmo que outra pasta ocupe o mesmo caminho. Se o compartilhamento ou a localização mudar durante essa chamada, a cópia pode chegar à pasta movida e ficar disponível a quem tiver acesso a ela. O Mountly não bloqueia alterações de permissões. Confira a pasta antes de enviar conteúdo privado.
 
 Para arquivos acima de 150 MiB, o Mountly envia [partes de até 16 MiB](docs/BUILD.md#envio-de-cópia-ao-dropbox) e confere de novo se o nome está livre antes de publicar. Uma interrupção durante as partes exige começar outra sessão. Se a interrupção ocorrer durante a confirmação, confira o destino antes de tentar de novo.
 
 O Mountly preserva o original local. Se o nome já existir, inclusive com os mesmos bytes, escolha outro nome e autorize novamente. Se a confirmação se perder ou chegar antes de o Mac transmitir todos os bytes, o Mountly consulta o destino sem repetir o envio. **Conteúdo igual, envio sem confirmação** indica que a cópia atual tem os bytes esperados, mas a criação pode ter vindo de outro cliente. **Envio sem confirmação** exige conferir a cópia no Dropbox antes de decidir o próximo passo. Cancelar depois da publicação não desfaz a criação. Uma montagem com índice local pode precisar de atualização ou remontagem para mostrar o novo arquivo.
 
-**Conferir sem reenviar.** A partir da compilação 202, depois de um envio incerto, clique em **Conferir destino**. Depois de fechar a janela, prefira [o registro da tentativa](docs/RECOVERY.md#conferir-um-envio-incerto-no-dropbox). Se não houver registro, reabra o mesmo disco, volte a **Enviar cópia à raiz do Dropbox…**, selecione o original, informe o nome usado no Dropbox e escolha **Apenas conferir**. Esse caminho funciona com as permissões de leitura. Ele consulta o arquivo atual e, quando tamanho e hash correspondem, baixa os bytes para confirmar. Não requer o navegador nem registra uma nova tarefa de envio.
+**Conferir sem reenviar.** A partir da compilação 202, depois de um envio incerto, clique em **Conferir destino**. Depois de fechar a janela, prefira [o registro da tentativa](docs/RECOVERY.md#conferir-um-envio-incerto-no-dropbox). Se não houver registro, reabra o mesmo disco, volte a **Cópia no Dropbox…**, selecione o original, informe o nome usado no Dropbox e escolha **Apenas conferir**. Esse caminho funciona com as permissões de leitura. Ele consulta o arquivo atual e, quando tamanho e hash correspondem, baixa os bytes para confirmar. Não requer o navegador nem registra uma nova tarefa de envio.
 
 Um nome ausente indica apenas o que o servidor respondeu naquele momento. Se dois usuários criaram conteúdo idêntico, o resultado não identifica o autor. Se os conteúdos divergirem ou a leitura for interrompida, guarde o original. Use **Conferir de novo** depois que a rede voltar.
 

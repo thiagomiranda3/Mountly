@@ -46,11 +46,14 @@
       for _ in 0..<20480 { data.append(block) }
       data.append(Data(0..<17))
       try data.write(to: source, options: .withoutOverwriting)
-      for mode in [
+      let nested = ProcessInfo.processInfo.environment["MOUNTLY_DROPBOX_FOLDERS"] != nil
+      let rootModes = [
         "stale", "ok", "lost", "damage", "race", "before", "holdfinal", "ejectreview",
         "pausebrowser", "paused", "holdbefore", "holdconfirm", "holdread",
-      ] {
+      ]
+      for mode in nested ? ["ordinary", "shared", "moved"] : rootModes {
         var account = mounted
+        if nested { account.profile.root = "Espaço \(mode)/Férias" }
         if mode == "ok" { account.profile.bandwidth = 1536 }
         var calls = 0
         var challenge = ""
@@ -128,6 +131,24 @@
           throw Failure("Missing review")
         }
         if mode == "ok" { try await render(flow, "review") }
+        if nested {
+          guard flow.folderPath == "/" + account.profile.root,
+            flow.fullPath == "/" + account.profile.root + "/" + flow.name,
+            case .review(let permit) = flow.step, permit.shared == (mode == "shared"),
+            !flow.sharedConfirmed, flow.canSend == !permit.shared
+          else { throw Failure("Wrong identity or stale permission for a shared folder") }
+          if permit.shared {
+            flow.send()
+            guard calls == 3, !flow.working else { throw Failure("Missing shared folder consent") }
+            try await render(flow, "shared-review")
+            let saved = flow.name
+            flow.name = String(repeating: "W", count: 248) + ".bin"
+            try await render(flow, "shared-long")
+            flow.name = saved
+            flow.sharedConfirmed = true
+            guard flow.canSend else { throw Failure("Blocked explicit confirmation") }
+          }
+        }
         if mode == "paused" {
           model.invalidateSessions()
           flow.send()
@@ -196,7 +217,8 @@
           }
         } else {
           let expected: DropboxCopyPermit.Outcome =
-            mode == "ok" ? .created : mode == "lost" ? .matchingWithoutReceipt : .uncertain
+            ["ok", "ordinary", "shared"].contains(mode)
+            ? .created : mode == "lost" ? .matchingWithoutReceipt : .uncertain
           guard case .result(let outcome) = flow.step, outcome == expected else {
             throw Failure("Unexpected result for \(mode)")
           }
@@ -220,6 +242,20 @@
           continue
         }
         try await render(flow, mode)
+        if nested {
+          if mode == "moved" {
+            flow.compare()
+            try await settle(flow)
+            guard !flow.issue.isEmpty, case .comparison(nil) = flow.step,
+              try await CloudCopyRecord.count(for: flow.connection.id, base: records) == 1
+            else { throw Failure("Followed the replacement folder") }
+            try await render(flow, "moved-conflict")
+          }
+          flow.startOver()
+          guard flow.folderPath.isEmpty, !flow.sharedConfirmed, !flow.canSend else {
+            throw Failure("Leaked a previous confirmation")
+          }
+        }
         if ["lost", "damage", "race"].contains(mode) {
           flow.compare()
           flow.compare()

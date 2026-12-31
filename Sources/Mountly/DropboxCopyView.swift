@@ -14,7 +14,7 @@ struct DropboxCopyView: View {
       switch flow.step {
       case .selection: selection
       case .browser: browser
-      case .review: review
+      case .review(let permit): review(permit)
       case .result(let outcome): result(outcome)
       case .comparison(let state): comparison(state)
       }
@@ -35,7 +35,11 @@ struct DropboxCopyView: View {
   private var selection: some View {
     VStack(alignment: .leading, spacing: 10) {
       if flow.selection != nil {
-        TextField(L("Nome na raiz do Dropbox"), text: $flow.name).privacySensitive()
+        if !flow.folderPath.isEmpty {
+          Label(flow.folderPath, systemImage: "folder").lineLimit(2).truncationMode(.middle)
+            .help(flow.folderPath).privacySensitive()
+        }
+        TextField(L("Nome no Dropbox"), text: $flow.name).privacySensitive()
         if !DropboxCopyPermit.validName(flow.name) {
           explanation(L("Escolha um nome de arquivo visível, sem barras nem espaços nas pontas."))
         }
@@ -51,7 +55,7 @@ struct DropboxCopyView: View {
         Label(L("Um arquivo local de até 1 GiB"), systemImage: "doc")
         explanation(
           L(
-            "A cópia vai para a raiz desta conta. Se o nome já existir, o envio será recusado. O disco no Finder continua em leitura."
+            "O destino é a pasta montada. Se o nome já existir, a cópia será recusada. O disco no Finder continua em leitura."
           ))
       }
       explanation(
@@ -76,15 +80,35 @@ struct DropboxCopyView: View {
 
   private var destination: some View {
     VStack(alignment: .leading, spacing: 4) {
-      Text(L("Destino na raiz do Dropbox")).font(.callout).foregroundStyle(.secondary)
-      Text("/" + flow.name).font(.body.weight(.medium)).fixedSize(horizontal: false, vertical: true)
-        .textSelection(.enabled).privacySensitive()
+      Text(L("Destino no Dropbox")).font(.callout).foregroundStyle(.secondary)
+      ViewThatFits(in: .vertical) {
+        fullPath
+        ScrollView { fullPath.frame(maxWidth: .infinity, alignment: .leading) }
+          .frame(height: 78)
+      }.frame(maxHeight: 78, alignment: .topLeading)
+        .fixedSize(horizontal: false, vertical: true)
     }
   }
 
-  private var review: some View {
-    VStack(alignment: .leading, spacing: 12) {
+  private var fullPath: some View {
+    Text(verbatim: flow.fullPath).font(.body.weight(.medium))
+      .fixedSize(horizontal: false, vertical: true)
+      .textSelection(.enabled).privacySensitive()
+  }
+
+  private func review(_ permit: DropboxCopyPermit) -> some View {
+    VStack(alignment: .leading, spacing: 9) {
       destination
+      if let id = permit.folderID {
+        Text(verbatim: id).font(.caption.monospaced()).lineLimit(1).truncationMode(.middle)
+          .textSelection(.enabled).privacySensitive()
+          .accessibilityLabel(L("ID da pasta")).accessibilityValue(id)
+        explanation(L("Se a pasta for movida durante o envio, a cópia pode acompanhá-la e ficar visível a quem tiver acesso no novo local."))
+        if permit.shared {
+          Toggle(L("Confirmo o envio para esta pasta compartilhada."), isOn: $flow.sharedConfirmed)
+            .toggleStyle(.checkbox)
+        }
+      }
       explanation(
         L(
           "Confira o nome completo e a conta acima. O Mountly cria um arquivo novo e baixa a versão enviada para conferir os bytes."
@@ -170,7 +194,8 @@ struct DropboxCopyView: View {
         .disabled(flow.code.isEmpty)
     case .review:
       Button(L("Voltar")) { flow.startOver() }
-      Button(L("Enviar cópia")) { flow.send() }.buttonStyle(.borderedProminent)
+      Button(L("Enviar cópia")) { flow.send() }.buttonStyle(.borderedProminent).disabled(
+        !flow.canSend)
     case .result(.created): EmptyView()
     case .result:
       Button(L("Conferir destino")) { flow.compare() }

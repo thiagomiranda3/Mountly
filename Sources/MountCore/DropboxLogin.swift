@@ -9,6 +9,7 @@ package final class DropboxLogin: Sendable, CustomStringConvertible, CustomDebug
   static let scopes = "account_info.read files.metadata.read files.content.read"
   static let copyScopes = scopes + " files.content.write"
   private let forCopy: Bool
+  private let copyFolder: DropboxCopyFolder?
   private let appKey: String
   private let verifier: String
   private let draft: Profile
@@ -32,8 +33,20 @@ package final class DropboxLogin: Sendable, CustomStringConvertible, CustomDebug
     try self.init(for: account, appKey: key, forCopy: true)
   }
 
-  private init(for account: Account, appKey: String, forCopy: Bool) throws {
-    if forCopy { _ = try account.dropboxCopyIdentity() }
+  package static func prepareCopy(for account: Account) async throws -> DropboxLogin {
+    guard let key = account.dropboxAppKey else { throw CloudIdentity.unverified }
+    let folder = try await DropboxCopyFolder.resolve(for: account, writing: true)
+    return try DropboxLogin(for: account, appKey: key, forCopy: true, folder: folder)
+  }
+
+  private init(
+    for account: Account, appKey: String, forCopy: Bool, folder: DropboxCopyFolder? = nil
+  ) throws {
+    if forCopy {
+      _ = try account.dropboxCopyIdentity()
+      try DropboxCopyFolder.require(folder, for: account.profile)
+    }
+    copyFolder = folder
     self.forCopy = forCopy
     guard account.maySignIn, account.profile.kind == .dropbox, Self.acceptsAppKey(appKey),
       account.loginExpectation == nil || account.loginExpectation?.appKey == appKey
@@ -87,7 +100,7 @@ package final class DropboxLogin: Sendable, CustomStringConvertible, CustomDebug
       identity.address == original.address
     else { throw CloudApproval.wrongAccount }
     return DropboxCopyPermit(
-      profile: draft, identity: identity, lease: grant.lease, api: access.api)
+      profile: draft, identity: identity, lease: grant.lease, api: access.api, folder: copyFolder)
   }
 
   private func exchange(
@@ -134,6 +147,13 @@ package final class DropboxLogin: Sendable, CustomStringConvertible, CustomDebug
         }
         let identity = try grant.identify(http, appKey: appKey, subject: id)
         try control.checkCancelled()
+        if let copyFolder {
+          guard let expected, identity.sameAccount(as: expected),
+            identity.address == expected.address
+          else { throw CloudApproval.wrongAccount }
+          try copyFolder.check(via: http, using: .oneTime(grant.lease), writing: true)
+          try control.checkCancelled()
+        }
         guard ContinuousClock.now < until else { throw Self.invalidCode }
         return (grant, identity)
       }

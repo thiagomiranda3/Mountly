@@ -3,7 +3,10 @@ import Foundation
 /// A content reference can be rebuilt after restart, without any
 /// representation of a write request or an upload credential.
 struct DropboxCopyTarget: Sendable {
-  let path: String
+  let folder: DropboxCopyFolder?
+  let name: String
+  var path: String { (folder?.path ?? "") + "/" + name }
+  var remotePath: String { (folder?.id ?? "") + "/" + name }
   let contentHash: Data
   let hash: String
   let size: Int64
@@ -20,17 +23,20 @@ struct DropboxCopyTarget: Sendable {
     return name
   }
 
-  init(_ proposed: String, source: CloudCopySource) throws {
+  init(_ proposed: String, source: CloudCopySource, folder: DropboxCopyFolder? = nil) throws {
     guard let digest = source.dropboxHash else { throw CloudIdentity.unverified }
-    try self.init(proposed, size: source.size, contentHash: digest)
+    try self.init(proposed, size: source.size, contentHash: digest, folder: folder)
   }
 
-  init(_ name: String, size: Int64, contentHash: Data) throws {
+  init(_ name: String, size: Int64, contentHash: Data, folder: DropboxCopyFolder? = nil) throws {
     guard Self.accepts(size: size, contentHash: contentHash) else { throw DropboxHTTP.invalid }
-    path = "/" + (try Self.fileName(name))
+    guard folder?.valid != false else { throw DropboxCopyFolder.changed }
+    self.folder = folder
+    self.name = try Self.fileName(name)
     self.size = size
     self.contentHash = contentHash
     hash = DropboxDigest.hex(contentHash)
+    _ = try pathParts(path)
   }
 
   static func accepts(size: Int64, contentHash: Data) -> Bool {
@@ -78,7 +84,7 @@ struct DropboxCopyTarget: Sendable {
     guard let meta = try? JSONDecoder().decode(Metadata.self, from: data),
       meta.tag == "file" || (!listing && meta.tag == nil), meta.downloadable != false,
       meta.path.utf8.elementsEqual(path.utf8),
-      meta.name.utf8.elementsEqual(path.dropFirst().utf8),
+      meta.name.utf8.elementsEqual(name.utf8),
       meta.id.hasPrefix("id:"), (4...256).contains(meta.id.utf8.count),
       meta.id.utf8.allSatisfy({ (33...126).contains($0) }),
       meta.size >= 0, !meta.hash.isEmpty

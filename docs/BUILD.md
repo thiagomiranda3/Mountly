@@ -578,7 +578,7 @@ Na compilação 230, a janela [Tentativas anteriores](../README.md#conferir-uma-
 
 ## Envio de cópia ao Dropbox
 
-O [envio explícito](../README.md#enviar-uma-cópia-ao-dropbox) usa uma autorização com [acesso temporário](https://dropbox.tech/developers/migrating-app-permissions-and-access-tokens). Os escopos de leitura da montagem permanecem separados. O fluxo de cópia verifica o identificador, a App key e o endereço confirmado, exige o escopo adicional `files.content.write`, rejeita uma autorização de renovação e aceita um só envio. A operação usa apenas a raiz. Para oferecer um destino dentro de outra pasta ainda é preciso confirmar que o servidor permite vinculá-la a uma identidade estável durante a gravação.
+O [envio explícito](../README.md#enviar-uma-cópia-ao-dropbox) usa uma autorização com [acesso temporário](https://dropbox.tech/developers/migrating-app-permissions-and-access-tokens). Os escopos de leitura da montagem permanecem separados. O fluxo de cópia verifica o identificador, a App key e o endereço confirmado, exige o escopo adicional `files.content.write`, rejeita uma autorização de renovação e aceita um só envio.
 
 O laboratório também simula um intermediário que perde a resposta depois da publicação e devolve erros 401, 403 e 429 com corpo incompleto, codificação inesperada ou intervalo indevido. O teste exige um único envio, uma tentativa de consulta e a manutenção do registro se a consulta não concluir. Uma recusa válida antes da publicação preserva a semântica de conflito ou permissão da API.
 
@@ -610,6 +610,23 @@ A opção `--sessions` testa falhas no início, nas partes, na confirmação e n
 A opção `--mib` usa um arquivo esparso com uma marca distinta por bloco para o envio em partes. Verifica o limite de tamanho antes de autorizar, recebe e devolve os dados em blocos e exige uma única publicação e uma leitura de conteúdo. `peak_growth` é o aumento do máximo de memória residente do processo Swift durante o teste. `phys_delta` compara o uso físico no início e no fim. O servidor e o processo de compilação ficam fora dessas medidas.
 
 A partir da compilação 202, o mesmo laboratório abre outro processo Swift depois do envio e executa `dropboxCompareRelaunch` usando apenas as permissões de leitura. O teste mede as tentativas de envio nos dois processos. Inclui uma transferência cortada após 32 KiB, uma renovação por expiração, um nome ausente, dois arquivos de mesmo tamanho com conteúdo diferente, troca de identificador ou revisão, arquivo vazio, remoção, metadados inválidos e substituição da seleção local. Quando há divergência nos metadados, a conferência termina sem baixar o corpo. Em uma conexão direta o Mountly consulta o nome antes e depois da leitura por revisão. A janela usa o mesmo caminho após uma resposta incerta e permite repetir só a conferência.
+
+### Subpastas do Dropbox
+
+A compilação 248 usa a pasta inicial de uma conexão direta. O leitor resolve o caminho antes do consentimento. A confirmação no navegador, a consulta antes de publicar e a leitura de volta exigem a mesma pasta. A comparação usa os bytes do caminho, o [identificador da pasta](https://github.com/dropbox/dropbox-api-spec/blob/main/files.stone#L816-L823) e os [dados de compartilhamento](https://github.com/dropbox/dropbox-api-spec/blob/main/files.stone#L619-L632). A verificação rejeita uma grafia diferente, inclusive se o caminho configurado tiver outra capitalização ou composição Unicode. A pasta precisa existir. Na raiz não há consultas extras à pasta.
+
+A [resposta técnica do Dropbox](https://community.dropbox.com/en/discussion/256136/sending-folder-ids-instead-of-folder-path-in-apis) mostra o envio de um filho pelo ID da pasta. Os parâmetros de [publicação simples](https://github.com/dropbox/dropbox-api-spec/blob/main/files.stone#L433-L460) e de [finalização da sessão](https://github.com/dropbox/dropbox-api-spec/blob/main/files.stone#L487-L491) compartilham esse formato. O Mountly endereça o filho por ID mais o nome nos dois casos e na consulta de metadados. Em caso de recusa, não recorre ao caminho textual nem cria a pasta. O download continua vinculado à revisão.
+
+O servidor pode mover a pasta ou alterar os acessos entre a conferência e o envio. O ID protege contra uma pasta substituta no caminho antigo. Ele não congela o local nem a lista de pessoas autorizadas. O registro de recuperação permite repetir a leitura depois que o destino original voltar. A validação com contas reais e permissões de equipe continua pendente em [M240](BACKLOG.md#cofres-locais-e-acesso-à-nuvem).
+
+O [laboratório local](../scripts/dropbox_folders.py) injeta mudanças antes, durante e depois da publicação. Com Docker, o [segundo cliente](../scripts/dropbox_folder_peer.py) move a pasta pelo ID, recria o caminho e envia um arquivo homônimo de conteúdo diferente. Dois processos novos conferem a recuperação antes e depois de restaurar a pasta. Os testes de interface cobrem a confirmação de pasta compartilhada e impedem o reaproveitamento do consentimento.
+
+```sh
+.build-fixtures/bin/python scripts/dropbox_folders.py --docker
+.build-fixtures/bin/python scripts/dropbox_folders.py --tsan
+.build-fixtures/bin/python scripts/dropbox_folders.py --gui pt-BR
+.build-fixtures/bin/python scripts/dropbox_folders.py --gui en
+```
 
 ### Cancelamento de uma chamada em espera
 

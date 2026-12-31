@@ -8,6 +8,7 @@ struct CloudCopyIntent: Codable, Sendable, Equatable, CustomStringConvertible,
 {
   enum Destination: Codable, Sendable, Equatable {
     case dropbox
+    case dropboxFolder(DropboxCopyFolder)
     case googleDrive(fileID: String)
     case oneDrive(folderID: String, name: String, host: String)
   }
@@ -54,7 +55,7 @@ struct CloudCopyIntent: Codable, Sendable, Equatable, CustomStringConvertible,
     connection = attempt.connection
     accountBinding = Self.account(connection, attempt.identity)
     clientBinding = Self.binding(connection, "client-v1", key)
-    destination = .dropbox
+    destination = attempt.destination.folder.map(Destination.dropboxFolder) ?? .dropbox
     name = attempt.name
     size = attempt.destination.size
     // Dropbox binds the 4 MiB block digest in both the request and
@@ -88,10 +89,11 @@ struct CloudCopyIntent: Codable, Sendable, Equatable, CustomStringConvertible,
       accountBinding.count == 32, clientBinding.count == 32
     else { throw Self.damaged }
     switch destination {
-    case .dropbox:
-      guard DropboxCopyTarget.accepts(size: size, contentHash: fingerprint),
-        let canonical = try? DropboxCopyTarget.fileName(name),
-        canonical.utf8.elementsEqual(name.utf8)
+    case .dropbox, .dropboxFolder:
+      guard
+        let target = try? DropboxCopyTarget(
+          name, size: size, contentHash: fingerprint, folder: dropboxFolder),
+        target.name.utf8.elementsEqual(name.utf8)
       else { throw Self.damaged }
     case .googleDrive(let id):
       guard (1...CloudCopySource.chunkedLimit).contains(size), GoogleDriveID.accepts(id),
@@ -110,8 +112,9 @@ struct CloudCopyIntent: Codable, Sendable, Equatable, CustomStringConvertible,
     guard connection == current.profile.id else { throw Self.mismatch }
     let owner: CloudIdentity
     switch destination {
-    case .dropbox:
+    case .dropbox, .dropboxFolder:
       owner = try current.dropboxCopyIdentity()
+      try DropboxCopyFolder.require(dropboxFolder, for: current.profile)
       guard let key = owner.appKey, clientBinding == Self.binding(connection, "client-v1", key)
       else { throw Self.mismatch }
     case .googleDrive: owner = try current.googleDriveCopyIdentity()
@@ -121,10 +124,15 @@ struct CloudCopyIntent: Codable, Sendable, Equatable, CustomStringConvertible,
     return owner
   }
 
+  var dropboxFolder: DropboxCopyFolder? {
+    if case .dropboxFolder(let folder) = destination { return folder }
+    return nil
+  }
+
   func dropboxCheck(for current: Account) throws -> DropboxCopyReview {
-    guard case .dropbox = destination else { throw Self.mismatch }
-    _ = try owner(for: current)
-    let target = try DropboxCopyTarget(name, size: size, contentHash: fingerprint)
+    guard try owner(for: current).provider == .dropbox else { throw Self.mismatch }
+    let target = try DropboxCopyTarget(
+      name, size: size, contentHash: fingerprint, folder: dropboxFolder)
     return try DropboxCopyReview(target, for: current)
   }
 

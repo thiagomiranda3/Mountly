@@ -1,15 +1,8 @@
 import Foundation
 import Synchronization
 
-extension Profile {
-  package var offersDropboxCopy: Bool {
-    kind == .dropbox && readOnly && browserLogin == true && (root.isEmpty || root == "/")
-  }
-}
-
 extension Account {
-  /// The root has no mutable parent path. A later subfolder flow must
-  /// first bind the parent to a stable provider-side identifier.
+  package var dropboxCopyFolderPath: String? { try? DropboxCopyFolder.path(for: profile) }
   package var dropboxCopyAddress: String? { (try? dropboxCopyIdentity())?.address }
 
   func dropboxCopyIdentity() throws -> CloudIdentity {
@@ -18,9 +11,7 @@ extension Account {
     guard let access = dropboxAccess, profile.kind == .dropbox, profile.readOnly,
       profile.browserLogin == true
     else { throw CloudIdentity.unverified }
-    guard profile.root.isEmpty || profile.root == "/" else {
-      throw Failure(L("Para enviar uma cópia, use uma conexão direta com a raiz do Dropbox."))
-    }
+    _ = try DropboxCopyFolder.path(for: profile)
     return access.identity
   }
 }
@@ -73,13 +64,21 @@ package final class DropboxCopyPermit: Sendable, CustomStringConvertible,
   package var description: String { "DropboxCopyPermit" }
   package var debugDescription: String { description }
   package var address: String { identity.address }
+  private let folder: DropboxCopyFolder?
+  package var folderPath: String? { folder?.path }
+  package var folderID: String? { folder?.id }
+  package var shared: Bool { folder?.shared == true }
   private let profile: Profile
   private let identity: CloudIdentity
   private let lease: DropboxLease
   private let api: DropboxAPI
   private let consumed = Mutex(false)
 
-  init(profile: Profile, identity: CloudIdentity, lease: DropboxLease, api: DropboxAPI) {
+  init(
+    profile: Profile, identity: CloudIdentity, lease: DropboxLease, api: DropboxAPI,
+    folder: DropboxCopyFolder?
+  ) {
+    self.folder = folder
     self.profile = profile
     self.identity = identity
     self.lease = lease
@@ -103,19 +102,31 @@ package final class DropboxCopyPermit: Sendable, CustomStringConvertible,
       L("Este nome já existe no Dropbox. Escolha outro nome para preservar as duas cópias."), 409)
   }
 
+  package func review(_ source: CloudCopySource, as name: String, for account: Account) throws
+    -> DropboxCopyReview
+  {
+    guard account.profile == profile, account.profile.root.utf8.elementsEqual(profile.root.utf8),
+      try account.dropboxCopyIdentity() == identity
+    else { throw CloudIdentity.unverified }
+    return try DropboxCopyReview(
+      DropboxCopyTarget(name, source: source, folder: folder), for: account)
+  }
+
   package func send(
     _ source: CloudCopySource, as name: String, for account: Account, recordingAt base: URL,
-    progress: @escaping @Sendable (Phase) -> Void
+    confirmingSharedFolder: Bool = false, progress: @escaping @Sendable (Phase) -> Void
   ) async throws -> Outcome {
     guard
       consumed.withLock({ used in
         defer { used = true }
         return !used
       }),
-      account.profile == profile, try account.dropboxCopyIdentity() == identity,
+      shared == confirmingSharedFolder,
+      account.profile == profile, account.profile.root.utf8.elementsEqual(profile.root.utf8),
+      try account.dropboxCopyIdentity() == identity,
       ContinuousClock.now < lease.expires
     else { throw CloudIdentity.unverified }
-    let upload = try DropboxAddition(name, source: source)
+    let upload = try DropboxAddition(name, source: source, folder: folder)
     let destination = upload.target
     let intent = try CloudCopyIntent(DropboxCopyReview(destination, for: account))
     return try await CloudCopyTransfers.dropbox.run(for: profile.id, progress: progress) {
@@ -193,6 +204,9 @@ package final class DropboxCopyPermit: Sendable, CustomStringConvertible,
       _ = try destination.metadata(via: http, using: .oneTime(lease))
       throw Self.conflict
     } catch DropboxCopyRefusal.missing {
+      // A missing child can also mean the whole folder disappeared.
+      // Validate its identity last, just before the direct POST or finish.
+      try folder?.check(via: http, using: .oneTime(lease), writing: true)
       return
     } catch is DropboxCopyRefusal { throw DropboxHTTP.invalid }
   }

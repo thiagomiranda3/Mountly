@@ -17,7 +17,7 @@ extension CloudCopySource.Service {
     switch self {
     case .googleDrive: L("Cópia no Google Drive…")
     case .oneDrive: L("Cópia no OneDrive…")
-    case .dropbox: L("Enviar cópia à raiz do Dropbox…")
+    case .dropbox: L("Cópia no Dropbox…")
     }
   }
 }

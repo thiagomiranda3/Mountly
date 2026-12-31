@@ -36,6 +36,13 @@ final class DropboxCopyWindow: CloudCopyWindow {
   override var historyAction: String { L("Apenas conferir") }
 
   @Published var code = ""
+  @Published var sharedConfirmed = false
+  @Published private(set) var folderPath = ""
+  var fullPath: String { folderPath + "/" + name.precomposedStringWithCanonicalMapping }
+  var canSend: Bool {
+    guard case .review(let permit) = step else { return false }
+    return !working && sharedConfirmed == permit.shared
+  }
   private var reference: DropboxCopyReview?
   #if DEBUG
     var previewBrowser: ((URL) -> Bool)?
@@ -66,6 +73,7 @@ final class DropboxCopyWindow: CloudCopyWindow {
     default: return false
     }
     code = ""
+    sharedConfirmed = false
     step = .selection
     return true
   }
@@ -75,6 +83,8 @@ final class DropboxCopyWindow: CloudCopyWindow {
     step = .selection
     reference = nil
     code = ""
+    folderPath = ""
+    sharedConfirmed = false
     super.clear()
   }
 
@@ -83,6 +93,7 @@ final class DropboxCopyWindow: CloudCopyWindow {
       // A conflict consumes this permission. Keep the selection editable.
       step = .selection
       code = ""
+      sharedConfirmed = false
       issue = error.localizedDescription
     } else {
       super.recover(from: error)
@@ -117,7 +128,10 @@ final class DropboxCopyWindow: CloudCopyWindow {
     let source = try await CloudCopySource.select(url, for: .dropbox)
     let selected = try await account()
     try Task.checkCancellation()
-    guard let address = selected.dropboxCopyAddress, !closed else { throw ProfileList.mismatch }
+    guard let address = selected.dropboxCopyAddress, let folder = selected.dropboxCopyFolderPath,
+      !closed
+    else { throw ProfileList.mismatch }
+    folderPath = folder
     self.address = address
     selection = source
     name = source.name.precomposedStringWithCanonicalMapping
@@ -131,7 +145,11 @@ final class DropboxCopyWindow: CloudCopyWindow {
       let selected = try await self.account()
       try Task.checkCancellation()
       guard selected.dropboxCopyAddress == self.address else { throw ProfileList.mismatch }
-      let login = try DropboxLogin(copyFor: selected)
+      let login = try await DropboxLogin.prepareCopy(for: selected)
+      try Task.checkCancellation()
+      guard !self.closed, let folder = selected.dropboxCopyFolderPath,
+        folder.utf8.elementsEqual(self.folderPath.utf8)
+      else { throw ProfileList.mismatch }
       var opened = false
       #if DEBUG
         if let previewBrowser = self.previewBrowser {
@@ -155,7 +173,10 @@ final class DropboxCopyWindow: CloudCopyWindow {
       let selected = try await self.account()
       let permit = try await login.approveCopy(input, for: selected)
       try Task.checkCancellation()
-      guard permit.address == self.address else { throw ProfileList.mismatch }
+      guard permit.address == self.address,
+        (permit.folderPath ?? "").utf8.elementsEqual(self.folderPath.utf8)
+      else { throw ProfileList.mismatch }
+      self.sharedConfirmed = false
       self.step = .review(permit)
     }
   }
@@ -201,7 +222,10 @@ final class DropboxCopyWindow: CloudCopyWindow {
         guard current.dropboxCopyAddress == address else { throw ProfileList.mismatch }
         let reviewed: DropboxCopyReview
         if let file {
-          reviewed = try DropboxCopyReview(file, as: target, for: current)
+          reviewed = try await DropboxCopyReview.prepare(file, as: target, for: current)
+          guard (reviewed.folderPath ?? "").utf8.elementsEqual(folderPath.utf8) else {
+            throw ProfileList.mismatch
+          }
         } else if let reference {
           reviewed = reference
         } else {
@@ -223,15 +247,16 @@ final class DropboxCopyWindow: CloudCopyWindow {
   }
 
   func send() {
-    guard case .review(let permit) = step, let source = selection else { return }
+    guard case .review(let permit) = step, let source = selection, canSend else { return }
+    let consent = sharedConfirmed
     let destination = name
     run(L("Conferindo a conta…")) { [self] id in
       let current = try await self.account()
       try Task.checkCancellation()
-      let reviewed = try DropboxCopyReview(source, as: destination, for: current)
+      let reviewed = try permit.review(source, as: destination, for: current)
       let result = try await permit.send(
         source, as: destination, for: current, recordingAt: recordingBase,
-        progress: progress(for: id))
+        confirmingSharedFolder: consent, progress: progress(for: id))
       self.reference = result == .created ? nil : reviewed
       self.step = .result(result)
       self.selection = nil

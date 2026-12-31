@@ -107,6 +107,7 @@ MOUNTLY_EJECTION_EVENTS=1 swift test
 MOUNTLY_DROPBOX_MOUNTED=1 "$python" scripts/dropbox_lab.py --skip-build
 "$python" scripts/dropbox_copy_lab.py --skip-build
 "$python" scripts/dropbox_copy_lab.py --skip-build --sessions
+"$python" scripts/dropbox_folders.py --skip-build
 "$python" scripts/dropbox_copy_lab.py --skip-build --mib 151
 "$python" scripts/cloud_copy_parallel.py --skip-build --service dropbox --mib 151 --pair
 "$python" scripts/onedrive_copy_lab.py --skip-build
@@ -378,6 +379,7 @@ for lang in pt-BR en; do
     MOUNTLY_REMOTE_CHOICES=1 scripts/smoke.sh "$lang"
     MOUNTLY_CLOUD_LOGIN=1 scripts/smoke.sh "$lang"
     "$python" scripts/dropbox_copy_lab.py --gui "$lang"
+    "$python" scripts/dropbox_folders.py --gui "$lang"
     "$python" scripts/onedrive_copy_lab.py --gui "$lang"
     "$python" scripts/google_drive_copy_lab.py --gui "$lang"
     MOUNTLY_CONNECTION_EDITOR=1 scripts/smoke.sh "$lang"

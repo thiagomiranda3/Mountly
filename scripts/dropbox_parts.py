@@ -12,15 +12,17 @@ PART = 16 << 20
 
 
 class SessionFile:
-    def __init__(self, mode, count):
+    def __init__(self, mode, count, *, folder=None):
         self.mode = mode
         self.count = count
         self.offset = 0
         self.changed = False
         self.name = f"Relatório {mode} 😀.bin"
+        self.remote_path = (folder["id"] if folder else "") + "/" + self.name
+        visible = (folder["path_display"] if folder else "") + "/" + self.name
         self.session = "pid_upload_session:synthetic-" + mode
         self.blocks = [sha256(self.bytes_at(i)).digest() for i in range(0, count, BLOCK)]
-        self.metadata = dict(name=self.name, path_display="/" + self.name, id="id:sample",
+        self.metadata = dict(name=self.name, path_display=visible, id="id:sample",
                              rev=REV, is_downloadable=True, size=count,
                              content_hash=sha256(b"".join(self.blocks)).hexdigest())
 
@@ -50,7 +52,7 @@ class SessionFile:
     def handle(self, handler, size):
         mode, path = self.mode, handler.path
         if path == "/2/files/get_metadata":
-            assert json.loads(handler.rfile.read(size)) == {"path": "/" + self.name}
+            assert json.loads(handler.rfile.read(size)) == {"path": self.remote_path}
             call = mark(mode, "metadata")
             if mode == "partpreempt" and call == 2:
                 assert self.offset == self.count
@@ -89,7 +91,7 @@ class SessionFile:
             assert path == "/2/files/upload_session/finish" and size == 0
             assert handler.client_address != self.last_part_address
             assert COUNTS[mode, "metadata"] == 2 and mark(mode, "upload") == 1
-            assert arg == dict(cursor=cursor, commit=dict(path="/" + self.name, mode="add",
+            assert arg == dict(cursor=cursor, commit=dict(path=self.remote_path, mode="add",
                                                          autorename=False, strict_conflict=True))
             if mode in ("partlost", "partabsent"):
                 handler.close_connection = True
@@ -100,7 +102,8 @@ class SessionFile:
                     "reason": {".tag": "conflict", "conflict": {".tag": "file"}}}}}, 409)
             if mode in ("partfinishhold", "partreopen"):
                 return handler.stall(mode)
-            assert mode in ("cost", "together", "partcorrupt", "partcutread", "partwrongrev")
+            assert mode in ("cost", "together", "partcorrupt", "partcutread", "partwrongrev",
+                           "parts", "partmoved")
             before_receipt(handler.server, mode)
             return handler.reply(self.metadata)
 

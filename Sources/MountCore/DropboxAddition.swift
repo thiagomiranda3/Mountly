@@ -8,8 +8,8 @@ struct DropboxAddition: Sendable {
   private let blocks: Data?
   private static let partSize: Int64 = 16 << 20
 
-  init(_ proposed: String, source: CloudCopySource) throws {
-    target = try DropboxCopyTarget(proposed, source: source)
+  init(_ proposed: String, source: CloudCopySource, folder: DropboxCopyFolder? = nil) throws {
+    target = try DropboxCopyTarget(proposed, source: source, folder: folder)
     blocks = source.dropboxBlocks
     if source.size > CloudCopySource.dropboxDirectLimit {
       let count = (source.size + (4 << 20) - 1) / (4 << 20)
@@ -83,7 +83,7 @@ struct DropboxAddition: Sendable {
   ) throws -> Request {
     guard snapshot.size == target.size else { throw CloudCopySource.changed }
     guard let blocks else {
-      let direct = Commit(path: target.path, contentHash: target.hash)
+      let direct = Commit(path: target.remotePath, contentHash: target.hash)
       return try Request(.upload, direct, 0..<target.size)
     }
 
@@ -120,7 +120,7 @@ struct DropboxAddition: Sendable {
     guard let session else { throw DropboxHTTP.invalid }
     let finish = Finish(
       cursor: Cursor(sessionID: session, offset: target.size),
-      commit: Commit(path: target.path, contentHash: nil))
+      commit: Commit(path: target.remotePath, contentHash: nil))
     return try Request(.finish, finish, 0..<0)
   }
 

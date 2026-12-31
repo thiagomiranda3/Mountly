@@ -136,7 +136,7 @@ extension CloudCopyIntent {
       case .googleDrive, .oneDrive:
         return try fileDigest(descriptor: fd, progress: progress, accepting: accepting)
           == fingerprint
-      case .dropbox:
+      case .dropbox, .dropboxFolder:
         var digest = DropboxDigest()
         try readStableBytes(descriptor: fd, progress: progress, accepting: accepting) {
           digest.append($0)

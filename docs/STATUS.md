@@ -10,6 +10,12 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC23 · Em desenvolvimento
 
+### Compilação 248
+
+**[M294 · Enviar uma cópia à subpasta do Dropbox](BUILD.md#subpastas-do-dropbox).** A conexão direta consulta a identidade da pasta durante o envio explícito. A raiz mantém o fluxo anterior. O app pede confirmação em pastas compartilhadas, rejeita a substituição do destino entre a autorização e a publicação e guarda a identidade para comparações posteriores.
+
+No serviço simulado, o Alpine moveu a pasta durante a publicação, criou outra no mesmo caminho e gravou um arquivo de mesmo nome. A cópia simples e a de 151 MiB usaram o ID original. Os dois arquivos do Alpine permaneceram intactos. Uma terceira substituição ocorreu após a leitura de confirmação. As três tentativas ficaram pendentes. Em outro processo, o Mountly rejeitou as três pastas substitutas. Quando as pastas originais voltaram ao mesmo caminho, um novo processo conferiu os bytes em leitura sem repetir a autorização de escrita. As telas em português e inglês cobriram a confirmação, o bloqueio do envio sem consentimento e a mudança de pasta. A suíte de 844 testes passou. As disputas na subpasta, os 18 casos de falha da sessão e a cópia simples passaram também com o Thread Sanitizer.
+
 ### Compilação 247
 
 **[M293 · Enviar até 1 GiB ao Dropbox](BUILD.md#envio-de-cópia-ao-dropbox).** A ação da janela de cópia mantém o consentimento separado e a criação exclusiva na raiz. Acima de 150 MiB, envia partes de até 16 MiB, verifica a resposta de cada uma e reserva a publicação para uma última chamada. O disco no Finder permanece em leitura. A validação com uma conta real continua em M240.

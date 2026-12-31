@@ -11,6 +11,7 @@ package final class Storage: @unchecked Sendable {
   package let cloudCopyService: CloudCopySource.Service?
   package func matchesCloudCopy(_ current: Account) -> Bool {
     guard let service = cloudCopyService, profile == current.profile,
+      profile.root.utf8.elementsEqual(current.profile.root.utf8),
       let owner = try? remote.account.copyIdentity(for: service),
       let candidate = try? current.copyIdentity(for: service)
     else { return false }

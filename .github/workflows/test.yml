@@ -52,6 +52,7 @@ jobs:
             .build-fixtures/bin/python scripts/dropbox_copy_lab.py --skip-build
             .build-fixtures/bin/python scripts/dropbox_copy_lab.py --skip-build --mib 151
             .build-fixtures/bin/python scripts/dropbox_copy_lab.py --skip-build --sessions
+            .build-fixtures/bin/python scripts/dropbox_folders.py --skip-build
             .build-fixtures/bin/python scripts/onedrive_copy_lab.py --skip-build
             .build-fixtures/bin/python scripts/onedrive_copy_lab.py --skip-build --mib 64
             .build-fixtures/bin/python scripts/google_drive_copy_lab.py --skip-build

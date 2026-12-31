@@ -93,7 +93,9 @@ Essas verificações se aplicam à cópia iniciada pelo Mountly. Na cópia comum
 
 ## Conferir um envio incerto no Dropbox
 
-Mantenha o arquivo original. Se a janela de envio estiver aberta, use **Conferir destino**. Mesmo depois de reiniciar, na compilação 233 ou posterior, monte a mesma conexão direta na raiz e abra **Enviar cópia à raiz do Dropbox… → Tentativas anteriores**. Use **Ver registro** e confira a conta e o nome. Clique em **Apenas conferir**. A leitura usa a conta montada e não pede acesso de escrita.
+Mantenha o arquivo original. Se a janela de envio estiver aberta, use **Conferir destino**. Mesmo depois de reiniciar, na compilação 233 ou posterior, monte a mesma conexão direta e abra **Cópia no Dropbox… → Tentativas anteriores**. Até a compilação 247, procure **Enviar cópia à raiz do Dropbox…**. Use **Ver registro** e confira a conta e o nome. Clique em **Apenas conferir**. A leitura usa a conta montada e não pede acesso de escrita.
+
+Se a cópia tinha uma subpasta como destino, o registro guarda também o caminho e o ID originais e os identificadores de compartilhamento informados pelo Dropbox. Se a pasta mudou, outra pasta de mesmo nome não serve para conferir a tentativa. Procure a pasta original e a cópia no Dropbox. Preserve as duas versões e evite um novo envio até esclarecer o que aconteceu. Se precisar comparar com um arquivo deste Mac, use **Ajustes → Avançado → Dados locais → Registros neste Mac… → Nuvem**.
 
 O Mountly compara o tamanho e o resumo de conteúdo original. Quando coincidem, confere os bytes da revisão atual e consulta novamente a identidade e a revisão do arquivo. A verificação funciona mesmo se você já moveu ou editou o original. Se o Dropbox mudar de revisão durante a conferência, confira novamente antes de tomar qualquer decisão.
 
