@@ -78,6 +78,18 @@ MOUNTLY_WRITE_COUNTS=1 MOUNTLY_MINIO="$PWD/.build/tools/minio" .build-fixtures/b
 
 Nos dois primeiros comandos, um processo independente muda a grafia do arquivo ou de uma pasta enquanto o Swift aguarda uma confirmação. O teste exige conflito, confere o diário e lê os nomes e os bytes pela origem após a saída do cliente. Cada execução cobre duas etapas em cada uma das seis conexões. O terceiro comando conta as operações de transporte na criação e substituição de arquivos de 8 KiB na raiz e em três subpastas. A preparação das pastas e a leitura por um segundo cliente ficam fora dos contadores.
 
+### Perda de resposta em uma conexão reutilizada
+
+```sh
+.build-fixtures/bin/python scripts/publication_replay.py
+```
+
+O teste inicia um servidor HTTP/1.1 local. Primeiro o cliente abre a conexão com HEAD. O servidor exige que a operação seguinte use a mesma conexão, confere o corpo completo e fecha a conexão antes da resposta. Uma leitura independente deve encontrar o conteúdo do outro escritor. A simulação cobre cinco operações S3 e seis WebDAV, incluindo arquivos vazios, uma parte com início diferente de zero, o manifesto, cópia, renomeação, criação de pasta e exclusão.
+
+O libcurl pode tentar enviar novamente uma requisição após perder a conexão reutilizada. O Mountly usa [CURLOPT_PREREQFUNCTION](https://curl.se/libcurl/c/CURLOPT_PREREQFUNCTION.html) para barrar uma segunda tentativa da mesma transferência HTTP com corpo de arquivo ou método de gravação. Cada operação nova recebe uma autorização própria para transmitir. Se o transporte tentar repetir o pedido, o resultado é uma interrupção com publicação incerta. O cliente deve conferir o estado remoto antes de decidir como prosseguir. O teste também exige que três envios independentes de cada protocolo usem uma única conexão saudável.
+
+O cenário local verifica a emissão de requisições no transporte. Ele não garante a execução única por proxies ou pelo serviço de destino. As pré-condições, os registros de recuperação e a conferência dos bytes continuam necessários.
+
 ### Requisições para conferir gravações grandes
 
 Use servidores descartáveis. Os quatro comandos abaixo não montam volumes.

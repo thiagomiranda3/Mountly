@@ -58,6 +58,7 @@ jobs:
             MOUNTLY_EDITOR_SERVERS=1 .build-fixtures/bin/python scripts/fixtures.py
             .build-fixtures/bin/python scripts/fixtures.py
             MOUNTLY_WRITE_COUNTS=1 MOUNTLY_WRITE_BYTES=12583043 .build-fixtures/bin/python scripts/fixtures.py
+            .build-fixtures/bin/python scripts/publication_replay.py --skip-build
             MOUNTLY_WRITE_PROOFS=1 .build-fixtures/bin/python scripts/fixtures.py
             MOUNTLY_PROOF_MEMORY=1 .build-fixtures/bin/python scripts/fixtures.py
             MOUNTLY_SHARED_READ_DELAY_MS=135 .build-fixtures/bin/python scripts/fixtures.py

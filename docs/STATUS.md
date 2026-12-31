@@ -10,6 +10,12 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC22 · Em desenvolvimento
 
+### Compilação 246
+
+**[M292 · Resposta perdida ao reutilizar a conexão](BUILD.md#perda-de-resposta-em-uma-conexão-reutilizada).** Depois de receber uma alteração, o servidor HTTP local fechou a conexão antes de devolver a confirmação. Na compilação 245, cada uma das cinco operações do S3 e das seis do WebDAV chegou duas vezes ao servidor. O cliente podia receber a recusa da segunda tentativa como se a primeira tivesse falhado. A contagem de chamadas no Swift, por si só, escondia a repetição interna do libcurl.
+
+Com a correção, o servidor recebeu exatamente 11 alterações. As 11 interrupções chegaram ao cliente e a leitura independente encontrou o conteúdo do outro escritor. Seis envios seguintes usaram uma conexão saudável por protocolo. O ensaio passou também com o Thread Sanitizer e entrou na verificação de cada lançamento. A simulação usa HTTP/1.1 local e o transporte do Mountly. Não cobre repetições iniciadas por intermediários.
+
 ### Compilação 245
 
 **[M291 · Pedidos contíguos fora de ordem](BUILD.md#pedidos-contíguos-fora-de-ordem).** A fila de oito pedidos do leitor de disco exigia três transferências para 16 MiB. Passou a usar duas em S3 e SFTP, sem espera adicional nem leitura de lacunas. O servidor SFTP confirmou as duas aberturas, nas posições 0 e 8 MiB. Passaram os 839 testes, a execução com o grupo cooperativo restrito e os testes de leitura com o Thread Sanitizer.
@@ -52,7 +58,9 @@ O teste de disco local manteve as duas versões após a remoção dos servidores
 
 O rclone em FTPS implícito aceitou o login e recusou a preparação do canal de dados. O Mountly informou a recusa em uma única tentativa, sem aceitar uma listagem vazia. A mensagem anterior era “Requested SSL level failed”. A nova versão separa essa situação de erro de negociação, certificado ou conta. Em ambos os modos FTPS, os certificados sem confiança foram recusados antes do login.
 
-## RC21 · Em validação
+## RC21 · Substituída durante a validação
+
+A compilação 239 passou na bateria de lançamento local, incluindo 80 encerramentos forçados, 2.000 operações e a preservação de 197 edições concorrentes. A decisão foi incorporar as mudanças na RC22 junto com a [correção para perda da resposta HTTP](#compilação-246). A RC21 não foi publicada.
 
 ### Compilação 239
 

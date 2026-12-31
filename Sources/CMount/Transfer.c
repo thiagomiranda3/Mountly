@@ -34,7 +34,7 @@ struct channel {
   int64_t upload_offset, upload_length;
   char *expected_etag;
   int require_etag;
-  int sftp;
+  int sftp, http, attempts;
   int invalid;
 };
 // A channel is serial and has exactly one peer. Track its SFTP connections
@@ -414,6 +414,7 @@ void channel_config(channel *c, const char *url, const char *user,
                     const char *region, int tls, int64_t rate) {
   curl_easy_reset(c->easy);
   c->sftp = strncmp(url, "sftp://", 7) == 0;
+  c->http = strncmp(url, "https://", 8) == 0 || strncmp(url, "http://", 7) == 0;
   c->review = NULL;
   c->review_context = NULL;
   c->size = c->cap = c->mapping_length = c->invalid = 0;
@@ -512,6 +513,19 @@ static CURLcode perform(channel *c) {
   return result;
 }
 
+// libcurl can transparently reissue a request when it loses a reused
+// connection before the response headers. The server may already have
+// accepted the bytes. Let the caller resolve that uncertainty instead.
+static int issue_once(void *context, char *remote, char *local, int remote_port,
+                      int local_port) {
+  (void)remote;
+  (void)local;
+  (void)remote_port;
+  (void)local_port;
+  channel *c = context;
+  return ++c->attempts == 1 ? CURL_PREREQFUNC_OK : CURL_PREREQFUNC_ABORT;
+}
+
 int channel_run(channel *c, const char *method, const char *upload,
                 int snapshot_fd, int64_t offset, int64_t count,
                 int ftp_to_end, int64_t upload_offset, int64_t upload_count,
@@ -521,6 +535,13 @@ int channel_run(channel *c, const char *method, const char *upload,
   c->first = offset;
   c->length = count;
   c->upload_length = 0;
+  c->attempts = 0;
+  if (c->http && (snapshot_fd >= 0 || *upload ||
+                  (strcmp(method, "GET") && strcmp(method, "HEAD") &&
+                   strcmp(method, "PROPFIND") && strcmp(method, "OPTIONS")))) {
+    SET(PREREQDATA, c);
+    SET(PREREQFUNCTION, issue_once);
+  }
   if (c->reader) {
     SET(TIMEOUT, 0L);
     SET(BUFFERSIZE, 128L * 1024);
@@ -601,6 +622,10 @@ int channel_run(channel *c, const char *method, const char *upload,
   else if (*method && strcmp(method, "GET"))
     SET(CUSTOMREQUEST, method);
   CURLcode rc = c->invalid ? CURLE_FAILED_INIT : perform(c);
+  // A refused replay is a lost reply, not a cancellation by the caller.
+  // Preserve that distinction for reconciliation of pending writes.
+  if (c->attempts > 1)
+    rc = CURLE_GOT_NOTHING;
   c->review = NULL;
   c->review_context = NULL;
   if (f)
