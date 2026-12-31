@@ -416,3 +416,8 @@ A [comparação por aplicativo](CONCORRENTES.md#dez-opções-de-acesso-pelo-find
 - [x] **[M256 · Retomar uma seleção interrompida no S3](STATUS.md#compilação-215).** Reaproveitar apenas as linhas ainda sem tentativa em uma nova prévia, exigir as versões originais e nova aprovação. Evitar a repetição de cópias incertas ou confirmadas.
 - [x] **[M257 · Reduzir o custo de preparar pastas grandes](STATUS.md#compilação-216).** Medir CPU e memória para listar 100 mil nomes em prévias do S3 e WebDAV. Preservar as regras de colisão e a ordem pelos bytes dos nomes. Interromper a conferência de nomes quando a operação for cancelada.
 - [x] **[M258 · Verificar a responsividade do volume durante um lote](STATUS.md#compilação-216).** Medir a abertura de um arquivo do mesmo volume enquanto o serviço demora a responder durante uma duplicação ou renomeação. Cobrir o limite de conexões, a liberação do canal auxiliar e o retorno ao repouso, sem afrouxar a ordem das gravações.
+
+## Reserva de espaço em discos locais
+
+- [x] **[M259 · Verificar os testes de disco cheio](BUILD.md#imagens-descartáveis-para-testes-de-capacidade).** Cobrir APFS e HFS+, validar a identidade da imagem antes de usá-la e antes de ejetar, limitar o preenchimento e testar a cópia de 128 MiB para 48 MiB pelo FileManager.
+- [x] **[M260 · Devolver a reserva de uma gravação interrompida no APFS](BUILD.md#devolver-espaço-sem-encurtar-o-diário).** Preservar todo o conteúdo recebido e permitir a próxima gravação na mesma imagem, inclusive depois de cancelamento e falha de escrita.

@@ -146,3 +146,53 @@ private func upload(_ root: URL, size: Int64?) throws -> Journal {
   #expect(try Data(contentsOf: journal.file) == Data([0, 1, 2]))
   #expect(try PendingUpload(folder: journal.folder).state == "receiving")
 }
+
+@Test(arguments: [0, 1, 4095, 4096, 4097, (1 << 20) + 29])
+func journalWriterReleasesOnlyUnusedBlocks(_ length: Int) throws {
+  let fm = FileManager.default
+  let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  defer { try? fm.removeItem(at: root) }
+  let body = Data(repeating: 77, count: length)
+  for expected in [Int64(4 << 20), nil] {
+    let journal = try upload(root, size: expected)
+    let receiver = try JournalWriter(journal)
+    let before = try Set(fm.contentsOfDirectory(atPath: journal.folder.path))
+    try receiver.write(contentsOf: body)
+    var held = stat()
+    try #require(stat(journal.file.path, &held) == 0)
+    if expected == nil {
+      try receiver.finish()
+    } else {
+      #expect(throws: Failure.self) { try receiver.finish() }
+    }
+    receiver.close()
+    let read = try FileHandle(forReadingFrom: journal.file)
+    defer { try? read.close() }
+    var stored = stat()
+    try #require(fstat(read.fileDescriptor, &stored) == 0)
+    #expect(CopyNode(stored) == CopyNode(held))
+    let preserved = try read.readToEnd() ?? Data()
+    #expect(preserved == body)
+    #expect(try Set(fm.contentsOfDirectory(atPath: journal.folder.path)) == before)
+    if StagingSpace.localAPFS(read.fileDescriptor) {
+      #expect(stored.st_blocks * 512 <= Int64(length + 64 * 1024))
+    }
+  }
+}
+
+@Test func journalWriterNeverTrimsBytesAppendedAfterInterruption() throws {
+  let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: root) }
+  let journal = try upload(root, size: 4 << 20)
+  let receiver = try JournalWriter(journal)
+  let first = Data([42])
+  let other = Data(repeating: 7, count: 65537)
+  try receiver.write(contentsOf: first)
+  let writer = try FileHandle(forWritingTo: journal.file)
+  try writer.seekToEnd()
+  try writer.write(contentsOf: other)
+  try writer.close()
+  receiver.close()
+  #expect(try Data(contentsOf: journal.file) == first + other)
+  #expect(try PendingUpload(folder: journal.folder).state == "receiving")
+}

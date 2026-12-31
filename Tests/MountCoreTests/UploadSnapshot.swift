@@ -315,8 +315,19 @@ func unlinkedUploadLimitedSpace() async throws {
   // should adopt that file, even once the space is available again.
   #expect(throws: Failure.self) { _ = try JournalWriter(declined) }
   #expect(try Data(contentsOf: declined.file).isEmpty)
+  func measure(_ stage: String) throws {
+    var item = stat()
+    try #require(stat(first.file.path, &item) == 0 && statfs(disk.path, &fs) == 0)
+    print(
+      "JOURNAL", stage, "bytes", item.st_size, "blocks", item.st_blocks, "available",
+      UInt64(fs.f_bavail) * UInt64(fs.f_bsize))
+    if stage == "closed" {
+      #expect(item.st_blocks * 512 <= 64 << 10)
+    }
+  }
   let active = try JournalWriter(first)
   try active.write(contentsOf: marker)
+  try measure("open")
   do {
     _ = try StagingSpace.holdDirectory(directory.handle.fileDescriptor, bytes: estimate)
     Issue.record("Allocated a journal's space to a vault")
@@ -335,9 +346,19 @@ func unlinkedUploadLimitedSpace() async throws {
   } catch let error as Failure where error.status == 507 {
   }
   active.close()
+  try measure("closed")
   #expect(try Data(contentsOf: first.file) == marker)
-  let retry = try JournalWriter(fixed())
-  retry.close()
+  // Many short failed requests used to strand a full reservation each.
+  // No waiting or remount between them. Each new writer needs the same blocks.
+  for index in 0..<12 {
+    let interrupted = try fixed()
+    let retry = try JournalWriter(interrupted)
+    let bytes = Data(repeating: UInt8(index), count: index * 1024)
+    try retry.write(contentsOf: bytes)
+    retry.close()
+    #expect(try Data(contentsOf: interrupted.file) == bytes)
+  }
+  print("PASS reused the same space for 12 consecutive interrupted journals")
   print("PASS concurrent fixed sizes and private copies respect outstanding writers")
 
   let journal = try Journal(profile: profile, path: "stream", size: nil, version: "", base: test)

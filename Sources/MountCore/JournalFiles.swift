@@ -200,6 +200,34 @@ final class JournalFiles: Sendable {
     return file
   }
 
+  /// APFS may retain a failed upload's full reservation even after close.
+  /// Transfer only blocks past the logical EOF to an already unlinked file.
+  /// Never truncate, copy or replace the journal, even when this fails.
+  func releaseUnusedSpace(_ fd: Int32) {
+    var info = stat()
+    guard fstat(fd, &info) == 0, info.st_blocks > info.st_size / 512,
+      let current = try? File(info),
+      current.node == state.withLock({ $0.entries[Self.data]?.node }),
+      StagingSpace.localAPFS(fd), (try? checkFolder()) != nil
+    else { return }
+    let parent = Darwin.open(location.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+    guard parent >= 0 else { return }
+    defer { close(parent) }
+    guard fstat(parent, &info) == 0, Node(info) == directory,
+      (try? File(at: Self.data, in: parent)) == current
+    else { return }
+
+    let name = ".space-" + UUID().uuidString
+    let scratch = openat(parent, name, O_CREAT | O_EXCL | O_RDWR | O_NOFOLLOW | O_CLOEXEC, 0o600)
+    guard scratch >= 0 else { return }
+    defer { close(scratch) }
+    guard fstat(scratch, &info) == 0, info.st_size == 0, let created = try? File(info),
+      (try? File(at: name, in: parent)) == created, unlinkat(parent, name, 0) == 0,
+      fstat(scratch, &info) == 0, info.st_nlink == 0, info.st_size == 0
+    else { return }
+    _ = fcntl(fd, F_TRANSFEREXTENTS, scratch)
+  }
+
   func checkDestination(_ source: URL, fd: Int32, count: Int64) throws {
     var info = stat()
     guard fstat(fd, &info) == 0, info.st_size == count,

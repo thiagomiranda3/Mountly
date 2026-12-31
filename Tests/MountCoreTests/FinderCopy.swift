@@ -181,6 +181,34 @@ private func watchFinder(
   } while true
 }
 
+private func probeFullDestination(source: URL, root: URL) throws {
+  let folder = root.appendingPathComponent("Cold", isDirectory: true)
+  let values = try folder.resourceValues(forKeys: [
+    .volumeURLKey, .volumeTotalCapacityKey, .isSymbolicLinkKey,
+  ])
+  let capacity = try #require(values.volumeTotalCapacity)
+  try #require(values.isSymbolicLink == false && values.volume?.path == folder.path)
+  try #require(capacity > 0 && capacity <= 48 << 20)
+  let destination = folder.appendingPathComponent("sample.bin")
+  do {
+    try FileManager.default.copyItem(at: source, to: destination)
+    throw Failure("Copy unexpectedly succeeded on an undersized volume")
+  } catch {
+    let failure = error as NSError
+    let causes = [failure, failure.userInfo[NSUnderlyingErrorKey] as? NSError].compactMap { $0 }
+    guard
+      causes.contains(where: {
+        ($0.domain == NSCocoaErrorDomain && $0.code == NSFileWriteOutOfSpaceError)
+          || ($0.domain == NSPOSIXErrorDomain && $0.code == Int(ENOSPC))
+      })
+    else {
+      throw error
+    }
+    print("PASS FileManager reported insufficient destination space", failure.code)
+  }
+  try #require(!FileManager.default.fileExists(atPath: destination.path))
+}
+
 @Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_LARGE_ROOT"] != nil))
 func largeCopyTrial() async throws {
   let env = ProcessInfo.processInfo.environment
@@ -305,6 +333,9 @@ func largeCopyTrial() async throws {
       }
       if failureTrial {
         try #require(root.lastPathComponent.hasPrefix("mountly-finder-"))
+        if env["MOUNTLY_LARGE_FAILURE"] == "probe-full" {
+          try probeFullDestination(source: point.appendingPathComponent("sample.bin"), root: root)
+        }
         let receipt = root.appendingPathComponent("source")
         try Data(point.path.utf8).write(to: receipt, options: .atomic)
         let deadline = ContinuousClock.now + .seconds(600)

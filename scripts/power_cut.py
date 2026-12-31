@@ -1,5 +1,4 @@
 """Model lost and torn local writes on an isolated test volume. Never power off the host."""
-from contextlib import contextmanager
 import hashlib
 import json
 import os
@@ -10,19 +9,7 @@ import sys
 import tempfile
 import uuid
 
-
-@contextmanager
-def attached(root):
-    point = root / "disk"
-    point.mkdir(exist_ok=True)
-    subprocess.run(["diskutil", "image", "attach", "--mountOptions", "nobrowse",
-                    "--mountPoint", point, root / "state.dmg"], check=True)
-    try:
-        assert point.is_mount() and point.stat().st_dev != root.stat().st_dev
-        yield point
-    finally:
-        subprocess.run(["diskutil", "eject", point], check=True)
-        assert not point.is_mount()
+from lab_image import LabImage
 
 
 def digest(path):
@@ -40,9 +27,8 @@ def test(root):
     original = {key: digest(root / "original" / key) for key in keys}
     env = dict(os.environ, MOUNTLY_POWER_ROOT=str(root), MOUNTLY_POWER_PROFILE=identity)
     command = ["swift", "test", "--filter", "recoveryPowerCut"]
-    subprocess.run(["hdiutil", "create", "-size", "192m", "-volname", "MountlyCrashTest",
-                    "-fs", "HFS+", root / "state.dmg"], check=True)
-    with attached(root):
+    image = LabImage(root / "state.dmg", 192, "MountlyCrashTest")
+    with image.attached(root / "disk"):
         subprocess.run(["swift", "test", "--filter", "unlinkedUploadLimitedSpace"],
                        env=env, check=True, timeout=300)
         stage = subprocess.run(command, env=dict(env, MOUNTLY_POWER_PHASE="stage"), timeout=300,
@@ -52,7 +38,7 @@ def test(root):
     mapping = json.loads((root / "map.json").read_text())
     assert set(mapping) == set(keys)
     assert all(str(uuid.UUID(value)).upper() == value for value in mapping.values())
-    with attached(root) as disk:
+    with image.attached(root / "disk") as disk:
         folders = {key: disk / identity / value for key, value in mapping.items()}
         for key in keys:
             assert digest(folders[key] / "upload.data") == digest(root / "local" / key)
@@ -86,7 +72,7 @@ os._exit(82)
 
         before = retained()
         payloads = {key: digest(folders[key] / "upload.data") for key in keys}
-    with attached(root):
+    with image.attached(root / "disk"):
         subprocess.run(command + ["--skip-build"], env=dict(env, MOUNTLY_POWER_PHASE="recover"),
                        check=True, timeout=90)
         assert before == retained(), "Recovery modified the damaged source"

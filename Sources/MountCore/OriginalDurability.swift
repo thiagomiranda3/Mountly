@@ -13,18 +13,10 @@ struct OriginalDurability {
     @TaskLocal static var beforeSync: (@Sendable (Int) throws -> Void)?
   #endif
 
-  static func localAPFS(_ fd: Int32) -> Bool {
-    var fs = statfs()
-    guard fstatfs(fd, &fs) == 0, fs.f_flags & UInt32(MNT_LOCAL) != 0 else { return false }
-    return withUnsafeBytes(of: fs.f_fstypename) {
-      $0.prefix(while: { $0 != 0 }).elementsEqual("apfs".utf8)
-    }
-  }
-
   init(batch: FolderCopy, files: Int) throws {
     // Probe once before writing anything. This also covers a previous run
     // interrupted after recording its receipts but before the next flush.
-    if files > 1, Self.localAPFS(batch.rootDescriptor), try batch.syncOriginals() {
+    if files > 1, StagingSpace.localAPFS(batch.rootDescriptor), try batch.syncOriginals() {
       group = batch
     } else {
       group = nil

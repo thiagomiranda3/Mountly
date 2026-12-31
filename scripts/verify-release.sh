@@ -17,8 +17,10 @@ fi
 "$python" scripts/test_observe_images.py
 xcrun swiftc -typecheck -swift-version 6 -warnings-as-errors scripts/observe_app.swift
 "$python" scripts/test_version_lab.py
+"$python" -O scripts/test_lab_image.py
 xcrun swift -swift-version 6 -warnings-as-errors scripts/check_symbols.swift Sources/Mountly/*.swift Sources/FinderExtension/*.swift
 git cat-file -e 'd33cda4^{commit}'
+unset MOUNTLY_LAB_FILESYSTEM
 unset MOUNTLY_DOCKER_PEER MOUNTLY_DOCKER_LATE MOUNTLY_DOCKER_REOPEN MOUNTLY_DOCKER_PREFIX MOUNTLY_DOCKER_PORT
 unset MOUNTLY_DOCKER_DISK MOUNTLY_DOCKER_PROVIDER MOUNTLY_DOCKER_PAUSE MOUNTLY_DOCKER_PYTHON
 unset MOUNTLY_UNTRUSTED_FTPS MOUNTLY_FTPS_CHECK MOUNTLY_TEST_CA
@@ -170,6 +172,7 @@ echo "Foreground reads during S3 version recovery, pause and failed ranges"
 "$python" scripts/large_copy.py --bursts --faults --ahead 0 --delay-ms 24
 "$python" scripts/large_copy.py --bursts --volumes 8 --bytes 16777216 --delay-ms 10 --ahead 0 --skip-build
 "$python" scripts/large_copy.py --bursts --volumes 8 --bytes 16777216 --delay-ms 10 --ahead 0 --pressure critical --skip-build
+"$python" scripts/finder_failures.py full --probe --skip-build
 "$python" scripts/finder_failures.py changed --probe --skip-build
 "$python" scripts/finder_failures.py move --probe --skip-build
 "$python" scripts/large_copy.py --mounted --ahead 0 --catalog --delay-ms 10

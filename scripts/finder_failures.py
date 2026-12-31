@@ -15,6 +15,7 @@ import tempfile
 import threading
 import time
 
+from lab_image import LabImage
 from large_copy import BLOCK, FixtureServer, Origin, verify
 
 DRAGS = ("copy", "option", "move", "delete")
@@ -47,24 +48,12 @@ def target_folder(root, case):
     if case != "full":
         yield folder
         return
-    image = root / "space.dmg"
-    subprocess.run(["hdiutil", "create", "-size", "48m", "-volname", "Cold", "-fs", "HFS+", image],
-                   check=True)
-    subprocess.run(["diskutil", "image", "attach", "--mountOptions", "nobrowse",
-                    "--mountPoint", folder, image], check=True)
-    if not folder.is_mount():
-        raise RuntimeError("Missing disposable volume")
-    try:
+    with LabImage(root / "space.dmg", 48, "Cold").attached(folder):
         free = shutil.disk_usage(folder).free
         if free >= 48 * BLOCK:
             raise RuntimeError("Unexpected capacity of test image")
         print("LOW SPACE bytes available", free, flush=True)
         yield folder
-    finally:
-        if folder.is_mount():
-            subprocess.run(["diskutil", "eject", folder], check=True)
-        if folder.is_mount():
-            raise RuntimeError("Target volume remains mounted")
 
 
 def entries(folder):
@@ -186,7 +175,8 @@ def run(root, case, skip, probe):
         worker = threading.Thread(target=server.serve_forever, daemon=True)
         worker.start()
         try:
-            env = dict(os.environ, MOUNTLY_LARGE_FAILURE=case, MOUNTLY_LARGE_MODE="negative", MOUNTLY_LARGE_AHEAD="0",
+            failure = "probe-full" if probe and case == "full" else case
+            env = dict(os.environ, MOUNTLY_LARGE_FAILURE=failure, MOUNTLY_LARGE_MODE="negative", MOUNTLY_LARGE_AHEAD="0",
                        MOUNTLY_LARGE_ROOT=str(root), MOUNTLY_LARGE_CATALOG="0",
                        MOUNTLY_LARGE_LENGTH=str(server.length), MOUNTLY_LARGE_PORT=str(server.server_port))
             cmd = ["swift", "test", "--filter", "largeCopyTrial"]
@@ -203,7 +193,7 @@ def run(root, case, skip, probe):
                             if probe:
                                 if case == "changed":
                                     probe_stale(root, source)
-                                else:
+                                elif case != "full":
                                     probe_drag(root, source, folder, case, server.length)
                                 finish.touch(exist_ok=False)
                         sample = (server.calls, server.probes, server.sent, entries(folder))
@@ -234,8 +224,8 @@ def main():
     parser.add_argument("--probe", action="store_true",
                         help="use filesystem calls instead of interacting with Finder")
     args = parser.parse_args()
-    if args.probe and args.case not in ("changed", "move", "delete", "copy"):
-        parser.error("--probe requires changed, move, delete or copy")
+    if args.probe and args.case not in ("changed", "full", "move", "delete", "copy"):
+        parser.error("--probe requires changed, full, move, delete or copy")
     root = Path(tempfile.mkdtemp(prefix="mountly-finder-", dir="/private/tmp"))
     print("FIXTURE", root, args.case, flush=True)
     try:

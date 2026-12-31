@@ -405,7 +405,7 @@ func offlineOriginalExportPauseFreesItsSlotDuringFinalReview() async throws {
     let directory = open(lab.output.path, O_DIRECTORY | O_RDONLY | O_CLOEXEC)
     try #require(directory >= 0)
     defer { close(directory) }
-    guard OriginalDurability.localAPFS(directory) else { return }
+    guard StagingSpace.localAPFS(directory) else { return }
     // Zero bytes must still count, including the short final group.
     let entries = (0..<65).map { Entry(name: "original-\($0)", size: 0) }
     let inventory = OfflineInventory(
@@ -448,7 +448,7 @@ func offlineOriginalExportPauseFreesItsSlotDuringFinalReview() async throws {
     let directory = open(lab.output.path, O_DIRECTORY | O_RDONLY | O_CLOEXEC)
     try #require(directory >= 0)
     defer { close(directory) }
-    guard OriginalDurability.localAPFS(directory) else { return }
+    guard StagingSpace.localAPFS(directory) else { return }
     let data = Data(repeating: 0x87, count: 4 << 20)
     let names = ["a", "b", "c"]
     for name in names {

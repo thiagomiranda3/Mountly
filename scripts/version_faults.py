@@ -6,9 +6,10 @@ import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import sqlite3
-import subprocess
 import sys
 import threading
+
+from lab_image import LabImage
 
 EXITS = ("exit-before", "exit-after")
 CUTS = ("cut-request", "lose-reply")
@@ -22,22 +23,10 @@ def positions(rng, steps):
     return dict(zip(rng.sample(range(steps), size), list(FAULTS) * (size // len(FAULTS))))
 
 
-@contextlib.contextmanager
 def tiny_volume(base):
     """An actual small volume triggers the app's preflight without filling the host."""
-    image = base / "capacity.dmg"
-    point = base / "tiny"
-    point.mkdir()
-    subprocess.run(["hdiutil", "create", "-size", "48m", "-volname", "MountlyLabCapacity",
-                    "-fs", "HFS+", image], check=True)
-    subprocess.run(["diskutil", "image", "attach", "--mountOptions", "nobrowse",
-                    "--mountPoint", point, image], check=True)
-    try:
-        assert point.is_mount() and point.stat().st_dev != base.stat().st_dev
-        yield point
-    finally:
-        subprocess.run(["diskutil", "eject", point], check=True)
-        assert not point.is_mount()
+    root = base.resolve(strict=True)
+    return LabImage(root / "capacity.dmg", 48, "MountlyLabCapacity").attached(root / "tiny")
 
 
 class ControlledResponse(BaseHTTPRequestHandler):

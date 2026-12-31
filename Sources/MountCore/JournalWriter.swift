@@ -16,8 +16,13 @@ final class JournalWriter {
     self.journal = journal
     file = try journal.files.destination(journal.file)
     if let size = journal.expectedBytes {
-      reservation = try StagingSpace.reserve(file.fileDescriptor, minimum: size)
-      through = size
+      do {
+        reservation = try StagingSpace.reserve(file.fileDescriptor, minimum: size)
+        through = size
+      } catch {
+        close()
+        throw error
+      }
     }
   }
 
@@ -56,6 +61,7 @@ final class JournalWriter {
     guard !closed, journal.expectedBytes == nil || count == journal.expectedBytes else {
       throw invalid
     }
+    if through > count { journal.files.releaseUnusedSpace(file.fileDescriptor) }
     try file.synchronize()
     try journal.files.checkDestination(journal.file, fd: file.fileDescriptor, count: count)
     try StagingSpace.check(file.fileDescriptor)
@@ -65,6 +71,7 @@ final class JournalWriter {
 
   func close() {
     if !closed {
+      journal.files.releaseUnusedSpace(file.fileDescriptor)
       try? file.close()
       closed = true
     }

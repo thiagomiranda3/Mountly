@@ -7,8 +7,24 @@ import tempfile
 import threading
 
 from dav_write_lab import running
-from power_cut import attached
+from lab_image import LabImage, check
 from wsgidav.wsgidav_app import WsgiDAVApp
+
+
+def fill_journal(root, disk):
+    device = disk.stat().st_dev
+    check(disk.is_mount() and device != root.stat().st_dev, "Missing journal test volume")
+    space = shutil.disk_usage(disk)
+    blocks = (space.free >> 20) - 66
+    check(120 << 20 < space.total <= 192 << 20 and 0 < blocks <= 128,
+          "Unexpected test image capacity")
+    with (disk / "ballast").open("xb") as f:
+        check(os.fstat(f.fileno()).st_dev == device, "Journal volume changed")
+        block = b"M" * (1 << 20)
+        for _ in range(blocks):
+            f.write(block)
+        f.flush()
+        os.fsync(f.fileno())
 
 
 def run(root):
@@ -33,20 +49,11 @@ def run(root):
                 writes.append((method, environ["PATH_INFO"]))
         return app(environ, respond)
 
-    subprocess.run(["hdiutil", "create", "-size", "192m", "-volname", "MountlyJournal",
-                    "-fs", "HFS+", root / "state.dmg"], check=True)
-    with attached(root) as disk, running(service) as port:
-        filler = disk / "ballast"
-        space = shutil.disk_usage(disk)
-        assert 120 << 20 < space.total < 256 << 20
-        with filler.open("xb") as f:
-            block = b"M" * (1 << 20)
-            for _ in range((space.free >> 20) - 66):
-                f.write(block)
-            f.flush()
-            os.fsync(f.fileno())
+    image = LabImage(root / "state.dmg", 192, "MountlyJournal")
+    with image.attached(root / "disk") as disk, running(service) as port:
+        fill_journal(root, disk)
         remaining = shutil.disk_usage(disk).free
-        assert 65 << 20 < remaining < 69 << 20, remaining
+        check(65 << 20 < remaining < 69 << 20, f"Unexpected free space: {remaining}")
         env = dict(os.environ, MOUNTLY_JOURNAL_PRESSURE=str(port), MOUNTLY_JOURNAL_ROOT=str(root))
         result = subprocess.run(["swift", "test", "-j", "4", "--filter", "finderJournalSpace"],
                                 env=env, timeout=300)

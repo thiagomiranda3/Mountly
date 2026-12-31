@@ -30,6 +30,14 @@ enum StagingSpace {
     }
   }
 
+  static func localAPFS(_ fd: Int32) -> Bool {
+    var fs = statfs()
+    guard fstatfs(fd, &fs) == 0, fs.f_flags & UInt32(MNT_LOCAL) != 0 else { return false }
+    return withUnsafeBytes(of: fs.f_fstypename) {
+      $0.prefix(while: { $0 != 0 }).elementsEqual("apfs".utf8)
+    }
+  }
+
   private static func available(_ fd: Int32) throws -> UInt64 {
     var fs = statfs()
     guard fstatfs(fd, &fs) == 0, fs.f_bsize > 0, fs.f_bavail > 0 else { throw full }

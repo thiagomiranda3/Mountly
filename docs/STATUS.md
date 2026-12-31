@@ -8,7 +8,15 @@
 
 Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-existing` retornaram sucesso e sobrescreveram uma criação concorrente confirmada pelo Linux. O ensaio do FTPS registrou respostas de sucesso do servidor com transferências incompletas. O rclone recusou dois desses envios em 12 tentativas na rodada com os seis protocolos. A frequência variou entre as rodadas. Isso reforça a importância da conferência de conteúdo. A causa das interrupções entre esses dois programas continua indeterminada.
 
-## RC18 · Em desenvolvimento
+## RC18 · Em validação
+
+### Compilação 217
+
+**[M259 · Capacidade em APFS e HFS+](BUILD.md#imagens-descartáveis-para-testes-de-capacidade).** Em 31 de dezembro, o FileManager tentou copiar 128 MiB de uma imagem montada pelo Mountly para um destino de 48 MiB em cada formato. Nos dois, retornou o erro 640, preservou a origem e não deixou arquivo parcial. A edição com o diário quase cheio não enviou mutações ao servidor WebDAV. Cada formato também passou pelos oito casos de falha com remontagem. O teste do FileManager é independente do gesto manual no Finder.
+
+**[M260 · Recuperar a reserva do diário](BUILD.md#devolver-espaço-sem-encurtar-o-diário).** Em APFS, fechar um recebimento interrompido com 8 bytes deixou cerca de 79 MiB alocados antes da correção e 4 KiB depois. A próxima reserva voltou a caber e a mesma imagem suportou 12 interrupções consecutivas. Sem tamanho anunciado, o diário exportou todos os 126 MiB aceitos na imagem APFS e os 123 MiB na HFS+ e conservou pelo menos 64 MiB livres em ambas.
+
+Passaram 796 testes Swift locais. Com o disco de capacidade em APFS, o laboratório M17 terminou 2.000 operações em dois processos, preservou as 197 edições que perderam uma disputa e não repetiu nenhum envio nas 48 interrupções.
 
 ### Compilação 216
 

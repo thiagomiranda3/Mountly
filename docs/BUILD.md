@@ -584,7 +584,7 @@ Para validar também os links temporários, acrescente `MOUNTLY_LINK_TEST=1` com
 
 | Comando | Cobertura |
 |---|---|
-| `scripts/capacity.sh` | Imagem HFS+ de 48 MiB. O diário e a preparação recusam gravações sem a reserva mínima. O SSD do usuário não é preenchido |
+| `scripts/capacity.sh` | [Imagem APFS de 48 MiB](#imagens-descartáveis-para-testes-de-capacidade). O diário e a preparação recusam gravações sem a reserva mínima. O SSD do usuário não é preenchido |
 | `.build-fixtures/bin/python scripts/lifecycle.py` | Compila o código de `d33cda4` em uma pasta temporária. Migra uma edição e uma pendência, simula saída abrupta com volume ativo, reabre a sessão e usa a cópia preservada na versão anterior |
 | `scripts/recovery.sh` | Reabre o diário de cada uma das cinco fases após a interrupção de outro processo |
 | `MOUNTLY_BUCKET_COPY_TEST=1 .build-fixtures/bin/python scripts/fixtures.py` | Dois buckets em Moto. Defina `MOUNTLY_MINIO` para repetir com MinIO. Inclui interferência na última etapa e verificação independente por boto3. |
@@ -936,7 +936,7 @@ MOUNTLY_RECEIVER_UI=1 scripts/smoke.sh en
 MOUNTLY_CREATE_ROUNDS=30 MOUNTLY_MINIO="$PWD/.build/tools/minio" .build-fixtures/bin/python scripts/fixtures.py
 ```
 
-As provas de recepção cobrem corpos HTTP completos, tamanho declarado, envio em partes, cancelamento, substituição do arquivo de trabalho e dois gravadores. O disco HFS+ de 192 MiB de `power_cut.py` também recebe até 140 blocos de 1 MiB sem tamanho anunciado. Uma recusa por falta de espaço precisa conservar os blocos já aceitos para exportação, com o estado de recebimento incompleto. Os testes também exigem que uma reserva em aberto limite as cópias privadas do mesmo dispositivo e seja liberada ao fechar.
+As provas de recepção cobrem corpos HTTP completos, tamanho declarado, envio em partes, cancelamento, substituição do arquivo de trabalho e dois gravadores. O disco APFS de 192 MiB de `power_cut.py` também recebe até 140 blocos de 1 MiB sem tamanho anunciado. Uma recusa por falta de espaço precisa conservar os blocos já aceitos para exportação, com o estado de recebimento incompleto. Os testes também exigem que uma reserva em aberto limite as cópias privadas do mesmo dispositivo e seja liberada ao fechar.
 
 `finder_space.py` usa o cliente WebDAV do macOS, um servidor local e um segundo disco de teste, que deixa cerca de 66 MiB livres. Tenta gravar 8 MiB sobre um arquivo de 128 KiB e verifica o erro no cliente, os eventos do Mountly e os pedidos no servidor. A saída precisa manter o arquivo original e zero pedidos de alteração. O cliente pode desmontar o volume por conta própria. Os ensaios de interface distinguem uma recusa anterior à criação da pendência de uma interrupção durante a gravação e agrupam avisos repetidos da mesma tentativa.
 
@@ -951,7 +951,15 @@ MOUNTLY_SNAPSHOT_MIB=256 swift test -c release --filter snapshotResources
 
 O primeiro ensaio conserva abertos um e quatro arquivos temporários da mesma origem, primeiro permitindo clonagem e depois forçando cópias completas. Confere o SHA-256 de cada temporário, o arquivo de origem, o fechamento dos descritores e a ausência de arquivos extras. Mede tempo, CPU, memória física e máximo de RSS do processo. Em volumes compatíveis, [atributos estendidos de volume](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/man/man2/getattrlist.2) permitem conferir a identidade dos clones e a alocação privada. Os valores de tempo variam com a máquina e não são limites de aprovação. Use de 1 a 1.024 MiB, com espaço para seis vezes o tamanho e 1 GiB de folga.
 
-No disco HFS+ descartável de 192 MiB do segundo teste, dois temporários cabem separadamente, mas juntos invadiriam a margem de 64 MiB. Só um pode prosseguir. O teste tenta novamente após conclusão, cancelamento e erro de escrita. O Mountly usa [F_PREALLOCATE](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/man/man2/fcntl.2) quando disponível e controla reservas ainda não visíveis por dispositivo dentro do processo. Outros programas podem continuar consumindo espaço.
+No disco APFS descartável de 192 MiB do segundo teste, dois temporários cabem separadamente, mas juntos invadiriam a margem de 64 MiB. Só um pode prosseguir. O teste tenta novamente após conclusão, cancelamento e erro de escrita. O Mountly usa [F_PREALLOCATE](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/man/man2/fcntl.2) quando disponível e controla reservas ainda não visíveis por dispositivo dentro do processo. Outros programas podem continuar consumindo espaço.
+
+### Devolver espaço sem encurtar o diário
+
+No APFS do Mac de teste, interromper um corpo de 83.132.416 bytes após receber 8 deixou 162.368 blocos de 512 bytes ocupados logo após fechar o arquivo. A reserva inviabilizou o próximo recebimento na imagem de 192 MiB. Em HFS+ os mesmos 8 bytes ocuparam um bloco de 4 KiB após fechar.
+
+Desde a compilação 217, o escritor usa [F_TRANSFEREXTENTS](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/man/man2/fcntl.2) em APFS local ao interromper uma gravação ou concluir uma janela maior que os dados recebidos. A chamada transfere só os blocos além do fim lógico para um temporário sem nome no mesmo volume. Fechar esse temporário devolve o espaço. O Mountly confere os identificadores do arquivo e da pasta e mantém o descritor original. Não reduz o comprimento do arquivo, mesmo se outro processo acrescentar bytes. Se a verificação ou o sistema falhar, o diário tem prioridade e a reserva pode permanecer. Um encerramento abrupto antes do fechamento também pode impedir a liberação.
+
+O ensaio `unlinkedUploadLimitedSpace` verifica a próxima reserva e exporta cada bloco aceito antes do erro 507. Para repetir os casos de interrupção, tamanhos próximos de 4 KiB, cancelamento e mudança do arquivo, execute `swift test --filter journalWriter`.
 
 ### Leituras até o fim no FTP e FTPS
 
@@ -963,7 +971,7 @@ Na bateria comum, `integrityFTPChangedSizeAtEnd` usa uma listagem desatualizada 
 
 Rode `MOUNTLY_INTEGRITY_ONLY=1 .build-fixtures/bin/python scripts/fixtures.py` com o Python do ambiente de teste e repita com `MOUNTLY_MINIO`. O teste `integrityPublishFromSnapshot` altera a origem depois da preparação. No S3, substitui o arquivo por outro, altera um byte no próprio arquivo e modifica a segunda parte após concluir a primeira, em ensaios separados. Em SFTP, FTP, FTPS e WebDAV, altera os dados imediatamente antes do envio temporário. Um cliente novo confere o conteúdo integral do destino e o teste confere também a nova edição local.
 
-`swift test --filter unlinkedUploadSnapshot` exercita a clonagem e força a alternativa com cópia. A mesma bateria verifica a remoção do nome temporário, o cancelamento e a recusa de links. Em `scripts/power_cut.py`, o teste `unlinkedUploadLimitedSpace` usa um volume HFS+ de 192 MiB para exercitar a cópia entre volumes e a reserva de 64 MiB. O arquivo esparso fica na pasta descartável do ensaio, sem preencher o disco do Mac.
+`swift test --filter unlinkedUploadSnapshot` exercita a clonagem e força a alternativa com cópia. A mesma bateria verifica a remoção do nome temporário, o cancelamento e a recusa de links. Em `scripts/power_cut.py`, o teste `unlinkedUploadLimitedSpace` usa um volume APFS de 192 MiB para exercitar a cópia entre volumes e a reserva de 64 MiB. O arquivo esparso fica na pasta descartável do ensaio, sem preencher o disco do Mac.
 
 ### Alterações locais durante a confirmação
 
@@ -1182,9 +1190,21 @@ done
 
 Execute `swift test --filter 'pendingDiscard|recoveryQueue'`. Os testes substituem a chamada ao Lixo por uma movimentação entre pastas temporárias. Eles mantêm uma gravação em andamento nos seis protocolos, trocam os arquivos e seus diretórios, alteram uma gravação parcial sem mudar o tamanho e restauram a data de modificação. Também mantêm uma operação de arquivo bloqueada até a leitura da página. `MOUNTLY_COUNT_TEST=2000 scripts/smoke.sh pt-BR` verifica na interface que uma ação local em andamento recusa uma segunda ação no mesmo perfil e permite o trabalho em outra conexão.
 
+### Imagens descartáveis para testes de capacidade
+
+A partir da compilação 217, as provas de capacidade, perda de gravações, pressão no diário, cópia para destino pequeno e M17 com falhas criam imagens APFS pelo `diskutil`. Para repetir em HFS+ nos Macs que ainda oferecem esse formato pelo `hdiutil`, defina `MOUNTLY_LAB_FILESYSTEM=HFS+` apenas no comando desejado. Exemplos com o monitor de recursos ativo
+
+```sh
+scripts/capacity.sh
+MOUNTLY_LAB_FILESYSTEM=HFS+ scripts/capacity.sh
+.build-fixtures/bin/python scripts/test_resources.py -- .build-fixtures/bin/python scripts/finder_space.py
+```
+
+A imagem precisa ser nova e ter 48 ou 192 MiB. O teste confere o dispositivo que o macOS acabou de montar, o caminho, o formato, o tamanho, o nome e o UUID do volume. Se perder a identificação, interrompe a execução e evita a ejeção. `finder_space.py` também confere em qual dispositivo abriu o arquivo de preenchimento e escreve no máximo 128 MiB. `.build-fixtures/bin/python -O scripts/test_lab_image.py` simula caminhos e identificadores trocados sem montar discos.
+
 ### Perda simulada de gravações locais
 
-`.build-fixtures/bin/python scripts/power_cut.py` cria uma imagem HFS+ descartável de 192 MiB e oito pendências. Encerra o gravador depois de preparar os bytes, ejeta e remonta o disco. Em outra montagem, simula o desaparecimento e a gravação incompleta do diário, alteração e truncamento dos dados, perda do comprovante, recebimento incompleto e uma transação SQLite interrompida. Um caso íntegro serve como controle.
+`.build-fixtures/bin/python scripts/power_cut.py` cria uma imagem APFS descartável de 192 MiB e oito pendências. Encerra o gravador depois de preparar os bytes, ejeta e remonta o disco. Em outra montagem, simula o desaparecimento e a gravação incompleta do diário, alteração e truncamento dos dados, perda do comprovante, recebimento incompleto e uma transação SQLite interrompida. Um caso íntegro serve como controle.
 
 Na terceira montagem, outro processo exporta os oito arquivos e compara os dados preservados com os encontrados em disco. O teste exige que as duas edições divergentes sejam recusadas sem requisições e que os bytes de todos os diários, comprovantes e arquivos permaneçam intactos. O teste modela os efeitos de escritas perdidas. A ejeção é controlada e não mede o comportamento elétrico de um SSD ou controlador.
 
@@ -2040,12 +2060,13 @@ python3 scripts/finder_failures.py exists
 python3 scripts/finder_failures.py cancel
 python3 scripts/finder_failures.py changed
 python3 scripts/finder_failures.py full
+python3 scripts/finder_failures.py full --probe
 ```
 
 - Em `exists`, escolha **Manter ambos**. O teste exige o original intacto e uma segunda cópia cujo conteúdo é conferido bloco a bloco.
 - Em `cancel`, interrompa pelo botão de parar do Finder durante a cópia. A origem aguarda 500 ms por pedido. Deve ter havido transferência parcial e nenhum alerta de erro remoto.
 - Em `changed`, a origem simula outro escritor com uma resposta 412 após pelo menos 16 MiB. O comprimento anunciado permanece o mesmo. O Mountly deve recusar a versão diferente e registrar a causa.
-- Em `full`, confira o erro de capacidade. A imagem de destino é HFS+ de 48 MiB e está separada da origem de 128 MiB. O teste evita preencher o disco do Mac.
+- Em `full`, confira o erro de capacidade. A imagem de destino é APFS de 48 MiB e está separada da origem de 128 MiB. Com `--probe`, o teste usa `FileManager.copyItem` sobre a origem montada, exige a recusa por falta de espaço e confere que nenhum arquivo de destino ficou para trás. A interação com o Finder permanece manual.
 
 Os ensaios do serviço verificam o arquivo produzido pelo Mountly. O laboratório do Finder enxerga a pasta de destino porque ele próprio a criou. A ponte de leitura em produção não conhece o destino de ⌘V.
 
