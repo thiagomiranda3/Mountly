@@ -79,6 +79,8 @@ def mac_recovery(folder, binary, payload):
     check((restored / RECEIPT).read_bytes() == checksum.encode(), "Wrong checksum or name")
     check(run("cat", "check:" + NAME, "--offset", "65531", "--count", "8193")
           == payload[65531:65531 + 8193], "Range mismatch")
+    from verify_vault import verify
+    check(verify(restored) == (1, len(payload)), "Independent receipt verification failed")
     print("PASS separate Mac rclone recovered both entries and a partial read")
 
 

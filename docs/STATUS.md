@@ -10,6 +10,10 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC15 · Em validação
 
+### Compilação 200
+
+**[M238 · Guardar vários arquivos e pastas no cofre](BUILD.md#conferir-uma-coleção-sem-o-mountly).** A seleção inclui arquivos ocultos e pastas vazias. O ensaio restaurou 7 itens e 4.210.827 bytes pelo app e com rclone no macOS e no Alpine. O verificador independente recusou a troca de dois arquivos de tamanho idêntico e a ausência de uma pasta vazia. A quarentena de uma subpasta passou para os arquivos dela. Os testes de cancelamento e colisão preservaram os originais e o destino concorrente.
+
 ### Compilação 199
 
 **[M237 · Ler intervalos maiores pelo rclone](BUILD.md#demanda-de-leitura-no-cofre-montado).** Quando o macOS solicita intervalos de 2 MiB em paralelo, a política automática mantém cada pedido inteiro e pode combinar vizinhos que já estejam na fila. A leitura respeita a pressão de memória, a economia de energia e os limites manuais. Os remotos sem revisão fixa continuam sem cache de conteúdo, leitura especulativa ou compartilhamento de uma transferência em andamento. O Dropbox com login direto mantém seu fluxo por revisão.

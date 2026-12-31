@@ -34,6 +34,17 @@ struct VaultOrigin: Equatable, Sendable {
     else { throw LocalVault.invalid }
   }
 
+  func inheriting(_ parent: Self) throws -> Self {
+    guard record != nil else { return parent }
+    guard parent.record == nil || parent == self else {
+      throw Failure(
+        L(
+          "As informações de origem dos arquivos do cofre divergem. Preserve as cópias para revisão."
+        ))
+    }
+    return self
+  }
+
   init(in folder: FileHandle, files: VaultWorkspace.Output) throws {
     var origin = try Self(folder.fileDescriptor)
     for (name, stamp) in files {
@@ -41,16 +52,7 @@ struct VaultOrigin: Equatable, Sendable {
       guard fd >= 0 else { throw LocalVault.invalid }
       defer { close(fd) }
       guard try CopyStamp(fd) == stamp else { throw LocalVault.invalid }
-      let next = try Self(fd)
-      if next.record != nil {
-        guard origin.record == nil || next == origin else {
-          throw Failure(
-            L(
-              "As informações de origem dos arquivos do cofre divergem. Preserve as cópias para revisão."
-            ))
-        }
-        origin = next
-      }
+      origin = try Self(fd).inheriting(origin)
     }
     self = origin
   }

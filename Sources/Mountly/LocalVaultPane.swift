@@ -8,6 +8,7 @@ struct LocalVaultPane: View {
   @State var restoring = false
   @State private var selection: URL?
   @State private var file: LocalVault.Source?
+  @State private var collection: LocalVault.Selection?
   @State private var folder: LocalCopyFolder?
   @State private var password = ""
   @State private var confirmation = ""
@@ -40,14 +41,14 @@ struct LocalVaultPane: View {
       if let result {
         Divider()
         Label(
-          restoring ? L("Arquivo restaurado e conferido") : L("Cofre criado e conferido"),
+          restoring ? L("Cópia restaurada e conferida") : L("Cofre criado e conferido"),
           systemImage: "checkmark.circle.fill"
         ).foregroundStyle(.green)
         Text(result.lastPathComponent).lineLimit(2).truncationMode(.middle)
         if !restoring {
           note(
             L(
-              "Guarde os dois arquivos juntos. Para restaurar, selecione a pasta inteira e informe a mesma senha."
+              "Guarde a pasta inteira. Para restaurar, selecione a pasta e informe a mesma senha."
             ))
         }
         HStack {
@@ -60,7 +61,7 @@ struct LocalVaultPane: View {
       } else {
         Picker(L("Operação"), selection: $restoring) {
           Text(L("Criar cofre")).tag(false)
-          Text(L("Restaurar arquivo")).tag(true)
+          Text(L("Restaurar cofre")).tag(true)
         }.pickerStyle(.segmented).labelsHidden()
           .onChange(of: restoring) { _, _ in reset() }
           .disabled(job != nil)
@@ -90,15 +91,27 @@ struct LocalVaultPane: View {
       .fixedSize(horizontal: false, vertical: true)
   }
 
+  private var selectionTitle: String {
+    if let collection, collection.selectedCount > 1 {
+      return String(format: L("%d itens selecionados"), collection.selectedCount)
+    }
+    return selection?.lastPathComponent
+      ?? (restoring ? L("Pasta do cofre") : L("Arquivos ou pastas"))
+  }
+
+  private static func summary(count: Int, bytes: Int64) -> String {
+    let size = ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+    let label = count == 1 ? L("1 item") : String(format: L("%d itens"), count)
+    return label + " · " + size
+  }
+
   @ViewBuilder private var content: some View {
     HStack {
       VStack(alignment: .leading, spacing: 3) {
-        Text(
-          selection?.lastPathComponent
-            ?? (restoring ? L("Pasta do cofre") : L("Arquivo original"))
-        )
-        .lineLimit(1).truncationMode(.middle)
-        if let file {
+        Text(selectionTitle).lineLimit(1).truncationMode(.middle)
+        if let collection {
+          note(Self.summary(count: collection.count, bytes: collection.bytes))
+        } else if let file {
           note(ByteCountFormatter.string(fromByteCount: file.bytes, countStyle: .file))
         }
       }
@@ -108,12 +121,12 @@ struct LocalVaultPane: View {
     if restoring {
       note(
         L(
-          "Escolha um cofre criado pelo Mountly. O arquivo restaurado ficará legível na pasta de destino."
+          "Selecione um cofre criado pelo Mountly. O conteúdo restaurado ficará legível no destino."
         ))
     } else {
       note(
         L(
-          "Uma pasta nova guarda o conteúdo e o nome do arquivo, ambos criptografados. O original permanece no Mac. Etiquetas e outros atributos do Finder ficam no original."
+          "O Mountly protege os nomes e o conteúdo em uma nova pasta. Inclui subpastas e arquivos ocultos. As etiquetas do Finder ficam nos originais."
         ))
     }
     VStack(alignment: .leading, spacing: 8) {
@@ -163,6 +176,7 @@ struct LocalVaultPane: View {
   private func reset() {
     selection = nil
     file = nil
+    collection = nil
     folder = nil
     password = ""
     confirmation = ""
@@ -173,7 +187,9 @@ struct LocalVaultPane: View {
   private func pick(_ panel: NSSavePanel) async -> URL? {
     await withTaskCancellationHandler {
       if Task.isCancelled { return nil }
-      return await panel.selectedURL()
+      guard await panel.begin() == .OK else { return nil }
+      if let open = panel as? NSOpenPanel { return open.urls.first }
+      return panel.url
     } onCancel: {
       Task { @MainActor in panel.cancelPanel() }
     }
@@ -210,18 +226,21 @@ struct LocalVaultPane: View {
   private func choose() {
     start { _ in
       let panel = NSOpenPanel()
-      panel.canChooseDirectories = restoring
+      panel.canChooseDirectories = true
       panel.canChooseFiles = !restoring
-      panel.allowsMultipleSelection = false
+      panel.allowsMultipleSelection = !restoring
       panel.resolvesAliases = false
-      panel.message = restoring ? L("Selecione a pasta do cofre.") : L("Selecione um arquivo.")
+      panel.message =
+        restoring ? L("Selecione a pasta do cofre.") : L("Até 256 itens de uma mesma pasta local.")
       guard let url = await pick(panel) else { return }
       reset()
       activity = L("Conferindo seleção…")
       if restoring {
         folder = try await LocalCopyFolder.inspect(url)
-      } else {
+      } else if panel.urls.count == 1 && !url.hasDirectoryPath {
         file = try await LocalVault.select(url)
+      } else {
+        collection = try await LocalVault.collect(panel.urls)
       }
       try Task.checkCancellation()
       selection = url
@@ -249,28 +268,48 @@ struct LocalVaultPane: View {
       let progress: @Sendable (LocalVault.Phase) -> Void = { phase in
         Task { @MainActor in show(phase, for: id) }
       }
-      let opened: LocalVault.Opened?
+      let update: LocalVault.CollectionProgress = { phase, current, count in
+        Task { @MainActor in
+          guard request == id else { return }
+          show(phase, for: id)
+          if current < count && count > 1 {
+            activity += " " + String(format: L("%d de %d"), current + 1, count)
+          }
+        }
+      }
+      let opened: LocalVault.Contents?
       if restoring, let folder {
         show(.preparing, for: id)
-        opened = try await LocalVault.open(selection, in: folder, password: secret)
+        opened = try await LocalVault.contents(selection, in: folder, password: secret)
       } else {
         opened = nil
       }
       let panel = NSSavePanel()
-      panel.nameFieldStringValue = opened?.name ?? L("Meu cofre")
-      panel.message =
-        restoring
-        ? L("Escolha um nome novo. O Mountly não substitui arquivos existentes.")
-        : L(
+      switch opened {
+      case .file(let original):
+        panel.nameFieldStringValue = original.name
+        panel.message = L("Escolha um nome novo. O Mountly não substitui arquivos existentes.")
+      case .collection(let archive):
+        panel.nameFieldStringValue = L("Arquivos restaurados")
+        panel.message =
+          Self.summary(count: archive.count, bytes: archive.bytes)
+          + " · " + L("Escolha um nome novo para a pasta de destino.")
+      case nil:
+        panel.nameFieldStringValue = L("Meu cofre")
+        panel.message = L(
           "Escolha um nome novo para a pasta do cofre. Não use informações confidenciais no nome da pasta."
         )
+      }
       activity = L("Aguardando escolha…")
       guard let target = await pick(panel) else { return }
       activity = L("Conferindo seleção…")
       let parent = try await LocalCopyFolder.inspect(
         target.deletingLastPathComponent(), freeName: target.lastPathComponent)
       if let opened {
-        try await opened.restore(to: target, in: parent, progress: progress)
+        try await opened.restore(to: target, in: parent, progress: update)
+      } else if let collection {
+        try await LocalVault.create(
+          collection, password: secret, to: target, in: parent, progress: update)
       } else if let file {
         try await LocalVault.create(
           file, password: secret, to: target, in: parent, progress: progress)

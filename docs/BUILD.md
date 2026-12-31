@@ -199,6 +199,26 @@ A [criação e a restauração](../README.md#cofre-local) usam pastas temporári
 
 O [ensaio de custo](../scripts/vault_cost.py) usa a configuração otimizada por padrão. Cada execução cria e restaura uma cópia local, confere o original e realiza quatro leituras independentes de 8.193 bytes pelo adaptador rclone crypt em um servidor WebDAV local. `body_bytes` mede os corpos das respostas GET enviados pela aplicação WebDAV, sem cabeçalhos, listagens ou custos de transporte. `phys_delta` é a variação em bytes da memória física do processo Swift entre o início e cada amostra. `maxrss` e `child_maxrss` são os picos de memória residente do processo de testes e dos filhos já encerrados. Os tempos incluem a criação do processo auxiliar. As medições não representam um provedor comercial.
 
+### Conferir uma coleção sem o Mountly
+
+A [seleção de vários itens](../README.md#cofre-local) usa a mesma configuração local do cofre de um arquivo. O auxiliar recebe um item de cada vez por descritor em uma pasta de trabalho vazia. O destino final só é criado por renomeação exclusiva depois de sincronizar os arquivos e os diretórios, revalidar a origem e conferir os resultados. Uma interrupção antes da publicação só autoriza remover os itens conhecidos que conservaram a identidade conferida.
+
+O [inventário](../Sources/MountCore/VaultIndex.swift) cruza a árvore no disco e os caminhos de [rclone lsjson](https://rclone.org/commands/rclone_lsjson/) com `--recursive --encrypted`. Cada entrada física deve ter uma única correspondência. O [recibo](../Sources/MountCore/VaultCatalog.swift) é gravado dentro do cofre como `Mountly.collection`. Os bytes UTF-8, com LF depois de cada linha, têm este formato.
+
+```text
+Mountly collection 1
+<quantidade de arquivos e pastas> <soma dos tamanhos dos arquivos>
+<SHA-256 da sequência de registros em hexadecimal minúsculo>
+```
+
+Cada registro traz `D <caminho>` para uma pasta, inclusive vazia, ou `F <tamanho> <SHA-256 do conteúdo> <caminho>` para um arquivo. As linhas também terminam em LF. Os caminhos relativos usam Unicode NFC e barras entre os componentes. Ordene pelos bytes UTF-8 dos caminhos, sem o próprio recibo. Os tamanhos são decimais e os resumos são hexadecimais minúsculos. Na criação, o Mountly lê o conjunto inteiro por [rclone hashsum](https://rclone.org/commands/rclone_hashsum/) com `SHA-256 --download` e confere inclusive os bytes do recibo. Na restauração, relê os arquivos produzidos e reconstrói o recibo antes de expor a pasta.
+
+```sh
+.build-fixtures/bin/python scripts/vault_collection.py --docker
+```
+
+O [ensaio](../scripts/vault_collection.py) usa nomes repetidos em pastas diferentes, uma pasta vazia, um arquivo vazio, um oculto e um irmão fora da seleção. O cliente no Alpine recebe apenas o cofre e a senha de ensaio. O segundo contêiner recebe os dados sintéticos recuperados e o [verificador Python](../scripts/verify_vault.py). Ambos rodam sem rede e sem montar diretórios do host. A verificação também recusa troca de conteúdo com tamanho idêntico, remoção de uma pasta vazia, links e itens desconhecidos. O ensaio Swift cobre a colisão no destino durante a publicação em ambos os sentidos, alteração de origem com restauração de data, arquivos truncados, cancelamento, troca de temporário e quarentena herdada somente na subpasta marcada.
+
 ### Cancelar pedidos do rclone no volume
 
 Execute `.build-fixtures/bin/python scripts/cloud_interrupt.py` com `MOUNTLY_RCLONE` apontando para o cliente de teste. O servidor WebDAV no próprio Mac atende um remoto crypt com dados descartáveis. Ele retém uma única resposta antes de enviar os cabeçalhos. Cada caso só libera essa resposta depois de receber e comparar outra leitura no mesmo volume. O limite de cinco segundos no servidor serve para encerrar um caso travado e conta como falha.

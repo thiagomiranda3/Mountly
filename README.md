@@ -924,25 +924,30 @@ Para arquivos grandes, **Salvar cópia offline** usa uma leitura contínua e con
 
 ### Cofre local
 
-A partir da compilação 197, abra **Ajustes → Avançado → Dados locais → Cofre local…**. Você pode guardar **um arquivo por pasta nova** e recuperá-lo em outro Mac ou no Linux. A operação funciona sem conta ou rede. A montagem de um [volume rclone crypt](#volumes-rclone-crypt) existente continua em leitura.
+Em **Ajustes → Avançado → Dados locais → Cofre local…**, guarde uma cópia criptografada em uma pasta nova. A operação funciona sem conta ou rede. A partir da compilação 200 você pode incluir **vários arquivos e pastas**. Os cofres de um arquivo da compilação 197 continuam compatíveis. A montagem de um [volume rclone crypt](#volumes-rclone-crypt) existente continua em leitura.
 
-<img src="docs/images/vault-create.png" alt="Janela de criação do cofre com escolha de arquivo e confirmação da senha" width="444">
+<img src="docs/images/vault-create.png" alt="Criar um cofre com arquivos ou pastas e confirmar a senha" width="444">
 
-1. Em **Criar cofre**, selecione um arquivo de um disco local. Para uma pasta, etiquetas ou uma bifurcação de recursos, comprima o item pelo Finder e selecione o ZIP. O cofre guarda o fluxo principal e o nome do arquivo. Mantenha o original até verificar também os metadados de que precisa.
+1. Em **Criar cofre**, escolha até 256 itens de uma mesma pasta local. Entram subpastas vazias e arquivos ocultos, exceto `.DS_Store`. Confira a quantidade de itens e o tamanho antes de prosseguir.
 2. Escolha uma senha longa e exclusiva, repita-a e guarde-a em um gerenciador de senhas. São aceitos 12 caracteres ou mais, até 180 bytes, sem quebras de linha ou espaços nas pontas. O Mountly não salva a senha nas Chaves do Mac e não consegue recuperá-la.
-3. Clique em **Escolher destino…** e dê um nome neutro à nova pasta. O Mountly verifica a cópia lendo os dois arquivos criptografados antes de concluir. Guarde a pasta inteira, inclusive o segundo arquivo que contém o nome e o SHA-256 do original. Se houver uma falha com dados temporários sem confirmação, use **Mostrar pasta temporária no Finder** para revisá-los. Preserve o original.
-4. Em **Restaurar arquivo**, selecione a pasta inteira e digite a senha. Escolha um nome livre fora da pasta do cofre. O Mountly só conclui a cópia depois de conferir os bytes. Uma versão que aparecer no destino durante a operação é preservada.
+3. Clique em **Escolher destino…** e dê um nome neutro à nova pasta. O Mountly relê a cópia e confere nomes, tamanhos e conteúdo antes de publicá-la. Guarde a pasta inteira, inclusive o recibo criptografado.
+4. Em **Restaurar cofre**, selecione a pasta inteira e digite a senha. Escolha um nome livre fora do cofre. Um arquivo volta como arquivo. Uma coleção volta como uma nova pasta com a estrutura original. O Mountly preserva um destino que surgir durante a operação.
 
-**O que pode ficar visível.** O nome da pasta, os tamanhos aproximados e as datas ficam visíveis. O arquivo original, a restauração e seus arquivos de trabalho ficam legíveis nos discos escolhidos. Se o processo for encerrado à força, pode sobrar uma cópia parcial oculta. Escolha um destino privado, de preferência em disco criptografado. O nome do arquivo pode aparecer nos argumentos locais do rclone e nos itens recentes. O macOS, outros aplicativos e backups podem guardar prévias e cópias. O Mountly mantém a informação de quarentena que encontrar e recusa registros incompatíveis. Os demais atributos do Finder permanecem no original. A configuração temporária do rclone fica criptografada em `~/Library/Application Support/Mountly/Vaults.noindex` e é removida ao encerrar a operação quando sua identidade é confirmada.
+**O que é preservado.** O cofre guarda o conteúdo principal, a estrutura e os nomes normalizados em Unicode NFC. A coleção admite até 4.096 itens, 32 níveis e 143 bytes por nome, dentro do limite de caminho do disco. A raiz reserva `Mountly.collection` para a lista de conferência. O formato de um arquivo reserva `Mountly.sha256`. Nomes ambíguos, links, aliases, pacotes e bifurcações de recursos podem impedir a operação. Se precisar de etiquetas, permissões ou outros metadados, use o Finder para comprimir os itens antes e confira o que foi preservado ao descompactar. Mantenha os originais.
 
-**Recuperação independente.** Em um ambiente confiável com [rclone](https://rclone.org/crypt/), abra `rclone config`. Crie um remoto do tipo `crypt` chamado `leitura`, apontando para o caminho da pasta do cofre. Use criptografia de nomes `standard`, nomes de pasta criptografados, a mesma senha e nenhuma segunda senha. Evite incluir a senha em comandos. No Terminal, em uma pasta privada, execute o bloco abaixo para copiar e conferir. O exemplo usa `shasum` do macOS. No Linux, substitua a última linha por `sha256sum -c Mountly.sha256`.
+**Privacidade.** Quem vê o cofre consegue observar o nome da pasta externa, a estrutura de diretórios, os tamanhos aproximados e as datas. Os originais e a restauração ficam legíveis nos discos escolhidos. Use um destino privado, de preferência em disco criptografado. O nome de um item pode aparecer nos argumentos locais do rclone e nos itens recentes. O macOS, outros aplicativos e backups podem guardar prévias e cópias. O Mountly propaga a quarentena do macOS e recusa registros incompatíveis. A configuração temporária do rclone fica criptografada em `~/Library/Application Support/Mountly/Vaults.noindex` e é removida ao encerrar a operação quando sua identidade é confirmada.
+
+**Em caso de interrupção**, preserve o original e o cofre. Uma restauração interrompida à força pode deixar arquivos legíveis em uma pasta oculta `.Mountly-….vault.noindex` junto ao destino. Se o Mountly não puder remover com segurança os próprios temporários, use **Mostrar pasta temporária no Finder** para conferir o conteúdo.
+
+**Recuperação independente.** Em um computador confiável com [rclone](https://rclone.org/crypt/), abra `rclone config`. Crie um remoto do tipo `crypt` chamado `leitura`, apontando para a pasta do cofre. Use criptografia de nomes `standard`, nomes de pasta criptografados, a mesma senha e nenhuma segunda senha. Evite incluir a senha em comandos. Na raiz do repositório, em um disco privado, use o bloco abaixo com Python 3 no macOS ou no Linux.
 
 ```sh
 destino="$(mktemp -d ./restaurado.XXXXXXXX)" &&
-rclone copy leitura: "$destino" --immutable &&
-cd "$destino" &&
-shasum -a 256 -c Mountly.sha256
+rclone copy leitura: "$destino" --immutable --create-empty-src-dirs &&
+python3 scripts/verify_vault.py "$destino"
 ```
+
+O [verificador](scripts/verify_vault.py) lê a cópia restaurada e compara todos os itens com o recibo recuperado do mesmo cofre. Preserve esse recibo até concluir a conferência. Ele permite detectar uma restauração incompleta ou alterada, mas quem puder substituir a cópia legível e o recibo juntos poderá mudar os dois. Para um cofre de arquivo único, também é possível executar `shasum -a 256 -c Mountly.sha256` dentro da pasta restaurada no Mac. No Linux, use `sha256sum -c Mountly.sha256`.
 
 O próprio rclone guarda a configuração que você cria manualmente. Proteja-a ou remova o remoto temporário depois da recuperação. Confira a [interoperabilidade e as medições](docs/BUILD.md#conferir-o-cofre-local).
 

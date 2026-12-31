@@ -47,7 +47,7 @@ package struct LocalVault: Sendable {
 
   // These are local operations only. Keep the client small and serial,
   // avoid persistent caches and fail closed on bad encrypted names.
-  private static let options = ["--crypt-strict-names"] + readOptions
+  static let options = ["--crypt-strict-names"] + readOptions
 
   // rclone cat lists the directory even with an exact file name. On
   // restore only, the checked directory may also have a .DS_Store.
@@ -84,6 +84,7 @@ package struct LocalVault: Sendable {
       let name = url.lastPathComponent.precomposedStringWithCanonicalMapping
       try VaultReceipt.check(name)
       guard input.bytes >= 0 else { throw invalid }
+      try VaultInventory.checkDocument(url, folder: false)
       let metadata = try MacMetadata.inspect(url)
       guard !metadata.contains(.resourceFork) else {
         throw Failure(
@@ -98,7 +99,7 @@ package struct LocalVault: Sendable {
     package let folder: URL
     package var errorDescription: String? {
       L(
-        "O original foi preservado. Há arquivos na pasta temporária do cofre que o Mountly não conseguiu conferir. Revise a pasta no Finder."
+        "O original foi preservado. A pasta temporária pode conter arquivos sem criptografia. Revise o conteúdo no Finder antes de removê-la."
       )
     }
   }

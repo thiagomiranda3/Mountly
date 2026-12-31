@@ -54,7 +54,9 @@ import Testing
     let recovered = folder.appendingPathComponent("local.bin")
     do {
       let reader = try LocalVault(password: password, binary: binary, base: config)
-      let archive = try reader.inspect(target, in: encrypted)
+      guard case .file(let archive) = try reader.inspectContents(target, in: encrypted) else {
+        throw LocalVault.invalid
+      }
       try #require(archive.name == source.name)
       try await archive.restore(to: recovered, in: parent) { phase in print("Restore phase", phase)
       }

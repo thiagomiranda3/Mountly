@@ -32,7 +32,7 @@ struct VaultWorkspace {
 
   func check() throws { try check(at: url) }
 
-  private func check(at location: URL) throws {
+  func check(at location: URL) throws {
     try parent.requireParent(of: location)
     var info = stat()
     func ownsDirectory() -> Bool {
@@ -68,9 +68,7 @@ struct VaultWorkspace {
     guard names.count == count else { throw LocalVault.invalid }
     var result = Output()
     for name in names {
-      guard name.utf8.count >= 26,
-        name.utf8.allSatisfy({ (48...57).contains($0) || (97...118).contains($0) })
-      else { throw LocalVault.invalid }
+      guard VaultInventory.encryptedName(name) else { throw LocalVault.invalid }
       let stamp = try CopyStamp(at: name, in: folder.fileDescriptor)
       guard stamp.node.device == node.device, stamp.modified.bytes > 0 else {
         throw LocalVault.invalid
