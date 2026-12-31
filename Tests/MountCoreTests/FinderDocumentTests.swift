@@ -6,7 +6,7 @@
   @testable import MountCore
 
   /// No window, recent-document registration or global clipboard.
-  private final class TestTextDocument: NSDocument {
+  final class TestTextDocument: NSDocument {
     nonisolated let snapshot = Mutex(Data())
     nonisolated override func read(from data: Data, ofType typeName: String) throws {
       snapshot.withLock { $0 = data }
@@ -35,8 +35,7 @@
   extension FinderRoundTrip {
     func exerciseDocuments() async throws {
       for kind in fixtureProviders {
-        var p = try profile(kind, hidden: true, writable: true)
-        p.protectFinderDeletes = true
+        let p = try profile(kind, hidden: true, writable: true)
         try await mounted(p) { point, _ in
           let bulk = ProcessInfo.processInfo.environment["MOUNTLY_FINDER_BULK_READ"]
           if bulk == "all" || bulk == kind.rawValue {
@@ -177,8 +176,7 @@
     /// reservation or as permission to discard a previous version.
     func exerciseEmptyDocuments() async throws {
       for kind in fixtureProviders {
-        var p = try profile(kind, hidden: true, writable: true)
-        p.protectFinderDeletes = true
+        let p = try profile(kind, hidden: true, writable: true)
         try await mounted(p) { point, _ in
           for name in ["Direct.txt", "Atomic.txt", "AppKit.txt", "New.txt", "Blank.txt"] {
             let item = point.appending(path: name, directoryHint: .notDirectory)

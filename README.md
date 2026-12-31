@@ -63,6 +63,8 @@ Em volumes de rede graváveis, abra um arquivo de texto e use **Salvar** ou **Sa
 
 Se outro computador tiver alterado o documento ou se o editor perder o bloqueio, a troca pode ser recusada. Abra **Ver pendências** e [salve a edição em outro lugar](docs/RECOVERY.md#gravação-interrompida-no-editor) antes de continuar. Em FTP e FTPS mantenha [um único escritor](#escrita-em-ftp-e-ftps). Os ensaios cobrem documentos simples. Aplicativos com formatos próprios e pacotes podem usar outras sequências de gravação.
 
+**Etiquetas e atributos.** Cada editor decide quais atributos manter ao salvar. Quando o Mac substitui o arquivo e pede a remoção dos atributos anteriores, o Mountly tenta guardar a versão anterior com os atributos dela. Se houver um aviso, [confira as duas versões](docs/RECOVERY.md#etiquetas-após-salvar) antes de voltar a editar.
+
 ## Escolher uma pasta sem montar
 
 No formulário de conexão, preencha as credenciais e use o botão de pasta ao lado do caminho. Para uma conexão salva e desmontada, use o clique secundário → **Explorar sem montar**. Selecione uma subpasta e clique em **Criar perfil desta pasta…**. Confira o nome, salve e monte o novo perfil. Ele começa como disco local de leitura, sem envio ou montagem automáticos. O perfil de origem e as respectivas pendências continuam separados.

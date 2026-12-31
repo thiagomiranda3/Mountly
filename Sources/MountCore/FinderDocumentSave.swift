@@ -10,6 +10,9 @@ final class FinderDocumentSave: Sendable {
   private let versions: FinderVersions
   private let previous: FinderLocks.File?
   private let staged: Mutex<Journal?>
+  let associated: FinderAtomicCompanion?
+  private let pairing = Mutex<FinderAtomicCompanion?>(nil)
+  var companion: FinderAtomicCompanion? { pairing.withLock { $0 } }
   var journal: Journal? { staged.withLock { $0 } }
 
   /// A lock, its recent close and a pending MOVE may all refer to a
@@ -31,11 +34,13 @@ final class FinderDocumentSave: Sendable {
   }
 
   init(
-    target: String, versions: FinderVersions, previous: FinderLocks.File?, journal: Journal? = nil
+    target: String, versions: FinderVersions, previous: FinderLocks.File?, journal: Journal? = nil,
+    associated: FinderAtomicCompanion? = nil
   ) {
     self.target = target
     self.versions = versions
     self.previous = previous
+    self.associated = associated
     staged = Mutex(journal)
   }
 
@@ -150,7 +155,7 @@ extension FinderDocumentSave {
   /// upload. A failed inspection never removes a name or publishes a body.
   func replace(
     _ source: String, staged: Entry, with content: Data, at path: String, old: Entry,
-    on remote: Remote, using context: (root: URL, session: Storage.ReadSession),
+    sidecar: Entry?, on remote: Remote, using context: (root: URL, session: Storage.ReadSession),
     check: () throws -> Void
   ) throws -> Entry? {
     guard let journal, !staged.directory, !old.directory, let leaf = path.remoteName,
@@ -165,10 +170,26 @@ extension FinderDocumentSave {
     }
     let editor = EditorSignal(path, profile: remote.p)
     let transaction = UUID().uuidString
-    let backup = parent(path).appendingRemote("Mountly-backup-" + transaction)
+    let backup =
+      associated?.archive ?? parent(path).appendingRemote("Mountly-backup-" + transaction)
     let original = try remote.publicationDigest(
       path, entry: old, verifying: observed.ranges, reading: context.session, check: check)
     guard original == observed.digest else { throw FinderVersions.documentChanged }
+    if let associated {
+      // AppKit supplies a second MOVE with the new AppleDouble. Retain
+      // the old one next to the matching original under the same UUID.
+      let expected = try associated.claim(path)
+      guard expected.entry == old, expected.digest == original else {
+        throw FinderVersions.documentChanged
+      }
+    } else if let name = FinderAtomicCompanion.sidecar(path) {
+      let witness = try FinderAtomicCompanion.inspect(
+        name, entry: sidecar, remote: remote, session: context.session, versions: versions,
+        check: check)
+      let companion = FinderAtomicCompanion(
+        document: path, backup: backup, original: original, published: content, witness: witness)
+      pairing.withLock { $0 = companion }
+    }
     try journal.files.requireVerified(journal.file, digest: content)
     try journal.files.requireOriginal("journal.sqlite")
     try journal.files.requireOriginal("payload.plist")

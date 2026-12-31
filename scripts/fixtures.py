@@ -414,9 +414,9 @@ async def main():
 
         bridge_test = os.getenv("MOUNTLY_BRIDGE_VERSION_TEST") == "1"
 
+        from finder_roundtrip import DOCUMENT_TESTS
         finder_replacement = (
-            os.getenv("MOUNTLY_FINDER_ROUNDTRIP") in (
-                "occupied", "document", "document-empty", "document-race", "document-interrupt")
+            os.getenv("MOUNTLY_FINDER_ROUNDTRIP") in ("occupied", *DOCUMENT_TESTS)
             and os.getenv("MOUNTLY_FINDER_DAV_QUOTED") == "1"
         )
 

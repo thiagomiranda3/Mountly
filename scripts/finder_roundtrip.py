@@ -10,6 +10,14 @@ import uuid
 from fixture_protocols import DIRECT
 from vault_fixture import check
 
+DOCUMENT_TESTS = (
+    "document", "document-empty", "document-race", "document-interrupt",
+    "document-tags", "document-tag-conflict",
+)
+ROUNDTRIPS = (
+    "occupied", "actions", "copy", "return", "race", "companions", "conflict",
+    "flush", "move-failure", "metadata", *DOCUMENT_TESTS,
+)
 BUCKET = "mountly-test"
 LEAF = "Studio/Localização + #1.txt"
 EMPTY = "Árvore (1)/Pasta vazia/"
@@ -128,6 +136,120 @@ def verify_document_race(kind, entries, protected):
     verify(kind, rows, expected)
 
 
+ATTRIBUTE_CASES = (
+    "sidecar", "arrived", "ordinary", "document", "backup", "replay", "closed",
+    "reopened", "fresh", "conditional", "session",
+)
+
+
+def verify_attribute_conflicts(kind, target, entries):
+    rows = list(entries)
+    sample = (target / ("Attributes-" + kind)).read_bytes()
+    updated = (target / ("External-" + kind)).read_bytes()
+    check(len(sample) == len(updated) == 4096 and sample != updated, f"{kind} conflict input")
+    expected = {}
+    for case in ATTRIBUTE_CASES:
+        base = case + "/"
+        backups = [k for k, _ in rows if k.startswith(base + "Mountly-backup-")]
+        if case == "fresh":
+            check(not backups, f"{kind} unexpected original for a new file")
+            expected[base + "Document.txt"] = b"New text"
+            expected[base + "._Document.txt"] = updated
+            continue
+        check(len(backups) == 1, f"{kind} unexpected {case} backups {backups}")
+        backup = backups[0]
+        key = backup.removeprefix(base + "Mountly-backup-")
+        check(str(uuid.UUID(key)).upper() == key, f"{kind} backup name")
+        expected[backup] = b"External" if case == "backup" else b"Original"
+        expected[base + "Document.txt"] = b"External" if case == "document" else b"New text"
+        old = b"An unrelated file" if case == "ordinary" else sample
+        replaced = case in ("sidecar", "arrived", "replay", "closed", "reopened", "conditional")
+        expected[base + "._Document.txt"] = updated if replaced else old
+        if case == "replay":
+            expected[base + "._" + backup.removeprefix(base)] = sample
+    verify(kind, rows, expected, placeholders="document-tag-conflict")
+    print("PASS independent metadata and recovery bodies", kind)
+
+
+def verify_tagged_documents(target, store, kind, entries):
+    # Inspect the sidecars independently of WebDAVFS and its metadata cache.
+    # AppKit copies tags and custom attributes, but drops the old resource
+    # fork. The previous safe-save versions need the complete AppleDouble.
+    raw = list(entries)
+    rows = {unicodedata.normalize("NFC", k): v for k, v in raw}
+    check(len(raw) == len(rows), f"{kind} duplicate names in saved documents")
+    output = target / ("Mac-" + kind)
+    saved = {"ready": b"ready"}
+    originals = {}
+    resource_bytes = b"T" * 262_145
+    linked = ("Atômico.txt", "Relatório #1.txt")
+    for name in (*linked, "Direto.txt"):
+        saved[name] = ("Edited " + name + "\n").encode()
+        originals[("Original " + name + "\n").encode()] = name
+        check((output / name).read_bytes() == saved[name], f"{kind} edited body {name}")
+    if kind == "S3":
+        key = "Finder-S3/Direto.txt"
+        versions = store.list_object_versions(Bucket=BUCKET, Prefix=key)
+        bodies = []
+        for version in versions.get("Versions", []):
+            if version["Key"] == key and not version["IsLatest"] and version["Size"]:
+                obj = store.get_object(Bucket=BUCKET, Key=key, VersionId=version["VersionId"])
+                with obj["Body"] as body:
+                    bodies.append(body.read())
+        check(bodies == [b"Original Direto.txt\n"], "S3 previous direct edit")
+        originals.pop(bodies[0])
+
+    def sidecar(name, resource):
+        data = rows.get(name, b"")
+        check(data.startswith(b"\0\x05\x16\x07\0\2\0\0Mac OS X        \0\2")
+              and data[84:88] == b"ATTR" and b"org.mountly.example\0" in data
+              and b"com.apple.metadata:_kMDItemUserTags\0" in data and b"\x07\x2a\x05" in data,
+              f"{kind} missing tag or custom data in {name}")
+        offset = int.from_bytes(data[42:46], "big")
+        size = int.from_bytes(data[46:50], "big")
+        check(offset + size == len(data) and (data[offset:] == resource_bytes if resource
+                                             else len(data) == 4096 and size == 286),
+              f"{kind} unexpected resource in {name}")
+        saved[name] = data
+
+    sidecar("._Direto.txt", True)
+    sidecar("._Relatório #1.txt", False)
+    history = Counter()
+    archives = set()
+    for name, data in rows.items():
+        parent, _, leaf = name.rpartition("/")
+        if name.startswith("Mountly-backup-"):
+            check(str(uuid.UUID(name.removeprefix("Mountly-backup-"))).upper()
+                  == name.removeprefix("Mountly-backup-"), f"{kind} invalid original name")
+            original = originals.pop(data, None)
+            check(original, f"{kind} missing or unexpected prior contents")
+            saved[name] = data
+            if original in linked:
+                sidecar("._" + name, True)
+                check((output / ("Previous-" + original)).read_bytes() == data,
+                      f"{kind} wrong previous {original} after remount")
+        elif name.startswith(".Mountly-save-") and name.endswith("/"):
+            suffix = name[:-1].removeprefix(".Mountly-save-")
+            check(not data and str(uuid.UUID(suffix)).upper() == suffix, f"{kind} archive")
+            archives.add(name[:-1])
+            saved[name] = b""
+        elif leaf.startswith(".Mountly-metadata-"):
+            suffix = leaf.removeprefix(".Mountly-metadata-")
+            check(str(uuid.UUID(suffix)).upper() == suffix and data[84:88] == b"ATTR"
+                  and (len(data) == 4096 if parent else data.endswith(resource_bytes)),
+                  f"{kind} invalid intermediate metadata")
+            history[parent] += 1
+            saved[name] = data
+    check(not originals, f"{kind} missing originals {list(originals.values())}")
+    if kind == "S3":
+        check(not archives and not history, "S3 unexpected retention")
+    else:
+        check(len(archives) == 1 and history == {"": 6, next(iter(archives)): 1},
+              f"{kind} invalid attribute history {history}")
+    verify(kind, raw, saved, placeholders="document-tags")
+    print("PASS tagged documents and both complete previous versions", kind)
+
+
 def verify(scope, entries, expected, *, placeholders=False):
     # The Finder and the Mac file system can return different Unicode forms.
     seen = set()
@@ -194,6 +316,13 @@ def verify(scope, entries, expected, *, placeholders=False):
             check(len(archives) == 2 and set(retained) == archives | {""}
                   and sorted(retained[folder] for folder in archives) == [1, 2] and retained[""] == 2,
                   f"{scope} unexpected retained folder contents {retained}")
+    elif placeholders == "document-tag-conflict":
+        reservations = {} if scope == "S3" else {name: 1 for name in ATTRIBUTE_CASES}
+        check(retained == reservations, f"{scope} metadata conflict reservations {retained}")
+    elif placeholders == "document-tags":
+        folders = {n[:-1] for n in expected if n.startswith(".Mountly-save-") and n.endswith("/")}
+        reservations = {} if scope == "S3" else {"": 7, next(iter(folders)): 2}
+        check(retained == reservations, f"{scope} tagged save reservations {retained}")
     elif placeholders == "document-interrupt":
         # Each ordinary stage overwrites one empty placeholder. So do both
         # revisions of empty.txt and replay.txt. A zero-byte edit skips PUT 2.
@@ -239,10 +368,10 @@ def run(base, root, store, env):
     if bulk:
         check(mode == "document" and bulk in ("all", *DIRECT), "Expected a bulk document run")
         batch = {f"item-{n:04d}.txt": f"Item {n}\n".encode() for n in range(520)}
-    check(mode in ("document", "document-empty", "document-interrupt", "document-race", "occupied", "actions", "copy", "return", "visibility", "race", "companions", "conflict", "flush", "move-failure", "metadata"), "Unknown roundtrip")
+    check(mode == "visibility" or mode in ROUNDTRIPS, "Unknown roundtrip")
     if env.get("MOUNTLY_FINDER_S3_UNVERSIONED") == "1":
         check(mode in ("copy", "metadata", "return"), "Unversioned test requires a copy")
-    elif mode in ("document", "document-empty", "document-interrupt", "document-race", "occupied", "actions", "copy", "return", "race", "companions", "conflict", "flush", "move-failure", "metadata"):
+    elif mode in ROUNDTRIPS:
         store.put_bucket_versioning(Bucket=BUCKET, VersioningConfiguration={"Status": "Enabled"})
     if mode == "copy":
         put_disk(target / "Input", selection("Mac"))
@@ -257,6 +386,10 @@ def run(base, root, store, env):
             (target / f"Download-{kind}").mkdir()
             seed = {"Upload/": b"", "Between/": b""}
             seed.update({"Remote/" + k: v for k, v in selection(kind).items()})
+        elif mode == "document-tag-conflict":
+            seed = {name + "/Document.txt": b"Original" for name in ATTRIBUTE_CASES if name != "fresh"}
+            seed["fresh/"] = b""
+            seed["ordinary/._Document.txt"] = b"An unrelated file"
         elif mode == "document-empty":
             seed = {name + ".txt": f"Initial {name}.txt\n".encode()
                     for name in ("Direct", "Atomic", "AppKit", "Source")}
@@ -276,7 +409,7 @@ def run(base, root, store, env):
         elif mode == "actions":
             body = ("A copy from " + kind + "\n").encode()
             seed = {"Trabalho/Relatório + #1.txt": body, "Arquivo/": b""}
-        elif mode in ("return", "race", "companions", "conflict", "flush", "move-failure", "metadata"):
+        elif mode in ("return", "document-tags", "race", "companions", "conflict", "flush", "move-failure", "metadata"):
             seed = {"ready": b"ready"}
         else:
             seed = {LEAF: b"Finder fixture"}
@@ -395,6 +528,18 @@ def run(base, root, store, env):
                 verify("Mac return from " + kind, observed_disk(target / f"Returned-{kind}"), tree())
             except (RuntimeError, OSError) as exc:
                 errors.append(str(exc))
+        elif mode == "document-tag-conflict":
+            try:
+                verify_attribute_conflicts(kind, target, observed_server(root, store, kind))
+            except (RuntimeError, OSError) as exc:
+                errors.append(str(exc))
+            continue
+        elif mode == "document-tags":
+            try:
+                verify_tagged_documents(target, store, kind, observed_server(root, store, kind))
+            except (RuntimeError, OSError) as exc:
+                errors.append(str(exc))
+            continue
         elif mode == "metadata":
             name = "Notas + #.txt"
             payload = b"a document with Mac metadata"

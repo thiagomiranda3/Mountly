@@ -68,6 +68,10 @@
       let complete = try await publish(old, saved)
       try #require(complete == 201)
       try Remote(account).call(p.url(folder.appendingRemote("Peer.bin")), upload: peer)
+      // Native cleanup can enumerate and try to delete the child before
+      // removing the folder. This must fail even with protection disabled.
+      let child = try await client.call("DELETE", folder.appendingRemote("Peer.bin"), native)
+      #expect(child.status == 403)
       let blocked = try await client.call("DELETE", folder, native)
       #expect(blocked.status == 403)
       let again = try await client.call("DELETE", folder, native)
@@ -163,7 +167,8 @@
         } else if test == "token" {
           // The client reopened its stage but the MOVE omitted its lock token.
           let held = try await client.call("LOCK", temp, native)
-          lock = try #require(held["Lock-Token"])
+          let token = try #require(held["Lock-Token"])
+          lock = token
         } else if test != "exclusive" {
           // A conflicting client can hold a DAV lock while the bridge
           // is still verifying the original, before a file is pinned.

@@ -306,8 +306,11 @@
         id: UUID(), path: "(A Document Being Saved By Example)",
         stage: .saveFolderFailed(L("A pasta mudou.")))
       model.changed(p.id, folder)
+      let attributes = UploadEvent(
+        id: UUID(), path: path, stage: .saveAttributesFailed(L("A pasta mudou.")))
+      model.changed(p.id, attributes)
       guard model.issues[p.id]?.contains(verified) == true else {
-        throw Failure("A folder warning concealed the verified edit")
+        throw Failure("A cleanup warning concealed the verified edit")
       }
       await model.waitForPending()
       model.applyPending([.init(p.id, 1)])
@@ -323,6 +326,10 @@
       guard model.issues[p.id]?.contains(
         L("O documento foi salvo. Confira a pasta temporária no servidor.")) == true
       else { throw Failure("Missing folder review after confirmed save") }
+      model.changed(p.id, attributes)
+      guard model.issues[p.id]?.contains(
+        L("Não foi possível confirmar as etiquetas. Confira o documento e os atributos de cada versão.")) == true
+      else { throw Failure("Missing attribute review after a conflict") }
       print(
         "PASS rejected before staging, deduplicated, saved locally, confirmed and pending states"
       )

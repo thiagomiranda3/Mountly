@@ -1984,3 +1984,5 @@
 "Confira a pasta temporária · " = "Check the temporary folder · ";
 "O documento foi salvo. Confira a pasta temporária no servidor." = "Document saved. Check the temporary folder on the server.";
 "A pasta mudou." = "The folder changed.";
+"Não foi possível confirmar as etiquetas. Confira o documento e os atributos de cada versão." = "Could not verify the tags. Check the document and the attributes of each version.";
+"Confira os atributos · " = "Check attributes · ";

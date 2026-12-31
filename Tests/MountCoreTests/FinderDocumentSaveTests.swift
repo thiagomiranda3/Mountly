@@ -361,3 +361,35 @@ private let originalHash = Data(SHA256.hash(data: body))
     #expect(pending.documentDestination == documentPath && pending.sealedUpload == hash)
   }
 }
+
+@Test func finderDocumentFolderRequiresVerifiedMetadataBeforeArchiving() throws {
+  let folder = try #require(FinderSaveFolder(directory))
+  let name = ".Mountly-metadata-" + UUID().uuidString
+  let prior = Entry(name: "._Relatório 1.txt", size: Int64(body.count))
+  let archived = Entry(name: name, size: prior.size)
+  let peer = Entry(name: "peer")
+  #expect(!folder.protectsChild(name))
+  folder.displaced(directory.appendingRemote(name), previous: prior, digest: originalHash)
+  #expect(folder.protectsChild(name))
+  #expect(!folder.protectsChild(peer.name))
+  folder.moved(directory.appendingRemote("Relatório 1.txt"), to: documentPath)
+  #expect(folder.protectsChild(peer.name))
+  #expect(throws: Failure.self) { try folder.require([archived], at: directory) }
+  #expect(throws: Failure.self) {
+    try folder.require([archived], at: directory) { _ in
+      Data(SHA256.hash(data: Data("modified".utf8)))
+    }
+  }
+  for changed in [
+    [Entry](), [archived, peer], [Entry(name: name, directory: true)],
+    [Entry(name: name, size: prior.size + 1)], [Entry(name: name + ".copy", size: prior.size)],
+  ] {
+    #expect(throws: Failure.self) {
+      try folder.require(changed, at: directory) { _ in originalHash }
+    }
+  }
+  try folder.require([archived], at: directory) { item in
+    #expect(item == archived)
+    return originalHash
+  }
+}

@@ -248,7 +248,7 @@ struct FinderWrites: Sendable {
         throw Failure(L("Destino modificado."), 412)
       }
       var conditions = conditions
-      if update?.file.initial == true { conditions.finderSaveFolder = saveFolder }
+      conditions.finderSaveFolder = saveFolder
       let entry = try await storage.apply(
         .put(journal.file, prior), to: path, expected: expected, baseline: baseline,
         conditions: placeholder == nil ? conditions : nil, session: token, journal: journal,
@@ -304,6 +304,34 @@ struct FinderWrites: Sendable {
     session readSession: UInt64, conditions: HTTPConditions
   ) async throws {
     let requestID = UUID()
+    if webDAVFS, let main = FinderAtomicCompanion.main(path) {
+      do {
+        if let transfer = try await locks.beginCompanion(
+          path, session: readSession, unconditional: h["if"] == nil && !conditions.needsCurrentEntry
+        ) {
+          var move = conditions
+          move.finderFile = transfer.file
+          move.finderMove = transfer
+          do {
+            try await storage.apply(
+              .move(transfer.target), to: path, conditions: move, session: readSession,
+              moveRoot: journalRoot)
+            try await locks.finishMove(transfer)
+          } catch {
+            await locks.cancelMove(transfer, failed: true)
+            throw error
+          }
+          try await io.respond(204)
+          return
+        }
+      } catch {
+        events(
+          UploadEvent(
+            id: requestID, path: main,
+            stage: .saveAttributesFailed(error.localizedDescription)))
+        throw error
+      }
+    }
     let file = try await locks.mutation(path, h["if"])
     let protect = storage.profile.protectFinderDeletes == true
     if let marker = checkpoints.value(path, session: readSession) {
@@ -352,6 +380,12 @@ struct FinderWrites: Sendable {
       await locks.removed(path, previous: nil)
       try await io.respond(204)
       return
+    }
+    if webDAVFS, let name = path.remoteName,
+      let folder = checkpoints.saveFolder(parent(path), session: readSession),
+      folder.protectsChild(name)
+    {
+      throw Storage.deleteBlocked
     }
     // With the explicit deletion block no remote action is possible.
     // Don't report a failed recycle attempt or suggest a nonexistent trash.
@@ -411,7 +445,8 @@ struct FinderWrites: Sendable {
     let transfer: FinderLocks.Move
     do {
       transfer = try await locks.beginMove(
-        path, to: dest, header: h["if"], reviewing: candidate ? versions : nil)
+        path, to: dest, header: h["if"], reviewing: candidate ? versions : nil,
+        associated: saveFolder?.pair(for: dest))
     } catch let conflict as FinderLocks.RefusedDocument {
       let journal =
         conflict.journal
@@ -453,8 +488,8 @@ struct FinderWrites: Sendable {
         // An ordinary verified rename of a candidate is not a replacement.
         try? transfer.file?.document?.take()?.confirmed()
       }
-      if transfer.save != nil {
-        saveFolder?.moved(path, to: dest)
+      if let save = transfer.save {
+        saveFolder?.moved(path, to: dest, pair: save.companion)
         checkpoints.completedSave(saveFolder, session: readSession)
         events(UploadEvent(id: requestID, path: dest, stage: .confirmed))
       } else if protect {

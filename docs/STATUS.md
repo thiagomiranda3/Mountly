@@ -10,6 +10,18 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC25 · Em desenvolvimento
 
+### Compilação 273
+
+**[M310 · Etiquetas após editar](BUILD.md#cópia-entre-volumes-e-conflitos-no-finder).** Em uma troca atômica, o macOS pode pedir a remoção do arquivo de atributos logo após salvar o texto. Com a proteção ligada, a edição continuava com os atributos antigos nos seis protocolos. Quando o AppKit enviava novos atributos, um arquivo de recuperação podia ficar visível no diretório de trabalho e impedir a limpeza.
+
+O Mountly agora confere o conteúdo dos dois documentos e guarda os atributos anteriores junto da versão substituída. Um nome iniciado por `._` é insuficiente para autorizar a troca. O salvamento exige a estrutura AppleDouble, o conteúdo esperado e a relação entre os dois nomes. No diretório de trabalho, somente as cópias de atributos reconhecidas por nome, tamanho e conteúdo ficam fora da listagem do editor.
+
+Nos seis serviços, com a proteção contra exclusões ligada e desligada, 36 edições reproduziram o resultado do disco local. A escrita direta manteve as etiquetas, o atributo personalizado e o recurso de 262.145 bytes. A troca atômica criou uma versão sem esses atributos. O editor AppKit manteve os dois primeiros. Após ejetar, uma nova montagem permitiu recuperar as 24 versões anteriores das duas formas de substituição, com os atributos originais completos. A leitura independente dos servidores conferiu os arquivos internos e as versões preservadas.
+
+**M311 · Conflito durante a limpeza.** Com a proteção desligada, uma limpeza atrasada após o desbloqueio apagou os atributos de outro cliente nos seis serviços de teste. A autorização agora vale só uma vez, durante o bloqueio original. A ponte recusa o pedido tardio e avisa para conferir os atributos. Onze cenários por serviço e por modo de proteção resultaram em 132 recusas, com os dados conferidos diretamente nos servidores. Incluem um arquivo sem versão anterior, um arquivo comum com prefixo `._`, mudanças do mesmo tamanho, reabertura, troca de sessão e repetição da limpeza.
+
+**Inicialização do serviço de rede.** O teste passou a entregar as respostas simuladas em fila própria. Ao ocupar a única linha de execução cooperativa por 5,9 segundos, a resposta de teste antes demorava 5,91 segundos e ultrapassava o prazo. Na fila própria, chegou em 15 ms. O prazo de teste continua em cinco segundos e cada tipo de erro tem uma verificação distinta.
+
 ### Compilação 272
 
 **[M311 · Recusa na origem durante o salvamento](BUILD.md#cópia-entre-volumes-e-conflitos-no-finder).** Na simulação de um editor com um arquivo aberto, a ponte recusou um MOVE sem o identificador do bloqueio. A recusa ocorria antes da proteção dos dois nomes. Depois do desbloqueio, outro MOVE conseguiu tirar o original do lugar em 12 de 12 tentativas. O ensaio usou uma edição vazia e outra de 131.073 bytes em cada serviço. Esse resultado é de uma sequência simulada pela ponte de rede. Não observamos um editor real perder o identificador.

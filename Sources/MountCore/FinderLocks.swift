@@ -18,6 +18,13 @@ actor FinderLocks {
     enum Origin { case opened, created, written }
     var origin: Origin = .opened
     var document: FinderDocumentSave.Stage?
+    // Only the lock inherited directly from the atomic staging file
+    // may retire an AppleDouble. A new or closed lock can only refuse it.
+    enum Retirement: Sendable {
+      case pending(FinderAtomicCompanion)
+      case blocked
+    }
+    var retirement: Retirement?
     // Set only for a fresh creation opened under a native lock. A
     // subsequent PUT supplies its own stage and clears this evidence.
     var emptyDocument: String?
@@ -31,7 +38,8 @@ actor FinderLocks {
     var reopened: Self {
       Self(
         path: path, entry: entry, digest: digest, session: session, initial: false,
-        origin: origin, document: document, emptyDocument: emptyDocument, transient: transient,
+        origin: origin, document: document, retirement: retirement == nil ? nil : .blocked,
+        emptyDocument: emptyDocument, transient: transient,
         reservedAt: reservedAt)
     }
 
@@ -78,6 +86,7 @@ actor FinderLocks {
     let target: String
     let file: File?
     let save: FinderDocumentSave?
+    let companion: FinderAtomicCompanion?
     // A failed candidate may provoke a compensating MOVE even if it
     // never qualified to replace anything (for example after expiry).
     fileprivate let protectCleanup: Bool
@@ -85,9 +94,11 @@ actor FinderLocks {
     var verified: File? { result.withLock { $0 } }
 
     fileprivate init(
-      source: String, target: String, file: File?, save: FinderDocumentSave?, protectCleanup: Bool
+      source: String, target: String, file: File?, save: FinderDocumentSave?, protectCleanup: Bool,
+      companion: FinderAtomicCompanion? = nil
     ) {
       self.protectCleanup = protectCleanup
+      self.companion = companion
       self.save = save
       self.source = source
       self.target = target
@@ -110,9 +121,16 @@ actor FinderLocks {
         let name = resolved.remoteName, entry.name.utf8.elementsEqual(name.utf8),
         file.digest != nil || entry.versioned
       else { throw Failure(L("Destino modificado."), 412) }
+      var retirement: File.Retirement?
+      if let save, parent(source) == parent(target), !name.hasPrefix("._") {
+        // Save As has no original. It must not retire a file which
+        // arrives between the first MOVE and an automatic DELETE.
+        retirement = save.companion.map(File.Retirement.pending) ?? .blocked
+      }
       let moved = File(
         path: resolved, entry: entry, digest: file.digest, session: file.session, initial: false,
-        origin: file.origin == .opened ? .opened : .written)
+        origin: file.origin == .opened ? .opened : .written,
+        retirement: retirement)
       try result.withLock {
         guard $0 == nil else { throw Failure(L("Destino modificado."), 412) }
         $0 = moved
@@ -133,6 +151,7 @@ actor FinderLocks {
 
   func beginMove(
     _ path: String, to target: String, header: String?, reviewing: FinderVersions? = nil,
+    associated: FinderAtomicCompanion? = nil,
     now: ContinuousClock.Instant = .now
   ) throws -> Move {
     guard path != target else { throw blocked }
@@ -151,7 +170,9 @@ actor FinderLocks {
         let prior = try previous(target, now: now)
         guard prior?.failed != true, prior?.closed != false else { throw changed }
         save = FinderDocumentSave(
-          target: target, versions: reviewing, previous: prior?.file, journal: file.document?.take()
+          target: target, versions: reviewing, previous: prior?.file,
+          journal: file.document?.take(),
+          associated: associated
         )
       }
     } catch let failure as Failure {
@@ -180,6 +201,46 @@ actor FinderLocks {
     return move
   }
 
+  /// A sidecar DELETE immediately after an atomic save is a request to
+  /// retire old attributes. It never gives permission to delete a newly
+  /// arrived file. Require the confirmed data file's original live lock.
+  func beginCompanion(
+    _ path: String, session: UInt64, unconditional: Bool = true,
+    now: ContinuousClock.Instant = .now
+  ) throws -> Move? {
+    guard let main = FinderAtomicCompanion.main(path) else { return nil }
+    guard moving[main] == nil else { throw blocked }
+    guard let owner = items[main], let file = owner.file, let retirement = file.retirement
+    else {
+      // UNLOCK before DELETE must never fall through to a normal user
+      // deletion. Use the existing bounded history, including evictions.
+      if try previous(main, now: now)?.file.retirement != nil { throw blocked }
+      return nil
+    }
+    guard unconditional, owner.expires > now, case .pending(let pair) = retirement,
+      owner.request == nil, !owner.failed,
+      file.session == session, file.digest == pair.published, pair.document == main,
+      moving[path] == nil, moving[pair.archive] == nil,
+      (items[path]?.expires ?? now) <= now, (items[pair.archive]?.expires ?? now) <= now
+    else { throw blocked }
+    let expected = try pair.claim(path)
+    if let earlier = try mutation(path, nil, now: now) {
+      guard earlier.session == session, earlier.entry == expected.entry,
+        earlier.digest == expected.digest
+      else { throw changed }
+    }
+    let sidecar = File(
+      path: pair.path, entry: expected.entry, digest: expected.digest,
+      session: session, initial: false)
+    let move = Move(
+      source: path, target: pair.archive, file: sidecar, save: nil, protectCleanup: true,
+      companion: pair)
+    moving[path] = move
+    moving[pair.archive] = move
+    moving[main] = move
+    return move
+  }
+
   func cancelMove(_ move: Move, failed: Bool = false) {
     // Foundation may attempt the reverse MOVE or DELETE both paths on
     // failure. Install both holds before dropping either reservation.
@@ -187,6 +248,7 @@ actor FinderLocks {
       refuseCleanup(move.source)
       refuseCleanup(move.target)
     }
+    if let main = move.companion?.document, moving[main] === move { moving[main] = nil }
     if moving[move.source] === move { moving[move.source] = nil }
     if moving[move.target] === move { moving[move.target] = nil }
   }

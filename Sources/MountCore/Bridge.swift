@@ -17,6 +17,7 @@ package struct UploadEvent: Sendable {
     case retained(String)
     case retentionFailed(String)
     case saveFolderFailed(String)
+    case saveAttributesFailed(String)
     case deletionBlocked
   }
   package let id: UUID
@@ -314,10 +315,8 @@ package final class Bridge: @unchecked Sendable {
           } else {
             let items = try await storage.finderList(path)
             children = pages.entries(pages.visible(items, in: path))
-            if write, storage.profile.kind == .s3,
-              let saved = writes.checkpoints.saveFolder(path, session: generation)
-            {
-              children.removeAll(where: saved.isMarker)
+            if write, let saved = writes.checkpoints.saveFolder(path, session: generation) {
+              children = try await saved.visible(children, on: storage, session: generation)
             }
             for marker in write ? writes.checkpoints.children(of: path, session: generation) : []
             where !children.contains(where: { $0.name == marker.name }) {

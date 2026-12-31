@@ -74,7 +74,7 @@
         switch event.stage {
         case .deletionBlocked: failures.withLock { $0.append(event.path + " blocked") }
         case .refused(let error), .failed(let error), .retentionFailed(let error),
-          .saveFolderFailed(let error),
+          .saveFolderFailed(let error), .saveAttributesFailed(let error),
           .moveFailed(let error), .s3DeletionFailed(let error):
           failures.withLock { $0.append(event.path + " " + error) }
         default: break
@@ -221,6 +221,13 @@
     case "copy": try await lab.exerciseCopies()
     case "return": try await lab.exerciseReturn()
     case "document": try await lab.exerciseDocuments()
+    case "document-tag-conflict":
+      for kind in fixtureProviders {
+        do { try await lab.exerciseAttributeConflicts(kind) } catch {
+          Issue.record(error, "Attribute conflict on \(kind.rawValue)")
+        }
+      }
+    case "document-tags": try await lab.exerciseTaggedDocuments()
     case "document-empty": try await lab.exerciseEmptyDocuments()
     case "document-interrupt":
       for kind in fixtureProviders {

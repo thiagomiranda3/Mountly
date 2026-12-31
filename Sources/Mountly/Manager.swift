@@ -827,6 +827,12 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
     case .retained(let destination):
       uploads[id]?[event.id] = nil
       remember(L("Preservado na lixeira · ") + destination)
+    case .saveAttributesFailed(let error):
+      let message = L("Não foi possível confirmar as etiquetas. Confira o documento e os atributos de cada versão.")
+      if saveWarnings[id] == nil { issues[id] = message + " " + error }
+      remember(L("Confira os atributos · ") + name)
+      notify("Mountly", message)
+      refreshPending(id)
     case .saveFolderFailed(let error):
       let message = L("O documento foi salvo. Confira a pasta temporária no servidor.")
       if saveWarnings[id] == nil { issues[id] = message + " " + error }

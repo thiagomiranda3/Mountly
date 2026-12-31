@@ -18,6 +18,12 @@ Em **Ver pendências**, procure o nome do documento. Quando o editor usa um arqu
 
 Se a edição consistia em apagar todo o texto, a cópia recuperada pode ter zero bytes. Se o aplicativo perdeu a conexão antes de enviar o conteúdo, verifique também a cópia que ainda está aberta no editor. O Mountly só pode exportar os bytes que recebeu e conseguiu registrar. Se o destino continuar bloqueado após um erro, salve com outro nome. A proteção contra limpeza automática pode permanecer por dez minutos após o fechamento do arquivo.
 
+### Etiquetas após salvar
+
+Em um volume de rede, o macOS pode enviar o documento e as etiquetas em operações separadas. Se você vir **Não foi possível confirmar as etiquetas**, o texto pode ter sido salvo mesmo com os atributos pendentes. Mantenha o editor aberto e salve sua edição em uma pasta local com outro nome. Confira também a versão que chegou ao servidor.
+
+Procure a versão anterior na mesma pasta, com o nome começando por `Mountly-backup-`. Copie cada versão para uma pasta local separada pelo Finder, confira o conteúdo e veja as etiquetas em **Obter Informações**. Os arquivos ocultos com prefixo `._` podem conter etiquetas e outros dados de cada documento. Preserve esses arquivos e qualquer pasta temporária até conferir o resultado. Uma cópia exportada do diário de texto pode não incluir os atributos salvos separadamente.
+
 ## Recuperação por volume
 
 Nos detalhes do volume, abra **Recuperação**. **Pendências** permite salvar os bytes disponíveis em um arquivo novo fora do Mountly. O app confere a cópia temporária e a publica sem substituir arquivos existentes. Se o diário estiver incompleto ou a soma registrada divergir, a cópia pode conter apenas parte da edição. Confira o conteúdo em outro aplicativo e preserve o diário original.

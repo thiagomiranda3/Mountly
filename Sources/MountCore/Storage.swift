@@ -1902,9 +1902,6 @@ package final class Storage: @unchecked Sendable {
           names = try journal.saveLocations(
             profile: s.profile, path: path, replacing: prior != nil, content: content,
             companion: companion)
-          if companion == .empty, let backup = names?.backup {
-            conditions?.finderSaveFolder?.displaced(backup)
-          }
         }
       }
       let targets = reservations.count == 1 ? [path] : try reservations.map { try s.canonical($0) }
@@ -1940,6 +1937,14 @@ package final class Storage: @unchecked Sendable {
       if let file = conditions?.finderFile {
         guard file.session == token, file.path.utf8.elementsEqual(resolved.utf8) else {
           throw Failure(L("Destino modificado."), 412)
+        }
+        if let pair = conditions?.finderMove?.companion {
+          guard case .move(let dest) = change, pair.archive == dest,
+            pair.path.utf8.elementsEqual(path.utf8)
+          else { throw Storage.deleteBlocked }
+          try pair.verifyPair(
+            remote: s.remote, session: ReadSession(owner: s, generation: token),
+            lookup: s.lookup, check: check)
         }
         if let save = conditions?.finderMove?.save {
           guard case .move(let dest) = change, dest == save.target else {
@@ -2012,6 +2017,13 @@ package final class Storage: @unchecked Sendable {
               edit: content, size: size, digest: digest)
           }
         ) { try s.checkSession(token) }
+        if let folder = conditions?.finderSaveFolder, let backup = names?.backup, let previous {
+          if previous.size == 0 && snapshot.size > 0 {
+            folder.displaced(backup)
+          } else {
+            folder.displaced(backup, previous: previous, digest: baseline)
+          }
+        }
       case .mkdir:
         guard current == nil else { throw Failure(L("Já existe."), 405) }
         try s.remote.mkdir(path, saving: conditions?.finderSaveFolder)
@@ -2075,10 +2087,21 @@ package final class Storage: @unchecked Sendable {
           guard let save, let content = conditions?.finderFile?.digest else {
             throw FinderVersions.documentChanged
           }
+          var sidecar: Entry?
+          if let pair = save.associated {
+            guard pair.path == target, try s.lookup(pair.archive) == nil else {
+              throw FinderVersions.documentChanged
+            }
+            try pair.verifyPair(
+              remote: s.remote, session: moveRead, lookup: s.lookup, check: check)
+          } else if let key = FinderAtomicCompanion.sidecar(target) {
+            sidecar = try s.lookup(key)
+          }
           confirmed = try save.replace(
             path, staged: e, with: content, at: target, old: existing,
-            on: s.remote, using: (moveRoot, moveRead), check: check)
+            sidecar: sidecar, on: s.remote, using: (moveRoot, moveRead), check: check)
         } else {
+          guard save?.associated?.witness == nil else { throw FinderVersions.documentChanged }
           _ = try save?.review(target, current: nil, session: token)
           confirmed = try s.remote.move(
             path, target, entry: e, moveContext: (moveRoot, moveRead), check: check)

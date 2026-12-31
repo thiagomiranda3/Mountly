@@ -8,10 +8,16 @@ final class FinderSaveFolder: Sendable {
   let path: String
   let archive: String
 
+  private struct Receipt: Sendable {
+    let size: Int64
+    let digest: Data?
+  }
+
   private struct Record {
     var marker: String?
-    var reservations = Set<String>()
+    var receipts = [String: Receipt]()
     var published: String?
+    var paired: FinderAtomicCompanion?
     var invalid = false
     var attempted = false
   }
@@ -49,19 +55,64 @@ final class FinderSaveFolder: Sendable {
     }
   }
 
-  func displaced(_ backup: String) {
+  /// Register only names chosen by the journal for this exact directory.
+  /// A second PUT of a Finder sidecar can displace a nonempty AppleDouble.
+  /// It follows the directory to the archive, never an individual DELETE.
+  func displaced(_ backup: String, previous: Entry? = nil, digest: Data? = nil) {
     state.withLock { record in
-      guard parent(backup).utf8.elementsEqual(path.utf8),
-        let name = backup.remoteName, name.hasPrefix(FinderReservations.prefix),
-        record.reservations.count < 8, record.reservations.insert(name).inserted
+      guard parent(backup).utf8.elementsEqual(path.utf8), let name = backup.remoteName,
+        record.receipts.count < 8, record.receipts[name] == nil
       else {
         record.invalid = true
         return
       }
+      if let previous, let digest, digest.count == 32, !previous.directory,
+        previous.name.hasPrefix("._"), (1...(4 << 20)).contains(previous.size),
+        name.hasPrefix(".Mountly-metadata-")
+      {
+        record.receipts[name] = Receipt(size: previous.size, digest: digest)
+      } else if previous == nil, digest == nil, name.hasPrefix(FinderReservations.prefix) {
+        record.receipts[name] = Receipt(size: 0, digest: nil)
+      } else {
+        record.invalid = true
+      }
     }
   }
 
-  func moved(_ source: String, to destination: String) {
+  /// When AppKit enumerates its scratch folder, do not hand it an internal
+  /// backup to unlink. Check the full content, not just the name and size.
+  func visible(_ entries: [Entry], on storage: Storage, session: UInt64) async throws -> [Entry] {
+    if storage.profile.kind == .s3 { return entries.filter { !isMarker($0) } }
+    let receipts = state.withLock { $0.receipts }
+    guard receipts.values.contains(where: { $0.digest != nil }) else { return entries }
+    var visible = [Entry]()
+    for entry in entries {
+      if !entry.directory, let receipt = receipts[entry.name], let digest = receipt.digest,
+        entry.size == receipt.size,
+        try await storage.comparisonDigest(
+          path.appendingRemote(entry.name), entry: entry, session: session) == digest
+      {
+        continue
+      }
+      visible.append(entry)
+    }
+    return visible
+  }
+
+  /// After publication, the directory is retired only as a whole. Never
+  /// allow a late child from another client to be swept up by AppKit.
+  func protectsChild(_ name: String) -> Bool {
+    state.withLock { $0.published != nil || $0.receipts[name] != nil }
+  }
+
+  func pair(for target: String) -> FinderAtomicCompanion? {
+    state.withLock { record in
+      guard !record.invalid, let saved = record.paired, saved.path == target else { return nil }
+      return saved
+    }
+  }
+
+  func moved(_ source: String, to destination: String, pair: FinderAtomicCompanion? = nil) {
     guard parent(source).utf8.elementsEqual(path.utf8),
       parent(destination).utf8.elementsEqual(parent(path).utf8),
       let name = source.remoteName, destination.remoteName == name,
@@ -70,6 +121,7 @@ final class FinderSaveFolder: Sendable {
     state.withLock { record in
       if record.published != nil { record.invalid = true }
       record.published = name
+      if pair?.document == destination { record.paired = pair }
     }
   }
 
@@ -83,16 +135,25 @@ final class FinderSaveFolder: Sendable {
     }
   }
 
-  func require(_ entries: [Entry], at original: String) throws {
-    let valid = state.withLock { record in
-      !record.invalid && record.published != nil && path.utf8.elementsEqual(original.utf8)
-        && entries.count == record.reservations.count
-        && entries.allSatisfy {
-          !$0.directory && $0.size == 0 && record.reservations.contains($0.name)
-        }
-        && Set(entries.map(\.name)) == record.reservations
+  func require(
+    _ entries: [Entry], at original: String,
+    digest: (Entry) throws -> Data = { _ in throw Storage.deleteBlocked }
+  ) throws {
+    let receipts = try state.withLock { record in
+      guard !record.invalid, record.published != nil, path.utf8.elementsEqual(original.utf8),
+        entries.count == record.receipts.count
+      else { throw Storage.deleteBlocked }
+      return record.receipts
     }
-    guard valid else { throw Storage.deleteBlocked }
+    var seen = Set<String>()
+    for item in entries {
+      guard !item.directory, let proof = receipts[item.name], item.size == proof.size,
+        seen.insert(item.name).inserted
+      else { throw Storage.deleteBlocked }
+      if let expected = proof.digest {
+        guard try digest(item) == expected else { throw Storage.deleteBlocked }
+      }
+    }
   }
 
   func removeMarker(
@@ -131,7 +192,14 @@ extension FinderSaveFolder {
       entry.directory, target.utf8.elementsEqual(archive.utf8)
     else { throw Storage.deleteBlocked }
     try check()
-    try require(remote.list(source), at: source)
+    func verify(_ folder: String) throws {
+      try require(remote.list(folder), at: source) { entry in
+        try check()
+        return try remote.publicationDigest(
+          folder.appendingRemote(entry.name), entry: entry, check: check)
+      }
+    }
+    try verify(source)
     try check()
     do {
       try remote.move(source, target, entry: entry, check: check)
@@ -141,7 +209,7 @@ extension FinderSaveFolder {
         !siblings.contains(where: { $0.name == source.remoteName })
       else { throw Storage.deleteBlocked }
       try check()
-      try require(remote.list(target), at: source)
+      try verify(target)
     } catch {
       // The server might already have completed the rename. Never retry or
       // recursively remove either name. Give the user both paths to check.
