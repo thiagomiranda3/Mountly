@@ -1,0 +1,133 @@
+import Foundation
+import Synchronization
+
+/// One approval can create or compare one file. No update, deletion, silent
+/// reauthorization or fallback to the mount's read-only credentials.
+package final class OneDriveCopyPermit: Sendable, CustomStringConvertible,
+  CustomDebugStringConvertible
+{
+  package enum Phase: Sendable, Equatable {
+    case preparing
+    case sending(Int64, Int64)
+    case verifying
+  }
+  package enum Outcome: Sendable, Equatable { case created, matchingWithoutReceipt, uncertain }
+  package enum Comparison: Sendable, Equatable { case matches, different, changed, absent }
+  package var description: String { "OneDriveCopyPermit" }
+  package var debugDescription: String { description }
+  package var folderName: String { directory.name }
+  package var address: String { account.address }
+  package let application: String
+  private let profile: Profile
+  private let account: CloudIdentity
+  private let directory: OneDriveDirectory
+  private let grant: OneDriveGrant
+  private let api: OneDriveAPI
+  private let consumed = Mutex(false)
+  private static let worker = DispatchQueue(label: "Mountly.onedrive.copy", qos: .utility)
+  static let part: Int64 = 5 << 20
+
+  init(
+    profile: Profile, account: CloudIdentity, application: String,
+    grant: OneDriveGrant, directory: OneDriveDirectory, api: OneDriveAPI
+  ) {
+    self.profile = profile
+    self.account = account
+    self.application = application
+    self.grant = grant
+    self.directory = directory
+    self.api = api
+  }
+
+  package static func validName(_ name: String) -> Bool { OneDriveDirectory.accepts(name) }
+
+  private func use<T: Sendable>(
+    _ current: Account, _ source: CloudCopySource,
+    _ name: String,
+    _ job: @escaping @Sendable (OneDriveAddition, OneDriveHTTP) throws -> T
+  )
+    async throws -> T
+  {
+    guard
+      consumed.withLock({ previous in
+        defer { previous = true }
+        return !previous
+      }), current.profile == profile, try current.oneDriveCopyIdentity() == account,
+      directory.drive == account.drive
+    else { throw CloudIdentity.unverified }
+    let destination = try OneDriveAddition(name, source: source, in: directory)
+    let control = DownloadControl()
+    let http = OneDriveHTTP(api: api, control: control, bandwidth: profile.bandwidth)
+    return try await withTaskCancellationHandler {
+      try await RecoveryIO.readCopy(on: Self.worker) { [grant] in
+        try grant.check()
+        return try job(destination, http)
+      }
+    } onCancel: {
+      control.cancel()
+    }
+  }
+
+  package func compare(_ source: CloudCopySource, as name: String, for current: Account)
+    async throws -> Comparison
+  {
+    try await use(current, source, name) { [grant] destination, http in
+      try source.confirmSelection()
+      let result = try destination.compare(http, grant, receipt: nil)
+      try source.check()
+      return result
+    }
+  }
+
+  package func send(
+    _ source: CloudCopySource, as name: String, for current: Account,
+    progress: @escaping @Sendable (Phase) -> Void
+  ) async throws -> Outcome {
+    try await use(current, source, name) { [grant, directory] destination, http in
+      progress(.preparing)
+      try destination.checkDirectory(http, grant)
+      guard try destination.lookup(http, grant) == nil else { throw OneDriveIssue.conflict }
+      let snapshot = try source.snapshot()
+      let link = try destination.start(http, grant)
+      var start: Int64 = 0
+      while snapshot.size - start > Self.part {
+        try source.check()
+        try grant.check()
+        progress(.sending(start, snapshot.size))
+        let end = start + Self.part
+        let response = try http.send(snapshot, range: start..<end, to: link)
+        try OneDriveAddition.checkConflict(response)
+        try OneDriveAddition.checkPart(response.require(202), next: end, total: snapshot.size)
+        start = end
+      }
+      // Only the last PUT can commit a new name. Check both anchors again,
+      // but rely on the service's conflictBehavior=fail for the final race.
+      try destination.checkDirectory(http, grant)
+      guard try destination.lookup(http, grant) == nil else { throw OneDriveIssue.conflict }
+      try source.check()
+      try grant.check()
+      progress(.sending(start, snapshot.size))
+      try Task.checkCancellation()
+
+      let receipt: OneDriveItem?
+      do {
+        let reply = try http.send(snapshot, range: start..<snapshot.size, to: link)
+        try OneDriveAddition.checkConflict(reply)
+        receipt = try OneDriveItem(reply.require(201), named: name, in: directory)
+      } catch let error as Failure where error.status == 409 {
+        throw error
+      } catch {
+        // Missing or malformed final reply. Never replay an uncertain PUT.
+        receipt = nil
+      }
+      if Task.isCancelled { return .uncertain }
+      progress(.verifying)
+      do {
+        let result = try destination.compare(http, grant, receipt: receipt)
+        try source.check()
+        guard result == .matches else { return .uncertain }
+        return receipt == nil ? .matchingWithoutReceipt : .created
+      } catch { return .uncertain }
+    }
+  }
+}

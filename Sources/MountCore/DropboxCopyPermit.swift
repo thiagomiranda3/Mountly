@@ -105,7 +105,7 @@ package final class DropboxCopyPermit: Sendable, CustomStringConvertible,
   }
 
   package func send(
-    _ source: DropboxCopySource, as name: String, for account: Account,
+    _ source: CloudCopySource, as name: String, for account: Account,
     progress: @escaping @Sendable (Phase) -> Void
   ) async throws -> Outcome {
     guard

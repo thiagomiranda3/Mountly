@@ -48,7 +48,7 @@ struct ReadWaiters: ~Copyable, Sendable {
     _ handle: OpaquePointer, session: Storage.ReadSession?, control: DownloadControl?,
     pipe: ReadPipe? = nil, transfer: () -> Int32
   ) -> Int32 {
-    guard session != nil || pipe != nil else { return transfer() }
+    guard session != nil || pipe != nil || control != nil else { return transfer() }
     session?.owner.readWaiters.add(handle)
     control?.readWaiters.add(handle)
     pipe?.readWaiters.add(handle)

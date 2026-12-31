@@ -54,7 +54,7 @@ import Testing
 
   private struct DropboxCopyLab: Sendable {
     let account: Account
-    let source: DropboxCopySource
+    let source: CloudCopySource
 
     func authorize(_ mode: String) async throws -> DropboxCopyPermit {
       let auth = try DropboxLogin(copyFor: account)
@@ -149,7 +149,7 @@ import Testing
     for _ in 0..<(5 * 4096) { bytes.append(block) }
     bytes.append(Data(0..<17))
     try bytes.write(to: url, options: .withoutOverwriting)
-    let file = try await DropboxCopySource.select(url)
+    let file = try await CloudCopySource.select(url, for: .dropbox)
     func review(_ mode: String) throws -> DropboxCopyReview {
       try DropboxCopyReview(file, as: "Relatório \(mode) 😀.bin", for: account)
     }
@@ -179,7 +179,7 @@ import Testing
     }
     let emptyURL = root.appendingPathComponent("empty")
     try Data().write(to: emptyURL, options: .withoutOverwriting)
-    let empty = try await DropboxCopySource.select(emptyURL)
+    let empty = try await CloudCopySource.select(emptyURL, for: .dropbox)
     let ref = try DropboxCopyReview(empty, as: "Relatório empty 😀.bin", for: account)
     try #require(try await ref.compare(for: account, checking: empty) == .matches)
     await #expect(throws: Failure.self) { try await ref.compare(for: account, checking: file) }
@@ -203,13 +203,13 @@ import Testing
     try Data().write(to: path, options: .withoutOverwriting)
     defer { try? FileManager.default.removeItem(at: path) }
     let writing = try FileHandle(forWritingTo: path)
-    try writing.truncate(atOffset: UInt64(DropboxCopySource.limit) + 1)
-    await #expect(throws: Failure.self) { try await DropboxCopySource.select(path) }
+    try writing.truncate(atOffset: UInt64(CloudCopySource.dropboxLimit) + 1)
+    await #expect(throws: Failure.self) { try await CloudCopySource.select(path, for: .dropbox) }
     try writing.truncate(atOffset: UInt64(mib) << 20)
     try writing.close()
     let before = try ProcessSample()
     let start = ContinuousClock.now
-    let source = try await DropboxCopySource.select(path)
+    let source = try await CloudCopySource.select(path, for: .dropbox)
     let lab = DropboxCopyLab(account: account, source: source)
     let outcome = try await lab.send("cost")
     let seconds = start.duration(to: .now)
@@ -237,7 +237,7 @@ import Testing
     for _ in 0..<(5 * 4096) { data.append(block) }
     data.append(Data(0..<17))
     try data.write(to: path, options: .withoutOverwriting)
-    let source = try await DropboxCopySource.select(path)
+    let source = try await CloudCopySource.select(path, for: .dropbox)
     let lab = DropboxCopyLab(account: account, source: source)
     try await lab.checkBlocked()
     try await lab.interruptions()
@@ -250,7 +250,7 @@ import Testing
     }
     let empty = root.appendingPathComponent("empty")
     try Data().write(to: empty, options: .withoutOverwriting)
-    let small = try await DropboxCopySource.select(empty)
+    let small = try await CloudCopySource.select(empty, for: .dropbox)
     let other = DropboxCopyLab(account: account, source: small)
     try #require(try await other.send("empty") == .created)
     try #require(try Data(contentsOf: path) == data)

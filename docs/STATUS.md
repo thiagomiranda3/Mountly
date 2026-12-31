@@ -1,4 +1,4 @@
-# Mountly 1.0.0-rc.18
+# Mountly 1.0.0-rc.19
 
 ## Validação entre macOS e Linux
 
@@ -7,6 +7,14 @@
 **[M227 · Escritores independentes em contêineres](BUILD.md#clientes-linux-no-docker).** Em 30 de dezembro, os seis protocolos passaram nos 54 casos de publicação usando o núcleo Swift no Mac, servidores no Docker e outro escritor no Alpine. Em processos novos, com os servidores removidos, o Mountly exportou as 42 edições pendentes. A conferência de todos os bytes passou. A execução com diagnósticos levou cerca de um minuto com as imagens já disponíveis.
 
 Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-existing` retornaram sucesso e sobrescreveram uma criação concorrente confirmada pelo Linux. O ensaio do FTPS registrou respostas de sucesso do servidor com transferências incompletas. O rclone recusou dois desses envios em 12 tentativas na rodada com os seis protocolos. A frequência variou entre as rodadas. Isso reforça a importância da conferência de conteúdo. A causa das interrupções entre esses dois programas continua indeterminada.
+
+## RC19 · Em desenvolvimento
+
+### Compilação 218
+
+**[M261 · Cópia em uma pasta do aplicativo no OneDrive](BUILD.md#cópia-na-pasta-do-aplicativo-no-onedrive).** O motor experimental passou por 41 sessões simuladas, com 19 pedidos finais e nenhum reenvio. O cliente independente no Alpine publicou primeiro com bytes iguais e diferentes, e substituiu o conteúdo durante uma releitura. As três versões do outro cliente foram preservadas. O teste também enviou 1 byte, 5 MiB e 15 MiB mais 7 bytes. Um segundo processo distinguiu conteúdo idêntico, diferente e ausente. Quatro cancelamentos com a resposta retida levaram menos de 1 ms cada no laboratório local. A compatibilidade com contas reais continua em aberto.
+
+Os 800 testes Swift passaram. As janelas de cópia do Dropbox em português e inglês e os cenários com o segundo escritor no Alpine passaram após a unificação das verificações do arquivo local. O acesso de leitura dos volumes permanece separado do envio.
 
 ## RC18 · Em validação
 
@@ -58,6 +66,8 @@ Passaram 787 testes Swift, 775 com os servidores de integração em cada uma de 
 ## RC17 · Publicada em 31 de dezembro de 2026
 
 [Baixar o pacote e o SHA-256](https://github.com/thiagomiranda3/Mountly/releases/tag/v1.0.0-rc.17). A revisão `65e737e` passou nos 783 testes Swift iniciais, nas 80 interrupções de gravação, nas 2.000 operações entre dois processos e nas 60 combinações de **Limites de conexão** em português e inglês. O fluxo de testes do GitHub também passou. Conferimos o aplicativo, a extensão do Finder, o rclone 1.76.1 e sua licença na imagem montada. O DMG e o arquivo de verificação baixados do GitHub coincidiram byte a byte com os arquivos testados.
+
+**[Processo instalado](BUILD.md#medir-o-aplicativo-instalado).** Em 30 minutos de observação da RC17 em repouso, o processo do Mountly usou 0,186 s de CPU, média de 0,0103% de um núcleo. Terminou com 19,53 MiB de memória física e 81,42 MiB de RSS. O pico de memória física desde o início do processo foi de 22,20 MiB. Os contadores de leitura e escrita em disco não avançaram. A amostra exclui os serviços do macOS e o kernel.
 
 ### Compilação 212
 

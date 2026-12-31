@@ -1,6 +1,4 @@
-import CryptoKit
 import Foundation
-import Security
 import Synchronization
 
 /// Public-client authorization. Dropbox displays the single-use code on
@@ -25,11 +23,6 @@ package final class DropboxLogin: Sendable, CustomStringConvertible, CustomDebug
     key.utf8.count <= 64 && key.wholeMatch(of: /[a-zA-Z0-9_-]{10,64}/) != nil
   }
 
-  private static func base64URL(_ data: Data) -> String {
-    data.base64EncodedString().replacingOccurrences(of: "+", with: "-")
-      .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
-  }
-
   package convenience init(for account: Account, appKey: String) throws {
     try self.init(for: account, appKey: appKey, forCopy: false)
   }
@@ -49,15 +42,8 @@ package final class DropboxLogin: Sendable, CustomStringConvertible, CustomDebug
       throw CloudIdentity.unverified
     }
     try account.loginExpectation?.validate()
-    var random = Data(count: 32)
-    guard
-      random.withUnsafeMutableBytes({ SecRandomCopyBytes(kSecRandomDefault, 32, $0.baseAddress!) })
-        == errSecSuccess
-    else {
-      throw CloudIdentity.unverified
-    }
-    let verifier = Self.base64URL(random)
-    let challenge = Self.base64URL(Data(SHA256.hash(data: Data(verifier.utf8))))
+    let verifier = try BrowserProof.random()
+    let challenge = BrowserProof.challenge(verifier)
     var url = URLComponents(string: "https://www.dropbox.com/oauth2/authorize")!
     url.queryItems = [
       URLQueryItem(name: "client_id", value: appKey),

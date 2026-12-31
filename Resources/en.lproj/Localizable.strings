@@ -1783,3 +1783,10 @@
 "Os itens sem tentativa seguiram em outro lote." = "Unattempted items were carried over to a new batch.";
 "Ver continuação" = "View next batch";
 "Abrindo continuação…" = "Opening next batch…";
+"Escolha um arquivo de 1 byte a 1 GiB para enviar ao OneDrive." = "Select a file from 1 byte to 1 GiB to upload to OneDrive.";
+"O OneDrive não confirmou os dados esperados." = "OneDrive did not confirm the expected details.";
+"O acesso temporário ao OneDrive expirou. Autorize novamente." = "Temporary access to OneDrive expired. Authorize again.";
+"O OneDrive recusou o acesso. Confira a conta e a permissão da pasta do aplicativo." = "OneDrive denied access. Check the account and the app folder permission.";
+"Este nome já existe no OneDrive. Escolha outro para preservar as duas cópias." = "This name already exists in OneDrive. Choose a different name to keep both copies.";
+"A comunicação com o OneDrive foi interrompida." = "The connection to OneDrive was interrupted.";
+"O OneDrive limitou as consultas. Aguarde e tente novamente." = "OneDrive limited the request rate. Wait and try again.";

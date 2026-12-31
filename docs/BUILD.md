@@ -437,6 +437,24 @@ O servidor valida o desafio PKCE com uma implementação independente. Testa esc
 
 O teste de dados confere o intervalo e o cabeçalho de metadados antes do primeiro bloco. Cobre ausência, duplicação e mudança de revisão, tamanho, codificação e conteúdo. Confere as duas bordas de um bloco de 4 MiB com valores de referência calculados separadamente. Em uma cópia gerenciada, força uma pausa e confirma no servidor uma nova solicitação a partir do deslocamento correto. A retomada íntegra deve chegar ao destino. A troca de um byte sem mudar os metadados, a queda de conexão e a troca de sessão devem deixar só o arquivo vizinho original. Com a opção de montagem, o macOS também copia o arquivo para outro diretório local. Os testes de consentimento real, conta corporativa e expiração no provedor continuam em M10 e M161.
 
+## Cópia na pasta do aplicativo no OneDrive
+
+O laboratório usa uma conta fictícia. Testa o código Swift e o transporte real contra um serviço local que implementa o subconjunto esperado da API. A opção `--docker` executa um segundo escritor no Alpine, sem pastas do Mac compartilhadas.
+
+```sh
+swift test --filter oneDrive
+.build-fixtures/bin/python scripts/onedrive_copy_lab.py --skip-build
+.build-fixtures/bin/python scripts/onedrive_copy_lab.py --skip-build --docker
+```
+
+O fluxo separado usa [código de autorização com PKCE](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-auth-code-flow), identificação da conta e [permissão delegada Files.ReadWrite.AppFolder](https://learn.microsoft.com/en-us/graph/permissions-reference#filesreadwriteappfolder), ainda em prévia. A conta precisa corresponder ao identificador e ao endereço da conexão. Apenas uma ação explícita inicia a consulta de [approot](https://learn.microsoft.com/en-us/graph/onedrive-sharepoint-appfolder), que pode criar a pasta em `Apps` na unidade já identificada. Um novo acesso exige nova autorização. Não há token de escrita no perfil.
+
+O servidor precisa aceitar a [sessão de envio com conflito configurado para falhar](https://learn.microsoft.com/en-us/graph/api/driveitem-createuploadsession?view=graph-rest-1.0). A tabela de permissões gerais dessa operação lista `Files.ReadWrite`. Ainda falta confirmar a combinação com a permissão restrita em contas reais. Se houver recusa, o cliente encerra a operação sem pedir permissão mais ampla. O escopo do serviço permite outras alterações dentro da pasta, mas o fluxo do Mountly só oferece criação com nome livre e conferência de conteúdo.
+
+O envio usa uma cópia privada local somente depois da revisão. Cada parte tem até 5 MiB e só avança quando o servidor confirma o próximo deslocamento. O destino é conferido antes da sessão e antes do último PUT. A proteção contra um concorrente que chega durante o último pedido depende da condição aplicada pelo servidor. Para confirmar, o cliente exige criação com status 201, o mesmo identificador, a revisão, o nome e o tamanho, além de uma [segunda leitura do arquivo](https://learn.microsoft.com/en-us/graph/api/driveitem-get-content?view=graph-rest-1.0) com cálculo de SHA-256. A autorização da conta nunca segue para o endereço temporário de transferência. O servidor simulado verifica os cabeçalhos.
+
+Se a confirmação se perder, o cliente pode reconhecer o conteúdo sem atribuir a criação ao Mac. Nenhum envio é repetido automaticamente. A aplicação não remove o arquivo nem apaga a sessão em caso de dúvida. As partes incompletas ficam sujeitas à expiração no serviço. O teste de cancelamento interrompe as quatro etapas com uma resposta retida, mede até o retorno ao chamador e confere a desconexão no servidor.
+
 ## Envio de cópia ao Dropbox
 
 O [envio explícito](../README.md#enviar-uma-cópia-ao-dropbox) usa uma autorização com [acesso temporário](https://dropbox.tech/developers/migrating-app-permissions-and-access-tokens). Os escopos de leitura da montagem permanecem separados. O fluxo de cópia verifica o identificador, a App key e o endereço confirmado, exige o escopo adicional `files.content.write`, rejeita uma autorização de renovação e aceita um só envio. A operação usa apenas a raiz. Para oferecer um destino dentro de outra pasta ainda é preciso confirmar que o servidor permite vinculá-la a uma identidade estável durante a gravação.

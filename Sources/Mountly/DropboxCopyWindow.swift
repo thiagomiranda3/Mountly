@@ -22,7 +22,7 @@ import SwiftUI
     return false
   }
   var title: String { comparing ? L("Conferir cópia no Dropbox") : L("Enviar cópia ao Dropbox") }
-  @Published private(set) var selection: DropboxCopySource?
+  @Published private(set) var selection: CloudCopySource?
   @Published private(set) var address = ""
   @Published var name = "" { didSet { if !issue.isEmpty { issue = "" } } }
   @Published var code = ""
@@ -165,7 +165,7 @@ import SwiftUI
   private func prepare(_ url: URL) async throws {
     reset()
     activity = L("Conferindo seleção…")
-    let source = try await DropboxCopySource.select(url)
+    let source = try await CloudCopySource.select(url, for: .dropbox)
     let selected = try await account()
     try Task.checkCancellation()
     guard let address = selected.dropboxCopyAddress, !closed else { throw ProfileList.mismatch }
@@ -213,7 +213,7 @@ import SwiftUI
 
   func compare() {
     let target = name
-    let file: DropboxCopySource?
+    let file: CloudCopySource?
     switch step {
     case .selection:
       guard let selection, DropboxCopyPermit.validName(target) else { return }

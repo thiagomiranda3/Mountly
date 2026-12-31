@@ -1783,3 +1783,10 @@
 "Os itens sem tentativa seguiram em outro lote." = "Os itens sem tentativa seguiram em outro lote.";
 "Ver continuação" = "Ver continuação";
 "Abrindo continuação…" = "Abrindo continuação…";
+"Escolha um arquivo de 1 byte a 1 GiB para enviar ao OneDrive." = "Escolha um arquivo de 1 byte a 1 GiB para enviar ao OneDrive.";
+"O OneDrive não confirmou os dados esperados." = "O OneDrive não confirmou os dados esperados.";
+"O acesso temporário ao OneDrive expirou. Autorize novamente." = "O acesso temporário ao OneDrive expirou. Autorize novamente.";
+"O OneDrive recusou o acesso. Confira a conta e a permissão da pasta do aplicativo." = "O OneDrive recusou o acesso. Confira a conta e a permissão da pasta do aplicativo.";
+"Este nome já existe no OneDrive. Escolha outro para preservar as duas cópias." = "Este nome já existe no OneDrive. Escolha outro para preservar as duas cópias.";
+"A comunicação com o OneDrive foi interrompida." = "A comunicação com o OneDrive foi interrompida.";
+"O OneDrive limitou as consultas. Aguarde e tente novamente." = "O OneDrive limitou as consultas. Aguarde e tente novamente.";

@@ -421,3 +421,9 @@ A [comparação por aplicativo](CONCORRENTES.md#dez-opções-de-acesso-pelo-find
 
 - [x] **[M259 · Verificar os testes de disco cheio](BUILD.md#imagens-descartáveis-para-testes-de-capacidade).** Cobrir APFS e HFS+, validar a identidade da imagem antes de usá-la e antes de ejetar, limitar o preenchimento e testar a cópia de 128 MiB para 48 MiB pelo FileManager.
 - [x] **[M260 · Devolver a reserva de uma gravação interrompida no APFS](BUILD.md#devolver-espaço-sem-encurtar-o-diário).** Preservar todo o conteúdo recebido e permitir a próxima gravação na mesma imagem, inclusive depois de cancelamento e falha de escrita.
+
+## Cópia no OneDrive
+
+- [x] **[M261 · Criar uma cópia na pasta do aplicativo](STATUS.md#compilação-218).** Autorizar separadamente para uma unidade, enviar em partes, recusar conflitos, conferir conteúdo e versão e evitar repetição após perda da resposta.
+- [ ] **M262 · Oferecer envio e conferência pela interface.** Mostrar a conta, explicar a criação da pasta e o acesso restrito antes da autorização, confirmar o nome e o tamanho antes do envio e distinguir arquivo confirmado de conteúdo correspondente sem comprovante.
+- [ ] **M263 · Validar a API com contas reais.** Com uma aplicação de teste registrada, verificar o retorno ao Mac, consentimento pessoal e corporativo, compatibilidade de `Files.ReadWrite.AppFolder` com envio em partes, endereços de transferência, criação concorrente e revogação. Manter o escopo restrito se algum servidor recusar.

@@ -13,7 +13,7 @@ package struct DropboxCopyReview: Sendable, CustomStringConvertible, CustomDebug
   private let destination: DropboxAddition
   package var name: String { String(destination.path.dropFirst()) }
 
-  package init(_ source: DropboxCopySource, as name: String, for account: Account) throws {
+  package init(_ source: CloudCopySource, as name: String, for account: Account) throws {
     connection = account.profile.id
     identity = try account.dropboxCopyIdentity()
     destination = try DropboxAddition(name, source: source)
@@ -21,7 +21,7 @@ package struct DropboxCopyReview: Sendable, CustomStringConvertible, CustomDebug
 
   /// The mounted account can renew only its existing read permission.
   /// Always use a separate channel so Finder listings can proceed.
-  package func compare(for account: Account, checking source: DropboxCopySource? = nil)
+  package func compare(for account: Account, checking source: CloudCopySource? = nil)
     async throws -> Result
   {
     guard account.profile.id == connection, try account.dropboxCopyIdentity() == identity,
@@ -29,8 +29,8 @@ package struct DropboxCopyReview: Sendable, CustomStringConvertible, CustomDebug
     else { throw CloudIdentity.unverified }
     return try await RecoveryIO.readCopy(on: Self.worker) {
       if let source {
-        guard source.hash == destination.hash, source.size == destination.size else {
-          throw DropboxCopySource.changed
+        guard source.dropboxHash == destination.hash, source.size == destination.size else {
+          throw CloudCopySource.changed
         }
         try source.check()
       }
