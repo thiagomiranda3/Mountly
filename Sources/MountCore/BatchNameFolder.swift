@@ -6,6 +6,27 @@ import Synchronization
 package enum BatchNameOperation: Int, Codable, Sendable {
   case renameDAV = 1
   case duplicateS3 = 2
+  case duplicateDAV = 3
+
+  package var provider: Provider {
+    switch self {
+    case .renameDAV, .duplicateDAV: .dav
+    case .duplicateS3: .s3
+    }
+  }
+  package var duplicating: Bool { self != .renameDAV }
+
+  // After approval each duplicate reads the original once before the
+  // request and both files afterwards. Keep the displayed estimate exact.
+  var byteLimit: Int64 { duplicating ? Int64.max / 3 : Int64.max }
+
+  func acceptsVersion(_ entry: Entry) -> Bool {
+    switch self {
+    case .renameDAV: true
+    case .duplicateDAV: entry.etag.utf8.count > 2
+    case .duplicateS3: BatchNameFolder.canDuplicate(entry)
+    }
+  }
 
   package init?(_ kind: Provider) {
     switch kind {
@@ -16,8 +37,14 @@ package enum BatchNameOperation: Int, Codable, Sendable {
   }
 
   package var root: URL {
-    Journal.root.deletingLastPathComponent().appendingPathComponent(
-      self == .renameDAV ? "DAVRenames" : "S3Duplicates", isDirectory: true)
+    let folder =
+      switch self {
+      case .renameDAV: "DAVRenames"
+      case .duplicateDAV: "DAVDuplicates"
+      case .duplicateS3: "S3Duplicates"
+      }
+    return Journal.root.deletingLastPathComponent().appendingPathComponent(
+      folder, isDirectory: true)
   }
 }
 
@@ -25,6 +52,9 @@ extension Profile {
   package var batchNameOperation: BatchNameOperation? {
     guard canWrite, !usesLocalDisk else { return nil }
     return BatchNameOperation(kind)
+  }
+  package func allowsBatch(_ operation: BatchNameOperation) -> Bool {
+    kind == operation.provider && canWrite && !usesLocalDisk
   }
   package var allowsDAVRenames: Bool { batchNameOperation == .renameDAV }
 }
@@ -121,8 +151,13 @@ package struct BatchNameFolder: Sendable {
     else { throw unavailable }
   }
 
-  init(_ storage: Storage, path: String, session: Storage.Session, entries: [Entry]) throws {
-    guard let action = storage.profile.batchNameOperation else { throw Self.unavailable }
+  init(
+    _ storage: Storage, path: String, session: Storage.Session, entries: [Entry],
+    operation requested: BatchNameOperation? = nil
+  ) throws {
+    guard let action = requested ?? storage.profile.batchNameOperation,
+      storage.profile.allowsBatch(action)
+    else { throw Self.unavailable }
     operation = action
     try Self.requirePath(path)
     try storage.checkSession(session)
@@ -140,7 +175,7 @@ package struct BatchNameFolder: Sendable {
       // Index even unsupported, locked and hidden siblings. Most
       // directories need no second normalization pass for aliases.
       if Self.regularVersion(entry), name.allowed,
-        action != .duplicateS3 || Self.canDuplicate(entry)
+        action.acceptsVersion(entry)
       {
         candidates.append(entry)
       }
@@ -160,11 +195,15 @@ package struct BatchNameFolder: Sendable {
     excluded = entries.count - files.count
   }
 
-  @concurrent package static func open(_ storage: Storage, path: String) async throws -> Self {
+  @concurrent package static func open(
+    _ storage: Storage, path: String,
+    operation: BatchNameOperation? = nil
+  ) async throws -> Self {
+    if let operation, !storage.profile.allowsBatch(operation) { throw Self.unavailable }
     let session = storage.currentSession
     let entries = try await storage.batchNameTransport(session).listing(path)
     try Task.checkCancellation()
-    return try Self(storage, path: path, session: session, entries: entries)
+    return try Self(storage, path: path, session: session, entries: entries, operation: operation)
   }
 
   package struct Rule: Sendable, Equatable {
@@ -220,9 +259,9 @@ package struct BatchNameFolder: Sendable {
     fileprivate init(remaining record: BatchNameRecord, storage: Storage, session: Storage.Session)
     {
       pairs = Array(record.pairs.suffix(record.unattempted))
-      // At most 256 rows, each limited to the maximum multipart size.
+      // Receipt validation checked the sum, including for a resumed DAV copy.
       bytes = pairs.reduce(0) { $0 + $1.from.size }
-      operation = .duplicateS3
+      operation = record.header.format
       path = record.directory
       self.session = session
       self.storage = storage
@@ -280,7 +319,7 @@ package struct BatchNameFolder: Sendable {
       for target in [pair.source(in: path), pair.destination(in: path)] {
         try Self.checkKey(target, profile: storage.profile)
       }
-      guard total <= Int64.max - entry.size else { throw Self.unavailable }
+      guard entry.size <= operation.byteLimit - total else { throw Self.unavailable }
       total += entry.size
       pairs.append(pair)
     }

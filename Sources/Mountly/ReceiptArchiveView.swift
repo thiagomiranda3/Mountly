@@ -83,7 +83,7 @@ struct ReceiptArchiveView: View {
         ForEach(ReceiptSection.allCases, id: \.self) { area in
           Text(area.title).tag(area)
         }
-      }.pickerStyle(.segmented).labelsHidden()
+      }.pickerStyle(.menu).fixedSize()
       Text(source.explanation)
         .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       Group {
@@ -225,14 +225,15 @@ struct ReceiptArchiveView: View {
 }
 
 enum ReceiptSection: CaseIterable, Hashable {
-  case cloud, publications, duplicates, renames
+  case cloud, publications, duplicates, renames, davDuplicates
 
   var title: String {
     switch self {
     case .cloud: L("Nuvem")
     case .publications: L("Envios S3")
     case .duplicates: L("Duplicações S3")
-    case .renames: L("WebDAV")
+    case .renames: L("Renomeações WebDAV")
+    case .davDuplicates: L("Duplicações WebDAV")
     }
   }
 
@@ -242,6 +243,7 @@ enum ReceiptSection: CaseIterable, Hashable {
     case .publications: S3BatchRecord.root
     case .duplicates: BatchNameOperation.duplicateS3.root
     case .renames: BatchNameOperation.renameDAV.root
+    case .davDuplicates: BatchNameOperation.duplicateDAV.root
     }
   }
 
@@ -249,7 +251,7 @@ enum ReceiptSection: CaseIterable, Hashable {
     switch self {
     case .cloud: kind == .drive || kind == .onedrive || kind == .dropbox
     case .publications, .duplicates: kind == .s3
-    case .renames: kind == .dav
+    case .renames, .davDuplicates: kind == .dav
     }
   }
 
@@ -266,6 +268,10 @@ enum ReceiptSection: CaseIterable, Hashable {
     case .duplicates:
       L(
         "Localize as duplicações de objetos no S3. Para verificar o resultado, abra Recuperação → Duplicações na conexão original."
+      )
+    case .davDuplicates:
+      L(
+        "Localize as duplicações no WebDAV. Para verificar o resultado, abra Recuperação → Duplicações na conexão original."
       )
     case .renames:
       L(

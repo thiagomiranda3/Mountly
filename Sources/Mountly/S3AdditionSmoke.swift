@@ -289,6 +289,8 @@
     let groups = ReceiptSection.allCases
     guard Set(groups.map(\.root)).count == groups.count,
       Set(groups.map(\.explanation)).count == groups.count,
+      Set(groups.map(\.title)).count == groups.count,
+      ReceiptSection.davDuplicates.matches(.dav), !ReceiptSection.davDuplicates.matches(.s3),
       ReceiptSection.publications.matches(.s3), ReceiptSection.duplicates.matches(.s3),
       ReceiptSection.renames.matches(.dav), !ReceiptSection.cloud.matches(.s3),
       !ReceiptSection.renames.matches(.dropbox)
@@ -299,6 +301,9 @@
     try capture(
       ReceiptArchiveView(profiles: [], source: .renames, archive: archive),
       "dav-rename-archive")
+    try capture(
+      ReceiptArchiveView(profiles: [], source: .davDuplicates, archive: archive),
+      "dav-duplicate-archive")
     print("PASS S3 archive locates both current and removed profiles without a mount")
     guard storage.transportHealth.requests == 0 else {
       throw Failure("S3 request during rendering")

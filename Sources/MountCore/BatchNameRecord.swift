@@ -24,13 +24,18 @@ package struct BatchNameRecord: Sendable {
     let witness: ClaimWitness.Identity
     let ledger: CopyNode
     var prefix: String {
-      let kind = format == .renameDAV ? "rename" : "s3-copy"
+      let kind =
+        switch format {
+        case .renameDAV: "rename"
+        case .duplicateS3: "s3-copy"
+        case .duplicateDAV: "dav-copy"
+        }
       return "\(kind)/\(id.uuidString)/\(target)/"
     }
 
     func validate(for profile: Profile, at url: URL, lock: ClaimWitness) throws {
       let observed = lock.identity
-      guard format == BatchNameOperation(profile.kind), id.uuidString == url.lastPathComponent,
+      guard format.provider == profile.kind, id.uuidString == url.lastPathComponent,
         self.profile == profile.id, target == profile.recoveryTarget(folder),
         witness.volume == observed.volume, witness.inode == observed.inode,
         witness.seconds == observed.seconds, witness.nanos == observed.nanos,
@@ -40,12 +45,15 @@ package struct BatchNameRecord: Sendable {
       else { throw BatchReceipts.damaged }
       try BatchNameFolder.requirePath(folder)
       var names = Set<String>()
+      var total: Int64 = 0
       for pair in pairs {
         guard BatchNameFolder.eligible(pair.from), BatchNameFolder.allowed(pair.to),
           names.insert(BatchNameFolder.key(pair.from.name)).inserted,
           names.insert(BatchNameFolder.key(pair.to)).inserted
         else { throw BatchReceipts.damaged }
-        if format == .duplicateS3, !BatchNameFolder.canDuplicate(pair.from) {
+        guard pair.from.size <= format.byteLimit - total else { throw BatchReceipts.damaged }
+        total += pair.from.size
+        if !format.acceptsVersion(pair.from) {
           throw BatchReceipts.damaged
         }
         try BatchNameFolder.checkKey(pair.source(in: folder), profile: profile)
@@ -69,7 +77,7 @@ package struct BatchNameRecord: Sendable {
   package var unattempted: Int { pairs.count - (receipts + 1) / 2 }
   package var continued: Bool { finish?.successor != nil }
   package var canContinue: Bool {
-    header.format == .duplicateS3 && unattempted > 0 && finish != nil && !continued
+    header.format.duplicating && unattempted > 0 && finish != nil && !continued
   }
 
   package func outcome(_ index: Int) -> Outcome {
@@ -80,13 +88,19 @@ package struct BatchNameRecord: Sendable {
   }
 
   @concurrent package static func load(
-    _ summary: BatchReceipts.Summary, profile: Profile, base: URL
+    _ summary: BatchReceipts.Summary, profile: Profile, base: URL,
+    operation: BatchNameOperation? = nil
   ) async throws -> Self {
     try await RecoveryIO.read(for: profile.id) {
       let url = base.appendingPathComponent(profile.id.uuidString, isDirectory: true)
         .appendingPathComponent(summary.id.lastPathComponent, isDirectory: true)
       guard summary.recognized else { throw BatchReceipts.damaged }
-      return try inspect(url, matching: summary.node, profile: profile) { $0 }
+      return try inspect(url, matching: summary.node, profile: profile) { record in
+        guard record.header.format == (operation ?? BatchNameOperation(profile.kind)) else {
+          throw BatchReceipts.damaged
+        }
+        return record
+      }
     }
   }
 
@@ -112,7 +126,7 @@ package struct BatchNameRecord: Sendable {
       let marker = try BatchReceipts.read(Finish.self, completion, in: url, maximum: 4096)
       guard marker.id == header.id, marker.count == receipts,
         marker.successor == nil
-          || (header.format == .duplicateS3 && marker.successor != header.id
+          || (header.format.duplicating && marker.successor != header.id
             && (receipts + 1) / 2 < header.pairs.count),
         try JournalFiles.File(at: url.appendingPathComponent(steps).path).stamp.bytes
           == Int64(receipts * 32)
@@ -159,7 +173,7 @@ package struct BatchNameRecord: Sendable {
 
   /// A follow-up is an observation, never a new approval or a retry.
   @concurrent package func observe(on storage: Storage) async throws -> Observation {
-    guard let index = uncertain, BatchNameOperation(storage.profile.kind) == header.format,
+    guard let index = uncertain, storage.profile.kind == header.format.provider,
       storage.profile.id == header.profile,
       storage.profile.recoveryTarget(directory) == header.target
     else {
@@ -169,7 +183,7 @@ package struct BatchNameRecord: Sendable {
     let pair = pairs[index]
     let channel = try await storage.batchNameTransport(session)
     let entries = try await channel.listing(directory)
-    if header.format == .duplicateS3 {
+    if header.format.duplicating {
       return try await observeDuplicate(
         pair, entries: entries, expected: header.digests[index], on: channel)
     }

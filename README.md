@@ -249,6 +249,18 @@ Cada mudança é independente. Reserve espaço para o maior arquivo do lote e pa
 
 Para abrir um resultado depois de reiniciar, use **Recuperação → Renomeações…**. Se uma resposta se perder, [confira os dois nomes e salve o original](docs/RECOVERY.md#conferir-uma-renomeação-webdav) antes de iniciar outro lote.
 
+## Duplicar arquivos em lote no WebDAV
+
+A partir da compilação 252, abra **Arquivos** em um volume WebDAV de rede com escrita habilitada. Na pasta desejada, escolha **Duplicar em lote no WebDAV…**. Os originais ficam no lugar.
+
+1. Selecione até 256 arquivos da mesma pasta. Defina um prefixo, um sufixo ou uma substituição e use **Ver prévia**. O Mountly recusa conflitos entre nomes, inclusive grafias que o Finder trata como equivalentes.
+2. Clique em **Conferir conteúdo**. Confira a estimativa de leitura, escolha **Criar cópias…** e confirme. Cada arquivo é uma operação independente.
+3. Se o lote parar, abra **Recuperação → Duplicações…**. [Confira os itens incertos e revise os que ainda não foram enviados](docs/RECOVERY.md#conferir-uma-duplicação-no-webdav).
+
+O servidor executa a cópia. Para confirmar o conteúdo, o Mac lê o original na revisão, lê de novo antes de copiar e depois lê os dois arquivos. Em um lote completo, conte com cerca de quatro vezes o tamanho selecionado em leituras. O histórico local guarda nomes, versões e resumos do conteúdo.
+
+Use um servidor compatível com bloqueios de arquivo, versões fortes e criação condicional. O Mountly pede [COPY](https://www.rfc-editor.org/rfc/rfc4918.html#section-9.8) com [If-Match](https://www.rfc-editor.org/rfc/rfc9110.html#section-13.1.1) na origem e [Overwrite definido como F](https://www.rfc-editor.org/rfc/rfc4918.html#section-10.6) no destino. Se o servidor ignorar essas condições, a conferência posterior pode detectar uma divergência, mas não consegue impedir a sobrescrita.
+
 ## Duplicar arquivos em lote no S3
 
 Na compilação 213 ou posterior, abra **Arquivos** em um volume S3 de rede com escrita habilitada. Entre na pasta e escolha **Duplicar em lote no S3…**. Essa operação conserva todos os nomes originais.

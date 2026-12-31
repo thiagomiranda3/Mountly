@@ -2,7 +2,8 @@ import Foundation
 
 extension BatchNameRecord {
   private func matches(_ other: Self, last count: Int) -> Bool {
-    count > 0 && count <= pairs.count && other.pairs.count == count
+    header.format == other.header.format && count > 0 && count <= pairs.count
+      && other.pairs.count == count
       && other.directory.utf8.elementsEqual(directory.utf8)
       && other.header.target == header.target
       && header.digests.suffix(count).elementsEqual(other.header.digests)
@@ -14,7 +15,7 @@ extension BatchNameRecord {
   /// Open the linked result locally. A date or position in the history
   /// cannot identify two batches started in the same second.
   @concurrent package func continuation(profile: Profile) async throws -> Self {
-    guard let id = finish?.successor, header.format == .duplicateS3,
+    guard let id = finish?.successor, header.format.duplicating,
       profile.id == header.profile
     else { throw BatchReceipts.damaged }
     return try await RecoveryIO.read(for: profile.id) {
@@ -38,7 +39,7 @@ extension BatchNameRecord {
   func withRemaining<Value>(
     profile: Profile, _ body: (Finish) throws -> Value
   ) throws -> Value {
-    guard canContinue, profile.batchNameOperation == .duplicateS3,
+    guard canContinue, profile.allowsBatch(header.format),
       profile.id == header.profile, profile.recoveryTarget(directory) == header.target
     else { throw BatchNameFolder.changed }
     return try Self.inspect(url, matching: node, profile: profile) { observed in

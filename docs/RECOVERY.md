@@ -149,6 +149,17 @@ Para um item marcado **Conferir**, use **Salvar original…** para criar uma có
 
 O histórico fica em `~/Library/Application Support/Mountly/DAVRenames`, separado das cópias offline. Se um registro estiver incompleto ou pertencer a outro destino, use **Mostrar no Finder** e preserve toda a pasta, inclusive os arquivos de recuperação. O aplicativo não confia em um registro danificado para repetir operações ou descartar dados.
 
+## Conferir uma duplicação no WebDAV
+
+Na conexão original, abra **Recuperação → Duplicações…** e escolha o lote. A abertura do histórico é local. Se a conexão já tiver sido removida, escolha **Duplicações WebDAV** em **Registros neste Mac** para localizar os arquivos pelo Finder.
+
+- **Confirmado** significa que o servidor respondeu com criação e o Mountly verificou o conteúdo dos dois nomes naquele momento.
+- Se aparecer **Conferir**, use **Conferir no servidor**. A consulta lê os nomes e os dados atuais. Mesmo se ambos coincidirem, outro cliente pode ter criado a cópia. O registro mantém a incerteza e não repete o pedido.
+- **Revisar itens sem tentativa** abre uma nova prévia apenas para itens sem envio. Verifique nomes e conteúdo, depois confirme. Uma versão diferente ou um destino ocupado interrompe a retomada. **Ver continuação** abre o registro seguinte sem acessar a rede.
+- Se o resultado não tiver sido salvo, confira os dois nomes no servidor antes de iniciar outra seleção.
+
+As [duplicações no WebDAV](../README.md#duplicar-arquivos-em-lote-no-webdav) mantêm o arquivo original no servidor. O histórico registra a conferência e não contém uma cópia local dos dados.
+
 ## Conferir uma duplicação no S3
 
 Em **Recuperação → Duplicações…**, abra **Ver resultado**. O histórico em `~/Library/Application Support/Mountly/S3Duplicates` registra o que o Mac presenciou. Abrir o registro usa o disco local. A leitura no servidor precisa da conexão montada.

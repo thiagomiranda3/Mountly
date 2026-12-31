@@ -381,6 +381,22 @@ A configuração começa vazia e recebe [criptografia do rclone](https://rclone.
 
 Para testar a remoção de uma conta após a renovação, o laboratório substitui o arquivo criptografado por gravação atômica e retém a verificação no rclone enquanto o ator principal executa outra operação. O fluxo deve preservar o novo login. O teste com um remoto local real também cobre uma chave diferente, um arquivo com os mesmos bytes trocado durante a consulta, links e ausência do executável. A conferência usa apenas `listremotes --json` no arquivo da conta. Não há acesso à nuvem.
 
+## Duplicações em lote no WebDAV
+
+Após `swift test`, use o servidor WsgiDAV descartável. O teste compara o conjunto dos nomes e cada conteúdo diretamente na pasta do servidor. Um segundo processo Swift abre o histórico, consulta a operação incerta e continua apenas a linha ainda sem tentativa.
+
+```sh
+.build-fixtures/bin/python scripts/dav_duplicate_lab.py --skip-build
+.build-fixtures/bin/python scripts/dav_duplicate_lab.py --skip-build --docker
+.build-fixtures/bin/python scripts/dav_duplicate_lab.py --tsan
+.build-fixtures/bin/python scripts/dav_rename_lab.py --ui pt-BR --duplicate
+.build-fixtures/bin/python scripts/dav_rename_lab.py --ui en --duplicate
+```
+
+O modo Docker usa um segundo cliente no Alpine para escrever depois da última consulta do Mac. O cliente relê e confere os próprios bytes. Os 13 cenários incluem destino ocupado, origem alterada antes e depois da criação, arquivo vazio, bloqueio, cancelamento, resposta perdida, status ambíguo e conteúdo divergente. O teste confere as condições de cada COPY e conta as solicitações por nome, inclusive depois de reabrir o histórico.
+
+O teste de interface monta um volume com 70 arquivos. Mantém a primeira resposta pendente até que o Mac liste a pasta montada e leia outro arquivo de 128 KiB. O servidor confirma a criação da segunda cópia no seu próprio armazenamento e envia uma falha ao cliente. A consulta mantém essa linha em **Conferir**. O teste exige uma nova aprovação para o terceiro arquivo, verifica os 70 originais e as três cópias e encerra a montagem.
+
 ## Duplicações em lote no S3
 
 O [teste](../scripts/s3_duplicates.py) cria um prefixo aleatório em um bucket descartável. O Mac revisa três arquivos, inclusive um vazio. O intermediário exige versão exata para cada leitura, origem condicionada para a cópia de partes e criação exclusiva na publicação. Recusa exclusões de objetos e pedidos de mutação repetidos. Os testes não usam configurações de serviços pessoais.

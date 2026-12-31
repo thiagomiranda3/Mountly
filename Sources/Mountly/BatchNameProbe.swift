@@ -27,8 +27,16 @@
       guard let bridge = model.bridges[id], !bridge.isLocal, model.mounts[id] != nil else {
         throw Failure("Batch test mount unavailable")
       }
+      let operation: BatchNameOperation
+      if s3Prefix != nil {
+        operation = .duplicateS3
+      } else if ProcessInfo.processInfo.environment["MOUNTLY_DAV_DUPLICATE_UI"] == "1" {
+        operation = .duplicateDAV
+      } else {
+        operation = .renameDAV
+      }
       do {
-        try await exercise(model, bridge: bridge)
+        try await exercise(model, bridge: bridge, operation: operation)
       } catch {
         await model.eject(id)
         if model.mounts[id] == nil { try? model.remove(id) }
@@ -38,13 +46,13 @@
       guard model.mounts[id] == nil else { throw Failure("Test mount was not ejected") }
       try model.remove(id)
       print(
-        "PASS " + (s3Prefix == nil ? "DAV rename" : "S3 duplicate")
+        "PASS " + operation.provider.rawValue + (operation.duplicating ? " duplicate" : " rename")
           + " selection, preview, single confirmation, recovery history and ejection")
     }
 
     /// Issue real filesystem operations from a dispatch worker. The server
     /// has accepted the first write and will not answer it until we finish.
-    private static func readMountedSibling(_ point: URL, copy: Bool) async throws {
+    private static func readMountedSibling(_ point: URL, s3: Bool) async throws {
       guard let path = ProcessInfo.processInfo.environment["MOUNTLY_BATCH_FOREGROUND"] else {
         return
       }
@@ -68,41 +76,45 @@
           done.resume(
             with: Result {
               let directory = point.appending(
-                path: copy ? "lost" : "Studio", directoryHint: .isDirectory)
+                path: s3 ? "lost" : "Studio", directoryHint: .isDirectory)
               let name = "Photo-00.jpg"
               let names = try FileManager.default.contentsOfDirectory(atPath: directory.path)
               let data = try Data(contentsOf: directory.appending(path: name))
               guard names.contains(name),
-                data == Data(repeating: 3, count: copy ? 128_000 : 131_072)
+                data == Data(repeating: 3, count: s3 ? 128_000 : 131_072)
               else { throw Failure("Wrong bytes from the mounted sibling") }
             })
         }
       }
       let elapsed = start.duration(to: .now)
       guard elapsed < .seconds(10) else { throw Failure("Read blocked behind a batch write") }
-      print("PASS foreground mounted read", copy ? "S3" : "DAV", elapsed)
+      print("PASS foreground mounted read", s3 ? "S3" : "DAV", elapsed)
     }
 
-    private static func exercise(_ model: Manager, bridge: Bridge) async throws {
+    private static func exercise(_ model: Manager, bridge: Bridge, operation: BatchNameOperation)
+      async throws
+    {
       let storage = bridge.storage
       let id = storage.profile.id
       let owner = try MountedOrigin(model, id: id)
       let base = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
       defer { try? FileManager.default.removeItem(at: base) }
+      let s3 = storage.profile.kind == .s3
+      let copy = operation.duplicating
+      let prefix = copy ? (s3 ? "duplicate-" : "dav-duplicate-") : "rename-"
       let state = BatchNameModel(
         model: model, origin: owner, storage: storage,
-        directory: storage.profile.kind == .s3 ? "lost" : "Studio", base: base)
+        directory: s3 ? "lost" : "Studio", operation: operation, base: base)
 
-      let copy = storage.profile.kind == .s3
       guard state.duplicating == copy else { throw Failure("Wrong batch mode") }
       if copy {
         let before = storage.transportHealth.requests
         try capture(
           RecoveryCenter(model: model, bridge: bridge, back: {}).padding(16).frame(width: 368),
-          "duplicate-center")
+          prefix + "center")
         try capture(
           RecoveryCenter(model: model, bridge: bridge, back: {}).padding(16).frame(width: 335),
-          "duplicate-center-compact")
+          prefix + "center-compact")
         guard before == storage.transportHealth.requests else {
           throw Failure("Recovery center contacted server")
         }
@@ -111,7 +123,7 @@
         try capture(
           BatchNameView(state: state).frame(
             width: compact ? 640 : 716,
-            height: compact ? 480 : 534), (copy ? "duplicate-" : "rename-") + name)
+            height: compact ? 480 : 534), prefix + name)
       }
       state.start()
       await state.waitForJob()
@@ -138,7 +150,7 @@
       state.execute(approved)
       guard let point = model.mounts[id] else { throw Failure("No mounted test volume") }
       do {
-        try await readMountedSibling(point, copy: copy)
+        try await readMountedSibling(point, s3: s3)
       } catch {
         state.cancel()
         await state.waitForJob()
@@ -159,7 +171,7 @@
         }
         print(
           "PASS no active reservation or extra requests after batch",
-          copy ? "S3" : "DAV", "1250 ms")
+          s3 ? "S3" : "DAV", "1250 ms")
       }
       try shot("result")
       state.history()
@@ -191,7 +203,8 @@
       try shot("observed", compact: true)
       if copy {
         let recovery = BatchNameModel(
-          model: model, origin: owner, storage: storage, directory: "", history: true, base: base)
+          model: model, origin: owner, storage: storage, directory: "", operation: operation,
+          history: true, base: base)
         recovery.start()
         await recovery.waitForJob()
         recovery.report(first)
@@ -199,14 +212,14 @@
         recovery.remaining()
         await recovery.waitForJob()
         guard case .preview(let resumed) = recovery.screen,
-          resumed.path == "lost", resumed.pairs == [reopened.pairs[2]],
+          resumed.path == state.directory, resumed.pairs == [reopened.pairs[2]],
           resumed.predecessor?.url == reopened.url
         else {
           throw Failure("Wrong continuation " + (recovery.issue ?? ""))
         }
         try capture(
           BatchNameView(state: recovery).frame(width: 640, height: 480),
-          "duplicate-remainder")
+          prefix + "remainder")
         recovery.select()
         guard case .report(let previous) = recovery.screen, previous.url == reopened.url else {
           throw Failure("Lost previous batch on back")
@@ -224,7 +237,7 @@
         recovery.execute(second)
         await recovery.waitForJob()
         guard case .report(let copy) = recovery.screen, copy.complete, copy.pairs.count == 1,
-          copy.directory == "lost", recovery.issue == nil
+          copy.directory == state.directory, recovery.issue == nil
         else {
           throw Failure("Did not resume " + (recovery.issue ?? ""))
         }
@@ -235,7 +248,7 @@
         else { throw Failure("Original batch not retired") }
         try capture(
           BatchNameView(state: recovery).frame(width: 640, height: 480),
-          "duplicate-continued")
+          prefix + "continued")
         let requests = storage.transportHealth.requests
         recovery.continuation()
         await recovery.waitForJob()

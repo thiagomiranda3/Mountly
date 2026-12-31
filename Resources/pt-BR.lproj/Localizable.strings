@@ -1933,3 +1933,15 @@
 "ID da pasta" = "ID da pasta";
 "Arraste um arquivo do Finder para revisar" = "Arraste um arquivo do Finder para revisar";
 "Arraste apenas um arquivo local do Finder." = "Arraste apenas um arquivo local do Finder.";
+"Duplicar em lote no %@" = "Duplicar em lote no %@";
+"Conferindo nomes no %@…" = "Conferindo nomes no %@…";
+"Criando cópias no %@…" = "Criando cópias no %@…";
+"Confira a origem e o destino no %@. Nenhuma operação foi repetida." = "Confira a origem e o destino no %@. Nenhuma operação foi repetida.";
+"Criar as cópias no %@?" = "Criar as cópias no %@?";
+"Os originais serão mantidos. Se o lote parar, as cópias já criadas ficarão no %@." = "Os originais serão mantidos. Se o lote parar, as cópias já criadas ficarão no %@.";
+"O %@ pode ter criado esta cópia." = "O %@ pode ter criado esta cópia.";
+"O encerramento do lote não foi registrado. Confira o %@ antes de fazer outra seleção." = "O encerramento do lote não foi registrado. Confira o %@ antes de fazer outra seleção.";
+"Duplicar em lote no %@…" = "Duplicar em lote no %@…";
+"Renomeações WebDAV" = "Renomeações WebDAV";
+"Duplicações WebDAV" = "Duplicações WebDAV";
+"Localize as duplicações no WebDAV. Para verificar o resultado, abra Recuperação → Duplicações na conexão original." = "Localize as duplicações no WebDAV. Para verificar o resultado, abra Recuperação → Duplicações na conexão original.";

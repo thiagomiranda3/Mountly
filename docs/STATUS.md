@@ -10,6 +10,12 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC24 · Em desenvolvimento
 
+### Compilação 252
+
+**[M298 · Duplicar arquivos no WebDAV](BUILD.md#duplicações-em-lote-no-webdav).** A tela de arquivos permite criar até 256 cópias com novos nomes na mesma pasta. Antes da confirmação, mostra os nomes propostos e estima as leituras. Cada cópia exige uma nova conferência do original, criação condicional e leitura independente dos dois conteúdos. O histórico de duplicações fica separado das renomeações e só permite retomar itens sem tentativa, após nova aprovação.
+
+Em 31 de dezembro, passaram 851 testes Swift. Com um cliente Alpine e depois com um processo local sob o Thread Sanitizer, cada rodada cobriu 13 cenários e registrou 23 pedidos COPY. O servidor manteve as gravações do outro cliente. Com a primeira resposta retida, a leitura de outro arquivo de 128 KiB pelo volume montado levou 40,6 e 41,7 ms. Após a interrupção, o teste não encontrou reserva ativa nem outro pedido em 1,25 s. O resultado vale para o WsgiDAV do laboratório. Em outros serviços, a proteção depende do cumprimento das condições de escrita.
+
 ### Compilação 251
 
 **[M297 · Seleção e histórico com o Swift ocupado](BUILD.md#leituras-da-janela-de-cópia-com-o-swift-ocupado).** Com um único trabalhador cooperativo ocupado por dois segundos, a compilação 250 aguardava a liberação até para abrir um documento de sete bytes. O mesmo ocorreu ao escolher e reler o JSON do Google Drive e ao contar, listar, abrir ou conferir as tentativas locais. A janela agora encaminha essas leituras à fila de arquivos antes da primeira suspensão. A tarefa conserva a possibilidade de cancelamento.

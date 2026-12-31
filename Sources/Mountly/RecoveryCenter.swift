@@ -189,8 +189,16 @@ struct RecoveryCenter: View {
   @ViewBuilder private var historyActions: some View {
     Button(L("Atividades por arquivo")) { activities = true }
     if bridge.storage.profile.kind == .dav || hasS3 {
-      Button(hasS3 ? L("Duplicações…") : L("Renomeações…")) {
-        model.showBatchNames(id: id, bridge: bridge, directory: "", history: true)
+      if !hasS3 {
+        Button(L("Renomeações…")) {
+          model.showBatchNames(
+            id: id, bridge: bridge, directory: "", operation: .renameDAV, history: true)
+        }
+      }
+      Button(L("Duplicações…")) {
+        model.showBatchNames(
+          id: id, bridge: bridge, directory: "",
+          operation: hasS3 ? .duplicateS3 : .duplicateDAV, history: true)
       }
     }
     if hasS3 { Button(L("Lotes do S3…")) { batches = true } }
@@ -212,7 +220,8 @@ struct RecoveryCenter: View {
         selection: Binding(
           get: { section },
           set: {
-            section = $0; choseSection = true
+            section = $0
+            choseSection = true
           }
         )
       ) {

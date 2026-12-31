@@ -1,4 +1,4 @@
-"""Exercise reviewed MOVE requests against WsgiDAV with a real lost response."""
+"""Exercise reviewed WebDAV renames and the shared MOVE / COPY interface."""
 
 import argparse
 from collections import Counter
@@ -272,7 +272,7 @@ def exercise(directory, skip_build, thread):
     )
 
 
-def ui(base, language):
+def ui(base, language, duplicate=False):
     root = base / "server"
     folder = root / "Studio"
     folder.mkdir(parents=True)
@@ -289,7 +289,8 @@ def ui(base, language):
             "verbose": 0,
         }
     )
-    moves = []
+    writes = []
+    write_method = "COPY" if duplicate else "MOVE"
 
     def service(env, respond):
         path = env["PATH_INFO"]
@@ -298,8 +299,10 @@ def ui(base, language):
             return quoted_validators(app, env, respond)
         if method == "GET" and path == "/Studio/Photo-00.jpg":
             barrier.observe_read()
-        if method == "MOVE":
-            moves.append(path)
+        if method in ("PUT", "DELETE", "MKCOL", "MOVE", "COPY"):
+            writes.append((method, path))
+            if method != write_method:
+                raise AssertionError(f"Unexpected mutation {method}")
             assert env["HTTP_OVERWRITE"] == "F" and "HTTP_IF_MATCH" in env
             if path == "/Studio/Artboard.png":
                 def pause(status, headers, *args):
@@ -320,17 +323,24 @@ def ui(base, language):
 
     with foreground_read() as barrier, running(service) as port:
         env = dict(os.environ, MOUNTLY_RENAME_UI_PORT=str(port),
-                   MOUNTLY_BATCH_FOREGROUND=str(barrier.folder))
+                   MOUNTLY_BATCH_FOREGROUND=str(barrier.folder),
+                   MOUNTLY_DAV_DUPLICATE_UI="1" if duplicate else "0")
         subprocess.run(["scripts/smoke.sh", language], env=env, timeout=360, check=True)
-    assert moves == ["/Studio/Artboard.png", "/Studio/Cover.pdf"], moves
-    assert (folder / "2026-Artboard-v2.png").read_bytes() == b"\x00" * 32768
-    assert (folder / "2026-Cover-v2.pdf").read_bytes() == b"\x01" * 65536
-    assert (folder / "Design.tar.gz").read_bytes() == b"\x02" * 98304
-    print(
-        "PASS DAV AppKit",
-        language,
-        "two conditional moves including a lost reply and no automatic retry",
-    )
+    changed = 3 if duplicate else 2
+    expected = [(write_method, "/Studio/" + name) for name in names[:changed]]
+    assert writes == expected, writes
+    originals = set(names if duplicate else names[changed:])
+    additions = (["new-" + name for name in names[:changed]] if duplicate else
+                 ["2026-Artboard-v2.png", "2026-Cover-v2.pdf"])
+    assert {p.name for p in folder.iterdir()} == originals | set(additions) | {"Invoices"}
+    for i, name in enumerate(names):
+        data = bytes([i]) * ((i + 1) * 32768)
+        if name in originals:
+            assert (folder / name).read_bytes() == data, name
+        if i < changed:
+            assert (folder / additions[i]).read_bytes() == data, additions[i]
+    print("PASS DAV AppKit", language, changed, "conditional", write_method,
+          "requests including a lost reply and no automatic retry")
 
 
 if __name__ == "__main__":
@@ -338,9 +348,12 @@ if __name__ == "__main__":
     parser.add_argument("--skip-build", action="store_true")
     parser.add_argument("--thread", action="store_true")
     parser.add_argument("--ui", choices=("pt-BR", "en"))
+    parser.add_argument("--duplicate", action="store_true")
     args = parser.parse_args()
+    if args.duplicate and not args.ui:
+        parser.error("--duplicate requires --ui. Run dav_duplicate_lab.py for the protocol suite.")
     with tempfile.TemporaryDirectory(prefix="mountly-rename-") as base:
         if args.ui:
-            ui(Path(base), args.ui)
+            ui(Path(base), args.ui, duplicate=args.duplicate)
         else:
             exercise(Path(base), args.skip_build, args.thread)

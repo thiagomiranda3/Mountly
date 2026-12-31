@@ -415,6 +415,8 @@ A [comparação por aplicativo](CONCORRENTES.md#dez-opções-de-acesso-pelo-find
 
 ## Operações em lote no servidor
 
+- [x] **[M298 · Duplicar arquivos no WebDAV](STATUS.md#compilação-252).** Criar novos nomes sem remover os originais, conferir ambos os conteúdos, separar o histórico de renomeações e só retomar itens sem tentativa após nova aprovação.
+
 - [x] **[M253 · Duplicar arquivos em lote no S3 com novos nomes](STATUS.md#compilação-213).** A prévia impede colisões, a criação é condicional e os dois conteúdos precisam corresponder à versão conferida. Os originais permanecem no servidor.
 - [x] **[M254 · Concorrência em cópias com novos nomes](BUILD.md#duplicações-em-lote-no-s3).** Onze cenários por servidor com MinIO, RustFS e cliente independente no Alpine. A consulta após reabrir não repete a cópia.
 - [x] **[M255 · Cancelar leituras de lotes quando o servidor não responde](STATUS.md#compilação-214).** Cancelar uma listagem ou uma conferência de conteúdo sem esperar a resposta. Testar o canal auxiliar e a fila compartilhada no WebDAV e no S3. Preservar o resultado de uma mutação em curso.

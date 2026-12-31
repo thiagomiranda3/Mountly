@@ -144,7 +144,7 @@ extension Remote {
     if let delivered, delivered.digest != before { throw FinderVersions.changed }
     guard try lookup(path) == entry, try lookup(dest) == nil else { throw FinderVersions.missing }
     try publishDAVFile(
-      p.url(path), to: p.url(dest), entry: entry, restoring: restoring, check: check)
+      p.url(path), to: p.url(dest), entry: entry, action: restoring ? .copy : .move, check: check)
     try check()
     guard let saved = try lookup(dest), !saved.directory, saved.versioned,
       saved.size == entry.size, try digestDAVFile(dest, entry: saved, check: check) == before,

@@ -282,13 +282,18 @@ private struct DirectoryBrowser: View {
             model.showLocalDrop(id: id, bridge: bridge, directory: directory)
           }
         }
-        if !bridge.isLocal, let operation = bridge.storage.profile.batchNameOperation {
-          let copy = operation == .duplicateS3
+        if !bridge.isLocal, let primary = bridge.storage.profile.batchNameOperation {
+          if primary == .renameDAV {
+            icon("pencil.and.list.clipboard", L("Renomear em lote…")) {
+              model.showBatchNames(
+                id: id, bridge: bridge, directory: directory, operation: .renameDAV)
+            }.disabled(model.working[id] != nil || model.copies[id] != nil)
+          }
+          let duplicate: BatchNameOperation = primary == .renameDAV ? .duplicateDAV : .duplicateS3
           icon(
-            copy ? "doc.on.doc" : "pencil.and.list.clipboard",
-            copy ? L("Duplicar em lote no S3…") : L("Renomear em lote…")
+            "doc.on.doc", String(format: L("Duplicar em lote no %@…"), duplicate.provider.rawValue)
           ) {
-            model.showBatchNames(id: id, bridge: bridge, directory: directory)
+            model.showBatchNames(id: id, bridge: bridge, directory: directory, operation: duplicate)
           }.disabled(model.working[id] != nil || model.copies[id] != nil)
         }
         if !bridge.isLocal && bridge.storage.profile.canWrite {
@@ -346,7 +351,8 @@ private struct DirectoryBrowser: View {
         filter: Binding(
           get: { request.filter },
           set: {
-            request.filter = $0; request.offset = 0
+            request.filter = $0
+            request.offset = 0
           }))
       if bridge.isLocal {
         HStack {

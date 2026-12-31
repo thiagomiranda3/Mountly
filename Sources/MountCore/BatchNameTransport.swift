@@ -140,11 +140,13 @@ final class BatchNameTransport: Sendable {
     }
   }
 
-  func move(
-    _ pair: BatchNameFolder.Pair, in folder: String,
+  func changeDAV(
+    _ pair: BatchNameFolder.Pair, in folder: String, action: Remote.DAVAction,
     prepare: @escaping @Sendable () throws -> Void
   ) async throws {
-    guard owner.profile.allowsDAVRenames, BatchNameFolder.eligible(pair.from),
+    let operation: BatchNameOperation = action == .copy ? .duplicateDAV : .renameDAV
+    guard owner.profile.allowsBatch(operation), operation.acceptsVersion(pair.from),
+      BatchNameFolder.eligible(pair.from),
       BatchNameFolder.allowed(pair.to)
     else { throw BatchNameFolder.unavailable }
     try BatchNameFolder.requirePath(folder)
@@ -164,9 +166,10 @@ final class BatchNameTransport: Sendable {
       try check()
       remote.readSession = nil
       defer { owner.refresh() }
-      try remote.publishDAVFile(url, to: destination, entry: pair.from, check: check)
+      try remote.publishDAVFile(
+        url, to: destination, entry: pair.from, action: action, check: check)
       #if DEBUG
-        remote.onWriteStage?("davRenameMoved")
+        remote.onWriteStage?(action == .copy ? "davDuplicateCopied" : "davRenameMoved")
       #endif
     }
   }

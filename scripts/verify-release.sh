@@ -95,6 +95,8 @@ unset MOUNTLY_SSH_ROTATION MOUNTLY_SSH_PORT MOUNTLY_SSH_ORIGINAL MOUNTLY_SSH_REP
 unset MOUNTLY_DAV_PROBE_PORT MOUNTLY_DAV_PROBE_COUNT MOUNTLY_DAV_PROBE_SIGNAL
 unset MOUNTLY_THREAD_SANITIZER MOUNTLY_EDITOR_SERVERS MOUNTLY_CONNECTION_EDITOR MOUNTLY_S3_PROBE_PORT MOUNTLY_S3_PROBE_COUNT MOUNTLY_S3_CANCEL_SIGNAL
 unset MOUNTLY_DAV_LOCK_SERVER MOUNTLY_DAV_LOCK_ROOT
+unset MOUNTLY_DAV_DUPLICATE_ROOT MOUNTLY_DAV_DUPLICATE_ID MOUNTLY_DAV_DUPLICATE_PORT
+unset MOUNTLY_DAV_DUPLICATE_REOPEN MOUNTLY_DAV_DUPLICATE_UI
 unset MOUNTLY_DAV_RENAME_PORT MOUNTLY_DAV_RENAME_ROOT MOUNTLY_DAV_RENAME_ID
 unset MOUNTLY_DAV_RENAME_REOPEN MOUNTLY_DAV_RENAME_STOP MOUNTLY_RENAME_UI_PORT
 unset MOUNTLY_BATCH_FOREGROUND MOUNTLY_NAME_BARRIER MOUNTLY_NAME_BARRIER_PORT MOUNTLY_BATCH_NAMES_COUNT
@@ -305,6 +307,7 @@ echo "WebDAV repeated ETag, network write and exact verification traffic"
 "$python" scripts/dav_backup_lab.py
 "$python" scripts/dav_lock_lab.py
 "$python" scripts/dav_rename_lab.py --skip-build
+"$python" scripts/dav_duplicate_lab.py --skip-build
 "$python" scripts/batch_cancel.py
 MOUNTLY_MINIO="$minio" MOUNTLY_S3_DUPLICATES=1 "$python" scripts/fixtures.py
 "$python" scripts/dav_write_lab.py --neighbors 512
@@ -391,6 +394,7 @@ for lang in pt-BR en; do
     MOUNTLY_CACHE_UI=1 scripts/smoke.sh "$lang"
     MOUNTLY_PREVIEW_UI=1 scripts/smoke.sh "$lang"
     "$python" scripts/dav_rename_lab.py --ui "$lang"
+    "$python" scripts/dav_rename_lab.py --ui "$lang" --duplicate
     MOUNTLY_MINIO="$minio" MOUNTLY_S3_DUPLICATES=1 MOUNTLY_DUPLICATE_UI="$lang" "$python" scripts/fixtures.py
     scripts/smoke.sh "$lang"
     MOUNTLY_MINIO="$minio" MOUNTLY_LANG="$lang" MOUNTLY_EXPLORER_UI=1 "$python" scripts/fixtures.py

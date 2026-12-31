@@ -3,17 +3,19 @@ import MountCore
 import SwiftUI
 
 extension Manager {
-  func showBatchNames(id: UUID, bridge: Bridge, directory: String, history: Bool = false) {
+  func showBatchNames(
+    id: UUID, bridge: Bridge, directory: String, operation: BatchNameOperation,
+    history: Bool = false
+  ) {
     do {
       let origin = try MountedOrigin(self, id: id)
-      guard origin.bridge === bridge,
-        let operation = BatchNameOperation(bridge.storage.profile.kind)
+      guard origin.bridge === bridge, operation.provider == bridge.storage.profile.kind
       else {
         throw Failure(L("Monte o volume primeiro."))
       }
       let state = BatchNameModel(
         model: self, origin: origin, storage: bridge.storage,
-        directory: directory, history: history, base: operation.root)
+        directory: directory, operation: operation, history: history)
       presentPreview(
         TransferPreviewWindow(
           self, title: state.title, onClose: { state.cancel() },
@@ -34,6 +36,7 @@ extension Manager {
   let origin: MountedOrigin
   let storage: Storage
   let directory: String
+  let operation: BatchNameOperation
   private let historyFirst: Bool
   private let base: URL
   private var started = false
@@ -49,21 +52,25 @@ extension Manager {
   @Published var selection = Set<Int>()
   @Published var rule = BatchNameFolder.Rule()
   var busy: Bool { activity != nil }
-  var duplicating: Bool { storage.profile.kind == .s3 }
-  var title: String { duplicating ? L("Duplicar em lote no S3") : L("Renomear em lote") }
+  var duplicating: Bool { operation.duplicating }
+  var service: String { operation.provider.rawValue }
+  var title: String {
+    duplicating ? String(format: L("Duplicar em lote no %@"), service) : L("Renomear em lote")
+  }
   var canStart: Bool {
-    storage.profile.batchNameOperation != nil && origin.bridge?.isLocal == false
+    storage.profile.allowsBatch(operation) && origin.bridge?.isLocal == false
   }
 
   init(
     model: Manager, origin: MountedOrigin, storage: Storage,
-    directory: String, history: Bool = false, base: URL
+    directory: String, operation: BatchNameOperation, history: Bool = false, base: URL? = nil
   ) {
     manager = model
     self.origin = origin
     self.storage = storage
     self.directory = directory
-    self.base = base
+    self.operation = operation
+    self.base = base ?? operation.root
     historyFirst = history
   }
 
@@ -112,7 +119,7 @@ extension Manager {
     screen = .select
     run(L("Lendo a pasta…")) { [self] in
       try origin.requireMounted(manager)
-      let result = try await BatchNameFolder.open(storage, path: directory)
+      let result = try await BatchNameFolder.open(storage, path: directory, operation: operation)
       try origin.requireMounted(manager)
       folder = result
     }
@@ -137,7 +144,7 @@ extension Manager {
 
   func remaining() {
     guard !busy, canStart, case .report(let record) = screen, record.canContinue else { return }
-    run(L("Conferindo nomes no S3…")) { [self] in
+    run(String(format: L("Conferindo nomes no %@…"), service)) { [self] in
       try origin.requireMounted(manager)
       let plan = try await record.remaining(on: storage)
       try origin.requireMounted(manager)
@@ -184,9 +191,12 @@ extension Manager {
   }
 
   func execute(_ approval: BatchNameReview) {
-    guard !busy, case .reviewed(let current) = screen, current === approval else { return }
+    guard !busy, case .reviewed(let current) = screen, current === approval,
+      approval.preview.operation == operation
+    else { return }
     let id = origin.id
-    let text = duplicating ? L("Criando cópias no S3…") : L("Renomeando arquivos…")
+    let text =
+      duplicating ? String(format: L("Criando cópias no %@…"), service) : L("Renomeando arquivos…")
     run(text) { [self] in
       try origin.requireMounted(manager)
       guard manager.working[id] == nil, manager.copies[id] == nil,
@@ -232,7 +242,8 @@ extension Manager {
 
   func report(_ summary: BatchReceipts.Summary) {
     run(L("Lendo o resultado…")) { [self] in
-      let record = try await BatchNameRecord.load(summary, profile: storage.profile, base: base)
+      let record = try await BatchNameRecord.load(
+        summary, profile: storage.profile, base: base, operation: operation)
       try Task.checkCancellation()
       screen = .report(record)
     }
@@ -253,7 +264,9 @@ extension Manager {
           )
         case .inconclusive:
           duplicating
-            ? L("Confira a origem e o destino no S3. Nenhuma operação foi repetida.")
+            ? String(
+              format: L("Confira a origem e o destino no %@. Nenhuma operação foi repetida."),
+              service)
             : L("Não foi possível confirmar uma única cópia. Confira os dois nomes no servidor.")
         }
     }

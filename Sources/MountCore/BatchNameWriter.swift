@@ -124,10 +124,26 @@ private final class BatchNameWriter: Sendable {
           path: pair.source(in: plan.path), to: pair.destination(in: plan.path))
       }
     }
-    try await channel.duplicate(
-      pair, in: plan.path, expected: header.digests[index]
-    ) { [self] in
-      try commit(2 * index + 1)
+    let expected = header.digests[index]
+    let intent: @Sendable () throws -> Void = { [self] in try commit(2 * index + 1) }
+    switch header.format {
+    case .duplicateDAV:
+      // Recheck the selected bytes before recording intent. COPY leaves
+      // the original in place. Confirm both names and both data streams
+      // after an unambiguous creation response.
+      let source = pair.source(in: plan.path)
+      guard try await channel.digest(source, entry: pair.from) == expected else {
+        throw BatchNameFolder.changed
+      }
+      try await channel.changeDAV(pair, in: plan.path, action: .copy, prepare: intent)
+      let listed = try await channel.listing(plan.path)
+      guard
+        try await result.observeDuplicate(
+          pair, entries: listed, expected: expected, on: channel) == .duplicated
+      else { throw BatchNameFolder.changed }
+    case .duplicateS3:
+      try await channel.duplicate(pair, in: plan.path, expected: expected, prepare: intent)
+    case .renameDAV: throw BatchNameFolder.unavailable
     }
     try Task.checkCancellation()
     try await RecoveryIO.readCopy(on: RecoveryIO.files) { [self] in
@@ -178,7 +194,7 @@ private final class BatchNameWriter: Sendable {
           path: source, to: destination)
       }
     }
-    try await channel.move(pair, in: plan.path) { [self] in
+    try await channel.changeDAV(pair, in: plan.path, action: .move) { [self] in
       try copy.files.requireVerified(copy.url, digest: expected)
       try commit(2 * index + 1)
       try copy.files.requireVerified(copy.url, digest: expected)
@@ -234,7 +250,7 @@ extension BatchNameReview {
         try storage.checkSession(preview.session)
         switch preview.operation {
         case .renameDAV: try await writer.move(i, plan: preview, on: channel)
-        case .duplicateS3: try await writer.duplicate(i, plan: preview, on: channel)
+        case .duplicateS3, .duplicateDAV: try await writer.duplicate(i, plan: preview, on: channel)
         }
         await progress(i + 1)
       }

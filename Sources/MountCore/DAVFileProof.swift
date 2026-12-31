@@ -29,11 +29,16 @@ extension Remote {
     return Data(SHA256.hash(data: Data()))
   }
 
+  enum DAVAction: String {
+    case copy = "COPY"
+    case move = "MOVE"
+  }
+
   /// MOVE and COPY have no safe automatic retry. A fresh channel keeps
   /// libcurl from replaying after a stale keep-alive connection closes.
   /// Caller has checked the source, destination and any local receipt.
   func publishDAVFile(
-    _ sourceURL: String, to destinationURL: String, entry: Entry, restoring: Bool = false,
+    _ sourceURL: String, to destinationURL: String, entry: Entry, action: DAVAction,
     check: () throws -> Void
   ) throws {
     guard p.kind == .dav, !entry.directory, entry.versioned else { throw FinderVersions.missing }
@@ -42,6 +47,6 @@ extension Remote {
     disconnect()
     try check()
     try call(
-      sourceURL, method: restoring ? "COPY" : "MOVE", headers: headers, expectedResponse: .created)
+      sourceURL, method: action.rawValue, headers: headers, expectedResponse: .created)
   }
 }

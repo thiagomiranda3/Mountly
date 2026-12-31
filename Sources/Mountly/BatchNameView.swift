@@ -62,7 +62,9 @@ struct BatchNameView: View {
     .background(Color(nsColor: .windowBackgroundColor))
     .onAppear { state.start() }
     .alert(
-      state.duplicating ? L("Criar as cópias no S3?") : L("Renomear os arquivos conferidos?"),
+      state.duplicating
+        ? String(format: L("Criar as cópias no %@?"), state.service)
+        : L("Renomear os arquivos conferidos?"),
       isPresented: Binding(
         get: { confirmation != nil }, set: { if !$0 { confirmation = nil } }),
       presenting: confirmation
@@ -80,7 +82,10 @@ struct BatchNameView: View {
           approval.preview.pairs.count)
           + "\n\n"
           + (state.duplicating
-            ? L("Os originais serão mantidos. Se o lote parar, as cópias já criadas ficarão no S3.")
+            ? String(
+              format: L(
+                "Os originais serão mantidos. Se o lote parar, as cópias já criadas ficarão no %@."),
+              state.service)
             : L(
               "Cada arquivo será renomeado separadamente no servidor. Se o lote parar, as alterações confirmadas serão mantidas."
             )))
@@ -239,7 +244,7 @@ struct BatchNameView: View {
     if let index = record.uncertain {
       Text(
         state.duplicating
-          ? L("O S3 pode ter criado esta cópia.")
+          ? String(format: L("O %@ pode ter criado esta cópia."), state.service)
           : L(
             "Confira os dois nomes antes de tentar novamente. O original está reservado para recuperação."
           )
@@ -268,7 +273,10 @@ struct BatchNameView: View {
         }
       } else if !record.canContinue {
         Text(
-          L("O encerramento do lote não foi registrado. Confira o S3 antes de fazer outra seleção.")
+          String(
+            format: L(
+              "O encerramento do lote não foi registrado. Confira o %@ antes de fazer outra seleção."
+            ), state.service)
         )
         .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       } else if state.canStart {
