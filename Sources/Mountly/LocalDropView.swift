@@ -2,10 +2,11 @@ import AppKit
 import MountCore
 import SwiftUI
 
-/// A drag is a request for a simulation. Never claim a move or ask the
+/// A drag is a request for review. Never claim a move or ask the
 /// source to remove an original, even when the user holds Command.
 @MainActor final class LocalDropSurface: NSView {
-  var accept: (([URL]) -> Void)?
+  var singleFile = false
+  var accept: (([URL]) -> Bool)?
   var reject: (() -> Void)?
   var highlight: ((Bool) -> Void)?
   private var hovering = false
@@ -25,7 +26,8 @@ import SwiftUI
 
   func operation(_ allowed: NSDragOperation, _ board: NSPasteboard) -> NSDragOperation {
     guard accept != nil, allowed.contains(.copy),
-      board.availableType(from: [.fileURL]) != nil
+      board.availableType(from: [.fileURL]) != nil,
+      !singleFile || board.pasteboardItems?.count == 1
     else { return [] }
     return .copy
   }
@@ -53,8 +55,7 @@ import SwiftUI
     do {
       let urls = try FinderSelection.input(board)
       _ = try LocalTransferSelection.parent(of: urls)
-      accept(urls)
-      return true
+      return accept(urls)
     } catch {
       reject?()
       return false
@@ -62,13 +63,15 @@ import SwiftUI
   }
 }
 
-private struct DropArea: NSViewRepresentable {
+struct DropArea: NSViewRepresentable {
   @Binding var targeted: Bool
-  let accept: ([URL]) -> Void
+  var singleFile = false
+  let accept: ([URL]) -> Bool
   let reject: () -> Void
 
   func makeNSView(context: Context) -> LocalDropSurface { LocalDropSurface(frame: .zero) }
   func updateNSView(_ view: LocalDropSurface, context: Context) {
+    view.singleFile = singleFile
     view.accept = accept
     view.reject = reject
     view.highlight = { targeted = $0 }
@@ -148,11 +151,12 @@ struct LocalDropView: View {
     }
   }
 
-  private func choose(_ urls: [URL]?) {
-    guard request == nil else { return }
+  @discardableResult private func choose(_ urls: [URL]?) -> Bool {
+    guard request == nil, selected == nil else { return false }
     issue = nil
     targeted = false
     request = Input(files: urls)
+    return true
   }
 
   var body: some View {

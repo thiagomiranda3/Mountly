@@ -83,6 +83,22 @@ import Testing
     for change in bad { #expect(throws: Failure.self) { try version(change) } }
   }
 
+  @Test func googleDriveClientChecksMountsAtSelectionAndBeforeConsent() async throws {
+    let root = URL.temporaryDirectory.appending(
+      path: UUID().uuidString, directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let file = root.appending(path: "client.json")
+    try Data(googleDriveRegistration.utf8).write(to: file, options: .withoutOverwriting)
+    await #expect(throws: Failure.self) {
+      try await GoogleDriveRegistration(file, excluding: [root])
+    }
+    let registration = try await GoogleDriveRegistration(file, excluding: [])
+    #expect(throws: Failure.self) { try registration.requireLocal(excluding: [root]) }
+    await #expect(throws: Failure.self) { try await registration.open(excluding: [root]) }
+    #expect(try await registration.open(excluding: []).id == googleDriveFixtureID)
+  }
+
   @Test func googleDriveRefusesToUploadItsClientJSONUnderAnotherName() async throws {
     let root = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }

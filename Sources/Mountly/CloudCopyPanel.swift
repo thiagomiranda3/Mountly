@@ -1,6 +1,42 @@
 import MountCore
 import SwiftUI
 
+/// Offer a document only at the initial step. Register no drag destination
+/// while the panel is inspecting a file, showing history or awaiting consent.
+struct CloudCopyDropZone: View {
+  @ObservedObject var flow: CloudCopyWindow
+  @State private var targeted = false
+
+  var body: some View {
+    HStack(spacing: 10) {
+      Image(systemName: "doc").font(.title3).foregroundStyle(.tint)
+      VStack(alignment: .leading, spacing: 2) {
+        Text(L("Arraste um arquivo do Finder para revisar")).fontWeight(.medium)
+        Text(
+          flow.connection.kind == .dropbox
+            ? L("Um arquivo local de até 1 GiB") : L("Um arquivo local de 1 byte a 1 GiB")
+        )
+        .font(.callout).foregroundStyle(.secondary)
+      }
+    }
+    .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+    .background(
+      Color.accentColor.opacity(targeted ? 0.12 : 0.035), in: RoundedRectangle(cornerRadius: 10)
+    )
+    .overlay {
+      RoundedRectangle(cornerRadius: 10).strokeBorder(
+        Color.accentColor.opacity(targeted ? 1 : 0.45),
+        style: StrokeStyle(lineWidth: 1.5, dash: [6, 4]))
+      if flow.acceptsDrop {
+        DropArea(targeted: $targeted, singleFile: true, accept: flow.dropDocument) {
+          if flow.acceptsDrop { flow.issue = L("Arraste apenas um arquivo local do Finder.") }
+        }
+        .onDisappear { targeted = false }
+      }
+    }
+  }
+}
+
 struct CloudCopyPanel<Content: View, Actions: View>: View {
   @ObservedObject var flow: CloudCopyWindow
   let title: String

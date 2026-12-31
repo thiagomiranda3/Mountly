@@ -1919,6 +1919,21 @@ A segunda etapa verifica a troca de sessão de inicialização do macOS antes de
 
 Execute `MOUNTLY_NAME_RACE=folder MOUNTLY_MINIO="$PWD/.build/tools/minio" .build-fixtures/bin/python scripts/fixtures.py` ou omita a variável `MOUNTLY_MINIO` para usar Moto. O servidor começa com o nome `café` em NFC. Um processo independente o muda para NFD depois de conferir os dados originais. Uma consulta inicial com grafia equivalente deve funcionar. Se o nome informado pelo servidor mudar após essa consulta, a pasta deve permanecer oculta e a operação deve conservar os arquivos já baixados. Os 78 cenários cobrem seis transportes, uma pasta ancestral, uma seleção parcial, uma pausa, reabertura com um cliente novo e o envio para outro servidor. O processo externo verifica os nomes, os originais e a ausência de objetos novos no destino S3.
 
+### Arraste de um arquivo para a nuvem
+
+```sh
+swift test --filter 'cloudSelection|offlineDocument|googleDriveClient'
+for lang in pt-BR en; do
+  for lab in dropbox_copy_lab dropbox_folders onedrive_copy_lab google_drive_copy_lab; do
+    .build-fixtures/bin/python "scripts/$lab.py" --gui "$lang"
+  done
+done
+```
+
+O teste das janelas usa uma área de transferência privada do AppKit. Verifica a área real de recepção, o modo de cópia, o bloqueio de um segundo gesto e a integridade dos dois arquivos de origem. O teste do Google Drive também simula a montagem de um disco sobre a pasta do JSON antes da autorização. As imagens ficam em `.build/views/<idioma>/cloud-drop-*.png`.
+
+Os testes do núcleo trocam o arquivo durante a inspeção da pasta e verificam a política de download da thread. Para testar o gesto completo, use uma conta de teste, arraste um documento do Finder e tente substituí-lo por outro sem clicar em **Trocar…**. Confira que o primeiro permanece selecionado. Repita com um arquivo só na nuvem e confira que o provedor não iniciou um download. Feche a janela antes de autorizar.
+
 ### Arraste de uma seleção local para o Mountly
 
 ```sh

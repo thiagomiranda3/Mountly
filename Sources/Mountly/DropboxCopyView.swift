@@ -52,7 +52,7 @@ struct DropboxCopyView: View {
             "Se enviar, apenas o conteúdo será copiado. Etiquetas e outros atributos do Mac ficam no original."
           ))
       } else {
-        Label(L("Um arquivo local de até 1 GiB"), systemImage: "doc")
+        CloudCopyDropZone(flow: flow)
         explanation(
           L(
             "O destino é a pasta montada. Se o nome já existir, a cópia será recusada. O disco no Finder continua em leitura."
@@ -103,7 +103,10 @@ struct DropboxCopyView: View {
         Text(verbatim: id).font(.caption.monospaced()).lineLimit(1).truncationMode(.middle)
           .textSelection(.enabled).privacySensitive()
           .accessibilityLabel(L("ID da pasta")).accessibilityValue(id)
-        explanation(L("Se a pasta for movida durante o envio, a cópia pode acompanhá-la e ficar visível a quem tiver acesso no novo local."))
+        explanation(
+          L(
+            "Se a pasta for movida durante o envio, a cópia pode acompanhá-la e ficar visível a quem tiver acesso no novo local."
+          ))
         if permit.shared {
           Toggle(L("Confirmo o envio para esta pasta compartilhada."), isOn: $flow.sharedConfirmed)
             .toggleStyle(.checkbox)

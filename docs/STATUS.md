@@ -1,4 +1,4 @@
-# Mountly 1.0.0-rc.23
+# Mountly 1.0.0-rc.24
 
 ## Validação entre macOS e Linux
 
@@ -7,6 +7,14 @@
 **[M227 · Escritores independentes em contêineres](BUILD.md#clientes-linux-no-docker).** Em 30 de dezembro, os seis protocolos passaram nos 54 casos de publicação usando o núcleo Swift no Mac, servidores no Docker e outro escritor no Alpine. Em processos novos, com os servidores removidos, o Mountly exportou as 42 edições pendentes. A conferência de todos os bytes passou. A execução com diagnósticos levou cerca de um minuto com as imagens já disponíveis.
 
 Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-existing` retornaram sucesso e sobrescreveram uma criação concorrente confirmada pelo Linux. O ensaio do FTPS registrou respostas de sucesso do servidor com transferências incompletas. O rclone recusou dois desses envios em 12 tentativas na rodada com os seis protocolos. A frequência variou entre as rodadas. Isso reforça a importância da conferência de conteúdo. A causa das interrupções entre esses dois programas continua indeterminada.
+
+## RC24 · Em desenvolvimento
+
+### Compilação 250
+
+**[M296 · Arrastar um arquivo para a nuvem](BUILD.md#arraste-de-um-arquivo-para-a-nuvem).** As janelas de cópia do Dropbox, OneDrive e Google Drive aceitam um documento do Finder para revisão. Escolher ou arrastar usa a mesma leitura local, com a materialização de arquivos sob demanda desativada durante a inspeção. Uma troca do item por outro do mesmo tamanho durante a abertura da pasta interrompe a seleção. O cliente do Google exige um JSON escolhido em separado, conferido novamente antes da autorização.
+
+Passaram 848 testes Swift. As oito execuções de interface em português e inglês incluíram as três janelas e as subpastas do Dropbox. O receptor do AppKit recusou mover, selecionar parte de um grupo ou trocar a seleção em análise. Uma montagem simulada sobre a pasta do JSON impediu o acesso antes de abrir o navegador. O Thread Sanitizer não apontou disputas nos três serviços simulados. A conferência do gesto de ponta a ponta com provedores reais continua em aberto.
 
 ## RC23 · Em validação
 

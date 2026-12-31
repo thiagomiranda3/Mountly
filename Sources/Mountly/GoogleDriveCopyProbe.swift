@@ -136,6 +136,22 @@
           flow.preview(client, json: true)
           try await wait(flow)
           guard flow.canAuthorize, flow.issue.isEmpty else { throw Failure("Could not recover") }
+          let injected = UUID()
+          model.previewCopyMount(injected, at: root)
+          flow.authorize()
+          try await wait(flow)
+          model.previewCopyMount(injected, at: nil)
+          guard approvals == 0, flow.registration == nil, !flow.issue.isEmpty else {
+            throw Failure("Opened a registration on a newly mounted volume")
+          }
+          flow.preview(client, json: true)
+          try await wait(flow)
+          flow.preview(url)
+          try await wait(flow)
+          flow.name = "Relatório 2026.bin"
+          guard flow.canAuthorize, flow.issue.isEmpty else {
+            throw Failure("Did not recover local client")
+          }
           try await render(flow, "selection")
         }
         flow.authorize()

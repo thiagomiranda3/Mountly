@@ -40,19 +40,16 @@ package struct GoogleDriveClient: Sendable, CustomStringConvertible, CustomDebug
     Failure(L("Escolha o JSON de um cliente OAuth para computador do Google."))
   }
 
-  package static func read(_ url: URL) async throws -> Self {
-    let folder = try await LocalCopyFolder.inspect(url.deletingLastPathComponent())
-    let file = try await EditSession.RetainedCopy.select(url, in: folder)
-    return try await RecoveryIO.readCopy(on: RecoveryIO.files) {
-      guard (1...Int64(registrationLimit)).contains(file.bytes) else { throw invalid }
-      let reader = try file.independentReader()
-      let stamp = try CopyStamp(reader.fileDescriptor)
-      let data = try reader.read(upToCount: registrationLimit + 1) ?? Data()
-      guard data.count == file.bytes, try CopyStamp(reader.fileDescriptor) == stamp else {
-        throw invalid
+  package static func read(_ url: URL, excluding mounts: [URL] = []) async throws -> Self {
+    try await RecoveryIO.readCopy(on: RecoveryIO.files) {
+      try OfflineDocument.read(url, excluding: mounts) { fd, stamp in
+        let size = stamp.modified.bytes
+        guard (1...Int64(registrationLimit)).contains(size) else { throw invalid }
+        let reader = FileHandle(fileDescriptor: fd, closeOnDealloc: false)
+        let data = try reader.read(upToCount: registrationLimit + 1) ?? Data()
+        guard data.count == size else { throw invalid }
+        return try Self(data)
       }
-      try file.validate()
-      return try Self(data)
     }
   }
 
@@ -123,8 +120,8 @@ package struct GoogleDriveRegistration: Sendable, CustomStringConvertible,
   private let url: URL
   private let digest: Data
 
-  package init(_ url: URL) async throws {
-    let client = try await GoogleDriveClient.read(url)
+  package init(_ url: URL, excluding mounts: [URL] = []) async throws {
+    let client = try await GoogleDriveClient.read(url, excluding: mounts)
     self.url = url
     id = client.id
     digest = client.registrationDigest
@@ -134,8 +131,12 @@ package struct GoogleDriveRegistration: Sendable, CustomStringConvertible,
     source.allowsGoogleDriveUpload(using: digest)
   }
 
-  package func open() async throws -> GoogleDriveClient {
-    let client = try await GoogleDriveClient.read(url)
+  package func requireLocal(excluding mounts: [URL]) throws {
+    try OfflineDocument.requireUnmanaged(url.path, excluding: mounts)
+  }
+
+  package func open(excluding mounts: [URL] = []) async throws -> GoogleDriveClient {
+    let client = try await GoogleDriveClient.read(url, excluding: mounts)
     guard client.id == id, client.registrationDigest == digest else {
       throw Failure(L("O JSON de autorização mudou. Selecione o arquivo novamente."), 412)
     }

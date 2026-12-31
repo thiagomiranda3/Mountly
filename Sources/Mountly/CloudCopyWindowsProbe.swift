@@ -35,6 +35,7 @@
       let second = root.appendingPathComponent("B.txt")
       try Data("first".utf8).write(to: first, options: .withoutOverwriting)
       try Data("second".utf8).write(to: second, options: .withoutOverwriting)
+      let volume = root.appending(path: "mounted", directoryHint: .isDirectory)
       let windows = model.copyWindows
       var builds = 0
       func resolve(_ account: Account, _ id: UUID) throws -> CloudCopyWindow {
@@ -44,7 +45,7 @@
           return service.makeWindow(model, for: summary) { account }
         }
       }
-      model.previewCopyMount(a.profile.id, at: root)
+      model.previewCopyMount(a.profile.id, at: volume)
       defer { model.previewCopyMount(a.profile.id, at: nil) }
       guard let one = model.mountInstances[a.profile.id] else {
         throw Failure("Missing test mount")
@@ -66,16 +67,17 @@
         do { _ = try resolve(stale, instance) } catch { rejected = true }
         guard rejected, builds == 2 else { throw Failure("Reused a stale copy window") }
       }
+      try await exerciseDrop(left, source: first, other: second, volume: volume)
       try select(first, in: left)
       try select(second, in: right)
       guard left.working, right.working, model.busy, !model.canReloadProfiles else {
         throw Failure("Missing simultaneous copy work")
       }
-      let check = EjectionCheck(model, id: a.profile.id, url: root)
+      let check = EjectionCheck(model, id: a.profile.id, url: volume)
       var blocked = false
       do { try check.requireIdle() } catch is Failure { blocked = true }
       guard blocked else { throw Failure("Ejection admitted during a cloud copy") }
-      try EjectionCheck(model, id: UUID(), url: root).requireIdle()
+      try EjectionCheck(model, id: UUID(), url: volume).requireIdle()
       for _ in 0..<1000 where windows.working { try await Task.sleep(for: .milliseconds(10)) }
       guard !windows.working, left.selection?.name == "A.txt", right.selection?.name == "B.txt"
       else {
@@ -118,7 +120,7 @@
         !model.canReloadProfiles,
         windows.frontmost(in: []) === right
       else { throw Failure("Closing one window detached both") }
-      model.previewCopyMount(a.profile.id, at: root)
+      model.previewCopyMount(a.profile.id, at: volume)
       guard let next = model.mountInstances[a.profile.id], next != one else {
         throw Failure("Reused previous mount")
       }

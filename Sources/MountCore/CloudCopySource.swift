@@ -45,72 +45,92 @@ package struct CloudCopySource: Sendable {
   package var size: Int64 { entry.size }
   package let metadata: MacMetadata
 
-  package static func select(_ url: URL, for service: Service) async throws -> Self {
-    let folder = try await LocalCopyFolder.inspect(url.deletingLastPathComponent())
-    let file = try await EditSession.RetainedCopy.select(url, in: folder)
-    return try await RecoveryIO.readCopy(on: RecoveryIO.files) {
-      try file.validate()
-      switch service {
-      case .dropbox:
-        guard (0...dropboxLimit).contains(file.bytes) else { throw tooLarge }
-      case .oneDrive, .googleDrive:
-        guard (1...chunkedLimit).contains(file.bytes) else {
-          if service == .googleDrive {
-            throw Failure(
-              L("Escolha um arquivo de 1 byte a 1 GiB para enviar ao Google Drive."), 413)
-          }
-          throw Failure(L("Escolha um arquivo de 1 byte a 1 GiB para enviar ao OneDrive."), 413)
-        }
+  package static func select(_ url: URL, for service: Service, excluding mounts: [URL] = [])
+    async throws -> Self
+  {
+    try await RecoveryIO.readCopy(on: RecoveryIO.files) {
+      try OfflineDocument.read(url, excluding: mounts) { _, original in
+        let folder = try LocalCopyFolder.openOnFileQueue(url.deletingLastPathComponent())
+        try OfflineDocument.requireUnmanaged(folder.volumePath, excluding: mounts)
+        let file = try EditSession.RetainedCopy.openOnFileQueue(url, in: folder)
+        return try review(url, file: file, original: original, for: service)
       }
-      try MacMetadata.checkDocument(url, folder: false)
-      let metadata = try MacMetadata.inspect(url)
-      guard !metadata.contains(.resourceFork) else {
-        throw Failure(
-          L("Este arquivo contém recursos do Mac. Comprima-o no Finder e selecione o arquivo ZIP."))
-      }
-      let handle = try file.independentReader()
-      let stamp = try CopyStamp(handle.fileDescriptor)
-      // A panel may return /var instead of /private/var. Resolve the
-      // parent once while retaining the selected descriptor. The snapshot
-      // then refuses any replacement link in that canonical path.
-      let parent = url.deletingLastPathComponent()
-      guard let raw = realpath(parent.path, nil) else { throw changed }
-      defer { free(raw) }
-      let exact = URL(fileURLWithFileSystemRepresentation: raw, isDirectory: true, relativeTo: nil)
-      let resolved = exact.appendingPathComponent(url.lastPathComponent, isDirectory: false)
-      guard try CopyStamp(at: resolved.path) == stamp else { throw changed }
-      let review = try ComparisonFolder.localEntry(resolved)
-      guard !review.directory, review.size == file.bytes else { throw changed }
-      var digest =
-        service == .dropbox ? DropboxDigest(recordBlocks: file.bytes > dropboxDirectLimit) : nil
-      // A registration rejected as a document must stay rejected if
-      // another client is chosen. Inspect only small Drive selections in
-      // the same pass as the hash, without reopening the path.
-      var candidate: Data? =
-        service == .googleDrive && file.bytes <= GoogleDriveClient.registrationLimit ? Data() : nil
-      let fingerprint = try fileDigest(
-        descriptor: handle.fileDescriptor,
-        observing: { bytes in
-          digest?.append(bytes)
-          if let count = candidate?.count {
-            if bytes.count <= GoogleDriveClient.registrationLimit - count {
-              candidate?.append(contentsOf: bytes)
-            } else {
-              candidate = nil
-            }
-          }
-        }
-      ) {
-        try CopyStamp($0) == stamp
-      }
-      try file.validate()
-      let hash = digest?.finishBytes()
-      return Self(
-        service: service, local: file, entry: review, resolved: resolved, fingerprint: fingerprint,
-        dropboxHash: hash, dropboxBlocks: digest?.recordedBlocks,
-        isDriveClient: candidate.flatMap { try? GoogleDriveClient($0) } != nil,
-        metadata: metadata)
     }
+  }
+
+  // Recheck against the live mount list after a long hash or account lookup.
+  // The UI can perform these two string checks without touching the disk.
+  package func requireLocal(excluding mounts: [URL]) throws {
+    try OfflineDocument.requireUnmanaged(resolved.path, excluding: mounts)
+    try OfflineDocument.requireUnmanaged(local.volumePath, excluding: mounts)
+  }
+
+  private static func review(
+    _ url: URL, file: EditSession.RetainedCopy, original: CopyStamp,
+    for service: Service
+  ) throws -> Self {
+    try file.validate()
+    switch service {
+    case .dropbox:
+      guard (0...dropboxLimit).contains(file.bytes) else { throw tooLarge }
+    case .oneDrive, .googleDrive:
+      guard (1...chunkedLimit).contains(file.bytes) else {
+        if service == .googleDrive {
+          throw Failure(
+            L("Escolha um arquivo de 1 byte a 1 GiB para enviar ao Google Drive."), 413)
+        }
+        throw Failure(L("Escolha um arquivo de 1 byte a 1 GiB para enviar ao OneDrive."), 413)
+      }
+    }
+    try MacMetadata.checkDocument(url, folder: false)
+    let metadata = try MacMetadata.inspect(url)
+    guard !metadata.contains(.resourceFork) else {
+      throw Failure(
+        L("Este arquivo contém recursos do Mac. Comprima-o no Finder e selecione o arquivo ZIP."))
+    }
+    let handle = try file.independentReader()
+    let stamp = try CopyStamp(handle.fileDescriptor)
+    guard stamp == original else { throw changed }
+    // A panel may return /var instead of /private/var. Resolve the
+    // parent once while retaining the selected descriptor. The snapshot
+    // then refuses any replacement link in that canonical path.
+    let parent = url.deletingLastPathComponent()
+    guard let raw = realpath(parent.path, nil) else { throw changed }
+    defer { free(raw) }
+    let exact = URL(fileURLWithFileSystemRepresentation: raw, isDirectory: true, relativeTo: nil)
+    let resolved = exact.appendingPathComponent(url.lastPathComponent, isDirectory: false)
+    guard try CopyStamp(at: resolved.path) == stamp else { throw changed }
+    let review = try ComparisonFolder.localEntry(resolved)
+    guard !review.directory, review.size == file.bytes else { throw changed }
+    var digest =
+      service == .dropbox ? DropboxDigest(recordBlocks: file.bytes > dropboxDirectLimit) : nil
+    // A registration rejected as a document must stay rejected if
+    // another client is chosen. Inspect only small Drive selections in
+    // the same pass as the hash, without reopening the path.
+    var candidate: Data? =
+      service == .googleDrive && file.bytes <= GoogleDriveClient.registrationLimit ? Data() : nil
+    let fingerprint = try fileDigest(
+      descriptor: handle.fileDescriptor,
+      observing: { bytes in
+        digest?.append(bytes)
+        if let count = candidate?.count {
+          if bytes.count <= GoogleDriveClient.registrationLimit - count {
+            candidate?.append(contentsOf: bytes)
+          } else {
+            candidate = nil
+          }
+        }
+      }
+    ) {
+      try CopyStamp($0) == stamp
+    }
+    try file.validate()
+    let hash = digest?.finishBytes()
+    return Self(
+      service: service, local: file, entry: review, resolved: resolved, fingerprint: fingerprint,
+      dropboxHash: hash, dropboxBlocks: digest?.recordedBlocks,
+      isDriveClient: candidate.flatMap { try? GoogleDriveClient($0) } != nil,
+      metadata: metadata)
   }
 
   /// Freeze only after approval. Compare the anonymous file with the

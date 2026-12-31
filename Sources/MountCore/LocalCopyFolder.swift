@@ -98,6 +98,12 @@ package struct LocalCopyFolder: Sendable {
   @concurrent private static func openDirectory(_ folder: URL, freeName: String?) async throws
     -> Self
   {
+    try openOnFileQueue(folder, freeName: freeName)
+  }
+
+  // Synchronous so a thread-local no-download policy can cover the
+  // entire inspection. Call only from a file executor.
+  static func openOnFileQueue(_ folder: URL, freeName: String? = nil) throws -> Self {
     try Task.checkCancellation()
     let directory = try SelectedDirectory(folder)
     var state = stat()

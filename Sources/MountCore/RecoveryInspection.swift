@@ -121,22 +121,28 @@ extension EditSession {
       -> Self
     {
       try await withTaskExecutorPreference(DispatchQueue.global(qos: .utility)) {
-        try Task.checkCancellation()
-        try folder.requireParent(of: url)
-        let fd = openat(
-          folder.handle.fileDescriptor, url.lastPathComponent,
-          O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC)
-        guard fd >= 0 else { throw Failure(L("Selecione um arquivo.")) }
-        let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-        var state = stat()
-        guard fstat(fd, &state) == 0, state.st_mode & S_IFMT == S_IFREG else {
-          throw Failure(L("Selecione um arquivo."))
-        }
-        let result = Self(url: url, folder: folder, file: file, identity: .init(state))
-        try result.validate()
-        return result
+        try openOnFileQueue(url, in: folder)
       }
     }
+
+    static func openOnFileQueue(_ url: URL, in folder: LocalCopyFolder) throws -> Self {
+      try Task.checkCancellation()
+      try folder.requireParent(of: url)
+      let fd = openat(
+        folder.handle.fileDescriptor, url.lastPathComponent,
+        O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC)
+      guard fd >= 0 else { throw Failure(L("Selecione um arquivo.")) }
+      let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+      var state = stat()
+      guard fstat(fd, &state) == 0, state.st_mode & S_IFMT == S_IFREG else {
+        throw Failure(L("Selecione um arquivo."))
+      }
+      let result = Self(url: url, folder: folder, file: file, identity: .init(state))
+      try result.validate()
+      return result
+    }
+
+    var volumePath: String { folder.volumePath }
 
     var bytes: Int64 { identity.stamp.bytes }
 

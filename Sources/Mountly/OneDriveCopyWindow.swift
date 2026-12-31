@@ -108,13 +108,9 @@ import SwiftUI
     }
   #endif
 
-  private func prepare(_ url: URL) async throws {
-    clear()
-    activity = L("Conferindo seleção…")
-    let file = try await CloudCopySource.select(url, for: .oneDrive)
-    let current = try await account()
-    try Task.checkCancellation()
-    guard !closed, let address = current.oneDriveCopyAddress else { throw ProfileList.mismatch }
+  override func prepare(_ url: URL) async throws {
+    let (file, current) = try await document(url, for: .oneDrive)
+    guard let address = current.oneDriveCopyAddress else { throw ProfileList.mismatch }
     self.address = address
     selection = file
     name = file.name.precomposedStringWithCanonicalMapping

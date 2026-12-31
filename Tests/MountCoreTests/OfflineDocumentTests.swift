@@ -78,3 +78,62 @@ import Testing
   }
   #expect(try Data(contentsOf: saved.appendingPathComponent("content")) == Data("content".utf8))
 }
+
+#if DEBUG
+  @Test func cloudSelectionRejectsMountsBeforeFolderInspection() async throws {
+    let root = URL.temporaryDirectory.appending(
+      path: UUID().uuidString, directoryHint: .isDirectory)
+    let fm = FileManager.default
+    try fm.createDirectory(at: root, withIntermediateDirectories: false)
+    defer { try? fm.removeItem(at: root) }
+    let file = root.appending(path: "Férias 100%.txt", directoryHint: .notDirectory)
+    try Data("local".utf8).write(to: file, options: .withoutOverwriting)
+    let other = root.deletingLastPathComponent().appending(path: root.lastPathComponent + "-2")
+    for service in [CloudCopySource.Service.googleDrive, .oneDrive, .dropbox] {
+      try await LocalCopyFolder.$inspecting.withValue({
+        Issue.record("Asked a mounted volume for attributes")
+      }) {
+        do {
+          _ = try await CloudCopySource.select(file, for: service, excluding: [root])
+          Issue.record("Selected a virtual disk")
+        } catch let error as Failure {
+          #expect(error.message == OfflineDocument.mounted.message)
+        }
+      }
+      let selected = try await LocalCopyFolder.$inspecting.withValue({
+        #expect(
+          getiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_THREAD)
+            == IOPOL_MATERIALIZE_DATALESS_FILES_OFF)
+      }) {
+        try await CloudCopySource.select(file, for: service, excluding: [other])
+      }
+      #expect(selected.size == 5)
+      try selected.requireLocal(excluding: [other])
+      #expect(throws: Failure.self) { try selected.requireLocal(excluding: [root]) }
+    }
+  }
+
+  @Test func cloudSelectionRechecksTheOriginalFileAcrossFolderInspection() async throws {
+    let root = URL.temporaryDirectory.appending(
+      path: UUID().uuidString, directoryHint: .isDirectory)
+    let fm = FileManager.default
+    try fm.createDirectory(at: root, withIntermediateDirectories: false)
+    defer { try? fm.removeItem(at: root) }
+    let source = root.appending(path: "file.txt")
+    let saved = root.appending(path: "before.txt")
+    try Data("first".utf8).write(to: source, options: .withoutOverwriting)
+    try await LocalCopyFolder.$inspecting.withValue({
+      try FileManager.default.moveItem(at: source, to: saved)
+      try Data("other".utf8).write(to: source, options: .withoutOverwriting)
+    }) {
+      do {
+        _ = try await CloudCopySource.select(source, for: .dropbox)
+        Issue.record("Reviewed a replacement selection")
+      } catch let error as Failure {
+        #expect(error.status == 412)
+      }
+    }
+    #expect(try Data(contentsOf: saved) == Data("first".utf8))
+    #expect(try Data(contentsOf: source) == Data("other".utf8))
+  }
+#endif

@@ -6,6 +6,8 @@ Volumes remotos no Finder, controlados por um único ícone na barra de menus. F
 
 **[Baixar RC19 para Apple Silicon](https://github.com/thiagomiranda3/Mountly/releases/tag/v1.0.0-rc.19)** · Para editar por FTP ou FTPS, revise a [confirmação de uso exclusivo](#escrita-em-ftp-e-ftps).
 
+**1.0.0-rc.24 em desenvolvimento** · [Arraste um arquivo do Finder para revisar a cópia](#arrastar-um-arquivo-para-a-nuvem) no Dropbox, OneDrive ou Google Drive.
+
 **1.0.0-rc.23 em validação** · [Conferência de gravações S3](docs/STATUS.md#compilação-249), [proteção contra reenvio após perda da resposta](docs/STATUS.md#compilação-246) e [cópias de até 1 GiB para a raiz ou uma subpasta do Dropbox](#enviar-uma-cópia-ao-dropbox). [Envie uma cópia ao Google Drive](#enviar-uma-cópia-ao-google-drive), [trabalhe com duas contas do mesmo serviço](#copiar-com-várias-contas) e [confira uma tentativa depois de reiniciar](#conferir-uma-tentativa-depois-de-reiniciar).
 
 **1.0.0-rc.19** · [Envie ou confira uma cópia no OneDrive](#enviar-uma-cópia-ao-onedrive), [duplique arquivos no S3 com novos nomes](#duplicar-arquivos-em-lote-no-s3), [recupere um cofre do S3 no Mac](#salvar-um-cofre-do-s3-no-mac), [envie um cofre ao S3](#enviar-um-cofre-ao-s3), [guarde uma cópia no Dropbox](#enviar-uma-cópia-ao-dropbox) ou [crie um cofre local](#cofre-local).
@@ -919,6 +921,14 @@ Na compilação 143 ou posterior, o **Dropbox** oferece duas opções de leitura
 A montagem lista arquivos que o Dropbox permite baixar. Documentos que exigem exportação em outro formato podem não aparecer. Cada trecho é pedido pela [revisão da listagem](https://github.com/dropbox/dropbox-api-spec/blob/main/files.stone#L1514-L1527). Se o Dropbox enviar um [hash de conteúdo](https://www.dropbox.com/developers/reference/content-hash), o Mountly também o calcula nas leituras integrais. Nas cópias gerenciadas pelo aplicativo, a conferência inclui os trechos recebidos antes e depois de uma pausa. Um resultado divergente impede a publicação do arquivo. Leituras parciais conferem intervalo, revisão e tamanho. Uma versão indisponível interrompe a leitura.
 
 Para interromper o acesso no servidor, ejete o volume, abra o editor da conexão salva e entre em **Entrar novamente… → Revogar acesso no Dropbox…**. Confira a conta antes de confirmar. A [revogação](https://github.com/dropbox/dropbox-api-spec/blob/main/auth.stone#L84-L91) atinge os tokens vinculados àquela autorização. Se a resposta se perder ou se você já removeu a conexão localmente, confira os aplicativos conectados nos ajustes do Dropbox. Remover uma conexão do Mountly descarta a credencial local. Para voltar a usar uma autorização revogada, entre e salve novamente.
+
+### Arrastar um arquivo para a nuvem
+
+A partir da compilação 250, abra **Cópia no Dropbox…**, **Cópia no OneDrive…** ou **Cópia no Google Drive…** nos detalhes da conexão montada. Arraste **um arquivo** do Finder até a área tracejada ou clique em **Escolher arquivo…**. Soltar o arquivo só prepara a revisão. O original fica onde está. Confira a conta e o destino antes de autorizar e confirmar o envio.
+
+<img src="docs/images/cloud-drop.png" alt="Janela do Dropbox com área para arrastar um arquivo do Finder e atalho para as tentativas anteriores" width="425">
+
+Selecione um documento já baixado no Mac, fora dos discos do Mountly e sem links. O limite é 1 GiB. O Dropbox também aceita arquivos vazios. Para trocar o documento, clique em **Trocar…**. No Google Drive, escolha o JSON de configuração pelo botão **Escolher JSON…**. A área tracejada recebe apenas o documento.
 
 ### Copiar com várias contas
 

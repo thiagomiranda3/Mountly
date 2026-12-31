@@ -210,6 +210,36 @@ import UniformTypeIdentifiers
     }
   }
 
+  var acceptsDrop: Bool {
+    canBrowseHistory && history == nil && selection == nil && !closed && !working && !detached
+  }
+
+  // AppKit may still deliver a drop to a view SwiftUI just removed. Check
+  // the live state, including the ejection/update guards inside run().
+  func dropDocument(_ urls: [URL]) -> Bool {
+    guard acceptsDrop, urls.count == 1, let url = urls.first else { return false }
+    run(L("Conferindo seleção…"), local: true) { _ in try await self.prepare(url) }
+    return working
+  }
+
+  func prepare(_ url: URL) async throws { throw ProfileList.mismatch }
+
+  func document(_ url: URL, for service: CloudCopySource.Service) async throws -> (
+    CloudCopySource, Account
+  ) {
+    guard let manager else { throw ProfileList.mismatch }
+    clear()
+    activity = L("Conferindo seleção…")
+    let source = try await CloudCopySource.select(
+      url, for: service, excluding: Array(manager.mounts.values))
+    try Task.checkCancellation()
+    let current = try await account()
+    try Task.checkCancellation()
+    guard !closed, !detached else { throw CancellationError() }
+    try source.requireLocal(excluding: Array(manager.mounts.values))
+    return (source, current)
+  }
+
   func chooseFile(_ message: String, json: Bool = false) async -> URL? {
     let panel = NSOpenPanel()
     panel.canChooseDirectories = false

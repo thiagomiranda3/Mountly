@@ -38,7 +38,7 @@ struct OneDriveCopyView: View {
           note(L("Use um nome visível, sem barras, caracteres reservados ou espaços nas pontas."))
         }
       } else {
-        Label(L("Um arquivo local de 1 byte a 1 GiB"), systemImage: "doc")
+        CloudCopyDropZone(flow: flow)
         note(
           L(
             "Envie uma cópia nova ou confira uma cópia existente. O volume no Finder continua em leitura."

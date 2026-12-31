@@ -47,7 +47,7 @@ struct GoogleDriveCopyView: View {
     VStack(alignment: .leading, spacing: 12) {
       if flow.selection == nil {
         Button(L("Escolher arquivo…")) { flow.choose() }
-        note(L("Escolha um arquivo de 1 byte a 1 GiB para enviar ao Google Drive."))
+        CloudCopyDropZone(flow: flow)
       } else {
         LabeledContent(L("Nome em Meu Drive")) {
           TextField(L("Nome em Meu Drive"), text: $flow.name).labelsHidden().privacySensitive()

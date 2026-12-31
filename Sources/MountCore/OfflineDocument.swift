@@ -33,6 +33,20 @@ enum OfflineDocument {
     return try read()
   }
 
+  private static func comparable(_ input: String) -> String {
+    MountTable.comparable(input).lowercased().precomposedStringWithCanonicalMapping
+  }
+
+  private static func contains(_ normalized: String, under volume: String) -> Bool {
+    let root = comparable(volume)
+    return normalized == root || normalized.utf8.starts(with: (root + "/").utf8)
+  }
+
+  static func requireUnmanaged(_ path: String, excluding mounts: [URL]) throws {
+    let normalized = comparable(path)
+    guard !mounts.contains(where: { contains(normalized, under: $0.path) }) else { throw mounted }
+  }
+
   /// A Mountly disk can report MNT_LOCAL while loading data on demand.
   /// Reject it and known network mount points before opening the file.
   static func path(_ file: URL, excluding mounts: [URL]) throws -> String {
@@ -50,20 +64,13 @@ enum OfflineDocument {
         $0.elementsEqual("..".utf8) || $0.elementsEqual(".".utf8)
       }), !name.contains("//")
     else { throw unavailable }
-    func comparable(_ input: String) -> String {
-      MountTable.comparable(input).lowercased().precomposedStringWithCanonicalMapping
-    }
+    try requireUnmanaged(name, excluding: mounts)
     let normalized = comparable(name)
-    func contains(_ volume: String) -> Bool {
-      let root = comparable(volume)
-      return normalized == root || normalized.utf8.starts(with: (root + "/").utf8)
-    }
-    guard !mounts.contains(where: { contains($0.path) }) else { throw mounted }
     for volume in try MountTable.entries() where volume.f_flags & UInt32(MNT_LOCAL) == 0 {
       let point = withUnsafeBytes(of: volume.f_mntonname) {
         String(decoding: $0.prefix(while: { $0 != 0 }), as: UTF8.self)
       }
-      guard !contains(point) else { throw unavailable }
+      guard !contains(normalized, under: point) else { throw unavailable }
     }
     // The panel and temporary directories can use either system alias.
     return name.utf8.starts(with: "/var/".utf8) || name.utf8.starts(with: "/tmp/".utf8)

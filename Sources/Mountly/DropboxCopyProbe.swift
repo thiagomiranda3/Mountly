@@ -64,7 +64,8 @@
         }
         let records = folder.appendingPathComponent("records-" + mode)
         flow.probeBase = records
-        model.previewCopyMount(flow.connection.id, at: folder)
+        let volume = folder.appending(path: "mounted", directoryHint: .isDirectory)
+        model.previewCopyMount(flow.connection.id, at: volume)
         defer { model.previewCopyMount(flow.connection.id, at: nil) }
         guard let mount = model.mountInstances[flow.connection.id] else {
           throw Failure("Missing preview mount")
@@ -158,7 +159,7 @@
           continue
         }
         if mode == "ejectreview" {
-          await model.receivedUnmount(folder)
+          await model.receivedUnmount(volume)
           flow.send()
           flow.authorize()
           guard flow.detached, !flow.working, flow.selection == nil, flow.code.isEmpty,
@@ -181,7 +182,7 @@
             throw Failure("Missing expected pause in Dropbox request")
           }
           if mode == "holdfinal" {
-            await model.receivedUnmount(folder)
+            await model.receivedUnmount(volume)
           } else {
             model.invalidateSessions()
             model.invalidateSessions()

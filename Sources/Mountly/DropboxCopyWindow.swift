@@ -122,19 +122,14 @@ final class DropboxCopyWindow: CloudCopyWindow {
     }
   #endif
 
-  private func prepare(_ url: URL) async throws {
-    clear()
-    activity = L("Conferindo seleção…")
-    let source = try await CloudCopySource.select(url, for: .dropbox)
-    let selected = try await account()
-    try Task.checkCancellation()
-    guard let address = selected.dropboxCopyAddress, let folder = selected.dropboxCopyFolderPath,
-      !closed
+  override func prepare(_ url: URL) async throws {
+    let (file, current) = try await document(url, for: .dropbox)
+    guard let address = current.dropboxCopyAddress, let folder = current.dropboxCopyFolderPath
     else { throw ProfileList.mismatch }
     folderPath = folder
     self.address = address
-    selection = source
-    name = source.name.precomposedStringWithCanonicalMapping
+    selection = file
+    name = file.name.precomposedStringWithCanonicalMapping
   }
 
   func authorize() {

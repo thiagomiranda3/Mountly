@@ -127,7 +127,10 @@ import SwiftUI
       registration = nil
       history?.result = nil
       do {
-        let candidate = try await GoogleDriveRegistration(url)
+        guard let manager else { throw ProfileList.mismatch }
+        let candidate = try await GoogleDriveRegistration(
+          url, excluding: Array(manager.mounts.values))
+        try candidate.requireLocal(excluding: Array(manager.mounts.values))
         try Task.checkCancellation()
         guard !closed else { throw CancellationError() }
         registration = candidate
@@ -136,11 +139,12 @@ import SwiftUI
       }
       return
     }
-    clear()
-    let file = try await CloudCopySource.select(url, for: .googleDrive)
-    let current = try await account()
-    try Task.checkCancellation()
-    guard !closed, let address = current.googleDriveCopyAddress else { throw ProfileList.mismatch }
+    try await prepare(url)
+  }
+
+  override func prepare(_ url: URL) async throws {
+    let (file, current) = try await document(url, for: .googleDrive)
+    guard let address = current.googleDriveCopyAddress else { throw ProfileList.mismatch }
     self.address = address
     selection = file
     name = Self.suggestion(file.name)
@@ -158,10 +162,11 @@ import SwiftUI
   private func connect(checking attempt: GoogleDriveCopyPermit.Check? = nil) async throws
     -> GoogleDriveCopyAccess
   {
-    guard let registration else { throw ProfileList.mismatch }
+    guard let manager, let registration else { throw ProfileList.mismatch }
     let client: GoogleDriveClient
     do {
-      client = try await registration.open()
+      client = try await registration.open(excluding: Array(manager.mounts.values))
+      try registration.requireLocal(excluding: Array(manager.mounts.values))
     } catch {
       if !(error is CancellationError) { self.registration = nil }
       throw error
