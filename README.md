@@ -4,9 +4,9 @@
 
 Volumes remotos no Finder, controlados por um único ícone na barra de menus. Feito para macOS 27 em Swift 6, SwiftUI e AppKit. Código aberto sob [licença MIT](LICENSE).
 
-**[Baixar RC17 para Apple Silicon](https://github.com/thiagomiranda3/Mountly/releases/tag/v1.0.0-rc.17)** · Para editar por FTP ou FTPS, revise a [confirmação de uso exclusivo](#escrita-em-ftp-e-ftps).
+**[Baixar RC18 para Apple Silicon](https://github.com/thiagomiranda3/Mountly/releases/tag/v1.0.0-rc.18)** · Para editar por FTP ou FTPS, revise a [confirmação de uso exclusivo](#escrita-em-ftp-e-ftps).
 
-**1.0.0-rc.19 em desenvolvimento** · [Envie ou confira uma cópia no OneDrive](#enviar-uma-cópia-ao-onedrive), [duplique arquivos no S3 com novos nomes](#duplicar-arquivos-em-lote-no-s3), [recupere um cofre do S3 no Mac](#salvar-um-cofre-do-s3-no-mac), [envie um cofre ao S3](#enviar-um-cofre-ao-s3), [guarde uma cópia no Dropbox](#enviar-uma-cópia-ao-dropbox) ou [crie um cofre local](#cofre-local).
+**1.0.0-rc.19 em validação** · [Envie ou confira uma cópia no OneDrive](#enviar-uma-cópia-ao-onedrive), [duplique arquivos no S3 com novos nomes](#duplicar-arquivos-em-lote-no-s3), [recupere um cofre do S3 no Mac](#salvar-um-cofre-do-s3-no-mac), [envie um cofre ao S3](#enviar-um-cofre-ao-s3), [guarde uma cópia no Dropbox](#enviar-uma-cópia-ao-dropbox) ou [crie um cofre local](#cofre-local).
 
 [Retome um arquivo ou escolha outro nome](#retomar-um-arquivo-ou-escolher-outro-nome), [confira uma cópia de pasta interrompida](#salvar-uma-pasta-offline) e [pause a conferência local](#conferência-antes-de-salvar).
 

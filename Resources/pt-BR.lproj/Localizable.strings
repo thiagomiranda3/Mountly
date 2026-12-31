@@ -1834,3 +1834,8 @@
 "A cópia corresponde aos bytes preparados para o envio. Não foi possível confirmar quem a criou. O arquivo do Mac pode ter mudado." = "A cópia corresponde aos bytes preparados para o envio. Não foi possível confirmar quem a criou. O arquivo do Mac pode ter mudado.";
 "A cópia atual difere do conteúdo preparado para o envio. Guarde o original e confira as duas versões." = "A cópia atual difere do conteúdo preparado para o envio. Guarde o original e confira as duas versões.";
 "Ao fechar esta janela ou iniciar outra operação, o Mountly descarta o resumo desta tentativa." = "Ao fechar esta janela ou iniciar outra operação, o Mountly descarta o resumo desta tentativa.";
+"Escolha o JSON de um cliente OAuth para computador do Google." = "Escolha o JSON de um cliente OAuth para computador do Google.";
+"Não foi possível iniciar o acesso ao Google Drive." = "Não foi possível iniciar o acesso ao Google Drive.";
+"Volte ao Mountly para concluir. Você pode fechar esta aba." = "Volte ao Mountly para concluir. Você pode fechar esta aba.";
+"O acesso ao Google Drive expirou. Autorize novamente." = "O acesso ao Google Drive expirou. Autorize novamente.";
+"Não foi possível confirmar a autorização do Google Drive." = "Não foi possível confirmar a autorização do Google Drive.";

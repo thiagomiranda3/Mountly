@@ -430,3 +430,10 @@ A [comparação por aplicativo](CONCORRENTES.md#dez-opções-de-acesso-pelo-find
 - [x] **[M264 · Reduzir conexões e medir arquivos de até 1 GiB](STATUS.md#compilação-220).** Reaproveitar consultas na mesma operação, adaptar as partes ao tempo de resposta e verificar offsets e conteúdo com blocos diferentes. Medir tempo, memória e quantidade de pedidos.
 - [x] **[M265 · Mostrar o progresso da conferência](STATUS.md#compilação-221).** Atualizar o andamento durante o envio de cada parte e durante a releitura. Impedir que atualizações atrasadas sobreponham o cancelamento ou um novo trabalho.
 - [x] **[M266 · Conferir uma tentativa sem reenviar](STATUS.md#compilação-222).** Após uma resposta perdida, comparar com os bytes da tentativa mesmo que o arquivo do Mac tenha mudado. Usar nova autorização, sem manter a anterior nem recriar uma pasta que desapareceu.
+
+## Cópia no Google Drive
+
+- [x] **[M267 · Autorizar uma operação em Meu Drive](STATUS.md#compilação-223).** Separar o acesso da montagem, conferir o `permissionId` e o endereço da conta, usar somente `drive.file` com consentimento explícito e encerrar o retorno do navegador ao concluir ou cancelar. Não persistir nem renovar a autorização de escrita.
+- [ ] **M268 · Publicar e conferir pelo identificador.** Reservar um ID antes de criar um arquivo novo, conferir cada intervalo e reler a mesma versão por ID. Exercitar dois clientes com o mesmo nome, respostas perdidas, revisões alteradas e cancelamento. Não editar, remover ou reenviar automaticamente.
+- [ ] **M269 · Oferecer a cópia pelo menu e pelo volume.** Mostrar a conta, explicar nomes repetidos, revisar o destino antes do envio e oferecer conferência por ID após uma resposta incerta. Usar as duas línguas do aplicativo.
+- [ ] **M270 · Validar o Google Drive em campo.** Conferir a autorização de aplicativo para computador, o retorno do navegador, a revogação, o tráfego e a criação concorrente em contas de teste pessoais e corporativas. Manter a indicação experimental até verificar o comportamento do serviço.

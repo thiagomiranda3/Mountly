@@ -1,4 +1,4 @@
-# Mountly 1.0.0-rc.19
+# Mountly 1.0.0-rc.20
 
 ## Validação entre macOS e Linux
 
@@ -8,7 +8,15 @@
 
 Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-existing` retornaram sucesso e sobrescreveram uma criação concorrente confirmada pelo Linux. O ensaio do FTPS registrou respostas de sucesso do servidor com transferências incompletas. O rclone recusou dois desses envios em 12 tentativas na rodada com os seis protocolos. A frequência variou entre as rodadas. Isso reforça a importância da conferência de conteúdo. A causa das interrupções entre esses dois programas continua indeterminada.
 
-## RC19 · Em desenvolvimento
+## RC20 · Em desenvolvimento
+
+### Compilação 223
+
+**[M267 · Autorização de cópia no Google Drive](BUILD.md#autorização-de-cópia-no-google-drive).** O núcleo confere a conta do volume e aceita uma única operação com `drive.file`. A porta local fecha ao terminar, cancelar ou expirar a autorização. O cliente usa o JSON escolhido pelo usuário para essa operação. O volume continua somente leitura. O envio e a janela fazem parte das próximas etapas.
+
+Os 809 testes Swift passaram. O Thread Sanitizer não apontou corridas nos sete testes selecionados de autorização e progresso. Entre 16 chamadas concorrentes, só uma obteve acesso. O servidor local aceitou um único retorno válido de dois simultâneos. Nenhuma conta real foi usada.
+
+## RC19 · Em validação
 
 ### Compilação 222
 
@@ -47,7 +55,9 @@ O laboratório simulou o navegador, conferiu o perfil antes de transferir e dist
 
 Os 800 testes Swift passaram. As janelas de cópia do Dropbox em português e inglês e os cenários com o segundo escritor no Alpine passaram após a unificação das verificações do arquivo local. O acesso de leitura dos volumes permanece separado do envio.
 
-## RC18 · Em validação
+## RC18 · Publicada em 31 de dezembro de 2026
+
+[Baixar o pacote e o SHA-256](https://github.com/thiagomiranda3/Mountly/releases/tag/v1.0.0-rc.18). A revisão `399970f` passou na validação local de 57 minutos e no GitHub Actions. O ensaio incluiu 796 testes Swift iniciais, 80 interrupções de gravação, 2.000 operações entre processos, 60 combinações de expansão do editor e os fluxos de retomada no S3 em português e inglês. O DMG baixado do GitHub coincidiu byte a byte com o pacote validado.
 
 ### Compilação 217
 

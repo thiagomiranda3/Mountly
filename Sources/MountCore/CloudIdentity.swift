@@ -101,6 +101,17 @@ struct CloudConsent: Sendable, CustomStringConvertible, CustomDebugStringConvert
   var description: String { "CloudConsent" }
   var debugDescription: String { description }
 
+  // Reuse the same identity endpoint and response validation as the
+  // read-only Google login. The copying grant never enters its config.
+  init(googleCopy grant: GoogleDriveGrant) {
+    provider = .drive
+    bearer = grant.bearer
+    driveID = nil
+    driveType = nil
+    library = nil
+    siteLookup = false
+  }
+
   private struct Token: Decodable {
     let tokenType: String, accessToken: String
   }

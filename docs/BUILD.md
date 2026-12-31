@@ -437,6 +437,19 @@ O servidor valida o desafio PKCE com uma implementação independente. Testa esc
 
 O teste de dados confere o intervalo e o cabeçalho de metadados antes do primeiro bloco. Cobre ausência, duplicação e mudança de revisão, tamanho, codificação e conteúdo. Confere as duas bordas de um bloco de 4 MiB com valores de referência calculados separadamente. Em uma cópia gerenciada, força uma pausa e confirma no servidor uma nova solicitação a partir do deslocamento correto. A retomada íntegra deve chegar ao destino. A troca de um byte sem mudar os metadados, a queda de conexão e a troca de sessão devem deixar só o arquivo vizinho original. Com a opção de montagem, o macOS também copia o arquivo para outro diretório local. Os testes de consentimento real, conta corporativa e expiração no provedor continuam em M10 e M161.
 
+## Autorização de cópia no Google Drive
+
+O acesso de escrita é independente de `drive.readonly` da montagem. A ação exige uma conexão de Meu Drive criada pelo login guiado, na raiz, sem biblioteca compartilhada. Usa um [cliente OAuth para computador](https://developers.google.com/identity/protocols/oauth2/native-app) escolhido pelo usuário. O código lê a seção `installed` de um JSON local de até 64 KiB. Os endereços de autorização, troca e consulta de conta são fixos. O arquivo, as respostas e o acesso não vão para o perfil.
+
+A porta de retorno fica em `127.0.0.1` durante o consentimento, por até dez minutos. O cliente solicita somente [`drive.file`](https://developers.google.com/workspace/drive/api/guides/api-specific-auth), usa PKCE e confere o `permissionId` e o endereço de e-mail com a conta montada antes de liberar uma operação. Apenas o acesso temporário entra na memória da operação. O Mountly ignora o campo de renovação que o Google pode devolver. O consentimento pode permanecer registrado no Google.
+
+```sh
+swift test --filter googleDrive
+swift test --scratch-path .build/tsan-rc --sanitize=thread --filter googleDrive
+```
+
+Os testes simulam o navegador com requisições HTTP reais na interface de loopback e usam respostas locais de identidade e consentimento. Cobrem duas respostas simultâneas, interrupção, recusa, tempo limite, troca de conta, permissão ampla e disputa pela mesma autorização. O teste não abre o navegador do usuário nem solicita acesso a contas reais.
+
 ## Cópia na pasta do aplicativo no OneDrive
 
 O laboratório usa uma conta fictícia. Testa o código Swift e o transporte real contra um serviço local que implementa o subconjunto esperado da API. A opção `--docker` executa um segundo escritor no Alpine, sem pastas do Mac compartilhadas.
