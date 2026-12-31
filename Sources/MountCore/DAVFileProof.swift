@@ -13,9 +13,18 @@ extension Remote {
       return try digest(path, entry: entry, retaining: retaining, verifying: ranges, check: check)
     }
     guard ranges.isEmpty else { throw FinderVersions.changed }
+    return try digestEmptyWebFile(path, entry: entry, check: check)
+  }
+
+  /// A zero-byte object still needs an actual conditional GET. Limit the
+  /// response even if the server ignores the expected length or validator.
+  func digestEmptyWebFile(_ path: String, entry: Entry, check: () throws -> Void) throws -> Data {
+    guard p.kind.web, entry.size == 0, entry.versioned, !entry.directory
+    else { throw FinderVersions.changed }
     try check()
     try call(
-      p.url(path), headers: ["If-Match: " + entry.etag], version: entry.etag, davExpected: .empty)
+      p.url(path), headers: ["If-Match: " + entry.etag], version: entry.etag,
+      expectedResponse: .empty)
     try check()
     return Data(SHA256.hash(data: Data()))
   }
@@ -33,6 +42,6 @@ extension Remote {
     disconnect()
     try check()
     try call(
-      sourceURL, method: restoring ? "COPY" : "MOVE", headers: headers, davExpected: .created)
+      sourceURL, method: restoring ? "COPY" : "MOVE", headers: headers, expectedResponse: .created)
   }
 }

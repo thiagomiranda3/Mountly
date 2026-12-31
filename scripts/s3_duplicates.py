@@ -1,0 +1,225 @@
+"""Verify S3 batch copies, including mutations accepted before a lost reply."""
+from collections import Counter
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+from urllib.parse import parse_qs, unquote, urlsplit
+import uuid
+
+import boto3
+from docker_faults import interruptions
+from docker_lab import Lab, Remote, swift_env
+from vault_fixture import check
+
+BUCKET = "mountly-test"
+CASES = ("stale", "good", "tamper", "session", "cancel", "zero", "lost", "race", "changed", "wrong", "crash")
+A, B, C = "A.bin", "B +#.txt", "Café.dat"
+DATA = {A: b"Reviewed!" * 4097, B: b"copy bytes", C: b""}
+PEER = b"peer bytes"
+
+
+class Audit:
+    """Mutate only a disposable key through the second client, never through the relay."""
+
+    def __init__(self, peer):
+        self.peer = peer
+        self.stage = None
+        self.errors = []
+        self.traffic = Counter()
+        self.events = set()
+
+    def path(self, uri):
+        absolute = unquote(urlsplit(uri).path)
+        prefix = f"/{BUCKET}/{self.peer.prefix}/"
+        check(absolute.startswith(prefix), "Request outside the test prefix")
+        return absolute[len(prefix):]
+
+    def allow(self, method, uri, headers, data):
+        try:
+            query = parse_qs(urlsplit(uri).query, keep_blank_values=True)
+            if method == "GET" and "list-type" in query:
+                prefix, = query["prefix"]
+                check(prefix.startswith(self.peer.prefix + "/"), "Wrong list root")
+                self.traffic[self.stage, "list"] += 1
+                return True
+            path = self.path(uri)
+            stage, name = path.split("/", 1)
+            check(stage in CASES and self.stage in (stage, "observe"), "Wrong directory")
+            if method == "HEAD" or (method == "GET" and "tagging" in query):
+                self.traffic[self.stage, "metadata"] += 1
+                return True
+            if method == "GET":
+                tags = headers.get_all("If-Match", [])
+                check(len(tags) == 1 and tags[0].startswith('"') and tags[0].endswith('"'),
+                      "Unpinned read")
+                self.traffic[self.stage, "GET", name] += 1
+                return True
+            check(stage == self.stage and stage not in ("tamper", "stale"), "Unapproved write")
+            check(name.startswith("new-") and name[4:] in DATA, "Original targeted")
+            if method == "POST" and "uploads" in query:
+                action = "start"
+            elif method == "PUT" and "partNumber" in query:
+                action = "part"
+                source = unquote(headers.get("x-amz-copy-source", ""))
+                check(source == f"/{BUCKET}/{self.peer.prefix}/{stage}/{name[4:]}",
+                      "Wrong source")
+                check(headers.get("x-amz-copy-source-if-match", "").startswith('"'),
+                      "Unpinned source")
+                check(not data and query["partNumber"] == ["1"], "Unexpected part body")
+            elif method == "DELETE":
+                check(set(query) == {"uploadId"} and query["uploadId"][0], "Object deletion")
+                action = "abort"
+            else:
+                check((method == "POST" and "uploadId" in query)
+                      or (method == "PUT" and name == "new-" + C and not data), "Unknown write")
+                check(headers.get_all("If-None-Match") == ["*"], "Not a create-only request")
+                action = "create"
+                if stage == "race" and name == "new-" + B:
+                    self.peer.write(path, PEER)
+                    self.events.add("race")
+            self.traffic[self.stage, action, name] += 1
+            check(self.traffic[self.stage, action, name] == 1, "Mutation replayed")
+            return True
+        except Exception as exc:
+            self.errors.append(repr(exc))
+            return False
+
+    def hide(self, method, uri, status, length):
+        if (method == "POST" and "uploadId=" in uri and 200 <= status < 300
+                and self.path(uri).endswith("/new-" + B)):
+            if self.stage == "lost":
+                self.events.add("lost")
+                return True
+            if self.stage == "changed":
+                try:
+                    self.peer.write("changed/" + B, PEER)
+                    self.events.add("changed")
+                except Exception as exc:
+                    self.errors.append(repr(exc))
+                    return True
+        return False
+
+    def transform(self, method, uri, status, result):
+        if (self.stage == "zero" and method == "GET" and not urlsplit(uri).query
+                and status == 200 and self.path(uri) == "zero/" + C and not result
+                and self.traffic["zero", "GET", C] == 2):
+            self.events.add("zero")
+            return b"unexpected"
+        return result
+
+    def deliver(self, method, uri, result, wire):
+        if method != "GET" or urlsplit(uri).query or not result:
+            return False
+        name = self.path(uri).split("/", 1)[1]
+        if ((self.stage == "tamper" and name == A and self.traffic["tamper", "GET", A] == 2)
+                or (self.stage == "wrong" and name == "new-" + B)):
+            self.events.add(self.stage)
+            wire.write(bytes([result[0] ^ 1]) + result[1:])
+            return True
+        return False
+
+
+def interface(peer, language):
+    """Use the app's S3 network volume. A second confirmation must be ignored."""
+    check(language in ("pt-BR", "en"), "Invalid interface language")
+    store = peer.store
+    prefix = f"{peer.prefix}/lost/"
+    names = list(DATA) + [f"Photo-{i:02}.jpg" for i in range(67)]
+    for i, name in enumerate(names):
+        store.put_object(Bucket=BUCKET, Key=prefix + name, Body=bytes([i]) * 128_000)
+    audit = Audit(peer)
+    audit.stage = "lost"
+    with interruptions(peer, audit=audit) as port:
+        env = dict(os.environ, MOUNTLY_RENAME_UI_PORT=str(port),
+                   MOUNTLY_DUPLICATE_UI_PREFIX=peer.prefix)
+        subprocess.run(["scripts/smoke.sh", language], env=env, timeout=360, check=True)
+    check(audit.events == {"lost"} and not audit.errors, audit.errors)
+    for i, name in enumerate(names[:3]):
+        check(peer.read("lost/" + name) == bytes([i]) * 128_000, "Original missing")
+        if i < 2:
+            check(peer.read("lost/new-" + name) == bytes([i]) * 128_000, "Bad copy")
+    results = store.list_objects_v2(Bucket=BUCKET, Prefix=prefix)
+    check(results["KeyCount"] == 72 and not results["IsTruncated"], "Unexpected writes")
+    print("PASS mounted S3 duplicate workflow", language, "one lost response, no replay")
+
+
+def exercise(peer):
+    store = boto3.client("s3", endpoint_url=f"http://127.0.0.1:{peer.port}",
+                         aws_access_key_id="fixture", aws_secret_access_key="test-only",
+                         region_name="us-east-1")
+    expected = {}
+    attrs = {"fixture": "S3-batch"}
+    for stage in CASES:
+        for name, body in DATA.items():
+            key = f"{peer.prefix}/{stage}/{name}"
+            store.put_object(Bucket=BUCKET, Key=key, Body=body, Metadata=attrs,
+                             ContentType="application/octet-stream")
+            expected[key] = body
+    audit = Audit(peer)
+    with tempfile.TemporaryDirectory(prefix="mountly-alpine-duplicates-") as path:
+        with interruptions(peer, audit=audit) as port:
+            env = swift_env(peer, Path(path), port)
+            env["MOUNTLY_DUPLICATE_ID"] = str(uuid.uuid4())
+            for stage in CASES + ("observe",):
+                audit.stage = stage
+                run = subprocess.run(["swift", "test", "--skip-build", "--filter", "s3DuplicateLab"],
+                                     env=dict(env, MOUNTLY_DUPLICATE_SCENARIO=stage), timeout=120,
+                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                output = run.stdout.decode(errors="replace")
+                print(stage, output[-1300:], flush=True)
+                check(not audit.errors, audit.errors)
+                if stage == "crash":
+                    check(run.returncode != 0
+                          and audit.traffic[stage, "GET", "new-" + A] == 1,
+                          "Missing controlled interruption")
+                else:
+                    run.check_returncode()
+                    check("PASS S3 duplicate" in output or (stage == "stale" and "passed after" in output),
+                          "Test did not execute")
+                counts = {k[1:]: v for k, v in audit.traffic.items() if k[0] == stage}
+                print("TRAFFIC", stage, counts, flush=True)
+
+    check(audit.events == {"lost", "tamper", "race", "changed", "wrong", "zero"}, "Missing faults")
+    check(audit.traffic["good", "list"] == 20, "Redundant folder listings")
+    for name in DATA:
+        check(audit.traffic["good", "GET", name] == 3 and
+              audit.traffic["good", "GET", "new-" + name] == 1, "Missing or redundant proof")
+    for stage in CASES:
+        copied = [] if stage in ("stale", "tamper") else [A]
+        if stage in ("good", "lost", "changed", "wrong", "zero"):
+            copied.append(B)
+        if stage == "good":
+            copied.append(C)
+        prefix = f"{peer.prefix}/{stage}/"
+        for name in copied:
+            expected[prefix + "new-" + name] = DATA[name]
+        if stage == "changed":
+            expected[prefix + B] = PEER
+        if stage == "race":
+            expected[prefix + "new-" + B] = PEER
+        for name in DATA:
+            count = int(name in copied or (name == B and stage == "race"))
+            check(audit.traffic[stage, "create", "new-" + name] == count,
+                  f"Wrong number of final writes for {stage} {name}")
+    objects = store.list_objects_v2(Bucket=BUCKET, Prefix=peer.prefix + "/")
+    check(not objects["IsTruncated"] and {x["Key"] for x in objects["Contents"]} == set(expected),
+          "Unexpected object or missing file")
+    for key, body in expected.items():
+        response = store.get_object(Bucket=BUCKET, Key=key)
+        check(response["Body"].read() == body, f"Wrong data in {key}")
+        if body != PEER:
+            check(response["Metadata"] == attrs, f"Metadata changed for {key}")
+    pending = store.list_multipart_uploads(Bucket=BUCKET, Prefix=peer.prefix + "/")
+    check(not pending.get("Uploads"), "Orphan multipart")
+    if isinstance(peer, Remote):
+        for name in DATA:
+            check(peer.read("good/new-" + name) == DATA[name], "Linux read differs")
+    print("PASS S3 duplicate batch, conditional writes, peer bytes, metadata and no replay",
+          len(expected), flush=True)
+
+
+if __name__ == "__main__":
+    lab = Lab()
+    with lab.network():
+        exercise(Remote(lab, "S3"))

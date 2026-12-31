@@ -2,7 +2,7 @@
 
 **Meta para a 1.0** — editar documentos comuns no Finder, trabalhar offline e conciliar o disco com o servidor sem perder alterações locais ou sobrescrever outra versão silenciosamente. Manter o app na barra de menus, sem driver adicional ou conta paga da Apple.
 
-**Situação da 1.0.0-rc.17 em desenvolvimento** — A comparação, a resolução de conflitos e a recuperação estão disponíveis. O envio automático continua opcional. Os [resultados e a matriz de protocolos](STATUS.md) registram o que foi testado. Veja também o [guia de recuperação](RECOVERY.md).
+**Situação da 1.0.0-rc.18 em desenvolvimento** — A comparação, a resolução de conflitos e a recuperação estão disponíveis. O envio automático continua opcional. Os [resultados e a matriz de protocolos](STATUS.md) registram o que foi testado. Veja também o [guia de recuperação](RECOVERY.md).
 
 **Para promover a versão estável**, concluir os itens de campo de M10 e M11 no [roteiro em dois Macs](BUILD.md#verificação-em-dois-macs). Os testes locais usaram processos e discos independentes no mesmo computador, pausa do processo durante a publicação, notificações locais, invalidação das sessões e cortes nas conexões de teste. Falta observar dois Macs, o retorno de uma suspensão do sistema e a troca real de rede. Não há propagação automática de exclusões nem garantia de bloqueio distribuído.
 
@@ -407,5 +407,10 @@ A [comparação por aplicativo](CONCORRENTES.md#dez-opções-de-acesso-pelo-find
 - [x] **[M250 · Trazer um cofre do S3 para o Mac](STATUS.md#compilação-211).** Salvar em pasta nova, conferir o identificador dos dados transferidos e dos arquivos locais e preservar um destino existente. O rclone no Linux recuperou os arquivos sem rede.
 - [x] **[M251 · Recuperar um cofre com outro escritor](STATUS.md#compilação-212).** A troca do objeto durante a cópia, as alterações no destino e as quedas de rede foram simuladas no MinIO e no RustFS. O rclone no Linux restaurou a cópia sem acesso à rede.
 - [x] **[M252 · Compatibilidade multipart](STATUS.md#compilação-212).** O rclone 1.76.1 usa um nome diferente para a resposta inicial. Preservar a validação da identidade nas duas variantes e confirmar uma transferência real no servidor de testes.
-- [ ] **M253 · Duplicar arquivos em lote no S3 com novos nomes.** Exibir a lista de origem e destino, recusar colisões antes de iniciar e exigir criação condicional e conferência de cada cópia. Preservar os nomes originais.
-- [ ] **M254 · Concorrência em cópias com novos nomes.** Simular outro cliente gravando durante a operação, uma resposta final perdida e a troca de sessão. Confirmar o resultado em outro processo, sem repetir uma gravação já aceita.
+
+## Operações em lote no servidor
+
+- [x] **[M253 · Duplicar arquivos em lote no S3 com novos nomes](STATUS.md#compilação-213).** A prévia impede colisões, a criação é condicional e os dois conteúdos precisam corresponder à versão conferida. Os originais permanecem no servidor.
+- [x] **[M254 · Concorrência em cópias com novos nomes](BUILD.md#duplicações-em-lote-no-s3).** Onze cenários por servidor com MinIO, RustFS e cliente independente no Alpine. A consulta após reabrir não repete a cópia.
+- [ ] **M255 · Interromper leituras de lotes silenciosas.** Cancelar uma listagem ou uma conferência de conteúdo sem esperar a resposta. Testar o canal auxiliar e a fila compartilhada no WebDAV e no S3. Preservar o resultado de uma mutação em curso.
+- [ ] **M256 · Retomar uma seleção interrompida no S3.** Reaproveitar apenas as linhas ainda sem tentativa em uma nova prévia, exigir as versões originais e nova aprovação. Evitar a repetição de cópias incertas ou confirmadas.

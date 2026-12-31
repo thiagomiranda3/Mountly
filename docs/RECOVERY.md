@@ -105,6 +105,18 @@ Para um item marcado **Conferir**, use **Salvar original…** para criar uma có
 
 O histórico fica em `~/Library/Application Support/Mountly/DAVRenames`, separado das cópias offline. Se um registro estiver incompleto ou pertencer a outro destino, use **Mostrar no Finder** e preserve toda a pasta, inclusive os arquivos de recuperação. O aplicativo não confia em um registro danificado para repetir operações ou descartar dados.
 
+## Conferir uma duplicação no S3
+
+Em **Recuperação → Duplicações…**, abra **Ver resultado**. O histórico em `~/Library/Application Support/Mountly/S3Duplicates` registra o que o Mac presenciou. Abrir o registro usa o disco local. A leitura no servidor precisa da conexão montada.
+
+| Resultado | Próximo passo |
+|---|---|
+| **Confirmado** | O Mac leu e conferiu origem e cópia. Verifique a versão atual se alguém puder ter escrito depois. |
+| **Conferir** | Use **Conferir no servidor**. Se os dois conteúdos coincidirem com a prévia, não é preciso criar outra cópia. A consulta não identifica quem criou o objeto. Se houver divergência, preserve as duas versões e confira o histórico do bucket. |
+| **Sem tentativa** | Nenhum pedido de criação desse item saiu do lote. Se ainda quiser copiá-lo, faça uma nova seleção. |
+
+O Mountly mantém os originais no S3 e não salva uma cópia de recuperação no Mac nesse fluxo. A consulta não repete a criação e não apaga objetos. Se o serviço ainda listar um [envio multipart aberto](../README.md#envios-multipart-incompletos), confirme quem o iniciou antes de intervir.
+
 ## Conferir um lote enviado do Mac ao S3
 
 O comando **Enviar novos** registra o lote antes da primeira gravação. Em caso de falha, cancelamento ou encerramento inesperado, preserve a pasta original. Monte a mesma conexão e abra **Recuperação → Lotes do S3… → Revisar**. Veja os caminhos com e sem recibo e o horário do lote. A leitura dos registros é local. Os caminhos dos objetos são relativos ao destino mostrado na janela. A barra ao final de um caminho indica um marcador de pasta vazia.

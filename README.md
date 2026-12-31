@@ -6,7 +6,7 @@ Volumes remotos no Finder, controlados por um único ícone na barra de menus. F
 
 **[Baixar RC16 para Apple Silicon](https://github.com/thiagomiranda3/Mountly/releases/tag/v1.0.0-rc.16)** · Para editar por FTP ou FTPS, revise a [confirmação de uso exclusivo](#escrita-em-ftp-e-ftps).
 
-**1.0.0-rc.17 em desenvolvimento** · [Recupere um cofre do S3 no Mac](#salvar-um-cofre-do-s3-no-mac), [envie um cofre ao S3](#enviar-um-cofre-ao-s3), [guarde uma cópia no Dropbox](#enviar-uma-cópia-ao-dropbox) ou [crie um cofre local](#cofre-local).
+**1.0.0-rc.18 em desenvolvimento** · [Duplique arquivos no S3 com novos nomes](#duplicar-arquivos-em-lote-no-s3), [recupere um cofre do S3 no Mac](#salvar-um-cofre-do-s3-no-mac), [envie um cofre ao S3](#enviar-um-cofre-ao-s3), [guarde uma cópia no Dropbox](#enviar-uma-cópia-ao-dropbox) ou [crie um cofre local](#cofre-local).
 
 [Retome um arquivo ou escolha outro nome](#retomar-um-arquivo-ou-escolher-outro-nome), [confira uma cópia de pasta interrompida](#salvar-uma-pasta-offline) e [pause a conferência local](#conferência-antes-de-salvar).
 
@@ -244,6 +244,20 @@ Cada mudança é independente. Reserve espaço para o maior arquivo do lote e pa
 <img src="docs/images/dav-rename.png" alt="Resultado com o primeiro arquivo confirmado, o segundo para conferir e o terceiro sem tentativa" width="640">
 
 Para abrir um resultado depois de reiniciar, use **Recuperação → Renomeações…**. Se uma resposta se perder, [confira os dois nomes e salve o original](docs/RECOVERY.md#conferir-uma-renomeação-webdav) antes de iniciar outro lote.
+
+## Duplicar arquivos em lote no S3
+
+Na compilação 213 ou posterior, abra **Arquivos** em um volume S3 de rede com escrita habilitada. Entre na pasta e escolha **Duplicar em lote no S3…**. Essa operação conserva todos os nomes originais.
+
+1. Selecione até 256 arquivos da pasta. Combine prefixo, sufixo e substituição de texto. Com o sufixo `-revisto`, por exemplo, `Relatório.pdf` vira `Relatório-revisto.pdf`.
+2. Clique em **Ver prévia**. Confira cada par de nomes. Se algum destino já existir ou se dois nomes puderem colidir, revise a regra antes de continuar.
+3. **Conferir conteúdo** lê os originais no Mac. Confira o volume de dados para a etapa seguinte. Clique em **Criar cópias…** e confirme para iniciar.
+
+A cópia acontece dentro do serviço. Para conferir o que foi criado, o Mac lê os originais antes e depois da operação e os arquivos novos após a publicação. Incluindo a prévia de conteúdo, isso equivale a cerca de quatro vezes o tamanho selecionado em leituras. O servidor pode cobrar por tráfego, requisições e armazenamento. O histórico local guarda os nomes e os resumos de conteúdo. Não guarda o corpo dos objetos.
+
+Use um serviço que respeite a criação condicional, inclusive ao concluir um envio em partes. Cada arquivo é publicado separadamente. Uma intervenção de outro cliente, um cancelamento ou uma resposta perdida pode deixar parte das cópias no S3. Use [Recuperação → Duplicações…](docs/RECOVERY.md#conferir-uma-duplicação-no-s3) antes de repetir.
+
+<img src="docs/images/s3-duplicates.png" alt="Resultado de três duplicações com um item confirmado, um para conferir e um sem tentativa" width="640">
 
 ## Lixeira no S3
 

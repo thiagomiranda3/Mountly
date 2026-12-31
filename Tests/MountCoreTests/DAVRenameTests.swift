@@ -17,7 +17,7 @@ private func account(port: Int = 3012, id: UUID = UUID()) -> Account {
   return Account(p, secret: "test-only")
 }
 
-private typealias Folder = DAVRenameFolder
+private typealias Folder = BatchNameFolder
 
 private func item(_ name: String, size: Int64 = 7) -> Entry {
   Entry(name: name, size: size, etag: "\"current\"")
@@ -122,10 +122,10 @@ private func rule(
     try Folder.validate(
       [pair], against: [original, item("~$café.docx")], in: "", profile: account().profile)
   }
-  #expect(DAVRenameRecord.singleEntry(pair, [original, item(pair.to)]) == nil)
-  #expect(DAVRenameRecord.singleEntry(pair, [item("REVISADO.docx")]) == nil)
-  #expect(DAVRenameRecord.singleEntry(pair, [item(pair.to)]) == item(pair.to))
-  #expect(DAVRenameRecord.singleEntry(pair, [original]) == original)
+  #expect(BatchNameRecord.singleEntry(pair, [original, item(pair.to)]) == nil)
+  #expect(BatchNameRecord.singleEntry(pair, [item("REVISADO.docx")]) == nil)
+  #expect(BatchNameRecord.singleEntry(pair, [item(pair.to)]) == item(pair.to))
+  #expect(BatchNameRecord.singleEntry(pair, [original]) == original)
 }
 
 #if DEBUG
@@ -149,7 +149,7 @@ private func rule(
       reopen = env["MOUNTLY_DAV_RENAME_REOPEN"] != nil
     }
 
-    func review(_ path: String, on storage: Storage) async throws -> DAVRenameReview {
+    func review(_ path: String, on storage: Storage) async throws -> BatchNameReview {
       let folder = try await Folder.open(storage, path: path)
       try #require(folder.files.count == 3)
       let plan = try folder.preview(Set(folder.files.indices), rule: rule(prefix: "new-"))
@@ -158,19 +158,19 @@ private func rule(
 
     func verifyHistory() async throws {
       let storage = try Storage(profile)
-      var found = [String: DAVRenameRecord]()
+      var found = [String: BatchNameRecord]()
       var index = 0
       while true {
         let result = try await BatchReceipts.history(
           profile.profile.id, index: index, base: journal)
         for summary in result.records {
-          let row = try await DAVRenameRecord.load(summary, profile: profile.profile, base: journal)
+          let row = try await BatchNameRecord.load(summary, profile: profile.profile, base: journal)
           #expect(found.updateValue(row, forKey: row.directory) == nil)
           if row.directory == "lost" {
             var other = profile.profile
             other.root = "different"
             await #expect(throws: Failure.self) {
-              _ = try await DAVRenameRecord.load(summary, profile: other, base: journal)
+              _ = try await BatchNameRecord.load(summary, profile: other, base: journal)
             }
           }
         }
@@ -188,7 +188,7 @@ private func rule(
       try handle.truncate(atOffset: 4 * 32)
       try handle.close()
       await #expect(throws: Failure.self) {
-        _ = try await DAVRenameRecord.load(truncated, profile: profile.profile, base: journal)
+        _ = try await BatchNameRecord.load(truncated, profile: profile.profile, base: journal)
       }
       #expect(found["good"]?.complete == true)
       #expect(found["cancel"]?.confirmed == 1 && found["cancel"]?.uncertain == nil)
@@ -224,14 +224,14 @@ private func rule(
       try ledger.close()
       let summary = try await findRecord(record)
       await #expect(throws: Failure.self) {
-        _ = try await DAVRenameRecord.load(summary, profile: profile.profile, base: journal)
+        _ = try await BatchNameRecord.load(summary, profile: profile.profile, base: journal)
       }
       print(
         "PASS reopened DAV rename history, response loss, no-overwrite export, substituted original and damaged receipt"
       )
     }
 
-    func findRecord(_ record: DAVRenameRecord) async throws -> BatchReceipts.Summary {
+    func findRecord(_ record: BatchNameRecord) async throws -> BatchReceipts.Summary {
       var index = 0
       while true {
         let page = try await BatchReceipts.history(profile.profile.id, index: index, base: journal)
@@ -268,10 +268,10 @@ private func rule(
     var limited = lab.profile
     limited.profile.bandwidth = 1024
     let capped = try Storage(limited)
-    #expect(try await !capped.renameTransport(capped.currentSession).independent)
+    #expect(try await !capped.batchNameTransport(capped.currentSession).independent)
     do {
       let held = try #require(AuxiliaryRead(storage.profile))
-      let shared = try await storage.renameTransport(storage.currentSession)
+      let shared = try await storage.batchNameTransport(storage.currentSession)
       withExtendedLifetime(held) { #expect(!shared.independent) }
     }
     let slow = try await lab.review("limited", on: capped)
@@ -281,11 +281,11 @@ private func rule(
     let pressure = ReadMemory(bytes: 8 << 20)
     let reduced = try Storage(lab.profile, memory: pressure)
     pressure.adjust(.warning)
-    #expect(try await !reduced.renameTransport(reduced.currentSession).independent)
+    #expect(try await !reduced.batchNameTransport(reduced.currentSession).independent)
     var tiny = lab.profile
     tiny.profile.volumeMemory = .quarter
     let small = try Storage(tiny)
-    #expect(try await !small.renameTransport(small.currentSession).independent)
+    #expect(try await !small.batchNameTransport(small.currentSession).independent)
     print("PASS DAV rename respects bandwidth, per-server limits, pressure and volume budget")
     await #expect(throws: Failure.self) {
       _ = try await lab.review("falseempty", on: storage)
@@ -305,7 +305,7 @@ private func rule(
         try handle.write(contentsOf: Data(repeating: 65, count: 15))
         try handle.close()
         try fm.setAttributes([.modificationDate: date], ofItemAtPath: file.path)
-        let listing = try await storage.renameTransport(storage.currentSession).listing(mode)
+        let listing = try await storage.batchNameTransport(storage.currentSession).listing(mode)
         try #require(listing.contains(change.preview.pairs[0].from))
       case "stale":
         try Data("modified by another Mac".utf8).write(to: remote.appending(path: "C.dat"))
@@ -318,7 +318,7 @@ private func rule(
         await #expect(throws: Failure.self) { _ = try await change.execute(base: lab.journal) }
         continue
       }
-      let result: DAVRenameReview.Result
+      let result: BatchNameReview.Result
       if mode == "cancel" {
         let task = Task {
           try await change.execute(base: lab.journal) { completed in

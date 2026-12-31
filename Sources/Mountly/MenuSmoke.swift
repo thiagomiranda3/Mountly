@@ -396,7 +396,8 @@
       exit(0)
     }
     if let port = env["MOUNTLY_RENAME_UI_PORT"].flatMap(Int.init) {
-      try await DAVRenameProbe.run(model, port: port)
+      try await BatchNameProbe.run(
+        model, port: port, s3Prefix: env["MOUNTLY_DUPLICATE_UI_PREFIX"])
       exit(0)
     }
     if let value = env["MOUNTLY_DROPBOX_COPY_UI"], let port = UInt16(value), port > 0 {

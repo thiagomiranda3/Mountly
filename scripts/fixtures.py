@@ -471,6 +471,15 @@ async def main():
         )
         s3.create_bucket(Bucket="mountly-test")
         stage("S3-bucket")
+        if os.environ.get("MOUNTLY_S3_DUPLICATES") == "1":
+            from s3_duplicates import exercise, interface
+            from vault_s3 import LocalPeer
+            peer = LocalPeer(s3, sp)
+            if language := os.environ.get("MOUNTLY_DUPLICATE_UI"):
+                await asyncio.to_thread(interface, peer, language)
+            else:
+                await asyncio.to_thread(exercise, peer)
+            return
         if os.environ.get("MOUNTLY_VAULT_PARTS") == "1":
             from vault_parts import exercise
             from vault_s3 import LocalPeer

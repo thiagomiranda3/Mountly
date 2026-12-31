@@ -32,9 +32,9 @@ private final class RenameOriginal: Sendable {
   }
 }
 
-private final class RenameWriter: Sendable {
-  private typealias Record = DAVRenameRecord
-  private let header: DAVRenameRecord.Header
+private final class BatchNameWriter: Sendable {
+  private typealias Record = BatchNameRecord
+  private let header: BatchNameRecord.Header
   private let files: JournalFiles
   private let lock: ClaimWitness
   private let ledger: JournalFiles.Ledger
@@ -42,7 +42,7 @@ private final class RenameWriter: Sendable {
   private let receipts = Mutex(0)
   let folder: URL
 
-  init(_ review: DAVRenameReview, base: URL) throws {
+  init(_ review: BatchNameReview, base: URL) throws {
     let plan = review.preview
     let profile = plan.storage.profile
     let id = UUID()
@@ -59,7 +59,8 @@ private final class RenameWriter: Sendable {
     guard fstat(ledger.fileDescriptor, &info) == 0 else { throw BatchReceipts.damaged }
     try RecoverySync.commit(ledger.fileDescriptor)
     header = Record.Header(
-      format: 1, id: id, profile: profile.id, target: profile.recoveryTarget(plan.path),
+      format: plan.operation, id: id, profile: profile.id,
+      target: profile.recoveryTarget(plan.path),
       started: Date(), folder: plan.path, pairs: plan.pairs, digests: review.digests,
       witness: lock.identity, ledger: CopyNode(info))
     try header.validate(for: profile, at: folder, lock: lock)
@@ -72,11 +73,11 @@ private final class RenameWriter: Sendable {
     try RecoverySync.directory(base.deletingLastPathComponent())
   }
 
-  var result: DAVRenameRecord {
-    DAVRenameRecord(url: folder, header: header, receipts: receipts.withLock { $0 }, node: node)
+  var result: BatchNameRecord {
+    BatchNameRecord(url: folder, header: header, receipts: receipts.withLock { $0 }, node: node)
   }
 
-  /// An odd ordinal is the durable intent immediately before MOVE.
+  /// An odd ordinal is the durable intent immediately before a mutation.
   /// The next even ordinal requires both a response and independent GET.
   private func commit(_ ordinal: Int) throws {
     try files.requireOriginal(Record.manifest)
@@ -95,7 +96,32 @@ private final class RenameWriter: Sendable {
       durable: true, exclusive: true)
   }
 
-  func move(_ index: Int, plan: DAVRenameFolder.Preview, on channel: DAVRenameTransport)
+  func duplicate(_ index: Int, plan: BatchNameFolder.Preview, on channel: BatchNameTransport)
+    async throws
+  {
+    let storage = plan.storage
+    let pair = header.pairs[index]
+    defer {
+      let current = result
+      if current.confirmed > index || current.uncertain == index {
+        storage.fileHistory.record(
+          .copy, current.confirmed > index ? .confirmed : .needsReview,
+          path: pair.source(in: plan.path), to: pair.destination(in: plan.path))
+      }
+    }
+    try await channel.duplicate(
+      pair, in: plan.path, expected: header.digests[index]
+    ) { [self] in
+      try commit(2 * index + 1)
+    }
+    try Task.checkCancellation()
+    try await RecoveryIO.readCopy(on: RecoveryIO.files) { [self] in
+      try storage.checkSession(plan.session)
+      try commit(2 * index + 2)
+    }
+  }
+
+  func move(_ index: Int, plan: BatchNameFolder.Preview, on channel: BatchNameTransport)
     async throws
   {
     let storage = plan.storage
@@ -126,7 +152,7 @@ private final class RenameWriter: Sendable {
     defer {
       if result.uncertain != index { copy.files.removeIfUnchanged(payload: actual) }
     }
-    guard actual == expected else { throw DAVRenameFolder.changed }
+    guard actual == expected else { throw BatchNameFolder.changed }
     try Task.checkCancellation()
     try storage.checkSession(session)
     defer {
@@ -146,12 +172,12 @@ private final class RenameWriter: Sendable {
     guard let final = Record.singleEntry(pair, observed),
       final.name.utf8.elementsEqual(pair.to.utf8), !final.directory, final.versioned,
       final.size == pair.from.size
-    else { throw DAVRenameFolder.changed }
+    else { throw BatchNameFolder.changed }
     let digest = try await channel.digest(
       destination, entry: final)
     let after = try await channel.listing(plan.path)
     guard digest == expected, Record.singleEntry(pair, after) == final else {
-      throw DAVRenameFolder.changed
+      throw BatchNameFolder.changed
     }
     try await RecoveryIO.readCopy(on: RecoveryIO.files) { [self] in
       try storage.checkSession(session)
@@ -161,16 +187,16 @@ private final class RenameWriter: Sendable {
   }
 }
 
-extension DAVRenameReview {
+extension BatchNameReview {
   package struct Result: Sendable {
-    package let record: DAVRenameRecord
+    package let record: BatchNameRecord
     package let interruption: String?
   }
 
-  /// A failure before creating a journal cannot have issued a MOVE.
+  /// No changes are attempted until the journal is durable.
   /// Afterwards return the partial report and never attempt another row.
   @concurrent package func execute(
-    base: URL = DAVRenameRecord.root,
+    base: URL? = nil,
     progress: @Sendable (Int) async -> Void = { _ in }
   ) async throws -> Result {
     try claim()
@@ -181,25 +207,31 @@ extension DAVRenameReview {
     }
     let ticket = try MutationGuard.shared.reserve(storage.profile, paths)
     defer { MutationGuard.shared.release(ticket) }
-    let channel = try await storage.renameTransport(preview.session)
+    let channel = try await storage.batchNameTransport(preview.session)
     try await preview.validate(on: channel)
     let writer = try await RecoveryIO.readCopy(on: RecoveryIO.files) {
-      try RenameWriter(self, base: base)
+      try BatchNameWriter(self, base: base ?? self.preview.operation.root)
     }
     var interruption: String?
     do {
       for i in preview.pairs.indices {
         try Task.checkCancellation()
         try storage.checkSession(preview.session)
-        try await writer.move(i, plan: preview, on: channel)
+        switch preview.operation {
+        case .renameDAV: try await writer.move(i, plan: preview, on: channel)
+        case .duplicateS3: try await writer.duplicate(i, plan: preview, on: channel)
+        }
         await progress(i + 1)
       }
+    } catch is CancellationError {
+      interruption = L("Operação cancelada.")
+    } catch let failure as Failure where failure.interrupted && writer.result.uncertain != nil {
+      interruption = L("A conexão caiu antes da confirmação. Confira os dois nomes no servidor.")
     } catch {
-      interruption =
-        error is CancellationError ? L("Operação cancelada.") : error.localizedDescription
+      interruption = error.localizedDescription
     }
     // Record the final count on ordinary cancellation too. This never
-    // authorizes cleanup of a pending copy, completion or another MOVE.
+    // authorizes cleanup of a pending copy, completion or another mutation.
     do {
       try await withTaskExecutorPreference(RecoveryIO.files) { try writer.finish() }
     } catch {

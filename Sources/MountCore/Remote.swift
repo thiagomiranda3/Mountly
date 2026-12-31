@@ -86,7 +86,7 @@ final class Remote {
     return Data(bytesNoCopy: address, count: count, deallocator: release)
   }
 
-  enum DAVExpectedResponse { case created, empty }
+  enum ExpectedResponse { case created, empty }
 
   @discardableResult
   func call(
@@ -97,7 +97,7 @@ final class Remote {
     listing: Bool = false, probe: EditorProbe? = nil,
     restoration: Bool = false, catalog: CatalogTransfer? = nil,
     catalogItem: Bool = false, checkLock: Bool = false, proof: DigestTransfer? = nil,
-    versionRead: VersionRead? = nil, davExpected: DAVExpectedResponse? = nil
+    versionRead: VersionRead? = nil, expectedResponse: ExpectedResponse? = nil
   ) throws -> Data {
     try readSession?.check()
     if p.kind.usesFTP && (upload != nil || snapshot != nil || !quote.isEmpty) {
@@ -244,7 +244,7 @@ final class Remote {
       && pipe == nil && catalog == nil && proof == nil && !restoration
       && (method == "GET" || method == "HEAD" || method == "PROPFIND")
     let responseLimit: Int
-    if davExpected == .empty {
+    if expectedResponse == .empty {
       responseLimit = 1024
     } else if catalogItem || probe?.bounded == true {
       responseLimit = 64 << 10
@@ -336,7 +336,7 @@ final class Remote {
     if p.kind.web {
       if p.kind == .dav && status == 423 { throw DAVLockState.lockedFailure }
       if status == 412 {
-        throw Failure(L("O destino foi alterado. A cópia local foi preservada."), 412)
+        throw Failure(L("O servidor recusou a operação porque uma condição mudou. Confira a origem e o destino."), 412)
       }
       if restoration {
         guard p.kind == .s3, method == "POST", url.contains("?restore=&versionId="),
@@ -348,10 +348,10 @@ final class Remote {
       guard (200..<300).contains(status) else {
         throw Failure(String(format: L("O servidor respondeu HTTP %d."), status), status)
       }
-      if davExpected == .empty && (status != 200 || size != 0) {
-        throw DAVRenameFolder.changed
+      if expectedResponse == .empty && (status != 200 || size != 0) {
+        throw BatchNameFolder.changed
       }
-      if davExpected == .created && status != 201 {
+      if expectedResponse == .created && status != 201 {
         throw Failure(L("Confira os dois nomes no servidor antes de repetir."), 502)
       }
       // A syntactically valid XML subset must never become an authoritative
@@ -758,7 +758,7 @@ extension Remote {
   // with the conditional completion used by the multipart writer instead.
   @discardableResult func copyS3(
     _ source: String, _ dest: String, entry: Entry, from origin: Remote? = nil,
-    check: () throws -> Void
+    reviewed: (digest: Data, session: Storage.ReadSession)? = nil, check: () throws -> Void
   ) throws -> Entry {
     let input = origin ?? self
     guard input === self || input.p.canCopyOnService(to: p) else {
@@ -766,6 +766,14 @@ extension Remote {
     }
     guard p.kind == .s3, entry.versioned, !entry.directory, entry.size >= 0 else {
       throw Failure(L("Operação indisponível."))
+    }
+    if let reviewed {
+      guard input === self, p.batchNameOperation == .duplicateS3, reviewed.digest.count == 32,
+        parent(source).utf8.elementsEqual(parent(dest).utf8),
+        source.remoteName?.utf8.elementsEqual(entry.name.utf8) == true,
+        reviewed.session.owner.profile.id == p.id
+      else { throw BatchNameFolder.unavailable }
+      try reviewed.session.check()
     }
     let metadata = try input.s3Metadata(input.p.url(source), matching: entry.etag)
     try check()
@@ -794,11 +802,26 @@ extension Remote {
     }
     try check()
     guard !tag.isEmpty, let copy = try lookup(self, dest), !copy.directory, copy.versioned,
-      copy.etag.utf8.elementsEqual(tag.utf8), copy.size == entry.size,
-      try input.digest(source, entry: entry, check: check)
-        == digest(dest, entry: copy, check: check),
-      try lookup(self, dest) == copy, try lookup(input, source) == entry
+      copy.etag.utf8.elementsEqual(tag.utf8), copy.size == entry.size
     else { throw Failure(L("Cópia não confirmada.")) }
+    if let reviewed {
+      // Restore cancellation only for independent reads, never for the
+      // mutation. Comparing two current copies alone cannot prove approval.
+      let previous = readSession
+      readSession = reviewed.session
+      defer { readSession = previous }
+      let pair = BatchNameFolder.Pair(from: entry, to: copy.name)
+      guard try batchS3Digest(source, entry, check: check) == reviewed.digest,
+        try batchS3Digest(dest, copy, check: check) == reviewed.digest,
+        try BatchNameRecord.Copies(pair, entries: list(parent(dest)))?.duplicate == copy
+      else { throw BatchNameFolder.changed }
+    } else {
+      guard
+        try input.digest(source, entry: entry, check: check)
+          == digest(dest, entry: copy, check: check),
+        try lookup(self, dest) == copy, try lookup(input, source) == entry
+      else { throw Failure(L("Cópia não confirmada.")) }
+    }
     try confirmMetadata(metadata, url: p.url(dest), etag: copy.etag)
     try input.confirmMetadata(metadata, url: input.p.url(source), etag: entry.etag)
     try check()

@@ -1,4 +1,4 @@
-# Mountly 1.0.0-rc.17
+# Mountly 1.0.0-rc.18
 
 ## Validação entre macOS e Linux
 
@@ -8,7 +8,19 @@
 
 Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-existing` retornaram sucesso e sobrescreveram uma criação concorrente confirmada pelo Linux. O ensaio do FTPS registrou respostas de sucesso do servidor com transferências incompletas. O rclone recusou dois desses envios em 12 tentativas na rodada com os seis protocolos. A frequência variou entre as rodadas. Isso reforça a importância da conferência de conteúdo. A causa das interrupções entre esses dois programas continua indeterminada.
 
-## RC17 · Preparada para validação
+## RC18 · Em desenvolvimento
+
+### Compilação 213
+
+**[M253 · Duplicar arquivos em lote no S3](../README.md#duplicar-arquivos-em-lote-no-s3).** A prévia recusa colisões e chaves longas. A aprovação vale para uma sessão e para os bytes conferidos. O comando usa a operação de cópia dentro do S3 e preserva os nomes originais. O histórico é separado das renomeações WebDAV. O leitor novo reabriu registros feitos pela compilação 212, inclusive um MOVE sem confirmação, sem repetir o pedido.
+
+**[M254 · Outro cliente no último pedido](BUILD.md#duplicações-em-lote-no-s3).** Em 31 de dezembro, o MinIO e o RustFS passaram nos 11 cenários. O inventário de cada servidor terminou com os 49 objetos esperados. O SDK conferiu nomes, conteúdo e metadados. No Docker, o rclone no Alpine também leu os três objetos criados pelo Mac. Foram preservados o destino criado pelo outro cliente durante a conclusão e a origem alterada depois da cópia. Uma resposta adulterada com a mesma ETag, inclusive um corpo recebido para um arquivo vazio, interrompeu o lote.
+
+No controle de três arquivos, a conferência conjunta das duas versões reduziu as listagens de 23 para 20. Cada original teve três leituras e cada destino uma. O encerramento entre a conferência e a gravação do comprovante deixou a operação sem confirmação. Outro processo consultou o conteúdo sem repetir a criação.
+
+Passaram 787 testes Swift, 775 com os servidores de integração em cada uma de duas rodadas e as janelas em português e inglês. No S3 montado, uma confirmação dupla e uma resposta perdida produziram duas cópias distintas. A consulta manteve ambos os objetos. A tela de recuperação manteve os títulos legíveis em 335 e 368 pontos. Em [M17](BUILD.md#laboratório-de-versões), as 197 edições concorrentes continuaram recuperáveis ao longo de 2.000 operações e as 48 interrupções não geraram nenhum PUT duplicado.
+
+## RC17 · Em validação
 
 ### Compilação 212
 

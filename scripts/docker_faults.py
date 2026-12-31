@@ -95,6 +95,9 @@ def interruptions(remote, late=False, *, audit=None):
                         and 200 <= answer.status < 300):
                     events.append("lost")
                     return
+                transform = getattr(audit, "transform", None)
+                if transform is not None:
+                    result = transform(method, self.path, answer.status, result)
                 self.send_response(answer.status)
                 for name, value in answer.getheaders():
                     if name.lower() not in {"connection", "date", "server", "transfer-encoding",

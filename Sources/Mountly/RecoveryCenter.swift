@@ -186,22 +186,26 @@ struct RecoveryCenter: View {
   private var id: UUID { bridge.storage.profile.id }
   private var hasS3: Bool { bridge.storage.profile.kind == .s3 }
 
+  @ViewBuilder private var historyActions: some View {
+    Button(L("Atividades por arquivo")) { activities = true }
+    if bridge.storage.profile.kind == .dav || hasS3 {
+      Button(hasS3 ? L("Duplicações…") : L("Renomeações…")) {
+        model.showBatchNames(id: id, bridge: bridge, directory: "", history: true)
+      }
+    }
+    if hasS3 { Button(L("Lotes do S3…")) { batches = true } }
+  }
+
   var body: some View {
     VStack(alignment: .leading, spacing: 10) {
-      HStack {
-        Button(L("Atividades por arquivo")) { activities = true }
-          .sheet(isPresented: $activities) { FileHistoryView(log: bridge.storage.fileHistory) }
-        if bridge.storage.profile.kind == .dav {
-          Button(L("Renomeações…")) {
-            model.showRenames(id: id, bridge: bridge, directory: "", history: true)
-          }
-        }
-        if hasS3 {
-          Button(L("Lotes do S3…")) { batches = true }
-            .sheet(isPresented: $batches) {
-              S3BatchHistoryView(model: model, storage: bridge.storage).presentationSizing(.fitted)
-            }
-        }
+      ViewThatFits(in: .horizontal) {
+        HStack { historyActions }.fixedSize()
+        HStack(spacing: 6) { historyActions }.controlSize(.small).fixedSize()
+        VStack(alignment: .leading, spacing: 6) { historyActions }
+      }
+      .sheet(isPresented: $activities) { FileHistoryView(log: bridge.storage.fileHistory) }
+      .sheet(isPresented: $batches) {
+        S3BatchHistoryView(model: model, storage: bridge.storage).presentationSizing(.fitted)
       }
       Picker(
         L("Recuperação"),

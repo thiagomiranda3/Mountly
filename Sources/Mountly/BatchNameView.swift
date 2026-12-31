@@ -1,20 +1,22 @@
 import MountCore
 import SwiftUI
 
-struct DAVRenameView: View {
-  @ObservedObject var state: DAVRenameModel
-  @State private var confirmation: DAVRenameReview?
+struct BatchNameView: View {
+  @ObservedObject var state: BatchNameModel
+  @State private var confirmation: BatchNameReview?
 
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
       HStack(spacing: 12) {
-        Image(systemName: "pencil.and.list.clipboard")
+        Image(systemName: state.duplicating ? "doc.on.doc" : "pencil.and.list.clipboard")
           .font(.title2).foregroundStyle(Color.accentColor)
         VStack(alignment: .leading, spacing: 3) {
-          Text(L("Renomear em lote")).font(.title3.bold())
-          Text(state.storage.profile.name + " · WebDAV · /" + path)
-            .font(.callout).foregroundStyle(.secondary).lineLimit(1)
-            .truncationMode(.middle).help(path)
+          Text(state.title).font(.title3.bold())
+          Text(
+            state.storage.profile.name + " · " + state.storage.profile.kind.label + " · /" + path
+          )
+          .font(.callout).foregroundStyle(.secondary).lineLimit(1)
+          .truncationMode(.middle).help(path)
         }
         Spacer()
         actions.disabled(state.busy)
@@ -24,7 +26,7 @@ struct DAVRenameView: View {
         switch state.screen {
         case .select:
           if let folder = state.folder {
-            RenameSelection(state: state, folder: folder).id(folder.id)
+            BatchSelectionView(state: state, folder: folder).id(folder.id)
           } else {
             Spacer()
           }
@@ -60,12 +62,16 @@ struct DAVRenameView: View {
     .background(Color(nsColor: .windowBackgroundColor))
     .onAppear { state.start() }
     .alert(
-      L("Renomear os arquivos conferidos?"),
+      state.duplicating ? L("Criar as cópias no S3?") : L("Renomear os arquivos conferidos?"),
       isPresented: Binding(
         get: { confirmation != nil }, set: { if !$0 { confirmation = nil } }),
       presenting: confirmation
     ) { approval in
-      Button(L("Renomear"), role: .destructive) { state.execute(approval) }
+      if state.duplicating {
+        Button(L("Criar cópias")) { state.execute(approval) }
+      } else {
+        Button(L("Renomear"), role: .destructive) { state.execute(approval) }
+      }
       Button(L("Cancelar"), role: .cancel) {}
     } message: { approval in
       Text(
@@ -73,9 +79,11 @@ struct DAVRenameView: View {
           format: L("Arquivos selecionados em %@ · %d"), state.storage.profile.name,
           approval.preview.pairs.count)
           + "\n\n"
-          + L(
-            "Cada arquivo será renomeado separadamente no servidor. Se o lote parar, as alterações confirmadas serão mantidas."
-          ))
+          + (state.duplicating
+            ? L("Os originais serão mantidos. Se o lote parar, as cópias já criadas ficarão no S3.")
+            : L(
+              "Cada arquivo será renomeado separadamente no servidor. Se o lote parar, as alterações confirmadas serão mantidas."
+            )))
     }
   }
 
@@ -104,7 +112,7 @@ struct DAVRenameView: View {
   }
 
   @ViewBuilder private func preview(
-    _ plan: DAVRenameFolder.Preview, approval: DAVRenameReview? = nil
+    _ plan: BatchNameFolder.Preview, approval: BatchNameReview? = nil
   ) -> some View {
     HStack {
       Label(
@@ -118,21 +126,33 @@ struct DAVRenameView: View {
     pairs(plan.pairs)
     if let approval {
       Text(
-        L(
-          "O Mountly confere o original antes de cada alteração e mantém uma cópia local se a resposta do servidor for incerta."
-        )
+        state.duplicating
+          ? String(
+            format: L(
+              "Após a confirmação, o Mac lerá cerca de %@ para verificar as cópias. Use um serviço que respeite a criação condicional."
+            ), bytes(plan.bytes * 3))
+          : L(
+            "O Mountly confere o original antes de cada alteração e mantém uma cópia local se a resposta do servidor for incerta."
+          )
       )
       .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       HStack {
         Spacer()
-        Button(L("Renomear no servidor…")) { confirmation = approval }.buttonStyle(
+        Button(state.duplicating ? L("Criar cópias…") : L("Renomear no servidor…")) {
+          confirmation = approval
+        }.buttonStyle(
           .borderedProminent)
       }
     } else {
       Text(
-        L(
-          "Conferir lê o conteúdo dos arquivos selecionados sem renomear nada. Você ainda poderá revisar a seleção."
-        )
+        state.duplicating
+          ? String(
+            format: L(
+              "Conferir lê %@ sem criar cópias. O serviço pode cobrar pelo tráfego e pelo armazenamento."
+            ), bytes(plan.bytes))
+          : L(
+            "Conferir lê o conteúdo dos arquivos selecionados sem renomear nada. Você ainda poderá revisar a seleção."
+          )
       )
       .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       HStack {
@@ -142,7 +162,7 @@ struct DAVRenameView: View {
     }
   }
 
-  private func pairs(_ values: [DAVRenameFolder.Pair], record: DAVRenameRecord? = nil) -> some View
+  private func pairs(_ values: [BatchNameFolder.Pair], record: BatchNameRecord? = nil) -> some View
   {
     VStack(spacing: 0) {
       HStack(spacing: 12) {
@@ -184,7 +204,7 @@ struct DAVRenameView: View {
       .frame(maxWidth: .infinity, alignment: .leading).help(value)
   }
 
-  @ViewBuilder private func outcome(_ value: DAVRenameRecord.Outcome) -> some View {
+  @ViewBuilder private func outcome(_ value: BatchNameRecord.Outcome) -> some View {
     switch value {
     case .confirmed:
       Label(L("Confirmado"), systemImage: "checkmark.circle.fill").foregroundStyle(.green)
@@ -195,7 +215,7 @@ struct DAVRenameView: View {
     }
   }
 
-  @ViewBuilder private func report(_ record: DAVRenameRecord) -> some View {
+  @ViewBuilder private func report(_ record: BatchNameRecord) -> some View {
     HStack {
       Text(String(format: L("Confirmados · %d de %d"), record.confirmed, record.pairs.count)).font(
         .headline)
@@ -206,9 +226,11 @@ struct DAVRenameView: View {
     pairs(record.pairs, record: record)
     if let index = record.uncertain {
       Text(
-        L(
-          "Confira os dois nomes antes de tentar novamente. O original está reservado para recuperação."
-        )
+        state.duplicating
+          ? L("Confira a origem e o destino no S3. Nenhuma operação foi repetida.")
+          : L(
+            "Confira os dois nomes antes de tentar novamente. O original está reservado para recuperação."
+          )
       )
       .fixedSize(horizontal: false, vertical: true)
       HStack {
@@ -216,7 +238,9 @@ struct DAVRenameView: View {
         if state.canStart {
           Button(L("Conferir no servidor")) { state.observe(record) }
         }
-        Button(L("Salvar original…")) { state.save(record) }.buttonStyle(.borderedProminent)
+        if !state.duplicating {
+          Button(L("Salvar original…")) { state.save(record) }.buttonStyle(.borderedProminent)
+        }
       }
     } else {
       Text(L("O resultado mostra o que este Mac confirmou durante o lote."))
@@ -225,7 +249,10 @@ struct DAVRenameView: View {
   }
 
   @ViewBuilder private func history(_ page: BatchReceipts.HistoryPage) -> some View {
-    Label(L("Histórico de renomeações"), systemImage: "clock.arrow.circlepath").font(.headline)
+    Label(
+      state.duplicating ? L("Histórico de duplicações") : L("Histórico de renomeações"),
+      systemImage: "clock.arrow.circlepath"
+    ).font(.headline)
     Text(L("Abrir um registro lê o resultado salvo neste Mac. Nenhuma operação será repetida."))
       .font(.callout).foregroundStyle(.secondary)
     if page.total == 0 {
@@ -262,16 +289,16 @@ private func bytes(_ count: Int64) -> String {
   ByteCountFormatter.string(fromByteCount: count, countStyle: .file)
 }
 
-private struct RenameSelection: View {
-  @ObservedObject var state: DAVRenameModel
-  let folder: DAVRenameFolder
+private struct BatchSelectionView: View {
+  @ObservedObject var state: BatchNameModel
+  let folder: BatchNameFolder
   @State private var query = ""
   @State private var filtered: [Int]?
   @State private var number = 0
   @State private var completedQuery = ""
   private static let pageSize = 64
   private var count: Int { filtered?.count ?? folder.files.count }
-  private var limit: Int { DAVRenameFolder.limit }
+  private var limit: Int { BatchNameFolder.limit }
   private var ready: Bool { completedQuery == query }
   private var visible: [Int] {
     let first = min(number * Self.pageSize, count)
@@ -345,7 +372,7 @@ private struct RenameSelection: View {
         .foregroundStyle(.secondary)
       Spacer()
       Button(L("Ver prévia")) { state.preview() }.buttonStyle(.borderedProminent)
-        .disabled(state.selection.isEmpty || state.rule == DAVRenameFolder.Rule())
+        .disabled(state.selection.isEmpty || state.rule == BatchNameFolder.Rule())
     }
   }
 

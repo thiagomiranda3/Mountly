@@ -2080,8 +2080,8 @@ extension Storage {
 }
 
 extension Storage {
-  func renameTransport(_ session: Session) async throws -> DAVRenameTransport {
-    guard profile.allowsDAVRenames else { throw DAVRenameFolder.unavailable }
+  func batchNameTransport(_ session: Session) async throws -> BatchNameTransport {
+    guard profile.batchNameOperation != nil else { throw BatchNameFolder.unavailable }
     try Task.checkCancellation()
     return try await run { store in
       try store.checkSession(session)
@@ -2089,11 +2089,11 @@ extension Storage {
         store.memory.permitsParallelRead
           && store.readPolicy.allowsParallel(power: store.reducedPower)
         ? AuxiliaryRead(store.profile) : nil
-      return DAVRenameTransport(owner: store, session: session, from: store.remote, permit: permit)
+      return BatchNameTransport(owner: store, session: session, from: store.remote, permit: permit)
     }
   }
 
-  func onRenameQueue<T: Sendable>(_ operation: @escaping @Sendable (Remote) throws -> T)
+  func onBatchNameQueue<T: Sendable>(_ operation: @escaping @Sendable (Remote) throws -> T)
     async throws -> T
   {
     try await run { try operation($0.remote) }

@@ -2,9 +2,7 @@ import Foundation
 
 /// A snapshot of the observed result. This type cannot run a mutation.
 /// Even a complete receipt only describes the instant of verification.
-package struct DAVRenameRecord: Sendable {
-  package static let root = Journal.root.deletingLastPathComponent().appendingPathComponent(
-    "DAVRenames", isDirectory: true)
+package struct BatchNameRecord: Sendable {
   static let manifest = "rename.plist"
   static let steps = "steps"
   static let completion = "finish.plist"
@@ -13,42 +11,48 @@ package struct DAVRenameRecord: Sendable {
     let count: Int
   }
   struct Header: Codable, Sendable {
-    let format: Int
+    let format: BatchNameOperation
     let id, profile: UUID
     let target: String
     let started: Date
     let folder: String
-    let pairs: [DAVRenameFolder.Pair]
+    let pairs: [BatchNameFolder.Pair]
     let digests: [Data]
     let witness: ClaimWitness.Identity
     let ledger: CopyNode
-    var prefix: String { "rename/\(id.uuidString)/\(target)/" }
+    var prefix: String {
+      let kind = format == .renameDAV ? "rename" : "s3-copy"
+      return "\(kind)/\(id.uuidString)/\(target)/"
+    }
 
     func validate(for profile: Profile, at url: URL, lock: ClaimWitness) throws {
       let observed = lock.identity
-      guard format == 1, id.uuidString == url.lastPathComponent, self.profile == profile.id,
-        profile.kind == .dav, target == profile.recoveryTarget(folder),
+      guard format == BatchNameOperation(profile.kind), id.uuidString == url.lastPathComponent,
+        self.profile == profile.id, target == profile.recoveryTarget(folder),
         witness.volume == observed.volume, witness.inode == observed.inode,
         witness.seconds == observed.seconds, witness.nanos == observed.nanos,
         started.timeIntervalSince1970.isFinite,
-        (1...DAVRenameFolder.limit).contains(pairs.count), digests.count == pairs.count,
+        (1...BatchNameFolder.limit).contains(pairs.count), digests.count == pairs.count,
         digests.allSatisfy({ $0.count == 32 })
       else { throw BatchReceipts.damaged }
-      try DAVRenameFolder.requirePath(folder)
+      try BatchNameFolder.requirePath(folder)
       var names = Set<String>()
       for pair in pairs {
-        guard DAVRenameFolder.eligible(pair.from), DAVRenameFolder.allowed(pair.to),
-          names.insert(DAVRenameFolder.key(pair.from.name)).inserted,
-          names.insert(DAVRenameFolder.key(pair.to)).inserted
+        guard BatchNameFolder.eligible(pair.from), BatchNameFolder.allowed(pair.to),
+          names.insert(BatchNameFolder.key(pair.from.name)).inserted,
+          names.insert(BatchNameFolder.key(pair.to)).inserted
         else { throw BatchReceipts.damaged }
-        _ = try pathParts(pair.source(in: folder))
-        _ = try pathParts(pair.destination(in: folder))
+        if format == .duplicateS3, !BatchNameFolder.canDuplicate(pair.from) {
+          throw BatchReceipts.damaged
+        }
+        try BatchNameFolder.checkKey(pair.source(in: folder), profile: profile)
+        try BatchNameFolder.checkKey(pair.destination(in: folder), profile: profile)
       }
     }
   }
 
   package enum Outcome: Sendable { case confirmed, uncertain, unattempted }
-  package var pairs: [DAVRenameFolder.Pair] { header.pairs }
+  package var pairs: [BatchNameFolder.Pair] { header.pairs }
   package var directory: String { header.folder }
   package var started: Date { header.started }
   package var confirmed: Int { receipts / 2 }
@@ -64,7 +68,7 @@ package struct DAVRenameRecord: Sendable {
   }
 
   @concurrent package static func load(
-    _ summary: BatchReceipts.Summary, profile: Profile, base: URL = root
+    _ summary: BatchReceipts.Summary, profile: Profile, base: URL
   ) async throws -> Self {
     try await RecoveryIO.read(for: profile.id) {
       let url = base.appendingPathComponent(profile.id.uuidString, isDirectory: true)
@@ -100,7 +104,7 @@ package struct DAVRenameRecord: Sendable {
   @concurrent package func saveOriginal(to destination: URL, in parent: LocalCopyFolder)
     async throws
   {
-    guard let i = uncertain else { throw BatchReceipts.damaged }
+    guard header.format == .renameDAV, let i = uncertain else { throw BatchReceipts.damaged }
     try await RecoveryIO.perform(for: header.profile) {
       try Journal.checkDirectory(url)
       guard try JournalFiles.Directory(url).node == node else { throw BatchReceipts.damaged }
@@ -126,17 +130,24 @@ package struct DAVRenameRecord: Sendable {
     }
   }
 
-  package enum Observation: Sendable { case original, renamed, inconclusive }
+  package enum Observation: Sendable { case original, renamed, duplicated, inconclusive }
 
   /// A follow-up is an observation, never a new approval or a retry.
   @concurrent package func observe(on storage: Storage) async throws -> Observation {
-    guard let index = uncertain, storage.profile.recoveryTarget(directory) == header.target else {
-      throw DAVRenameFolder.changed
+    guard let index = uncertain, BatchNameOperation(storage.profile.kind) == header.format,
+      storage.profile.id == header.profile,
+      storage.profile.recoveryTarget(directory) == header.target
+    else {
+      throw BatchNameFolder.changed
     }
     let session = storage.currentSession
     let pair = pairs[index]
-    let channel = try await storage.renameTransport(session)
+    let channel = try await storage.batchNameTransport(session)
     let entries = try await channel.listing(directory)
+    if header.format == .duplicateS3 {
+      return try await observeDuplicate(
+        pair, entries: entries, expected: header.digests[index], on: channel)
+    }
     guard let entry = Self.singleEntry(pair, entries),
       entry.versioned, !entry.directory, entry.size == pair.from.size
     else { return .inconclusive }
@@ -151,12 +162,12 @@ package struct DAVRenameRecord: Sendable {
 
   /// Accept exactly one of the two spellings, without case/width aliases
   /// or duplicate names. A newly created source keeps the result uncertain.
-  static func singleEntry(_ pair: DAVRenameFolder.Pair, _ entries: [Entry]) -> Entry? {
-    let source = DAVRenameFolder.key(pair.from.name)
-    let target = DAVRenameFolder.key(pair.to)
+  static func singleEntry(_ pair: BatchNameFolder.Pair, _ entries: [Entry]) -> Entry? {
+    let source = BatchNameFolder.key(pair.from.name)
+    let target = BatchNameFolder.key(pair.to)
     var match: Entry?
     for entry in entries {
-      let key = DAVRenameFolder.key(entry.name)
+      let key = BatchNameFolder.key(entry.name)
       guard key == source || key == target else { continue }
       guard match == nil,
         entry.name.utf8.elementsEqual(pair.from.name.utf8)

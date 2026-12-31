@@ -3,30 +3,32 @@ import MountCore
 import SwiftUI
 
 extension Manager {
-  func showRenames(id: UUID, bridge: Bridge, directory: String, history: Bool = false) {
+  func showBatchNames(id: UUID, bridge: Bridge, directory: String, history: Bool = false) {
     do {
       let origin = try MountedOrigin(self, id: id)
-      guard origin.bridge === bridge, bridge.storage.profile.kind == .dav else {
+      guard origin.bridge === bridge,
+        let operation = BatchNameOperation(bridge.storage.profile.kind)
+      else {
         throw Failure(L("Monte o volume primeiro."))
       }
-      let state = DAVRenameModel(
+      let state = BatchNameModel(
         model: self, origin: origin, storage: bridge.storage,
-        directory: directory, history: history)
+        directory: directory, history: history, base: operation.root)
       presentPreview(
         TransferPreviewWindow(
-          self, title: L("Renomear em lote"), onClose: { state.cancel() },
-          content: DAVRenameView(state: state)))
+          self, title: state.title, onClose: { state.cancel() },
+          content: BatchNameView(state: state)))
     } catch { alert = error.localizedDescription }
   }
 }
 
-@MainActor final class DAVRenameModel: ObservableObject {
+@MainActor final class BatchNameModel: ObservableObject {
   enum Screen {
     case select
-    case preview(DAVRenameFolder.Preview)
-    case reviewed(DAVRenameReview)
+    case preview(BatchNameFolder.Preview)
+    case reviewed(BatchNameReview)
     case history(BatchReceipts.HistoryPage)
-    case report(DAVRenameRecord)
+    case report(BatchNameRecord)
   }
   let manager: Manager
   let origin: MountedOrigin
@@ -39,19 +41,23 @@ extension Manager {
   private var historyIndex = 0
 
   @Published private(set) var screen = Screen.select
-  @Published private(set) var folder: DAVRenameFolder?
+  @Published private(set) var folder: BatchNameFolder?
   @Published private(set) var message: String?
   @Published private(set) var issue: String?
   @Published private(set) var activity: String?
   @Published private(set) var stopping = false
   @Published var selection = Set<Int>()
-  @Published var rule = DAVRenameFolder.Rule()
+  @Published var rule = BatchNameFolder.Rule()
   var busy: Bool { activity != nil }
-  var canStart: Bool { storage.profile.allowsDAVRenames && origin.bridge?.isLocal == false }
+  var duplicating: Bool { storage.profile.kind == .s3 }
+  var title: String { duplicating ? L("Duplicar em lote no S3") : L("Renomear em lote") }
+  var canStart: Bool {
+    storage.profile.batchNameOperation != nil && origin.bridge?.isLocal == false
+  }
 
   init(
     model: Manager, origin: MountedOrigin, storage: Storage,
-    directory: String, history: Bool = false, base: URL = DAVRenameRecord.root
+    directory: String, history: Bool = false, base: URL
   ) {
     manager = model
     self.origin = origin
@@ -106,7 +112,7 @@ extension Manager {
     screen = .select
     run(L("Lendo a pasta…")) { [self] in
       try origin.requireMounted(manager)
-      let result = try await DAVRenameFolder.open(storage, path: directory)
+      let result = try await BatchNameFolder.open(storage, path: directory)
       try origin.requireMounted(manager)
       folder = result
     }
@@ -145,10 +151,10 @@ extension Manager {
     }
   }
 
-  func execute(_ approval: DAVRenameReview) {
+  func execute(_ approval: BatchNameReview) {
     guard !busy, case .reviewed(let current) = screen, current === approval else { return }
     let id = origin.id
-    let text = L("Renomeando arquivos…")
+    let text = duplicating ? L("Criando cópias no S3…") : L("Renomeando arquivos…")
     run(text) { [self] in
       try origin.requireMounted(manager)
       guard manager.working[id] == nil, manager.copies[id] == nil,
@@ -167,7 +173,10 @@ extension Manager {
       issue = result.interruption
       if !result.record.complete {
         manager.notify(
-          storage.profile.name, L("Renomeação interrompida. Confira o histórico do lote."))
+          storage.profile.name,
+          duplicating
+            ? L("Cópia interrompida. Confira o histórico do lote.")
+            : L("Renomeação interrompida. Confira o histórico do lote."))
       }
     }
   }
@@ -187,13 +196,13 @@ extension Manager {
 
   func report(_ summary: BatchReceipts.Summary) {
     run(L("Lendo o resultado…")) { [self] in
-      let record = try await DAVRenameRecord.load(summary, profile: storage.profile, base: base)
+      let record = try await BatchNameRecord.load(summary, profile: storage.profile, base: base)
       try Task.checkCancellation()
       screen = .report(record)
     }
   }
 
-  func observe(_ record: DAVRenameRecord) {
+  func observe(_ record: BatchNameRecord) {
     run(L("Conferindo os dois nomes…")) { [self] in
       try origin.requireMounted(manager)
       let result = try await record.observe(on: storage)
@@ -202,14 +211,20 @@ extension Manager {
         switch result {
         case .original: L("O conteúdo confere no nome original. Nenhuma nova operação foi enviada.")
         case .renamed: L("O conteúdo confere no nome novo. Nenhuma nova operação foi enviada.")
+        case .duplicated:
+          L(
+            "Os dois arquivos têm o conteúdo conferido. A consulta não identifica quem criou a cópia."
+          )
         case .inconclusive:
-          L("Não foi possível confirmar uma única cópia. Confira os dois nomes no servidor.")
+          duplicating
+            ? L("Confira a origem e o destino no S3. Nenhuma operação foi repetida.")
+            : L("Não foi possível confirmar uma única cópia. Confira os dois nomes no servidor.")
         }
     }
   }
 
-  func save(_ record: DAVRenameRecord) {
-    guard let index = record.uncertain else { return }
+  func save(_ record: BatchNameRecord) {
+    guard !duplicating, let index = record.uncertain else { return }
     run(L("Salvando o original…")) { [self] in
       let panel = NSSavePanel()
       panel.nameFieldStringValue = record.pairs[index].from.name

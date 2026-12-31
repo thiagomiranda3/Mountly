@@ -1,16 +1,41 @@
 import Foundation
 import Synchronization
 
+/// These values are persisted. The first format remains compatible with
+/// WebDAV rename receipts written before S3 duplicates were introduced.
+package enum BatchNameOperation: Int, Codable, Sendable {
+  case renameDAV = 1
+  case duplicateS3 = 2
+
+  package init?(_ kind: Provider) {
+    switch kind {
+    case .dav: self = .renameDAV
+    case .s3: self = .duplicateS3
+    default: return nil
+    }
+  }
+
+  package var root: URL {
+    Journal.root.deletingLastPathComponent().appendingPathComponent(
+      self == .renameDAV ? "DAVRenames" : "S3Duplicates", isDirectory: true)
+  }
+}
+
 extension Profile {
-  package var allowsDAVRenames: Bool { kind == .dav && canWrite && !usesLocalDisk }
+  package var batchNameOperation: BatchNameOperation? {
+    guard canWrite, !usesLocalDisk else { return nil }
+    return BatchNameOperation(kind)
+  }
+  package var allowsDAVRenames: Bool { batchNameOperation == .renameDAV }
 }
 
 /// A single level of the remote tree. Keep every sibling (including
 /// unsupported and hidden entries) in the collision index.
-package struct DAVRenameFolder: Sendable {
+package struct BatchNameFolder: Sendable {
   package static let limit = 256
   package let id = UUID()
   package let path: String
+  package let operation: BatchNameOperation
   package let files: [Entry]
   package let excluded: Int
   let storage: Storage
@@ -18,10 +43,11 @@ package struct DAVRenameFolder: Sendable {
   private let names: Set<String>
 
   static var unavailable: Failure {
-    Failure(L("Escolha arquivos com versão forte em uma pasta WebDAV de rede com escrita."), 403)
+    Failure(
+      L("Escolha arquivos com versão forte em uma pasta de rede S3 ou WebDAV com escrita."), 403)
   }
   static var changed: Failure {
-    Failure(L("Os nomes ou o conteúdo mudaram. Confira novamente antes de renomear."), 412)
+    Failure(L("Os nomes ou o conteúdo mudaram. Confira novamente antes de continuar."), 412)
   }
 
   static func key(_ name: String) -> String {
@@ -44,6 +70,18 @@ package struct DAVRenameFolder: Sendable {
       && entry.size >= 0 && entry.modified.timeIntervalSince1970.isFinite && allowed(entry.name)
   }
 
+  static func canDuplicate(_ entry: Entry) -> Bool {
+    entry.size <= (Int64(5) << 30) * 10_000 && (try? MultipartListing.tag(entry.etag)) != nil
+  }
+
+  static func checkKey(_ path: String, profile: Profile) throws {
+    _ = try pathParts(path)
+    if profile.kind == .s3 {
+      guard try profile.path(path).utf8.count <= 1024 else { throw Self.unavailable }
+    }
+    _ = try profile.url(path)
+  }
+
   static func requirePath(_ folder: String) throws {
     let parts = try pathParts(folder)
     guard parts.count < 128, parts.joined(separator: "/").utf8.elementsEqual(folder.utf8),
@@ -52,7 +90,8 @@ package struct DAVRenameFolder: Sendable {
   }
 
   init(_ storage: Storage, path: String, session: Storage.Session, entries: [Entry]) throws {
-    guard storage.profile.allowsDAVRenames else { throw Self.unavailable }
+    guard let action = storage.profile.batchNameOperation else { throw Self.unavailable }
+    operation = action
     try Self.requirePath(path)
     try storage.checkSession(session)
     var index = Set<String>()
@@ -67,13 +106,14 @@ package struct DAVRenameFolder: Sendable {
     names = index
     files = entries.filter {
       Self.eligible($0) && !ambiguous.contains(Self.key($0.name))
+        && (action != .duplicateS3 || Self.canDuplicate($0))
     }.sorted { $0.name.utf8.lexicographicallyPrecedes($1.name.utf8) }
     excluded = entries.count - files.count
   }
 
   @concurrent package static func open(_ storage: Storage, path: String) async throws -> Self {
     let session = storage.currentSession
-    let entries = try await storage.renameTransport(session).listing(path)
+    let entries = try await storage.batchNameTransport(session).listing(path)
     try Task.checkCancellation()
     return try Self(storage, path: path, session: session, entries: entries)
   }
@@ -94,7 +134,7 @@ package struct DAVRenameFolder: Sendable {
       let updated = find.isEmpty ? stem : stem.replacingOccurrences(of: find, with: replacement)
       let result = (prefix + updated + suffix + (ext.isEmpty ? "" : "." + ext))
         .precomposedStringWithCanonicalMapping
-      guard DAVRenameFolder.allowed(result) else { throw invalid }
+      guard BatchNameFolder.allowed(result) else { throw invalid }
       return result
     }
     private var invalid: Failure {
@@ -112,13 +152,15 @@ package struct DAVRenameFolder: Sendable {
   package struct Preview: Sendable {
     package let pairs: [Pair]
     package let bytes: Int64
+    package let operation: BatchNameOperation
     let storage: Storage
     let path: String
     let session: Storage.Session
 
-    fileprivate init(folder: DAVRenameFolder, pairs: [Pair], bytes: Int64) {
+    fileprivate init(folder: BatchNameFolder, pairs: [Pair], bytes: Int64) {
       self.pairs = pairs
       self.bytes = bytes
+      operation = folder.operation
       path = folder.path
       session = folder.session
       storage = folder.storage
@@ -128,8 +170,8 @@ package struct DAVRenameFolder: Sendable {
     /// preview, even if the server reuses an ETag for new content.
     @concurrent package func review(
       progress: @Sendable (Int) async -> Void = { _ in }
-    ) async throws -> DAVRenameReview {
-      let channel = try await storage.renameTransport(session)
+    ) async throws -> BatchNameReview {
+      let channel = try await storage.batchNameTransport(session)
       try await validate(on: channel)
       var digests = [Data]()
       for pair in pairs {
@@ -140,13 +182,13 @@ package struct DAVRenameFolder: Sendable {
         await progress(digests.count)
       }
       try await validate(on: channel)
-      return DAVRenameReview(preview: self, digests: digests)
+      return BatchNameReview(preview: self, digests: digests)
     }
 
-    func validate(on channel: DAVRenameTransport) async throws {
+    func validate(on channel: BatchNameTransport) async throws {
       try Task.checkCancellation()
       let entries = try await channel.listing(path)
-      try DAVRenameFolder.validate(pairs, against: entries, in: path, profile: storage.profile)
+      try BatchNameFolder.validate(pairs, against: entries, in: path, profile: storage.profile)
       try storage.checkSession(session)
     }
   }
@@ -169,8 +211,7 @@ package struct DAVRenameFolder: Sendable {
       }
       let pair = Pair(from: entry, to: newName)
       for target in [pair.source(in: path), pair.destination(in: path)] {
-        _ = try pathParts(target)
-        _ = try storage.profile.url(target)
+        try Self.checkKey(target, profile: storage.profile)
       }
       guard total <= Int64.max - entry.size else { throw Self.unavailable }
       total += entry.size
@@ -203,7 +244,7 @@ package struct DAVRenameFolder: Sendable {
     if !markers.isEmpty {
       for pair in pairs {
         for target in [pair.source(in: path), pair.destination(in: path)] {
-          if let signal = EditorSignal(target, profile: profile, reviewingDAV: true),
+          if let signal = EditorSignal(target, profile: profile, reviewingBatch: true),
             signal.present(in: markers)
           {
             throw signal
@@ -216,11 +257,11 @@ package struct DAVRenameFolder: Sendable {
 
 /// A review is bound to one live Storage instance. Even if two UI actions
 /// arrive together the approval is consumed once, including after failure.
-package final class DAVRenameReview: Sendable {
-  package let preview: DAVRenameFolder.Preview
+package final class BatchNameReview: Sendable {
+  package let preview: BatchNameFolder.Preview
   let digests: [Data]
   private let used = Mutex(false)
-  fileprivate init(preview: DAVRenameFolder.Preview, digests: [Data]) {
+  fileprivate init(preview: BatchNameFolder.Preview, digests: [Data]) {
     self.preview = preview
     self.digests = digests
   }
@@ -228,7 +269,7 @@ package final class DAVRenameReview: Sendable {
   func claim() throws {
     try preview.storage.checkSession(preview.session)
     try used.withLock { taken in
-      guard !taken else { throw DAVRenameFolder.changed }
+      guard !taken else { throw BatchNameFolder.changed }
       taken = true
     }
   }

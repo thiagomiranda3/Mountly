@@ -353,6 +353,30 @@ A configuração começa vazia e recebe [criptografia do rclone](https://rclone.
 
 Para testar a remoção de uma conta após a renovação, o laboratório substitui o arquivo criptografado por gravação atômica e retém a verificação no rclone enquanto o ator principal executa outra operação. O fluxo deve preservar o novo login. O teste com um remoto local real também cobre uma chave diferente, um arquivo com os mesmos bytes trocado durante a consulta, links e ausência do executável. A conferência usa apenas `listremotes --json` no arquivo da conta. Não há acesso à nuvem.
 
+## Duplicações em lote no S3
+
+O [teste](../scripts/s3_duplicates.py) cria um prefixo aleatório em um bucket descartável. O Mac revisa três arquivos, inclusive um vazio. O intermediário exige versão exata para cada leitura, origem condicionada para a cópia de partes e criação exclusiva na publicação. Recusa exclusões de objetos e pedidos de mutação repetidos. Os testes não usam configurações de serviços pessoais.
+
+```sh
+swift test --filter 's3Duplicate|davRename'
+MOUNTLY_MINIO="$PWD/.build/tools/minio" MOUNTLY_S3_DUPLICATES=1 .build-fixtures/bin/python scripts/fixtures.py
+.build-fixtures/bin/python scripts/s3_duplicates.py
+```
+
+A segunda execução usa o RustFS e um cliente Linux independente no [Docker](#clientes-linux-no-docker). Confira o inventário inteiro e os metadados com o SDK. No controle, espere uma leitura de prévia, uma imediatamente antes da cópia e outra depois, além de uma leitura por destino. Uma única listagem final confere os dois nomes juntos. A leitura de um objeto vazio exige uma resposta vazia e a ETag solicitada.
+
+| Cenário | Resultado esperado |
+|---|---|
+| Conteúdo alterado na segunda leitura ou sessão antiga | Nenhuma publicação |
+| Cancelamento ou troca de sessão depois do primeiro arquivo | Uma cópia e duas linhas sem tentativa |
+| Corpo inesperado em arquivo vazio | Duas cópias e nenhuma gravação para a terceira linha |
+| Destino criado por outro cliente durante o último POST | Versão do outro cliente intacta |
+| Resposta perdida ou leitura do destino adulterada | Sem confirmação, original mantido, nova consulta compara as duas cópias |
+| Origem alterada após a criação da cópia | Nova versão mantida, observação inconclusiva |
+| Encerramento depois da verificação, antes do registro final | Registro reaberto em outro processo, sem repetir a criação |
+
+Em outra execução, defina `MOUNTLY_DUPLICATE_UI=pt-BR` ou `en` junto das duas variáveis do MinIO. O app monta um volume de rede, mostra a seleção, recebe duas confirmações para a mesma prévia e perde a resposta do segundo arquivo. O segundo comando de confirmação deve ser ignorado. Após reabrir o histórico, a conferência usa somente leitura. O processo ejeta o volume ao sair.
+
 ## Renomeações WebDAV em lote
 
 Os testes usam uma pasta temporária e um WsgiDAV de loopback. A camada HTTP apresenta ETags entre aspas, semelhante a um servidor com validador forte. O ensaio de interface monta um volume de rede de teste em cada idioma.

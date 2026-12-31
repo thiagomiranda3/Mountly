@@ -282,10 +282,14 @@ private struct DirectoryBrowser: View {
             model.showLocalDrop(id: id, bridge: bridge, directory: directory)
           }
         }
-        if !bridge.isLocal && bridge.storage.profile.allowsDAVRenames {
-          icon("pencil.and.list.clipboard", L("Renomear em lote…")) {
-            model.showRenames(id: id, bridge: bridge, directory: directory)
-          }
+        if !bridge.isLocal, let operation = bridge.storage.profile.batchNameOperation {
+          let copy = operation == .duplicateS3
+          icon(
+            copy ? "doc.on.doc" : "pencil.and.list.clipboard",
+            copy ? L("Duplicar em lote no S3…") : L("Renomear em lote…")
+          ) {
+            model.showBatchNames(id: id, bridge: bridge, directory: directory)
+          }.disabled(model.working[id] != nil || model.copies[id] != nil)
         }
         if !bridge.isLocal && bridge.storage.profile.canWrite {
           icon("archivebox", L("Enviar pacote do Mac…")) {
