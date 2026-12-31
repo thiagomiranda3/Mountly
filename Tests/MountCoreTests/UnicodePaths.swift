@@ -107,6 +107,7 @@ func remotePathRoundTrip() async throws {
         p.bucket = "mountly-test"
         p.root = "prefix/" + p.root
       }
+      if p.kind.usesFTP { p.exclusiveFTPWriter = true }
       let storage = try Storage(Account(p, secret: "test-only"))
       let output = root.appendingPathComponent(kind.rawValue + ".txt")
       let (resolved, previous) = try await storage.resolvedItem("Docs/café.txt")
@@ -192,6 +193,7 @@ private func writeThroughEditDisk(_ original: Profile, root: URL) async throws {
   p.name = "Unicode-" + String(p.id.uuidString.prefix(8))
   p.localEdits = true
   p.hideLocalDisk = true
+  if p.kind.usesFTP { p.exclusiveFTPWriter = true }
   let storage = try Storage(Account(p, secret: "test-only"))
   let bridge = try await Bridge.editing(
     storage, base: root.appendingPathComponent("edits"),
