@@ -441,5 +441,5 @@ A [comparação por aplicativo](CONCORRENTES.md#dez-opções-de-acesso-pelo-find
 ## Uso de vários volumes ao mesmo tempo
 
 - [x] **[M271 · Comprovar a reutilização da memória de respostas](STATUS.md#reserva-de-memória-durante-a-entrega-ao-finder).** Simular duas respostas que ainda compartilham a mesma reserva e um segundo volume que precisa do restante. Verificar todos os bytes e a reutilização do limite inteiro sob carga.
-- [ ] **M272 · Separar janelas de cópia por conexão.** Distinguir duas conexões no mesmo provedor, preservar a seleção de cada uma e impedir o encerramento durante qualquer envio. Verificar as três interfaces em inglês e português.
+- [x] **[M272 · Separar janelas de cópia por conexão](STATUS.md#compilação-228).** Distinguir duas conexões no mesmo provedor, preservar a seleção de cada uma e impedir o encerramento durante qualquer envio. Verificar as três interfaces em inglês e português.
 - [x] **[M273 · Impedir a reutilização do cliente anterior após uma troca inválida](STATUS.md#compilação-227).** Preservar o ID da tentativa incerta, bloquear a seleção do outro JSON de autorização como documento e verificar que um JSON comum continua elegível.

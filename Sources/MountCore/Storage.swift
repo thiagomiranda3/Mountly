@@ -6,27 +6,18 @@ import Synchronization
 /// read-only browser may take an immutable, unexpired directory snapshot.
 package final class Storage: @unchecked Sendable {
   package let profile: Profile
-  package var offersGoogleDriveCopy: Bool {
-    profile.offersGoogleDriveCopy && remote.account.googleDriveCopyAddress != nil
-  }
-
-  package func matchesGoogleDriveCopy(_ current: Account) -> Bool {
-    guard profile == current.profile,
-      let owner = try? remote.account.googleDriveCopyIdentity(),
-      let candidate = try? current.googleDriveCopyIdentity()
+  // Menu and detail views can redraw frequently. Determine eligibility once
+  // for this immutable mount, then verify the live account at each decision.
+  package let cloudCopyService: CloudCopySource.Service?
+  package func matchesCloudCopy(_ current: Account) -> Bool {
+    guard let service = cloudCopyService, profile == current.profile,
+      let owner = try? remote.account.copyIdentity(for: service),
+      let candidate = try? current.copyIdentity(for: service)
     else { return false }
-    return owner.sameAccount(as: candidate) && owner.address.utf8.elementsEqual(candidate.address.utf8)
+    return owner == candidate && owner.sameAccount(as: candidate)
+      && owner.address.utf8.elementsEqual(candidate.address.utf8)
   }
 
-  package var offersOneDriveCopy: Bool {
-    profile.offersOneDriveCopy && remote.account.oneDriveCopyAddress != nil
-  }
-
-  package func matchesOneDriveCopy(_ current: Account) -> Bool {
-    guard profile == current.profile, let owner = try? remote.account.oneDriveCopyIdentity()
-    else { return false }
-    return (try? current.oneDriveCopyIdentity()) == owner
-  }
   package let fileHistory: FileHistory
   private let queue = DispatchQueue(label: "Mountly.volume", qos: .userInitiated)
   private let health: TransportHealth
@@ -124,6 +115,7 @@ package final class Storage: @unchecked Sendable {
     auxiliary = nil
     health = TransportHealth()
     self.profile = account.profile
+    cloudCopyService = account.cloudCopyService
     rcloneReads = account.profile.kind.cloud && !account.usesDropboxAPI
     self.fileHistory = FileHistory(account.profile)
     self.memory = memory
@@ -148,6 +140,7 @@ package final class Storage: @unchecked Sendable {
     guard let permit = AuxiliaryRead(source.profile) else { return nil }
     auxiliary = permit
     profile = source.profile
+    cloudCopyService = source.cloudCopyService
     fileHistory = source.fileHistory
     memory = source.memory
     cache = source.cache

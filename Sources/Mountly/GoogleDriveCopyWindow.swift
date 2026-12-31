@@ -39,7 +39,7 @@ import SwiftUI
 
   override func releaseWindow() {
     registration = nil
-    if manager?.googleDriveCopyWindow === self { manager?.googleDriveCopyWindow = nil }
+    super.releaseWindow()
   }
 
   override func clear() {
@@ -213,28 +213,5 @@ import SwiftUI
       case .different, .matches: step = .checked(result, fileID)
       }
     }
-  }
-}
-
-extension Manager {
-  func showGoogleDriveCopy(_ summary: Summary) {
-    if let existing = googleDriveCopyWindow {
-      existing.present()
-      return
-    }
-    guard !updates.staging, let storage = bridges[summary.id]?.storage,
-      storage.offersGoogleDriveCopy
-    else { return }
-    let flow = GoogleDriveCopyWindow(self, connection: summary) { [weak self, weak storage] in
-      guard let self, let storage, !self.updates.staging else { throw ProfileList.mismatch }
-      let current = try await self.accountForRead(summary)
-      guard self.bridges[summary.id]?.storage === storage,
-        self.working[summary.id] == nil, storage.matchesGoogleDriveCopy(current),
-        !self.updates.staging
-      else { throw ProfileList.mismatch }
-      return current
-    }
-    googleDriveCopyWindow = flow
-    flow.present()
   }
 }

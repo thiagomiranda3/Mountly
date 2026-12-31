@@ -27,6 +27,11 @@ import Testing
     let root = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let account = try googleDriveTestAccount(at: root)
+    let mounted = try Storage(account)
+    #expect(mounted.cloudCopyService == .googleDrive && mounted.matchesCloudCopy(account))
+    var revised = account
+    revised.profile.catalogRevision = UUID()
+    #expect(!mounted.matchesCloudCopy(revised))
     #expect(account.googleDriveCopyAddress == "teste@example.invalid")
     #expect(account.profile.readOnly && account.oneDriveCopyAddress == nil)
     var changed = account

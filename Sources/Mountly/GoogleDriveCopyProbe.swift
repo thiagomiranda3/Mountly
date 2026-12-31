@@ -36,6 +36,7 @@
       try FileManager.default.createDirectory(
         at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
       defer { try? FileManager.default.removeItem(at: root) }
+      try await CloudCopyWindowsProbe.exercise(model, service: .googleDrive, in: root)
       let original = try CloudApproval.preview(
         for: draft, base: root.appendingPathComponent("account")
       ).confirming(draft)
@@ -69,7 +70,7 @@
           if mode == "outdated" && checks == 4 { throw ProfileList.mismatch }
           return account
         }
-        model.googleDriveCopyWindow = flow
+        _ = try model.copyWindows.resolve(flow.connection, mount: UUID()) { flow }
         defer { flow.window.close() }
         var approvals = 0
         flow.testGrant = { registration, current, attempt in
@@ -228,7 +229,7 @@
           try await render(flow, "confirmed")
         }
       }
-      guard model.googleDriveCopyWindow == nil else { throw Failure("Retained Drive copy window") }
+      guard model.copyWindows.isEmpty else { throw Failure("Retained Drive copy window") }
       print(
         "PASS Google Drive UI consent, JSON selection, ID, progress, stale profile, pinning and cancellation"
       )

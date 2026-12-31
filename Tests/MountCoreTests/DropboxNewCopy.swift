@@ -17,6 +17,37 @@ import Testing
     return try CloudApproval(account, dropbox: access).confirming(account)
   }
 
+  @Test func dropboxNewCopyBindsTheMountedOwnerAndApplication() throws {
+    let account = try newCopyAccount(.loopback(1))
+    let mounted = try Storage(account)
+    #expect(mounted.cloudCopyService == .dropbox)
+    #expect(mounted.matchesCloudCopy(account))
+    let owner = try account.dropboxCopyIdentity()
+    func changed(subject: String? = nil, address: String? = nil, app: String? = nil) throws
+      -> Account
+    {
+      let other = CloudIdentity(
+        provider: .dropbox, subject: subject ?? owner.subject, address: address ?? owner.address,
+        drive: nil, appKey: app ?? owner.appKey)
+      let access = DropboxAccess(
+        owner: account.profile.id, identity: other, refresh: "fixture", api: .loopback(1))
+      var current = account
+      current.dropboxAccess = access
+      _ = try current.dropboxCopyIdentity()
+      return current
+    }
+    #expect(try !mounted.matchesCloudCopy(changed(subject: "dbid:Example-dummy_54321")))
+    #expect(try !mounted.matchesCloudCopy(changed(address: "other@example.invalid")))
+    #expect(try !mounted.matchesCloudCopy(changed(app: "exampleAppKey321")))
+    var old = account
+    old.profile.catalogRevision = UUID()
+    #expect(!mounted.matchesCloudCopy(old))
+    var unverified = account
+    unverified.dropboxAccess = nil
+    #expect(!mounted.matchesCloudCopy(unverified))
+    #expect(try Storage(unverified).cloudCopyService == nil)
+  }
+
   @Test func dropboxNewCopyHasSeparateConsentAndNoOtherTargets() async throws {
     let account = try newCopyAccount(.loopback(1))
     let copy = try DropboxLogin(copyFor: account)

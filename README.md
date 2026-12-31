@@ -4,9 +4,11 @@
 
 Volumes remotos no Finder, controlados por um único ícone na barra de menus. Feito para macOS 27 em Swift 6, SwiftUI e AppKit. Código aberto sob [licença MIT](LICENSE).
 
-**[Baixar RC18 para Apple Silicon](https://github.com/thiagomiranda3/Mountly/releases/tag/v1.0.0-rc.18)** · Para editar por FTP ou FTPS, revise a [confirmação de uso exclusivo](#escrita-em-ftp-e-ftps).
+**[Baixar RC19 para Apple Silicon](https://github.com/thiagomiranda3/Mountly/releases/tag/v1.0.0-rc.19)** · Para editar por FTP ou FTPS, revise a [confirmação de uso exclusivo](#escrita-em-ftp-e-ftps).
 
-**1.0.0-rc.19 em validação** · [Envie ou confira uma cópia no OneDrive](#enviar-uma-cópia-ao-onedrive), [duplique arquivos no S3 com novos nomes](#duplicar-arquivos-em-lote-no-s3), [recupere um cofre do S3 no Mac](#salvar-um-cofre-do-s3-no-mac), [envie um cofre ao S3](#enviar-um-cofre-ao-s3), [guarde uma cópia no Dropbox](#enviar-uma-cópia-ao-dropbox) ou [crie um cofre local](#cofre-local).
+**1.0.0-rc.20 em validação** · [Envie uma cópia ao Google Drive](#enviar-uma-cópia-ao-google-drive) e [trabalhe com duas contas do mesmo serviço](#copiar-com-várias-contas).
+
+**1.0.0-rc.19** · [Envie ou confira uma cópia no OneDrive](#enviar-uma-cópia-ao-onedrive), [duplique arquivos no S3 com novos nomes](#duplicar-arquivos-em-lote-no-s3), [recupere um cofre do S3 no Mac](#salvar-um-cofre-do-s3-no-mac), [envie um cofre ao S3](#enviar-um-cofre-ao-s3), [guarde uma cópia no Dropbox](#enviar-uma-cópia-ao-dropbox) ou [crie um cofre local](#cofre-local).
 
 [Retome um arquivo ou escolha outro nome](#retomar-um-arquivo-ou-escolher-outro-nome), [confira uma cópia de pasta interrompida](#salvar-uma-pasta-offline) e [pause a conferência local](#conferência-antes-de-salvar).
 
@@ -917,6 +919,12 @@ Na compilação 143 ou posterior, o **Dropbox** oferece duas opções de leitura
 A montagem lista arquivos que o Dropbox permite baixar. Documentos que exigem exportação em outro formato podem não aparecer. Cada trecho é pedido pela [revisão da listagem](https://github.com/dropbox/dropbox-api-spec/blob/main/files.stone#L1514-L1527). Se o Dropbox enviar um [hash de conteúdo](https://www.dropbox.com/developers/reference/content-hash), o Mountly também o calcula nas leituras integrais. Nas cópias gerenciadas pelo aplicativo, a conferência inclui os trechos recebidos antes e depois de uma pausa. Um resultado divergente impede a publicação do arquivo. Leituras parciais conferem intervalo, revisão e tamanho. Uma versão indisponível interrompe a leitura.
 
 Para interromper o acesso no servidor, ejete o volume, abra o editor da conexão salva e entre em **Entrar novamente… → Revogar acesso no Dropbox…**. Confira a conta antes de confirmar. A [revogação](https://github.com/dropbox/dropbox-api-spec/blob/main/auth.stone#L84-L91) atinge os tokens vinculados àquela autorização. Se a resposta se perder ou se você já removeu a conexão localmente, confira os aplicativos conectados nos ajustes do Dropbox. Remover uma conexão do Mountly descarta a credencial local. Para voltar a usar uma autorização revogada, entre e salve novamente.
+
+### Copiar com várias contas
+
+A partir da compilação 228, cada conexão com [Dropbox](#enviar-uma-cópia-ao-dropbox), [OneDrive](#enviar-uma-cópia-ao-onedrive) ou [Google Drive](#enviar-uma-cópia-ao-google-drive) tem sua própria janela de cópia. O título mostra o nome do volume. Confira também a conta na janela antes de autorizar. Selecione a mesma ação no menu para voltar ao arquivo que escolheu para aquela conexão.
+
+A janela pertence à montagem em que você a abriu. Se ejetar e montar novamente, confira o resultado anterior antes de fechar a janela e começar outra cópia. Nenhum documento escolhido passa para a nova montagem.
 
 ### Enviar uma cópia ao Dropbox
 

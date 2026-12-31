@@ -48,6 +48,7 @@
         at: root, withIntermediateDirectories: false,
         attributes: [.posixPermissions: 0o700])
       defer { try? FileManager.default.removeItem(at: root) }
+      try await CloudCopyWindowsProbe.exercise(model, service: .oneDrive, in: root)
       let login = try CloudApproval.preview(
         for: draft, base: root.appendingPathComponent("preview"))
       let original = try login.confirming(draft)
@@ -67,7 +68,7 @@
           if mode == "outdated", calls == 3 { throw ProfileList.mismatch }
           return account
         }
-        model.oneDriveCopyWindow = flow
+        _ = try model.copyWindows.resolve(flow.connection, mount: UUID()) { flow }
         defer { flow.window.close() }
         var logins = 0
         flow.testGrant = { login, current in
@@ -180,7 +181,7 @@
           try Data(contentsOf: url) == data
         else { throw Failure("Original changed or stale review") }
       }
-      guard model.oneDriveCopyWindow == nil else { throw Failure("Retained OneDrive window") }
+      guard model.copyWindows.isEmpty else { throw Failure("Retained OneDrive window") }
       print("PASS OneDrive UI consent, final profile check, conflicts, verification and single use")
     }
   }

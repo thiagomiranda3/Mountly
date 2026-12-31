@@ -8,7 +8,13 @@
 
 Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-existing` retornaram sucesso e sobrescreveram uma criação concorrente confirmada pelo Linux. O ensaio do FTPS registrou respostas de sucesso do servidor com transferências incompletas. O rclone recusou dois desses envios em 12 tentativas na rodada com os seis protocolos. A frequência variou entre as rodadas. Isso reforça a importância da conferência de conteúdo. A causa das interrupções entre esses dois programas continua indeterminada.
 
-## RC20 · Em desenvolvimento
+## RC20 · Em validação
+
+### Compilação 228
+
+**[M272 · Janelas por conexão](../README.md#copiar-com-várias-contas).** O menu e os detalhes do volume abrem uma janela para cada conexão. Voltar à mesma montagem preserva a escolha. A troca de conta, de revisão do perfil ou de montagem bloqueia o uso de uma seleção anterior. O Dropbox passa a conferir também o titular, o endereço e o aplicativo da conta montada. A lista de ações disponíveis é calculada na montagem. A conta continua sendo verificada antes de cada operação.
+
+Os 819 testes Swift passaram. Em cada serviço e idioma, duas janelas mantiveram arquivos distintos e o fechamento da primeira durante a leitura da segunda manteve a proteção contra saída. Uma notificação antiga de fechamento não removeu a nova janela. Os laboratórios com um segundo cliente no Alpine passaram para Dropbox, Google Drive e OneDrive, sem repetir um envio após perder a resposta. As contas eram simuladas.
 
 ### Compilação 227
 
@@ -48,7 +54,9 @@ Os 809 testes Swift e as duas línguas da interface passaram. As 49 sessões do 
 
 Os 809 testes Swift passaram. O Thread Sanitizer não apontou corridas nos sete testes selecionados de autorização e progresso. Entre 16 chamadas concorrentes, só uma obteve acesso. O servidor local aceitou um único retorno válido de dois simultâneos. Nenhuma conta real foi usada.
 
-## RC19 · Em validação
+## RC19 · Publicada em 31 de dezembro de 2026
+
+[Baixar o pacote e o SHA-256](https://github.com/thiagomiranda3/Mountly/releases/tag/v1.0.0-rc.19). A revisão `68c493d` passou na validação local de 59 minutos e no GitHub Actions. A rodada incluiu 803 testes Swift iniciais, 80 interrupções de gravação, 2.000 operações em processos separados e os fluxos de interface em português e inglês. As 197 disputas preservaram a edição que perdeu a corrida. Em 48 interrupções combinadas, não houve repetição de PUT. O NFS voltou à rede e o servidor conferiu os 8.388.921 bytes. Ficaram de fora os ensaios opcionais de SMB local e da expansão de 128 GiB, que requer 257 GiB livres.
 
 ### Compilação 222
 

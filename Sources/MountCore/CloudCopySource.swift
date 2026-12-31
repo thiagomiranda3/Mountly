@@ -1,5 +1,26 @@
 import Foundation
 
+extension Account {
+  var cloudCopyService: CloudCopySource.Service? {
+    let service: CloudCopySource.Service
+    switch profile.kind {
+    case .drive: service = .googleDrive
+    case .onedrive: service = .oneDrive
+    case .dropbox: service = .dropbox
+    default: return nil
+    }
+    return (try? copyIdentity(for: service)) == nil ? nil : service
+  }
+
+  func copyIdentity(for service: CloudCopySource.Service) throws -> CloudIdentity {
+    switch service {
+    case .googleDrive: try googleDriveCopyIdentity()
+    case .oneDrive: try oneDriveCopyIdentity()
+    case .dropbox: try dropboxCopyIdentity()
+    }
+  }
+}
+
 /// A reviewed local file. Retain an open descriptor while the user is at
 /// the browser, not an additional copy of the file or a writable token.
 package struct CloudCopySource: Sendable {

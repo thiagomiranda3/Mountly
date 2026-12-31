@@ -45,7 +45,7 @@ import SwiftUI
 
   override func releaseWindow() {
     clientID = ""
-    if manager?.oneDriveCopyWindow === self { manager?.oneDriveCopyWindow = nil }
+    super.releaseWindow()
   }
 
   override func clear() {
@@ -179,27 +179,5 @@ import SwiftUI
       }
       self.selection = nil
     }
-  }
-}
-
-extension Manager {
-  func showOneDriveCopy(_ summary: Summary) {
-    if let existing = oneDriveCopyWindow {
-      existing.present()
-      return
-    }
-    guard !updates.staging, let storage = bridges[summary.id]?.storage, storage.offersOneDriveCopy
-    else { return }
-    let flow = OneDriveCopyWindow(self, connection: summary) { [weak self, weak storage] in
-      guard let self, let storage, !self.updates.staging else { throw ProfileList.mismatch }
-      let current = try await self.accountForRead(summary)
-      guard self.bridges[summary.id]?.storage === storage, self.working[summary.id] == nil,
-        storage.matchesOneDriveCopy(current),
-        !self.updates.staging
-      else { throw ProfileList.mismatch }
-      return current
-    }
-    oneDriveCopyWindow = flow
-    flow.present()
   }
 }

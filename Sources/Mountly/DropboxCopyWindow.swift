@@ -4,7 +4,8 @@ import SwiftUI
 
 /// The menu disappears when the browser opens. Keep one short-lived
 /// confirmation window and no persistent write-capable account.
-@MainActor final class DropboxCopyWindow: NSObject, NSWindowDelegate, ObservableObject {
+@MainActor
+final class DropboxCopyWindow: NSObject, NSWindowDelegate, ObservableObject, CloudCopyPresenting {
   enum Step {
     case selection
     case browser(DropboxLogin)
@@ -15,7 +16,7 @@ import SwiftUI
   let window: NSWindow
   let connection: Summary
   @Published private(set) var step = Step.selection {
-    didSet { window.title = title + " · Mountly" }
+    didSet { window.title = title + " · " + connection.name + " · Mountly" }
   }
   var comparing: Bool {
     if case .comparison = step { return true }
@@ -34,7 +35,7 @@ import SwiftUI
   private var job: Task<Void, Never>?
   private var ticket: UUID?
   private var reference: DropboxCopyReview?
-  private var closed = false
+  private(set) var closed = false
   var working: Bool { ticket != nil }
   #if DEBUG
     var previewBrowser: ((URL) -> Bool)?
@@ -52,7 +53,7 @@ import SwiftUI
       styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false
     )
     super.init()
-    window.title = title + " · Mountly"
+    window.title = title + " · " + connection.name + " · Mountly"
     window.delegate = self
     window.isReleasedWhenClosed = false
     window.hidesOnDeactivate = false
@@ -61,12 +62,6 @@ import SwiftUI
     window.contentViewController = host
     window.setContentSize(NSSize(width: 456, height: 408))
     window.center()
-  }
-
-  func present() {
-    guard !closed else { return }
-    NSApp.activate(ignoringOtherApps: true)
-    window.makeKeyAndOrderFront(nil)
   }
 
   func windowShouldClose(_ sender: NSWindow) -> Bool { !working }
@@ -80,7 +75,7 @@ import SwiftUI
   }
 
   private func releaseWindow() {
-    if manager?.dropboxCopyWindow === self { manager?.dropboxCopyWindow = nil }
+    manager?.copyWindows.release(self)
   }
 
   private func reset() {
@@ -276,28 +271,5 @@ import SwiftUI
       self.step = .result(result)
       self.selection = nil
     }
-  }
-}
-
-extension Manager {
-  func showDropboxCopy(_ summary: Summary) {
-    if let existing = dropboxCopyWindow {
-      existing.present()
-      return
-    }
-    guard !updates.staging, let storage = bridges[summary.id]?.storage,
-      storage.profile.offersDropboxCopy
-    else { return }
-    let flow = DropboxCopyWindow(self, connection: summary) { [weak self, weak storage] in
-      guard let self, let storage, !self.updates.staging else { throw ProfileList.mismatch }
-      let selected = try await self.accountForRead(summary)
-      guard self.bridges[summary.id]?.storage === storage,
-        selected.profile.offersDropboxCopy, self.working[summary.id] == nil,
-        !self.updates.staging
-      else { throw ProfileList.mismatch }
-      return selected
-    }
-    dropboxCopyWindow = flow
-    flow.present()
   }
 }

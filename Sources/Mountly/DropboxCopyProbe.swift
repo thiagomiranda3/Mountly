@@ -31,6 +31,7 @@
         UUID().uuidString, isDirectory: true)
       try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
       defer { try? FileManager.default.removeItem(at: folder) }
+      try await CloudCopyWindowsProbe.exercise(model, service: .dropbox, in: folder)
       let approval = try CloudApproval.preview(for: draft, base: folder, dropboxPort: port)
       let account = try approval.confirming(draft)
       let source = folder.appendingPathComponent("Material.bin")
@@ -47,7 +48,7 @@
           if mode == "stale" && calls == 4 { throw ProfileList.mismatch }
           return account
         }
-        model.dropboxCopyWindow = flow
+        _ = try model.copyWindows.resolve(flow.connection, mount: UUID()) { flow }
         defer { flow.window.close() }
         flow.previewBrowser = { url in
           guard url.host == "www.dropbox.com", url.scheme == "https",
@@ -73,14 +74,16 @@
           guard calls == 2, challenge.isEmpty, flow.selection == nil,
             case .comparison(.missing) = flow.step
           else { throw Failure("Unexpected permission or result for absent name") }
-          guard flow.comparing, flow.window.title == flow.title + " · Mountly" else {
+          guard flow.comparing,
+            flow.window.title == L("Conferir cópia no Dropbox") + " · Mountly Lab · Mountly"
+          else {
             throw Failure("Wrong comparison heading")
           }
           try await render(flow, "missing")
           flow.startOver()
           flow.compare()
           guard !flow.comparing, flow.name.isEmpty, !flow.working, calls == 2,
-            flow.window.title == flow.title + " · Mountly"
+            flow.window.title == L("Enviar cópia ao Dropbox") + " · Mountly Lab · Mountly"
           else {
             throw Failure("Previous comparison still active")
           }
@@ -150,7 +153,7 @@
         }
         guard try Data(contentsOf: source) == data else { throw Failure("Local file changed") }
       }
-      guard model.dropboxCopyWindow == nil else { throw Failure("Retained upload window") }
+      guard model.copyWindows.isEmpty else { throw Failure("Retained upload window") }
       print(
         "PASS private Dropbox copy window, new connection check at confirmation, double click, lost response and readback damage"
       )

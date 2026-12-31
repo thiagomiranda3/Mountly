@@ -302,25 +302,11 @@ private struct DirectoryBrowser: View {
           }.disabled(model.working[id] != nil || model.copies[id] != nil)
         }
         icon("rectangle.split.2x1", L("Comparar pastas")) { comparing = true }
-        if bridge.storage.offersGoogleDriveCopy,
+        if let service = bridge.storage.cloudCopyService,
           let summary = model.profiles.first(where: { $0.id == id })
         {
-          icon("arrow.up.doc", L("Cópia no Google Drive…")) { model.showGoogleDriveCopy(summary) }
-          .disabled(model.updates.staging)
-        }
-        if bridge.storage.offersOneDriveCopy,
-          let summary = model.profiles.first(where: { $0.id == id })
-        {
-          icon("arrow.up.doc", L("Cópia no OneDrive…")) { model.showOneDriveCopy(summary) }
-          .disabled(model.updates.staging)
-        }
-        if bridge.storage.profile.offersDropboxCopy,
-          let summary = model.profiles.first(where: { $0.id == id })
-        {
-          icon("arrow.up.doc", L("Enviar cópia à raiz do Dropbox…")) {
-            model.showDropboxCopy(summary)
-          }
-          .disabled(model.updates.staging)
+          icon("arrow.up.doc", service.menuTitle) { model.showCloudCopy(summary) }
+            .disabled(model.updates.staging)
         }
         if bridge.storage.profile.kind == .s3 {
           icon("tray.full", L("Envios multipart")) { incomplete = true }

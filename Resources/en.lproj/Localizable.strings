@@ -1874,3 +1874,4 @@
 "A conferência baixa a cópia inteira. Etiquetas e outros atributos do Mac ficam no original." = "Verification downloads the entire copy. Finder tags and other Mac attributes stay on the original.";
 "Mantenha o original. Autorize uma nova leitura deste ID para conferir os bytes da tentativa. O envio não será repetido. Esta opção fica disponível até fechar a janela." = "Keep the original. Authorize another read of this ID to check the attempted copy. The upload will not be repeated. This option is available until you close the window.";
 "O ID não está acessível. Pode ter havido uma mudança de permissão. Mantenha o original." = "This file ID is unavailable. Permissions may have changed. Keep the original.";
+"Feche a janela de cópia da montagem anterior antes de iniciar outra." = "Close the copy window for the previous mount before starting a new copy.";

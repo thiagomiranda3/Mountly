@@ -84,8 +84,8 @@ import Testing
     let account = try oneDriveTestAccount(at: root)
     #expect(account.profile.readOnly)
     let mounted = try Storage(account)
-    #expect(mounted.offersOneDriveCopy)
-    #expect(mounted.matchesOneDriveCopy(account))
+    #expect(mounted.cloudCopyService == .oneDrive)
+    #expect(mounted.matchesCloudCopy(account))
     #expect(account.oneDriveCopyAddress == "teste@example.invalid")
     for invalid in [
       "", "../submit", "00000000-0000-0000-0000-000000000000", "HTTPS://example.invalid",
@@ -129,15 +129,15 @@ import Testing
     var changed = account
     changed.profile.id = UUID()
     #expect(changed.oneDriveCopyAddress == nil)
-    #expect(!mounted.matchesOneDriveCopy(changed))
+    #expect(!mounted.matchesCloudCopy(changed))
     changed = account
     changed.profile.root = "/another"
     #expect(changed.oneDriveCopyAddress == nil)
-    #expect(!mounted.matchesOneDriveCopy(changed))
+    #expect(!mounted.matchesCloudCopy(changed))
     changed = account
     changed.profile.readOnly = false
     #expect(changed.oneDriveCopyAddress == nil)
-    #expect(!mounted.matchesOneDriveCopy(changed))
+    #expect(!mounted.matchesCloudCopy(changed))
     #expect(String(reflecting: a) == "OneDriveCopyLogin")
   }
 

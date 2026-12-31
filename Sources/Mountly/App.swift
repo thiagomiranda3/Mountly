@@ -23,11 +23,7 @@ import UniformTypeIdentifiers
     if let dialog = sender.modalWindow ?? model.settings?.attachedSheet {
       sender.activate(ignoringOtherApps: true)
       dialog.makeKeyAndOrderFront(nil)
-    } else if let copy = model.googleDriveCopyWindow {
-      copy.present()
-    } else if let copy = model.oneDriveCopyWindow {
-      copy.present()
-    } else if let copy = model.dropboxCopyWindow {
+    } else if let copy = model.copyWindows.frontmost(in: sender.orderedWindows) {
       copy.present()
     } else if let login = model.cloudWindow {
       login.present()
@@ -328,16 +324,8 @@ struct Panel: View {
               Button(L("Abrir no Finder")) { model.reveal(id) }
               Button(L("Detalhes do volume")) { detail = Detail(summary: p) }
               Button(L("Copiar caminho local")) { model.copyLocation(id) }
-              if model.bridges[id]?.storage.offersGoogleDriveCopy == true {
-                Button(L("Cópia no Google Drive…")) { model.showGoogleDriveCopy(p) }
-                  .disabled(model.updates.staging)
-              }
-              if model.bridges[id]?.storage.offersOneDriveCopy == true {
-                Button(L("Cópia no OneDrive…")) { model.showOneDriveCopy(p) }
-                  .disabled(model.updates.staging)
-              }
-              if model.bridges[id]?.storage.profile.offersDropboxCopy == true {
-                Button(L("Enviar cópia à raiz do Dropbox…")) { model.showDropboxCopy(p) }
+              if let service = model.bridges[id]?.storage.cloudCopyService {
+                Button(service.menuTitle) { model.showCloudCopy(p) }
                   .disabled(model.updates.staging)
               }
               if writable {

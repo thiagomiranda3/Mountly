@@ -5,7 +5,8 @@ import UniformTypeIdentifiers
 
 /// Shared lifetime, cancellation and progress for one foreground copy.
 /// There is no timer or network activity while a choice is pending.
-@MainActor class CloudCopyWindow: NSObject, NSWindowDelegate, ObservableObject {
+@MainActor class CloudCopyWindow: NSObject, NSWindowDelegate, ObservableObject, CloudCopyPresenting
+{
   let window: NSWindow
   let connection: Summary
   @Published var selection: CloudCopySource?
@@ -41,7 +42,7 @@ import UniformTypeIdentifiers
 
   func install<Content: View>(_ view: Content, title: String) {
     let size = window.contentRect(forFrameRect: window.frame).size
-    window.title = title + " · Mountly"
+    window.title = title + " · " + connection.name + " · Mountly"
     let host = NSHostingController(rootView: view)
     host.sizingOptions = .minSize
     window.contentViewController = host
@@ -49,15 +50,10 @@ import UniformTypeIdentifiers
     window.center()
   }
 
-  func present() {
-    guard !closed else { return }
-    NSApp.activate(ignoringOtherApps: true)
-    window.makeKeyAndOrderFront(nil)
-  }
-
   func windowShouldClose(_ sender: NSWindow) -> Bool { !working }
 
   func windowWillClose(_ notification: Notification) {
+    guard !closed else { return }
     closed = true
     job?.cancel()
     clear()
@@ -65,8 +61,7 @@ import UniformTypeIdentifiers
     if !working { releaseWindow() }
   }
 
-  /// Override to remove only this window from its owning manager.
-  func releaseWindow() {}
+  func releaseWindow() { manager?.copyWindows.release(self) }
 
   func clear() {
     selection = nil
