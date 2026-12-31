@@ -1214,6 +1214,21 @@ package final class Storage: @unchecked Sendable {
     try await readOnly(session: session) { try $0.resolveForRead(path, fresh: fresh) }
   }
 
+  /// A cached absence can predate a second Mac's create. Refresh just
+  /// the parent before accepting a zero-byte WebDAVFS reservation. The
+  /// actual publication still checks for a race under the writer lease.
+  func finderCreationPath(_ path: String, session: UInt64) async throws -> String {
+    try await readOnly(session: session) { store in
+      guard store.activeCatalog == nil, let name = path.remoteName else {
+        throw Failure(L("Somente leitura."), 403)
+      }
+      let folder = try store.canonical(parent(path))
+      let (_, index) = try store.listCanonical(folder, fresh: true)
+      guard index[name] == nil else { throw Failure(L("Destino modificado."), 412) }
+      return folder.appendingRemote(name.precomposedStringWithCanonicalMapping)
+    }
+  }
+
   /// Private metadata requests need the same cancellation signal as a
   /// payload, even while waiting on the serial volume queue. The fresh
   /// lookup and its pause sequence are one observation.

@@ -146,3 +146,40 @@ import Testing
     #expect(save.expected?.initial == (name == "timely"))
   }
 }
+
+@Test func finderFinalFlushOwnsTheClosedVersionOnlyUntilItFinishes() async throws {
+  let locks = FinderLocks()
+  let path = "Notas"
+  let original = FinderLocks.File(
+    path: path, entry: Entry(name: path, size: 3), digest: Data(repeating: 5, count: 32),
+    session: 28, initial: false)
+  let first = try await locks.acquire(path, nil, native: true)
+  try await locks.pin(path, token: first.token, original: original)
+  try await locks.release(path, first.token)
+  let ordinary = try await locks.begin(
+    path, nil, native: false, request: UUID(), allowFinalFlush: true)
+  #expect(ordinary == nil)
+  let late = try await locks.begin(path, nil, native: true, request: UUID(), allowFinalFlush: true)
+  let lease = try #require(late)
+  #expect(lease.afterUnlock && lease.file.entry == original.entry && lease.file.session == 28)
+  await #expect(throws: Failure.self) { try await locks.acquire(path, nil, native: true) }
+  await #expect(throws: Failure.self) {
+    try await locks.begin(path, nil, native: true, request: UUID(), allowFinalFlush: true)
+  }
+  await #expect(throws: Failure.self) { try await locks.mutation(path, nil) }
+  let saved = FinderLocks.File(
+    path: path, entry: Entry(name: path, size: 12), digest: Data(repeating: 8, count: 32),
+    session: 28, initial: false)
+  try await locks.confirm(path, update: lease, result: saved)
+  #expect(try await locks.mutation(path, nil)?.digest == saved.digest)
+  let next = try await locks.begin(path, nil, native: true, request: UUID(), allowFinalFlush: true)
+  let failed = try #require(next)
+  #expect(failed.file.entry == saved.entry)
+  try await locks.release(path, failed.token)
+  await #expect(throws: Failure.self) { try await locks.mutation(path, nil) }
+  await #expect(throws: Failure.self) {
+    try await locks.begin(path, nil, native: true, request: UUID(), allowFinalFlush: true)
+  }
+  let retry = try await locks.acquire(path, nil, native: true)
+  #expect(retry.expected?.entry == saved.entry)
+}

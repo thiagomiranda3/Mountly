@@ -110,6 +110,7 @@
       let storage = try Storage(account)
       let client = try await NetworkVolume(storage, logs: logs)
       defer { client.stop() }
+      try await client.checkReadSequence("ready", bytes: Data("ready".utf8))
       let server = Remote(account)
       let native = ["User-Agent": "WebDAVFS/3.0.0"]
       let other = root.appending(path: "peer-" + kind.rawValue)
@@ -165,6 +166,21 @@
         print("PASS Finder refused stale operation after unlock", kind.rawValue, method)
       }
       var expected = [String: Data]()
+      // A late native flush may lack an If header. Prime the cache with
+      // the *other* Mac's version to ensure the old observation still wins.
+      let late = "after-close"
+      try await create(late)
+      let opened = try await lock(late)
+      try await unlock(late, opened)
+      try replace(late)
+      let fresh = try await storage.resolvedItem(late, fresh: true)
+      try #require(fresh.1?.size == 9)
+      let extra = Data("local change after close".utf8)
+      let failedLate = try await client.call("PUT", late, native, data: extra)
+      try #require(failedLate.status == 412)
+      let cleanupLate = try await client.call("DELETE", late, native)
+      try #require(cleanupLate.status == 412)
+      expected[late] = extra
       for path in ["before-lock", "during-lock", "existing", "removed", "second-flush", "woke-up"] {
         if path == "existing" {
           let opened = root.appending(path: "prior-" + kind.rawValue)
@@ -205,7 +221,9 @@
       }
       let files = try FileManager.default.contentsOfDirectory(
         at: logs.appending(path: p.id.uuidString), includingPropertiesForKeys: nil)
-      try #require(files.count == expected.count)
+      let paths = try files.map { try PendingUpload(folder: $0).path }.sorted()
+      print("PENDING", kind.rawValue, paths)
+      try #require(paths == expected.keys.sorted())
       for file in files {
         let record = try PendingUpload(folder: file)
         let removed = expected.removeValue(forKey: record.path)

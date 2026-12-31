@@ -191,7 +191,8 @@ def run(base, root, store, env):
         elif mode == "race":
             expected = {"ready": b"ready", "document": b"saved", "woke-up": b""}
             expected.update({key: b"from peer" for key in (
-                "occupied", "before-lock", "during-lock", "existing", "second-flush", "unlocked-MOVE", "unlocked-DELETE")})
+                "occupied", "before-lock", "during-lock", "after-close", "existing", "second-flush",
+                "unlocked-MOVE", "unlocked-DELETE")})
         else:
             expected = {LEAF: b"Finder fixture"}
         try:

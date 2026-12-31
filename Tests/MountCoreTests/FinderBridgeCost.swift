@@ -67,6 +67,7 @@ func finderBridgePeerCost() async throws {
   let storage = try Storage(Account(profile))
   let client = try await NetworkVolume(storage)
   defer { client.stop() }
+  let reuse = ProcessInfo.processInfo.environment["MOUNTLY_BRIDGE_PEER_REUSE"] == "1"
   func exercise(_ method: String, calls: Int) throws {
     let child = Process()
     let input = Pipe()
@@ -81,10 +82,16 @@ func finderBridgePeerCost() async throws {
       method, count, size = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
       if target.hostname != "127.0.0.1" or target.scheme != "http":
           raise SystemExit(2)
+      reuse = sys.argv[4] == "1"
+      if not reuse:
+          headers["Connection"] = "close"
       elapsed = []
+      connections = 0
+      client = http.client.HTTPConnection("127.0.0.1",target.port,timeout=10)
       for i in range(count):
           start = time.monotonic_ns()
-          client = http.client.HTTPConnection("127.0.0.1",target.port,timeout=10)
+          if client.sock is None:
+              connections += 1
           client.request(method,target.path,headers=headers)
           response = client.getresponse()
           body = response.read()
@@ -92,11 +99,17 @@ func finderBridgePeerCost() async throws {
               raise SystemExit(3)
           if method == "GET" and len(body) != size:
               raise SystemExit(4)
-          client.close()
+          if not reuse:
+              client.close()
           elapsed.append((time.monotonic_ns()-start)//1000)
+      client.close()
       elapsed.sort()
-      print("PEER",method,count,"median_us",elapsed[count//2],"p95_us",elapsed[count*95//100])
-      """#, method, String(calls), String(Demo.hello.count),
+      print("PEER",method,count,"median_us",elapsed[count//2],"p95_us",elapsed[count*95//100],
+            "connections",connections)
+      if connections != ((count+int(sys.argv[5])-1)//int(sys.argv[5]) if reuse else count):
+          raise SystemExit(5)
+      """#, method, String(calls), String(Demo.hello.count), reuse ? "1" : "0",
+      String(LoopbackConnections.limit),
     ]
     try child.run()
     do {

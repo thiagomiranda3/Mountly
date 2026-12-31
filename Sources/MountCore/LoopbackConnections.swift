@@ -1,9 +1,9 @@
 import Foundation
 import Network
 
-/// HTTP/1.1 connections to DiskImages. One shared deadline per volume and
-/// bounded reuse. The network WebDAV client keeps its one-request contract.
-final class ImageConnections: @unchecked Sendable {
+/// HTTP/1.1 connections from DiskImages or the WebDAV client on this Mac.
+/// One shared header deadline per volume. No timer during an active body.
+final class LoopbackConnections: @unchecked Sendable {
   struct Counts: Sendable {
     var accepted = 0
     var requests = 0
@@ -67,8 +67,12 @@ final class ImageConnections: @unchecked Sendable {
     }
   }
 
-  func next(_ connection: NWConnection) {
-    lock.withLock { if !stopped { waitForHeader(connection) } }
+  @discardableResult func next(_ connection: NWConnection) -> Bool {
+    lock.withLock {
+      guard !stopped, clients[ObjectIdentifier(connection)] != nil else { return false }
+      waitForHeader(connection)
+      return true
+    }
   }
 
   func received(_ connection: NWConnection, reusable: Bool) -> Bool {
@@ -125,13 +129,18 @@ final class ImageConnections: @unchecked Sendable {
     for connection in expired { connection.cancel() }
   }
 
-  func stop() {
+  /// A WebDAV request may already be receiving or sealing the user's
+  /// document. Retire its socket after this one response, even if it
+  /// had been eligible for another read before ejection.
+  func stop(finishingActive: Bool = false) {
     let active: [NWConnection] = lock.withLock {
       guard !stopped else { return [] }
       stopped = true
       armed = false
       timer.cancel()
-      let active = clients.values.map(\.connection)
+      let active = clients.values.compactMap { client in
+        finishingActive && client.deadline == nil ? nil : client.connection
+      }
       clients.removeAll()
       counts.live = 0
       return active

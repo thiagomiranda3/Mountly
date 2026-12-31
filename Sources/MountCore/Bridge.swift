@@ -53,7 +53,8 @@ package final class Bridge: @unchecked Sendable {
   let attachment = Mutex<Mount.Attachment?>(nil)
   let pages = FolderPages()
   let image: LocalImage?
-  let imageConnections: ImageConnections?
+  let connections = LoopbackConnections()
+  var imageConnections: LoopbackConnections? { image == nil ? nil : connections }
   package let edits: EditSession?
   package let openedAt = Date()
   package var isLocal: Bool { image != nil }
@@ -68,7 +69,8 @@ package final class Bridge: @unchecked Sendable {
   }
   private let listener: NWListener
   private let startup = ListenerStartup()
-  private let password = UUID().uuidString + UUID().uuidString
+  private let password: String
+  private let authorization: String
   func credentialFile() throws -> FileHandle {
     let path = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).path
     let fd = Darwin.open(path, O_RDWR | O_CREAT | O_EXCL, 0o600)
@@ -96,12 +98,14 @@ package final class Bridge: @unchecked Sendable {
       throw Failure(L("Protocolo incompatível."))
     }
     self.storage = storage
+    let password = UUID().uuidString + UUID().uuidString
+    self.password = password
+    authorization = "Basic " + Data(("mountly:" + password).utf8).base64EncodedString()
     let versions =
       storage.profile.protectFinderDeletes == true && storage.profile.kind.web
         && storage.profile.canWrite && image == nil
       ? FinderVersions() : nil
     self.image = image
-    imageConnections = image == nil ? nil : ImageConnections()
     self.edits = edits
     self.writes = FinderWrites(
       storage: storage, journalRoot: journalRoot, versions: versions, events: events)
@@ -144,7 +148,7 @@ package final class Bridge: @unchecked Sendable {
   package func stop() {
     startup.stop()
     listener.cancel()
-    imageConnections?.stop()
+    connections.stop(finishingActive: image == nil)
     nativeReads.stop()
     storage.stopReading()
   }
@@ -163,52 +167,65 @@ package final class Bridge: @unchecked Sendable {
       return name
     }.joined(separator: "/")
   }
-  private func serveImage(_ io: HTTP, image: LocalImage, clients: ImageConnections) async throws {
-    guard clients.accept(io.conn) else { return }
-    defer { clients.remove(io.conn) }
-    for index in 0..<ImageConnections.limit {
-      let request = try await io.headers()
-      io.sent = false
-      let fields = request.fields
-      guard let port = listener.port, fields["host"] == "127.0.0.1:\(port.rawValue)",
-        fields["origin"] == nil, fields["sec-fetch-site"] == nil,
-        request.target == route + "/Mountly.dmg"
-      else {
-        throw Failure(L("Acesso recusado."), 403)
+  private func serve(_ conn: NWConnection, arrival first: NativeReadFlights.Ticket?) async {
+    // An arrival hint belongs to exactly one request, never to an idle
+    // keep-alive connection. Later requests receive their own hint.
+    var arrival = first
+    defer {
+      if let arrival { nativeReads.abandon(arrival) }
+      conn.cancel()
+    }
+    guard connections.accept(conn) else { return }
+    defer { connections.remove(conn) }
+    let io = HTTP(conn)
+    do {
+      for index in 0..<LoopbackConnections.limit {
+        let request = try await io.headers()
+        let fields = request.fields
+        io.reusable =
+          index + 1 < LoopbackConnections.limit
+          && io.canReuse(fields, webDAV: image == nil)
+        guard connections.received(conn, reusable: io.reusable) else { return }
+        guard let port = listener.port, fields["host"] == "127.0.0.1:\(port.rawValue)",
+          fields["origin"] == nil, fields["sec-fetch-site"] == nil
+        else { throw Failure(L("Acesso recusado."), 403) }
+        if let image {
+          guard request.target == route + "/Mountly.dmg" else {
+            throw Failure(L("Acesso recusado."), 403)
+          }
+          do { try await image.serve(io, headers: fields, storage: storage) } catch {
+            connections.failed(error)
+            throw error
+          }
+        } else {
+          if index > 0 { arrival = nativeReads.arriving() }
+          await serveDAV(io, request: request, arrival: arrival)
+          if let ticket = arrival { nativeReads.abandon(ticket) }
+          arrival = nil
+        }
+        guard io.readyForNext, connections.next(conn) else { return }
       }
-      io.reusable = index + 1 < ImageConnections.limit && io.canReuse(fields)
-      guard clients.received(io.conn, reusable: io.reusable) else { return }
-      do { try await image.serve(io, headers: fields, storage: storage) } catch {
-        clients.failed(error)
-        throw error
+    } catch {
+      io.reusable = false
+      if !io.sent, !(error is NWError) {
+        if image == nil && io.method == "PUT" { writes.report(error, attempt: .init()) }
+        try? await io.respond((error as? Failure)?.status ?? 500)
       }
-      guard io.reusable else { return }
-      clients.next(io.conn)
     }
   }
 
-  private func serve(_ conn: NWConnection, arrival: NativeReadFlights.Ticket?) async {
-    // Authentication, HTTP preconditions, exact spelling, version and
-    // session validation still precede any access to the shared bytes.
-    defer { if let arrival { nativeReads.abandon(arrival) } }
-    let io = HTTP(conn)
+  /// Recheck authentication, path, version and session for every request.
+  /// Never share a write attempt or a receipt with the following request.
+  private func serveDAV(
+    _ io: HTTP, request: HTTP.Request, arrival: NativeReadFlights.Ticket?
+  ) async {
     var upload = FinderWrites.Attempt()
     var activeRead: (path: String, session: UInt64)?
     var nativeGET = false
-    defer { conn.cancel() }
+    var checkedProbe = false
     do {
-      if let image, let imageConnections {
-        try await serveImage(io, image: image, clients: imageConnections)
-        return
-      }
-      let request = try await io.headers()
       let h = request.fields
-      guard let port = listener.port, h["host"] == "127.0.0.1:\(port.rawValue)", h["origin"] == nil,
-        h["sec-fetch-site"] == nil
-      else { throw Failure(L("Acesso recusado."), 403) }
-      guard
-        h["authorization"] == "Basic " + Data(("mountly:" + password).utf8).base64EncodedString()
-      else {
+      guard h["authorization"] == authorization else {
         try await io.respond(401, ["WWW-Authenticate": "Basic realm=\"Mountly\""])
         return
       }
@@ -251,6 +268,7 @@ package final class Bridge: @unchecked Sendable {
       if request.method != "PUT" {
         if expectsContinue { try await io.send(Data("HTTP/1.1 100 Continue\r\n\r\n".utf8)) }
         try await io.consume(body, to: nil)
+        checkedProbe = request.method == "PROPFIND"
       }
       func requestedEntry() async throws -> Entry {
         if let page = result.page { return page }
@@ -276,7 +294,7 @@ package final class Bridge: @unchecked Sendable {
         let e: Entry
         if let checkpoint { e = checkpoint.entry } else { e = try await requestedEntry() }
         try conditions.require(e)
-        let formatter = httpDateFormatter()
+        let formatter = io.responseDate
         var xml = "<?xml version=\"1.0\" encoding=\"utf-8\"?><D:multistatus xmlns:D=\"DAV:\">"
         xml += properties(visible, e, formatter)
         if checkpoint == nil { versions?.observe(path, e, session: generation) }
@@ -321,7 +339,7 @@ package final class Bridge: @unchecked Sendable {
         try storage.checkReadSession(token)
         var fields = [
           "Accept-Ranges": "bytes", "Content-Type": "application/octet-stream",
-          "Last-Modified": httpDateFormatter().string(from: e.modified),
+          "Last-Modified": io.responseDate.string(from: e.modified),
         ]
         if !e.etag.isEmpty { fields["ETag"] = e.etag }
         if e.directory && request.method == "GET" { throw Failure(L("Pasta."), 405) }
@@ -465,6 +483,10 @@ package final class Bridge: @unchecked Sendable {
       }
     } catch {
       let status = (error as? Failure)?.status ?? 500
+      // The Finder probes optional metadata frequently. An absent
+      // item is a complete, empty reply only after validating the path
+      // and consuming its whole PROPFIND. Never reuse a failed stream.
+      if status != 404 || !checkedProbe || io.sent { io.reusable = false }
       if let activeRead, activeRead.session == storage.sessionGeneration {
         storage.readActivity.failed(activeRead.path, error: error)
       }

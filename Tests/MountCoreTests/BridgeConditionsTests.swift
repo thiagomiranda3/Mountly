@@ -41,8 +41,10 @@ struct NetworkVolume {
     guard bridge.storage.profile.kind == .demo, root.host == "127.0.0.1" else {
       throw Failure("Expected the local demo")
     }
-    try writer.write(contentsOf: Data((root.appendingPathComponent("Leia-me.txt").absoluteString
-      + "\n" + authorization + "\n").utf8))
+    try writer.write(
+      contentsOf: Data(
+        (root.appendingPathComponent("Leia-me.txt").absoluteString
+          + "\n" + authorization + "\n").utf8))
   }
 
   func stop() {
@@ -81,7 +83,7 @@ struct NetworkVolume {
   let path = "Leia-me.txt"
   let length = Demo.hello.count
   let agent = "WebDAVFS/3.0.0"
-  let large = "bytes=\(length-1)-\(length+1048574)"
+  let large = "bytes=\(length-1)-\(length+1_048_574)"
   for requested in [
     large, "bytes=0-\(length)", "bytes=-\(length+1)", "bytes=\(length)-",
     "Bytes=1-99999999999999999999999999999999",
@@ -189,10 +191,8 @@ struct NetworkVolume {
 }
 
 extension NetworkVolume {
-  /// Send only the headers first. Another client can finish a replacement
-  /// between the real 100 Continue and the delivery of the first body byte.
-  fileprivate func conditionalUpload(
-    _ path: String, fields: [String], data: Data, onContinue: () async throws -> Void
+  private func withSocket(
+    _ perform: (HTTP, Int) async throws -> Int
   ) async throws -> Int {
     let port = try #require(root.port)
     let endpoint = try #require(NWEndpoint.Port(rawValue: UInt16(port)))
@@ -207,25 +207,54 @@ extension NetworkVolume {
     }
     conn.start(queue: .global())
     let io = HTTP(conn)
-    let request =
-      [
-        "PUT \(root.appendingPathComponent(path).path) HTTP/1.1", "Host: 127.0.0.1:\(port)",
-        "Authorization: \(authorization)", "Content-Length: \(data.count)",
-        "Expect: 100-continue", "Connection: close",
-      ] + fields + ["", ""]
-    try await io.send(Data(request.joined(separator: "\r\n").utf8))
-    func status() async throws -> Int {
-      let line = try await io.line().split(separator: " ")
-      try #require(line.count >= 2)
-      return try #require(Int(line[1]))
+    return try await perform(io, port)
+  }
+
+  /// URLSession may select another connection without an Authorization
+  /// header. Keep both requests on a specific socket for this check.
+  func checkAnonymousFollowUp(_ path: String) async throws {
+    let result = try await withSocket { io, port in
+      let target = root.appendingPathComponent(path).path
+      let host = "Host: 127.0.0.1:\(port)"
+      let first = "HEAD \(target) HTTP/1.1\r\n\(host)\r\nAuthorization: \(authorization)\r\n\r\n"
+      try await io.send(Data(first.utf8))
+      let valid = try await io.headers()
+      try #require(valid.target == "200" && valid.fields["connection"] == "keep-alive")
+      let second = "GET \(target) HTTP/1.1\r\n\(host)\r\n\r\n"
+      try await io.send(Data(second.utf8))
+      let denied = try await io.headers()
+      try #require(denied.fields["connection"] == "close" && denied.fields["content-length"] == "0")
+      return try #require(Int(denied.target))
     }
-    let early = try await status()
-    guard early == 100 else { return early }
-    let end = try await io.line()
-    try #require(end.isEmpty)
-    try await onContinue()
-    try await io.send(data)
-    return try await status()
+    #expect(result == 401)
+  }
+
+  /// Send only the headers first. Another client can finish a replacement
+  /// between the real 100 Continue and the delivery of the first body byte.
+  fileprivate func conditionalUpload(
+    _ path: String, fields: [String], data: Data, onContinue: () async throws -> Void
+  ) async throws -> Int {
+    try await withSocket { io, port in
+      let request =
+        [
+          "PUT \(root.appendingPathComponent(path).path) HTTP/1.1", "Host: 127.0.0.1:\(port)",
+          "Authorization: \(authorization)", "Content-Length: \(data.count)",
+          "Expect: 100-continue", "Connection: close",
+        ] + fields + ["", ""]
+      try await io.send(Data(request.joined(separator: "\r\n").utf8))
+      func status() async throws -> Int {
+        let line = try await io.line().split(separator: " ")
+        try #require(line.count >= 2)
+        return try #require(Int(line[1]))
+      }
+      let early = try await status()
+      guard early == 100 else { return early }
+      let end = try await io.line()
+      try #require(end.isEmpty)
+      try await onContinue()
+      try await io.send(data)
+      return try await status()
+    }
   }
 }
 
@@ -366,6 +395,26 @@ private func checkNetworkVolume(_ profile: Profile, logs: URL) async throws {
   #expect(try Data(contentsOf: pending.file) == mine)
   let normal = try await b.call("GET", path, ["If-Match": "*"])
   #expect(normal.data == updated)
+  // The bridge is retired between 100 Continue and the first byte.
+  // The admitted write must finish even with an idle socket next to it.
+  let closing = try await newVolume(profile)
+  defer { closing.stop() }
+  let read = try await closing.call("HEAD", path, [:])
+  try #require(read.status == 200 && read["Connection"] == "keep-alive")
+  let bytes = Data(repeating: 0x65, count: 131073)
+  let retiringPath = "finishing.bin"
+  let result = try await closing.conditionalUpload(
+    retiringPath, fields: ["If-None-Match: *"], data: bytes
+  ) {
+    try #require(closing.bridge.connections.statistics.live == 2)
+    closing.bridge.stop()
+  }
+  try #require(result == 201)
+  let independent = try await newVolume(other)
+  defer { independent.stop() }
+  let checked = try await independent.call("GET", retiringPath, ["If-Match": "*"])
+  try #require(checked.status == 200 && checked.data == bytes)
+  print("PASS admitted write at bridge shutdown", profile.kind, checked.data.count)
   print(
     "PASS conditional ranges, pre-body rejection, concurrent edit preserved, exclusive create",
     profile.kind)

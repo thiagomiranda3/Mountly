@@ -2,12 +2,31 @@ import CryptoKit
 import Foundation
 import Network
 
-/// Stream bodies directly. Only validated, bodyless disk-image requests opt into reuse.
+/// Stream request bodies directly. Reuse only after a framed, successful read.
 final class HTTP {
   let conn: NWConnection
   var buffer = Data(), sent = false, method = ""
   var reusable = false
+  struct ResponseBody {
+    private var remaining: Int?
+    var finished: Bool { remaining == 0 }
+
+    mutating func begin(_ length: Int) { remaining = length }
+
+    // Framing applies after the headers have gone out. A short response
+    // must never borrow bytes from a subsequent response on this socket.
+    mutating func consume(_ count: Int) throws {
+      guard let remaining else { return }
+      guard count <= remaining else { throw Failure(L("Leitura incompleta."), 502) }
+      self.remaining = remaining - count
+    }
+  }
+  private var body = ResponseBody()
+  var readyForNext: Bool { reusable && sent && body.finished && buffer.isEmpty }
   private var version = ""
+  // Accessed serially by this socket's request loop. Never share mutable
+  // parsing state from HTTPConditions, or serialize all volumes on a lock.
+  private(set) lazy var responseDate = httpDateFormatter()
   let bad = Failure(L("Requisição inválida."), 400)
   init(_ conn: NWConnection) { self.conn = conn }
   // The immutable NSData bridge owns a stable byte pointer, even for a
@@ -28,6 +47,7 @@ final class HTTP {
   func send(
     _ data: Data, ending: Bool = false, holding ticket: ImageTransfers.Reservation? = nil
   ) async throws {
+    try body.consume(data.count)
     try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
       let context: NWConnection.ContentContext = ending ? .finalMessage : .defaultMessage
       let completion: NWConnection.SendCompletion = .contentProcessed { e in
@@ -42,7 +62,39 @@ final class HTTP {
       }
     }
   }
+  /// During a staged GET we watch for disconnects to cancel upstream
+  /// work. That receive might instead return the next request. It must
+  /// be the *only* reader, and not lose even one byte of the next header.
+  private var lookahead: AsyncThrowingStream<Data, Error>?
+
+  func watchForDisconnect(_ disconnected: @escaping @Sendable () -> Void) {
+    if !reusable {
+      conn.receive(minimumIncompleteLength: 1, maximumLength: 1) { _, _, done, error in
+        if done || error != nil { disconnected() }
+      }
+      return
+    }
+    let (stream, continuation) = AsyncThrowingStream<Data, Error>.makeStream()
+    lookahead = stream
+    conn.receive(minimumIncompleteLength: 1, maximumLength: 16384) { data, _, done, error in
+      if let data, !data.isEmpty {
+        continuation.yield(data)
+        continuation.finish()
+      } else {
+        if done || error != nil { disconnected() }
+        continuation.finish(throwing: error ?? NWError.posix(.ECONNRESET))
+      }
+    }
+  }
+
   func receive() async throws {
+    if let stream = lookahead {
+      lookahead = nil
+      var iterator = stream.makeAsyncIterator()
+      guard let data = try await iterator.next() else { throw NWError.posix(.ECONNRESET) }
+      buffer.append(data)
+      return
+    }
     let data: Data = try await withCheckedThrowingContinuation { c in
       conn.receive(minimumIncompleteLength: 1, maximumLength: 128 << 10) { data, _, _, error in
         if let data, !data.isEmpty {
@@ -74,7 +126,13 @@ final class HTTP {
     }
   }
 
-  func headers() async throws -> (method: String, target: String, fields: [String: String]) {
+  typealias Request = (method: String, target: String, fields: [String: String])
+  func headers() async throws -> Request {
+    sent = false
+    body = ResponseBody()
+    reusable = false
+    method = ""
+    version = ""
     let words = try await line().split(separator: " ")
     guard words.count == 3 else { throw bad }
     method = String(words[0])
@@ -94,7 +152,8 @@ final class HTTP {
           guard previous.utf8.count + value.utf8.count + 1 < 16384 else { throw bad }
           fields[key] = previous + "," + value
           continue
-        case "host", "content-length", "transfer-encoding", "range", "if-range",
+        case "host", "authorization", "connection", "upgrade", "expect",
+          "content-length", "transfer-encoding", "range", "if-range",
           "if-modified-since", "if-unmodified-since", "if", "destination", "overwrite":
           throw bad
         default: break
@@ -104,10 +163,19 @@ final class HTTP {
     }
     throw bad
   }
-  func canReuse(_ fields: [String: String]) -> Bool {
-    guard method == "HEAD" || method == "GET", fields["transfer-encoding"] == nil,
-      fields["expect"] == nil, fields["upgrade"] == nil, (fields["content-length"] ?? "0") == "0"
+  func canReuse(_ fields: [String: String], webDAV: Bool) -> Bool {
+    guard fields["transfer-encoding"] == nil, fields["expect"] == nil, fields["upgrade"] == nil
     else { return false }
+    if webDAV && method == "PROPFIND" {
+      // Re-check after consuming the exact body. No pipelined suffix.
+      guard let n = Int(fields["content-length"] ?? "0"), (0...65536).contains(n),
+        buffer.count <= n
+      else { return false }
+    } else {
+      guard method == "HEAD" || method == "GET", buffer.isEmpty,
+        (fields["content-length"] ?? "0") == "0"
+      else { return false }
+    }
     let header = fields["connection"]?.lowercased()
     return (version == "HTTP/1.1" && header == nil)
       || ((version == "HTTP/1.1" || version == "HTTP/1.0") && header == "keep-alive")
@@ -140,6 +208,7 @@ final class HTTP {
 
   @discardableResult
   func consume(_ body: Body, to file: JournalWriter?) async throws -> Data {
+    if file == nil && body.size == 0 { return Data() }
     var hash = SHA256()
     func drain(_ count: Int) async throws {
       var remaining = count
@@ -168,6 +237,7 @@ final class HTTP {
     return file == nil ? Data() : Data(hash.finalize())
   }
   func startListing() async throws {
+    reusable = false
     sent = true
     try await send(
       Data(
@@ -188,10 +258,13 @@ final class HTTP {
         200: "OK", 201: "Created", 204: "No Content", 206: "Partial Content", 207: "Multi-Status",
         304: "Not Modified", 400: "Bad Request", 404: "Not Found",
         412: "Precondition Failed", 416: "Range Not Satisfiable", 423: "Locked",
-        424: "Failed Dependency", 507: "Insufficient Storage"
+        424: "Failed Dependency", 507: "Insufficient Storage",
       ][code] ?? "Error"
-    let persistence = reusable && (200...299).contains(code)
-      ? "keep-alive\r\nKeep-Alive: timeout=\(ImageConnections.idleSeconds)" : "close"
+    let missingProperty = method == "PROPFIND" && code == 404 && data.isEmpty && length == nil
+    reusable = reusable && buffer.isEmpty && ((200...299).contains(code) || missingProperty)
+    let persistence =
+      reusable
+      ? "keep-alive\r\nKeep-Alive: timeout=\(LoopbackConnections.idleSeconds)" : "close"
     var head = "HTTP/1.1 \(code) \(reason)\r\nConnection: \(persistence)\r\n"
     if code != 204 && code != 304 { head += "Content-Length: \(length ?? data.count)\r\n" }
     for (key, value) in headers where value.rangeOfCharacter(from: .controlCharacters) == nil {
@@ -200,5 +273,6 @@ final class HTTP {
     sent = true
     try await send(
       Data((head + "\r\n").utf8) + data, ending: method == "HEAD" && !reusable)
+    if reusable { body.begin(method == "HEAD" ? 0 : (length ?? data.count) - data.count) }
   }
 }

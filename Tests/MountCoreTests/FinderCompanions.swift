@@ -50,14 +50,25 @@
             listing.status == 207 && String(decoding: listing.data, as: UTF8.self).contains(name))
           try #require(try remote(name) == nil)
         }
+        if base == "Mixed" {
+          let early = try await bridge.call("UNLOCK", name, ["Lock-Token": token])
+          try #require(early.status == 204)
+        }
         if base == "Document" || base == "Mixed" {
           let bytes = checkpointSample(key: "org.mountly.example")
-          try await write(name, token: token, data: bytes)
+          if base == "Mixed" {
+            // A real attribute may also arrive after the last UNLOCK.
+            let saved = try await bridge.call("PUT", name, native, data: bytes)
+            try #require(saved.status == 204)
+          } else {
+            try await write(name, token: token, data: bytes)
+          }
           try #require(try remote(name)?.size == Int64(bytes.count))
           try bytes.write(
             to: root.appending(path: base + "-" + kind.rawValue + ".expected"),
             options: .withoutOverwriting)
         }
+        if base == "Mixed" { continue }
         let finished = try await bridge.call("UNLOCK", name, ["Lock-Token": token])
         try #require(finished.status == 204)
         if base == "Empty" { try #require(try remote(name)?.size == 0) }
@@ -67,6 +78,15 @@
           try server.call(p.url(name), upload: peer)
         }
         if base == "Progress" || base == "Peer" {
+          let extra = checkpointSample(
+            key: "com.apple.finder.copy.checkpoint#N", payload: Data(repeating: 1, count: 8))
+          let final = try await bridge.call("PUT", name, native, data: extra)
+          try #require(final.status == (base == "Peer" ? 412 : 204))
+          if base == "Progress" {
+            let updated = try await bridge.call("GET", name, native)
+            try #require(updated.status == 200 && updated.data == extra)
+            try #require(try remote(name) == nil)
+          }
           let cleanup = try await bridge.call("DELETE", name, native)
           let expected = base == "Peer" ? 412 : 204
           try #require(cleanup.status == expected)
@@ -94,8 +114,14 @@
       let closed = try await bridge.call("UNLOCK", reservation, ["Lock-Token": token])
       try #require(closed.status == 204)
       let jobs = try FileManager.default.contentsOfDirectory(
-        atPath: journal.appending(path: p.id.uuidString).path)
-      try #require(jobs.isEmpty)
+        at: journal.appending(path: p.id.uuidString), includingPropertiesForKeys: nil)
+      try #require(jobs.count == 1)
+      let job = try PendingUpload(folder: #require(jobs.first))
+      try #require(job.path == "._Peer")
+      try #require(try job.hasVerifiedPayload())
+      let final = checkpointSample(
+        key: "com.apple.finder.copy.checkpoint#N", payload: Data(repeating: 1, count: 8))
+      try #require(try Data(contentsOf: job.file) == final)
       print("PASS Finder sidecars, late metadata, empty document and external write", kind.rawValue)
     }
   }

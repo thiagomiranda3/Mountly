@@ -31,7 +31,7 @@ private func localImage() async throws -> Bridge {
   #expect((header as? HTTPURLResponse)?.statusCode == 200)
   request.httpMethod = "GET"
   var samples = [Int: Data]()
-  for i in 0..<(ImageConnections.limit + 4) {
+  for i in 0..<(LoopbackConnections.limit + 4) {
     let start = (i % 7) * 512
     request.setValue("bytes=\(start)-\(start + 511)", forHTTPHeaderField: "Range")
     let (bytes, response) = try await session.data(for: request)
@@ -44,7 +44,7 @@ private func localImage() async throws -> Bridge {
     samples[start] = bytes
   }
   let stats = clients.statistics
-  #expect(stats.requests == ImageConnections.limit + 5)
+  #expect(stats.requests == LoopbackConnections.limit + 5)
   #expect(stats.accepted >= 2 && stats.accepted <= 5)
   #expect(stats.live <= 1)
   bridge.stop()
@@ -54,23 +54,23 @@ private func localImage() async throws -> Bridge {
 
 #if DEBUG
   @Test func imageDeadlinesProtectBodyAndRetireOnlyWaitingConnections() throws {
-    let clients = ImageConnections()
+    let clients = LoopbackConnections()
     defer { clients.stop() }
     // These handles are never started. Advance the deadline check directly.
     let header = NWConnection(host: .ipv4(.loopback), port: 1, using: .tcp)
     let body = NWConnection(host: .ipv4(.loopback), port: 1, using: .tcp)
     let start = DispatchTime.now()
     try #require(clients.accept(header) && clients.accept(body))
-    let past = DispatchTime.now() + .seconds(ImageConnections.idleSeconds)
+    let past = DispatchTime.now() + .seconds(LoopbackConnections.idleSeconds)
     try #require(clients.received(body, reusable: true))
-    clients.expire(at: start + .seconds(ImageConnections.idleSeconds - 1))
+    clients.expire(at: start + .seconds(LoopbackConnections.idleSeconds - 1))
     #expect(clients.statistics.live == 2 && clients.timerArmed)
     clients.expire(at: past)
     #expect(clients.statistics.live == 1 && !clients.timerArmed)
     #expect(!clients.received(header, reusable: false))
     clients.next(body)
     #expect(clients.statistics.live == 1 && clients.timerArmed)
-    clients.expire(at: .now() + .seconds(ImageConnections.idleSeconds))
+    clients.expire(at: .now() + .seconds(LoopbackConnections.idleSeconds))
     #expect(clients.statistics.live == 0 && !clients.timerArmed)
     clients.next(body)
     #expect(!clients.timerArmed)
@@ -93,8 +93,8 @@ private func localImage() async throws -> Bridge {
   // late. Observe retirement before making the next request. The simulated
   // deadline test checks the actual timeout without a scheduler dependency.
   let start = ContinuousClock.now
-  let limit = start + .seconds(ImageConnections.idleSeconds * 3)
-  try await Task.sleep(for: .seconds(ImageConnections.idleSeconds))
+  let limit = start + .seconds(LoopbackConnections.idleSeconds * 3)
+  try await Task.sleep(for: .seconds(LoopbackConnections.idleSeconds))
   while clients.statistics.live != 0 && ContinuousClock.now < limit {
     try await Task.sleep(for: .milliseconds(25))
   }

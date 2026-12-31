@@ -10,6 +10,29 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC25 · Em desenvolvimento
 
+### Compilação 261
+
+**[Custo da ponte de leitura](BUILD.md#custo-da-ponte-de-leitura).** O cliente WebDAV do macOS pode reutilizar uma conexão local em até 4.096 pedidos. A ponte autentica cada pedido, confere os limites da resposta e encerra a conexão ao fim de uma gravação, falha de transferência ou cinco segundos à espera de outro pedido. Uma consulta de propriedades que confirma a ausência de um item pode devolver uma resposta vazia e continuar. O cancelamento de uma leitura em preparação libera a transferência no servidor.
+
+Em duas execuções da mesma compilação de depuração, o cliente Python fez 21.600 consultas medidas por execução em loopback com o perfil de demonstração. As amostras do processo de testes Swift excluem o cliente e incluem o ambiente de teste. Cada rodada de 2.400 pedidos usou uma conexão com a opção de reutilização. Os valores variam com a carga do Mac.
+
+| Medida | Uma conexão por pedido | Com reutilização |
+| --- | ---: | ---: |
+| Conexões nas nove rodadas | 21.600 | 9 |
+| CPU média do servidor por consulta | 1.612 µs | 165 µs |
+| Maior amostra de memória física após uma rodada | 96,5 MiB | 13,5 MiB |
+| Memória física após dez segundos de repouso | 80,4 MiB | 13,4 MiB |
+
+Outra execução com 43.200 pedidos confirmou a renovação automática em todas as rodadas. Com servidores de teste em seis protocolos, a sequência de 24 leituras intercalou arquivos inteiros, trechos, tamanho e propriedades em uma só conexão por protocolo. Uma falha de autorização na mesma conexão encerrou o atendimento. Essas medições isolam o transporte local. O tempo total de uma cópia também depende do serviço remoto.
+
+**Criação após uma consulta à pasta.** O segundo cliente ocupou um nome que aparecia livre na listagem anterior. O Mountly agora atualiza a pasta de destino antes de aceitar a reserva vazia do Finder. Uma reserva recusada por esse motivo não cria uma pendência vazia. Nos seis protocolos a edição concorrente ficou preservada e cada edição local em conflito foi recuperada e conferida.
+
+**Último envio depois do fechamento.** O alerta intermitente no arquivo auxiliar de progresso da compilação 260 foi reproduzido no S3. O macOS enviou mais 4 KiB depois do desbloqueio, sem repetir o identificador. Agora a ponte usa a última versão confirmada e impede duas gravações simultâneas nesse intervalo. O ensaio com os seis protocolos preservou um atributo verdadeiro recebido depois do desbloqueio e recusou sobrescrever a versão do outro cliente tanto em um arquivo auxiliar quanto em um documento comum. No último caso, mesmo depois de a consulta à pasta já mostrar a versão mais nova, o Mountly manteve a edição do outro cliente no servidor e os bytes locais em Pendências.
+
+No ensaio com o Finder, 216 consultas nos volumes de origem usaram 24 conexões locais. Os volumes de destino receberam 1.403 pedidos em 702 conexões. A comparação de conteúdo nos 18 trajetos ocorreu após a ejeção. Repetimos a matriz três vezes depois da correção do último envio, inclusive com o S3 sem versionamento. No WebDAV e no S3, encerramos a ponte depois de aceitar o envio e antes do primeiro byte. A conexão apenas de leitura foi retirada e a gravação em curso terminou. Outro cliente conferiu os 131.073 bytes.
+
+O Thread Sanitizer completou 24 testes de concorrência e leitura, as disputas de gravação e os arquivos auxiliares nos seis protocolos e duas interrupções de leitura em conexão reutilizada. Não emitiu alertas nessa rodada.
+
 ### Compilação 260
 
 **[M308 a M311 · Cópias nativas e recuperação](BUILD.md#cópia-entre-volumes-e-conflitos-no-finder).** A ponte vincula a criação vazia, a abertura para escrita e as gravações seguintes à versão observada pelo Mac. Antes de mover ou excluir o arquivo recém-gravado, confere novamente a versão. Uma atualização de progresso do Finder não aparece como confirmação de envio. Uma recusa de gravação do layout `.DS_Store` não apaga alertas de documentos.

@@ -67,7 +67,6 @@ struct FinderWrites: Sendable {
       "<D:prop xmlns:D=\"DAV:\"><D:lockdiscovery><D:activelock><D:locktype><D:write/></D:locktype><D:lockscope><D:exclusive/></D:lockscope><D:depth>0</D:depth><D:timeout>Second-600</D:timeout><D:locktoken><D:href>\(token)</D:href></D:locktoken></D:activelock></D:lockdiscovery></D:prop>"
     try await io.respond(
       200, ["Lock-Token": "<\(token)>", "Content-Type": "application/xml"], Data(body.utf8))
-
   }
 
   func unlock(_ io: HTTP, path: String, headers h: [String: String], session readSession: UInt64)
@@ -103,7 +102,6 @@ struct FinderWrites: Sendable {
     }
     try await locks.release(path, h["lock-token"])
     try await io.respond(204)
-
   }
 
   func put(
@@ -114,8 +112,26 @@ struct FinderWrites: Sendable {
     let requestID = UUID()
     attempt.id = requestID
     attempt.path = path
-    let lockPath = path
-    let update = try await locks.begin(path, h["if"], native: webDAVFS, request: requestID)
+    let update = try await locks.begin(
+      path, h["if"], native: webDAVFS, request: requestID, allowFinalFlush: body.size != 0)
+    do {
+      try await receive(
+        io, requestID: requestID, lockPath: path, update: update, headers: h,
+        native: webDAVFS, session: readSession, conditions: conditions,
+        body: body, expectsContinue: expectsContinue, attempt: &attempt)
+    } catch {
+      // A final flush has no later UNLOCK to retire its private lease.
+      // Release records the failure and blocks automatic cleanup.
+      if let update, update.afterUnlock { try? await locks.release(path, update.token) }
+      throw error
+    }
+  }
+
+  private func receive(
+    _ io: HTTP, requestID: UUID, lockPath: String, update: FinderLocks.Update?,
+    headers h: [String: String], native webDAVFS: Bool, session readSession: UInt64,
+    conditions: HTTPConditions, body: HTTP.Body, expectsContinue: Bool, attempt: inout Attempt
+  ) async throws {
     let token = update?.file.session ?? readSession
     let creating =
       webDAVFS && body.size == 0 && h["if"] == nil && !conditions.needsCurrentEntry
@@ -124,11 +140,12 @@ struct FinderWrites: Sendable {
       // Preserve the bytes before failing on a stale session or conflict.
       // Storage.apply rechecks this expectation before any publication.
       (path, prior) = (file.path, file.transient ? nil : file.entry)
+    } else if creating {
+      (path, prior) = (try await storage.finderCreationPath(lockPath, session: token), nil)
     } else {
       (path, prior) = try await storage.resolvedItem(
         lockPath, fresh: conditions.needsCurrentEntry, session: token)
     }
-    if creating && prior != nil { throw Failure(L("Destino modificado."), 412) }
     let placeholder = checkpoints.value(path, session: token)
     if let placeholder {
       guard update?.file.transient == true, placeholder.original.entry == update?.file.entry
@@ -221,7 +238,6 @@ struct FinderWrites: Sendable {
     events(UploadEvent(id: requestID, path: path, stage: .confirmed, provisional: creating))
     // A lost reply cannot turn a verified, retired journal into a pending job.
     try? await io.respond(prior == nil && placeholder == nil ? 201 : 204)
-
   }
 
   func delete(
@@ -280,7 +296,6 @@ struct FinderWrites: Sendable {
     checkpoints.forgetFolder(path)
     await locks.removed(path, previous: conditions.finderFile)
     try await io.respond(204)
-
   }
 
   func move(

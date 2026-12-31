@@ -2315,8 +2315,8 @@ Por padrão as cópias usam `FileManager`. Para usar o processo do Finder nos ca
 | --- | --- |
 | `copy` | Nos seis protocolos, copiar uma seleção do Mac para o volume, do volume para o Mac e de um volume para o próximo. Após ejetar, comparar os arquivos diretamente nos servidores e nas pastas locais, inclusive os nomes Unicode, o arquivo vazio e a subpasta vazia. |
 | `metadata` | Gravar texto, tag, atributo próprio e um recurso de 70.001 bytes. Ejetar, remontar com outro perfil de leitura e copiar de volta. Comparar também a representação AppleDouble no servidor. |
-| `race` | Reproduzir por HTTP a sequência de criação, bloqueio, gravação, fechamento e limpeza. Intervir com outro cliente antes e depois do bloqueio, mudar um arquivo já existente, retirar a origem, gravar duas vezes com o mesmo tamanho e renovar a sessão. Conferir cada pendência. |
-| `companions` | Reproduzir a abertura dupla do Finder, o arquivo vazio, o progresso de uma pasta e a chegada de atributos reais. Uma edição concorrente precisa sobreviver mesmo quando o nome coincide com o do progresso. |
+| `race` | Alternar 24 leituras de dados e propriedades pela mesma conexão. Recusar uma criação quando o outro cliente já ocupou o nome desde a última consulta à pasta. Reproduzir por HTTP a sequência de criação, bloqueio, gravação, fechamento e limpeza. Intervir com outro cliente antes e depois do bloqueio, mudar um arquivo já existente, retirar a origem, gravar duas vezes com o mesmo tamanho e renovar a sessão. Conferir cada pendência, inclusive o último envio após o desbloqueio quando o cache já mostra a edição de outro cliente. |
+| `companions` | Reproduzir a abertura dupla do Finder, o arquivo vazio, o progresso de uma pasta e a chegada de atributos reais. Repetir o envio após o desbloqueio, sem identificador. Conferir a gravação do atributo verdadeiro e preservar tanto a edição concorrente quanto a cópia recuperável em caso de conflito. |
 | `conflict` | Gravar pelo segundo cliente depois da criação vazia e antes do primeiro bloqueio nativo. Exigir erro de abertura, alerta e originais intactos. |
 | `flush` | Intervir depois da abertura ao receber o conteúdo. Exigir falha no Mountly e recuperação da edição mesmo se o chamador ignorar a falha de fechamento. |
 | `move-failure` | Repetir a intervenção tardia com o comando de mover. Registrar se o chamador removeu a origem. Conferir o arquivo exportado por Pendências e os bytes do outro cliente. |
@@ -2332,7 +2332,11 @@ Os dois ensaios abaixo usam o perfil de demonstração em loopback, sem montar d
 ```sh
 MOUNTLY_BRIDGE_READ_COST=800 swift test --filter finderBridgeReadCost
 MOUNTLY_BRIDGE_PEER_COST=2400 MOUNTLY_BRIDGE_PEER_QUIET=120 swift test --filter finderBridgePeerCost
+MOUNTLY_BRIDGE_PEER_REUSE=1 MOUNTLY_BRIDGE_PEER_COST=2400 MOUNTLY_BRIDGE_PEER_QUIET=120 \
+  swift test --filter finderBridgePeerCost
 ```
+
+O cliente Python fecha cada conexão por padrão. Com `MOUNTLY_BRIDGE_PEER_REUSE=1`, envia os pedidos de uma rodada na mesma conexão e precisa abrir outra a cada 4.096 consultas. Para testar a renovação automática, escolha uma contagem acima de 4.096. A saída `LOOPBACK` dos ensaios com montagem informa quantas conexões o sistema realmente abriu e quantos pedidos chegaram. Uma conexão pode carregar várias leituras seguidas e uma gravação final. O limite de espera pelo próximo pedido é de cinco segundos. O limite não se aplica à transferência de um arquivo aberto.
 
 Confira a mediana e o percentil 95 em microssegundos, o tempo de CPU por consulta e a memória física em KiB. Durante o repouso, o tempo de CPU é o total do intervalo desde a amostra anterior. A contagem de requisições ao armazenamento deve permanecer estável.
 

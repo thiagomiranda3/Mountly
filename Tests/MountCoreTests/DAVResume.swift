@@ -681,6 +681,8 @@ func davMixedRangesCannotBecomeOneSavedFile() async throws {
     let release = directory.appending(path: name)
     defer { try? Data().write(to: release, options: .withoutOverwriting) }
     let started = directory.appending(path: name + ".started")
+    let metadata = try await mount.call("HEAD", name, ["User-Agent": "WebDAVFS/3.0.0"])
+    try #require(metadata.status == 200 && metadata["Connection"] == "keep-alive")
     let active = Task {
       try await mount.call("GET", name, ["User-Agent": "WebDAVFS/3.0.0"])
     }
@@ -688,6 +690,7 @@ func davMixedRangesCannotBecomeOneSavedFile() async throws {
     try await waitForCondition { FileManager.default.fileExists(atPath: started.path) }
     try #require((await storage.statistics()).streaming)
     let pending = try #require(storage.readActivity.preparations.first)
+    #expect(mount.bridge.connections.statistics.accepted == 1)
     #expect(pending.path == name && pending.phase == .loading(0))
     #expect(storage.readActivity.snapshot() == nil)
     active.cancel()

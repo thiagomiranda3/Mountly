@@ -48,6 +48,7 @@ actor FinderLocks {
     let token: String
     let file: File
     let request: UUID
+    var afterUnlock = false
   }
   private struct Lock {
     let token: String
@@ -209,11 +210,20 @@ actor FinderLocks {
 
   func begin(
     _ path: String, _ header: String?, native: Bool, request: UUID,
-    now: ContinuousClock.Instant = .now
+    allowFinalFlush: Bool = false, now: ContinuousClock.Instant = .now
   ) throws -> Update? {
     guard var lock = items[path], lock.expires > now else {
       guard !native || header == nil else { throw changed }
-      return nil
+      // WebDAVFS sometimes sends one more nonempty PUT without an If
+      // after UNLOCK. Pin our previous observation for the entire request
+      // instead of adopting whatever version another Mac just published.
+      guard native, allowFinalFlush, let record = try previous(path, now: now) else { return nil }
+      guard record.closed, !record.failed else { throw changed }
+      let token = "opaquelocktoken:" + UUID().uuidString
+      let file = record.file.reopened
+      items[path] = Lock(
+        token: token, expires: now + .seconds(600), file: file, request: request)
+      return Update(token: token, file: file, request: request, afterUnlock: true)
     }
     guard header?.contains(lock.token) == true else { throw blocked }
     guard let file = lock.file else {
@@ -231,6 +241,11 @@ actor FinderLocks {
       lock.expires > .now, !result.initial, result.session == update.file.session,
       result.path.utf8.elementsEqual(update.file.path.utf8)
     else { throw changed }
+    if update.afterUnlock {
+      items[path] = nil
+      remember(path, file: result, closed: true, now: .now)
+      return
+    }
     lock.file = result
     lock.request = nil
     lock.failed = false

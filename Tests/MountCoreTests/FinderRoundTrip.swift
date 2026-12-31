@@ -82,6 +82,10 @@
         Issue.record(error, "\(p.kind.rawValue) hidden=\(p.hiddenInFinder)")
       }
       try await Mount.detach(point, owner: bridge)
+      let counts = bridge.connections.statistics
+      print(
+        "LOOPBACK", p.kind.rawValue, "connections", counts.accepted,
+        "requests", counts.requests, "eligible", counts.eligible, "peak", counts.peak)
       bridge.stop()
       rmdir(point.path)
       let warnings = failures.withLock { $0 }

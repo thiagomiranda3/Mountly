@@ -242,10 +242,10 @@ final class NativeReadDelivery: Sendable {
   }
 
   private func prepare(
-    _ connection: NWConnection, storage: Storage, path: String, entry: Entry,
+    _ io: HTTP, storage: Storage, path: String, entry: Entry,
     range: Range<Int64>, session: UInt64
   ) async throws -> NativeReadStage {
-    let id = ObjectIdentifier(connection)
+    let id = ObjectIdentifier(io.conn)
     let work = try state.withLock { value -> Work in
       guard !value.stopped else { throw CancellationError() }
       let job = Task(executorPreference: Bridge.requests) {
@@ -255,10 +255,11 @@ final class NativeReadDelivery: Sendable {
       return job
     }
     defer { state.withLock { $0.preparing[id] = nil } }
-    // The complete GET has already been consumed. This connection closes
-    // after one request, so no other operation can consume this signal.
-    connection.receive(minimumIncompleteLength: 1, maximumLength: 1) { _, _, done, error in
-      if done || error != nil { work.cancel() }
+    // A future header can arrive on this socket. The monitor owns the
+    // next receive, but must not retain a completed stage during idle.
+    io.watchForDisconnect { [weak self] in
+      let pending = self?.state.withLock { $0.preparing[id] }
+      pending?.cancel()
     }
     return try await withTaskCancellationHandler {
       try await work.value
@@ -280,7 +281,7 @@ final class NativeReadDelivery: Sendable {
       stage = shared
     } else {
       stage = try await prepare(
-        io.conn, storage: storage, path: path, entry: entry, range: range, session: session)
+        io, storage: storage, path: path, entry: entry, range: range, session: session)
     }
     try attach(stage, to: partial ? nil : ticket)
     var offset = range.lowerBound
