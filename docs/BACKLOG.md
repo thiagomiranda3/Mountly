@@ -454,5 +454,5 @@ A [comparação por aplicativo](CONCORRENTES.md#dez-opções-de-acesso-pelo-find
 
 ## Leituras no Finder e confirmações de gravação
 
-- [ ] **M279 · Completar uma leitura durante a consulta dos metadados.** Reproduzir a corrida entre a resposta completa do volume de rede e os pedidos de intervalos do macOS. Conferir cada byte, limitar a retenção e descartar a possibilidade de uso após troca de versão, nova abertura ou troca de sessão.
+- [x] **[M279 · Completar uma leitura durante a consulta dos metadados](STATUS.md#compilação-232).** Reproduzir a corrida entre a resposta completa do volume de rede e os pedidos de intervalos do macOS. Conferir cada byte, limitar a retenção e descartar a possibilidade de uso após troca de versão, nova abertura ou troca de sessão.
 - [x] **[M280 · Preservar a tentativa em caso de recusa incompleta](STATUS.md#compilação-231).** Cobrir as respostas inválidas 401, 403 e 429 de um intermediário depois da criação no Dropbox. Exigir uma publicação e nenhum reenvio.

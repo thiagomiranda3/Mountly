@@ -19,6 +19,8 @@ final class NativeReadStage: Sendable {
   static let block = 256 << 10
   private static var incomplete: Failure { Failure(L("Leitura incompleta."), 502) }
 
+  var versioned: Bool { entry.versioned }
+
   func isFor(_ path: String) -> Bool { self.path.utf8.elementsEqual(path.utf8) }
 
   func covers(_ path: String, entry: Entry, range: Range<Int64>, session: UInt64) -> Bool {
@@ -190,8 +192,21 @@ final class NativeReadDelivery: Sendable {
     updating(path) { $0.flights.invalidate(path) }
   }
 
-  func ticket(_ path: String, full: Bool) -> NativeReadFlights.Ticket? {
-    if !full { return state.withLock { $0.flights.current(path) } }
+  func arriving() -> NativeReadFlights.Ticket? {
+    state.withLock { $0.flights.arriving() }
+  }
+
+  func abandon(_ ticket: NativeReadFlights.Ticket) {
+    updating(ticket.path) { $0.flights.abandon(ticket) }
+  }
+
+  func ticket(_ path: String, full: Bool, arrival: NativeReadFlights.Ticket? = nil)
+    -> NativeReadFlights.Ticket?
+  {
+    if !full {
+      if let arrival, arrival.path.utf8.elementsEqual(path.utf8) { return arrival }
+      return state.withLock { $0.flights.current(path) }
+    }
     return updating(path) { value in
       guard !value.stopped else { return nil }
       return value.flights.begin(path)

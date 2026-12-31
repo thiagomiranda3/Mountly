@@ -233,7 +233,10 @@ private func demoReadStorage() throws -> Storage {
   flights.attach(stage, to: active)
   let initial = flights.share(active, entry: entry, range: 0..<(1 << 20), session: session)
   #expect(initial === stage)
+  let pending = flights.current(path)
+  let waiting = try #require(pending)
   #expect(flights.finish(active, success: true) == nil)
+  #expect(flights.share(waiting, entry: entry, range: 0..<32768, session: session) == nil)
   #expect(
     flights.share(active, entry: entry, range: (1 << 20)..<(2 << 20), session: session) == nil)
 }
@@ -269,4 +272,168 @@ private func demoReadStorage() throws -> Storage {
     #expect(observed == nil)
     #expect(delivery.ticket(path, full: false) == nil)
   }
+}
+
+@Test func nativeReadStageHonorsASeekAlreadyWaitingForMetadata() async throws {
+  let storage = try demoReadStorage()
+  let path = "Exemplos/100 GiB.bin"
+  let width = NativeReadFlights.width
+  let entry = Entry(name: "100 GiB.bin", size: 8 * width + 113, etag: "\"seek\"")
+  let session = storage.sessionGeneration
+  let stage = try await NativeReadStage(
+    storage, path: path, entry: entry, range: 0..<entry.size, session: session)
+  let now = ContinuousClock.now
+  let seek = (6 * width)..<(6 * width + 32768)
+  let block = (6 * width)..<(7 * width)
+  var flights = NativeReadFlights()
+  func begin() -> NativeReadFlights.Ticket {
+    let full = flights.begin(path)
+    flights.attach(stage, to: full)
+    return full
+  }
+  func join(_ full: NativeReadFlights.Ticket) throws -> NativeReadFlights.Ticket {
+    // Bridge accepts a native range, then awaits the entry and conditions.
+    // A complete full send can finish between those two operations.
+    let waitingTicket = flights.current(path)
+    let waiting = try #require(waitingTicket)
+    try #require(flights.finish(full, success: true, now: now) != nil)
+    return waiting
+  }
+  func read(
+    _ waiting: NativeReadFlights.Ticket, _ range: Range<Int64>, version: Entry? = nil,
+    generation: UInt64? = nil, after delay: Duration = .microseconds(200)
+  ) -> NativeReadStage? {
+    flights.share(
+      waiting, entry: version ?? entry, range: range, session: generation ?? session,
+      now: now + delay)
+  }
+  let first = try join(begin())
+  #expect(flights.current(path) == nil)
+  #expect(read(first, seek) === stage)
+  #expect(read(first, seek) == nil)
+  let full = begin()
+  let probeTicket = flights.current(path)
+  let probe = try #require(probeTicket)
+  #expect(read(probe, seek) === stage)
+  let rewind = try join(full)
+  #expect(read(rewind, (4 * width)..<(5 * width)) === stage)
+  #expect(read(rewind, block) == nil)
+
+  let replaced = try join(begin())
+  _ = begin()
+  #expect(read(replaced, seek) == nil)
+  let invalidated = try join(begin())
+  flights.invalidate(path)
+  #expect(read(invalidated, seek) == nil)
+  let late = try join(begin())
+  #expect(read(late, seek, after: NativeReadFlights.lifetime) == nil)
+  var other = entry
+  other.etag = "\"changed\""
+  let changed = try join(begin())
+  #expect(read(changed, seek, version: other) == nil)
+  #expect(read(changed, seek) == nil)
+  let reset = try join(begin())
+  #expect(read(reset, seek, generation: session &+ 1) == nil)
+  let failed = begin()
+  let partialTicket = flights.current(path)
+  let partial = try #require(partialTicket)
+  #expect(flights.finish(failed, success: false, now: now) == nil)
+  #expect(read(partial, seek) == nil)
+}
+
+@Test func nativeReadSeekAllowsOneContiguousAlignedFollowup() async throws {
+  let storage = try demoReadStorage()
+  let path = "Exemplos/100 GiB.bin"
+  let session = storage.sessionGeneration
+  let width = NativeReadFlights.width
+  let entry = Entry(name: "100 GiB.bin", size: 10 * width + 113, etag: "\"seek\"")
+  let stage = try await NativeReadStage(
+    storage, path: path, entry: entry, range: 0..<entry.size, session: session)
+  let start = 6 * width
+  let now = ContinuousClock.now
+  let seek = start..<(start + 32768)
+  let block = start..<(start + width)
+  var flights = NativeReadFlights()
+  func offer() throws {
+    let full = flights.begin(path)
+    flights.attach(stage, to: full)
+    let overlapTicket = flights.current(path)
+    let overlap = try #require(overlapTicket)
+    let shared = flights.share(overlap, entry: entry, range: seek, session: session, now: now)
+    try #require(shared === stage)
+    try #require(flights.finish(full, success: true, now: now) != nil)
+  }
+  func read(_ bytes: Range<Int64>) -> NativeReadStage? {
+    guard let token = flights.current(path) else { return nil }
+    return flights.share(
+      token, entry: entry, range: bytes, session: session,
+      now: now + .milliseconds(1))
+  }
+  for wrong in [seek, (start - width)..<start, (start + 2 * width)..<(start + 3 * width)] {
+    try offer()
+    #expect(read(wrong) == nil)
+    #expect(read(block) == nil)
+  }
+  try offer()
+  #expect(read(block) === stage)
+  #expect(read(block) == nil)
+  try offer()
+  #expect(read((start + width)..<(start + 2 * width)) === stage)
+  #expect(read(block) == nil)
+}
+
+@Test func nativeReadArrivalCannotCrossOwnersOrReopenAnInvalidatedBody() async throws {
+  let storage = try demoReadStorage()
+  let path = "Exemplos/100 GiB.bin"
+  let entry = Entry(name: "100 GiB.bin", size: 3 << 20, etag: "\"incoming\"")
+  let session = storage.sessionGeneration
+  let stage = try await NativeReadStage(
+    storage, path: path, entry: entry, range: 0..<entry.size, session: session)
+  let now = ContinuousClock.now
+  var flights = NativeReadFlights()
+  func enter() throws -> (NativeReadFlights.Ticket, NativeReadFlights.Ticket) {
+    let full = flights.begin(path)
+    #expect(flights.arriving() == nil)
+    flights.attach(stage, to: full)
+    let arrival = flights.arriving()
+    #expect(flights.arriving() == nil)
+    return (full, try #require(arrival))
+  }
+  func seek(_ token: NativeReadFlights.Ticket) -> NativeReadStage? {
+    flights.share(
+      token, entry: entry, range: (1 << 20)..<((1 << 20) + 32768),
+      session: session, now: now + .milliseconds(1))
+  }
+  let (full, joined) = try enter()
+  #expect(flights.finish(full, success: true, now: now) != nil)
+  #expect(flights.current(path) == nil)
+  #expect(seek(joined) === stage)
+  #expect(seek(joined) == nil)
+  let (several, oldest) = try enter()
+  let latestTicket = flights.current(path)
+  let latest = try #require(latestTicket)
+  #expect(flights.finish(several, success: true, now: now) != nil)
+  #expect(seek(oldest) == nil)
+  #expect(seek(latest) === stage)
+  let (during, unused) = try enter()
+  flights.abandon(unused)
+  #expect(flights.finish(during, success: true, now: now) == nil)
+  #expect(seek(unused) == nil)
+  let (ending, discarded) = try enter()
+  #expect(flights.finish(ending, success: true, now: now) != nil)
+  flights.abandon(discarded)
+  #expect(seek(discarded) == nil)
+  let (old, delayed) = try enter()
+  #expect(flights.finish(old, success: true, now: now) != nil)
+  let (second, newer) = try enter()
+  flights.abandon(delayed)
+  #expect(seek(delayed) == nil)
+  #expect(flights.finish(second, success: true, now: now) != nil)
+  #expect(seek(newer) === stage)
+  let one = flights.begin(path)
+  flights.attach(stage, to: one)
+  _ = flights.begin("other")
+  #expect(flights.arriving() == nil)
+  flights.invalidate()
+  #expect(flights.arriving() == nil)
 }

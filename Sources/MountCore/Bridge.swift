@@ -104,8 +104,9 @@ package final class Bridge: @unchecked Sendable {
             conn.cancel()
             return
           }
+          let arrival = image == nil ? nativeReads.arriving() : nil
           conn.start(queue: .global(qos: .userInitiated))
-          Task(executorPreference: Self.requests) { await self.serve(conn) }
+          Task(executorPreference: Self.requests) { await self.serve(conn, arrival: arrival) }
         }
         listener.stateUpdateHandler = { [weak listener] state in
           switch state {
@@ -171,7 +172,10 @@ package final class Bridge: @unchecked Sendable {
     }
   }
 
-  private func serve(_ conn: NWConnection) async {
+  private func serve(_ conn: NWConnection, arrival: NativeReadFlights.Ticket?) async {
+    // Authentication, HTTP preconditions, exact spelling, version and
+    // session validation still precede any access to the shared bytes.
+    defer { if let arrival { nativeReads.abandon(arrival) } }
     let io = HTTP(conn)
     let requestID = UUID()
     var uploadPath = ""
@@ -221,7 +225,7 @@ package final class Bridge: @unchecked Sendable {
       let path = result.path
       let tracked = nativeGET && storage.profile.kind != .demo
       let full = tracked && h["range"] == nil
-      let ticket = tracked ? nativeReads.ticket(path, full: full) : nil
+      let ticket = tracked ? nativeReads.ticket(path, full: full, arrival: arrival) : nil
       if !tracked && (request.method != "GET" || h["range"] == nil) {
         nativeReads.invalidate(browsing ? path : nil)
       }

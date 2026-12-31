@@ -10,6 +10,14 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC21 · Em desenvolvimento
 
+### Compilação 232
+
+**[M279 · Leitura do Finder durante a entrega do último bloco](BUILD.md#memória-durante-a-cópia-de-rede).** Na reprodução com um arquivo de 8 MiB mais 113 bytes, o pedido de 32 KiB chegou 0,347 ms antes do fim da resposta completa. Quando a consulta dos metadados terminou, 0,199 ms depois do fim da resposta, o Mountly já havia liberado o temporário. A ponte agora identifica um pedido já em andamento mesmo se o envio terminar antes da análise dos cabeçalhos ou da consulta dos metadados. O limite continua em uma continuação por até 8 ms.
+
+Com uma pausa de diagnóstico depois de 2 MiB enviados, a compilação anterior fez cinco consultas adicionais em 12 cópias. Na primeira correção, os mesmos 12 atrasos passaram. Em intervalos mais finos, o teste isolou também a chegada anterior ao processamento dos cabeçalhos. Com a correção da chegada, 23 de 24 cópias com pausa adicional usaram um GET. No caso restante, a conexão chegou 1,45 ms depois do fim da entrega, sem intervalo anterior para identificar uma continuação. O teste estrito apontou o GET adicional. A comparação independente de todos os bytes passou também nesse caso. Sem a pausa de diagnóstico, os ensaios de salto e leitura paralela usaram um GET. Os 10 testes Swift de leitura nativa passaram.
+
+A rodada com o Thread Sanitizer incluiu 19 testes Swift, o salto e a leitura paralela no volume montado. Não houve alerta de corrida. Com 64 MiB mais 113 bytes e consulta de metadados a cada segundo, o processo teve crescimento de 2,64 MiB no pico residente. Nos oito segundos após copiar, o processo consumiu 2,03 ms de CPU sem pedidos à origem.
+
 ### Compilação 231
 
 **[M277 e M280 · Conferência do Dropbox em outro processo](BUILD.md#interrupção-depois-do-último-trecho).** O cliente grava uma referência antes do único pedido de criação. Ela guarda o resumo de conteúdo do Dropbox, o nome e o tamanho. A recuperação exige a conexão, a conta e o aplicativo originais. A permissão de leitura permite conferir o conteúdo sem outra autorização de escrita. Uma resposta 401 truncada, 403 com codificação inesperada ou 429 com intervalo inválido depois da gravação não descarta a referência se a conferência for inconclusiva.

@@ -8,15 +8,47 @@ struct NativeReadFlights {
   struct Ticket: Sendable {
     let path: String
     fileprivate let id: UInt64
+    // Only a request received during the full response can hold a
+    // pending metadata lookup. Tickets themselves never retain a file.
+    fileprivate var lookup: UInt64?
   }
+
+  private enum Continuation {
+    case awaiting(UInt64)
+    case sequential(Int64)
+    case seek(Int64)
+
+    func accepts(_ ticket: Ticket, range: Range<Int64>) -> Bool {
+      switch self {
+      case .awaiting(let id):
+        return ticket.lookup == id && !range.isEmpty && range.count <= NativeReadFlights.width
+      case .sequential(let end):
+        return NativeReadFlights.aligned(range) && range.lowerBound >= end
+      case .seek(let start):
+        return NativeReadFlights.aligned(range)
+          && (range.lowerBound == start || range.lowerBound - start == NativeReadFlights.width)
+      }
+    }
+  }
+
   private struct Flight {
     let id: UInt64
     var stage: NativeReadStage?
     var lastBlock: Int64?
+    var seek: Int64?
+    var lookup: UInt64?
+
+    var continuation: Continuation? {
+      if let lookup { return .awaiting(lookup) }
+      if let lastBlock { return .sequential(lastBlock) }
+      if let seek { return .seek(seek) }
+      return nil
+    }
   }
+
   private struct Tail {
     let stage: NativeReadStage
-    let previous: Int64
+    let continuation: Continuation
     let until: ContinuousClock.Instant
     let id: UInt64
   }
@@ -50,9 +82,43 @@ struct NativeReadFlights {
     return Ticket(path: path, id: serial)
   }
 
-  func current(_ path: String) -> Ticket? {
-    if let current = active[path] { return Ticket(path: path, id: current.id) }
+  /// A connection can be accepted during a full send but reach the path
+  /// lookup only after it ends. Keep an identifier, never the body. With
+  /// two possible owners, wait for the authenticated path instead.
+  mutating func arriving() -> Ticket? {
+    guard active.count == 1, let (name, sole) = active.first, sole.lookup == nil,
+      sole.stage?.versioned == true
+    else { return nil }
+    return current(name)
+  }
+
+  mutating func abandon(_ ticket: Ticket) {
+    guard let lookup = ticket.lookup else { return }
+    if let current = active[ticket.path], current.id == ticket.id, current.lookup == lookup {
+      active[ticket.path]?.lookup = nil
+    }
+    if let candidate = tail, candidate.id == ticket.id,
+      case .awaiting(let waiting) = candidate.continuation, waiting == lookup
+    {
+      tail = nil
+    }
+  }
+
+  mutating func current(_ path: String) -> Ticket? {
+    if let flight = active[path] {
+      var ticket = Ticket(path: path, id: flight.id)
+      // Bridge still has to check metadata and HTTP preconditions. Do
+      // not drop a verified stage if the 200 finishes during that await.
+      // Keep just the most recent waiter, in constant space.
+      if let stage = flight.stage, stage.versioned, stage.isFor(path) {
+        serial &+= 1
+        active[path]?.lookup = serial
+        ticket.lookup = serial
+      }
+      return ticket
+    }
     guard let tail, tail.stage.isFor(path) else { return nil }
+    if case .awaiting = tail.continuation { return nil }
     return Ticket(path: path, id: tail.id)
   }
 
@@ -67,22 +133,32 @@ struct NativeReadFlights {
     _ ticket: Ticket, entry: Entry, range: Range<Int64>, session: UInt64,
     now: ContinuousClock.Instant = .now
   ) -> NativeReadStage? {
-    let block = Self.aligned(range)
-    if let current = active[ticket.path], current.id == ticket.id,
-      let stage = current.stage,
-      stage.covers(ticket.path, entry: entry, range: range, session: session)
-    {
-      if block && entry.versioned {
-        active[ticket.path]?.lastBlock = max(current.lastBlock ?? 0, range.upperBound)
+    if let current = active[ticket.path], current.id == ticket.id {
+      if let lookup = ticket.lookup, lookup == current.lookup {
+        active[ticket.path]?.lookup = nil
+      }
+      guard let stage = current.stage,
+        stage.covers(ticket.path, entry: entry, range: range, session: session)
+      else { return nil }
+      if entry.versioned {
+        if Self.aligned(range) {
+          active[ticket.path]?.lastBlock = max(current.lastBlock ?? 0, range.upperBound)
+        } else if range.count == 32768, range.lowerBound.isMultiple(of: Self.width) {
+          // After its 32 KiB probe WebDAVFS can finish the same
+          // block or advance directly to the next contiguous one.
+          active[ticket.path]?.seek = range.lowerBound
+        }
       }
       return stage
     }
-    // Even a mismatched range consumes its opportunity. Neither another
-    // request nor a delayed release of a previous body extends the window.
     guard let candidate = tail, candidate.id == ticket.id else { return nil }
+    // An older metadata completion must not steal the last waiter's slot.
+    if case .awaiting(let owner) = candidate.continuation, ticket.lookup != owner { return nil }
+    // Even a mismatched range from the owner consumes its opportunity.
     tail = nil
-    guard block, now < candidate.until, range.lowerBound >= candidate.previous,
-      candidate.stage.covers(ticket.path, entry: entry, range: range, session: session)
+    guard now < candidate.until, entry.versioned,
+      candidate.stage.covers(ticket.path, entry: entry, range: range, session: session),
+      candidate.continuation.accepts(ticket, range: range)
     else { return nil }
     return candidate.stage
   }
@@ -92,9 +168,9 @@ struct NativeReadFlights {
   ) -> UInt64? {
     guard active[ticket.path]?.id == ticket.id,
       let current = active.removeValue(forKey: ticket.path), success,
-      let previous = current.lastBlock, let stage = current.stage
+      let continuation = current.continuation, let stage = current.stage, stage.versioned
     else { return nil }
-    tail = Tail(stage: stage, previous: previous, until: now + Self.lifetime, id: ticket.id)
+    tail = Tail(stage: stage, continuation: continuation, until: now + Self.lifetime, id: ticket.id)
     return ticket.id
   }
 
