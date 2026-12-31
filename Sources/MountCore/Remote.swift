@@ -720,10 +720,10 @@ final class Remote {
     guard received.duration(to: .now) < .milliseconds(250) else { throw changed }
   }
 
-  func move(
+  @discardableResult func move(
     _ source: String, _ dest: String, entry: Entry, preserving saved: Entry? = nil,
     editor: EditorSignal? = nil, moveContext: (root: URL, session: Storage.ReadSession)? = nil, check: () throws -> Void = {}
-  ) throws {
+  ) throws -> Entry? {
     switch p.kind {
     case .ftp, .ftps, .implicitFTPS:
       let commands = try ["RNFR /" + p.path(source), "RNTO /" + p.path(dest)]
@@ -748,9 +748,10 @@ final class Remote {
       guard let moveContext, moveContext.session.owner.profile.id == p.id else {
         throw S3MoveRecovery.unconfirmed
       }
-      try moveS3(source, to: dest, entry: entry, root: moveContext.root, session: moveContext.session, check: check)
+      return try moveS3(source, to: dest, entry: entry, root: moveContext.root, session: moveContext.session, check: check)
     default: throw Failure(L("Somente leitura."), 403)
     }
+    return nil
   }
 }
 

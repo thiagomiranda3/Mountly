@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// WebDAVFS creates an empty file, obtains a lock and then sends the data
 /// under that lock. Finder can also unlock, delete and re-create the empty
@@ -50,6 +51,79 @@ actor FinderLocks {
     let request: UUID
     var afterUnlock = false
   }
+  /// A MOVE and its final receipt must refer to the same two names.
+  /// An open native descriptor can be flushed or unlocked under its new
+  /// name as soon as the 201 is sent. Reserve both paths across the await.
+  final class Move: Sendable {
+    let source: String
+    let target: String
+    let file: File?
+    private let result = Mutex<File?>(nil)
+    fileprivate var verified: File? { result.withLock { $0 } }
+
+    fileprivate init(source: String, target: String, file: File?) {
+      self.source = source
+      self.target = target
+      self.file = file
+    }
+
+    func confirm(_ resolved: String, entry: Entry) throws {
+      guard let file, !entry.directory, resolved == target, entry.size == file.entry.size,
+        let name = resolved.remoteName, entry.name.utf8.elementsEqual(name.utf8),
+        file.digest != nil || entry.versioned
+      else { throw Failure(L("Destino modificado."), 412) }
+      let moved = File(
+        path: resolved, entry: entry, digest: file.digest, session: file.session, initial: false)
+      try result.withLock {
+        guard $0 == nil else { throw Failure(L("Destino modificado."), 412) }
+        $0 = moved
+      }
+    }
+  }
+
+  private var moving = [String: Move]()
+
+  func beginMove(
+    _ path: String, to target: String, header: String?,
+    now: ContinuousClock.Instant = .now
+  ) throws -> Move {
+    guard path != target, moving[target] == nil,
+      (items[target]?.expires ?? now) <= now
+    else { throw blocked }
+    let file = try mutation(path, header, now: now)
+    guard file?.transient != true else { throw blocked }
+    let move = Move(source: path, target: target, file: file)
+    moving[path] = move
+    moving[target] = move
+    return move
+  }
+
+  func cancelMove(_ move: Move) {
+    if moving[move.source] === move { moving[move.source] = nil }
+    if moving[move.target] === move { moving[move.target] = nil }
+  }
+
+  func finishMove(_ move: Move, now: ContinuousClock.Instant = .now) throws {
+    let target = move.target
+    let source = move.source
+    guard moving[source] === move, moving[target] === move else { throw changed }
+    defer { cancelMove(move) }
+    let landed = move.verified
+    guard move.file == nil || landed != nil else { throw changed }
+    if let file = move.file {
+      // A late flush under the old name must not take over a peer's
+      // newly-created file. A verified fresh creation can replace this.
+      remember(source, file: file, closed: true, failed: true, now: now)
+    }
+    let open = items.removeValue(forKey: source)
+    if var lock = open, lock.expires > now {
+      lock.file = landed
+      items[target] = lock
+    } else if let landed {
+      remember(target, file: landed, closed: true, now: now)
+    }
+  }
+
   private struct Lock {
     let token: String
     var expires: ContinuousClock.Instant
@@ -76,6 +150,7 @@ actor FinderLocks {
   private var changed: Failure { Failure(L("O destino mudou durante o envio."), 412) }
 
   func check(_ path: String, _ header: String?, now: ContinuousClock.Instant = .now) throws {
+    guard moving[path] == nil else { throw blocked }
     if let lock = items[path], lock.expires > now, header?.contains(lock.token) != true {
       throw blocked
     }
@@ -171,6 +246,7 @@ actor FinderLocks {
   func acquire(_ path: String, _ header: String?, native: Bool, now: ContinuousClock.Instant = .now)
     throws -> (token: String, expected: File?)
   {
+    guard moving[path] == nil else { throw blocked }
     if var current = items[path], current.expires > now {
       guard header?.contains(current.token) == true else { throw blocked }
       current.expires = now + .seconds(600)
@@ -190,7 +266,7 @@ actor FinderLocks {
   }
 
   func pin(_ path: String, token: String, original: File) throws {
-    guard var lock = items[path], lock.token == token, lock.file == nil,
+    guard moving[path] == nil, var lock = items[path], lock.token == token, lock.file == nil,
       lock.expires > .now, lock.request == nil, original.path == path, !original.initial
     else { throw changed }
     lock.file = original
@@ -198,7 +274,9 @@ actor FinderLocks {
   }
 
   func release(_ path: String, _ header: String?, now: ContinuousClock.Instant = .now) throws {
-    guard let lock = items[path], header?.contains(lock.token) == true else { throw blocked }
+    guard moving[path] == nil, let lock = items[path], header?.contains(lock.token) == true else {
+      throw blocked
+    }
     items[path] = nil
     if let file = lock.file {
       remember(path, file: file, closed: true, failed: lock.failed || lock.request != nil, now: now)
@@ -206,7 +284,8 @@ actor FinderLocks {
   }
 
   func remember(_ path: String, creation: File, now: ContinuousClock.Instant = .now) throws {
-    guard creation.initial, !creation.entry.directory, creation.entry.size == 0,
+    guard moving[path] == nil, creation.initial, !creation.entry.directory,
+      creation.entry.size == 0,
       (items[path]?.expires ?? now) <= now
     else { throw changed }
     var initial = creation
@@ -218,6 +297,7 @@ actor FinderLocks {
     _ path: String, _ header: String?, native: Bool, request: UUID,
     allowFinalFlush: Bool = false, now: ContinuousClock.Instant = .now
   ) throws -> Update? {
+    guard moving[path] == nil else { throw blocked }
     guard var lock = items[path], lock.expires > now else {
       guard !native || header == nil else { throw changed }
       // WebDAVFS sometimes sends one more nonempty PUT without an If

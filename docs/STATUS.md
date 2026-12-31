@@ -10,6 +10,14 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC25 · Em desenvolvimento
 
+### Compilação 265
+
+**[M310 · Renomear enquanto o arquivo continua aberto](BUILD.md#cópia-entre-volumes-e-conflitos-no-finder).** Ao salvar um documento novo, o macOS gravou em um temporário e o moveu antes de liberar o bloqueio. O Mountly procurou o nome antigo e respondeu 423 nos seis serviços. Agora o bloqueio acompanha o documento. Durante a troca, os dois nomes ficam reservados até o destino ser verificado. Depois, o nome antigo recusa uma gravação atrasada que poderia substituir um arquivo novo.
+
+O ensaio reproduziu a sequência pela ponte local nos seis serviços. A última gravação chegou sem o identificador do bloqueio. O outro cliente ocupou o nome anterior e alterou o destino sem mudar o tamanho. Ambos os conteúdos externos sobreviveram e a última tentativa em conflito ficou disponível para recuperação. Cada protocolo terminou com sete pendências verificadas.
+
+**Custo da verificação.** Para mover um arquivo aberto de nove bytes, o Mountly leu 18 bytes de conteúdo no SFTP, FTP, FTPS explícito e implícito e WebDAV. Uma leitura conferiu a origem e outra o destino. No MinIO, a movimentação protegida leu 36 bytes de conteúdo e o bloqueio reutilizou a confirmação dessa operação. A verificação adicional depende de uma gravação ou abertura acompanhada pelo Mountly.
+
 ### Compilação 264
 
 **[M309 · Duplicação, renomeação e nomes ocupados](BUILD.md#cópia-entre-volumes-e-conflitos-no-finder).** O Finder criou duas cópias na mesma pasta, renomeou ambas e moveu uma delas. O teste usa os nomes devolvidos pelo Finder no idioma do Mac. Após a ejeção, o verificador encontrou o original e as duas cópias com os mesmos bytes e os nomes esperados nos seis serviços. A recusa de uma substituição manteve intactos ambos os arquivos.

@@ -147,7 +147,7 @@ extension Remote {
   func moveS3(
     _ source: String, to dest: String, entry: Entry, root: URL, session: Storage.ReadSession,
     check: () throws -> Void
-  ) throws {
+  ) throws -> Entry {
     try check()
     // Do not allocate an entire local file on a volume which cannot
     // safely remove the source, even for a very large object.
@@ -187,5 +187,6 @@ extension Remote {
     try check()
     try backup.requireBackup()
     confirmed = true
+    return copy
   }
 }

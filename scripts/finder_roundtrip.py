@@ -83,6 +83,7 @@ def verify(scope, entries, expected, *, placeholders=False):
     # The Finder and the Mac file system can return different Unicode forms.
     seen = set()
     retained = Counter()
+    backups = Counter()
     saved = 0
     for raw, content in entries:
         name = unicodedata.normalize("NFC", raw)
@@ -100,9 +101,8 @@ def verify(scope, entries, expected, *, placeholders=False):
             saved += 1
         elif placeholders == "race" and name.startswith("Mountly-backup-"):
             suffix = name.removeprefix("Mountly-backup-")
-            check(content == b"" and str(uuid.UUID(suffix)).upper() == suffix,
-                  f"{scope} expected an empty document backup")
-            saved += 1
+            check(str(uuid.UUID(suffix)).upper() == suffix, f"{scope} invalid backup name")
+            backups[content] += 1
         elif placeholders and name.split("/")[-1].startswith(".Mountly-empty-"):
             parent, _, marker = name.rpartition("/")
             suffix = marker.removeprefix(".Mountly-empty-")
@@ -116,8 +116,8 @@ def verify(scope, entries, expected, *, placeholders=False):
         else:
             raise RuntimeError(f"{scope} unexpected file {raw!r}")
     if placeholders == "race":
-        check(retained == {"": 1} and saved == 1,
-              f"{scope} lost the empty document or the creation record")
+        check(retained == {"": 2} and backups == {b"": 1, b"from here": 1},
+              f"{scope} lost an original or a creation record")
     elif placeholders == "companions":
         check(retained == {"": 1}, f"{scope} unexpected reservations")
     elif placeholders == "occupied":
@@ -253,7 +253,7 @@ def run(base, root, store, env):
             expected = {"ready": b"ready", "document": b"saved", "woke-up": b""}
             expected.update({key: b"from peer" for key in (
                 "occupied", "before-lock", "during-lock", "after-close", "existing", "second-flush",
-                "unlocked-MOVE", "unlocked-DELETE")})
+                "unlocked-MOVE", "unlocked-DELETE", "moved-from", "moved-to")})
         else:
             expected = {LEAF: b"Finder fixture"}
         try:

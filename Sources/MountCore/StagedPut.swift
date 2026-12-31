@@ -182,7 +182,7 @@ extension Remote {
         !saved.directory, saved.size == previous.size,
         (try? digest(backup, entry: saved, check: check)) == original
       {
-        try? move(backup, path, entry: saved, check: check)
+        _ = try? move(backup, path, entry: saved, check: check)
       }
       let marker = error as? EditorSignal
       if let marker, !originalMoved { throw marker }

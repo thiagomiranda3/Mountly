@@ -63,6 +63,7 @@ package struct HTTPConditions: Sendable {
   // A native cleanup of a just-created file has no wire precondition.
   // Retain the original expectation even after the Mac releases its lock.
   var finderFile: FinderLocks.File?
+  var finderMove: FinderLocks.Move?
   private let match: Tags?
   private let excluded: Tags?
   private let unmodifiedSince: Date?

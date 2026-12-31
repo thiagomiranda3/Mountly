@@ -166,6 +166,45 @@
         print("PASS Finder refused stale operation after unlock", kind.rawValue, method)
       }
       var expected = [String: Data]()
+
+      // macOS renames the temporary while still holding its lock. It may
+      // finish writing after it has released the same lock on the new name.
+      let source = "moved-from"
+      let destination = "moved-to"
+      try await create(source)
+      let held = try await lock(source)
+      let firstEdit = Data("from here".utf8)
+      let initialWrite = try await flush(source, held, firstEdit)
+      try #require(initialWrite == 204)
+      var fields = native
+      fields["Destination"] = client.root.appending(path: destination).absoluteString
+      fields["If"] = "(" + held + ")"
+      let before = await storage.statistics()
+      let moved = try await client.call("MOVE", source, fields)
+      let after = await storage.statistics()
+      try #require(moved.status == 201)
+      print(
+        "MOVE", kind.rawValue, "requests", after.requests - before.requests, "bytes",
+        after.bytes - before.bytes)
+      let wrongName = try await client.call("UNLOCK", source, ["Lock-Token": held])
+      try #require(wrongName.status == 423)
+      try await unlock(destination, held)
+      let nextEdit = Data("next edit".utf8)
+      let lastWrite = try await client.call("PUT", destination, native, data: nextEdit)
+      try #require(lastWrite.status == 204)
+      try await client.checkReadSequence(destination, bytes: nextEdit)
+      try replace(source)
+      let oldWrite = try await client.call("PUT", source, native, data: firstEdit)
+      try #require(oldWrite.status == 412)
+      try replace(destination)
+      let savedEdit = Data("another edit offline".utf8)
+      let contested = try await client.call("PUT", destination, native, data: savedEdit)
+      try #require(contested.status == 412)
+      expected[destination] = savedEdit
+      print(
+        "PASS Finder moved open file, flushed after unlock and protected both peer edits",
+        kind.rawValue)
+
       // A late native flush may lack an If header. Prime the cache with
       // the *other* Mac's version to ensure the old observation still wins.
       let late = "after-close"

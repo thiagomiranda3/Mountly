@@ -310,9 +310,8 @@ struct FinderWrites: Sendable {
   ) async throws {
     let requestID = UUID()
     var conditions = conditions
-    conditions.finderFile = try await locks.mutation(path, h["if"])
-    if conditions.finderFile?.transient == true
-      || checkpoints.value(path, session: readSession) != nil
+    if checkpoints.value(path, session: readSession) != nil
+      || checkpoints.value(dest, session: readSession) != nil
     {
       throw Failure(L("Bloqueado."), 423)
     }
@@ -325,7 +324,9 @@ struct FinderWrites: Sendable {
     {
       throw Storage.deleteBlocked
     }
-    try await locks.check(dest, h["if"])
+    let transfer = try await locks.beginMove(path, to: dest, header: h["if"])
+    conditions.finderFile = transfer.file
+    conditions.finderMove = transfer
     let protect = storage.profile.kind == .s3
     if protect { events(UploadEvent(id: requestID, path: path, stage: .moving)) }
     do {
@@ -334,9 +335,10 @@ struct FinderWrites: Sendable {
         moveRoot: journalRoot)
       checkpoints.forgetFolder(path)
       checkpoints.remove(path)
-      await locks.removed(path, previous: conditions.finderFile)
+      try await locks.finishMove(transfer)
       if protect { events(UploadEvent(id: requestID, path: path, stage: .moved)) }
     } catch {
+      await locks.cancelMove(transfer)
       if protect {
         events(
           UploadEvent(

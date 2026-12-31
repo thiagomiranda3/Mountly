@@ -2012,7 +2012,25 @@ package final class Storage: @unchecked Sendable {
         try s.remote.requireDAVWriteAccess(path, matching: e)
         try s.checkSession(token)
         let moveRead = ReadSession(owner: s, generation: token)
-        try s.remote.move(path, target, entry: e, moveContext: (moveRoot, moveRead)) { try s.checkSession(token) }
+        let confirmed = try s.remote.move(
+          path, target, entry: e, moveContext: (moveRoot, moveRead)
+        ) { try s.checkSession(token) }
+        if let transfer = conditions?.finderMove, let original = transfer.file {
+          // S3 has already verified both paths and the destination's
+          // content. A rename on another service needs fresh evidence.
+          if let confirmed {
+            try transfer.confirm(target, entry: confirmed)
+          } else {
+            try s.checkSession(token)
+            s.clear()
+            guard let landed = try s.lookup(target), !landed.directory, landed.size == e.size,
+              try s.lookup(path) == nil, let expected = original.digest,
+              try s.remote.digest(target, entry: landed, check: { try s.checkSession(token) }) == expected
+            else { throw Failure(L("Destino modificado."), 412) }
+            try s.checkSession(token)
+            try transfer.confirm(target, entry: landed)
+          }
+        }
       }
       return path
     }
