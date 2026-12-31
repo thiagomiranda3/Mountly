@@ -133,10 +133,12 @@ private final class LocalFinder: NSObject, NSXPCListenerDelegate, Sendable {
             exchange.finish(.invalidQuery)
             return
           }
+          exchange.mark("query")
           let proxy = connection.remoteObjectProxyWithErrorHandler { _ in
             exchange.finish(.callbackFailed)
           }
           (proxy as? IndicatorHost)?.observe(bytes)
+          exchange.mark("queued")
         }
       },
       apply: { [window, exchange] bytes in
@@ -209,6 +211,7 @@ private func roundTrip(delay: Int) async throws {
     }
     let proxy = connection.remoteObjectProxyWithErrorHandler { _ in exchange.finish(.replyFailed) }
     (proxy as? IndicatorView)?.apply(result)
+    exchange.mark("replied")
   }
   connection.invalidationHandler = { exchange.finish(.invalidated) }
   connection.resume()

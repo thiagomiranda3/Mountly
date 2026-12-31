@@ -997,9 +997,19 @@ async def main():
                     "offlineBatchRequiresIndependentProofAtPublication|offlineSingleExport"
                 )
                 staging = "integrityServerChangesDuringStaging"
-                main = command + ["--skip", barriers + "|" + staging] if full_suite else command
+                # Signed calls on an anonymous XPC connection require
+                # dispatch in both directions. Measure them away from the
+                # full pool of protocol tasks, keeping the reply deadline.
+                xpc = "finderRoundTripsThroughAnonymousXPC"
+                main = command + ["--skip", "|".join((barriers, staging, xpc))] if full_suite else command
                 p = await asyncio.create_subprocess_exec(*main, env=env)
                 result = await p.wait()
+                if not result and full_suite:
+                    xpc_env = env.copy()
+                    xpc_env.setdefault("MOUNTLY_XPC_ROUNDS", "16")
+                    finder = await asyncio.create_subprocess_exec(
+                        *command, "--skip-build", "--filter", xpc, env=xpc_env)
+                    result = await finder.wait()
                 if not result and full_suite:
                     # The noReceipt case must reach the staged callback. Run
                     # its two clients apart from tests aborting FTP data
