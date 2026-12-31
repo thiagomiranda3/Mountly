@@ -98,7 +98,13 @@ private func demoConnection() async throws -> NetworkVolume {
   {
     let volume = try await demoConnection()
     defer { volume.stop() }
-    try await volume.checkEarlyRefusal(chunked: chunked, stopped: stopped)
+    // Keep the simulated WebDAVFS client independent of unrelated tests
+    // blocking Swift's cooperative pool. The real 5 s server deadline
+    // and the socket watchdog remain active for all four combinations.
+    let client = DispatchQueue(label: "Test.refusedPUT.client", qos: .userInitiated)
+    try await Task(executorPreference: client) {
+      try await volume.checkEarlyRefusal(chunked: chunked, stopped: stopped)
+    }.value
     let original = try await volume.call("GET", "Leia-me.txt", [:])
     #expect(original.status == 200 && original.data == Demo.hello)
   }

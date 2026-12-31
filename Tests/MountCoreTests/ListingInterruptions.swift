@@ -5,6 +5,10 @@ import Testing
 @testable import MountCore
 
 final class CatalogProbe: Sendable {
+  private let report: @Sendable (String) -> Void
+  init(report: @escaping @Sendable (String) -> Void = { print($0) }) {
+    self.report = report
+  }
   let ranges = Mutex<[Range<Int64>]>([])
   func capture(_ storage: Storage) {
     #if DEBUG || MOUNTLY_BENCH
@@ -21,31 +25,58 @@ final class CatalogProbe: Sendable {
     }
     guard names.count == expected.count && extras.isEmpty && missing.isEmpty else {
       let gaps = missing.sorted()
-      print(
+      report(
         "MISMATCH api=\(api) actual=\(names.count) expected=\(expected.count) extras=\(extras.count) first=\(extras.prefix(5)) missing=\(gaps.count) first=\(gaps.prefix(5)) last=\(gaps.suffix(5))"
       )
       return false
     }
     return true
   }
-  func check(_ directory: URL, items: [Entry], trial: Int) throws {
+  /// Check exact membership in the common on-disk order without retaining
+  /// a second copy of a large catalog. FileManager does not promise order.
+  private func matches(_ names: [String], items: [Entry]) -> Bool {
+    guard names.count == items.count else { return false }
+    if names.elementsEqual(items, by: { $0.utf8.elementsEqual($1.name.utf8) }) { return true }
+    var remaining = Set(items.map(\.name))
+    guard remaining.count == items.count else { return false }
+    for name in names {
+      guard let original = remaining.remove(name), original.utf8.elementsEqual(name.utf8)
+      else { return false }
+    }
+    return remaining.isEmpty
+  }
+
+  @discardableResult
+  func check(_ directory: URL, items: [Entry], trial: Int) throws -> ContinuousClock.Instant {
     let fm = FileManager.default
-    let expected = Set(items.map(\.name))
+    let failure: Error
     do {
       let names = try fm.contentsOfDirectory(atPath: directory.path)
-      if inspect(names, expected, api: "Foundation") { return }
+      let enumerated = ContinuousClock.now
+      if matches(names, items: items) { return enumerated }
+      _ = inspect(names, Set(items.map(\.name)), api: "Foundation")
+      failure = Failure("Incorrect directory membership at trial \(trial)")
     } catch {
-      print("MISMATCH api=Foundation error=\(error)")
+      let underlying = (error as NSError).userInfo[NSUnderlyingErrorKey] as? NSError
+      report("MISMATCH api=Foundation error=\(error) cause=\(String(describing: underlying))")
+      failure = error
     }
-    // A second enumeration diagnoses a failure. It cannot turn the trial green.
-    let initial = ranges.withLock { $0 }
+    // Diagnose the first failure without accepting a later successful read.
+    diagnose(directory, expected: Set(items.map(\.name)), trial: trial)
+    throw failure
+  }
+
+  private func diagnose(_ directory: URL, expected: Set<String>, trial: Int) {
+    #if DEBUG || MOUNTLY_BENCH
+      let initial = ranges.withLock { $0 }
+    #endif
     var raw = [String]()
     if let stream = opendir(directory.path) {
       defer { closedir(stream) }
       while true {
         errno = 0
         guard let entry = readdir(stream) else {
-          print("END readdir errno=\(errno)")
+          report("END readdir errno=\(errno)")
           break
         }
         let name = withUnsafeBytes(of: &entry.pointee.d_name) {
@@ -53,15 +84,65 @@ final class CatalogProbe: Sendable {
         }
         if name != "." && name != ".." { raw.append(name) }
       }
-      print("FOLLOWUP readdir valid=\(inspect(raw,expected,api:"readdir"))")
+      report("FOLLOWUP readdir valid=\(inspect(raw,expected,api:"readdir"))")
+    } else {
+      report("FOLLOWUP opendir errno=\(errno)")
     }
-    let second = try fm.contentsOfDirectory(atPath: directory.path)
-    print("FOLLOWUP Foundation valid=\(inspect(second,expected,api:"second"))")
-    print(
-      "PROBE trial=\(trial) rangeCount=\(initial.count) unique=\(Set(initial).count) tail=\(initial.suffix(6)) followup=\(ranges.withLock {$0.count}-initial.count)"
-    )
-    Issue.record("Unexpected directory result at trial \(trial)")
+    let fd = open(directory.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+    if fd >= 0 {
+      defer { close(fd) }
+      var bulk = [String]()
+      do {
+        let supported = try DirectoryBatch.edit.read(fd) { bulk.append($0.name) }
+        let valid = supported && inspect(bulk, expected, api: "getattrlistbulk")
+        report("FOLLOWUP getattrlistbulk supported=\(supported) valid=\(valid)")
+      } catch {
+        report("FOLLOWUP getattrlistbulk rows=\(bulk.count) error=\(error)")
+      }
+    } else {
+      report("FOLLOWUP open errno=\(errno)")
+    }
+    do {
+      let second = try FileManager.default.contentsOfDirectory(atPath: directory.path)
+      report("FOLLOWUP Foundation valid=\(inspect(second,expected,api:"second"))")
+    } catch {
+      report("FOLLOWUP Foundation error=\(error)")
+    }
+    #if DEBUG || MOUNTLY_BENCH
+      report(
+        "PROBE trial=\(trial) rangeCount=\(initial.count) unique=\(Set(initial).count) tail=\(initial.suffix(6)) followup=\(ranges.withLock {$0.count}-initial.count)"
+      )
+    #else
+      report("PROBE trial=\(trial) range trace disabled in release")
+    #endif
   }
+}
+
+@Test func catalogProbeChecksAllNamesAndKeepsTheFirstFailure() throws {
+  let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  let fm = FileManager.default
+  try fm.createDirectory(at: directory, withIntermediateDirectories: false)
+  defer { try? fm.removeItem(at: directory) }
+  let reports = Mutex([String]())
+  let probe = CatalogProbe { output in
+    reports.withLock { $0.append(output) }
+    // Simulate an apparently healthy second enumeration after a bad first one.
+    if output.hasPrefix("MISMATCH api=Foundation actual=") {
+      try? FileManager.default.moveItem(
+        at: directory.appending(path: "c"), to: directory.appending(path: "b"))
+    }
+  }
+  let items = ["a", "b", "last"].map { Entry(name: $0) }
+  for item in items {
+    try Data().write(to: directory.appending(path: item.name), options: .withoutOverwriting)
+  }
+  try probe.check(directory, items: items, trial: 1)
+  try probe.check(directory, items: Array(items.reversed()), trial: 2)
+  try fm.moveItem(at: directory.appending(path: "b"), to: directory.appending(path: "c"))
+  #expect(throws: Failure.self) { try probe.check(directory, items: items, trial: 3) }
+  #expect(reports.withLock { $0.contains("FOLLOWUP Foundation valid=true") })
+  let missing = directory.appending(path: "absent")
+  #expect(throws: CocoaError.self) { try probe.check(missing, items: items, trial: 4) }
 }
 
 private struct ListingPlan: Decodable {

@@ -92,6 +92,7 @@ def measure(root, args):
                        MOUNTLY_CATALOG_SHORT=str(int(args.short)))
             for iteration in range(args.repeat):
                 print(f"Catalog {kind} trial {iteration + 1}/{args.repeat}", flush=True)
+                env["MOUNTLY_CATALOG_TRIAL"] = str(iteration + 1)
                 command = ["swift", "test", "-c", "release", "--filter", "protocolCatalog"]
                 if args.skip_build:
                     command.append("--skip-build")

@@ -20,6 +20,10 @@ O Mountly só aceita essa sequência para um arquivo vazio que a própria montag
 
 Nos conflitos com edições vazias, o laboratório alterou o original, preencheu o temporário depois do desbloqueio ou ocupou o destino. Nas 36 tentativas, com a proteção de exclusões ligada e desligada, a troca foi recusada e o verificador recuperou cada edição vazia. A mesma bateria passou com o Thread Sanitizer.
 
+**Diagnóstico de pastas grandes.** Na validação da compilação 269 houve uma falha EIO ao listar a pasta de 100 mil itens de uma imagem FTP. A conferência da montagem passou antes do erro. A ponte local registrou 2.382 pedidos em seis conexões, nenhuma falha de resposta e a listagem não precisou chamar o servidor. Seis repetições no mesmo binário passaram. O [ensaio de catálogo](BUILD.md#catálogos-grandes) passou a verificar todos os nomes e a registrar como as outras interfaces do Mac se comportam depois de um erro. Dez leituras de imagens em memória com a verificação nova passaram. A causa do erro original continua em investigação.
+
+**Prazo dos envios recusados.** Uma execução no GitHub registrou o encerramento da conexão do cliente de teste. Em uma reprodução local com a fila cooperativa bloqueada, o cliente levou 5.923 ms para voltar a enviar, depois do limite de 5 s da ponte. Com uma fila independente, voltou a enviar em 13 ms, com o mesmo limite. A validação mantém os quatro casos de cliente parado ou ativo com tamanho declarado ou transmissão em blocos. O teste local reproduz uma condição possível. Não há medição da fila no executor do GitHub.
+
 ### Compilação 270
 
 **[M308 e M310 · Salvar depois de uma cópia grande](BUILD.md#cópia-entre-volumes-e-conflitos-no-finder).** Ao copiar uma pasta com 520 arquivos de um volume WebDAV para o Mac, a leitura 513 esvaziava a tabela de verificações. O volume recusava até nomes novos. Falharam três de cinco operações seguintes, entre elas criar um arquivo e usar Salvar Como. Depois da correção, as 30 gravações passaram nos seis serviços. A conferência independente comparou os 3.120 arquivos baixados e os documentos no servidor depois da ejeção.

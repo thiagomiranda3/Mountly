@@ -46,6 +46,8 @@ func protocolCatalog() async throws {
   )
   if env["MOUNTLY_CATALOG_MOUNT"] == "1" {
     let start = ContinuousClock.now
+    let probe = CatalogProbe()
+    probe.capture(storage)
     let bridge = try await Bridge.local(storage)
     defer { bridge.stop() }
     let before = await storage.statistics()
@@ -57,15 +59,16 @@ func protocolCatalog() async throws {
     do {
       let path = try await bridge.finderPath(last)
       let file = disk.appending(path: path)
-      let items = try fm.contentsOfDirectory(atPath: file.deletingLastPathComponent().path)
-      #expect(items.count == count && items.contains(last))
-      let enumerated = ContinuousClock.now
-      let listing = await storage.statistics()
-      #expect(listing.requests == before.requests && listing.bytes == before.bytes)
+      let enumerated = try probe.check(
+        file.deletingLastPathComponent(), items: listing,
+        trial: env["MOUNTLY_CATALOG_TRIAL"].flatMap(Int.init) ?? 1)
+      let listed = await storage.statistics()
+      #expect(listed.requests == before.requests && listed.bytes == before.bytes)
+      let copy = ContinuousClock.now
       try fm.copyItem(at: file, to: destination)
       copied = true
       print(
-        "Catalog disk \(p.kind) warm mount=\(start.duration(to: mounted)) directory=\(mounted.duration(to: enumerated)) copy=\(enumerated.duration(to: .now)) peak=\(peak())"
+        "Catalog disk \(p.kind) warm mount=\(start.duration(to: mounted)) directory=\(mounted.duration(to: enumerated)) copy=\(copy.duration(to: .now)) peak=\(peak())"
       )
     } catch {
       let after = await storage.statistics()
