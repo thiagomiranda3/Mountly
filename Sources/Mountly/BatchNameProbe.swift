@@ -42,6 +42,47 @@
           + " selection, preview, single confirmation, recovery history and ejection")
     }
 
+    /// Issue real filesystem operations from a dispatch worker. The server
+    /// has accepted the first write and will not answer it until we finish.
+    private static func readMountedSibling(_ point: URL, copy: Bool) async throws {
+      guard let path = ProcessInfo.processInfo.environment["MOUNTLY_BATCH_FOREGROUND"] else {
+        return
+      }
+      let folder = URL(filePath: path, directoryHint: .isDirectory)
+      guard folder.lastPathComponent.hasPrefix("mountly-batch-read-") else {
+        throw Failure("Invalid read barrier")
+      }
+      let ready = folder.appending(path: "pending")
+      let release = folder.appending(path: "release")
+      defer { try? Data().write(to: release, options: .withoutOverwriting) }
+      let deadline = ContinuousClock.now + .seconds(15)
+      while !FileManager.default.fileExists(atPath: ready.path) {
+        guard ContinuousClock.now < deadline else {
+          throw Failure("Batch write did not reach server")
+        }
+        try await Task.sleep(for: .milliseconds(10))
+      }
+      let start = ContinuousClock.now
+      try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, any Error>) in
+        DispatchQueue.global(qos: .userInitiated).async {
+          done.resume(
+            with: Result {
+              let directory = point.appending(
+                path: copy ? "lost" : "Studio", directoryHint: .isDirectory)
+              let name = "Photo-00.jpg"
+              let names = try FileManager.default.contentsOfDirectory(atPath: directory.path)
+              let data = try Data(contentsOf: directory.appending(path: name))
+              guard names.contains(name),
+                data == Data(repeating: 3, count: copy ? 128_000 : 131_072)
+              else { throw Failure("Wrong bytes from the mounted sibling") }
+            })
+        }
+      }
+      let elapsed = start.duration(to: .now)
+      guard elapsed < .seconds(10) else { throw Failure("Read blocked behind a batch write") }
+      print("PASS foreground mounted read", copy ? "S3" : "DAV", elapsed)
+    }
+
     private static func exercise(_ model: Manager, bridge: Bridge) async throws {
       let storage = bridge.storage
       let id = storage.profile.id
@@ -95,11 +136,30 @@
       try shot("verified")
       state.execute(approved)
       state.execute(approved)
+      guard let point = model.mounts[id] else { throw Failure("No mounted test volume") }
+      do {
+        try await readMountedSibling(point, copy: copy)
+      } catch {
+        state.cancel()
+        await state.waitForJob()
+        throw error
+      }
       await state.waitForJob()
       guard case .report(let result) = state.screen, result.confirmed == 1,
         result.uncertain == 1, state.issue != nil, model.working[id] == nil
       else {
         throw Failure("Ambiguous batch operation lost " + (state.issue ?? ""))
+      }
+      if ProcessInfo.processInfo.environment["MOUNTLY_BATCH_FOREGROUND"] != nil {
+        let requests = storage.transportHealth.requests
+        try await Task.sleep(for: .milliseconds(1250))
+        let extra = storage.transportHealth.requests - requests
+        guard storage.activeReservations == 0, extra == 0 else {
+          throw Failure("Activity after interrupted batch: \(extra) requests")
+        }
+        print(
+          "PASS no active reservation or extra requests after batch",
+          copy ? "S3" : "DAV", "1250 ms")
       }
       try shot("result")
       state.history()

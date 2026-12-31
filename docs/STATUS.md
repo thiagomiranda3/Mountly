@@ -10,6 +10,21 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC18 · Em desenvolvimento
 
+### Compilação 216
+
+**[M257 · Prévia de 100 mil nomes](BUILD.md#custo-da-prévia-de-nomes).** A preparação das listas de duplicação S3 e renomeação WebDAV reaproveita a mesma chave ao validar e detectar colisões. Nomes em ASCII dispensam a conversão de largura. A seleção continua ordenada pelos bytes originais. A validação também verifica o cancelamento enquanto percorre pastas grandes.
+
+| Listagem | Preparar antes → depois | Conferir 256 nomes antes → depois | Memória física antes → depois |
+|---|---:|---:|---:|
+| Nomes ASCII | 266 → 142 ms | 36 → 16 ms | 41,56 → 34,02 MiB |
+| Nomes com e sem acentos, uma colisão no fim | 383 → 243 ms | 70 → 51 ms | 45,13 → 36,61 MiB |
+
+Medianas de três execuções locais com otimizações, sem tempo de rede. A memória inclui o processo de teste e a lista de entrada. Os dois nomes que colidiam ficaram fora da seleção. Os 794 testes Swift passaram e os dois servidores S3 terminaram com os 67 objetos esperados em cada um.
+
+**[M258 · Abrir outro arquivo durante a publicação](BUILD.md#cancelamento-durante-um-lote).** Em 31 de dezembro, os servidores locais retiveram a resposta da primeira cópia S3 ou renomeação WebDAV. A listagem da pasta montada pelo aplicativo e a leitura de um arquivo vizinho pelo FileManager terminaram antes de liberar a resposta. As leituras levaram de 30 a 32 ms nos quatro ensaios em português e inglês. Cada servidor recebeu uma única leitura do arquivo vizinho. Em 1,25 s após a interrupção não houve pedidos adicionais ou reservas ativas. Esse tempo mede o acesso ao volume no Mac, sem incluir a renderização da janela do Finder.
+
+Os testes em separado de fila compartilhada e canal auxiliar também passaram. No laboratório com dois processos e 2.000 operações, as 197 edições concorrentes seguiram recuperáveis. As 48 interrupções não repetiram o envio.
+
 ### Compilação 215
 
 **[M256 · Retomar duplicações no S3](RECOVERY.md#conferir-uma-duplicação-no-s3).** A nova prévia exclui os itens confirmados e os que ainda precisam de conferência. Exige os nomes exatos, a versão e os bytes do lote original. Cada lote só pode gerar uma continuação, mesmo com aprovações em duas janelas. O histórico abre o novo resultado sem consultar o servidor. Sem uma contagem final válida, a retomada fica bloqueada.
@@ -32,7 +47,9 @@ No controle de três arquivos, a conferência conjunta das duas versões reduziu
 
 Passaram 787 testes Swift, 775 com os servidores de integração em cada uma de duas rodadas e as janelas em português e inglês. No S3 montado, uma confirmação dupla e uma resposta perdida produziram duas cópias distintas. A consulta manteve ambos os objetos. A tela de recuperação manteve os títulos legíveis em 335 e 368 pontos. Em [M17](BUILD.md#laboratório-de-versões), as 197 edições concorrentes continuaram recuperáveis ao longo de 2.000 operações e as 48 interrupções não geraram nenhum PUT duplicado.
 
-## RC17 · Em validação
+## RC17 · Publicada em 31 de dezembro de 2026
+
+[Baixar o pacote e o SHA-256](https://github.com/thiagomiranda3/Mountly/releases/tag/v1.0.0-rc.17). A revisão `65e737e` passou nos 783 testes Swift iniciais, nas 80 interrupções de gravação, nas 2.000 operações entre dois processos e nas 60 combinações de **Limites de conexão** em português e inglês. O fluxo de testes do GitHub também passou. Conferimos o aplicativo, a extensão do Finder, o rclone 1.76.1 e sua licença na imagem montada. O DMG e o arquivo de verificação baixados do GitHub coincidiram byte a byte com os arquivos testados.
 
 ### Compilação 212
 

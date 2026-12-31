@@ -12,6 +12,7 @@ from threading import Event, Thread
 from urllib.parse import unquote, urlsplit
 from uuid import uuid4
 
+from batch_foreground import foreground_read
 from dav_lock_lab import lock_from_peer
 from dav_write_lab import running, WsgiDAVApp
 from fixture_protocols import quoted_validators
@@ -294,9 +295,17 @@ def ui(base, language):
         method = env["REQUEST_METHOD"]
         if method == "PROPFIND":
             return quoted_validators(app, env, respond)
+        if method == "GET" and path == "/Studio/Photo-00.jpg":
+            barrier.observe_read()
         if method == "MOVE":
             moves.append(path)
             assert env["HTTP_OVERWRITE"] == "F" and "HTTP_IF_MATCH" in env
+            if path == "/Studio/Artboard.png":
+                def pause(status, headers, *args):
+                    if status.startswith("2"):
+                        barrier.hold()
+                    return respond(status, headers, *args)
+                return app(env, pause)
             if path == "/Studio/Cover.pdf":
                 result = app(env, lambda *args: None)
                 try:
@@ -308,8 +317,9 @@ def ui(base, language):
                 return [b""]
         return app(env, respond)
 
-    with running(service) as port:
-        env = dict(os.environ, MOUNTLY_RENAME_UI_PORT=str(port))
+    with foreground_read() as barrier, running(service) as port:
+        env = dict(os.environ, MOUNTLY_RENAME_UI_PORT=str(port),
+                   MOUNTLY_BATCH_FOREGROUND=str(barrier.folder))
         subprocess.run(["scripts/smoke.sh", language], env=env, timeout=360, check=True)
     assert moves == ["/Studio/Artboard.png", "/Studio/Cover.pdf"], moves
     assert (folder / "2026-Artboard-v2.png").read_bytes() == b"\x00" * 32768

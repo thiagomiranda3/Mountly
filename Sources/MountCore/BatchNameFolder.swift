@@ -50,24 +50,56 @@ package struct BatchNameFolder: Sendable {
     Failure(L("Os nomes ou o conteúdo mudaram. Confira novamente antes de continuar."), 412)
   }
 
-  static func key(_ name: String) -> String {
-    TransferPreview.folded(name.folding(options: .widthInsensitive, locale: nil))
+  /// ASCII has no width variants or multi-scalar case mappings. Keep
+  /// the full Finder comparison for any name containing other bytes.
+  private struct Name {
+    let value: String
+    let key: String
+    let ascii: Bool
+
+    init(_ value: String) {
+      self.value = value
+      ascii = value.utf8.withContiguousStorageIfAvailable { $0.allSatisfy { $0 < 128 } } == true
+      key =
+        ascii
+        ? value.lowercased()
+        : TransferPreview.folded(value.folding(options: .widthInsensitive, locale: nil))
+    }
+
+    var allowed: Bool {
+      let bytes = value.utf8
+      guard let first = bytes.first, let last = bytes.last, bytes.count <= 255,
+        first != 46, last != 46, !bytes.starts(with: [126, 36])
+      else { return false }
+      if ascii {
+        // Same component and whitespace rules as the Unicode path.
+        guard first != 32, last != 32,
+          bytes.allSatisfy({ $0 >= 32 && $0 != 127 && $0 != 47 && $0 != 58 && $0 != 92 })
+        else { return false }
+      } else {
+        guard validComponent(value), !bytes.contains(58), !bytes.contains(92),
+          bytes.elementsEqual(value.trimmingCharacters(in: .whitespacesAndNewlines).utf8)
+        else { return false }
+      }
+      guard !EditSession.excluded(value) else { return false }
+      return !key.hasPrefix("mountly-") || !Self.reserved.contains { key.hasPrefix($0) }
+    }
+
+    private static let reserved = [
+      "mountly-upload-", "mountly-backup-", "mountly-lock-", "mountly-trash-",
+    ]
   }
 
-  static func allowed(_ name: String) -> Bool {
-    guard validComponent(name), name.utf8.first != 46, name.utf8.last != 46,
-      !name.utf8.contains(58), !name.utf8.contains(92),
-      !name.utf8.starts(with: [126, 36]), !EditSession.excluded(name),
-      name.utf8.elementsEqual(name.trimmingCharacters(in: .whitespacesAndNewlines).utf8)
-    else { return false }
-    let folded = key(name)
-    return !["mountly-upload-", "mountly-backup-", "mountly-lock-", "mountly-trash-"]
-      .contains { folded.hasPrefix($0) }
+  static func key(_ name: String) -> String { Name(name).key }
+  static func allowed(_ name: String) -> Bool { Name(name).allowed }
+
+  private static func regularVersion(_ entry: Entry) -> Bool {
+    !entry.directory && entry.versioned && entry.etag.utf8.count <= 4096
+      && entry.size >= 0 && entry.modified.timeIntervalSince1970.isFinite
   }
 
   static func eligible(_ entry: Entry) -> Bool {
-    !entry.directory && entry.versioned && entry.etag.utf8.count <= 4096
-      && entry.size >= 0 && entry.modified.timeIntervalSince1970.isFinite && allowed(entry.name)
+    regularVersion(entry) && allowed(entry.name)
   }
 
   static func canDuplicate(_ entry: Entry) -> Bool {
@@ -95,19 +127,36 @@ package struct BatchNameFolder: Sendable {
     try Self.requirePath(path)
     try storage.checkSession(session)
     var index = Set<String>()
+    index.reserveCapacity(entries.count)
     var ambiguous = Set<String>()
-    for entry in entries {
-      let name = Self.key(entry.name)
-      if !index.insert(name).inserted { ambiguous.insert(name) }
+    var candidates = [Entry]()
+    for (i, entry) in entries.enumerated() {
+      if i.isMultiple(of: 512) { try Task.checkCancellation() }
+      let name = Name(entry.name)
+      guard index.insert(name.key).inserted else {
+        ambiguous.insert(name.key)
+        continue
+      }
+      // Index even unsupported, locked and hidden siblings. Most
+      // directories need no second normalization pass for aliases.
+      if Self.regularVersion(entry), name.allowed,
+        action != .duplicateS3 || Self.canDuplicate(entry)
+      {
+        candidates.append(entry)
+      }
     }
+    if !ambiguous.isEmpty {
+      candidates.removeAll { ambiguous.contains(Self.key($0.name)) }
+    }
+    try Task.checkCancellation()
+    candidates.sort { $0.name.utf8.lexicographicallyPrecedes($1.name.utf8) }
+    try Task.checkCancellation()
+    try storage.checkSession(session)
     self.path = path
     self.storage = storage
     self.session = session
     names = index
-    files = entries.filter {
-      Self.eligible($0) && !ambiguous.contains(Self.key($0.name))
-        && (action != .duplicateS3 || Self.canDuplicate($0))
-    }.sorted { $0.name.utf8.lexicographicallyPrecedes($1.name.utf8) }
+    files = candidates
     excluded = entries.count - files.count
   }
 
@@ -239,7 +288,8 @@ package struct BatchNameFolder: Sendable {
   }
 
   static func validate(
-    _ pairs: [Pair], against entries: [Entry], in path: String, profile: Profile
+    _ pairs: [Pair], against entries: [Entry], in path: String, profile: Profile,
+    check: () throws -> Void = { try Task.checkCancellation() }
   ) throws {
     var expected = [String: Entry]()
     var targets = Set<String>()
@@ -250,7 +300,10 @@ package struct BatchNameFolder: Sendable {
       else { throw changed }
     }
     var found = Set<String>()
-    for item in entries {
+    var markers = [Entry]()
+    for (i, item) in entries.enumerated() {
+      if i.isMultiple(of: 512) { try check() }
+      if item.name.hasPrefix("~$") || item.name.hasPrefix(".~lock.") { markers.append(item) }
       let key = key(item.name)
       guard !targets.contains(key) else { throw changed }
       if let original = expected[key] {
@@ -258,7 +311,7 @@ package struct BatchNameFolder: Sendable {
       }
     }
     guard found.count == pairs.count else { throw changed }
-    let markers = entries.filter { $0.name.hasPrefix("~$") || $0.name.hasPrefix(".~lock.") }
+    try check()
     if !markers.isEmpty {
       for pair in pairs {
         for target in [pair.source(in: path), pair.destination(in: path)] {

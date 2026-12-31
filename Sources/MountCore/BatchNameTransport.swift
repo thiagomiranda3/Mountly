@@ -125,7 +125,8 @@ final class BatchNameTransport: Sendable {
         try remote.batchS3Digest(source, pair.from, check: check) == expected
       else { throw BatchNameFolder.changed }
       let entries = try Self.list(folder, on: remote, check: check)
-      try BatchNameFolder.validate([pair], against: entries, in: folder, profile: remote.p)
+      try BatchNameFolder.validate(
+        [pair], against: entries, in: folder, profile: remote.p, check: check)
       try check()
       try prepare()
       try check()
@@ -155,7 +156,8 @@ final class BatchNameTransport: Sendable {
       guard lock == .clear else { throw BatchNameFolder.unavailable }
       try check()
       let entries = try Self.list(folder, on: remote, check: check)
-      try BatchNameFolder.validate([pair], against: entries, in: folder, profile: remote.p)
+      try BatchNameFolder.validate(
+        [pair], against: entries, in: folder, profile: remote.p, check: check)
       let url = try remote.p.url(source)
       try check()
       try prepare()

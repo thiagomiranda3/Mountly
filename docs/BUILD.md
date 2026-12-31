@@ -381,11 +381,24 @@ A etapa de retomada usa processos novos para conferir o histórico, gerar uma no
 
 Os [testes locais](../Tests/MountCoreTests/S3ContinuationTests.swift) reproduzem o formato da compilação 213. Confira a disputa entre dois leitores do mesmo registro, a rejeição de uma grafia Unicode diferente e a perda parcial e integral do último registro.
 
+## Custo da prévia de nomes
+
+O [ensaio local](../Tests/MountCoreTests/BatchNameScale.swift) recebe nomes em ordem alternada e confere uma prévia com 256 itens. O tempo para obter a listagem na rede fica fora da medição. A primeira pasta usa nomes ASCII. Na segunda, um quinto dos nomes tem acentos e a última entrada acrescenta um diretório que colide com o primeiro nome após a normalização. Os dois devem ficar fora da seleção.
+
+```sh
+MOUNTLY_BATCH_NAMES_COUNT=100000 swift test -c release -Xswiftc -DMOUNTLY_BENCH \
+  --scratch-path .build/stream-load --filter batchNameSelectionCost
+```
+
+Use as medianas das três execuções de cada conjunto. O campo `index_us` mede a CPU para verificar, selecionar e ordenar os nomes. O campo `check_us` inclui a prévia e a nova conferência dos nomes. A memória física é a do processo inteiro com as entradas e a seleção em memória. O pico de RSS é acumulado desde o início do processo. A bateria comum também verifica nomes reservados, caracteres de controle, formas Unicode equivalentes e cancelamento antes de abrir e durante a validação.
+
 ## Cancelamento durante um lote
 
 Execute `swift test --filter cancelSilentBatchReads` para compilar e depois `.build-fixtures/bin/python scripts/batch_cancel.py` para iniciar o servidor descartável e o teste com as variáveis necessárias. O servidor segura a resposta de uma listagem, de um arquivo com conteúdo ou de um objeto vazio. Cada caso roda no WebDAV e no S3, na fila compartilhada e na conexão independente. O cliente deve sair por cancelamento, liberar a espera e ler outro arquivo enquanto o servidor ainda retém a primeira resposta.
 
 Os [testes de duplicação](#duplicações-em-lote-no-s3) também suspendem a resposta durante o envio. A primeira consulta de etiquetas pode ser interrompida antes de abrir o multipart. Na segunda, é preciso encerrar o envio já aberto. Uma vez enviado o pedido de publicação, o cliente deve aguardar a resposta. Se cancelar ao ler o destino, a cópia continua no servidor para conferência.
+
+Os testes de interface de duplicação S3 e de renomeação WebDAV usam [uma barreira local](../scripts/batch_foreground.py). O servidor só libera a resposta do primeiro pedido de publicação depois de o aplicativo listar a pasta montada e ler um arquivo vizinho. O intermediário precisa observar o pedido real de leitura antes da liberação. Confira o tempo em `PASS foreground mounted read`. Nos 1.250 ms posteriores à interrupção, o total de requisições deve continuar constante. O ensaio usa uma conexão auxiliar. Na fila compartilhada com limite de banda, o teste de cancelamento acima verifica a leitura seguinte depois de cancelar a anterior.
 
 ## Renomeações WebDAV em lote
 

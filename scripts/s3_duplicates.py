@@ -9,6 +9,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 import uuid
 
 import boto3
+from batch_foreground import foreground_read
 from docker_faults import interruptions
 from docker_lab import Lab, Remote, swift_env
 from vault_fixture import check
@@ -34,6 +35,7 @@ class Audit:
         self.traffic = Counter()
         self.events = set()
         self.barrier = None
+        self.foreground = None
         self.tag_reads = 0
 
     def path(self, uri):
@@ -62,6 +64,8 @@ class Audit:
                 self.traffic[self.stage, "metadata"] += 1
                 return True
             if method == "GET":
+                if self.foreground and name == "Photo-00.jpg":
+                    self.foreground.observe_read()
                 tags = headers.get_all("If-Match", [])
                 check(len(tags) == 1 and tags[0].startswith('"') and tags[0].endswith('"'),
                       "Unpinned read")
@@ -130,6 +134,9 @@ class Audit:
     def hide(self, method, uri, status, length):
         if 200 <= status < 300:
             self.block(method, uri)
+            if (self.foreground and method == "POST" and "uploadId=" in uri
+                    and self.path(uri) == "lost/new-" + A):
+                self.foreground.hold()
         if (method == "POST" and "uploadId=" in uri and 200 <= status < 300
                 and self.path(uri).endswith("/new-" + B)):
             if self.stage == "lost":
@@ -175,8 +182,10 @@ def interface(peer, language):
         store.put_object(Bucket=BUCKET, Key=prefix + name, Body=bytes([i]) * 128_000)
     audit = Audit(peer)
     audit.stage = "lost"
-    with interruptions(peer, audit=audit) as port:
+    with foreground_read() as barrier, interruptions(peer, audit=audit) as port:
+        audit.foreground = barrier
         env = dict(os.environ, MOUNTLY_RENAME_UI_PORT=str(port),
+                   MOUNTLY_BATCH_FOREGROUND=str(barrier.folder),
                    MOUNTLY_DUPLICATE_UI_PREFIX=peer.prefix)
         subprocess.run(["scripts/smoke.sh", language], env=env, timeout=360, check=True)
     check(audit.events == {"lost"} and not audit.errors, audit.errors)
