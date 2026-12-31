@@ -99,7 +99,7 @@ package final class Bridge: @unchecked Sendable {
     }
     self.storage = storage
     let kind = storage.profile.kind
-    self.pages = FolderPages(
+    self.pages = storage.finderPages(
       reservations: image == nil && (kind.usesRename || kind == .dav)
         ? FinderReservations(profile: storage.profile, root: journalRoot) : nil)
     let password = UUID().uuidString + UUID().uuidString

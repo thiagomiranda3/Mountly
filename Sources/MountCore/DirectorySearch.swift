@@ -59,9 +59,10 @@ extension Storage {
     try Task.checkCancellation()
     return try Self.filtered(items, query: query, skip: skip, filter: filter)
   }
-  static func filtered(_ items: [Entry], query: String, skip: Int, filter: SearchFilter = .init())
-    throws -> SearchPage
-  {
+  static func filtered(
+    _ items: some RandomAccessCollection<Entry>, query: String, skip: Int,
+    filter: SearchFilter = .init()
+  ) throws -> SearchPage {
     try Task.checkCancellation()
     let limit = 60
     var matches = [Entry]()
@@ -126,6 +127,7 @@ extension Bridge {
       return try Storage.filtered(image.list(directory), query: query, skip: skip, filter: filter)
     }
     let items = try await storage.finderList(directory)
+    try Task.checkCancellation()
     return try Storage.filtered(
       pages.visible(items, in: directory), query: query, skip: skip, filter: filter)
   }

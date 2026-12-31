@@ -10,6 +10,7 @@ final class DirectoryCache: Sendable {
     let entries: [Entry]
     let index: [String: Int]
     var verifier: UInt64?
+    let finderIndex: FinderDirectory.IndexCache?
   }
   // A few depth-zero metadata requests may arrive after the initial
   // listing. Preserve only negative answers, with their original date.
@@ -88,6 +89,20 @@ final class DirectoryCache: Sendable {
   /// reserved for the writer and the directory verifier on the volume queue.
   subscript(_ path: String) -> Listing? { state.withLock { $0.listings[path] } }
 
+  /// A concurrent refresh or the staging overlay can supply a different
+  /// list of exactly the same size. Compare the two *live* array buffers,
+  /// not a path, a timestamp, or a pointer saved outside its lifetime.
+  func largeListing(for path: String, matching items: [Entry]) -> Listing? {
+    guard items.count > FolderPages.limit, let listing = self[path],
+      listing.entries.count == items.count
+    else { return nil }
+    return items.withUnsafeBufferPointer { a in
+      listing.entries.withUnsafeBufferPointer { b in
+        a.baseAddress == b.baseAddress ? listing : nil
+      }
+    }
+  }
+
   func setVerifier(_ value: UInt64, for path: String) {
     state.withLock { $0.listings[path]?.verifier = value }
   }
@@ -122,7 +137,9 @@ final class DirectoryCache: Sendable {
     // hide an existing name or report an item from another index.
     var index = [String: Int](minimumCapacity: entries.count)
     for (offset, item) in entries.enumerated() { index[item.name] = offset }
-    let listing = Listing(date: .now, entries: entries, index: index)
+    let listing = Listing(
+      date: .now, entries: entries, index: index,
+      finderIndex: entries.count > FolderPages.limit ? FinderDirectory.IndexCache() : nil)
     var absent: UInt8 = 0
     if path.isEmpty {
       for (name, bit) in Self.nativeProbes where index[name] == nil { absent |= bit }

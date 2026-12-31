@@ -1166,6 +1166,9 @@ package final class Storage: @unchecked Sendable {
       return (values, version)
     }
   }
+  func finderPages(reservations: FinderReservations?) -> FolderPages {
+    FolderPages(reservations: reservations, cache: folders)
+  }
   func visiblePath(_ path: String, pages: FolderPages) async throws -> String {
     let session = sessionGeneration
     var visible = ""
@@ -1195,8 +1198,9 @@ package final class Storage: @unchecked Sendable {
       let item = items[i]
       if items.count > FolderPages.limit {
         let shown = pages.visible(items, in: folder)
-        let position = shown.count == items.count ? i : shown.firstIndex(of: item)
-        guard let position else { throw Failure(L("Item não encontrado."), 404) }
+        guard let position = shown.position(of: i) else {
+          throw Failure(L("Item não encontrado."), 404)
+        }
         if shown.count > FolderPages.limit {
           let first = position - position % FolderPages.size
           visible = visible.appendingRemote(pages.name(first, shown.count))

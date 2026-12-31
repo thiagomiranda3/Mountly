@@ -4,26 +4,42 @@ import Foundation
 /// webdavfs_agent and other volume operations even when streamed in chunks.
 /// These names exist only in the bridge namespace, never on the server.
 struct FolderPages: Sendable {
-  let prefix = "Mountly-" + UUID().uuidString.prefix(8) + " "
-  let reservations: FinderReservations?
-  init(reservations: FinderReservations? = nil) {
+  let prefix: String
+  private let mount: UUID
+  private let reservations: FinderReservations?
+  private let cache: DirectoryCache?
+  init(reservations: FinderReservations? = nil, cache: DirectoryCache? = nil) {
+    let id = UUID()
+    mount = id
+    prefix = "Mountly-" + id.uuidString.prefix(8) + " "
     self.reservations = reservations
+    self.cache = cache
   }
-  func visible(_ items: [Entry], in path: String) -> [Entry] {
-    reservations?.visible(items, in: path) ?? items
+  func visible(_ items: [Entry], in path: String) -> FinderDirectory {
+    let listing = cache?.largeListing(for: path, matching: items)
+    guard let reservations else {
+      return FinderDirectory(entries: items, offsets: nil, names: listing?.index)
+    }
+    let offsets: [Int]?
+    if let index = listing?.finderIndex {
+      offsets = index.offsets(mount: mount, path: path) { reservations.offsets(items, in: path) }
+    } else {
+      offsets = reservations.offsets(items, in: path)
+    }
+    return FinderDirectory(entries: items, offsets: offsets, names: listing?.index)
   }
   static let limit = 5000
   static let size = 2000
   func name(_ start: Int, _ count: Int) -> String {
     prefix + String(format: "%06d-%06d", start + 1, min(count, start + Self.size))
   }
-  func entries(_ remote: [Entry]) -> [Entry] {
-    guard remote.count > Self.limit else { return remote }
+  func entries(_ remote: FinderDirectory) -> [Entry] {
+    guard remote.count > Self.limit else { return remote.materialized }
     return stride(from: 0, to: remote.count, by: Self.size).map {
       Entry(name: name($0, remote.count), directory: true)
     }
   }
-  func page(_ component: String, items: [Entry]) throws -> ArraySlice<Entry> {
+  func page(_ component: String, items: FinderDirectory) throws -> Slice<FinderDirectory> {
     guard items.count > Self.limit, component.hasPrefix(prefix),
       let first = Int(component.dropFirst(prefix.count).prefix(6)), first >= 1,
       first <= items.count,
@@ -40,14 +56,14 @@ extension Bridge {
   struct Resolution {
     var path: String
     var page: Entry?
-    var items: ArraySlice<Entry>?
+    var items: Slice<FinderDirectory>?
   }
   func resolve(_ visible: String, browsing: Bool = false) async throws -> Resolution {
     guard pages.contains(visible) else { return Resolution(path: visible) }
     var result = Resolution(path: "")
     for part in try pathParts(visible) {
       if let slice = result.items {
-        guard slice.contains(where: { $0.name == part }) else {
+        guard slice.containsName(part) else {
           throw Failure(L("Item não encontrado."), 404)
         }
         result.page = nil

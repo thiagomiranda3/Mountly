@@ -10,6 +10,19 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC25 · Em desenvolvimento
 
+### Compilação 263
+
+**[M30 · Consultas em pastas grandes](BUILD.md#consultas-em-pastas-grandes-pelo-finder).** O Finder pode consultar os nomes de uma página um a um. A ponte agora reutiliza o índice da listagem e guarda as posições visíveis só quando encontra uma reserva válida. Ao trocar a lista, mesmo por outra do mesmo tamanho, ou liberar a pasta em repouso, o cache descarta essas posições. A busca pode ler diretamente a mesma sequência.
+
+Com 100 mil arquivos em memória, cada processo preparou a página inicial e fez 120 consultas a páginas e nomes. Alternamos o uso do índice no mesmo executável otimizado, em quatro processos. A tabela mostra a média das duas execuções de cada modo neste Mac.
+
+| Conteúdo | Recalcular a cada consulta | Reutilizar o índice |
+| --- | ---: | ---: |
+| Arquivos comuns | 63,4 µs | 3,7 µs |
+| Uma reserva antes dos arquivos | 255,2 µs | 4,0 µs |
+
+A preparação inicial com o índice levou de 184 a 450 µs. O máximo de memória residente do processo inteiro ficou entre 61 e 70 MiB nos dois modos. A medição isola o custo interno após a listagem e não estima a latência do servidor ou do Finder. Os testes conferiram os limites entre páginas, a troca da listagem e o descarte do índice. A cópia de ida e volta pelo Finder também passou nos seis protocolos.
+
 ### Compilação 262
 
 **[M308 · Trazer de volta a pasta inteira](BUILD.md#cópia-entre-volumes-e-conflitos-no-finder).** A cópia de uma árvore inteira mostrou dois comportamentos que uma seleção de arquivos isolados não revelava. O SFTP recusava aspas nos comandos de publicação. Em cinco protocolos, o Finder também copiava reservas vazias do servidor para dentro da pasta e do pacote RTFD. O cliente SFTP agora trata aspas e barras invertidas como partes literais de cada nome. O teste inclui uma marca combinante depois da barra invertida e compara os nomes em UTF-8 antes e depois da renomeação.

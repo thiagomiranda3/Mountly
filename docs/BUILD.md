@@ -2328,6 +2328,22 @@ Com `MOUNTLY_FINDER_ROUNDTRIP=copy`, `MOUNTLY_FINDER_NATIVE=1`, `MOUNTLY_FINDER_
 
 As contas FTP e FTPS são descartáveis e o ensaio força deliberadamente uma violação da regra de escritor exclusivo. Os resultados não garantem exclusão mútua contra clientes que desrespeitam essa regra. O laboratório testa os serviços em loopback e não substitui a validação em servidores reais.
 
+### Consultas em pastas grandes pelo Finder
+
+Meça o acesso à página e a conferência do nome depois que a lista do servidor já chegou. O teste usa um processo por execução. Não monta volumes e não depende de rede. O controle recalcula a lista visível e percorre a página para localizar o nome. O segundo caminho usa o índice de nomes da mesma listagem e guarda as posições visíveis até a atualização ou o descarte da pasta.
+
+```sh
+for usar in 0 1 1 0; do
+  MOUNTLY_FINDER_LIST_COST=100000 MOUNTLY_FINDER_LIST_ROUNDS=120 \
+    MOUNTLY_FINDER_LIST_REUSE="$usar" swift test --scratch-path .build/bench-release \
+    -c release -Xswiftc -DMOUNTLY_BENCH --filter finderListProjectionCost || break
+done
+```
+
+Cada processo mede os mesmos nomes, primeiro sem reservas e depois com uma reserva válida antes do primeiro nome. Em `PAGES`, confira `first_us` para a preparação da primeira página e `hit_ns` e `cpu_ns` para o tempo médio e a CPU do processo por consulta posterior. `name_bytes` deve ser o mesmo em todas as rodadas. `peak_rss` é o máximo de memória residente do processo de teste até a amostra, em bytes.
+
+Para conferir a integração, use o caso `return` da [cópia entre volumes](#cópia-entre-volumes-e-conflitos-no-finder). A mesma pasta no SFTP precisa mostrar 5.001 nomes e o servidor deve preservar 5.002 registros. Os testes `finderDirectory` também verificam a troca da listagem durante uma leitura e a liberação das posições quando o cache fica ocioso.
+
 ### Custo da ponte de leitura
 
 Os dois ensaios abaixo usam o perfil de demonstração em loopback, sem montar discos. Cada número representa a quantidade de chamadas de cada método por rodada. O primeiro mede o custo conjunto do cliente e do servidor. O segundo executa o cliente Python em outro processo e mede a CPU e a memória do servidor Swift. Ele repete três rodadas por método e acompanha o repouso após a última consulta.

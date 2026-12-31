@@ -3,6 +3,12 @@ import Testing
 
 @testable import MountCore
 
+extension FinderReservations {
+  fileprivate func visible(_ items: [Entry], in path: String) -> [Entry] {
+    FinderDirectory(entries: items, offsets: offsets(items, in: path)).materialized
+  }
+}
+
 private func reservationScratch() -> URL {
   URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
 }

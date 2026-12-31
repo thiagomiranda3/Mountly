@@ -64,17 +64,32 @@ struct FinderReservations: Sendable {
       && entry.name.utf8.starts(with: Self.prefix.utf8)
   }
 
-  func visible(_ items: [Entry], in directory: String) -> [Entry] {
-    // The ordinary listing path neither touches local state nor copies the array.
-    guard items.contains(where: candidate), let key = key(create: false) else { return items }
-    return items.filter { entry in
-      guard candidate(entry),
+  /// A nil map means there are no verified placeholders. Do not allocate
+  /// offsets for a user file that merely looks like one of our reservations.
+  func offsets(_ items: [Entry], in directory: String) -> [Int]? {
+    guard let first = items.firstIndex(where: candidate), let key = key(create: false) else {
+      return nil
+    }
+    var positions: [Int]?
+    for index in first..<items.count {
+      let entry = items[index]
+      if candidate(entry),
         let id = UUID(
           uuidString: String(
-            decoding: entry.name.utf8.dropFirst(Self.prefix.utf8.count).prefix(36), as: UTF8.self))
-      else { return true }
-      let expected = Self.name(id, proof: tag(id, directory: directory, key: key))
-      return !entry.name.utf8.elementsEqual(expected.utf8)
+            decoding: entry.name.utf8.dropFirst(Self.prefix.utf8.count).prefix(36), as: UTF8.self)),
+        entry.name.utf8.elementsEqual(
+          Self.name(id, proof: tag(id, directory: directory, key: key)).utf8)
+      {
+        if positions == nil {
+          var visible = [Int]()
+          visible.reserveCapacity(items.count - 1)
+          visible.append(contentsOf: 0..<index)
+          positions = visible
+        }
+      } else {
+        positions?.append(index)
+      }
     }
+    return positions
   }
 }
