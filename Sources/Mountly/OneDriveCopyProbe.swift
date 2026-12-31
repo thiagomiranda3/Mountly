@@ -208,7 +208,8 @@
               code: "check-recovered", for: current, port: port)
           }
           try await CloudCopyHistoryProbe.exercise(
-            resumed, model: model, records: records, expected: expected, grants: { grants },
+            resumed, model: model, records: records, expected: expected,
+            edited: url, original: data, grants: { grants },
             selectClient: {
               resumed.clientID =
                 $0 ? "11111111-1234-4567-89ab-100000000001" : "22222222-1234-4567-89ab-100000000002"

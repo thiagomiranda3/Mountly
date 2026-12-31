@@ -10,6 +10,14 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC22 · Em desenvolvimento
 
+### Compilação 243
+
+**[M289 · Comparar uma tentativa com um arquivo local](BUILD.md#comparar-uma-tentativa-com-um-arquivo-local).** Em **Ajustes → Avançado → Dados locais → Registros neste Mac… → Nuvem**, a ação **Comparar…** reconhece arquivos renomeados e distingue alterações do mesmo tamanho. A conferência verifica a identidade do arquivo, da pasta e do registro. Ela independe de credenciais e não confirma uma publicação remota.
+
+Na execução isolada com um arquivo local de 1 GiB, a comparação levou 0,457 s. O pico de memória residente do processo aumentou 1,11 MiB e a memória física ao final, 0,84 MiB. O intervalo exclui a criação do arquivo de teste. Passaram os 838 testes e os seis ensaios de interface com contas simuladas em português e inglês. Os testes cobrem cancelamento, alteração do registro durante a leitura, nomes ambíguos e reescrita do arquivo.
+
+Nos discos descartáveis S3 e SFTP montados como locais, uma tentativa de selecionar o próprio volume para comparar não gerou requisições nem tráfego. Depois de uma leitura normal de 64 MiB por volume e 35 s de espera, não houve conexão aberta, requisição, tráfego ou leitura e gravação de disco durante os 8,3 s observados em cada serviço. O consumo de CPU foi de 0,0043% no S3 e 0,0042% no SFTP. Os servidores rodaram no próprio Mac.
+
 ### Compilação 242
 
 **[M288 · Localizar registros sem a montagem](RECOVERY.md#localizar-registros-depois-de-mudar-ou-excluir-a-conexão).** Os ajustes reúnem tentativas do Dropbox, Google Drive e OneDrive, envios e duplicações no S3 e renomeações no WebDAV. A lista mostra o código da pasta mesmo depois de remover a conexão. O aviso de remoção indica onde procurar. A consulta remota continua exigindo a conexão original.

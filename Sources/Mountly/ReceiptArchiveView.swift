@@ -2,9 +2,11 @@ import MountCore
 import SwiftUI
 
 /// A Finder locator independent of the Keychain, mount state and network.
-/// A UUID can refer to multiple past targets. Do not open the receipt here.
+/// A UUID can refer to multiple past targets. Local checks never authorize remote access.
 struct ReceiptArchiveView: View {
   let profiles: [Summary]
+  var mounts: @MainActor () -> [URL] = { [] }
+  @State var comparison = ReceiptComparison()
   @State var source: ReceiptSection = .cloud
   @Environment(\.dismiss) private var dismiss
   @State var archive: BatchReceipts.Archive?
@@ -17,6 +19,7 @@ struct ReceiptArchiveView: View {
   @State private var locating = false
 
   private func show(_ selected: BatchReceipts.ArchiveFolder?, at position: Int = 0) {
+    comparison.clear()
     if selected == nil { archive = nil }
     folder = selected
     page = nil
@@ -51,7 +54,11 @@ struct ReceiptArchiveView: View {
     let revision = generation
     VStack(alignment: .leading, spacing: 12) {
       HStack(spacing: 10) {
-        if folder != nil { icon("chevron.backward", L("Voltar")) { show(nil) } }
+        if folder != nil {
+          icon("chevron.backward", L("Voltar")) {
+            if comparison.report != nil { comparison.clear() } else { show(nil) }
+          }
+        }
         Label(L("Registros neste Mac"), systemImage: "folder")
           .font(.title3.bold())
         Spacer()
@@ -81,7 +88,11 @@ struct ReceiptArchiveView: View {
         .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       Group {
         if let folder {
-          if let page {
+          if let report = comparison.report {
+            ReceiptComparisonView(
+              report: report, clear: comparison.clear,
+              another: { comparison.start(report.item, in: folder, mounts: mounts) })
+          } else if let page {
             records(page, folder: folder)
           } else if issue == nil {
             ProgressView()
@@ -110,7 +121,10 @@ struct ReceiptArchiveView: View {
     .padding(20).frame(width: 565)
     .disabled(locating)
     .background(Color(nsColor: .windowBackgroundColor))
-    .onDisappear { generation &+= 1 }
+    .onDisappear {
+      generation &+= 1
+      comparison.clear()
+    }
     .task(id: revision) {
       do {
         if let folder, page == nil {
@@ -177,17 +191,26 @@ struct ReceiptArchiveView: View {
       } else {
         ForEach(page.records) { item in
           HStack(spacing: 10) {
-            Text(item.date.formatted(date: .abbreviated, time: .standard)).monospacedDigit()
-            Text(verbatim: String(item.id.lastPathComponent.prefix(8)))
-              .font(.caption.monospaced()).foregroundStyle(.secondary).help(
-                item.id.lastPathComponent)
+            Text(item.date.formatted(date: .numeric, time: .standard))
+              .monospacedDigit().lineLimit(1)
+              .help(item.date.formatted(date: .complete, time: .standard))
+            if item.recognized {
+              Text(verbatim: String(item.id.lastPathComponent.prefix(8)))
+                .font(.caption.monospaced()).foregroundStyle(.secondary).help(
+                  item.id.lastPathComponent)
+            }
             Spacer()
             if item.recognized {
+              if source == .cloud {
+                Button(L("Comparar…")) { comparison.start(item, in: folder, mounts: mounts) }
+                  .disabled(comparison.work != nil)
+                  .help(L("Comparar com um arquivo deste Mac, sem consultar a nuvem."))
+              }
               Button(L("Mostrar no Finder")) { locate(item) }
             } else {
               Text(L("Registro incompleto.")).foregroundStyle(.orange).font(.caption)
             }
-          }
+          }.controlSize(.small)
           if item.id != page.records.last?.id { Divider() }
         }
         Spacer(minLength: 0)

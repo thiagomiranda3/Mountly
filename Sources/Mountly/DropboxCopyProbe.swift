@@ -261,7 +261,8 @@
             return false
           }
           try await CloudCopyHistoryProbe.exercise(
-            restored, model: model, records: records, expected: name, grants: { approvals },
+            restored, model: model, records: records, expected: name,
+            edited: source, original: data, grants: { approvals },
             selectClient: nil, render: { try await render(restored, $0) })
           guard try Data(contentsOf: source) == modified else {
             throw Failure("Dropbox verification changed the local edit")

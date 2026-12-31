@@ -33,6 +33,13 @@
         page.last == limit, let bad = page.records.first(where: { !$0.recognized }),
         let broken = page.records.first(where: { $0.recognized })
       else { throw Failure("Incomplete history pagination") }
+      if flow.connection.kind == .dropbox {
+        let archive = try await BatchReceipts.archive(base: flow.recordingBase)
+        guard let saved = archive.folders.first else { throw Failure("Lost paged attempts") }
+        try capture(
+          ReceiptArchiveView(profiles: [], archive: archive, folder: saved, page: page),
+          "cloud-records-full-page")
+      }
       try await render("history-page")
       flow.openRecord(bad)
       flow.openRecord(expected)
@@ -57,6 +64,7 @@
 
     static func exercise(
       _ flow: CloudCopyWindow, model: Manager, records: URL, expected: String,
+      edited: URL, original: Data,
       grants: () -> Int, selectClient: ((Bool) -> Void)?,
       render: (String) async throws -> Void
     ) async throws {
@@ -77,6 +85,52 @@
             profiles: [flow.connection], archive: archive, folder: saved, page: archivedPage),
           "cloud-records-page")
       }
+      let reference = records.deletingLastPathComponent().appendingPathComponent(
+        "Salvo anteriormente — contrato em revisão.bin")
+      try original.write(to: reference, options: .withoutOverwriting)
+      defer { try? FileManager.default.removeItem(at: reference) }
+      let check = ReceiptComparison()
+      func select(_ file: URL, skipping: [URL] = []) {
+        check.start(first, in: saved, mounts: { skipping }, selected: file, base: records)
+      }
+      select(edited)
+      select(reference)
+      await check.work?.value
+      guard check.report?.outcome == .finished(false), grants() == 0 else {
+        throw Failure("Offline comparison missed same-length edit, or accepted a second click")
+      }
+      if flow.connection.kind == .dropbox {
+        try capture(
+          ReceiptArchiveView(
+            profiles: [], comparison: check.snapshot(), archive: archive, folder: saved,
+            page: archivedPage),
+          "cloud-records-different")
+      }
+      let ignored = reference.deletingLastPathComponent()
+      select(reference, skipping: [ignored])
+      await check.work?.value
+      guard case .failed = check.report?.outcome else {
+        throw Failure("Local mount refusal state: " + String(describing: check.report?.outcome))
+      }
+      select(edited)
+      let stale = check.work
+      check.clear()
+      select(reference)
+      await stale?.value
+      await check.work?.value
+      guard check.report?.outcome == .finished(true), grants() == 0,
+        try Data(contentsOf: reference) == original
+      else { throw Failure("Offline match lost on cancellation or caused authorization") }
+      if flow.connection.kind == .dropbox {
+        try capture(
+          ReceiptArchiveView(
+            profiles: [], comparison: check.snapshot(), archive: archive, folder: saved,
+            page: archivedPage),
+          "cloud-records-local")
+      }
+      check.clear()
+      guard check.report == nil, check.work == nil else { throw Failure("Stale local match") }
+      print("PASS local-only comparison of same-length edit, blocked disk, cancellation and match")
       flow.probeBase = records
       _ = try model.copyWindows.resolve(flow.connection, mount: UUID()) { flow }
       defer { flow.window.close() }

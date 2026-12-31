@@ -265,7 +265,8 @@
             )
           }
           try await CloudCopyHistoryProbe.exercise(
-            resumed, model: model, records: records, expected: expected, grants: { grants },
+            resumed, model: model, records: records, expected: expected,
+            edited: url, original: material, grants: { grants },
             selectClient: { resumed.preview($0 ? client : other, json: true) },
             render: { try await render(resumed, $0) })
           guard try Data(contentsOf: url) == Data(repeating: 90, count: material.count) else {

@@ -119,6 +119,7 @@ echo "Conditional Finder reads, writers and interrupted replacements"
 MOUNTLY_BRIDGE_VERSION_TEST=1 MOUNTLY_MINIO="$minio" "$python" scripts/fixtures.py
 echo "Memory during installation, digest verification and reads of one large original"
 MOUNTLY_ORIGINAL_MIB=128 swift test --skip-build --no-parallel --filter boundedOriginalMemory
+MOUNTLY_LOCAL_CHECK_MIB=128 swift test --skip-build --no-parallel --filter boundedLocalCloudCheck
 MOUNTLY_LOCAL_ORIGINAL_FILES=2048 swift test --skip-build --no-parallel --filter offlineOriginalManyFiles
 "$python" scripts/original_restart.py
 echo "Selected local files, then an offline review with a second client"
@@ -248,7 +249,7 @@ echo "PASS clean install and archive"
 echo "Read through hidden disks and release idle S3 and SFTP sessions"
 (
     export MOUNTLY_BENCH_COUNTS=1 MOUNTLY_BENCH_CYCLES=1 MOUNTLY_BENCH_LOCAL=1 MOUNTLY_BENCH_HIDDEN=1
-    export MOUNTLY_BENCH_READ_MIB=64 MOUNTLY_BENCH_WARMUP=35
+    export MOUNTLY_BENCH_READ_MIB=64 MOUNTLY_BENCH_WARMUP=35 MOUNTLY_BENCH_OFFLINE_CHECK=1
     export MOUNTLY_BENCH_REQUIRE_QUIET=1 MOUNTLY_BENCH_REQUIRE_RELEASED=1
     for lab in idle_s3 network_benchmark; do
         report="$scratch/$lab.log"

@@ -1916,3 +1916,14 @@
 "Localize as renomeações no WebDAV. Para verificar o resultado, abra Recuperação → Renomeações na conexão original." = "Find WebDAV renames. To check the result, open Retrieval → Rename history on the original connection.";
 "Os registros de lotes permanecem no Mac. Abra Ajustes → Avançado → Dados locais → Registros neste Mac. As confirmações valem apenas para o destino original." = "Batch records stay on your Mac. Open Settings → Advanced → Local data → Records on This Mac. Confirmations apply only to the original destination.";
 "Confira os envios sem confirmação antes de remover a conexão. Os registros permanecem em Ajustes → Avançado → Dados locais → Registros neste Mac, mas a conferência remota exige esta conexão." = "Check unconfirmed uploads before removing this connection. Records stay in Settings → Advanced → Local data → Records on This Mac, but remote verification requires this connection.";
+"Escolha um arquivo já baixado em um disco local, fora dos volumes do Mountly e sem links." = "Choose an already downloaded file on a local disk, outside Mountly volumes and without links.";
+"Escolha um arquivo deste Mac para comparar com a tentativa de envio." = "Choose a file on this Mac to compare with the upload attempt.";
+"Comparar" = "Compare";
+"Comparar com um arquivo deste Mac, sem consultar a nuvem." = "Compare with a file on this Mac without contacting the cloud.";
+"Comparando o conteúdo local…" = "Comparing local contents…";
+"O conteúdo coincide com a tentativa." = "The contents match the upload attempt.";
+"O conteúdo é diferente da tentativa." = "The contents differ from the upload attempt.";
+"A comparação usa apenas os bytes do arquivo e o registro local. Ela não confirma o envio à nuvem." = "This compares the file’s bytes with the local record only. It does not confirm an upload to the cloud.";
+"Voltar aos registros" = "Back to records";
+"Comparar outro arquivo…" = "Compare another file…";
+"O arquivo está em um volume do Mountly. Selecione uma cópia salva neste Mac." = "This file is on a Mountly volume. Choose a copy saved on this Mac.";

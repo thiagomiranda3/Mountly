@@ -949,6 +949,8 @@ Você pode voltar a uma cópia que ficou sem confirmação no Google Drive ou no
 
 Se a conexão não está montada ou foi removida, você pode [localizar os registros](docs/RECOVERY.md#localizar-registros-depois-de-mudar-ou-excluir-a-conexão) em **Ajustes → Avançado → Dados locais → Registros neste Mac… → Nuvem**. Anote o código da pasta ao remover uma conexão. Recriar o mesmo nome não recupera o vínculo da conta.
 
+Para identificar qual arquivo você tentou enviar, abra **Ver registros → Comparar…** e escolha um arquivo já baixado neste Mac. [A comparação local](docs/RECOVERY.md#comparar-um-arquivo-deste-mac-com-uma-tentativa) funciona mesmo com outro nome e com a conexão removida. O resultado se refere ao conteúdo da tentativa. Para confirmar o que está na nuvem, use **Tentativas anteriores** na conexão original.
+
 O histórico fica neste Mac. Abrir a lista ou um registro não consulta o provedor. O [registro local](docs/BUILD.md#interrupção-depois-do-último-trecho) inclui o nome de destino e o resumo do conteúdo. Não inclui senha, autorização, caminho do original nem o documento. Para remover apenas um registro, abra-o e use a lixeira. Confira o nome antes de confirmar. A cópia remota e o original permanecem intactos.
 
 ### Enviar uma cópia ao Dropbox

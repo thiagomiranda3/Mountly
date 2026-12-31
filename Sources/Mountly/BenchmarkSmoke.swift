@@ -116,9 +116,18 @@
           let profile = model.bridges[id]?.storage.profile, profile.readOnly,
           profile.kind == .sftp || profile.kind == .s3
         else { throw Failure("Expected one read-only SFTP or S3 disk") }
-        let initial = try await IdleSample(model)
         let file = point.appendingPathComponent(
-          profile.kind == .s3 ? "sample.bin" : "Fixture.bin")
+          profile.kind == .s3 ? "sample.bin" : "Fixture.bin", isDirectory: false)
+        if env["MOUNTLY_BENCH_OFFLINE_CHECK"] == "1" {
+          let before = try await IdleSample(model)
+          try await CloudCopyRecord.expectOfflineExclusion(file, mounts: Array(model.mounts.values))
+          let after = try await IdleSample(model)
+          guard after.requests == before.requests, after.bytes == before.bytes else {
+            throw Failure("Offline comparison fetched bytes from a mounted disk")
+          }
+          print("PASS offline check refused mounted file with zero requests and bytes", profile.kind)
+        }
+        let initial = try await IdleSample(model)
         try await IdleSample.readFixture(at: file, digest: digest)
         let loaded = try await IdleSample(model)
         let delay = loaded.instant - initial.instant

@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Testing
 
@@ -12,16 +13,17 @@ import Testing
     let one: OneDriveCopyPermit.Check?
     let intent: CloudCopyIntent
 
-    init(_ root: URL, google: Bool = true) throws {
+    init(_ root: URL, google: Bool = true, fingerprint: Data = Data(0..<32), size: Int64 = 17)
+      throws
+    {
       self.root = root
       base = root.appendingPathComponent("CloudChecks.noindex", isDirectory: true)
-      let fingerprint = Data(0..<32)
       if google {
         account = try googleDriveTestAccount(at: root)
         let identity = try account.googleDriveCopyIdentity()
         let item = try GoogleDriveAddition(
           GoogleDriveID(reviewed: "Drive_copy_123"), name: "Relatório 12.bin",
-          size: 17, fingerprint: fingerprint, owner: identity.subject)
+          size: size, fingerprint: fingerprint, owner: identity.subject)
         let check = GoogleDriveCopyPermit.Check(
           connection: account.profile.id, identity: identity, application: googleDriveFixtureID,
           destination: item)
@@ -35,7 +37,7 @@ import Testing
           drive: #require(identity.drive), id: "id_12!33", name: "App",
           host: "onedrive.live.com")
         let item = try OneDriveAddition(
-          "Relatório 12.bin", size: 17, fingerprint: fingerprint, in: folder)
+          "Relatório 12.bin", size: size, fingerprint: fingerprint, in: folder)
         let check = OneDriveCopyPermit.Check(
           connection: account.profile.id, identity: identity, application: oneDriveTestClient,
           destination: item)
@@ -178,6 +180,17 @@ import Testing
     let review = try DropboxCopyReview(source, as: name, for: account)
     let intent = try CloudCopyIntent(review)
     let folder = try CloudCopyWriter(intent, base: base).folder
+    let group = try #require(try await BatchReceipts.archive(base: base).folders.first)
+    let pending = try #require(try await group.history().records.first)
+    #expect(
+      try await CloudCopyRecord.compareLocal(
+        pending, in: group, file: file, excluding: [], base: base))
+    var different = bytes
+    if different.isEmpty { different.append(42) } else { different[different.count - 1] ^= 1 }
+    try different.write(to: file)
+    #expect(
+      try await !CloudCopyRecord.compareLocal(
+        pending, in: group, file: file, excluding: [], base: base))
     try FileManager.default.removeItem(at: file)
     let page = try await CloudCopyRecord.history(for: account.profile.id, base: base)
     let row = try #require(page.records.first)
@@ -231,6 +244,129 @@ import Testing
     #expect(throws: Failure.self) { try DropboxCopyTarget(name, size: 1, contentHash: Data()) }
   }
 
+  @Test(arguments: [true, false])
+  func cloudCopyRecordComparesOnlyLocalBytes(google: Bool) async throws {
+    let root = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let fm = FileManager.default
+    defer { try? fm.removeItem(at: root) }
+    let bytes = Data(1...17)
+    let fixture = try CloudRecordFixture(
+      root, google: google, fingerprint: Data(SHA256.hash(data: bytes)))
+    let original = try fixture.leaveUnconfirmed()
+    let file = root.appendingPathComponent("renamed.txt")
+    try bytes.write(to: file)
+    let group = try #require(try await BatchReceipts.archive(base: fixture.base).folders.first)
+    let row = try #require(try await group.history().records.first)
+    @Sendable func compare(_ url: URL, excluding: [URL] = []) async throws -> Bool {
+      try await CloudCopyRecord.compareLocal(
+        row, in: group, file: url, excluding: excluding, base: fixture.base)
+    }
+    #expect(try await compare(file))
+    await #expect(throws: Failure.self) { try await compare(file, excluding: [root]) }
+    await #expect(throws: Failure.self) { try await compare(root) }
+    await #expect(throws: Failure.self) {
+      try await compare(try #require(URL(string: "https://example.invalid/file")))
+    }
+    let link = root.appendingPathComponent("link")
+    try fm.createSymbolicLink(at: link, withDestinationURL: file)
+    await #expect(throws: Failure.self) { try await compare(link) }
+    try Data(0..<17).write(to: file)
+    #expect(try await !compare(file))
+    try Data().write(to: file)
+    #expect(try await !compare(file))
+    try fm.removeItem(at: file)
+    await #expect(throws: Failure.self) { try await compare(file) }
+    #expect(try await group.history().total == 1)
+    #expect(try await group.locate(row).path == original.path)
+  }
+
+  @Test(arguments: ["cancel", "rename", "rewrite", "record", "folder"])
+  func cloudCopyRecordRejectsChangesDuringLocalComparison(mode: String) async throws {
+    let root = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let fm = FileManager.default
+    defer { try? fm.removeItem(at: root) }
+    let bytes = Data(1...17)
+    let fixture = try CloudRecordFixture(root, fingerprint: Data(SHA256.hash(data: bytes)))
+    let original = try fixture.leaveUnconfirmed()
+    let file = root.appendingPathComponent("renamed.txt")
+    let reference = original.appendingPathComponent(CloudCopyRecord.filename)
+    let saved = root.appendingPathComponent("saved")
+    try bytes.write(to: file)
+    let group = try #require(try await BatchReceipts.archive(base: fixture.base).folders.first)
+    let row = try #require(try await group.history().records.first)
+    let work = Task {
+      try await CloudCopyRecord.compareLocal(
+        row, in: group, file: file, excluding: [], base: fixture.base
+      ) { progress in
+        guard progress == 0 else { return }
+        do {
+          let fm = FileManager.default
+          switch mode {
+          case "cancel": withUnsafeCurrentTask { $0?.cancel() }
+          case "rename":
+            try fm.moveItem(at: file, to: saved)
+            try bytes.write(to: file, options: .withoutOverwriting)
+          case "rewrite": try Data(0..<17).write(to: file)
+          case "record": try Data("broken".utf8).write(to: reference)
+          default: try fm.moveItem(at: original.deletingLastPathComponent(), to: saved)
+          }
+        } catch { Issue.record(error) }
+      }
+    }
+    if mode == "cancel" {
+      await #expect(throws: CancellationError.self) { try await work.value }
+    } else {
+      await #expect(throws: (any Error).self) { try await work.value }
+    }
+    #expect(try Data(contentsOf: file) == (mode == "rewrite" ? Data(0..<17) : bytes))
+    if mode == "rename" { #expect(try Data(contentsOf: saved) == bytes) }
+    if mode == "record" { #expect(try Data(contentsOf: reference) == Data("broken".utf8)) }
+  }
+
+  // Run alone. Physical footprint and peak RSS include the complete process.
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_LOCAL_CHECK_MIB"] != nil))
+  func boundedLocalCloudCheck() async throws {
+    let mib = try #require(
+      ProcessInfo.processInfo.environment["MOUNTLY_LOCAL_CHECK_MIB"].flatMap(Int.init))
+    try #require((8...1024).contains(mib))
+    let size = Int64(mib << 20)
+    let root = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let url = root.appendingPathComponent("Movie.bin")
+    let hash = try autoreleasepool {
+      try Data().write(to: url, options: .withoutOverwriting)
+      let handle = try FileHandle(forWritingTo: url)
+      defer { try? handle.close() }
+      var block = Data(repeating: 47, count: 1 << 20)
+      var digest = SHA256()
+      for index in 0..<mib {
+        withUnsafeBytes(of: index.littleEndian) { block.replaceSubrange(0..<8, with: $0) }
+        digest.update(data: block)
+        try handle.write(contentsOf: block)
+      }
+      return Data(digest.finalize())
+    }
+    let fixture = try CloudRecordFixture(
+      root.appendingPathComponent("profile"), fingerprint: hash, size: size)
+    _ = try fixture.leaveUnconfirmed()
+    let group = try #require(try await BatchReceipts.archive(base: fixture.base).folders.first)
+    let row = try #require(try await group.history().records.first)
+    let sample = try ProcessSample()
+    let start = ContinuousClock.now
+    let matches = try await CloudCopyRecord.compareLocal(
+      row, in: group, file: url, excluding: [], base: fixture.base)
+    let after = try ProcessSample()
+    let footprint = Int64(after.memory) - Int64(sample.memory)
+    let peak = after.peak - sample.peak
+    print(
+      "LOCAL_CHECK", size, "elapsed", start.duration(to: .now), "cpu_us", after.cpu - sample.cpu,
+      "footprint_delta", footprint, "peak_rss_delta", peak)
+    #expect(matches)
+    #expect(footprint < 16 << 20)
+    #expect(peak < 16 << 20)
+  }
+
   @Test func cloudCopyRecordExcludesOtherWritersAndReleasesVerifiedResults() async throws {
     let root = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
@@ -238,6 +374,13 @@ import Testing
     let writer = try fixture.writer()
     let row = try #require(try await fixture.page().records.first)
     await #expect(throws: Failure.self) { try await fixture.load(row) }
+    let group = try #require(try await BatchReceipts.archive(base: fixture.base).folders.first)
+    let file = root.appendingPathComponent("selected")
+    try Data(0..<17).write(to: file)
+    await #expect(throws: Failure.self) {
+      try await CloudCopyRecord.compareLocal(
+        row, in: group, file: file, excluding: [], base: fixture.base)
+    }
     writer.finish()
     #expect(try await fixture.page().total == 0)
     #expect(!FileManager.default.fileExists(atPath: writer.folder.path))

@@ -1013,13 +1013,26 @@ func fileDigest(
   observing: ((UnsafeRawBufferPointer) -> Void)? = nil,
   accepting: (stat) throws -> Bool
 ) throws -> Data {
+  var hash = SHA256()
+  try readStableBytes(descriptor: fd, progress: progress, feedback: feedback, accepting: accepting) {
+    hash.update(bufferPointer: $0)
+    observing?($0)
+  }
+  return Data(hash.finalize())
+}
+
+/// Share the same bounded, cancellation-aware scan across digest formats.
+func readStableBytes(
+  descriptor fd: Int32, progress: (@Sendable (Double) -> Void)? = nil,
+  feedback: UploadReporter.Step? = nil, accepting: (stat) throws -> Bool,
+  consume: (UnsafeRawBufferPointer) throws -> Void
+) throws {
   var info = stat()
   guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, try accepting(info) else {
     throw Failure(L("Leitura incompleta."))
   }
-  var hash = SHA256()
   // A single bounded buffer even on long synchronous scans outside a run loop.
-  let buffer = UnsafeMutableRawBufferPointer.allocate(byteCount: 1 << 20, alignment: 64)
+  let buffer = UnsafeMutableRawBufferPointer.allocate(byteCount: min(1 << 20, max(1, Int(info.st_size))), alignment: 64)
   defer { buffer.deallocate() }
   // Never chase an appending writer. Bound the work by the original
   // size and reject a short or changing file, even on a coarse clock.
@@ -1035,8 +1048,7 @@ func fileDigest(
     if n < 0 && errno == EINTR { continue }
     guard n > 0 else { throw Failure(L("Leitura incompleta.")) }
     let bytes = UnsafeRawBufferPointer(rebasing: buffer[..<n])
-    hash.update(bufferPointer: bytes)
-    observing?(bytes)
+    try consume(bytes)
     remaining -= Int64(n)
     if let previous = last, previous.duration(to: .now) >= .milliseconds(250) {
       last = .now
@@ -1049,7 +1061,6 @@ func fileDigest(
     EditSession.Stamp(after) == EditSession.Stamp(info), try accepting(after)
   else { throw Failure(L("Leitura incompleta.")) }
   try Task.checkCancellation()
-  return Data(hash.finalize())
 }
 
 extension EditSession {

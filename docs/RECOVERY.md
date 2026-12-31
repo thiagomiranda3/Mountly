@@ -115,6 +115,18 @@ Na janela [Cópia no OneDrive](../README.md#enviar-uma-cópia-ao-onedrive), guar
 
 Desde a compilação 230, abra [Tentativas anteriores](../README.md#conferir-uma-tentativa-depois-de-reiniciar) para conferir depois de fechar a janela. Sem um registro, selecione um arquivo local conhecido e use **Só conferir**. O resultado valerá para essa nova seleção.
 
+## Comparar um arquivo deste Mac com uma tentativa
+
+Se você editou ou renomeou o documento depois da interrupção, compare as versões antes de decidir qual guardar. A partir da compilação 243, é possível fazer isso mesmo depois de remover a conexão.
+
+1. Em **Ajustes → Avançado → Dados locais → Registros neste Mac… → Nuvem**, abra **Ver registros** na pasta da conexão.
+2. Encontre a data e o código da tentativa do Dropbox, Google Drive ou OneDrive. Clique em **Comparar…** e escolha um arquivo comum que já esteja neste Mac. Use uma cópia local fora do Mountly, sem links. Se o arquivo só estiver disponível pela rede, salve-o primeiro.
+3. Confira o nome exibido e o resultado. **Comparar outro arquivo…** usa a mesma tentativa. Em caso de mudança durante a conferência, aguarde o fim da edição e selecione o arquivo novamente.
+
+<img src="images/cloud-local-check.png" alt="Comparação de um arquivo local com a referência de envio do Dropbox" width="565">
+
+O Mountly compara o tamanho e o resumo dos dados do arquivo. O nome, as etiquetas, os atributos e os recursos do Mac ficam fora da comparação. O resultado descreve os bytes lidos naquele momento. Se forem diferentes, preserve as versões. Se forem iguais, ainda é preciso conferir o destino na conexão original para saber se o arquivo está lá. A comparação local não altera o registro, não envia nada e não restaura o documento.
+
 ## Se a tentativa estiver ausente ou incompleta
 
 Um registro aparece antes do último trecho que pode publicar o arquivo. O Mountly o remove após conseguir conferir a cópia na própria operação ou receber uma recusa definitiva de criação. Uma interrupção pode ocorrer antes de publicar ou depois de o serviço aceitar os bytes. A presença ou a ausência de um registro, por si só, não confirma o resultado remoto.

@@ -1,6 +1,6 @@
 import Foundation
 
-/// The caller must supply the original connection and obtain fresh consent.
+/// Remote checks require the original connection and fresh consent.
 /// There is deliberately no method to upload or repeat the publication.
 package struct CloudCopyRecord: Identifiable, Sendable, CustomStringConvertible,
   CustomDebugStringConvertible
@@ -92,8 +92,17 @@ package struct CloudCopyRecord: Identifiable, Sendable, CustomStringConvertible,
   @concurrent package static func open(
     _ selected: BatchReceipts.Summary, for current: Account, base: URL = root
   ) async throws -> Self {
+    let record = try reviewed(selected, profile: current.profile.id, base: base)
+    _ = try record.header.intent.owner(for: current)
+    return record
+  }
+
+  /// Keep this private. A caller without the original account can obtain
+  /// a local comparison result only, never the record or its operations.
+  private static func reviewed(
+    _ selected: BatchReceipts.Summary, profile: UUID, base: URL
+  ) throws -> Self {
     try Task.checkCancellation()
-    let profile = current.profile.id
     let name = selected.id.lastPathComponent
     guard selected.recognized, UUID(uuidString: name)?.uuidString == name else { throw damaged }
     let folder = base.appendingPathComponent(profile.uuidString, isDirectory: true)
@@ -104,8 +113,28 @@ package struct CloudCopyRecord: Identifiable, Sendable, CustomStringConvertible,
     defer { lock.finishReview() }
     let (header, seal) = try read(
       in: folder, node: selected.node, lock: lock, connection: profile)
-    _ = try header.intent.owner(for: current)
     return Self(header: header, folder: folder, node: selected.node, seal: seal)
+  }
+
+  /// Compare only the data fork of a user-selected file with a sealed
+  /// attempt. Do not retain the witness lock while reading a large file.
+  @concurrent package static func compareLocal(
+    _ selected: BatchReceipts.Summary, in group: BatchReceipts.ArchiveFolder,
+    file: URL, excluding mounts: [URL], base: URL = root,
+    progress: (@Sendable (Double) -> Void)? = nil
+  ) async throws -> Bool {
+    let path = try await group.locate(selected)
+    let result = try await RecoveryIO.readCopy(on: RecoveryIO.files) {
+      let record = try reviewed(selected, profile: group.id, base: base)
+      guard path.path.utf8.elementsEqual(record.folder.path.utf8) else { throw damaged }
+      let matches = try record.header.intent.matchesLocal(
+        file, excluding: mounts, progress: progress)
+      try record.withReviewedRecord { _ in }
+      return matches
+    }
+    _ = try await group.locate(selected)
+    try Task.checkCancellation()
+    return result
   }
 
   private func withReviewedRecord<T>(_ body: (CloudCopyIntent) throws -> T) throws -> T {

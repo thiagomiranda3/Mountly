@@ -212,7 +212,8 @@ struct Preferences: View {
       }
       .sheet(isPresented: $showVault) { LocalVaultPane(model: model).presentationSizing(.fitted) }
       .sheet(isPresented: $showReceiptArchive) {
-        ReceiptArchiveView(profiles: model.profiles).presentationSizing(.fitted)
+        ReceiptArchiveView(profiles: model.profiles, mounts: { Array(model.mounts.values) })
+          .presentationSizing(.fitted)
       }
       .sheet(item: $backup) { file in BackupReview(model: model, archive: file.archive) }
   }

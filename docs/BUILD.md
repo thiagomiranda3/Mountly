@@ -1334,6 +1334,20 @@ Execute `swift test --filter 'batchArchive|cloudCopyRecordArchive'`. Abra **Ajus
 
 `MOUNTLY_PENDING_TEST=192 scripts/smoke.sh pt-BR` inclui os três tipos de lote e a troca de perfis. Os ensaios `--gui pt-BR` de `google_drive_copy_lab.py`, `onedrive_copy_lab.py` e `dropbox_copy_lab.py` localizam uma tentativa preservada sem o perfil e verificam a contagem de autorizações antes da consulta remota. Repita com `en`.
 
+### Comparar uma tentativa com um arquivo local
+
+`swift test --filter 'offlineDocument|cloudCopyRecord'` cobre nomes diferentes, substituição de pasta, arquivo ou registro durante a leitura, cancelamento, mudanças de mesmo tamanho, links e registros em uso. A leitura começa no deslocamento zero e usa no máximo 1 MiB por bloco. Dropbox usa o resumo por blocos de 4 MiB. Os demais serviços usam SHA-256. A operação devolve só o resultado local e não fornece um objeto para autorizar ou repetir o envio.
+
+O leitor recusa os pontos de montagem do aplicativo, discos de rede e arquivos com `SF_DATALESS`. Na [política de leitura de arquivos sem dados do macOS](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/kern/kern_resource.c), aplica `IOPOL_MATERIALIZE_DATALESS_FILES_OFF` na thread de leitura síncrona e restaura a política ao sair, inclusive no cancelamento. O teste confirma a restauração e a preservação do escopo do processo. A navegação do seletor do macOS é independente dessa leitura.
+
+Execute isoladamente para medir o processo. O valor em MiB deve estar entre 8 e 1024. O ensaio confere a leitura integral e recusa aumento de 16 MiB ou mais no pico residente ou na memória física após a operação.
+
+```sh
+MOUNTLY_LOCAL_CHECK_MIB=1024 swift test --no-parallel --filter boundedLocalCloudCheck
+```
+
+Os ensaios de interface dos três provedores comparam uma edição do mesmo tamanho, recusam um ponto de montagem, interrompem a operação e verificam outra versão sem nenhuma autorização. Nos testes de repouso `idle_s3.py` e `network_benchmark.py`, combine `MOUNTLY_BENCH_OFFLINE_CHECK=1` com `MOUNTLY_BENCH_READ_MIB=64`. A primeira etapa deve recusar o arquivo do próprio volume sem requisições nem bytes. A leitura normal seguinte precisa buscar o arquivo e liberar a conexão durante o repouso.
+
 ### Histórico local de lotes do S3
 
 `swift test --filter 'batchArchive|batchHistory|batchRecord|prematureCompletion'` exercita páginas com pastas de recibos, itens desconhecidos e um link simbólico. A verificação mantém o gravador aberto, tenta reaproveitar o nome de uma pasta e confere que o conteúdo local e o contador de requisições continuam intactos. Para renderizar a primeira e a última página sem servidor nem montagem, use `MOUNTLY_PENDING_TEST=192 scripts/smoke.sh pt-BR`. `MOUNTLY_MANAGER_TEST=1 MOUNTLY_REVIEW_PROGRESS=1 MOUNTLY_MINIO="$PWD/.build/tools/minio" .build-fixtures/bin/python scripts/fixtures.py` exercita a interface e um lote interrompido em loopback.
