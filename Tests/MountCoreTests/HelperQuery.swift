@@ -17,6 +17,12 @@ private func exerciseHelperCancellation(observer: DispatchQueue) async throws {
   let marker = URL.temporaryDirectory.appending(path: UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: marker) }
   let queue = DispatchQueue(label: "Mountly.test.local-helper")
+  let fd = open(marker.path, O_EVTONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
+  guard fd >= 0 else { throw POSIXError(.EIO) }
+  let signal = DispatchSource.makeFileSystemObjectSource(
+    fileDescriptor: fd, eventMask: .write, queue: observer)
+  signal.setCancelHandler { close(fd) }
+  let observed = Mutex<(pid_t, ContinuousClock.Instant)?>(nil)
   let returned = Mutex<ContinuousClock.Instant?>(nil)
   let request = Task(executorPreference: observer) {
     try await RecoveryIO.readCopy(on: queue) {
@@ -27,28 +33,34 @@ private func exerciseHelperCancellation(observer: DispatchQueue) async throws {
         limit: 256, timeout: 6, cancellable: true)
     }
   }
-  defer { request.cancel() }
-  var pid: pid_t?
-  for _ in 0..<180 {
-    if let content = try? String(contentsOf: marker, encoding: .utf8),
-      let value = pid_t(content.trimmingCharacters(in: .whitespacesAndNewlines)), value > 1
-    {
-      pid = value
-      break
+  // The test harness can suspend a timer or an assertion while hundreds of
+  // cases report together. Cancel directly on the child’s ready signal. Also
+  // check on registration, in case the write beat the event subscription.
+  let cancelWhenReady: @Sendable () -> Void = {
+    guard let content = try? String(contentsOf: marker, encoding: .utf8),
+      let pid = pid_t(content.trimmingCharacters(in: .whitespacesAndNewlines)), pid > 1
+    else { return }
+    let first = observed.withLock { value in
+      guard value == nil else { return false }
+      value = (pid, .now)
+      return true
     }
-    try await Task.sleep(for: .milliseconds(10))
+    if first { request.cancel() }
   }
-  let child = try #require(pid)
-  let before = ContinuousClock.now
-  request.cancel()
+  signal.setRegistrationHandler(handler: cancelWhenReady)
+  signal.setEventHandler(handler: cancelWhenReady)
+  signal.activate()
+  defer { signal.cancel() }
+
+  let result = await request.result
+  let resumed = ContinuousClock.now
+  let sample = observed.withLock { $0 }
+  let reaped = sample.map { getpgid($0.0) == (-1) && errno == ESRCH } ?? false
   do {
-    _ = try await request.value
+    _ = try result.get()
     Issue.record("The helper ignored cancellation")
   } catch is CancellationError {}
-  // Take both measurements before issuing any assertions. The testing
-  // framework can serialize reports from concurrent tests under load.
-  let resumed = ContinuousClock.now
-  let reaped = getpgid(child) == (-1) && errno == ESRCH
+  let (_, before) = try #require(sample)
   let finished = try #require(returned.withLock { $0 })
   let worker = finished - before
   let total = resumed - before
