@@ -157,6 +157,8 @@ func integrityHTTP() async throws {
 
 @Test(.enabled(if: fixtureEnv["MOUNTLY_INTERRUPTED_PORT"] != nil))
 func integrityS3Copy() async throws {
+  let moveLogs = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+  defer { try? FileManager.default.removeItem(at: moveLogs) }
   var p = Profile()
   p.kind = .s3
   p.port = try #require(fixtureEnv["MOUNTLY_INTERRUPTED_PORT"].flatMap(Int.init))
@@ -169,17 +171,17 @@ func integrityS3Copy() async throws {
   let client = try Storage(Account(p, secret: "test-only"))
   let original = try await client.stat("source")
   await #expect(throws: Failure.self) {
-    try await client.apply(.move("ambiguous-init"), to: "source")
+    try await client.apply(.move("ambiguous-init"), to: "source", moveRoot: moveLogs)
   }
   #expect(client.transportHealth.operations["PUT"] == nil)
   #expect(client.transportHealth.operations["DELETE"] == nil)
-  await #expect(throws: Failure.self) { try await client.apply(.move("copy"), to: "source") }
+  await #expect(throws: Failure.self) { try await client.apply(.move("copy"), to: "source", moveRoot: moveLogs) }
   client.refresh()
   let items = try await client.list("")
   #expect(items.contains(original))
   #expect(items.contains { $0.name == "copy" })
   await #expect(throws: Failure.self) {
-    try await client.apply(.move("no-attributes"), to: "source")
+    try await client.apply(.move("no-attributes"), to: "source", moveRoot: moveLogs)
   }
   client.refresh()
   let after = try await client.list("")

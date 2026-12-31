@@ -1658,7 +1658,7 @@ package final class Storage: @unchecked Sendable {
   package func apply(
     _ change: Change, to path: String, expected: Data? = nil, baseline: Data? = nil,
     ifMatch: String? = nil, conditions: HTTPConditions? = nil, session: UInt64? = nil,
-    journal: Journal? = nil,
+    journal: Journal? = nil, moveRoot: URL = Journal.root,
     progress: UploadReporter? = nil, reviewedParent: String? = nil, reviewedSource: Entry? = nil,
     vault: S3VaultWriteScope? = nil
   ) async throws -> Entry? {
@@ -1948,7 +1948,8 @@ package final class Storage: @unchecked Sendable {
         let target = try s.canonical(dest)
         try s.remote.requireDAVWriteAccess(path, matching: e)
         try s.checkSession(token)
-        try s.remote.move(path, target, entry: e) { try s.checkSession(token) }
+        let moveRead = ReadSession(owner: s, generation: token)
+        try s.remote.move(path, target, entry: e, moveContext: (moveRoot, moveRead)) { try s.checkSession(token) }
       }
       return path
     }

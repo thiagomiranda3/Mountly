@@ -700,7 +700,7 @@ final class Remote {
 
   func move(
     _ source: String, _ dest: String, entry: Entry, preserving saved: Entry? = nil,
-    editor: EditorSignal? = nil, check: () throws -> Void = {}
+    editor: EditorSignal? = nil, moveContext: (root: URL, session: Storage.ReadSession)? = nil, check: () throws -> Void = {}
   ) throws {
     switch p.kind {
     case .ftp, .ftps, .implicitFTPS:
@@ -723,9 +723,10 @@ final class Remote {
       guard !entry.directory, entry.versioned else {
         throw Failure(L("Mover pastas S3 está desativado."), 403)
       }
-      try copyS3(source, dest, entry: entry, check: check)
-      try check()
-      try delete(source, entry: entry, check: check)
+      guard let moveContext, moveContext.session.owner.profile.id == p.id else {
+        throw S3MoveRecovery.unconfirmed
+      }
+      try moveS3(source, to: dest, entry: entry, root: moveContext.root, session: moveContext.session, check: check)
     default: throw Failure(L("Somente leitura."), 403)
     }
   }
@@ -782,7 +783,8 @@ extension Remote {
   // with the conditional completion used by the multipart writer instead.
   @discardableResult func copyS3(
     _ source: String, _ dest: String, entry: Entry, from origin: Remote? = nil,
-    reviewed: (digest: Data, session: Storage.ReadSession)? = nil, check: () throws -> Void
+    reviewed: (digest: Data, session: Storage.ReadSession)? = nil,
+    moving: S3MoveRecovery? = nil, check: () throws -> Void
   ) throws -> Entry {
     let input = origin ?? self
     guard input === self || input.p.canCopyOnService(to: p) else {
@@ -799,7 +801,8 @@ extension Remote {
       else { throw BatchNameFolder.unavailable }
       try reviewed.session.check()
     }
-    let metadata = try input.s3Metadata(
+    if moving != nil && (reviewed != nil || input !== self) { throw S3MoveRecovery.unconfirmed }
+    let metadata = try moving?.attributes ?? input.s3Metadata(
       input.p.url(source), matching: entry.etag, reading: reviewed?.session)
     try check()
     let tag: String
@@ -825,7 +828,7 @@ extension Remote {
     // The conditional write has returned. All calls below are reads,
     // including the two listings and the final metadata checks.
     let previous = readSession
-    if let reviewed { readSession = reviewed.session }
+    if let session = reviewed?.session ?? moving?.session { readSession = session }
     defer { readSession = previous }
     func lookup(_ remote: Remote, _ path: String) throws -> Entry? {
       guard let name = path.remoteName else { return nil }
@@ -842,6 +845,12 @@ extension Remote {
         try batchS3Digest(dest, copy, check: check) == reviewed.digest,
         try BatchNameRecord.Copies(pair, entries: list(parent(dest)))?.duplicate == copy
       else { throw BatchNameFolder.changed }
+    } else if let moving {
+      let original = try moveDigest(source, entry: entry, retaining: moving.output, check: check)
+      guard original == moving.output.written,
+        try moveDigest(dest, entry: copy, check: check) == original
+      else { throw S3MoveRecovery.unconfirmed }
+      try requireMovePath(dest, entry: copy, source: source, original: entry, check: check)
     } else {
       guard
         try input.digest(source, entry: entry, check: check)

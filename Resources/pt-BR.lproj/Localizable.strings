@@ -1946,3 +1946,15 @@
 "Duplicações WebDAV" = "Duplicações WebDAV";
 "Localize as duplicações no WebDAV. Para verificar o resultado, abra Recuperação → Duplicações na conexão original." = "Localize as duplicações no WebDAV. Para verificar o resultado, abra Recuperação → Duplicações na conexão original.";
 "Este lote já teve uma continuação. Confira o histórico." = "Este lote já teve uma continuação. Confira o histórico.";
+"Movimentação no S3 · cópia para conferir" = "Movimentação no S3 · cópia para conferir";
+"Movimentação sem confirmação. Confira os dois nomes no S3 e as pendências no Mac." = "Movimentação sem confirmação. Confira os dois nomes no S3 e as pendências no Mac.";
+"Movendo no S3…" = "Movendo no S3…";
+"Movido no S3 · " = "Movido no S3 · ";
+"Confira a movimentação no S3 · " = "Confira a movimentação no S3 · ";
+"Destino proposto · %@" = "Destino proposto · %@";
+"Salve a cópia local antes de conferir os dois nomes no servidor." = "Salve a cópia local antes de conferir os dois nomes no servidor.";
+"Para remover ou mover neste serviço S3, o Mountly precisa confirmar o versionamento ativo e acessar o histórico. Copie e mantenha o original." = "Para remover ou mover neste serviço S3, o Mountly precisa confirmar o versionamento ativo e acessar o histórico. Copie e mantenha o original.";
+"Exclusão sem confirmação. Confira o histórico no S3. Uma edição mais recente pode estar oculta por um marcador de exclusão." = "Exclusão sem confirmação. Confira o histórico no S3. Uma edição mais recente pode estar oculta por um marcador de exclusão.";
+"Confira a exclusão no S3 · " = "Confira a exclusão no S3 · ";
+"Exclusão sem confirmação. Confira o arquivo e o histórico no S3." = "Exclusão sem confirmação. Confira o arquivo e o histórico no S3.";
+"Mover ou apagar exige versionamento ativo e acesso ao histórico. Para mover, reserve espaço no Mac para uma cópia do arquivo." = "Mover ou apagar exige versionamento ativo e acesso ao histórico. Para mover, reserve espaço no Mac para uma cópia do arquivo.";

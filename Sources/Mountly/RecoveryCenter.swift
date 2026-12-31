@@ -113,6 +113,13 @@ private struct PendingList: View, Equatable {
           Text(record.path).lineLimit(1).truncationMode(.middle)
             .help(Text(verbatim: record.path))
           Text(record.description).font(.caption).foregroundStyle(.secondary)
+          if let destination = record.moveDestination {
+            Text(verbatim: String(format: L("Destino proposto · %@"), destination))
+              .font(.caption).lineLimit(1).truncationMode(.middle)
+              .help(Text(verbatim: destination))
+            Text(L("Salve a cópia local antes de conferir os dois nomes no servidor."))
+              .font(.caption).fixedSize(horizontal: false, vertical: true)
+          }
           if record.possibleEdit && row.canSend {
             Text(
               L(

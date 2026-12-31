@@ -180,7 +180,7 @@ private func checkDuplicateAction(_ mode: String, profile: Profile, root: URL) a
     case "duplicate-put":
       try await target.apply(.put(journal.file, nil), to: absent, expected: hash, journal: journal)
     case "duplicate-delete": try await target.apply(.delete, to: source, ifMatch: "\"v1\"")
-    case "duplicate-move": try await target.apply(.move(absent), to: source)
+    case "duplicate-move": try await target.apply(.move(absent), to: source, moveRoot: root.appending(path: "move-logs"))
     case "duplicate-copy":
       let entry = Entry(name: source, size: 5, etag: "\"v1\"")
       try await target.apply(.copyS3(absent, entry), to: source)

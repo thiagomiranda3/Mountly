@@ -238,7 +238,7 @@ import Testing
         case "race-copy":
           try await client.apply(.copyS3(target, previous), to: action.source)
         case "race-move":
-          try await client.apply(.move(target), to: action.source, ifMatch: previous.etag)
+          try await client.apply(.move(target), to: action.source, ifMatch: previous.etag, moveRoot: root.appending(path: "move-logs"))
         default: throw Failure("Unknown race")
         }
         throw Failure("A stale operation replaced the other writer")
@@ -430,7 +430,7 @@ import Testing
           guard outcomes.count == 1 else { throw Failure("Expected a single writer") }
           winners[String(index)] = outcomes[0]
           print("winner=\(outcomes[0])")
-        case "move": try await actor.apply(.move(step.target), to: name)
+        case "move": try await actor.apply(.move(step.target), to: name, moveRoot: folder.appending(path: "move-logs"))
         case "copy": try await actor.apply(.copyS3(step.target, try #require(previous)), to: name)
         case "delete":
           try await actor.apply(.delete, to: name, ifMatch: try #require(previous).etag)

@@ -55,7 +55,7 @@ struct S3Metadata: Equatable {
           || [
             "etag", "content-length", "last-modified", "x-amz-restore", "x-amz-archive-status",
             "x-amz-missing-meta",
-            "x-amz-version-id", "x-amz-server-side-encryption",
+            "x-amz-version-id", "x-amz-server-side-encryption", "x-amz-delete-marker",
           ]
           .contains(key)
           || key.hasPrefix("x-amz-object-lock-")
@@ -67,6 +67,17 @@ struct S3Metadata: Equatable {
       selfRef.fields[key] = text
       return 1
     }
+  }
+
+  static func deletionMarker(_ handle: OpaquePointer) throws -> String {
+    let bag = Response()
+    guard
+      channel_visit_response_headers(
+        handle, Response.visit, Unmanaged.passUnretained(bag).toOpaque()) == 1,
+      bag.fields["x-amz-delete-marker"] == "true",
+      let id = bag.fields["x-amz-version-id"], id != "null"
+    else { throw S3Removal.conflict }
+    return id
   }
 
   static func protected(_ fields: [String: String]) -> Bool {
@@ -155,8 +166,14 @@ extension Remote {
     else {
       throw Failure(L("Destino modificado."), 412)
     }
+    let proof = try removalHistory(
+      path, entry: entry, version: fields["x-amz-version-id"], tag: tag, check: check)
     try check()
     try call(url, method: "DELETE", headers: ["If-Match: " + tag])
+    if let proof {
+      try check()
+      try confirmRemoval(proof, directory: entry.directory)
+    }
   }
 
   /// Use a HEAD for a previously listed object. A changed validator,
@@ -200,7 +217,8 @@ extension Remote {
   }
 
   func s3Metadata(
-    _ url: String, matching etag: String?, reading session: Storage.ReadSession? = nil
+    _ url: String, matching etag: String?, reading session: Storage.ReadSession? = nil,
+    onVersion: ((String?) -> Void)? = nil
   ) throws -> S3Metadata {
     // A batch may check the source a second time between COPY and
     // CompleteMultipartUpload. Scope the wake handler to HEAD and GET.
@@ -211,6 +229,7 @@ extension Remote {
       try call(url, method: "HEAD", headers: etag.map { ["If-Match: " + $0] } ?? [])
       guard let handle else { throw S3Metadata.unavailable }
       let fields = try S3Metadata.response(handle, expected: etag)
+      onVersion?(fields["x-amz-version-id"])
       var query = "?tagging="
       if let version = fields["x-amz-version-id"], version != "null" {
         query += "&versionId=" + escape(version)

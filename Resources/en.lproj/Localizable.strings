@@ -1946,3 +1946,15 @@
 "Duplicações WebDAV" = "WebDAV duplicates";
 "Localize as duplicações no WebDAV. Para verificar o resultado, abra Recuperação → Duplicações na conexão original." = "Find WebDAV duplicates. To check the outcome, open Recovery → Duplicates on the original connection.";
 "Este lote já teve uma continuação. Confira o histórico." = "This batch has already been continued. Check the history.";
+"Movimentação no S3 · cópia para conferir" = "S3 move · review local copy";
+"Movimentação sem confirmação. Confira os dois nomes no S3 e as pendências no Mac." = "Move unconfirmed. Check both names on S3 and pending items on this Mac.";
+"Movendo no S3…" = "Moving on S3…";
+"Movido no S3 · " = "Moved on S3 · ";
+"Confira a movimentação no S3 · " = "Check S3 move · ";
+"Destino proposto · %@" = "Proposed destination · %@";
+"Salve a cópia local antes de conferir os dois nomes no servidor." = "Save the local copy before checking both names on the server.";
+"Para remover ou mover neste serviço S3, o Mountly precisa confirmar o versionamento ativo e acessar o histórico. Copie e mantenha o original." = "To delete or move here, Mountly must confirm active S3 versioning and access version history. Copy and keep the original.";
+"Exclusão sem confirmação. Confira o histórico no S3. Uma edição mais recente pode estar oculta por um marcador de exclusão." = "Deletion unconfirmed. Check S3 version history. A delete marker may be hiding a more recent edit.";
+"Confira a exclusão no S3 · " = "Review deletion on S3 · ";
+"Exclusão sem confirmação. Confira o arquivo e o histórico no S3." = "Deletion unconfirmed. Check the file and version history on S3.";
+"Mover ou apagar exige versionamento ativo e acesso ao histórico. Para mover, reserve espaço no Mac para uma cópia do arquivo." = "Moving or deleting requires active versioning and access to version history. To move a file, allow space for one copy on your Mac.";

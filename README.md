@@ -6,9 +6,9 @@ Volumes remotos no Finder, controlados por um único ícone na barra de menus. F
 
 **[Baixar RC19 para Apple Silicon](https://github.com/thiagomiranda3/Mountly/releases/tag/v1.0.0-rc.19)** · Para editar por FTP ou FTPS, revise a [confirmação de uso exclusivo](#escrita-em-ftp-e-ftps).
 
-**1.0.0-rc.24 em desenvolvimento** · [Arraste um arquivo do Finder para revisar a cópia](#arrastar-um-arquivo-para-a-nuvem) no Dropbox, OneDrive ou Google Drive.
+**1.0.0-rc.24 em validação** · [Proteção ao mover ou apagar no S3](#mover-ou-apagar-no-s3). [Arraste um arquivo do Finder para revisar a cópia](#arrastar-um-arquivo-para-a-nuvem) no Dropbox, OneDrive ou Google Drive.
 
-**1.0.0-rc.23 em validação** · [Conferência de gravações S3](docs/STATUS.md#compilação-249), [proteção contra reenvio após perda da resposta](docs/STATUS.md#compilação-246) e [cópias de até 1 GiB para a raiz ou uma subpasta do Dropbox](#enviar-uma-cópia-ao-dropbox). [Envie uma cópia ao Google Drive](#enviar-uma-cópia-ao-google-drive), [trabalhe com duas contas do mesmo serviço](#copiar-com-várias-contas) e [confira uma tentativa depois de reiniciar](#conferir-uma-tentativa-depois-de-reiniciar).
+**Também na RC24** · [Conferência de gravações S3](docs/STATUS.md#compilação-249), [proteção contra reenvio após perda da resposta](docs/STATUS.md#compilação-246) e [cópias de até 1 GiB para a raiz ou uma subpasta do Dropbox](#enviar-uma-cópia-ao-dropbox). [Envie uma cópia ao Google Drive](#enviar-uma-cópia-ao-google-drive), [trabalhe com duas contas do mesmo serviço](#copiar-com-várias-contas) e [confira uma tentativa depois de reiniciar](#conferir-uma-tentativa-depois-de-reiniciar).
 
 **1.0.0-rc.19** · [Envie ou confira uma cópia no OneDrive](#enviar-uma-cópia-ao-onedrive), [duplique arquivos no S3 com novos nomes](#duplicar-arquivos-em-lote-no-s3), [recupere um cofre do S3 no Mac](#salvar-um-cofre-do-s3-no-mac), [envie um cofre ao S3](#enviar-um-cofre-ao-s3), [guarde uma cópia no Dropbox](#enviar-uma-cópia-ao-dropbox) ou [crie um cofre local](#cofre-local).
 
@@ -278,6 +278,18 @@ Use um serviço que respeite a criação condicional, inclusive ao concluir um e
 Na compilação 215 ou posterior, **Revisar itens sem tentativa** prepara uma nova prévia só com os arquivos que o lote não chegou a enviar. O Mountly confere se os originais continuam iguais e pede uma nova aprovação. **Ver continuação** abre o resultado desse novo lote.
 
 <img src="docs/images/s3-duplicates.png" alt="Resultado de três duplicações com um item confirmado, um para conferir e um sem tentativa" width="640">
+
+## Mover ou apagar no S3
+
+Até a RC19, evite mover, renomear ou apagar itens no S3 enquanto outra pessoa ou aplicativo puder modificá-los. Copie e mantenha a origem.
+
+Desde a compilação 254, mover ou renomear pelo Finder requer espaço livre no Mac para uma cópia temporária do arquivo e uma margem de segurança. O Mountly grava a cópia durante a leitura de conferência da origem. Antes de apagar, verifica os dois nomes e os conteúdos. Depois da exclusão, relê o destino e confere a pasta. Isso acrescenta tráfego e pode levar tempo em arquivos grandes. Uma interrupção pode deixar os dois nomes no servidor.
+
+Se a remoção ou a cópia final ficar sem confirmação, abra **Recuperação** e [salve o original em uma pasta local](docs/RECOVERY.md#movimentação-interrompida-no-s3). Nunca há nova tentativa automática de exclusão. A cópia temporária contém os dados do arquivo. Ela fica no Mac até a confirmação ou sua revisão.
+
+Para remover, mover ou renomear em um **serviço S3 com endpoint personalizado**, o Mountly precisa confirmar o versionamento ativo do bucket, consultar o histórico e acessar a versão atual pelo identificador. Isso vale também para marcadores de pasta. Se faltar uma dessas condições, use **Copiar** e mantenha a origem. A configuração do bucket continua sob seu controle. O endpoint padrão da AWS usa [exclusão condicional](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-deletes.html).
+
+Alguns serviços compatíveis aceitam uma exclusão mesmo após uma alteração concorrente. Um marcador pode ocultar a edição mais recente. Diante de um aviso, confira [o histórico do caminho original](#histórico-no-s3) e salve as versões importantes antes de repetir qualquer operação.
 
 ## Lixeira no S3
 
@@ -1247,7 +1259,7 @@ O cache opcional em disco aceita blocos de S3 e WebDAV com ETag forte. Fica desl
 - Em SFTP, FTP e FTPS, os clientes a partir da RC3 criam uma pasta de reserva por operação e nome. A escrita requer permissão para criar, listar e remover pastas. Uma disputa pode suspender os dois envios. A proteção depende de listagens atualizadas e de todos os escritores cooperarem. Uma reserva abandonada continua bloqueando o nome até ser verificada. Consulte o [guia de recuperação](docs/RECOVERY.md).
 - Quando a sessão muda por suspensão, retorno ou troca de rede, o app interrompe as próximas etapas da gravação e pausa o envio automático que estiver ocupado ou com arquivos na fila. Uma operação já recebida pelo servidor pode terminar. Verifique o destino e as pendências antes de retomar.
 - SFTP, FTP, FTPS e WebDAV enviam primeiro um arquivo temporário e conferem seu tamanho e conteúdo. Ao substituir, conferem também o destino e os bytes que foram movidos para o backup. Antes da renomeação final conferem de novo os bytes do temporário. A versão anterior fica no servidor com nome `Mountly-backup-<id>`, inclusive se estava vazia. Arquivos `.partial` sem confirmação permanecem para [revisão](docs/RECOVERY.md#após-suspensão-queda-de-rede-ou-edição-em-outro-mac). Verifique o conteúdo antes de excluir qualquer cópia. Essas conferências acrescentam tráfego e tempo em arquivos grandes. Outro computador ainda pode gravar no intervalo entre a última conferência e a renomeação. Prefira um único escritor por arquivo.
-- S3 e WebDAV exigem que as leituras com ETag forte recebam o identificador esperado, inclusive no primeiro intervalo. Mover no S3 copia o objeto, relê a origem e o destino e só tenta remover a origem depois de verificar ambos. Uma falha pode deixar duas cópias. Se aparecer um erro, confira as duas antes de limpar a pasta.
+- S3 e WebDAV exigem que as leituras com ETag forte recebam o identificador esperado, inclusive no primeiro intervalo. Antes de [mover ou apagar no S3](#mover-ou-apagar-no-s3), confira o espaço local e as permissões da conexão.
 - Para arquivos sem identificador forte, a cópia offline exige uma segunda leitura para conferir o conteúdo. Uma leitura direta pelo Finder em modo de rede ou de somente leitura não oferece uma fotografia imutável de um arquivo que esteja sendo alterado externamente.
 - O diário fica em `~/Library/Application Support/Mountly/Pending`. Limpar o cache de leitura não apaga dados pendentes. Cópias locais usam as permissões do usuário e não contam com criptografia adicional do app.
 - As credenciais fornecidas ao Mountly ficam nas Chaves do macOS. O rclone mantém as próprias credenciais. A lista de perfis guarda nome, protocolo, identificador e preferências de montagem. Não há conta Mountly, telemetria ou sincronização geral em segundo plano.

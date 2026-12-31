@@ -126,6 +126,25 @@ O S3 devolve a chave inteira de cada objeto na [listagem do prefixo](https://doc
 
 A verificação final percorre todas as pastas. O Mountly rejeita a ausência de um componente, um arquivo no lugar de uma pasta ou uma grafia diferente. O tamanho, a data e a versão devem continuar iguais. A prova guarda um diário em cada recusa, reabre o registro e confere os bytes salvos. Para um arquivo a três níveis da raiz, com uma página por pasta, o laboratório exige quatro listagens antes do envio, uma antes da leitura e quatro na confirmação. As cópias em lote mantêm as próprias verificações de prefixo.
 
+### Mover e apagar no S3
+
+Use dados gerados localmente. O cliente Swift passa pela interface de rede que atende o Finder. O teste encerra dois processos de propósito, um imediatamente antes da remoção e outro logo depois. Reabra as pendências em um processo independente para verificar os bytes. A leitura das pendências não deve emitir pedidos ao bucket.
+
+```sh
+swift build --build-tests
+MOUNTLY_MINIO="$PWD/.build/tools/minio" MOUNTLY_S3_MOVES=1 .build-fixtures/bin/python scripts/fixtures.py
+.build-fixtures/bin/python scripts/s3_moves.py
+swift test --scratch-path .build/tsan-rc --sanitize=thread --filter s3Removal
+MOUNTLY_THREAD_SANITIZER=1 MOUNTLY_MINIO="$PWD/.build/tools/minio" MOUNTLY_S3_MOVES=1 .build-fixtures/bin/python scripts/fixtures.py
+for format in APFS HFS+; do
+  MOUNTLY_LAB_FILESYSTEM="$format" MOUNTLY_S3_MOVE_SPACE=1 MOUNTLY_S3_MOVES=1 MOUNTLY_MINIO="$PWD/.build/tools/minio" .build-fixtures/bin/python scripts/fixtures.py
+done
+```
+
+O comando com `scripts/s3_moves.py` usa o RustFS e um cliente Alpine no Docker. Os demais usam o MinIO descartável. O intermediário bloqueia gravações inesperadas. Quando o pedido de exclusão chega, outro cliente pode trocar a origem, trocar o destino ou apagar a cópia. O ensaio também interrompe a sessão, altera uma resposta com ETag igual, omite a confirmação e recusa a consulta final. A versão de cada escritor é conferida pelo segundo cliente. Nos ensaios de espaço, nenhuma publicação pode acontecer se o Mac não conseguir reservar a cópia local.
+
+No endpoint padrão da AWS, a [exclusão condicional](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-deletes.html) depende do ETag. Para um endpoint personalizado, confira [GetBucketVersioning](https://docs.aws.amazon.com/AmazonS3/latest/API/API_GetBucketVersioning.html), [ListObjectVersions](https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListObjectVersions.html) e a leitura por identificador. As permissões correspondentes incluem `s3:GetBucketVersioning`, `s3:ListBucketVersions` e `s3:GetObjectVersion`. O Mountly só aceita `Enabled`, uma versão acessível diferente de `null` e um histórico coerente. Enviar `DELETE` com `versionId` pode [remover uma versão permanentemente](https://docs.aws.amazon.com/AmazonS3/latest/API/API_DeleteObject.html). O Mountly mantém o identificador fora da requisição de exclusão.
+
 ### Uma leitura para dois destinos
 
 O comando `.build-fixtures/bin/python scripts/fixtures.py` inclui duas verificações com S3 e WebDAV. Na suíte concorrente, a cópia para dois destinos exige integridade e permite leituras adicionais somente se um consumidor ficou para trás. Há também uma pausa deliberada até o outro destino publicar. O consumidor pausado deve retomar a versão escolhida, e `paired_read_fallbacks` deve aumentar em um. O ensaio de custo roda em um processo separado, sem a carga dos outros testes. Exige exatamente um GET para duas cópias de 4 MiB, com 60 ms de diferença na preparação e zero retomadas. Confira as linhas `Measured paired copies`.

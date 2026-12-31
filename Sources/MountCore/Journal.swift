@@ -82,6 +82,16 @@ package struct Journal: Sendable {
     guard digest.count == 32 else { throw Failure(L("Registro incompleto.")) }
     try transition("uploading", digest: digest)
   }
+  // A MOVE receipt authorizes local export only. Persist the destination
+  // with the state so the existing seal covers both raw paths. An older
+  // client also cannot treat this state as a retryable upload.
+  func retainMove(to destination: String, digest: Data) throws {
+    guard digest.count == 32, !destination.isEmpty,
+      try pathParts(destination).joined(separator: "/").utf8.elementsEqual(destination.utf8)
+    else { throw Failure(L("Registro incompleto.")) }
+    try transition(PendingUpload.movePrefix + destination, digest: digest)
+  }
+
   func recordFailure(_ error: Error) throws {
     let failure = error as? Failure
     if failure?.lockedBeforeWriting == true {
@@ -164,8 +174,18 @@ package struct PendingUpload: Sendable, Identifiable, Equatable {
   package let state: String
   package let version: String
   package var file: URL { id.appendingPathComponent("upload.data") }
+  fileprivate static let movePrefix = "s3-move/"
+  package var moveDestination: String? {
+    guard state.utf8.starts(with: Self.movePrefix.utf8), proof != nil,
+      content?.count == 32 else { return nil }
+    let value = String(decoding: state.utf8.dropFirst(Self.movePrefix.utf8.count), as: UTF8.self)
+    guard !value.isEmpty, let parts = try? pathParts(value),
+      parts.joined(separator: "/").utf8.elementsEqual(value.utf8) else { return nil }
+    return value
+  }
   package var description: String {
-    switch state {
+    if moveDestination != nil { return L("Movimentação no S3 · cópia para conferir") }
+    return switch state {
     case "receiving": L("Parcial · envio interrompido")
     case "conflict": L("Conflito com a versão remota")
     case "editing": L("Envio pausado por possível edição simultânea")

@@ -26,7 +26,16 @@ Para guardar também rascunhos sem enviá-los, ative **Guardar versões dos rasc
 
 Em **No Mac → Originais do disco**, busque pelo nome no índice inicial, inclusive após uma exclusão. A lista exibe até 64 resultados por vez. A exportação exige um original local verificável ou um arquivo vazio do índice. Um arquivo listado mas nunca preparado pode não estar disponível. O app não busca a versão atual no servidor. O arquivo é salvo com nome livre, fora do Mountly. Os blocos que sustentam o disco não são removidos.
 
-Em **Versões no S3**, informe o caminho relativo, mesmo para um arquivo já excluído. Só a consulta explícita busca o histórico remoto. A restauração local usa um nome novo.
+Em **Versões no S3**, informe o caminho relativo, mesmo para um arquivo já excluído. A restauração local usa um nome novo. Em serviços S3 compatíveis, o Mountly também consulta o histórico ao remover ou mover um item.
+
+## Movimentação interrompida no S3
+
+1. Aguarde a conclusão das transferências em andamento. Se uma movimentação ficar sem confirmação, abra **Recuperação → Pendências** na conexão. Procure a origem e o destino proposto.
+2. Para **Movimentação no S3 · cópia para conferir**, clique em **Salvar cópia** e escolha um nome livre fora dos volumes do Mountly. A exportação confere o conteúdo local e funciona sem rede. Se ela avisar que a cópia está incompleta ou foi alterada, preserve também as versões do servidor. A cópia local preserva os bytes do arquivo. Para tags, classe de armazenamento ou outros metadados, consulte o serviço.
+3. Confira os dois nomes no servidor. Em **Arquivos → Ver versões de um caminho…**, digite o caminho original mesmo que ele tenha sumido. Em serviços que ignoram uma condição de exclusão, um marcador pode ocultar a alteração feita por outra pessoa. Salve as versões importantes separadamente e confira o conteúdo com quem fez a edição.
+4. Só depois escolha qual versão publicar com um nome novo. Evite apagar um marcador ou substituir o arquivo atual antes de recuperar todas as edições.
+
+A partir da compilação 254, a cópia local fica protegida antes de o Mountly pedir a exclusão da origem. Uma interrupção anterior pode deixar uma cópia no destino e a origem ainda no servidor. Se a operação foi uma exclusão direta, procure o histórico do caminho e a lixeira da conexão, se estiver habilitada. A exclusão direta não cria a cópia local de uma movimentação.
 
 ## Recuperar as versões recebidas do servidor
 

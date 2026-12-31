@@ -9,6 +9,10 @@ package struct UploadEvent: Sendable {
     case confirmed
     case refused(String)
     case failed(String)
+    case moving
+    case moved
+    case moveFailed(String)
+    case s3DeletionFailed(String)
     case retaining
     case retained(String)
     case retentionFailed(String)
@@ -471,6 +475,9 @@ package final class Bridge: @unchecked Sendable {
               events(
                 UploadEvent(
                   id: requestID, path: path, stage: .retentionFailed(error.localizedDescription)))
+            } else if storage.profile.kind == .s3 {
+              events(UploadEvent(
+                id: requestID, path: path, stage: .s3DeletionFailed(error.localizedDescription)))
             }
             throw error
           }
@@ -489,8 +496,19 @@ package final class Bridge: @unchecked Sendable {
           }
           guard !pages.contains(dest) else { throw Failure(L("Somente leitura."), 403) }
           try await locks.check(dest, h["if"])
-          try await storage.apply(
-            .move(dest), to: path, conditions: conditions, session: readSession)
+          let protect = storage.profile.kind == .s3
+          if protect { events(UploadEvent(id: requestID, path: path, stage: .moving)) }
+          do {
+            try await storage.apply(
+              .move(dest), to: path, conditions: conditions, session: readSession,
+              moveRoot: journalRoot)
+            if protect { events(UploadEvent(id: requestID, path: path, stage: .moved)) }
+          } catch {
+            if protect {
+              events(UploadEvent(id: requestID, path: path, stage: .moveFailed(error.localizedDescription)))
+            }
+            throw error
+          }
           try await io.respond(201)
         default: throw Failure(L("Operação indisponível."), 405)
         }

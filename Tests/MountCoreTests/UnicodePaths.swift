@@ -145,7 +145,7 @@ func remotePathRoundTrip() async throws {
       try Data("published".utf8).write(to: output)
       try await storage.apply(.put(output, nil), to: "Docs/\u{301}sub/new.txt")
       try await storage.apply(
-        .move("Docs/\u{301}sub/\u{301}result.txt"), to: "Docs/\u{301}sub/new.txt")
+        .move("Docs/\u{301}sub/\u{301}result.txt"), to: "Docs/\u{301}sub/new.txt", moveRoot: root.appending(path: "moves"))
       print("PASS Unicode read, verified copy, update, create and move", kind.rawValue)
       if env["MOUNTLY_PATH_MOUNT"] == "1" {
         try await writeThroughFinder(storage, logs: root.appendingPathComponent("bridge"))

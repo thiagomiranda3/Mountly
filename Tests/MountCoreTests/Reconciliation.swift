@@ -154,7 +154,26 @@ func verifyReconciliation(_ account: Account) async throws {
         try await put("new.txt", mine, new: true)
         try await server.apply(.mkdir, to: "RemoteFolder")
         try await put("RemoteFolder/ação.txt", mine, new: true)
-        try await server.apply(.delete, to: "removed.txt")
+        if settings.profile.kind == .s3, let alternate = ProcessInfo.processInfo.environment["MOUNTLY_S3_SERVER"],
+          !alternate.isEmpty
+        {
+          // rclone serve s3 does not maintain versions. First verify the
+          // client refuses deletion. Then simulate an independent peer
+          // removing this test object from the disposable loopback server.
+          try #require(settings.profile.host == "127.0.0.1" && settings.profile.bucket == "mountly-test")
+          try #require(settings.profile.root == "prefix/Sync-S3")
+          let prior = try await server.stat("removed.txt")
+          let error = await #expect(throws: Failure.self) {
+            try await server.apply(.delete, to: "removed.txt")
+          }
+          #expect(error?.status == 409)
+          server.refresh()
+          try #require(try await server.stat("removed.txt") == prior)
+          let peer = Remote(settings)
+          try peer.call(settings.profile.url("removed.txt"), method: "DELETE", headers: ["If-Match: " + prior.etag])
+        } else {
+          try await server.apply(.delete, to: "removed.txt")
+        }
         for name in ["dual.txt", "keep.txt", "same.txt", "push.txt"] {
           try mine.write(to: url(name), options: .atomic)
         }

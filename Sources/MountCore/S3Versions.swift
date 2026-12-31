@@ -19,8 +19,10 @@ package struct S3History: Sendable {
 }
 
 extension Listing {
-  static func versions(_ data: Data, profile: Profile, path: String) throws -> S3History {
-    let key = try profile.path(path)
+  static func versions(_ data: Data, profile: Profile, path: String, directory: Bool = false) throws
+    -> S3History
+  {
+    let key = try profile.path(path) + (directory ? "/" : "")
     let invalid = Failure(L("Listagem incompleta."))
     guard let top = try document(data).rootElement(), top.localName == "ListVersionsResult",
       children(top, "IsTruncated").count == 1,
@@ -35,6 +37,10 @@ extension Listing {
     let target = profile.recoveryTarget(path)
     for item in top.children ?? []
     where item.localName == "Version" || item.localName == "DeleteMarker" {
+      let required =
+        ["Key", "VersionId", "LastModified", "IsLatest"]
+        + (item.localName == "Version" ? ["Size", "ETag"] : [])
+      guard required.allSatisfy({ children(item, $0).count == 1 }) else { throw invalid }
       let listed = value(item, "Key")
       guard listed.utf8.starts(with: key.utf8) else { throw invalid }
       guard listed.utf8.elementsEqual(key.utf8) else {
@@ -75,13 +81,15 @@ extension Listing {
 }
 
 extension Remote {
-  func history(_ path: String, after: S3Cursor?, limit: Int) throws -> S3History {
+  func history(_ path: String, after: S3Cursor?, limit: Int, directory: Bool = false) throws
+    -> S3History
+  {
     guard p.kind == .s3, !path.isEmpty, try pathParts(path).joined(separator: "/") == path,
       (1...60).contains(limit)
     else { throw Failure(L("Caminho inválido.")) }
     var base = p
     base.root = ""
-    let prefix = escape(try p.path(path))
+    let prefix = escape(try p.path(path) + (directory ? "/" : ""))
     var params = ["max-keys=" + String(limit), "prefix=" + prefix, "versions="]
     if let after {
       params.append("key-marker=" + escape(after.key))
@@ -89,7 +97,7 @@ extension Remote {
     }
     let data = try call(
       base.url("", directory: true) + "?" + params.sorted().joined(separator: "&"), listing: true)
-    let page = try Listing.versions(data, profile: p, path: path)
+    let page = try Listing.versions(data, profile: p, path: path, directory: directory)
     if let after, page.next == after { throw Failure(L("Página repetida.")) }
     return page
   }

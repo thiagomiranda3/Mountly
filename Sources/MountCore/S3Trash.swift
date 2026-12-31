@@ -37,12 +37,17 @@ extension Remote {
     let path = info.path
     let entry = info.entry
     guard let version = info.version, !info.protected, info.state == .online,
-      info == (try objectInfo(path, entry: entry, session: info.session)),
-      let source = try history(path, after: nil, limit: 4).versions.first(where: { $0.latest }),
-      source.downloadable, source.id.utf8.elementsEqual(version.utf8),
-      source.entry.etag.utf8.elementsEqual(entry.etag.utf8),
-      source.entry.size == entry.size
+      info == (try objectInfo(path, entry: entry, session: info.session))
     else { throw S3Trash.unavailable }
+    if p.requiresS3RemovalHistory {
+      try removalHistory(path, entry: entry, version: version, tag: entry.etag, check: check)
+    } else {
+      guard let source = try history(path, after: nil, limit: 4).versions.first(where: { $0.latest }),
+        source.downloadable, source.id.utf8.elementsEqual(version.utf8),
+        source.entry.etag.utf8.elementsEqual(entry.etag.utf8),
+        source.entry.size == entry.size
+      else { throw S3Trash.unavailable }
+    }
     try check()
     let copy = try copyS3(path, dest, entry: entry, check: check)
     let saved = try objectInfo(dest, entry: copy, session: info.session)
@@ -61,11 +66,13 @@ extension Remote {
     // Require the exact source version at the last HEAD before conditional DELETE.
     try deleteS3(path, entry: entry, expectedVersion: version, check: check)
     try check()
-    let after = try history(path, after: nil, limit: 4)
-    guard after.versions.contains(where: { $0.latest && $0.deleted }),
-      after.versions.contains(where: { $0.downloadable && $0.id.utf8.elementsEqual(version.utf8) })
-    else {
-      throw Failure(L("Remoção não confirmada. Confira as duas versões no servidor."))
+    if !p.requiresS3RemovalHistory {
+      let after = try history(path, after: nil, limit: 4)
+      guard after.versions.contains(where: { $0.latest && $0.deleted }),
+        after.versions.contains(where: { $0.downloadable && $0.id.utf8.elementsEqual(version.utf8) })
+      else {
+        throw Failure(L("Remoção não confirmada. Confira as duas versões no servidor."))
+      }
     }
     _ = try versionData(retained, offset: 0, count: 0)
     try check()

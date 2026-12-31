@@ -361,12 +361,13 @@ class InterruptedReads(BaseHTTPRequestHandler):
         if self.path.startswith("/mountly-test/marker-"):
             self.send_response(200)
             self.send_header("ETag", '"marker"')
+            self.send_header("x-amz-version-id", "marker-version")
             self.send_header("Content-Length", "7" if "nonempty" in self.path else "0")
             if "locked" in self.path:
                 self.send_header("x-amz-object-lock-legal-hold", "ON")
             self.end_headers()
             return
-        name = self.path.split("/")[-1]
+        name = urlsplit(self.path).path.split("/")[-1]
         self.send_response(200)
         self.send_header("Content-Type", "text/plain")
         self.send_header("ETag", f'"{name}"')
@@ -393,6 +394,7 @@ class InterruptedReads(BaseHTTPRequestHandler):
                 self.send_header("x-amz-restore", 'ongoing-request="true"')
         if name == "source":
             self.send_header("x-amz-meta-field", "keep")
+            self.send_header("x-amz-version-id", "source-version")
         self.end_headers()
 
     def do_DELETE(self):
@@ -407,6 +409,10 @@ class InterruptedReads(BaseHTTPRequestHandler):
                 self.send_error(400)
                 return
             self.send_response(412 if "stale" in self.path else 204)
+            if "stale" not in self.path:
+                self.server.removed_marker = True
+                self.send_header("x-amz-version-id", "new-marker")
+                self.send_header("x-amz-delete-marker", "true")
             self.end_headers()
             return
         if self.path == "/mountly-test/source":
@@ -643,10 +649,31 @@ class InterruptedReads(BaseHTTPRequestHandler):
             if getattr(self.server, "copied", False):
                 objects["copy"] = b"WRONG!!!"
             name = self.path.split("/")[-1]
-            if name == "denied?tagging=":
+            if name.endswith("?tagging=&versionId=source-version"):
+                name = name.partition("&")[0]
+            query = parse_qs(urlsplit(self.path).query, keep_blank_values=True)
+            if "versioning" in query:
+                body = b"<VersioningConfiguration><Status>Enabled</Status></VersioningConfiguration>"
+                self.send_response(200)
+            elif "versions" in query:
+                key = query["prefix"][0]
+                if key not in ("source", "marker-empty/", "marker-stale/"):
+                    self.send_error(400)
+                    return
+                tag, size = ("source", 8) if key == "source" else ("marker", 0)
+                removed = key == "marker-empty/" and getattr(self.server, "removed_marker", False)
+                common = f"<Key>{key}</Key><LastModified>2025-01-01T00:00:00Z</LastModified>"
+                mark = (f"<DeleteMarker>{common}<VersionId>new-marker</VersionId>"
+                        "<IsLatest>true</IsLatest></DeleteMarker>") if removed else ""
+                body = (f"<ListVersionsResult><IsTruncated>false</IsTruncated>{mark}"
+                        f"<Version>{common}<VersionId>{tag}-version</VersionId>"
+                        f'<ETag>"{tag}"</ETag><Size>{size}</Size>'
+                        f"<IsLatest>{str(not removed).lower()}</IsLatest></Version></ListVersionsResult>").encode()
+                self.send_response(200)
+            elif name == "denied?tagging=":
                 self.send_error(403)
                 return
-            if name.endswith("?tagging="):
+            elif name.endswith("?tagging="):
                 body = b"<Tagging><TagSet/></Tagging>"
                 self.send_response(200)
             elif "list-type=2" in name:

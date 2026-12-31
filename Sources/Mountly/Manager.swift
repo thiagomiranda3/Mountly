@@ -760,6 +760,23 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
     case .progress(let sample):
       updateUpload(id, key: event.id, sample: sample)
       return
+    case .moving:
+      uploads[id, default: [:]][event.id] = UploadProgress(
+        path: event.path, total: 0, status: L("Movendo no S3…"))
+    case .moved:
+      uploads[id]?[event.id] = nil
+      remember(L("Movido no S3 · ") + name)
+      refreshPending(id)
+    case .moveFailed(let error):
+      uploads[id]?[event.id] = nil
+      issues[id] = error
+      remember(L("Confira a movimentação no S3 · ") + name)
+      notify("Mountly", L("Movimentação sem confirmação. Confira os dois nomes no S3 e as pendências no Mac."))
+      refreshPending(id)
+    case .s3DeletionFailed(let error):
+      issues[id] = error
+      remember(L("Confira a exclusão no S3 · ") + name)
+      notify("Mountly", L("Exclusão sem confirmação. Confira o arquivo e o histórico no S3."))
     case .retaining:
       uploads[id, default: [:]][event.id] = UploadProgress(
         path: event.path,

@@ -28,6 +28,8 @@ let fixtureProviders: [Provider] = [.sftp, .ftp, .dav, .s3, .ftps, .implicitFTPS
 }
 @Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_TEST_PORTS"] != nil))
 func providers() async throws {
+  let moveLogs = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+  defer { try? FileManager.default.removeItem(at: moveLogs) }
   let env = ProcessInfo.processInfo.environment
   guard let ports = env["MOUNTLY_TEST_PORTS"]?.split(separator: ",").compactMap({ Int($0) }) else {
     return
@@ -74,7 +76,7 @@ func providers() async throws {
           let previous = try await client.stat(path)
           try await client.apply(.put(temp, previous), to: path)
         }
-        try await client.apply(.move("moved"), to: "move")
+        try await client.apply(.move("moved"), to: "move", moveRoot: moveLogs)
         try await verifyServerCopy(client, account: Account(scoped, secret: "test-only"))
       }
       // Cache hit assertions use the production timeout. A busy Swift test pool
@@ -271,10 +273,32 @@ func providers() async throws {
           }
           #expect(try await storage.stat("new.txt").size == 11)
         }
-        try await storage.apply(.move("done.txt"), to: "new.txt")
+        try await storage.apply(.move("done.txt"), to: "new.txt", moveRoot: moveLogs)
         try await storage.apply(.delete, to: "done.txt")
         try await storage.apply(.mkdir, to: "Example")
-        try await storage.apply(.delete, to: "Example")
+        if kind == .s3 {
+          let peer = Remote(Account(p, secret: "test-only"))
+          func marker() throws -> S3Revision? {
+            try peer.history("Example", after: nil, limit: 4, directory: true)
+              .versions.first(where: { $0.latest })
+          }
+          let created = try #require(try marker())
+          if created.id == "null" {
+            let error = await #expect(throws: Failure.self) {
+              try await storage.apply(.delete, to: "Example")
+            }
+            #expect(error?.status == 409)
+            let preserved = try #require(try marker())
+            #expect(!preserved.deleted && preserved.id == created.id)
+            print("PASS unversioned S3 folder marker preserved")
+          } else {
+            try await storage.apply(.delete, to: "Example")
+            #expect(try marker()?.deleted == true)
+            print("PASS versioned S3 folder marker removal")
+          }
+        } else {
+          try await storage.apply(.delete, to: "Example")
+        }
         if kind == .s3 {
           let large =
             Data(repeating: 65, count: 8 << 20) + Data(repeating: 66, count: 8 << 20) + Data([67])

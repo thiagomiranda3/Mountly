@@ -490,6 +490,11 @@ async def main():
         )
         s3.create_bucket(Bucket="mountly-test")
         stage("S3-bucket")
+        if os.environ.get("MOUNTLY_S3_MOVES") == "1":
+            from s3_moves import exercise
+            from vault_s3 import LocalPeer
+            await asyncio.to_thread(exercise, LocalPeer(s3, sp))
+            return
         if os.environ.get("MOUNTLY_S3_DUPLICATES") == "1":
             from s3_duplicates import exercise, interface
             from vault_s3 import LocalPeer
@@ -573,6 +578,10 @@ async def main():
             s3.put_object(**record, Body=b"latest")
             s3.put_object(Bucket=history, Key="history/test.bin.extra", Body=b"sibling")
         metadata_test = os.getenv("MOUNTLY_METADATA") == "1"
+        # For the providers suite, create fixtures that will be removed as
+        # retrievable revisions. Dedicated unversioned labs stay independent.
+        if not alternate and metadata_test:
+            s3.put_bucket_versioning(Bucket="mountly-test", VersioningConfiguration={"Status": "Enabled"})
         if metadata_test:
             attributes = dict(ContentType="text/plain; charset=UTF-8", CacheControl="max-age=31",
                               ContentLanguage="pt-BR", Metadata={"project": "mountly", "n": "42"})
@@ -980,6 +989,10 @@ async def main():
             if result == 0:
                 env.pop("MOUNTLY_PAIR_COST", None)
                 full_suite = command[:2] == ["swift", "test"] and "--filter" not in command
+                if (path_test or full_suite) and not alternate and not metadata_test:
+                    s3.put_bucket_versioning(Bucket="mountly-test", VersioningConfiguration={"Status": "Enabled"})
+                    if full_suite and os.getenv("MOUNTLY_WRITE_DISK_TEST"):
+                        s3.put_object(Bucket="mountly-test", Key="prefix/Sync-S3/removed.txt", Body=b"original")
                 if full_suite:
                     # The two SharedReadServer tests require an initially free
                     # auxiliary slot and deliberately exhaust it. Other exports

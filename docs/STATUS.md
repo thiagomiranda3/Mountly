@@ -8,7 +8,19 @@
 
 Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-existing` retornaram sucesso e sobrescreveram uma criação concorrente confirmada pelo Linux. O ensaio do FTPS registrou respostas de sucesso do servidor com transferências incompletas. O rclone recusou dois desses envios em 12 tentativas na rodada com os seis protocolos. A frequência variou entre as rodadas. Isso reforça a importância da conferência de conteúdo. A causa das interrupções entre esses dois programas continua indeterminada.
 
-## RC24 · Em desenvolvimento
+## RC24 · Em validação
+
+### Compilação 254
+
+**[M300 · Mover e apagar no S3](BUILD.md#mover-e-apagar-no-s3).** No MinIO sem versionamento, uma alteração do destino durante a remoção da origem deixou a compilação 249 sem os 24.000 bytes originais e com uma resposta de sucesso. Separadamente, no MinIO de 15 de outubro de 2025, o SDK recebeu seis respostas 204 ao apagar com um ETag antigo. Sem versionamento, as três edições mais recentes se perderam. Com versionamento, os três marcadores ocultaram as edições. No mesmo ensaio, o servidor recusou quatro gravações com ETag antigo, inclusive as multipartes.
+
+A compilação 254 guarda a origem durante a conferência, protege a cópia em disco antes de apagar e só a libera quando confirma a remoção e a nova leitura do destino. Em serviços com endpoint personalizado, exige versionamento ativo e acesso à versão por identificador. Confere os identificadores ao redor do marcador de exclusão para detectar gravações concorrentes, mesmo se o servidor ignorar a condição. Se houver dúvida, [salve as versões para conferir](RECOVERY.md#movimentação-interrompida-no-s3). O Mountly não ativa o versionamento nem remove marcadores automaticamente.
+
+O cliente Alpine com RustFS manteve a edição concorrente visível e o servidor respondeu 412. No MinIO, a movimentação recebeu 409 do Mountly e as duas versões puderam ser lidas separadamente pelo SDK. Em uma renomeação dentro de uma subpasta, conferir os dois nomes na mesma resposta reduziu as listagens de dez para sete. A origem foi lida uma vez e o destino duas. A reserva insuficiente em APFS e HFS+ interrompeu a operação com 507 antes de qualquer escrita no bucket. O ensaio de repouso manteve o volume de rede disponível, sem novas requisições depois da movimentação ou da recusa.
+
+Ao trocar um byte da cópia local sem mudar o tamanho, o Mountly recusou enviar o DELETE, deixou os dois objetos no servidor e sinalizou a divergência ao salvar a cópia para inspeção. O MinIO preservou arquivos vazios com identificador de versão, mas deixou o marcador de pasta como `null`. O Mountly recusou apagar esse marcador. O Moto exercitou a exclusão de um marcador com versão.
+
+A bateria de protocolos executa o teste XPC dos indicadores do Finder em um processo separado. O agente remoto da compilação 253 recebeu a primeira chamada, mas perdeu o prazo na volta. A bateria mede 16 trocas e conserva os cinco segundos para a resposta. No Mac de teste, passaram também 32 trocas com uma espera inicial de 6,2 segundos antes do primeiro envio.
 
 ### Compilação 253
 
@@ -34,7 +46,9 @@ Em 11 processos separados, as 88 medições terminaram enquanto o trabalhador co
 
 Passaram 848 testes Swift. As oito execuções de interface em português e inglês incluíram as três janelas e as subpastas do Dropbox. O receptor do AppKit recusou mover, selecionar parte de um grupo ou trocar a seleção em análise. Uma montagem simulada sobre a pasta do JSON impediu o acesso antes de abrir o navegador. O Thread Sanitizer não apontou disputas nos três serviços simulados. A conferência do gesto de ponta a ponta com provedores reais continua em aberto.
 
-## RC23 · Em validação
+## RC23 · Substituída durante a validação
+
+A corrida durante a remoção da origem no S3 impediu a publicação da RC23. A [compilação 254](#compilação-254) incorpora as alterações e amplia a conferência para a origem e o destino de uma movimentação.
 
 ### Compilação 249
 
