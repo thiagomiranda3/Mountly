@@ -852,6 +852,7 @@ func offlineServerExportRejectsReusedTagsAndRetiredApprovals() async throws {
       #expect(start.withLock { $0 } == 2)
     }
     #expect(stop.withLock { $0 })
-    #expect(storage.transportHealth.operations["GET"] == 1)
+    let confirmsAfterPause = mode == "quick" || mode == "after"
+    #expect(storage.transportHealth.operations["GET"] == (confirmsAfterPause ? 2 : 1))
   }
 #endif

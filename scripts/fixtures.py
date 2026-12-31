@@ -952,7 +952,7 @@ async def main():
                 barriers = (
                     "dropQueuedPanelReads|silentBatchVerification|"
                     "davCopyCanStopWhileTheOriginIsSilent|silentDownloadVerification|managedDownloadListing|managedFolderListing|"
-                    "managedFolderRestart|heldOfflineVersionListing|"
+                    "managedFolderRestart|heldOfflineVersionListing|pausedPairWithReusedVersion|"
                     "offlineBatchRequiresIndependentProofAtPublication|offlineSingleExport"
                 )
                 staging = "integrityServerChangesDuringStaging"
@@ -985,7 +985,7 @@ async def main():
                         ]
                         for prefix in ("one", "file", "folder"):
                             probes.extend(f"differences-{prefix}-{action}"
-                                          for action in ("first", "final", "pause", "resume", "quick"))
+                                          for action in ("first", "final", "pause", "resume", "quick", "reuse", "blink"))
                         probes.extend("differences-versions-" + action
                                       for action in ("parallel", "cancel", "busy", "limited", "reset"))
                         probes.extend("differences-tree-" + event

@@ -9,6 +9,7 @@ struct PairedSource: Sendable {
   let session: UInt64
   let gate: PairGate?
   let index: Int
+  let initialSequence: UInt64
 }
 
 /// Start the shared GET only when a destination has opened its private
@@ -117,13 +118,17 @@ extension Storage {
     let paired = entry.size > 0 && reserveParallelRead()
     defer { if paired { releaseParallelRead() } }
     let gate = paired && clean ? PairGate() : nil
+    // Either consumer can start the GET before its peer opens the local
+    // file. Capture both pause sequences before scheduling either task.
+    let initial = endpoints.map { $0.control.pauseSequence }
     return await withTaskGroup(of: (Int, CopyResult).self) { group in
       var results = [CopyResult](repeating: .cancelled, count: 2)
       let order = first.control.suspended && !second.control.suspended ? [1, 0] : [0, 1]
       for i in order {
         let dest = endpoints[i]
         let source = PairedSource(
-          owner: self, path: path, entry: entry, session: generation, gate: gate, index: i)
+          owner: self, path: path, entry: entry, session: generation, gate: gate, index: i,
+          initialSequence: initial[i])
         group.addTask(executorPreference: PairGate.transfers) {
           let outcome: CopyResult
           do {

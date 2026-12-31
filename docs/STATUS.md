@@ -1,4 +1,4 @@
-# Mountly 1.0.0-rc.13
+# Mountly 1.0.0-rc.14
 
 ## Validação entre macOS e Linux
 
@@ -8,9 +8,15 @@
 
 Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-existing` retornaram sucesso e sobrescreveram uma criação concorrente confirmada pelo Linux. O ensaio do FTPS registrou respostas de sucesso do servidor com transferências incompletas. O rclone recusou dois desses envios em 12 tentativas na rodada com os seis protocolos. A frequência variou entre as rodadas. Isso reforça a importância da conferência de conteúdo. A causa das interrupções entre esses dois programas continua indeterminada.
 
-## RC13 · 30 de dezembro de 2026
+## RC14 · Em validação
 
-A RC13 reúne as compilações 173 a 194 desde a RC9. A RC12 passou na validação anterior. Um novo ensaio encontrou um risco na retomada de pastas WebDAV em servidores que reutilizam identificadores. A RC13 inclui a correção e o ensaio.
+### Compilação 195
+
+**[M229 · Conferir a origem após o último byte](../README.md#retomar-uma-cópia-webdav).** O WebDAV pode devolver o mesmo ETag para arquivos diferentes. Se a pausa alcançar a conferência final, a cópia avulsa e a exportação de uma edição remota voltam a comparar o conteúdo antes de publicar. Uma pausa durante a consulta invalida a tentativa inteira. Uma resposta completa sem pausa continua bastando para uma versão com ETag forte.
+
+## RC13 · Validação interna de 30 de dezembro de 2026
+
+A RC13 reúne as compilações 173 a 194 desde a RC9. A RC12 passou na validação anterior. Um novo ensaio encontrou um risco na retomada de pastas WebDAV em servidores que reutilizam identificadores. A RC13 inclui a correção para pastas. A validação parou nas conferências após uma pausa. A investigação identificou também o risco em cópias de arquivo avulso. A RC13 não foi publicada.
 
 ### Compilação 194
 

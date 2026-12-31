@@ -86,12 +86,11 @@ package final class DownloadControl: @unchecked Sendable {
     }
     func suspendAfterVerificationForTesting() { lock.withLock { pauseAfterCheck = true } }
     fileprivate func verifiedSourceForTesting() {
-      lock.withLock {
-        if pauseAfterCheck {
-          paused = true
-          pauseAfterCheck = false
-        }
+      let requested = lock.withLock {
+        defer { pauseAfterCheck = false }
+        return pauseAfterCheck
       }
+      if requested { pause() }
     }
   #endif
   package func checkCancelled() throws {
@@ -250,9 +249,10 @@ extension Storage {
   @discardableResult
   private func copyFile(
     _ path: String, matching expected: Entry? = nil, fresh: Bool = true, session: UInt64,
-    control: DownloadControl
+    control: DownloadControl, during sequence: UInt64? = nil
   ) async throws -> (path: String, entry: Entry, sequence: UInt64) {
-    let current = try await resolveForCopy(path, fresh: fresh, session: session, control: control)
+    let current = try await resolveForCopy(
+      path, fresh: fresh, session: session, control: control, during: sequence)
     guard let entry = current.entry, !entry.directory else {
       throw Failure(L("Item não encontrado."), 404)
     }
@@ -425,12 +425,12 @@ extension Storage {
       else { throw Failure(L("Arquivo modificado durante a cópia."), 412) }
     }
     @discardableResult
-    func revalidate(fresh: Bool = true) async throws -> UInt64 {
+    func revalidate(fresh: Bool = true, during sequence: UInt64? = nil) async throws -> UInt64 {
       if let serverFile {
-        return try await serverFile.confirm(self, control: control)
+        return try await serverFile.confirm(self, control: control, during: sequence)
       }
       return try await copyFile(
-        source, matching: entry, fresh: fresh, session: token, control: control
+        source, matching: entry, fresh: fresh, session: token, control: control, during: sequence
       ).sequence
     }
     if resumedBeforeOpening && (shared != nil || batchEntry != nil) {
@@ -512,6 +512,7 @@ extension Storage {
     // A process may have stopped after saving the last block, before
     // publishing it. Validate even a full-length saved DAV checkpoint.
     var confirmSaved = dav && pos > 0
+    var davResponse = entrySequence
     var lane: VersionLane?
     var window = VersionWindow()
     while pos < entry.size || confirmSaved {
@@ -587,6 +588,9 @@ extension Storage {
         continue
       }
       do {
+        // A successful DAV response includes all saved bytes, even when
+        // it resumes an earlier checkpoint. Bind it to the start of the GET.
+        var started = dav ? control.pauseSequence : entrySequence
         let opening: StreamTicket?
         if independent {
           // A server export must not use blocks from the mounted disk,
@@ -597,6 +601,7 @@ extension Storage {
         } else if !joined, pos == 0, let shared, let gate = shared.gate {
           joined = true
           opening = try await gate.claim(shared)
+          if dav && opening != nil { started = shared.initialSequence }
         } else {
           opening = nil
         }
@@ -650,6 +655,7 @@ extension Storage {
           }
         }
         guard overlap?.remaining ?? 0 == 0 else { throw Failure(L("Leitura incompleta."), 502) }
+        if dav { davResponse = started }
         confirmSaved = false
       } catch is DAVReaderBehind {
         // Continue independently, checking the entire prefix above.
@@ -702,19 +708,28 @@ extension Storage {
           }
         }
         if version == nil && (batchReview == nil || rechecking) {
-          guard try await revalidate(fresh: batchEntry == nil || rechecking) == observed,
+          guard
+            try await revalidate(
+              fresh: batchEntry == nil || rechecking, during: observed
+            ) == observed,
             try control.ready(since: observed)
           else { continue }
           // A timestamp and length cannot detect a splice. A saved digest
           // verifies the entire version independently. EditSession itself
           // verifies batches before publication.
-          if required == nil && batchEntry == nil && !entry.versioned && profile.kind != .demo {
+          // An unchanged DAV ETag cannot prove that the last response
+          // survived a pause after its final byte. Recheck the whole file
+          // only across that gap. Folders enforce this in their batch.
+          let staleDAV = dav && davResponse != observed
+          let unversioned = required == nil && !entry.versioned && profile.kind != .demo
+          if batchEntry == nil && (staleDAV || unversioned) {
             let digest = try await readCopySourceOnce(
-              source, entry: entry, session: token, control: control)
+              source, entry: entry, session: token, control: control, serverFile: serverFile)
+            guard try control.ready(since: observed) else { continue }
             guard try digest == (verified ?? stage.digest(using: verification)) else {
-              throw Failure(L("Arquivo modificado durante a cópia."), 412)
+              throw required?.mismatch ?? Failure(L("Arquivo modificado durante a cópia."), 412)
             }
-            try await revalidate()
+            try await revalidate(during: observed)
           }
         }
       } catch is DownloadPaused {

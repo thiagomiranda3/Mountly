@@ -448,15 +448,67 @@ func offlineBatchLargeSelection() async throws {
     .enabled(if: network),
     arguments: [
       "plain", "compared", "stale", "splice", "late", "alias", "first", "final", "pause", "resume",
-      "quick",
+      "quick", "reuse", "blink",
     ])
   func offlineSingleExport(_ scenario: String) async throws {
     try await downloadAgainstHeldListing(scenario, kind: .offline)
   }
 
-  @Test(.enabled(if: network), arguments: ["first", "final", "pause", "resume", "quick"])
+  @Test(
+    .enabled(if: network),
+    arguments: ["first", "final", "pause", "resume", "quick", "reuse", "blink"])
   func managedDownloadListing(_ scenario: String) async throws {
     try await downloadAgainstHeldListing(scenario, kind: .file)
+  }
+
+
+  /// The unpaused branch may finish while the second branch still holds
+  /// an unread companion stream. A pause after local verification has
+  /// the same effect. Neither may reuse that response as current evidence.
+  @Test(.enabled(if: network), arguments: ["before", "after"])
+  func pausedPairWithReusedVersion(_ point: String) async throws {
+    let env = ProcessInfo.processInfo.environment
+    let port = try #require(env["MOUNTLY_INTERRUPTED_PORT"].flatMap(Int.init))
+    let root = URL(filePath: try #require(env["MOUNTLY_READER_BARRIER"]))
+    let mode = "pair-" + point
+    let storage = try batchStorage(mode, port: port)
+    let dir = root.appending(path: "Local-" + mode, directoryHint: .isDirectory)
+    let fm = FileManager.default
+    try fm.createDirectory(at: dir, withIntermediateDirectories: false)
+    defer { try? fm.removeItem(at: dir) }
+    let first = CopyDestination(dir.appending(path: "first"))
+    let other = CopyDestination(dir.appending(path: "other"))
+    if point == "after" { other.control.suspendAfterVerificationForTesting() }
+    let entry = try await storage.stat("first.txt")
+    let job = Task {
+      try await storage.downloadPair("first.txt", entry: entry, first: first, second: other) {
+        index, progress, _ in
+        if index == 1 && progress == 0 && point == "before" { other.control.pause() }
+      }
+    }
+    defer {
+      other.control.cancel()
+      first.control.cancel()
+      job.cancel()
+    }
+    let stop = ContinuousClock.now.advanced(by: .seconds(8))
+    while other.control.parkedCount == 0 || !fm.fileExists(atPath: first.url.path) {
+      try #require(ContinuousClock.now < stop)
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    let original = Data(repeating: 102, count: 17)
+    try #require(try Data(contentsOf: first.url) == original)
+    try #require(!fm.fileExists(atPath: other.url.path))
+    try Data().write(to: root.appending(path: "differences-" + mode), options: .withoutOverwriting)
+    other.control.resume()
+    let result = try await job.value
+    #expect(result[0] == .saved)
+    if case .failed = result[1] {} else { Issue.record("Published a stale paired response") }
+    #expect(!fm.fileExists(atPath: other.url.path))
+    #expect(try Data(contentsOf: first.url) == original)
+    let calls = try String(
+      contentsOf: root.appending(path: "differences-" + mode + ".calls"), encoding: .utf8)
+    #expect(calls.split(separator: "\n").filter { $0 == "first.txt" }.count >= 2)
   }
 
   private enum CopyKind: String {
@@ -464,7 +516,9 @@ func offlineBatchLargeSelection() async throws {
     case offline = "one"
   }
 
-  @Test(.enabled(if: network), arguments: ["first", "final", "pause", "resume", "quick"])
+  @Test(
+    .enabled(if: network),
+    arguments: ["first", "final", "pause", "resume", "quick", "reuse", "blink"])
   func managedFolderListing(_ scenario: String) async throws {
     try await downloadAgainstHeldListing(scenario, kind: .folder)
   }
@@ -556,7 +610,7 @@ func offlineBatchLargeSelection() async throws {
       job.cancel()
       control.cancel()
     }
-    let hold = ["first", "final", "pause", "resume", "quick"].contains(scenario)
+    let hold = ["first", "final", "pause", "resume", "quick", "reuse", "blink"].contains(scenario)
     if hold {
       let started = barrier.appendingPathExtension("started")
       for _ in 0..<600 where !manager.fileExists(atPath: started.path) {
@@ -567,13 +621,13 @@ func offlineBatchLargeSelection() async throws {
         try await withdrawQueuedDownloads(on: storage, in: directory, parent: parent, log: log)
         #expect(!finished.withLock { $0 } && control.monitoredReadCount == 1)
       }
-      if scenario == "quick" {
+      if scenario == "quick" || scenario == "blink" {
         control.pause()
         control.resume()
         try Data().write(to: barrier, options: .withoutOverwriting)
       } else {
         let before = ContinuousClock.now
-        let pause = scenario == "pause" || scenario == "resume"
+        let pause = ["pause", "resume", "reuse"].contains(scenario)
         if pause { control.pause() } else { control.cancel() }
         while !finished.withLock({ $0 }) && control.parkedCount == 0
           && before.duration(to: .now) < .seconds(2)
@@ -601,6 +655,9 @@ func offlineBatchLargeSelection() async throws {
     case "first", "final": await #expect(throws: CancellationError.self) { try await job.value }
     case "alias", "splice", "late", "resume", "quick":
       await #expect(throws: Failure.self) { try await job.value }
+    case "reuse", "blink":
+      let issue = await #expect(throws: Failure.self) { try await job.value }
+      #expect(issue?.status == 412)
     default:
       try await job.value
       let saved = kind == .folder ? target.appending(path: file.path) : target
@@ -608,7 +665,8 @@ func offlineBatchLargeSelection() async throws {
         #expect(try manager.contentsOfDirectory(atPath: target.path) == [file.path])
       }
       #expect(try Data(contentsOf: saved) == Data(repeating: 102, count: 17))
-      #expect(await storage.statistics().bytes == file.estimatedBytes + (offline ? 0 : 17))
+      let reads: Int64 = scenario == "pause" ? 2 : 1
+      #expect(await storage.statistics().bytes == reads * file.estimatedBytes + (offline ? 0 : 17))
     }
     if !warm && scenario != "pause" { #expect(!manager.fileExists(atPath: target.path)) }
     if warm {
@@ -622,13 +680,27 @@ func offlineBatchLargeSelection() async throws {
       #expect(calls.filter { $0 == "first.txt" }.count == (compare ? 1 : 2))
     }
     if scenario == "alias" || scenario == "first" { #expect(!calls.contains("first.txt")) }
-    if ["pause", "resume", "quick"].contains(scenario) {
-      if offline || scenario == "quick" {
-        #expect(calls.suffix(2) == ["LIST", "LIST"])
-      } else {
-        #expect(calls.suffix(2) == ["last.txt", "LIST"])
-      }
-      #expect(calls.filter { $0 == "first.txt" }.count == 1)
+    // Count only actual transfers, including the proof for a completed
+    // file from before the pause. An unchanged ETag is not that proof.
+    let reads = calls.filter { $0 == "first.txt" }.count
+    switch scenario {
+    case "pause":
+      #expect(reads == 2)
+      #expect(calls.suffix(2) == ["first.txt", "LIST"])
+    case "reuse", "blink":
+      #expect(reads == 2)
+      #expect(calls.last == "first.txt")
+    case "resume":
+      #expect(reads == (kind == .folder ? 2 : 1))
+      #expect(calls.last == "LIST")
+    case "quick":
+      #expect(reads == 1)
+      #expect(calls.suffix(2) == ["LIST", "LIST"])
+    default: break
+    }
+    if !offline && ["pause", "resume", "reuse"].contains(scenario) {
+      let sibling = try #require(calls.firstIndex(of: "last.txt"))
+      #expect(calls[sibling...].contains(scenario == "resume" ? "LIST" : "first.txt"))
     }
   }
 #endif

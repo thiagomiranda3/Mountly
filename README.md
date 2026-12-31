@@ -4,7 +4,7 @@
 
 Volumes remotos no Finder, controlados por um único ícone na barra de menus. Feito para macOS 27 em Swift 6, SwiftUI e AppKit. Código aberto sob [licença MIT](LICENSE).
 
-**1.0.0-rc.13** — [Retome um arquivo ou escolha outro nome](#retomar-um-arquivo-ou-escolher-outro-nome), [confira uma cópia de pasta interrompida](#salvar-uma-pasta-offline) e [pause a conferência local](#conferência-antes-de-salvar).
+**1.0.0-rc.14 em desenvolvimento** — [Retome um arquivo ou escolha outro nome](#retomar-um-arquivo-ou-escolher-outro-nome), [confira uma cópia de pasta interrompida](#salvar-uma-pasta-offline) e [pause a conferência local](#conferência-antes-de-salvar).
 
 [Receba versões alteradas em separado](#receber-versões-alteradas-em-separado), [prepare uma lista ao conectar](#baixar-os-originais-que-faltam-ao-conectar) ou [confira apenas as versões](#conferir-uma-lista-ao-montar). Com o disco ejetado, [confira os originais](#conferir-uma-lista-com-o-disco-ejetado), [recupere um arquivo ou uma pasta](#recuperar-originais-com-o-disco-ejetado) ou [recrie uma tabela de blocos ausente](#recriar-uma-tabela-de-blocos-ausente). Se a tabela estiver danificada, [resgate o arquivo](#resgatar-um-arquivo-com-a-tabela-de-blocos-danificada). Antes de ficar sem rede, [salve uma seleção offline](#salvar-e-reabrir-uma-seleção-offline), [compare as versões](#comparar-o-conteúdo-da-seleção-offline) e [copie as diferenças para outra pasta](#salvar-diferenças-em-uma-pasta) sem alterar o rascunho.
 
@@ -514,6 +514,8 @@ Uma pausa durante a conferência final invalida o resultado. Ao continuar, o Mou
 Para continuar uma cópia interrompida em **Salvar cópia offline…**, escolha a mesma pasta e o mesmo nome. O servidor precisa fornecer um identificador forte da versão. O Mountly preserva um ponto de retomada local quando a operação permite.
 
 A partir da compilação 150, o Mountly lê novamente o começo do arquivo WebDAV no servidor. Compara essa parte com os dados salvos antes de acrescentar o restante. Isso também vale para pausas e para cópias que já tinham chegado ao último byte antes de fechar o app. O contador de bytes salvos permanece no mesmo valor durante a conferência.
+
+Se a pausa ocorrer depois de receber o último byte, a partir da compilação 195 o Mountly confere o arquivo inteiro no servidor antes de mostrar o resultado final. Isso evita publicar uma versão desatualizada se o servidor reutilizar o mesmo ETag. Essa conferência pode transferir o arquivo de novo. Em **Salvar em dois destinos…**, a pausa de uma cópia não impede a outra de terminar.
 
 A partir da compilação 154, o painel mostra **Conferindo a parte salva** e o percentual já comparado. No exemplo abaixo, o Mac já tem 524 KB de um arquivo de 2,1 MB. O Mountly conferiu 33% desses 524 KB. A segunda cópia aguarda outra leitura liberar a conexão. Você pode pausar ou cancelar a cópia durante a espera.
 

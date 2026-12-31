@@ -170,7 +170,7 @@ class InterruptedReads(BaseHTTPRequestHandler):
                 ((case == "differences-silent" or scenario == "first") and not history)
                 or (case.startswith("differences-versions-") and not history)
                 or (inside and "CHILD" not in history)
-                or (scenario in ("final", "pause", "resume", "quick")
+                or (scenario in ("final", "pause", "resume", "quick", "reuse", "blink")
                     and "first.txt" in history and history.count("LIST") == 1)
             )
             if held:
@@ -194,7 +194,7 @@ class InterruptedReads(BaseHTTPRequestHandler):
                     (case == "differences-late" and child == "last.txt" and "first.txt" in history)
                     or (case == "differences-one-late" and child == "first.txt" and "first.txt" in history)
                     or (child == "first.txt" and scenario in ("resume", "quick")
-                        and history.count("LIST") >= 2)
+                        and history.count("LIST") >= 2 and (marker.exists() or scenario == "quick"))
                 )
                 if case == "differences-one-alias" and child == "first.txt":
                     child = "First.txt"
@@ -223,7 +223,10 @@ class InterruptedReads(BaseHTTPRequestHandler):
                 return
             # Change the data without changing the reported ETag or length.
             replaced = name == "first.txt" and (
-                case == "differences-reviewed"
+                (case.startswith("differences-pair-") and marker.exists())
+                or (case.endswith("-reuse") and marker.exists())
+                or (case.endswith("-blink") and name in history)
+                or case == "differences-reviewed"
                 or (case in ("differences-between", "differences-one-splice") and name in history)
                 or (case in ("differences-paused", "differences-resume") and marker.exists())
             )

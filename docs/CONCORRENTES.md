@@ -8,9 +8,20 @@ A pesquisa cobre dez aplicativos que dão acesso a arquivos remotos pelo Finder 
 
 ## Acompanhamento após a pesquisa
 
-A comparação inclui as entregas da `main` até a [compilação 187](STATUS.md#compilação-187). As [versões publicadas](https://github.com/thiagomiranda3/Mountly/releases) podem ter cobertura diferente. A pesquisa original continua datada de 27 de dezembro.
+A comparação inclui as entregas da `main` até a [compilação 195](STATUS.md#compilação-195). As [versões publicadas](https://github.com/thiagomiranda3/Mountly/releases) podem ter cobertura diferente. A pesquisa original continua datada de 27 de dezembro.
 
 **M170 a M178.** As nove entregas priorizadas estão implementadas ou verificadas no escopo definido no [backlog](BACKLOG.md#cobertura-dos-concorrentes--30-de-dezembro-de-2026). A última, [M178](STATUS.md#compilação-146), também corrigiu uma leitura longa demais no volume de rede e uma troca de versão antes da remoção protegida.
+
+### Onde ainda falta cobertura
+
+| Uso do Mac | O que o Mountly já cobre | O que ainda requer trabalho |
+|---|---|---|
+| Editar com outro cliente ativo | Reservas entre instâncias do Mountly, detecção de conflitos e recuperação. Na [disputa dentro do comando final](BUILD.md#concorrência-durante-o-último-comando), S3, SFTP e WebDAV preservaram os bytes que o Linux acabara de gravar. | Em FTP e nos dois modos FTPS um servidor que permite substituir um destino perdeu a edição do Linux. A configuração sem substituição preservou os seis arquivos. Testar outros servidores e dois Macs físicos. |
+| Levar trabalho para outro local | Listas por volume, [versões alteradas em separado](../README.md#receber-versões-alteradas-em-separado), retomada em arquivo e pasta. Uma pausa no fim de uma [cópia WebDAV](../README.md#retomar-uma-cópia-webdav) invalida a conferência anterior. | Verificar repouso físico, mudança de rede e operação simultânea do Finder em dois Macs. A atualização da seleção é opcional e não faz espelhamento contínuo. |
+| Editar na nuvem pessoal | Acesso de leitura a Google Drive, OneDrive, bibliotecas do SharePoint, Dropbox e cofres crypt já configurados. | Validar autenticação real e exigir publicação que preserve a revisão concorrente por provedor. No [ensaio com o rclone](BUILD.md#comparação-com-o-rclone), duas opções de cópia genérica deixaram substituir a versão concorrente. |
+| Trabalhar pelo Finder | Disco local ejetável, filtros, arraste, ação no menu e integração opcional com a extensão. | Validar indicadores com a extensão ativa, impacto do Spotlight e redes do usuário. Ampliar a renomeação em lote além do WebDAV e os destinos além dos fluxos documentados para S3. |
+
+A contagem de entregas do backlog não mede a porcentagem de recursos cobertos nos 13 produtos. O ensaio com Linux também não mede o desempenho de outro aplicativo no Mac.
 
 As sete oportunidades abaixo já têm pelo menos uma parte implementada. Ainda há diferenças importantes em permissões, gravação, seleção offline e integração com o Finder. O [backlog de cobertura](BACKLOG.md#cobertura-dos-concorrentes--30-de-dezembro-de-2026) identifica entregas separadas e verificações que exigem acesso a contas, redes ou máquinas adicionais.
 

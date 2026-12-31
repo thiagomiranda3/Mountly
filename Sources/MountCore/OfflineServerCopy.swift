@@ -39,9 +39,12 @@ package final class OfflineServerCopy: Sendable {
   }
 
   @discardableResult
-  func confirm(_ storage: Storage, control: DownloadControl) async throws -> UInt64 {
+  func confirm(
+    _ storage: Storage, control: DownloadControl, during sequence: UInt64? = nil
+  ) async throws -> UInt64 {
     try validate(storage)
-    return try await OfflineExportManifest([self], from: storage).confirm(storage, control: control)
+    return try await OfflineExportManifest([self], from: storage).confirm(
+      storage, control: control, during: sequence)
   }
 
   @concurrent package func save(
