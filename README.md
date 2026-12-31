@@ -597,6 +597,8 @@ Você pode pausar ou cancelar pelo menu mesmo que o servidor ainda esteja listan
 
 Para retomar, repita a operação com o mesmo perfil, a mesma pasta de origem e o mesmo destino. Enquanto estiver incompleta, a cópia fica em uma pasta oculta `.Mountly-….batch` ao lado do destino. Preserve-a. Se a origem ou os dados conferidos mudarem, escolha outro nome para começar uma cópia independente. O Mountly verifica os arquivos salvos, relê confirmações incertas e transfere os pendentes. Quando a origem não oferece uma versão forte, a conferência exige outra leitura integral. Objetos de pelo menos 16 MiB com versão forte em S3 e WebDAV também aceitam retomada dentro do arquivo.
 
+Durante a retomada, a barra **Conferindo os dados no Mac** acompanha a verificação de cada arquivo local com mais de 1 MiB. Você pode pausar ou cancelar entre blocos. Quando a pausa interrompe a leitura de um arquivo já salvo, o Mountly revisa a lista na origem antes de conferir esse arquivo de novo. O contador do lote só avança após a confirmação.
+
 Antes de mostrar a pasta no Finder, o Mountly confere os arquivos locais, revisa a origem e compara novamente a estrutura e os metadados locais. Se você pausar nessa etapa, a verificação recomeça ao retomar. Não edite os arquivos temporários durante a transferência.
 
 A compilação 57 exige que a área temporária, as subpastas e o diário de progresso correspondam ao lote original. Se a pasta parcial veio de uma versão anterior ou foi movida ou substituída, o Mountly pode recusar a retomada. Nesse caso, deixe a pasta intacta e selecione outro nome de destino.

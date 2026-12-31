@@ -30,6 +30,14 @@ struct BatchTarget: Sendable {
     return nil
   }
 
+  func digest(matching stamp: CopyStamp, using verification: CopyVerification) throws -> Data {
+    try validate()
+    let result = try verification.digest(
+      at: url.lastPathComponent, in: directory.fileDescriptor, matching: stamp)
+    try validate()
+    return result
+  }
+
   func remove(_ stamp: CopyStamp) throws {
     try validate()
     try stamp.remove(url.lastPathComponent, in: directory.fileDescriptor)

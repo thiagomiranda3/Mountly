@@ -48,7 +48,9 @@ private func finalCopyDigestPinsTheFileAndHonorsControl(_ change: DigestChange) 
       }
     } catch { Issue.record(error) }
   }
-  func inspect() throws -> Data { try stage.digest(control: control, since: 0) }
+  func inspect() throws -> Data {
+    try stage.digest(using: CopyVerification(control: control, sequence: 0))
+  }
   switch change {
   case .none: #expect(try inspect() == Data(SHA256.hash(data: incoming)))
   case .pause: #expect(throws: DownloadPaused.self) { try inspect() }

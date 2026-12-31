@@ -16,10 +16,51 @@ struct CopyDigestReader {
     return true
   }
 
+  /// The caller owns the hash and may continue it with downloaded bytes.
+  /// No borrowed pointer or file cursor survives this operation.
+  mutating func read(
+    _ fd: Int32, at offset: Int64, until end: Int64, into hash: inout SHA256
+  ) throws -> Int64 {
+    guard offset >= 0, offset < end else { throw CopyNode.changed }
+    if buffer.isEmpty { buffer = Data(count: Int(min(1 << 20, end - offset))) }
+    return try buffer.withUnsafeMutableBytes { bytes in
+      let limit = min(bytes.count, Int(end - offset))
+      while true {
+        let count = pread(fd, bytes.baseAddress, limit, offset)
+        if count < 0 && errno == EINTR {
+          try Task.checkCancellation()
+          continue
+        }
+        guard count > 0 else { throw CopyNode.changed }
+        hash.update(bufferPointer: UnsafeRawBufferPointer(rebasing: bytes[..<count]))
+        return offset + Int64(count)
+      }
+    }
+  }
+}
+
+/// A pause invalidates all local file proofs sharing the same sequence.
+/// There is no open file or allocated data buffer between checks.
+struct CopyVerification: Sendable {
+  let control: DownloadControl
+  let sequence: UInt64
+
+  func digest(
+    at path: String, in parent: Int32 = AT_FDCWD, matching stamp: CopyStamp
+  ) throws -> Data {
+    guard try control.ready(since: sequence) else { throw DownloadPaused() }
+    let fd = openat(parent, path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC)
+    guard fd >= 0 else { throw CopyNode.changed }
+    defer { close(fd) }
+    let result = try digest(fd, matching: stamp)
+    guard try CopyStamp(at: path, in: parent) == stamp else { throw CopyNode.changed }
+    return result
+  }
+
   /// A final digest must cover one uninterrupted pass. If a pause
   /// separates the read from publication, the caller rebuilds the proof.
-  static func digest(
-    _ fd: Int32, matching stamp: CopyStamp, control: DownloadControl, since sequence: UInt64
+  func digest(
+    _ fd: Int32, matching stamp: CopyStamp
   ) throws -> Data {
     guard try control.ready(since: sequence) else { throw DownloadPaused() }
     guard try CopyStamp(fd) == stamp else { throw CopyNode.changed }
@@ -41,27 +82,5 @@ struct CopyDigestReader {
     guard try CopyStamp(fd) == stamp else { throw CopyNode.changed }
     guard try control.ready(since: sequence) else { throw DownloadPaused() }
     return Data(hash.finalize())
-  }
-
-  /// The caller owns the hash and may continue it with downloaded bytes.
-  /// No borrowed pointer or file cursor survives this operation.
-  mutating func read(
-    _ fd: Int32, at offset: Int64, until end: Int64, into hash: inout SHA256
-  ) throws -> Int64 {
-    guard offset >= 0, offset < end else { throw CopyNode.changed }
-    if buffer.isEmpty { buffer = Data(count: Int(min(1 << 20, end - offset))) }
-    return try buffer.withUnsafeMutableBytes { bytes in
-      let limit = min(bytes.count, Int(end - offset))
-      while true {
-        let count = pread(fd, bytes.baseAddress, limit, offset)
-        if count < 0 && errno == EINTR {
-          try Task.checkCancellation()
-          continue
-        }
-        guard count > 0 else { throw CopyNode.changed }
-        hash.update(bufferPointer: UnsafeRawBufferPointer(rebasing: bytes[..<count]))
-        return offset + Int64(count)
-      }
-    }
   }
 }

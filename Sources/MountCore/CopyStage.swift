@@ -213,10 +213,9 @@ final class CopyStage {
     }
   }
 
-  func digest(control: DownloadControl, since sequence: UInt64) throws -> Data {
+  func digest(using verification: CopyVerification) throws -> Data {
     try validate()
-    let result = try CopyDigestReader.digest(
-      file.fileDescriptor, matching: stamp, control: control, since: sequence)
+    let result = try verification.digest(file.fileDescriptor, matching: stamp)
     try validate()
     return result
   }

@@ -74,14 +74,15 @@ struct OriginalFolderTransfer: Sendable {
                 in: destination.deletingLastPathComponent(), bytes: plan.bytes)
             }
             let batch = try FolderCopy(destination, plan: plan, selected: folder)
-            try source.stage(in: batch, control: control, since: sequence, progress: progress)
+            let verification = CopyVerification(control: control, sequence: sequence)
+            try source.stage(in: batch, verification: verification, progress: progress)
 
-            let reviewed = try await batch.reviewTree(plan: plan, verify: true) {
+            let reviewed = try await batch.reviewTree(plan: plan, verification: verification) {
               try control.checkReading()
             }
             try await source.review()
             let done = try await batch.publish(destination, selected: folder) {
-              let final = try await batch.reviewTree(plan: plan, verify: false) {
+              let final = try await batch.reviewTree(plan: plan, verification: nil) {
                 try control.checkReading()
               }
               guard final == reviewed else {
@@ -148,7 +149,7 @@ struct OriginalFolderTransfer: Sendable {
   }
 
   private func stage(
-    in batch: FolderCopy, control: DownloadControl, since sequence: UInt64, progress: Progress
+    in batch: FolderCopy, verification: CopyVerification, progress: Progress
   ) throws {
     var initial = stat()
     guard lstat(archive.path, &initial) == 0 else { throw CheckedDirectory.incomplete }
@@ -180,7 +181,7 @@ struct OriginalFolderTransfer: Sendable {
             guard existing.modified.bytes == size else { throw FolderCopy.conflict(path) }
             digest = try read(into: nil)
             guard proof == nil || proof == digest, try target.current() == existing,
-              try fileDigest(target.url, accepting: { try CopyStamp($0) == existing }) == digest
+              try target.digest(matching: existing, using: verification) == digest
             else { throw FolderCopy.conflict(path) }
           } else {
             guard proof == nil else { throw FolderCopy.conflict(path) }
@@ -195,7 +196,7 @@ struct OriginalFolderTransfer: Sendable {
             digest = try read(into: output)
             try Task.checkCancellation()
             try sync.write(output.file.fileDescriptor)
-            guard try output.digest(control: control, since: sequence) == digest else {
+            guard try output.digest(using: verification) == digest else {
               throw FolderCopy.conflict(path)
             }
             try Task.checkCancellation()

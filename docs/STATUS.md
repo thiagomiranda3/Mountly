@@ -2,6 +2,10 @@
 
 ## RC13 · Em desenvolvimento
 
+### Compilação 192
+
+**[M224 · Pausar a conferência dos arquivos de uma pasta](../README.md#salvar-uma-pasta-offline).** A retomada e a conferência final do lote usam a mesma leitura em blocos. Uma pausa invalida o resultado anterior e uma troca do arquivo interrompe a publicação. No [laboratório com 10 mil arquivos](BUILD.md#retomada-de-pastas), a interrupção no item 8.000 deixou 2.000 pendentes. Apenas o arquivo com registro truncado exigiu outra leitura do servidor. A comparação de todos os arquivos passou.
+
 ### Compilação 191
 
 **[M223 · Revalidar o arquivo completo depois de uma pausa](../README.md#conferência-antes-de-salvar).** O Mountly confere o temporário pelo descritor aberto durante a transferência. A leitura final obedece a pausa e cancelamento. A confirmação do servidor e a conferência do conteúdo precisam pertencer à mesma tentativa ininterrupta. O [laboratório WebDAV](BUILD.md#conferência-local-e-pausa-na-publicação) confirmou duas leituras locais e um único GET em um arquivo de 4 MiB após uma pausa no fim.

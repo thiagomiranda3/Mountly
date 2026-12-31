@@ -687,6 +687,7 @@ extension Storage {
     while true {
       try await control.checkpoint()
       let observed = control.pauseSequence
+      let verification = CopyVerification(control: control, sequence: observed)
       // A local digest and the server's confirmation must belong to
       // the same uninterrupted attempt, including a fast pause/resume.
       defer { rechecking = true }
@@ -694,7 +695,7 @@ extension Storage {
       try approval?.validate(self, dest)
       do {
         if let verified {
-          guard try stage.digest(control: control, since: observed) == verified else {
+          guard try stage.digest(using: verification) == verified else {
             throw Failure(
               L("A cópia local diverge dos dados recebidos. O destino foi preservado."), 412)
           }
@@ -709,7 +710,7 @@ extension Storage {
           if required == nil && batchEntry == nil && !entry.versioned && profile.kind != .demo {
             let digest = try await readCopySourceOnce(
               source, entry: entry, session: token, control: control)
-            guard try digest == (verified ?? stage.digest(control: control, since: observed)) else {
+            guard try digest == (verified ?? stage.digest(using: verification)) else {
               throw Failure(L("Arquivo modificado durante a cópia."), 412)
             }
             try await revalidate()

@@ -166,7 +166,7 @@ func verifyIncomingOnEditDisk(_ point: URL) async throws {
     try await Task.sleep(for: .milliseconds(30))
     try stage.file.synchronize()
     try stage.validate()
-    let digest = try stage.digest(control: DownloadControl(), since: 0)
+    let digest = try stage.digest(using: CopyVerification(control: DownloadControl(), sequence: 0))
     #expect(try fileDigest(url) == digest)
     #expect(try Data(contentsOf: url) == bytes)
     try fm.moveItem(at: url, to: work.appendingPathComponent("retained-\(count)"))

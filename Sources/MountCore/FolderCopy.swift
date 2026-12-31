@@ -200,13 +200,26 @@ extension Storage {
       let remotePath = source.appendingRemote(file.relative)
       let version = differences?.files[index]
       let proof = try batch.proof(index)
-      if let local = try FolderCopy.info(target) {
-        guard local.st_mode & S_IFMT == S_IFREG, local.st_nlink == 1,
-          local.st_size == file.entry.size
-        else {
+      if let local = try anchor.current() {
+        guard local.modified.bytes == file.entry.size else {
           throw FolderCopy.conflict(file.relative)
         }
-        let digest = try fileDigest(target)
+        let digest: Data
+        while true {
+          do {
+            digest = try anchor.digest(
+              matching: local, using: CopyVerification(control: control, sequence: reviewedAt))
+            break
+          } catch is DownloadPaused {
+            // Renew the complete manifest before reusing a local receipt,
+            // even if pause and resume both arrived within one disk read.
+            reviewedAt = try await control.review(confirmPlan).sequence
+            try checkReadSession(session)
+            try approval?.validate(self, destination)
+            try batch.validate()
+          }
+        }
+        try checkReadSession(session)
         if let version {
           if let expected = version.reviewedDigest, expected != digest {
             throw FolderCopy.conflict(file.relative)
@@ -252,8 +265,14 @@ extension Storage {
       try await control.checkpoint()
       let sequence = control.pauseSequence
       try checkReadSession(session)
-      let reviewed = try await batch.reviewTree(
-        plan: plan, verify: true, checkpoint: control.checkpoint)
+      let reviewed: Data
+      do {
+        reviewed = try await batch.reviewTree(
+          plan: plan, verification: CopyVerification(control: control, sequence: sequence),
+          checkpoint: control.checkpoint)
+      } catch is DownloadPaused {
+        continue verification
+      }
       #if DEBUG
         control.folderVerificationForTesting()
       #endif
@@ -294,7 +313,7 @@ extension Storage {
       try checkReadSession(session)
       let published = try await batch.publish(destination, selected: approval?.folder) {
         let final = try await batch.reviewTree(
-          plan: plan, verify: false, checkpoint: control.checkpoint)
+          plan: plan, verification: nil, checkpoint: control.checkpoint)
         guard reviewed == final else { throw FolderCopy.conflict(source) }
       } ready: {
         try approval?.validate(self, destination)
@@ -313,7 +332,7 @@ extension FolderCopy {
   /// All folder copies use the same publication proof. A remote transfer
   /// can park here. A local export releases its disk slot and reopens it.
   func reviewTree(
-    plan: FolderSnapshot, verify: Bool, checkpoint: () async throws -> Void
+    plan: FolderSnapshot, verification: CopyVerification?, checkpoint: () async throws -> Void
   ) async throws -> Data {
     try validate()
     var fingerprint = FolderFingerprint()
@@ -339,8 +358,8 @@ extension FolderCopy {
         }
         let stamp = try CopyStamp(local)
         fingerprint.include(local)
-        if verify {
-          let digest = try fileDigest(target) { try CopyStamp($0) == stamp }
+        if let verification {
+          let digest = try verification.digest(at: target.path, matching: stamp)
           guard try proof(index) == digest else { throw FolderCopy.conflict(file.relative) }
         }
       }
