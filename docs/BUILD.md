@@ -1645,6 +1645,12 @@ O ensaio abaixo lê 18 intervalos de um arquivo de 1 MiB, entre 1 byte e 128 KiB
 
 O [libssh2 1.11.1](https://github.com/libssh2/libssh2/blob/libssh2-1.11.1/src/sftp.c#L1369) pode antecipar várias leituras de uma vez. Em pedidos SFTP acima de 1 KiB e até 32 KiB, o Mountly sugere ao libcurl um quarto do tamanho pedido, arredondado para cima, com mínimo de 1 KiB. O [tamanho do buffer](https://curl.se/libcurl/c/CURLOPT_BUFFERSIZE.html) é uma sugestão. O limite de dados e a verificação do intervalo continuam independentes desse ajuste. O pedido seguinte configura a transferência de novo, inclusive quando reutiliza a conexão.
 
+### Pedidos contíguos fora de ordem
+
+Em um disco local, o macOS pode pedir blocos de 2 MiB por conexões diferentes. Se o primeiro pedido da fila fica no meio de uma sequência comprida, começar pelos vizinhos que chegaram primeiro pode separar dois trechos pequenos. O Mountly identifica o início da sequência contígua que contém o pedido mais antigo. Quando o limite permite, escolhe um trecho de 8 MiB que inclua esse pedido e deixe juntos os blocos restantes. A decisão usa somente os pedidos já recebidos para o mesmo arquivo, conexão, entrada e sessão. Uma lacuna interrompe a sequência. Tamanhos misturados e orçamentos menores conservam a regra de agrupar apenas intervalos adjacentes ou sobrepostos.
+
+O teste `queuedImageBurstsStayContiguous` repete a fila no leitor de disco com S3 e SFTP, inclusive com início desalinhado, pedidos repetidos e um último grupo parcial. O servidor local de `scripts/sftp_ranges.py` exige duas aberturas para oito pedidos de 2 MiB que chegam nas posições 6, 8, 10, 4, 0, 2, 12 e 14 MiB. A prova inclui a comparação dos bytes entregues aos oito leitores.
+
 ### Falhas de leitura SFTP
 
 Execute com a biblioteca SSH de teste instalada. Este ensaio usa o caminho de leitura do disco com quatro consumidores, sem criar um volume.

@@ -10,6 +10,12 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC22 · Em desenvolvimento
 
+### Compilação 245
+
+**[M291 · Pedidos contíguos fora de ordem](BUILD.md#pedidos-contíguos-fora-de-ordem).** A fila de oito pedidos do leitor de disco exigia três transferências para 16 MiB. Passou a usar duas em S3 e SFTP, sem espera adicional nem leitura de lacunas. O servidor SFTP confirmou as duas aberturas, nas posições 0 e 8 MiB. Passaram os 839 testes, a execução com o grupo cooperativo restrito e os testes de leitura com o Thread Sanitizer.
+
+Em três cópias de 128 MiB por combinação no volume SFTP, as medianas sem atraso por abertura passaram de 33 para 29 aberturas, de 0,999 para 0,993 s e de 37,89 para 37,75 MiB de pico físico no processo. Com 75 ms por abertura, a mediana foi de 30 aberturas nas duas compilações e os tempos foram 3,27 e 3,20 s. As 12 cópias conferiram o conteúdo e ficaram em repouso em seguida. O ganho depende de quantos pedidos o macOS já colocou na fila.
+
 ### Compilação 244
 
 **[M290 · Intervalos pequenos no SFTP](BUILD.md#intervalos-pequenos-no-sftp).** Nos 16 pedidos de até 32 KiB, os bytes lidos a mais na origem caíram de 434.755 para 29.236, redução de 93%. Uma leitura de 16 KiB no meio do arquivo deixou de trazer 60.000 bytes extras. Os 18 pedidos, inclusive os dois maiores, entregaram os bytes corretos. Os sete ensaios de interrupção e resposta parcial passaram também com o Thread Sanitizer.

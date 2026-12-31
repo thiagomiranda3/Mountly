@@ -148,6 +148,33 @@ actor DiskReads {
     worker = Task(executorPreference: Bridge.requests) { await self.drain(afterDelay: delay) }
   }
 
+  /// A burst can already cover several full batches. Growing outwards in
+  /// arrival order can take the middle four slots of eight, leaving two
+  /// extra transfers. Keep the oldest reader in the first fetch. Anchor a
+  /// full batch at the start of its contiguous run, shifting the final one
+  /// left only when there are too few slots to finish it on the right.
+  private func queuedBatch(_ first: Read, limit: Int) -> Range<Int>? {
+    let step = first.count
+    guard forImage, step == 2 << 20, limit == 4 * step, pending.count >= 4 else { return nil }
+    var offsets = Set<Int>()
+    for read in pending where read.matches(first) {
+      guard read.count == step, (read.offset - first.offset).isMultiple(of: step) else {
+        return nil
+      }
+      offsets.insert(read.offset)
+    }
+    guard offsets.count >= 4 else { return nil }
+
+    var lower = first.offset
+    while offsets.contains(lower - step) { lower -= step }
+    var upper = first.end
+    while upper - first.offset < limit && offsets.contains(upper) { upper += step }
+    guard upper - lower >= limit else { return nil }
+    let aligned = first.offset - (first.offset - lower) % limit
+    let start = min(aligned, upper - limit)
+    return start..<(start + limit)
+  }
+
   private func drain(afterDelay delay: Bool) async {
     // DiskImages often dispatches four ranges together. Only after observing
     // a slow concurrent batch give the other requests time to arrive.
@@ -164,8 +191,11 @@ actor DiskReads {
       let first = pending.removeFirst()
       let storage = first.storage
       let limit = max(first.count, storage.readBatchLimit)
-      var start = first.offset
-      var end = first.end
+      // No suspension before all of the readers covering this range are
+      // removed from the same queue. Mixed sizes still grow one at a time.
+      let batch = queuedBatch(first, limit: limit) ?? first.offset..<first.end
+      var start = batch.lowerBound
+      var end = batch.upperBound
       readers.append(first)
       while let i = pending.firstIndex(where: { r in
         r.matches(first) && r.offset <= end && r.end >= start

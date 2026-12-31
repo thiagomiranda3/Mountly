@@ -4,7 +4,7 @@ import Testing
 @testable import MountCore
 
 /// Use the same disk reader, budget, libcurl and SSH path as a local disk.
-/// Hold one unrelated request so all four readers arrive before the next open.
+/// Hold one unrelated request so the readers arrive before the next open.
 @Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_SFTP_RANGES"] != nil))
 func sftpBatchFailures() async throws {
   let env = ProcessInfo.processInfo.environment
@@ -52,41 +52,55 @@ func sftpBatchFailures() async throws {
     throw Failure("Timed out waiting for SFTP range test")
   }
 
+  func batch(_ reads: DiskReads, _ path: String, _ entry: Entry, _ starts: [Int]) async throws
+    -> [Task<Data, Error>]
+  {
+    var holding: ImageTransfers.Reservation? = try await pool.reserve(8 * unit)
+    let first = Task {
+      try await reads.get(storage, path: "other.bin", entry: warmup, offset: 0, count: unit)
+    }
+    try await waitFor { pool.usage.waiting == 1 }
+    var jobs = [Task<Data, Error>]()
+    for start in starts {
+      jobs.append(
+        Task {
+          try await reads.get(
+            storage, path: path, entry: entry, offset: start * unit, count: 2 * unit)
+        })
+      let expected = jobs.count + 1
+      try await waitFor { await reads.waiting == expected }
+    }
+    withExtendedLifetime(holding) {}
+    holding = nil
+    try #require(try await first.value == Data(repeating: 254, count: unit))
+    return jobs
+  }
+  func check(_ data: Data, _ start: Int) throws {
+    var expected = Data(repeating: UInt8(start), count: unit)
+    expected.append(Data(repeating: UInt8(start + 1), count: unit))
+    try #require(data == expected)
+  }
+
+  let dense = try await storage.stat("dense.bin")
+  let reader = DiskReads(forImage: true)
+  let order = [6, 8, 10, 4, 0, 2, 12, 14]
+  let burst = try await batch(reader, "dense.bin", dense, order)
+  for (job, start) in zip(burst, order) {
+    try check(try await job.value, start)
+  }
+  try await waitFor { pool.usage.active == 0 && pool.usage.waiting == 0 }
+  try #require(await reader.waiting == 0)
+  print("PASS SFTP out-of-order burst, 16 MiB from eight pending reads")
+
   for scenario in ["empty", "short", "last", "drop", "fragment", "reset", "cancel"] {
     let path = scenario + ".bin"
     let entry = try await storage.stat(path)
     try #require(!entry.versioned && entry.size == 8 * unit)
     let reads = DiskReads(forImage: true)
     let starts = [4, 0, 6, 2]
-    func batch() async throws -> [Task<Data, Error>] {
-      var holding: ImageTransfers.Reservation? = try await pool.reserve(8 * unit)
-      let first = Task {
-        try await reads.get(storage, path: "other.bin", entry: warmup, offset: 0, count: unit)
-      }
-      try await waitFor { pool.usage.waiting == 1 }
-      var jobs = [Task<Data, Error>]()
-      for start in starts {
-        jobs.append(
-          Task {
-            try await reads.get(
-              storage, path: path, entry: entry, offset: start * unit, count: 2 * unit)
-          })
-        let expected = jobs.count + 1
-        try await waitFor { await reads.waiting == expected }
-      }
-      withExtendedLifetime(holding) {}
-      holding = nil
-      try #require(try await first.value == Data(repeating: 254, count: unit))
-      return jobs
-    }
-    func check(_ data: Data, _ start: Int) throws {
-      var expected = Data(repeating: UInt8(start), count: unit)
-      expected.append(Data(repeating: UInt8(start + 1), count: unit))
-      try #require(data == expected)
-    }
     let events = root.appendingPathComponent(scenario)
     let failures = storage.transportHealth.failures
-    let jobs = try await batch()
+    let jobs = try await batch(reads, path, entry, starts)
     if scenario == "reset" || scenario == "cancel" {
       try await waitFor {
         FileManager.default.fileExists(atPath: events.appendingPathExtension("held").path)
@@ -138,7 +152,7 @@ func sftpBatchFailures() async throws {
       #expect(!counters.connected)
     }
     try Data().write(to: events.appendingPathExtension("fresh"))
-    let again = try await batch()
+    let again = try await batch(reads, path, entry, starts)
     for (job, start) in zip(again, starts) {
       try check(try await job.value, start)
     }

@@ -28,7 +28,7 @@ class Files(asyncssh.SFTPServer):
             raise asyncssh.SFTPPermissionDenied("Expected a read")
         file = super().open(path, pflags, attrs)
         case = Path(os.fsdecode(file.name)).stem
-        if case == "small":
+        if case in ("small", "dense"):
             record = dict(sent=0)
             self.events[case].append(record)
             self.opened[file] = (case, record)
@@ -47,7 +47,8 @@ class Files(asyncssh.SFTPServer):
         if file not in self.opened:
             return super().read(file, offset, size)
         case, record = self.opened[file]
-        if case == "small":
+        if case in ("small", "dense"):
+            record.setdefault("first", offset)
             data = super().read(file, offset, size)
             record["sent"] += len(data)
             return data
@@ -87,12 +88,12 @@ async def run(base, args):
     root = base / "root"
     root.mkdir()
     (root / "other.bin").write_bytes(bytes([254]) * MIB)
-    for case in LIMITS:
+    for case in (*LIMITS, "dense"):
         with (root / f"{case}.bin").open("xb") as output:
-            for index in range(8):
+            for index in range(16 if case == "dense" else 8):
                 output.write(bytes([index]) * MIB)
     (root / "small.bin").write_bytes(bytes((i ^ (i >> 8) ^ (i >> 16)) & 255 for i in range(MIB)))
-    events = {case: [] for case in (*LIMITS, "small")}
+    events = {case: [] for case in (*LIMITS, "small", "dense")}
     key = asyncssh.generate_private_key("ssh-ed25519")
     host = "127.0.0.1"
     async with await asyncssh.create_server(
@@ -114,6 +115,10 @@ async def run(base, args):
             for case, records in events.items():
                 print("Observed SFTP opens", case, records, flush=True)
             raise SystemExit(result)
+    dense = events.pop("dense")
+    if [row.get("first") for row in dense] != [0, 8 * MIB] or any(row["sent"] < 8 * MIB for row in dense):
+        raise RuntimeError(f"Expected two complete adjacent SFTP transfers, got {dense}")
+    print("PASS SFTP origin dense, two opens", dense)
     reads = [row["sent"] for row in events.pop("small")]
     if len(reads) != len(SMALL) or any(n < expected for n, expected in zip(reads, SMALL)):
         raise RuntimeError(f"Unexpected short-read coverage {reads}")

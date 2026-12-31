@@ -528,3 +528,67 @@ func queuedImageReadRespectsConnectionReset(cancel: Bool) async throws {
     #expect(pool.usage.peak <= pool.usage.limit)
   }
 }
+
+/// DiskImages can queue both sides of the oldest range while another file is open.
+@Test(arguments: [Provider.s3, .sftp])
+func queuedImageBurstsStayContiguous(kind: Provider) async throws {
+  let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: root) }
+  let size = 2 << 20
+  let memory = ReadMemory(bytes: 8 << 20)
+  let client = try Storage(
+    Account(localReadProfile(kind, in: root), secret: "fixture"), blockKiB: 0,
+    cache: BlockCache(root: root), memory: memory)
+  let file = Entry(name: "x", size: Int64(12 * size), etag: kind == .s3 ? "\"v\"" : "")
+  try #require(client.imageReadLimit == size && client.readBatchLimit == 4 * size)
+  for (bias, order) in [
+    (0, [3, 4, 5, 2, 0, 1, 6, 7]),
+    (16 << 10, [4, 3, 2, 5, 7, 6, 0, 1, 5]),
+    (123, [4, 3, 5, 2, 1, 0]),
+  ] {
+    let gate = Gate()
+    defer { Task { await gate.release() } }
+    let history = Mutex([Range<Int>]())
+    let reads = DiskReads(forImage: true) { _, path, _, start, count in
+      if path == "hold" {
+        await gate.arrive()
+        return Data([42])
+      }
+      history.withLock { $0.append(start..<(start + count)) }
+      var data = Data(capacity: count)
+      for offset in stride(from: start, to: start + count, by: size) {
+        data.append(Data(repeating: UInt8((offset - bias) / size), count: size))
+      }
+      return data
+    }
+    let hold = Task {
+      try await reads.get(client, path: "hold", entry: file, offset: 0, count: 1)
+    }
+    try await until { await gate.calls == 1 }
+    var tasks = [Task<Data, Error>]()
+    for index in order {
+      tasks.append(
+        Task {
+          try await reads.get(
+            client, path: "x", entry: file, offset: bias + index * size, count: size)
+        })
+      let expected = tasks.count + 1
+      try await until { await reads.waiting == expected }
+    }
+    await gate.release()
+    try #require(try await hold.value == Data([42]))
+    for (task, index) in zip(tasks, order) {
+      let bytes = try await task.value
+      #expect(bytes == Data(repeating: UInt8(index), count: size))
+    }
+    let ranges = history.withLock { $0 }
+    try #require(ranges.count == 2)
+    #expect(ranges[0].contains(bias + order[0] * size))
+    let sorted = ranges.sorted { $0.lowerBound < $1.lowerBound }
+    #expect(sorted[0].lowerBound == bias)
+    #expect(sorted[0].upperBound == sorted[1].lowerBound)
+    #expect(sorted[1].upperBound == bias + Set(order).count * size)
+    #expect(ranges.allSatisfy { $0.count <= 4 * size })
+    #expect(await reads.waiting == 0)
+  }
+}
