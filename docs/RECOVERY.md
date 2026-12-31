@@ -91,6 +91,14 @@ O arquivo `content` nessa pasta pode estar incompleto. Para liberar espaço, dep
 
 Essas verificações se aplicam à cópia iniciada pelo Mountly. Na cópia comum com ⌘C e ⌘V o Finder controla o destino. O Mountly não pode confirmar o conteúdo final apenas pelos bytes lidos no volume.
 
+## Conferir um envio incerto no OneDrive
+
+Na janela [Cópia no OneDrive](../README.md#enviar-uma-cópia-ao-onedrive), guarde o original e use **Autorizar e conferir…**. O Mountly compara a cópia remota com os bytes da tentativa, mesmo se a versão atual do Mac for diferente. Se a conta, a unidade ou a pasta forem outras, a conferência para. Confira essas informações antes de tentar novamente.
+
+**Conteúdo igual ao da tentativa** indica que o arquivo atual corresponde ao conteúdo preparado para aquela operação. Outro cliente pode tê-lo criado. Se o conteúdo divergir, conserve as duas versões. Um resultado de arquivo ausente vale apenas para o momento da consulta. Nenhuma dessas respostas inicia outro envio.
+
+O resumo da tentativa fica disponível até sair dessa tela. Para conferir depois de fechar a janela, selecione um arquivo local conhecido e use **Só conferir**. O resultado valerá para essa nova seleção.
+
 ## Conferir uma renomeação WebDAV
 
 Em **Recuperação → Renomeações…**, escolha o registro pela data e abra **Ver resultado**. A consulta usa o histórico local da conexão. A abertura do registro nunca retoma o lote.

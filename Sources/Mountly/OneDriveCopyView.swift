@@ -35,6 +35,7 @@ struct OneDriveCopyView: View {
         case .review(let permit, let name): review(permit, name)
         case .result(let state): result(state)
         case .comparison(let state): comparison(state)
+        case .checkedAttempt(let state): comparison(state, attempted: true)
         }
       }.disabled(flow.working)
       if !flow.issue.isEmpty {
@@ -163,22 +164,35 @@ struct OneDriveCopyView: View {
       message(
         L("Envio sem confirmação"),
         L(
-          "Guarde o original. A cópia pode estar no OneDrive. Confira o conteúdo antes de tentar novamente."
+          "Guarde o original. Você pode autorizar uma nova leitura para comparar com o conteúdo preparado para este envio, mesmo que o arquivo do Mac tenha mudado. A conferência pode baixar o arquivo inteiro e não envia nada."
+        ))
+      note(
+        L(
+          "Ao fechar esta janela ou iniciar outra operação, o Mountly descarta o resumo desta tentativa."
         ))
     }
   }
 
-  @ViewBuilder private func comparison(_ state: OneDriveCopyPermit.Comparison) -> some View {
+  @ViewBuilder private func comparison(
+    _ state: OneDriveCopyPermit.Comparison, attempted: Bool = false
+  ) -> some View {
     switch state {
     case .matches:
       message(
-        L("Conteúdo igual"),
-        L("O arquivo atual no OneDrive corresponde ao arquivo selecionado no Mac."), confirmed: true
+        attempted ? L("Conteúdo igual ao da tentativa") : L("Conteúdo igual"),
+        attempted
+          ? L(
+            "A cópia corresponde aos bytes preparados para o envio. Não foi possível confirmar quem a criou. O arquivo do Mac pode ter mudado."
+          ) : L("O arquivo atual no OneDrive corresponde ao arquivo selecionado no Mac."),
+        confirmed: !attempted
       )
     case .different:
       message(
         L("Conteúdo diferente"),
-        L("O arquivo no OneDrive tem outro conteúdo. Nenhum arquivo foi enviado."))
+        attempted
+          ? L(
+            "A cópia atual difere do conteúdo preparado para o envio. Guarde o original e confira as duas versões."
+          ) : L("O arquivo no OneDrive tem outro conteúdo. Nenhum arquivo foi enviado."))
     case .changed:
       message(L("A versão mudou"), L("O arquivo mudou durante a conferência. Confira novamente."))
     case .absent:
@@ -203,7 +217,10 @@ struct OneDriveCopyView: View {
         Button(L("Voltar")) { flow.goBack() }
         Button(L("Só conferir")) { flow.confirm(comparing: true) }
         Button(L("Enviar cópia")) { flow.confirm(comparing: false) }.buttonStyle(.borderedProminent)
-      case .result, .comparison:
+      case .result(.uncertain):
+        Button(L("Nova consulta ou envio")) { flow.goBack() }
+        Button(L("Autorizar e conferir…")) { flow.checkAttempt() }.buttonStyle(.borderedProminent)
+      case .result, .comparison, .checkedAttempt:
         Button(L("Nova consulta ou envio")) { flow.goBack() }
       }
     }

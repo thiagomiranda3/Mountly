@@ -59,9 +59,15 @@ import Testing
       #expect(try await send(mode) == .matchingWithoutReceipt)
     }
     for mode in [
-      "short", "corrupt", "replaced", "bad-cdn", "no-commit", "ambiguous", "wrong-id", "gone",
+      "short", "replaced", "bad-cdn", "no-commit", "ambiguous", "wrong-id", "gone",
     ] {
-      #expect(try await send(mode) == .uncertain)
+      guard case .uncertain = try await send(mode) else {
+        Issue.record("Unconfirmed upload was reported as successful")
+        continue
+      }
+    }
+    guard case .uncertain(let check) = try await send("corrupt") else {
+      throw Failure("Expected an uncertain result after damaged readback")
     }
     #expect(try await send("new") == .created)
     #expect(try await send("closed") == .created)
@@ -116,6 +122,41 @@ import Testing
       try await swapped.send(source, as: name, for: account) { _ in }
     }
     #expect(try Data(contentsOf: url) == Data(repeating: 90, count: data.count))
+    // An uncertain response must remain checkable after the user edits the
+    // original, without retaining its bytes or permission to upload again.
+    #expect(String(reflecting: check) == "OneDriveCopyPermit.Check")
+    #expect(throws: Failure.self) {
+      try OneDriveCopyLogin(for: account, clientID: UUID().uuidString, checking: check)
+    }
+    func reauthorize(_ mode: String) async throws -> OneDriveCopyPermit {
+      let login = try OneDriveCopyLogin(for: account, clientID: oneDriveTestClient, checking: check)
+      return try await login.approve(
+        oneDriveReply(login, code: mode), for: account, via: .loopback(port))
+    }
+    for mode in ["check-moved", "check-folder-gone"] {
+      await #expect(throws: Failure.self) { try await reauthorize(mode) }
+    }
+    let refused = try await reauthorize("check-refused")
+    let changed = try await CloudCopySource.select(url, for: .oneDrive)
+    await #expect(throws: Failure.self) {
+      try await refused.send(changed, as: name, for: account) { _ in }
+    }
+    await #expect(throws: Failure.self) {
+      try await refused.checkAttempt(for: account) { _ in }
+    }
+    let scenarios: [(String, OneDriveCopyPermit.Comparison)] = [
+      ("check-same", .matches), ("check-other", .different), ("check-absent", .absent),
+      ("check-changed", .changed),
+    ]
+    for (mode, expected) in scenarios {
+      let fresh = try await reauthorize(mode)
+      #expect(try await fresh.checkAttempt(for: account) { _ in } == expected)
+      await #expect(throws: Failure.self) {
+        try await fresh.checkAttempt(for: account) { _ in }
+      }
+    }
+    #expect(try Data(contentsOf: url) == Data(repeating: 90, count: data.count))
+    print("PASS pinned attempt after original changed, no new app folder or reupload")
     print("PASS OneDrive account, app folder, conflict, missing receipt, reread and 8 callers")
   }
 

@@ -1815,7 +1815,6 @@
 "O OneDrive confirmou a criação e a releitura encontrou o mesmo conteúdo." = "O OneDrive confirmou a criação e a releitura encontrou o mesmo conteúdo.";
 "Conteúdo igual, sem comprovante" = "Conteúdo igual, sem comprovante";
 "A cópia atual corresponde ao arquivo selecionado. Não foi possível confirmar quem a criou." = "A cópia atual corresponde ao arquivo selecionado. Não foi possível confirmar quem a criou.";
-"Guarde o original. A cópia pode estar no OneDrive. Confira o conteúdo antes de tentar novamente." = "Guarde o original. A cópia pode estar no OneDrive. Confira o conteúdo antes de tentar novamente.";
 "O arquivo atual no OneDrive corresponde ao arquivo selecionado no Mac." = "O arquivo atual no OneDrive corresponde ao arquivo selecionado no Mac.";
 "O arquivo no OneDrive tem outro conteúdo. Nenhum arquivo foi enviado." = "O arquivo no OneDrive tem outro conteúdo. Nenhum arquivo foi enviado.";
 "A versão mudou" = "A versão mudou";
@@ -1829,3 +1828,9 @@
 "Guarda apenas o ID público para esta conexão após a autorização." = "Guarda apenas o ID público para esta conexão após a autorização.";
 "Aguardando a resposta do OneDrive…" = "Aguardando a resposta do OneDrive…";
 "Conferindo a versão no OneDrive…" = "Conferindo a versão no OneDrive…";
+"Guarde o original. Você pode autorizar uma nova leitura para comparar com o conteúdo preparado para este envio, mesmo que o arquivo do Mac tenha mudado. A conferência pode baixar o arquivo inteiro e não envia nada." = "Guarde o original. Você pode autorizar uma nova leitura para comparar com o conteúdo preparado para este envio, mesmo que o arquivo do Mac tenha mudado. A conferência pode baixar o arquivo inteiro e não envia nada.";
+"Autorizar e conferir…" = "Autorizar e conferir…";
+"Conteúdo igual ao da tentativa" = "Conteúdo igual ao da tentativa";
+"A cópia corresponde aos bytes preparados para o envio. Não foi possível confirmar quem a criou. O arquivo do Mac pode ter mudado." = "A cópia corresponde aos bytes preparados para o envio. Não foi possível confirmar quem a criou. O arquivo do Mac pode ter mudado.";
+"A cópia atual difere do conteúdo preparado para o envio. Guarde o original e confira as duas versões." = "A cópia atual difere do conteúdo preparado para o envio. Guarde o original e confira as duas versões.";
+"Ao fechar esta janela ou iniciar outra operação, o Mountly descarta o resumo desta tentativa." = "Ao fechar esta janela ou iniciar outra operação, o Mountly descarta o resumo desta tentativa.";

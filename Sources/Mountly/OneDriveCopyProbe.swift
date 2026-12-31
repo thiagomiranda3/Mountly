@@ -73,6 +73,11 @@
         flow.testGrant = { login, current in
           logins += 1
           if mode == "dismiss" { throw CancellationError() }
+          if mode == "corrupt", logins > 1 {
+            if logins == 2 { throw CancellationError() }
+            return try await login.previewApproval(
+              code: logins == 3 ? "check-moved" : "check-same", for: current, port: port)
+          }
           return try await login.previewApproval(code: mode, for: current, port: port)
         }
 
@@ -148,6 +153,28 @@
         default: throw Failure("Unexpected OneDrive result in \(mode)")
         }
         try await render(flow, "outcome-" + mode)
+        if mode == "corrupt" {
+          let changed = Data(repeating: 90, count: data.count)
+          try changed.write(to: url, options: .atomic)
+          for attempt in 2...4 {
+            flow.checkAttempt()
+            flow.checkAttempt()
+            flow.confirm(comparing: false)
+            try await settle(flow)
+            guard logins == attempt, flow.selection == nil,
+              try Data(contentsOf: url) == changed
+            else { throw Failure("Recheck touched the local edit") }
+            if attempt < 4 {
+              guard case .result(.uncertain) = flow.step, flow.issue.isEmpty == (attempt == 2)
+              else { throw Failure("Original check lost after cancellation or changed folder") }
+            }
+          }
+          guard case .checkedAttempt(.matches) = flow.step, flow.issue.isEmpty else {
+            throw Failure("Did not check the attempted upload")
+          }
+          try await render(flow, "attempt-matches")
+          try data.write(to: url, options: .atomic)
+        }
         flow.goBack()
         guard case .selection = flow.step, flow.name.isEmpty, flow.selection == nil,
           try Data(contentsOf: url) == data

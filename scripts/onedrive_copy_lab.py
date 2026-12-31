@@ -153,6 +153,12 @@ class Graph(BaseHTTPRequestHandler):
             folder = {"id": "Folder1", "name": "Example", "folder": {}, "webUrl": BASE + "/Apps/Example",
                       "parentReference": {"driveId": "Test"}, "specialFolder": {"name": "approot"}}
 
+            if mode.startswith("check-"):
+                assert self.path == FOLDER, "must never recreate the app folder"
+            if mode == "check-folder-gone":
+                return self.json(ABSENT, 404)
+            if mode == "check-moved":
+                folder["id"] = "Different"
             if mode == "wrong-drive":
                 folder["parentReference"]["driveId"] = "another"
             if mode == "shared":
@@ -176,9 +182,14 @@ class Graph(BaseHTTPRequestHandler):
             if mode == "review-other":
                 assert CREATED["race"] == OTHER
                 CREATED[mode] = CREATED["race"]
+            if mode in ("check-same", "check-changed"):
+                assert CREATED["corrupt"] == LOCAL
+                CREATED[mode] = CREATED["corrupt"]
+            if mode == "check-other":
+                CREATED[mode] = OTHER
             if mode not in CREATED or mode == "gone":
                 return self.json(ABSENT, 404)
-            return self.json(self.item(mode, mode == "replaced" and CALLS[mode, "read"] > 0))
+            return self.json(self.item(mode, mode in ("replaced", "check-changed") and CALLS[mode, "read"] > 0))
         assert self.path == DRIVE + "/items/Object1/content" and mode in CREATED
         location = f"https://files.1drv.com/read/{mode}?authkey=stub"
         if mode == "bad-cdn":
@@ -193,6 +204,7 @@ class Graph(BaseHTTPRequestHandler):
             return self.token()
         assert self.path == DESTINATION + ":/createUploadSession"
         mode = self.mode()
+        assert not mode.startswith("check-"), "attempt verification must never create a file"
         assert CALLS[mode, "lookup"] == 1 and mode not in CREATED
         body = json.loads(self.body(8192))
         assert body == {"item": {"name": NAME, "@microsoft.graph.conflictBehavior": "fail"}}
@@ -342,6 +354,12 @@ def verify(docker):
         assert CALLS[mode, "last"] == CALLS[mode, "read"] == 1
     assert CREATED["closed"] == LOCAL and CALLS["closed", "connection-graph"] == 11
     assert CALLS["review", "read"] == CALLS["review-other", "read"] == 1
+    for mode in ("check-moved", "check-folder-gone", "check-refused", "check-same",
+                 "check-other", "check-absent", "check-changed"):
+        assert CALLS[mode, "token"] == 1 and not CALLS[mode, "create"]
+        reads = mode in ("check-same", "check-other", "check-changed")
+        assert CALLS[mode, "read"] == int(reads)
+        assert CALLS[mode, "lookup"] == (2 if reads else int(mode == "check-absent"))
     assert CALLS["new", "connection-graph"] == 3
     assert CALLS["new", "connection-send"] == 2
     for key, length in EDGES.items():
@@ -424,6 +442,7 @@ def main():
         assert CREATED["race"] == OTHER and not CALLS["outdated", "create"]
         assert not CALLS["dismiss", "token"]
         assert CALLS["review-cancel", "cancelled"] == 1
+        assert CALLS["check-same", "read"] == 1 and not CALLS["check-same", "create"]
         for mode in ("review", "review-other", "review-missing", "review-cancel"):
             assert not CALLS[mode, "create"]
         print("PASS OneDrive UI", args.gui, "no replay or unapproved writes")

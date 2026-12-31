@@ -459,6 +459,8 @@ O envio usa uma cópia privada local somente depois da revisão. O tamanho das p
 
 Se a confirmação se perder, o cliente pode reconhecer o conteúdo sem atribuir a criação ao Mac. Nenhum envio é repetido automaticamente. A aplicação não remove o arquivo nem apaga a sessão em caso de dúvida. As partes incompletas ficam sujeitas à expiração no serviço. O teste de cancelamento interrompe as quatro etapas com uma resposta retida, mede até o retorno ao chamador e confere a desconexão no servidor.
 
+A conferência da tentativa na janela usa o identificador original da pasta. O laboratório exige que a nova autorização não consulte `special/approot`, não crie sessão de envio e não aceite outra seleção. Verifica mudança ou remoção da pasta, troca de cliente, alteração local com o mesmo tamanho, arquivo remoto diferente ou ausente e troca de revisão durante a leitura.
+
 ### Tamanho das partes e custo da conferência no OneDrive
 
 ```sh

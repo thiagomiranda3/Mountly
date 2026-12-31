@@ -30,7 +30,7 @@ struct OneDriveItem: Equatable, Sendable {
   }
 }
 
-struct OneDriveAddition: Sendable {
+struct OneDriveAddition: Sendable, Equatable {
   let directory: OneDriveDirectory
   let name: String
   let size: Int64

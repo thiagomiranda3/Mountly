@@ -10,6 +10,12 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC19 · Em desenvolvimento
 
+### Compilação 222
+
+**[M266 · Conferência depois de um envio incerto](RECOVERY.md#conferir-um-envio-incerto-no-onedrive).** A janela pode pedir nova autorização e conferir o destino com o resumo dos bytes da tentativa. A conta, a unidade, o aplicativo e a pasta precisam coincidir. O cliente não consulta a rota que cria a pasta nem aceita envio com esse acesso. Uma conferência bem-sucedida reconhece o conteúdo sem atribuir a criação ao Mac.
+
+Os 803 testes Swift e as janelas em português e inglês passaram. O laboratório substituiu o arquivo local por outro do mesmo tamanho. A conferência continuou vinculada aos bytes preparados para o envio e preservou a edição mais recente. Também recusou troca do registro do aplicativo, remoção e troca de pasta, uso da autorização para gravar e repetição da consulta. As 49 sessões simuladas incluíram um cliente independente no Alpine e 20 pedidos finais de gravação, sem reenvio. O teste de 1 GiB releu todos os blocos com aumento de 5,52 MiB no máximo de memória residente.
+
 ### Compilação 221
 
 **M265 · Progresso no OneDrive.** A janela mostra o percentual do envio e da releitura separadamente. A espera pela resposta e a conferência da revisão aparecem como etapas próprias. Os avisos de progresso usam as chamadas do transporte, com intervalo mínimo de 100 ms dentro de cada etapa. Ocioso, o indicador não mantém nenhum temporizador. Uma transferência em rajadas podia ficar em 0% até o último bloco. Agora o transporte pode exibir o último valor durante a pausa, sem somar os mesmos bytes duas vezes.

@@ -26,7 +26,30 @@ package final class OneDriveCopyPermit: Sendable, CustomStringConvertible,
     case verifying(Int64, Int64)
     case checkingVersion
   }
-  package enum Outcome: Sendable, Equatable { case created, matchingWithoutReceipt, uncertain }
+  /// The exact bytes reviewed for the final PUT. No grant, signed URL,
+  /// open descriptor, file data or path back to the local original.
+  package struct Check: Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+    let connection: UUID
+    let identity: CloudIdentity
+    let application: String
+    let destination: OneDriveAddition
+
+    package var description: String { "OneDriveCopyPermit.Check" }
+    package var debugDescription: String { description }
+    package var name: String { destination.name }
+
+    func validate(_ account: CloudIdentity, profile: Profile, client: String) throws {
+      guard connection == profile.id, identity == account,
+        identity.sameAccount(as: account), application == client,
+        destination.directory.drive == account.drive
+      else { throw CloudIdentity.unverified }
+    }
+  }
+
+  package enum Outcome: Sendable, Equatable {
+    case created, matchingWithoutReceipt
+    case uncertain(Check)
+  }
   package enum Comparison: Sendable, Equatable { case matches, different, changed, absent }
   package var description: String { "OneDriveCopyPermit" }
   package var debugDescription: String { description }
@@ -38,12 +61,13 @@ package final class OneDriveCopyPermit: Sendable, CustomStringConvertible,
   private let directory: OneDriveDirectory
   private let grant: OneDriveGrant
   private let api: OneDriveAPI
+  private let pinned: Check?
   private let consumed = Mutex(false)
   private static let worker = DispatchQueue(label: "Mountly.onedrive.copy", qos: .utility)
 
   init(
     profile: Profile, account: CloudIdentity, application: String,
-    grant: OneDriveGrant, directory: OneDriveDirectory, api: OneDriveAPI
+    grant: OneDriveGrant, directory: OneDriveDirectory, api: OneDriveAPI, pinned: Check? = nil
   ) {
     self.profile = profile
     self.account = account
@@ -51,13 +75,18 @@ package final class OneDriveCopyPermit: Sendable, CustomStringConvertible,
     self.grant = grant
     self.directory = directory
     self.api = api
+    self.pinned = pinned
   }
 
   package static func validName(_ name: String) -> Bool { OneDriveDirectory.accepts(name) }
 
+  private enum Request {
+    case selected(CloudCopySource, String)
+    case checkOnly
+  }
+
   private func use<T: Sendable>(
-    _ current: Account, _ source: CloudCopySource,
-    _ name: String, progress: @escaping @Sendable (Phase) -> Void,
+    _ current: Account, _ request: Request, progress: @escaping @Sendable (Phase) -> Void,
     _ job: @escaping @Sendable (OneDriveAddition, OneDriveHTTP) throws -> T
   )
     async throws -> T
@@ -69,14 +98,24 @@ package final class OneDriveCopyPermit: Sendable, CustomStringConvertible,
       }), current.profile == profile, try current.oneDriveCopyIdentity() == account,
       directory.drive == account.drive
     else { throw CloudIdentity.unverified }
-    let destination = try OneDriveAddition(name, source: source, in: directory)
+    let destination: OneDriveAddition
+    switch (request, pinned) {
+    case (.selected(let source, let name), nil):
+      destination = try OneDriveAddition(name, source: source, in: directory)
+    case (.checkOnly, let check?):
+      try check.validate(account, profile: profile, client: application)
+      guard directory == check.destination.directory else { throw CloudIdentity.unverified }
+      destination = check.destination
+    default:
+      throw CloudIdentity.unverified
+    }
     let control = DownloadControl()
     return try await withTaskCancellationHandler {
       try await RecoveryIO.readCopy(on: Self.worker) { [grant, api, profile] in
         try grant.check()
         let http = OneDriveHTTP(
           api: api, control: control, bandwidth: profile.bandwidth,
-          copy: OneDriveProgress(size: source.size, emit: progress))
+          copy: OneDriveProgress(size: destination.size, emit: progress))
         return try job(destination, http)
       }
     } onCancel: {
@@ -84,11 +123,22 @@ package final class OneDriveCopyPermit: Sendable, CustomStringConvertible,
     }
   }
 
+  /// Can only read the target pinned to this reauthorization. Neither a
+  /// new selection nor the upload path is available with this grant.
+  package func checkAttempt(for current: Account, progress: @escaping @Sendable (Phase) -> Void)
+    async throws -> Comparison
+  {
+    try await use(current, .checkOnly, progress: progress) { [grant] destination, http in
+      try destination.compare(http, grant, receipt: nil)
+    }
+  }
+
   package func compare(
     _ source: CloudCopySource, as name: String, for current: Account,
     progress: @escaping @Sendable (Phase) -> Void = { _ in }
   ) async throws -> Comparison {
-    try await use(current, source, name, progress: progress) { [grant] destination, http in
+    try await use(current, .selected(source, name), progress: progress) {
+      [grant] destination, http in
       try source.confirmSelection()
       let result = try destination.compare(http, grant, receipt: nil)
       try source.check()
@@ -100,8 +150,8 @@ package final class OneDriveCopyPermit: Sendable, CustomStringConvertible,
     _ source: CloudCopySource, as name: String, for current: Account,
     progress: @escaping @Sendable (Phase) -> Void
   ) async throws -> Outcome {
-    try await use(current, source, name, progress: progress) {
-      [grant, directory] destination, http in
+    try await use(current, .selected(source, name), progress: progress) {
+      [grant, directory, account, profile, application] destination, http in
       progress(.preparing)
       try destination.checkDirectory(http, grant)
       guard try destination.lookup(http, grant) == nil else { throw OneDriveIssue.conflict }
@@ -139,13 +189,17 @@ package final class OneDriveCopyPermit: Sendable, CustomStringConvertible,
         // Missing or malformed final reply. Never replay an uncertain PUT.
         receipt = nil
       }
-      if Task.isCancelled { return .uncertain }
+      let unknown = Outcome.uncertain(
+        Check(
+          connection: profile.id, identity: account, application: application,
+          destination: destination))
+      if Task.isCancelled { return unknown }
       do {
         let result = try destination.compare(http, grant, receipt: receipt)
         try source.check()
-        guard result == .matches else { return .uncertain }
+        guard result == .matches else { return unknown }
         return receipt == nil ? .matchingWithoutReceipt : .created
-      } catch { return .uncertain }
+      } catch { return unknown }
     }
   }
 }

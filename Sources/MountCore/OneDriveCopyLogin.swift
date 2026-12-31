@@ -14,6 +14,7 @@ package final class OneDriveCopyLogin: Sendable, CustomStringConvertible,
   static let worker = DispatchQueue(label: "Mountly.onedrive.consent", qos: .userInitiated)
   package let authorizationURL: URL
   private let application: String
+  private let pinned: OneDriveCopyPermit.Check?
   private let account: CloudIdentity
   private let profile: Profile
   private let state: String
@@ -27,11 +28,15 @@ package final class OneDriveCopyLogin: Sendable, CustomStringConvertible,
       && id.uuidString != "00000000-0000-0000-0000-000000000000"
   }
 
-  package init(for source: Account, clientID: String) throws {
+  package init(for source: Account, clientID: String, checking: OneDriveCopyPermit.Check? = nil)
+    throws
+  {
     guard Self.accepts(clientID) else { throw CloudIdentity.unverified }
     account = try source.oneDriveCopyIdentity()
     profile = source.profile
     application = clientID.lowercased()
+    try checking?.validate(account, profile: profile, client: application)
+    pinned = checking
     state = try BrowserProof.random()
     verifier = try BrowserProof.random()
     deadline = .now.advanced(by: .seconds(600))
@@ -123,14 +128,20 @@ package final class OneDriveCopyLogin: Sendable, CustomStringConvertible,
           address.utf8.elementsEqual(account.address.utf8)
         else { throw CloudIdentity.unverified }
 
-        // The first lookup can create Apps/<application>. Only after
-        // explicit consent and a verified subject, and only on this drive.
         try access.check()
-        let folder = try service.appFolder(on: drive, bearer: access.bearer)
+        let folder: OneDriveDirectory
+        if let pinned {
+          // Looking up approot would create a new folder after deletion.
+          // Reuse only the identifier checked before the uncertain PUT.
+          try pinned.destination.checkDirectory(service, access)
+          folder = pinned.destination.directory
+        } else {
+          folder = try service.appFolder(on: drive, bearer: access.bearer)
+        }
         try control.checkCancelled()
         return OneDriveCopyPermit(
           profile: profile, account: account, application: application,
-          grant: access, directory: folder, api: api)
+          grant: access, directory: folder, api: api, pinned: pinned)
       }
     } onCancel: {
       control.cancel()

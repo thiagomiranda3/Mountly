@@ -1815,7 +1815,6 @@
 "O OneDrive confirmou a criação e a releitura encontrou o mesmo conteúdo." = "OneDrive confirmed the new file and its contents matched on download.";
 "Conteúdo igual, sem comprovante" = "Matching contents, no receipt";
 "A cópia atual corresponde ao arquivo selecionado. Não foi possível confirmar quem a criou." = "The current copy matches the selected file. Its creator could not be confirmed.";
-"Guarde o original. A cópia pode estar no OneDrive. Confira o conteúdo antes de tentar novamente." = "Keep the original. The copy might be in OneDrive. Verify its contents before trying again.";
 "O arquivo atual no OneDrive corresponde ao arquivo selecionado no Mac." = "The current OneDrive file matches the file selected on this Mac.";
 "O arquivo no OneDrive tem outro conteúdo. Nenhum arquivo foi enviado." = "The file in OneDrive has different contents. No file was uploaded.";
 "A versão mudou" = "The version changed";
@@ -1829,3 +1828,9 @@
 "Guarda apenas o ID público para esta conexão após a autorização." = "Saves only the public ID for this connection after authorization.";
 "Aguardando a resposta do OneDrive…" = "Waiting for OneDrive to respond…";
 "Conferindo a versão no OneDrive…" = "Checking the OneDrive version…";
+"Guarde o original. Você pode autorizar uma nova leitura para comparar com o conteúdo preparado para este envio, mesmo que o arquivo do Mac tenha mudado. A conferência pode baixar o arquivo inteiro e não envia nada." = "Keep the original. Authorize another read to compare with the contents prepared for this upload, even if the Mac file has changed. This check may download the entire file and will not upload anything.";
+"Autorizar e conferir…" = "Authorize and Verify…";
+"Conteúdo igual ao da tentativa" = "Contents Match the Attempted Upload";
+"A cópia corresponde aos bytes preparados para o envio. Não foi possível confirmar quem a criou. O arquivo do Mac pode ter mudado." = "The copy matches the data prepared for upload. Its creator could not be confirmed. The file on the Mac may have changed.";
+"A cópia atual difere do conteúdo preparado para o envio. Guarde o original e confira as duas versões." = "The current copy differs from the data prepared for upload. Keep the original and check both versions.";
+"Ao fechar esta janela ou iniciar outra operação, o Mountly descarta o resumo desta tentativa." = "Closing this window or starting another operation clears the record of this attempt.";

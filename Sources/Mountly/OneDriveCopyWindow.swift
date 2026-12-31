@@ -8,6 +8,7 @@ import SwiftUI
     case review(OneDriveCopyPermit, String)
     case result(OneDriveCopyPermit.Outcome)
     case comparison(OneDriveCopyPermit.Comparison)
+    case checkedAttempt(OneDriveCopyPermit.Comparison)
   }
   let window: NSWindow
   let connection: Summary
@@ -138,8 +139,13 @@ import SwiftUI
       do {
         try await operation(id)
       } catch is CancellationError {
+        if case .result(.uncertain) = step { return }
         step = .selection
       } catch {
+        if case .result(.uncertain) = step {
+          issue = error.localizedDescription
+          return
+        }
         if let problem = error as? Failure, problem.status == 409 {
           step = .selection
         } else {
@@ -242,6 +248,43 @@ import SwiftUI
     if fraction != value { fraction = value }
   }
 
+  private func progress(for id: UUID) -> @Sendable (OneDriveCopyPermit.Phase) -> Void {
+    { [weak self] phase in
+      // The worker emits on one queue. Preserve that order, including
+      // the switch from bytes sent to bytes read back.
+      DispatchQueue.main.async { [weak self] in
+        guard let self, self.ticket == id, !self.stopping, !self.closed else { return }
+        self.advance(phase)
+      }
+    }
+  }
+
+  func checkAttempt() {
+    guard case .result(.uncertain(let check)) = step, selection == nil else { return }
+    run(L("Conferindo a conta…")) { [self] id in
+      let current = try await self.account()
+      try Task.checkCancellation()
+      guard self.address == current.oneDriveCopyAddress,
+        self.name.utf8.elementsEqual(check.name.utf8)
+      else { throw ProfileList.mismatch }
+      let login = try OneDriveCopyLogin(for: current, clientID: self.clientID, checking: check)
+      self.activity = L("Aguardando a Microsoft…")
+      let permit = try await self.connect(login, for: current)
+      let verified = try await self.account()
+      try Task.checkCancellation()
+      guard !self.closed, self.name.utf8.elementsEqual(check.name.utf8),
+        self.address == permit.address, self.clientID.lowercased() == permit.application
+      else { throw ProfileList.mismatch }
+      self.activity = L("Conferindo o conteúdo no OneDrive…")
+      let result = try await permit.checkAttempt(for: verified, progress: self.progress(for: id))
+      if result == .changed {
+        self.issue = L("O arquivo mudou durante a conferência. Confira novamente.")
+      } else {
+        self.step = .checkedAttempt(result)
+      }
+    }
+  }
+
   func confirm(comparing: Bool) {
     guard case .review(let permit, let target) = step, let selection else { return }
     run(L("Conferindo a conta…")) { [self] id in
@@ -250,14 +293,7 @@ import SwiftUI
       guard !self.closed, self.name.utf8.elementsEqual(target.utf8),
         self.clientID.lowercased() == permit.application
       else { throw ProfileList.mismatch }
-      let update: @Sendable (OneDriveCopyPermit.Phase) -> Void = { [weak self] phase in
-        // The worker emits on one queue. Preserve that order, including
-        // the switch from bytes sent to bytes read back.
-        DispatchQueue.main.async { [weak self] in
-          guard let self, self.ticket == id, !self.stopping, !self.closed else { return }
-          self.advance(phase)
-        }
-      }
+      let update = self.progress(for: id)
       if comparing {
         self.activity = L("Conferindo o conteúdo no OneDrive…")
         let result = try await permit.compare(selection, as: target, for: current, progress: update)
