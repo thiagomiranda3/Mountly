@@ -1,9 +1,31 @@
 import Foundation
 
+package enum CloudCopyPhase: Sendable, Equatable {
+  case preparing
+  case sending(Int64, Int64)
+  case awaitingReceipt
+  case verifying(Int64, Int64)
+  case checkingVersion
+}
+
+/// Each full part is a multiple of both 320 KiB (OneDrive) and
+/// 256 KiB (Drive). Grow from 5 to 10 MiB only after two
+/// acknowledged parts at ≥5 MiB/s. A slowdown returns immediately to 5 MiB.
+struct CloudPartSize {
+  static let base: Int64 = 5 << 20
+  private var fast = 0
+  var bytes: Int64 { fast == 2 ? 2 * Self.base : Self.base }
+
+  mutating func accepted(in elapsed: Duration) {
+    let limit = Duration.seconds(bytes / Self.base)
+    fast = elapsed > .zero && elapsed <= limit ? min(2, fast + 1) : 0
+  }
+}
+
 /// Owned by a single synchronous copy job. libcurl runs both callbacks on
 /// that job's thread. Only the value passed to the UI crosses a queue.
-final class OneDriveProgress {
-  typealias Phase = OneDriveCopyPermit.Phase
+final class CloudCopyProgress {
+  typealias Phase = CloudCopyPhase
   private let size: Int64
   private let emit: @Sendable (Phase) -> Void
   private var next: ContinuousClock.Instant?

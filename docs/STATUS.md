@@ -10,6 +10,12 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC20 · Em desenvolvimento
 
+### Compilação 224
+
+**Transporte para cópias em partes.** O núcleo compartilha o envio de blocos, a releitura por fluxo, o progresso e o controle de banda. Cada serviço define seus próprios endereços, respostas e permissões. A conexão é reutilizada apenas nas consultas de metadados da mesma operação. Nem o acesso da conta nem o endereço da sessão são gravados no disco.
+
+Os 809 testes Swift e as duas línguas da interface passaram. As 49 sessões do OneDrive mantiveram 20 pedidos finais sem repetição. A simulação de 1 GiB conferiu o conteúdo com 104 partes e três conexões de consulta ao Graph. O aumento do máximo de memória residente foi de 5,59 MiB.
+
 ### Compilação 223
 
 **[M267 · Autorização de cópia no Google Drive](BUILD.md#autorização-de-cópia-no-google-drive).** O núcleo confere a conta do volume e aceita uma única operação com `drive.file`. A porta local fecha ao terminar, cancelar ou expirar a autorização. O cliente usa o JSON escolhido pelo usuário para essa operação. O volume continua somente leitura. O envio e a janela fazem parte das próximas etapas.

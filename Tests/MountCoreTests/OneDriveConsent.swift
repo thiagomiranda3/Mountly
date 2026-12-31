@@ -29,7 +29,7 @@ import Testing
 
   @Test func oneDriveProgressKeepsAcknowledgementAndVerificationDistinct() {
     let events = Mutex<[OneDriveCopyPermit.Phase]>([])
-    let meter = OneDriveProgress(size: 4096) { phase in events.withLock { $0.append(phase) } }
+    let meter = CloudCopyProgress(size: 4096) { phase in events.withLock { $0.append(phase) } }
     let start = ContinuousClock.now
     meter.sending(0, at: start)
     for index in 1...299 {
@@ -58,7 +58,7 @@ import Testing
   }
 
   @Test func oneDrivePartSizesGrowOnlyAfterTwoQuickAcknowledgements() {
-    var parts = OneDrivePartSize()
+    var parts = CloudPartSize()
     let base: Int64 = 5 << 20
     #expect(parts.bytes == base)
     parts.accepted(in: .milliseconds(100))
@@ -68,6 +68,7 @@ import Testing
     #expect(parts.bytes == base)
     parts.accepted(in: .seconds(1))
     #expect(parts.bytes == base * 2 && parts.bytes % (320 << 10) == 0)
+    #expect(base % (256 << 10) == 0 && parts.bytes % (256 << 10) == 0)
     parts.accepted(in: .seconds(2))
     #expect(parts.bytes == base * 2)
     parts.accepted(in: .milliseconds(2001))

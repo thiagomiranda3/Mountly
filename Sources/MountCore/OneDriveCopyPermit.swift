@@ -1,31 +1,13 @@
 import Foundation
 import Synchronization
 
-/// Stay in the recommended 5–10 MiB range. Grow only after two
-/// acknowledged parts at ≥5 MiB/s. A slowdown returns immediately to 5 MiB.
-struct OneDrivePartSize {
-  static let base: Int64 = 5 << 20
-  private var fast = 0
-  var bytes: Int64 { fast == 2 ? 2 * Self.base : Self.base }
-
-  mutating func accepted(in elapsed: Duration) {
-    let limit = Duration.seconds(bytes / Self.base)
-    fast = elapsed > .zero && elapsed <= limit ? min(2, fast + 1) : 0
-  }
-}
-
 /// One approval can create or compare one file. No update, deletion, silent
 /// reauthorization or fallback to the mount's read-only credentials.
 package final class OneDriveCopyPermit: Sendable, CustomStringConvertible,
   CustomDebugStringConvertible
 {
-  package enum Phase: Sendable, Equatable {
-    case preparing
-    case sending(Int64, Int64)
-    case awaitingReceipt
-    case verifying(Int64, Int64)
-    case checkingVersion
-  }
+  package typealias Phase = CloudCopyPhase
+
   /// The exact bytes reviewed for the final PUT. No grant, signed URL,
   /// open descriptor, file data or path back to the local original.
   package struct Check: Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
@@ -115,7 +97,7 @@ package final class OneDriveCopyPermit: Sendable, CustomStringConvertible,
         try grant.check()
         let http = OneDriveHTTP(
           api: api, control: control, bandwidth: profile.bandwidth,
-          copy: OneDriveProgress(size: destination.size, emit: progress))
+          copy: CloudCopyProgress(size: destination.size, emit: progress))
         return try job(destination, http)
       }
     } onCancel: {
@@ -158,7 +140,7 @@ package final class OneDriveCopyPermit: Sendable, CustomStringConvertible,
       let snapshot = try source.snapshot()
       let link = try destination.start(http, grant)
       var start: Int64 = 0
-      var part = OneDrivePartSize()
+      var part = CloudPartSize()
       while snapshot.size - start > part.bytes {
         try source.check()
         try grant.check()
