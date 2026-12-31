@@ -301,6 +301,9 @@ package final class Storage: @unchecked Sendable {
     func observeWriteStages(_ hook: @escaping @Sendable (String) -> Void) async throws {
       try await run { $0.remote.onWriteStage = hook }
     }
+    func interceptFTPCommand(_ hook: @escaping @Sendable (String) throws -> Void) async throws {
+      try await run { $0.remote.beforeFTPCommand = hook }
+    }
     func interceptPublication(_ hook: @escaping @Sendable (String) throws -> Void) async throws {
       try await run { $0.remote.beforePublish = hook }
     }

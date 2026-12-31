@@ -6,6 +6,7 @@ final class Remote {
   #if DEBUG
     var onDirectoryPage: (@Sendable (Data, [Entry]?, Bool) -> Void)?
     var onWriteStage: (@Sendable (String) -> Void)?
+    var beforeFTPCommand: (@Sendable (String) throws -> Void)?
     var beforePublish: (@Sendable (String) throws -> Void)?
   #endif
   let account: Account
@@ -145,7 +146,9 @@ final class Remote {
             url.hasPrefix("http://127.0.0.1:" + String(p.port) + "/mountly-test/")
           else { throw Failure("Expected a disposable local STS fixture", 412) }
           keys = try fixture(url, start)
-        } else { keys = nil }
+        } else {
+          keys = nil
+        }
       #else
         keys = nil
       #endif
@@ -234,7 +237,8 @@ final class Remote {
     let started = ContinuousClock.now
     // A snapshot must never fall back to reopening a changed source path.
     let sourcePath = snapshot == nil ? (upload?.path ?? "") : ""
-    let ftpToEnd = p.kind.usesFTP && method == "GET" && upload == nil && count > 0
+    let ftpToEnd =
+      p.kind.usesFTP && method == "GET" && upload == nil && count > 0
       && fullSize >= Int64(count) && start == fullSize - Int64(count)
     // Only reads scoped by Storage.readTurn or a historical download.
     // Uploads may also use GET as their default method; SFTP commands
@@ -305,6 +309,7 @@ final class Remote {
         if error is CancellationError { outcome = .cancelled }
         throw error
       }
+      if !initialReset, let error = p.kind.ftpsFailure(rc) { throw error }
       if catalogItem && (rc == 23 || (p.kind.usesFTP && [500, 501, 502, 504].contains(status))) {
         throw CatalogItem.unsupported
       }
@@ -336,7 +341,10 @@ final class Remote {
     if p.kind.web {
       if p.kind == .dav && status == 423 { throw DAVLockState.lockedFailure }
       if status == 412 {
-        throw Failure(L("O servidor recusou a operação porque uma condição mudou. Confira a origem e o destino."), 412)
+        throw Failure(
+          L(
+            "O servidor recusou a operação porque uma condição mudou. Confira a origem e o destino."
+          ), 412)
       }
       if restoration {
         guard p.kind == .s3, method == "POST", url.contains("?restore=&versionId="),
@@ -459,7 +467,8 @@ final class Remote {
     if let limit { params.append("max-keys=" + String(limit)) }
     params.append("prefix=" + escape(prefix))
     let data = try call(
-      endpoint + "?" + params.joined(separator: "&"), listing: true, probe: mode == .probe ? .s3 : nil)
+      endpoint + "?" + params.joined(separator: "&"), listing: true,
+      probe: mode == .probe ? .s3 : nil)
     #if DEBUG
       var decoded: [Entry]?
       defer {
@@ -535,8 +544,11 @@ final class Remote {
     case .dav:
       let target = try p.url(path, directory: true)
       return try Listing.dav(
-        call(target, method: "PROPFIND", headers: ["Depth: 1"]), base: target, in: path, remaining: imageBudget)
-    default: return try Listing.unix(call(p.url(path, directory: true), listing: true), in: path, remaining: imageBudget)
+        call(target, method: "PROPFIND", headers: ["Depth: 1"]), base: target, in: path,
+        remaining: imageBudget)
+    default:
+      return try Listing.unix(
+        call(p.url(path, directory: true), listing: true), in: path, remaining: imageBudget)
     }
   }
   func read(_ path: String, entry: Entry, at: Int64, count: Int) throws -> Data {
@@ -694,6 +706,9 @@ final class Remote {
     case .ftp, .ftps, .implicitFTPS:
       let commands = try ["RNFR /" + p.path(source), "RNTO /" + p.path(dest)]
       try checkRename(source, dest, entry: entry, preserving: saved, editor: editor, check: check)
+      #if DEBUG
+        try beforeFTPCommand?(dest)
+      #endif
       try ftpCommand(commands)
     case .sftp:
       let command = try "rename " + sshArgument(source) + " " + sshArgument(dest)
@@ -928,10 +943,37 @@ extension Remote {
     let result = try call(
       dest + "?" + query, method: "POST", headers: [condition, "Content-Type: application/xml"],
       upload: manifest)
-    guard let tag = try? MultipartListing.completed(
-      result, bucket: p.bucket, key: key, upload: upload)
+    guard
+      let tag = try? MultipartListing.completed(
+        result, bucket: p.bucket, key: key, upload: upload)
     else { throw Failure(L("Publicação não confirmada."), 502) }
     published = true
     return tag
+  }
+}
+
+extension Provider {
+  // Preserve a handshake reset eligible for one read-only retry. TLS
+  // policy or trust failures must never trigger a retry in plain FTP.
+  func ftpsFailure(_ code: Int32) -> Failure? {
+    guard protectedFTP else { return nil }
+    let reason: String
+    switch code {
+    case 35:
+      reason = L(
+        "Não foi possível iniciar o TLS. Confira a porta e o modo FTPS, explícito ou implícito.")
+    case 60:
+      reason = L(
+        "Não foi possível confirmar o certificado do servidor FTPS. Confira o nome do servidor e a validade do certificado."
+      )
+    case 64:
+      reason = L(
+        "O servidor recusou a proteção exigida pelo FTPS. Confirme se o TLS está ativo nos canais de controle e de dados."
+      )
+    case 67:
+      reason = L("O servidor FTPS recusou o acesso. Confira a conta e a permissão de acesso.")
+    default: return nil
+    }
+    return Failure(reason, 502)
   }
 }

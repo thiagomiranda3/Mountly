@@ -941,6 +941,25 @@ Cada caso começa com um nome novo ou uma atualização. O servidor de arquivos 
 - `--last-write` exige que os dados do segundo cliente sobrevivam nos 12 casos. O servidor FTP de teste usa [renameat2 com RENAME_NOREPLACE](https://man7.org/linux/man-pages/man2/rename.2.html) do Linux, que recusa um nome ocupado.
 - `--observe-overwrite` usa a renomeação padrão do pyftpdlib nos três modos FTP. É um diagnóstico destrutivo somente de dados sintéticos. Em caso de substituição a saída indica `PEER OVERWRITTEN`. O código de saída zero indica que a observação terminou. O TLS protege o transporte e não muda essa decisão do servidor.
 
+### Políticas de substituição em FTP e FTPS
+
+Para repetir as disputas em outros servidores, execute na raiz do repositório com o Docker Desktop ativo.
+
+```sh
+.build-fixtures/bin/python scripts/docker_lab.py --ftp-server proftpd --last-write
+.build-fixtures/bin/python scripts/docker_lab.py --ftp-server proftpd --observe-overwrite
+.build-fixtures/bin/python scripts/docker_lab.py --ftp-server proftpd --mounted
+.build-fixtures/bin/python scripts/docker_lab.py --ftp-server rclone --observe-overwrite
+.build-fixtures/bin/python scripts/docker_lab.py --ftp-server rclone --mounted
+.build-fixtures/bin/python scripts/docker_lab.py --ftps-refusal
+```
+
+O servidor [ProFTPD](https://github.com/proftpd/proftpd/blob/master/doc/howto/Nonroot.html) roda sem privilégios, com [mod_vroot](https://github.com/Castaglia/proftpd-mod_vroot) e diretório de teste descartável. A primeira execução usa `AllowOverwrite off` e a segunda usa `AllowOverwrite on`. As duas comparam os modos FTP, FTPS explícito e FTPS implícito. O terceiro comando monta discos no Mac e os reabre após desligar o servidor. Os dois comandos com `--ftp-server rclone` usam FTP simples no laboratório local.
+
+O teste pausa o cliente de depuração entre a última listagem e o envio de `RNFR` e `RNTO`. Um contêiner independente grava e relê 262.147 bytes antes de o Mac continuar. Se o servidor recusar a publicação, o Mac precisa exportar seus bytes para outra pasta, preservando o conteúdo do Linux e, em uma atualização, a versão anterior. O resultado mede essa ordem de eventos. Não demonstra atomicidade em todas as configurações de servidor ou quando o conflito acontece durante a própria renomeação.
+
+Com `--ftps-refusal`, o rclone 1.76.1 aceita a conexão TLS implícita e o login, mas responde 550 à solicitação `PBSZ 0`. O diretório contém um arquivo de teste. O Mountly deve comunicar a recusa da proteção em uma única tentativa e fechar o canal sem aceitar uma listagem. Use `MOUNTLY_FTPS_CHECK=1 MOUNTLY_INTEGRITY_ONLY=1 .build-fixtures/bin/python scripts/fixtures.py` para testar separadamente certificados não confiáveis.
+
 ### Comparação com o rclone
 
 Para testar separadamente a gravação genérica, instale o rclone em `.build/tools/rclone` ou indique o binário do Mac em `MOUNTLY_RCLONE` e acrescente `--rclone-checks`. A saída `OBSERVED` descreve o comportamento de outros clientes.

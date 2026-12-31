@@ -1900,3 +1900,7 @@
 "Para conferir um envio sem confirmação, feche esta janela, monte a mesma conexão e abra Tentativas anteriores." = "To check an unconfirmed upload, close this window, mount the same connection, then open Previous attempts.";
 "Esta janela não pode mais iniciar cópias. Feche-a e monte o volume novamente." = "This window can no longer start copies. Close it and mount the volume again.";
 "Guarde o original. O Mountly não repetiu o envio." = "Keep the original. Mountly did not repeat the upload.";
+"O servidor recusou a proteção exigida pelo FTPS. Confirme se o TLS está ativo nos canais de controle e de dados." = "The server refused the protection required by FTPS. Check that TLS is enabled for both the control and data channels.";
+"Não foi possível confirmar o certificado do servidor FTPS. Confira o nome do servidor e a validade do certificado." = "Mountly could not verify the FTPS server certificate. Check the host name and the certificate’s validity.";
+"Não foi possível iniciar o TLS. Confira a porta e o modo FTPS, explícito ou implícito." = "Mountly could not start TLS. Check the port and whether the server uses explicit or implicit FTPS.";
+"O servidor FTPS recusou o acesso. Confira a conta e a permissão de acesso." = "The FTPS server denied access. Check the account and its permissions.";

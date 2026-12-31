@@ -170,7 +170,7 @@ class Implicit(Explicit):
         super().handle()
 
 
-def tls(handler, host):
+def certificate(host):
     now = datetime.now(timezone.utc)
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     subject = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, host)])
@@ -187,8 +187,81 @@ def tls(handler, host):
         serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
         serialization.NoEncryption()))
     PUBLIC.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
-    handler.certfile = str(PUBLIC)
-    handler.keyfile = str(private)
+    return str(PUBLIC), str(private)
+
+
+def proftpd(kind, host, first, last):
+    """Serve only the disposable tree, as nobody, without chroot privileges."""
+    import subprocess
+
+    if kind not in {"FTP", "FTPS", "FTPS-Implicit"}:
+        raise ValueError("Not an FTP fixture")
+    password = subprocess.check_output(["openssl", "passwd", "-6", "-stdin"],
+                                       input=b"test-only\n").decode().strip()
+    (WORK / "users").write_text(f"fixture:{password}:65534:65534:Test:{FILES}:/bin/sh\n")
+    (WORK / "groups").write_text("fixture:x:65534:fixture\n")
+    replace = "off" if os.getenv("NO_REPLACE") == "1" else "on"
+    config = f"""
+ServerName MountlyLab
+ServerType standalone
+DefaultServer on
+UseIPv6 off
+Port 2121
+PassivePorts {int(first)} {int(last)}
+User nobody
+Group nobody
+ModulePath /usr/lib/proftpd
+LoadModule mod_vroot.c
+VRootEngine on
+DefaultRoot ~
+MaxInstances 8
+DefaultChdir ~
+UseReverseDNS off
+PidFile /work/server.pid
+ScoreboardFile /work/scoreboard
+ControlsEngine off
+DelayEngine off
+TransferLog none
+WtmpLog off
+RequireValidShell off
+UseFtpUsers off
+AuthOrder mod_auth_file.c
+AuthUserFile /work/users
+AuthGroupFile /work/groups
+AllowOverride off
+AllowOverwrite {replace}
+"""
+    if kind != "FTP":
+        cert, key = certificate(host)
+        implicit = " UseImplicitSSL" if kind == "FTPS-Implicit" else ""
+        config += f"""
+LoadModule mod_tls.c
+TLSEngine on
+TLSRequired on
+TLSOptions NoSessionReuseRequired{implicit}
+TLSRSACertificateFile {cert}
+TLSRSACertificateKeyFile {key}
+"""
+    path = WORK / "proftpd.conf"
+    path.write_text(config)
+    os.execl("/usr/sbin/proftpd", "proftpd", "-n", "-c", str(path))
+
+
+def rclone_ftp(kind, host, first, last):
+    if kind not in {"FTP", "FTPS-Implicit"}:
+        raise ValueError("Expected FTP or implicit FTPS")
+    command = ["/usr/local/bin/rclone", "--config", "/dev/null", "serve", "ftp", str(FILES),
+               "--addr", ":2121", "--user", "fixture", "--pass", "test-only",
+               "--passive-port", f"{first}-{last}", "--dir-cache-time", "0s",
+               "--vfs-cache-mode", "off"]
+    if kind == "FTPS-Implicit":
+        cert, key = certificate(host)
+        command += ["--cert", cert, "--key", key]
+    os.execv(command[0], command)
+
+
+def tls(handler, host):
+    handler.certfile, handler.keyfile = certificate(host)
     handler.tls_control_required = True
     handler.tls_data_required = True
 
@@ -221,7 +294,11 @@ def ftp(kind, host, first, last):
 if __name__ == "__main__":
     os.umask(0o077)
     FILES.mkdir(mode=0o700)
-    if sys.argv[1] == "SFTP":
+    if os.getenv("SERVER") == "rclone":
+        rclone_ftp(*sys.argv[1:])
+    elif os.getenv("SERVER") == "proftpd":
+        proftpd(*sys.argv[1:])
+    elif sys.argv[1] == "SFTP":
         asyncio.run(sftp())
     else:
         ftp(*sys.argv[1:])

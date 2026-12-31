@@ -72,7 +72,8 @@ def passive_ports():
 
 
 class Lab:
-    def __init__(self):
+    def __init__(self, *, ftp_server="fixture"):
+        self.ftp_server = ftp_server
         self.name = "mountly-alpine-" + str(uuid.uuid4())
         self.ids = []
         self.files = None
@@ -163,6 +164,14 @@ class Remote:
         else:
             raise ValueError(kind)
 
+        if lab.ftp_server == "rclone" and kind == "FTPS-Implicit":
+            # This server accepts the TLS control session but rejects the
+            # protected data channel. Seed the disposable directory locally.
+            root = "/work/files/" + self.prefix
+            docker("exec", lab.ids[-1], "mkdir", root)
+            docker("exec", lab.ids[-1], "touch", root + "/fixture.bin")
+            return
+
         error = None
         for _ in range(12):
             try:
@@ -188,8 +197,18 @@ class Remote:
             if no_replace:
                 flags += ["-e", "NO_REPLACE=1"]
             command += [host, str(first), str(last)]
+        target = "fixtures"
+        if self.lab.ftp_server == "rclone":
+            require(self.kind in ("FTP", "FTPS-Implicit") and not no_replace, "Wrong rclone server mode")
+            flags += ["-e", "SERVER=rclone"]
+            target = "rclone-ftp"
+        elif self.lab.ftp_server == "proftpd":
+            require(self.kind.startswith("FTP"), "Expected FTP or FTPS")
+            flags += ["-e", "SERVER=proftpd"]
+            target = "proftpd"
         if self.lab.files is None:
-            self.lab.files = docker("build", "--quiet", str(ROOT / "scripts/docker"), timeout=300)
+            self.lab.files = docker("build", "--quiet", "--target", target,
+                                    str(ROOT / "scripts/docker"), timeout=300)
         self.port = self.lab.server(host, 2022 if ssh else 2121, self.lab.files, flags, command)
         # The VM sees only the fixture password and its server's public identity.
         password = self.lab.peer(["obscure", "-"], payload=b"test-only").decode().strip()
@@ -249,12 +268,22 @@ def swift_env(remote, base, port):
                MOUNTLY_DOCKER_PREFIX=remote.prefix, MOUNTLY_DOCKER_PORT=str(port))
     env.pop("MOUNTLY_DOCKER_REOPEN", None)
     env.pop("MOUNTLY_DOCKER_LATE", None)
+    env.pop("MOUNTLY_DOCKER_CLIENT_BARRIER", None)
+    env.pop("MOUNTLY_DOCKER_FTPS_REFUSAL", None)
     env.pop("MOUNTLY_DOCKER_DISK", None)
     if remote.mac_trust:
         trust = base / "public"
         trust.write_text(remote.mac_trust, encoding="ascii")
         env["MOUNTLY_TEST_HOSTS" if remote.kind == "SFTP" else "MOUNTLY_TEST_CA"] = str(trust)
     return env
+
+
+def check_ftps_refusal(remote, base):
+    env = dict(swift_env(remote, base, remote.port), MOUNTLY_DOCKER_FTPS_REFUSAL="1")
+    result = subprocess.run(MAC_TEST, env=env, cwd=ROOT, text=True, capture_output=True, timeout=40)
+    print((result.stdout + result.stderr)[-1200:], flush=True)
+    require(result.returncode == 0 and "PASS FTPS refused" in result.stdout,
+            "Expected one FTPS refusal without downgrade")
 
 
 def run_swift(remote, base, port):
@@ -379,16 +408,31 @@ def run_disks(remote, base):
 
 
 def run_late(remote, base, port, observe):
-    """Place a verified peer write *inside* the final server operation."""
+    """Place a verified peer write after the last authoritative listing."""
     remote.write("late-update.bin", b"A" * SIZE)
     names = ("late-create.bin", "late-update.bin")
     env = dict(swift_env(remote, base, port), MOUNTLY_DOCKER_LATE="1")
+    local_barrier = remote.lab.ftp_server != "fixture"
+    if local_barrier:
+        env["MOUNTLY_DOCKER_CLIENT_BARRIER"] = "1"
     log = base / "late.log"
     http = remote.kind in ("WebDAV", "S3")
     with log.open("wb") as output:
         mac = subprocess.Popen(MAC_TEST, cwd=ROOT, env=env, stdout=output, stderr=subprocess.STDOUT)
         try:
-            if not http:
+            if local_barrier:
+                for name in names:
+                    stem = name.removesuffix(".bin")
+                    marker = base / (stem + ".ready")
+                    deadline = time.monotonic() + 45
+                    while not marker.exists() and mac.poll() is None and time.monotonic() < deadline:
+                        time.sleep(.02)
+                    require(marker.is_file(), f"Missing pre-command barrier for {name}")
+                    try:
+                        remote.write(name, b"L" * SIZE)
+                    finally:
+                        (base / (stem + ".done")).touch(exist_ok=False)
+            elif not http:
                 cid = remote.lab.ids[-1]
                 for name in names:
                     docker("exec", cid, "/bin/sh", "-ec", """
@@ -479,7 +523,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--provider", choices=PROVIDERS, action="append")
     parser.add_argument("--skip-build", action="store_true")
+    parser.add_argument("--ftp-server", choices=["fixture", "rclone", "proftpd"], default="fixture",
+                        help="choose an independent FTP server for mounted transfers or rename races")
     exclusive = parser.add_mutually_exclusive_group()
+    exclusive.add_argument("--ftps-refusal", action="store_true",
+                           help="exercise a refused FTPS data channel on the rclone server")
     exclusive.add_argument("--mounted", action="store_true", help="use native macOS test disks")
     exclusive.add_argument("--last-write", action="store_true", help="characterize final server conflicts")
     exclusive.add_argument("--rclone-checks", action="store_true", help="also characterize generic rclone writes")
@@ -490,17 +538,37 @@ def main():
         os.execv(sys.executable, [sys.executable, str(ROOT / "scripts/test_resources.py"), "--",
                                   sys.executable, str(Path(__file__).resolve()), *sys.argv[1:]])
     kinds = args.provider or PROVIDERS
+    if args.ftps_refusal:
+        if args.provider or args.ftp_server != "fixture":
+            parser.error("--ftps-refusal selects its own service and server")
+        args.ftp_server = "rclone"
+        kinds = ["FTPS-Implicit"]
+    elif args.ftp_server == "rclone":
+        if not (args.mounted or args.observe_overwrite):
+            parser.error("rclone FTP needs --mounted or --observe-overwrite")
+        kinds = args.provider or ["FTP"]
+        if kinds != ["FTP"]:
+            parser.error("Use --ftps-refusal to test the rclone FTPS data channel")
+    if args.ftp_server == "proftpd":
+        if not (args.mounted or args.observe_overwrite or args.last_write):
+            parser.error("ProFTPD needs --mounted, --last-write or --observe-overwrite")
+        kinds = args.provider or ["FTP", "FTPS", "FTPS-Implicit"]
+        if any(not kind.startswith("FTP") for kind in kinds):
+            parser.error("ProFTPD requires FTP or FTPS")
     if args.observe_overwrite:
         if any(not k.startswith("FTP") for k in (args.provider or [])):
             parser.error("--observe-overwrite is for FTP and FTPS")
         kinds = [k for k in kinds if k.startswith("FTP")]
     if not args.skip_build:
         subprocess.run(["swift", "test", "--filter", "dockerPeerPublication"], cwd=ROOT, check=True)
-    lab = Lab()
+    lab = Lab(ftp_server=args.ftp_server)
     with lab.network():
         for kind in kinds:
             with lab_workspace() as workspace:
                 remote = Remote(lab, kind, no_replace=args.last_write)
+                if args.ftps_refusal:
+                    check_ftps_refusal(remote, workspace)
+                    continue
                 if args.mounted:
                     run_disks(remote, workspace)
                     continue

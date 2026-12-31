@@ -1,4 +1,4 @@
-# Mountly 1.0.0-rc.21
+# Mountly 1.0.0-rc.22
 
 ## Validação entre macOS e Linux
 
@@ -7,6 +7,16 @@
 **[M227 · Escritores independentes em contêineres](BUILD.md#clientes-linux-no-docker).** Em 30 de dezembro, os seis protocolos passaram nos 54 casos de publicação usando o núcleo Swift no Mac, servidores no Docker e outro escritor no Alpine. Em processos novos, com os servidores removidos, o Mountly exportou as 42 edições pendentes. A conferência de todos os bytes passou. A execução com diagnósticos levou cerca de um minuto com as imagens já disponíveis.
 
 Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-existing` retornaram sucesso e sobrescreveram uma criação concorrente confirmada pelo Linux. O ensaio do FTPS registrou respostas de sucesso do servidor com transferências incompletas. O rclone recusou dois desses envios em 12 tentativas na rodada com os seis protocolos. A frequência variou entre as rodadas. Isso reforça a importância da conferência de conteúdo. A causa das interrupções entre esses dois programas continua indeterminada.
+
+## RC22 · Em desenvolvimento
+
+### Compilação 240
+
+**[M286 · Servidores FTP e política de substituição](BUILD.md#políticas-de-substituição-em-ftp-e-ftps).** Dois clientes gravaram no mesmo nome depois da última listagem do Mac. No ProFTPD 1.3.9g do Alpine, com `AllowOverwrite off`, os seis casos de criação e atualização em FTP, FTPS explícito e FTPS implícito preservaram a gravação confirmada pelo Linux. O Mac exportou a edição recusada e conferiu o original anterior. Com `AllowOverwrite on`, os seis casos substituíram os bytes do outro cliente. O servidor FTP do rclone 1.76.1 também substituiu o conteúdo nas duas disputas. Mantenha a [restrição a um único escritor](../README.md#escrita-em-ftp-e-ftps).
+
+O teste de disco local manteve as duas versões após a remoção dos servidores nos três modos do ProFTPD e no FTP do rclone. O conflito desse ensaio ocorre antes da revisão final. Repetimos as doze disputas tardias com as proteções dos servidores de referência e os 831 testes da suíte Swift.
+
+O rclone em FTPS implícito aceitou o login e recusou a preparação do canal de dados. O Mountly informou a recusa em uma única tentativa, sem aceitar uma listagem vazia. A mensagem anterior era “Requested SSL level failed”. A nova versão separa essa situação de erro de negociação, certificado ou conta. Em ambos os modos FTPS, os certificados sem confiança foram recusados antes do login.
 
 ## RC21 · Em validação
 

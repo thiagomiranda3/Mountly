@@ -62,8 +62,27 @@ func rejectUntrustedFTPS() async throws {
     profile.port = port
     profile.allowPlain = true  // A legacy FTP flag must never weaken an FTPS profile.
     let storage = try Storage(Account(profile, secret: "test-only"))
-    await #expect(throws: Failure.self) { try await storage.list("") }
+    let error = await #expect(throws: Failure.self) { try await storage.list("") }
+    #expect(error?.message == kind.ftpsFailure(60)?.message && error?.interrupted == false)
     let stats = await storage.statistics()
     #expect(stats.requests == 1 && stats.bytes == 0 && !stats.connected)
+  }
+}
+
+@Test func ftpsFailuresNeverFallbackToPlaintext() throws {
+  for kind in [Provider.ftps, .implicitFTPS] {
+    var messages = Set<String>()
+    for code: Int32 in [35, 60, 64, 67] {
+      let error = try #require(kind.ftpsFailure(code))
+      #expect(error.status == 502 && !error.interrupted)
+      #expect(!error.message.isEmpty)
+      #expect(messages.insert(error.message).inserted)
+      for other in [Provider.ftp, .sftp, .s3, .dav] {
+        #expect(other.ftpsFailure(code) == nil)
+      }
+    }
+    for code: Int32 in [0, 6, 7, 18, 28, 42, 55, 56, 78] {
+      #expect(kind.ftpsFailure(code) == nil)
+    }
   }
 }

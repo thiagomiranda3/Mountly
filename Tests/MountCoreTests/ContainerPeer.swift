@@ -81,6 +81,14 @@ import Testing
     /// about an earlier, detectable conflict.
     func latePublication() async throws {
       let mac = try client()
+      // Unmodified FTP servers cannot pause RNTO on demand. Stop here,
+      // after the last LIST and immediately before sending RNFR/RNTO.
+      if ProcessInfo.processInfo.environment["MOUNTLY_DOCKER_CLIENT_BARRIER"] == "1" {
+        try #require(profile.kind.usesFTP)
+        try await mac.interceptFTPCommand { destination in
+          if destination == path { try requestPeer(destination) }
+        }
+      }
       let update = scenario == "late-update"
       let prior = update ? try await mac.stat(path) : nil
       let journal = try Journal(
@@ -99,7 +107,7 @@ import Testing
         try journal.recordFailure(error)
         let saved = try PendingUpload(folder: journal.folder)
         try #require(try saved.hasVerifiedPayload())
-        try #require(saved.canRecover)
+        try recover(saved)
       }
       let fresh = try client()
       let entry = try await fresh.stat(path)
@@ -183,6 +191,22 @@ import Testing
     let env = ProcessInfo.processInfo.environment
     let kind = try #require(env["MOUNTLY_DOCKER_PROVIDER"].flatMap(Provider.init(rawValue:)))
     try #require(fixtureProviders.contains(kind))
+    if env["MOUNTLY_DOCKER_FTPS_REFUSAL"] == "1" {
+      try #require(kind == .implicitFTPS)
+      let test = try ContainerPeer(env, kind: kind, scenario: "restricted")
+      let client = try test.client()
+      do {
+        let returned = try await client.list("")
+        Issue.record("Expected a refusal, got \(returned.count) entries")
+      } catch let failure as Failure {
+        try #require(failure.status == 502 && !failure.interrupted)
+        try #require(failure.message == kind.ftpsFailure(64)?.message)
+        let stats = await client.statistics()
+        try #require(stats.requests == 1 && stats.bytes == 0 && !stats.connected)
+        print("PASS FTPS refused without a retry or a partial listing")
+      }
+      return
+    }
     if env["MOUNTLY_DOCKER_DISK"] == "1" {
       let peer = try ContainerPeer(env, kind: kind, scenario: "overlap")
       try await peer.mountedWorkflow(reopen: env["MOUNTLY_DOCKER_REOPEN"] == "1")

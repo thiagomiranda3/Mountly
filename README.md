@@ -1156,6 +1156,8 @@ Em SMB e NFS, o painel solicita ao macOS a montagem e a ejeção diretamente. A 
 
 Use **Adicionar conexão → Protocolo** e escolha o modo informado pelo administrador do servidor. Você pode ajustar a porta em ambos. Perfis salvos como **FTPS** continuam no modo explícito. O Mountly exige TLS tanto para os comandos quanto para os dados. Se a conexão falhar, ele não tenta outro modo. Para usar outro modo, crie uma conexão separada. As pendências continuam vinculadas ao destino e ao protocolo originais.
 
+Se o FTPS recusar a proteção mesmo após o login, confirme com o administrador se o canal de dados também aceita TLS. Para um aviso de certificado, confira o nome usado na conexão e a validade do certificado. A [verificação com servidores locais](docs/BUILD.md#políticas-de-substituição-em-ftp-e-ftps) inclui as duas situações.
+
 #### Escrita em FTP e FTPS
 
 Se outro Mac, uma rotina de sincronização ou outro aplicativo também grava nessa pasta, mantenha **Somente leitura**. Muitos servidores FTP aceitam substituir um arquivo que outro cliente acabou de criar, mesmo quando o Mountly conferiu o nome imediatamente antes de enviar. O TLS protege o transporte e mantém esse comportamento do FTP.
