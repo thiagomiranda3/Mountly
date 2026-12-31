@@ -304,6 +304,8 @@ Sem `--docker`, o [servidor local](../scripts/dropbox_copy_lab.py) injeta altera
 
 A opção `--mib` usa um arquivo esparso de zeros, verifica o limite de tamanho antes de autorizar, recebe e devolve os dados em blocos e exige um único envio e uma leitura de conteúdo. `peak_growth` é o aumento do máximo de memória residente do processo Swift durante o teste. `phys_delta` compara o uso físico no início e no fim. O servidor e o processo de compilação ficam fora dessas medidas.
 
+A partir da compilação 202, o mesmo laboratório abre outro processo Swift depois do envio e executa `dropboxCompareRelaunch` usando apenas as permissões de leitura. O teste mede as tentativas de envio nos dois processos. Inclui uma transferência cortada após 32 KiB, uma renovação por expiração, um nome ausente, dois arquivos de mesmo tamanho com conteúdo diferente, troca de identificador ou revisão, arquivo vazio, remoção, metadados inválidos e substituição da seleção local. Quando há divergência nos metadados, a conferência termina sem baixar o corpo. Em uma conexão direta o Mountly consulta o nome antes e depois da leitura por revisão. A janela usa o mesmo caminho após uma resposta incerta e permite repetir só a conferência.
+
 ## Editor de conexões e teste S3
 
 Execute na raiz do repositório. Os servidores escutam apenas no endereço local e usam contas descartáveis. Os ensaios não montam volumes e não precisam de um serviço em nuvem.

@@ -10,6 +10,12 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC16 · Em desenvolvimento
 
+### Compilação 202
+
+**[M241 · Conferir o destino do Dropbox depois de uma interrupção](BUILD.md#envio-de-cópia-ao-dropbox).** Uma nova consulta usa a permissão de leitura do disco, compara o tamanho e o hash, lê a revisão quando os metadados correspondem e consulta o caminho novamente. Nenhuma autorização de escrita é necessária. Fechar a janela libera a referência da seleção. Depois de reiniciar o app, selecione o arquivo original e informe o nome usado no destino.
+
+Em 31 de dezembro, um novo processo conferiu os arquivos que outro cliente Swift havia publicado no simulador. O contador de envios permaneceu inalterado. O teste recusou conteúdo truncado, troca de revisão, alteração da seleção e mudança de identidade. A versão concorrente do Linux permaneceu no servidor.
+
 ### Compilação 201
 
 **[M239 · Enviar uma cópia nova ao Dropbox](BUILD.md#envio-de-cópia-ao-dropbox).** O disco permanece em leitura. O envio exige autorização temporária, sem renovação, e um nome livre na raiz. O cliente Alpine preservou sua versão em três disputas no servidor simulado, inclusive com bytes iguais. A conferência detectou alteração da revisão, troca de identidade e dano nos dados. A interface em português e inglês bloqueou o clique duplo e a conexão desatualizada.

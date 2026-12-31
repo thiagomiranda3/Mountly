@@ -907,6 +907,10 @@ A partir da compilação 201, uma conexão direta na raiz do Dropbox oferece **E
 
 O Mountly preserva o original local. Se o nome já existir, inclusive com os mesmos bytes, escolha outro nome e autorize novamente. Se a confirmação se perder, o Mountly consulta o destino sem repetir o envio. **Conteúdo igual, envio sem confirmação** indica que a cópia atual tem os bytes esperados, mas a criação pode ter vindo de outro cliente. **Envio sem confirmação** exige conferir a cópia no Dropbox antes de decidir o próximo passo. Cancelar depois da publicação não desfaz a criação. Uma montagem com índice local pode precisar de atualização ou remontagem para mostrar o novo arquivo.
 
+**Conferir sem reenviar.** A partir da compilação 202, depois de um envio incerto, clique em **Conferir destino**. Se você já fechou o Mountly, reabra o mesmo disco, volte a **Enviar cópia à raiz do Dropbox…**, selecione o original, informe o nome utilizado no Dropbox e escolha **Apenas conferir**. Esse caminho funciona com as permissões de leitura. Ele consulta o arquivo atual e, quando tamanho e hash correspondem, baixa os bytes para confirmar. Não requer o navegador nem registra uma nova tarefa de envio.
+
+Um nome ausente indica apenas o que o servidor respondeu naquele momento. Se dois usuários criaram conteúdo idêntico, o resultado não identifica o autor. Se os conteúdos divergirem ou a leitura for interrompida, guarde o original. Use **Conferir de novo** depois que a rede voltar.
+
 ### Biblioteca do SharePoint
 
 Em **OneDrive → Entrar pelo navegador…**, escolha **SharePoint**. O login experimental aceita bibliotecas de documentos do serviço global. Use uma das duas opções.

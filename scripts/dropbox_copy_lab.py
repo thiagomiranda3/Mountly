@@ -16,6 +16,13 @@ from dropbox_lab import (
 
 CREATED = {}
 OTHER = b"another writer"
+# A read-only comparison uses a fresh process or the mounted reader's
+# saved account. The simulated revision identifies the requested file
+# independently of the order in which clients make requests.
+READS = ("ok", "lost", "race", "damage", "before", "empty", "changedhash",
+         "renamed", "vanished", "corrupt", "different", "fault", "unknown",
+         "expiredread", "invalidread", "badsize", "otherrev", "deleted")
+READ_REVS = {name: f"a10c1d0{number:05x}" for number, name in enumerate(READS)}
 SCOPES = SCOPE + " files.content.write"
 
 
@@ -110,10 +117,79 @@ class CopyService(DropboxFixture):
             self.wfile.write(block[:n])
             count -= n
 
+    def compare_file(self):
+        size = int(self.headers["Content-Length"])
+        assert 0 <= size <= 1024
+        reading = self.path == "/2/files/download"
+        if reading:
+            assert size == 0
+            rev = json.loads(self.headers["Dropbox-API-Arg"])["path"]
+            mode = next(name for name, tag in READ_REVS.items() if rev == "rev:" + tag)
+            turn = mark(mode, "compareRead")
+        else:
+            assert self.path == "/2/files/get_metadata" and size > 0
+            arg = json.loads(self.rfile.read(size))
+            match = re.fullmatch(r"/Relatório ([a-z]+) 😀\.bin", arg["path"])
+            assert match and match[1] in READS and len(arg) == 1
+            mode = match[1]
+            turn = mark(mode, "compareMeta")
+            if mode == "expiredread" and turn == 1:
+                return self.reply({"error": {".tag": "expired_access_token"}}, 401)
+            if mode == "before" or (mode == "vanished" and turn == 2):
+                return self.reply({"error": {".tag": "path", "path": {".tag": "not_found"}}}, 409)
+            if mode == "unknown":
+                return self.reply({"error": {".tag": "path", "path": {".tag": "restricted_content"}}}, 409)
+        name = f"Relatório {mode} 😀.bin"
+        payload = CREATED.get(mode, DATA)
+        if mode == "different":
+            payload = bytes([DATA[0] ^ 1]) + DATA[1:]
+        if mode in ("ok", "lost", "damage", "race", "empty"):
+            assert mode in CREATED
+        meta = dict(name=name, path_display="/" + name, id="id:Check_" + mode, rev=READ_REVS[mode],
+                    content_hash=HASH, size=len(payload), is_downloadable=True)
+        if payload != DATA:
+            meta["content_hash"] = sha256(b"".join(sha256(payload[i:i + (4 << 20)]).digest()
+                                                 for i in range(0, len(payload), 4 << 20))).hexdigest()
+        if not reading:
+            meta[".tag"] = "deleted" if mode == "deleted" else "file"
+            if mode == "invalidread":
+                meta["content_hash"] = "invalid"
+            if mode == "badsize":
+                meta["size"] = -1
+            if turn == 2:
+                if mode == "renamed":
+                    meta["id"] = "id:Replacement"
+                if mode == "otherrev":
+                    meta["rev"] += "0"
+                if mode == "changedhash":
+                    meta["content_hash"] = "0" * 64
+            return self.reply(meta)
+        assert len(payload) and self.headers["Range"] == f"bytes=0-{len(payload) - 1}"
+        assert mode not in ("race", "different")
+        headers = [("Content-Range", f"bytes 0-{len(payload)-1}/{len(payload)}"),
+                   ("Dropbox-API-Result", json.dumps(meta))]
+        if mode == "corrupt":
+            payload = payload[:-1] + bytes([payload[-1] ^ 1])
+        if mode == "fault" or (mode == "lost" and turn == 2):
+            self.send_response(206)
+            self.send_header("Content-Length", str(len(payload)))
+            for key, value in headers:
+                self.send_header(key, value)
+            self.end_headers()
+            self.wfile.write(payload[:32768])
+            self.close_connection = True
+            return
+        return self.response(206, payload, headers)
+
     def handle_test(self):
         if self.headers.get("Authorization") == "Bearer synthetic-linux":
             return self.competing_request()
-        if self.path == "/2/users/get_current_account" and (self.headers["Authorization"] or "").startswith("Bearer sample-gui"):
+        auth = self.headers["Authorization"] or ""
+        if auth in ("Bearer sample-preview-only-fresh", "Bearer sample-reader-fresh"):
+            if self.path != "/2/users/get_current_account":
+                return self.compare_file()
+        if self.path == "/2/users/get_current_account" and (
+                auth.startswith("Bearer sample-gui") or auth == "Bearer sample-preview-only-fresh"):
             assert json.loads(self.rfile.read(int(self.headers["Content-Length"]))) is None
             return self.reply(dict(email="teste@example.invalid", email_verified=True,
                                    account_id="dbid:EXAMPLE_ONLY", disabled=False))
@@ -239,6 +315,16 @@ def main():
                 env["MOUNTLY_DROPBOX_COPY_UI"] = env.pop("MOUNTLY_DROPBOX_COPY_FIXTURE")
                 cmd = ["scripts/smoke.sh", args.gui]
             subprocess.run(cmd, env=env, check=True, timeout=240)
+            if not args.mib and not args.gui:
+                assert not any(key[1] == "renew" for key in COUNTS)
+                before = {mode: count for (mode, action), count in COUNTS.items() if action == "upload"}
+                subprocess.run(["swift", "test", "--skip-build", "--filter", "dropboxCompareRelaunch"],
+                               env=env, check=True, timeout=120)
+                assert before == {mode: count for (mode, action), count in COUNTS.items() if action == "upload"}
+                assert COUNTS["expiredread", "compareMeta"] == 3 and COUNTS["reader", "renew"] == 2
+                assert COUNTS["fault", "compareRead"] == 1 and COUNTS["lost", "compareRead"] == 2
+                assert not any(COUNTS[m, "compareRead"] for m in ("before", "race", "different", "empty"))
+                print("PASS new process checked existing files and a dropped read using read-only scope")
         finally:
             server.shutdown()
             worker.join()
@@ -256,7 +342,10 @@ def main():
     if args.gui:
         assert CREATED == {"ok": DATA, "lost": DATA, "race": OTHER, "damage": DATA}
         assert not COUNTS["stale", "upload"] and not COUNTS["stale", "metadata"]
-        print("PASS Dropbox copy UI, explicit confirmation, stale profile, conflict and uncertain outcomes", args.gui)
+        assert not any(COUNTS["guibefore", op] for op in ("grant", "upload"))
+        assert COUNTS["before", "compareMeta"] == 1 and COUNTS["lost", "compareRead"] == 3
+        assert COUNTS["preview-only", "renew"] == 1
+        print("PASS Dropbox copy UI, stale profile, conflict, read-only recheck and cancellation", args.gui)
         return
     assert CREATED == {
         **{mode: DATA for mode in ("ok", "lost", "badrefusal", "badreceipt", "damage", "late", "moved", "identical", "stop", "double")},
@@ -270,7 +359,7 @@ def main():
                  "race", "replaced", "before", "redirect", "expired", "limit", "stop", "double"):
         assert COUNTS[mode, "upload"] == 1, mode
     assert COUNTS["ok", "readback"] == COUNTS["lost", "readback"] == 1
-    assert not any(key[1] == "renew" for key in COUNTS)
+    assert not any(key[1] == "renew" and key[0] != "reader" for key in COUNTS)
     print("PASS create-only Dropbox copies, stable revisions, independent reread and no replay")
 
 

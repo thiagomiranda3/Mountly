@@ -7,9 +7,10 @@ struct DropboxCopyView: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 14) {
       HStack(spacing: 10) {
-        Image(systemName: "arrow.up.doc").font(.title).foregroundStyle(.tint)
+        Image(systemName: flow.comparing ? "doc.text.magnifyingglass" : "arrow.up.doc")
+          .font(.title).foregroundStyle(.tint)
         VStack(alignment: .leading, spacing: 4) {
-          Text(L("Enviar cópia ao Dropbox")).font(.headline)
+          Text(flow.title).font(.headline)
           Text(flow.address.isEmpty ? flow.connection.name : flow.address).foregroundStyle(
             .secondary
           )
@@ -34,6 +35,7 @@ struct DropboxCopyView: View {
         case .browser: browser
         case .review: review
         case .result(let outcome): result(outcome)
+        case .comparison(let state): comparison(state)
         }
       }.disabled(flow.working)
       if !flow.issue.isEmpty {
@@ -71,7 +73,11 @@ struct DropboxCopyView: View {
         }
         explanation(
           L(
-            "Só o conteúdo do arquivo será enviado. Etiquetas e outros atributos do Mac ficam no original."
+            "Escolha Apenas conferir para comparar a versão atual em modo de leitura. Isso pode baixar o arquivo inteiro."
+          ))
+        explanation(
+          L(
+            "Se enviar, apenas o conteúdo será copiado. Etiquetas e outros atributos do Mac ficam no original."
           ))
       } else {
         Label(L("Um arquivo local de até 150 MiB"), systemImage: "doc")
@@ -82,10 +88,10 @@ struct DropboxCopyView: View {
       }
       explanation(
         L(
-          "O Dropbox pedirá permissão para gravar. O Mountly usa o acesso temporário só para criar esta cópia e não o salva."
+          "Só o envio pede permissão de escrita no navegador. O Mountly usa esse acesso uma vez e não o salva."
         ))
       if flow.selection == nil {
-        explanation(L("A App key da conexão precisa permitir files.content.write."))
+        explanation(L("Para enviar, habilite files.content.write na App key da conexão."))
       }
     }
   }
@@ -147,13 +153,42 @@ struct DropboxCopyView: View {
     }
   }
 
+  @ViewBuilder private func comparison(_ state: DropboxCopyReview.Result?) -> some View {
+    destination
+    switch state {
+    case .matches:
+      Label(L("O conteúdo confere"), systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+      explanation(
+        L(
+          "Os bytes no Dropbox correspondem à seleção original. A conferência não identifica quem criou o arquivo."
+        ))
+    case .differs:
+      Label(L("O conteúdo é diferente"), systemImage: "doc.on.doc").foregroundStyle(.orange)
+      explanation(
+        L(
+          "O arquivo no Dropbox tem outro tamanho ou conteúdo. Guarde as duas versões para comparar."
+        ))
+    case .missing:
+      Label(L("Nome não encontrado"), systemImage: "doc.badge.ellipsis").foregroundStyle(.orange)
+      explanation(
+        L(
+          "O Dropbox não encontrou esse nome agora. A resposta pode mudar. Guarde o original e confira de novo antes de enviar."
+        ))
+    case nil:
+      if !flow.working { Label(L("Conferência incompleta"), systemImage: "exclamationmark.circle") }
+    }
+    explanation(L("Nenhum arquivo foi enviado nesta conferência."))
+  }
+
   @ViewBuilder private var actions: some View {
     switch flow.step {
     case .selection:
       if flow.selection == nil {
         Button(L("Escolher arquivo…")) { flow.choose() }.keyboardShortcut(.defaultAction)
       } else {
-        Button(L("Autorizar no navegador…")) { flow.authorize() }.keyboardShortcut(.defaultAction)
+        Button(L("Apenas conferir")) { flow.compare() }
+          .disabled(!DropboxCopyPermit.validName(flow.name))
+        Button(L("Autorizar no navegador…")) { flow.authorize() }
           .disabled(!DropboxCopyPermit.validName(flow.name))
       }
     case .browser:
@@ -163,7 +198,12 @@ struct DropboxCopyView: View {
     case .review:
       Button(L("Voltar")) { flow.startOver() }
       Button(L("Enviar cópia")) { flow.send() }.buttonStyle(.borderedProminent)
-    case .result: EmptyView()
+    case .result(.created): EmptyView()
+    case .result:
+      Button(L("Conferir destino")) { flow.compare() }
+    case .comparison:
+      Button(L("Nova seleção")) { flow.startOver() }
+      Button(L("Conferir de novo")) { flow.compare() }
     }
   }
 }

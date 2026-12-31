@@ -13,7 +13,7 @@ import Testing
       provider: .dropbox, subject: "dbid:Example-dummy_12345", address: "info@example.invalid",
       drive: nil, appKey: "exampleAppKey123")
     let access = DropboxAccess(
-      owner: profile.id, identity: identity, refresh: "local-sample-refresh", api: api)
+      owner: profile.id, identity: identity, refresh: "refresh-reader", api: api)
     return try CloudApproval(account, dropbox: access).confirming(account)
   }
 
@@ -131,6 +131,65 @@ import Testing
       print(
         "PASS separate scopes, wrong account, existing destinations, races, no renewal or replay")
     }
+  }
+
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_DROPBOX_COPY_FIXTURE"] != nil))
+  func dropboxCompareRelaunch() async throws {
+    let port = try #require(
+      ProcessInfo.processInfo.environment["MOUNTLY_DROPBOX_COPY_FIXTURE"].flatMap(UInt16.init))
+    let account = try newCopyAccount(.loopback(port))
+    let other = try newCopyAccount(.loopback(port))
+    let root = URL.temporaryDirectory.resolvingSymlinksInPath().appending(
+      path: UUID().uuidString, directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let url = root.appendingPathComponent("other-name.bin")
+    var bytes = Data()
+    let block = Data(0...255)
+    for _ in 0..<(5 * 4096) { bytes.append(block) }
+    bytes.append(Data(0..<17))
+    try bytes.write(to: url, options: .withoutOverwriting)
+    let file = try await DropboxCopySource.select(url)
+    func review(_ mode: String) throws -> DropboxCopyReview {
+      try DropboxCopyReview(file, as: "Relatório \(mode) 😀.bin", for: account)
+    }
+    let lost = try review("lost")
+    try #require(String(reflecting: lost) == "DropboxCopyReview")
+    await #expect(throws: Failure.self) { try await lost.compare(for: other) }
+    var nested = account
+    nested.profile.root = "Changed"
+    let wrong = nested
+    await #expect(throws: Failure.self) { try await lost.compare(for: wrong) }
+    try #require(try await lost.compare(for: account) == .matches)
+    await #expect(throws: Failure.self) { try await lost.compare(for: account) }
+    for (mode, expected) in [
+      ("ok", DropboxCopyReview.Result.matches), ("before", .missing), ("damage", .matches),
+      ("race", .differs), ("different", .differs), ("expiredread", .matches),
+    ] {
+      let ref = try review(mode)
+      try #require(
+        try await ref.compare(for: account, checking: file) == expected, "\(mode) mismatch")
+    }
+    for mode in [
+      "renamed", "otherrev", "changedhash", "vanished", "corrupt", "fault", "invalidread",
+      "badsize", "deleted", "unknown",
+    ] {
+      let ref = try review(mode)
+      await #expect(throws: Failure.self) { try await ref.compare(for: account) }
+    }
+    let emptyURL = root.appendingPathComponent("empty")
+    try Data().write(to: emptyURL, options: .withoutOverwriting)
+    let empty = try await DropboxCopySource.select(emptyURL)
+    let ref = try DropboxCopyReview(empty, as: "Relatório empty 😀.bin", for: account)
+    try #require(try await ref.compare(for: account, checking: empty) == .matches)
+    await #expect(throws: Failure.self) { try await ref.compare(for: account, checking: file) }
+    bytes[0] ^= 1
+    try bytes.write(to: url, options: .atomic)
+    await #expect(throws: Failure.self) { try await lost.compare(for: account, checking: file) }
+    try #require(try Data(contentsOf: url) == bytes)
+    print(
+      "PASS read-only confirmation rejected wrong profile, local update, short read and changing remote"
+    )
   }
 
   @Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_DROPBOX_COPY_MIB"] != nil))

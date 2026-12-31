@@ -147,40 +147,21 @@ package final class DropboxCopyPermit: Sendable, CustomStringConvertible,
       if Task.isCancelled { return .uncertain }
       progress(.verifying)
       do {
-        try verify(destination, commit: receipt)
+        let http = try DropboxHTTP(api, bandwidth: profile.bandwidth)
+        let proof = try destination.compare(via: http, using: .oneTime(lease), commit: receipt)
+        guard proof == .matches else { return .uncertain }
         return receipt == nil ? .matchingWithoutReceipt : .created
       } catch { return .uncertain }
     }
   }
 
-  private func metadata(_ destination: DropboxAddition, via channel: DropboxHTTP) throws -> Data {
-    let body = try JSONEncoder().encode(["path": destination.path])
-    return try channel.get(.metadata, bearer: lease.bearer, body: body)
-  }
-
   private func requireFree(_ destination: DropboxAddition) throws {
     let http = try DropboxHTTP(api)
     do {
-      _ = try metadata(destination, via: http)
+      _ = try destination.metadata(via: http, using: .oneTime(lease))
       throw Self.conflict
     } catch DropboxCopyRefusal.missing {
       return
     } catch is DropboxCopyRefusal { throw DropboxHTTP.invalid }
-  }
-
-  private func verify(_ destination: DropboxAddition, commit: DropboxAddition.Receipt?) throws {
-    let http = try DropboxHTTP(api, bandwidth: profile.bandwidth)
-    func current() throws -> DropboxAddition.Receipt {
-      try destination.receipt(metadata(destination, via: http), listing: true)
-    }
-    let observed = try current()
-    guard commit == nil || observed == commit else { throw DropboxHTTP.changed }
-    if destination.size > 0 {
-      let frozen = Entry(
-        name: String(destination.path.dropFirst()), size: destination.size,
-        etag: observed.version.validator)
-      try http.verify(frozen, bearer: lease.bearer)
-    }
-    guard try current() == observed else { throw DropboxHTTP.changed }
   }
 }

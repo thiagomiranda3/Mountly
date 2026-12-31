@@ -10,10 +10,18 @@ import SwiftUI
     case browser(DropboxLogin)
     case review(DropboxCopyPermit)
     case result(DropboxCopyPermit.Outcome)
+    case comparison(DropboxCopyReview.Result?)
   }
   let window: NSWindow
   let connection: Summary
-  @Published private(set) var step = Step.selection
+  @Published private(set) var step = Step.selection {
+    didSet { window.title = title + " · Mountly" }
+  }
+  var comparing: Bool {
+    if case .comparison = step { return true }
+    return false
+  }
+  var title: String { comparing ? L("Conferir cópia no Dropbox") : L("Enviar cópia ao Dropbox") }
   @Published private(set) var selection: DropboxCopySource?
   @Published private(set) var address = ""
   @Published var name = "" { didSet { if !issue.isEmpty { issue = "" } } }
@@ -25,6 +33,7 @@ import SwiftUI
   private weak var manager: Manager?
   private var job: Task<Void, Never>?
   private var ticket: UUID?
+  private var reference: DropboxCopyReview?
   private var closed = false
   var working: Bool { ticket != nil }
   #if DEBUG
@@ -43,7 +52,7 @@ import SwiftUI
       styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false
     )
     super.init()
-    window.title = L("Enviar cópia ao Dropbox") + " · Mountly"
+    window.title = title + " · Mountly"
     window.delegate = self
     window.isReleasedWhenClosed = false
     window.hidesOnDeactivate = false
@@ -77,6 +86,7 @@ import SwiftUI
   private func reset() {
     if case .browser(let login) = step { login.cancel() }
     step = .selection
+    reference = nil
     selection = nil
     address = ""
     code = ""
@@ -201,12 +211,56 @@ import SwiftUI
     }
   }
 
+  func compare() {
+    let target = name
+    let file: DropboxCopySource?
+    switch step {
+    case .selection:
+      guard let selection, DropboxCopyPermit.validName(target) else { return }
+      file = selection
+    case .result(.uncertain), .result(.matchingWithoutReceipt), .comparison:
+      guard let reference,
+        reference.name.utf8.elementsEqual(target.precomposedStringWithCanonicalMapping.utf8)
+      else { return }
+      file = nil
+    default: return
+    }
+    run(L("Conferindo o destino em leitura…")) { [self] _ in
+      // Retire a previous match before starting a fresh read. A later
+      // cancellation or failure must not leave a green result on screen.
+      if file == nil { step = .comparison(nil) }
+      do {
+        let current = try await account()
+        guard current.dropboxCopyAddress == address else { throw ProfileList.mismatch }
+        let reviewed: DropboxCopyReview
+        if let file {
+          reviewed = try DropboxCopyReview(file, as: target, for: current)
+        } else if let reference {
+          reviewed = reference
+        } else {
+          throw ProfileList.mismatch
+        }
+        let comparison = try await reviewed.compare(for: current, checking: file)
+        try Task.checkCancellation()
+        guard !closed, name.utf8.elementsEqual(target.utf8) else { throw ProfileList.mismatch }
+        reference = reviewed
+        step = .comparison(comparison)
+        selection = nil
+      } catch is CancellationError {
+        // Keep the reference for another manual check.
+      } catch {
+        if !closed { issue = error.localizedDescription }
+      }
+    }
+  }
+
   func send() {
     guard case .review(let permit) = step, let source = selection else { return }
     let destination = name
     run(L("Conferindo a conta…")) { [self] id in
       let current = try await self.account()
       try Task.checkCancellation()
+      let reviewed = try DropboxCopyReview(source, as: destination, for: current)
       let result = try await permit.send(source, as: destination, for: current) {
         [weak self] phase in
         Task { @MainActor [weak self] in
@@ -218,6 +272,7 @@ import SwiftUI
           }
         }
       }
+      self.reference = result == .created ? nil : reviewed
       self.step = .result(result)
       self.selection = nil
     }

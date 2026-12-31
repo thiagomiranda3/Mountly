@@ -64,6 +64,18 @@ package struct DropboxCopySource: Sendable {
 
   func check() throws { try local.validate() }
 
+  // A manual comparison may follow an arbitrarily long pause on the
+  // selection page. Recheck both the original descriptor and its bytes.
+  func confirmSelection() throws {
+    let handle = try local.independentReader()
+    let stamp = try CopyStamp(handle.fileDescriptor)
+    let actual = try fileDigest(descriptor: handle.fileDescriptor) {
+      try CopyStamp($0) == stamp
+    }
+    try local.validate()
+    guard actual == fingerprint else { throw Self.changed }
+  }
+
   static var changed: Failure {
     Failure(L("O arquivo local mudou. Escolha o arquivo novamente antes de enviar."), 412)
   }
@@ -130,6 +142,13 @@ struct DropboxAddition: Sendable {
   }
 
   func receipt(_ data: Data, listing: Bool) throws -> Receipt {
+    guard let matching = try observed(data, listing: listing) else { throw DropboxHTTP.changed }
+    return matching
+  }
+
+  /// nil means a valid file with a different length or content hash.
+  /// An invalid response is never evidence of a different file.
+  func observed(_ data: Data, listing: Bool) throws -> Receipt? {
     struct Metadata: Decodable {
       let tag: String?
       let path: String
@@ -154,9 +173,10 @@ struct DropboxAddition: Sendable {
       meta.name.utf8.elementsEqual(path.dropFirst().utf8),
       meta.id.hasPrefix("id:"), (4...256).contains(meta.id.utf8.count),
       meta.id.utf8.allSatisfy({ (33...126).contains($0) }),
-      meta.size == size, meta.hash == hash
+      meta.size >= 0, !meta.hash.isEmpty
     else { throw DropboxHTTP.changed }
-    return try Receipt(
-      id: meta.id, version: DropboxVersion(revision: meta.revision, contentHash: meta.hash))
+    let version = try DropboxVersion(revision: meta.revision, contentHash: meta.hash)
+    guard meta.size == size, meta.hash == hash else { return nil }
+    return Receipt(id: meta.id, version: version)
   }
 }

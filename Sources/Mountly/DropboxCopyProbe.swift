@@ -39,7 +39,7 @@
       for _ in 0..<20480 { data.append(block) }
       data.append(Data(0..<17))
       try data.write(to: source, options: .withoutOverwriting)
-      for mode in ["stale", "ok", "lost", "damage", "race"] {
+      for mode in ["stale", "ok", "lost", "damage", "race", "before"] {
         var calls = 0
         var challenge = ""
         let flow = DropboxCopyWindow(model, connection: Summary(account.profile)) {
@@ -66,6 +66,26 @@
         guard flow.selection != nil, flow.issue.isEmpty else { throw Failure("No copy selection") }
         flow.name = "Relatório \(mode) 😀.bin"
         if mode == "ok" { try await render(flow, "selected") }
+        if mode == "before" {
+          flow.compare()
+          flow.compare()
+          try await settle(flow)
+          guard calls == 2, challenge.isEmpty, flow.selection == nil,
+            case .comparison(.missing) = flow.step
+          else { throw Failure("Unexpected permission or result for absent name") }
+          guard flow.comparing, flow.window.title == flow.title + " · Mountly" else {
+            throw Failure("Wrong comparison heading")
+          }
+          try await render(flow, "missing")
+          flow.startOver()
+          flow.compare()
+          guard !flow.comparing, flow.name.isEmpty, !flow.working, calls == 2,
+            flow.window.title == flow.title + " · Mountly"
+          else {
+            throw Failure("Previous comparison still active")
+          }
+          continue
+        }
         flow.authorize()
         try await settle(flow)
         guard case .browser = flow.step, !challenge.isEmpty else {
@@ -99,6 +119,35 @@
           }
         }
         try await render(flow, mode)
+        if ["lost", "damage", "race"].contains(mode) {
+          flow.compare()
+          flow.compare()
+          try await settle(flow)
+          let expected: DropboxCopyReview.Result = mode == "race" ? .differs : .matches
+          guard calls == 5, flow.selection == nil, case .comparison(let state) = flow.step,
+            state == expected, flow.issue.isEmpty
+          else { throw Failure("Unexpected read-only comparison") }
+          try await render(flow, mode + "-compare")
+          if mode == "lost" {
+            flow.compare()
+            try await settle(flow)
+            guard calls == 6, case .comparison(nil) = flow.step, !flow.issue.isEmpty else {
+              throw Failure("Stale match after a truncated download")
+            }
+            try await render(flow, "recheck-lost")
+            flow.compare()
+            try await settle(flow)
+            guard case .comparison(.matches) = flow.step, flow.issue.isEmpty else {
+              throw Failure("Manual confirmation after a network failure")
+            }
+            flow.compare()
+            flow.stop()
+            try await settle(flow)
+            guard case .comparison(nil) = flow.step, flow.issue.isEmpty else {
+              throw Failure("Stale match after cancellation")
+            }
+          }
+        }
         guard try Data(contentsOf: source) == data else { throw Failure("Local file changed") }
       }
       guard model.dropboxCopyWindow == nil else { throw Failure("Retained upload window") }

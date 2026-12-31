@@ -49,7 +49,7 @@ struct DropboxAccess: Sendable, Codable, CustomStringConvertible, CustomDebugStr
 
   /// One retry for a rejected bearer before receiving any file bytes. No
   /// polling, preemptive timers or retries for throttling and transport errors.
-  func authorized(_ http: DropboxHTTP, perform: (String) throws -> Data) throws -> Data {
+  func authorized<T>(_ http: DropboxHTTP, perform: (String) throws -> T) throws -> T {
     for attempt in 0...1 {
       let lease = try cache.acquire(http) { try renew(http) }
       try http.check()
