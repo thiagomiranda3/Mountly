@@ -437,3 +437,8 @@ A [comparação por aplicativo](CONCORRENTES.md#dez-opções-de-acesso-pelo-find
 - [x] **[M268 · Publicar e conferir pelo identificador](STATUS.md#compilação-225).** Reservar um ID antes de criar um arquivo novo, conferir cada intervalo e reler a mesma versão por ID. Exercitar dois clientes com o mesmo nome, respostas perdidas, revisões alteradas e cancelamento. Não editar, remover ou reenviar automaticamente.
 - [x] **[M269 · Oferecer a cópia pelo menu e pelo volume](STATUS.md#compilação-226).** Mostrar a conta, explicar nomes repetidos, revisar o destino antes do envio e oferecer conferência por ID após uma resposta incerta. Usar as duas línguas do aplicativo.
 - [ ] **M270 · Validar o Google Drive em campo.** Conferir a autorização de aplicativo para computador, o retorno do navegador, a revogação, o tráfego e a criação concorrente em contas de teste pessoais e corporativas. Manter a indicação experimental até verificar o comportamento do serviço.
+
+## Uso de vários volumes ao mesmo tempo
+
+- [x] **[M271 · Comprovar a reutilização da memória de respostas](STATUS.md#reserva-de-memória-durante-a-entrega-ao-finder).** Simular duas respostas que ainda compartilham a mesma reserva e um segundo volume que precisa do restante. Verificar todos os bytes e a reutilização do limite inteiro sob carga.
+- [ ] **M272 · Separar janelas de cópia por conexão.** Distinguir duas conexões no mesmo provedor, preservar a seleção de cada uma e impedir o encerramento durante qualquer envio. Verificar as três interfaces em inglês e português.

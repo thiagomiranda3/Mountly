@@ -10,6 +10,12 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC20 · Em desenvolvimento
 
+### Reserva de memória durante a entrega ao Finder
+
+**M271.** Uma execução no GitHub ainda encontrou 2 MiB reservados depois da espera do teste. A liberação de `DispatchData` pode ocorrer em outra fila. Não reproduzimos retenção permanente no Mac. O teste agora pede os 8 MiB do limite para a próxima leitura e compara todos os bytes. Duas respostas também dividem uma reserva enquanto outro volume usa o espaço restante. Se uma resposta mantiver parte do limite presa, a próxima leitura não consegue terminar e o teste falha.
+
+Os dois cenários passaram com o agendamento estrito do libdispatch e junto aos 805 testes da rodada de rede. Sob carga local, a conferência levou até 4,86 s. Essa mudança afeta somente a validação, sem alterar o limite de memória nem o código do aplicativo.
+
 ### Compilação 226
 
 **[M269 · Cópia no Google Drive](../README.md#enviar-uma-cópia-ao-google-drive).** A janela exibe a conta, sugere um nome distinto e mostra o ID antes do envio. O cliente OAuth é escolhido em um arquivo local. O Mountly detecta se o JSON foi trocado e bloqueia a seleção do mesmo conteúdo para envio, inclusive com outro nome. Se a resposta final não chegar, é possível [conferir a tentativa sem repetir o envio](RECOVERY.md#conferir-um-envio-incerto-no-google-drive).
