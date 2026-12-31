@@ -415,6 +415,7 @@ A [comparação por aplicativo](CONCORRENTES.md#dez-opções-de-acesso-pelo-find
 
 ## Operações em lote no servidor
 
+- [x] **[M301 · Concorrência ao concluir um envio S3 multipartes](BUILD.md#concorrência-na-conclusão-multipartes).** Colocar a segunda gravação dentro do pedido de conclusão. Conferir os históricos e os bytes após perder a resposta de uma parte ou da publicação. Exigir uma única tentativa e nenhuma parte abandonada.
 - [x] **[M300 · Preservar as duas edições ao mover no S3](STATUS.md#compilação-254).** Alterar a origem e o destino durante o DELETE. Exigir uma cópia local recuperável antes da remoção, conferir o conteúdo final, recusar exclusões em serviços compatíveis sem histórico verificável e sinalizar versões ocultas. Reabrir após queda antes e depois da remoção.
 - [x] **[M299 · Retomar renomeações no WebDAV](STATUS.md#compilação-253).** Reaproveitar a seleção sem repetir operações incertas ou confirmadas. Manter a exportação do original e conferir a concorrência entre aprovações independentes.
 

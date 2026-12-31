@@ -126,6 +126,18 @@ O S3 devolve a chave inteira de cada objeto na [listagem do prefixo](https://doc
 
 A verificação final percorre todas as pastas. O Mountly rejeita a ausência de um componente, um arquivo no lugar de uma pasta ou uma grafia diferente. O tamanho, a data e a versão devem continuar iguais. A prova guarda um diário em cada recusa, reabre o registro e confere os bytes salvos. Para um arquivo a três níveis da raiz, com uma página por pasta, o laboratório exige quatro listagens antes do envio, uma antes da leitura e quatro na confirmação. As cópias em lote mantêm as próprias verificações de prefixo.
 
+### Concorrência na conclusão multipartes
+
+```sh
+swift build --build-tests
+MOUNTLY_MINIO="$PWD/.build/tools/minio" MOUNTLY_S3_COMPLETION=1 .build-fixtures/bin/python scripts/fixtures.py
+.build-fixtures/bin/python scripts/s3_completion.py
+```
+
+Em M301, a interface que atende o Finder recebe 16 MiB mais 37 bytes por envio. O servidor recebe duas partes de 8 MiB e uma de 37 bytes. Na criação e na substituição, o segundo cliente grava enquanto a conclusão ainda está em trânsito ou depois de publicada, antes da resposta ao Mac. Outros cenários interrompem a resposta da segunda parte ou da conclusão. A conta de teste consulta todas as versões e verifica o conteúdo de cada uma, o arquivo atual, as cópias locais exportadas e a ausência de partes pendentes.
+
+Em 31 de dezembro, a compilação 254 passou nos dez cenários com MinIO e nos mesmos dez com RustFS e Alpine. Os dois servidores responderam 412 quando o concorrente terminou primeiro. Após uma conclusão aceita seguida de edição externa, o Mountly detectou a divergência sem sobrescrever o novo conteúdo. As duas respostas de conclusão perdidas por servidor deixaram apenas uma publicação cada. O teste usa dados descartáveis em serviços locais.
+
 ### Mover e apagar no S3
 
 Use dados gerados localmente. O cliente Swift passa pela interface de rede que atende o Finder. O teste encerra dois processos de propósito, um imediatamente antes da remoção e outro logo depois. Reabra as pendências em um processo independente para verificar os bytes. A leitura das pendências não deve emitir pedidos ao bucket.
