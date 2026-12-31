@@ -521,6 +521,20 @@ Depois de remover o servidor, outro processo Swift exporta as sete pendências d
 
 Este teste trabalha diretamente com o núcleo do Mountly. A suspensão é de um processo de teste. Continuam separados os testes com discos montados, dois Finders, repouso físico e provedores comerciais. Uma gravação de outro cliente depois da última consulta do Mountly ainda depende das garantias de publicação do servidor.
 
+### Concorrência durante o último comando
+
+Para inserir a alteração do Linux depois da última listagem feita pelo Mac, use
+
+```sh
+.build-fixtures/bin/python scripts/docker_lab.py --last-write
+.build-fixtures/bin/python scripts/docker_lab.py --observe-overwrite
+```
+
+Cada caso começa com um nome novo ou uma atualização. O servidor de arquivos aguarda a escrita e a releitura do outro cliente antes de executar a renomeação. No S3 e no WebDAV o intermediário segura a requisição condicional. O Mac e o Linux conferem o conteúdo final. Em uma publicação recusada o Mac verifica a cópia local recuperável e, quando o original havia saído do destino, seu backup.
+
+- `--last-write` exige que os dados do segundo cliente sobrevivam nos 12 casos. O servidor FTP de teste usa [renameat2 com RENAME_NOREPLACE](https://man7.org/linux/man-pages/man2/rename.2.html) do Linux, que recusa um nome ocupado.
+- `--observe-overwrite` usa a renomeação padrão do pyftpdlib nos três modos FTP. É um diagnóstico destrutivo somente de dados sintéticos. Em caso de substituição a saída indica `PEER OVERWRITTEN`. O código de saída zero indica que a observação terminou. O TLS protege o transporte e não muda essa decisão do servidor.
+
 ### Comparação com o rclone
 
 Para testar separadamente a gravação genérica, instale o rclone em `.build/tools/rclone` ou indique o binário do Mac em `MOUNTLY_RCLONE` e acrescente `--rclone-checks`. A saída `OBSERVED` descreve o comportamento de outros clientes.

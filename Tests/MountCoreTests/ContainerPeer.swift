@@ -75,6 +75,48 @@ import Testing
       }
     }
 
+    /// Observe the server's actual conflict semantics after the very
+    /// last listing. Keep this characterization separate from assertions
+    /// about an earlier, detectable conflict.
+    func latePublication() async throws {
+      let mac = try client()
+      let update = scenario == "late-update"
+      let prior = update ? try await mac.stat(path) : nil
+      let journal = try Journal(
+        profile: profile, path: path, size: Int64(length),
+        version: prior?.etag ?? "", base: base.appendingPathComponent("late-journals"))
+      try local.write(to: journal.file)
+      let proof = try fileDigest(journal.file)
+      try journal.beginUpload(proof)
+      var published = false
+      do {
+        try await mac.apply(
+          .put(journal.file, prior), to: path, expected: proof,
+          baseline: update ? Data(SHA256.hash(data: original)) : nil, journal: journal)
+        published = true
+      } catch let error as Failure {
+        try journal.recordFailure(error)
+        let saved = try PendingUpload(folder: journal.folder)
+        try #require(try saved.hasVerifiedPayload())
+        try #require(saved.canRecover)
+      }
+      let fresh = try client()
+      let entry = try await fresh.stat(path)
+      try #require(entry.size == length)
+      let bytes = try await fresh.read(path, entry: entry, at: 0, count: length)
+      let intact = bytes == other
+      try #require(intact || bytes == local)
+      try #require(published != intact)
+      if update, profile.kind != .s3 {
+        let backup = try #require(PendingUpload(folder: journal.folder).locations?.backup)
+        let saved = try await fresh.stat(backup)
+        let copy = try await fresh.read(backup, entry: saved, at: 0, count: length)
+        try #require(copy == original)
+      }
+      if published { try journal.confirmed() }
+      print("OBSERVED", profile.kind.rawValue, scenario, "peer-preserved=\(intact)")
+    }
+
     func recover(_ record: PendingUpload) throws {
       try #require(record.path == path && record.canRecover)
       let destination = base.appendingPathComponent(path)
@@ -140,6 +182,12 @@ import Testing
     let env = ProcessInfo.processInfo.environment
     let kind = try #require(env["MOUNTLY_DOCKER_PROVIDER"].flatMap(Provider.init(rawValue:)))
     try #require(fixtureProviders.contains(kind))
+    if env["MOUNTLY_DOCKER_LATE"] == "1" {
+      for scenario in ["late-create", "late-update"] {
+        try await ContainerPeer(env, kind: kind, scenario: scenario).latePublication()
+      }
+      return
+    }
     let scenarios = [
       "single", "update", "stale", "create", "replace", "sleep", "drop", "short", "lost",
     ]

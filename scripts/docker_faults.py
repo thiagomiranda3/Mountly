@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 
 
 @contextmanager
-def interruptions(remote):
+def interruptions(remote, late=False):
     if remote.kind not in ("S3", "WebDAV"):
         yield remote.port
         return
@@ -38,6 +38,10 @@ def interruptions(remote):
                 remote.races[target] = remote.races.get(target, 0) + 1
                 if remote.races[target] == 1:
                     remote.write(target, b"Linux peer")
+            if late and method in {"PUT", "MOVE"} and target in {"late-create.bin", "late-update.bin"}:
+                remote.races[target] = remote.races.get(target, 0) + 1
+                if remote.races[target] == 1:
+                    remote.write(target, b"L" * remote.size)
             prefix = self.rfile.read(min(size, 4096))
             drop = prefix.startswith(b"MOUNTLY-TEST-drop\n")
             short = prefix.startswith(b"MOUNTLY-TEST-short\n")
@@ -94,5 +98,5 @@ def interruptions(remote):
         finally:
             proxy.shutdown()
             worker.join(5)
-    if events != ["drop", "short", "lost"]:
+    if events != ([] if late else ["drop", "short", "lost"]):
         raise RuntimeError(f"Unexpected {remote.kind} events: {events}")

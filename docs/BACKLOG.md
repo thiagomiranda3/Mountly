@@ -372,3 +372,4 @@ A [comparação por aplicativo](CONCORRENTES.md#dez-opções-de-acesso-pelo-find
 ## Laboratório com clientes Linux
 
 - [x] **[M227 · Validar escritas em sistemas independentes](STATUS.md#validação-entre-macos-e-linux).** Rodar os seis transportes com cliente Linux concorrente, suspensão do processo do Mac, queda de rede e resposta perdida. Conferir todas as pendências com o servidor removido.
+- [x] **[M228 · Concorrer durante a operação final](BUILD.md#concorrência-durante-o-último-comando).** Confirmar a criação e a atualização do outro cliente depois da última consulta. Comparar dois comportamentos do servidor FTP, conferir os bytes dos dois clientes e verificar a recuperação.

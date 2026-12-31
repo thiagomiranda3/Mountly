@@ -127,8 +127,11 @@ class Lab:
             timeout=25,
         ).stdout
 
+
 class Remote:
-    def __init__(self, lab, kind):
+    size = SIZE
+
+    def __init__(self, lab, kind, *, no_replace=False):
         self.lab = lab
         self.kind = kind
         self.races = {}
@@ -154,7 +157,7 @@ class Remote:
                          "--s3-endpoint", "http://s3:9000", "--s3-force-path-style"]
             self.root = ":s3:mountly-test/" + self.prefix
         elif kind in PROVIDERS:
-            self.start_files()
+            self.start_files(no_replace)
         else:
             raise ValueError(kind)
 
@@ -172,7 +175,7 @@ class Remote:
             raise error
         print("Started", kind, "on Mac loopback", self.port, flush=True)
 
-    def start_files(self):
+    def start_files(self, no_replace):
         ssh = self.kind == "SFTP"
         host = self.kind.replace("-", "").lower()
         command = [self.kind]
@@ -180,6 +183,8 @@ class Remote:
         if not ssh:
             first, last = passive_ports()
             flags = ["-p", f"127.0.0.1:{first}-{last}:{first}-{last}"]
+            if no_replace:
+                flags += ["-e", "NO_REPLACE=1"]
             command += [host, str(first), str(last)]
         if self.lab.files is None:
             self.lab.files = docker("build", "--quiet", str(ROOT / "scripts/docker"), timeout=300)
@@ -233,18 +238,27 @@ class Remote:
         require(self.read(name) == data, f"Linux could not confirm {name}")
 
 
-def run_swift(remote, base, port):
-    for name in ("replace.bin", "stale.bin", "update.bin", "drop.bin", "short.bin"):
-        remote.write(name, b"A" * SIZE)
+MAC_TEST = ["swift", "test", "--skip-build", "--filter", "dockerPeerPublication"]
+
+
+def swift_env(remote, base, port):
     env = dict(os.environ, MOUNTLY_DOCKER_PEER=str(base), MOUNTLY_DOCKER_PROVIDER=remote.kind,
                MOUNTLY_DOCKER_PYTHON=sys.executable, MOUNTLY_DOCKER_PAUSE=str(ROOT / "scripts/two_macs.py"),
                MOUNTLY_DOCKER_PREFIX=remote.prefix, MOUNTLY_DOCKER_PORT=str(port))
     env.pop("MOUNTLY_DOCKER_REOPEN", None)
+    env.pop("MOUNTLY_DOCKER_LATE", None)
     if remote.mac_trust:
         trust = base / "public"
         trust.write_text(remote.mac_trust, encoding="ascii")
         env["MOUNTLY_TEST_HOSTS" if remote.kind == "SFTP" else "MOUNTLY_TEST_CA"] = str(trust)
-    cmd = ["swift", "test", "--skip-build", "--filter", "dockerPeerPublication"]
+    return env
+
+
+def run_swift(remote, base, port):
+    for name in ("replace.bin", "stale.bin", "update.bin", "drop.bin", "short.bin"):
+        remote.write(name, b"A" * SIZE)
+    env = swift_env(remote, base, port)
+    cmd = MAC_TEST
     seen = set()
     deadline = time.monotonic() + 150
     log = base / "mac.log"
@@ -292,6 +306,60 @@ def run_swift(remote, base, port):
         require((base / (name + ".bin")).read_bytes() == marker + b"M" * (SIZE - len(marker)),
                 f"Recovered file mismatch for {name}")
     print(f"PASS {remote.kind} macOS + Linux. 9 live and 7 recovered files checked", flush=True)
+
+
+def run_late(remote, base, port, observe):
+    """Place a verified peer write *inside* the final server operation."""
+    remote.write("late-update.bin", b"A" * SIZE)
+    names = ("late-create.bin", "late-update.bin")
+    env = dict(swift_env(remote, base, port), MOUNTLY_DOCKER_LATE="1")
+    log = base / "late.log"
+    http = remote.kind in ("WebDAV", "S3")
+    with log.open("wb") as output:
+        mac = subprocess.Popen(MAC_TEST, cwd=ROOT, env=env, stdout=output, stderr=subprocess.STDOUT)
+        try:
+            if not http:
+                cid = remote.lab.ids[-1]
+                for name in names:
+                    docker("exec", cid, "/bin/sh", "-ec", """
+                        i=0
+                        while [ ! -f "/work/$1.ready" ] && [ "$i" -lt 400 ]; do
+                            i=$((i+1))
+                            sleep .04
+                        done
+                        test -f "/work/$1.ready"
+                    """, "peer", name, timeout=25)
+                    try:
+                        remote.write(name, b"L" * SIZE)
+                    finally:
+                        docker("exec", cid, "touch", "/work/" + name + ".done")
+            mac.wait(timeout=60)
+        finally:
+            if mac.poll() is None:
+                mac.terminate()
+                mac.wait(timeout=10)
+            report = log.read_text(errors="replace")
+            print(report[-1600:], flush=True)
+    require(mac.returncode == 0, f"Missing {remote.kind} test results")
+    if http:
+        require(remote.races == {name: 1 for name in names}, f"Missing peer writes: {remote.races}")
+    for name in names:
+        outcome = remote.read(name)
+        scenario = name.removesuffix(".bin")
+        marker = f"MOUNTLY-TEST-{scenario}\n".encode()
+        ours = marker + b"M" * (SIZE - len(marker))
+        require(outcome in (ours, b"L" * SIZE), "Unknown final content")
+        preserved = outcome != ours
+        require(f"{scenario} peer-preserved={str(preserved).lower()}" in report,
+                f"Clients disagree on {remote.kind}/{name}")
+        if observe:
+            print("OBSERVED", remote.kind, name, "peer preserved" if preserved else "PEER OVERWRITTEN",
+                  flush=True)
+        else:
+            require(preserved, f"Linux data was overwritten in {remote.kind}/{name}")
+            print("PASS", remote.kind, name, "peer preserved during final publication", flush=True)
+    docker("container", "rm", "-f", "-v", remote.lab.ids.pop())
+
 
 def rclone_races(remote, base, port):
     """Observe generic clients independently, never classify a lost peer as safe."""
@@ -341,16 +409,28 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--provider", choices=PROVIDERS, action="append")
     parser.add_argument("--skip-build", action="store_true")
-    parser.add_argument("--rclone-checks", action="store_true", help="also characterize generic rclone writes")
+    exclusive = parser.add_mutually_exclusive_group()
+    exclusive.add_argument("--last-write", action="store_true", help="characterize final server conflicts")
+    exclusive.add_argument("--rclone-checks", action="store_true", help="also characterize generic rclone writes")
+    exclusive.add_argument("--observe-overwrite", action="store_true",
+                           help="observe unsafe RNTO with ordinary FTP servers on synthetic files")
     args = parser.parse_args()
+    kinds = args.provider or PROVIDERS
+    if args.observe_overwrite:
+        if any(not k.startswith("FTP") for k in (args.provider or [])):
+            parser.error("--observe-overwrite is for FTP and FTPS")
+        kinds = [k for k in kinds if k.startswith("FTP")]
     if not args.skip_build:
         subprocess.run(["swift", "test", "--filter", "dockerPeerPublication"], cwd=ROOT, check=True)
     lab = Lab()
     with lab.network():
-        for kind in args.provider or PROVIDERS:
+        for kind in kinds:
             with tempfile.TemporaryDirectory(prefix="mountly-alpine-") as workspace:
-                remote = Remote(lab, kind)
-                with interruptions(remote) as port:
+                remote = Remote(lab, kind, no_replace=args.last_write)
+                with interruptions(remote, late=args.last_write or args.observe_overwrite) as port:
+                    if args.last_write or args.observe_overwrite:
+                        run_late(remote, Path(workspace).resolve(), port, args.observe_overwrite)
+                        continue
                     if args.rclone_checks:
                         if kind == "WebDAV":
                             rclone_races(remote, Path(workspace).resolve(), port)

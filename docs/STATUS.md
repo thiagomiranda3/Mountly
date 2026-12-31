@@ -2,6 +2,8 @@
 
 ## Validação entre macOS e Linux
 
+**[M228 · Conflito durante o último comando](BUILD.md#concorrência-durante-o-último-comando).** Em 30 de dezembro, o cliente Linux gravou e confirmou o conteúdo enquanto o Mac aguardava a publicação. S3, WebDAV e SFTP preservaram o arquivo nos seis casos. No FTP e nos dois modos FTPS, a renomeação comum do pyftpdlib substituiu a versão do Linux nos seis casos. A mesma rodada preservou todos os arquivos quando o servidor usou a renomeação sem substituição do Linux. Isso mede os servidores de teste. Uma conferência antecipada do cliente não fecha o intervalo entre a consulta e a escrita.
+
 **[M227 · Escritores independentes em contêineres](BUILD.md#clientes-linux-no-docker).** Em 30 de dezembro, os seis protocolos passaram nos 54 casos de publicação usando o núcleo Swift no Mac, servidores no Docker e outro escritor no Alpine. Em processos novos, com os servidores removidos, o Mountly exportou as 42 edições pendentes. A conferência de todos os bytes passou. A execução com diagnósticos levou cerca de um minuto com as imagens já disponíveis.
 
 Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-existing` retornaram sucesso e sobrescreveram uma criação concorrente confirmada pelo Linux. O ensaio do FTPS registrou respostas de sucesso do servidor com transferências incompletas. O rclone recusou dois desses envios em 12 tentativas na rodada com os seis protocolos. A frequência variou entre as rodadas. Isso reforça a importância da conferência de conteúdo. A causa das interrupções entre esses dois programas continua indeterminada.

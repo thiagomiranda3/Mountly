@@ -1,17 +1,20 @@
 #!/usr/bin/env python3
 """Disposable server for the local container integration tests."""
 import asyncio
+import ctypes
 from datetime import datetime, timedelta, timezone
 from ipaddress import ip_address
 import os
 from pathlib import Path
 import sys
+import time
 
 import asyncssh
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from pyftpdlib.authorizers import DummyAuthorizer
+from pyftpdlib.filesystems import AbstractedFS
 from pyftpdlib.handlers import FTPHandler, TLS_FTPHandler
 from pyftpdlib.servers import FTPServer
 
@@ -35,6 +38,17 @@ def shorten(name):
             record("short")
 
 
+LATE = {"late-create.bin", "late-update.bin"}
+
+
+def late(old, new):
+    target = Path(os.fsdecode(new)).name
+    if target in LATE and old and os.fsdecode(old).endswith(".partial"):
+        (WORK / (target + ".ready")).touch(exist_ok=False)
+        return WORK / (target + ".done")
+    return None
+
+
 class Files(asyncssh.SFTPServer):
     def write(self, file_obj, offset, data):
         if offset == 0 and data.startswith(b"MOUNTLY-TEST-drop\n"):
@@ -52,7 +66,21 @@ class Files(asyncssh.SFTPServer):
             shorten(name)
         return result
 
-    def rename(self, oldpath, newpath):
+    async def wait_for_peer(self, old, new):
+        signal = late(old, new)
+        if signal:
+            deadline = time.monotonic() + 15
+            while not signal.exists():
+                if time.monotonic() > deadline:
+                    raise asyncssh.SFTPFailure("Peer timeout")
+                await asyncio.sleep(.025)
+
+    async def posix_rename(self, oldpath, newpath):
+        await self.wait_for_peer(oldpath, newpath)
+        return super().posix_rename(oldpath, newpath)
+
+    async def rename(self, oldpath, newpath):
+        await self.wait_for_peer(oldpath, newpath)
         result = super().rename(oldpath, newpath)
         if newpath.endswith(b"/lost.bin"):
             record("lost")
@@ -77,7 +105,20 @@ class Faults:
 
     def ftp_RNTO(self, path):
         self.lose_reply = Path(path).name == "lost.bin"
-        return super().ftp_RNTO(path)
+        signal = late(self._rnfr, path)
+        proceed = super().ftp_RNTO
+        if not signal:
+            return proceed(path)
+        deadline = time.monotonic() + 15
+
+        def resume():
+            if signal.exists():
+                proceed(path)
+            elif time.monotonic() > deadline:
+                self.respond("451 Peer timeout.")
+            else:
+                self.ioloop.call_later(.025, resume)
+        resume()
 
     def respond(self, response, *args, **kwargs):
         if self.lose_reply and response.startswith("250 "):
@@ -152,8 +193,23 @@ def tls(handler, host):
     handler.tls_data_required = True
 
 
+class NoReplaceFS(AbstractedFS):
+    """Use the Linux no-replace operation, not a second existence check."""
+
+    def rename(self, src, dst):
+        rename = ctypes.CDLL(None, use_errno=True).renameat2
+        rename.argtypes = (ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint)
+        rename.restype = ctypes.c_int
+        at_fdcwd, noreplace = -100, 1
+        if rename(at_fdcwd, os.fsencode(src), at_fdcwd, os.fsencode(dst), noreplace) < 0:
+            number = ctypes.get_errno()
+            raise OSError(number, os.strerror(number))
+
+
 def ftp(kind, host, first, last):
     handler = {"FTP": Plain, "FTPS": Explicit, "FTPS-Implicit": Implicit}[kind]
+    if os.getenv("NO_REPLACE") == "1":
+        handler.abstracted_fs = NoReplaceFS
     handler.authorizer = DummyAuthorizer()
     handler.authorizer.add_user("fixture", "test-only", str(FILES), perm="elradfmwT")
     handler.passive_ports = range(int(first), int(last) + 1)
