@@ -136,10 +136,14 @@ private func recheckSavedDAVBatch(
     mode.hasSuffix("-picked") ? ["00000000": false, "00000001": false, "00000002": false] : nil
   let control = DownloadControl()
   if mode == "recheck-final" {
-    control.observeFolderVerification { current in
-      current.pause()
-      current.resume()
-    }
+    #if DEBUG
+      control.observeFolderVerification { current in
+        current.pause()
+        current.resume()
+      }
+    #else
+      throw Failure("The final verification probe requires a debug build.")
+    #endif
   }
   let afterFirstTwo = mode == "recheck-paused" || mode == "recheck-stable"
   let resume = mode == "recheck-resume" || selected != nil
