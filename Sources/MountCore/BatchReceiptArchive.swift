@@ -22,16 +22,22 @@ extension BatchReceipts {
       else { throw movedArchive }
     }
 
-    @concurrent package func history(index: Int = 0) async throws -> HistoryPage {
-      try validate()
-      let page = try await BatchReceipts.history(
-        id, index: index, base: url.deletingLastPathComponent())
-      try validate()
-      return page
+    package func history(index: Int = 0, isolation: isolated (any Actor)? = #isolation) async throws
+      -> HistoryPage
+    {
+      try await RecoveryIO.readCopy(isolation: isolation) {
+        try validate()
+        let page = try BatchReceipts.historyOnFileQueue(
+          id, index: index, base: url.deletingLastPathComponent())
+        try validate()
+        return page
+      }
     }
 
-    @concurrent package func locate(_ item: Summary? = nil) async throws -> URL {
-      try await withTaskExecutorPreference(DispatchQueue.global(qos: .utility)) {
+    package func locate(_ item: Summary? = nil, isolation: isolated (any Actor)? = #isolation)
+      async throws -> URL
+    {
+      try await RecoveryIO.readCopy(isolation: isolation) {
         try validate()
         guard let item else { return url }
         guard item.recognized, let info = try FolderCopy.info(item.id.deletingLastPathComponent()),
@@ -52,19 +58,22 @@ extension BatchReceipts {
     fileprivate let root: URL
     fileprivate let node: CopyNode?
 
-    @concurrent package func locate() async throws -> URL {
-      try Task.checkCancellation()
-      guard let node, let actual = try Journal.checkedDirectory(at: root.path),
-        CopyNode(actual) == node
-      else { throw movedArchive }
-      return root
+    package func locate(isolation: isolated (any Actor)? = #isolation) async throws -> URL {
+      try await RecoveryIO.readCopy(isolation: isolation) {
+        guard let node, let actual = try Journal.checkedDirectory(at: root.path),
+          CopyNode(actual) == node
+        else { throw movedArchive }
+        return root
+      }
     }
   }
 
   /// Called only when the user opens local data settings. Inspect at most
   /// the first candidate per profile, without opening receipts or pages.
-  @concurrent package static func archive(base: URL) async throws -> Archive {
-    try await withTaskExecutorPreference(DispatchQueue.global(qos: .utility)) {
+  package static func archive(base: URL, isolation: isolated (any Actor)? = #isolation) async throws
+    -> Archive
+  {
+    try await RecoveryIO.readCopy(isolation: isolation) {
       try Task.checkCancellation()
       guard let original = try Journal.checkedDirectory(at: base.path) else {
         return Archive(folders: [], unidentified: false, root: base, node: nil)

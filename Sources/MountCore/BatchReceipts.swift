@@ -99,21 +99,25 @@ package enum BatchReceipts {
 
   /// Only local directory metadata belongs on the overview. Read and
   /// validate the contents of a record when the user opens that record.
-  @concurrent package static func history(
-    _ id: UUID, index: Int = 0, base: URL
+  package static func history(
+    _ id: UUID, index: Int = 0, base: URL, isolation: isolated (any Actor)? = #isolation
   ) async throws -> HistoryPage {
-    try await withTaskExecutorPreference(DispatchQueue.global(qos: .utility)) {
-      try Task.checkCancellation()
-      #if DEBUG || MOUNTLY_BENCH
-        HistoryPage.starting?()
-      #endif
-      let slice = try Journal.page(id, index: index, limit: HistoryPage.limit, base: base)
-      let records = try slice.rows.map { folder in
-        try Task.checkCancellation()
-        return try Summary(folder)
-      }
-      try Task.checkCancellation()
-      return HistoryPage(records: records, index: slice.index, total: slice.total)
+    try await RecoveryIO.readCopy(isolation: isolation) {
+      try historyOnFileQueue(id, index: index, base: base)
     }
+  }
+
+  static func historyOnFileQueue(_ id: UUID, index: Int, base: URL) throws -> HistoryPage {
+    try Task.checkCancellation()
+    #if DEBUG || MOUNTLY_BENCH
+      HistoryPage.starting?()
+    #endif
+    let slice = try Journal.page(id, index: index, limit: HistoryPage.limit, base: base)
+    let records = try slice.rows.map { folder in
+      try Task.checkCancellation()
+      return try Summary(folder)
+    }
+    try Task.checkCancellation()
+    return HistoryPage(records: records, index: slice.index, total: slice.total)
   }
 }

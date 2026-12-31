@@ -10,13 +10,22 @@ package enum RecoveryIO {
   private static let scans = RecoveryTurns(limit: 4)
   private static let transfers = RecoveryTurns(limit: 3)
 
-  @concurrent static func readCopy<T: Sendable>(
-    on queue: DispatchQueue, _ body: @Sendable () throws -> T
+  /// Install the preference on the caller's actor. A hop to the default
+  /// cooperative executor first would queue local work behind unrelated tasks.
+  static func readCopy<T: Sendable>(
+    on queue: DispatchQueue = .global(qos: .utility), isolation: isolated (any Actor)? = #isolation,
+    _ body: @Sendable () throws -> T
   ) async throws -> T {
-    try await withTaskExecutorPreference(queue) {
-      try Task.checkCancellation()
-      return try body()
+    try await withTaskExecutorPreference(queue, isolation: isolation) {
+      try await readOnFileQueue(body)
     }
+  }
+
+  @concurrent private static func readOnFileQueue<T: Sendable>(
+    _ body: @Sendable () throws -> T
+  ) async throws -> T {
+    try Task.checkCancellation()
+    return try body()
   }
 
   @concurrent static func read<T: Sendable>(

@@ -40,8 +40,10 @@ package struct GoogleDriveClient: Sendable, CustomStringConvertible, CustomDebug
     Failure(L("Escolha o JSON de um cliente OAuth para computador do Google."))
   }
 
-  package static func read(_ url: URL, excluding mounts: [URL] = []) async throws -> Self {
-    try await RecoveryIO.readCopy(on: RecoveryIO.files) {
+  package static func read(
+    _ url: URL, excluding mounts: [URL] = [], isolation: isolated (any Actor)? = #isolation
+  ) async throws -> Self {
+    try await RecoveryIO.readCopy(on: RecoveryIO.files, isolation: isolation) {
       try OfflineDocument.read(url, excluding: mounts) { fd, stamp in
         let size = stamp.modified.bytes
         guard (1...Int64(registrationLimit)).contains(size) else { throw invalid }
@@ -120,8 +122,10 @@ package struct GoogleDriveRegistration: Sendable, CustomStringConvertible,
   private let url: URL
   private let digest: Data
 
-  package init(_ url: URL, excluding mounts: [URL] = []) async throws {
-    let client = try await GoogleDriveClient.read(url, excluding: mounts)
+  package init(
+    _ url: URL, excluding mounts: [URL] = [], isolation: isolated (any Actor)? = #isolation
+  ) async throws {
+    let client = try await GoogleDriveClient.read(url, excluding: mounts, isolation: isolation)
     self.url = url
     id = client.id
     digest = client.registrationDigest
@@ -135,8 +139,10 @@ package struct GoogleDriveRegistration: Sendable, CustomStringConvertible,
     try OfflineDocument.requireUnmanaged(url.path, excluding: mounts)
   }
 
-  package func open(excluding mounts: [URL] = []) async throws -> GoogleDriveClient {
-    let client = try await GoogleDriveClient.read(url, excluding: mounts)
+  package func open(excluding mounts: [URL] = [], isolation: isolated (any Actor)? = #isolation)
+    async throws -> GoogleDriveClient
+  {
+    let client = try await GoogleDriveClient.read(url, excluding: mounts, isolation: isolation)
     guard client.id == id, client.registrationDigest == digest else {
       throw Failure(L("O JSON de autorização mudou. Selecione o arquivo novamente."), 412)
     }

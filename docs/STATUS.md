@@ -10,6 +10,12 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC24 · Em desenvolvimento
 
+### Compilação 251
+
+**[M297 · Seleção e histórico com o Swift ocupado](BUILD.md#leituras-da-janela-de-cópia-com-o-swift-ocupado).** Com um único trabalhador cooperativo ocupado por dois segundos, a compilação 250 aguardava a liberação até para abrir um documento de sete bytes. O mesmo ocorreu ao escolher e reler o JSON do Google Drive e ao contar, listar, abrir ou conferir as tentativas locais. A janela agora encaminha essas leituras à fila de arquivos antes da primeira suspensão. A tarefa conserva a possibilidade de cancelamento.
+
+Em 11 processos separados, as 88 medições terminaram enquanto o trabalhador continuava ocupado. A seleção levou de 2,29 a 3,02 ms. A mediana de abertura do registro e conferência da conta foi 0,78 ms. Em outro teste, a comparação local de 1 GiB recém-gravado levou 452 ms. A memória física atribuída ao processo subiu 896 KiB e o pico de RSS cresceu 1.104 KiB. O teste usa um arquivo local e pode aproveitar o cache do sistema. A suíte Swift passou com 849 testes.
+
 ### Compilação 250
 
 **[M296 · Arrastar um arquivo para a nuvem](BUILD.md#arraste-de-um-arquivo-para-a-nuvem).** As janelas de cópia do Dropbox, OneDrive e Google Drive aceitam um documento do Finder para revisão. Escolher ou arrastar usa a mesma leitura local, com a materialização de arquivos sob demanda desativada durante a inspeção. Uma troca do item por outro do mesmo tamanho durante a abertura da pasta interrompe a seleção. O cliente do Google exige um JSON escolhido em separado, conferido novamente antes da autorização.

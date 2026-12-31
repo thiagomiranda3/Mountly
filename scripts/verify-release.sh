@@ -137,6 +137,8 @@ MOUNTLY_EDITOR_SERVERS=1 MOUNTLY_MINIO="$minio" "$python" scripts/fixtures.py
 MOUNTLY_EDITOR_SERVERS=1 MOUNTLY_S3_SERVER="$MOUNTLY_RCLONE" "$python" scripts/fixtures.py
 LIBDISPATCH_COOPERATIVE_POOL_STRICT=1 MOUNTLY_INSPECT_POOL=1 swift test --skip-build \
     --filter localCopyInspectionDeliversWhileCooperativePoolIsBusy
+LIBDISPATCH_COOPERATIVE_POOL_STRICT=1 MOUNTLY_INSPECT_POOL=1 swift test --skip-build \
+    --filter cloudSelectionDeliversWhileCooperativePoolIsBusy
 MOUNTLY_MOUNT_OUTCOMES=1 swift test --skip-build --filter mountHelperConfirmsLostReplies
 LIBDISPATCH_COOPERATIVE_POOL_STRICT=1 swift test --skip-build \
   --filter 'pairedTailUsesOnlyTheReservedAllowance|helperQuery|abortWhenBackpressured|streamSplitsUnevenCallbacks|metadataPaddingIsIndependentOfRemoteObjects'

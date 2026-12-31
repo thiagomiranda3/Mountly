@@ -30,6 +30,8 @@ jobs:
           swift test
           LIBDISPATCH_COOPERATIVE_POOL_STRICT=1 MOUNTLY_INSPECT_POOL=1 swift test --skip-build \
             --filter localCopyInspectionDeliversWhileCooperativePoolIsBusy
+          LIBDISPATCH_COOPERATIVE_POOL_STRICT=1 MOUNTLY_INSPECT_POOL=1 swift test --skip-build \
+            --filter cloudSelectionDeliversWhileCooperativePoolIsBusy
           LIBDISPATCH_COOPERATIVE_POOL_STRICT=1 swift test --skip-build \
             --filter 'metadataPaddingIsIndependentOfRemoteObjects|pairedTailUsesOnlyTheReservedAllowance|helperQuery|abortWhenBackpressured|streamSplitsUnevenCallbacks'
           plutil -lint Resources/*/*.strings

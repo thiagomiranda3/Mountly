@@ -65,12 +65,14 @@ private struct SelectedDirectory: Sendable {
     guard holdCooperativeWorker(ready) else { throw Failure("Test worker failed to start") }
     let start = ContinuousClock.now
     print("DESTINATION ready", begin.duration(to: start))
-    let result = try await LocalCopyFolder.$inspecting.withValue({
-      guard !Thread.isMainThread else { throw Failure("Destination opened on main thread") }
-      print("DESTINATION opened", start.duration(to: .now))
-    }) {
-      try await LocalCopyFolder.inspect(f.parent, freeName: f.dest.lastPathComponent)
-    }
+    let result = try await LocalCopyFolder.$inspecting.withValue(
+      {
+        guard !Thread.isMainThread else { throw Failure("Destination opened on main thread") }
+        print("DESTINATION opened", start.duration(to: .now))
+      },
+      operation: {
+        try await LocalCopyFolder.inspect(f.parent, freeName: f.dest.lastPathComponent)
+      })
     MainActor.preconditionIsolated()
     let approval = CopyApproval(
       f.dest, in: result, from: f.storage, generation: f.storage.sessionGeneration)
@@ -149,9 +151,11 @@ private struct SelectedDirectory: Sendable {
     }
     await #expect(throws: CancellationError.self) { try await cancelled.value }
     await #expect(throws: Failure.self) {
-      try await LocalCopyFolder.$inspecting.withValue({ try f.replace() }) {
-        try await f.approval()
-      }
+      try await LocalCopyFolder.$inspecting.withValue(
+        { try f.replace() },
+        operation: {
+          try await f.approval()
+        })
     }
     try f.checkReplacement()
   }
@@ -239,3 +243,59 @@ func copyApprovalRefusesAReplacementAfterReadingTheSource(folder: Bool, replace:
   let partial = f.moved.appendingPathComponent(CopyCheckpoint.folder(for: f.dest).lastPathComponent)
   #expect(try Data(contentsOf: partial.appendingPathComponent("content")) == bytes)
 }
+
+#if DEBUG
+  @MainActor func checkCloudRead(_ label: String, _ work: @MainActor () async throws -> Void)
+    async throws
+  {
+    let release = DispatchSemaphore(value: 0)
+    defer { release.signal() }
+    let ready = DispatchSemaphore(value: 0)
+    let worker = Task.detached(priority: Task.currentPriority) {
+      ready.signal()
+      return holdCooperativeWorker(release)
+    }
+    guard holdCooperativeWorker(ready) else { throw Failure("Test worker failed to start") }
+    let start = ContinuousClock.now
+    try await work()
+    MainActor.preconditionIsolated()
+    let delivered = start.duration(to: .now)
+    release.signal()
+    let independent = await worker.value
+    print("CLOUD", label, "delivered", delivered, "independent", independent)
+    #expect(independent, "Waited for the Swift worker during \(label)")
+  }
+
+  /// Separate process from the destination test. A single Swift worker
+  /// starts an unrelated request and stays occupied until the UI gets its
+  /// answer, or until the safety timeout fires.
+  @MainActor @Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_INSPECT_POOL"] == "1"))
+  func cloudSelectionDeliversWhileCooperativePoolIsBusy() async throws {
+    try #require(ProcessInfo.processInfo.environment["LIBDISPATCH_COOPERATIVE_POOL_STRICT"] == "1")
+    let f = try SelectedDirectory()
+    defer { f.remove() }
+    let document = f.dest
+    let client = f.parent.appendingPathComponent("config.json")
+    try Data("Visible".utf8).write(to: document, options: .withoutOverwriting)
+    try Data(googleDriveRegistration.utf8).write(to: client, options: .withoutOverwriting)
+
+    try await checkCloudRead("selection") {
+      let file = try await LocalCopyFolder.$inspecting.withValue({
+        guard !Thread.isMainThread else { throw Failure("Document opened on main thread") }
+      }) {
+        try await CloudCopySource.select(document, for: .dropbox)
+      }
+      #expect(file.size == 7)
+    }
+    try await checkCloudRead("client") {
+      let registration = try await GoogleDriveRegistration(client)
+      #expect(registration.id == googleDriveFixtureID)
+    }
+    let registration = try await GoogleDriveRegistration(client)
+    try await checkCloudRead("consent") {
+      let verified = try await registration.open()
+      #expect(verified.id == googleDriveFixtureID)
+    }
+    try await checkHistoryWhilePoolIsBusy()
+  }
+#endif

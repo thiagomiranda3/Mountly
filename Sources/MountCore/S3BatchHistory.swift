@@ -4,10 +4,10 @@ extension S3BatchRecord {
   package typealias Summary = BatchReceipts.Summary
   package typealias HistoryPage = BatchReceipts.HistoryPage
 
-  @concurrent package static func history(
-    _ id: UUID, index: Int = 0, base: URL = root
+  package static func history(
+    _ id: UUID, index: Int = 0, base: URL = root, isolation: isolated (any Actor)? = #isolation
   ) async throws -> HistoryPage {
-    try await BatchReceipts.history(id, index: index, base: base)
+    try await BatchReceipts.history(id, index: index, base: base, isolation: isolation)
   }
 
   /// A reused name does not move the selection to a different receipt.

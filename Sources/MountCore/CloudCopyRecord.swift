@@ -41,17 +41,19 @@ package struct CloudCopyRecord: Identifiable, Sendable, CustomStringConvertible,
 
   /// The initial button needs only a count. Skip the page scan and
   /// individual timestamps until the user actually opens the history.
-  @concurrent package static func count(for profile: UUID, base: URL = root) async throws -> Int {
-    try await withTaskExecutorPreference(DispatchQueue.global(qos: .utility)) {
-      try Task.checkCancellation()
+  package static func count(
+    for profile: UUID, base: URL = root, isolation: isolated (any Actor)? = #isolation
+  ) async throws -> Int {
+    try await RecoveryIO.readCopy(isolation: isolation) {
       return try Journal.displayCount(profile, base: base)
     }
   }
 
   package static func history(
-    for profile: UUID, index: Int = 0, base: URL = root
+    for profile: UUID, index: Int = 0, base: URL = root,
+    isolation: isolated (any Actor)? = #isolation
   ) async throws -> BatchReceipts.HistoryPage {
-    try await BatchReceipts.history(profile, index: index, base: base)
+    try await BatchReceipts.history(profile, index: index, base: base, isolation: isolation)
   }
 
   /// Require the original witness and birth time on the same local
@@ -89,12 +91,15 @@ package struct CloudCopyRecord: Identifiable, Sendable, CustomStringConvertible,
     return (header, seal)
   }
 
-  @concurrent package static func open(
-    _ selected: BatchReceipts.Summary, for current: Account, base: URL = root
+  package static func open(
+    _ selected: BatchReceipts.Summary, for current: Account, base: URL = root,
+    isolation: isolated (any Actor)? = #isolation
   ) async throws -> Self {
-    let record = try reviewed(selected, profile: current.profile.id, base: base)
-    _ = try record.header.intent.owner(for: current)
-    return record
+    try await RecoveryIO.readCopy(isolation: isolation) {
+      let record = try reviewed(selected, profile: current.profile.id, base: base)
+      _ = try record.header.intent.owner(for: current)
+      return record
+    }
   }
 
   /// Keep this private. A caller without the original account can obtain
@@ -118,13 +123,13 @@ package struct CloudCopyRecord: Identifiable, Sendable, CustomStringConvertible,
 
   /// Compare only the data fork of a user-selected file with a sealed
   /// attempt. Do not retain the witness lock while reading a large file.
-  @concurrent package static func compareLocal(
+  package static func compareLocal(
     _ selected: BatchReceipts.Summary, in group: BatchReceipts.ArchiveFolder,
     file: URL, excluding mounts: [URL], base: URL = root,
-    progress: (@Sendable (Double) -> Void)? = nil
+    isolation: isolated (any Actor)? = #isolation, progress: (@Sendable (Double) -> Void)? = nil
   ) async throws -> Bool {
-    let path = try await group.locate(selected)
-    let result = try await RecoveryIO.readCopy(on: RecoveryIO.files) {
+    let path = try await group.locate(selected, isolation: isolation)
+    let result = try await RecoveryIO.readCopy(on: RecoveryIO.files, isolation: isolation) {
       let record = try reviewed(selected, profile: group.id, base: base)
       guard path.path.utf8.elementsEqual(record.folder.path.utf8) else { throw damaged }
       let matches = try record.header.intent.matchesLocal(
@@ -132,7 +137,7 @@ package struct CloudCopyRecord: Identifiable, Sendable, CustomStringConvertible,
       try record.withReviewedRecord { _ in }
       return matches
     }
-    _ = try await group.locate(selected)
+    _ = try await group.locate(selected, isolation: isolation)
     try Task.checkCancellation()
     return result
   }
@@ -150,20 +155,32 @@ package struct CloudCopyRecord: Identifiable, Sendable, CustomStringConvertible,
     return try body(observed.intent)
   }
 
-  @concurrent package func dropboxCheck(for current: Account) async throws -> DropboxCopyReview {
-    try withReviewedRecord { try $0.dropboxCheck(for: current) }
+  package func dropboxCheck(for current: Account, isolation: isolated (any Actor)? = #isolation)
+    async throws -> DropboxCopyReview
+  {
+    try await RecoveryIO.readCopy(isolation: isolation) {
+      try withReviewedRecord { try $0.dropboxCheck(for: current) }
+    }
   }
 
-  @concurrent package func googleCheck(for current: Account, clientID: String) async throws
+  package func googleCheck(
+    for current: Account, clientID: String, isolation: isolated (any Actor)? = #isolation
+  ) async throws
     -> GoogleDriveCopyPermit.Check
   {
-    try withReviewedRecord { try $0.googleCheck(for: current, clientID: clientID) }
+    try await RecoveryIO.readCopy(isolation: isolation) {
+      try withReviewedRecord { try $0.googleCheck(for: current, clientID: clientID) }
+    }
   }
 
-  @concurrent package func oneDriveCheck(for current: Account, clientID: String) async throws
+  package func oneDriveCheck(
+    for current: Account, clientID: String, isolation: isolated (any Actor)? = #isolation
+  ) async throws
     -> OneDriveCopyPermit.Check
   {
-    try withReviewedRecord { try $0.oneDriveCheck(for: current, clientID: clientID) }
+    try await RecoveryIO.readCopy(isolation: isolation) {
+      try withReviewedRecord { try $0.oneDriveCheck(for: current, clientID: clientID) }
+    }
   }
 
   /// This is a separate user action. A recovered comparison never removes

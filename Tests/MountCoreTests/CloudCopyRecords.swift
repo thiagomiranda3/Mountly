@@ -56,6 +56,52 @@ import Testing
     func leaveUnconfirmed() throws -> URL { try writer().folder }
   }
 
+  @MainActor func checkHistoryWhilePoolIsBusy() async throws {
+    let root = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let bytes = Data("original".utf8)
+    let f = try CloudRecordFixture(
+      root, fingerprint: Data(SHA256.hash(data: bytes)), size: Int64(bytes.count))
+    let source = root.appendingPathComponent("copy.txt")
+    try bytes.write(to: source, options: .withoutOverwriting)
+    _ = try f.leaveUnconfirmed()
+    let id = f.account.profile.id
+    try await checkCloudRead("count") {
+      let count = try await CloudCopyRecord.count(for: id, base: f.base)
+      #expect(count == 1)
+    }
+    try await checkCloudRead("history") {
+      let page = try await BatchReceipts.HistoryPage.$starting.withValue({
+        #expect(!Thread.isMainThread)
+      }) {
+        try await CloudCopyRecord.history(for: id, base: f.base)
+      }
+      #expect(page.total == 1)
+    }
+    let page = try await f.page()
+    let row = try #require(page.records.first)
+    try await checkCloudRead("open") {
+      let record = try await CloudCopyRecord.open(row, for: f.account, base: f.base)
+      #expect(record.size == Int64(bytes.count))
+      _ = try await record.googleCheck(for: f.account, clientID: googleDriveFixtureID)
+    }
+    let archive = try await BatchReceipts.archive(base: f.base)
+    let folder = try #require(archive.folders.first)
+    try await checkCloudRead("archive") {
+      let list = try await BatchReceipts.archive(base: f.base)
+      let group = try #require(list.folders.first)
+      let entries = try await group.history()
+      _ = try await list.locate()
+      #expect(entries.total == 1)
+    }
+    try await checkCloudRead("local") {
+      let matches = try await CloudCopyRecord.compareLocal(
+        row, in: folder,
+        file: source, excluding: [], base: f.base)
+      #expect(matches)
+    }
+  }
+
   @Test(arguments: [true, false])
   func cloudCopyRecordArchiveNeedsNoLoginAndRejectsReplacement(google: Bool) async throws {
     let root = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)

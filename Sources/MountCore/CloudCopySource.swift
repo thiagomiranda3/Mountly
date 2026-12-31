@@ -45,10 +45,13 @@ package struct CloudCopySource: Sendable {
   package var size: Int64 { entry.size }
   package let metadata: MacMetadata
 
-  package static func select(_ url: URL, for service: Service, excluding mounts: [URL] = [])
+  package static func select(
+    _ url: URL, for service: Service, excluding mounts: [URL] = [],
+    isolation: isolated (any Actor)? = #isolation
+  )
     async throws -> Self
   {
-    try await RecoveryIO.readCopy(on: RecoveryIO.files) {
+    try await RecoveryIO.readCopy(on: RecoveryIO.files, isolation: isolation) {
       try OfflineDocument.read(url, excluding: mounts) { _, original in
         let folder = try LocalCopyFolder.openOnFileQueue(url.deletingLastPathComponent())
         try OfflineDocument.requireUnmanaged(folder.volumePath, excluding: mounts)
@@ -120,10 +123,8 @@ package struct CloudCopySource: Sendable {
             candidate = nil
           }
         }
-      }
-    ) {
-      try CopyStamp($0) == stamp
-    }
+      },
+      accepting: { try CopyStamp($0) == stamp })
     try file.validate()
     let hash = digest?.finishBytes()
     return Self(

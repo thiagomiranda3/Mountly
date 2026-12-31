@@ -1919,6 +1919,15 @@ A segunda etapa verifica a troca de sessão de inicialização do macOS antes de
 
 Execute `MOUNTLY_NAME_RACE=folder MOUNTLY_MINIO="$PWD/.build/tools/minio" .build-fixtures/bin/python scripts/fixtures.py` ou omita a variável `MOUNTLY_MINIO` para usar Moto. O servidor começa com o nome `café` em NFC. Um processo independente o muda para NFD depois de conferir os dados originais. Uma consulta inicial com grafia equivalente deve funcionar. Se o nome informado pelo servidor mudar após essa consulta, a pasta deve permanecer oculta e a operação deve conservar os arquivos já baixados. Os 78 cenários cobrem seis transportes, uma pasta ancestral, uma seleção parcial, uma pausa, reabertura com um cliente novo e o envio para outro servidor. O processo externo verifica os nomes, os originais e a ausência de objetos novos no destino S3.
 
+### Leituras da janela de cópia com o Swift ocupado
+
+```sh
+LIBDISPATCH_COOPERATIVE_POOL_STRICT=1 MOUNTLY_INSPECT_POOL=1 swift test --filter cloudSelectionDeliversWhileCooperativePoolIsBusy
+MOUNTLY_LOCAL_CHECK_MIB=1024 swift test --skip-build --filter boundedLocalCloudCheck
+```
+
+O primeiro comando executa cada leitura a partir de `MainActor` enquanto outra tarefa ocupa o único trabalhador cooperativo. O teste libera o trabalhador assim que a resposta chega à interface. Se depender dele, a espera de segurança expira após dois segundos e o teste falha. O critério é a independência das tarefas. Os tempos de um arquivo pequeno e um registro são apenas referências. O segundo comando mede a comparação dos bytes de um arquivo grande com a tentativa salva, sem chamar a rede.
+
 ### Arraste de um arquivo para a nuvem
 
 ```sh
