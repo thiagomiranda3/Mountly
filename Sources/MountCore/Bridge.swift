@@ -88,7 +88,7 @@ package final class Bridge: @unchecked Sendable {
   }
   private let route = "/" + UUID().uuidString.lowercased()
   private let writes: FinderWrites
-  private var versions: FinderVersions? { writes.versions }
+  private let versions: FinderVersions?
   private let nativeReads = NativeReadDelivery()
   package init(
     _ storage: Storage, image: LocalImage? = nil, edits: EditSession? = nil,
@@ -106,14 +106,16 @@ package final class Bridge: @unchecked Sendable {
     let password = UUID().uuidString + UUID().uuidString
     self.password = password
     authorization = "Basic " + Data(("mountly:" + password).utf8).base64EncodedString()
-    let versions =
-      storage.profile.protectFinderDeletes == true && storage.profile.kind.web
-        && storage.profile.canWrite && image == nil
-      ? FinderVersions(webDAV: kind == .dav) : nil
+    let reads =
+      storage.profile.canWrite && image == nil && (kind.web || kind.usesRename)
+      ? FinderVersions(webDAV: kind == .dav, editing: true) : nil
+    // Only protected web services use directory witnesses for trash.
+    // Other writable services track actual GETs, never entire listings.
+    self.versions = storage.profile.protectFinderDeletes == true && kind.web ? reads : nil
     self.image = image
     self.edits = edits
     self.writes = FinderWrites(
-      storage: storage, journalRoot: journalRoot, versions: versions, events: events)
+      storage: storage, journalRoot: journalRoot, versions: reads, events: events)
     let tcp = NWProtocolTCP.Options()
     tcp.noDelay = true
     let params = NWParameters(tls: nil, tcp: tcp)
@@ -391,13 +393,13 @@ package final class Bridge: @unchecked Sendable {
           complete = true
           return
         }
-        // Only a protected, writable WebDAV network volume needs a
-        // receipt. Hash on the request task, never under the shared lock.
+        // Hash while delivering the data, never under the shared lock.
+        // Listing a folder is not proof of which document an editor read.
         var receipt =
-          request.method == "GET" && storage.profile.kind == .dav
-          ? versions?.beginRead(path, e, range: range, session: token) : nil
+          request.method == "GET" && (nativeGET || storage.profile.kind == .dav)
+          ? writes.versions?.beginRead(path, e, range: range, session: token) : nil
         defer {
-          if let receipt { versions?.endRead(receipt, success: complete) }
+          if let receipt { writes.versions?.endRead(receipt, success: complete) }
         }
         if request.method == "GET" && !range.isEmpty {
           activeRead = (path, token)

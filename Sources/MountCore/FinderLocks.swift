@@ -24,8 +24,16 @@ actor FinderLocks {
         transient: transient, reservedAt: reservedAt)
     }
 
-    static func open(_ path: String, on storage: Storage, session: UInt64) async throws -> Self {
+    static func open(
+      _ path: String, on storage: Storage, session: UInt64, versions: FinderVersions?
+    ) async throws -> Self {
       let (remote, entry) = try await storage.resolvedFile(path, fresh: true, session: session)
+      if let review = try versions?.reviewed(path, entry: entry, session: session) {
+        let file = Self(
+          path: remote, entry: entry, digest: review.digest, session: session, initial: false)
+        try await storage.requireFinderContent(file, matching: review)
+        return file
+      }
       let digest: Data?
       if storage.profile.kind == .s3 && entry.versioned {
         digest = nil
@@ -59,7 +67,7 @@ actor FinderLocks {
     let target: String
     let file: File?
     private let result = Mutex<File?>(nil)
-    fileprivate var verified: File? { result.withLock { $0 } }
+    var verified: File? { result.withLock { $0 } }
 
     fileprivate init(source: String, target: String, file: File?) {
       self.source = source
@@ -171,17 +179,37 @@ actor FinderLocks {
     return nil
   }
 
+  /// An unbound PUT can have a valid local journal but no lock to mark
+  /// failed. In that case protect the path without inventing a file version.
+  func refuseCleanup(_ path: String, now: ContinuousClock.Instant = .now) {
+    if var lock = items[path], lock.expires > now {
+      lock.failed = true
+      items[path] = lock
+      return
+    }
+    if let record = recent[path] ?? older[path] {
+      remember(path, file: record.file, closed: true, failed: true, now: now)
+    } else {
+      makeRoom(for: 1, now: now)
+      displaced[path.hashValue] = now + .seconds(600)
+    }
+  }
+
+  private func makeRoom(for count: Int, now: ContinuousClock.Instant) {
+    if displaced.count + count > 16384 {
+      displaced = displaced.filter { $0.value > now }
+      if displaced.count + count > 16384 {
+        unknownUntil = now + .seconds(600)
+        displaced.removeAll(keepingCapacity: true)
+      }
+    }
+  }
+
   private func remember(
     _ path: String, file: File, closed: Bool, failed: Bool = false, now: ContinuousClock.Instant
   ) {
     if recent.count >= Self.capacity / 2, recent[path] == nil {
-      if displaced.count + older.count > 16384 {
-        displaced = displaced.filter { $0.value > now }
-        if displaced.count + older.count > 16384 {
-          unknownUntil = now + .seconds(600)
-          displaced.removeAll(keepingCapacity: true)
-        }
-      }
+      makeRoom(for: older.count, now: now)
       for (name, record) in older where record.expires > now {
         let key = name.hashValue
         displaced[key] = max(displaced[key] ?? now, record.expires)
@@ -273,14 +301,25 @@ actor FinderLocks {
     items[path] = lock
   }
 
-  func release(_ path: String, _ header: String?, now: ContinuousClock.Instant = .now) throws {
+  func release(
+    _ path: String, _ header: String?, failed: Bool = false, now: ContinuousClock.Instant = .now
+  ) throws {
     guard moving[path] == nil, let lock = items[path], header?.contains(lock.token) == true else {
       throw blocked
     }
     items[path] = nil
     if let file = lock.file {
-      remember(path, file: file, closed: true, failed: lock.failed || lock.request != nil, now: now)
+      remember(
+        path, file: file, closed: true, failed: failed || lock.failed || lock.request != nil,
+        now: now)
     }
+  }
+
+  func closedAfterWrite(_ path: String, file: File, now: ContinuousClock.Instant = .now) throws {
+    guard !file.initial, !file.transient, file.path == path, file.digest != nil,
+      !file.entry.directory, moving[path] == nil, (items[path]?.expires ?? now) <= now
+    else { throw changed }
+    remember(path, file: file, closed: true, now: now)
   }
 
   func remember(_ path: String, creation: File, now: ContinuousClock.Instant = .now) throws {

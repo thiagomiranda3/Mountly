@@ -8,7 +8,7 @@ package struct FinderDelivery: Sendable {
   var ranges: [DigestTransfer.RangeProof] = []
 }
 
-/// Content already sent by a protected WebDAV bridge. A server can reuse
+/// Content already sent by a writable Finder volume. A server can reuse
 /// an ETag for different bytes. A fresh PROPFIND must never replace the
 /// evidence collected by GET. This is not a receipt from the destination.
 ///
@@ -59,6 +59,8 @@ struct FinderReadProofs {
     let session: UInt64
     let version: Key
     let size: Int64
+    let name: Key
+    let modified: Date
     var touched: ContinuousClock.Instant
     var state: State
     var digest: Data?
@@ -139,7 +141,7 @@ struct FinderReadProofs {
 
   mutating func begin(
     _ key: Key, entry: Entry, range: Range<Int64>, session: UInt64,
-    at now: ContinuousClock.Instant, webDAV: Bool = false
+    at now: ContinuousClock.Instant, webDAV: Bool = false, editing: Bool = false
   ) -> Reader? {
     if reads.count >= Self.capacity, reads[key] == nil {
       // Losing the oldest proof must not permit a metadata-only delete.
@@ -150,21 +152,25 @@ struct FinderReadProofs {
     }
     let version = SHA256.hash(data: Data(entry.etag.utf8))
     var read = Read(
-      session: session, version: version, size: entry.size, touched: now, state: .incomplete)
+      session: session, version: version, size: entry.size,
+      name: SHA256.hash(data: Data(entry.name.utf8)), modified: entry.modified,
+      touched: now, state: .incomplete)
     let prior = take(key)
     defer { put(key, read) }
     // Keep the exact raw listing token in the receipt even for a DAV
     // candidate. The subsequent conditional GET must prove it separately.
-    guard entry.versioned || (webDAV && entry.canCheckDAVRetention),
+    guard editing || entry.versioned || (webDAV && entry.canCheckDAVRetention),
       !entry.directory, range.lowerBound >= 0, range.upperBound <= entry.size
     else { return nil }
     var hash = SHA256()
     var start: Int64 = 0
     if let prior, prior.session == session,
-      prior.state.collecting || !prior.checking.isEmpty
+      editing || prior.state.collecting || !prior.checking.isEmpty
         || prior.touched.duration(to: now) < .seconds(120)
     {
-      guard prior.version == version, prior.size == entry.size else {
+      guard prior.version == version, prior.size == entry.size,
+        prior.name == read.name, prior.modified == read.modified
+      else {
         read.state = .conflict
         return nil
       }
@@ -250,6 +256,48 @@ struct FinderReadProofs {
       read.version == SHA256.hash(data: Data(tag.utf8)), case .complete = read.state,
       read.checking.isEmpty, let digest = read.digest
     else { throw FinderVersions.missing }
+    return delivery(of: read, digest: digest)
+  }
+
+  /// Only bytes delivered to this Mac can authorize replacing a document.
+  /// Directory refreshes and HEAD responses never enter this table. Edits
+  /// can take longer than a trash review, so keep the last proof until the
+  /// session changes or the bounded table evicts it.
+  func forSave(_ key: Key, entry: Entry?, session: UInt64) throws -> FinderDelivery? {
+    guard let read = reads[key] else {
+      if overflow { throw FinderVersions.documentChanged }
+      return nil
+    }
+    guard let entry, !entry.directory, read.session == session, read.size == entry.size,
+      read.modified == entry.modified, read.name == SHA256.hash(data: Data(entry.name.utf8)),
+      read.version == SHA256.hash(data: Data(entry.etag.utf8)), case .complete = read.state,
+      read.checking.isEmpty, let digest = read.digest
+    else { throw FinderVersions.documentChanged }
+    return delivery(of: read, digest: digest)
+  }
+
+  /// Never let a later save adopt a peer's intervening bytes. A confirmed
+  /// local write advances an existing proof without filling this table for
+  /// every newly created item in a folder copy.
+  mutating func advanced(
+    _ key: Key, entry: Entry, digest: Data, session: UInt64, at now: ContinuousClock.Instant
+  ) {
+    guard var old = take(key) else { return }
+    guard old.session == session, !old.state.collecting, old.checking.isEmpty,
+      !entry.directory, digest.count == SHA256.Digest.byteCount
+    else {
+      old.state = .conflict
+      put(key, old)
+      return
+    }
+    let saved = Read(
+      session: session, version: SHA256.hash(data: Data(entry.etag.utf8)), size: entry.size,
+      name: SHA256.hash(data: Data(entry.name.utf8)), modified: entry.modified,
+      touched: now, state: .complete, digest: digest)
+    put(key, saved)
+  }
+
+  private func delivery(of read: Read, digest: Data) -> FinderDelivery {
     var ranges = read.ranges
     ranges.reserveCapacity(ranges.count + read.blocks.count)
     for (start, hash) in read.blocks {

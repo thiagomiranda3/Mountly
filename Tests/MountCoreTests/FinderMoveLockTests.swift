@@ -104,3 +104,25 @@ private let originalMoveFile = FinderLocks.File(
   #expect(closed?.entry.etag == "\"after\"")
   #expect(closed?.digest == nil)
 }
+
+@Test func finderClosedUnboundSaveCanContinueButFailureBlocksCleanup() async throws {
+  let table = FinderLocks()
+  let path = "Document"
+  let saved = FinderLocks.File(
+    path: path, entry: Entry(name: path, size: 15), digest: Data(repeating: 1, count: 32),
+    session: 7, initial: false)
+  try await table.closedAfterWrite(path, file: saved)
+  let result = try await table.begin(
+    path, nil, native: true, request: UUID(), allowFinalFlush: true)
+  let write = try #require(result)
+  #expect(write.afterUnlock && write.file.entry == saved.entry)
+  await #expect(throws: Failure.self) { try await table.closedAfterWrite(path, file: saved) }
+  try await table.release(path, write.token)
+  await #expect(throws: Failure.self) { try await table.mutation(path, nil) }
+  let start = ContinuousClock.now
+  await table.refuseCleanup("other", now: start)
+  await #expect(throws: Failure.self) {
+    try await table.mutation("other", nil, now: start + .seconds(599))
+  }
+  #expect(try await table.mutation("other", nil, now: start + .seconds(600)) == nil)
+}

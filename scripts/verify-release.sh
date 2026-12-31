@@ -322,6 +322,7 @@ for operation in visibility race companions conflict flush move-failure copy met
   echo "Finder $operation across the six direct providers"
   MOUNTLY_MINIO="$minio" MOUNTLY_FINDER_ROUNDTRIP="$operation" "$python" scripts/fixtures.py
 done
+MOUNTLY_MINIO="$minio" MOUNTLY_FINDER_ROUNDTRIP=race MOUNTLY_FINDER_GUARD=1 "$python" scripts/fixtures.py
 MOUNTLY_REVIEW_COST=6 MOUNTLY_REVIEW_SIBLINGS=100 MOUNTLY_MINIO="$minio" "$python" scripts/fixtures.py
 export MOUNTLY_WRITE_DISK_TEST=1
 MOUNTLY_REVIEW_MOUNTS=4 MOUNTLY_MINIO="$minio" "$python" scripts/fixtures.py

@@ -306,3 +306,77 @@ private let digest = Data(SHA256.hash(data: bytes))
   try read(key, 1, later)
   #expect(try ready(key, at: later) == 2)
 }
+
+@Test func finderReadsBindEditsToTheContentAcrossMetadataOnlyRefreshes() throws {
+  let owner = FinderVersions(editing: true)
+  let name = "Caf\u{e9}.txt"
+  let decomposed = name.decomposedStringWithCanonicalMapping
+  let server = Entry(name: name, size: 5)
+  #expect(try owner.reviewed(name, entry: server, session: 5) == nil)
+  var read = try #require(owner.beginRead(decomposed, server, range: 0..<5, session: 5))
+  read.received(bytes)
+  #expect(throws: Failure.self) { try owner.reviewed(name, entry: server, session: 5) }
+  owner.endRead(read, success: true)
+  let correct = try owner.reviewed(name, entry: server, session: 5)
+  #expect(correct?.digest == digest)
+  for different in [
+    Entry(name: decomposed, size: 5), Entry(name: name, size: 6),
+    Entry(name: name, size: 5, modified: Date(timeIntervalSince1970: 1)),
+    Entry(name: name, size: 5, etag: "\"next\""), Entry(name: name, directory: true, size: 5),
+  ] {
+    owner.observe(name, different, session: 5)
+    #expect(throws: Failure.self) { try owner.reviewed(name, entry: different, session: 5) }
+  }
+  #expect(throws: Failure.self) { try owner.reviewed(name, entry: server, session: 6) }
+  #expect(try owner.reviewed(name, entry: server, session: 5)?.digest == digest)
+  let changed = Data(SHA256.hash(data: Data("Saved".utf8)))
+  owner.advanced(decomposed, entry: server, digest: changed, session: 5)
+  #expect(try owner.reviewed(name, entry: server, session: 5)?.digest == changed)
+  var second = try #require(owner.beginRead(name, server, range: 0..<5, session: 5))
+  second.received(bytes)
+  owner.endRead(second, success: true)
+  #expect(throws: Failure.self) { try owner.reviewed(name, entry: server, session: 5) }
+}
+
+@Test func finderReadsPermitALongEditWithoutExtendingTrashApproval() throws {
+  var table = FinderReadProofs()
+  let now = ContinuousClock.now
+  let firstRead = table.begin(
+    key, entry: entry, range: 0..<5, session: 1, at: now, editing: true)
+  var first = try #require(firstRead)
+  first.received(bytes)
+  table.end(first, success: true, at: now)
+  let later = now + .seconds(86_400)
+  #expect(throws: Failure.self) {
+    try table.expected(key, tag: entry.etag, session: 1, at: later)
+  }
+  #expect(try table.forSave(key, entry: entry, session: 1)?.digest == digest)
+  let replayRead = table.begin(
+    key, entry: entry, range: 0..<5, session: 1, at: later, editing: true)
+  var replay = try #require(replayRead)
+  replay.received(Data("other".utf8))
+  table.end(replay, success: true, at: later)
+  #expect(throws: Failure.self) { try table.forSave(key, entry: entry, session: 1) }
+}
+
+@Test func finderReadsRefuseAnUnfinishedOverlappingOrEvictedEdit() throws {
+  let owner = FinderVersions(editing: true)
+  var small = try #require(owner.beginRead("small", entry, range: 0..<1, session: 4))
+  small.received(bytes.prefix(1))
+  owner.endRead(small, success: true)
+  #expect(throws: Failure.self) { try owner.reviewed("small", entry: entry, session: 4) }
+  var completed = try #require(owner.beginRead("file", entry, range: 0..<5, session: 4))
+  completed.received(bytes)
+  owner.endRead(completed, success: true)
+  let tail = try #require(owner.beginRead("file", entry, range: 3..<5, session: 4))
+  owner.advanced("file", entry: entry, digest: digest, session: 4)
+  owner.endRead(tail, success: false)
+  #expect(throws: Failure.self) { try owner.reviewed("file", entry: entry, session: 4) }
+  for n in 0..<FinderReadProofs.capacity {
+    var next = try #require(owner.beginRead("other\(n)", entry, range: 0..<5, session: 4))
+    next.received(bytes)
+    owner.endRead(next, success: true)
+  }
+  #expect(throws: Failure.self) { try owner.reviewed("file", entry: entry, session: 4) }
+  #expect(throws: Failure.self) { try owner.reviewed("small", entry: entry, session: 4) }
+}

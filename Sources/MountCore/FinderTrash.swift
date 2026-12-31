@@ -25,9 +25,37 @@ final class FinderVersions: @unchecked Sendable {
   private var seen = [SHA256.Digest: Witness]()
   private var proofs = FinderReadProofs()
   private let webDAV: Bool
+  private let editing: Bool
 
-  init(webDAV: Bool = false) {
+  init(webDAV: Bool = false, editing: Bool = false) {
     self.webDAV = webDAV
+    self.editing = editing
+  }
+
+  static var documentChanged: Failure {
+    Failure(
+      L(
+        "O documento mudou ou a leitura está incompleta. Confira a versão no servidor e salve a edição com outro nome."
+      ),
+      412)
+  }
+
+  func reviewed(_ path: String, entry: Entry?, session: UInt64) throws -> FinderDelivery? {
+    let key = contentKey(path)
+    return try lock.withLock { try proofs.forSave(key, entry: entry, session: session) }
+  }
+
+  func advanced(_ path: String, entry: Entry, digest: Data, session: UInt64) {
+    let key = contentKey(path)
+    lock.withLock {
+      proofs.advanced(key, entry: entry, digest: digest, session: session, at: .now)
+    }
+  }
+
+  // Finder may ask to read the composed spelling and save the decomposed
+  // spelling. The entry inside the proof still uses the exact server bytes.
+  private func contentKey(_ path: String) -> SHA256.Digest {
+    SHA256.hash(data: Data(path.precomposedStringWithCanonicalMapping.utf8))
   }
 
   struct Selection {
@@ -45,10 +73,11 @@ final class FinderVersions: @unchecked Sendable {
   func beginRead(_ path: String, _ entry: Entry, range: Range<Int64>, session: UInt64)
     -> FinderReadProofs.Reader?
   {
-    let key = SHA256.hash(data: Data(path.utf8))
+    let key = contentKey(path)
     return lock.withLock {
       proofs.begin(
-        key, entry: entry, range: range, session: session, at: .now, webDAV: webDAV)
+        key, entry: entry, range: range, session: session, at: .now, webDAV: webDAV,
+        editing: editing)
     }
   }
 
@@ -92,6 +121,7 @@ final class FinderVersions: @unchecked Sendable {
     at now: ContinuousClock.Instant = .now
   ) throws -> Selection {
     let key = SHA256.hash(data: Data(path.utf8))
+    let content = contentKey(path)
     return try lock.withLock {
       let witness = seen.removeValue(forKey: key)
       let tag: String
@@ -105,7 +135,7 @@ final class FinderVersions: @unchecked Sendable {
         else { throw Self.missing }
         tag = witness.tag
       }
-      let delivery = try proofs.expected(key, tag: tag, session: session, at: now)
+      let delivery = try proofs.expected(content, tag: tag, session: session, at: now)
       // A listing token is a candidate, never a precondition by itself.
       // A partial or conflicting read throws above. Only an unread file
       // may use the independent HEAD + GET path on the transport queue.

@@ -40,6 +40,19 @@ struct FinderWrites: Sendable {
         localCopyVerified: attempt.verified))
   }
 
+  private func requireRead(
+    _ path: String, file: FinderLocks.File
+  ) async throws {
+    guard !file.initial, !file.transient,
+      let delivered = try versions?.reviewed(path, entry: file.entry, session: file.session)
+    else { return }
+    if let original = file.digest, original != delivered.digest {
+      throw FinderVersions.documentChanged
+    }
+    // A peer can preserve both size and date after the last close.
+    try await storage.requireFinderContent(file, matching: delivered)
+  }
+
   func lock(
     _ io: HTTP, path: String, headers h: [String: String], native webDAVFS: Bool,
     session readSession: UInt64
@@ -52,13 +65,17 @@ struct FinderWrites: Sendable {
       do {
         if let expected {
           try await expected.verify(on: storage)
+          try await requireRead(path, file: expected)
         } else {
           let original = try await FinderLocks.File.open(
-            path, on: storage, session: readSession)
+            path, on: storage, session: readSession, versions: versions)
           try await locks.pin(path, token: token, original: original)
         }
       } catch {
-        try? await locks.release(path, token)
+        try? await locks.release(path, token, failed: true)
+        if expected == nil && (error as? Failure)?.status == 412 {
+          await locks.refuseCleanup(path)
+        }
         events(
           UploadEvent(id: UUID(), path: path, stage: .refused(error.localizedDescription)))
         throw error
@@ -124,6 +141,7 @@ struct FinderWrites: Sendable {
       // A final flush has no later UNLOCK to retire its private lease.
       // Release records the failure and blocks automatic cleanup.
       if let update, update.afterUnlock { try? await locks.release(path, update.token) }
+      if webDAVFS && update == nil && attempt.pending { await locks.refuseCleanup(path) }
       throw error
     }
   }
@@ -153,12 +171,13 @@ struct FinderWrites: Sendable {
       else { throw Failure(L("Destino modificado."), 412) }
     }
     try conditions.require(placeholder?.entry ?? prior)
-    let baseline: Data?
+    let unbound = webDAVFS && update == nil && !creating && !conditions.needsCurrentEntry
+    var baseline: Data?
     // Freeze the DAV precondition before consuming the Mac's PUT.
     // Some servers reuse the ETag after an in-place replacement.
     if let update {
       baseline = update.file.transient ? nil : update.file.digest
-    } else if let prior, !prior.versioned || storage.profile.kind == .dav {
+    } else if !unbound, let prior, !prior.versioned || storage.profile.kind == .dav {
       baseline = try await Data(storage.verifyUpload(path, entry: prior, session: token))
     } else {
       baseline = nil
@@ -197,6 +216,20 @@ struct FinderWrites: Sendable {
         try? await io.respond(204)
         return
       }
+      if unbound, prior == nil {
+        _ = try versions?.reviewed(lockPath, entry: nil, session: token)
+      }
+      if unbound, let prior {
+        // No lock or preceding close attests to the previous file. Seal
+        // this edit before checking the last GET so that a stale writer
+        // can still recover it locally, even if the Mac ignores the error.
+        guard let delivered = try versions?.reviewed(lockPath, entry: prior, session: token)
+        else { throw FinderVersions.documentChanged }
+        let original = FinderLocks.File(
+          path: path, entry: prior, digest: delivered.digest, session: token, initial: false)
+        try await storage.requireFinderContent(original, matching: delivered)
+        baseline = delivered.digest
+      }
       // A second flush may race an edit with the same length,
       // timestamp and even DAV ETag. Verify after sealing our bytes
       // and before creating any remote stage. StagedPut will check
@@ -216,15 +249,18 @@ struct FinderWrites: Sendable {
         finderCreation: update?.file.initial == true
           || (webDAVFS && update?.file.entry.name.hasPrefix("._") == true))
       checkpoints.remove(path)
-      if creating || update != nil {
+      if creating || update != nil || unbound {
         guard let entry else { throw Failure(L("Destino modificado."), 412) }
         let file = FinderLocks.File(
           path: path, entry: entry, digest: expected, session: token, initial: creating)
         if let update {
           try await locks.confirm(lockPath, update: update, result: file)
-        } else {
+        } else if creating {
           try await locks.remember(lockPath, creation: file)
+        } else {
+          try await locks.closedAfterWrite(lockPath, file: file)
         }
+        versions?.advanced(lockPath, entry: entry, digest: expected, session: token)
       }
     } catch {
       try? journal.recordFailure(error)
@@ -338,6 +374,9 @@ struct FinderWrites: Sendable {
       checkpoints.forgetFolder(path)
       checkpoints.remove(path)
       try await locks.finishMove(transfer)
+      if let landed = transfer.verified, let digest = landed.digest {
+        versions?.advanced(dest, entry: landed.entry, digest: digest, session: readSession)
+      }
       if protect { events(UploadEvent(id: requestID, path: path, stage: .moved)) }
     } catch {
       await locks.cancelMove(transfer)

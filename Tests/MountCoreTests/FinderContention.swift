@@ -162,8 +162,13 @@
           fields["Destination"] = client.root.appending(path: "renamed").absoluteString
         }
         let cleanup = try await client.call(method, path, fields)
-        try #require(cleanup.status == 412)
-        print("PASS Finder refused stale operation after unlock", kind.rawValue, method)
+        // With explicit deletion protection these transports refuse all
+        // deletes before attempting any remote verification. The verifier
+        // still reads the peer's exact bytes independently after ejection.
+        let blocked = method == "DELETE" && p.protectFinderDeletes == true && kind.usesRename
+        let refusal = blocked ? 403 : 412
+        try #require(cleanup.status == refusal)
+        print("PASS Finder refused stale operation after unlock", kind.rawValue, method, refusal)
       }
       var expected = [String: Data]()
 
@@ -204,6 +209,82 @@
       print(
         "PASS Finder moved open file, flushed after unlock and protected both peer edits",
         kind.rawValue)
+
+      // An editor may only acquire its exclusive lock after the user
+      // finishes typing. A new directory listing cannot approve a different
+      // version of the document that was originally read.
+      let reviewed = "changed-since-read"
+      let initial = root.appending(path: "read-" + kind.rawValue)
+      let original = Data("from here".utf8)
+      try original.write(to: initial, options: .withoutOverwriting)
+      try server.call(p.url(reviewed), upload: initial)
+      _ = try await storage.resolvedItem(reviewed, fresh: true)
+      let received = try await client.call("GET", reviewed, native)
+      try #require(received.status == 200 && received.data == original)
+      try replace(reviewed)
+      let newer = try await client.call("PROPFIND", reviewed, native)
+      try #require(newer.status == 207)
+      let lateOpen = try await client.call("LOCK", reviewed, native)
+      if lateOpen.status == 200, let token = lateOpen["Lock-Token"] {
+        try await unlock(reviewed, token)
+      }
+      print("AFTER READ", kind.rawValue, lateOpen.status)
+      try #require(lateOpen.status == 412)
+      let afterRefusal = try await client.call("DELETE", reviewed, native)
+      try #require(afterRefusal.status == 412)
+      let unbound = "without-lock"
+      try server.call(p.url(unbound), upload: initial)
+      _ = try await storage.resolvedItem(unbound, fresh: true)
+      let lastRead = try await client.call("GET", unbound, native)
+      try #require(lastRead.status == 200 && lastRead.data == original)
+      try replace(unbound)
+      _ = try await storage.resolvedItem(unbound, fresh: true)
+      let personal = Data("unlocked save".utf8)
+      let unsafe = try await client.call("PUT", unbound, native, data: personal)
+      try #require(unsafe.status == 412)
+      let cleanup = try await client.call("DELETE", unbound, native)
+      try #require(cleanup.status == 412)
+      expected[unbound] = personal
+      print("PASS Finder blocked cleanup and retained an unbound save", kind.rawValue)
+
+      let stable = "reviewed-update"
+      try server.call(p.url(stable), upload: initial)
+      _ = try await storage.resolvedItem(stable, fresh: true)
+      let full = try await client.call("GET", stable, native)
+      try #require(full.status == 200 && full.data == original)
+      var range = native
+      range["Range"] = "bytes=4-8"
+      let preview = try await client.call("GET", stable, range)
+      try #require(preview.status == 206 && preview.data == original.suffix(5))
+      let preOpen = await storage.statistics()
+      let heldForEdit = try await lock(stable)
+      let postOpen = await storage.statistics()
+      let downloaded = postOpen.bytes - preOpen.bytes
+      print("OPEN", kind.rawValue, "full and tail", downloaded, "bytes")
+      #expect(downloaded == original.count)
+      let one = try await flush(stable, heldForEdit, Data("first edit".utf8))
+      try #require(one == 204)
+      try await unlock(stable, heldForEdit)
+      let reopened = try await lock(stable)
+      let two = try await flush(stable, reopened, Data("second edit".utf8))
+      try #require(two == 204)
+      try await unlock(stable, reopened)
+      print("PASS Finder two reviewed saves without a fresh GET", kind.rawValue)
+
+      // If the server removed a document after a read, even an unbound
+      // final flush must not silently recreate it at the same path.
+      let gone = "gone-since-read"
+      try server.call(p.url(gone), upload: initial)
+      let info = try await storage.resolvedItem(gone, fresh: true)
+      let openedGone = try await client.call("GET", gone, native)
+      try #require(openedGone.status == 200 && openedGone.data == original)
+      try server.delete(gone, entry: #require(info.1))
+      let missing = try await storage.resolvedItem(gone, fresh: true)
+      try #require(missing.1 == nil)
+      let recover = Data("removed during edit".utf8)
+      let lateSave = try await client.call("PUT", gone, native, data: recover)
+      try #require(lateSave.status == 412)
+      expected[gone] = recover
 
       // A late native flush may lack an If header. Prime the cache with
       // the *other* Mac's version to ensure the old observation still wins.

@@ -10,6 +10,14 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC25 · Em desenvolvimento
 
+### Compilação 267
+
+**[M310 · Mudança entre Abrir e Salvar](BUILD.md#cópia-entre-volumes-e-conflitos-no-finder).** Depois de uma leitura completa, outro cliente gravou uma versão diferente do mesmo tamanho. A ponte recebeu uma consulta de propriedades e, em seguida, o pedido de bloqueio para gravar. Antes da correção, os seis protocolos responderam 200. O teste parou antes do envio. Agora os seis retornam 412 e recusam a limpeza do arquivo. Se os dados chegarem sem um bloqueio anterior, a edição em conflito fica no diário até que o usuário a recupere. O teste também cobriu uma remoção pelo outro cliente.
+
+A conferência usa o conteúdo entregue ao Mac na mesma sessão. Uma consulta de pasta, uma prévia incompleta ou uma segunda leitura incompatível não autorizam substituir o arquivo. O volume guarda resumos de até 512 leituras e compartilha o limite de 8.192 trechos alinhados. Ao perder uma confirmação para liberar espaço, exige nova leitura antes de autorizar a alteração. Um salvamento confirmado atualiza a referência para a edição seguinte. A proteção da lixeira mantém o prazo próprio de dois minutos.
+
+Em cada serviço, o cliente leu nove bytes e pediu os cinco últimos de novo. Ao abrir para edição, a conferência leu nove bytes de conteúdo do servidor. O mesmo fluxo verificou o arquivo e o trecho. Duas gravações em sequência foram confirmadas sem novo pedido de leitura do aplicativo. Com a proteção de exclusão ligada e desligada, a conferência externa encontrou os arquivos esperados em todos os serviços e verificou nove edições recuperáveis por serviço.
+
 ### Compilação 266
 
 **[M311 · Resposta ao salvar sem espaço local](BUILD.md#recepção-de-um-documento-com-pouco-espaço).** Na validação da compilação 264, a sincronização de um documento ficou presa em `fsync` por mais de cinco minutos. A ponte local respondeu 507 antes do primeiro byte. O macOS ainda estava enviando o arquivo quando a ponte encerrou a conexão. O original de 128 KiB permaneceu intacto.

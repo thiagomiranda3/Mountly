@@ -38,12 +38,61 @@ final class DigestTransfer {
     }
   }
 
-  // Pop proofs in ascending offset order. Only partially consumed
-  // ranges need a running hash. A late proof must never be skipped,
-  // even when the transport crosses many boundaries in one callback.
-  private var waiting: [RangeProof]
-  private var active = [RangeCheck]()
-  private var matched = true
+  /// Shared by synchronous publication checks and asynchronous editor
+  /// reads. Each byte is checked at its offset in the same complete stream.
+  struct RangeVerifier {
+    // Pop proofs in ascending offset order. Only partially consumed
+    // ranges need a running hash. A late proof must never be skipped,
+    // even when the transport crosses many boundaries in one callback.
+    private var waiting: [RangeProof]
+    private var active = [RangeCheck]()
+    private var matched = true
+    private let expected: Int64
+
+    init?(expected: Int64, proofs: [RangeProof]) {
+      guard !proofs.isEmpty else { return nil }
+      self.expected = expected
+      waiting = proofs.sorted { $0.range.lowerBound > $1.range.lowerBound }
+    }
+
+    mutating func append(_ data: Data, at start: Int64) {
+      data.withUnsafeBytes { append($0, at: start) }
+    }
+
+    func requireComplete() throws {
+      guard matched, waiting.isEmpty, active.isEmpty else { throw FinderVersions.changed }
+    }
+
+    mutating func append(_ block: UnsafeRawBufferPointer, at start: Int64) {
+      guard matched else { return }
+      let end = start + Int64(block.count)
+      for i in active.indices.reversed() {
+        active[i].append(block, at: start)
+        if active[i].proof.range.upperBound <= end {
+          let slice = active.remove(at: i)
+          if Data(slice.hash.finalize()) != slice.proof.digest { matched = false }
+        }
+      }
+      while let next = waiting.last, next.range.lowerBound < end {
+        waiting.removeLast()
+        guard !next.range.isEmpty, next.range.lowerBound >= start,
+          next.range.upperBound <= expected
+        else {
+          matched = false
+          return
+        }
+        var slice = RangeCheck(proof: next)
+        slice.append(block, at: start)
+        if next.range.upperBound > end {
+          active.append(slice)
+        } else if Data(slice.hash.finalize()) != next.digest {
+          matched = false
+        }
+      }
+    }
+  }
+
+  private var verifier: RangeVerifier?
   static let block = 4 << 20
   let expected: Int
   private let check: () throws -> Void
@@ -64,37 +113,9 @@ final class DigestTransfer {
   ) {
     self.expected = expected
     self.retaining = retaining
-    waiting = ranges.sorted { $0.range.lowerBound > $1.range.lowerBound }
+    verifier = RangeVerifier(expected: Int64(expected), proofs: ranges)
     self.check = check
     deadline = now + .seconds(90)
-  }
-
-  private func verifyRanges(_ block: UnsafeRawBufferPointer, at start: Int64) {
-    guard matched else { return }
-    let end = start + Int64(block.count)
-    for i in active.indices.reversed() {
-      active[i].append(block, at: start)
-      if active[i].proof.range.upperBound <= end {
-        let slice = active.remove(at: i)
-        if Data(slice.hash.finalize()) != slice.proof.digest { matched = false }
-      }
-    }
-    while let next = waiting.last, next.range.lowerBound < end {
-      waiting.removeLast()
-      guard !next.range.isEmpty, next.range.lowerBound >= start,
-        next.range.upperBound <= Int64(expected)
-      else {
-        matched = false
-        return
-      }
-      var slice = RangeCheck(proof: next)
-      slice.append(block, at: start)
-      if next.range.upperBound > end {
-        active.append(slice)
-      } else if Data(slice.hash.finalize()) != next.digest {
-        matched = false
-      }
-    }
   }
 
   static let receiver: receive_fn = { context, bytes, count in
@@ -121,7 +142,7 @@ final class DigestTransfer {
       let block = UnsafeRawBufferPointer(start: bytes, count: count)
       try retaining?.write(contentsOf: block)
       hash.update(bufferPointer: block)
-      if !waiting.isEmpty || !active.isEmpty { verifyRanges(block, at: Int64(received)) }
+      verifier?.append(block, at: Int64(received))
       received += count
       // Preserve the previous 90 s allowance per 4 MiB without imposing a
       // single 90 s limit on the entire file.
@@ -144,7 +165,7 @@ final class DigestTransfer {
     guard digest == nil, expected > 0, received == expected, count == expected else {
       throw Self.incomplete
     }
-    guard matched, waiting.isEmpty, active.isEmpty else { throw FinderVersions.changed }
+    try verifier?.requireComplete()
     digest = Data(hash.finalize())
   }
 

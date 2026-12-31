@@ -116,7 +116,7 @@ def verify(scope, entries, expected, *, placeholders=False):
         else:
             raise RuntimeError(f"{scope} unexpected file {raw!r}")
     if placeholders == "race":
-        check(retained == {"": 2} and backups == {b"": 1, b"from here": 1},
+        check(retained == {"": 2} and backups == {b"": 1, b"from here": 2, b"first edit": 1},
               f"{scope} lost an original or a creation record")
     elif placeholders == "companions":
         check(retained == {"": 1}, f"{scope} unexpected reservations")
@@ -250,10 +250,12 @@ def run(base, root, store, env):
                 else:
                     errors.append(f"{kind} missing independent expectation for {name}")
         elif mode == "race":
-            expected = {"ready": b"ready", "document": b"saved", "woke-up": b""}
+            expected = {"ready": b"ready", "document": b"saved", "woke-up": b"",
+                        "reviewed-update": b"second edit"}
             expected.update({key: b"from peer" for key in (
                 "occupied", "before-lock", "during-lock", "after-close", "existing", "second-flush",
-                "unlocked-MOVE", "unlocked-DELETE", "moved-from", "moved-to")})
+                "unlocked-MOVE", "unlocked-DELETE", "moved-from", "moved-to", "changed-since-read",
+                "without-lock")})
         else:
             expected = {LEAF: b"Finder fixture"}
         try:

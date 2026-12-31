@@ -1484,6 +1484,30 @@ package final class Storage: @unchecked Sendable {
     try await readback(path, entry: entry, exactPath: false, session: session ?? sessionGeneration)
   }
 
+  // A replay must match the full stream on this volume's provider.
+  func requireFinderContent(_ file: FinderLocks.File, matching delivered: FinderDelivery)
+    async throws
+  {
+    let path = file.path
+    let entry = file.entry
+    let token = file.session
+    try checkReadSession(token)
+    try Self.requireComparisonFile(path, entry: entry)
+    let digest: Data
+    if entry.size == 0 && profile.kind.web && entry.versioned {
+      guard delivered.ranges.isEmpty else { throw FinderVersions.documentChanged }
+      digest = try await runRead(path, browsing: false, session: token, interruptible: true) { s in
+        try s.remote.digestEmptyWebFile(path, entry: entry) { try s.checkSession(token) }
+      }
+    } else {
+      digest = try await Data(
+        readback(path, entry: entry, exactPath: true, session: token,
+                 streamOnly: entry.size > 4 << 20, verifying: delivered.ranges))
+    }
+    try checkReadSession(token)
+    guard digest == delivered.digest else { throw FinderVersions.documentChanged }
+  }
+
   // The caller has checked the raw path against a complete listing.
   // Never resolve another spelling while fetching a comparison range.
   func comparisonDigest(
@@ -1509,11 +1533,13 @@ package final class Storage: @unchecked Sendable {
   private func readback(
     _ path: String, entry: Entry, exactPath: Bool, session token: UInt64,
     streamOnly: Bool = false, progress: UploadReporter? = nil,
-    retaining output: CopyStage.Writer? = nil, observe: (@Sendable (Int64) -> Void)? = nil
+    retaining output: CopyStage.Writer? = nil, observe: (@Sendable (Int64) -> Void)? = nil,
+    verifying ranges: [DigestTransfer.RangeProof] = []
   ) async throws
     -> SHA256.Digest
   {
     var hash = SHA256()
+    var verifier = DigestTransfer.RangeVerifier(expected: entry.size, proofs: ranges)
     let weak = !entry.versioned && entry.size >= 2 << 20 && profile.kind != .demo
     var fresh: StreamTicket?
     var last: ContinuousClock.Instant? = observe == nil ? nil : .now
@@ -1562,12 +1588,14 @@ package final class Storage: @unchecked Sendable {
       ) { chunk in
         try checkSession(token)
         try output?.append(chunk)
+        verifier?.append(chunk, at: received)
         hash.update(data: chunk)
         received += Int64(chunk.count)
         advanced(received)
       }
       try checkSession(token)
       guard received == entry.size else { throw Failure(L("Leitura incompleta."), 502) }
+      try verifier?.requireComplete()
       return hash.finalize()
     }
     // If the streaming lane is busy a weak object must fit one response.
@@ -1587,11 +1615,13 @@ package final class Storage: @unchecked Sendable {
       guard data.count == n else { throw Failure(L("Leitura incompleta.")) }
       try Task.checkCancellation()
       try output?.append(data)
+      verifier?.append(data, at: offset)
       hash.update(data: data)
       offset += Int64(n)
       advanced(offset)
     }
     try checkSession(token)
+    try verifier?.requireComplete()
     return hash.finalize()
   }
   package enum Change: Sendable {
