@@ -368,6 +368,7 @@ for lang in pt-BR en; do
     MOUNTLY_CLOUD_LOGIN=1 scripts/smoke.sh "$lang"
     "$python" scripts/dropbox_copy_lab.py --gui "$lang"
     "$python" scripts/onedrive_copy_lab.py --gui "$lang"
+    "$python" scripts/google_drive_copy_lab.py --gui "$lang"
     MOUNTLY_CONNECTION_EDITOR=1 scripts/smoke.sh "$lang"
     MOUNTLY_CACHE_UI=1 scripts/smoke.sh "$lang"
     MOUNTLY_PREVIEW_UI=1 scripts/smoke.sh "$lang"

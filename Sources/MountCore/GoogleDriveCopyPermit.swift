@@ -81,15 +81,12 @@ package final class GoogleDriveCopyPermit: Sendable, CustomStringConvertible,
     _ source: CloudCopySource, as name: String, for current: Account,
     using access: GoogleDriveCopyAccess
   ) async throws -> GoogleDriveCopyPermit {
-    try await prepare(source, as: name, for: current, using: access, api: .google)
-  }
-
-  static func prepare(
-    _ source: CloudCopySource, as name: String, for current: Account,
-    using access: GoogleDriveCopyAccess, api: GoogleDriveAPI
-  ) async throws -> GoogleDriveCopyPermit {
+    let api = access.api
     let grant = try access.claim(for: current)
     guard source.service == .googleDrive else { throw GoogleDriveIssue.invalid }
+    guard source.fingerprint != access.registrationDigest else {
+      throw GoogleDriveClient.selectedRegistration
+    }
     let name = try GoogleDriveAddition.fileName(name)
     let expected = access.identity
     let profile = access.profile
@@ -170,13 +167,7 @@ extension GoogleDriveCopyPermit.Check {
     for current: Account, using access: GoogleDriveCopyAccess,
     progress: @escaping @Sendable (CloudCopyPhase) -> Void = { _ in }
   ) async throws -> GoogleDriveCopyPermit.Comparison {
-    try await compare(for: current, using: access, api: .google, progress: progress)
-  }
-
-  func compare(
-    for current: Account, using access: GoogleDriveCopyAccess, api: GoogleDriveAPI,
-    progress: @escaping @Sendable (CloudCopyPhase) -> Void = { _ in }
-  ) async throws -> GoogleDriveCopyPermit.Comparison {
+    let api = access.api
     let grant = try access.claim(for: current, checking: self)
     return try await GoogleDriveCopyPermit.run(
       grant, profile: current.profile, api: api, size: destination.size, progress: progress

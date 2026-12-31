@@ -833,7 +833,7 @@ A lista reflete as respostas recebidas durante a montagem. O S3 pode mudar entre
 | SMB | Servidor e nome do compartilhamento. Porta padrão 445. | O macOS cuida da autenticação. Para um compartilhamento público, **Conectar como convidado** pede uma sessão separada sem solicitar uma conta. |
 | NFS | Servidor e caminho exportado, inclusive `/` quando o servidor exporta a raiz. Porta padrão 2049. | Em NFSv3 por TCP, preencha **Porta de montagem (v3)** apenas se precisar indicar a porta do `mountd`. Pode ser diferente da porta NFS. Sem esse campo, o macOS escolhe o serviço de montagem. |
 | rclone crypt | Informe o nome do [remoto crypt](#volumes-rclone-crypt) já configurado. | Disco local somente leitura. Exibe dados descriptografados no Finder. |
-| Google Drive e OneDrive | Com o rclone incluído ou instalado, clique em **Escolher…**, digite o remoto sem dois-pontos ou use o [login experimental](#entrar-pelo-navegador). | Montagem em leitura. O rclone termina depois de cada consulta e precisa funcionar sem interação no terminal. O OneDrive com login pelo navegador oferece [envio e conferência na pasta do aplicativo](#enviar-uma-cópia-ao-onedrive) com autorização separada. |
+| Google Drive e OneDrive | Com o rclone incluído ou instalado, clique em **Escolher…**, digite o remoto sem dois-pontos ou use o [login experimental](#entrar-pelo-navegador). | Montagem em leitura. O rclone termina depois de cada consulta e precisa funcionar sem interação no terminal. Com o login pelo navegador, uma autorização separada permite [criar uma cópia em Meu Drive](#enviar-uma-cópia-ao-google-drive) ou [enviar e conferir um arquivo na pasta do aplicativo no OneDrive](#enviar-uma-cópia-ao-onedrive). |
 | Dropbox | [Entrar diretamente com uma App key](#entrar-no-dropbox) ou escolher um remoto do rclone. | Volume em leitura. O acesso direto fixa a revisão e oferece [envio de uma cópia nova](#enviar-uma-cópia-ao-dropbox) com autorização separada. |
 | Demonstração | Dispensa rede e conta. | Texto, PDF e arquivo virtual de 100 GiB. Evite copiar o arquivo inteiro para o disco. |
 
@@ -934,6 +934,20 @@ O Mountly preserva o original local. Se o nome já existir, inclusive com os mes
 **Conferir sem reenviar.** A partir da compilação 202, depois de um envio incerto, clique em **Conferir destino**. Se você já fechou o Mountly, reabra o mesmo disco, volte a **Enviar cópia à raiz do Dropbox…**, selecione o original, informe o nome utilizado no Dropbox e escolha **Apenas conferir**. Esse caminho funciona com as permissões de leitura. Ele consulta o arquivo atual e, quando tamanho e hash correspondem, baixa os bytes para confirmar. Não requer o navegador nem registra uma nova tarefa de envio.
 
 Um nome ausente indica apenas o que o servidor respondeu naquele momento. Se dois usuários criaram conteúdo idêntico, o resultado não identifica o autor. Se os conteúdos divergirem ou a leitura for interrompida, guarde o original. Use **Conferir de novo** depois que a rede voltar.
+
+### Enviar uma cópia ao Google Drive
+
+A partir da compilação 226, use o menu de contexto da conexão ou **Detalhes do volume → Arquivos → Cópia no Google Drive…**. A opção experimental exige a raiz de Meu Drive montada com o [login pelo navegador](#entrar-pelo-navegador). O volume continua somente leitura. O envio usa uma autorização separada e ainda aguarda validação com o serviço real.
+
+1. No Google Cloud, [ative a Drive API e crie um cliente OAuth para computador](https://developers.google.com/workspace/drive/api/quickstart/python) no seu projeto. Configure a conta de teste, se necessário. Baixe o JSON e guarde-o em uma pasta local privada. O Mountly não precisa do código Python do exemplo.
+2. Na janela do Mountly, escolha o arquivo de 1 byte a 1 GiB e clique em **Escolher JSON…** para localizar a configuração. O JSON fica no Mac. O Mountly usa os dados do cliente para a autorização no Google e confere se o arquivo mudou antes de abrir o navegador.
+3. Confira o nome sugerido ou digite outro. O Google Drive [permite nomes repetidos](https://developers.google.com/workspace/drive/api/reference/rest/v3/files). A sugestão inclui um sufixo curto para facilitar a identificação. O Mountly sempre pede a criação de um arquivo novo.
+4. Clique em **Autorizar e revisar…**. Use a mesma conta do volume. O Mountly solicita [`drive.file`](https://developers.google.com/workspace/drive/api/guides/api-specific-auth) e confere a identidade da conta. A permissão também cobre outros arquivos que você criou ou abriu com esse cliente. O Mountly limita a operação a um ID, descarta o acesso depois de utilizá-lo e não guarda o token de renovação. O Google poderá lembrar seu consentimento.
+5. Revise a conta, o nome e o ID reservado. Só então clique em **Enviar cópia**. A conferência baixa o arquivo inteiro. Preveja tráfego nos dois sentidos e espaço no disco para uma cópia temporária. As etiquetas e outros atributos do Mac ficam no original. Comprima no Finder os arquivos com bifurcação de recursos.
+
+Se a rede cair, guarde o original e [confira a tentativa pelo ID](docs/RECOVERY.md#conferir-um-envio-incerto-no-google-drive) antes de iniciar outra cópia.
+
+<img src="docs/images/google-drive-copy-review.png" alt="Revisão de uma cópia em Meu Drive com conta e identificador de exemplo" width="445">
 
 ### Enviar uma cópia ao OneDrive
 

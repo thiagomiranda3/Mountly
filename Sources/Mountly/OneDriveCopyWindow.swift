@@ -2,7 +2,7 @@ import AppKit
 import MountCore
 import SwiftUI
 
-@MainActor final class OneDriveCopyWindow: NSObject, NSWindowDelegate, ObservableObject {
+@MainActor final class OneDriveCopyWindow: CloudCopyWindow {
   enum Step {
     case selection
     case review(OneDriveCopyPermit, String)
@@ -10,15 +10,7 @@ import SwiftUI
     case comparison(OneDriveCopyPermit.Comparison)
     case checkedAttempt(OneDriveCopyPermit.Comparison)
   }
-  let window: NSWindow
-  let connection: Summary
   @Published private(set) var step = Step.selection
-  @Published private(set) var selection: CloudCopySource?
-  @Published private(set) var address = ""
-  @Published private(set) var issue = ""
-  @Published private(set) var activity = ""
-  @Published private(set) var stopping = false
-  @Published private(set) var fraction: Double?
   @Published var clientID = ""
   @Published var rememberID = false {
     didSet {
@@ -29,13 +21,6 @@ import SwiftUI
   }
 
   static func preference(_ id: UUID) -> String { "oneDriveApplication-" + id.uuidString }
-  @Published var name = ""
-  private weak var manager: Manager?
-  private let account: @MainActor () async throws -> Account
-  private var job: Task<Void, Never>?
-  private var ticket: UUID?
-  private var closed = false
-  var working: Bool { ticket != nil }
   var canAuthorize: Bool {
     selection != nil && OneDriveCopyLogin.accepts(clientID) && OneDriveCopyPermit.validName(name)
   }
@@ -47,59 +32,38 @@ import SwiftUI
   init(
     _ model: Manager, connection: Summary, account: @escaping @MainActor () async throws -> Account
   ) {
-    manager = model
-    self.connection = connection
-    self.account = account
-    let size = NSSize(width: 510, height: 470)
-    window = NSWindow(
-      contentRect: NSRect(origin: .zero, size: size),
-      styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false
-    )
-    super.init()
+    super.init(
+      model, connection: connection, size: NSSize(width: 510, height: 470), account: account)
     if let previous = Manager.defaults.string(forKey: Self.preference(connection.id)),
       OneDriveCopyLogin.accepts(previous)
     {
       clientID = previous
       rememberID = true
     }
-    window.title = L("Cópia no OneDrive") + " · Mountly"
-    window.delegate = self
-    window.isReleasedWhenClosed = false
-    window.hidesOnDeactivate = false
-    let host = NSHostingController(rootView: OneDriveCopyView(flow: self))
-    host.sizingOptions = .minSize
-    window.contentViewController = host
-    window.setContentSize(size)
-    window.center()
+    install(OneDriveCopyView(flow: self), title: L("Cópia no OneDrive"))
   }
 
-  func present() {
-    guard !closed else { return }
-    NSApp.activate(ignoringOtherApps: true)
-    window.makeKeyAndOrderFront(nil)
-  }
-
-  func windowShouldClose(_ sender: NSWindow) -> Bool { !working }
-
-  func windowWillClose(_ notification: Notification) {
-    closed = true
-    job?.cancel()
-    clear()
+  override func releaseWindow() {
     clientID = ""
-    window.contentViewController = nil
-    if !working { release() }
-  }
-
-  private func release() {
     if manager?.oneDriveCopyWindow === self { manager?.oneDriveCopyWindow = nil }
   }
 
-  private func clear() {
+  override func clear() {
     step = .selection
-    selection = nil
-    address = ""
-    name = ""
-    issue = ""
+    super.clear()
+  }
+
+  override func recover(from error: Error) {
+    if case .result(.uncertain) = step {
+      if !(error is CancellationError) { issue = error.localizedDescription }
+    } else if error is CancellationError {
+      step = .selection
+    } else if (error as? Failure)?.status == 409 {
+      step = .selection
+      issue = error.localizedDescription
+    } else {
+      super.recover(from: error)
+    }
   }
 
   func goBack() {
@@ -107,67 +71,13 @@ import SwiftUI
     if case .review = step { step = .selection } else { clear() }
   }
 
-  func stop() {
-    guard working, !stopping else { return }
-    stopping = true
-    fraction = nil
-    activity = L("Interrompendo…")
-    job?.cancel()
-  }
-
-  private func run(_ label: String, _ operation: @escaping @MainActor (UUID) async throws -> Void) {
-    guard !working, !closed, let manager, !manager.updates.staging else { return }
-    let id = UUID()
-    ticket = id
-    activity = label
-    issue = ""
-    window.standardWindowButton(.closeButton)?.isEnabled = false
-    job = Task { @MainActor in
-      defer {
-        ticket = nil
-        job = nil
-        stopping = false
-        fraction = nil
-        activity = ""
-        if closed {
-          clear()
-          release()
-        } else {
-          window.standardWindowButton(.closeButton)?.isEnabled = true
-        }
-      }
-      do {
-        try await operation(id)
-      } catch is CancellationError {
-        if case .result(.uncertain) = step { return }
-        step = .selection
-      } catch {
-        if case .result(.uncertain) = step {
-          issue = error.localizedDescription
-          return
-        }
-        if let problem = error as? Failure, problem.status == 409 {
-          step = .selection
-        } else {
-          clear()
-        }
-        issue = error.localizedDescription
-      }
-    }
-  }
-
   func choose() {
     guard case .selection = step else { return }
     run(L("Aguardando escolha…")) { _ in
-      let panel = NSOpenPanel()
-      panel.canChooseDirectories = false
-      panel.canChooseFiles = true
-      panel.resolvesAliases = false
-      panel.allowsMultipleSelection = false
-      panel.message = L("Escolha um arquivo de 1 byte a 1 GiB para enviar ao OneDrive.")
-      guard await panel.beginSheetModal(for: self.window) == .OK, let url = panel.url else {
-        return
-      }
+      guard
+        let url = await self.chooseFile(
+          L("Escolha um arquivo de 1 byte a 1 GiB para enviar ao OneDrive."))
+      else { return }
       try await self.prepare(url)
     }
   }
@@ -222,41 +132,6 @@ import SwiftUI
     try Task.checkCancellation()
     activity = L("Conferindo a conta e a pasta do aplicativo…")
     return try await login.approve(reply, for: account())
-  }
-
-  private func advance(_ phase: OneDriveCopyPermit.Phase) {
-    let label: String
-    let value: Double?
-    switch phase {
-    case .preparing:
-      label = L("Conferindo seleção…")
-      value = nil
-    case .sending(let done, let size):
-      label = L("Enviando cópia ao OneDrive…")
-      value = Double(done) / Double(size)
-    case .awaitingReceipt:
-      label = L("Aguardando a resposta do OneDrive…")
-      value = nil
-    case .verifying(let done, let size):
-      label = L("Conferindo o conteúdo no OneDrive…")
-      value = Double(done) / Double(size)
-    case .checkingVersion:
-      label = L("Conferindo a versão no OneDrive…")
-      value = nil
-    }
-    if activity != label { activity = label }
-    if fraction != value { fraction = value }
-  }
-
-  private func progress(for id: UUID) -> @Sendable (OneDriveCopyPermit.Phase) -> Void {
-    { [weak self] phase in
-      // The worker emits on one queue. Preserve that order, including
-      // the switch from bytes sent to bytes read back.
-      DispatchQueue.main.async { [weak self] in
-        guard let self, self.ticket == id, !self.stopping, !self.closed else { return }
-        self.advance(phase)
-      }
-    }
   }
 
   func checkAttempt() {

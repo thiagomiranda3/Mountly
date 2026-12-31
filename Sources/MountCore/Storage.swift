@@ -6,6 +6,18 @@ import Synchronization
 /// read-only browser may take an immutable, unexpired directory snapshot.
 package final class Storage: @unchecked Sendable {
   package let profile: Profile
+  package var offersGoogleDriveCopy: Bool {
+    profile.offersGoogleDriveCopy && remote.account.googleDriveCopyAddress != nil
+  }
+
+  package func matchesGoogleDriveCopy(_ current: Account) -> Bool {
+    guard profile == current.profile,
+      let owner = try? remote.account.googleDriveCopyIdentity(),
+      let candidate = try? current.googleDriveCopyIdentity()
+    else { return false }
+    return owner.sameAccount(as: candidate) && owner.address.utf8.elementsEqual(candidate.address.utf8)
+  }
+
   package var offersOneDriveCopy: Bool {
     profile.offersOneDriveCopy && remote.account.oneDriveCopyAddress != nil
   }

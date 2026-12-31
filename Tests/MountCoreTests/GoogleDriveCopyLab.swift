@@ -23,9 +23,9 @@ import Testing
     @Sendable func prepare(_ mode: String, _ source: CloudCopySource) async throws
       -> GoogleDriveCopyPermit
     {
-      let access = try await simulatedDriveCopy(account, scenario: mode)
+      let access = try await simulatedDriveCopy(account, scenario: mode, port: port)
       let permit = try await GoogleDriveCopyPermit.prepare(
-        source, as: driveCopyName, for: account, using: access, api: .loopback(port))
+        source, as: driveCopyName, for: account, using: access)
       #expect(permit.name == driveCopyName && permit.address == account.googleDriveCopyAddress)
       #expect(permit.fileID == "Drive_id_" + mode)
       return permit
@@ -153,12 +153,13 @@ import Testing
       try check.validate(check.identity, profile: account.profile, client: "other")
     }
     await #expect(throws: Failure.self) {
-      try await simulatedDriveCopy(replacement, scenario: "moved", checking: check)
+      try await simulatedDriveCopy(replacement, scenario: "moved", port: port, checking: check)
     }
-    let pinned = try await simulatedDriveCopy(account, scenario: "pinned", checking: check)
+    let pinned = try await simulatedDriveCopy(
+      account, scenario: "pinned", port: port, checking: check)
     await #expect(throws: Failure.self) {
       try await GoogleDriveCopyPermit.prepare(
-        file, as: driveCopyName, for: account, using: pinned, api: .loopback(port))
+        file, as: driveCopyName, for: account, using: pinned)
     }
     let edited = Data(repeating: 90, count: data.count)
     try edited.write(to: url, options: .atomic)
@@ -168,11 +169,12 @@ import Testing
       ("check-changed", .changed),
     ]
     for (mode, expected) in reviews {
-      let access = try await simulatedDriveCopy(account, scenario: mode, checking: check)
-      let actual = try await check.compare(for: account, using: access, api: .loopback(port))
+      let access = try await simulatedDriveCopy(
+        account, scenario: mode, port: port, checking: check)
+      let actual = try await check.compare(for: account, using: access)
       #expect(actual == expected)
       await #expect(throws: Failure.self) {
-        try await check.compare(for: account, using: access, api: .loopback(port))
+        try await check.compare(for: account, using: access)
       }
     }
     #expect(try Data(contentsOf: url) == edited)
@@ -194,9 +196,9 @@ import Testing
     let before = try ProcessSample()
     let start = ContinuousClock.now
     let source = try await CloudCopySource.select(url, for: .googleDrive)
-    let access = try await simulatedDriveCopy(account, scenario: "measured")
+    let access = try await simulatedDriveCopy(account, scenario: "measured", port: port)
     let permit = try await GoogleDriveCopyPermit.prepare(
-      source, as: driveCopyName, for: account, using: access, api: .loopback(port))
+      source, as: driveCopyName, for: account, using: access)
     let result = try await permit.send(for: account)
     let elapsed = start.duration(to: .now)
     let after = try ProcessSample()

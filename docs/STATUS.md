@@ -10,6 +10,12 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC20 · Em desenvolvimento
 
+### Compilação 226
+
+**[M269 · Cópia no Google Drive](../README.md#enviar-uma-cópia-ao-google-drive).** A janela exibe a conta, sugere um nome distinto e mostra o ID antes do envio. O cliente OAuth é escolhido em um arquivo local. O Mountly detecta se o JSON foi trocado e bloqueia a seleção do mesmo conteúdo para envio, inclusive com outro nome. Se a resposta final não chegar, é possível [conferir a tentativa sem repetir o envio](RECOVERY.md#conferir-um-envio-incerto-no-google-drive).
+
+Os 816 testes Swift e os laboratórios de Google Drive e OneDrive com um segundo cliente no Alpine passaram. As janelas dos dois serviços foram testadas em português e inglês com limitação de banda. As ações repetidas não causaram envios adicionais. A troca da conexão antes da confirmação impediu o envio. As janelas compartilham a seleção de arquivos, o cancelamento e os indicadores de progresso. Os testes usaram contas simuladas.
+
 ### Compilação 225
 
 **[M268 · Cópias por ID em Meu Drive](BUILD.md#cópia-por-id-em-meu-drive).** Cada autorização permite reservar um identificador e aprovar um envio. A sessão de conferência de uma tentativa fica restrita a esse ID, à conexão, à conta e ao cliente OAuth originais. A releitura compara a versão, a revisão, a pasta, a identidade e os bytes. O volume do Finder continua em leitura.

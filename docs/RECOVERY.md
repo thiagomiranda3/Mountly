@@ -91,6 +91,14 @@ O arquivo `content` nessa pasta pode estar incompleto. Para liberar espaço, dep
 
 Essas verificações se aplicam à cópia iniciada pelo Mountly. Na cópia comum com ⌘C e ⌘V o Finder controla o destino. O Mountly não pode confirmar o conteúdo final apenas pelos bytes lidos no volume.
 
+## Conferir um envio incerto no Google Drive
+
+Na janela [Cópia no Google Drive](../README.md#enviar-uma-cópia-ao-google-drive), mantenha o original e confira o ID mostrado. O Google Drive pode ter vários arquivos de mesmo nome. **Autorizar e conferir…** pede outra autorização para reler o mesmo ID e comparar com os bytes preparados para a tentativa. O arquivo atual no Mac pode ter mudado.
+
+Use a mesma conta e o mesmo registro de cliente. Se o JSON mudou de lugar, clique em **Trocar JSON…**. A conferência exige o ID original do cliente. Se o serviço recusar o acesso, confira a permissão e mantenha o original. Um ID inacessível não prova que o arquivo foi apagado.
+
+**Conteúdo igual ao da tentativa** confirma os bytes. Se houver diferença, preserve as duas versões. Nenhuma conferência repete a gravação. Ao fechar a janela, o resumo da tentativa deixa de estar disponível. Anote o ID se ainda precisar verificar a cópia.
+
 ## Conferir um envio incerto no OneDrive
 
 Na janela [Cópia no OneDrive](../README.md#enviar-uma-cópia-ao-onedrive), guarde o original e use **Autorizar e conferir…**. O Mountly compara a cópia remota com os bytes da tentativa, mesmo se a versão atual do Mac for diferente. Se a conta, a unidade ou a pasta forem outras, a conferência para. Confira essas informações antes de tentar novamente.

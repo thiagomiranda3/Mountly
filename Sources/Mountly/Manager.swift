@@ -200,6 +200,7 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
   var cloudWindow: CloudLoginWindow?
   var dropboxCopyWindow: DropboxCopyWindow?
   var oneDriveCopyWindow: OneDriveCopyWindow?
+  var googleDriveCopyWindow: GoogleDriveCopyWindow?
   static var signedExtension: Bool {
     Bundle.main.object(forInfoDictionaryKey: "MountlyKeychainGroup") != nil
   }
@@ -228,6 +229,7 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
   var busy: Bool {
     vaultOperation != nil || profileRecovery != nil || volumeWork || cloudWindow?.working == true
       || dropboxCopyWindow?.working == true || oneDriveCopyWindow?.working == true
+      || googleDriveCopyWindow?.working == true
   }
 
   private var volumeWork: Bool {
@@ -302,6 +304,7 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
   var canReloadProfiles: Bool {
     !volumeWork && mounts.isEmpty && secondaryCopies.isEmpty && serverJobs.isEmpty
       && dropboxCopyWindow?.working != true && oneDriveCopyWindow?.working != true
+      && googleDriveCopyWindow?.working != true
   }
   func reloadProfiles() throws {
     guard canReloadProfiles else {

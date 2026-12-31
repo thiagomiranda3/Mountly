@@ -300,6 +300,16 @@ class Drive(CopyService):
             return self.response(200, body, [("Content-Encoding", "gzip")])
         if mode == "partial-read":
             return self.response(206, body, [("Content-Range", f"bytes 0-{SIZE-1}/{SIZE}")])
+        if mode == "cancel":
+            try:
+                self.response(200, body)
+                self.connection.settimeout(6)
+                assert self.connection.recv(1) == b""
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            self.close_connection = True
+            CALLS[mode, "cancelled"] += 1
+            return
         self.response(200, body)
 
 
@@ -341,11 +351,14 @@ def verify():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--docker", action="store_true")
+    parser.add_argument("--gui", choices=("pt-BR", "en"))
     parser.add_argument("--skip-build", action="store_true")
     parser.add_argument("--tsan", action="store_true", help="use .build/tsan-rc with Thread Sanitizer")
     parser.add_argument("--mib", type=int, help="measure one transfer from 1 to 1024 MiB")
     parser.add_argument("--connection-ms", type=int, default=0)
     args = parser.parse_args()
+    if args.gui and (args.docker or args.tsan or args.mib is not None):
+        parser.error("Use --gui separately from --docker, --tsan and --mib")
     if not __debug__:
         raise RuntimeError("Use assertions in the test fixture")
     if args.mib is not None:
@@ -377,7 +390,11 @@ def main():
             env.pop("MOUNTLY_GOOGLE_COST_MIB", None)
             if args.mib:
                 env["MOUNTLY_GOOGLE_COST_MIB"] = str(args.mib)
-            subprocess.run(cmd, env=env, check=True, timeout=600)
+            if args.gui:
+                env["MOUNTLY_GOOGLE_COPY_UI"] = env.pop("MOUNTLY_GOOGLE_COPY_FIXTURE")
+                subprocess.run(["scripts/smoke.sh", args.gui], env=env, check=True, timeout=240)
+            else:
+                subprocess.run(cmd, env=env, check=True, timeout=600)
         finally:
             server.shutdown()
             worker.join()
@@ -393,6 +410,13 @@ def main():
         print("PASS Drive measured MiB", args.mib, "new_connection_ms", args.connection_ms,
               "connections", sum(n for k, n in counts.items() if k.startswith("socket-")),
               "upload_requests", counts["socket-send"], "one commit, all blocks match")
+    elif args.gui:
+        assert CREATED == {mode: LOCAL for mode in ("new", "lost", "pending", "cancel")}
+        assert CALLS["cancel", "cancelled"] == 1
+        assert not CALLS["outdated", "create"] and not CALLS["dismiss", "reserve"]
+        assert all(not CALLS[key, "create"] for key in ("check-missing", "check-changed", "check-same"))
+        assert CALLS["check-same", "read"] == 1 and CALLS["pending", "last"] == 1
+        print("PASS Drive UI", args.gui, "no unapproved writes or replays")
     else:
         verify()
 

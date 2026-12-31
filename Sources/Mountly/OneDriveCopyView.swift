@@ -4,66 +4,23 @@ import SwiftUI
 struct OneDriveCopyView: View {
   @ObservedObject var flow: OneDriveCopyWindow
 
+  private var changeFile: (() -> Void)? {
+    guard case .selection = flow.step else { return nil }
+    return { flow.choose() }
+  }
+
   var body: some View {
-    VStack(alignment: .leading, spacing: 14) {
-      HStack(spacing: 12) {
-        Image(systemName: "cloud").font(.title).foregroundStyle(.tint)
-        VStack(alignment: .leading, spacing: 3) {
-          Text(L("Cópia no OneDrive")).font(.headline)
-          Text(flow.address.isEmpty ? flow.connection.name : flow.address)
-            .lineLimit(2).truncationMode(.middle).foregroundStyle(.secondary).privacySensitive()
-        }
-        Spacer()
-        Text(L("Experimental")).font(.caption).foregroundStyle(.secondary)
+    CloudCopyPanel(flow: flow, title: L("Cópia no OneDrive"), changeFile: changeFile) {
+      switch flow.step {
+      case .selection: form
+      case .review(let permit, let name): review(permit, name)
+      case .result(let state): result(state)
+      case .comparison(let state): comparison(state)
+      case .checkedAttempt(let state): comparison(state, attempted: true)
       }
-      Divider()
-      Group {
-        if let file = flow.selection {
-          HStack(spacing: 9) {
-            Image(systemName: "doc")
-            Text(file.name).lineLimit(2).truncationMode(.middle).privacySensitive()
-            Spacer()
-            Text(ByteCountFormatter.string(fromByteCount: file.size, countStyle: .file))
-              .foregroundStyle(.secondary)
-            if case .selection = flow.step {
-              Button(L("Trocar…")) { flow.choose() }
-            }
-          }
-        }
-        switch flow.step {
-        case .selection: form
-        case .review(let permit, let name): review(permit, name)
-        case .result(let state): result(state)
-        case .comparison(let state): comparison(state)
-        case .checkedAttempt(let state): comparison(state, attempted: true)
-        }
-      }.disabled(flow.working)
-      if !flow.issue.isEmpty {
-        Text(flow.issue).foregroundStyle(.red).font(.callout).fixedSize(
-          horizontal: false, vertical: true)
-      }
-      Spacer(minLength: 0)
-      if flow.working {
-        HStack {
-          if let progress = flow.fraction {
-            ProgressView(value: progress).frame(width: 76).accessibilityLabel(flow.activity)
-            Text(progress, format: .percent.precision(.fractionLength(0)).rounded(rule: .down))
-              .monospacedDigit().font(.caption).frame(width: 40, alignment: .trailing)
-              .accessibilityHidden(true)
-          } else {
-            ProgressView().controlSize(.small)
-          }
-          Text(flow.activity).font(.callout).lineLimit(2)
-          Spacer()
-          Button(L("Cancelar")) { flow.stop() }.disabled(flow.stopping)
-        }
-      } else {
-        actions
-      }
+    } actions: {
+      actions
     }
-    .padding(22)
-    .frame(
-      minWidth: 500, idealWidth: 510, maxWidth: .infinity, minHeight: 440, alignment: .topLeading)
   }
 
   private func note(_ text: String) -> some View {

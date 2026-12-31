@@ -169,7 +169,7 @@ import Testing
   }
 
   func simulatedDriveCopy(
-    _ account: Account, mode: String = "ok", scenario: String = "unit",
+    _ account: Account, mode: String = "ok", scenario: String = "unit", port: UInt16 = 0,
     checking attempt: GoogleDriveCopyPermit.Check? = nil
   ) async throws
     -> GoogleDriveCopyAccess
@@ -178,7 +178,7 @@ import Testing
     let answer = GoogleDriveBrowser.Answer(
       code: "example/code", redirect: "http://127.0.0.1:54321/", verifier: "fake-verifier")
     return try await GoogleDriveCopyAccess.exchange(
-      answer, client: registration, for: account, checking: attempt
+      answer, client: registration, for: account, checking: attempt, api: .loopback(port)
     ) {
       request in
       if request.url?.host == "oauth2.googleapis.com" {

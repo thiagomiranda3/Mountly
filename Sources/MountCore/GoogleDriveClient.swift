@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 extension Profile {
@@ -27,6 +28,12 @@ package struct GoogleDriveClient: Sendable, CustomStringConvertible, CustomDebug
   package var debugDescription: String { description }
   package let id: String
   private let secret: String?
+  let registrationDigest: Data
+
+  package static var selectedRegistration: Failure {
+    Failure(
+      L("O arquivo escolhido é o JSON de autorização. Escolha outro arquivo para enviar."), 400)
+  }
 
   static var invalid: Failure {
     Failure(L("Escolha o JSON de um cliente OAuth para computador do Google."))
@@ -84,6 +91,7 @@ package struct GoogleDriveClient: Sendable, CustomStringConvertible, CustomDebug
     }
     id = client.clientID
     secret = client.clientSecret
+    registrationDigest = Data(SHA256.hash(data: data))
   }
 
   static func accepts(_ id: String) -> Bool {
@@ -99,5 +107,36 @@ package struct GoogleDriveClient: Sendable, CustomStringConvertible, CustomDebug
     ]
     if let secret { form.append(("client_secret", secret)) }
     return form
+  }
+}
+
+/// Keeps the reviewed path and fingerprint only while the window is open.
+/// Read the JSON again just before consent and refuse a changed registration.
+package struct GoogleDriveRegistration: Sendable, CustomStringConvertible,
+  CustomDebugStringConvertible
+{
+  package var description: String { "GoogleDriveRegistration" }
+  package var debugDescription: String { description }
+  package let id: String
+  private let url: URL
+  private let digest: Data
+
+  package init(_ url: URL) async throws {
+    let client = try await GoogleDriveClient.read(url)
+    self.url = url
+    id = client.id
+    digest = client.registrationDigest
+  }
+
+  package func allows(_ source: CloudCopySource) -> Bool {
+    source.service == .googleDrive && source.fingerprint != digest
+  }
+
+  package func open() async throws -> GoogleDriveClient {
+    let client = try await GoogleDriveClient.read(url)
+    guard client.id == id, client.registrationDigest == digest else {
+      throw Failure(L("O JSON de autorização mudou. Selecione o arquivo novamente."), 412)
+    }
+    return client
   }
 }

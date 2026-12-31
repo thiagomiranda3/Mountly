@@ -83,6 +83,32 @@ import Testing
     for change in bad { #expect(throws: Failure.self) { try version(change) } }
   }
 
+  @Test func googleDriveRefusesToUploadItsClientJSONUnderAnotherName() async throws {
+    let root = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let account = try googleDriveTestAccount(at: root)
+    let first = root.appendingPathComponent("registration.json")
+    let second = root.appendingPathComponent("renamed.txt")
+    try Data(googleDriveRegistration.utf8).write(to: first, options: .withoutOverwriting)
+    try FileManager.default.copyItem(at: first, to: second)
+    let client = try await GoogleDriveRegistration(first)
+    let file = try await CloudCopySource.select(second, for: .googleDrive)
+    #expect(!client.allows(file))
+    let verified = try await client.open()
+    #expect(verified.id == googleDriveFixtureID)
+    #expect(String(reflecting: client) == "GoogleDriveRegistration")
+    let changed = googleDriveRegistration.replacingOccurrences(
+      of: "fixture-only", with: "another-test")
+    try Data(changed.utf8).write(to: first, options: .atomic)
+    await #expect(throws: Failure.self) { try await client.open() }
+    let access = try await simulatedDriveCopy(account)
+    do {
+      _ = try await GoogleDriveCopyPermit.prepare(
+        file, as: "notes.txt", for: account, using: access)
+      Issue.record("OAuth registration accepted as file")
+    } catch let problem as Failure { #expect(problem.status == 400) }
+  }
+
   @Test func googleDriveRejectsSelectionForAnotherProviderBeforeReservingAnID() async throws {
     let root = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
@@ -96,7 +122,7 @@ import Testing
       let access = try await simulatedDriveCopy(account)
       await #expect(throws: Failure.self) {
         try await GoogleDriveCopyPermit.prepare(
-          file, as: "test", for: account, using: access, api: .loopback(0))
+          file, as: "test", for: account, using: access)
       }
       #expect(throws: Failure.self) { try access.claim(for: account) }
     }

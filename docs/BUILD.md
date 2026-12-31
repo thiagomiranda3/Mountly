@@ -465,6 +465,8 @@ swift test --filter googleDrive
 .build-fixtures/bin/python scripts/google_drive_copy_lab.py --skip-build --mib 64 --connection-ms 10
 .build-fixtures/bin/python scripts/google_drive_copy_lab.py --skip-build --mib 1024
 .build-fixtures/bin/python scripts/google_drive_copy_lab.py --tsan
+.build-fixtures/bin/python scripts/google_drive_copy_lab.py --gui pt-BR
+.build-fixtures/bin/python scripts/google_drive_copy_lab.py --gui en
 ```
 
 Com `--docker`, outro processo no Alpine reserva um ID, publica um arquivo homônimo enquanto o Mac aguarda a resposta final e relê a versão que gravou. Em outro cenário, altera o ID já publicado durante a conferência do Mac. As credenciais, a API e os arquivos são de teste. A execução sem Docker também injeta trocas de revisão, deslocamentos incorretos, quedas, cancelamento e edições locais, inclusive entre partes. O ensaio por tamanho identifica cada bloco de 64 KiB pela posição e limita o uso de memória independentemente do tamanho total.

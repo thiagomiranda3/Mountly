@@ -49,16 +49,21 @@ package final class GoogleDriveCopyAccess: Sendable, CustomStringConvertible,
   package let application: String
   let identity: CloudIdentity
   let profile: Profile
+  let api: GoogleDriveAPI
+  let registrationDigest: Data
   private let grant: GoogleDriveGrant
   private let pinned: GoogleDriveCopyPermit.Check?
   private let used = Mutex(false)
 
   fileprivate init(
-    grant: GoogleDriveGrant, application: String, profile: Profile, identity: CloudIdentity,
+    grant: GoogleDriveGrant, client: GoogleDriveClient, api: GoogleDriveAPI, profile: Profile,
+    identity: CloudIdentity,
     pinned: GoogleDriveCopyPermit.Check?
   ) {
     self.grant = grant
-    self.application = application
+    self.application = client.id
+    self.api = api
+    self.registrationDigest = client.registrationDigest
     self.profile = profile
     self.identity = identity
     self.pinned = pinned
@@ -103,7 +108,8 @@ extension GoogleDriveCopyAccess {
 
   static func exchange(
     _ answer: GoogleDriveBrowser.Answer, client: GoogleDriveClient, for account: Account,
-    checking attempt: GoogleDriveCopyPermit.Check? = nil, using response: CloudConsent.Response
+    checking attempt: GoogleDriveCopyPermit.Check? = nil, api: GoogleDriveAPI = .google,
+    using response: CloudConsent.Response
   ) async throws -> GoogleDriveCopyAccess {
     try Task.checkCancellation()
     let expected = try account.googleDriveCopyIdentity()
@@ -128,7 +134,7 @@ extension GoogleDriveCopyAccess {
       else { throw CloudIdentity.unverified }
       try grant.check()
       return GoogleDriveCopyAccess(
-        grant: grant, application: client.id, profile: account.profile, identity: actual,
+        grant: grant, client: client, api: api, profile: account.profile, identity: actual,
         pinned: attempt)
     } catch {
       try Task.checkCancellation()
@@ -136,3 +142,35 @@ extension GoogleDriveCopyAccess {
     }
   }
 }
+
+#if DEBUG
+  extension GoogleDriveCopyAccess {
+    /// Drive consent for the application smoke test. This can talk only to
+    /// the loopback fixture and requires the synthetic preview identity.
+    package static func preview(
+      _ client: GoogleDriveClient, for account: Account,
+      checking attempt: GoogleDriveCopyPermit.Check?, scenario: String, port: UInt16
+    ) async throws -> GoogleDriveCopyAccess {
+      let identity = try account.googleDriveCopyIdentity()
+      guard port > 0, identity.subject == "test", identity.address == "teste@example.invalid",
+        client.id == "123456789012-testclient.apps.googleusercontent.com",
+        scenario.wholeMatch(of: /[a-z-]+/) != nil
+      else { throw CloudIdentity.unverified }
+      let answer = GoogleDriveBrowser.Answer(
+        code: "synthetic", redirect: "http://127.0.0.1:\(port)/", verifier: "synthetic")
+      return try await exchange(
+        answer, client: client, for: account, checking: attempt, api: .loopback(port)
+      ) { request in
+        if request.httpMethod == "POST" {
+          return try JSONSerialization.data(withJSONObject: [
+            "access_token": "google-test." + scenario, "token_type": "Bearer",
+            "expires_in": 3600, "scope": GoogleDriveBrowser.scope,
+          ])
+        }
+        return try JSONSerialization.data(withJSONObject: [
+          "user": ["permissionId": identity.subject, "emailAddress": identity.address]
+        ])
+      }
+    }
+  }
+#endif
