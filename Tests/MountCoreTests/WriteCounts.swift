@@ -91,6 +91,12 @@ func writeCounts() async throws {
           let maximum = (operation == "create" ? 6 : 8) + 4 * depth
           #expect(listings <= maximum, "Unexpected extra directory read on \(kind)")
         }
+        if kind == .s3 {
+          // Two full walks plus a single directory for the pre-GET ETag.
+          // These synthetic folders all fit on a single page.
+          let listings = after.operations["LIST", default: 0] - before.operations["LIST", default: 0]
+          #expect(listings == 3 + 2 * depth, "S3 listing count for \(operation), depth \(depth)")
+        }
         let fresh = try Storage(account)
         let current = try await fresh.stat(path)
         try #require(current.size == Int64(length))

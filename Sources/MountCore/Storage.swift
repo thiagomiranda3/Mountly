@@ -547,20 +547,18 @@ package final class Storage: @unchecked Sendable {
     var result = ""
     for name in try pathParts(path) {
       let (entries, index) = try listCanonical(result)
-      if reviewing {
-        // Every component, including the selected destination itself,
-        // must still be unambiguous on a case-insensitive Mac.
-        let folded = TransferPreview.folded(name)
-        guard
-          !entries.contains(where: {
-            !$0.name.utf8.elementsEqual(name.utf8) && TransferPreview.folded($0.name) == folded
-          })
-        else { throw FolderComparison.changed }
-      }
+      if reviewing { try Self.requireUnambiguous(name, in: entries) }
       result = result.appendingRemote(
         index[name].map { entries[$0].name } ?? name.precomposedStringWithCanonicalMapping)
     }
     return result
+  }
+  private static func requireUnambiguous(_ name: String, in entries: [Entry]) throws {
+    // Every reviewed component must still be unambiguous on a case-insensitive Mac.
+    let folded = TransferPreview.folded(name)
+    guard !entries.contains(where: {
+      !$0.name.utf8.elementsEqual(name.utf8) && TransferPreview.folded($0.name) == folded
+    }) else { throw FolderComparison.changed }
   }
   private func listing(_ path: String) throws -> ([Entry], [String: Int]) {
     if let hit = cached(path) { return hit }
@@ -1583,10 +1581,11 @@ package final class Storage: @unchecked Sendable {
     }
   }
 
-  // A Finder lookup accepts canonically equivalent spellings. Confirmation
-  // must instead attest to the exact remote name, including every parent.
+  // A path for a new file can legitimately have missing components.
+  // A successful publication needs positive proof of every directory.
   private func publishedEntry(
-    _ path: String, session: UInt64, reviewing: Bool = false, vault: S3VaultWriteScope? = nil
+    _ path: String, session: UInt64, beforeRead: Bool = false,
+    reviewing: Bool = false, vault: S3VaultWriteScope? = nil
   ) async throws
     -> Entry
   {
@@ -1605,10 +1604,35 @@ package final class Storage: @unchecked Sendable {
         }
         return file
       }
-      guard try storage.canonical(path, reviewing: reviewing).utf8.elementsEqual(path.utf8),
-        let entry = try storage.lookup(path), !entry.directory,
-        entry.name.utf8.elementsEqual((path.remoteName ?? "").utf8)
-      else { throw Failure(L("O destino mudou durante o envio."), 412) }
+      let changed = Failure(L("O destino mudou durante o envio."), 412)
+      guard storage.activeCatalog == nil else { throw changed }
+      let parts = try pathParts(path)
+      guard let name = parts.last else { throw changed }
+      func require(_ component: String, in folder: String) throws -> Entry {
+        try storage.checkSession(session)
+        let (entries, index) = try storage.listCanonical(folder)
+        if reviewing { try Self.requireUnambiguous(component, in: entries) }
+        guard let position = index[component],
+          entries[position].name.utf8.elementsEqual(component.utf8)
+        else { throw changed }
+        return entries[position]
+      }
+
+      // S3 directory responses carry the full key, including the raw
+      // prefix checked by Listing.s3. Keep the existing delimiter and
+      // permissions. Before GET we need only this exact key and ETag.
+      // The final check always walks the entire visible tree again.
+      var folder = ""
+      if beforeRead && storage.profile.kind == .s3 {
+        folder = parent(path)
+      } else {
+        for part in parts.dropLast() {
+          guard try require(part, in: folder).directory else { throw changed }
+          folder = folder.appendingRemote(part)
+        }
+      }
+      let entry = try require(name, in: folder)
+      guard !entry.directory else { throw changed }
       try storage.checkSession(session)
       return entry
     }
@@ -1942,9 +1966,8 @@ package final class Storage: @unchecked Sendable {
     // The reviewed PUT already used a fresh tree and If-None-Match. Pin
     // this readback to its exact key and ETag, then walk the whole path
     // again after the GET before accepting the file or starting another.
-    let pinned = reviewedSource != nil
     let uploaded: Entry
-    if pinned {
+    if reviewedSource != nil {
       uploaded = try await run { store in
         try store.checkSession(token)
         let observed = try store.remote.publishedObject(published)
@@ -1953,12 +1976,16 @@ package final class Storage: @unchecked Sendable {
         return observed
       }
     } else {
-      uploaded = try await publishedEntry(published, session: token)
+      uploaded = try await publishedEntry(published, session: token, beforeRead: true)
     }
+    guard uploaded.size == snapshot?.size,
+      profile.kind != .s3 || (uploaded.versioned && uploaded.etag.utf8.count > 2)
+    else { throw Failure(L("O destino mudou durante o envio."), 412) }
     guard
       try await Data(
-        readback(published, entry: uploaded, exactPath: pinned, session: token, progress: progress))
-        == content
+        readback(
+          published, entry: uploaded, exactPath: profile.kind == .s3, session: token,
+          progress: progress)) == content
     else {
       throw Failure(L("O conteúdo enviado não foi confirmado. A cópia local foi preservada."), 502)
     }

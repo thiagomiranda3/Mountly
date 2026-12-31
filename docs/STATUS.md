@@ -8,7 +8,15 @@
 
 Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-existing` retornaram sucesso e sobrescreveram uma criação concorrente confirmada pelo Linux. O ensaio do FTPS registrou respostas de sucesso do servidor com transferências incompletas. O rclone recusou dois desses envios em 12 tentativas na rodada com os seis protocolos. A frequência variou entre as rodadas. Isso reforça a importância da conferência de conteúdo. A causa das interrupções entre esses dois programas continua indeterminada.
 
-## RC23 · Em desenvolvimento
+## RC23 · Em validação
+
+### Compilação 249
+
+**[M295 · Verificar o caminho após uma gravação](BUILD.md#caminho-completo-após-gravar-no-s3).** Na compilação 248, o servidor S3 simulado conseguiu quatro confirmações indevidas. A listagem omitiu uma pasta, apresentou um arquivo no lugar dela ou deixou de informar a versão de um arquivo comum ou vazio. Os dados enviados estavam corretos. A confirmação agora exige a presença de cada pasta no caminho. No S3, a releitura exige um ETag forte e não vazio. O teste passou nos quatro casos válidos e preservou os registros com os bytes originais nas 14 recusas.
+
+O MinIO e o Moto registraram nove listagens para um envio três níveis abaixo da raiz. Antes eram doze no MinIO. Nesse mesmo caminho, o total de chamadas baixou de 14 para 11 na criação e de 18 para 15 na substituição. Na raiz, continuaram cinco e nove. No simulador com atraso de 40 ms por listagem, o envio a seis níveis passou de 21 para 15 consultas e de 998 ms para 727 ms em uma execução de cada versão. A economia depende da profundidade e da paginação.
+
+A suíte Swift passou com 845 testes. Os 18 casos locais e a contagem de requisições passaram também com o Thread Sanitizer. As 24 trocas de grafia durante a conferência foram recusadas nos seis transportes. A rodada M17 com a semente 81173 registrou 2.000 operações, 836 versões, 215 exclusões e 16 arquivos finais. As 197 disputas preservaram as edições locais do cliente vencido. As 48 interrupções mantiveram os diários e as exportações, sem PUT repetido.
 
 ### Compilação 248
 
@@ -24,7 +32,9 @@ A cópia de 1 GiB no serviço simulado usou 64 partes e a conferência releu tod
 
 Passaram os 840 testes e as janelas em português e inglês. O laboratório de sessões cobriu 18 situações de falha. O cliente Alpine publicou antes da consulta final e durante a confirmação. Nos dois casos, seus bytes permaneceram intactos. Depois de encerrar o processo com um arquivo de 151 MiB já aceito, outro processo conferiu a cópia usando um registro de 631 bytes, reconheceu a alteração de um byte e recusou um registro adulterado sem tráfego. Houve uma única publicação.
 
-## RC22 · Em validação
+## RC22 · Substituída durante a validação
+
+A revisão da compilação 248 reproduziu confirmações indevidas no S3 com a mesma regra de validação de caminho usada na RC19 e na RC22. A RC23 combina a correção dessas confirmações com a proteção contra repetição de pedidos da compilação 246.
 
 ### Compilação 246
 

@@ -112,6 +112,20 @@ Para a prova pelo disco montado, veja [Identificador repetido no WebDAV](#identi
 
 O teste `MOUNTLY_WRITE_PROOFS=1` também envia um arquivo de 8 MiB mais 17 bytes a um serviço local que responde antes de receber todos os dados. Cobre WebDAV e S3, uma parte de 5 MiB a partir de um deslocamento de 2 MiB e um corpo enviado por POST como no encerramento de multipart. O script confere a quantidade que chegou ao servidor e recusa uma segunda chamada no mesmo caminho. Depois de um conflito HTTP 412, a mesma conexão lógica precisa aceitar um arquivo vazio. A contagem do transporte é independente da comparação de conteúdo.
 
+### Caminho completo após gravar no S3
+
+O [laboratório de confirmação](../scripts/s3_write_readback.py) usa um serviço S3 descartável em loopback. Ele confere a ordem das listagens, o envio condicional único e a leitura pela versão. O primeiro comando inclui erros de caminho, versão e conteúdo. O segundo injeta 40 ms em cada listagem dos quatro casos válidos e imprime o tempo do envio com a conferência. O último repete os casos com o Thread Sanitizer.
+
+```sh
+.build-fixtures/bin/python scripts/s3_write_readback.py
+.build-fixtures/bin/python scripts/s3_write_readback.py --skip-build --delay-ms 40
+.build-fixtures/bin/python scripts/s3_write_readback.py --tsan
+```
+
+O S3 devolve a chave inteira de cada objeto na [listagem do prefixo](https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListObjectsV2.html). Em um envio individual, essa chave fornece os bytes do caminho completo antes da releitura. O Mountly mantém a consulta da pasta imediata e o delimitador usado na montagem, inclusive para [contas com restrição de prefixo](https://docs.aws.amazon.com/AmazonS3/latest/userguide/amazon-s3-policy-keys.html). A entrada precisa ter o tamanho esperado e um ETag forte e não vazio. A leitura solicita exatamente essa chave com `If-Match`. Um arquivo vazio não exige baixar bytes.
+
+A verificação final percorre todas as pastas. O Mountly rejeita a ausência de um componente, um arquivo no lugar de uma pasta ou uma grafia diferente. O tamanho, a data e a versão devem continuar iguais. A prova guarda um diário em cada recusa, reabre o registro e confere os bytes salvos. Para um arquivo a três níveis da raiz, com uma página por pasta, o laboratório exige quatro listagens antes do envio, uma antes da leitura e quatro na confirmação. As cópias em lote mantêm as próprias verificações de prefixo.
+
 ### Uma leitura para dois destinos
 
 O comando `.build-fixtures/bin/python scripts/fixtures.py` inclui duas verificações com S3 e WebDAV. Na suíte concorrente, a cópia para dois destinos exige integridade e permite leituras adicionais somente se um consumidor ficou para trás. Há também uma pausa deliberada até o outro destino publicar. O consumidor pausado deve retomar a versão escolhida, e `paired_read_fallbacks` deve aumentar em um. O ensaio de custo roda em um processo separado, sem a carga dos outros testes. Exige exatamente um GET para duas cópias de 4 MiB, com 60 ms de diferença na preparação e zero retomadas. Confira as linhas `Measured paired copies`.
