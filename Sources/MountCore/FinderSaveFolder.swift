@@ -99,12 +99,6 @@ final class FinderSaveFolder: Sendable {
     return visible
   }
 
-  /// After publication, the directory is retired only as a whole. Never
-  /// allow a late child from another client to be swept up by AppKit.
-  func protectsChild(_ name: String) -> Bool {
-    state.withLock { $0.published != nil || $0.receipts[name] != nil }
-  }
-
   func pair(for target: String) -> FinderAtomicCompanion? {
     state.withLock { record in
       guard !record.invalid, let saved = record.paired, saved.path == target else { return nil }

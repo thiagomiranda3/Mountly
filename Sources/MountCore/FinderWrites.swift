@@ -381,12 +381,9 @@ struct FinderWrites: Sendable {
       try await io.respond(204)
       return
     }
-    if webDAVFS, let name = path.remoteName,
-      let folder = checkpoints.saveFolder(parent(path), session: readSession),
-      folder.protectsChild(name)
-    {
-      throw Storage.deleteBlocked
-    }
+    // AppKit can enumerate the directory and DELETE each child,
+    // including ones never uploaded by this client, then retry on wake.
+    if checkpoints.protectsCleanup(path) { throw Storage.deleteBlocked }
     // With the explicit deletion block no remote action is possible.
     // Don't report a failed recycle attempt or suggest a nonexistent trash.
     if protect && storage.profile.kind.usesRename {
@@ -471,6 +468,13 @@ struct FinderWrites: Sendable {
       events(UploadEvent(id: requestID, path: path, stage: .moving))
     }
     do {
+      // A reverse MOVE during cleanup can displace the original into a
+      // temporary folder. Only a witnessed publication may leave one.
+      if checkpoints.protectsCleanup(dest)
+        || (checkpoints.protectsCleanup(path) && (saveFolder == nil || transfer.save == nil))
+      {
+        throw Storage.deleteBlocked
+      }
       if let save = transfer.save, let file = transfer.file, file.emptyDocument == dest {
         try save.prepareEmpty(file, profile: storage.profile, root: journalRoot)
       }

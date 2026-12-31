@@ -444,7 +444,8 @@ def run(base, root, store, env):
         elif mode == "document-interrupt":
             folder = "(A Document Being Saved By Example)"
             peer = b"W" * 131073
-            expected = {"Saved.txt": b"Saved copy", folder + "/Peer.bin": peer}
+            expected = {"Saved.txt": b"Saved copy", folder + "/Peer.bin": peer,
+                        folder + "/Before.bin": peer, folder + "/Move.bin": peer}
             for case in INTERRUPTED_EMPTY:
                 name = case + ".txt"
                 expected[name] = b"Modified" if case == "zero-target" else b"Original"

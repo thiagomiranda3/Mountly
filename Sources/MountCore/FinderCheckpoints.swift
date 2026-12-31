@@ -25,6 +25,31 @@ final class FinderCheckpoints: Sendable {
   }
   private let folders = Mutex<[String: Created]>([:])
 
+  // The short-lived positive receipt can authorize one exact retirement.
+  // This separate, bounded history can only deny stray cleanup. Neither
+  // eviction of a receipt nor a session reset makes a peer's child ours.
+  private let cleanupHolds = Mutex(FinderLockHistory())
+
+  private func protect(_ folder: FinderSaveFolder, now: ContinuousClock.Instant) {
+    cleanupHolds.withLock {
+      $0.retain([folder.path.hashValue: now + .seconds(600)], now: now)
+    }
+  }
+
+  func protectsCleanup(_ path: String, now: ContinuousClock.Instant = .now) -> Bool {
+    // Only MKCOLs that created actual native save directories enter the
+    // history. Recognizing the spelling alone can never block a deletion.
+    let bytes = path.utf8
+    let opening = UInt8(ascii: "(")
+    guard bytes.contains(opening) else { return false }
+    for part in bytes.split(separator: UInt8(ascii: "/")) where part.first == opening {
+      guard FinderSaveFolder.recognizes(String(decoding: part, as: UTF8.self)) else { continue }
+      let folder = String(decoding: bytes[..<part.endIndex], as: UTF8.self)
+      if cleanupHolds.withLock({ $0.contains(folder.hashValue, at: now) }) { return true }
+    }
+    return false
+  }
+
   /// Even an exact match of the control bytes must be treated as
   /// ordinary data unless this mount just created its parent item.
   func createdFolder(
@@ -33,6 +58,7 @@ final class FinderCheckpoints: Sendable {
   ) {
     guard let name = path.remoteName else { return }
     let sidecar = parent(path).appendingRemote("._" + name)
+    if let save, save.path.utf8.elementsEqual(path.utf8) { protect(save, now: now) }
     folders.withLock { table in
       if table.count >= 128 { table.removeAll(keepingCapacity: true) }
       table[sidecar] = Created(session: session, time: now, save: save)
@@ -60,6 +86,9 @@ final class FinderCheckpoints: Sendable {
     _ folder: FinderSaveFolder?, session: UInt64, now: ContinuousClock.Instant = .now
   ) {
     guard let folder, let name = folder.path.remoteName else { return }
+    // A large transfer may finish after its first hold. A late or stale
+    // completion is allowed to veto cleanup, never to grant permission.
+    protect(folder, now: now)
     let key = parent(folder.path).appendingRemote("._" + name)
     folders.withLock { table in
       guard let current = table[key], current.save === folder, current.session == session,

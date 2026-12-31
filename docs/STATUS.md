@@ -10,6 +10,16 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC25 · Em desenvolvimento
 
+### Compilação 274
+
+**[M311 · Limpeza antes de publicar e após reconexão](BUILD.md#cópia-entre-volumes-e-conflitos-no-finder).** Um cliente independente pode criar arquivos na pasta de trabalho que o AppKit abriu para salvar um documento. Na simulação sem proteção contra exclusões, o servidor aceitou a remoção de um desses arquivos antes da troca e de outro depois de invalidar a sessão. A leitura direta confirmou as 12 ausências nos seis serviços de teste.
+
+A ponte agora distingue a autorização para retirar uma pasta conferida do registro que impede limpezas indevidas. A autorização exige a sessão original e expira após um minuto sem progresso. A proteção usa o histórico em memória com tamanho limitado. Ela continua válida se a autorização expirar, se 130 novas pastas deslocarem o registro original ou se a sessão mudar. Um registro nesse histórico só pode bloquear uma operação e expira sem tarefas em segundo plano.
+
+Nos seis serviços, com e sem a proteção opcional, o teste recusou a remoção antecipada, a movimentação de outro arquivo, a tentativa de devolver o documento à pasta de trabalho e a limpeza tardia do arquivo e da pasta. A conferência independente encontrou os três arquivos do segundo cliente intactos em cada uma das 12 execuções. O teste invalida a sessão local e usa protocolos reais em servidores descartáveis. A suspensão física do Mac continua pendente.
+
+**M308 · Atributos na cópia local.** Duas montagens lendo os mesmos arquivos revelaram uma falha intermitente. Oito de 480 cópias chegaram ao Mac sem os atributos. A conferência independente dos seis serviços encontrou os originais e os arquivos auxiliares intactos. Em uma nova execução, o rastreamento mostrou uma retomada HTTP com `If-Range` baseado em data e resposta 412. O [cliente publicado pela Apple](https://github.com/apple-oss-distributions/webdavfs/blob/main/mount.tproj/webdav_network.c) também documenta esse pedido após interromper uma leitura. A [biblioteca de cópia](https://github.com/apple-oss-distributions/copyfile/blob/main/copyfile.c) pode retornar sucesso ao encontrar uma lista vazia de atributos. Um teste de retomada precisa exigir prova do conteúdo anterior mesmo quando o tamanho e a data não mudam.
+
 ### Compilação 273
 
 **[M310 · Etiquetas após editar](BUILD.md#cópia-entre-volumes-e-conflitos-no-finder).** Em uma troca atômica, o macOS pode pedir a remoção do arquivo de atributos logo após salvar o texto. Com a proteção ligada, a edição continuava com os atributos antigos nos seis protocolos. Quando o AppKit enviava novos atributos, um arquivo de recuperação podia ficar visível no diretório de trabalho e impedir a limpeza.

@@ -62,6 +62,18 @@
       let folder = "(A Document Being Saved By Example)"
       let created = try await client.call("MKCOL", folder, native)
       try #require(created.status == 201)
+      // A second client can arrive before AppKit has published its
+      // first document. The scratch directory is never a deletion grant.
+      let early = folder.appendingRemote("Before.bin")
+      try Remote(account).call(p.url(early), upload: peer)
+      let unfinished = try await client.call("DELETE", early, native)
+      #expect(unfinished.status == 403)
+      // Use a separate name. A rejected move installs its own veto,
+      // which would otherwise conceal an unsafe cleanup path.
+      let foreign = folder.appendingRemote("Move.bin")
+      try Remote(account).call(p.url(foreign), upload: peer)
+      let stolen = try await publish(foreign, "Move.bin")
+      #expect(stolen == 403)
       let saved = "Saved.txt"
       let old = folder.appendingRemote(saved)
       try await stage(old, data: Data("Saved copy".utf8))
@@ -77,6 +89,16 @@
       let again = try await client.call("DELETE", folder, native)
       #expect(again.status == 403)
       #expect(trace.withLock { $0.cleanup == [folder] })
+      // A new connection can no longer retire the folder. It must
+      // retain the veto on late cleanup of a peer's file and its parent.
+      storage.resetSession()
+      let reverse = try await publish(saved, folder.appendingRemote("Restore.bin"))
+      #expect(reverse >= 400)
+      let afterWake = try await client.call("DELETE", folder.appendingRemote("Peer.bin"), native)
+      let oldFolder = try await client.call("DELETE", folder, native)
+      print("APPKIT CLEANUP", kind.rawValue, unfinished.status, afterWake.status, oldFolder.status)
+      #expect(afterWake.status == 403)
+      #expect(oldFolder.status == 403)
 
       // The reader can replay part of a document it already downloaded.
       // Check the complete body and the replay against one publication proof.

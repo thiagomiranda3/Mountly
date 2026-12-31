@@ -11,6 +11,36 @@ private let mac = ["user-agent": "WebDAVFS/3.0.0"]
 private let body = Data("original".utf8)
 private let originalHash = Data(SHA256.hash(data: body))
 
+@Test func finderDocumentCleanupSurvivesSleepAndEvictionWithoutGrantingAccess() throws {
+  let folders = FinderCheckpoints()
+  let proof = try #require(FinderSaveFolder(directory))
+  let early = directory.appendingRemote("Peer.bin")
+  let nested = directory.appendingRemote("New/Peer.bin")
+  let other = "Elsewhere".appendingRemote(try #require(directory.remoteName))
+  let t = ContinuousClock.now
+  #expect(!folders.protectsCleanup(early, now: t))
+  folders.createdFolder(directory, session: 4, save: proof, now: t)
+  #expect(!folders.protectsCleanup(other, now: t))
+  #expect(!folders.protectsCleanup(directory + "2/Peer.bin", now: t))
+  #expect(folders.saveFolder(directory, session: 5, now: t) == nil)
+  for value in [directory, early, nested] {
+    #expect(folders.protectsCleanup(value, now: t))
+    #expect(folders.protectsCleanup(value, now: t + .seconds(60)))
+  }
+  for i in 1...130 {
+    folders.createdFolder("Ordinary-\(i)", session: 4, now: t)
+  }
+  #expect(folders.saveFolder(directory, session: 4, now: t) == nil)
+  #expect(folders.protectsCleanup(early, now: t))
+  folders.forgetFolder(directory)
+  #expect(folders.protectsCleanup(nested, now: t + .seconds(599)))
+  #expect(!folders.protectsCleanup(early, now: t + .seconds(601)))
+  let late = t + .seconds(900)
+  folders.completedSave(proof, session: 4, now: late)
+  #expect(folders.protectsCleanup(early, now: late))
+  #expect(folders.saveFolder(directory, session: 4, now: late) == nil)
+}
+
 @Test func finderDocumentNamesRequireTheNativeSaveSequence() throws {
   let folders = FinderCheckpoints()
   func candidate(
@@ -368,12 +398,8 @@ private let originalHash = Data(SHA256.hash(data: body))
   let prior = Entry(name: "._Relatório 1.txt", size: Int64(body.count))
   let archived = Entry(name: name, size: prior.size)
   let peer = Entry(name: "peer")
-  #expect(!folder.protectsChild(name))
   folder.displaced(directory.appendingRemote(name), previous: prior, digest: originalHash)
-  #expect(folder.protectsChild(name))
-  #expect(!folder.protectsChild(peer.name))
   folder.moved(directory.appendingRemote("Relatório 1.txt"), to: documentPath)
-  #expect(folder.protectsChild(peer.name))
   #expect(throws: Failure.self) { try folder.require([archived], at: directory) }
   #expect(throws: Failure.self) {
     try folder.require([archived], at: directory) { _ in
