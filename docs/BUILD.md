@@ -1246,6 +1246,15 @@ Uma recusa por duplicata só pode contar como edição perdedora quando as chave
 
 ## Retomada de pastas
 
+Para conferir a escolha antes de listar a origem, execute os comandos abaixo.
+
+~~~sh
+MOUNTLY_BATCH_RECEIPTS=1 swift test --filter 'batchChoice|resumeChoice'
+LIBDISPATCH_COOPERATIVE_POOL_STRICT=1 MOUNTLY_INSPECT_POOL=1 swift test --skip-build --filter localCopyInspectionDeliversWhileCooperativePoolIsBusy
+~~~
+
+O primeiro comando inclui a contagem de 200 mil registros com leituras de até 64 KiB, sem percorrer a pasta. O segundo mantém um trabalhador do executor cooperativo ocupado enquanto o menu seleciona o destino e confere se há uma pasta parcial. A entrega precisa ocorrer antes de liberar o trabalhador. O laboratório de 10 mil arquivos exige 7.999 registros completos, o último incompleto e zero requisições durante a consulta inicial.
+
 Execute `swift test --filter batchDigest` para interromper a leitura de um arquivo grande entre dois blocos. O teste prepara um registro local completo e uma lista de teste. Simula pausa breve durante o reaproveitamento e a conferência final, cancelamento nas duas etapas, alteração da lista, substituição por outro arquivo do mesmo tamanho e mudança da sessão. Verifica a sequência das confirmações, os bytes preservados e o avanço do contador uma única vez. Nenhum dos sete casos deve iniciar uma requisição.
 
 Para conferir a prévia, execute `MOUNTLY_PREVIEW_UI=1 scripts/smoke.sh pt-BR` e repita com `en`. O teste abre uma janela com mais de 100 itens, captura dois tamanhos, verifica o limite de 100 linhas na primeira página e fecha a janela. A pasta de destino temporária precisa continuar intacta. O ensaio também exibe o botão para novos itens e a confirmação de um único PDF com sua pasta, excluindo o arquivo virtual de 100 GiB. A versão geral de `scripts/smoke.sh pt-BR` testa a cópia no gerenciador com o volume de demonstração montado, incluindo recusa por volume ocupado. O mesmo ensaio prepara quatro tarefas, troca a ordem, pausa após a primeira, injeta uma criação concorrente, retoma por comando explícito e invalida a sessão de uma cópia em espera. Captura o contador do menu, as páginas, o filtro e uma tarefa que entrou depois de iniciar a fila.

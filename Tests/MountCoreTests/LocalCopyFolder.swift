@@ -72,6 +72,11 @@ private struct SelectedDirectory: Sendable {
       try await LocalCopyFolder.inspect(f.parent, freeName: f.dest.lastPathComponent)
     }
     MainActor.preconditionIsolated()
+    let approval = CopyApproval(
+      f.dest, in: result, from: f.storage, generation: f.storage.sessionGeneration)
+    guard case .fresh = try await approval.reviewCheckpoint(for: "photos", isFolder: true)
+    else { throw Failure("Expected fresh batch while inspecting") }
+    MainActor.preconditionIsolated()
     let delivered = start.duration(to: .now)
     release.signal()
     let independent = await worker.value

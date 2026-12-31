@@ -1592,3 +1592,7 @@
 "O ponto de retomada está em uso ou não corresponde a esta cópia. Escolha outro nome para salvar o arquivo e preservar os dados existentes." = "The checkpoint is in use or does not match this copy. Choose another name to save the file and keep the existing data.";
 "Outro nome…" = "Different name…";
 "Conferindo os dados no Mac" = "Checking data on this Mac";
+"Retomar a pasta?" = "Resume the folder copy?";
+"Registros completos" = "Complete records";
+"O último registro está incompleto. O Mountly vai conferir esse item de novo." = "The last record is incomplete. Mountly will check that item again.";
+"Antes de continuar, o Mountly confere a lista de origem e os arquivos salvos. Escolha outro nome para começar do zero e manter a pasta parcial." = "Mountly checks the source listing and saved files before continuing. Choose a different name to start over and keep the partial folder.";

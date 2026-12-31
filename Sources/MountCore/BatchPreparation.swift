@@ -18,7 +18,9 @@ struct BatchPreparation {
     @TaskLocal static var inspect: (@Sendable (URL, Step) throws -> Void)?
   #endif
 
-  init(_ root: URL, selected: LocalCopyFolder?) throws {
+  init(
+    _ root: URL, selected: LocalCopyFolder?, policy: LocalCopyFolder.WorkspacePolicy = .either
+  ) throws {
     try Task.checkCancellation()
     let parent = try selected?.directory ?? SelectedDirectory(root.deletingLastPathComponent())
     try parent.requireParent(of: root)
@@ -28,10 +30,16 @@ struct BatchPreparation {
     let flags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC
     var opened = openat(fd, root.lastPathComponent, flags)
     if opened >= 0 {
+      guard policy != .fresh else {
+        close(opened)
+        throw FolderCopy.conflict(root.lastPathComponent)
+      }
       path = root
       fresh = false
     } else {
-      guard errno == ENOENT else { throw FolderCopy.conflict(root.lastPathComponent) }
+      guard errno == ENOENT, policy != .existing else {
+        throw FolderCopy.conflict(root.lastPathComponent)
+      }
       let name = ".Mountly-" + UUID().uuidString + ".preparing"
       path = root.deletingLastPathComponent().appendingPathComponent(name, isDirectory: true)
       fresh = true

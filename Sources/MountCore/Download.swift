@@ -356,6 +356,7 @@ extension Storage {
     var joined = false
     let fm = FileManager.default
     let dir = (workspace ?? dest).deletingLastPathComponent()
+    guard approval?.batch == nil else { throw LocalCopyFolder.changed }
     try approval?.validate(self, dest)
     guard dest.isFileURL, !fm.fileExists(atPath: dest.path) else {
       throw Failure(L("Escolha um nome novo para a cópia."))

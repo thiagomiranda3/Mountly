@@ -206,11 +206,12 @@ extension Manager {
             origin.bridge.storage, path: path, version: version, folder: folder,
             selection: selection)
           guard let dest = try await chooseURL(save, on: origin.mount) else { return }
-          if version == nil, !folder, selection == nil, origin.bridge.storage.profile.kind.web {
+          if version == nil, folder || (selection == nil && origin.bridge.storage.profile.kind.web)
+          {
             try origin.requireAvailable(self)
             let remote = try await source == nil ? origin.bridge.remotePath(path) : path
-            let reviewed = try await reviewFileCopy(
-              origin, path: remote, destination: dest,
+            let reviewed = try await reviewCopyDestination(
+              origin, path: remote, destination: dest, isFolder: folder,
               ask: { offer in
                 let panel = ResumeChoicePanel(offer)
                 _ = try await self.chooseURL(panel, on: origin.mount)
@@ -218,14 +219,16 @@ extension Manager {
               },
               choose: { offer in
                 let next = self.offlinePanel(
-                  origin.bridge.storage, path: path, version: nil, folder: false, selection: nil)
+                  origin.bridge.storage, path: path, version: nil, folder: folder,
+                  selection: selection)
                 next.directoryURL = offer.file.deletingLastPathComponent()
                 next.nameFieldStringValue = offer.alternative
                 return try await self.chooseURL(next, on: origin.mount)
               })
             guard let reviewed else { return }
             try await startCopy(
-              origin, path: remote, dest: reviewed.file, reviewed: reviewed.approval)
+              origin, path: remote, dest: reviewed.file, folder: folder, selection: selection,
+              reviewed: reviewed.approval)
             return
           }
           try await startCopy(

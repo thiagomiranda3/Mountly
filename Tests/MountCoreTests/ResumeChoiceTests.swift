@@ -129,6 +129,7 @@ func resumeChoiceRefusesUnknownsOrStopsBeforeAppending(_ fault: String) async th
     #expect(fault == "bytes")
     await #expect(throws: Failure.self) { _ = try await f.reopen(checked) }
   case .unavailable: #expect(fault != "bytes")
+  case .batch: Issue.record("Unexpected batch")
   case .fresh: Issue.record("Occupied name treated as new")
   }
   #expect(try Data(contentsOf: f.content) == before)

@@ -2,6 +2,10 @@
 
 ## RC13 · Em desenvolvimento
 
+### Compilação 193
+
+**[M225 · Retomar uma pasta ou salvar outra cópia](../README.md#salvar-uma-pasta-offline).** Antes de listar a origem, o painel oferece a retomada ou outro nome e mostra quantos registros completos há na pasta parcial. Uma escolha expira se a pasta, a árvore ou o diário mudar. A consulta de 200 mil registros em lote levou 246 ms em uma execução local. Com o executor cooperativo ocupado, a consulta de um nome livre passou de 2 s para 2,6 ms. Veja o [laboratório de retomada](BUILD.md#retomada-de-pastas).
+
 ### Compilação 192
 
 **[M224 · Pausar a conferência dos arquivos de uma pasta](../README.md#salvar-uma-pasta-offline).** A retomada e a conferência final do lote usam a mesma leitura em blocos. Uma pausa invalida o resultado anterior e uma troca do arquivo interrompe a publicação. No [laboratório com 10 mil arquivos](BUILD.md#retomada-de-pastas), a interrupção no item 8.000 deixou 2.000 pendentes. Apenas o arquivo com registro truncado exigiu outra leitura do servidor. A comparação de todos os arquivos passou.

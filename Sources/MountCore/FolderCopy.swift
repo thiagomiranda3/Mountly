@@ -186,7 +186,9 @@ extension Storage {
     }
     try checkReadSession(session)
     try approval?.validate(self, destination)
-    let batch = try FolderCopy(destination, plan: plan, selected: approval?.folder)
+    guard approval?.checkpoint == nil else { throw LocalCopyFolder.changed }
+    let batch = try FolderCopy(
+      destination, plan: plan, selected: approval?.folder, choice: approval?.batch)
     var done: Int64 = 0
     let total = plan.bytes
     await progress(done, total)

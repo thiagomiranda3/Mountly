@@ -1592,3 +1592,7 @@
 "O ponto de retomada está em uso ou não corresponde a esta cópia. Escolha outro nome para salvar o arquivo e preservar os dados existentes." = "O ponto de retomada está em uso ou não corresponde a esta cópia. Escolha outro nome para salvar o arquivo e preservar os dados existentes.";
 "Outro nome…" = "Outro nome…";
 "Conferindo os dados no Mac" = "Conferindo os dados no Mac";
+"Retomar a pasta?" = "Retomar a pasta?";
+"Registros completos" = "Registros completos";
+"O último registro está incompleto. O Mountly vai conferir esse item de novo." = "O último registro está incompleto. O Mountly vai conferir esse item de novo.";
+"Antes de continuar, o Mountly confere a lista de origem e os arquivos salvos. Escolha outro nome para começar do zero e manter a pasta parcial." = "Antes de continuar, o Mountly confere a lista de origem e os arquivos salvos. Escolha outro nome para começar do zero e manter a pasta parcial.";

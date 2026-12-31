@@ -6,11 +6,17 @@
     let id = UUID()
     let file = URL(filePath: "/Volumes/Studio SSD/Projects/Video.mov")
     let available = ResumeOffer(
-      file: file, progress: .init(saved: 64 << 20, total: 96 << 20, tail: 1 << 20))
-    let unavailable = ResumeOffer(file: file, progress: nil)
+      file: file, state: .file(saved: 64 << 20, total: 96 << 20, tail: 1 << 20))
+    let unavailable = ResumeOffer(file: file, state: .unavailable(isFolder: false))
+    let folder = file.deletingLastPathComponent().appending(path: "Project.2026")
+    let batch = ResumeOffer(file: folder, state: .folder(records: 7999, incomplete: true))
+    guard batch.canResume, batch.alternative == "Project.2026 - " + L("nova cópia"),
+      !unavailable.canResume
+    else { throw Failure("Incorrect batch offer") }
+    try capture(ResumeChoiceView(offer: batch) { _ in }, "resume-folder")
     let long = file.deletingLastPathComponent().appending(
       path: String(repeating: "🎬", count: 62) + ".mov")
-    let shortened = ResumeOffer(file: long, progress: nil).alternative
+    let shortened = ResumeOffer(file: long, state: .unavailable(isFolder: false)).alternative
     guard available.alternative == "Video - " + L("nova cópia") + ".mov",
       validComponent(shortened), shortened.hasSuffix(" - " + L("nova cópia") + ".mov")
     else { throw Failure("Invalid alternative filename") }

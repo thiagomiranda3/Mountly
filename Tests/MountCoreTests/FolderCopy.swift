@@ -82,14 +82,39 @@ func folderRestart() async throws {
     }
     return
   }
+  let folder = try await LocalCopyFolder.inspect(base)
+  let review = try await CopyApproval(
+    dest, in: folder, from: storage, generation: storage.sessionGeneration
+  ).reviewCheckpoint(for: name, isFolder: true)
+  #expect(await storage.statistics().requests == 0)
+  let approval: CopyApproval?
+  switch review {
+  case .fresh(let checked):
+    try #require(action == "stop")
+    approval = checked
+  case .batch(let checked, let records, let incomplete):
+    try #require(action != "stop")
+    if action == "resume" {
+      try #require(records == 7999 && incomplete)
+      print("PASS 7999 complete records, incomplete last receipt, no network")
+    }
+    approval = checked
+  default:
+    try #require(action == "reject")
+    approval = nil
+  }
   if action == "reject" {
     await #expect(throws: Failure.self) {
-      try await storage.downloadFolder(name, to: dest, control: DownloadControl()) { _, _ in }
+      try await storage.downloadFolder(
+        name, to: dest, control: DownloadControl(), approval: approval
+      ) { _, _ in }
     }
     #expect(!FileManager.default.fileExists(atPath: dest.path))
     return
   }
-  try await storage.downloadFolder(name, to: dest, control: DownloadControl()) { done, _ in
+  try await storage.downloadFolder(
+    name, to: dest, control: DownloadControl(), approval: approval
+  ) { done, _ in
     if action == "stop", done == 8000 * 8 {
       print("INTERRUPT after 8000")
       fflush(nil)

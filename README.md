@@ -493,7 +493,7 @@ Em **Transferências → Salvar cópia offline…**, escolha o mesmo arquivo S3 
 
 Se outra transferência estiver usando a pasta parcial ou se o registro for incompatível, só ficam disponíveis **Outro nome…** e **Cancelar**. Se a cópia mudar enquanto você decide, o Mountly interrompe a operação. Escolha o destino de novo para conferir a situação atual.
 
-Essa janela vale para um arquivo por vez. O Finder controla o destino de ⌘C e ⌘V. Pastas, listas e versões anteriores seguem seus próprios fluxos.
+Para pastas e seleções, veja [Salvar uma pasta offline](#salvar-uma-pasta-offline). O Finder controla o destino de ⌘C e ⌘V. Listas offline e versões anteriores têm fluxos próprios.
 
 ### Conferir o trecho salvo no Mac
 
@@ -598,6 +598,16 @@ Você pode pausar ou cancelar pelo menu mesmo que o servidor ainda esteja listan
 Para retomar, repita a operação com o mesmo perfil, a mesma pasta de origem e o mesmo destino. Enquanto estiver incompleta, a cópia fica em uma pasta oculta `.Mountly-….batch` ao lado do destino. Preserve-a. Se a origem ou os dados conferidos mudarem, escolha outro nome para começar uma cópia independente. O Mountly verifica os arquivos salvos, relê confirmações incertas e transfere os pendentes. Quando a origem não oferece uma versão forte, a conferência exige outra leitura integral. Objetos de pelo menos 16 MiB com versão forte em S3 e WebDAV também aceitam retomada dentro do arquivo.
 
 Durante a retomada, a barra **Conferindo os dados no Mac** acompanha a verificação de cada arquivo local com mais de 1 MiB. Você pode pausar ou cancelar entre blocos. Quando a pausa interrompe a leitura de um arquivo já salvo, o Mountly revisa a lista na origem antes de conferir esse arquivo de novo. O contador do lote só avança após a confirmação.
+
+Se o destino tiver uma pasta parcial, a compilação 193 mostra os registros completos da transferência e avisa quando o último ficou incompleto. Esse número vem do registro local. O Mountly ainda precisa conferir quais arquivos podem ser reaproveitados. A consulta inicial funciona sem listar a origem ou abrir os arquivos de conteúdo.
+
+<img src="docs/images/resume-folder.png" width="400" alt="Retomada de Project.2026 com 7.999 registros completos e o último incompleto">
+
+- **Retomar** confere a lista, o registro e os arquivos. Se alguém tiver mudado a pasta durante a escolha, a transferência para antes de publicar.
+- **Outro nome…** sugere um destino separado e preserva a tentativa anterior. **Cancelar** mantém a pasta parcial como está.
+- Com a pasta parcial em uso ou o registro inválido, só é possível escolher outro nome ou cancelar.
+
+A mesma janela aparece ao repetir **Salvar cópia offline…** para uma seleção do Finder. Repita a seleção original para que a lista corresponda ao registro.
 
 Antes de mostrar a pasta no Finder, o Mountly confere os arquivos locais, revisa a origem e compara novamente a estrutura e os metadados locais. Se você pausar nessa etapa, a verificação recomeça ao retomar. Não edite os arquivos temporários durante a transferência.
 

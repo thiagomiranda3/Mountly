@@ -73,7 +73,7 @@ package struct LocalCopyFolder: Sendable {
     SelectedDirectory.changed
   }
 
-  private static let inspections = DispatchQueue(
+  fileprivate static let inspections = DispatchQueue(
     label: "Mountly.copy.destinations", qos: .userInitiated, attributes: .concurrent)
 
   // Install the executor preference while still on the caller's actor. If
@@ -149,6 +149,40 @@ package struct LocalCopyFolder: Sendable {
   /// same parent, even if another directory appears under the old path.
   enum WorkspacePolicy { case either, fresh, existing }
 
+  /// Inspect only the selected hidden directory. Do not wait for a writer
+  /// or hold the shared lock across a prompt or a remote listing.
+  func inspectWorkspace<Value>(
+    _ url: URL, missing: Value, read: (Int32, CopyNode) throws -> Value?
+  ) throws -> Value? {
+    try Task.checkCancellation()
+    try requireParent(of: url)
+    let root = handle.fileDescriptor
+    let name = url.lastPathComponent
+    var state = stat()
+    guard fstatat(root, name, &state, AT_SYMLINK_NOFOLLOW) == 0 else {
+      return errno == ENOENT ? missing : nil
+    }
+    let original = CopyNode(state)
+    func owned(_ info: stat) -> Bool {
+      info.st_mode & S_IFMT == S_IFDIR && info.st_uid == geteuid()
+        && info.st_mode & 0o077 == 0 && info.st_dev == node.device && CopyNode(info) == original
+    }
+    guard owned(state) else { return nil }
+    let fd = openat(root, name, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK | O_DIRECTORY)
+    guard fd >= 0 else { return nil }
+    defer { close(fd) }
+    guard flock(fd, LOCK_SH | LOCK_NB) == 0 else { return nil }
+    defer { _ = flock(fd, LOCK_UN) }
+    guard fstat(fd, &state) == 0, owned(state) else { return nil }
+    let result: Value?
+    do { result = try read(fd, original) } catch is CancellationError {
+      throw CancellationError()
+    } catch { return nil }
+    try Task.checkCancellation()
+    guard fstatat(root, name, &state, AT_SYMLINK_NOFOLLOW) == 0, owned(state) else { return nil }
+    return result
+  }
+
   static func workspace(
     _ url: URL, parent: Self?, policy: WorkspacePolicy = .either,
     failure: @autoclosure () -> Failure
@@ -191,6 +225,7 @@ package struct CopyApproval: Sendable {
   private let owner: Storage
   private let generation: UInt64
   private(set) var checkpoint: CopyCheckpoint.Choice?
+  private(set) var batch: FolderCopy.Choice?
 
   package init(
     _ destination: URL, in folder: LocalCopyFolder, from owner: Storage, generation: UInt64
@@ -204,30 +239,55 @@ package struct CopyApproval: Sendable {
   package enum Review: Sendable {
     case fresh(CopyApproval)
     case partial(CopyApproval, saved: Int64, total: Int64, tail: Int64)
+    case batch(CopyApproval, records: Int, incomplete: Bool)
     case unavailable
   }
 
   /// Inspect just the selected name. No directory scan or server request,
   /// and no lock held across the user's decision.
-  @concurrent package func reviewCheckpoint(for source: String) async throws -> Review {
-    try await RecoveryIO.read(for: owner.profile.id) {
-      try self.validate(owner, destination)
-      guard checkpoint == nil, owner.profile.kind.web else { throw LocalCopyFolder.changed }
-      try folder.directory.requireFree(destination.lastPathComponent)
-      let check = try CopyCheckpoint.inspect(
+  package func reviewCheckpoint(
+    for source: String, isFolder: Bool = false, isolation: isolated (any Actor)? = #isolation
+  ) async throws -> Review {
+    // Set the preferred executor before leaving the menu. A fresh copy
+    // should not queue behind unrelated recovery scans or saturate the
+    // cooperative pool to inspect one selected directory.
+    try await withTaskExecutorPreference(LocalCopyFolder.inspections, isolation: isolation) {
+      try await inspectCheckpoint(for: source, isFolder: isFolder)
+    }
+  }
+
+  @concurrent private func inspectCheckpoint(
+    for source: String, isFolder: Bool
+  ) async throws -> Review {
+    try self.validate(owner, destination)
+    guard checkpoint == nil, batch == nil, isFolder || owner.profile.kind.web else {
+      throw LocalCopyFolder.changed
+    }
+    try folder.directory.requireFree(destination.lastPathComponent)
+    var approved = self
+    if isFolder {
+      approved.batch = try FolderCopy.inspect(destination, in: folder)
+    } else {
+      approved.checkpoint = try CopyCheckpoint.inspect(
         profile: owner.profile, path: source, destination: destination, parent: folder)
-      try self.validate(owner, destination)
-      try folder.directory.requireFree(destination.lastPathComponent)
-      var approved = self
-      approved.checkpoint = check
-      switch check {
+    }
+    try self.validate(owner, destination)
+    try folder.directory.requireFree(destination.lastPathComponent)
+    if isFolder {
+      switch approved.batch {
       case .fresh: return .fresh(approved)
       case .resume(let item):
-        return .partial(
-          approved, saved: item.offset, total: item.size,
-          tail: item.content.modified.bytes - item.offset)
+        return .batch(approved, records: item.records, incomplete: item.incomplete)
       case nil: return .unavailable
       }
+    }
+    switch approved.checkpoint {
+    case .fresh: return .fresh(approved)
+    case .resume(let item):
+      return .partial(
+        approved, saved: item.offset, total: item.size,
+        tail: item.content.modified.bytes - item.offset)
+    case nil: return .unavailable
     }
   }
 

@@ -64,47 +64,26 @@ final class CopyCheckpoint {
   static func inspect(
     profile: Profile, path: String, destination: URL, parent: LocalCopyFolder
   ) throws -> Choice? {
-    try Task.checkCancellation()
     let folder = folder(for: destination)
-    try parent.requireParent(of: folder)
-    let root = parent.handle.fileDescriptor
-    let name = folder.lastPathComponent
-    var state = stat()
-    guard fstatat(root, name, &state, AT_SYMLINK_NOFOLLOW) == 0 else {
-      return errno == ENOENT ? .fresh : nil
-    }
-    guard state.st_mode & S_IFMT == S_IFDIR, state.st_uid == geteuid(),
-      state.st_mode & 0o077 == 0, state.st_dev == parent.node.device
-    else { return nil }
-    let node = CopyNode(state)
-    let fd = openat(root, name, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK | O_DIRECTORY)
-    guard fd >= 0 else { return nil }
-    defer { close(fd) }
-    guard flock(fd, LOCK_SH | LOCK_NB) == 0 else { return nil }
-    defer { _ = flock(fd, LOCK_UN) }
-    guard fstat(fd, &state) == 0, CopyNode(state) == node,
-      state.st_uid == geteuid(), state.st_mode & 0o077 == 0,
-      let content = try? CopyStamp(at: "content", in: fd),
-      let progress = try? CopyProgress.read(in: fd)
-    else { return nil }
-    let volume = CopyVolume(at: folder, device: node.device)
-    guard let record = try? decode(progress, folder: node, volume: volume, content: content),
-      let version = String(data: record.version, encoding: .utf8),
-      Entry(name: "", size: record.size, etag: version).versioned,
-      record.source
-        == identity(
-          profile: profile, path: path, version: version, size: record.size,
-          destination: destination),
-      fstatat(root, name, &state, AT_SYMLINK_NOFOLLOW) == 0, CopyNode(state) == node,
-      state.st_uid == geteuid(), state.st_mode & 0o077 == 0,
-      (try? CopyStamp(at: "content", in: fd)) == content,
-      (try? CopyStamp(at: CopyProgress.name, in: fd)) == progress.stamp
-    else { return nil }
-    try Task.checkCancellation()
-    return .resume(
-      Snapshot(
+    return try parent.inspectWorkspace(folder, missing: Choice.fresh) { fd, node in
+      let content = try CopyStamp(at: "content", in: fd)
+      let progress = try CopyProgress.read(in: fd)
+      let volume = CopyVolume(at: folder, device: node.device)
+      let record = try decode(progress, folder: node, volume: volume, content: content)
+      guard let version = String(data: record.version, encoding: .utf8),
+        Entry(name: "", size: record.size, etag: version).versioned,
+        record.source
+          == identity(
+            profile: profile, path: path, version: version, size: record.size,
+            destination: destination),
+        try CopyStamp(at: "content", in: fd) == content,
+        try CopyStamp(at: CopyProgress.name, in: fd) == progress.stamp
+      else { return nil }
+      return .resume(
+        Snapshot(
         folder: node, content: content, progress: progress.stamp, receipt: progress.data,
         offset: record.offset, size: record.size))
+    }
   }
 
   static func folder(for destination: URL) -> URL {

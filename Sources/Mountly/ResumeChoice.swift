@@ -5,20 +5,40 @@ import SwiftUI
 struct ResumeOffer: Sendable {
   enum Answer { case cancel, resume, chooseAnotherName }
   let file: URL
-  let progress: Progress?
+  let state: State
+  enum State: Sendable {
+    case file(saved: Int64, total: Int64, tail: Int64)
+    case folder(records: Int, incomplete: Bool)
+    case unavailable(isFolder: Bool)
+  }
 
-  struct Progress: Sendable {
-    let saved: Int64
-    let total: Int64
-    let tail: Int64
+  var title: String {
+    switch state {
+    case .file: L("Retomar a cópia?")
+    case .folder: L("Retomar a pasta?")
+    case .unavailable: L("Cópia parcial indisponível")
+    }
+  }
+
+  var canResume: Bool {
+    if case .unavailable = state { return false }
+    return true
+  }
+
+  private var isFolder: Bool {
+    switch state {
+    case .folder: true
+    case .file: false
+    case .unavailable(let folder): folder
+    }
   }
 
   var alternative: String {
     let name = file.lastPathComponent as NSString
-    let suffix = name.pathExtension
+    let suffix = isFolder ? "" : name.pathExtension
     let label = L("nova cópia")
     let ending = " - " + label + (suffix.isEmpty ? "" : "." + suffix)
-    var stem = name.deletingPathExtension
+    var stem = isFolder ? file.lastPathComponent : name.deletingPathExtension
     while !stem.isEmpty, stem.utf8.count + ending.utf8.count > 255 {
       stem.removeLast()
     }
@@ -36,7 +56,7 @@ struct ResumeChoiceView: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 14) {
-      Text(offer.progress == nil ? L("Cópia parcial indisponível") : L("Retomar a cópia?"))
+      Text(offer.title)
         .font(.title2.bold())
       VStack(alignment: .leading, spacing: 3) {
         Text(verbatim: offer.file.lastPathComponent).fontWeight(.medium)
@@ -45,27 +65,38 @@ struct ResumeChoiceView: View {
           .lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
           .help(offer.file.deletingLastPathComponent().path)
       }.textSelection(.enabled).privacySensitive()
-      if let progress = offer.progress {
+      switch offer.state {
+      case .file(let saved, let total, let tail):
         VStack(spacing: 6) {
-          ProgressView(value: Double(progress.saved), total: max(1, Double(progress.total)))
+          ProgressView(value: Double(saved), total: max(1, Double(total)))
           HStack {
-            Text(L("Registrado") + " · " + StoredOriginals.formattedSize(progress.saved))
+            Text(L("Registrado") + " · " + StoredOriginals.formattedSize(saved))
             Spacer()
-            Text(L("Total") + " · " + StoredOriginals.formattedSize(progress.total))
+            Text(L("Total") + " · " + StoredOriginals.formattedSize(total))
           }.font(.caption).monospacedDigit()
         }
         Text(
           L(
             "Ao retomar, o Mountly confere os dados salvos e a versão no servidor antes de continuar. Escolha outro nome para começar do zero e manter a cópia parcial."
           ))
-        if progress.tail > 0 {
+        if tail > 0 {
           Text(
-            StoredOriginals.formattedSize(progress.tail) + " "
+            StoredOriginals.formattedSize(tail) + " "
               + L("além do ponto registrado. Essa parte será baixada de novo.")
           )
           .foregroundStyle(.secondary).font(.callout)
         }
-      } else {
+      case .folder(let records, let incomplete):
+        Text(L("Registros completos") + " · " + records.formatted()).monospacedDigit()
+        if incomplete {
+          Text(L("O último registro está incompleto. O Mountly vai conferir esse item de novo."))
+            .foregroundStyle(.secondary).font(.callout)
+        }
+        Text(
+          L(
+            "Antes de continuar, o Mountly confere a lista de origem e os arquivos salvos. Escolha outro nome para começar do zero e manter a pasta parcial."
+          ))
+      case .unavailable:
         Text(
           L(
             "O ponto de retomada está em uso ou não corresponde a esta cópia. Escolha outro nome para salvar o arquivo e preservar os dados existentes."
@@ -74,7 +105,7 @@ struct ResumeChoiceView: View {
       HStack {
         Button(L("Cancelar")) { answer(.cancel) }.keyboardShortcut(.cancelAction)
         Spacer()
-        if offer.progress != nil {
+        if offer.canResume {
           Button(L("Outro nome…")) { answer(.chooseAnotherName) }
           Button(L("Retomar")) { answer(.resume) }.keyboardShortcut(.defaultAction)
         } else {
@@ -150,8 +181,8 @@ struct ResumeChoiceView: View {
 extension Manager {
   /// Resolve the remote spelling once. Even after a panel changes focus,
   /// a later mount or a connection reset cannot inherit this decision.
-  func reviewFileCopy(
-    _ origin: CopyOrigin, path: String, destination: URL,
+  func reviewCopyDestination(
+    _ origin: CopyOrigin, path: String, destination: URL, isFolder: Bool,
     ask: @MainActor (ResumeOffer) async throws -> ResumeOffer.Answer,
     choose: @MainActor (ResumeOffer) async throws -> URL?
   ) async throws -> (file: URL, approval: CopyApproval)? {
@@ -159,26 +190,30 @@ extension Manager {
     while true {
       try origin.requireAvailable(self)
       let proposed = try await origin.approve(self, file: candidate, freeName: true)
-      let review = try await proposed.reviewCheckpoint(for: path)
+      let review = try await proposed.reviewCheckpoint(for: path, isFolder: isFolder)
       try origin.requireAvailable(self)
       let offer: ResumeOffer
       switch review {
       case .fresh(let approval): return (candidate, approval)
       case .partial(_, let saved, let total, let tail):
         offer = ResumeOffer(
-          file: candidate, progress: .init(saved: saved, total: total, tail: tail))
+          file: candidate, state: .file(saved: saved, total: total, tail: tail))
+      case .batch(_, let records, let incomplete):
+        offer = ResumeOffer(
+          file: candidate, state: .folder(records: records, incomplete: incomplete))
       case .unavailable:
-        offer = ResumeOffer(file: candidate, progress: nil)
+        offer = ResumeOffer(file: candidate, state: .unavailable(isFolder: isFolder))
       }
       let result = try await ask(offer)
       try origin.requireAvailable(self)
       switch result {
       case .cancel: return nil
       case .resume:
-        guard case .partial(let approval, _, _, _) = review else {
-          throw Failure(L("Cópia parcial indisponível"))
+        switch review {
+        case .partial(let approval, _, _, _), .batch(let approval, _, _):
+          return (candidate, approval)
+        default: throw Failure(L("Cópia parcial indisponível"))
         }
-        return (candidate, approval)
       case .chooseAnotherName:
         guard let file = try await choose(offer) else { return nil }
         candidate = file

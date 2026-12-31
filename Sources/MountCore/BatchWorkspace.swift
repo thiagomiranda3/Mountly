@@ -65,8 +65,8 @@ final class FolderCopy {
   var rootDescriptor: Int32 { directory.fileDescriptor }
   private let count: Int
   private var progress: CopyStamp
-  private static let recordSize = 64
-  private static let headerSize = 32
+  static let recordSize = 64
+  static let headerSize = 32
 
   deinit { _ = flock(directory.fileDescriptor, LOCK_UN) }
 
@@ -112,7 +112,7 @@ final class FolderCopy {
 
   init(
     _ destination: URL, plan: FolderSnapshot, emptyFolders: Int = 0,
-    selected: LocalCopyFolder? = nil
+    selected: LocalCopyFolder? = nil, choice: Choice? = nil
   ) throws {
     guard destination.isFileURL, try Self.info(destination) == nil else {
       throw Failure(L("Escolha um nome novo para a cópia."))
@@ -128,7 +128,8 @@ final class FolderCopy {
     // S3 needs two additional durable records per empty leaf. The first
     // fences an uncertain PUT, the second pins the acknowledged object.
     count = plan.files.count + 2 * emptyFolders
-    let preparation = try BatchPreparation(root, selected: selected)
+    let preparation = try BatchPreparation(
+      root, selected: selected, policy: choice?.policy ?? .either)
     directory = preparation.handle
     let fd = directory.fileDescriptor
     let fresh = preparation.fresh
@@ -155,6 +156,12 @@ final class FolderCopy {
       try CopyStamp(at: "progress", in: fd) == initial
     else { throw error }
 
+    if case .resume(let snapshot) = choice {
+      guard !fresh, snapshot.root == node, snapshot.progress == initial,
+        try fileDigest(descriptor: log, accepting: { try CopyStamp($0) == initial })
+          == snapshot.digest
+      else { throw error }
+    }
     createdJournal = initial
     let volume = CopyVolume(at: preparation.path, device: folder.device)
     var binding = SHA256()
@@ -192,6 +199,9 @@ final class FolderCopy {
     }
     directories = nodes
     identity = Data(binding.finalize())
+    if case .resume(let snapshot) = choice {
+      guard snapshot.tree == nodes[""], snapshot.header == identity else { throw error }
+    }
     try preparation.check(node)
     guard try CopyStamp(log) == initial, try CopyStamp(at: "progress", in: fd) == initial
     else { throw error }
@@ -241,7 +251,7 @@ final class FolderCopy {
       url: tree.appendingPathComponent(relative), directory: handle, node: expected)
   }
 
-  private func receipt(_ index: Int, _ digest: Data) -> Data {
+  static func receipt(_ index: Int, _ digest: Data, identity: Data) -> Data {
     digest + Data(SHA256.hash(data: identity + Data(String(index).utf8) + digest))
   }
 
@@ -259,7 +269,8 @@ final class FolderCopy {
     guard progress.modified.bytes >= position,
       progress.modified.bytes < position + UInt64(Self.recordSize)
     else { throw Self.conflict("progress") }
-    try writeProgress(receipt(index, digest), at: position, sync: index % 128 == 127)
+    try writeProgress(
+      Self.receipt(index, digest, identity: identity), at: position, sync: index % 128 == 127)
   }
 
   private func writeProgress(_ data: Data, at position: UInt64, sync: Bool) throws {
@@ -322,7 +333,8 @@ final class FolderCopy {
     if progress.modified.bytes < position + UInt64(Self.recordSize) { return nil }
     try journal.seek(toOffset: position)
     guard let bytes = try journal.readChunk(upToCount: Self.recordSize),
-      bytes.count == Self.recordSize, bytes == receipt(index, bytes.prefix(32))
+      bytes.count == Self.recordSize,
+      bytes == Self.receipt(index, bytes.prefix(32), identity: identity)
     else { throw Self.conflict("progress") }
     return bytes.prefix(32)
   }

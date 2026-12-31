@@ -35,6 +35,7 @@ func verifiedCopyRestart() async throws {
   case .fresh(let decision):
     try #require(phase == "stop")
     approval = decision
+  case .batch: throw Failure("Unexpected folder checkpoint")
   case .unavailable:
     try #require(phase == "reject")
     // Exercise the independent restore guard even without the panel.
