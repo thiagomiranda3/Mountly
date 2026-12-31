@@ -483,6 +483,51 @@ O teste de criação inicia oito clientes com perfis independentes para um camin
 
 `MOUNTLY_INTEGRITY_ONLY=1 .build-fixtures/bin/python scripts/fixtures.py` também executa `integrityServerChangesDuringStaging`. Outro cliente troca o temporário por bytes de mesmo tamanho ou maiores, modifica um envio vazio, altera o backup, move o original antes do primeiro comando ou invalida a sessão. A verificação lê os arquivos por uma conexão independente e confere o diário local. Um ensaio adicional usa o servidor para corromper o conteúdo assim que termina o envio em SFTP, FTP e nos dois modos FTPS.
 
+## Clientes Linux no Docker
+
+O [laboratório](../scripts/docker_lab.py) usa o mesmo código Swift de gravação e recuperação do Mountly no macOS. O servidor e o cliente concorrente rodam em contêineres separados no Docker Desktop. Um cliente Alpine lê o destino depois do teste. O Docker é opcional e o aplicativo não depende dele.
+
+Com o ambiente de desenvolvimento pronto e o Docker Desktop em execução no Mac, rode na raiz do projeto
+
+```sh
+.build-fixtures/bin/python scripts/test_resources.py -- .build-fixtures/bin/python scripts/docker_lab.py
+```
+
+Para repetir apenas alguns protocolos com a compilação de depuração atual, use
+
+```sh
+.build-fixtures/bin/python scripts/docker_lab.py --skip-build --provider WebDAV --provider S3
+```
+
+O contexto usado é `desktop-linux`, com conexão local por socket Unix. A primeira execução baixa as imagens e constrói o [servidor de arquivos](../scripts/docker/Dockerfile). As imagens têm versões fixadas por digest. O rclone 1.76.1 no Alpine serve WebDAV e atua como cliente. O RustFS 1.1.0 recebe S3. O Alpine com AsyncSSH e pyftpdlib serve SFTP, FTP, FTPS explícito e implícito. Cada servidor SSH ou TLS gera uma identidade de teste e os clientes recebem a parte pública apenas para essa rodada.
+
+Cada contêiner usa no máximo um núcleo e 192 MiB de memória, exceto o servidor S3, com 384 MiB. O sistema de arquivos raiz é somente leitura. Os dados de teste ficam em memória, sem montar diretórios do Mac no contêiner. O programa publica portas temporárias apenas em `127.0.0.1`. A rede do Docker permite comunicação entre os contêineres. Os clientes usam endereços e usuários de teste fixos e não recebem contas do Mac. Ao terminar, o script remove seus contêineres e sua rede. O Docker pode manter as imagens e o cache da compilação.
+
+### Conferência dos arquivos
+
+Cada um dos seis protocolos executa nove casos com arquivos de 262.147 bytes. O [cliente Swift](../Tests/MountCoreTests/ContainerPeer.swift) usa um diário de gravação por edição. A confirmação do Linux ocorre após uma leitura independente. Em seguida o Mac abre outra conexão para conferir o resultado.
+
+| Caso | O que o teste exige |
+|---|---|
+| Criação e substituição simples | O Mac e o Linux leem todo o conteúdo publicado pelo Mountly. |
+| Edição desatualizada | O Linux muda a origem depois da leitura do Mac. O envio encontra o conflito. |
+| Criação e substituição em disputa | Antes da conferência final do Mountly, o Linux grava diretamente, sem participar das reservas. A nova versão deve sobreviver. |
+| Suspensão do cliente | Um processo auxiliar suspende apenas o teste Swift enquanto o Linux grava e lê o mesmo destino. |
+| Conexão interrompida | O servidor ou o [intermediário HTTP](../scripts/docker_faults.py) recebe uma parte do envio. O original permanece intacto. |
+| Confirmação incorreta | Um arquivo temporário fica menor apesar da resposta de sucesso. No S3, o intermediário devolve sucesso sem gravar. O conteúdo anterior deve permanecer. |
+| Resposta perdida | O servidor publica o arquivo, mas fecha a conexão antes da confirmação. O Mac preserva a pendência e o arquivo remoto deve estar completo. |
+
+Depois de remover o servidor, outro processo Swift exporta as sete pendências de cada protocolo. O script compara cada byte com a tentativa original e verifica a sequência de falhas injetadas para identificar repetições de escrita. Uma rodada completa exige 54 resultados remotos e 42 exportações locais.
+
+Este teste trabalha diretamente com o núcleo do Mountly. A suspensão é de um processo de teste. Continuam separados os testes com discos montados, dois Finders, repouso físico e provedores comerciais. Uma gravação de outro cliente depois da última consulta do Mountly ainda depende das garantias de publicação do servidor.
+
+### Comparação com o rclone
+
+Para testar separadamente a gravação genérica, instale o rclone em `.build/tools/rclone` ou indique o binário do Mac em `MOUNTLY_RCLONE` e acrescente `--rclone-checks`. A saída `OBSERVED` descreve o comportamento de outros clientes.
+
+- No WebDAV, o intermediário aguarda uma escrita confirmada pelo Linux logo antes de encaminhar a publicação do rclone do Mac. Confira se o arquivo do outro cliente sobreviveu mesmo quando o comando retorna sucesso.
+- No FTPS, o servidor registra quantos bytes recebeu de cada envio pelo rclone. Uma resposta de sucesso com bytes diferentes reprova o teste. Uma falha com diagnóstico de tamanho é registrada separadamente. Nas disputas principais em FTPS, o cliente Linux usa Python FTP_TLS para enviar e rclone para ler em outra conexão.
+
 ### Dois processos e falhas durante a publicação
 
 ```sh

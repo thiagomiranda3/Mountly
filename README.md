@@ -1025,4 +1025,6 @@ O cache opcional em disco aceita blocos de S3 e WebDAV com ETag forte. Fica desl
 
 ## Engenharia
 
+[Laboratório com clientes Linux no Docker](docs/BUILD.md#clientes-linux-no-docker) para testar disputas, quedas de rede e recuperação sem o servidor nos seis protocolos de gravação direta.
+
 Consulte [resultados e escopo](docs/STATUS.md), [instruções de teste e assinatura](docs/BUILD.md) e [licenças de terceiros](docs/DEPENDENCIES.md). A pasta `Sources/MountCore` contém os adaptadores, o cache, a ponte e o diário. `Sources/VolumeExtension` contém o módulo FSKit. `Sources/CMount` expõe a biblioteca de transporte ao Swift sem passar segredos pela linha de comando.

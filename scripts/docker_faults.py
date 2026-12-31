@@ -1,0 +1,98 @@
+"""Loopback-only fault injector between the Mac test process and its own HTTP container."""
+from contextlib import contextmanager
+from http.client import HTTPConnection
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Thread
+from urllib.parse import urlsplit
+
+
+@contextmanager
+def interruptions(remote):
+    if remote.kind not in ("S3", "WebDAV"):
+        yield remote.port
+        return
+
+    events = []
+
+    class Relay(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def log_message(self, *args):
+            pass
+
+        def handle_one_request(self):
+            try:
+                super().handle_one_request()
+            except (ConnectionResetError, BrokenPipeError):
+                self.close_connection = True
+
+        def forward(self):
+            method = self.command
+            size = int(self.headers.get("Content-Length", 0))
+            if not 0 <= size <= 1024 * 1024 or self.headers.get("Transfer-Encoding"):
+                self.send_error(413)
+                return
+            self.close_connection = True
+            target = urlsplit(self.headers.get("Destination", self.path)).path.rsplit("/", 1)[-1]
+            if method in {"PUT", "COPY", "MOVE"} and target in {"generic-immutable", "generic-ignore-existing"}:
+                remote.races[target] = remote.races.get(target, 0) + 1
+                if remote.races[target] == 1:
+                    remote.write(target, b"Linux peer")
+            prefix = self.rfile.read(min(size, 4096))
+            drop = prefix.startswith(b"MOUNTLY-TEST-drop\n")
+            short = prefix.startswith(b"MOUNTLY-TEST-short\n")
+            body = prefix if drop else prefix + self.rfile.read(size - len(prefix))
+            headers = {k: v for k, v in self.headers.items()
+                       if k.lower() not in {"connection", "expect"}}
+            if short:
+                events.append("short")
+                if remote.kind == "S3":
+                    # A bad gateway returns success without persisting a
+                    # single byte. The server must still hold the old file.
+                    self.send_response(200)
+                    self.send_header("Content-Length", "0")
+                    self.send_header("Connection", "close")
+                    self.end_headers()
+                    return
+                body = body[:229376]
+                headers["Content-Length"] = str(len(body))
+            conn = HTTPConnection("127.0.0.1", remote.port, timeout=20)
+            try:
+                conn.request(method, self.path, body if size else None, headers)
+                if drop:
+                    # The upstream has a real request with a length but
+                    # received only the first block. Break both sockets.
+                    events.append("drop")
+                    return
+                answer = conn.getresponse()
+                result = answer.read()
+                if (target == "lost.bin" and method in ("PUT", "MOVE")
+                        and 200 <= answer.status < 300):
+                    events.append("lost")
+                    return
+                self.send_response(answer.status)
+                for name, value in answer.getheaders():
+                    if name.lower() not in {"connection", "date", "server", "transfer-encoding",
+                                             "keep-alive", "content-length"}:
+                        self.send_header(name, value)
+                length = answer.getheader("Content-Length", "0") if method == "HEAD" else str(len(result))
+                self.send_header("Content-Length", length)
+                self.send_header("Connection", "close")
+                self.end_headers()
+                self.wfile.write(result)
+            finally:
+                conn.close()
+
+        do_OPTIONS = do_GET = do_HEAD = do_PROPFIND = do_PUT = forward
+        do_LOCK = do_UNLOCK = do_MOVE = do_DELETE = do_COPY = do_MKCOL = do_POST = forward
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Relay) as proxy:
+        worker = Thread(target=proxy.serve_forever, daemon=True)
+        worker.start()
+        try:
+            yield proxy.server_port
+        finally:
+            proxy.shutdown()
+            worker.join(5)
+    if events != ["drop", "short", "lost"]:
+        raise RuntimeError(f"Unexpected {remote.kind} events: {events}")

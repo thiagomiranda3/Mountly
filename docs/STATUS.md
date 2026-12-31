@@ -1,5 +1,11 @@
 # Mountly 1.0.0-rc.13
 
+## Validação entre macOS e Linux
+
+**[M227 · Escritores independentes em contêineres](BUILD.md#clientes-linux-no-docker).** Em 30 de dezembro, os seis protocolos passaram nos 54 casos de publicação usando o núcleo Swift no Mac, servidores no Docker e outro escritor no Alpine. Em processos novos, com os servidores removidos, o Mountly exportou as 42 edições pendentes. A conferência de todos os bytes passou. A execução com diagnósticos levou cerca de um minuto com as imagens já disponíveis.
+
+Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-existing` retornaram sucesso e sobrescreveram uma criação concorrente confirmada pelo Linux. O ensaio do FTPS registrou respostas de sucesso do servidor com transferências incompletas. O rclone recusou dois desses envios em 12 tentativas na rodada com os seis protocolos. A frequência variou entre as rodadas. Isso reforça a importância da conferência de conteúdo. A causa das interrupções entre esses dois programas continua indeterminada.
+
 ## RC13 · 30 de dezembro de 2026
 
 A RC13 reúne as compilações 173 a 194 desde a RC9. A RC12 passou na validação anterior. Um novo ensaio encontrou um risco na retomada de pastas WebDAV em servidores que reutilizam identificadores. A RC13 inclui a correção e o ensaio.
