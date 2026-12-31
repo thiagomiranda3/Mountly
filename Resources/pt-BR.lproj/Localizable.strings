@@ -1969,3 +1969,5 @@
 "O Mac lerá cerca de %@ após a confirmação. Se houver dúvida, o original ficará disponível em Recuperação → Renomeações." = "O Mac lerá cerca de %@ após a confirmação. Se houver dúvida, o original ficará disponível em Recuperação → Renomeações.";
 "Requer versionamento ativo e acesso ao histórico do S3. A conferência lê %@ sem alterar arquivos. Pode haver cobrança por tráfego e armazenamento." = "Requer versionamento ativo e acesso ao histórico do S3. A conferência lê %@ sem alterar arquivos. Pode haver cobrança por tráfego e armazenamento.";
 "Para mover ou renomear, ative o versionamento, permita o acesso ao histórico e reserve espaço no Mac para uma cópia do arquivo." = "Para mover ou renomear, ative o versionamento, permita o acesso ao histórico e reserve espaço no Mac para uma cópia do arquivo.";
+"Não foi possível abrir o volume no Finder. Confira a conexão e tente novamente." = "Não foi possível abrir o volume no Finder. Confira a conexão e tente novamente.";
+"Disco local · somente leitura" = "Disco local · somente leitura";

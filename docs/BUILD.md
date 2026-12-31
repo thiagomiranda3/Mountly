@@ -2285,6 +2285,19 @@ No Mac ensaiado, o exFAT devolveu `ENOTSUP` para `RENAME_EXCL` e links físicos.
 
 Execute `.build-fixtures/bin/python scripts/copy_volume.py`. O teste cria duas imagens APFS de 128 MiB, salva um prefixo e ejeta a primeira imagem. Em seguida, copia os arquivos parciais para a segunda imagem e exige a recusa da retomada. Com a segunda imagem ainda montada, reconecta a primeira em outro caminho e confere o novo número de dispositivo. A retomada deve aproveitar apenas o prefixo confirmado, publicar todos os bytes e remover a pasta parcial original. O script ejeta ambas as imagens ao terminar.
 
+## Visibilidade e navegação pelo Finder
+
+Com o MinIO disponível e o ambiente de testes preparado, execute o comando abaixo. O laboratório usa servidores no próprio Mac. Cada protocolo direto recebe dois volumes de leitura, um de cada vez. Confira as opções `MNT_RDONLY` e `MNT_DONTBROWSE` no sistema, o nome recuperado da área de transferência privada e os bytes lidos. A conferência final usa os servidores diretamente após a ejeção.
+
+```sh
+MOUNTLY_MINIO="$PWD/.build/tools/minio" MOUNTLY_FINDER_ROUNDTRIP=visibility \
+  .build-fixtures/bin/python scripts/test_resources.py -- .build-fixtures/bin/python scripts/fixtures.py
+```
+
+Para incluir uma consulta pelo próprio Finder, acrescente `MOUNTLY_FINDER_NATIVE=1` ao ambiente. Esse modo opcional exige autorização prévia de Automação no processo de teste. Ele consulta apenas objetos do laboratório, mantém a área de transferência geral intacta e não envia atalhos de teclado. O Mountly distribuído não depende dessa autorização.
+
+A saída mostra as requisições na montagem, durante 800 ms de espera e ao escolher o arquivo. A janela de tempo inclui a preparação inicial do volume pelo macOS. Em testes da janela de recuperação, prefira um volume oculto para medir pedidos adicionais da janela. Confira também a leitura de outro arquivo enquanto uma gravação aguarda resposta e a ausência de tráfego extra após o lote.
+
 ## Cópia nativa pelo Finder
 
 Com MinIO e o ambiente Python de testes, execute o comando abaixo. O laboratório cria apenas dados sintéticos. A cópia usa a área de transferência normal do Finder.

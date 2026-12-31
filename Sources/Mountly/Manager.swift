@@ -490,7 +490,24 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
     }
     configureWiFi()
   }
-  func reveal(_ id: UUID) { if let url = mounts[id] { NSWorkspace.shared.open(url) } }
+  @discardableResult
+  func reveal(
+    _ id: UUID,
+    open: @escaping @MainActor (URL) async throws -> Void = {
+      _ = try await NSWorkspace.shared.open($0, configuration: .init())
+    }
+  ) -> Task<Void, Never>? {
+    guard let instance = mountInstances[id], let point = mounts[id] else { return nil }
+    return Task {
+      guard mountInstances[id] == instance else { return }
+      do {
+        try await open(point)
+      } catch {
+        guard mountInstances[id] == instance, alert == nil else { return }
+        alert = L("Não foi possível abrir o volume no Finder. Confira a conexão e tente novamente.")
+      }
+    }
+  }
   func account(for summary: Summary) throws -> Account {
     try checkProfileList()
     let value: Account

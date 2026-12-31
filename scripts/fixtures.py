@@ -958,6 +958,10 @@ async def main():
         if os.getenv("MOUNTLY_MANAGER_TEST"):
             s3.put_object(Bucket="mountly-test", Key="review-panel/Trabalhos/existente.txt", Body=b"original")
             command = ["scripts/smoke.sh", os.getenv("MOUNTLY_LANG", "pt-BR")]
+        if os.getenv("MOUNTLY_FINDER_ROUNDTRIP"):
+            import finder_roundtrip
+            await asyncio.to_thread(finder_roundtrip.run, base, root, s3, env)
+            return
         if os.getenv("MOUNTLY_NAME_RACE") == "delivery":
             import delivery_lab
             result = await delivery_lab.run(base, root, s3, env, command)

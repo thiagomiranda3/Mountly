@@ -139,6 +139,23 @@ package struct Profile: Identifiable, Codable, Sendable, Equatable {
     kind.supportsLargeCatalog && readOnly && localDisk == true && largeCatalog == true
   }
   package var hideLocalDisk: Bool?
+  // Keep each presentation separate. A previously hidden disk must not
+  // make an existing network mount disappear on upgrade.
+  package var hideNetworkVolume: Bool?
+  package var hiddenInFinder: Bool {
+    get {
+      guard !kind.native else { return false }
+      return (usesLocalDisk ? hideLocalDisk : hideNetworkVolume) == true
+    }
+    set {
+      guard !kind.native else { return }
+      if usesLocalDisk {
+        hideLocalDisk = newValue
+      } else {
+        hideNetworkVolume = newValue ? true : nil
+      }
+    }
+  }
   package var localEdits: Bool?
   package var editCapacity: EditCapacity?
   package var autoUpload: Bool?

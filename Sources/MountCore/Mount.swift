@@ -156,6 +156,7 @@ package enum Mount {
       }
       var flags = "noexec,nosuid,nodev"
       if !p.canWrite { flags += ",rdonly" }
+      if p.hideNetworkVolume == true { flags += ",nobrowse" }
       // Supply ephemeral loopback credentials on a seekable, unlinked descriptor.
       let handle = try bridge.credentialFile()
       defer { try? handle.close() }

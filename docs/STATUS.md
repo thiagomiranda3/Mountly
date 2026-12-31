@@ -10,6 +10,14 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC25 · Em desenvolvimento
 
+### Compilação 259
+
+**[M307 · Visibilidade e navegação no Finder](BUILD.md#visibilidade-e-navegação-pelo-finder).** O menu informa quando um volume está em modo de leitura. O comando de abertura usa a pasta da montagem atual e aguarda o Finder de forma assíncrona. Ocultar o volume de rede na barra lateral é opcional e independente da preferência do disco local.
+
+Em 12 montagens, o Finder reconheceu `Localização + #1.txt` nos seis protocolos diretos com as duas opções de visibilidade. A seleção em uma área de transferência privada e a leitura preservaram o nome e os 14 bytes. Depois da ejeção, os seis servidores de teste conservaram os dados. Essas consultas não exercitam os atalhos de teclado. Nos ensaios em português e inglês, a ação de abertura do menu recebeu o ponto de montagem atual e ficou indisponível após a ejeção. Durante as gravações em lote de S3 e WebDAV, a leitura de um segundo arquivo terminou em 20 a 33 ms, antes da resposta da gravação.
+
+Em outro ensaio, o cliente WebDAV do macOS consultou a raiz e duas subpastas de um volume visível mesmo antes da abertura da janela de recuperação. O número de consultas permaneceu em três ao abrir a janela. Com o volume oculto, a contagem permaneceu em uma nessa rodada. A opção não impede que outros programas leiam a pasta.
+
 ### Compilação 258
 
 **[M305 · Renomear arquivos em lote no S3](BUILD.md#renomeações-em-lote-no-s3).** A aprovação vincula conteúdo, versão, tags e metadados às linhas. O app usa o histórico para recuperar uma interrupção e reabre apenas itens sem tentativa com nova autorização. Em um lote normal, reserva espaço para um original de cada vez. Em caso de dúvida, conserva o arquivo já conferido.

@@ -45,6 +45,7 @@
         p.name = "Bench " + String(p.id.uuidString.prefix(8))
         p.localDisk = env["MOUNTLY_BENCH_LOCAL"] == "1"
         p.hideLocalDisk = env["MOUNTLY_BENCH_HIDDEN"] == "1"
+        p.hideNetworkVolume = env["MOUNTLY_BENCH_HIDDEN"] == "1"
         if let port = env["MOUNTLY_BENCH_S3_PORT"].flatMap(Int.init) {
           p.kind = .s3
           p.bucket = "large-copy"

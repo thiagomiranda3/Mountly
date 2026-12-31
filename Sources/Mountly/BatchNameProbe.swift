@@ -19,13 +19,20 @@
       profile.allowPlain = true
       profile.user = "fixture"
       profile.localDisk = false
+      // A visible mount can trigger unsolicited directory walks by
+      // other processes. Isolate the window's traffic in this test.
+      profile.hiddenInFinder = true
       profile.readOnly = false
       try model.save(Account(profile, secret: "test-only"))
       let id = profile.id
       model.mount(Summary(profile))
       for _ in 0..<300 where model.busy { try await Task.sleep(for: .milliseconds(100)) }
-      guard let bridge = model.bridges[id], !bridge.isLocal, model.mounts[id] != nil else {
+      guard let bridge = model.bridges[id], !bridge.isLocal, let point = model.mounts[id] else {
         throw Failure("Batch test mount unavailable")
+      }
+      var info = statfs()
+      guard statfs(point.path, &info) == 0, info.f_flags & UInt32(MNT_DONTBROWSE) != 0 else {
+        throw Failure("Expected a mounted network volume hidden from browsing")
       }
       let operation: BatchNameOperation
       if s3Prefix != nil {
@@ -38,6 +45,9 @@
         operation = .renameDAV
       }
       do {
+        var selected: URL?
+        await model.reveal(id) { selected = $0 }?.value
+        guard selected == point else { throw Failure("Open in Finder did not target this mount") }
         try await exercise(model, bridge: bridge, operation: operation)
       } catch {
         await model.eject(id)
@@ -45,7 +55,9 @@
         throw error
       }
       await model.eject(id)
-      guard model.mounts[id] == nil else { throw Failure("Test mount was not ejected") }
+      guard model.mounts[id] == nil, model.reveal(id, open: { _ in }) == nil else {
+        throw Failure("Test mount was still available after ejection")
+      }
       try model.remove(id)
       print(
         "PASS " + operation.provider.rawValue + (operation.duplicating ? " duplicate" : " rename")

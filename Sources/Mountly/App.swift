@@ -298,6 +298,16 @@ struct Panel: View {
     let mounted = model.mounts[id] != nil
     let local = mounted ? model.bridges[id]?.isLocal == true : p.localDisk == true
     let writable = mounted ? model.bridges[id]?.edits != nil : p.editingDisk == true
+    let state: String
+    if !mounted {
+      state = L("Desmontado")
+    } else if writable {
+      state = L("Disco local · edição")
+    } else if p.readOnly {
+      state = local ? L("Disco local · somente leitura") : L("Somente leitura")
+    } else {
+      state = L("Montado")
+    }
     return VStack(alignment: .leading, spacing: 5) {
       HStack(spacing: 10) {
         Button {
@@ -310,11 +320,7 @@ struct Panel: View {
               Text(p.name).lineLimit(1).font(.headline)
               Text(
                 p.kind.label + " · "
-                  + (model.working[id] ?? openingStatus ?? model.transfers[id]
-                    ?? (mounted
-                      ? (writable
-                        ? L("Disco local · edição") : local ? L("Disco local") : L("Montado"))
-                      : L("Desmontado")))
+                  + (model.working[id] ?? openingStatus ?? model.transfers[id] ?? state)
               ).font(.caption).foregroundStyle(.secondary)
             }
           }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
@@ -976,13 +982,12 @@ struct Editor: View {
             if kind.supportsLargeCatalog && account.profile.readOnly {
               LargeCatalogOption(profile: $account.profile)
             }
+          }
+          if !kind.native {
             Toggle(
               L("Ocultar o disco na barra lateral do Finder"),
-              isOn: Binding(
-                get: { account.profile.hideLocalDisk == true },
-                set: { account.profile.hideLocalDisk = $0 }
-              ))
-            if account.profile.hideLocalDisk == true {
+              isOn: $account.profile.hiddenInFinder)
+            if account.profile.hiddenInFinder {
               Text(
                 L(
                   "Abra o disco pelo menu do Mountly. O macOS ainda pode ler dados ao gerar prévias ou indexar arquivos."
