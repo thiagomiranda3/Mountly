@@ -444,16 +444,16 @@ struct FinderWrites: Sendable {
         moveRoot: journalRoot)
       checkpoints.forgetFolder(path)
       checkpoints.remove(path)
-      try await locks.finishMove(transfer)
+      try transfer.confirmDocument()
       if let landed = transfer.verified, let digest = landed.digest {
         versions?.advanced(dest, entry: landed.entry, digest: digest, session: readSession)
       }
+      try await locks.finishMove(transfer)
       if transfer.save == nil {
         // An ordinary verified rename of a candidate is not a replacement.
         try? transfer.file?.document?.take()?.confirmed()
       }
-      if let save = transfer.save {
-        try save.journal?.confirmed()
+      if transfer.save != nil {
         saveFolder?.moved(path, to: dest)
         checkpoints.completedSave(saveFolder, session: readSession)
         events(UploadEvent(id: requestID, path: dest, stage: .confirmed))

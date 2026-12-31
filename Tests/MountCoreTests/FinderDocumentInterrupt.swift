@@ -97,7 +97,7 @@
       var expected = [String: Data]()
       // The native empty save uses no second PUT. Hold the temp lock
       // through MOVE as Foundation does, or close first as AppKit does.
-      let zeroCases = ["zero-locked", "zero-stage", "zero-target"]
+      let zeroCases = ["zero-locked", "zero-stage", "zero-target", "zero-token"]
       for test in zeroCases {
         let target = test + ".txt"
         let temp = target + ".sb-12345678-Abc012"
@@ -119,13 +119,13 @@
           heldByPeer = key
         } else if test == "zero-stage" {
           try Remote(account).call(p.url(temp), upload: peer)
-        } else {
+        } else if test == "zero-target" {
           let peerWrite = root.appending(path: "New-original-" + kind.rawValue)
           try Data("Modified".utf8).write(to: peerWrite, options: .withoutOverwriting)
           try Remote(account).call(p.url(target), upload: peerWrite)
         }
         var headers = native
-        if !closed { headers["If"] = "(" + token + ")" }
+        if !closed && test != "zero-token" { headers["If"] = "(" + token + ")" }
         headers["Destination"] = client.root.appending(path: target).absoluteString
         let reply = try await client.call("MOVE", temp, headers)
         print("EMPTY INTERRUPTION", kind.rawValue, test, reply.status)
@@ -144,7 +144,8 @@
         #expect(reverse >= 400)
         expected[target] = Data()
       }
-      for (index, test) in ["stage", "stop", "locked", "busy", "exclusive", "wake"].enumerated() {
+      let edits = ["stage", "stop", "locked", "busy", "exclusive", "token", "wake"]
+      for (index, test) in edits.enumerated() {
         let target = test + ".txt"
         let temp = target + ".sb-12345678-abc123"
         let edit = Data(repeating: UInt8(index + 1), count: external.count)
@@ -159,6 +160,10 @@
           try Remote(account).call(p.url(temp), upload: peer)
         } else if test == "wake" {
           storage.resetSession()
+        } else if test == "token" {
+          // The client reopened its stage but the MOVE omitted its lock token.
+          let held = try await client.call("LOCK", temp, native)
+          lock = try #require(held["Lock-Token"])
         } else if test != "exclusive" {
           // A conflicting client can hold a DAV lock while the bridge
           // is still verifying the original, before a file is pinned.
@@ -171,7 +176,8 @@
         print("DOCUMENT INTERRUPTION", kind.rawValue, test, refused)
         #expect(refused >= 400)
         if let lock {
-          let close = try await client.call("UNLOCK", target, ["Lock-Token": lock])
+          let path = test == "token" ? temp : target
+          let close = try await client.call("UNLOCK", path, ["Lock-Token": lock])
           #expect(close.status == 204)
         }
         let cleanup = try await client.call("DELETE", temp, native)
@@ -185,7 +191,7 @@
       #expect(
         observed.failures
           == Set(
-            ["stage.txt", "wake.txt", "locked.txt", "busy.txt", "exclusive.txt"]
+            edits.filter { $0 != "stop" }.map { $0 + ".txt" }
               + zeroCases.map { $0 + ".txt" }))
       let directory = logs.appending(path: p.id.uuidString)
       let folders = try FileManager.default.contentsOfDirectory(

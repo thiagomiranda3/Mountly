@@ -13,6 +13,8 @@ from vault_fixture import check
 BUCKET = "mountly-test"
 LEAF = "Studio/Localização + #1.txt"
 EMPTY = "Árvore (1)/Pasta vazia/"
+INTERRUPTED_EDITS = ("stage", "stop", "locked", "busy", "exclusive", "token", "wake")
+INTERRUPTED_EMPTY = ("zero-target", "zero-stage", "zero-locked", "zero-token")
 
 
 def tree():
@@ -193,7 +195,10 @@ def verify(scope, entries, expected, *, placeholders=False):
                   and sorted(retained[folder] for folder in archives) == [1, 2] and retained[""] == 2,
                   f"{scope} unexpected retained folder contents {retained}")
     elif placeholders == "document-interrupt":
-        check(retained == {"": 10, "(A Document Being Saved By Example)": 1},
+        # Each ordinary stage overwrites one empty placeholder. So do both
+        # revisions of empty.txt and replay.txt. A zero-byte edit skips PUT 2.
+        count = len(INTERRUPTED_EDITS) + 2 * 2
+        check(retained == {"": count, "(A Document Being Saved By Example)": 1},
               f"{scope} unexpected save reservation count {retained}")
     elif placeholders == "race":
         check(retained == {"": 2} and backups == {b"": 1, b"from here": 2, b"first edit": 1},
@@ -256,10 +261,9 @@ def run(base, root, store, env):
             seed = {name + ".txt": f"Initial {name}.txt\n".encode()
                     for name in ("Direct", "Atomic", "AppKit", "Source")}
         elif mode == "document-interrupt":
-            seed = {key + ".txt": b"Original" for key in ("stage", "stop", "locked", "busy", "exclusive", "wake")}
+            seed = {key + ".txt": b"Original" for key in INTERRUPTED_EDITS}
             seed.update({"empty.txt": b"", "replay.txt": b"first version"})
-            zero_cases = ("zero-target", "zero-stage", "zero-locked")
-            seed.update({key + ".txt": b"Original" for key in zero_cases})
+            seed.update({key + ".txt": b"Original" for key in INTERRUPTED_EMPTY})
         elif mode == "document-race":
             seed = {"Atomic.txt": b"base-value", "Report.txt": b"base-value"}
         elif mode == "document":
@@ -308,7 +312,7 @@ def run(base, root, store, env):
             folder = "(A Document Being Saved By Example)"
             peer = b"W" * 131073
             expected = {"Saved.txt": b"Saved copy", folder + "/Peer.bin": peer}
-            for case in zero_cases:
+            for case in INTERRUPTED_EMPTY:
                 name = case + ".txt"
                 expected[name] = b"Modified" if case == "zero-target" else b"Original"
                 expected[name + ".sb-12345678-Abc012"] = peer if case == "zero-stage" else b""
@@ -319,7 +323,7 @@ def run(base, root, store, env):
                     errors.append(str(exc))
             names = ("empty.txt", "replay.txt")
             expected.update({name: ("second edit of " + name).encode() for name in names})
-            for index, key in enumerate(("stage", "stop", "locked", "busy", "exclusive", "wake")):
+            for index, key in enumerate(INTERRUPTED_EDITS):
                 name = key + ".txt"
                 edit = bytes([index + 1]) * len(peer)
                 expected[name] = b"Original"

@@ -10,6 +10,14 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC25 · Em desenvolvimento
 
+### Compilação 272
+
+**[M311 · Recusa na origem durante o salvamento](BUILD.md#cópia-entre-volumes-e-conflitos-no-finder).** Na simulação de um editor com um arquivo aberto, a ponte recusou um MOVE sem o identificador do bloqueio. A recusa ocorria antes da proteção dos dois nomes. Depois do desbloqueio, outro MOVE conseguiu tirar o original do lugar em 12 de 12 tentativas. O ensaio usou uma edição vazia e outra de 131.073 bytes em cada serviço. Esse resultado é de uma sequência simulada pela ponte de rede. Não observamos um editor real perder o identificador.
+
+Agora o Mountly protege a origem e o destino desde a recusa. O arquivo aberto só pode oferecer uma cópia local para recuperação. Nenhuma transferência de nome é autorizada por essa consulta. A tentativa também preserva uma gravação em andamento e impede uma segunda pendência por repetição do mesmo pedido. Nas duas rodadas, com a proteção de exclusões ligada e desligada, os 24 originais permaneceram no lugar e o verificador recuperou todas as edições. A conferência incluiu os temporários e os dados no servidor após a ejeção.
+
+**Confirmação final.** A ponte mantém os dois nomes reservados enquanto fecha o diário local. O teste retirou o diário de seu caminho após a confirmação remota e o devolveu depois da recusa. O registro continuou disponível e a limpeza dos dois caminhos foi recusada. O teste também cobre a falta da confirmação remota, um bloqueio expirado e uma recusa durante outro PUT.
+
 ### Compilação 271
 
 **[M310 · Apagar o conteúdo e salvar](BUILD.md#cópia-entre-volumes-e-conflitos-no-finder).** Quando se apaga todo o texto, o cliente WebDAV do Mac pode criar e bloquear o arquivo de trabalho e pedir a troca de nome sem enviar outro PUT. Antes, 18 de 30 gravações falharam nesse cenário. Depois da correção, as 30 passaram nos seis protocolos, tanto na rodada normal quanto na que usou etiquetas entre aspas no WebDAV. A conferência no servidor incluiu as versões anteriores e a origem do Salvar Como.

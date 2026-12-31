@@ -57,6 +57,12 @@ Em um disco de edição, a cópia entra no disco local. O envio ao servidor segu
 
 **Se a barra de menus mostrar uma exclamação**, abra o Mountly e confira **Ver pendências**. O Finder pode indicar que a cópia terminou mesmo se o servidor recusar a gravação ao fechar o arquivo. Alguns aplicativos podem até remover a origem ao mover entre discos. Se houver um aviso, [resgate o arquivo no Mac](docs/RECOVERY.md#conflito-ao-copiar-ou-mover-pelo-finder) antes de repetir a operação.
 
+### Salvar um documento aberto
+
+Em volumes de rede graváveis, abra um arquivo de texto e use **Salvar** ou **Salvar Como** no editor. Alguns editores gravam em um arquivo temporário e só depois substituem o original. Nas sequências reconhecidas do macOS, o Mountly confere o conteúdo lido e o arquivo temporário antes da troca. Isso também vale se você apagar todo o texto e salvar.
+
+Se outro computador tiver alterado o documento ou se o editor perder o bloqueio, a troca pode ser recusada. Abra **Ver pendências** e [salve a edição em outro lugar](docs/RECOVERY.md#gravação-interrompida-no-editor) antes de continuar. Em FTP e FTPS mantenha [um único escritor](#escrita-em-ftp-e-ftps). Os ensaios cobrem documentos simples. Aplicativos com formatos próprios e pacotes podem usar outras sequências de gravação.
+
 ## Escolher uma pasta sem montar
 
 No formulário de conexão, preencha as credenciais e use o botão de pasta ao lado do caminho. Para uma conexão salva e desmontada, use o clique secundário → **Explorar sem montar**. Selecione uma subpasta e clique em **Criar perfil desta pasta…**. Confira o nome, salve e monte o novo perfil. Ele começa como disco local de leitura, sem envio ou montagem automáticos. O perfil de origem e as respectivas pendências continuam separados.

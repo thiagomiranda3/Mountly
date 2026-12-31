@@ -151,11 +151,16 @@ private let originalHash = Data(SHA256.hash(data: body))
   let upload = try #require(request)
   try await locks.confirm(sibling, update: upload, result: staged)
   try await locks.release(sibling, token)
-  let (blocked, _) = try await locks.acquire(documentPath, nil, native: true)
+  let occupied = FinderLocks()
+  try await occupied.closedAfterWrite(sibling, file: staged)
+  let (blocked, _) = try await occupied.acquire(documentPath, nil, native: true)
   await #expect(throws: Failure.self) {
-    try await locks.beginMove(sibling, to: documentPath, header: nil, reviewing: versions)
+    try await occupied.beginMove(sibling, to: documentPath, header: nil, reviewing: versions)
   }
-  try await locks.release(documentPath, blocked)
+  try await occupied.release(documentPath, blocked)
+  for path in [sibling, documentPath] {
+    await #expect(throws: Failure.self) { try await occupied.mutation(path, nil) }
+  }
   let save = try await locks.beginMove(sibling, to: documentPath, header: nil, reviewing: versions)
   #expect(save.save != nil && save.file?.digest == originalHash)
   await locks.cancelMove(save, failed: true)
@@ -211,6 +216,9 @@ private let originalHash = Data(SHA256.hash(data: body))
       await #expect(throws: Failure.self) {
         try await locks.beginMove(sibling, to: documentPath, header: header, reviewing: versions)
       }
+      for path in [sibling, documentPath] {
+        await #expect(throws: Failure.self) { try await locks.mutation(path, nil) }
+      }
       continue
     }
     let move = try await locks.beginMove(
@@ -249,5 +257,107 @@ private let originalHash = Data(SHA256.hash(data: body))
     #expect(throws: Failure.self) {
       try save.requireStage(sibling, file: file, as: documentPath, on: remote)
     }
+  }
+}
+
+@Test func finderDocumentSourceRefusalKeepsBothNamesAndExportsAtMostOnce() async throws {
+  let hash = Data(SHA256.hash(data: Data()))
+  let versions = FinderVersions(editing: true)
+  let blank = FinderLocks.File(
+    path: sibling, entry: Entry(name: try #require(sibling.remoteName)), digest: hash,
+    session: 9, initial: true)
+  for reason in ["omitted", "wrong", "rejected", "in-flight", "expired"] {
+    let locks = FinderLocks()
+    let start = reason == "expired" ? ContinuousClock.now - .seconds(601) : .now
+    try await locks.remember(sibling, creation: blank, now: start)
+    let (token, _) = try await locks.acquire(sibling, nil, native: true, now: start)
+    let header = reason == "wrong" ? "unrelated" : nil
+    let reviewing = reason == "rejected" ? nil : versions
+    var update: FinderLocks.Update?
+    if reason == "in-flight" {
+      update = try await locks.begin(sibling, token, native: true, request: UUID())
+      #expect(update != nil)
+    }
+    if reason == "expired" {
+      // An expired record is not proof of a safe replacement. No
+      // remote permission is granted by the shape of the filename.
+      let move = try await locks.beginMove(
+        sibling, to: documentPath, header: nil, reviewing: versions)
+      #expect(move.save == nil && move.file == nil)
+      await locks.cancelMove(move, failed: true)
+    } else {
+      if reason == "in-flight" {
+        await #expect(throws: Failure.self) {
+          try await locks.beginMove(sibling, to: documentPath, header: nil, reviewing: versions)
+        }
+        let finishing = try #require(update)
+        // A failed MOVE must never take the ongoing PUT's writer lease.
+        try await locks.confirm(sibling, update: finishing, result: blank.reopened)
+      } else {
+        do {
+          _ = try await locks.beginMove(
+            sibling, to: documentPath, header: header, reviewing: reviewing)
+          Issue.record("Unexpected authorization for an unclaimed document")
+        } catch let rejected as FinderLocks.RefusedDocument {
+          #expect(rejected.failure.status == 423)
+          #expect(rejected.file.emptyDocument == documentPath && rejected.digest == hash)
+        }
+        // An immediate second MOVE must not create another blank export.
+        await #expect(throws: Failure.self) {
+          try await locks.beginMove(sibling, to: documentPath, header: nil, reviewing: versions)
+        }
+      }
+      try await locks.release(sibling, token)
+    }
+    let held = reason == "in-flight" ? [documentPath] : [sibling, documentPath]
+    for path in held {
+      await #expect(throws: Failure.self) { try await locks.mutation(path, nil) }
+      await #expect(throws: Failure.self) {
+        try await locks.beginMove(path, to: "another-name", header: nil)
+      }
+    }
+  }
+}
+
+@Test func finderDocumentFailedConfirmationKeepsThePublishedNameReserved() async throws {
+  let versions = FinderVersions(editing: true)
+  let hash = Data(SHA256.hash(data: Data()))
+  let file = FinderLocks.File(
+    path: sibling, entry: Entry(name: try #require(sibling.remoteName)), digest: hash,
+    session: 9, initial: true)
+  var profile = Profile()
+  profile.kind = .sftp
+  profile.root = "Project"
+  profile.host = "fixture.invalid"
+  let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: root) }
+  for missingReceipt in [true, false] {
+    let locks = FinderLocks()
+    try await locks.remember(sibling, creation: file)
+    let (token, _) = try await locks.acquire(sibling, nil, native: true)
+    let move = try await locks.beginMove(
+      sibling, to: documentPath, header: token, reviewing: versions)
+    let save = try #require(move.save)
+    try save.prepareEmpty(try #require(move.file), profile: profile, root: root)
+    let journal = try #require(save.journal)
+    if missingReceipt {
+      #expect(throws: Failure.self) { try move.confirmDocument() }
+      await #expect(throws: Failure.self) { try await locks.finishMove(move) }
+    } else {
+      try move.confirm(documentPath, entry: Entry(name: try #require(documentPath.remoteName)))
+      // Make the original journal temporarily unavailable after the final
+      // remote check. The caller handles the error under both reservations.
+      let hidden = root.appending(path: UUID().uuidString)
+      try FileManager.default.moveItem(at: journal.folder, to: hidden)
+      #expect(throws: (any Error).self) { try move.confirmDocument() }
+      await locks.cancelMove(move, failed: true)
+      try FileManager.default.moveItem(at: hidden, to: journal.folder)
+    }
+    try await locks.release(sibling, token)
+    for path in [documentPath, sibling] {
+      await #expect(throws: Failure.self) { try await locks.mutation(path, nil) }
+    }
+    let pending = try PendingUpload(folder: journal.folder)
+    #expect(pending.documentDestination == documentPath && pending.sealedUpload == hash)
   }
 }

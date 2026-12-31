@@ -12,6 +12,12 @@ Nas montagens de rede por SFTP, FTP, FTPS e WebDAV, uma gravação pode deslocar
 
 Desde a compilação 262, a listagem de rede do Mountly omite as novas reservas que ainda estejam vazias e cuja origem o Mac confirme na mesma conta, servidor e pasta. Isso evita incluí-las na cópia de uma pasta ou de um pacote. Elas permanecem no servidor. Outro cliente pode exibi-las, inclusive o Mountly em outro Mac. Uma reserva com conteúdo, uma versão anterior e um arquivo cujo nome só se parece com o de uma reserva continuam na listagem. Confira os dados antes de retirar qualquer um desses arquivos. O nome sozinho não prova que sejam descartáveis.
 
+### Gravação interrompida no editor
+
+Em **Ver pendências**, procure o nome do documento. Quando o editor usa um arquivo intermediário reconhecido pelo Mountly, o painel também mostra **Arquivo temporário** e o caminho de trabalho. A edição recebida fica disponível para salvar fora do volume. Confira o conteúdo do arquivo local, do documento e de qualquer temporário no servidor. Evite excluir um deles até identificar a versão que quer manter.
+
+Se a edição consistia em apagar todo o texto, a cópia recuperada pode ter zero bytes. Se o aplicativo perdeu a conexão antes de enviar o conteúdo, verifique também a cópia que ainda está aberta no editor. O Mountly só pode exportar os bytes que recebeu e conseguiu registrar. Se o destino continuar bloqueado após um erro, salve com outro nome. A proteção contra limpeza automática pode permanecer por dez minutos após o fechamento do arquivo.
+
 ## Recuperação por volume
 
 Nos detalhes do volume, abra **Recuperação**. **Pendências** permite salvar os bytes disponíveis em um arquivo novo fora do Mountly. O app confere a cópia temporária e a publica sem substituir arquivos existentes. Se o diário estiver incompleto ou a soma registrada divergir, a cópia pode conter apenas parte da edição. Confira o conteúdo em outro aplicativo e preserve o diário original.

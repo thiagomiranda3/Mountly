@@ -24,6 +24,10 @@ actor FinderLocks {
     var transient = false
     var reservedAt: ContinuousClock.Instant?
 
+    func isDocument(for target: String) -> Bool {
+      emptyDocument == target || document?.proposed == target
+    }
+
     var reopened: Self {
       Self(
         path: path, entry: entry, digest: digest, session: session, initial: false,
@@ -74,14 +78,31 @@ actor FinderLocks {
     let target: String
     let file: File?
     let save: FinderDocumentSave?
+    // A failed candidate may provoke a compensating MOVE even if it
+    // never qualified to replace anything (for example after expiry).
+    fileprivate let protectCleanup: Bool
     private let result = Mutex<File?>(nil)
     var verified: File? { result.withLock { $0 } }
 
-    fileprivate init(source: String, target: String, file: File?, save: FinderDocumentSave?) {
+    fileprivate init(
+      source: String, target: String, file: File?, save: FinderDocumentSave?, protectCleanup: Bool
+    ) {
+      self.protectCleanup = protectCleanup
       self.save = save
       self.source = source
       self.target = target
       self.file = file
+    }
+
+    /// Close the journal outside the actor but while both paths are
+    /// still reserved. A local failure after a successful remote write
+    /// must not allow AppKit to move the published document away.
+    func confirmDocument() throws {
+      guard let save else { return }
+      guard verified != nil, let journal = save.journal else {
+        throw FinderVersions.documentChanged
+      }
+      try journal.confirmed()
     }
 
     func confirm(_ resolved: String, entry: Entry) throws {
@@ -115,19 +136,18 @@ actor FinderLocks {
     now: ContinuousClock.Instant = .now
   ) throws -> Move {
     guard path != target else { throw blocked }
-    let file = try mutation(path, header, now: now)
-    guard file?.transient != true else { throw blocked }
-    let empty = file?.emptyDocument == target
-    let editor = empty || file?.document?.proposed == target
+    var file: File?
     var save: FinderDocumentSave?
     do {
+      file = try mutation(path, header, now: now)
+      guard file?.transient != true else { throw blocked }
       guard moving[target] == nil, (items[target]?.expires ?? now) <= now else { throw blocked }
       // Overwrite:F, a lost session or an expired directory claim must
       // not turn a known editor save into an ordinary unguarded rename.
       // It still needs both cleanup holds if the client tries to unwind.
-      if reviewing == nil, editor { throw changed }
+      if reviewing == nil, file?.isDocument(for: target) == true { throw changed }
       if let reviewing, let file, file.origin == .created, file.digest != nil {
-        guard !file.initial || empty else { throw changed }
+        guard !file.initial || file.emptyDocument == target else { throw changed }
         let prior = try previous(target, now: now)
         guard prior?.failed != true, prior?.closed != false else { throw changed }
         save = FinderDocumentSave(
@@ -135,15 +155,26 @@ actor FinderLocks {
         )
       }
     } catch let failure as Failure {
-      guard editor, let file, let digest = file.digest else { throw failure }
-      let journal = file.document?.take()
-      // After a 423 the editor may automatically issue DELETE(temp)
-      // and MOVE(original, secondTemp). An UNLOCK can arrive in between.
-      refuseCleanup(path, now: now)
+      // A missing token can fail the *source* check before mutation()
+      // returns. Inspect the active stage only for local recovery. Never
+      // authorize a move, detach an ongoing PUT, or take a journal twice.
+      if file == nil, moving[path] == nil, let lock = items[path], lock.expires > now,
+        !lock.failed, lock.request == nil
+      {
+        file = lock.file
+      }
+      let editor = file?.isDocument(for: target) == true
+      guard reviewing != nil || editor else { throw failure }
+      // AppKit may issue DELETE(temp) and MOVE(original, secondTemp)
+      // after a refusal, even after a successful intervening UNLOCK.
+      if moving[path] == nil { refuseCleanup(path, now: now) }
       if moving[target] == nil { refuseCleanup(target, now: now) }
-      throw RefusedDocument(failure: failure, journal: journal, file: file, digest: digest)
+      guard editor, let file, let digest = file.digest else { throw failure }
+      throw RefusedDocument(
+        failure: failure, journal: file.document?.take(), file: file, digest: digest)
     }
-    let move = Move(source: path, target: target, file: file, save: save)
+    let move = Move(
+      source: path, target: target, file: file, save: save, protectCleanup: reviewing != nil)
     moving[path] = move
     moving[target] = move
     return move
@@ -152,7 +183,7 @@ actor FinderLocks {
   func cancelMove(_ move: Move, failed: Bool = false) {
     // Foundation may attempt the reverse MOVE or DELETE both paths on
     // failure. Install both holds before dropping either reservation.
-    if failed, move.save != nil, moving[move.source] === move, moving[move.target] === move {
+    if failed, move.protectCleanup, moving[move.source] === move, moving[move.target] === move {
       refuseCleanup(move.source)
       refuseCleanup(move.target)
     }
@@ -164,9 +195,12 @@ actor FinderLocks {
     let target = move.target
     let source = move.source
     guard moving[source] === move, moving[target] === move else { throw changed }
-    defer { cancelMove(move) }
     let landed = move.verified
-    guard move.file == nil || landed != nil else { throw changed }
+    guard move.file == nil || landed != nil else {
+      cancelMove(move, failed: true)
+      throw changed
+    }
+    defer { cancelMove(move) }
     if let file = move.file {
       // A late flush under the old name must not take over a peer's
       // newly-created file. A verified fresh creation can replace this.
