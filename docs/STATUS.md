@@ -10,6 +10,14 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC25 · Em desenvolvimento
 
+### Compilação 268
+
+**[M311 · Envio sem tamanho declarado](BUILD.md#recepção-de-um-documento-com-pouco-espaço).** Duas execuções sob carga interromperam a conexão depois de o Mountly recusar uma gravação. Quando o Mac enviava em blocos, o prazo da primeira resposta podia terminar enquanto ainda chegavam dados. Agora cada MiB recebido renova o limite de cinco segundos, com ou sem tamanho declarado. O cliente já recebeu a recusa e os bytes descartados nunca chegam ao diário ou ao servidor.
+
+O teste adianta o relógio da conexão ao primeiro vencimento. Na versão anterior, só falhou o envio em blocos que continuou transmitindo. Com a correção, os dois envios de 8 MiB terminaram e os dois clientes que pararam após 17 bytes foram desconectados. A bateria de rede também cancela uma leitura em uma conexão reutilizada e em uma sessão escolhida pelo macOS. A conferência independente exige um único pedido ao servidor quando um de dois leitores da mesma faixa é cancelado.
+
+O verificador WebDAV passou a consultar a lista de pedidos de cada substituição. O ensaio anterior consultava por engano a última fase, que não envia um documento. As duas substituições exigem uma consulta de bloqueio antes do único envio e duas operações de renomeação. O teste passou com 512 arquivos vizinhos e com um documento de mais de 12 MiB.
+
 ### Compilação 267
 
 **[M310 · Mudança entre Abrir e Salvar](BUILD.md#cópia-entre-volumes-e-conflitos-no-finder).** Depois de uma leitura completa, outro cliente gravou uma versão diferente do mesmo tamanho. A ponte recebeu uma consulta de propriedades e, em seguida, o pedido de bloqueio para gravar. Antes da correção, os seis protocolos responderam 200. O teste parou antes do envio. Agora os seis retornam 412 e recusam a limpeza do arquivo. Se os dados chegarem sem um bloqueio anterior, a edição em conflito fica no diário até que o usuário a recupere. O teste também cobriu uma remoção pelo outro cliente.

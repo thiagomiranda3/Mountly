@@ -301,15 +301,25 @@ extension NetworkVolume {
         let reply = try await io.headers()
         try #require(reply.target == "403" && reply.fields["connection"] == "close")
         try #require(reply.fields["content-length"] == "0")
-        try await waitUntil { tracker.timerArmed && tracker.statistics.live == 1 }
+        try await waitUntil { tracker.timerArmed && tracker.inputDeadline != nil }
+        let first = try #require(tracker.inputDeadline)
         if stopped {
           // A stalled client does not keep a volume or its timer alive.
-          tracker.expire(at: .now() + .seconds(LoopbackConnections.idleSeconds + 1))
+          if chunked { try await io.send(Data("20000\r\n".utf8)) }
+          try await io.send(Data(block.prefix(17)))
+          tracker.expire(at: first)
         } else {
-          for _ in 0..<64 {
+          for index in 0..<64 {
             if chunked { try await io.send(Data("20000\r\n".utf8)) }
             try await io.send(block)
             if chunked { try await io.send(Data("\r\n".utf8)) }
+            if index == 15 {
+              // Advance the timer to the first deadline after 2 MiB of
+              // progress. A large transfer must still be able to finish.
+              try await waitUntil { (tracker.inputDeadline ?? first) > first }
+              tracker.expire(at: first)
+              try #require(tracker.statistics.live == 1)
+            }
           }
           let tail = chunked ? Data("0\r\n\r\n".utf8) : Data(block.prefix(17))
           try await io.send(tail, ending: true)

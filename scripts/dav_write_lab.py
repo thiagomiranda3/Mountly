@@ -114,17 +114,21 @@ def exercise(root, large=False, neighbors=0):
     assert all(path.read_bytes() == b"" for path in siblings)
     assert changed == set(changes) and item.read_bytes() == b"X" + b"C" * (size - 1)
     for phase in ["replace", "again"]:
-        reads = [name for method, name in events[phase] if method == "GET"]
+        # Inspect this publication, never the final (network) phase of
+        # the diagnostic loop above, which contains no successful PUT.
+        actions = events[phase]
+        reads = [name for method, name in actions if method == "GET"]
         assert all(0 < sent <= 256 for _, sent, _ in metadata[phase])
         # One lock check for the exact original and one verification of the moved backup.
         assert len(points[phase]) == 2, points[phase]
         before, after = points[phase]
         assert before == ("/Proof.bin", True)
         assert after[0].startswith("/Mountly-backup-") and not after[1]
-        assert actions.index(("PROPFIND", "/Proof.bin")) < next(
-            i for i, (method, _) in enumerate(actions) if method == "PUT")
-        moves = [i for i, (method, _) in enumerate(events[phase]) if method == "MOVE"]
-        assert len(moves) == 2 and events[phase][moves[-1]-1] == ("PROPFIND", "/")
+        puts = [i for i, (method, _) in enumerate(actions) if method == "PUT"]
+        moves = [i for i, (method, _) in enumerate(actions) if method == "MOVE"]
+        assert len(puts) == 1 and len(moves) == 2, (phase, actions)
+        assert actions.index(("PROPFIND", "/Proof.bin")) < puts[0] < moves[0], (phase, actions)
+        assert actions[moves[-1]-1] == ("PROPFIND", "/"), (phase, actions)
         # One extra stage verification after checking the backup. Servers
         # may recycle the same validator for two distinct objects.
         assert len(reads) == 5 and reads.count("/Proof.bin") == 2

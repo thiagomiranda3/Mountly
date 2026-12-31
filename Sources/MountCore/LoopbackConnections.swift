@@ -40,6 +40,11 @@ final class LoopbackConnections: @unchecked Sendable {
   var statistics: Counts { lock.withLock { counts } }
   #if DEBUG
     var timerArmed: Bool { lock.withLock { armed } }
+
+    /// Observe only the single fixture socket. No test clock in production.
+    var inputDeadline: DispatchTime? {
+      lock.withLock { clients.count == 1 ? clients.values.first?.deadline : nil }
+    }
   #endif
 
   /// Account for incomplete headers too. A cancelled client can hold at most

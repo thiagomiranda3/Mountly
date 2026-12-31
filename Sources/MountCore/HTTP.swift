@@ -260,19 +260,20 @@ final class HTTP {
     guard let unfinished, connections.watchInput(conn) else { return }
     // Only an authenticated native PUT can get here. Never parse a second
     // request or write any remaining bytes to the journal. A stopped client
-    // has the same deadline as a stalled header. A declared, large body can
-    // extend it with real progress. Unbounded bodies get just one interval.
+    // has the same deadline as a stalled header. Both fixed and chunked
+    // senders must make substantial progress to extend it. A header-only
+    // send or a slow trickle cannot keep this client alive indefinitely.
     var remaining = unfinished.size
     var credit = 1 << 20
     while true {
       if let left = remaining {
         guard left > buffer.count else { return }
         remaining = left - Int64(buffer.count)
-        credit -= buffer.count
-        if credit <= 0 {
-          guard connections.watchInput(conn) else { return }
-          credit = 1 << 20
-        }
+      }
+      credit -= buffer.count
+      if credit <= 0 {
+        guard connections.watchInput(conn) else { return }
+        credit = 1 << 20
       }
       buffer.removeAll(keepingCapacity: true)
       do { try await receive() } catch { return }
