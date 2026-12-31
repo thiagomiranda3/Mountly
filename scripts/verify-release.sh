@@ -57,7 +57,7 @@ unset MOUNTLY_LIST_CATALOG MOUNTLY_LIST_FAULTS MOUNTLY_LIST_FALLBACK MOUNTLY_LIS
 unset MOUNTLY_PACKED_PORT MOUNTLY_PACKED_COUNT MOUNTLY_PACKED_MODE MOUNTLY_PACKED_MOUNT
 unset MOUNTLY_PACKED_SSD MOUNTLY_PACKED_IDLE MOUNTLY_PACKED_FLAT
 unset MOUNTLY_CATALOG_KIND MOUNTLY_CATALOG_PORT MOUNTLY_CATALOG_SHORT MOUNTLY_CATALOG_MOUNT MOUNTLY_CATALOG_COUNT
-unset MOUNTLY_CRYPT_FIXTURE MOUNTLY_CRYPT_MOUNT MOUNTLY_VAULT_FIXTURE MOUNTLY_VAULT_COST MOUNTLY_LAB_FAULTS
+unset MOUNTLY_CLOUD_INTERRUPTS MOUNTLY_CRYPT_FIXTURE MOUNTLY_CRYPT_MOUNT MOUNTLY_VAULT_FIXTURE MOUNTLY_VAULT_COST MOUNTLY_LAB_FAULTS
 unset MOUNTLY_BATCH_LAB MOUNTLY_BATCH_ID MOUNTLY_BATCH_PORT MOUNTLY_BATCH_ACTION
 unset MOUNTLY_COPY_VOLUME MOUNTLY_COPY_VOLUME_PHASE MOUNTLY_COPY_VOLUME_ID
 unset MOUNTLY_COPY_RESTART MOUNTLY_COPY_PHASE
@@ -243,6 +243,8 @@ echo "Read-only rclone crypt, mounted disk and independent export"
 "$python" scripts/crypt_fixture.py --mount
 echo "Local vault creation, conflict handling and independent restore"
 "$python" scripts/vault_fixture.py --skip-build
+echo "Interrupted cloud requests release the directory queue"
+"$python" scripts/cloud_interrupt.py --skip-build
 "$python" scripts/rclone_write_lab.py
 echo "Native NFS mount, connection loss and independent server read"
 "$python" scripts/native_shares.py --kind nfs

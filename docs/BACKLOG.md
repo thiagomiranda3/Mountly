@@ -390,3 +390,4 @@ A [comparação por aplicativo](CONCORRENTES.md#dez-opções-de-acesso-pelo-find
 
 - [x] **[M234 · Criar e recuperar uma cópia interoperável](STATUS.md#compilação-197).** Proteger arquivo e recibo, recusar colisões, verificar o conteúdo em outro cliente e expor limites de metadados e privacidade. Cobrir cancelamento, pasta substituída e falta de espaço.
 - [x] **[M235 · Empacotar o rclone sob demanda](BUILD.md#incluir-o-rclone-no-pacote).** Verificar a origem do pacote, incluir licença e validar a recuperação sem instalar programas no sistema. Manter a opção de compilar sem o cliente incluído.
+- [x] **[M236 · Cancelar leituras pelo rclone antes da resposta](STATUS.md#compilação-198).** Retirar o processo bloqueado em uma resposta de metadados ou de conteúdo. Conferir a próxima leitura na mesma sessão ou depois de uma reconexão. Na retomada, renovar a conferência de metadados.

@@ -10,11 +10,25 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC15 · Em validação
 
+### Compilação 198
+
+**[M236 · Cancelar leituras pelo rclone antes da resposta](BUILD.md#cancelar-pedidos-do-rclone-no-volume).** Uma mudança de sessão ou o cancelamento de uma consulta do Finder, da navegação ou de uma cópia interrompe o processo auxiliar que aguardava a rede. A fila de outra leitura fica livre sem esperar o prazo do servidor. Antes da correção, três listagens canceladas entregavam respostas tardias e o pedido seguinte levava entre 5,10 e 5,24 s com o servidor bloqueado por cinco segundos. Em três rodadas dos oito cenários, a interrupção terminou em 63 a 101 ms e os novos bytes chegaram em 165 a 316 ms. O servidor local reteve a resposta anterior até a comparação da nova leitura em todos os 24 casos. O ensaio usou rclone crypt sobre WebDAV.
+
 ### Compilação 197
 
 **[M234 · Criar e restaurar um cofre local](../README.md#cofre-local).** Cada pasta nova contém um arquivo e seu recibo SHA-256 em formato rclone crypt. O Mountly usa descritores independentes para a origem, confere o conteúdo por releitura e publica em um nome livre. Recusa bifurcações de recursos e preserva a quarentena. O painel indica onde revisar uma pasta temporária que não possa ser descartada com segurança. O disco de leitura crypt continua sem escrita remota.
 
 O [ensaio](BUILD.md#conferir-o-cofre-local) recuperou os mesmos 4.194.441 bytes, o recibo e uma leitura parcial de 8.193 bytes no Mac e em um cliente Alpine sem o Mountly. Passaram arquivo vazio com nome de 143 bytes, senha de 180 bytes, cancelamento durante a restauração, destino ocupado por outro processo, pasta substituída, conteúdo truncado e reserva de espaço concorrente com uma gravação. O teste inclui a abertura após o Finder criar `.DS_Store`.
+
+No Mac, o teste otimizado com o executável incluído obteve os valores abaixo. Cada caso acrescenta 137 bytes ao tamanho indicado. A variação de memória é a do processo Swift medida depois de restaurar, em relação ao início. Os processos auxiliares chegaram a 73,5 MiB de memória residente. A medição inclui o processo de testes e não representa o app parado.
+
+| Original | Criar e verificar | Restaurar e verificar | Variação de memória |
+|---|---:|---:|---:|
+| 4 MiB | 0,66 s | 0,38 s | +2,80 MiB |
+| 128 MiB | 1,46 s | 0,69 s | +2,73 MiB |
+| 512 MiB | 4,44 s | 1,75 s | +2,56 MiB |
+
+Em cada tamanho, quatro leituras independentes de 8.193 bytes pelo rclone crypt sobre WebDAV local consumiram sete GETs e 328.041 bytes de conteúdo criptografado. A comparação envolveu o início, a passagem entre blocos, o meio e o fim. A latência por trecho variou de 78 a 103 ms.
 
 **[M235 · Cliente opcional dentro do pacote](BUILD.md#incluir-o-rclone-no-pacote).** A variante Apple Silicon validada inclui o rclone 1.76.1 e sua licença. Não altera programas instalados no sistema. O pacote sem esse cliente continua aceitando uma instalação externa. A verificação confere a versão, a localização, a licença e a assinatura e executa uma recuperação com o próprio cliente empacotado.
 

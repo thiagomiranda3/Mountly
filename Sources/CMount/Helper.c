@@ -15,7 +15,7 @@
 int helper_run(char *const argv[], char *const envp[], size_t limit,
                int timeout, unsigned char **output, size_t *size,
                receive_fn reader, void *context, helper_cancel_fn cancelled,
-               const uint8_t *input, size_t input_size,
+               const void *cancel_context, const uint8_t *input, size_t input_size,
                int working_directory, int input_file) {
   posix_spawn_file_actions_t actions;
   posix_spawnattr_t attr;
@@ -89,7 +89,7 @@ int helper_run(char *const argv[], char *const envp[], size_t limit,
   int status = 0;
   for (;;) {
     uint64_t now = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) / 1000000;
-    if (now >= deadline || (cancelled && cancelled()))
+    if (now >= deadline || (cancelled && cancelled(cancel_context)))
       break;
     if (fds[0] == -1) {
       pid_t done = waitpid(child, &status, WNOHANG);

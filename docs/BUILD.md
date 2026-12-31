@@ -185,6 +185,12 @@ A [criação e a restauração](../README.md#cofre-local) usam pastas temporári
 
 O [ensaio de custo](../scripts/vault_cost.py) usa a configuração otimizada por padrão. Cada execução cria e restaura uma cópia local, confere o original e realiza quatro leituras independentes de 8.193 bytes pelo adaptador rclone crypt em um servidor WebDAV local. `body_bytes` mede os corpos das respostas GET enviados pela aplicação WebDAV, sem cabeçalhos, listagens ou custos de transporte. `phys_delta` é a variação em bytes da memória física do processo Swift entre o início e cada amostra. `maxrss` e `child_maxrss` são os picos de memória residente do processo de testes e dos filhos já encerrados. Os tempos incluem a criação do processo auxiliar. As medições não representam um provedor comercial.
 
+### Cancelar pedidos do rclone no volume
+
+Execute `.build-fixtures/bin/python scripts/cloud_interrupt.py` com `MOUNTLY_RCLONE` apontando para o cliente de teste. O servidor WebDAV no próprio Mac atende um remoto crypt com dados descartáveis. Ele retém uma única resposta antes de enviar os cabeçalhos. Cada caso só libera essa resposta depois de receber e comparar outra leitura no mesmo volume. O limite de cinco segundos no servidor serve para encerrar um caso travado e conta como falha.
+
+O [teste](../Tests/MountCoreTests/CloudInterruptions.swift) redefine a sessão durante a listagem e a leitura de conteúdo. Cancela a listagem normal, a navegação antes da montagem, a listagem do Finder e a leitura de um intervalo. Ao pausar a conferência de uma cópia, a nova consulta precisa usar a sequência posterior à pausa. O oitavo caso cancela essa conferência. O processo de teste informa o tempo até o retorno da operação interrompida e até obter os novos bytes. A fila deve estar livre antes de o servidor soltar a resposta antiga.
+
 ### Login guiado sem contas reais
 
 ```sh

@@ -173,28 +173,35 @@ package final class Storage: @unchecked Sendable {
     try await runRead("", browsing: false, session: session, operation)
   }
 
-  /// Cancellation of the awaiting task cannot reach a synchronous
-  /// DispatchQueue turn by itself. Scope this signal to the one physical
-  /// request, including when DiskReads coalesces several logical readers.
-  private func bufferedRead<T: Sendable>(
-    _ path: String, browsing: Bool, session: UInt64,
-    _ operation: @escaping @Sendable (Storage) throws -> T
-  ) async throws -> T {
-    let stop = DownloadControl()
-    return try await withTaskCancellationHandler {
-      try await runRead(path, browsing: browsing, session: session, stop: stop, operation)
-    } onCancel: {
-      stop.cancel()
-    }
-  }
-
+  /// A dispatch queue cannot see the cancellation of its Swift caller.
+  /// Bind one signal to each physical read. A cloud directory query can
+  /// also block in a subprocess or wait for a response before any bytes.
   private func runRead<T: Sendable>(
     _ path: String, browsing: Bool, directoryInfo: Bool = false, session expected: UInt64? = nil,
-    stop: DownloadControl? = nil, display: ((UploadReads) -> T?)? = nil,
+    interruptible: Bool = false, display: ((UploadReads) -> T?)? = nil,
     cachedDisplay: ((DirectoryCache.Listing) throws -> T)? = nil,
     _ operation: @escaping @Sendable (Storage) throws -> T
   ) async throws -> T {
     let session = expected ?? sessionGeneration
+    func admit(_ stop: DownloadControl?) async throws -> T {
+      try await admittedRead(
+        path, browsing: browsing, directoryInfo: directoryInfo, session: session,
+        stop: stop, display: display, cachedDisplay: cachedDisplay, operation)
+    }
+    guard interruptible || profile.kind.cloud else { return try await admit(nil) }
+    let stop = DownloadControl()
+    return try await withTaskCancellationHandler {
+      try Task.checkCancellation()
+      return try await admit(stop)
+    } onCancel: { stop.cancel() }
+  }
+
+  private func admittedRead<T: Sendable>(
+    _ path: String, browsing: Bool, directoryInfo: Bool, session: UInt64,
+    stop: DownloadControl?, display: ((UploadReads) -> T?)?,
+    cachedDisplay: ((DirectoryCache.Listing) throws -> T)?,
+    _ operation: @escaping @Sendable (Storage) throws -> T
+  ) async throws -> T {
     let attempt: ReadAdmission.Outcome<Result<T, Error>> = try await run(ifBusy: .reconsider) {
       store in
       .value(store.readTurn(session, on: store, control: stop, operation))
@@ -307,7 +314,7 @@ package final class Storage: @unchecked Sendable {
   func directDAVRead(
     _ path: String, entry: Entry, range: Range<Int64>, browsing: Bool, session: UInt64
   ) async throws -> Data {
-    try await bufferedRead(path, browsing: browsing, session: session) { lane in
+    try await runRead(path, browsing: browsing, session: session, interruptible: true) { lane in
       let resolved = try lane.canonical(path)
       guard try lane.lookup(resolved) == entry else { throw Failure(L("Destino modificado."), 412) }
       return try lane.remote.read(resolved, entry: entry, at: range.lowerBound, count: range.count)
@@ -896,7 +903,7 @@ package final class Storage: @unchecked Sendable {
         // A manifest requires an ordered read, never the display-only
         // view of a folder that an upload is still changing.
         return try await DownloadControl.interruptibleRead(copyControl) { [self] in
-          try await bufferedRead(path, browsing: false, session: session, operation)
+          try await runRead(path, browsing: false, session: session, interruptible: true, operation)
         }
       }
       return try await runRead(
@@ -1142,7 +1149,7 @@ package final class Storage: @unchecked Sendable {
       try checkReadSession(session)
       let reload = fresh || sequence != initial
       return try await DownloadControl.interruptibleRead(control) { [self] in
-        try await bufferedRead("", browsing: false, session: session) {
+        try await runRead("", browsing: false, session: session, interruptible: true) {
           try $0.resolveForRead(path, fresh: reload)
         }
       }
@@ -1248,7 +1255,7 @@ package final class Storage: @unchecked Sendable {
     defer { if Task.isCancelled { endSequence() } }
     let n = min(count, Int(entry.size - at))
     let token = session ?? sessionGeneration
-    let bytes: Data = try await bufferedRead(path, browsing: browsing, session: token) { s in
+    let bytes: Data = try await runRead(path, browsing: browsing, session: token, interruptible: true) { s in
       // A read-only exFAT image already contains S3's exact key bytes.
       // Its conditional GET validates the ETag, range and object size.
       // Do not re-list an entire directory just to resolve a thumbnail.

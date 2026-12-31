@@ -9,15 +9,10 @@ protocol CloudReader: Sendable {
 }
 
 extension Rclone: CloudReader {
-  func list(_ path: String, remaining: Int?, session: Storage.ReadSession?) throws -> [Entry] {
-    try session?.check()
-    return try list(path, remaining: remaining)
-  }
   func read(_ path: String, entry: Entry, at: Int64, count: Int, session: Storage.ReadSession?)
     throws -> Data
   {
-    try session?.check()
-    return try read(path, at: at, count: count)
+    try read(path, at: at, count: count, session: session)
   }
   func stream(_ path: String, entry: Entry, range: Range<Int64>, to pipe: ReadPipe) throws {
     try stream(path, range: range, to: pipe)

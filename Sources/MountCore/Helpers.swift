@@ -59,9 +59,11 @@ enum Helper {
   static func run(
     _ tool: URL, _ arguments: [String], env: [String: String] = [:], limit: Int, timeout: Int = 90,
     pipe: ReadPipe? = nil, cancellable: Bool = false, standardInput: Data = Data(),
-    files: WorkingFiles? = nil
+    files: WorkingFiles? = nil, session: Storage.ReadSession? = nil
   ) throws -> Data {
-    if cancellable { try Task.checkCancellation() }
+    let interruptible = cancellable || session != nil
+    if interruptible { try Task.checkCancellation() }
+    try session?.check()
     let environment = env.merging([
       "PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "HOME": NSHomeDirectory(), "LANG": "en_US.UTF-8",
     ]) { given, _ in given }
@@ -103,15 +105,27 @@ enum Helper {
       else { throw failure }
     }
     guard !argv.dropLast().contains(nil), !envp.dropLast().contains(nil) else { throw failure }
-    // helper_run calls back synchronously on this task, never on a child thread.
-    let stop: helper_cancel_fn = { Task.isCancelled ? 1 : 0 }
-    let result = standardInput.withUnsafeBytes { input in
-      helper_run(
-        argv, envp, limit, Int32(timeout), &ptr, &count, receiver, context,
-        cancellable ? stop : nil, input.bindMemory(to: UInt8.self).baseAddress, input.count,
-        files?.directory.fileDescriptor ?? -1, files?.input?.fileDescriptor ?? -1)
+    // A volume request runs on its serial dispatch queue, where the
+    // awaiting task's cancellation is not visible to Task.isCancelled.
+    // The borrowed context lives only for this synchronous helper_run.
+    let stop: helper_cancel_fn = { pointer in
+      if Task.isCancelled { return 1 }
+      do {
+        try pointer?.assumingMemoryBound(to: Storage.ReadSession?.self).pointee?.check()
+        return 0
+      } catch { return 1 }
     }
-    if cancellable { try Task.checkCancellation() }
+    let result = withUnsafePointer(to: session) { signal in
+      standardInput.withUnsafeBytes { input in
+        helper_run(
+          argv, envp, limit, Int32(timeout), &ptr, &count, receiver, context,
+          interruptible ? stop : nil, signal,
+          input.bindMemory(to: UInt8.self).baseAddress, input.count,
+          files?.directory.fileDescriptor ?? -1, files?.input?.fileDescriptor ?? -1)
+      }
+    }
+    try session?.check()
+    if interruptible { try Task.checkCancellation() }
     guard result == 0 else { throw failure }
     guard let ptr else { return Data() }
     return Data(bytes: ptr, count: count)
@@ -129,6 +143,7 @@ struct Rclone: Sendable {
     struct Options {
       let path: String
       let remaining: Int?
+      let session: Storage.ReadSession?
     }
 
     init(from decoder: any Decoder, configuration: Options) throws {
@@ -143,6 +158,7 @@ struct Rclone: Sendable {
       var dates = [String: Date]()
       var values = [Entry]()
       while !rows.isAtEnd {
+        if values.count.isMultiple(of: 256) { try configuration.session?.check() }
         try Listing.checkCapacity(
           values.count, in: configuration.path, remaining: configuration.remaining)
         let item = try rows.decode(Item.self)
@@ -183,15 +199,18 @@ struct Rclone: Sendable {
     self.config = config
     self.profile = profile
   }
-  func verify() throws {
+  func verify(session: Storage.ReadSession? = nil) throws {
     let result = try invoke(
-      ["listremotes", "--json", "--exact", "--name", profile.host], limit: CloudRemotes.limit)
+      ["listremotes", "--json", "--exact", "--name", profile.host], limit: CloudRemotes.limit,
+      session: session)
     let matches = try CloudRemotes.matching(profile.kind, in: result)
     guard matches.contains(where: { $0.utf8.elementsEqual(profile.host.utf8) }) else {
       throw Failure(L("Remoto ausente ou de outro tipo no rclone."))
     }
   }
-  private func invoke(_ command: [String], limit: Int, pipe: ReadPipe? = nil) throws -> Data {
+  private func invoke(
+    _ command: [String], limit: Int, pipe: ReadPipe? = nil, session: Storage.ReadSession? = nil
+  ) throws -> Data {
     var args = [
       "--retries", "1", "--low-level-retries", "2", "--timeout", "25s",
       "--contimeout", "10s",
@@ -199,17 +218,22 @@ struct Rclone: Sendable {
     if let config { args += ["--config", config.path] }
     if profile.bandwidth > 0 { args += ["--bwlimit", "\(profile.bandwidth)K"] }
     if let guided {
-      return try guided.run(binary, args + command, limit: limit, pipe: pipe)
+      return try guided.run(binary, args + command, limit: limit, pipe: pipe, session: session)
     }
     return try Helper.run(
-      binary, ["--ask-password=false"] + args + command, limit: limit, pipe: pipe)
+      binary, ["--ask-password=false"] + args + command, limit: limit, pipe: pipe, session: session)
   }
-  func list(_ path: String, remaining: Int? = nil) throws -> [Entry] {
+  func list(
+    _ path: String, remaining: Int? = nil, session: Storage.ReadSession? = nil
+  ) throws -> [Entry] {
     let target = try profile.host + ":" + profile.path(path)
-    let response = try invoke(["lsjson", "--no-mimetype", target], limit: 32 << 20)
-    return try JSONDecoder().decode(
-      Catalog.self, from: response, configuration: Catalog.Options(path: path, remaining: remaining)
+    let response = try invoke(["lsjson", "--no-mimetype", target], limit: 32 << 20, session: session)
+    let entries = try JSONDecoder().decode(
+      Catalog.self, from: response,
+      configuration: Catalog.Options(path: path, remaining: remaining, session: session)
     ).entries
+    try session?.check()
+    return entries
   }
   func stream(_ path: String, range: Range<Int64>, to output: ReadPipe) throws {
     let target = try profile.host + ":" + profile.path(path)
@@ -219,11 +243,13 @@ struct Rclone: Sendable {
         "--buffer-size", "128K", target,
       ], limit: range.count, pipe: output)
   }
-  func read(_ path: String, at: Int64, count: Int) throws -> Data {
+  func read(
+    _ path: String, at: Int64, count: Int, session: Storage.ReadSession? = nil
+  ) throws -> Data {
     let target = try profile.host + ":" + profile.path(path)
     let data = try invoke(
       ["cat", "--offset", String(at), "--count", String(count), "--buffer-size", "128K", target],
-      limit: count)
+      limit: count, session: session)
     guard data.count == count else { throw Failure(L("Leitura incompleta."), 502) }
     return data
   }

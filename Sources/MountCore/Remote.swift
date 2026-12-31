@@ -28,7 +28,7 @@ final class Remote {
     #else
       let client = try Rclone(account: account)
     #endif
-    try client.verify()
+    try client.verify(session: readSession)
     cloudClient = client
     return client
   }

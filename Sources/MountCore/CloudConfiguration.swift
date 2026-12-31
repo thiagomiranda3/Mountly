@@ -145,12 +145,15 @@ final class CloudConfiguration: Codable, Sendable, CustomStringConvertible,
 
   /// rclone may replace its file to refresh access. Only adopt a new inode
   /// if the *same* key opens it and the file survives that check unchanged.
-  private func recognize(with binary: URL, cancellable: Bool) throws {
+  private func recognize(
+    with binary: URL, cancellable: Bool, session: Storage.ReadSession? = nil
+  ) throws {
+    try session?.check()
     let before = try current()
     if accepted.withLock({ $0 == before }) { return }
     _ = try invoke(
       binary, ["config", "encryption", "check"], limit: 1024, timeout: 8,
-      cancellable: cancellable)
+      cancellable: cancellable, session: session)
     guard try current() == before else { throw Self.invalid }
     accepted.withLock { $0 = before }
   }
@@ -167,7 +170,8 @@ final class CloudConfiguration: Codable, Sendable, CustomStringConvertible,
 
   private func invoke(
     _ binary: URL, _ args: [String], limit: Int, timeout: Int, pipe: ReadPipe? = nil,
-    cancellable: Bool, loginLibrary: SharePointID? = nil, files: Helper.WorkingFiles? = nil
+    cancellable: Bool, loginLibrary: SharePointID? = nil, files: Helper.WorkingFiles? = nil,
+    session: Storage.ReadSession? = nil
   ) throws -> Data {
     var environment = ["HOME": directory.path]
     // Set only the default for the "driveid" prompt on this one invocation.
@@ -178,28 +182,28 @@ final class CloudConfiguration: Codable, Sendable, CustomStringConvertible,
       binary, options + args, env: environment, limit: limit, timeout: timeout,
       pipe: pipe,
       cancellable: cancellable, standardInput: Data((key.base64EncodedString() + "\n").utf8),
-      files: files)
+      files: files, session: session)
   }
 
   func run(
     _ binary: URL, _ args: [String], limit: Int, timeout: Int = 90, pipe: ReadPipe? = nil,
-    cancellable: Bool = false, loginLibrary: SharePointID? = nil
+    cancellable: Bool = false, loginLibrary: SharePointID? = nil, session: Storage.ReadSession? = nil
   ) throws -> Data {
-    try recognize(with: binary, cancellable: cancellable)
+    try recognize(with: binary, cancellable: cancellable, session: session)
     return try perform(
       binary, args, limit: limit, timeout: timeout, pipe: pipe, cancellable: cancellable,
-      loginLibrary: loginLibrary)
+      loginLibrary: loginLibrary, session: session)
   }
 
   private func perform(
     _ binary: URL, _ args: [String], limit: Int, timeout: Int, pipe: ReadPipe? = nil,
-    cancellable: Bool, loginLibrary: SharePointID? = nil
+    cancellable: Bool, loginLibrary: SharePointID? = nil, session: Storage.ReadSession? = nil
   ) throws -> Data {
     do {
       let data = try invoke(
         binary, args, limit: limit, timeout: timeout, pipe: pipe, cancellable: cancellable,
-        loginLibrary: loginLibrary)
-      try recognize(with: binary, cancellable: cancellable)
+        loginLibrary: loginLibrary, session: session)
+      try recognize(with: binary, cancellable: cancellable, session: session)
       return data
     } catch {
       // rclone can replace its file just before a cancel or a lost reply.

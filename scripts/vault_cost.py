@@ -52,7 +52,7 @@ def digest(path):
     return h.hexdigest()
 
 
-def reader_config(root, binary, password, port):
+def reader_config(root, binary, password, port, *, local_writer=False):
     token = subprocess.run(
         [binary, "--config", "/dev/null", "obscure", "-"], cwd=root,
         env={"HOME": str(root), "PATH": "/usr/bin:/bin", "LANG": "en_US.UTF-8"},
@@ -64,6 +64,9 @@ def reader_config(root, binary, password, port):
         f"url = http://127.0.0.1:{port}/\n\n"
         "[reader]\ntype = crypt\nremote = localdav:sealed\n"
         f"filename_encryption = standard\ndirectory_name_encryption = true\npassword = {token}\n")
+    if local_writer:
+        with config.open("a", encoding="utf8") as out:
+            out.write(f"\n[writer]\ntype = crypt\nremote = ./dav/sealed\npassword = {token}\n")
     return config
 
 
