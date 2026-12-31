@@ -138,6 +138,25 @@ extension EditSession {
       }
     }
 
+    var bytes: Int64 { identity.stamp.bytes }
+
+    /// A helper which reads sequentially must not consume the selection's
+    /// file position. A dup or a /dev/fd open can share that position.
+    func independentReader() throws -> FileHandle {
+      try validate()
+      let fd = openat(
+        folder.handle.fileDescriptor, url.lastPathComponent,
+        O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC)
+      guard fd >= 0 else { throw Failure(L("Leitura incompleta.")) }
+      let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+      var info = stat()
+      guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
+        InspectedFile.Identity(info) == identity
+      else { throw Failure(L("Arquivo modificado durante a cópia."), 412) }
+      try validate()
+      return handle
+    }
+
     func validate() throws {
       try Task.checkCancellation()
       try folder.requireParent(of: url)

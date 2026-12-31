@@ -27,6 +27,7 @@ struct Preferences: View {
   @State var backupJob: Task<Void, Never>?
   @State private var showCacheFolder = false
   @State private var showBatchArchive = false
+  @State private var showVault = false
   @State private var clearing = false
   var body: some View {
     VStack(spacing: 0) {
@@ -166,6 +167,8 @@ struct Preferences: View {
             if !backupMessage.isEmpty { Text(backupMessage).font(.caption) }
           }
           Section(L("Dados locais")) {
+            Button(L("Cofre local…")) { showVault = true }
+              .disabled(model.vaultOperation != nil)
             Button(L("Lotes do S3 neste Mac…")) { showBatchArchive = true }
             Button(L("Limpar cache de leitura")) {
               clearing = true
@@ -207,6 +210,7 @@ struct Preferences: View {
       .sheet(isPresented: $showCacheFolder) {
         CacheSettings(model: model, diskMiB: diskMiB)
       }
+      .sheet(isPresented: $showVault) { LocalVaultPane(model: model).presentationSizing(.fitted) }
       .sheet(isPresented: $showBatchArchive) {
         S3BatchArchiveView(profiles: model.profiles).presentationSizing(.fitted)
       }

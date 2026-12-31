@@ -4,7 +4,9 @@
 
 Volumes remotos no Finder, controlados por um único ícone na barra de menus. Feito para macOS 27 em Swift 6, SwiftUI e AppKit. Código aberto sob [licença MIT](LICENSE).
 
-**1.0.0-rc.14 em desenvolvimento** — [Retome um arquivo ou escolha outro nome](#retomar-um-arquivo-ou-escolher-outro-nome), [confira uma cópia de pasta interrompida](#salvar-uma-pasta-offline) e [pause a conferência local](#conferência-antes-de-salvar).
+**1.0.0-rc.15 em desenvolvimento** — [Crie e restaure uma cópia criptografada](#cofre-local).
+
+[Retome um arquivo ou escolha outro nome](#retomar-um-arquivo-ou-escolher-outro-nome), [confira uma cópia de pasta interrompida](#salvar-uma-pasta-offline) e [pause a conferência local](#conferência-antes-de-salvar).
 
 [Receba versões alteradas em separado](#receber-versões-alteradas-em-separado), [prepare uma lista ao conectar](#baixar-os-originais-que-faltam-ao-conectar) ou [confira apenas as versões](#conferir-uma-lista-ao-montar). Com o disco ejetado, [confira os originais](#conferir-uma-lista-com-o-disco-ejetado), [recupere um arquivo ou uma pasta](#recuperar-originais-com-o-disco-ejetado) ou [recrie uma tabela de blocos ausente](#recriar-uma-tabela-de-blocos-ausente). Se a tabela estiver danificada, [resgate o arquivo](#resgatar-um-arquivo-com-a-tabela-de-blocos-danificada). Antes de ficar sem rede, [salve uma seleção offline](#salvar-e-reabrir-uma-seleção-offline), [compare as versões](#comparar-o-conteúdo-da-seleção-offline) e [copie as diferenças para outra pasta](#salvar-diferenças-em-uma-pasta) sem alterar o rascunho.
 
@@ -26,7 +28,7 @@ scripts/build.sh
 scripts/install.sh
 ```
 
-O script de instalação copia o app para `~/Applications` e o abre. Para atualizar uma instalação local sem guardar uma cópia da versão anterior, encerre o Mountly, execute `scripts/build.sh` e depois `scripts/install.sh --replace`. O instalador confere os pacotes e troca somente o aplicativo. Configurações, edições e cópias de recuperação ficam fora dessa troca. Confira a compilação nos Ajustes. Também é possível executar `open dist/.build.noindex/Mountly.app` sem instalar. A compilação local usa assinatura ad hoc e inclui libcurl com SFTP. O rclone e a AWS CLI são opcionais. As conexões diretas funcionam sem esses utilitários.
+O script de instalação copia o app para `~/Applications` e o abre. Para atualizar uma instalação local sem guardar uma cópia da versão anterior, encerre o Mountly, execute `scripts/build.sh` e depois `scripts/install.sh --replace`. O instalador confere os pacotes e troca somente o aplicativo. Configurações, edições e cópias de recuperação ficam fora dessa troca. Confira a compilação nos Ajustes. Também é possível executar `open dist/.build.noindex/Mountly.app` sem instalar. A compilação local usa assinatura ad hoc e inclui libcurl com SFTP. O rclone e a AWS CLI são opcionais. Nos pacotes com [rclone incluído](docs/BUILD.md#incluir-o-rclone-no-pacote), o Mountly usa esse cliente sob demanda. Para as compilações sem ele, instale o rclone em `/opt/homebrew/bin` ou `/usr/local/bin` se precisar dos recursos que o utilizam. As conexões diretas funcionam sem esses utilitários.
 
 1. Clique no ícone de disco na barra de menus. Use **Experimentar um volume de demonstração** para testar sem credenciais.
 2. Em **Adicionar conexão**, defina o nome, o protocolo e o destino. Informe o host sem esquema nem caminho. A pasta ou o prefixo tem campo próprio.
@@ -807,7 +809,7 @@ A lista reflete as respostas recebidas durante a montagem. O S3 pode mudar entre
 | SMB | Servidor e nome do compartilhamento. Porta padrão 445. | O macOS cuida da autenticação. Para um compartilhamento público, **Conectar como convidado** pede uma sessão separada sem solicitar uma conta. |
 | NFS | Servidor e caminho exportado, inclusive `/` quando o servidor exporta a raiz. Porta padrão 2049. | Em NFSv3 por TCP, preencha **Porta de montagem (v3)** apenas se precisar indicar a porta do `mountd`. Pode ser diferente da porta NFS. Sem esse campo, o macOS escolhe o serviço de montagem. |
 | rclone crypt | Informe o nome do [remoto crypt](#volumes-rclone-crypt) já configurado. | Disco local somente leitura. Exibe dados descriptografados no Finder. |
-| Google Drive e OneDrive | Instale o rclone. Clique em **Escolher…**, digite o remoto sem dois-pontos ou use o [login experimental](#entrar-pelo-navegador). | Somente leitura. Invoca rclone para listar ou ler. Cada processo termina ao concluir a operação. Requer configuração que dispense interação no terminal. |
+| Google Drive e OneDrive | Com o rclone incluído ou instalado, clique em **Escolher…**, digite o remoto sem dois-pontos ou use o [login experimental](#entrar-pelo-navegador). | Somente leitura. Invoca rclone para listar ou ler. Cada processo termina ao concluir a operação. Requer configuração que dispense interação no terminal. |
 | Dropbox | [Entrar diretamente com uma App key](#entrar-no-dropbox) ou escolher um remoto do rclone. | Somente leitura. O acesso direto fixa a revisão nas leituras. A opção via rclone depende da configuração local. |
 | Demonstração | Dispensa rede e conta. | Texto, PDF e arquivo virtual de 100 GiB. Evite copiar o arquivo inteiro para o disco. |
 
@@ -862,7 +864,7 @@ Clique no nome desejado, confira a pasta e use **Testar conexão** antes de salv
 
 ### Entrar pelo navegador
 
-Na compilação 127 ou posterior, o primeiro acesso ao Google Drive e ao OneDrive pode ser feito pelo navegador. **Este recurso é experimental.** A validação com contas reais continua pendente. Use o rclone instalado no Mac. Os testes locais usaram a versão 1.76.1.
+Na compilação 127 ou posterior, o primeiro acesso ao Google Drive e ao OneDrive pode ser feito pelo navegador. **Este recurso é experimental.** A validação com contas reais continua pendente. Use o rclone do pacote ou o instalado no Mac. Os testes locais usaram a versão 1.76.1.
 
 1. Abra **Nova conexão**, dê um nome ao disco e escolha **Google Drive** ou **OneDrive**. Deixe em branco o nome do remoto.
 2. Clique em **Entrar pelo navegador…** e depois em **Continuar no navegador**. Confira o pedido de leitura feito pelo rclone. A janela do Mountly permanece aberta. Se o navegador fechar, clique em **Cancelar**. A tentativa expira após três minutos.
@@ -917,6 +919,30 @@ Use **Nova conexão → rclone crypt**. Configure primeiro o [remoto crypt](http
 - O disco abre somente para leitura. O Mountly usa memória para nomes e blocos, sem cache próprio em SSD, histórico por arquivo, favoritos, originais ou área de edição. O perfil nas Chaves pode conter o nome do remoto e a subpasta. O nome exibido no Finder também aparece nas preferências. O rclone recebe os caminhos em argumentos do processo.
 - O conteúdo fica legível no Mac enquanto o disco estiver montado. O macOS e outros aplicativos podem manter prévias, itens recentes, índices, memória virtual ou cópias depois da ejeção. **Salvar cópia offline**, Atalhos e cópias pelo Finder produzem arquivos legíveis. Os temporários e dados de retomada no destino também podem ficar legíveis. Escolha uma pasta protegida.
 - Para recuperar dados sem o Mountly, use o rclone com a configuração original em um ambiente confiável. Copie o arquivo do remoto para uma pasta nova e verifique os bytes antes de alterar a origem. Há um [teste reproduzível com dados descartáveis](docs/BUILD.md#remotos-do-rclone).
+
+### Cofre local
+
+A partir da compilação 197, abra **Ajustes → Avançado → Dados locais → Cofre local…**. Você pode guardar **um arquivo por pasta nova** e recuperá-lo em outro Mac ou no Linux. A operação funciona sem conta ou rede. A montagem de um [volume rclone crypt](#volumes-rclone-crypt) existente continua em leitura.
+
+<img src="docs/images/vault-create.png" alt="Janela de criação do cofre com escolha de arquivo e confirmação da senha" width="444">
+
+1. Em **Criar cofre**, selecione um arquivo de um disco local. Para uma pasta, etiquetas ou uma bifurcação de recursos, comprima o item pelo Finder e selecione o ZIP. O cofre guarda o fluxo principal e o nome do arquivo. Mantenha o original até verificar também os metadados de que precisa.
+2. Escolha uma senha longa e exclusiva, repita-a e guarde-a em um gerenciador de senhas. São aceitos 12 caracteres ou mais, até 180 bytes, sem quebras de linha ou espaços nas pontas. O Mountly não salva a senha nas Chaves do Mac e não consegue recuperá-la.
+3. Clique em **Escolher destino…** e dê um nome neutro à nova pasta. O Mountly verifica a cópia lendo os dois arquivos criptografados antes de concluir. Guarde a pasta inteira, inclusive o segundo arquivo que contém o nome e o SHA-256 do original. Se houver uma falha com dados temporários sem confirmação, use **Mostrar pasta temporária no Finder** para revisá-los. Preserve o original.
+4. Em **Restaurar arquivo**, selecione a pasta inteira e digite a senha. Escolha um nome livre fora da pasta do cofre. O Mountly só conclui a cópia depois de conferir os bytes. Uma versão que aparecer no destino durante a operação é preservada.
+
+**O que pode ficar visível.** O nome da pasta, os tamanhos aproximados e as datas ficam visíveis. O arquivo original, a restauração e seus arquivos de trabalho ficam legíveis nos discos escolhidos. Se o processo for encerrado à força, pode sobrar uma cópia parcial oculta. Escolha um destino privado, de preferência em disco criptografado. O nome do arquivo pode aparecer nos argumentos locais do rclone e nos itens recentes. O macOS, outros aplicativos e backups podem guardar prévias e cópias. O Mountly mantém a informação de quarentena que encontrar e recusa registros incompatíveis. Os demais atributos do Finder permanecem no original. A configuração temporária do rclone fica criptografada em `~/Library/Application Support/Mountly/Vaults.noindex` e é removida ao encerrar a operação quando sua identidade é confirmada.
+
+**Recuperação independente.** Em um ambiente confiável com [rclone](https://rclone.org/crypt/), abra `rclone config`. Crie um remoto do tipo `crypt` chamado `leitura`, apontando para o caminho da pasta do cofre. Use criptografia de nomes `standard`, nomes de pasta criptografados, a mesma senha e nenhuma segunda senha. Evite incluir a senha em comandos. No Terminal, em uma pasta privada, execute o bloco abaixo para copiar e conferir. O exemplo usa `shasum` do macOS. No Linux, substitua a última linha por `sha256sum -c Mountly.sha256`.
+
+```sh
+destino="$(mktemp -d ./restaurado.XXXXXXXX)" &&
+rclone copy leitura: "$destino" --immutable &&
+cd "$destino" &&
+shasum -a 256 -c Mountly.sha256
+```
+
+O próprio rclone guarda a configuração que você cria manualmente. Proteja-a ou remova o remoto temporário depois da recuperação. Confira a [interoperabilidade e as medições](docs/BUILD.md#conferir-o-cofre-local).
 
 ### Perfil da AWS CLI
 

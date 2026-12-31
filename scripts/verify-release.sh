@@ -57,7 +57,7 @@ unset MOUNTLY_LIST_CATALOG MOUNTLY_LIST_FAULTS MOUNTLY_LIST_FALLBACK MOUNTLY_LIS
 unset MOUNTLY_PACKED_PORT MOUNTLY_PACKED_COUNT MOUNTLY_PACKED_MODE MOUNTLY_PACKED_MOUNT
 unset MOUNTLY_PACKED_SSD MOUNTLY_PACKED_IDLE MOUNTLY_PACKED_FLAT
 unset MOUNTLY_CATALOG_KIND MOUNTLY_CATALOG_PORT MOUNTLY_CATALOG_SHORT MOUNTLY_CATALOG_MOUNT MOUNTLY_CATALOG_COUNT
-unset MOUNTLY_CRYPT_FIXTURE MOUNTLY_CRYPT_MOUNT MOUNTLY_LAB_FAULTS
+unset MOUNTLY_CRYPT_FIXTURE MOUNTLY_CRYPT_MOUNT MOUNTLY_VAULT_FIXTURE MOUNTLY_VAULT_COST MOUNTLY_LAB_FAULTS
 unset MOUNTLY_BATCH_LAB MOUNTLY_BATCH_ID MOUNTLY_BATCH_PORT MOUNTLY_BATCH_ACTION
 unset MOUNTLY_COPY_VOLUME MOUNTLY_COPY_VOLUME_PHASE MOUNTLY_COPY_VOLUME_ID
 unset MOUNTLY_COPY_RESTART MOUNTLY_COPY_PHASE
@@ -195,7 +195,11 @@ echo "Offline edit search after the S3 origin shuts down"
 "$python" scripts/large_catalog.py --skip-build --mount --edit-search --count 100000
 echo "Release build"
 scripts/build.sh
-MOUNTLY_INDICATOR_BUNDLE="$PWD/dist/.build.noindex/Mountly.app" swift test --filter finderIndicatorPackageHasMatchingPairedExecutables
+MOUNTLY_INDICATOR_BUNDLE="$PWD/dist/.build.noindex/Mountly.app" swift test --filter 'finderIndicatorPackageHasMatchingPairedExecutables|packagedRcloneMatchesBuildOption'
+if [[ -n "${MOUNTLY_RCLONE_ARCHIVE:-}" ]]; then
+    export MOUNTLY_RCLONE="$PWD/dist/.build.noindex/Mountly.app/Contents/Helpers/rclone"
+    codesign --verify --strict "$MOUNTLY_RCLONE"
+fi
 scripts/dmg.sh
 info=dist/.build.noindex/Mountly.app/Contents/Info.plist
 version=$(plutil -extract CFBundleShortVersionString raw "$info")
@@ -237,6 +241,8 @@ echo "Read through hidden disks and release idle S3 and SFTP sessions"
 )
 echo "Read-only rclone crypt, mounted disk and independent export"
 "$python" scripts/crypt_fixture.py --mount
+echo "Local vault creation, conflict handling and independent restore"
+"$python" scripts/vault_fixture.py --skip-build
 "$python" scripts/rclone_write_lab.py
 echo "Native NFS mount, connection loss and independent server read"
 "$python" scripts/native_shares.py --kind nfs

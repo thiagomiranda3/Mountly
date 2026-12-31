@@ -15,7 +15,8 @@
 int helper_run(char *const argv[], char *const envp[], size_t limit,
                int timeout, unsigned char **output, size_t *size,
                receive_fn reader, void *context, helper_cancel_fn cancelled,
-               const uint8_t *input, size_t input_size) {
+               const uint8_t *input, size_t input_size,
+               int working_directory, int input_file) {
   posix_spawn_file_actions_t actions;
   posix_spawnattr_t attr;
   if (posix_spawn_file_actions_init(&actions))
@@ -33,6 +34,20 @@ int helper_run(char *const argv[], char *const envp[], size_t limit,
   if (pipe(fds) < 0 ||
       posix_spawnattr_setflags(&attr, POSIX_SPAWN_CLOEXEC_DEFAULT))
     goto cleanup;
+  // A local vault operates inside an already-open directory. The
+  // plaintext source, if any, is inherited read-only at /dev/fd/3.
+  // Change directory before FD 3 is reused, then redirect all stdio
+  // before installing the source. No other descriptors are inherited.
+  if (working_directory >= 0 &&
+      (working_directory < 3 ||
+       posix_spawn_file_actions_addfchdir(&actions, working_directory)))
+    goto cleanup;
+  if (input_file >= 0) {
+    int flags = fcntl(input_file, F_GETFL);
+    if (working_directory < 0 || input_file < 3 || flags < 0 ||
+        (flags & O_ACCMODE) != O_RDONLY)
+      goto cleanup;
+  }
   if (input_size) {
     // Send at most one atomic write to an empty pipe before spawn. Nothing
     // can block on a child that has stopped reading. Close the writer so a
@@ -56,7 +71,10 @@ int helper_run(char *const argv[], char *const envp[], size_t limit,
   }
   if (posix_spawn_file_actions_adddup2(&actions, fds[1], 1) ||
       posix_spawn_file_actions_addopen(&actions, 2, "/dev/null", O_WRONLY, 0) ||
-      posix_spawn_file_actions_addchdir(&actions, "/") ||
+      (working_directory < 0 &&
+       posix_spawn_file_actions_addchdir(&actions, "/")) ||
+      (input_file >= 0 &&
+       posix_spawn_file_actions_adddup2(&actions, input_file, 3)) ||
       posix_spawn(&child, argv[0], &actions, &attr, argv, envp))
     goto cleanup;
   close(fds[1]);

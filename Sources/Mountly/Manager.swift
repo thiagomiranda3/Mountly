@@ -210,7 +210,22 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
     return .standard
   }()
   @Published private(set) var profileRecovery: Task<Void, Never>?
-  var busy: Bool { profileRecovery != nil || volumeWork || cloudWindow?.working == true }
+  @Published private(set) var vaultOperation: UUID?
+
+  func beginVaultOperation() -> UUID? {
+    guard vaultOperation == nil, !updates.staging else { return nil }
+    let token = UUID()
+    vaultOperation = token
+    return token
+  }
+
+  func finishVaultOperation(_ token: UUID) {
+    if vaultOperation == token { vaultOperation = nil }
+  }
+
+  var busy: Bool {
+    vaultOperation != nil || profileRecovery != nil || volumeWork || cloudWindow?.working == true
+  }
 
   private var volumeWork: Bool {
     !working.isEmpty || !unconfirmed.isEmpty || !transfers.isEmpty || !copies.isEmpty

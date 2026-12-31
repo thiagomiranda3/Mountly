@@ -152,6 +152,39 @@ O primeiro ensaio cria configuração privada, senha descartável e um armazenam
 
 O segundo ensaio usa um servidor WebDAV de loopback. Insere um arquivo diferente logo antes do pedido de publicação e observa se os [modos de cópia do rclone](https://rclone.org/docs/#immutable) preservam a versão recém-criada. O resultado descreve o binário e o adaptador medidos. Uma resposta bem-sucedida do comando, isoladamente, não prova que o outro arquivo foi preservado.
 
+### Incluir o rclone no pacote
+
+O build padrão permanece pequeno e não busca ferramentas na rede. Para distribuir um pacote Apple Silicon com o cliente incluído, passe o caminho do [ZIP oficial da versão 1.76.1](https://downloads.rclone.org/v1.76.1/) na variável `MOUNTLY_RCLONE_ARCHIVE`. O empacotamento recusa qualquer arquivo que não corresponda à [soma SHA-256 publicada](https://downloads.rclone.org/v1.76.1/SHA256SUMS) e fixada em [rclone_bundle.py](../scripts/rclone_bundle.py). Extrai apenas o executável e o aviso de [licença](https://rclone.org/licence/), confirma a arquitetura e assina o executável antes do aplicativo.
+
+```sh
+mkdir -p .build/tools
+export MOUNTLY_RCLONE_ARCHIVE="$PWD/.build/tools/rclone-v1.76.1-osx-arm64.zip"
+curl --fail --location --proto '=https' --proto-redir '=https' \
+  -o "$MOUNTLY_RCLONE_ARCHIVE" https://downloads.rclone.org/v1.76.1/rclone-v1.76.1-osx-arm64.zip
+scripts/build.sh
+app="$PWD/dist/.build.noindex/Mountly.app"
+codesign --verify --deep --strict "$app"
+MOUNTLY_INDICATOR_BUNDLE="$app" swift test --filter packagedRcloneMatchesBuildOption
+export MOUNTLY_RCLONE="$app/Contents/Helpers/rclone"
+```
+
+O Mountly procura o cliente em `Contents/Helpers` apenas na hora de usá-lo. Em uma compilação sem o cliente, a busca se limita a `/opt/homebrew/bin` e `/usr/local/bin`. Nenhum login ou volume é necessário para testar o empacotamento. Para validar o caminho sem cliente incluído, remova `MOUNTLY_RCLONE_ARCHIVE` do ambiente, compile novamente e repita o teste do pacote. Para a bateria de lançamento, use um binário externo em `MOUNTLY_RCLONE` antes de rodar `scripts/verify-release.sh`. A segunda parte da bateria passa a usar a cópia interna após recompilar o pacote.
+
+### Conferir o cofre local
+
+Com o ambiente de testes preparado, use um cliente externo ou o do pacote. A opção `--docker` exige a imagem do [laboratório no Alpine](#clientes-linux-no-docker). O teste também executa a recuperação independente no Mac.
+
+```sh
+.build-fixtures/bin/python scripts/vault_fixture.py --docker
+.build-fixtures/bin/python scripts/vault_cost.py --mib 4
+.build-fixtures/bin/python scripts/vault_cost.py --mib 128 --skip-build
+.build-fixtures/bin/python scripts/power_cut.py
+```
+
+A [criação e a restauração](../README.md#cofre-local) usam pastas temporárias e uma senha de teste descartável. O rclone no Alpine recebe apenas os dois objetos criptografados e essa senha por um canal de entrada, sem acesso à rede ou a diretórios do Mac. O teste exige o mesmo conteúdo, o recibo SHA-256 e uma leitura parcial que atravessa o limite de um bloco. Também cobre arquivo vazio, nome com normalização diferente, metadados do Finder, cancelamento no primeiro bloco, arquivos truncados, links, troca de pasta, origem substituída e colisão no destino. O teste de falta de espaço usa um disco pequeno e verifica se o cofre e um recebimento respeitam a reserva um do outro.
+
+O [ensaio de custo](../scripts/vault_cost.py) usa a configuração otimizada por padrão. Cada execução cria e restaura uma cópia local, confere o original e realiza quatro leituras independentes de 8.193 bytes pelo adaptador rclone crypt em um servidor WebDAV local. `body_bytes` mede os corpos das respostas GET enviados pela aplicação WebDAV, sem cabeçalhos, listagens ou custos de transporte. `phys_delta` é a variação em bytes da memória física do processo Swift entre o início e cada amostra. `maxrss` e `child_maxrss` são os picos de memória residente do processo de testes e dos filhos já encerrados. Os tempos incluem a criação do processo auxiliar. As medições não representam um provedor comercial.
+
 ### Login guiado sem contas reais
 
 ```sh

@@ -1,4 +1,4 @@
-# Mountly 1.0.0-rc.14
+# Mountly 1.0.0-rc.15
 
 ## Validação entre macOS e Linux
 
@@ -7,6 +7,16 @@
 **[M227 · Escritores independentes em contêineres](BUILD.md#clientes-linux-no-docker).** Em 30 de dezembro, os seis protocolos passaram nos 54 casos de publicação usando o núcleo Swift no Mac, servidores no Docker e outro escritor no Alpine. Em processos novos, com os servidores removidos, o Mountly exportou as 42 edições pendentes. A conferência de todos os bytes passou. A execução com diagnósticos levou cerca de um minuto com as imagens já disponíveis.
 
 Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-existing` retornaram sucesso e sobrescreveram uma criação concorrente confirmada pelo Linux. O ensaio do FTPS registrou respostas de sucesso do servidor com transferências incompletas. O rclone recusou dois desses envios em 12 tentativas na rodada com os seis protocolos. A frequência variou entre as rodadas. Isso reforça a importância da conferência de conteúdo. A causa das interrupções entre esses dois programas continua indeterminada.
+
+## RC15 · Em validação
+
+### Compilação 197
+
+**[M234 · Criar e restaurar um cofre local](../README.md#cofre-local).** Cada pasta nova contém um arquivo e seu recibo SHA-256 em formato rclone crypt. O Mountly usa descritores independentes para a origem, confere o conteúdo por releitura e publica em um nome livre. Recusa bifurcações de recursos e preserva a quarentena. O painel indica onde revisar uma pasta temporária que não possa ser descartada com segurança. O disco de leitura crypt continua sem escrita remota.
+
+O [ensaio](BUILD.md#conferir-o-cofre-local) recuperou os mesmos 4.194.441 bytes, o recibo e uma leitura parcial de 8.193 bytes no Mac e em um cliente Alpine sem o Mountly. Passaram arquivo vazio com nome de 143 bytes, senha de 180 bytes, cancelamento durante a restauração, destino ocupado por outro processo, pasta substituída, conteúdo truncado e reserva de espaço concorrente com uma gravação. O teste inclui a abertura após o Finder criar `.DS_Store`.
+
+**[M235 · Cliente opcional dentro do pacote](BUILD.md#incluir-o-rclone-no-pacote).** A variante Apple Silicon validada inclui o rclone 1.76.1 e sua licença. Não altera programas instalados no sistema. O pacote sem esse cliente continua aceitando uma instalação externa. A verificação confere a versão, a localização, a licença e a assinatura e executa uma recuperação com o próprio cliente empacotado.
 
 ## RC14 · Em validação
 

@@ -167,7 +167,7 @@ final class CloudConfiguration: Codable, Sendable, CustomStringConvertible,
 
   private func invoke(
     _ binary: URL, _ args: [String], limit: Int, timeout: Int, pipe: ReadPipe? = nil,
-    cancellable: Bool, loginLibrary: SharePointID? = nil
+    cancellable: Bool, loginLibrary: SharePointID? = nil, files: Helper.WorkingFiles? = nil
   ) throws -> Data {
     var environment = ["HOME": directory.path]
     // Set only the default for the "driveid" prompt on this one invocation.
@@ -177,7 +177,8 @@ final class CloudConfiguration: Codable, Sendable, CustomStringConvertible,
     return try Helper.run(
       binary, options + args, env: environment, limit: limit, timeout: timeout,
       pipe: pipe,
-      cancellable: cancellable, standardInput: Data((key.base64EncodedString() + "\n").utf8))
+      cancellable: cancellable, standardInput: Data((key.base64EncodedString() + "\n").utf8),
+      files: files)
   }
 
   func run(
@@ -207,6 +208,73 @@ final class CloudConfiguration: Codable, Sendable, CustomStringConvertible,
       if !committed.withLock({ $0 }) { try? recognize(with: binary, cancellable: false) }
       throw error
     }
+  }
+
+  /// One atomic write into a new pipe (at most 512 bytes). The
+  /// subcommand reads exactly the configuration key. rclone itself
+  /// reads the remaining dialog or receipt, never a plaintext file.
+  private func vaultInput(
+    _ tool: URL, _ args: [String], data: Data, limit: Int, timeout: Int,
+    files: Helper.WorkingFiles? = nil
+  ) throws -> Data {
+    let envelope = Data(key.base64EncodedString().utf8)
+    let options = [
+      "--config", file.path, "--password-command",
+      "/bin/dd bs=\(envelope.count) count=1", "--ask-password=false",
+    ]
+    return try Helper.run(
+      tool, options + args, env: ["HOME": directory.path], limit: limit,
+      timeout: timeout, cancellable: true, standardInput: envelope + data, files: files)
+  }
+
+  /// A throwaway, encrypted local configuration. The dialog contains
+  /// only fixed options and two copies of the validated single-line
+  /// password. No user path enters this protocol. A single read of
+  /// exactly the envelope key leaves the dialog on the same pipe.
+  func installLocalVault(_ tool: URL, password: String) throws {
+    try LocalVault.validate(password: password)
+    try initialize(with: tool)
+    let before = try current()
+    guard accepted.withLock({ $0 }) == before, !committed.withLock({ $0 }) else {
+      throw Self.invalid
+    }
+    let input = Data(
+      "n\nvault\ncrypt\n.\nstandard\ntrue\ny\n\(password)\n\(password)\nn\nn\ny\nq\n".utf8)
+    do {
+      _ = try vaultInput(tool, ["config"], data: input, limit: 64 << 10, timeout: 15)
+      try recognize(with: tool, cancellable: true)
+    } catch {
+      try? recognize(with: tool, cancellable: false)
+      throw error
+    }
+    let review = try run(
+      tool, ["config", "redacted", "vault"], limit: 4096, timeout: 8, cancellable: true)
+    guard LocalVault.isLocalConfiguration(review) else { throw Self.invalid }
+  }
+
+  /// Unlike an authenticated cloud account, a vault has no refresh.
+  /// Never adopt an externally replaced configuration between commands.
+  func runLocalVault(
+    _ tool: URL, _ args: [String], files: Helper.WorkingFiles, limit: Int = 4096,
+    receipt: Data? = nil
+  ) throws -> Data {
+    let stamp = try current()
+    guard !committed.withLock({ $0 }), accepted.withLock({ $0 }) == stamp else {
+      throw Self.invalid
+    }
+    let output: Data
+    if let receipt {
+      // The password command consumes just the envelope. Only the tiny
+      // checksum line goes into rcat, with no plaintext file on disk.
+      guard receipt.count <= 210, files.input == nil, files.output == nil else { throw Self.invalid }
+      output = try vaultInput(
+        tool, args, data: receipt, limit: limit, timeout: 60, files: files)
+    } else {
+      output = try invoke(
+        tool, args, limit: limit, timeout: 3600, cancellable: true, files: files)
+    }
+    guard try current() == stamp else { throw Self.invalid }
+    return output
   }
 
   func matches(_ other: CloudConfiguration) -> Bool { id == other.id && folder == other.folder }

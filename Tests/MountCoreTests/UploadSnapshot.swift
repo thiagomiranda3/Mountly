@@ -297,8 +297,32 @@ func unlinkedUploadLimitedSpace() async throws {
   }
   let first = try fixed()
   let second = try fixed()
+  let directory = try SelectedDirectory(test)
+  let estimate = try LocalVault.estimatedStorage(for: Int64(length))
+  let declined = try fixed()
+  do {
+    let grant = try StagingSpace.holdDirectory(directory.handle.fileDescriptor, bytes: estimate)
+    try withExtendedLifetime(grant) {
+      do {
+        _ = try JournalWriter(declined)
+        Issue.record("Allocated the vault's space to a journal")
+      } catch let error as Failure where error.status == 507 {
+        #expect(try Data(contentsOf: declined.file).isEmpty)
+      }
+    }
+  }
+  // A denied writer has already claimed its name. No later request
+  // should adopt that file, even once the space is available again.
+  #expect(throws: Failure.self) { _ = try JournalWriter(declined) }
+  #expect(try Data(contentsOf: declined.file).isEmpty)
   let active = try JournalWriter(first)
   try active.write(contentsOf: marker)
+  do {
+    _ = try StagingSpace.holdDirectory(directory.handle.fileDescriptor, bytes: estimate)
+    Issue.record("Allocated a journal's space to a vault")
+  } catch let error as Failure where error.status == 507 {
+    print("PASS vault and receiver honored each other's outstanding reservations")
+  }
   do {
     _ = try JournalWriter(second)
     Issue.record("Admitted two receivers for the same blocks")

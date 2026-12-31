@@ -54,6 +54,24 @@ enum StagingSpace {
     _ = try available(fd)
   }
 
+  /// An external helper creates its own files in a pinned folder. It
+  /// cannot use a preallocated descriptor. Charge its entire expected
+  /// output to this volume until the operation finishes.
+  static func holdDirectory(_ fd: Int32, bytes: Int64) throws -> Reservation {
+    var info = stat()
+    guard bytes > 0, fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFDIR else { throw full }
+    let device = info.st_dev
+    let amount = UInt64(bytes)
+    try pending.withLock { ledger in
+      try Task.checkCancellation()
+      let room = try available(fd)
+      let held = ledger[device] ?? 0
+      guard held <= room, amount <= room - held else { throw full }
+      ledger[device] = held + amount
+    }
+    return Reservation(capacity: bytes, device: device, debit: amount)
+  }
+
   /// A stream can request a larger window to amortize the filesystem calls.
   /// Shrink the last window to the remaining free blocks when space is tight.
   /// A WebDAVFS download can also populate a separate local file. Charge

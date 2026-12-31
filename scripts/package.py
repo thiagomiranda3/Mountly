@@ -92,8 +92,8 @@ def create(target, executable, ext):
         CFBundleExecutable=executable,
         CFBundleShortVersionString="1.0.0",
         CFBundleInfoDictionaryVersion="6.0",
-        CFBundleVersion="196",
-        MountlyChannel="rc.14",
+        CFBundleVersion="197",
+        MountlyChannel="rc.15",
         LSMinimumSystemVersion="27.0",
         CFBundlePackageType="XPC!" if ext else "APPL",
         CFBundleSupportedPlatforms=["MacOSX"],
@@ -197,6 +197,9 @@ for lib in libs.iterdir():
 if fskit:
     sign(ext, ext_ent)
 finder_extension()
+if env.get("MOUNTLY_RCLONE_ARCHIVE"):
+    from rclone_bundle import prepare
+    sign(prepare(env["MOUNTLY_RCLONE_ARCHIVE"], contents))
 sign(root, main_ent)
 
 # Check the final bundle, including nested executables, resources and libraries.

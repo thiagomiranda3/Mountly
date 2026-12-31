@@ -32,6 +32,15 @@
     try model.remove(stub.id)
     guard restored.secret == fake.secret else { throw Failure("Keychain roundtrip") }
     try capture(Panel(model: model), "empty")
+    guard let token = model.beginVaultOperation(), model.busy,
+      model.beginVaultOperation() == nil
+    else { throw Failure("Vault did not block concurrent quit or replacement") }
+    model.finishVaultOperation(UUID())
+    guard model.vaultOperation == token else { throw Failure("Unexpected vault completion") }
+    model.finishVaultOperation(token)
+    guard model.vaultOperation == nil else { throw Failure("Vault did not release the app") }
+    try capture(LocalVaultPane(model: model), "vault-create")
+    try capture(LocalVaultPane(model: model, restoring: true), "vault-restore")
     for kind in [Provider.sftp, .dav, .ftp, .ftps, .implicitFTPS, .s3, .nfs, .smb] {
       var profile = Profile()
       profile.port = kind.port

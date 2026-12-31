@@ -2,7 +2,7 @@
 
 **Meta para a 1.0** — editar documentos comuns no Finder, trabalhar offline e conciliar o disco com o servidor sem perder alterações locais ou sobrescrever outra versão silenciosamente. Manter o app na barra de menus, sem driver adicional ou conta paga da Apple.
 
-**Situação da 1.0.0-rc.14 em desenvolvimento** — A comparação, a resolução de conflitos e a recuperação estão disponíveis. O envio automático continua opcional. Os [resultados e a matriz de protocolos](STATUS.md) registram o que foi testado. Veja também o [guia de recuperação](RECOVERY.md).
+**Situação da 1.0.0-rc.15 em desenvolvimento** — A comparação, a resolução de conflitos e a recuperação estão disponíveis. O envio automático continua opcional. Os [resultados e a matriz de protocolos](STATUS.md) registram o que foi testado. Veja também o [guia de recuperação](RECOVERY.md).
 
 **Para promover a versão estável**, concluir os itens de campo de M10 e M11 no [roteiro em dois Macs](BUILD.md#verificação-em-dois-macs). Os testes locais usaram processos e discos independentes no mesmo computador, pausa do processo durante a publicação, notificações locais, invalidação das sessões e cortes nas conexões de teste. Falta observar dois Macs, o retorno de uma suspensão do sistema e a troca real de rede. Não há propagação automática de exclusões nem garantia de bloqueio distribuído.
 
@@ -385,3 +385,8 @@ A [comparação por aplicativo](CONCORRENTES.md#dez-opções-de-acesso-pelo-find
 ## Retomada depois de uma interrupção
 
 - [x] **[M233 · Distinguir o reinício do Mac da troca de processo](BUILD.md#lote-entre-duas-inicializações-do-mac).** Preparar um lote reproduzível, recusar a validação de campo na mesma inicialização, reabrir o APFS com outro número de dispositivo e verificar que um lote duplicado em outro disco permanece intacto. A confirmação após reinício fica em M41.
+
+## Cofres locais e acesso à nuvem
+
+- [x] **[M234 · Criar e recuperar uma cópia interoperável](STATUS.md#compilação-197).** Proteger arquivo e recibo, recusar colisões, verificar o conteúdo em outro cliente e expor limites de metadados e privacidade. Cobrir cancelamento, pasta substituída e falta de espaço.
+- [x] **[M235 · Empacotar o rclone sob demanda](BUILD.md#incluir-o-rclone-no-pacote).** Verificar a origem do pacote, incluir licença e validar a recuperação sem instalar programas no sistema. Manter a opção de compilar sem o cliente incluído.

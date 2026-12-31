@@ -33,6 +33,7 @@ struct CheckedDirectory {
   }
   private let url: URL
   private let identity: Identity
+  var node: CopyNode { identity.node }
   private let names: [String]
   private let drifted: Bool
 
