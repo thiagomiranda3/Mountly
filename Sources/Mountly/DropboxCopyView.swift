@@ -113,7 +113,7 @@ struct DropboxCopyView: View {
       ).foregroundStyle(.orange)
       explanation(
         L(
-          "Há uma cópia com os mesmos bytes no Dropbox. A resposta do envio não chegou completa. Guarde o original e confira o destino."
+          "Há uma cópia com os mesmos bytes no Dropbox. Não foi possível confirmar se este Mac a criou. Guarde o original e confira o destino."
         ))
     case .uncertain:
       Label(L("Envio sem confirmação"), systemImage: "exclamationmark.triangle.fill")

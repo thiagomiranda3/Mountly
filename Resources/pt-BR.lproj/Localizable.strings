@@ -1673,7 +1673,7 @@
 "Cópia criada e conferida" = "Cópia criada e conferida";
 "Se o novo arquivo ainda não aparecer no disco, atualize a pasta. O original foi preservado." = "Se o novo arquivo ainda não aparecer no disco, atualize a pasta. O original foi preservado.";
 "Conteúdo igual, envio sem confirmação" = "Conteúdo igual, envio sem confirmação";
-"Há uma cópia com os mesmos bytes no Dropbox. A resposta do envio não chegou completa. Guarde o original e confira o destino." = "Há uma cópia com os mesmos bytes no Dropbox. A resposta do envio não chegou completa. Guarde o original e confira o destino.";
+"Há uma cópia com os mesmos bytes no Dropbox. Não foi possível confirmar se este Mac a criou. Guarde o original e confira o destino." = "Há uma cópia com os mesmos bytes no Dropbox. Não foi possível confirmar se este Mac a criou. Guarde o original e confira o destino.";
 "Envio sem confirmação" = "Envio sem confirmação";
 "O arquivo pode ter chegado ao Dropbox. O Mountly não repetiu o envio. Preserve o original e confira o destino antes de tentar novamente." = "O arquivo pode ter chegado ao Dropbox. O Mountly não repetiu o envio. Preserve o original e confira o destino antes de tentar novamente.";
 "Autorizar no navegador…" = "Autorizar no navegador…";

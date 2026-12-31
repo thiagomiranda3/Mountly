@@ -10,6 +10,12 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC21 · Em desenvolvimento
 
+### Compilação 236
+
+**[M283 · Resposta antecipada no Dropbox](BUILD.md#envio-de-cópia-ao-dropbox).** O servidor de teste recebeu 547.750 dos 5.242.897 bytes esperados e respondeu HTTP 200 com os dados de uma cópia idêntica publicada por outro cliente. Antes da correção, o Mountly atribuiu a criação a este Mac. A leitura posterior confirmou o conteúdo, mas não poderia identificar o autor.
+
+Agora a confirmação de criação exige também a contagem completa de bytes enviados. Em quatro repetições, com 547.750 a 1.244.746 bytes recebidos pelo servidor, o resultado foi **Conteúdo igual, envio sem confirmação**. Repetimos com limite de 4 MiB/s e cliente Alpine. O serviço recebeu uma única requisição de envio e a conferência leu a versão identificada. Os envios normais de zero bytes e de 150 MiB continuaram a passar.
+
 ### Compilação 235
 
 **[M281 · Cancelar uma chamada em andamento](BUILD.md#cancelamento-de-uma-chamada-em-espera).** No Dropbox simulado, a espera após cancelar a tarefa variava de 925 a 933 ms. Cancelar diretamente a autorização deixou a conexão aberta até o servidor encerrar a chamada quatro segundos depois. O cliente mostrou um erro de rede.

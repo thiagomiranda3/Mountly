@@ -7,6 +7,7 @@ from hashlib import sha256
 import json
 import os
 import re
+import socket
 import subprocess
 import tempfile
 from threading import Thread
@@ -262,6 +263,21 @@ class CopyService(DropboxFixture):
                 "strict_conflict": True, "content_hash": digest,
             }
             assert size == len(expected)
+            if mode == "earlyok":
+                # Another client has already published identical content.
+                # Even a plausible 200 and a matching read cannot prove
+                # that this Mac created it if this request was incomplete.
+                CREATED[mode] = expected
+                self.close_connection = True
+                self.response(200, json.dumps(metadata).encode(),
+                              [("Content-Type", "application/json"), ("Connection", "close")])
+                self.connection.shutdown(socket.SHUT_WR)
+                self.connection.settimeout(5)
+                received = self.rfile.read(size)
+                assert received == expected[:len(received)] and len(received) < size
+                mark(mode, "incomplete")
+                print("EARLY_DROPBOX", len(received), "of", size, flush=True)
+                return
             assert self.rfile.read(size) == expected
             if mode == "redirect":
                 return self.response(307, headers=[("Location", "/unwanted-retry")])
@@ -403,7 +419,9 @@ def main():
     for mode in ("holdgrant", "holdlogin", "holdbefore", *committed):
         assert COUNTS[mode, "cancelled"] == 1 and COUNTS[mode, "upload"] == int(mode in committed), mode
         assert COUNTS[mode, "readback"] == int(mode == "holdread")
+    assert COUNTS["earlyok", "upload"] == COUNTS["earlyok", "incomplete"] == COUNTS["earlyok", "readback"] == 1
     assert CREATED == {
+        "earlyok": DATA,
         **{mode: DATA for mode in committed},
         **{mode: DATA for mode in (*AMBIGUOUS_DENIALS, "ok", "lost", "badrefusal", "badreceipt", "damage", "late", "moved", "identical", "stop", "double")},
         **{mode: OTHER for mode in ("exists", "race", "replaced")},

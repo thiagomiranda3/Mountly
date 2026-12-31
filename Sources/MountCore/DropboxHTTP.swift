@@ -202,6 +202,11 @@ final class DropboxHTTP {
     }
     guard code == 0 else { throw Self.failed }
     guard status == 200 || (dataRequest && status == 206) else { throw Self.invalid }
+    // A peer can finish the response while curl is still streaming the
+    // request. Identical bytes at the path do not establish who wrote them.
+    if let (_, snapshot) = upload {
+      guard channel_last_metrics(channel).uploaded == snapshot.size else { throw Self.invalid }
+    }
     if let transfer {
       try transfer.verify(data, count: count)
     } else {

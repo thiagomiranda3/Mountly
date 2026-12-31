@@ -4,9 +4,10 @@ import Testing
 @testable import MountCore
 
 #if DEBUG
-  func newCopyAccount(_ api: DropboxAPI, id: UUID = UUID()) throws -> Account {
+  func newCopyAccount(_ api: DropboxAPI, id: UUID = UUID(), bandwidth: Int = 0) throws -> Account {
     var profile = Profile()
     profile.id = id
+    profile.bandwidth = bandwidth
     profile.name = "New copy"
     profile.kind = .dropbox
     let account = Account(profile)
@@ -290,6 +291,10 @@ import Testing
     try await lab.cancelUnresponsiveRequests()
     try await lab.interruptions()
     try #require(try await lab.send("ok") == .created)
+    // Cap outbound speed to keep the request in flight even on loopback.
+    let limited = try newCopyAccount(.loopback(port), bandwidth: 4096)
+    let early = DropboxCopyLab(account: limited, source: source, records: records)
+    try #require(try await early.send("earlyok") == .matchingWithoutReceipt)
     for mode in ["lost", "badrefusal"] {
       try #require(try await lab.send(mode) == .matchingWithoutReceipt)
     }

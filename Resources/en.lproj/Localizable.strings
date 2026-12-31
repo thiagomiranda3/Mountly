@@ -1673,7 +1673,7 @@
 "Cópia criada e conferida" = "Copy created and verified";
 "Se o novo arquivo ainda não aparecer no disco, atualize a pasta. O original foi preservado." = "Refresh the folder if the new file is missing from the volume. The original is unchanged.";
 "Conteúdo igual, envio sem confirmação" = "Contents match, upload unconfirmed";
-"Há uma cópia com os mesmos bytes no Dropbox. A resposta do envio não chegou completa. Guarde o original e confira o destino." = "Dropbox has a copy with identical contents. The upload response was incomplete. Keep the original and check the destination.";
+"Há uma cópia com os mesmos bytes no Dropbox. Não foi possível confirmar se este Mac a criou. Guarde o original e confira o destino." = "Dropbox has a copy with identical contents. Mountly could not confirm whether this Mac created it. Keep the original and check the destination.";
 "Envio sem confirmação" = "Upload unconfirmed";
 "O arquivo pode ter chegado ao Dropbox. O Mountly não repetiu o envio. Preserve o original e confira o destino antes de tentar novamente." = "The file may have reached Dropbox. Mountly did not retry the upload. Keep the original and check the destination before trying again.";
 "Autorizar no navegador…" = "Authorize in Browser…";
