@@ -258,6 +258,9 @@
       guard (1...5000).contains(count),
         Journal.root.lastPathComponent == "TestPending", !fm.fileExists(atPath: target.path)
       else { throw Failure("Missing isolated pending directory") }
+      guard p.needsFTPConfirmation && !p.canWrite else { throw Failure("Unreviewed FTP writer") }
+      // Only this disposable loopback profile owns the test journal.
+      p.exclusiveFTPWriter = true
       defer {
         model.copies[id] = nil
         try? fm.removeItem(at: target)
