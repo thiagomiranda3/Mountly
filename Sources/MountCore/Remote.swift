@@ -370,6 +370,15 @@ final class Remote {
         throw Failure(L("Servidor sem leitura parcial."), 502)
       }
     }
+    // Preserve a real 412 or other refusal above. Only an otherwise
+    // successful request can advance to verification, another part, or a
+    // rename. A peer may respond before accepting the complete body.
+    if upload != nil {
+      let expected = partSize > 0 ? partSize : (snapshot?.size ?? metrics.upload_length)
+      guard metrics.upload_length == expected, metrics.uploaded == expected else {
+        throw Failure(L("Publicação não confirmada."), 502)
+      }
+    }
     try catalog?.complete(count: size)
     do {
       try proof?.complete(count: size)

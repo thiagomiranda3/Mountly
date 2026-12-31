@@ -10,6 +10,12 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC21 · Em desenvolvimento
 
+### Compilação 237
+
+**[M284 · Transferência curta com resposta de sucesso](BUILD.md#requisições-para-conferir-gravações-grandes).** O transporte confere a quantidade transmitida com a prevista no descritor aberto ou no intervalo da parte. Uma resposta positiva com envio incompleto interrompe a operação antes da próxima parte, da verificação ou da renomeação. Permanecem as verificações independentes de conteúdo e versão.
+
+No teste de transporte anterior, o WebDAV aceitou o retorno de sucesso com 393.216 bytes de 8.388.625 enviados. No S3, o mesmo aconteceu com um arquivo, uma parte e o POST de conclusão simulado. O teste não exercitava a publicação completa. Com a correção, o transporte recusou os quatro retornos, preservou os dois erros de conflito 412 e aceitou os arquivos de zero bytes em seguida. Cada chamada chegou ao servidor uma vez. As rodadas com 8 KiB e 12 MiB mais 131 bytes passaram também no FTP, FTPS explícito e implícito, SFTP, S3 e WebDAV. Passaram 830 testes Swift.
+
 ### Compilação 236
 
 **[M283 · Resposta antecipada no Dropbox](BUILD.md#envio-de-cópia-ao-dropbox).** O servidor de teste recebeu 547.750 dos 5.242.897 bytes esperados e respondeu HTTP 200 com os dados de uma cópia idêntica publicada por outro cliente. Antes da correção, o Mountly atribuiu a criação a este Mac. A leitura posterior confirmou o conteúdo, mas não poderia identificar o autor.

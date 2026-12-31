@@ -31,7 +31,7 @@ struct channel {
   void *stop_context;
   progress_fn progress;
   void *context;
-  int64_t upload_offset;
+  int64_t upload_offset, upload_length;
   char *expected_etag;
   int require_etag;
   int invalid;
@@ -518,6 +518,7 @@ int channel_run(channel *c, const char *method, const char *upload,
   c->limit = limit;
   c->first = offset;
   c->length = count;
+  c->upload_length = 0;
   if (c->reader) {
     SET(TIMEOUT, 0L);
     SET(BUFFERSIZE, 128L * 1024);
@@ -577,8 +578,10 @@ int channel_run(channel *c, const char *method, const char *upload,
       }
       SET(UPLOAD, 1L);
       SET(READDATA, f);
-      SET(INFILESIZE_LARGE,
-          (curl_off_t)(upload_count > 0 ? upload_count : st.st_size));
+      // Keep the exact count from this open file, also for an XML request
+      // or a multipart range. Never reopen the pathname to check a reply.
+      c->upload_length = upload_count > 0 ? upload_count : st.st_size;
+      SET(INFILESIZE_LARGE, (curl_off_t)c->upload_length);
       if (!strcmp(method, "POST"))
         SET(CUSTOMREQUEST, "POST");
       SET(TIMEOUT, 0L);
@@ -630,7 +633,7 @@ channel_metrics channel_last_metrics(channel *c) {
   curl_easy_getinfo(c->easy, CURLINFO_PRETRANSFER_TIME_T, &ready);
   curl_easy_getinfo(c->easy, CURLINFO_NUM_CONNECTS, &connections);
   return (channel_metrics){first, uploaded, downloaded, lookup, connect,
-                           ready, connections};
+                           ready, connections, c->upload_length};
 }
 
 int channel_visit_response_headers(channel *c, response_header_fn visit,

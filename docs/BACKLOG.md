@@ -454,7 +454,7 @@ A [comparação por aplicativo](CONCORRENTES.md#dez-opções-de-acesso-pelo-find
 - [x] **[M281 · Cancelamento com a rede parada](STATUS.md#compilação-235).** Liberar a chamada do Dropbox mesmo sem novos bytes, preservar referências de envios que podem ter terminado e permitir que outra conexão se autorize durante a espera no Dropbox e no OneDrive.
 - [ ] **M282 · Progresso das cópias na nuvem.** Distinguir a espera na fila do envio, da resposta do servidor e da conferência. Mostrar o avanço em bytes no Dropbox e verificar o comportamento de arquivos vazios e cancelamentos.
 - [x] **[M283 · Confirmação antecipada](STATUS.md#compilação-236).** Simular o recebimento de sucesso no Dropbox antes do fim da transferência. Conferir quantos bytes o cliente transmitiu e impedir uma confirmação de criação sem envio completo.
-- [ ] **M284 · Resposta antes do fim do envio em outros protocolos.** Conferir a quantidade transmitida nos envios de arquivos e partes pelo transporte comum. Testar sucesso antecipado em S3 e WebDAV, rejeição por conflito e arquivos vazios, sem repetir escritas.
+- [x] **[M284 · Resposta antes do fim do envio em outros protocolos](STATUS.md#compilação-237).** Conferir a quantidade transmitida nos envios de arquivos e partes pelo transporte comum. Testar sucesso antecipado em S3 e WebDAV, rejeição por conflito e arquivos vazios, sem repetir escritas.
 
 ## Leituras no Finder e confirmações de gravação
 

@@ -66,6 +66,7 @@ typedef struct {
   int64_t first_byte_us, uploaded, downloaded;
   int64_t lookup_us, connect_us, ready_us;
   long connections;
+  int64_t upload_length;
 } channel_metrics;
 channel_metrics channel_last_metrics(channel *);
 typedef int (*response_header_fn)(void *, const char *, const char *);

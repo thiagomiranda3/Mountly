@@ -2,6 +2,7 @@
 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import re
+import socket
 import time
 from urllib.parse import parse_qs, urlsplit
 
@@ -421,7 +422,37 @@ class InterruptedReads(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def early_acknowledgment(self):
+        key = self.path.split("/")[-1]
+        assert self.headers.get("If-None-Match") == "*"
+        size = int(self.headers["Content-Length"])
+        if key == "reply-empty":
+            assert size == 0
+            self.server.early_uploads.append((self.path, size))
+            self.send_response(201)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        assert size == ((5 << 20) if key == "reply-part" else (8 << 20) + 17)
+        if self.headers.get("Expect", "").lower() == "100-continue":
+            self.send_response_only(100)
+            self.end_headers()
+        assert self.rfile.read(1) == b"Q"
+        self.close_connection = True
+        self.send_response(412 if key == "reply-conflict" else 200)
+        self.send_header("Content-Length", "0")
+        self.send_header("Connection", "close")
+        self.send_header("ETag", '"premature"')
+        self.end_headers()
+        self.connection.shutdown(socket.SHUT_WR)
+        self.connection.settimeout(5)
+        received = 1 + len(self.rfile.read(size - 1))
+        assert received < size
+        self.server.early_uploads.append((self.path, received))
+
     def do_POST(self):
+        if self.path == "/mountly-test/write-proof/reply-manifest":
+            return self.early_acknowledgment()
         name, _, query = self.path.split("/")[-1].partition("?")
         body = self.rfile.read(int(self.headers["Content-Length"]))
         if name.startswith("cold-"):
@@ -465,6 +496,8 @@ class InterruptedReads(BaseHTTPRequestHandler):
                  f'<Key>{name}</Key><ETag>"{name}"</ETag></CompleteMultipartUploadResult>')
 
     def do_PUT(self):
+        if self.path.startswith(("/mountly-test/write-proof/reply-", "/write-proof/reply-")):
+            return self.early_acknowledgment()
         if self.path.startswith("/mountly-test/ambiguous-init?"):
             self.server.unsafe_attempt = True
             self.send_error(405)

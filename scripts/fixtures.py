@@ -722,6 +722,7 @@ async def main():
             (batch / str(i)).touch()
         def read_server():
             server = ReadServer((host, 0), InterruptedReads)
+            server.early_uploads = []
             server.ambiguous_starts = 0
             server.unsafe_attempt = False
             server.reviews = {}
@@ -1239,6 +1240,12 @@ async def main():
             if interrupted.ambiguous_starts:
                 assert interrupted.ambiguous_starts == 1
                 print("PASS ambiguous upload ID, no part or automatic cleanup")
+        if result == 0 and os.getenv("MOUNTLY_WRITE_PROOFS") == "1":
+            expected = [root + "reply-" + mode for root in ("/write-proof/", "/mountly-test/write-proof/")
+                        for mode in ("file", "conflict", "empty")]
+            expected += ["/mountly-test/write-proof/reply-" + mode for mode in ("part", "manifest")]
+            assert sorted(path for path, count in interrupted.early_uploads) == sorted(expected), interrupted.early_uploads
+            print("PASS premature HTTP replies, no replay", interrupted.early_uploads)
         if getattr(interrupted, "false_preflight", False) and result == 0:
             assert getattr(interrupted, "false_acknowledgments", 0) == 1, "missing or repeated PUT"
             print("PASS rejected false DAV success after lock discovery and one staged PUT")

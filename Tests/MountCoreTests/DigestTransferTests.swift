@@ -198,3 +198,56 @@ func writeProofMemory() throws {
     #expect(throws: Failure.self) { try verify(proof + [corrupt], stride: 256) }
   }
 }
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_WRITE_PROOFS"] == "1"))
+func largeWriteProofRejectsAnEarlySuccessfulHTTPReply() throws {
+  let base = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  try FileManager.default.createDirectory(at: base, withIntermediateDirectories: false)
+  defer { try? FileManager.default.removeItem(at: base) }
+  let file = base.appendingPathComponent("body")
+  let size = (8 << 20) + 17
+  try Data(repeating: 81, count: size).write(to: file, options: .withoutOverwriting)
+  let snapshot = try UploadSnapshot(file, directory: base)
+  let empty = base.appendingPathComponent("empty")
+  try Data().write(to: empty, options: .withoutOverwriting)
+  let emptySnapshot = try UploadSnapshot(empty, directory: base)
+  for provider in [Provider.dav, .s3] {
+    var profile = try proofAccount().profile
+    profile.kind = provider
+    profile.readOnly = false
+    profile.bandwidth = 8192
+    profile.user = "fixture"
+    if provider == .s3 { profile.bucket = "mountly-test" }
+    let remote = Remote(Account(profile, secret: "test-only"))
+    for mode in provider == .s3 ? ["file", "part", "manifest", "conflict"] : ["file", "conflict"] {
+      let before = remote.health.snapshot
+      let manifest = mode == "manifest"
+      let part = mode == "part"
+      do {
+        try remote.call(
+          profile.url("reply-" + mode), method: manifest ? "POST" : "GET",
+          headers: ["If-None-Match: *"], upload: file, snapshot: manifest ? nil : snapshot,
+          partOffset: part ? 2 << 20 : 0, partSize: part ? 5 << 20 : 0)
+        Issue.record("Accepted abbreviated \(provider) \(mode)")
+      } catch let issue as Failure {
+        #expect(issue.status == (mode == "conflict" ? 412 : 502))
+      }
+      let metrics = remote.health.snapshot
+      let sent = metrics.uploaded - before.uploaded
+      #expect(sent > 0 && sent < (part ? 5 << 20 : Int64(size)))
+      #expect(metrics.requests == before.requests + 1)
+      #expect(metrics.failures == before.failures + 1)
+      print("EARLY_UPLOAD", provider, mode, sent)
+    }
+    // Reuse the channel after the refusal. A zero-length file is a full
+    // upload in its own right and must not inherit the last body size.
+    let before = remote.health.snapshot
+    try remote.call(
+      profile.url("reply-empty"), headers: ["If-None-Match: *"],
+      upload: empty, snapshot: emptySnapshot)
+    let after = remote.health.snapshot
+    #expect(after.failures == before.failures && after.uploaded == before.uploaded)
+    #expect(after.requests == before.requests + 1)
+  }
+  #expect(try fileDigest(file) == snapshot.digest)
+}
