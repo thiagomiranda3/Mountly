@@ -237,6 +237,7 @@ func networkVolumeVersionLab() async throws {
     profile.allowPlain = true
     profile.readOnly = false
     profile.localDisk = false
+    if profile.kind.usesFTP { profile.exclusiveFTPWriter = true }
     profile.ttl = 60
     if kind == .s3 { profile.bucket = "mountly-test" }
     try await checkNetworkVolume(profile, logs: logs)
@@ -251,6 +252,7 @@ private func checkNetworkVolume(_ profile: Profile, logs: URL) async throws {
   defer { a.stop() }
   var other = profile
   other.id = UUID()
+  if other.kind.usesFTP { other.exclusiveFTPWriter = true }
   let b = try await newVolume(other)
   defer { b.stop() }
   let path = "version.bin"
@@ -313,6 +315,7 @@ private func checkNetworkVolume(_ profile: Profile, logs: URL) async throws {
   }
   var safe = profile
   safe.id = UUID()
+  if safe.kind.usesFTP { safe.exclusiveFTPWriter = true }
   safe.protectFinderDeletes = true
   let protected = try await newVolume(safe)
   defer { protected.stop() }

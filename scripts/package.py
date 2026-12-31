@@ -92,7 +92,7 @@ def create(target, executable, ext):
         CFBundleExecutable=executable,
         CFBundleShortVersionString="1.0.0",
         CFBundleInfoDictionaryVersion="6.0",
-        CFBundleVersion="195",
+        CFBundleVersion="196",
         MountlyChannel="rc.14",
         LSMinimumSystemVersion="27.0",
         CFBundlePackageType="XPC!" if ext else "APPL",

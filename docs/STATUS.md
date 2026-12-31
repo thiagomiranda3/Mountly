@@ -10,6 +10,14 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC14 · Em validação
 
+### Compilação 196
+
+**[M230 · Confirmação de escrita em FTP e FTPS](../README.md#escrita-em-ftp-e-ftps).** A edição ou gravação exige confirmar que somente o Mountly neste Mac grava na pasta. Quem atualiza um perfil antigo pode abrir o editor e escolher **Somente leitura** ou confirmar o uso exclusivo. Trocar de destino exige nova confirmação. A escolha fica vinculada aos dados da conexão e não acompanha o modelo exportado. Uma pasta compartilhada continua sujeita à substituição pelo servidor FTP.
+
+**[M231 · Compartilhamentos Linux pelo macOS](BUILD.md#servidor-nativo-em-um-contêiner).** O Mac montou SMB como convidado e NFSv3 em contêineres isolados. O teste cortou a conexão após 256 KiB em NFS e 3.072 KiB em SMB e depois repetiu o corte próximo ao fim, após 7.000 KiB enviados pelo cliente. Nos quatro casos, o Linux leu diretamente os 8.388.921 bytes esperados em cada servidor. O NFS confirmou as duas sincronizações. Em ambas as rodadas de SMB, o Mac informou erro 6 em `fsync` apesar de todos os bytes terem chegado. Uma nova montagem de leitura confirmou o conteúdo sem repetir o envio. O ensaio inclui a recuperação após encerrar o processo cliente. SMB autenticado, NFSv4 e NAS físicos continuam pendentes.
+
+**[M232 · Copiar, editar e reabrir sem rede](BUILD.md#disco-do-mac-e-edição-pelo-linux).** WebDAV, S3, SFTP, FTP, FTPS explícito e implícito passaram na cópia de ida e volta de 4.194.441 bytes, no conflito com o Linux e na reabertura em outro processo sem servidor. Nos seis protocolos a recuperação exportou as etiquetas, o atributo de teste e o recurso de 70.001 bytes. O macOS pode atualizar a data da quarentena anônima ao copiar do disco de edição. A conferência só aceita essa mudança quando a data efetiva informada pelo sistema coincide nos dois arquivos e corresponde à montagem. Os indicadores, os demais atributos e a assinatura completa da cópia de recuperação continuam protegidos. A operação não altera a quarentena.
+
 ### Compilação 195
 
 **[M229 · Conferir a origem após o último byte](../README.md#retomar-uma-cópia-webdav).** O WebDAV pode devolver o mesmo ETag para arquivos diferentes. Se a pausa alcançar a conferência final, a cópia avulsa e a exportação de uma edição remota voltam a comparar o conteúdo antes de publicar. Uma pausa durante a consulta invalida a tentativa inteira. Uma resposta completa sem pausa continua bastando para uma versão com ETag forte.

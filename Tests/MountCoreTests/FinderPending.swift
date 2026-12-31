@@ -51,6 +51,7 @@ import Testing
   profile.user = "fixture"
   profile.allowPlain = true
   profile.readOnly = false
+  if profile.kind.usesFTP { profile.exclusiveFTPWriter = true }
   let storage = try Storage(Account(profile, secret: "test-only"))
   let generation = storage.sessionGeneration
   let before = await storage.statistics()

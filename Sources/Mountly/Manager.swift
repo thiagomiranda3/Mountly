@@ -34,13 +34,16 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
     conditional = p.conditionalMount
     namedWiFi = p.wifiRequired
     vpnRequired = p.networkRule == .vpn
+    // Older saved summaries describe the requested mode. Keep their
+    // exact comparison so an owner can open the editor and review FTP
+    // access. An unconfirmed profile cannot be mounted for writing.
     localDisk = p.usesLocalDisk
-    editingDisk = p.writableDisk
+    editingDisk = p.requestsEditingDisk
     id = p.id
     name = p.name
     kind = p.kind
     auto = p.auto
-    readOnly = !p.canWrite
+    readOnly = !p.requestsWriteAccess
   }
 }
 
@@ -543,6 +546,7 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
           mounts[id] = point
           return
         }
+        if local != true { try account.profile.requireFTPConfirmation() }
         let useImage = account.profile.kind == .crypt || (local ?? account.profile.usesLocalDisk)
         if useImage && (local == true || !account.profile.writableDisk) {
           account.profile.readOnly = true

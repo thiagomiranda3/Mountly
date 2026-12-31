@@ -276,7 +276,7 @@ extension EditSession {
     }
     try durable(dest, expected)
     let attributes = try MacMetadata.signature(dest)
-    if let source { try MacMetadata.verifyCopy(from: source, to: dest) }
+    if let source { try verifyRetainedMetadata(from: source, to: dest) }
     try DiskState.write(
       [
         "path": path, "date": ISO8601DateFormatter().string(from: Date()),

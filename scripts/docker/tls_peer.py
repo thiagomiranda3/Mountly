@@ -10,8 +10,8 @@ from uuid import UUID
 
 def send(variant, folder, name):
     UUID(folder)
-    if variant not in {"FTPS", "FTPS-Implicit"} or not name.isascii() or not all(
-            ch.isalnum() or ch in "-._" for ch in name):
+    simple = name.isascii() and all(ch.isalnum() or ch in "-._" for ch in name)
+    if variant not in {"FTPS", "FTPS-Implicit"} or not (simple or name == "Ação 1.bin"):
         raise ValueError("Unexpected fixture")
     data = sys.stdin.buffer.read()
     host = variant.replace("-", "").lower()

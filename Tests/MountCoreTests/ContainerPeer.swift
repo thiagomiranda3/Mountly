@@ -5,7 +5,7 @@ import Testing
 @testable import MountCore
 
 #if DEBUG
-  private struct ContainerPeer: Sendable {
+  struct ContainerPeer: Sendable {
     let base: URL
     let profile: Profile
     let scenario: String
@@ -31,6 +31,7 @@ import Testing
       p.root = token
       if kind == .s3 { p.bucket = "mountly-test" }
       if kind == .sftp { p.known = try #require(env["MOUNTLY_TEST_HOSTS"]) }
+      if p.kind.usesFTP { p.exclusiveFTPWriter = true }
       profile = p
     }
 
@@ -182,6 +183,11 @@ import Testing
     let env = ProcessInfo.processInfo.environment
     let kind = try #require(env["MOUNTLY_DOCKER_PROVIDER"].flatMap(Provider.init(rawValue:)))
     try #require(fixtureProviders.contains(kind))
+    if env["MOUNTLY_DOCKER_DISK"] == "1" {
+      let peer = try ContainerPeer(env, kind: kind, scenario: "overlap")
+      try await peer.mountedWorkflow(reopen: env["MOUNTLY_DOCKER_REOPEN"] == "1")
+      return
+    }
     if env["MOUNTLY_DOCKER_LATE"] == "1" {
       for scenario in ["late-create", "late-update"] {
         try await ContainerPeer(env, kind: kind, scenario: scenario).latePublication()

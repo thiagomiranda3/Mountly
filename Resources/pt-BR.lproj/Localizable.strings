@@ -1596,3 +1596,5 @@
 "Registros completos" = "Registros completos";
 "O último registro está incompleto. O Mountly vai conferir esse item de novo." = "O último registro está incompleto. O Mountly vai conferir esse item de novo.";
 "Antes de continuar, o Mountly confere a lista de origem e os arquivos salvos. Escolha outro nome para começar do zero e manter a pasta parcial." = "Antes de continuar, o Mountly confere a lista de origem e os arquivos salvos. Escolha outro nome para começar do zero e manter a pasta parcial.";
+"Para gravar por FTP ou FTPS, confirme que só o Mountly neste Mac grava nesta pasta ou ative Somente leitura." = "Para gravar por FTP ou FTPS, confirme que só o Mountly neste Mac grava nesta pasta ou ative Somente leitura.";
+"Só o Mountly neste Mac grava nesta pasta" = "Só o Mountly neste Mac grava nesta pasta";

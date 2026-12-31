@@ -33,9 +33,11 @@ import Testing
         p.bucket = "mountly-test"
         p.root = "prefix/" + p.root
       } else {
+        if p.kind.usesFTP { p.exclusiveFTPWriter = true }
         try Remote(Account(p, secret: "test-only")).mkdir("VerifiedSnapshot")
       }
       p.root = p.root.appendingRemote("VerifiedSnapshot")
+      if p.kind.usesFTP { p.exclusiveFTPWriter = true }
       let account = Account(p, secret: "test-only")
       for mode in kind == .s3 ? ["replace", "in-place", "multipart"] : ["in-place"] {
         let storage = try Storage(account)

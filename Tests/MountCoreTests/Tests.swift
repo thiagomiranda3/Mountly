@@ -48,6 +48,7 @@ func providers() async throws {
         p.bucket = "mountly-test"
         p.root = "prefix"
       }
+      if p.kind.usesFTP { p.exclusiveFTPWriter = true }
       if env["MOUNTLY_WRITE_DISK_TEST"] == "1" {
         var sync = p
         sync.localEdits = true
@@ -187,6 +188,7 @@ func providers() async throws {
         var editable = p
         editable.localEdits = true
         editable.id = UUID()
+        if editable.kind.usesFTP { editable.exclusiveFTPWriter = true }
         try await verifyEditing(Account(editable, secret: "test-only"))
         if kind == .s3 { try await verifySelectiveOffline(Account(editable, secret: "test-only")) }
       }

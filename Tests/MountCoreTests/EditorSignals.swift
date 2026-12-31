@@ -76,8 +76,10 @@ import Testing
         p.root = "External-" + kind.rawValue
       }
       let group = "Integrity-Editors"
+      if p.kind.usesFTP { p.exclusiveFTPWriter = true }
       try Remote(Account(p, secret: "test-only")).mkdir(group)
       p.root = p.root.appendingRemote(group)
+      if p.kind.usesFTP { p.exclusiveFTPWriter = true }
       let account = Account(p, secret: "test-only")
       let peer = Remote(account)
       let volume = try Storage(account)

@@ -104,7 +104,31 @@ package struct Profile: Identifiable, Codable, Sendable, Equatable {
   package var port = 22
   package var nfsMountPort: Int?
   package var smbGuest: Bool?
-  package var auto = false, readOnly = true, allowPlain = false
+  package var auto = false, allowPlain = false
+  package var readOnly = true {
+    didSet { if readOnly { ftpWriterTarget = nil } }
+  }
+  // RNTO can silently replace a file created after our final LIST.
+  // Remember a user's single-writer declaration for this destination only.
+  private var ftpWriterTarget: String?
+  package var exclusiveFTPWriter: Bool {
+    get {
+      kind.usesFTP && !readOnly && ftpWriterTarget != nil
+        && ftpWriterTarget == recoveryTarget("")
+    }
+    set {
+      ftpWriterTarget = newValue && kind.usesFTP && !readOnly ? recoveryTarget("") : nil
+    }
+  }
+  package var needsFTPConfirmation: Bool { kind.usesFTP && !readOnly && !exclusiveFTPWriter }
+  package func requireFTPConfirmation() throws {
+    if needsFTPConfirmation {
+      throw Failure(
+        L(
+          "Para gravar por FTP ou FTPS, confirme que só o Mountly neste Mac grava nesta pasta ou ative Somente leitura."
+        ), 403)
+    }
+  }
   package var awsProfile: String?
   package var s3Class: S3StorageClass?
   package var changeClassOnReplacement: Bool?
@@ -121,9 +145,13 @@ package struct Profile: Identifiable, Codable, Sendable, Equatable {
   package var protectFinderDeletes: Bool?
   package var keepDrafts: Bool?
   package var historyOnly: Bool { writableDisk && autoUpload != true && keepDrafts == true }
-  package var writableDisk: Bool { canWrite && !kind.native && localEdits == true }
+  // The editor and legacy menu summaries show the requested mode.
+  // Actual writes additionally require authorization for the exact target.
+  package var requestsWriteAccess: Bool { kind.writable && !readOnly }
+  package var requestsEditingDisk: Bool { requestsWriteAccess && !kind.native && localEdits == true }
+  package var writableDisk: Bool { requestsEditingDisk && !needsFTPConfirmation }
   package var usesLocalDisk: Bool {
-    kind == .crypt || writableDisk || (localDisk == true && !kind.native && !canWrite)
+    kind == .crypt || requestsEditingDisk || (localDisk == true && !kind.native && !requestsWriteAccess)
   }
   package var networkRule: MountNetwork?
   package var wifi: String?
@@ -155,7 +183,7 @@ package struct Profile: Identifiable, Codable, Sendable, Equatable {
       && access(path, R_OK) == 0
   }
   package var title: String { kind == .s3 ? "S3 · " + bucket : kind.label }
-  package var canWrite: Bool { kind.writable && !readOnly }
+  package var canWrite: Bool { requestsWriteAccess && !needsFTPConfirmation }
   /// rclone treats the name before ":" as part of the remote address.
   /// Do not silently normalize the spelling or let a name become a flag.
   static func isRemoteName(_ name: String) -> Bool {
@@ -233,6 +261,7 @@ package struct Profile: Identifiable, Codable, Sendable, Equatable {
       else { throw Failure(L("Revise o bucket e a região.")) }
     }
     if kind == .ftp && !allowPlain { throw Failure(L("Confirme o uso de FTP sem criptografia.")) }
+    try requireFTPConfirmation()
     if user.isEmpty && kind != .dav { throw Failure(L("Informe o usuário ou a chave de acesso.")) }
     if kind == .sftp {
       guard Self.readableSSHFile(knownFile) else {
@@ -344,6 +373,7 @@ package struct Account: Codable, Sendable {
   }
 
   func saveCredentials(_ write: (Data, UUID) throws -> Void) throws {
+    try profile.requireFTPConfirmation()
     var account = self
     if profile.awsProfile != nil {
       account.secret = ""

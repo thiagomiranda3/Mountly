@@ -164,9 +164,11 @@ private struct ConfirmationFixture {
         p.bucket = "mountly-test"
         p.root = "prefix/" + p.root
       } else {
+        if p.kind.usesFTP { p.exclusiveFTPWriter = true }
         try Remote(Account(p, secret: "test-only")).mkdir("LateEdits")
       }
       p.root = p.root.appendingRemote("LateEdits")
+      if p.kind.usesFTP { p.exclusiveFTPWriter = true }
       let account = Account(p, secret: "test-only")
       let storage = try Storage(account)
       let independent = try Storage(account)

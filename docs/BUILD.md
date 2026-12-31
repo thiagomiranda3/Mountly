@@ -436,6 +436,17 @@ O parâmetro `--drop-kib` aceita 64 a 8.000. O teste interrompe uma conexão com
 
 Em seguida, o laboratório abre outra montagem somente para leitura e compara o conteúdo com uma referência local. Verifica uma diferença de um byte sem alteração do tamanho, uma troca de arquivo, uma referência simbólica e o cancelamento. O processo de teste seguinte encerra com código 74 enquanto mantém uma montagem de conferência. O aviso de falha desse processo é esperado. O controlador exige o marcador criado antes da saída e exatamente uma montagem temporária. Um novo processo verifica registros danificados, uma identidade divergente e a limpeza com o registro íntegro. O controlador confere a tabela de montagens e relê os arquivos no servidor.
 
+#### Servidor nativo em um contêiner
+
+Com o Docker Desktop em execução, acrescente `--docker` para deixar o Mac montar o volume de um servidor Linux. Os dois comandos usam dados temporários no contêiner, sem montar pastas do usuário nem exigir privilégios de administrador.
+
+```sh
+.build-fixtures/bin/python scripts/native_shares.py --kind nfs --docker --drop-kib 256
+.build-fixtures/bin/python scripts/native_shares.py --kind smb --docker --drop-kib 3072
+```
+
+O NFSv3 usa o rclone do Alpine. O SMB de convidado usa o [portable-smb-server 0.4.2](https://github.com/fiddyschmitt/portable-smb-server/releases/tag/v0.4.2) com SHA-256 fixado por arquitetura no [arquivo de construção](../scripts/docker/Native.Dockerfile). O cliente do macOS acessa uma porta em `127.0.0.1`. Após o corte, um processo Linux lê os bytes diretamente no servidor. A conferência independe do cache do Mac e do resultado de `fsync`. Uma nova montagem confere o resultado em modo de leitura. Faça os ensaios de SMB autenticado, NFSv4 e reconexão ao NAS separadamente.
+
 ### Bloqueios WebDAV do servidor
 
 ```sh
@@ -520,6 +531,17 @@ Cada um dos seis protocolos executa nove casos com arquivos de 262.147 bytes. O 
 Depois de remover o servidor, outro processo Swift exporta as sete pendências de cada protocolo. O script compara cada byte com a tentativa original e verifica a sequência de falhas injetadas para identificar repetições de escrita. Uma rodada completa exige 54 resultados remotos e 42 exportações locais.
 
 Este teste trabalha diretamente com o núcleo do Mountly. A suspensão é de um processo de teste. Continuam separados os testes com discos montados, dois Finders, repouso físico e provedores comerciais. Uma gravação de outro cliente depois da última consulta do Mountly ainda depende das garantias de publicação do servidor.
+
+### Disco do Mac e edição pelo Linux
+
+```sh
+.build-fixtures/bin/python scripts/docker_lab.py --mounted --provider S3
+.build-fixtures/bin/python scripts/docker_lab.py --mounted
+```
+
+O primeiro comando verifica apenas S3. O segundo executa os seis protocolos. Para cada um, o Mac monta um disco local ejetável de leitura, copia `Ação 1.bin` para o Mac com `FileManager`, ejeta o disco e copia o arquivo de volta com outro nome em um disco de edição. O teste conserva etiquetas, um atributo extra e um recurso de 70.001 bytes na recuperação local. O Linux confere o conteúdo principal publicado. A automação usa as operações de arquivo do macOS. Os gestos na interface do Finder são [testados separadamente](#cópia-nativa-pelo-finder).
+
+Em outro arquivo, o Linux grava depois da revisão no Mac. O envio da revisão antiga precisa ser recusado. Depois de manter as duas versões, o teste ejeta o disco e remove o servidor. Um novo processo monta o disco sem rede, confere as duas edições, o arquivo enviado e o original. A recuperação do arquivo enviado deve exportar também os atributos, com assinatura completa, sem solicitações ao servidor. O teste não remove o armazenamento de uma montagem sem ejeção confirmada.
 
 ### Concorrência durante o último comando
 

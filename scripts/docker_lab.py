@@ -6,6 +6,7 @@ from contextlib import ExitStack, contextmanager
 import os
 from pathlib import Path
 import secrets
+import shutil
 import socket
 import subprocess
 import sys
@@ -247,6 +248,7 @@ def swift_env(remote, base, port):
                MOUNTLY_DOCKER_PREFIX=remote.prefix, MOUNTLY_DOCKER_PORT=str(port))
     env.pop("MOUNTLY_DOCKER_REOPEN", None)
     env.pop("MOUNTLY_DOCKER_LATE", None)
+    env.pop("MOUNTLY_DOCKER_DISK", None)
     if remote.mac_trust:
         trust = base / "public"
         trust.write_text(remote.mac_trust, encoding="ascii")
@@ -306,6 +308,73 @@ def run_swift(remote, base, port):
         require((base / (name + ".bin")).read_bytes() == marker + b"M" * (SIZE - len(marker)),
                 f"Recovered file mismatch for {name}")
     print(f"PASS {remote.kind} macOS + Linux. 9 live and 7 recovered files checked", flush=True)
+
+
+@contextmanager
+def lab_workspace():
+    base = Path(tempfile.mkdtemp(prefix="mountly-alpine-")).resolve()
+    try:
+        yield base
+    finally:
+        # Never remove the backing store of an outstanding disk. The
+        # app test clears this marker after ejection and sealing the session.
+        if any((base / marker).exists() for marker in ("mount.in-progress", "client.in-progress")):
+            print("Retained workspace for disk inspection", base, flush=True)
+        else:
+            shutil.rmtree(base)
+
+
+def run_disks(remote, base):
+    name = "overlap.bin"
+    source = "Ação 1.bin"
+    payload = bytes(range(256)) * 16384 + bytes(range(137))
+    remote.write(name, b"A" * SIZE)
+    remote.write(source, payload)
+    env = dict(swift_env(remote, base, remote.port), MOUNTLY_DOCKER_DISK="1")
+    log = base / "mounted.log"
+    ready = base / "overlap.ready"
+    # A timeout or interruption can occur before the Swift client creates
+    # the mount marker. Do not delete a directory it may still be using.
+    active = base / "client.in-progress"
+    active.touch(exist_ok=False)
+    seen = False
+    with log.open("wb") as output:
+        mac = subprocess.Popen(MAC_TEST, cwd=ROOT, env=env, stdout=output, stderr=subprocess.STDOUT)
+        try:
+            deadline = time.monotonic() + 180
+            while mac.poll() is None:
+                require(time.monotonic() < deadline, "Disk conflict took too long")
+                if ready.is_file():
+                    remote.write(name, b"L" * SIZE)
+                    seen = True
+                    break
+                time.sleep(.03)
+        finally:
+            (base / "overlap.done").touch(exist_ok=False)
+            try:
+                mac.wait(timeout=180)
+                active.unlink()
+            finally:
+                report = log.read_text(errors="replace")
+                print(report[-1900:], flush=True)
+    require(mac.returncode == 0, f"Mounted {remote.kind} client failed ({mac.returncode})")
+    require(seen and f"workflow {remote.kind} online" in report, "Missing mounted conflict")
+    require(remote.read(name) == b"L" * SIZE, "The Linux version changed")
+    require(remote.read(source) == payload and remote.read("sent.bin") == payload,
+            "A mounted transfer changed bytes")
+    require((base / "saved.bin").read_bytes() == payload, "The local copy changed")
+    docker("container", "rm", "-f", "-v", remote.lab.ids.pop())
+    # No subprocess.run timeout here. Let the Mac eject its own test disk.
+    active.touch(exist_ok=False)
+    second = subprocess.run(MAC_TEST, env=dict(env, MOUNTLY_DOCKER_REOPEN="1"), cwd=ROOT,
+                            capture_output=True, text=True)
+    active.unlink()
+    print((second.stdout + second.stderr)[-1600:], flush=True)
+    require(second.returncode == 0 and f"workflow {remote.kind} offline" in second.stdout,
+            "Missing offline reattachment")
+    require(not (base / "mount.in-progress").exists(), "Incomplete ejection")
+    print("PASS", remote.kind, "local copy, upload, conflict, both versions, offline reattachment",
+          flush=True)
 
 
 def run_late(remote, base, port, observe):
@@ -410,11 +479,15 @@ def main():
     parser.add_argument("--provider", choices=PROVIDERS, action="append")
     parser.add_argument("--skip-build", action="store_true")
     exclusive = parser.add_mutually_exclusive_group()
+    exclusive.add_argument("--mounted", action="store_true", help="use native macOS test disks")
     exclusive.add_argument("--last-write", action="store_true", help="characterize final server conflicts")
     exclusive.add_argument("--rclone-checks", action="store_true", help="also characterize generic rclone writes")
     exclusive.add_argument("--observe-overwrite", action="store_true",
                            help="observe unsafe RNTO with ordinary FTP servers on synthetic files")
     args = parser.parse_args()
+    if args.mounted and not os.getenv("MOUNTLY_TEST_WATCH_ACTIVE"):
+        os.execv(sys.executable, [sys.executable, str(ROOT / "scripts/test_resources.py"), "--",
+                                  sys.executable, str(Path(__file__).resolve()), *sys.argv[1:]])
     kinds = args.provider or PROVIDERS
     if args.observe_overwrite:
         if any(not k.startswith("FTP") for k in (args.provider or [])):
@@ -425,18 +498,21 @@ def main():
     lab = Lab()
     with lab.network():
         for kind in kinds:
-            with tempfile.TemporaryDirectory(prefix="mountly-alpine-") as workspace:
+            with lab_workspace() as workspace:
                 remote = Remote(lab, kind, no_replace=args.last_write)
+                if args.mounted:
+                    run_disks(remote, workspace)
+                    continue
                 with interruptions(remote, late=args.last_write or args.observe_overwrite) as port:
                     if args.last_write or args.observe_overwrite:
-                        run_late(remote, Path(workspace).resolve(), port, args.observe_overwrite)
+                        run_late(remote, workspace, port, args.observe_overwrite)
                         continue
                     if args.rclone_checks:
                         if kind == "WebDAV":
-                            rclone_races(remote, Path(workspace).resolve(), port)
+                            rclone_races(remote, workspace, port)
                         elif kind.startswith("FTPS"):
                             observe_tls(remote)
-                    run_swift(remote, Path(workspace).resolve(), port)
+                    run_swift(remote, workspace, port)
 
 
 if __name__ == "__main__":

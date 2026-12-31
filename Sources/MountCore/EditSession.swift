@@ -247,6 +247,8 @@ package actor EditSession {
   #endif
   private var mount: URL?
   private(set) var device: dev_t?
+  private let openedAt = Int64(Date().timeIntervalSince1970)
+  private(set) var attachmentTime: ClosedRange<Int64>?
   private(set) var sealed = true
   // Both dictionaries are captured by value for menu previews. Reject a
   // result if even a same-count update arrived while the scan was away.
@@ -473,6 +475,8 @@ package actor EditSession {
     else { throw invalid }
     liveShadow = LiveShadow(live)
     device = s.st_dev
+    let attachedAt = Int64(Date().timeIntervalSince1970)
+    attachmentTime = attachedAt >= openedAt ? openedAt...attachedAt : nil
     mount = url
     if !FileManager.default.fileExists(atPath: ledger.path) {
       try DiskState.write(revisions, to: ledger)
@@ -592,7 +596,7 @@ package actor EditSession {
       let saved = recoveryFolder.appendingPathComponent(last.0.uuidString)
         .appendingPathComponent("local")
       if (try? fileDigest(saved)) == before.digest,
-        (try? MacMetadata.verifyCopy(from: url, to: saved)) != nil
+        (try? verifyRetainedMetadata(from: url, to: saved)) != nil
       {
         try before.recheck(url)
         return false

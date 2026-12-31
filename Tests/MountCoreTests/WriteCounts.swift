@@ -22,6 +22,7 @@ private func writeAccounts() throws -> [Account] {
       p.bucket = "mountly-test"
       p.root = "prefix/" + p.root
     }
+    if p.kind.usesFTP { p.exclusiveFTPWriter = true }
     return Account(p, secret: "test-only")
   }
 }

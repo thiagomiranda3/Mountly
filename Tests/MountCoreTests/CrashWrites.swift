@@ -29,6 +29,7 @@
     p.root = "Crash-" + kind.rawValue + "-" + stop
     if kind == .s3 { p.bucket = "mountly-crash" }
     p.id = try #require(UUID(uuidString: env["MOUNTLY_CRASH_ID"] ?? ""))
+    if p.kind.usesFTP { p.exclusiveFTPWriter = true }
     let input = try Data(contentsOf: folder.appendingPathComponent("input"))
     let path = "shared.txt"
     let base = folder.appendingPathComponent("journal")

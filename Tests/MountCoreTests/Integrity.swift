@@ -30,6 +30,7 @@ func integrityRaces() async throws {
         p.bucket = "mountly-test"
         p.root = "prefix/" + p.root
       }
+      if p.kind.usesFTP { p.exclusiveFTPWriter = true }
       let client = try Storage(Account(p, secret: "test-only"))
       let file = root.appendingPathComponent("upload")
       if kind.usesRename {
@@ -72,6 +73,7 @@ func integrityRaces() async throws {
         let path = iteration == 0 ? "race.dat" : "race-\(iteration).dat"
         let clients = try inputs.map { _ in
           p.id = UUID()
+          if p.kind.usesFTP { p.exclusiveFTPWriter = true }
           return try Storage(Account(p, secret: "test-only"))
         }
         let winners = await withTaskGroup(of: Int?.self, returning: [Int].self) { group in
@@ -293,6 +295,7 @@ func integrityS3Copy() async throws {
         p.bucket = "mountly-test"
         p.root = "prefix/" + p.root
       }
+      if p.kind.usesFTP { p.exclusiveFTPWriter = true }
       let account = Account(p, secret: "test-only")
       let client = try Storage(account)
       let mine = Data("my-edit!".utf8)

@@ -29,6 +29,7 @@ func verifyEditing(_ account: Account) async throws {
   settings.profile.autoUpload = true
   settings.profile.root = settings.profile.root.appendingRemote(
     "Workspace-" + settings.profile.kind.rawValue)
+  if settings.profile.kind.usesFTP { settings.profile.exclusiveFTPWriter = true }
   let remote = try Storage(settings)
   let fm = FileManager.default
   let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)

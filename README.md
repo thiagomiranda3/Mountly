@@ -62,7 +62,7 @@ A consulta de nomes funciona offline e não envia nem baixa arquivos. Mostrar um
 
 ## Editar no disco local
 
-1. Abra o editor de uma conexão SFTP, FTP, FTPS, WebDAV ou S3. Desmarque **Somente leitura** e marque **Disco local com edição**. Salve e monte. Em SFTP, FTP, FTPS e servidores sem ETag forte, o app pede autorização para baixar e verificar os originais antes da primeira montagem. Para coleções grandes, escolha uma subpasta ou um prefixo.
+1. Abra o editor de uma conexão SFTP, FTP, FTPS, WebDAV ou S3. Desmarque **Somente leitura**, [confirme o uso exclusivo](#escrita-em-ftp-e-ftps) se usar FTP ou FTPS e marque **Disco local com edição**. Salve e monte. Em SFTP, FTP, FTPS e servidores sem ETag forte, o app pede autorização para baixar e verificar os originais antes da primeira montagem. Para coleções grandes, escolha uma subpasta ou um prefixo.
 2. Crie ou edite arquivos pelo Finder. O Mac mantém as alterações ao ejetar. Em pastas grandes, trabalhe dentro de **Arquivos** quando essa pasta virtual aparecer.
 3. Feche os documentos e abra **Revisar e enviar… → Alterações**. Marque os itens desejados e confirme **Enviar selecionados…**. A revisão rápida usa tamanho, data e avisos de gravação. Para uma edição com tamanho e data preservados, use **Escolher arquivo…** ou **Uso offline → Comparar conteúdo**.
 4. Aguarde a confirmação. Se o servidor recusar a gravação, consulte **Transferências** para salvar a cópia de recuperação ou enviá-la com outro nome. Ao reconectar, revise o estado do servidor antes de tentar novamente.
@@ -972,7 +972,15 @@ Em SMB e NFS, o painel solicita ao macOS a montagem e a ejeção diretamente. A 
 
 Use **Adicionar conexão → Protocolo** e escolha o modo informado pelo administrador do servidor. Você pode ajustar a porta em ambos. Perfis salvos como **FTPS** continuam no modo explícito. O Mountly exige TLS tanto para os comandos quanto para os dados. Se a conexão falhar, ele não tenta outro modo. Para usar outro modo, crie uma conexão separada. As pendências continuam vinculadas ao destino e ao protocolo originais.
 
-Em FTP e nos dois modos FTPS, prefira **Somente leitura** se outros clientes também gravam na pasta. Entre a última consulta ao destino e a renomeação, outro cliente pode criar ou trocar o arquivo. O protocolo do servidor pode permitir a substituição.
+#### Escrita em FTP e FTPS
+
+Se outro Mac, uma rotina de sincronização ou outro aplicativo também grava nessa pasta, mantenha **Somente leitura**. Muitos servidores FTP aceitam substituir um arquivo que outro cliente acabou de criar, mesmo quando o Mountly conferiu o nome imediatamente antes de enviar. O TLS protege o transporte e mantém esse comportamento do FTP.
+
+Se o Mountly neste Mac for o único a gravar na pasta, abra **Editar**, desmarque **Somente leitura** e marque **Só o Mountly neste Mac grava nesta pasta**. Essa confirmação também vale para os dois modos FTPS. Ela registra uma escolha sua e não impede outro cliente de escrever no servidor.
+
+Depois de atualizar, conexões antigas com escrita aguardam sua confirmação antes de voltar a montar, inclusive ao iniciar a sessão. Você também pode voltar a **Somente leitura**. A confirmação fica vinculada à conexão, ao protocolo, à conta e ao destino. Confira a pasta de novo ao mudar esses dados. Edições e envios pendentes continuam guardados.
+
+<img src="docs/images/ftp-writer.png" width="368" alt="Confirmação de escrita exclusiva em uma conexão FTP">
 
 #### Conferir uma cópia em SMB ou NFS
 
@@ -1014,7 +1022,7 @@ O cache opcional em disco aceita blocos de S3 e WebDAV com ETag forte. Fica desl
 - A ponte preserva a cópia local e um diário SQLite de cada envio que recebe. Se a transferência falhar, abra **Transferências** e escolha **Salvar cópia** em um destino novo. Arquivos parciais podem estar incompletos. Para uma pendência completa, **Enviar com novo nome** cria uma cópia no servidor sem tocar no destino anterior. Compare as versões antes de mover a pendência para o Lixo.
 - O app reserva os caminhos de origem e destino em cada operação de escrita. Dentro de um mesmo processo, outra conexão para o mesmo servidor, porta, bucket e caminho não pode alterá-los enquanto a reserva estiver ativa. Caminhos sobrepostos também ficam protegidos. Uma nova tentativa exige verificar o estado atual.
 - No disco de edição e no volume de rede do Mountly, a confirmação do envio exige reler o conteúdo remoto e conferir o SHA-256 dos dados enviados. Se o servidor aceitar a gravação mas a conferência falhar, verifique o diário antes de repetir. Contas que permitem gravar e proíbem a leitura não conseguem confirmar a publicação.
-- **FTP e FTPS exigem um único escritor por pasta.** Nos servidores de teste, a operação de renomear substituiu um destino ocupado. O Mountly agora exige uma listagem completa e recente antes de renomear e recusa um nome ocupado. Ainda há um intervalo entre essa consulta e a renomeação. Para pastas com outros aplicativos ou computadores gravando, mantenha o modo somente leitura.
+- **[FTP e FTPS exigem um único escritor por pasta](#escrita-em-ftp-e-ftps).** Nos servidores de teste, a operação de renomear substituiu um destino ocupado. O Mountly agora exige uma listagem completa e recente antes de renomear e recusa um nome ocupado. Ainda há um intervalo entre essa consulta e a renomeação. Para pastas com outros aplicativos ou computadores gravando, mantenha o modo somente leitura.
 - Nos envios em FTP e FTPS, uma interrupção na consulta inicial de nomes permite uma nova leitura do caminho antes da primeira alteração remota. A troca de sessão e o cancelamento impedem essa nova consulta. Se o servidor já puder ter recebido um comando de escrita, [confira a pendência](docs/RECOVERY.md) antes de tentar enviar de novo.
 - Em SFTP, FTP e FTPS, os clientes a partir da RC3 criam uma pasta de reserva por operação e nome. A escrita requer permissão para criar, listar e remover pastas. Uma disputa pode suspender os dois envios. A proteção depende de listagens atualizadas e de todos os escritores cooperarem. Uma reserva abandonada continua bloqueando o nome até ser verificada. Consulte o [guia de recuperação](docs/RECOVERY.md).
 - Quando a sessão muda por suspensão, retorno ou troca de rede, o app interrompe as próximas etapas da gravação e pausa o envio automático que estiver ocupado ou com arquivos na fila. Uma operação já recebida pelo servidor pode terminar. Verifique o destino e as pendências antes de retomar.

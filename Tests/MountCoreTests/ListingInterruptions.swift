@@ -162,6 +162,7 @@ private func checkDuplicateAction(_ mode: String, profile: Profile, root: URL) a
   var p = profile
   p.readOnly = false
   p.localDisk = false
+  if p.kind.usesFTP { p.exclusiveFTPWriter = true }
   let target = try Storage(Account(p, secret: "test-only"))
   #if DEBUG
     let page = LabDirectoryPage()

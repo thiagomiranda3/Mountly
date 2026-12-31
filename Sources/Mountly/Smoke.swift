@@ -67,6 +67,26 @@
         }
         if kind.protectedFTP && width == 368 {
           try capture(editor(false), kind == .implicitFTPS ? "implicit-ftps" : "ftps")
+          if kind == .ftps {
+            var draft = profile
+            draft.name = "Estúdio"
+            draft.host = "files.example"
+            draft.user = "demo"
+            draft.readOnly = false
+            draft.protectFinderDeletes = true
+            var old = draft
+            old.catalogRevision = UUID()
+            old.localEdits = true
+            old.autoUpload = true
+            var reviewed = old
+            reviewed.exclusiveFTPWriter = true
+            guard Summary(reviewed).matches(old), !old.canWrite, reviewed.canWrite else {
+              throw Failure("Legacy FTP profile mismatch")
+            }
+            try capture(
+              Editor(model: model, account: Account(draft), close: {}).frame(width: width),
+              "ftp-writer")
+          }
         }
         if kind == .sftp && width == 368 {
           try capture(editor(false), "edit")

@@ -46,6 +46,7 @@ func finderTrashLaboratory() async throws {
     p.allowPlain = true
     p.readOnly = false
     p.protectFinderDeletes = true
+    if p.kind.usesFTP { p.exclusiveFTPWriter = true }
     return try Storage(Account(p, secret: "test-only"))
   }
   let strong = try make(.dav, port: #require(Int(env["MOUNTLY_TRASH_DAV"] ?? "")))

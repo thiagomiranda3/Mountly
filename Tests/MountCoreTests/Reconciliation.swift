@@ -97,6 +97,7 @@ func verifyReconciliation(_ account: Account) async throws {
   settings.profile.id = UUID()
   settings.profile.root = settings.profile.root.appendingRemote(
     "Sync-" + settings.profile.kind.rawValue)
+  if settings.profile.kind.usesFTP { settings.profile.exclusiveFTPWriter = true }
   let fm = FileManager.default
   let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
   let server = try Storage(settings)
@@ -376,6 +377,7 @@ private func verifyUnprepared(_ account: Account, root: URL, replace: () async t
   var alternate = account
   alternate.profile.id = UUID()
   alternate.profile.name += "-Probe"
+  if alternate.profile.kind.usesFTP { alternate.profile.exclusiveFTPWriter = true }
   let storage = try Storage(alternate)
   let path = "sectors.bin"
   let old = try await storage.stat(path)
@@ -419,9 +421,11 @@ private func verifyUnprepared(_ account: Account, root: URL, replace: () async t
 func verifyTwoDisks(_ account: Account) async throws {
   var one = account
   one.profile.root = one.profile.root.appendingRemote("Clients-" + one.profile.kind.rawValue)
+  if one.profile.kind.usesFTP { one.profile.exclusiveFTPWriter = true }
   var two = one
   two.profile.id = UUID()
   two.profile.name += "-B"
+  if two.profile.kind.usesFTP { two.profile.exclusiveFTPWriter = true }
   let fm = FileManager.default
   let dir = fm.temporaryDirectory.appendingPathComponent("clients-" + UUID().uuidString)
   let logs = dir.appendingPathComponent("journal")

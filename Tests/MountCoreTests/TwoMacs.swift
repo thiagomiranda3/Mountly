@@ -278,9 +278,11 @@
       if peerEnv["MOUNTLY_REOPEN"] == "1" {
         p.id = try #require(UUID(uuidString: try String(contentsOf: identity, encoding: .utf8)))
         p.name = "Peers-" + role + "-" + String(p.id.uuidString.prefix(8))
+        if p.kind.usesFTP { p.exclusiveFTPWriter = true }
         try await pair.reopen(Storage(Account(p, secret: "test-only")))
       } else {
         try p.id.uuidString.write(to: identity, atomically: true, encoding: .utf8)
+        if p.kind.usesFTP { p.exclusiveFTPWriter = true }
         try await pair.run(Storage(Account(p, secret: "test-only")))
       }
     }

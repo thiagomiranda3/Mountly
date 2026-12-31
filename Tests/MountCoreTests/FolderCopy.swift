@@ -206,6 +206,7 @@ func verifyFolderCopy(_ account: Account) async throws {
   #expect(try Data(contentsOf: staged) == Data("first".utf8))
   var other = account
   other.profile.id = UUID()
+  if other.profile.kind.usesFTP { other.profile.exclusiveFTPWriter = true }
   let foreign = try Storage(other)
   await #expect(throws: Failure.self) {
     try await foreign.downloadFolder("Batch", to: dest, control: DownloadControl()) { _, _ in }

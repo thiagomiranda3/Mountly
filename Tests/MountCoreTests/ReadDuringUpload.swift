@@ -31,6 +31,7 @@ import Testing
         p.bucket = "mountly-test"
         p.root = "prefix/" + p.root
       }
+      if p.kind.usesFTP { p.exclusiveFTPWriter = true }
       let client = try Storage(Account(p, secret: "test-only"))
       if env["MOUNTLY_RESPONSIVE_MOUNT"] == "1" {
         let base = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)

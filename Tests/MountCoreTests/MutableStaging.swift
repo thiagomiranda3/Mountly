@@ -9,6 +9,7 @@ import Testing
   @concurrent private func unrelatedFTPRange(_ parent: Profile) async throws {
     var p = parent
     p.root = ""
+    if p.kind.usesFTP { p.exclusiveFTPWriter = true }
     let client = Remote(Account(p, secret: "test-only"))
     let item = Entry(name: "Ação 1.txt", size: 16)
     let bytes = try client.read(item.name, entry: item, at: 5, count: 4)
@@ -51,6 +52,7 @@ import Testing
       p.readOnly = false
       p.known = try #require(env["MOUNTLY_TEST_HOSTS"])
       p.root = "External-" + kind.rawValue
+      if p.kind.usesFTP { p.exclusiveFTPWriter = true }
       let parent = p
       let events = rounds.map { Array(repeating: Event.backupChanged, count: $0) } ?? Event.allCases
       for (index, event) in events.enumerated() {
@@ -59,6 +61,7 @@ import Testing
           try Remote(Account(parent, secret: "test-only")).mkdir(group)
         }
         p.root = parent.root.appendingRemote(group)
+        if p.kind.usesFTP { p.exclusiveFTPWriter = true }
         let account = Account(p, secret: "test-only")
         if event == .early && !kind.usesRename { continue }
         let path = event.rawValue + ".txt"

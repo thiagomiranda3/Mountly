@@ -169,6 +169,7 @@ func restartVerifiedCopy() async throws {
     var p = Profile()
     p.kind = kind
     p.readOnly = false
+    if p.kind.usesFTP { p.exclusiveFTPWriter = true }
     let path = "Folder/ação.txt"
     let journal = try Journal(profile: p, path: path, size: 4, version: "v1", base: root)
     try Data("copy".utf8).write(to: journal.file)

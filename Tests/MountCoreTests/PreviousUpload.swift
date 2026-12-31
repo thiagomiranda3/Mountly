@@ -14,6 +14,7 @@ import Testing
   p.allowPlain = true
   p.user = "example"
   p.readOnly = false
+  if p.kind.usesFTP { p.exclusiveFTPWriter = true }
   func candidate() throws -> (Journal, WriteLocations, Data) {
     let job = try Journal(profile: p, path: "leaf.txt", size: 4, version: "", base: root)
     try Data("edit".utf8).write(to: job.file)

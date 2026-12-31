@@ -16,12 +16,14 @@ import Testing
     profile.readOnly = false
     profile.port = kind.port
     let scheme = kind == .implicitFTPS ? "ftps" : "ftp"
+    if profile.kind.usesFTP { profile.exclusiveFTPWriter = true }
     try profile.validate()
     #expect(kind.protectedFTP && kind.usesRename && kind.writable)
     #expect(kind.port == (kind == .implicitFTPS ? 990 : 21))
     #expect(try profile.url("", directory: true) == "\(scheme)://127.0.0.1//")
     profile.root = "Folder A"
     profile.port = 55555
+    if profile.kind.usesFTP { profile.exclusiveFTPWriter = true }
     #expect(try profile.url("a#b") == "\(scheme)://127.0.0.1:55555//Folder%20A/a%23b")
     let restored = try ConnectionTemplate.read(ConnectionTemplate(profile).encoded()).profile
     #expect(restored.kind == kind && restored.port == 55555 && restored.readOnly)
@@ -35,6 +37,7 @@ import Testing
     other.kind = kind == .ftps ? .implicitFTPS : .ftps
     #expect(other.favoritesKey != profile.favoritesKey)
     #expect(!pending.matches(other))
+    if other.kind.usesFTP { other.exclusiveFTPWriter = true }
     let storage = try Storage(Account(other, secret: "test-only"))
     await #expect(throws: Failure.self) {
       try await pending.recover(using: storage, approved: storage.currentSession)

@@ -119,6 +119,7 @@
       }
       p.user = "fixture"
       p.readOnly = false
+      if kind.usesFTP { p.exclusiveFTPWriter = true }
       if kind == .s3 {
         var network = p
         network.id = UUID()

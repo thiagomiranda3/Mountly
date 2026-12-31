@@ -46,6 +46,7 @@ import Testing
         p.port = port
         p.readOnly = false
         p.root = "Interruption-\(kind.rawValue)-\(event.rawValue)"
+        if p.kind.usesFTP { p.exclusiveFTPWriter = true }
         let account = Account(p, secret: "test-only")
         let inspector = Remote(account)
         // Match the independent client in integrityServerChangesDuringStaging.

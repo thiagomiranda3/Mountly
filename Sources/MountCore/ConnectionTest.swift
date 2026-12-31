@@ -17,6 +17,9 @@ extension Account {
       _ = try draft.profile.shareURL()
       return .nativeAddress
     }
+    // The connection probe makes no mutations. Let users verify the
+    // address and browse before declaring a single writer for that folder.
+    if draft.profile.kind.usesFTP { draft.profile.readOnly = true }
     let storage = try Storage(draft)
     let session = storage.sessionGeneration
     do {

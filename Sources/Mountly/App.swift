@@ -797,7 +797,14 @@ struct Editor: View {
                         "Escrita experimental. Use uma pasta de teste. Substituições e edição simultânea têm restrições."
                       )
                 ).font(.caption).foregroundStyle(.orange)
-                if !account.profile.writableDisk {
+                if kind.usesFTP {
+                  Toggle(
+                    L("Só o Mountly neste Mac grava nesta pasta"),
+                    isOn: $account.profile.exclusiveFTPWriter
+                  )
+                  .fixedSize(horizontal: false, vertical: true)
+                }
+                if !account.profile.requestsEditingDisk {
                   Toggle(
                     kind.web
                       ? L("Exigir lixeira pelo Finder") : L("Bloquear exclusões pelo Finder"),
@@ -880,7 +887,7 @@ struct Editor: View {
               S3ClassPicker(profile: $account.profile)
             }
           }
-          if account.profile.canWrite && !kind.native {
+          if account.profile.requestsWriteAccess && !kind.native {
             Toggle(
               L("Disco local com edição"),
               isOn: Binding(
@@ -889,7 +896,7 @@ struct Editor: View {
                   account.profile.localEdits = $0
                   if !$0 { account.profile.autoUpload = nil }
                 }))
-            if account.profile.writableDisk {
+            if account.profile.requestsEditingDisk {
               if !EditSession.exists(account.profile.id) {
                 Picker(
                   L("Espaço virtual para edições"),
@@ -951,7 +958,7 @@ struct Editor: View {
                 horizontal: false, vertical: true)
             }
           }
-          if !kind.native && !account.profile.canWrite {
+          if !kind.native && !account.profile.requestsWriteAccess {
             if kind != .crypt {
               Toggle(
                 L("Montar como disco local"),
@@ -1076,7 +1083,8 @@ struct Editor: View {
           } else {
             save()
           }
-        }.keyboardShortcut(.defaultAction).disabled(testing || needsRemote)
+        }.keyboardShortcut(.defaultAction)
+          .disabled(testing || needsRemote || account.profile.needsFTPConfirmation)
       }
     }.padding(16)
       .disabled(checkingBatches != nil)

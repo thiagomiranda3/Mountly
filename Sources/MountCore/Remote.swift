@@ -96,6 +96,10 @@ final class Remote {
     versionRead: VersionRead? = nil, davExpected: DAVExpectedResponse? = nil
   ) throws -> Data {
     try readSession?.check()
+    if p.kind.usesFTP && (upload != nil || snapshot != nil || !quote.isEmpty) {
+      try p.requireFTPConfirmation()
+      guard !p.readOnly else { throw Failure(L("Somente leitura."), 403) }
+    }
     if let versionRead {
       guard p.kind == .s3, method == "GET" || method == "HEAD", upload == nil,
         quote.isEmpty, !listing, !restoration, !catalogItem, pipe == nil, proof == nil,

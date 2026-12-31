@@ -31,6 +31,7 @@
       if kind == .s3 { profile.bucket = "mountly-return" }
       let uuid = try String(contentsOf: local.appending(path: "profile"), encoding: .utf8)
       profile.id = try #require(UUID(uuidString: uuid))
+      if profile.kind.usesFTP { profile.exclusiveFTPWriter = true }
       let account = Account(profile, secret: "test-only")
       let client = try Storage(account)
 

@@ -47,6 +47,7 @@ import Testing
         let path = type == "file" ? "café.txt" : "café/proof.txt"
         let stage = i < 2 ? "verifying" : "checkedBytes"
         let context = "\(kind.rawValue) \(type) \(stage)"
+        if p.kind.usesFTP { p.exclusiveFTPWriter = true }
         let store = try Storage(Account(p, secret: "test-only"))
         let data = Data("same content \(i)".utf8)
         let signal = gate.appendingPathComponent("\(kind.rawValue)-\(i)")

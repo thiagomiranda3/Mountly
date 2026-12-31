@@ -60,6 +60,7 @@ func macArchiveLaboratory() async throws {
     p.readOnly = false
     p.root = "Portable-" + kind.rawValue
     if kind == .s3 { p.bucket = "mountly-test" }
+    if p.kind.usesFTP { p.exclusiveFTPWriter = true }
     let storage = try Storage(Account(p, secret: "test-only"))
     let path = try await storage.sendArchive(archive, in: "", journals: journal)
     let entry = try await storage.stat(path)

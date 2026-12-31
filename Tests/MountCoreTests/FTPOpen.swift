@@ -51,6 +51,7 @@ import Testing
       p.root = mode
       p.name = "Control " + mode
       p.readOnly = false
+      if p.kind.usesFTP { p.exclusiveFTPWriter = true }
       let storage = try Storage(Account(p, secret: "test-only"))
       let request: @Sendable () async throws -> Void = {
         try await storage.apply(.put(file, nil), to: "new.txt")
@@ -107,6 +108,7 @@ import Testing
         p.allowPlain = true
         p.readOnly = false
         p.root = "Opening-" + kind.rawValue + "-" + mode
+        if p.kind.usesFTP { p.exclusiveFTPWriter = true }
         let client = try Storage(Account(p, secret: "test-only"))
         let path = "sample.bin"
         if mode == "abortRead" {

@@ -14,6 +14,7 @@ import Testing
   p.user = "example"
   p.allowPlain = true
   p.readOnly = false
+  if p.kind.usesFTP { p.exclusiveFTPWriter = true }
   let dir = root.appendingPathComponent(p.id.uuidString)
   let empty = try await PendingPage.load(id: p.id, profile: nil, index: Int.max, base: root)
   #expect(empty.total == 0 && empty.first == 0 && empty.last == 0 && empty.index == 0)

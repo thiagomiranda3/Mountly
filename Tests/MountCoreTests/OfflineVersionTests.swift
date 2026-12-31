@@ -288,6 +288,7 @@ func offlineVersionsMounted() async throws {
     if kind == .s3 { p.bucket = "mountly-test" }
     let base = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     let records = base.appendingPathComponent("pending")
+    if p.kind.usesFTP { p.exclusiveFTPWriter = true }
     let account = Account(p, secret: "test-only")
     let storage = try Storage(account)
     let peer = try Storage(account)

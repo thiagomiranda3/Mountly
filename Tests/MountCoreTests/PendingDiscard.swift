@@ -14,6 +14,7 @@ private struct PendingFixture: Sendable {
     p.kind = provider
     p.name = "Disposition"
     p.readOnly = false
+    if p.kind.usesFTP { p.exclusiveFTPWriter = true }
     profile = p
   }
   func stage(partial: Bool = false) throws -> Journal {
