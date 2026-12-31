@@ -9,6 +9,20 @@ package struct MacMetadata: OptionSet, Sendable {
   package static let resourceFork = Self(rawValue: 2)
   package static let attributes = Self(rawValue: 4)
 
+  static func checkDocument(_ url: URL, folder: Bool) throws {
+    var item = url
+    item.removeAllCachedResourceValues()
+    let flags = try item.resourceValues(forKeys: folder ? [.isPackageKey] : [.isAliasFileKey])
+    guard
+      folder
+        ? flags.isPackage == false && !DiskEvents.packageName(url.lastPathComponent)
+        : flags.isAliasFile == false
+    else {
+      throw Failure(
+        L("Para guardar um pacote ou alias, comprima-o no Finder e selecione o arquivo ZIP."))
+    }
+  }
+
   private static var error: Failure {
     Failure(L("Não foi possível verificar os atributos do Mac. Preserve o arquivo local."))
   }

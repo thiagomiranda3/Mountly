@@ -149,6 +149,18 @@ class DropboxFixture(BaseHTTPRequestHandler):
             )
         raise AssertionError("Unknown API call")
 
+    def initial_grant(self, mode):
+        return self.reply(
+            dict(
+                access_token="sample-" + mode + "-first",
+                expires_in=14400,
+                scope=SCOPE + (" files.content.write" if mode == "excess" else ""),
+                account_id=USER,
+                token_type="Bearer",
+                refresh_token="refresh-" + mode,
+            )
+        )
+
     def grant(self, body):
         values = parse_qs(body.decode(), strict_parsing=True)
         assert values["client_id"] == [KEY]
@@ -169,16 +181,7 @@ class DropboxFixture(BaseHTTPRequestHandler):
                 time.sleep(0.45)
             if mode == "invalid":
                 return self.reply({"error": "invalid_grant"}, 400)
-            return self.reply(
-                dict(
-                    access_token="sample-" + mode + "-first",
-                    expires_in=14400,
-                    scope=SCOPE + (" files.content.write" if mode == "excess" else ""),
-                    account_id=USER,
-                    token_type="Bearer",
-                    refresh_token="refresh-" + mode,
-                )
-            )
+            return self.initial_grant(mode)
         assert values["grant_type"] == ["refresh_token"]
         assert values["scope"] == [SCOPE]
         assert set(values) == {"client_id", "grant_type", "refresh_token", "scope"}

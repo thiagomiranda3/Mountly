@@ -1,4 +1,4 @@
-# Mountly 1.0.0-rc.15
+# Mountly 1.0.0-rc.16
 
 ## Validação entre macOS e Linux
 
@@ -7,6 +7,21 @@
 **[M227 · Escritores independentes em contêineres](BUILD.md#clientes-linux-no-docker).** Em 30 de dezembro, os seis protocolos passaram nos 54 casos de publicação usando o núcleo Swift no Mac, servidores no Docker e outro escritor no Alpine. Em processos novos, com os servidores removidos, o Mountly exportou as 42 edições pendentes. A conferência de todos os bytes passou. A execução com diagnósticos levou cerca de um minuto com as imagens já disponíveis.
 
 Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-existing` retornaram sucesso e sobrescreveram uma criação concorrente confirmada pelo Linux. O ensaio do FTPS registrou respostas de sucesso do servidor com transferências incompletas. O rclone recusou dois desses envios em 12 tentativas na rodada com os seis protocolos. A frequência variou entre as rodadas. Isso reforça a importância da conferência de conteúdo. A causa das interrupções entre esses dois programas continua indeterminada.
+
+## RC16 · Em desenvolvimento
+
+### Compilação 201
+
+**[M239 · Enviar uma cópia nova ao Dropbox](BUILD.md#envio-de-cópia-ao-dropbox).** O disco permanece em leitura. O envio exige autorização temporária, sem renovação, e um nome livre na raiz. O cliente Alpine preservou sua versão em três disputas no servidor simulado, inclusive com bytes iguais. A conferência detectou alteração da revisão, troca de identidade e dano nos dados. A interface em português e inglês bloqueou o clique duplo e a conexão desatualizada.
+
+Em 31 de dezembro, a mediana de três processos Swift de depuração por tamanho foi a seguinte. A medição compreende a seleção, o login de teste, a criação e a leitura de confirmação por loopback. O aumento do pico compara o máximo residente antes e depois da operação.
+
+| Arquivo | Tempo | Aumento do pico | Variação da memória física |
+|---|---:|---:|---:|
+| 4 MiB | 25,7 ms | 4,55 MiB | 1,55 MiB |
+| 150 MiB | 602 ms | 4,63 MiB | 1,63 MiB |
+
+Oito chamadas simultâneas com a mesma autorização produziram um único envio. O cancelamento depois da gravação deixou o estado sem confirmação. Um byte acima do limite foi recusado na seleção. A validação de campo continua aberta.
 
 ## RC15 · Em validação
 

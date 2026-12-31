@@ -88,7 +88,7 @@ def mac_recovery(root, binary, expected):
 
 
 def linux_recovery(root, encrypted, expected):
-    from docker_lab import ALPINE, DOCKER, Lab, limits
+    from docker_lab import ALPINE, DOCKER, PYTHON, Lab, limits, pull_if_missing
 
     stream = io.BytesIO()
     with tarfile.open(fileobj=stream, mode="w") as tar:
@@ -131,9 +131,7 @@ def linux_recovery(root, encrypted, expected):
             recovered[name] = None if member.isdir() else tar.extractfile(member).read()
     check(recovered == expected, "Alpine tree or data mismatch")
     # Only send the checked fixture tree. No host directories or credentials.
-    from docker_lab import pull_if_missing
-    python = "docker.io/library/python:3.13-alpine3.25@sha256:2dafa4c95926379dcc636436837cce19e084c7c42cf65f141e011529febca06e"
-    pull_if_missing(python)
+    pull_if_missing(PYTHON)
     request = io.BytesIO()
     with tarfile.open(fileobj=request, mode="w") as tar:
         tar.add(Path(__file__).with_name("verify_vault.py"), arcname="verify_vault.py")
@@ -156,7 +154,7 @@ def linux_recovery(root, encrypted, expected):
     """
     with lab.network():
         subprocess.run([*DOCKER, "run", "-i", *limits(), "--network", "none", "--label", lab.label,
-                        "--entrypoint", "/bin/sh", python, "-ec", script], input=request.getvalue(),
+                        "--entrypoint", "/bin/sh", PYTHON, "-ec", script], input=request.getvalue(),
                        check=True, timeout=60)
     print("PASS Python on Linux checked the complete tree and rejected the missing folder")
     print("PASS Alpine rclone without Mountly, network or host mounts recovered all paths and bytes")

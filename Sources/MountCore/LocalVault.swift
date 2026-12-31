@@ -84,7 +84,7 @@ package struct LocalVault: Sendable {
       let name = url.lastPathComponent.precomposedStringWithCanonicalMapping
       try VaultReceipt.check(name)
       guard input.bytes >= 0 else { throw invalid }
-      try VaultInventory.checkDocument(url, folder: false)
+      try MacMetadata.checkDocument(url, folder: false)
       let metadata = try MacMetadata.inspect(url)
       guard !metadata.contains(.resourceFork) else {
         throw Failure(

@@ -4,7 +4,7 @@
 
 Volumes remotos no Finder, controlados por um único ícone na barra de menus. Feito para macOS 27 em Swift 6, SwiftUI e AppKit. Código aberto sob [licença MIT](LICENSE).
 
-**1.0.0-rc.15 em desenvolvimento** — [Crie e restaure uma cópia criptografada](#cofre-local).
+**1.0.0-rc.16 em desenvolvimento** · [Envie uma cópia ao Dropbox](#enviar-uma-cópia-ao-dropbox) ou [crie um cofre local](#cofre-local).
 
 [Retome um arquivo ou escolha outro nome](#retomar-um-arquivo-ou-escolher-outro-nome), [confira uma cópia de pasta interrompida](#salvar-uma-pasta-offline) e [pause a conferência local](#conferência-antes-de-salvar).
 
@@ -810,7 +810,7 @@ A lista reflete as respostas recebidas durante a montagem. O S3 pode mudar entre
 | NFS | Servidor e caminho exportado, inclusive `/` quando o servidor exporta a raiz. Porta padrão 2049. | Em NFSv3 por TCP, preencha **Porta de montagem (v3)** apenas se precisar indicar a porta do `mountd`. Pode ser diferente da porta NFS. Sem esse campo, o macOS escolhe o serviço de montagem. |
 | rclone crypt | Informe o nome do [remoto crypt](#volumes-rclone-crypt) já configurado. | Disco local somente leitura. Exibe dados descriptografados no Finder. |
 | Google Drive e OneDrive | Com o rclone incluído ou instalado, clique em **Escolher…**, digite o remoto sem dois-pontos ou use o [login experimental](#entrar-pelo-navegador). | Somente leitura. Invoca rclone para listar ou ler. Cada processo termina ao concluir a operação. Requer configuração que dispense interação no terminal. |
-| Dropbox | [Entrar diretamente com uma App key](#entrar-no-dropbox) ou escolher um remoto do rclone. | Somente leitura. O acesso direto fixa a revisão nas leituras. A opção via rclone depende da configuração local. |
+| Dropbox | [Entrar diretamente com uma App key](#entrar-no-dropbox) ou escolher um remoto do rclone. | Volume em leitura. O acesso direto fixa a revisão e oferece [envio de uma cópia nova](#enviar-uma-cópia-ao-dropbox) com autorização separada. |
 | Demonstração | Dispensa rede e conta. | Texto, PDF e arquivo virtual de 100 GiB. Evite copiar o arquivo inteiro para o disco. |
 
 ### Testar uma pasta WebDAV
@@ -885,7 +885,7 @@ Na compilação 143 ou posterior, o **Dropbox** oferece duas opções de leitura
 
 1. No [console de aplicativos](https://www.dropbox.com/developers/apps), crie um aplicativo com permissões por escopo. Escolha **App folder** se bastar uma pasta separada. Use **Full Dropbox** se precisar acessar os arquivos já existentes na conta. Veja os [tipos de acesso e o fluxo de autorização](https://docs.dropboxapi.com/dropbox-api/docs/oauth).
 2. Habilite **Allow public clients** para usar PKCE. Em **Permissions**, habilite apenas `account_info.read`, `files.metadata.read` e `files.content.read`. Salve as alterações. O código aparece no próprio site do Dropbox e dispensa uma URL de retorno.
-3. No Mountly, abra **Nova conexão → Dropbox → Entrar pelo navegador…**. Informe a **App key**. Nunca informe a **App secret**. Clique em **Continuar no navegador** e confira a conta e as permissões. Se houver um pedido de escrita, cancele.
+3. No Mountly, abra **Nova conexão → Dropbox → Entrar pelo navegador…**. Informe a **App key**. Nunca informe a **App secret**. Clique em **Continuar no navegador** e confira a conta e as permissões. Se o login de leitura pedir escrita, cancele.
 4. Cole o código de uso único na janela do Mountly e clique em **Conferir conta**. Confirme o endereço, teste a pasta e salve. A autorização de renovação fica nas Chaves do Mac. O Mountly renova o acesso quando há uma solicitação e confere o identificador da conta. Depois de cancelar ou fechar a janela, inicie um novo login.
 
 <img src="docs/images/dropbox-login.png" alt="Permissões e campo de App key para configurar o Dropbox" width="414">
@@ -893,6 +893,19 @@ Na compilação 143 ou posterior, o **Dropbox** oferece duas opções de leitura
 A montagem lista arquivos que o Dropbox permite baixar. Documentos que exigem exportação em outro formato podem não aparecer. Cada trecho é pedido pela [revisão da listagem](https://github.com/dropbox/dropbox-api-spec/blob/main/files.stone#L1514-L1527). Se o Dropbox enviar um [hash de conteúdo](https://www.dropbox.com/developers/reference/content-hash), o Mountly também o calcula nas leituras integrais. Nas cópias gerenciadas pelo aplicativo, a conferência inclui os trechos recebidos antes e depois de uma pausa. Um resultado divergente impede a publicação do arquivo. Leituras parciais conferem intervalo, revisão e tamanho. Uma versão indisponível interrompe a leitura.
 
 Para interromper o acesso no servidor, ejete o volume, abra o editor da conexão salva e entre em **Entrar novamente… → Revogar acesso no Dropbox…**. Confira a conta antes de confirmar. A [revogação](https://github.com/dropbox/dropbox-api-spec/blob/main/auth.stone#L84-L91) atinge os tokens vinculados àquela autorização. Se a resposta se perder ou se você já removeu a conexão localmente, confira os aplicativos conectados nos ajustes do Dropbox. Remover uma conexão do Mountly descarta a credencial local. Para voltar a usar uma autorização revogada, entre e salve novamente.
+
+### Enviar uma cópia ao Dropbox
+
+A partir da compilação 201, uma conexão direta na raiz do Dropbox oferece **Enviar cópia à raiz do Dropbox…**. É um recurso experimental. O volume do Finder e a credencial guardada nas Chaves continuam em leitura. A [validação em laboratório](docs/BUILD.md#envio-de-cópia-ao-dropbox) usa um serviço simulado e dois clientes. Teste com um arquivo descartável antes de usar uma conta real.
+
+1. Configure o [login direto de leitura](#entrar-no-dropbox) e deixe a pasta inicial vazia ou em `/`. Para permitir o envio, habilite também `files.content.write` na App key do console do Dropbox. Se o aplicativo usar **App folder**, a raiz corresponde à pasta dele na conta.
+2. Com o disco montado, abra o menu de contexto da conexão ou os detalhes do volume. Clique em **Enviar cópia à raiz do Dropbox…** e selecione um arquivo local de até 150 MiB. Se precisar preservar atributos do Mac, comprima o item no Finder e confira o ZIP antes de enviar.
+3. Confira o nome do destino. Clique em **Autorizar no navegador…**. A permissão de escrita do Dropbox é ampla. O Mountly só usa essa autorização para a cópia solicitada, sem salvar o acesso de escrita nem renovar a autorização. Confira a conta no navegador e no app.
+4. Cole o código na janela e clique em **Conferir conta**. Confira o nome final e o destino. Só o botão **Enviar cópia** inicia a publicação. A conferência baixa a versão publicada e usa tráfego adicional equivalente ao tamanho do arquivo.
+
+<img src="docs/images/dropbox-copy-review.png" alt="Revisão do arquivo e da conta antes de enviar uma cópia ao Dropbox" width="456">
+
+O Mountly preserva o original local. Se o nome já existir, inclusive com os mesmos bytes, escolha outro nome e autorize novamente. Se a confirmação se perder, o Mountly consulta o destino sem repetir o envio. **Conteúdo igual, envio sem confirmação** indica que a cópia atual tem os bytes esperados, mas a criação pode ter vindo de outro cliente. **Envio sem confirmação** exige conferir a cópia no Dropbox antes de decidir o próximo passo. Cancelar depois da publicação não desfaz a criação. Uma montagem com índice local pode precisar de atualização ou remontagem para mostrar o novo arquivo.
 
 ### Biblioteca do SharePoint
 

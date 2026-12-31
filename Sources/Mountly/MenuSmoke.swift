@@ -399,6 +399,10 @@
       try await DAVRenameProbe.run(model, port: port)
       exit(0)
     }
+    if let value = env["MOUNTLY_DROPBOX_COPY_UI"], let port = UInt16(value), port > 0 {
+      try await DropboxCopyProbe.exercise(model, port: port)
+      exit(0)
+    }
     if env["MOUNTLY_CLOUD_LOGIN"] == "1" {
       try await CloudWindowProbe.exercise(model)
       exit(0)

@@ -111,7 +111,7 @@ struct VaultInventory: Equatable, Sendable {
         try version.check(child.fileDescriptor)
         if case .source = kind {
           try Self.checkFork(child)
-          try Self.checkDocument(
+          try MacMetadata.checkDocument(
             location.appendingPathComponent(name, isDirectory: version.bytes == nil),
             folder: version.bytes == nil)
         }
@@ -131,20 +131,6 @@ struct VaultInventory: Equatable, Sendable {
   static func encryptedName(_ name: String) -> Bool {
     (26...255).contains(name.utf8.count)
       && name.utf8.allSatisfy { (48...57).contains($0) || (97...118).contains($0) }
-  }
-
-  static func checkDocument(_ url: URL, folder: Bool) throws {
-    var item = url
-    item.removeAllCachedResourceValues()
-    let flags = try item.resourceValues(forKeys: folder ? [.isPackageKey] : [.isAliasFileKey])
-    guard
-      folder
-        ? flags.isPackage == false && !DiskEvents.packageName(url.lastPathComponent)
-        : flags.isAliasFile == false
-    else {
-      throw Failure(
-        L("Para guardar um pacote ou alias, comprima-o no Finder e selecione o arquivo ZIP."))
-    }
   }
 
   private static func checkFork(_ file: FileHandle) throws {

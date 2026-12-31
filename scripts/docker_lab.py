@@ -17,6 +17,7 @@ import uuid
 from docker_faults import interruptions
 
 ALPINE = "docker.io/rclone/rclone:1.76.1@sha256:62dae32d3bf7a5d665b6bdb184ae8a154f94a4ef3481de0172d9f25768166134"
+PYTHON = "docker.io/library/python:3.13-alpine3.25@sha256:2dafa4c95926379dcc636436837cce19e084c7c42cf65f141e011529febca06e"
 RUSTFS = "docker.io/rustfs/rustfs@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620"
 PROVIDERS = ["WebDAV", "S3", "SFTP", "FTP", "FTPS", "FTPS-Implicit"]
 SIZE = 262_147

@@ -294,7 +294,9 @@ package struct CloudApproval: Sendable {
 #if DEBUG
   extension CloudApproval {
     /// A non-mountable draft. It cannot pass the encrypted file check on save.
-    package static func preview(for draft: Account, base: URL, library: SharePointID? = nil) throws
+    package static func preview(
+      for draft: Account, base: URL, library: SharePointID? = nil, dropboxPort: UInt16 = 1
+    ) throws
       -> Self
     {
       if draft.profile.kind == .dropbox {
@@ -305,7 +307,7 @@ package struct CloudApproval: Sendable {
           draft,
           dropbox: DropboxAccess(
             owner: draft.profile.id, identity: identity,
-            refresh: "preview-only", api: .loopback(1)))
+            refresh: "preview-only", api: .loopback(dropboxPort)))
       }
       let id = try draft.loginLibrary(library)
       let fake = CloudIdentity(

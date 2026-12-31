@@ -74,11 +74,15 @@ final class DropboxDownload {
   private let entry: Entry
   private let channel: OpaquePointer
   private let output: ReadPipe?
+  private let verifyOnly: Bool
   private var digest: DropboxDigest?
   private var accepted = false
   private(set) var rejected = false
 
-  init(channel: OpaquePointer, entry: Entry, range: Range<Int64>, output: ReadPipe?) throws {
+  init(
+    channel: OpaquePointer, entry: Entry, range: Range<Int64>, output: ReadPipe?,
+    verifyOnly: Bool = false
+  ) throws {
     guard !entry.directory, range.lowerBound >= 0, !range.isEmpty, range.upperBound <= entry.size
     else {
       throw DropboxHTTP.invalid
@@ -86,11 +90,13 @@ final class DropboxDownload {
     self.entry = entry
     self.range = range
     self.output = output
+    self.verifyOnly = verifyOnly
     self.channel = channel
     version = try DropboxVersion(entry)
     if !version.hash.isEmpty && range.lowerBound == 0 && range.upperBound == entry.size {
       digest = DropboxDigest()
     }
+    if verifyOnly && (output != nil || digest == nil) { throw DropboxHTTP.invalid }
   }
 
   private struct Metadata: Decodable {
@@ -120,7 +126,7 @@ final class DropboxDownload {
   func prepare() {
     channel_header(channel, "Dropbox-API-Arg: " + version.argument)
     channel_header(channel, "Content-Length: 0")
-    if output != nil {
+    if output != nil || verifyOnly {
       channel_reader(
         channel,
         { context, bytes, count in
@@ -134,7 +140,7 @@ final class DropboxDownload {
   }
 
   private func receive(_ bytes: UnsafePointer<UInt8>?, _ count: Int) -> Bool {
-    guard let output, output.active else { return false }
+    guard verifyOnly ? !Task.isCancelled : output?.active == true else { return false }
     guard let bytes, count > 0 else { return true }
     if !accepted {
       guard matches() else {
@@ -144,12 +150,12 @@ final class DropboxDownload {
       accepted = true
     }
     digest?.append(UnsafeRawBufferPointer(start: bytes, count: count))
-    return output.receive(bytes, count: count)
+    return verifyOnly || output?.receive(bytes, count: count) == true
   }
 
   func verify(_ data: Data, count: Int) throws {
     guard count == range.count, matches() else { throw DropboxHTTP.changed }
-    if output == nil {
+    if output == nil && !verifyOnly {
       guard data.count == count else { throw DropboxHTTP.invalid }
       if digest != nil { data.withUnsafeBytes { digest?.append($0) } }
     } else if !accepted {

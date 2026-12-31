@@ -9,6 +9,8 @@ package final class DropboxLogin: Sendable, CustomStringConvertible, CustomDebug
   package var description: String { "DropboxLogin" }
   package var debugDescription: String { description }
   static let scopes = "account_info.read files.metadata.read files.content.read"
+  static let copyScopes = scopes + " files.content.write"
+  private let forCopy: Bool
   static let worker = DispatchQueue(label: "Mountly.dropbox.login", qos: .userInitiated)
   private let appKey: String
   private let verifier: String
@@ -28,7 +30,19 @@ package final class DropboxLogin: Sendable, CustomStringConvertible, CustomDebug
       .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
   }
 
-  package init(for account: Account, appKey: String) throws {
+  package convenience init(for account: Account, appKey: String) throws {
+    try self.init(for: account, appKey: appKey, forCopy: false)
+  }
+
+  /// A write-capable grant must never become the volume's saved login.
+  package convenience init(copyFor account: Account) throws {
+    guard let key = account.dropboxAppKey else { throw CloudIdentity.unverified }
+    try self.init(for: account, appKey: key, forCopy: true)
+  }
+
+  private init(for account: Account, appKey: String, forCopy: Bool) throws {
+    if forCopy { _ = try account.dropboxCopyIdentity() }
+    self.forCopy = forCopy
     guard account.maySignIn, account.profile.kind == .dropbox, Self.acceptsAppKey(appKey),
       account.loginExpectation == nil || account.loginExpectation?.appKey == appKey
     else {
@@ -48,8 +62,8 @@ package final class DropboxLogin: Sendable, CustomStringConvertible, CustomDebug
     url.queryItems = [
       URLQueryItem(name: "client_id", value: appKey),
       URLQueryItem(name: "response_type", value: "code"),
-      URLQueryItem(name: "token_access_type", value: "offline"),
-      URLQueryItem(name: "scope", value: Self.scopes),
+      URLQueryItem(name: "token_access_type", value: forCopy ? "online" : "offline"),
+      URLQueryItem(name: "scope", value: forCopy ? Self.copyScopes : Self.scopes),
       URLQueryItem(name: "code_challenge_method", value: "S256"),
       URLQueryItem(name: "code_challenge", value: challenge),
     ]
@@ -77,6 +91,30 @@ package final class DropboxLogin: Sendable, CustomStringConvertible, CustomDebug
     _ input: String, for account: Account, api: DropboxAPI,
     now: ContinuousClock.Instant = .now
   ) async throws -> CloudApproval {
+    guard !forCopy else { throw CloudIdentity.unverified }
+    let (grant, identity) = try await exchange(input, for: account, api: api, now: now)
+    guard let refresh = grant.refresh else { throw CloudIdentity.unverified }
+    let access = DropboxAccess(owner: draft.id, identity: identity, refresh: refresh, api: api)
+    access.cache.seed(grant.lease)
+    return try CloudApproval(account, dropbox: access)
+  }
+
+  package func approveCopy(_ code: String, for account: Account) async throws -> DropboxCopyPermit {
+    guard forCopy, let access = account.dropboxAccess else { throw CloudIdentity.unverified }
+    let original = try account.dropboxCopyIdentity()
+    let (grant, identity) = try await exchange(code, for: account, api: access.api, now: .now)
+    guard grant.refresh == nil, identity.sameAccount(as: original),
+      identity.address == original.address
+    else { throw CloudApproval.wrongAccount }
+    return DropboxCopyPermit(
+      profile: draft, identity: identity, lease: grant.lease, api: access.api)
+  }
+
+  private func exchange(
+    _ input: String, for account: Account, api: DropboxAPI, now: ContinuousClock.Instant
+  )
+    async throws -> (DropboxGrant, CloudIdentity)
+  {
     try check()
     guard
       used.withLock({ old in
@@ -107,15 +145,14 @@ package final class DropboxLogin: Sendable, CustomStringConvertible, CustomDebug
         throw Self.invalidCode
       }
       try check()
-      let grant = try DropboxGrant(data, initial: true)
-      guard let refresh = grant.refresh, let id = grant.subject else {
+      let grant = try DropboxGrant(data, initial: true, forCopy: forCopy)
+      guard let id = grant.subject else {
         throw CloudIdentity.unverified
       }
       let identity = try grant.identify(http, appKey: appKey, subject: id)
       try check()
-      let access = DropboxAccess(owner: draft.id, identity: identity, refresh: refresh, api: api)
-      access.cache.seed(grant.lease)
-      return try CloudApproval(account, dropbox: access)
+      guard ContinuousClock.now < until else { throw Self.invalidCode }
+      return (grant, identity)
     }
   }
 
@@ -148,18 +185,23 @@ struct DropboxGrant: CustomStringConvertible, CustomDebugStringConvertible {
     let accountId: String?
   }
 
-  init(_ data: Data, initial: Bool) throws {
+  init(_ data: Data, initial: Bool, forCopy: Bool = false) throws {
     let decoder = JSONDecoder()
     decoder.keyDecodingStrategy = .convertFromSnakeCase
     guard let reply = try? decoder.decode(Reply.self, from: data),
       reply.tokenType.lowercased() == "bearer", reply.accessToken.utf8.count <= 16384,
       reply.accessToken.wholeMatch(of: /[A-Za-z0-9._~+\/-]+=*/) != nil,
       (1...604800).contains(reply.expiresIn),
-      !initial || (reply.scope != nil && reply.refreshToken != nil && reply.accountId != nil)
+      !forCopy || initial,
+      !initial
+        || (reply.scope != nil && reply.accountId != nil && (reply.refreshToken == nil) == forCopy)
     else { throw CloudIdentity.unverified }
     if let scope = reply.scope {
       let scopes = scope.split(separator: " ")
-      guard scopes.count == 3, Set(scopes) == Set(DropboxLogin.scopes.split(separator: " ")) else {
+      let requested = (forCopy ? DropboxLogin.copyScopes : DropboxLogin.scopes).split(
+        separator: " ")
+      guard scopes.count == requested.count, Set(scopes) == Set(requested) else {
+        if forCopy { throw DropboxCopyPermit.denied }
         throw DropboxHTTP.denied
       }
     }

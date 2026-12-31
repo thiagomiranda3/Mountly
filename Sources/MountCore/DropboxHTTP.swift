@@ -15,6 +15,8 @@ enum DropboxAPI: Sendable {
     case next = "/2/files/list_folder/continue"
     case revoke = "/2/auth/token/revoke"
     case download = "/2/files/download"
+    case metadata = "/2/files/get_metadata"
+    case upload = "/2/files/upload"
     var limit: Int {
       switch self {
       case .list, .next: 8 << 20
@@ -27,7 +29,7 @@ enum DropboxAPI: Sendable {
     #if DEBUG
       if case .loopback(let port) = self { return "http://127.0.0.1:\(port)" + route.rawValue }
     #endif
-    let service = route == .download ? "content" : "api"
+    let service = route == .download || route == .upload ? "content" : "api"
     return "https://\(service).dropboxapi.com" + route.rawValue
   }
 }
@@ -94,7 +96,7 @@ final class DropboxHTTP {
 
   func get(_ route: DropboxAPI.Route, bearer: String, body: Data = Data("null".utf8)) throws -> Data
   {
-    guard route != .download && route != .token else { throw Self.invalid }
+    guard route != .download && route != .upload && route != .token else { throw Self.invalid }
     return try send(route, bearer: bearer, body: body)
   }
 
@@ -108,16 +110,31 @@ final class DropboxHTTP {
     return try send(.download, bearer: bearer, transfer: transfer)
   }
 
+  func add(_ destination: DropboxAddition, snapshot: UploadSnapshot, bearer: String) throws -> Data
+  {
+    guard snapshot.size == destination.size, pipe == nil, session == nil else { throw Self.invalid }
+    return try send(.upload, bearer: bearer, upload: (destination, snapshot))
+  }
+
+  func verify(_ entry: Entry, bearer: String) throws {
+    let transfer = try DropboxDownload(
+      channel: channel, entry: entry, range: 0..<entry.size, output: nil, verifyOnly: true)
+    _ = try send(.download, bearer: bearer, transfer: transfer)
+  }
+
   private func send(
     _ route: DropboxAPI.Route, bearer: String? = nil, body: Data? = nil,
-    transfer: DropboxDownload? = nil
+    transfer: DropboxDownload? = nil, upload: (DropboxAddition, UploadSnapshot)? = nil
   ) throws -> Data {
     try check()
     let dataRequest = route == .download
-    guard dataRequest == (transfer != nil), dataRequest == (body == nil),
+    guard dataRequest == (transfer != nil), (route == .upload) == (upload != nil),
+      (dataRequest || upload != nil) == (body == nil),
       (route == .token) == (bearer == nil)
     else { throw Self.invalid }
-    channel_config(channel, api.address(route), "", "", "", "", "", 0, dataRequest ? bandwidth : 0)
+    channel_config(
+      channel, api.address(route), "", "", "", "", "", 0,
+      (dataRequest || upload != nil) ? bandwidth : 0)
     channel_header(channel, "User-Agent: Mountly/1.0")
     channel_header(channel, "Accept-Encoding: identity")
     if let bearer { channel_header(channel, "Authorization: Bearer " + bearer) }
@@ -127,6 +144,11 @@ final class DropboxHTTP {
         route == .token
           ? "Content-Type: application/x-www-form-urlencoded" : "Content-Type: application/json")
       body.withUnsafeBytes { channel_post_body(channel, $0.baseAddress, $0.count) }
+    }
+    if let (destination, _) = upload {
+      channel_header(channel, "Content-Type: application/octet-stream")
+      channel_header(channel, "Dropbox-API-Arg: " + destination.header)
+      channel_header(channel, "Expect:")
     }
     transfer?.prepare()
     let range = transfer?.range ?? 0..<0
@@ -138,10 +160,11 @@ final class DropboxHTTP {
     if session == nil && pipe == nil {
       channel_stop_when(channel, { _ in Task.isCancelled ? 1 : 0 }, nil)
     }
-    defer { withExtendedLifetime((self, transfer)) {} }
+    defer { withExtendedLifetime((self, transfer, upload)) {} }
     let code = ReadWaiters.run(channel, session: session, control: nil, pipe: pipe) {
       channel_run(
-        channel, "POST", "", -1, range.lowerBound, Int64(range.count), 0, 0, 0, limit,
+        channel, "POST", "", upload?.1.descriptor ?? -1, range.lowerBound, Int64(range.count), 0, 0,
+        upload?.1.size ?? 0, limit,
         &status, &pointer, &count, &mappingLength)
     }
     let data = Remote.takeResponse(pointer, count: count, mappingLength: mappingLength)
@@ -151,6 +174,12 @@ final class DropboxHTTP {
     if status == 403 { throw Self.denied }
     if status == 429 {
       throw Failure(L("O Dropbox limitou as consultas. Aguarde e tente novamente."), 429)
+    }
+    if status == 409 && code == 0 && (route == .metadata || route == .upload) {
+      guard channel_no_content_range(channel) != 0, channel_identity_coding(channel) != 0,
+        count <= route.limit
+      else { throw Self.invalid }
+      throw DropboxCopyRefusal(data)
     }
     if status == 409 || status == 416 { throw Self.changed }
     if status == 400 && route == .token {
@@ -165,7 +194,9 @@ final class DropboxHTTP {
     if let transfer {
       try transfer.verify(data, count: count)
     } else {
-      guard channel_no_content_range(channel) != 0, count <= route.limit else { throw Self.invalid }
+      guard channel_no_content_range(channel) != 0, channel_identity_coding(channel) != 0,
+        count <= route.limit
+      else { throw Self.invalid }
     }
     return data
   }

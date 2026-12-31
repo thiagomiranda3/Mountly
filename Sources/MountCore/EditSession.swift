@@ -1010,6 +1010,7 @@ func fileDigest(
 func fileDigest(
   descriptor fd: Int32, progress: (@Sendable (Double) -> Void)? = nil,
   feedback: UploadReporter.Step? = nil,
+  observing: ((UnsafeRawBufferPointer) -> Void)? = nil,
   accepting: (stat) throws -> Bool
 ) throws -> Data {
   var info = stat()
@@ -1033,7 +1034,9 @@ func fileDigest(
       fd, buffer.baseAddress, min(buffer.count, Int(remaining)), info.st_size - remaining)
     if n < 0 && errno == EINTR { continue }
     guard n > 0 else { throw Failure(L("Leitura incompleta.")) }
-    hash.update(bufferPointer: UnsafeRawBufferPointer(rebasing: buffer[..<n]))
+    let bytes = UnsafeRawBufferPointer(rebasing: buffer[..<n])
+    hash.update(bufferPointer: bytes)
+    observing?(bytes)
     remaining -= Int64(n)
     if let previous = last, previous.duration(to: .now) >= .milliseconds(250) {
       last = .now

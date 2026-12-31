@@ -284,6 +284,26 @@ O servidor valida o desafio PKCE com uma implementação independente. Testa esc
 
 O teste de dados confere o intervalo e o cabeçalho de metadados antes do primeiro bloco. Cobre ausência, duplicação e mudança de revisão, tamanho, codificação e conteúdo. Confere as duas bordas de um bloco de 4 MiB com valores de referência calculados separadamente. Em uma cópia gerenciada, força uma pausa e confirma no servidor uma nova solicitação a partir do deslocamento correto. A retomada íntegra deve chegar ao destino. A troca de um byte sem mudar os metadados, a queda de conexão e a troca de sessão devem deixar só o arquivo vizinho original. Com a opção de montagem, o macOS também copia o arquivo para outro diretório local. Os testes de consentimento real, conta corporativa e expiração no provedor continuam em M10 e M161.
 
+## Envio de cópia ao Dropbox
+
+O [envio explícito](../README.md#enviar-uma-cópia-ao-dropbox) usa uma autorização com [acesso temporário](https://dropbox.tech/developers/migrating-app-permissions-and-access-tokens). Os escopos de leitura da montagem permanecem separados. O fluxo de cópia verifica o identificador, a App key e o endereço confirmado, exige o escopo adicional `files.content.write`, rejeita uma autorização de renovação e aceita um só envio. A operação usa apenas a raiz. Para oferecer um destino dentro de outra pasta ainda é preciso confirmar que o servidor permite vinculá-la a uma identidade estável durante a gravação.
+
+O [contrato de upload](https://github.com/dropbox/dropbox-api-spec/blob/main/files.stone#L2800-L2812) limita a operação simples a 150 MiB. A seleção mantém um descritor, o SHA-256 e o [resumo de conteúdo do Dropbox](https://www.dropbox.com/developers/reference/content-hash). Após a aprovação, o app confere uma cópia privada com os mesmos bytes e exige ausência explícita do destino. No pedido final usa [criação estrita](https://github.com/dropbox/dropbox-api-spec/blob/main/files.stone#L433-L460) com `mode=add`, `autorename=false`, `strict_conflict=true` e [content_hash](https://github.com/dropbox/dropbox-api-spec/blob/main/files.stone#L2171-L2176). Os nomes seguem a [codificação de cabeçalhos JSON](https://www.dropbox.com/developers/reference/json-encoding).
+
+A resposta deve informar nome, caminho, identificador, revisão, tamanho e resumo válidos. O Mountly confere a revisão atual antes e depois de ler os bytes dessa revisão por streaming. Para um arquivo vazio, confere o tamanho e o resumo vazio. Se faltar a resposta de criação, uma leitura idêntica permite afirmar que há uma cópia igual, sem atribuir sua autoria. Um cancelamento durante essa verificação deixa a publicação sem confirmação.
+
+```sh
+.build-fixtures/bin/python scripts/dropbox_copy_lab.py --docker
+.build-fixtures/bin/python scripts/dropbox_copy_lab.py --gui pt-BR
+.build-fixtures/bin/python scripts/dropbox_copy_lab.py --gui en
+.build-fixtures/bin/python scripts/dropbox_copy_lab.py --mib 4
+.build-fixtures/bin/python scripts/dropbox_copy_lab.py --mib 150 --skip-build
+```
+
+Sem `--docker`, o [servidor local](../scripts/dropbox_copy_lab.py) injeta alterações no instante da gravação. Com essa opção, o [cliente no Alpine](../scripts/dropbox_peer.py) publica bytes diferentes ou idênticos após a consulta de ausência do Mac e, no terceiro cenário, substitui uma revisão já publicada antes de a resposta se perder. Cada cliente usa apenas dados sintéticos. A simulação verifica contagens de operações, ausência de reenvio e os bytes preservados. A janela de teste intercepta a abertura do navegador. Um segundo clique não cria outra operação.
+
+A opção `--mib` usa um arquivo esparso de zeros, verifica o limite de tamanho antes de autorizar, recebe e devolve os dados em blocos e exige um único envio e uma leitura de conteúdo. `peak_growth` é o aumento do máximo de memória residente do processo Swift durante o teste. `phys_delta` compara o uso físico no início e no fim. O servidor e o processo de compilação ficam fora dessas medidas.
+
 ## Editor de conexões e teste S3
 
 Execute na raiz do repositório. Os servidores escutam apenas no endereço local e usam contas descartáveis. Os ensaios não montam volumes e não precisam de um serviço em nuvem.
