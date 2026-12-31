@@ -132,9 +132,12 @@ Para conferir a escolha local de uma conta sem acessar a nuvem, execute os coman
 
 ```sh
 MOUNTLY_RCLONE="$PWD/.build/tools/rclone" swift test --filter 'remoteNames|helperQuery|cloudRemotes'
+LIBDISPATCH_COOPERATIVE_POOL_STRICT=1 swift test --skip-build --filter helperQuery
 MOUNTLY_REMOTE_CHOICES=1 scripts/smoke.sh pt-BR
 MOUNTLY_REMOTE_CHOICES=1 scripts/smoke.sh en
 ```
+
+O teste de cancelamento de um processo auxiliar usa duas filas distintas para o observador e a chamada bloqueante. A linha `HELPER_CANCEL` separa o tempo de encerramento do auxiliar (`worker`) e o intervalo total até o retorno ao chamador (`caller`). Ambos precisam ficar abaixo de três segundos. A mesma verificação exige que o processo tenha sido recolhido e que a próxima consulta na fila funcione.
 
 Os testes usam uma configuração temporária, verificam a grafia exata dos nomes e recusam dados ambíguos ou excessivos. A janela de depuração usa um provedor simulado para observar a consulta inicial, o cancelamento ao digitar, uma resposta atrasada, a nova tentativa e a escolha explícita. O editor precisa continuar inativo até o clique em **Escolher…**. Confira também a expansão de **Limites da conexão** com `MOUNTLY_LIMIT_TEST=1`.
 

@@ -112,7 +112,7 @@ LIBDISPATCH_COOPERATIVE_POOL_STRICT=1 MOUNTLY_INSPECT_POOL=1 swift test --skip-b
     --filter localCopyInspectionDeliversWhileCooperativePoolIsBusy
 MOUNTLY_MOUNT_OUTCOMES=1 swift test --skip-build --filter mountHelperConfirmsLostReplies
 LIBDISPATCH_COOPERATIVE_POOL_STRICT=1 swift test --skip-build \
-  --filter 'pairedTailUsesOnlyTheReservedAllowance|abortWhenBackpressured|streamSplitsUnevenCallbacks|metadataPaddingIsIndependentOfRemoteObjects'
+  --filter 'pairedTailUsesOnlyTheReservedAllowance|helperQuery|abortWhenBackpressured|streamSplitsUnevenCallbacks|metadataPaddingIsIndependentOfRemoteObjects'
 echo "On-demand disk image and WebDAV under cooperative pool pressure"
 LIBDISPATCH_COOPERATIVE_POOL_STRICT=1 MOUNTLY_MOUNT_TEST=1 MOUNTLY_LOCAL_TEST=1 MOUNTLY_VERIFY_IMAGE=1 \
   swift test --skip-build --filter '^(.*\.)?(mountedVolume|verifyImage|localDisk)\('

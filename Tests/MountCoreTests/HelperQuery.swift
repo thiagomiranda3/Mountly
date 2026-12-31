@@ -1,15 +1,27 @@
 import Foundation
+import Synchronization
 import Testing
 
 @testable import MountCore
 
 @Test func helperQueryCancellationReapsAnUnresponsiveReadAndAllowsRetry() async throws {
+  // Measure the worker and its caller without competing for a turn behind
+  // hundreds of unrelated Swift Testing jobs. Never run the child on this queue.
+  let observer = DispatchQueue(label: "Mountly.test.helper-observer")
+  try await withTaskExecutorPreference(observer) {
+    try await exerciseHelperCancellation(observer: observer)
+  }
+}
+
+private func exerciseHelperCancellation(observer: DispatchQueue) async throws {
   let marker = URL.temporaryDirectory.appending(path: UUID().uuidString)
   defer { try? FileManager.default.removeItem(at: marker) }
   let queue = DispatchQueue(label: "Mountly.test.local-helper")
-  let request = Task {
+  let returned = Mutex<ContinuousClock.Instant?>(nil)
+  let request = Task(executorPreference: observer) {
     try await RecoveryIO.readCopy(on: queue) {
-      try Helper.run(
+      defer { returned.withLock { $0 = .now } }
+      return try Helper.run(
         URL(filePath: "/bin/sh"),
         ["-c", #"printf '%s\n' "$$" > "$1"; exec /bin/sleep 12"#, "fixture", marker.path],
         limit: 256, timeout: 6, cancellable: true)
@@ -29,9 +41,20 @@ import Testing
   let child = try #require(pid)
   let before = ContinuousClock.now
   request.cancel()
-  await #expect(throws: CancellationError.self) { _ = try await request.value }
-  #expect(ContinuousClock.now - before < .seconds(3))
+  do {
+    _ = try await request.value
+    Issue.record("The helper ignored cancellation")
+  } catch is CancellationError {}
+  // Take both measurements before issuing any assertions. The testing
+  // framework can serialize reports from concurrent tests under load.
+  let resumed = ContinuousClock.now
   let reaped = getpgid(child) == (-1) && errno == ESRCH
+  let finished = try #require(returned.withLock { $0 })
+  let worker = finished - before
+  let total = resumed - before
+  print("HELPER_CANCEL worker", worker, "caller", total)
+  #expect(worker >= .zero && worker < .seconds(3))
+  #expect(total < .seconds(3))
   #expect(reaped)
   let second = try await RecoveryIO.readCopy(on: queue) {
     try Helper.run(URL(filePath: "/bin/echo"), ["ready"], limit: 16, timeout: 3, cancellable: true)
