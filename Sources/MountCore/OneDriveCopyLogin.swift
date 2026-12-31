@@ -79,6 +79,18 @@ package final class OneDriveCopyLogin: Sendable, CustomStringConvertible,
     try await approve(callback, for: source, via: .microsoft)
   }
 
+  #if DEBUG
+    package func previewApproval(code: String, for source: Account, port: UInt16) async throws
+      -> OneDriveCopyPermit
+    {
+      guard port > 0, account.subject == "test", account.address == "teste@example.invalid",
+        account.drive == "Test", code.wholeMatch(of: /[a-z-]+/) != nil,
+        let url = URL(string: Self.callback + "?code=" + code + "&state=" + state)
+      else { throw CloudIdentity.unverified }
+      return try await approve(url, for: source, via: .loopback(port))
+    }
+  #endif
+
   func approve(_ callback: URL, for source: Account, via api: OneDriveAPI) async throws
     -> OneDriveCopyPermit
   {

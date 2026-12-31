@@ -445,7 +445,11 @@ O laboratório usa uma conta fictícia. Testa o código Swift e o transporte rea
 swift test --filter oneDrive
 .build-fixtures/bin/python scripts/onedrive_copy_lab.py --skip-build
 .build-fixtures/bin/python scripts/onedrive_copy_lab.py --skip-build --docker
+.build-fixtures/bin/python scripts/onedrive_copy_lab.py --gui pt-BR
+.build-fixtures/bin/python scripts/onedrive_copy_lab.py --gui en
 ```
+
+A opção `--gui` usa um retorno simulado no lugar do navegador e salva as telas em `.build/views/<idioma>/`. Ela verifica a revisão, o cancelamento, a troca de perfil, a autorização de uso único, a conferência sem envio e os resultados ambíguos. O aplicativo de teste não registra o endereço de retorno da instalação. Consulte o [passo a passo de uso](../README.md#enviar-uma-cópia-ao-onedrive) para os testes com registros próprios.
 
 O fluxo separado usa [código de autorização com PKCE](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-auth-code-flow), identificação da conta e [permissão delegada Files.ReadWrite.AppFolder](https://learn.microsoft.com/en-us/graph/permissions-reference#filesreadwriteappfolder), ainda em prévia. A conta precisa corresponder ao identificador e ao endereço da conexão. Apenas uma ação explícita inicia a consulta de [approot](https://learn.microsoft.com/en-us/graph/onedrive-sharepoint-appfolder), que pode criar a pasta em `Apps` na unidade já identificada. Um novo acesso exige nova autorização. Não há token de escrita no perfil.
 

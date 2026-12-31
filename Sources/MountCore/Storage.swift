@@ -6,6 +6,15 @@ import Synchronization
 /// read-only browser may take an immutable, unexpired directory snapshot.
 package final class Storage: @unchecked Sendable {
   package let profile: Profile
+  package var offersOneDriveCopy: Bool {
+    profile.offersOneDriveCopy && remote.account.oneDriveCopyAddress != nil
+  }
+
+  package func matchesOneDriveCopy(_ current: Account) -> Bool {
+    guard profile == current.profile, let owner = try? remote.account.oneDriveCopyIdentity()
+    else { return false }
+    return (try? current.oneDriveCopyIdentity()) == owner
+  }
   package let fileHistory: FileHistory
   private let queue = DispatchQueue(label: "Mountly.volume", qos: .userInitiated)
   private let health: TransportHealth

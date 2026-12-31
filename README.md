@@ -6,7 +6,7 @@ Volumes remotos no Finder, controlados por um único ícone na barra de menus. F
 
 **[Baixar RC17 para Apple Silicon](https://github.com/thiagomiranda3/Mountly/releases/tag/v1.0.0-rc.17)** · Para editar por FTP ou FTPS, revise a [confirmação de uso exclusivo](#escrita-em-ftp-e-ftps).
 
-**1.0.0-rc.18 em desenvolvimento** · [Duplique arquivos no S3 com novos nomes](#duplicar-arquivos-em-lote-no-s3), [recupere um cofre do S3 no Mac](#salvar-um-cofre-do-s3-no-mac), [envie um cofre ao S3](#enviar-um-cofre-ao-s3), [guarde uma cópia no Dropbox](#enviar-uma-cópia-ao-dropbox) ou [crie um cofre local](#cofre-local).
+**1.0.0-rc.19 em desenvolvimento** · [Envie ou confira uma cópia no OneDrive](#enviar-uma-cópia-ao-onedrive), [duplique arquivos no S3 com novos nomes](#duplicar-arquivos-em-lote-no-s3), [recupere um cofre do S3 no Mac](#salvar-um-cofre-do-s3-no-mac), [envie um cofre ao S3](#enviar-um-cofre-ao-s3), [guarde uma cópia no Dropbox](#enviar-uma-cópia-ao-dropbox) ou [crie um cofre local](#cofre-local).
 
 [Retome um arquivo ou escolha outro nome](#retomar-um-arquivo-ou-escolher-outro-nome), [confira uma cópia de pasta interrompida](#salvar-uma-pasta-offline) e [pause a conferência local](#conferência-antes-de-salvar).
 
@@ -833,7 +833,7 @@ A lista reflete as respostas recebidas durante a montagem. O S3 pode mudar entre
 | SMB | Servidor e nome do compartilhamento. Porta padrão 445. | O macOS cuida da autenticação. Para um compartilhamento público, **Conectar como convidado** pede uma sessão separada sem solicitar uma conta. |
 | NFS | Servidor e caminho exportado, inclusive `/` quando o servidor exporta a raiz. Porta padrão 2049. | Em NFSv3 por TCP, preencha **Porta de montagem (v3)** apenas se precisar indicar a porta do `mountd`. Pode ser diferente da porta NFS. Sem esse campo, o macOS escolhe o serviço de montagem. |
 | rclone crypt | Informe o nome do [remoto crypt](#volumes-rclone-crypt) já configurado. | Disco local somente leitura. Exibe dados descriptografados no Finder. |
-| Google Drive e OneDrive | Com o rclone incluído ou instalado, clique em **Escolher…**, digite o remoto sem dois-pontos ou use o [login experimental](#entrar-pelo-navegador). | Somente leitura. Invoca rclone para listar ou ler. Cada processo termina ao concluir a operação. Requer configuração que dispense interação no terminal. |
+| Google Drive e OneDrive | Com o rclone incluído ou instalado, clique em **Escolher…**, digite o remoto sem dois-pontos ou use o [login experimental](#entrar-pelo-navegador). | Montagem em leitura. O rclone termina depois de cada consulta e precisa funcionar sem interação no terminal. O OneDrive com login pelo navegador oferece [envio e conferência na pasta do aplicativo](#enviar-uma-cópia-ao-onedrive) com autorização separada. |
 | Dropbox | [Entrar diretamente com uma App key](#entrar-no-dropbox) ou escolher um remoto do rclone. | Volume em leitura. O acesso direto fixa a revisão e oferece [envio de uma cópia nova](#enviar-uma-cópia-ao-dropbox) com autorização separada. |
 | Demonstração | Dispensa rede e conta. | Texto, PDF e arquivo virtual de 100 GiB. Evite copiar o arquivo inteiro para o disco. |
 
@@ -934,6 +934,28 @@ O Mountly preserva o original local. Se o nome já existir, inclusive com os mes
 **Conferir sem reenviar.** A partir da compilação 202, depois de um envio incerto, clique em **Conferir destino**. Se você já fechou o Mountly, reabra o mesmo disco, volte a **Enviar cópia à raiz do Dropbox…**, selecione o original, informe o nome utilizado no Dropbox e escolha **Apenas conferir**. Esse caminho funciona com as permissões de leitura. Ele consulta o arquivo atual e, quando tamanho e hash correspondem, baixa os bytes para confirmar. Não requer o navegador nem registra uma nova tarefa de envio.
 
 Um nome ausente indica apenas o que o servidor respondeu naquele momento. Se dois usuários criaram conteúdo idêntico, o resultado não identifica o autor. Se os conteúdos divergirem ou a leitura for interrompida, guarde o original. Use **Conferir de novo** depois que a rede voltar.
+
+### Enviar uma cópia ao OneDrive
+
+Disponível para testes a partir da compilação 219. A montagem continua em leitura. Uma ação separada envia um arquivo novo de 1 byte a 1 GiB para a [pasta do aplicativo](https://learn.microsoft.com/en-us/graph/onedrive-sharepoint-appfolder) na sua unidade pessoal ou corporativa. Ainda falta validar com contas reais. Não se aplica a bibliotecas do SharePoint, subpastas montadas ou remotos externos do rclone.
+
+**Configurar o acesso uma vez**
+
+1. [Registre um aplicativo no Microsoft Entra](https://learn.microsoft.com/en-us/entra/identity-platform/quickstart-register-app) que aceite seu tipo de conta. Use um registro próprio e dedicado. O nome do registro determina o nome inicial da pasta dentro de `Apps`.
+2. Em [Autenticação, adicione a plataforma iOS/macOS](https://learn.microsoft.com/en-us/entra/identity-platform/how-to-add-redirect-uri). Informe o identificador `io.github.thiagomiranda3.Mountly` e confira o [endereço de retorno](https://learn.microsoft.com/en-us/entra/msal/objc/redirect-uris-ios) `msauth.io.github.thiagomiranda3.Mountly://auth`.
+3. Configure as permissões delegadas `User.Read` e [`Files.ReadWrite.AppFolder`](https://learn.microsoft.com/en-us/graph/permissions-reference#filesreadwriteappfolder). A segunda está em prévia. Não habilite escrita geral na unidade. Copie o **ID do aplicativo (cliente)**. Não é necessário criar um segredo.
+
+**Usar no Mac**
+
+1. [Entre pelo navegador](#entrar-pelo-navegador) no OneDrive e monte a raiz da unidade. No menu de contexto da conexão ou em **Detalhes do volume → Arquivos**, escolha **Cópia no OneDrive…**.
+2. Escolha o arquivo e confira o nome de destino. Informe o ID público. Se marcar **Lembrar ID neste Mac**, o Mountly guarda o ID para esta conexão após a autorização. Desmarque para removê-lo.
+
+3. Clique em **Autorizar e consultar pasta…**. Confirme a conta no navegador. A consulta pode criar a pasta do aplicativo em `Apps` mesmo se você quiser apenas conferir um arquivo. O Mountly descarta o acesso após a operação. A Microsoft pode lembrar seu consentimento.
+4. Confira a conta, a pasta, o nome e o tamanho. **Só conferir** compara o conteúdo sem enviar o arquivo. **Enviar cópia** pede a criação com nome livre e recusa a substituição. O Mountly baixa a cópia para comparar o SHA-256 e conferir se o identificador, a revisão, o tamanho e a pasta continuam os mesmos. Preveja tráfego nos dois sentidos e espaço no Mac para uma cópia temporária. As etiquetas e outros atributos ficam no original. Arquivos com bifurcação de recursos são recusados.
+
+Se aparecer **Envio sem confirmação**, guarde o original. Use **Nova consulta ou envio**, confira o arquivo e o nome e autorize **Só conferir**. **Conteúdo igual, sem comprovante** significa que os bytes correspondem, mas outro dispositivo também pode ter criado o arquivo. O Mountly não repete o envio automaticamente.
+
+A criação depende de o servidor respeitar conflitos de nome. Ainda precisamos validar o envio em partes com esse escopo em contas reais. Em caso de recusa, mantenha a permissão restrita. Consulte os [limites e testes do fluxo](docs/BUILD.md#cópia-na-pasta-do-aplicativo-no-onedrive).
 
 ### Biblioteca do SharePoint
 

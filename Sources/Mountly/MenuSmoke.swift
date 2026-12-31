@@ -400,6 +400,10 @@
         model, port: port, s3Prefix: env["MOUNTLY_DUPLICATE_UI_PREFIX"])
       exit(0)
     }
+    if let value = env["MOUNTLY_ONEDRIVE_COPY_UI"], let port = UInt16(value), port > 0 {
+      try await OneDriveCopyProbe.exercise(model, port: port)
+      exit(0)
+    }
     if let value = env["MOUNTLY_DROPBOX_COPY_UI"], let port = UInt16(value), port > 0 {
       try await DropboxCopyProbe.exercise(model, port: port)
       exit(0)

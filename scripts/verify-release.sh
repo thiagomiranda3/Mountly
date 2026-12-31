@@ -218,6 +218,7 @@ channel=$(plutil -extract MountlyChannel raw "$info" 2>/dev/null || true)
 if [[ -n "$channel" ]]; then version="$version-$channel"; fi
 (cd dist && shasum -a 256 -c "Mountly-$version-$(uname -m).dmg.sha256")
 [[ "$(plutil -extract LSUIElement raw "$info")" == true ]]
+[[ "$(plutil -extract CFBundleURLTypes.0.CFBundleURLSchemes.0 raw "$info")" == "msauth.$(plutil -extract CFBundleIdentifier raw "$info")" ]]
 [[ "$(plutil -extract NSServices.0.NSMessage raw "$info")" == mountlySelection ]]
 [[ "$(plutil -extract NSServices.0.NSRequiredContext.NSApplicationIdentifier raw "$info")" == com.apple.finder ]]
 for lang in pt-BR en; do
@@ -363,6 +364,7 @@ for lang in pt-BR en; do
     MOUNTLY_REMOTE_CHOICES=1 scripts/smoke.sh "$lang"
     MOUNTLY_CLOUD_LOGIN=1 scripts/smoke.sh "$lang"
     "$python" scripts/dropbox_copy_lab.py --gui "$lang"
+    "$python" scripts/onedrive_copy_lab.py --gui "$lang"
     MOUNTLY_CONNECTION_EDITOR=1 scripts/smoke.sh "$lang"
     MOUNTLY_CACHE_UI=1 scripts/smoke.sh "$lang"
     MOUNTLY_PREVIEW_UI=1 scripts/smoke.sh "$lang"

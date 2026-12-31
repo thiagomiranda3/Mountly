@@ -425,5 +425,5 @@ A [comparação por aplicativo](CONCORRENTES.md#dez-opções-de-acesso-pelo-find
 ## Cópia no OneDrive
 
 - [x] **[M261 · Criar uma cópia na pasta do aplicativo](STATUS.md#compilação-218).** Autorizar separadamente para uma unidade, enviar em partes, recusar conflitos, conferir conteúdo e versão e evitar repetição após perda da resposta.
-- [ ] **M262 · Oferecer envio e conferência pela interface.** Mostrar a conta, explicar a criação da pasta e o acesso restrito antes da autorização, confirmar o nome e o tamanho antes do envio e distinguir arquivo confirmado de conteúdo correspondente sem comprovante.
+- [x] **M262 · Oferecer envio e conferência pela interface.** Mostrar a conta, explicar a criação da pasta e o acesso restrito antes da autorização, confirmar o nome e o tamanho antes do envio e distinguir arquivo confirmado de conteúdo correspondente sem comprovante. [Interfaces em português e inglês](STATUS.md#compilação-219).
 - [ ] **M263 · Validar a API com contas reais.** Com uma aplicação de teste registrada, verificar o retorno ao Mac, consentimento pessoal e corporativo, compatibilidade de `Files.ReadWrite.AppFolder` com envio em partes, endereços de transferência, criação concorrente e revogação. Manter o escopo restrito se algum servidor recusar.

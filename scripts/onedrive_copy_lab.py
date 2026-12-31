@@ -288,8 +288,11 @@ def verify(docker):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--docker", action="store_true")
+    parser.add_argument("--gui", choices=("pt-BR", "en"))
     parser.add_argument("--skip-build", action="store_true")
     args = parser.parse_args()
+    if args.gui and args.docker:
+        parser.error("Use --docker without the GUI")
     if not __debug__:
         raise RuntimeError("Run this fixture with assertions enabled")
     cmd = ["swift", "test", "--filter", "oneDriveCopyLab"]
@@ -310,15 +313,27 @@ def main():
         try:
             env = dict(os.environ, MOUNTLY_ONEDRIVE_COPY_FIXTURE=str(server.server_port),
                        MOUNTLY_ONEDRIVE_SIGNALS=temp, MOUNTLY_ONEDRIVE_REVIEW="0")
-            subprocess.run(cmd, env=env, check=True, timeout=240)
-            env["MOUNTLY_ONEDRIVE_REVIEW"] = "1"
-            subprocess.run(cmd, env=env, check=True, timeout=45)
+            if args.gui:
+                env["MOUNTLY_ONEDRIVE_COPY_UI"] = env.pop("MOUNTLY_ONEDRIVE_COPY_FIXTURE")
+                subprocess.run(["scripts/smoke.sh", args.gui], env=env, check=True, timeout=240)
+            else:
+                subprocess.run(cmd, env=env, check=True, timeout=240)
+                env["MOUNTLY_ONEDRIVE_REVIEW"] = "1"
+                subprocess.run(cmd, env=env, check=True, timeout=45)
         finally:
             server.shutdown()
             worker.join()
             if ERRORS:
                 raise RuntimeError(ERRORS[:3])
-    verify(args.docker)
+    if args.gui:
+        assert CREATED["lost"] == CREATED["corrupt"] == CREATED["new"] == LOCAL
+        assert CREATED["race"] == OTHER and not CALLS["outdated", "create"]
+        assert not CALLS["dismiss", "token"]
+        for mode in ("review", "review-other", "review-missing"):
+            assert not CALLS[mode, "create"]
+        print("PASS OneDrive UI", args.gui, "no replay or unapproved writes")
+    else:
+        verify(args.docker)
 
 
 if __name__ == "__main__":

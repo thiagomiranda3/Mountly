@@ -199,6 +199,7 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
   var transferPreview: TransferPreviewWindow?
   var cloudWindow: CloudLoginWindow?
   var dropboxCopyWindow: DropboxCopyWindow?
+  var oneDriveCopyWindow: OneDriveCopyWindow?
   static var signedExtension: Bool {
     Bundle.main.object(forInfoDictionaryKey: "MountlyKeychainGroup") != nil
   }
@@ -226,7 +227,7 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
 
   var busy: Bool {
     vaultOperation != nil || profileRecovery != nil || volumeWork || cloudWindow?.working == true
-      || dropboxCopyWindow?.working == true
+      || dropboxCopyWindow?.working == true || oneDriveCopyWindow?.working == true
   }
 
   private var volumeWork: Bool {
@@ -300,7 +301,7 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
   }
   var canReloadProfiles: Bool {
     !volumeWork && mounts.isEmpty && secondaryCopies.isEmpty && serverJobs.isEmpty
-      && dropboxCopyWindow?.working != true
+      && dropboxCopyWindow?.working != true && oneDriveCopyWindow?.working != true
   }
   func reloadProfiles() throws {
     guard canReloadProfiles else {
@@ -462,6 +463,7 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
       }
       setMountCheck(id, to: .off)
       Self.defaults.removeObject(forKey: "checked-" + id.uuidString)
+      Self.defaults.removeObject(forKey: OneDriveCopyWindow.preference(id))
       for key in Self.defaults.dictionaryRepresentation().keys
       where key.hasPrefix("favorites-" + id.uuidString + "-") {
         Self.defaults.removeObject(forKey: key)

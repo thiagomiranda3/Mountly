@@ -16,6 +16,10 @@ mountly_test_bundle() {
     if plutil -extract NSServices xml1 -o - "$info" >/dev/null 2>&1; then
         plutil -remove NSServices "$info"
     fi
+    # Preview and benchmark apps must never claim the login callback.
+    if plutil -extract CFBundleURLTypes xml1 -o - "$info" >/dev/null 2>&1; then
+        plutil -remove CFBundleURLTypes "$info"
+    fi
     cp "$binary" "$app/Contents/MacOS/Mountly"
     cp -R Resources/*.lproj "$app/Contents/Resources/"
     codesign --force --sign - "$app"

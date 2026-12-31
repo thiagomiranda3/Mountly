@@ -1,0 +1,126 @@
+#if DEBUG
+  import AppKit
+  import MountCore
+  import SwiftUI
+
+  @MainActor enum OneDriveCopyProbe {
+    private static func render(_ flow: OneDriveCopyWindow, _ phase: String) async throws {
+      try await Task.sleep(for: .milliseconds(75))
+      guard let host = flow.window.contentView, host.frame.width <= 550, host.frame.height <= 600
+      else {
+        throw Failure("OneDrive window grew beyond bounds")
+      }
+      host.layoutSubtreeIfNeeded()
+      try capture(
+        OneDriveCopyView(flow: flow).frame(width: host.frame.width, height: host.frame.height),
+        "onedrive-" + phase)
+    }
+
+    private static func settle(_ flow: OneDriveCopyWindow) async throws {
+      for _ in 0..<1000 {
+        if !flow.working { return }
+        try await Task.sleep(for: .milliseconds(10))
+      }
+      throw Failure("OneDrive window still busy")
+    }
+
+    static func exercise(_ model: Manager, port: UInt16) async throws {
+      var profile = Profile()
+      profile.name = "Mountly Lab"
+      profile.kind = .onedrive
+      let draft = Account(profile)
+      let root = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+      try FileManager.default.createDirectory(
+        at: root, withIntermediateDirectories: false,
+        attributes: [.posixPermissions: 0o700])
+      defer { try? FileManager.default.removeItem(at: root) }
+      let login = try CloudApproval.preview(
+        for: draft, base: root.appendingPathComponent("preview"))
+      let account = try login.confirming(draft)
+      let url = root.appendingPathComponent("Material.bin")
+      let data = Data(repeating: 77, count: (5 << 20) + 113)
+      try data.write(to: url, options: .withoutOverwriting)
+      let modes = [
+        "new", "dismiss", "outdated", "lost", "race", "corrupt", "review", "review-other",
+        "review-missing",
+      ]
+      for mode in modes {
+        var calls = 0
+        let flow = OneDriveCopyWindow(model, connection: Summary(account.profile)) {
+          calls += 1
+          if mode == "outdated", calls == 3 { throw ProfileList.mismatch }
+          return account
+        }
+        model.oneDriveCopyWindow = flow
+        defer { flow.window.close() }
+        var logins = 0
+        flow.testGrant = { login, current in
+          logins += 1
+          if mode == "dismiss" { throw CancellationError() }
+          return try await login.previewApproval(code: mode, for: current, port: port)
+        }
+
+        if mode == "dismiss" {
+          guard flow.rememberID, flow.clientID == "11111111-1234-4567-89ab-100000000001" else {
+            throw Failure("Missing public application preference")
+          }
+          flow.rememberID = false
+          flow.clientID = ""
+        }
+        guard !flow.rememberID, flow.clientID.isEmpty,
+          Manager.defaults.object(forKey: OneDriveCopyWindow.preference(account.profile.id)) == nil
+        else { throw Failure("Unexpected saved application ID") }
+        if mode == "new" { try await render(flow, "start") }
+        flow.preview(url)
+        guard model.busy, !flow.windowShouldClose(flow.window) else {
+          throw Failure("Unsafe close")
+        }
+        try await settle(flow)
+        guard flow.selection != nil, flow.issue.isEmpty, !flow.canAuthorize else {
+          throw Failure("Selection")
+        }
+        flow.clientID = "11111111-1234-4567-89ab-100000000001"
+        flow.rememberID = mode == "new"
+        flow.name = "Folder/File"
+        flow.authorize()
+        guard !flow.working, !flow.canAuthorize else { throw Failure("Nested file accepted") }
+        flow.name = "Relatório 2026.bin"
+        if mode == "new" { try await render(flow, "selection") }
+        flow.authorize()
+        flow.authorize()
+        try await settle(flow)
+        guard logins == 1, flow.issue.isEmpty else { throw Failure("Duplicate consent in \(mode)") }
+        if mode == "dismiss" {
+          guard case .selection = flow.step, flow.selection != nil else {
+            throw Failure("Cancelled consent")
+          }
+          continue
+        }
+        guard case .review = flow.step else { throw Failure("Missing review") }
+        if mode == "new" { try await render(flow, "review") }
+        let compare = mode.hasPrefix("review")
+        flow.confirm(comparing: compare)
+        flow.confirm(comparing: !compare)
+        guard model.busy else { throw Failure("Did not protect active operation") }
+        try await settle(flow)
+        guard calls == 3 else { throw Failure("Missing final account check") }
+        switch (mode, flow.step) {
+        case ("new", .result(.created)), ("lost", .result(.matchingWithoutReceipt)),
+          ("corrupt", .result(.uncertain)), ("review", .comparison(.matches)),
+          ("review-other", .comparison(.different)), ("review-missing", .comparison(.absent)):
+          guard flow.selection == nil, flow.issue.isEmpty else { throw Failure("Stale selection") }
+        case ("outdated", .selection), ("race", .selection):
+          guard !flow.issue.isEmpty else { throw Failure("Unreported conflict") }
+        default: throw Failure("Unexpected OneDrive result in \(mode)")
+        }
+        try await render(flow, "outcome-" + mode)
+        flow.goBack()
+        guard case .selection = flow.step, flow.name.isEmpty, flow.selection == nil,
+          try Data(contentsOf: url) == data
+        else { throw Failure("Original changed or stale review") }
+      }
+      guard model.oneDriveCopyWindow == nil else { throw Failure("Retained OneDrive window") }
+      print("PASS OneDrive UI consent, final profile check, conflicts, verification and single use")
+    }
+  }
+#endif

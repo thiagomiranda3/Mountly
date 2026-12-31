@@ -302,6 +302,12 @@ private struct DirectoryBrowser: View {
           }.disabled(model.working[id] != nil || model.copies[id] != nil)
         }
         icon("rectangle.split.2x1", L("Comparar pastas")) { comparing = true }
+        if bridge.storage.offersOneDriveCopy,
+          let summary = model.profiles.first(where: { $0.id == id })
+        {
+          icon("arrow.up.doc", L("Cópia no OneDrive…")) { model.showOneDriveCopy(summary) }
+          .disabled(model.updates.staging)
+        }
         if bridge.storage.profile.offersDropboxCopy,
           let summary = model.profiles.first(where: { $0.id == id })
         {

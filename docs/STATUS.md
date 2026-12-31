@@ -10,6 +10,12 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC19 · Em desenvolvimento
 
+### Compilação 219
+
+**[M262 · Enviar ou conferir uma cópia no OneDrive](../README.md#enviar-uma-cópia-ao-onedrive).** A ação está no menu da conexão e nos detalhes do volume. Ela mostra o endereço da conta antes da autorização e o destino para revisão antes de enviar. O usuário pode guardar o ID público do aplicativo por conexão. O Mountly descarta o acesso de escrita após a operação e mantém o volume em leitura.
+
+O laboratório simulou o navegador, conferiu o perfil antes de transferir e distinguiu uma criação confirmada de conteúdo idêntico sem comprovante. As janelas em português e inglês passaram pelos casos de conflito, interrupção e autorização de uso único. Os 800 testes Swift e as 41 sessões simuladas com o segundo cliente no Alpine passaram. A validação em contas reais continua em aberto no M263.
+
 ### Compilação 218
 
 **[M261 · Cópia em uma pasta do aplicativo no OneDrive](BUILD.md#cópia-na-pasta-do-aplicativo-no-onedrive).** O motor experimental passou por 41 sessões simuladas, com 19 pedidos finais e nenhum reenvio. O cliente independente no Alpine publicou primeiro com bytes iguais e diferentes, e substituiu o conteúdo durante uma releitura. As três versões do outro cliente foram preservadas. O teste também enviou 1 byte, 5 MiB e 15 MiB mais 7 bytes. Um segundo processo distinguiu conteúdo idêntico, diferente e ausente. Quatro cancelamentos com a resposta retida levaram menos de 1 ms cada no laboratório local. A compatibilidade com contas reais continua em aberto.

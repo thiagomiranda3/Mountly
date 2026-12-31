@@ -92,7 +92,7 @@ def create(target, executable, ext):
         CFBundleExecutable=executable,
         CFBundleShortVersionString="1.0.0",
         CFBundleInfoDictionaryVersion="6.0",
-        CFBundleVersion="218",
+        CFBundleVersion="219",
         MountlyChannel="rc.19",
         LSMinimumSystemVersion="27.0",
         CFBundlePackageType="XPC!" if ext else "APPL",
@@ -111,6 +111,11 @@ def create(target, executable, ext):
     else:
         info.update(
             LSUIElement=True,
+            CFBundleURLTypes=[dict(
+                CFBundleTypeRole="Editor",
+                CFBundleURLName=base + ".OneDrive",
+                CFBundleURLSchemes=["msauth." + base],
+            )],
             NSServices=[dict(
                 NSMenuItem={"default": "Mountly Actions…"},
                 NSMessage="mountlySelection",
