@@ -385,9 +385,11 @@ def previous_version(store, name, original):
     versions = store.list_object_versions(Bucket=BUCKET, Prefix=key)
     earlier = [row for row in versions.get("Versions", [])
                if row["Key"] == key and not row["IsLatest"]]
-    check(len(earlier) == 1 and store.get_object(
+    check(len(earlier) == 1,
+          f"S3 {name} expected one prior version after replacement, found {len(earlier)}")
+    check(store.get_object(
         Bucket=BUCKET, Key=key, VersionId=earlier[0]["VersionId"]
-    )["Body"].read() == original, "S3 missing original document")
+    )["Body"].read() == original, f"S3 previous version of {name} has different bytes")
 
 
 def run(base, root, store, env):
@@ -456,6 +458,9 @@ def run(base, root, store, env):
     if env.get("MOUNTLY_THREAD_SANITIZER") == "1":
         cmd.extend(["--scratch-path", ".build/tsan-rc", "--sanitize=thread"])
     result = subprocess.run(cmd, env=dict(env, MOUNTLY_ROUNDTRIP_ROOT=str(target)), timeout=1200 if bulk else 420)
+    if result.returncode:
+        print(f"Finder {mode} Swift run failed ({result.returncode}). "
+              "Checking the remaining server state after an incomplete test.", flush=True)
     # No inspection of mount points, even on failure. Read local destinations
     # and the servers' objects directly, after the Swift process has exited.
     errors = []

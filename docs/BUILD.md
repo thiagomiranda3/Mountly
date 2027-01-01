@@ -2242,6 +2242,15 @@ No WebDAV, rode também `.build-fixtures/bin/python scripts/copy_stream_lab.py -
 
 `scripts/smoke.sh pt-BR` segura a consulta de um destino e verifica que o item continua na fila. O programa de teste pausa a fila, inicia outra transferência no mesmo volume, move a segunda cópia para a primeira posição e remove uma cópia enquanto o disco ainda está ocupado. Confira a linha `PASS held queue lookup`. O teste `MOUNTLY_MANAGER_TEST=1 .build-fixtures/bin/python scripts/fixtures.py` cobre também o envio revisado ao S3.
 
+### Cliente local com o executor ocupado
+
+```sh
+LIBDISPATCH_COOPERATIVE_POOL_STRICT=1 MOUNTLY_INSPECT_POOL=1 swift test \
+  --filter loopbackClientAndServerProgressWithBusyWorker
+```
+
+Execute o teste isoladamente. Uma tarefa ocupa o executor do Swift. Um cliente independente precisa completar oito requisições em duas conexões antes de liberar a tarefa. O servidor mantém o limite normal de cinco segundos de inatividade entre requisições. O teste usa o volume de demonstração em memória.
+
 ### Teste da pasta de destino
 
 ```sh

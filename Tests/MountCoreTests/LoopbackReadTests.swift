@@ -58,10 +58,22 @@ private func demoConnection() async throws -> NetworkVolume {
   return try await NetworkVolume(Storage(Account(p)))
 }
 
+// A client that must reuse the very same connection cannot sit on Swift's
+// cooperative pool behind unrelated blocking tests. Give each conversation
+// its own queue while keeping the real five-second input deadline in force.
+private func runLoopbackClient(
+  isolation: isolated (any Actor)? = #isolation, _ run: @escaping @Sendable () async throws -> Void
+) async throws {
+  let client = DispatchQueue(label: "Test.loopback.client", qos: .userInitiated)
+  try await Task(executorPreference: client, operation: run).value
+}
+
 @Test func loopbackReadsCheckEveryResponseBoundary() async throws {
   let volume = try await demoConnection()
   defer { volume.stop() }
-  try await volume.checkReadSequence("Leia-me.txt", bytes: Demo.hello)
+  try await runLoopbackClient {
+    try await volume.checkReadSequence("Leia-me.txt", bytes: Demo.hello)
+  }
   let connections = volume.bridge.connections
   volume.stop()
   #expect(connections.statistics.live == 0)
@@ -73,14 +85,14 @@ private func demoConnection() async throws -> NetworkVolume {
 @Test func loopbackSeparatesMetadataProbesFromFailedReads() async throws {
   let volume = try await demoConnection()
   defer { volume.stop() }
-  try await volume.checkMetadataReuse()
+  try await runLoopbackClient { try await volume.checkMetadataReuse() }
 }
 
 @Test func loopbackRechecksAuthorizationAndRefusesWriteReuse() async throws {
   let volume = try await demoConnection()
   defer { volume.stop() }
   let path = "Leia-me.txt"
-  try await volume.checkAnonymousFollowUp(path)
+  try await runLoopbackClient { try await volume.checkAnonymousFollowUp(path) }
   #expect(volume.bridge.connections.statistics.accepted == 1)
   let again = try await volume.call("GET", path, [:])
   #expect(again.status == 200 && again.data == Demo.hello)
@@ -92,19 +104,46 @@ private func demoConnection() async throws -> NetworkVolume {
 }
 
 #if DEBUG
+  /// Simulate a synchronous file-system call occupying Swift's only worker.
+  /// Both clients and the bridge must complete the entire conversation
+  /// before the worker is released. No extra time is given to either socket.
+  @MainActor @Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_INSPECT_POOL"] == "1"))
+  func loopbackClientAndServerProgressWithBusyWorker() async throws {
+    try #require(ProcessInfo.processInfo.environment["LIBDISPATCH_COOPERATIVE_POOL_STRICT"] == "1")
+    let volume = try await demoConnection()
+    defer { volume.stop() }
+    @Sendable nonisolated func wait(_ gate: DispatchSemaphore) -> Bool {
+      gate.wait(timeout: .now() + 4) == .success
+    }
+    let release = DispatchSemaphore(value: 0)
+    let started = DispatchSemaphore(value: 0)
+    let worker = Task.detached(priority: Task.currentPriority) {
+      started.signal()
+      return wait(release)
+    }
+    try #require(wait(started))
+    try await runLoopbackClient {
+      // Signal from the client. Resuming the test runner itself may
+      // require the worker even when both sockets have already closed.
+      defer { release.signal() }
+      try await volume.checkMetadataReuse()
+      try await volume.checkAnonymousFollowUp("Leia-me.txt")
+    }
+    let progressed = await worker.value
+    #expect(progressed, "The conversation needed the blocked cooperative worker")
+    #expect(volume.bridge.connections.statistics.requests == 8)
+    #expect(volume.bridge.connections.statistics.accepted == 2)
+  }
+
   @Test(arguments: [false, true], [false, true])
   func loopbackRejectsAPutBeforeTheFirstByteAndClosesAfterward(chunked: Bool, stopped: Bool)
     async throws
   {
     let volume = try await demoConnection()
     defer { volume.stop() }
-    // Keep the simulated WebDAVFS client independent of unrelated tests
-    // blocking Swift's cooperative pool. The real 5 s server deadline
-    // and the socket watchdog remain active for all four combinations.
-    let client = DispatchQueue(label: "Test.refusedPUT.client", qos: .userInitiated)
-    try await Task(executorPreference: client) {
+    try await runLoopbackClient {
       try await volume.checkEarlyRefusal(chunked: chunked, stopped: stopped)
-    }.value
+    }
     let original = try await volume.call("GET", "Leia-me.txt", [:])
     #expect(original.status == 200 && original.data == Demo.hello)
   }

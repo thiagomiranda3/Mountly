@@ -154,6 +154,8 @@ LIBDISPATCH_COOPERATIVE_POOL_STRICT=1 MOUNTLY_INSPECT_POOL=1 swift test --skip-b
     --filter localCopyInspectionDeliversWhileCooperativePoolIsBusy
 LIBDISPATCH_COOPERATIVE_POOL_STRICT=1 MOUNTLY_INSPECT_POOL=1 swift test --skip-build \
     --filter cloudSelectionDeliversWhileCooperativePoolIsBusy
+LIBDISPATCH_COOPERATIVE_POOL_STRICT=1 MOUNTLY_INSPECT_POOL=1 swift test --skip-build \
+    --filter loopbackClientAndServerProgressWithBusyWorker
 MOUNTLY_MOUNT_OUTCOMES=1 swift test --skip-build --filter mountHelperConfirmsLostReplies
 LIBDISPATCH_COOPERATIVE_POOL_STRICT=1 swift test --skip-build \
   --filter 'pairedTailUsesOnlyTheReservedAllowance|helperQuery|abortWhenBackpressured|streamSplitsUnevenCallbacks|metadataPaddingIsIndependentOfRemoteObjects'
