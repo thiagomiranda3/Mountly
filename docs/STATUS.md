@@ -10,6 +10,16 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC26 · Em desenvolvimento
 
+### Compilação 283
+
+**[M311 · Repetir uma cópia interrompida](BUILD.md#repetir-uma-cópia-interrompida).** Quando o processo de cópia terminou antes do primeiro byte, o destino ficou vazio. A primeira tentativa de substituir pelo Finder falhou nos seis protocolos. O Mountly tratava o pedido como uma etapa da criação em andamento. Agora, se o macOS voltar a consultar diretamente o arquivo após fechar as duas aberturas e a seleção não continuar em progresso, o pedido volta a seguir as regras de proteção. A consulta sozinha nunca autoriza remover um arquivo.
+
+Com a proteção ligada, o Finder conseguiu repetir no S3 com histórico e no WebDAV. Os servidores preservaram a versão vazia e a versão de 131.073 bytes. SFTP, FTP e FTPS mantiveram o bloqueio e o aviso para usar outro nome. Os seis serviços conservaram a alteração feita pelo segundo cliente. Passaram o controle por FileManager e as duas rodadas com o Finder, com e sem aspas no ETag da listagem WebDAV. O ensaio simulou a saída de um processo auxiliar próprio. A causa do erro do Finder na [compilação 262](#compilação-262) continua em aberto.
+
+Em **Transferências**, os envios de arquivos no volume de rede mostram a quantidade de bytes confirmada pelo servidor. O Mountly não conhece o tamanho da seleção quando o cliente entrega apenas um trecho como gravação válida. Veja [como conferir a cópia](RECOVERY.md#cópia-interrompida-antes-do-fim-do-arquivo).
+
+Passaram os 947 testes Swift. Com o Thread Sanitizer, passaram também 56 testes focados e as interrupções com FileManager e Finder. A rodada com atraso de onze segundos no FTPS completou os 18 trajetos. A repetição sem histórico no S3 foi um teste de cópia para nomes livres.
+
 ### Compilação 282
 
 **[M310 · Recuperação de RTFD](RECOVERY.md#pacote-com-anexos).** A linha do pacote em **Ver pendências** permite salvar o documento completo no Mac quando o Mountly recebeu o conjunto fechado do editor. Um registro no diário de `TXT.rtf` identifica até 64 arquivos daquela tentativa, com os nomes e as verificações de conteúdo. A exportação roda fora da interface, mantém os originais e só entrega o pacote com um nome livre. Se o conjunto estiver incompleto, os arquivos recebidos continuam disponíveis separadamente.

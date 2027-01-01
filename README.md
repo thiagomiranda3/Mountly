@@ -6,7 +6,7 @@ Volumes remotos no Finder, controlados por um único ícone na barra de menus. F
 
 **[Baixar RC19 para Apple Silicon](https://github.com/thiagomiranda3/Mountly/releases/tag/v1.0.0-rc.19)** · Para editar por FTP ou FTPS, revise a [confirmação de uso exclusivo](#escrita-em-ftp-e-ftps).
 
-**Em desenvolvimento para a RC26** · [Salvar Como para pacotes com anexos](docs/STATUS.md#compilação-281) e [recuperar o documento em uma ação](docs/STATUS.md#compilação-282).
+**Em desenvolvimento para a RC26** · [Salvar Como para pacotes com anexos](docs/STATUS.md#compilação-281) e [recuperar o documento em uma ação](docs/STATUS.md#compilação-282). Veja também [como repetir uma cópia interrompida](docs/STATUS.md#compilação-283).
 
 **RC25 em validação** · [Cópias pelo Finder](#copiar-pelo-finder), [renomear arquivos em lote no S3](#renomear-arquivos-em-lote-no-s3) e [escolher outra pasta para duplicar arquivos no S3 e no WebDAV](#duplicar-em-outra-pasta-do-mesmo-volume).
 
@@ -64,6 +64,8 @@ No SFTP, FTP, FTPS e WebDAV, você pode renomear uma pasta e movê-la para outra
 **Se a barra de menus mostrar uma exclamação**, abra o Mountly e confira o aviso na conexão. Em caso de [leitura interrompida](docs/RECOVERY.md#leitura-interrompida-pelo-finder), clique no aviso para ver o motivo. Se o aviso mencionar atributos, a cópia pode ter chegado sem etiquetas ou outros dados do Mac.
 
 **Em caso de falha no envio**, clique em **Ver pendências**. O Finder pode indicar que a cópia terminou mesmo se o servidor recusar a gravação ao fechar o arquivo. Alguns aplicativos podem até remover a origem ao mover entre discos. Se houver um aviso, [resgate o arquivo no Mac](docs/RECOVERY.md#conflito-ao-copiar-ou-mover-pelo-finder) antes de repetir a operação.
+
+**Se o processo de cópia parar**, o destino pode estar vazio ou ter apenas parte dos dados. Na compilação 283, **Transferências** mostra quantos bytes o servidor confirmou em cada gravação recebida pelo volume de rede. O Mac pode encerrar a gravação sem informar o tamanho que pretendia copiar. Mantenha o original e [confira o destino](docs/RECOVERY.md#cópia-interrompida-antes-do-fim-do-arquivo).
 
 ### Salvar um documento aberto
 

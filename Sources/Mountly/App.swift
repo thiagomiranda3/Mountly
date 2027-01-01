@@ -581,7 +581,8 @@ struct Panel: View {
           }
           ForEach(model.history) { item in
             HStack {
-              Text(item.text).lineLimit(1).truncationMode(.middle)
+              Text(verbatim: item.text).lineLimit(1).truncationMode(.middle)
+                .help(Text(verbatim: item.text))
               Spacer()
               Text(item.time, style: .time).foregroundStyle(.secondary)
             }.font(.callout)

@@ -53,6 +53,12 @@ struct FinderWrites: Sendable {
     try await storage.requireFinderContent(file, matching: delivered)
   }
 
+  func inspectedEmpty(
+    _ path: String, entry: Entry, session: UInt64, since start: ContinuousClock.Instant
+  ) async {
+    await locks.inspectedEmpty(path, entry: entry, session: session, since: start)
+  }
+
   func lock(
     _ io: HTTP, path: String, headers h: [String: String], native webDAVFS: Bool,
     session readSession: UInt64
@@ -342,7 +348,10 @@ struct FinderWrites: Sendable {
       throw error
     }
     if document == nil && package == nil { try journal.confirmed() }
-    events(UploadEvent(id: requestID, path: path, stage: .confirmed, provisional: provisional))
+    events(
+      UploadEvent(
+        id: requestID, path: path, stage: .confirmed, provisional: provisional,
+        confirmedBytes: provisional ? nil : file.count))
     // An incomplete editor sequence remains recoverable under both names.
     try? await io.respond(prior == nil && placeholder == nil ? 201 : 204)
   }
@@ -413,7 +422,13 @@ struct FinderWrites: Sendable {
       h["if"] == nil, let file, file.reservedAt != nil,
       await locks.resumeAfterRefusal(path, file: file, checkpoints: checkpoints)
     {
-      try await file.verify(on: storage)
+      do {
+        try await file.verify(on: storage)
+      } catch {
+        await locks.refuseCleanup(path)
+        report(error, attempt: .init(id: requestID, path: path))
+        throw error
+      }
       try await io.respond(403)
       return
     }

@@ -290,9 +290,11 @@ actor FinderLocks {
   }
   private struct Recent {
     let file: File
-    let expires: ContinuousClock.Instant
+    let recorded: ContinuousClock.Instant
+    var expires: ContinuousClock.Instant { recorded + .seconds(600) }
     let closed: Bool
     let failed: Bool
+    var inspectedAfterClose = false
   }
   private var items = [String: Lock]()
   private static let capacity = 512
@@ -394,7 +396,7 @@ actor FinderLocks {
       recent.removeAll(keepingCapacity: true)
     }
     older[path] = nil
-    recent[path] = Recent(file: file, expires: now + .seconds(600), closed: closed, failed: failed)
+    recent[path] = Recent(file: file, recorded: now, closed: closed, failed: failed)
   }
 
   func mutation(_ path: String, _ header: String?, now: ContinuousClock.Instant = .now) throws
@@ -412,6 +414,27 @@ actor FinderLocks {
     return record?.file
   }
 
+  /// Finder can ask about the destination again after both opens have
+  /// closed. This only withdraws the special re-create handling. A real
+  /// delete still needs its normal block or independently verified trash.
+  func inspectedEmpty(
+    _ path: String, entry: Entry, session: UInt64, since start: ContinuousClock.Instant,
+    now: ContinuousClock.Instant = .now
+  ) {
+    guard start <= now, let record = recent[path] ?? older[path],
+      !record.inspectedAfterClose, record.closed, !record.failed, !record.file.initial,
+      record.file.reservedAt != nil, record.file.session == session,
+      record.expires > now, record.recorded <= start,
+      entry.size == 0, record.file.entry == entry, record.file.path.utf8.elementsEqual(path.utf8),
+      moving[path] == nil, (items[path]?.expires ?? now) <= now
+    else { return }
+    if recent[path] != nil {
+      recent[path]?.inspectedAfterClose = true
+    } else {
+      older[path]?.inspectedAfterClose = true
+    }
+  }
+
   /// A protected volume refuses to delete a just-created empty reservation.
   /// Finder can continue by filling that same file. Treat the next locked
   /// save as a first write, not a replacement of a user document.
@@ -426,8 +449,8 @@ actor FinderLocks {
       record.file.entry == file.entry,
       record.file.session == file.session, record.file.digest == file.digest,
       record.file.path.utf8.elementsEqual(file.path.utf8),
-      record.expires > now + .seconds(540),
-      now - start < .seconds(10)
+      record.recorded > now - .seconds(60),
+      (now - start < .seconds(10) && !record.inspectedAfterClose)
         || checkpoints?.copyingSibling(
           of: file.path, session: file.session, since: start, now: now) == true
     else { return false }

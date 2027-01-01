@@ -1999,3 +1999,5 @@
 "Salve o texto e os anexos juntos em um novo documento no Mac. As pendências serão mantidas." = "Save the text and attachments together in a new document on your Mac. Pending items will be kept.";
 "Salvar pacote com anexos…" = "Save Package with Attachments…";
 "Salvar apenas o texto RTF…" = "Save RTF Text Only…";
+" byte no servidor · " = " byte on the server · ";
+" bytes no servidor · " = " bytes on the server · ";

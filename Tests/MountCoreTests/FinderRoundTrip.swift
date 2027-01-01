@@ -255,6 +255,7 @@
           Issue.record(error, "Concurrent safe save on \(kind.rawValue)")
         }
       }
+    case "interrupted-copy": try await lab.interruptedCopy()
     case "occupied": try await lab.exerciseOccupied()
     case "actions": try await lab.exerciseActions()
     case "metadata": try await lab.exerciseMetadata()

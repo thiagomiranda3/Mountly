@@ -282,6 +282,13 @@
       }
       model.changed(p.id, UploadEvent(id: UUID(), path: path, stage: .confirmed))
       guard model.issues[p.id] == nil else { throw Failure("Stale refusal") }
+      for (size, label) in [(Int64(1), L(" byte no servidor · ")), (131073, L(" bytes no servidor · "))] {
+        model.changed(
+          p.id, UploadEvent(id: UUID(), path: path, stage: .confirmed, confirmedBytes: size))
+        guard model.history.first?.text == size.formatted() + label + "Original.bin"
+        else { throw Failure("Missing exact server byte count") }
+      }
+      try capture(Panel(model: model).transfers.frame(width: 368), "upload-counts")
       let event = UUID()
       model.changed(p.id, UploadEvent(id: event, path: path, stage: .receiving))
       try exercisePreparation(model, p.id, event, path)

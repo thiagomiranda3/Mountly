@@ -16,7 +16,7 @@ DOCUMENT_TESTS = (
     "document-tags", "document-tag-conflict", "package", "package-race",
 )
 ROUNDTRIPS = (
-    "occupied", "actions", "copy", "return", "rename", "race", "companions", "conflict",
+    "interrupted-copy", "occupied", "actions", "copy", "return", "rename", "race", "companions", "conflict",
     "flush", "move-failure", "metadata", "continuation", *DOCUMENT_TESTS,
 )
 BUCKET = "mountly-test"
@@ -99,6 +99,32 @@ def package_paths(case):
     name = case + ".rtfd"
     base = name if case in ("late", "during", "after", "ready") else folder + "/" + name
     return folder, name, base
+
+
+def verify_interrupted(kind, target, entries, native):
+    complete = b"G" * 3145733
+    partial = complete[:131073]
+    previous = {"Before.bin": b"", "Prefix.bin": partial}
+    for name in (*previous, "Peer.bin"):
+        check((target / name).read_bytes() == complete, f"{kind} local source changed in {name}")
+    replacing = native and kind in ("WebDAV", "S3")
+    expected = {"ready": b"ready", "Empty.bin": b"", "Peer.bin": b"another Mac"}
+    expected.update({name: complete if replacing else data for name, data in previous.items()})
+    raw = list(entries)
+    found = set()
+    for key, value in raw:
+        if not key.startswith("Mountly-Trash-"):
+            continue
+        suffix = key.removeprefix("Mountly-Trash-")
+        token, name = suffix[:36], suffix[37:]
+        check(replacing and str(uuid.UUID(token)).upper() == token and suffix[36:37] == "-"
+              and name not in found and previous.get(name) == value,
+              f"{kind} invalid retained copy {key!r}")
+        expected[key] = value
+        found.add(name)
+    check(found == (set(previous) if replacing else set()), f"{kind} missing version after retry")
+    verify(kind, raw, expected, placeholders="exit-replaced" if replacing else "exit")
+    print("PASS independent interrupted copy, original, new version and peer", kind)
 
 
 def verify_package_races(kind, target, entries):
@@ -374,7 +400,7 @@ def verify(scope, entries, expected, *, placeholders=False):
             check(content == b"" and str(uuid.UUID(suffix)).upper() == suffix,
                   f"{scope} malformed retained directory {name!r}")
             archives.add(name[:-1])
-        elif (documents or placeholders == "race") and name.startswith("Mountly-backup-"):
+        elif (documents or placeholders in ("race", "exit", "exit-replaced")) and name.startswith("Mountly-backup-"):
             suffix = name.removeprefix("Mountly-backup-")
             check(str(uuid.UUID(suffix)).upper() == suffix, f"{scope} invalid backup name")
             backups[content] += 1
@@ -421,6 +447,13 @@ def verify(scope, entries, expected, *, placeholders=False):
         count = len(INTERRUPTED_EDITS) + 2 * 2
         check(retained == {"": count, "(A Document Being Saved By Example)": 1},
               f"{scope} unexpected save reservation count {retained}")
+    elif placeholders in ("exit", "exit-replaced"):
+        # The helper reopened an empty file before writing a prefix.
+        # A non-S3 server retains that first unmodified empty file.
+        prior = {} if scope == "S3" else {b"": 1}
+        markers = {"": 2} if scope == "WebDAV" and placeholders == "exit-replaced" else {}
+        check(retained == markers and backups == prior,
+              f"{scope} reservation or backup mismatch after interruption")
     elif placeholders == "race":
         check(retained == {"": 2} and backups == {b"": 1, b"from here": 2, b"first edit": 1},
               f"{scope} lost an original or a creation record")
@@ -523,7 +556,7 @@ def run(base, root, store, env):
             seed = {"Trabalho/Relatório + #1.txt": body, "Arquivo/": b""}
         elif mode == "rename" and kind != "S3":
             seed = {"ready": b"ready", "Archive/": b""}
-        elif mode in ("return", "rename", "package", "package-race", "document-tags", "race", "companions", "conflict", "flush", "move-failure", "metadata"):
+        elif mode in ("interrupted-copy", "return", "rename", "package", "package-race", "document-tags", "race", "companions", "conflict", "flush", "move-failure", "metadata"):
             seed = {"ready": b"ready"}
         else:
             seed = {LEAF: b"Finder fixture"}
@@ -631,6 +664,13 @@ def run(base, root, store, env):
                     errors.append(str(exc))
             if kind == "S3":
                 previous_version(store, "Direto.txt", b"Original Direto\n")
+        elif mode == "interrupted-copy":
+            try:
+                verify_interrupted(kind, target, observed_server(root, store, kind),
+                                   env.get("MOUNTLY_FINDER_NATIVE") == "1")
+            except (RuntimeError, OSError) as exc:
+                errors.append(str(exc))
+            continue
         elif mode == "occupied":
             check((target / "Contrato.txt").read_bytes() == b"The incoming version, a new text.\n",
                   "Local source changed during name conflict")

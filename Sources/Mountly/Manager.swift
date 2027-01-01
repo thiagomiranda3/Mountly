@@ -865,7 +865,12 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
     case .confirmed:
       uploads[id]?[event.id] = nil
       if event.provisional { break }
-      remember(L("Enviado · ") + name)
+      if let size = event.confirmedBytes {
+        let unit = size == 1 ? L(" byte no servidor · ") : L(" bytes no servidor · ")
+        remember(size.formatted() + unit + name)
+      } else {
+        remember(L("Enviado · ") + name)
+      }
       if let warning = saveWarnings[id], warning.path == event.path {
         if issues[id] == warning.issue { issues[id] = nil }
         saveWarnings[id] = nil

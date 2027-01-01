@@ -27,6 +27,10 @@ package struct UploadEvent: Sendable {
   /// the user's document. Never clear a save warning on its behalf.
   package let provisional: Bool
 
+  // The mounted filesystem can flush less than the user selected.
+  // This confirms only the bytes in the completed request.
+  package let confirmedBytes: Int64?
+
   /// A complete, sealed journal matched the received bytes and the
   /// file was unchanged at the time of the failure. Never infer this
   /// from a path or from the existence of a receiving journal alone.
@@ -34,13 +38,14 @@ package struct UploadEvent: Sendable {
 
   package init(
     id: UUID, path: String, stage: Stage, provisional: Bool = false,
-    localCopyVerified: Bool = false
+    localCopyVerified: Bool = false, confirmedBytes: Int64? = nil
   ) {
     self.id = id
     self.path = path
     self.stage = stage
     self.provisional = provisional
     self.localCopyVerified = localCopyVerified
+    self.confirmedBytes = confirmedBytes
   }
 }
 
@@ -263,6 +268,9 @@ package final class Bridge: @unchecked Sendable {
       let body = try HTTP.Body(h, upload: request.method == "PUT")
       if webDAVFS, request.method == "PUT", body.size != 0 { upload.unfinished = body }
       let readSession = storage.sessionGeneration
+      let inspection = request.method == "PROPFIND" && webDAVFS && write && h["depth"] == "0"
+        && storage.profile.protectFinderDeletes == true && !visible.isEmpty && h["if"] == nil
+        && !conditions.needsCurrentEntry ? ContinuousClock.now : nil
       let result = try await resolve(visible, browsing: browsing)
       let path = result.path
       let tracked = nativeGET && storage.profile.kind != .demo
@@ -308,7 +316,12 @@ package final class Bridge: @unchecked Sendable {
         let formatter = io.responseDate
         var xml = "<?xml version=\"1.0\" encoding=\"utf-8\"?><D:multistatus xmlns:D=\"DAV:\">"
         xml += properties(visible, e, formatter)
-        if checkpoint == nil { versions?.observe(path, e, session: generation) }
+        if checkpoint == nil {
+          versions?.observe(path, e, session: generation)
+          if let inspection, !e.directory, e.size == 0, path.utf8.elementsEqual(visible.utf8) {
+            await writes.inspectedEmpty(path, entry: e, session: generation, since: inspection)
+          }
+        }
         var children = [Entry]()
         if e.directory && h["depth"] != "0" {
           if let slice = result.items {

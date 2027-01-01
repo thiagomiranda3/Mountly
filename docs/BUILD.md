@@ -2339,7 +2339,7 @@ A saída mostra as requisições na montagem, durante 800 ms de espera e ao esco
 Use o ambiente de testes e o MinIO descritos acima. O exemplo não usa a área de transferência do sistema. Cada execução gera as próprias contas, arquivos, servidores e montagens de teste.
 
 ```sh
-for caso in race companions conflict flush move-failure copy metadata return rename actions occupied document document-empty document-race document-interrupt document-tags document-tag-conflict continuation package; do
+for caso in race companions conflict flush move-failure copy metadata return rename actions occupied interrupted-copy document document-empty document-race document-interrupt document-tags document-tag-conflict continuation package package-race; do
   MOUNTLY_MINIO="$PWD/.build/tools/minio" MOUNTLY_FINDER_ROUNDTRIP="$caso" \
     .build-fixtures/bin/python scripts/test_resources.py -- .build-fixtures/bin/python scripts/fixtures.py || break
 done
@@ -2366,6 +2366,7 @@ Por padrão as cópias usam `FileManager`. Para usar o processo do Finder nos ca
 | `metadata` | Gravar texto, tag, atributo próprio e um recurso de 70.001 bytes. Ejetar, remontar com outro perfil de leitura e copiar de volta. Comparar também a representação AppleDouble no servidor. |
 | `race` | Alternar 24 leituras de dados e propriedades pela mesma conexão. Recusar uma criação quando o outro cliente já ocupou o nome desde a última consulta à pasta. Reproduzir por HTTP a sequência de criação, bloqueio, gravação, fechamento e limpeza. Intervir com outro cliente antes e depois do bloqueio, mudar um arquivo já existente, retirar a origem, gravar duas vezes com o mesmo tamanho e renovar a sessão. Mover um arquivo ainda bloqueado, liberar o bloqueio pelo novo nome, reenviar e conferir as duas edições externas depois de reutilizar o nome antigo. Conferir cada pendência, inclusive o último envio após o desbloqueio quando o cache já mostra a edição de outro cliente. Alterar ou remover um documento depois do GET e antes do LOCK ou do PUT sem bloqueio. Conferir a leitura do final do arquivo e dois salvamentos consecutivos. Repetir com `MOUNTLY_FINDER_GUARD=1`. |
 | `companions` | Reproduzir a abertura dupla do Finder, o arquivo vazio, o progresso de uma pasta e a chegada de atributos reais. Repetir o envio após o desbloqueio, sem identificador. Conferir a gravação do atributo verdadeiro e preservar tanto a edição concorrente quanto a cópia recuperável em caso de conflito. |
+| `interrupted-copy` | Um processo descartável termina com o arquivo de destino aberto, sem enviar dados ou após 131.073 bytes. Repetir a cópia com o mesmo nome e alterar outro destino usando uma conexão independente. Conferir a origem, os bytes do outro cliente, as versões preservadas e os registros de atividade. |
 | `conflict` | Gravar pelo segundo cliente depois da criação vazia e antes do primeiro bloqueio nativo. Exigir erro de abertura, alerta e originais intactos. |
 | `flush` | Intervir depois da abertura ao receber o conteúdo. Exigir falha no Mountly e recuperação da edição mesmo se o chamador ignorar a falha de fechamento. |
 | `move-failure` | Repetir a intervenção tardia com o comando de mover. Registrar se o chamador removeu a origem. Conferir o arquivo exportado por Pendências e os bytes do outro cliente. |
@@ -2379,6 +2380,17 @@ Com `MOUNTLY_FINDER_GUARD=1`, os perfis de gravação usam a proteção contra e
 Com `MOUNTLY_FINDER_ROUNDTRIP=copy`, `MOUNTLY_FINDER_NATIVE=1`, `MOUNTLY_FINDER_GUARD=1` e `MOUNTLY_FINDER_DELAY=1`, o servidor FTPS implícito aguarda onze segundos antes de criar a pasta da seleção enviada pelo Mac. Confira se a pausa ocorreu uma vez, os arquivos chegaram completos e não houve aviso de exclusão nem cópia de segurança visível de uma reserva vazia. A pausa só existe no servidor de teste.
 
 As contas FTP e FTPS são descartáveis e o ensaio força deliberadamente uma violação da regra de escritor exclusivo. Os resultados não garantem exclusão mútua contra clientes que desrespeitam essa regra. O laboratório testa os serviços em loopback e não substitui a validação em servidores reais.
+
+### Repetir uma cópia interrompida
+
+O ensaio `interrupted-copy` usa um processo filho que abre um arquivo novo com criação exclusiva e sai com o descritor aberto. A origem tem 3.145.733 bytes. Um arquivo vazio legítimo serve de controle. O teste não encerra nenhum processo do sistema. A rodada padrão usa `FileManager` e exige a recusa do destino ocupado. Para pedir ao Finder que primeiro recuse e depois tente substituir, com autorização de Automação já disponível, use o comando abaixo.
+
+```sh
+MOUNTLY_MINIO="$PWD/.build/tools/minio" MOUNTLY_FINDER_ROUNDTRIP=interrupted-copy MOUNTLY_FINDER_NATIVE=1 \
+  .build-fixtures/bin/python scripts/test_resources.py -- .build-fixtures/bin/python scripts/fixtures.py
+```
+
+A montagem de teste usa a proteção de exclusões. Repita com `MOUNTLY_FINDER_DAV_QUOTED=1` para conferir também o ETag forte na listagem WebDAV. O Python lê o servidor sem usar a montagem após a ejeção. `swift test --filter finderEmptyReservationInspectedAfterClose` cobre consultas concorrentes, mudança de sessão, variações de grafia, rotação do histórico e a atividade de outra pasta na mesma seleção. Para conferir a apresentação da contagem em bytes, use `MOUNTLY_RECEIVER_UI=1 scripts/smoke.sh pt-BR` ou `en` e veja `upload-counts.png` na pasta de prévias do idioma.
 
 ### Salvar Como em pacotes RTFD
 

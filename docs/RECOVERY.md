@@ -31,6 +31,14 @@ Em **Ver pendências**, procure o nome do documento. Quando o editor usa um arqu
 
 Se a edição consistia em apagar todo o texto, a cópia recuperada pode ter zero bytes. Se o aplicativo perdeu a conexão antes de enviar o conteúdo, verifique também a cópia que ainda está aberta no editor. O Mountly só pode exportar os bytes que recebeu e conseguiu registrar. Se o destino continuar bloqueado após um erro, salve com outro nome. A proteção contra limpeza automática pode permanecer por dez minutos após o fechamento do arquivo.
 
+### Cópia interrompida antes do fim do arquivo
+
+Se o Finder ou outro programa parar durante uma cópia para o volume de rede, mantenha o original. No Finder, use **Obter Informações** e compare os tamanhos em bytes. Para dados importantes, baixe a versão do servidor com outro nome e compare o conteúdo antes de remover a origem.
+
+- O Mac pode ter criado um arquivo vazio sem enviar os dados. A criação inicial não gera um aviso de sucesso em **Transferências**.
+- Se o Mac entregar só um trecho e encerrar a gravação normalmente, o servidor pode confirmar esse trecho. A partir da compilação 283, **Transferências** mostra a contagem exata da gravação em **Nesta sessão**. Os registros não se somam. Uma segunda gravação pode substituir a primeira. **Ver pendências** só pode recuperar os bytes que chegaram ao Mountly e permaneceram no diário.
+- Para tentar de novo, prefira **Manter Ambos** ou outro nome. Com a proteção de exclusões ativa, uma substituição pelo Finder depende da preservação do destino anterior no S3 com histórico e no WebDAV. A proteção bloqueia a exclusão em SFTP, FTP e FTPS. Se o destino mudou por ação de outro cliente, verifique a nova versão antes de continuar.
+
 ### Pacote com anexos
 
 Se o editor indicar que não conseguiu salvar um documento como `.rtfd`, mantenha a janela aberta. Use **Salvar Como** ou **Duplicar** e escolha um nome novo numa pasta local do Mac. Abra a nova cópia e confira o texto e cada anexo antes de fechar o original. A recusa pode acontecer antes de o editor enviar o conteúdo. Nesse caso **Ver pendências** não tem a versão nova.
