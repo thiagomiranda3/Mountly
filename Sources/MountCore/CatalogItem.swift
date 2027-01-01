@@ -84,7 +84,7 @@ extension Remote {
       let base = try p.url(folder, directory: true)
       guard let command = CatalogItem.ftpList(name) else { throw CatalogItem.unsupported }
       let data = try call(base, method: command, listing: true, catalogItem: true)
-      let rows = try Listing.unix(data, in: folder)
+      let rows = try Listing.unix(data, in: folder, clock: p.listingClock())
       if rows.count > 1 { throw CatalogItem.unsupported }
       try CatalogItem.confirm(rows, expected: expected)
     case .dav:

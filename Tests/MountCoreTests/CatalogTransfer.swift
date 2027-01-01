@@ -3,7 +3,9 @@ import Testing
 
 @testable import MountCore
 
-private func transfer(_ data: Data, dav: Bool = false, strideSize: Int = 65535) throws
+private func transfer(
+  _ data: Data, dav: Bool = false, strideSize: Int = 65535, clock: Listing.UnixClock? = nil
+) throws
   -> CatalogBody
 {
   let base = dav ? URL(string: "https://catalog.invalid/dir/") : nil
@@ -16,13 +18,32 @@ private func transfer(_ data: Data, dav: Bool = false, strideSize: Int = 65535) 
     }
   }
   try pipe.complete(count: data.count)
-  return try pipe.body()
+  return try pipe.body(clock: clock)
 }
 
 private func read(_ response: CatalogBody, limit: Int = LargeCatalog.limit) throws -> [Entry] {
   var result = [Entry]()
   try response.pages(in: "dir", limit: limit, check: {}) { result.append(contentsOf: $0) }
   return result
+}
+
+@Test func pagedFTPDirectoryUsesOneClockAcrossAllSlices() throws {
+  var profile = Profile()
+  profile.kind = .ftps
+  profile.listingTimeZone = "Asia/Tokyo"
+  let now = try Date("2026-12-31T15:05:00Z", strategy: .iso8601)
+  let clock = try profile.listingClock(now: now)
+  let text = (0..<6500).map { n in
+    let stamp = n.isMultiple(of: 2) ? "Dec 31 23:59" : "Jan  1 00:04"
+    return "-rw-r--r-- 1 user group 6 \(stamp) Entry-\(n)\r\n"
+  }.joined()
+  let data = Data(text.utf8)
+  let response = try transfer(data, strideSize: 997, clock: clock)
+  let entries = try read(response)
+  #expect(response.slices.count > 1)
+  #expect(entries == (try Listing.unix(data, in: "dir", clock: clock)))
+  #expect(entries.first?.modified == now.addingTimeInterval(-360))
+  #expect(entries.last?.modified == now.addingTimeInterval(-60))
 }
 
 @Test func pagedFTPDirectory() throws {

@@ -525,7 +525,7 @@ final class Remote {
     try call(
       endpoint, method: dav ? "PROPFIND" : "GET", headers: dav ? ["Depth: 1"] : [], listing: true,
       catalog: transfer)
-    return try transfer.body()
+    return try transfer.body(clock: dav ? nil : p.listingClock())
   }
 
   /// A candidate for a conditional GET, never evidence of absence or a
@@ -595,7 +595,8 @@ final class Remote {
         remaining: imageBudget)
     default:
       return try Listing.unix(
-        call(p.url(path, directory: true), listing: true), in: path, remaining: imageBudget)
+        call(p.url(path, directory: true), listing: true), in: path, remaining: imageBudget,
+        clock: p.listingClock())
     }
   }
   func read(_ path: String, entry: Entry, at: Int64, count: Int) throws -> Data {

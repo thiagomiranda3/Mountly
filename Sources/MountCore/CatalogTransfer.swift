@@ -80,9 +80,9 @@ final class CatalogTransfer {
     try flush()
     completed = true
   }
-  func body() throws -> CatalogBody {
+  func body(clock: Listing.UnixClock? = nil) throws -> CatalogBody {
     guard completed else { throw Failure(L("Listagem incompleta."), 502) }
-    return CatalogBody(file: file, slices: slices, base: base)
+    return CatalogBody(file: file, slices: slices, base: base, clock: clock)
   }
 }
 
@@ -90,6 +90,7 @@ struct CatalogBody: Sendable {
   let file: CatalogFile
   let slices: [CatalogFile.Slice]
   let base: URL?
+  let clock: Listing.UnixClock?
   func batches(in path: String, _ receive: @escaping ([Entry]) throws -> Void) throws {
     if let base {
       let stream = CatalogStream(self)
@@ -101,7 +102,7 @@ struct CatalogBody: Sendable {
       if let problem = stream.streamError { throw problem }
       guard stream.exhausted else { throw CatalogFile.damaged }
     } else {
-      let clock = Listing.UnixClock()
+      let clock = clock ?? Listing.UnixClock()
       var buffer = Data()
       for slice in slices {
         try Task.checkCancellation()

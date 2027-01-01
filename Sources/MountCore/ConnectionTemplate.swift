@@ -9,6 +9,7 @@ package struct ConnectionTemplate: Codable, Sendable {
   let ttl: Int, bandwidth: Int
   let nfsMountPort: Int?
   let smbGuest: Bool?
+  let listingTimeZone: String?
 
   package init(_ p: Profile) {
     format = 1
@@ -18,6 +19,7 @@ package struct ConnectionTemplate: Codable, Sendable {
     port = p.port
     nfsMountPort = p.kind == .nfs ? p.nfsMountPort : nil
     smbGuest = p.kind == .smb && p.smbGuest == true ? true : nil
+    listingTimeZone = p.kind.usesUnixListing ? p.listingTimeZone : nil
     root = p.kind == .crypt ? "" : p.root
     bucket = p.kind == .s3 ? p.bucket : ""
     region = p.kind == .s3 ? p.region : "us-east-1"
@@ -25,6 +27,7 @@ package struct ConnectionTemplate: Codable, Sendable {
     bandwidth = p.bandwidth
   }
   package func encoded() throws -> Data {
+    _ = try kind.checkedListingZone(listingTimeZone)
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
     return try encoder.encode(self)
@@ -46,6 +49,8 @@ package struct ConnectionTemplate: Codable, Sendable {
     p.port = t.port
     p.nfsMountPort = t.nfsMountPort
     p.smbGuest = t.smbGuest
+    p.listingTimeZone = t.listingTimeZone
+    _ = try t.kind.checkedListingZone(t.listingTimeZone)
     p.root = t.root
     if t.kind == .s3 {
       p.bucket = t.bucket

@@ -166,7 +166,7 @@
       }
     }
 
-    func checkCreationDate(_ item: URL, _ label: String) throws {
+    func checkCreationDate(_ item: URL, _ label: String, expected: Int? = nil) throws {
       var attributes = stat()
       try #require(lstat(item.path, &attributes) == 0)
       let created = attributes.st_birthtimespec.tv_sec
@@ -174,15 +174,24 @@
       print("COPY dates", label, "created", created, "modified", modified)
       #expect(modified > 0)
       #expect(created > 0, "Missing creation time on \(label)")
+      if let expected {
+        #expect(modified == expected, "Wrong modification time on \(label)")
+        #expect(created == expected, "Wrong projected creation time on \(label)")
+      }
     }
 
     func exerciseCopies() async throws {
+      let timestamp = try String(contentsOf: root.appending(path: "CopyTime.txt"), encoding: .ascii)
+      let minute = try #require(Int(timestamp))
       let manifest = try JSONDecoder().decode(
         [String: [String: Int64]].self,
         from: Data(contentsOf: root.appending(component: "CopySizes.json")))
       for (i, kind) in fixtureProviders.enumerated() {
         let next = fixtureProviders[(i + 1) % fixtureProviders.count]
-        let from = try profile(kind, hidden: true, writable: false)
+        var from = try profile(kind, hidden: true, writable: false)
+        // pyftpdlib emits UTC. The SFTP fixture follows the test Mac.
+        if kind.usesFTP { from.listingTimeZone = "UTC" }
+        let expected = kind.usesUnixListing ? minute : nil
         let to = try profile(next, hidden: true, writable: true)
         try #require(to.canWrite)
         try await mounted(from) { source, _ in
@@ -191,8 +200,9 @@
             path: "Download-" + kind.rawValue, directoryHint: .isDirectory)
           try await transfer(remote, to: download)
           for name in ["vazio.txt", "Amostra + #1.bin"] {
-            try checkCreationDate(remote.appending(component: name), kind.rawValue)
-            try checkCreationDate(download.appending(component: name), "Mac")
+            try checkCreationDate(
+              remote.appending(component: name), kind.rawValue, expected: expected)
+            try checkCreationDate(download.appending(component: name), "Mac", expected: expected)
           }
           print("PASS copied", kind.rawValue, "to Mac")
           let sizes = try #require(manifest[next.rawValue])

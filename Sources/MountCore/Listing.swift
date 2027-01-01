@@ -54,7 +54,7 @@ enum Listing {
   /// LIST and the SFTP long name give recent files a time instead of a
   /// year. Anchor the whole listing, including all streamed batches, to
   /// the most recent such date with room for a server in another zone.
-  struct UnixClock {
+  struct UnixClock: Sendable {
     private let calendar: Calendar
     private let horizon: DateComponents
     private static let months = [

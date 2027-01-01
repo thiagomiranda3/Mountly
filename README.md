@@ -8,7 +8,7 @@ Volumes remotos no Finder, controlados por um único ícone na barra de menus. F
 
 **1.0.0-rc.34** · [Conferir a versão ao copiar pelo Finder](docs/STATUS.md#compilação-311), [recuperar um arquivo pelo aviso de envio](docs/STATUS.md#compilação-306), [extrair ZIP](docs/STATUS.md#compilação-304), [resolver conflitos ao substituir](docs/STATUS.md#compilação-303) e [copiar seleções entre volumes](docs/STATUS.md#compilação-300). Veja também [pastas grandes](docs/STATUS.md#compilação-290), [conversão de discos antigos](#converter-um-disco-de-edição-antigo) e [Salvar Como para pacotes com anexos](docs/STATUS.md#compilação-281).
 
-**Em desenvolvimento** · [Avisos de leitura por arquivo](docs/STATUS.md#compilação-312), [datas das cópias locais](docs/STATUS.md#compilação-315), [edição após a Visualização Rápida](docs/STATUS.md#compilação-316) e [datas na virada do ano](docs/STATUS.md#compilação-317).
+**Em desenvolvimento** · [Avisos de leitura por arquivo](docs/STATUS.md#compilação-312), [datas das cópias locais](docs/STATUS.md#compilação-315), [edição após a Visualização Rápida](docs/STATUS.md#compilação-316) e [ajuste do fuso por servidor](#fuso-do-servidor).
 
 **1.0.0-rc.25** · [Cópias pelo Finder](#copiar-pelo-finder), [renomear arquivos em lote no S3](#renomear-arquivos-em-lote-no-s3) e [escolher outra pasta para duplicar arquivos no S3 e no WebDAV](#duplicar-em-outra-pasta-do-mesmo-volume).
 
@@ -1282,6 +1282,12 @@ O canal extra de leitura só abre sob demanda. O Mountly mantém a fila normal s
 A extensão [FSKit](https://developer.apple.com/documentation/fskit) de leitura também compila. A versão com extensão requer assinatura, perfis de provisionamento, grupo de Chaves compartilhado e ativação da extensão. A montagem direta em `/Volumes` permanece experimental e sem validação em máquina provisionada. Veja [compilação e distribuição](docs/BUILD.md).
 
 Em SMB e NFS, o painel solicita ao macOS a montagem e a ejeção diretamente. A ponte, o diário de gravação, as cópias offline pelo painel e os limites de banda do Mountly não se aplicam a esses volumes. Valide o acesso no seu servidor antes de habilitar gravação. Se o Finder acusar falha após uma queda, mantenha a cópia local. Confira o destino antes de reenviar. Nos [testes de interrupção](docs/STATUS.md#compilação-27), o servidor SMB recebeu o arquivo inteiro mesmo quando o macOS informou falha ao sincronizar.
+
+#### Fuso do servidor
+
+A partir da compilação 318, se os horários de uma conexão FTP, FTPS ou SFTP aparecem adiantados ou atrasados, abra **Editar → Limites desta conexão → Fuso do servidor**. Escolha **UTC** ou busque a cidade que corresponde à hora usada na listagem. Por exemplo, se o servidor lista 12h17 em UTC, a mesma data aparece às 9h17 em São Paulo. Escolha **Horário deste Mac** para voltar ao padrão.
+
+A opção só muda a interpretação de datas sem fuso. Os arquivos no servidor ficam intactos. O servidor pode informar apenas o minuto ou o dia. Quando a criação original é desconhecida, o volume de rede usa a modificação como referência para o Finder.
 
 #### Escolher o modo FTPS
 

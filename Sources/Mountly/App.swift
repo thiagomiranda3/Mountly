@@ -923,6 +923,9 @@ struct Editor: View {
                   Text(L("Zero usa os ajustes gerais.")).font(.caption).foregroundStyle(.secondary)
                 }
                 memoryPicker
+                if kind.usesUnixListing {
+                  ServerTimeZonePicker(selection: $account.profile.listingTimeZone)
+                }
                 if kind != .crypt {
                   Toggle(
                     L("Registrar atividades por arquivo"),

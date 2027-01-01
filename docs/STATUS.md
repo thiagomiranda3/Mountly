@@ -10,6 +10,14 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC35 · Em desenvolvimento
 
+### Compilação 318
+
+**[M318 · Fuso por conexão](../README.md#fuso-do-servidor).** Em FTP, FTPS explícito e implícito e SFTP, a listagem, o catálogo em blocos e as consultas individuais interpretam as datas sem fuso com a mesma configuração. Conexões existentes continuam usando a hora do Mac. A busca reconhece nomes com e sem acento. A lista de cidades só é preparada quando o seletor abre. A escolha acompanha o modelo da conexão e o backup das configurações.
+
+O [ensaio de cópia](BUILD.md#datas-no-finder-e-na-cópia-local) fixou a modificação de dois arquivos em 30 de dezembro de 2026 às 12h17 UTC. Com o fuso UTC nas três variantes de FTP e o padrão no SFTP, as 16 medições devolveram o mesmo instante na montagem e no Mac, tanto via Finder quanto via FileManager. Com isso, as cópias dos três servidores FTP deixaram de apresentar a diferença de três horas. O horário de criação exibido para esses arquivos continua sendo uma aproximação baseada na modificação.
+
+As duas rodadas passaram pelos 18 trajetos nos seis serviços. Os bytes e as pastas vazias conferiram após a ejeção. Passaram 1.037 testes Swift, incluindo mudanças de horário de verão, links simbólicos, dados inválidos e 6.500 arquivos em vários blocos de um catálogo com o fuso de Tóquio.
+
 ### Compilação 317
 
 **[M318 · Datas sem ano em FTP, FTPS e SFTP](BUILD.md#catálogos-grandes).** Em 1º de janeiro de 2027, a listagem `Dec 31 23:55` de São Paulo era interpretada como 1º de janeiro de 2028 às 02h55 UTC. Agora corresponde a 1º de janeiro de 2027 às 02h55 UTC. A comparação de revisões continua exigindo a data completa disponível e os nomes remotos originais. A correção usa uma referência por listagem, inclusive no catálogo em blocos, sem tráfego adicional.
@@ -63,6 +71,8 @@ O ensaio passou em português na configuração de depuração e em inglês na c
 [Baixar o pacote e o SHA-256](https://github.com/thiagomiranda3/Mountly/releases/tag/v1.0.0-rc.34). A revisão `d64d2fe` passou no [GitHub Actions](https://github.com/thiagomiranda3/Mountly/actions/runs/53131908594) e na validação local de 1 h 40 min e 20 s. A rodada incluiu 1.022 testes Swift, o Thread Sanitizer, 2.000 operações com conferência de versões e exclusões, 80 encerramentos forçados e 60 verificações da interface em português e inglês. A migração de disco de 32 GiB passou. A expansão que exige 129 GiB livres ficou de fora.
 
 O DMG baixado do GitHub tem 43.308.032 bytes e coincidiu byte a byte com a imagem verificada. O SHA-256 é `eb2553a6c5fdf5dc8e792a4e9740db7e51619f672ca4ea4b9c4080f1b2b4cdce`.
+
+**[Processo instalado](BUILD.md#medir-o-aplicativo-instalado).** Em 180,06 s de repouso sem volumes do aplicativo instalado, a memória física permaneceu em 19,03 MiB nas sete amostras. Foram 0,000297 s de CPU, média de 0,000165% de um núcleo, três ativações por interrupção e zero bytes lidos e gravados nos contadores do processo principal. É uma janela curta e não inclui auxiliares do macOS.
 
 ### Compilação 311
 

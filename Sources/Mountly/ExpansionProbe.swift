@@ -17,10 +17,28 @@
     }
 
     static func exercise(_ model: Manager) async throws {
+      let zones = ServerZoneList.options(matching: "")
+      let translated = try await ServerZoneList.names(in: Locale(identifier: "pt_BR"))
+      guard zones.first == .some(nil), zones.dropFirst().first == "UTC",
+        Set(zones).count == zones.count,
+        ServerZoneList.options(matching: "são paulo").contains("America/Sao_Paulo"),
+        ServerZoneList.options(matching: "tokyo").contains("Asia/Tokyo"),
+        ServerZoneList.options(matching: "toquio", names: translated).contains("Asia/Tokyo"),
+        ServerZoneList.options(matching: "not-a-time-zone").isEmpty,
+        ServerTimeZonePicker.city("America/Argentina/Buenos_Aires") == "Buenos Aires",
+        ServerZoneList.offset("UTC", at: .now) == "UTC",
+        ServerZoneList.offset("Asia/Tokyo", at: .now) == "UTC+09:00"
+      else { throw Failure("Invalid server time zone choices") }
+      try capture(ServerZoneList(selected: "America/Sao_Paulo", choose: { _ in }), "server-zones")
+      try capture(
+        ServerTimeZonePicker(selection: .constant("America/Argentina/Buenos_Aires"))
+          .frame(width: 290).padding(), "server-zone-field")
+      print("PASS local clock, UTC, unique city choices and accent-independent search", zones.count)
       for kind in Provider.allCases where kind.web || kind.usesRename || kind.cloud {
         for (width, height) in [(CGFloat(335), CGFloat(320)), (335, 460), (368, 460)] {
           var profile = Profile()
           profile.kind = kind
+          if kind.usesUnixListing { profile.listingTimeZone = "America/Sao_Paulo" }
           let probe = ExpansionProbe()
           probe.viewport = height
           let host = NSHostingView(

@@ -78,7 +78,7 @@ extension Remote {
     guard let fingerprint = review.fingerprint else {
       throw SSHHostIssue(reason: .unverified, fingerprint: nil)
     }
-    _ = try Listing.unix(data, in: "")
+    _ = try Listing.unix(data, in: "", clock: p.listingClock())
     return .verifiedSSH(fingerprint)
   }
 

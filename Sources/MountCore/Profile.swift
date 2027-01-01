@@ -35,6 +35,18 @@ package enum Provider: String, Codable, CaseIterable, Identifiable, Sendable {
   package var usesFTP: Bool { self == .ftp || protectedFTP }
   package var supportsLargeCatalog: Bool { web || usesRename }
   package var usesRename: Bool { self == .sftp || usesFTP }
+  package var usesUnixListing: Bool { self == .sftp || usesFTP }
+
+  private static let serverZones = Set(TimeZone.knownTimeZoneIdentifiers).union(["UTC"])
+
+  func checkedListingZone(_ id: String?) throws -> TimeZone? {
+    guard let id else { return nil }
+    guard usesUnixListing, id.utf8.count <= 128, Self.serverZones.contains(id),
+      let zone = TimeZone(identifier: id)
+    else { throw Failure(L("Revise o fuso horário do servidor.")) }
+    return zone
+  }
+
   package var writable: Bool { web || usesRename || native }
   package var port: Int {
     switch self {
@@ -128,6 +140,14 @@ package struct Profile: Identifiable, Codable, Sendable, Equatable {
   package var port = 22
   package var nfsMountPort: Int?
   package var smbGuest: Bool?
+  // Both FTP LIST and the SFTP v3 long name can omit the time zone.
+  // An old profile follows the Mac, just as before.
+  package var listingTimeZone: String?
+
+  func listingClock(now: Date = .now) throws -> Listing.UnixClock {
+    try Listing.UnixClock(now: now, timeZone: kind.checkedListingZone(listingTimeZone) ?? .current)
+  }
+
   package var auto = false, allowPlain = false
   package var readOnly = true {
     didSet { if readOnly { ftpWriterTarget = nil } }
@@ -255,6 +275,7 @@ package struct Profile: Identifiable, Codable, Sendable, Equatable {
   package func validate() throws {
     try validateAWS()
     try validateLoginTarget()
+    _ = try kind.checkedListingZone(listingTimeZone)
     guard Self.validName(name)
     else { throw Failure(L("Informe um nome de volume válido.")) }
     if networkRule == .ethernet && !(wifi ?? "").isEmpty {

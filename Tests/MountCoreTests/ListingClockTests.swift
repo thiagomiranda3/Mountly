@@ -49,3 +49,84 @@ private func unixTimes(_ fields: [String], now: String, zone: TimeZone) throws -
   #expect(missing[0] == .distantPast)
   #expect(missing[1] == (try Date("2024-03-10T07:30:00Z", strategy: .iso8601)))
 }
+
+@Test func unixListingZonesSurviveConnectionTemplatesAndSettingsArchives() throws {
+  let when = try Date("2027-01-01T03:15:00Z", strategy: .iso8601)
+  for kind in [Provider.sftp, .ftp, .ftps, .implicitFTPS] {
+    var p = Profile()
+    p.kind = kind
+    p.name = "Photos"
+    p.host = "files.example"
+    p.user = "fixture"
+    let original = try JSONEncoder().encode(p)
+    #expect(!String(decoding: original, as: UTF8.self).contains("listingTimeZone"))
+    let legacy = try JSONDecoder().decode(Profile.self, from: original)
+    #expect(try legacy.kind.checkedListingZone(legacy.listingTimeZone) == nil)
+    #expect(
+      try ConnectionTemplate.read(ConnectionTemplate(legacy).encoded()).profile.listingTimeZone
+        == nil)
+    for (zone, expected) in [
+      ("UTC", "2026-12-31T23:55:00Z"),
+      ("America/Sao_Paulo", "2027-01-01T02:55:00Z"),
+      ("Asia/Tokyo", "2026-12-31T14:55:00Z"),
+    ] {
+      p.listingTimeZone = zone
+      let record = SettingsArchive.Connection(p, favorites: [], includeNetworks: false)
+      let backup = try SettingsArchive(connections: [record], performance: SettingsArchive.defaults)
+      let archive = try SettingsArchive.read(backup.encoded())
+      let restored = try #require(archive.connections.first).draft().profile
+      #expect(restored.listingTimeZone == zone && restored.readOnly && restored.user.isEmpty)
+      let row = "-rw-r--r-- 1 user group 42 Dec 31 23:55 Café\r\n"
+      let files = try Listing.unix(Data(row.utf8), clock: restored.listingClock(now: when))
+      let instant = try Date(expected, strategy: .iso8601)
+      #expect(files == [Entry(name: "Café", size: 42, modified: instant)])
+      #expect(try JSONDecoder().decode(Profile.self, from: JSONEncoder().encode(p)) == p)
+    }
+  }
+}
+
+@Test func unixListingZoneRejectsUnrecognizedAndUnrelatedSettings() throws {
+  var p = Profile()
+  p.host = "files.example"
+  p.name = "Files"
+  for bad in [
+    "", "Not/A_Zone", "UTC\u{0000}ignored", "/etc/localtime", String(repeating: "a", count: 500),
+  ] {
+    p.listingTimeZone = bad
+    #expect(throws: Failure.self) { try p.validate() }
+    #expect(throws: Failure.self) { try ConnectionTemplate(p).encoded() }
+    let forged = try JSONEncoder().encode(ConnectionTemplate(p))
+    #expect(throws: Failure.self) { try ConnectionTemplate.read(forged) }
+  }
+  p.listingTimeZone = "UTC"
+  p.kind = .dav
+  #expect(throws: Failure.self) { try p.validate() }
+  var document = try #require(
+    JSONSerialization.jsonObject(with: ConnectionTemplate(p).encoded()) as? [String: Any])
+  #expect(document["listingTimeZone"] == nil)
+  document["listingTimeZone"] = "UTC"
+  #expect(throws: Failure.self) {
+    try ConnectionTemplate.read(JSONSerialization.data(withJSONObject: document))
+  }
+}
+
+@Test func unixListingUsesSeasonalOffsetsAndNeverTreatsLinksAsFiles() throws {
+  var p = Profile()
+  p.kind = .implicitFTPS
+  p.listingTimeZone = "America/New_York"
+  let now = try Date("2026-08-11T15:20:00Z", strategy: .iso8601)
+  let clock = try p.listingClock(now: now)
+  let text =
+    [
+      "-rw-r--r-- 1 owner group 5 Mar  1 08:00 Cold",
+      "lrwxrwxrwx 1 owner group 4 Jul 31 09:00 Alias -> Cold",
+      "-rw-r--r-- 1 owner group 5 Aug  9 08:00 Warm",
+    ].joined(separator: "\r\n") + "\r\n"
+  let entries = try Listing.unix(Data(text.utf8), remaining: 2, clock: clock)
+  #expect(entries.map(\.name) == ["Cold", "Warm"])
+  #expect(
+    entries.map(\.modified)
+      == (try [
+        "2026-03-01T13:00:00Z", "2026-08-09T12:00:00Z",
+      ].map { try Date($0, strategy: .iso8601) }))
+}

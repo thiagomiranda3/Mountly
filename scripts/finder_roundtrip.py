@@ -11,6 +11,7 @@ import plistlib
 import re
 import subprocess
 import tempfile
+import time
 import unicodedata
 import uuid
 
@@ -1187,6 +1188,9 @@ def run(base, root, store, env):
         put_disk(target / "Input", attachments)
     elif mode == "copy":
         put_disk(target / "Input", selection("Mac"))
+        # A known recent whole minute also covers December during a January run.
+        copy_time = (int(time.time()) // 86400 - 2) * 86400 + 12 * 3600 + 17 * 60
+        (target / "CopyTime.txt").write_text(str(copy_time), encoding="ascii")
         # Known fixture lengths let the Swift test distinguish an initial
         # zero-byte PUT from a completed selection, even on Finder errors.
         sizes = {}
@@ -1261,6 +1265,10 @@ def run(base, root, store, env):
             if mode == "visibility" and kind == "S3":
                 seed["Stalled/Check.txt"] = b"held"
         put_server(root, store, kind, seed)
+        if mode == "copy" and kind in ("FTP", "FTPS", "FTPS-Implicit", "SFTP"):
+            for name in ("vazio.txt", "Amostra + #1.bin"):
+                item = root / f"Finder-{kind}" / "Remote" / name
+                os.utime(item, (copy_time, copy_time), follow_symlinks=False)
         if mode == "continuation" and kind != "S3":
             match_finder_timestamp(root / f"Finder-{kind}" / "Changed")
     timeout = 1200 if bulk else 420

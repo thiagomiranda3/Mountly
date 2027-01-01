@@ -1890,6 +1890,8 @@ O índice usa [ListObjectsV2](https://docs.aws.amazon.com/AmazonS3/latest/API/AP
 
 ### Catálogos grandes
 
+O catálogo em blocos e a listagem comum usam o mesmo calendário da conexão. `swift test --filter 'unixListing|pagedFTPDirectory'` inclui uma listagem de 6.500 nomes em Tóquio, atravessando a virada do ano e mais de um bloco. Confira também o descarte dos links simbólicos, o horário de verão, os perfis antigos e a restauração dos modelos de conexão. Um horário repetido na volta do horário de verão pode representar dois instantes. Não use a data sozinha para autorizar uma alteração.
+
 Para conferir o ano e o minuto de cada item no FTP e SFTP, gere 30 mil horários distintos. O servidor e o cliente do teste usam UTC para evitar ambiguidade na volta do horário de verão. A primeira execução compila os testes em modo otimizado. O arquivo final de 64 KiB deve ser legível e ter o conteúdo esperado. Remova `--vary-dates` para comparar com uma data repetida.
 
 ```sh
@@ -2581,6 +2583,10 @@ Nos modos `copy` e `interrupted-copy`, o laboratório de depuração tem uma ref
 No caso interrompido, `COPY interrupted` mostra apenas a criação vazia antes do primeiro byte. Depois de uma gravação de 131.073 bytes de um total de 3.145.733, a ponte pode receber um PUT que declara exatamente 131.073 e responde com sucesso. O teste reconhece o prefixo porque conhece a origem. O volume comum não recebe o manifesto e não consulta a área de transferência para inferir o tamanho original.
 
 ### Datas no Finder e na cópia local
+
+O caso `copy` fixa a modificação do arquivo vazio e do binário às 12h17 UTC de dois dias antes do ensaio em quatro servidores de teste. O FTP e as duas variantes de FTPS do pyftpdlib emitem em UTC. O SFTP do laboratório usa o horário do Mac. As linhas `COPY dates` devem trazer o mesmo instante nos dois campos de cada arquivo desses quatro serviços no volume e no Mac. Repita com `MOUNTLY_FINDER_NATIVE=1` para conferir a cópia do Finder em vez de FileManager.
+
+A [listagem LIST](https://www.rfc-editor.org/rfc/rfc959.html#section-4.1.3) pode omitir o fuso. A regra de [horários em UTC para comandos como MLSD](https://www.rfc-editor.org/rfc/rfc3659.html#section-7.5.2) não permite inferir o fuso de LIST. O Mountly aplica o [fuso escolhido para a conexão](../README.md#fuso-do-servidor), sem abrir uma segunda consulta nem trocar o comando que distingue links simbólicos.
 
 O laboratório `copy` lê `st_birthtimespec` e `st_mtimespec` em arquivos conhecidos de cada servidor e nas cópias locais. Use o caso `gestures` abaixo com `MOUNTLY_GESTURE_EXTRA=` para conferir na interface. Arraste `São + 50% #1.bin` do Mac para o S3, depois do S3 para o SFTP e por último do SFTP para a pasta local `Volta`. A prévia em colunas e o arquivo em `Volta` devem ter datas válidas. Repita por colagem em uma rodada nova. Compare os dois resultados. No ensaio inicial, `FileManager` atribuiu uma data local válida mesmo quando o Finder preservou zero.
 
