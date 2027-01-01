@@ -1,4 +1,4 @@
-# Mountly 1.0.0-rc.31
+# Mountly 1.0.0-rc.32
 
 ## Validação entre macOS e Linux
 
@@ -8,7 +8,19 @@
 
 Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-existing` retornaram sucesso e sobrescreveram uma criação concorrente confirmada pelo Linux. O ensaio do FTPS registrou respostas de sucesso do servidor com transferências incompletas. O rclone recusou dois desses envios em 12 tentativas na rodada com os seis protocolos. A frequência variou entre as rodadas. Isso reforça a importância da conferência de conteúdo. A causa das interrupções entre esses dois programas continua indeterminada.
 
-## RC31 · Em desenvolvimento
+## RC32 · Em desenvolvimento
+
+### Compilação 303
+
+**[M311 · Repetir a cópia enquanto outro cliente grava](BUILD.md#atalhos-em-uma-janela-do-finder).** No Finder, o ensaio interrompeu o processo de cópia antes do primeiro byte e depois de 131.073 bytes. Parar preservou o destino vazio. Manter Ambos criou o segundo arquivo de 3.145.733 bytes. Substituir recuperou a cópia completa e guardou os 131.073 bytes anteriores na lixeira protegida. Enquanto o Finder perguntava sobre o terceiro arquivo, o segundo cliente publicou outra versão. O Finder mostrou o erro `-50` ao tentar substituir. Após a ejeção, o histórico do MinIO continha as três versões esperadas, sem marcador de exclusão desse arquivo.
+
+Um controle da ponte encontrou outra sequência. Uma nova consulta de metadados entre a pergunta e a resposta podia associar a escolha à versão do outro cliente. O serviço respondeu 204 ao pedido de exclusão do arquivo ainda não lido. A operação guardou a versão na lixeira protegida, mas devia ter sido recusada. Com a correção, o mesmo pedido retorna 412. Após mudança, consumo ou descarte da referência anterior, uma listagem sozinha não permite substituir ou excluir. O registro de gravações locais confere a revisão que o Finder voltou a ver. O filtro de nomes usa resumos de tamanho limitado e só pode recusar. Não há consultas periódicas.
+
+**[M309 · Avisos no menu](../README.md#copiar-pelo-finder).** A revisão da versão, a exclusão sem confirmação, o movimento e o envio têm avisos independentes, mesmo no mesmo caminho. Uma confirmação de envio não oculta o resultado da exclusão. O menu orienta a manter as duas cópias quando não foi possível validar a versão. Uma resposta HTTP 412 durante uma alteração remota não basta para assegurar que o servidor não executou a operação.
+
+Passaram 1.011 testes Swift, 32 casos com Thread Sanitizer e a repetição no MinIO com o mesmo detector. A segunda rodada na janela do Finder, com a correção, confirmou o alerta específico de versão e a integridade dos dois lados depois da ejeção. O ensaio de interface em português e inglês verificou quatro avisos simultâneos e uma nova confirmação de envio. O laboratório também cobriu remoção protegida no macOS para WebDAV e S3, dezoito recusas no acesso WebDAV e a retomada de leitura nos seis protocolos.
+
+## RC31 · Substituída durante a validação
 
 ### Compilação 302
 
@@ -20,7 +32,9 @@ Depois da correção, duas rodadas de ⌥⌘V no Finder concluíram os quatro mo
 
 Passaram 1.006 testes Swift e os 21 casos selecionados com Thread Sanitizer. A ponte recusou a leitura incompleta, o trecho final sem verificação do arquivo inteiro e a troca de um único byte por outro cliente antes da remoção.
 
-## RC30 · Em validação
+## RC30 · Substituída durante a validação
+
+A verificação da extração de ZIP no FTP registrou um erro de `chmod` do `ditto` e um aviso de conflito no Mountly. A verificação de CRC, as pastas, os arquivos e os bytes conferiram nos seis servidores. O erro de reabertura ainda exige investigação.
 
 ### Compilação 301
 

@@ -2569,7 +2569,7 @@ As contas FTP e FTPS são descartáveis e o ensaio força deliberadamente uma vi
 O caso `gestures` usa arquivos sintéticos, S3 com histórico no MinIO e SFTP local. A validação de versão usa `MOUNTLY_GESTURE_CONTROL=1`. Nesse modo, `FileManager` opera com montagens ocultas e deixa a área de transferência e as janelas do usuário intactas. Com `MOUNTLY_GESTURE_BUSY=1`, o teste mantém um arquivo aberto, exige a recusa da ejeção e lê os mesmos bytes antes de fechar o arquivo e tentar de novo.
 
 ```sh
-for caso in selection duplicate conflicts same-folder outbound; do
+for caso in selection duplicate conflicts same-folder outbound retry; do
   MOUNTLY_MINIO="$PWD/.build/tools/minio" MOUNTLY_FINDER_ROUNDTRIP=gestures \
     MOUNTLY_FINDER_GUARD=1 MOUNTLY_GESTURE_EXTRA="$caso" \
     MOUNTLY_GESTURE_CONTROL=1 MOUNTLY_GESTURE_BUSY=1 \
@@ -2594,7 +2594,10 @@ Aguarde a criação de `ready` no caminho informado. Ele contém os nomes dos vo
 | `conflicts` | Copie o `Contrato.txt` local para cada pasta do S3. Interrompa em `Cancelar`, escolha **Manter Ambos** em `Ambos` e **Substituir** em `Substituir`. Copie `Mover.txt` local e use ⌥⌘V na raiz do S3. |
 | `same-folder` | No S3 e no SFTP, selecione `Colar.bin`, use ⌘C e ⌘V na própria pasta e depois duplique `Duplicar.bin` com ⌘D. Deixe o Finder escolher os nomes. |
 | `outbound` | Em cada volume, mova `Export-…` para a pasta local `Volta` com ⌘C e ⌥⌘V. Mova `Switch-…` para o outro volume com os mesmos atalhos. Ainda na pasta que recebeu o arquivo, use ⌘C nele e ⌘V em `Volta`. |
+| `retry` | O ensaio interrompe um processo antes do primeiro byte de `Before.bin` e depois de 131.073 bytes de `Prefix.bin` e `Peer.bin`. Cole `Before.bin` no S3 e interrompa. Cole outra vez e escolha **Manter Ambos**. Cole `Prefix.bin` e escolha **Substituir**. Para `Peer.bin`, siga a etapa abaixo antes de responder. |
 | vazio | Faça o percurso do arquivo único, sem duplicar. |
+
+Em `retry`, cole `Peer.bin` no S3. Enquanto o Finder pergunta se deve substituir o destino, crie `peer-request` ao lado de `ready`. Aguarde o arquivo `peer-ready`, que confirma a nova versão no servidor. Só então escolha **Substituir**. O Finder deve recusar a operação. Neste Mac, o código exibido foi `-50`. O critério é a integridade das versões, independentemente da mensagem do sistema. Após a ejeção, o ensaio verifica os originais locais, os dois arquivos de `Before`, a cópia completa e os 131.073 bytes anteriores de `Prefix`, além do histórico de `Peer` sem remoção. O controle automático também intercala duas consultas `PROPFIND` com uma escrita do segundo cliente, sem ler o arquivo antes de solicitar `DELETE`. A resposta esperada é HTTP 412.
 
 Feche só a aba de teste. Em outro terminal, crie o arquivo vazio `finish` ao lado de `ready` com `touch` no caminho indicado pelo ensaio. O prazo é de 15 minutos. A ejeção exige a identidade da montagem original. Se o Finder ainda estiver usando o volume, a rodada interativa aguarda e repete a solicitação sem forçar. O Python compara os originais, os destinos locais e os servidores após a ejeção. Em caso de erro interativo, o caminho preservado aparece no terminal. Verifique o conteúdo e as montagens antes de limpar o laboratório.
 

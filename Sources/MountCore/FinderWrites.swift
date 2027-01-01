@@ -525,9 +525,11 @@ struct FinderWrites: Sendable {
       }
     } catch {
       if protect {
-        events(
-          UploadEvent(
-            id: requestID, path: path, stage: .retentionFailed(error.localizedDescription)))
+        let reason = error.localizedDescription
+        let stage: UploadEvent.Stage =
+          (error as? Failure)?.requiresFinderReview == true
+          ? .retentionReview(reason) : .retentionFailed(reason)
+        events(UploadEvent(id: requestID, path: path, stage: stage))
       } else if storage.profile.kind == .s3 {
         // A compatible bucket can version the files but omit a version
         // for an empty directory marker. Never delete without history.

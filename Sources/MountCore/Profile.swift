@@ -53,6 +53,13 @@ package struct Failure: LocalizedError, Sendable {
   enum Interruption: Sendable { case transport, incompleteFTPList }
   let interruption: Interruption?
   var interrupted: Bool { interruption != nil }
+  // A failed identity check can be explained before the recycle
+  // starts. A late HTTP 412 by itself never proves that nothing moved.
+  private(set) var requiresFinderReview = false
+  init(finderReview message: String) {
+    self.init(message, 412)
+    requiresFinderReview = true
+  }
   // Some compatible services version regular objects but not folder
   // markers. Only a missing version before DELETE has this meaning.
   private(set) var missingMarkerVersion = false

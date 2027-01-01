@@ -88,3 +88,32 @@ import Testing
   #expect(other.shouldNotify(.exportCopy, now: start) == true)
   #expect(warnings.shouldNotify(.keepOriginal, now: start + .seconds(2)) == true)
 }
+
+@Test func finderConflictsDoNotReplaceAnUploadOrAnAmbiguousRemoval() throws {
+  let now = ContinuousClock.now
+  let path = "Há arquivos/Before.bin"
+  var warnings = FinderSaveWarnings()
+  let actions: [FinderSaveWarnings.Operation] = [.move, .removalReview, .removal, .save]
+  for operation in actions {
+    #expect(warnings.record(path: path, issue: "warning", operation: operation, now: now) == true)
+  }
+  let snapshot = try #require(warnings.items.first { $0.operation == .removalReview })
+  #expect(warnings.record(
+      path: path, issue: snapshot.issue, operation: .removalReview, now: now + .seconds(1)) == false)
+  #expect(warnings.dismiss(snapshot.id) == false)
+  #expect(warnings.items.count == actions.count)
+  #expect(warnings.confirmed(path: path, started: now + .seconds(2)) == true)
+  #expect(warnings.items.map(\.operation) == [.removal, .removalReview, .move])
+  #expect(warnings.confirmed(path: path, started: now + .seconds(3)) == false)
+  #expect(warnings.shouldNotify(.checkVersion, now: now) == true)
+  #expect(warnings.shouldNotify(.checkVersion, now: now + .seconds(1)) == false)
+  #expect(warnings.shouldNotify(.checkTrash, now: now + .seconds(1)) == true)
+  #expect(warnings.shouldNotify(.keepBoth, now: now + .seconds(1)) == true)
+}
+
+@Test func finderOnlyExplainsSpecificVersionRefusalsAsReviews() {
+  #expect(FinderVersions.missing.requiresFinderReview)
+  #expect(FinderVersions.changed.requiresFinderReview)
+  #expect(!Failure(FinderVersions.missing.message, 412).requiresFinderReview)
+  #expect(!Storage.deleteBlocked.requiresFinderReview)
+}

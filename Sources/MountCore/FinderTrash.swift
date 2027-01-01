@@ -19,15 +19,22 @@ final class FinderVersions: @unchecked Sendable {
     let metadata: Metadata
     let tag: String
     let session: UInt64
-    let seen: ContinuousClock.Instant
+    let seen: ContinuousClock.Instant?
   }
   private let lock = NSLock()
   private var seen = [SHA256.Digest: Witness]()
+  // PROPFIND and HEAD can run while Finder's Replace sheet is open.
+  // If a previous listing changed, was consumed or no longer fits, a
+  // later listing alone cannot authorize an unconditional DELETE. A
+  // false positive only asks for a verified read or explicit condition.
+  private var review = FinderPathHistory()
   private var proofs = FinderReadProofs()
   private let webDAV: Bool
   private let editing: Bool
+  private let protectsDeletes: Bool
 
-  init(webDAV: Bool = false, editing: Bool = false) {
+  init(webDAV: Bool = false, editing: Bool = false, protectsDeletes: Bool = true) {
+    self.protectsDeletes = protectsDeletes
     self.webDAV = webDAV
     self.editing = editing
   }
@@ -54,6 +61,11 @@ final class FinderVersions: @unchecked Sendable {
     let key = contentKey(path)
     lock.withLock {
       proofs.advanced(key, entry: entry, digest: digest, session: session, at: .now)
+      // A verified PUT may legitimately change our own reservation.
+      // Pin its result without claiming Finder saw the new listing.
+      if protectsDeletes {
+        record(SHA256.hash(data: Data(path.utf8)), entry, session: session, seen: nil)
+      }
     }
   }
 
@@ -67,14 +79,18 @@ final class FinderVersions: @unchecked Sendable {
     let tag: String
     let delivery: FinderDelivery?
     fileprivate let metadata: Metadata?
+    fileprivate let name: String?
     fileprivate let read: FinderReadProofs.Identity?
 
     func matches(_ entry: Entry, on provider: Provider) -> Bool {
       guard !entry.directory, entry.etag.utf8.elementsEqual(tag.utf8) else { return false }
       // A later folder refresh can replace the listing witness, never
       // the size, remote spelling or timestamp of an actual GET.
-      if provider == .s3, delivery != nil, read != FinderReadProofs.Identity(entry) {
-        return false
+      if delivery != nil {
+        guard read == FinderReadProofs.Identity(entry) else { return false }
+      } else if let metadata {
+        guard metadata == Metadata(entry), name?.utf8.elementsEqual(entry.name.utf8) == true
+        else { return false }
       }
       if entry.versioned { return true }
       return provider == .dav && entry.canCheckDAVRetention && metadata == Metadata(entry)
@@ -98,13 +114,13 @@ final class FinderVersions: @unchecked Sendable {
 
   static var changed: Failure {
     Failure(
-      L(
+      finderReview: L(
         "O conteúdo mudou desde a leitura do Finder. O arquivo continua na origem. Confira a versão no painel Arquivos."
-      ), 412)
+      ))
   }
 
   static var missing: Failure {
-    Failure(L("Confirme a versão no painel Arquivos antes de mover para a lixeira."), 412)
+    Failure(finderReview: L("Confirme a versão no painel Arquivos antes de mover para a lixeira."))
   }
 
   func observe(
@@ -112,19 +128,38 @@ final class FinderVersions: @unchecked Sendable {
   ) {
     guard !path.isEmpty else { return }
     let key = SHA256.hash(data: Data(path.utf8))
+    lock.withLock { record(key, entry, session: session, seen: now) }
+  }
+
+  // Seeing the same large folder repeatedly must not grow the filter.
+  private func requireReview(_ key: SHA256.Digest) {
+    if !review.contains(key) { review.add(key) }
+  }
+
+  private func record(
+    _ key: SHA256.Digest, _ entry: Entry, session: UInt64, seen now: ContinuousClock.Instant?
+  ) {
     let eligible =
       !entry.directory && entry.etag.utf8.count <= 256
       && (entry.versioned || (webDAV && entry.canCheckDAVRetention))
-    lock.withLock {
-      guard eligible else {
-        seen[key] = nil
-        return
-      }
-      if seen.count >= FinderReadProofs.capacity && seen[key] == nil {
-        seen.removeAll(keepingCapacity: true)
-      }
-      seen[key] = Witness(metadata: Metadata(entry), tag: entry.etag, session: session, seen: now)
+    guard eligible else {
+      if seen.removeValue(forKey: key) != nil || !entry.directory { requireReview(key) }
+      return
     }
+    let metadata = Metadata(entry)
+    if let previous = seen[key] {
+      if previous.session != session
+        || (now != nil
+          && (previous.metadata != metadata
+            || !previous.tag.utf8.elementsEqual(entry.etag.utf8)))
+      {
+        requireReview(key)
+      }
+    } else if seen.count >= FinderReadProofs.capacity {
+      for discarded in seen.keys { requireReview(discarded) }
+      seen.removeAll(keepingCapacity: true)
+    }
+    seen[key] = Witness(metadata: metadata, tag: entry.etag, session: session, seen: now)
   }
 
   func take(
@@ -135,14 +170,17 @@ final class FinderVersions: @unchecked Sendable {
     let content = contentKey(path)
     return try lock.withLock {
       let witness = seen.removeValue(forKey: key)
+      // A stale conditional request can fail after take returns. Its
+      // retry cannot just acquire a new listing for a different revision.
+      defer { requireReview(key) }
       let tag: String
       if let ifMatch, ifMatch != "*" {
         guard Entry(name: "", etag: ifMatch).versioned else { throw Self.missing }
         if let witness, !witness.tag.utf8.elementsEqual(ifMatch.utf8) { throw Self.missing }
         tag = ifMatch
       } else {
-        guard let witness, witness.session == session,
-          witness.seen.duration(to: now) < .seconds(120)
+        guard let witness, witness.session == session, let observed = witness.seen,
+          observed <= now, observed.duration(to: now) < .seconds(120)
         else { throw Self.missing }
         tag = witness.tag
       }
@@ -152,8 +190,11 @@ final class FinderVersions: @unchecked Sendable {
       // A listing token is a candidate, never a precondition by itself.
       // A partial or conflicting read throws above. Only an unread file
       // may use the independent HEAD + GET path on the transport queue.
+      if delivery == nil, (ifMatch == nil || ifMatch == "*"), review.contains(key) {
+        throw Self.missing
+      }
       return Selection(
-        tag: tag, delivery: delivery, metadata: witness?.metadata,
+        tag: tag, delivery: delivery, metadata: witness?.metadata, name: path.remoteName,
         read: delivery == nil ? nil : proofs.identity(content))
     }
   }
@@ -185,7 +226,13 @@ extension Storage {
     let tag = selection.tag
     refresh()
     let entry = try await stat(path)
-    try conditions?.require(entry)
+    // This is a local comparison before any storage mutation. Never
+    // classify a 412 received during apply as a known refusal.
+    do {
+      try conditions?.require(entry)
+    } catch let failure as Failure where failure.status == 412 {
+      throw FinderVersions.missing
+    }
     guard selection.matches(entry, on: profile.kind) else { throw FinderVersions.missing }
     try checkSession(token)
     let action: Change

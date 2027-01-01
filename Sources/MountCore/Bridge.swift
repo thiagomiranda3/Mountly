@@ -15,6 +15,7 @@ package struct UploadEvent: Sendable {
     case s3DeletionFailed(String)
     case retaining
     case retained(String)
+    case retentionReview(String)
     case retentionFailed(String)
     case saveFolderFailed(String)
     case saveAttributesFailed(String)
@@ -119,12 +120,13 @@ package final class Bridge: @unchecked Sendable {
     let password = UUID().uuidString + UUID().uuidString
     self.password = password
     authorization = "Basic " + Data(("mountly:" + password).utf8).base64EncodedString()
+    let protect = storage.profile.protectFinderDeletes == true && kind.web
     let reads =
       storage.profile.canWrite && image == nil && (kind.web || kind.usesRename)
-      ? FinderVersions(webDAV: kind == .dav, editing: true) : nil
+      ? FinderVersions(webDAV: kind == .dav, editing: true, protectsDeletes: protect) : nil
     // Only protected web services use directory witnesses for trash.
     // Other writable services track actual GETs, never entire listings.
-    self.versions = storage.profile.protectFinderDeletes == true && kind.web ? reads : nil
+    self.versions = protect ? reads : nil
     self.image = image
     self.edits = edits
     self.writes = FinderWrites(

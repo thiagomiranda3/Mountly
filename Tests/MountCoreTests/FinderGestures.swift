@@ -56,15 +56,24 @@
       }
     }
 
-    private func waitForGestures(_ points: [URL]) async throws {
+    func waitForGestures(_ points: [URL], peer: (() throws -> Void)? = nil) async throws {
       let names = points.map(\.lastPathComponent)
       try Data(names.joined(separator: "\n").utf8).write(
         to: root.appending(path: "ready"), options: .atomic)
       let deadline = ContinuousClock.now.advanced(by: .seconds(900))
+      var requested = false
       while !FileManager.default.fileExists(atPath: root.appending(path: "finish").path) {
+        if !requested, let peer,
+          FileManager.default.fileExists(atPath: root.appending(path: "peer-request").path)
+        {
+          try peer()
+          requested = true
+          try Data().write(to: root.appending(path: "peer-ready"), options: .withoutOverwriting)
+        }
         try #require(ContinuousClock.now < deadline, "Finder lab timed out")
         try await Task.sleep(for: .milliseconds(500))
       }
+      try #require(peer == nil || requested)
     }
 
     private func sameFolderControl(_ point: URL) throws {
@@ -118,6 +127,11 @@
         // a recoverable original. SFTP must explicitly allow deletion.
         bucket.protectFinderDeletes = true
         ssh.protectFinderDeletes = false
+      }
+      if options["MOUNTLY_GESTURE_EXTRA"] == "retry" {
+        bucket.protectFinderDeletes = true
+        try await retryGestures(bucket, control: control)
+        return
       }
       if options["MOUNTLY_GESTURE_EXTRA"] == "conflicts" {
         bucket.protectFinderDeletes = true

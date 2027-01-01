@@ -788,23 +788,29 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
       advice = L("A cópia pode estar incompleta. Mantenha o original e confira as pendências.")
     }
     let issue = L("Falha ao salvar. ") + error + " " + advice
-    // Coalesce only repeated notices for the same exact path. A failed
-    // flush for another item in the selection must remain actionable.
+    fileWarning(
+      id, path: path, operation: .save, issue: issue,
+      history: path.remoteName.map { L("Falha ao enviar · ") + $0 } ?? issue,
+      action: action,
+      notice: (refused ? L("O envio não começou.") : L("O envio não foi confirmado.")) + " "
+        + advice)
+  }
+
+  /// Upload acknowledgements only resolve upload warnings. For moves
+  /// and removals a later upload to the same path proves nothing about
+  /// the other name, trash or history. Leave these for explicit review.
+  private func fileWarning(
+    _ id: UUID, path: String, operation: FinderSaveWarnings.Operation,
+    issue: String, history: String, action: FinderSaveWarnings.Advice, notice: String
+  ) {
     var warnings = saveWarnings[id] ?? FinderSaveWarnings()
-    let record = warnings.record(path: path, issue: issue)
+    let record = warnings.record(path: path, issue: issue, operation: operation)
     let sendNotice = record && warnings.shouldNotify(action)
     saveWarnings[id] = warnings
     guard record else { return }
     issues[id] = issue
-    if let name = path.remoteName {
-      remember(L("Falha ao enviar · ") + name)
-    } else {
-      remember(issue)
-    }
-    guard sendNotice else { return }
-    notify(
-      "Mountly",
-      (refused ? L("O envio não começou.") : L("O envio não foi confirmado.")) + " " + advice)
+    remember(history)
+    if sendNotice { notify("Mountly", notice) }
   }
 
   private func resolveWarning(
@@ -838,16 +844,17 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
       refreshPending(id)
     case .moveFailed(let error):
       uploads[id]?[event.id] = nil
-      issues[id] = error
-      remember(L("Confira a movimentação no S3 · ") + name)
-      notify(
-        "Mountly",
-        L("Movimentação sem confirmação. Confira os dois nomes no S3 e as pendências no Mac."))
+      let message = L(
+        "Movimentação sem confirmação. Confira os dois nomes no S3 e as pendências no Mac.")
+      fileWarning(
+        id, path: event.path, operation: .move, issue: message + " " + error,
+        history: L("Confira a movimentação no S3 · ") + name, action: .checkMove, notice: message)
       refreshPending(id)
     case .s3DeletionFailed(let error):
-      issues[id] = error
-      remember(L("Confira a exclusão no S3 · ") + name)
-      notify("Mountly", L("Exclusão sem confirmação. Confira o arquivo e o histórico no S3."))
+      let message = L("Exclusão sem confirmação. Confira o arquivo e o histórico no S3.")
+      fileWarning(
+        id, path: event.path, operation: .removal, issue: message + " " + error,
+        history: L("Confira a exclusão no S3 · ") + name, action: .checkHistory, notice: message)
     case .archiveMetadataKept:
       let info = L("Limpeza de metadados do ZIP bloqueada · __MACOSX")
       if !history.contains(where: { $0.text == info && $0.time.timeIntervalSinceNow > -30 }) {
@@ -858,9 +865,9 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
       let message = L(
         "O Mountly bloqueou a exclusão pelo Finder. Se estiver copiando, use outro nome para manter os dois arquivos."
       )
-      issues[id] = message
-      remember(L("Exclusão bloqueada · ") + name)
-      notify("Mountly", message)
+      fileWarning(
+        id, path: event.path, operation: .removalReview, issue: message,
+        history: L("Exclusão bloqueada · ") + name, action: .keepBoth, notice: message)
     case .retaining:
       uploads[id, default: [:]][event.id] = UploadProgress(
         path: event.path,
@@ -879,11 +886,19 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
       if saveWarnings[id] == nil { issues[id] = message + " " + error }
       remember(L("Confira a pasta temporária · ") + name)
       notify("Mountly", message)
+    case .retentionReview(let error):
+      uploads[id]?[event.id] = nil
+      let advice = L("Se estiver colando um arquivo, escolha “Manter Ambos” ou use outro nome.")
+      fileWarning(
+        id, path: event.path, operation: .removalReview, issue: error + " " + advice,
+        history: L("Confira a versão · ") + name, action: .checkVersion,
+        notice: L("Não foi possível confirmar a versão no servidor.") + " " + advice)
     case .retentionFailed(let error):
       uploads[id]?[event.id] = nil
-      issues[id] = error
-      remember(L("Confira a lixeira · ") + name)
-      notify("Mountly", L("Exclusão não confirmada. Confira a origem e a lixeira."))
+      let message = L("Exclusão não confirmada. Confira a origem e a lixeira.")
+      fileWarning(
+        id, path: event.path, operation: .removal, issue: message + " " + error,
+        history: L("Confira a lixeira · ") + name, action: .checkTrash, notice: message)
     case .confirmed:
       let request = uploads[id]?.removeValue(forKey: event.id)
       if event.provisional { break }

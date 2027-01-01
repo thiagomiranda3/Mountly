@@ -73,7 +73,8 @@
         }
         switch event.stage {
         case .deletionBlocked: failures.withLock { $0.append(event.path + " blocked") }
-        case .refused(let error), .failed(let error), .retentionFailed(let error),
+        case .refused(let error), .failed(let error), .retentionReview(let error),
+          .retentionFailed(let error),
           .saveFolderFailed(let error), .saveAttributesFailed(let error),
           .moveFailed(let error), .s3DeletionFailed(let error):
           failures.withLock { $0.append(event.path + " " + error) }

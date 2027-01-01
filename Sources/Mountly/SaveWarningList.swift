@@ -3,7 +3,9 @@ import SwiftUI
 
 extension FinderSaveWarnings {
   var title: String {
-    let title = L("Avisos de gravação")
+    let title =
+      overflow == nil && items.allSatisfy { $0.operation == .save }
+      ? L("Avisos de gravação") : L("Avisos de arquivos")
     guard !items.isEmpty else { return title }
     let suffix = overflow == nil ? "" : "+"
     return title + " (\(items.count)\(suffix))"
@@ -60,7 +62,7 @@ private struct ConnectionSaveWarnings: View {
         Text(verbatim: message).font(.caption).fixedSize(horizontal: false, vertical: true)
       }
       Spacer(minLength: 0)
-      icon("xmark", L("Dispensar aviso de gravação") + " · " + (path ?? name)) { dismiss(id) }
+      icon("xmark", L("Dispensar aviso de arquivo") + " · " + (path ?? name)) { dismiss(id) }
         .help(L("Fechar o aviso mantém os arquivos e as pendências."))
     }
     .padding(.vertical, 4)

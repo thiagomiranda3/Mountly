@@ -23,7 +23,8 @@
           case .retained(let saved) where S3Trash.original(saved) == item.lastPathComponent:
             outcome = "retained"
           case .deletionBlocked: outcome = "blocked"
-          case .retentionFailed(let message), .failed(let message), .refused(let message),
+          case .retentionReview(let message), .retentionFailed(let message), .failed(let message),
+            .refused(let message),
             .moveFailed(let message), .s3DeletionFailed(let message):
             outcome = "failed: " + message
           case .retained: outcome = "wrong name"

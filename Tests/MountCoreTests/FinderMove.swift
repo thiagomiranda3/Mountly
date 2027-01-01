@@ -47,7 +47,7 @@ func finderMoveTrial() async throws {
         events.withLock {
           $0.append(S3Trash.original(path) == event.path ? "retained" : "unexpected")
         }
-      case .retentionFailed: events.withLock { $0.append("review") }
+      case .retentionReview, .retentionFailed: events.withLock { $0.append("review") }
       default: break
       }
     })

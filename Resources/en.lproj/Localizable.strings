@@ -2037,8 +2037,12 @@
 "O macOS não confirmou a ejeção (%d). Se o volume continuar montado, aguarde o fim das cópias e feche os arquivos abertos antes de tentar de novo." = "macOS could not confirm ejection (%d). If the volume is still mounted, wait for copies to finish and close open files before trying again.";
 "O macOS ainda mostra um volume nesse local. Confira qual volume está montado antes de tentar ejetar de novo." = "macOS still shows a volume at this location. Check which volume is mounted before trying to eject it again.";
 "Não foi possível confirmar a ejeção. Confira os volumes montados no Utilitário de Disco antes de tentar de novo." = "Could not confirm ejection. Check mounted volumes in Disk Utility before trying again.";
-"Há outros avisos de gravação. Confira o histórico e as pendências." = "There are more save warnings. Check your history and pending uploads.";
+"Há outros avisos de arquivos. Confira o histórico e as pendências." = "There are more file warnings. Check your history and pending uploads.";
 "Avisos de gravação" = "Save warnings";
-"Dispensar aviso de gravação" = "Dismiss save warning";
+"Dispensar aviso de arquivo" = "Dismiss file warning";
 "Fechar o aviso mantém os arquivos e as pendências." = "Dismissing the warning keeps your files and pending uploads.";
 "Arquivo sem nome" = "Untitled file";
+"Se estiver colando um arquivo, escolha “Manter Ambos” ou use outro nome." = "If you’re pasting a file, choose “Keep Both” or use another name.";
+"Confira a versão · " = "Check the version · ";
+"Não foi possível confirmar a versão no servidor." = "Couldn’t verify the version on the server.";
+"Avisos de arquivos" = "File warnings";

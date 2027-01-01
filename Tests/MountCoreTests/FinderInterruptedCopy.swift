@@ -6,7 +6,7 @@
 
   extension FinderRoundTrip {
     // A disposable process exits with an open descriptor on our own
-    // hidden mount. Never signal Finder, a system helper or an editor.
+    // test mount. Never signal Finder, a system helper or an editor.
     private func interrupt(_ source: URL, target: URL, count: Int) async throws {
       try #require(source.path.hasPrefix(root.path + "/"))
       try #require(target.path.hasPrefix(root.appending(path: "Volumes").path + "/"))
@@ -166,11 +166,95 @@
       }
     }
 
+    /// An open Finder window may refresh the folder while the Replace
+    /// prompt still refers to its first listing. No GET is required.
+    private func refreshDuringPrompt(_ p: Profile, peer: URL) async throws {
+      let account = Account(p, secret: "test-only")
+      let remote = Remote(account)
+      let storage = try Storage(account)
+      let network = try await NetworkVolume(storage, logs: root.appending(path: "journal"))
+      defer { network.stop() }
+      let headers = ["User-Agent": "WebDAVFS/3.0.0", "Depth": "0"]
+      let name = "Refresh.bin"
+      let before = try await network.call("PROPFIND", name, headers)
+      try #require(before.status == 207)
+      try remote.call(p.url(name), upload: peer)
+      storage.refresh()
+      let after = try await network.call("PROPFIND", name, headers)
+      try #require(after.status == 207 && before.data != after.data)
+      let deletion = try await network.call("DELETE", name, headers)
+      try #require(
+        deletion.status == 412, "Unseen revision replaced after refresh (\(deletion.status))")
+      try #require(try remote.call(p.url(name)) == Data(contentsOf: peer))
+    }
+
+    /// The peer commits only after the operator sees Finder's Replace
+    /// prompt. A fresh listing after that point is not new user consent.
+    func retryGestures(_ p: Profile, control: Bool) async throws {
+      let files = FileManager.default
+      let local = root.appending(path: "Volumes", directoryHint: .isDirectory)
+      let remote = Remote(Account(p, secret: "test-only"))
+      let peer = root.appending(path: "peer-payload")
+      let payload = Data("another Mac".utf8)
+      try payload.write(to: peer, options: .withoutOverwriting)
+      if control { try await refreshDuringPrompt(p, peer: peer) }
+      func updatePeer() throws {
+        try remote.call(p.url("Peer.bin"), upload: peer)
+        try #require(try remote.call(p.url("Peer.bin")) == payload)
+      }
+      let events = Mutex<[UploadEvent]>([])
+      let observe: @Sendable (UploadEvent) -> Void = { event in
+        events.withLock { $0.append(event) }
+      }
+      try await mounted(p, observe: observe) { point, _ in
+        for name in ["Before.bin", "Prefix.bin", "Peer.bin"] {
+          let count = name == "Before.bin" ? 0 : 131073
+          let src = local.appending(component: name)
+          let original = try Data(contentsOf: src)
+          try await interrupt(src, target: point.appending(component: name), count: count)
+          try #require(try remote.call(p.url(name)) == original.prefix(count))
+          let receipts = events.withLock { uploads in
+            defer { uploads.removeAll(keepingCapacity: true) }
+            return uploads.filter { $0.path == name }.compactMap(Receipt.init)
+          }
+          try #require(
+            receipts == (count == 0 ? [.reserved] : [.reserved, .received(Int64(count))]))
+        }
+        if control {
+          let source = local.appending(path: "Before.bin")
+          do {
+            try files.copyItem(at: source, to: point.appending(path: "Before.bin"))
+            Issue.record("Unexpected overwrite before retry")
+          } catch let error as CocoaError where error.code == .fileWriteFileExists {}
+          try files.copyItem(at: source, to: point.appending(path: "Before 2.bin"))
+          let prefix = point.appending(path: "Prefix.bin")
+          try files.removeItem(at: prefix)
+          try files.copyItem(at: local.appending(path: "Prefix.bin"), to: prefix)
+          let raced = point.appending(path: "Peer.bin")
+          try #require(try Data(contentsOf: raced).count == 131073)
+          try updatePeer()
+          #expect(throws: Error.self) { try files.removeItem(at: raced) }
+        } else {
+          try await waitForGestures([point], peer: updatePeer)
+        }
+        let receipts = events.withLock { uploads in
+          Dictionary(grouping: uploads, by: \.path).mapValues { $0.compactMap(Receipt.init) }
+        }
+        #expect(receipts["Before.bin", default: []].isEmpty)
+        #expect(
+          receipts["Prefix.bin"] == [.retained("Prefix.bin"), .reserved, .received(3_145_733)])
+        #expect(receipts["Peer.bin"] == [.changed])
+        try #require(try remote.call(p.url("Peer.bin")) == payload)
+      }
+      #expect(try !Journal.hasPending(p.id, base: root.appending(path: "journal")))
+    }
+
     private enum Receipt: Equatable {
       case reserved
       case received(Int64)
       case retained(String)
       case blocked, changed, refused, unexpected
+      case unconfirmed(String)
 
       init?(_ event: UploadEvent) {
         switch event.stage {
@@ -184,7 +268,8 @@
         case .retained(let name): self = .retained(S3Trash.original(name) ?? "")
         case .refused: self = .refused
         case .deletionBlocked: self = .blocked
-        case .retentionFailed: self = .changed
+        case .retentionReview: self = .changed
+        case .retentionFailed(let reason): self = .unconfirmed(reason)
         case .receiving, .progress, .retaining: return nil
         default: self = .unexpected
         }

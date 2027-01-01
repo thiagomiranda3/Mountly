@@ -378,6 +378,36 @@
       guard model.menuNeedsAttention else { throw Failure("Unavailable recovery hidden") }
       model.applyPending([.init(p.id, 0)])
       guard !model.menuNeedsAttention else { throw Failure("Stale recovery badge") }
+      let stale = UploadEvent(
+        id: UUID(), path: path,
+        stage: .retentionReview(
+          L("Confirme a versão no painel Arquivos antes de mover para a lixeira.")))
+      model.changed(p.id, UploadEvent(id: stale.id, path: path, stage: .retaining))
+      model.changed(p.id, stale)
+      model.changed(p.id, UploadEvent(id: UUID(), path: path, stage: .refused(reason)))
+      model.changed(p.id, UploadEvent(id: UUID(), path: secondPath, stage: .deletionBlocked))
+      model.changed(p.id, UploadEvent(id: UUID(), path: path, stage: .retentionFailed(reason)))
+      guard let mixed = model.saveWarnings[p.id], mixed.items.count == 4,
+        mixed.title == L("Avisos de arquivos") + " (4)",
+        mixed.items.last?.issue.contains(
+          L("Se estiver colando um arquivo, escolha “Manter Ambos” ou use outro nome.")) == true,
+        mixed.items.first?.issue.contains(
+          L("Exclusão não confirmada. Confira a origem e a lixeira.")) == true,
+        model.uploads[p.id]?.isEmpty != false
+      else { throw Failure("Missing file review or ambiguous deletion") }
+      try capture(
+        SaveWarningList(model: model, selected: p.id).padding(16).frame(width: 368),
+        "file-warnings")
+      confirm(path)
+      guard let reviews = model.saveWarnings[p.id],
+        reviews.items.map(\.operation) == [.removal, .removalReview, .removalReview],
+        model.menuNeedsAttention
+      else { throw Failure("A successful upload hid an unrelated operation") }
+      for warning in reviews.items {
+        model.dismissSaveWarning(p.id, warning: warning.id)
+      }
+      guard !model.menuNeedsAttention else { throw Failure("Stale file warning") }
+      print("PASS independent Finder conflict, deletion, recovery and upload warnings")
       model.changed(p.id, folder)
       guard model.issues[p.id]?.contains(
         L("O documento foi salvo. Confira a pasta temporária no servidor.")) == true

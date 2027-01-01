@@ -4,7 +4,10 @@ import Foundation
 /// independently owns all recoverable data. Clearing a notice never
 /// changes an upload, an approval or a file.
 package struct FinderSaveWarnings: Sendable {
+  package enum Operation: Sendable { case save, removalReview, removal, move }
+
   package struct Item: Identifiable, Sendable {
+    package let operation: Operation
     package let id = UUID()
     package let path: String
     package let issue: String
@@ -12,7 +15,10 @@ package struct FinderSaveWarnings: Sendable {
     fileprivate let announced: ContinuousClock.Instant
   }
 
-  package enum Advice: Sendable { case keepOriginal, checkPending, exportCopy }
+  package enum Advice: Sendable {
+    case keepOriginal, checkPending, exportCopy
+    case checkVersion, keepBoth, checkTrash, checkHistory, checkMove
+  }
 
   package static let capacity = 32
   private var lastNotification = [Advice: ContinuousClock.Instant]()
@@ -27,13 +33,13 @@ package struct FinderSaveWarnings: Sendable {
   }
 
   package static var overflowMessage: String {
-    L("Há outros avisos de gravação. Confira o histórico e as pendências.")
+    L("Há outros avisos de arquivos. Confira o histórico e as pendências.")
   }
 
   // A Swift String can compare two distinct S3 object names as equal.
   // Only the identical spelling in the same mount can clear a warning.
-  private func position(_ path: String) -> Int? {
-    items.firstIndex { $0.path.utf8.elementsEqual(path.utf8) }
+  private func position(_ path: String, _ operation: Operation) -> Int? {
+    items.firstIndex { $0.operation == operation && $0.path.utf8.elementsEqual(path.utf8) }
   }
 
   /// A group of files failing together needs one system notification
@@ -49,14 +55,16 @@ package struct FinderSaveWarnings: Sendable {
   /// Return true when a new notice belongs in the history.
   /// Repeated failures still supersede a previous confirmation or click.
   package mutating func record(
-    path: String, issue: String, now: ContinuousClock.Instant = .now
+    path: String, issue: String, operation: Operation = .save, now: ContinuousClock.Instant = .now
   ) -> Bool {
-    if let index = position(path) {
+    if let index = position(path, operation) {
       let previous = items[index]
       if previous.issue == issue, now >= previous.announced,
         now - previous.announced < .seconds(2)
       {
-        items[index] = Item(path: path, issue: issue, observed: now, announced: previous.announced)
+        items[index] = Item(
+          operation: operation, path: path, issue: issue, observed: now,
+          announced: previous.announced)
         return false
       }
       items.remove(at: index)
@@ -64,7 +72,8 @@ package struct FinderSaveWarnings: Sendable {
       items.removeLast()
       overflow = UUID()
     }
-    items.insert(Item(path: path, issue: issue, observed: now, announced: now), at: 0)
+    items.insert(
+      Item(operation: operation, path: path, issue: issue, observed: now, announced: now), at: 0)
     return true
   }
 
@@ -73,7 +82,7 @@ package struct FinderSaveWarnings: Sendable {
   package mutating func confirmed(
     path: String, started: ContinuousClock.Instant
   ) -> Bool {
-    guard !path.isEmpty, let index = position(path) else { return false }
+    guard !path.isEmpty, let index = position(path, .save) else { return false }
     if items[index].observed >= started { return false }
     items.remove(at: index)
     return true

@@ -944,12 +944,48 @@ def gesture_conflicts(target, root, store, env):
     print("PASS Finder conflict choices, original revisions, retained copy and move")
 
 
+def gesture_retry(target, root, store, env):
+    local = target / "Volumes"
+    sources = {name + ".bin": bytes([n]) * 3_145_733
+               for n, name in enumerate(("Before", "Prefix", "Peer"), 65)}
+    put_disk(local, sources)
+    seed = {"Controle-S3.txt": b"S3"}
+    if env.get("MOUNTLY_GESTURE_CONTROL") == "1":
+        seed["Refresh.bin"] = b"draft"
+    put_server(root, store, "S3", seed)
+    if "Refresh.bin" in seed:
+        seed["Refresh.bin"] = b"another Mac"
+    launch_gestures(target, env,
+                    "Paste Before.bin twice (Stop, then Keep Both). Replace Prefix.bin. "
+                    "With the Peer.bin Replace prompt open, create peer-request beside ready. "
+                    "Wait for peer-ready, choose Replace, then close the error.")
+    verify_gesture_local(local, sources)
+    rows = list(observed_server(root, store, "S3"))
+    copies = [key for key, _ in rows if re.fullmatch(r"Before[^/]+\.bin", key)]
+    check(len(copies) == 1, "Expected one full retry beside the empty original")
+    expected = {**seed, "Before.bin": b"", copies[0]: sources["Before.bin"],
+                "Prefix.bin": sources["Prefix.bin"], "Peer.bin": b"another Mac"}
+    expected[retained_name(rows, "Prefix.bin")] = sources["Prefix.bin"][:131073]
+    verify("S3 retry", rows, expected)
+    for name, revisions in {"Before.bin": [b""],
+                            "Peer.bin": [b"", sources["Peer.bin"][:131073], b"another Mac"]}.items():
+        key = "Finder-S3/" + name
+        history = store.list_object_versions(Bucket=BUCKET, Prefix=key)
+        check(not history["IsTruncated"] and not history.get("DeleteMarkers"), f"Unexpected deletion of {name}")
+        prior = [store.get_object(Bucket=BUCKET, Key=key, VersionId=entry["VersionId"])["Body"].read()
+                 for entry in history.get("Versions", []) if entry["Key"] == key]
+        check(Counter(prior) == Counter(revisions), f"Lost or unexpected retry history of {name}")
+    print("PASS retry after interruption, retained prefix, rejected stale Replace and peer history")
+
+
 def run_gestures(target, root, store, env):
     """Compare both server namespaces after a physical Finder interaction."""
     control = env.get("MOUNTLY_GESTURE_CONTROL") == "1"
     extra = env.get("MOUNTLY_GESTURE_EXTRA", "")
     local = target / "Volumes"
     local.mkdir(mode=0o700)
+    if extra == "retry":
+        return gesture_retry(target, root, store, env)
     if extra == "outbound":
         return gesture_outbound(target, root, store, env)
     if extra == "same-folder":
