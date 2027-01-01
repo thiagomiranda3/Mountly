@@ -342,6 +342,8 @@ else
 fi
 echo "Reviewed S3 uploads with concurrent case-sensitive keys"
 MOUNTLY_MINIO="" MOUNTLY_S3_SERVER="" MOUNTLY_EXPLORER=1 "$python" scripts/fixtures.py
+echo "Finder spelling, directory search and page boundaries on SFTP"
+MOUNTLY_MINIO="$minio" MOUNTLY_FINDER_ROUNDTRIP=spellings "$python" scripts/fixtures.py
 echo "Protocols, disk images, Finder and Quick Look"
 for operation in visibility race companions conflict flush move-failure copy metadata return rename actions occupied interrupted-copy \
     archive archive-suffix attachments editor editor-race document document-empty document-race document-interrupt document-tags document-tag-conflict continuation package package-race; do

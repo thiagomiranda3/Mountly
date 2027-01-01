@@ -24,7 +24,7 @@ final class AuxiliaryRead: Sendable {
 final class UploadReads: Sendable {
   let session: UInt64
   private let path: String
-  private let directory: String
+  let directory: String
   private let entries: [Entry]?
   private let folderInfo: Entry?
   private let claim: String?

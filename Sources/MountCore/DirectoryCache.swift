@@ -6,6 +6,9 @@ import Synchronization
 /// Never hold this lock over a network call, index build, filter or hash.
 final class DirectoryCache: Sendable {
   struct Listing: Sendable {
+    // Dictionary keys compare Unicode equivalents. Keep the exact server
+    // spelling from the same response as the entries, even across eviction.
+    let directory: String
     let date: ContinuousClock.Instant
     let entries: [Entry]
     let index: [String: Int]
@@ -138,7 +141,7 @@ final class DirectoryCache: Sendable {
     var index = [String: Int](minimumCapacity: entries.count)
     for (offset, item) in entries.enumerated() { index[item.name] = offset }
     let listing = Listing(
-      date: .now, entries: entries, index: index,
+      directory: path, date: .now, entries: entries, index: index,
       finderIndex: entries.count > FolderPages.limit ? FinderDirectory.IndexCache() : nil)
     var absent: UInt8 = 0
     if path.isEmpty {

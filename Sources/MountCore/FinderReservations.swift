@@ -81,7 +81,7 @@ struct FinderReservations: Sendable {
     return original + "-" + lowerHex(proof)
   }
 
-  private func candidate(_ entry: Entry) -> Bool {
+  static func candidate(_ entry: Entry) -> Bool {
     !entry.directory && entry.size == 0
       && entry.name.utf8.count == Self.prefix.utf8.count + 36 + 1 + 64
       && entry.name.utf8.starts(with: Self.prefix.utf8)
@@ -95,7 +95,7 @@ struct FinderReservations: Sendable {
   /// A nil map means there are no verified placeholders. Do not allocate
   /// offsets for a user file that merely looks like one of our reservations.
   func offsets(_ items: [Entry], in directory: String) -> [Int]? {
-    guard let first = items.firstIndex(where: candidate),
+    guard let first = items.firstIndex(where: Self.candidate),
       let (key, folder) = context(directory, create: false)
     else {
       return nil
@@ -103,7 +103,7 @@ struct FinderReservations: Sendable {
     var positions: [Int]?
     for index in first..<items.count {
       let entry = items[index]
-      if candidate(entry),
+      if Self.candidate(entry),
         let id = UUID(
           uuidString: String(
             decoding: entry.name.utf8.dropFirst(Self.prefix.utf8.count).prefix(36), as: UTF8.self)),

@@ -225,6 +225,7 @@
     let env = ProcessInfo.processInfo.environment
     let lab = try FinderRoundTrip(env)
     switch env["MOUNTLY_FINDER_ROUNDTRIP"] {
+    case "spellings": try await lab.exerciseDirectorySpellings()
     case "archive": try await lab.exerciseArchive()
     case "archive-suffix":
       for kind in fixtureProviders {

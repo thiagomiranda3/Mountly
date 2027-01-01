@@ -579,9 +579,15 @@ package final class Storage: @unchecked Sendable {
       !$0.name.utf8.elementsEqual(name.utf8) && TransferPreview.folded($0.name) == folded
     }) else { throw FolderComparison.changed }
   }
-  private func listing(_ path: String) throws -> ([Entry], [String: Int]) {
-    if let hit = cached(path) { return hit }
-    return try listCanonical(canonical(path))
+  private func listing(_ path: String) throws -> (
+    entries: [Entry], index: [String: Int], directory: String
+  ) {
+    if let hit = folders.recent(path, ttl: listingTTL) {
+      return (hit.entries, hit.index, hit.directory)
+    }
+    let directory = try canonical(path)
+    let (entries, index) = try listCanonical(directory)
+    return (entries, index, directory)
   }
   private var listingTTL: Duration { .seconds(profile.ttl > 0 ? profile.ttl : 15) }
   private func cached(_ path: String) -> ([Entry], [String: Int])? {
@@ -620,7 +626,7 @@ package final class Storage: @unchecked Sendable {
       }
       return value.entry
     }
-    let (values, index) = try listing(parent(path))
+    let (values, index, _) = try listing(parent(path))
     guard let name = path.remoteName, let i = index[name] else {
       return nil
     }
@@ -660,7 +666,7 @@ package final class Storage: @unchecked Sendable {
           items: try Listing.checked(entries, in: path), next: next.isEmpty ? nil : next)
       }
       let offset = cursor.isEmpty ? 0 : Int(cursor) ?? -1
-      let all = try s.listing(path).0
+      let all = try s.listing(path).entries
       guard (0...all.count).contains(offset) else { throw Failure(L("Listagem incompleta.")) }
       let items = Array(all.dropFirst(offset).prefix(limit))
       let end = offset + items.count
@@ -1141,24 +1147,45 @@ package final class Storage: @unchecked Sendable {
     _ path: String, session: UInt64? = nil, copyControl: DownloadControl? = nil
   ) async throws -> [Entry] {
     try await directoryRead(path, session: session, copyControl: copyControl) {
-      try $0.listing(path).0
+      try $0.listing(path).entries
     }
   }
 
   /// This listing is display-only. Synchronization, deletion proofs and
   /// publication must still go through their own serialized preflight.
-  func finderList(_ path: String) async throws -> [Entry] {
+  private func finderSnapshot(_ path: String, browsing: Bool) async throws -> (
+    directory: String, entries: [Entry]
+  ) {
     try await directoryRead(
-      path, browsing: true, display: { $0.listing(path) }, cachedDisplay: { $0.entries }
-    ) {
-      try $0.listing(path).0
+      path, browsing: browsing,
+      display: { window in
+        guard let entries = window.listing(path) else { return nil }
+        return (window.directory, entries)
+      }, cachedDisplay: { ($0.directory, $0.entries) }
+    ) { store in
+      let items = try store.listing(path)
+      return (items.directory, items.entries)
     }
+  }
+
+  func finderList(_ path: String) async throws -> [Entry] {
+    try await finderSnapshot(path, browsing: true).entries
+  }
+
+  /// Only the directory spelling paired with this response can identify
+  /// our empty reservations. Finder can request the decomposed equivalent.
+  func finderDirectory(
+    _ path: String, pages: FolderPages, browsing: Bool = true
+  ) async throws -> FinderDirectory {
+    let snapshot = try await finderSnapshot(path, browsing: browsing)
+    try Task.checkCancellation()
+    return pages.visible(snapshot.entries, in: snapshot.directory)
   }
   // FSKit asks for one directory buffer at a time. Compute the directory
   // verifier once per listing instead of hashing every name on every page.
   package func snapshot(_ path: String) async throws -> ([Entry], UInt64) {
     try await directoryRead(path) { volume in
-      let values = try volume.listing(path).0
+      let values = try volume.listing(path).entries
       if let verifier = volume.folders[path]?.verifier { return (values, verifier) }
       var hash = Hasher()
       for entry in values {
@@ -1200,7 +1227,9 @@ package final class Storage: @unchecked Sendable {
       }
       try checkReadSession(session)
       let item = items[i]
-      if items.count > FolderPages.limit {
+      // Reveal must agree with search even without synthetic pages. Keep
+      // ordinary small-folder lookups on their existing indexed path.
+      if items.count > FolderPages.limit || FinderReservations.candidate(item) {
         let shown = pages.visible(items, in: folder)
         guard let position = shown.position(of: i) else {
           throw Failure(L("Item não encontrado."), 404)
@@ -2042,7 +2071,9 @@ package final class Storage: @unchecked Sendable {
           try folder.removeMarker(at: path, on: s.remote, check: check)
           break
         }
-        if e.directory, try !s.listing(path).0.isEmpty { throw Failure(L("Pasta não vazia."), 409) }
+        if e.directory, try !s.listing(path).entries.isEmpty {
+          throw Failure(L("Pasta não vazia."), 409)
+        }
         try s.remote.requireDAVWriteAccess(path, matching: e)
         try s.checkSession(token)
         try s.remote.delete(path, entry: e) { try s.checkSession(token) }
@@ -2255,7 +2286,7 @@ extension Storage {
       }
       let parentPath = parent(item.path)
       // canonical() has just refreshed this directory from the server.
-      let candidates = try s.listing(parentPath).0
+      let candidates = try s.listing(parentPath).entries
       let prefix = WriteLocations.prefix(item.path)
       let markers = candidates.filter { $0.name.hasPrefix(prefix) }
       guard markers.count == 1, let owned = markers.first, owned.directory,

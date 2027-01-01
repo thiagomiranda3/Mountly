@@ -333,8 +333,8 @@ package final class Bridge: @unchecked Sendable {
           if let slice = result.items {
             children = Array(slice)
           } else {
-            let items = try await storage.finderList(path)
-            children = pages.entries(pages.visible(items, in: path))
+            let items = try await storage.finderDirectory(path, pages: pages)
+            children = pages.entries(items)
             if write, let saved = writes.checkpoints.saveFolder(path, session: generation) {
               children = try await saved.visible(children, on: storage, session: generation)
             }

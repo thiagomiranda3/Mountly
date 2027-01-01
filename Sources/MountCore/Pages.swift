@@ -70,10 +70,9 @@ extension Bridge {
         result.items = nil
         result.path = result.path.appendingRemote(part)
       } else if part.hasPrefix(pages.prefix) {
-        let directory =
-          try await browsing
-          ? storage.finderList(result.path) : storage.list(result.path)
-        result.items = try pages.page(part, items: pages.visible(directory, in: result.path))
+        let directory = try await storage.finderDirectory(
+          result.path, pages: pages, browsing: browsing)
+        result.items = try pages.page(part, items: directory)
         result.page = Entry(name: part, directory: true)
       } else {
         result.path = result.path.appendingRemote(part)

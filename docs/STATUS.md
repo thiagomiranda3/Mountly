@@ -10,6 +10,12 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC30 · Em desenvolvimento
 
+### Compilação 299
+
+**[M308 · Cópia de pastas com acentos](BUILD.md#reservas-em-pastas-com-acentos).** Uma seleção enviada do Mac ao S3 e depois ao SFTP trouxe um arquivo vazio interno ao voltar para o Mac. O SFTP listava `Árvore` com o acento junto da letra. A consulta do Mac separava o acento, e o Mountly deixava de reconhecer a própria reserva. Agora a listagem, a busca e a navegação pelas páginas usam a grafia remota que acompanha as entradas. Mostrar no Finder também exclui a reserva em pastas pequenas.
+
+A repetição trouxe os 3.145.742 bytes originais e as pastas vazias sem o arquivo interno. No SFTP, o laboratório verificou as duas formas de escrever os acentos com 1 e 5.001 arquivos, preservou uma segunda reserva de outra origem e consultou novamente as mesmas pastas sem chamadas extras. Nenhum arquivo foi excluído do servidor para corrigir a exibição.
+
 ### Compilação 298
 
 **[M45 · Leituras compartilhadas durante a atualização da pasta](BUILD.md#pausas-em-leituras-compartilhadas).** Uma execução no GitHub registrou três chamadas durante duas leituras, com os 4.456.448 bytes esperados. A atualização da pasta entre os pedidos reproduziu o mesmo resultado no Mac. O laboratório passou a separar as consultas de metadados dos downloads e a comparar os intervalos registrados pelo servidor com os bytes e as requisições do Mountly.

@@ -20,7 +20,7 @@ DOCUMENT_TESTS = (
     "document-tags", "document-tag-conflict", "package", "package-race",
 )
 ROUNDTRIPS = (
-    "archive", "archive-suffix", "attachments", "interrupted-copy", "occupied", "actions", "copy", "return", "rename", "race", "companions", "conflict",
+    "spellings", "archive", "archive-suffix", "attachments", "interrupted-copy", "occupied", "actions", "copy", "return", "rename", "race", "companions", "conflict",
     "flush", "move-failure", "metadata", "continuation", *DOCUMENT_TESTS,
 )
 BUCKET = "mountly-test"
@@ -752,6 +752,30 @@ def prepare_editor(target):
     subprocess.run([editor], check=True, timeout=75)
 
 
+def run_finder(target, env, timeout=420):
+    command = ["swift", "test", "--filter", "finderRoundTripLab"]
+    if env.get("MOUNTLY_THREAD_SANITIZER") == "1":
+        command += ["--scratch-path", ".build/tsan-rc", "--sanitize=thread"]
+    return subprocess.run(command, env=dict(env, MOUNTLY_ROUNDTRIP_ROOT=str(target)), timeout=timeout)
+
+
+def check_spellings(target, root, env):
+    folders = (("Páginas", 5001), (unicodedata.normalize("NFD", "Canções"), 1))
+    for name, count in folders:
+        directory = root / "Finder-SFTP" / name
+        directory.mkdir(parents=True)
+        for i in range(count):
+            (directory / f"file-{i:04d}").touch()
+    run_finder(target, env).check_returncode()
+    for name, count in folders:
+        directory = root / "Finder-SFTP" / name
+        names = {path.name for path in directory.iterdir()}
+        originals = {f"file-{i:04d}" for i in range(count)}
+        check(originals <= names and len(names) == count + 2, "Unexpected spelling inventory")
+        check(all(n.startswith(".Mountly-empty-") and (directory / n).stat().st_size == 0
+                  for n in names - originals), "Missing or unexpected server reservations")
+
+
 def run(base, root, store, env):
     # The fixture workspace checks for remaining mounts before cleanup.
     # Never recurse into the mount points from a TemporaryDirectory cleanup.
@@ -773,6 +797,8 @@ def run(base, root, store, env):
         check(mode in ("copy", "metadata", "return"), "Unversioned test requires a copy")
     elif mode in ROUNDTRIPS:
         store.put_bucket_versioning(Bucket=BUCKET, VersioningConfiguration={"Status": "Enabled"})
+    if mode == "spellings":
+        return check_spellings(target, root, env)
     if mode == "attachments":
         attachments = {"Áudio + 50% #1.bin": bytes(range(256)) * 8192 + b"!", "Vazio.bin": b""}
         put_disk(target / "Input", attachments)
@@ -834,10 +860,7 @@ def run(base, root, store, env):
             if mode == "visibility" and kind == "S3":
                 seed["Stalled/Check.txt"] = b"held"
         put_server(root, store, kind, seed)
-    cmd = ["swift", "test", "--filter", "finderRoundTripLab"]
-    if env.get("MOUNTLY_THREAD_SANITIZER") == "1":
-        cmd.extend(["--scratch-path", ".build/tsan-rc", "--sanitize=thread"])
-    result = subprocess.run(cmd, env=dict(env, MOUNTLY_ROUNDTRIP_ROOT=str(target)), timeout=1200 if bulk else 420)
+    result = run_finder(target, env, timeout=1200 if bulk else 420)
     if result.returncode:
         print(f"Finder {mode} Swift run failed ({result.returncode}). "
               "Checking the remaining server state after an incomplete test.", flush=True)

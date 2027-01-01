@@ -126,9 +126,7 @@ extension Bridge {
     if let image {
       return try Storage.filtered(image.list(directory), query: query, skip: skip, filter: filter)
     }
-    let items = try await storage.finderList(directory)
-    try Task.checkCancellation()
-    return try Storage.filtered(
-      pages.visible(items, in: directory), query: query, skip: skip, filter: filter)
+    let items = try await storage.finderDirectory(directory, pages: pages)
+    return try Storage.filtered(items, query: query, skip: skip, filter: filter)
   }
 }
