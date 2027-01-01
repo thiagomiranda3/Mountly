@@ -170,6 +170,11 @@
           let local = root.appending(path: "Volumes")
           let files = FileManager.default
           let extra = options["MOUNTLY_GESTURE_EXTRA"]
+          func sourceName() throws -> String {
+            let name = try #require(options["MOUNTLY_GESTURE_SOURCE"])
+            try #require(validComponent(name))
+            return name
+          }
           if control && extra == "same-folder" {
             try sameFolderControl(first)
             try sameFolderControl(second)
@@ -184,14 +189,13 @@
             try await transfer(a, to: b)
             try await transfer(b, to: local.appending(path: "Volta", directoryHint: .isDirectory))
           } else if control {
-            let name = try #require(options["MOUNTLY_GESTURE_SOURCE"])
-            try #require(!name.isEmpty && name != "." && name != ".." && !name.contains("/"))
+            let name = try sourceName()
             let remote = first.appending(component: name)
             let copy = second.appending(component: name)
             try files.copyItem(at: local.appending(component: name), to: remote)
             try files.copyItem(at: remote, to: copy)
-            try files.copyItem(
-              at: copy, to: local.appending(path: "Volta").appending(component: name))
+            let returned = local.appending(path: "Volta").appending(component: name)
+            try files.copyItem(at: copy, to: returned)
             if extra == "duplicate" {
               let duplicate = second.appending(path: "Duplicate.bin")
               try files.copyItem(at: copy, to: duplicate)
@@ -199,6 +203,12 @@
             }
           } else {
             try await waitForGestures([first, second])
+          }
+          if extra == nil || extra == "" || extra == "duplicate" {
+            let name = try sourceName()
+            try checkCreationDate(first.appending(path: "Controle-S3.txt"), "S3")
+            try checkCreationDate(second.appending(path: "Controle-SFTP.txt"), "SFTP")
+            try checkCreationDate(local.appending(path: "Volta").appending(component: name), "Mac")
           }
         }
       }

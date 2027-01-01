@@ -366,7 +366,7 @@ package final class Bridge: @unchecked Sendable {
         try conditions.require(e)
         let formatter = io.responseDate
         var xml = "<?xml version=\"1.0\" encoding=\"utf-8\"?><D:multistatus xmlns:D=\"DAV:\">"
-        xml += properties(visible, e, formatter)
+        xml += properties(visible, e, formatter, native: webDAVFS)
         if checkpoint == nil {
           versions?.observe(path, e, session: generation)
           if let inspection, !e.directory, e.size == 0, path.utf8.elementsEqual(visible.utf8) {
@@ -394,7 +394,7 @@ package final class Bridge: @unchecked Sendable {
         if stream { try await io.startListing() }
         for child in children {
           versions?.observe(path.appendingRemote(child.name), child, session: generation)
-          xml += properties(visible.appendingRemote(child.name), child, formatter)
+          xml += properties(visible.appendingRemote(child.name), child, formatter, native: webDAVFS)
           if stream && xml.utf8.count >= 65536 {
             try storage.checkReadSession(generation)
             try await io.chunk(xml)
@@ -645,15 +645,23 @@ package final class Bridge: @unchecked Sendable {
     guard let b = Int64(m.2), b >= a, !exact || b < size else { throw bad }
     return a..<(min(b, size - 1) + 1)
   }
-  private func properties(_ path: String, _ e: Entry, _ date: DateFormatter) -> String {
+  private func properties(
+    _ path: String, _ e: Entry, _ date: DateFormatter, native: Bool
+  ) -> String {
     let href =
       route + "/" + path.remoteParts.map(escape).joined(separator: "/")
       + (e.directory && !path.isEmpty ? "/" : "")
     let type = e.directory ? "<D:collection/>" : ""
     let size = e.directory ? "" : "<D:getcontentlength>\(e.size)</D:getcontentlength>"
     let tag = e.etag.isEmpty ? "" : "<D:getetag>\(e.etag.xml)</D:getetag>"
+    // With no creationdate WebDAVFS exposes a zero birth time. Finder
+    // persists that value even on a local copy. Project the known revision
+    // time for this client only. Never feed the fallback back into Entry.
+    let birth =
+      native && e.modified.timeIntervalSince1970 > 0 && e.modified < .distantFuture
+      ? "<D:creationdate>\(e.modified.ISO8601Format())</D:creationdate>" : ""
     return
-      "<D:response><D:href>\(href)</D:href><D:propstat><D:prop><D:resourcetype>\(type)</D:resourcetype>\(size)\(tag)<D:getlastmodified>\(date.string(from:e.modified))</D:getlastmodified><D:displayname>\(e.name.xml)</D:displayname></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>"
+      "<D:response><D:href>\(href)</D:href><D:propstat><D:prop><D:resourcetype>\(type)</D:resourcetype>\(size)\(tag)\(birth)<D:getlastmodified>\(date.string(from:e.modified))</D:getlastmodified><D:displayname>\(e.name.xml)</D:displayname></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>"
   }
 }
 extension String {

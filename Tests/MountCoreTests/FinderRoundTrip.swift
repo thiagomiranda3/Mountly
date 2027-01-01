@@ -144,6 +144,16 @@
       }
     }
 
+    func checkCreationDate(_ item: URL, _ label: String) throws {
+      var attributes = stat()
+      try #require(lstat(item.path, &attributes) == 0)
+      let created = attributes.st_birthtimespec.tv_sec
+      let modified = attributes.st_mtimespec.tv_sec
+      print("COPY dates", label, "created", created, "modified", modified)
+      #expect(modified > 0)
+      #expect(created > 0, "Missing creation time on \(label)")
+    }
+
     func exerciseCopies() async throws {
       let manifest = try JSONDecoder().decode(
         [String: [String: Int64]].self,
@@ -158,6 +168,10 @@
           let download = root.appending(
             path: "Download-" + kind.rawValue, directoryHint: .isDirectory)
           try await transfer(remote, to: download)
+          for name in ["vazio.txt", "Amostra + #1.bin"] {
+            try checkCreationDate(remote.appending(component: name), kind.rawValue)
+            try checkCreationDate(download.appending(component: name), "Mac")
+          }
           print("PASS copied", kind.rawValue, "to Mac")
           let sizes = try #require(manifest[next.rawValue])
           try #require(sizes.count == 6)

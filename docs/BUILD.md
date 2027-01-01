@@ -2570,6 +2570,12 @@ Nos modos `copy` e `interrupted-copy`, o laboratório de depuração tem uma ref
 
 No caso interrompido, `COPY interrupted` mostra apenas a criação vazia antes do primeiro byte. Depois de uma gravação de 131.073 bytes de um total de 3.145.733, a ponte pode receber um PUT que declara exatamente 131.073 e responde com sucesso. O teste reconhece o prefixo porque conhece a origem. O volume comum não recebe o manifesto e não consulta a área de transferência para inferir o tamanho original.
 
+### Datas no Finder e na cópia local
+
+O laboratório `copy` lê `st_birthtimespec` e `st_mtimespec` em arquivos conhecidos de cada servidor e nas cópias locais. Use o caso `gestures` abaixo com `MOUNTLY_GESTURE_EXTRA=` para conferir na interface. Arraste `São + 50% #1.bin` do Mac para o S3, depois do S3 para o SFTP e por último do SFTP para a pasta local `Volta`. A prévia em colunas e o arquivo em `Volta` devem ter datas válidas. Repita por colagem em uma rodada nova. Compare os dois resultados. No ensaio inicial, `FileManager` atribuiu uma data local válida mesmo quando o Finder preservou zero.
+
+Só na resposta ao WebDAVFS, a ponte usa o horário de modificação da versão como referência de criação quando disponível, em UTC e com o [formato de DAV:creationdate](https://www.rfc-editor.org/rfc/rfc4918.html#section-15.1). A projeção é aproximada e pode mudar entre versões. Datas ausentes ou fora do intervalo aceito ficam sem esse campo. A ponte não grava metadados no servidor, muda os validadores nem consulta o serviço outra vez para calcular a data.
+
 ### Atalhos em uma janela do Finder
 
 O caso `gestures` usa arquivos sintéticos, S3 com histórico no MinIO e SFTP local. A validação de versão usa `MOUNTLY_GESTURE_CONTROL=1`. Nesse modo, `FileManager` opera com montagens ocultas e deixa a área de transferência e as janelas do usuário intactas. Com `MOUNTLY_GESTURE_BUSY=1`, o teste mantém um arquivo aberto, exige a recusa da ejeção e lê os mesmos bytes antes de fechar o arquivo e tentar de novo.

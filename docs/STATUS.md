@@ -10,6 +10,12 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC35 · Em desenvolvimento
 
+### Compilação 315
+
+**[M308 e M309 · Datas no volume e na cópia local](BUILD.md#datas-no-finder-e-na-cópia-local).** Ao arrastar um arquivo do Mac para S3, de S3 para SFTP e de SFTP para o Mac, os 2.097.167 bytes voltaram intactos. A criação no volume e na pasta local ficou em 31 de dezembro de 1969 no fuso de São Paulo. Faltava o campo de criação na resposta ao cliente do macOS. Com a data de modificação como referência, a prévia do SFTP e o arquivo colado no Mac mostraram o mesmo horário. A criação histórica do original continua desconhecida.
+
+As 24 verificações do laboratório cobrem o arquivo vazio e o binário na montagem e no Mac, nos seis protocolos. Os 18 trajetos conferiram os bytes e as pastas vazias depois da ejeção. Na interface, a segunda rodada usou colagem. Um aviso inesperado ao abrir a prévia ainda reprovou o ensaio interativo. O registro mostrou duas recusas de abertura para escrita sem outro envio. Também houve duas linhas temporárias de um mesmo nome acentuado na lista do Finder e três horas de diferença no horário informado pelos servidores FTP do laboratório.
+
 ### Recibos das cópias do Finder
 
 **[M311 · Isolar um destino incompleto](BUILD.md#recibos-da-seleção-original).** O histórico da [compilação 262](#compilação-262) atribuía a interrupção ao auxiliar de cópia. O comando do Finder devolveu o código `-8003` em 31 de dezembro, por volta das 17h09 no horário de Brasília. O registro da operação e os eventos do sistema disponíveis no intervalo não confirmam que um processo tenha encerrado. A causa continua aberta.
