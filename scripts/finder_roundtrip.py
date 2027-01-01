@@ -12,7 +12,7 @@ from fixture_protocols import DIRECT
 from vault_fixture import check
 
 DOCUMENT_TESTS = (
-    "document", "document-empty", "document-race", "document-interrupt",
+    "editor", "editor-race", "document", "document-empty", "document-race", "document-interrupt",
     "document-tags", "document-tag-conflict", "package", "package-race",
 )
 ROUNDTRIPS = (
@@ -99,6 +99,126 @@ def package_paths(case):
     name = case + ".rtfd"
     base = name if case in ("late", "during", "after", "ready") else folder + "/" + name
     return folder, name, base
+
+
+EDITOR_CONFLICTS = {
+    "Auto": "Report.txt", "Save": "Report.txt", "Export": "Copy.txt", "SaveAs": "Copy.txt",
+}
+
+
+def verify_editor_race(kind, target, entries):
+    raw = list(entries)
+    rows = dict(raw)
+    check(len(rows) == len(raw), f"{kind} duplicate editor result")
+    expected = {}
+    history = {}
+    for label, leaf in EDITOR_CONFLICTS.items():
+        directory = label + "/"
+        stage = directory + "(A Document Being Saved By Mountly Editor)/"
+        draft = f"from editor {label}\n".encode()
+        if kind == "S3":
+            marker = stage + ".Mountly-save-"
+            found = [k for k, value in rows.items() if k.startswith(marker) and value == b""]
+            check(len(found) == 1 and str(uuid.UUID(found[0][len(marker):])).upper() == found[0][len(marker):],
+                  f"{kind} invalid stage after {label}")
+            expected[found[0]] = b""
+        else:
+            expected[directory] = expected[stage] = b""
+        expected[directory + "Report.txt"] = b"base-value" if leaf == "Copy.txt" else b"peer-value"
+        expected[directory + leaf] = b"peer-value"
+        expected[stage + leaf] = draft
+        history[label] = {b"base-value"}
+        history[stage[:-1]] = {draft}
+        for name, version in ((directory + "._Report.txt", b"base-value"), (stage + "._" + leaf, draft)):
+            body = rows.get(name, b"")
+            check(editor_revision(body) == version, f"{kind} wrong attributes at {name}")
+            expected[name] = body
+        check((target / f"Recovered-{kind}-{label}.txt").read_bytes() == draft,
+              f"{kind} different draft after {label}")
+        check((target / f"Recovered-{kind}-{label}.appledouble").read_bytes() == expected[stage + "._" + leaf],
+              f"{kind} different editor attributes after {label}")
+    editor_history(kind, rows, expected, history)
+    verify(kind, raw, expected, placeholders="editor-race")
+    print("PASS AppKit conflicts, peer, unsaved text and exported attributes", kind)
+
+
+def editor_revision(data):
+    # Parse the xattr index rather than searching the raw 4 KiB block.
+    # A previous revision can still appear in padding between entries.
+    check(len(data) == 4096 and data.startswith(b"\x00\x05\x16\x07\x00\x02\0\0Mac OS X        ")
+          and data[24:26] == b"\x00\x02" and data[84:88] == b"ATTR", "Incomplete editor AppleDouble")
+    start = int.from_bytes(data[96:100], "big")
+    end = start + int.from_bytes(data[100:104], "big")
+    count = int.from_bytes(data[118:120], "big")
+    check(120 < start < end <= len(data) and 0 < count < 64, "Bad attribute table")
+    cursor = 120
+    values = {}
+    for _ in range(count):
+        check(cursor + 11 < start, "Truncated attribute entry")
+        pos = int.from_bytes(data[cursor:cursor + 4], "big")
+        size = int.from_bytes(data[cursor + 4:cursor + 8], "big")
+        length = data[cursor + 10]
+        cursor += 11
+        check(length > 1 and cursor + length <= start and start <= pos <= pos + size <= end,
+              "Bad attribute range")
+        name = data[cursor:cursor + length]
+        check(name.endswith(b"\0") and name not in values, "Bad attribute name")
+        values[name] = data[pos:pos + size]
+        cursor = (cursor + length + 3) & ~3
+    return values.get(b"org.mountly.editor-revision\0")
+
+
+def editor_history(kind, rows, expected, folders):
+    # AppKit may coalesce the writes of com.apple.lastuseddate#PS.
+    # Verify every displaced revision, including those inside an archive.
+    for name, data in rows.items():
+        path, _, leaf = name.rpartition("/")
+        if not leaf.startswith(".Mountly-metadata-"):
+            continue
+        token = leaf.removeprefix(".Mountly-metadata-")
+        check(kind != "S3" and path in folders and str(uuid.UUID(token)).upper() == token
+              and editor_revision(data) in folders[path], f"{kind} wrong editor history at {name!r}")
+        expected[name] = data
+
+
+def verify_editor(kind, entries):
+    raw = list(entries)
+    rows = {unicodedata.normalize("NFC", name): data for name, data in raw}
+    check(len(rows) == len(raw), f"{kind} duplicate editor filenames")
+    expected = {
+        "Relatório #1.txt": "Texto revisto — café\n".encode(),
+        "Cópia + 2.txt": "Outro arquivo + 2\n".encode(),
+        "Arquivo separado.txt": b"Exportado\n",
+    }
+    previous = {b"Initial text\n", "Rascunho salvo automaticamente\n".encode()}
+    companions = {"._" + name for name in expected}
+    archives = set()
+    versions = previous | set(expected.values())
+    for name, data in rows.items():
+        if name.startswith("Mountly-backup-"):
+            token = name.removeprefix("Mountly-backup-")
+            check(str(uuid.UUID(token)).upper() == token and data in previous,
+                  f"{kind} wrong retained document {name!r}")
+            previous.remove(data)
+            expected[name] = data
+            companions.add("._" + name)
+        elif name.startswith(".Mountly-save-") and name.endswith("/"):
+            token = name[:-1].removeprefix(".Mountly-save-")
+            check(str(uuid.UUID(token)).upper() == token and data == b"", f"{kind} editor folder")
+            archives.add(name[:-1])
+            expected[name] = b""
+    check(not previous, f"{kind} missing previous or autosaved bytes")
+    editor_history(kind, rows, expected, {path: versions for path in archives | {""}})
+    for name in companions:
+        data = rows.get(name, b"")
+        check(editor_revision(data) == expected[name[2:]], f"{kind} wrong editor attributes {name!r}")
+        expected[name] = data
+    if kind == "S3":
+        check(not archives, f"{kind} unexpected scratch folder")
+    else:
+        check(len(archives) == 4, f"{kind} wrong number of retained editor folders")
+    verify(kind, raw, expected, placeholders="editor")
+    print("PASS AppKit documents, prior versions, paired attributes and archives", kind)
 
 
 def verify_interrupted(kind, target, entries, native):
@@ -447,6 +567,17 @@ def verify(scope, entries, expected, *, placeholders=False):
         count = len(INTERRUPTED_EDITS) + 2 * 2
         check(retained == {"": count, "(A Document Being Saved By Example)": 1},
               f"{scope} unexpected save reservation count {retained}")
+    elif placeholders == "editor-race":
+        amounts = {}
+        if scope != "S3":
+            for label in EDITOR_CONFLICTS:
+                amounts[label] = 1
+                amounts[label + "/(A Document Being Saved By Mountly Editor)"] = 2
+        check(retained == amounts, f"{scope} incorrect editor conflict reservations {retained}")
+    elif placeholders == "editor":
+        folders = {n[:-1] for n in expected if n.startswith(".Mountly-save-") and n.endswith("/")}
+        amounts = {} if scope == "S3" else {"": 1, **{path: 2 for path in folders}}
+        check(retained == amounts, f"{scope} incorrect editor reservations {retained}")
     elif placeholders in ("exit", "exit-replaced"):
         # The helper reopened an empty file before writing a prefix.
         # A non-S3 server retains that first unmodified empty file.
@@ -497,11 +628,21 @@ def previous_version(store, name, original):
     )["Body"].read() == original, f"S3 previous version of {name} has different bytes")
 
 
+def prepare_editor(target):
+    editor = target / "Mountly Editor"
+    source = Path(__file__).resolve().with_name("finder_editor.swift")
+    subprocess.run(["xcrun", "swiftc", "-parse-as-library", "-swift-version", "6",
+                    source, "-o", editor], check=True, timeout=120)
+    subprocess.run([editor], check=True, timeout=75)
+
+
 def run(base, root, store, env):
     # The fixture workspace checks for remaining mounts before cleanup.
     # Never recurse into the mount points from a TemporaryDirectory cleanup.
     target = Path(tempfile.mkdtemp(prefix="mountly-finder-", dir=base))
     mode = env["MOUNTLY_FINDER_ROUNDTRIP"]
+    if mode in ("editor", "editor-race"):
+        prepare_editor(target)
     if mode == "continuation":
         continuation = {
             "Small": b"m" * 4101, "._Report": b"m" * 265955, "Large": b"m" * ((2 << 20) + 283),
@@ -529,6 +670,10 @@ def run(base, root, store, env):
             (target / f"Download-{kind}").mkdir()
             seed = {"Upload/": b"", "Between/": b""}
             seed.update({"Remote/" + k: v for k, v in selection(kind).items()})
+        elif mode == "editor-race":
+            seed = {name + "/Report.txt": b"base-value" for name in EDITOR_CONFLICTS}
+        elif mode == "editor":
+            seed = {"Relatório #1.txt": b"Initial text\n"}
         elif mode == "continuation":
             seed = continuation
         elif mode == "document-tag-conflict":
@@ -664,6 +809,18 @@ def run(base, root, store, env):
                     errors.append(str(exc))
             if kind == "S3":
                 previous_version(store, "Direto.txt", b"Original Direto\n")
+        elif mode == "editor-race":
+            try:
+                verify_editor_race(kind, target, observed_server(root, store, kind))
+            except (RuntimeError, OSError) as exc:
+                errors.append(str(exc))
+            continue
+        elif mode == "editor":
+            try:
+                verify_editor(kind, observed_server(root, store, kind))
+            except (RuntimeError, OSError) as exc:
+                errors.append(str(exc))
+            continue
         elif mode == "interrupted-copy":
             try:
                 verify_interrupted(kind, target, observed_server(root, store, kind),

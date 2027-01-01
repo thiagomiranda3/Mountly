@@ -11,7 +11,9 @@ from uuid import UUID
 def send(variant, folder, name):
     UUID(folder)
     simple = name.isascii() and all(ch.isalnum() or ch in "-._" for ch in name)
-    if variant not in {"FTPS", "FTPS-Implicit"} or not (simple or name == "Ação 1.bin"):
+    editor = name in {label + "/" + leaf for label in ("Auto", "Save", "Export", "SaveAs")
+                      for leaf in ("Report.txt", "Copy.txt")}
+    if variant not in {"FTPS", "FTPS-Implicit"} or not (simple or editor or name == "Ação 1.bin"):
         raise ValueError("Unexpected fixture")
     data = sys.stdin.buffer.read()
     host = variant.replace("-", "").lower()

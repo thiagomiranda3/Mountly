@@ -135,7 +135,7 @@ class Lab:
 class Remote:
     size = SIZE
 
-    def __init__(self, lab, kind, *, no_replace=False):
+    def __init__(self, lab, kind, *, no_replace=False, dav_cache="0s"):
         self.lab = lab
         self.kind = kind
         self.races = {}
@@ -144,7 +144,7 @@ class Remote:
         if kind == "WebDAV":
             self.port = lab.server("dav", 8080, ALPINE, [], [
                 "--config", "/dev/null", "serve", "webdav", "/work", "--addr", ":8080",
-                "--etag-hash", "SHA-256", "--dir-cache-time", "0s", "--vfs-cache-mode", "off",
+                "--etag-hash", "SHA-256", "--dir-cache-time", dav_cache, "--vfs-cache-mode", "off",
             ])
             self.args = ["--webdav-vendor", "other", "--webdav-url", "http://dav:8080/"]
             self.root = ":webdav:" + self.prefix
@@ -356,7 +356,7 @@ def lab_workspace():
             shutil.rmtree(base)
 
 
-def run_documents(remote, base):
+def run_documents(remote, base, *, appkit=False):
     """Intervene after the Mac sent the temporary and before the bridge's MOVE."""
     if remote.kind == "S3":
         import boto3
@@ -369,25 +369,42 @@ def run_documents(remote, base):
                                          VersioningConfiguration={"Status": "Enabled"})
             require(client.get_bucket_versioning(Bucket="mountly-test").get("Status") == "Enabled",
                     "The test bucket must have versioning enabled")
-    names = ("Atomic.txt", "Report.txt")
-    for name in names:
-        remote.write(name, b"base-value")
-    env = dict(swift_env(remote, base, remote.port), MOUNTLY_DOCKER_DOCS="1")
+    if appkit:
+        from finder_roundtrip import EDITOR_CONFLICTS, editor_revision, prepare_editor
+        prepare_editor(base)
+        destinations = {key: key + "/" + leaf for key, leaf in EDITOR_CONFLICTS.items()}
+        sources = {key: key + "/Report.txt" for key in destinations}
+        drafts = {key: f"from editor {key}\n".encode() for key in destinations}
+    else:
+        destinations = {key: key for key in ("Atomic.txt", "Report.txt")}
+        sources = destinations.copy()
+        drafts = {key: f"My new edit of {key}\n".encode() for key in destinations}
+    for key, path in sources.items():
+        if appkit:
+            remote.command("mkdir", remote.root + "/" + key)
+        remote.write(path, b"base-value")
+    env = dict(swift_env(remote, base, remote.port), MOUNTLY_DOCKER_DOCS="appkit" if appkit else "1")
     active = base / "client.in-progress"
     log = base / "documents.log"
     active.touch(exist_ok=False)
     staged = {}
+    metadata = {}
     with log.open("wb") as output:
         mac = subprocess.Popen(MAC_TEST, cwd=ROOT, env=env, stdout=output, stderr=subprocess.STDOUT)
         try:
             deadline = time.monotonic() + 180
-            for name in names:
-                while not (base / (name + ".ready")).is_file():
+            for key, name in destinations.items():
+                while not (base / (key + ".ready")).is_file():
                     require(mac.poll() is None and time.monotonic() < deadline,
                             f"Client did not stage {name} on {remote.kind}")
                     time.sleep(.03)
                 entries = remote.command("lsf", "--files-only", "--recursive", remote.root).decode().splitlines()
-                if name == "Atomic.txt":
+                if appkit:
+                    stage = key + "/(A Document Being Saved By Mountly Editor)/"
+                    matches = [p for p in entries if p == stage + EDITOR_CONFLICTS[key]]
+                    if sources[key] != name:
+                        require(name not in entries, f"Destination {name} occupied before intervention")
+                elif name == "Atomic.txt":
                     matches = [p for p in entries if re.fullmatch(
                         r"Atomic\.txt\.sb-[0-9A-Fa-f]{8}-[0-9A-Za-z]{6}", p)]
                 else:
@@ -395,18 +412,24 @@ def run_documents(remote, base):
                         r"\(A Document Being Saved By [^/]+\)/Report\.txt", p)]
                 require(len(matches) == 1, f"Expected one Mac stage for {name}, found {matches!r}")
                 temp = matches[0]
-                edit = f"My new edit of {name}\n".encode()
-                require(remote.read(name) == b"base-value" and remote.read(temp) == edit,
+                edit = drafts[key]
+                require(remote.read(sources[key]) == b"base-value" and remote.read(temp) == edit,
                         "The Linux client did not observe both the old file and the editor's stage")
                 staged[temp] = edit
+                if appkit:
+                    attributes = stage + "._" + EDITOR_CONFLICTS[key]
+                    data = remote.read(attributes)
+                    require(editor_revision(data) == edit, f"Missing staged metadata at {attributes}")
+                    metadata[key] = data
+                    staged[attributes] = data
                 remote.write(name, b"peer-value")
                 # The Mac may continue only after another container read the new bytes.
-                ticket = base / (name + ".verified")
+                ticket = base / (key + ".verified")
                 ticket.write_bytes(b"peer-value")
-                ticket.rename(base / (name + ".done"))
+                ticket.rename(base / (key + ".done"))
         finally:
-            for name in names:
-                (base / (name + ".done")).touch(exist_ok=True)
+            for key in destinations:
+                (base / (key + ".done")).touch(exist_ok=True)
             # No forced termination during a mounted operation. A failure
             # leaves the workspace in place if Swift cannot finish ejection.
             mac.wait()
@@ -416,14 +439,19 @@ def run_documents(remote, base):
     require(mac.returncode == 0 and f"PASS mounted editor {remote.kind}" in report,
             f"The {remote.kind} editor or its recovery check failed")
     require(not (base / "mount.in-progress").exists(), "Editor test disk remained mounted")
-    for name in names:
+    for key, name in destinations.items():
         require(remote.read(name) == b"peer-value", f"The Linux file changed at {name}")
-        exported = base / f"Recovered-{remote.kind}-{name}"
-        require(exported.read_bytes() == f"My new edit of {name}\n".encode(),
-                f"Wrong copy exported for {name}")
+        if sources[key] != name:
+            require(remote.read(sources[key]) == b"base-value", f"Original changed at {sources[key]}")
+        exported = base / f"Recovered-{remote.kind}-{key}"
+        if appkit:
+            require(exported.with_suffix(".appledouble").read_bytes() == metadata[key],
+                    f"Wrong metadata exported for {name}")
+            exported = exported.with_suffix(".txt")
+        require(exported.read_bytes() == drafts[key], f"Wrong copy exported for {name}")
     for temp, expected in staged.items():
         require(remote.read(temp) == expected, f"Mac temporary changed at {temp}")
-    print("PASS", remote.kind, "Linux intervened after both editor uploads, originals and exports checked",
+    print("PASS", remote.kind, len(destinations), "editor conflicts with Linux, originals and exports checked",
           flush=True)
 
 
@@ -603,13 +631,15 @@ def main():
                            help="exercise a refused FTPS data channel on the rclone server")
     exclusive.add_argument("--documents", action="store_true",
                            help="let Alpine change a file after a live macOS editor uploaded its stage")
+    exclusive.add_argument("--appkit", action="store_true",
+                           help="intervene during Auto Save, Save, Export and Save As in an AppKit process")
     exclusive.add_argument("--mounted", action="store_true", help="use native macOS test disks")
     exclusive.add_argument("--last-write", action="store_true", help="characterize final server conflicts")
     exclusive.add_argument("--rclone-checks", action="store_true", help="also characterize generic rclone writes")
     exclusive.add_argument("--observe-overwrite", action="store_true",
                            help="observe unsafe RNTO with ordinary FTP servers on synthetic files")
     args = parser.parse_args()
-    if (args.mounted or args.documents) and not os.getenv("MOUNTLY_TEST_WATCH_ACTIVE"):
+    if (args.mounted or args.documents or args.appkit) and not os.getenv("MOUNTLY_TEST_WATCH_ACTIVE"):
         os.execv(sys.executable, [sys.executable, str(ROOT / "scripts/test_resources.py"), "--",
                                   sys.executable, str(Path(__file__).resolve()), *sys.argv[1:]])
     kinds = args.provider or PROVIDERS
@@ -640,12 +670,17 @@ def main():
     with lab.network():
         for kind in kinds:
             with lab_workspace() as workspace:
-                remote = Remote(lab, kind, no_replace=args.last_write)
+                # Consecutive file MOVEs with a zero VFS directory TTL
+                # can saturate the single rclone 1.76.1 server CPU on Alpine.
+                # Only this editor lab uses 1 ms. Both writers use HTTP,
+                # and an independent reader checks every published body.
+                remote = Remote(lab, kind, no_replace=args.last_write,
+                                dav_cache="1ms" if args.appkit else "0s")
                 if args.ftps_refusal:
                     check_ftps_refusal(remote, workspace)
                     continue
-                if args.documents:
-                    run_documents(remote, workspace)
+                if args.documents or args.appkit:
+                    run_documents(remote, workspace, appkit=args.appkit)
                     continue
                 if args.mounted:
                     run_disks(remote, workspace)

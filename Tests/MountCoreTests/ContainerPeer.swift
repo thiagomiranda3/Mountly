@@ -59,7 +59,8 @@ import Testing
     func waitForPeer(_ operation: String) throws {
       guard
         operation == scenario
-          || (scenario == "document" && ["Atomic.txt", "Report.txt"].contains(operation))
+          || (scenario == "document"
+            && ["Atomic.txt", "Report.txt", "Auto", "Save", "Export", "SaveAs"].contains(operation))
       else { throw Failure("Unexpected peer operation") }
       let signal = base.appendingPathComponent(operation + ".ready")
       let ack = base.appendingPathComponent(operation + ".done")
@@ -218,21 +219,27 @@ import Testing
       }
       return
     }
-    if env["MOUNTLY_DOCKER_DOCS"] == "1" {
+    if let mode = env["MOUNTLY_DOCKER_DOCS"], ["1", "appkit"].contains(mode) {
       let peer = try ContainerPeer(env, kind: kind, scenario: "document")
       var writable = peer.profile
       writable.localDisk = false
       writable.localEdits = false
       writable.hiddenInFinder = true
       writable.protectFinderDeletes = true
-      writable.name = "Volume-" + String(writable.id.uuidString.prefix(8))
+      writable.name = "Roundtrip-" + String(writable.id.uuidString.prefix(8))
       let marker = peer.base.appending(path: "mount.in-progress")
       try Data().write(to: marker, options: .withoutOverwriting)
-      try await FinderRoundTrip.verifyDocumentRace(writable, root: peer.base) { name in
-        try peer.waitForPeer(name)
+      if mode == "appkit" {
+        try await FinderRoundTrip.verifyEditorRace(writable, root: peer.base) { name in
+          try peer.waitForPeer(parent(name))
+        }
+      } else {
+        try await FinderRoundTrip.verifyDocumentRace(writable, root: peer.base) { name in
+          try peer.waitForPeer(name)
+        }
       }
       try FileManager.default.removeItem(at: marker)
-      print("PASS mounted editor", kind.rawValue, "protected both local copies")
+      print("PASS mounted editor", kind.rawValue, "protected local copies", mode)
       return
     }
     if env["MOUNTLY_DOCKER_DISK"] == "1" {

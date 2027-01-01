@@ -10,6 +10,14 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC26 · Em desenvolvimento
 
+### Compilação 284
+
+**[M310 · Salvar em um editor AppKit](BUILD.md#edição-em-um-processo-appkit).** Um editor em outro processo abriu o mesmo documento duas vezes, alterou o texto e executou salvamento automático, Salvar, exportação de cópia e Salvar Como. Um novo processo reabriu os documentos depois de remontar o volume. O texto e o atributo de cada revisão, inclusive das duas versões anteriores, corresponderam nos seis protocolos diretos com e sem proteção de exclusões.
+
+Nas 48 disputas locais e nas [24 disputas com um cliente Linux](BUILD.md#disco-do-mac-e-edição-pelo-linux), o editor recebeu um erro e manteve o texto alterado vinculado ao arquivo de origem. O destino conservou a edição do segundo cliente. O verificador comparou cada texto exportado e seu arquivo de atributos com os bytes do estágio correspondente. Com o Thread Sanitizer, passaram os dois cenários do editor com proteção e os 56 testes relacionados.
+
+Os painéis de abrir e salvar receberam pastas e nomes sem aparecer na tela. A interação com janelas de editores de terceiros ainda precisa de validação. O cliente Alpine acessou o servidor diretamente e apenas o Mac montou o volume.
+
 ### Compilação 283
 
 **[M311 · Repetir uma cópia interrompida](BUILD.md#repetir-uma-cópia-interrompida).** Quando o processo de cópia terminou antes do primeiro byte, o destino ficou vazio. A primeira tentativa de substituir pelo Finder falhou nos seis protocolos. O Mountly tratava o pedido como uma etapa da criação em andamento. Agora, se o macOS voltar a consultar diretamente o arquivo após fechar as duas aberturas e a seleção não continuar em progresso, o pedido volta a seguir as regras de proteção. A consulta sozinha nunca autoriza remover um arquivo.

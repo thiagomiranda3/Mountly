@@ -1095,6 +1095,7 @@ Este teste trabalha diretamente com o núcleo do Mountly. A suspensão é de um 
 .build-fixtures/bin/python scripts/docker_lab.py --mounted --provider S3
 .build-fixtures/bin/python scripts/docker_lab.py --mounted
 .build-fixtures/bin/python scripts/docker_lab.py --documents
+.build-fixtures/bin/python scripts/docker_lab.py --appkit
 ```
 
 O primeiro comando verifica apenas S3. O segundo executa os seis protocolos. Para cada um, o Mac monta um disco local ejetável de leitura, copia `Ação 1.bin` para o Mac com `FileManager`, ejeta o disco e copia o arquivo de volta com outro nome em um disco de edição. O teste conserva etiquetas, um atributo extra e um recurso de 70.001 bytes na recuperação local. O Linux confere o conteúdo principal publicado. A automação usa as operações de arquivo do macOS. Os gestos na interface do Finder são [testados separadamente](#cópia-nativa-pelo-finder).
@@ -1102,6 +1103,10 @@ O primeiro comando verifica apenas S3. O segundo executa os seis protocolos. Par
 Em outro arquivo, o Linux grava depois da revisão no Mac. O envio da revisão antiga precisa ser recusado. Depois de manter as duas versões, o teste ejeta o disco e remove o servidor. Um novo processo monta o disco sem rede, confere as duas edições, o arquivo enviado e o original. A recuperação do arquivo enviado deve exportar também os atributos, com assinatura completa, sem solicitações ao servidor. O teste não remove o armazenamento de uma montagem sem ejeção confirmada.
 
 O terceiro comando monta os seis volumes de rede, um de cada vez. Uma gravação atômica pelo Foundation e outra por um NSDocument ficam em espera depois de enviar o arquivo temporário. Um cliente Alpine lê os dois arquivos pelo serviço, muda o original mantendo o tamanho e verifica os bytes. Após a recusa e a ejeção, o verificador confere a versão do Linux e as duas edições exportadas pelo Mountly. Use `--provider` para isolar um serviço.
+
+O quarto comando usa o [editor de teste](#edição-em-um-processo-appkit). Um contêiner Alpine lê a versão inicial, o novo texto e o atributo da revisão na pasta temporária. Outro grava no destino e uma nova leitura confirma a alteração antes de liberar o Mac. Após a ejeção, o Linux confere os originais, arquivos temporários e destinos. O verificador compara o texto e o AppleDouble exportados com os bytes recebidos pelo Linux.
+
+Somente em `--appkit`, o servidor WebDAV do rclone tem cache de diretórios de 1 ms. Com o cache zerado no rclone 1.76.1, renomeações sucessivas saturaram o núcleo do contêiner. Uma reprodução por HTTP, sem montagem, mediu mediana de 686 ms para listar a segunda pasta com o cache zerado e 1,22 ms com 1 ms de cache. As duas pontas usam o mesmo servidor HTTP e conferem os bytes após cada publicação. O Mountly mantém a mesma configuração.
 
 ### Concorrência durante o último comando
 
@@ -2339,7 +2344,7 @@ A saída mostra as requisições na montagem, durante 800 ms de espera e ao esco
 Use o ambiente de testes e o MinIO descritos acima. O exemplo não usa a área de transferência do sistema. Cada execução gera as próprias contas, arquivos, servidores e montagens de teste.
 
 ```sh
-for caso in race companions conflict flush move-failure copy metadata return rename actions occupied interrupted-copy document document-empty document-race document-interrupt document-tags document-tag-conflict continuation package package-race; do
+for caso in race companions conflict flush move-failure copy metadata return rename actions occupied interrupted-copy editor editor-race document document-empty document-race document-interrupt document-tags document-tag-conflict continuation package package-race; do
   MOUNTLY_MINIO="$PWD/.build/tools/minio" MOUNTLY_FINDER_ROUNDTRIP="$caso" \
     .build-fixtures/bin/python scripts/test_resources.py -- .build-fixtures/bin/python scripts/fixtures.py || break
 done
@@ -2351,6 +2356,8 @@ Por padrão as cópias usam `FileManager`. Para usar o processo do Finder nos ca
 | --- | --- |
 | `document` | Exercitar gravação direta, criação e substituição por `Data.write(.atomic)`, Salvar e Salvar Como por `NSDocument.writeSafely`. Depois da ejeção, verificar o servidor, as cópias anteriores e o AppleDouble. |
 | `document-empty` | Gravar um conteúdo de zero bytes em arquivo existente e novo com as mesmas cinco operações. Conferir as versões anteriores, a origem do Salvar Como e a ausência de edições pendentes. |
+| `editor` | Um processo AppKit abre o mesmo documento duas vezes, altera o texto, salva automaticamente, salva, exporta e usa Salvar Como. Outro processo lê os resultados após uma nova montagem. |
+| `editor-race` | Provocar quatro conflitos, manter o documento editado e comparar o texto e os atributos exportados com as cópias no servidor. |
 | `document-race` | Um segundo cliente altera o documento com o mesmo tamanho depois do envio temporário. A troca deve falhar, manter a versão externa e permitir exportar a edição pelo diário. |
 | `document-interrupt` | Interromper antes da publicação, alterar o temporário, bloquear o destino e trocar a sessão. Repetir antes de o bloqueio registrar uma versão e com a condição de não substituir. Simular uma tentativa de mover o original após o desbloqueio e conferir sete edições comuns e quatro vazias pelo diário. Para os dois tamanhos, omitir o identificador do bloqueio na troca e tentar remover o temporário e mover o original após liberar o bloqueio. Em gravações de zero bytes, trocar o original ou o temporário e ocupar o destino antes da troca. Testar leitura sobreposta, arquivo vazio, duas substituições e uma pasta que recebe um arquivo de outro cliente. Conferir também três arquivos de outro cliente na pasta de trabalho antes da publicação e após invalidar a sessão. |
 | `document-tags` | Comparar o salvamento direto, a troca atômica e o editor AppKit com o mesmo arquivo no disco local. Após ejetar, copiar o documento salvo e as duas versões anteriores para o Mac por uma nova conexão. Conferir as etiquetas, o atributo de teste e o recurso de 262.145 bytes, inclusive no servidor. |
@@ -2380,6 +2387,14 @@ Com `MOUNTLY_FINDER_GUARD=1`, os perfis de gravação usam a proteção contra e
 Com `MOUNTLY_FINDER_ROUNDTRIP=copy`, `MOUNTLY_FINDER_NATIVE=1`, `MOUNTLY_FINDER_GUARD=1` e `MOUNTLY_FINDER_DELAY=1`, o servidor FTPS implícito aguarda onze segundos antes de criar a pasta da seleção enviada pelo Mac. Confira se a pausa ocorreu uma vez, os arquivos chegaram completos e não houve aviso de exclusão nem cópia de segurança visível de uma reserva vazia. A pausa só existe no servidor de teste.
 
 As contas FTP e FTPS são descartáveis e o ensaio força deliberadamente uma violação da regra de escritor exclusivo. Os resultados não garantem exclusão mútua contra clientes que desrespeitam essa regra. O laboratório testa os serviços em loopback e não substitui a validação em servidores reais.
+
+### Edição em um processo AppKit
+
+O exemplo usa um editor descartável com `NSDocumentController`, `NSTextView` e `NSDocument`. Antes de montar, o teste faz as mesmas operações em uma pasta local. O painel de abertura recebe a pasta e o de salvamento recebe a pasta e o novo nome. As janelas ficam invisíveis, sem solicitar o foco, alterar os recentes ou usar a área de transferência. A navegação e os cliques em aplicativos de terceiros ainda exigem uma sessão interativa.
+
+Cada revisão leva um atributo próprio. O processo seguinte reabre cada documento, confere esse atributo e lê o texto com `NSFileCoordinator`. O verificador independente lê o índice de atributos de cada AppleDouble, compara os bytes das revisões correspondentes e procura arquivos extras no servidor. O macOS pode agrupar atualizações da data do último acesso.
+
+Em `editor-race`, o segundo escritor troca o original durante o salvamento automático e **Salvar**. Também ocupa destinos novos antes da exportação de cópia e de **Salvar Como**. A operação deve retornar erro e o editor deve continuar associado ao original com a alteração aberta. O teste exporta somente para destinos locais novos e compara as quatro edições e seus metadados. O [laboratório Docker](#disco-do-mac-e-edição-pelo-linux) repete a disputa com um cliente Linux.
 
 ### Repetir uma cópia interrompida
 
