@@ -38,7 +38,10 @@ import Testing
       do {
         if batch?.writes.contains(name) == true {
           _ = try DraftQueue.$beforePersist.withValue({
-            notify.yield()
+            // Block exactly one persistence attempt. The serial FSEvents
+            // queue can deliver the create and modify in separate batches.
+            guard case .enqueued = notify.yield() else { return }
+            notify.finish()
             guard release.wait(timeout: .now() + 4) == .success else {
               throw Failure("Event writer was not released")
             }
@@ -66,7 +69,14 @@ import Testing
     try await events.flushForEjection(since: .now)
     #expect(!drafts.isCurrent(earlier))
     #expect(drafts.isCurrent(drafts.review))
-    #expect(drafts.review.paths[name] != nil)
+    let first = try #require(drafts.review.paths[name])
+    // A later save must invalidate the first nomination, even if the
+    // system delivered several events for the initial create.
+    try Data("edit again".utf8).write(to: point.appendingPathComponent(name))
+    try await events.flushForEjection(since: .now)
+    let second = try #require(drafts.review.paths[name])
+    #expect(second != first)
+    #expect(!drafts.review.needsReview)
     #expect(try DraftQueue(root).paths == drafts.review.paths)
     let cancelled = Task {
       withUnsafeCurrentTask { $0?.cancel() }

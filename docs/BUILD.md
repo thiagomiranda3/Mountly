@@ -1468,7 +1468,7 @@ Na comparação de conteúdo, a leitura de cada arquivo deve coincidir com a est
 
 ### Ejeção durante uma edição
 
-Execute `MOUNTLY_EJECTION_EVENTS=1 LIBDISPATCH_COOPERATIVE_POOL_STRICT=1 swift test --filter 'ejectionCheck|draftPresentation'`. O teste retém a gravação de um evento recebido pelo FSEvents. A leitura da lista responde com a revisão anterior, que já não serve para ejetar. O ensaio usa uma pasta isolada em `.build`. O teste de cancelamento também verifica a espera assíncrona.
+Execute `MOUNTLY_EJECTION_EVENTS=1 LIBDISPATCH_COOPERATIVE_POOL_STRICT=1 swift test --filter 'ejectionCheck|draftPresentation'`. O teste retém apenas a primeira gravação recebida pelo FSEvents, mesmo se a criação e a modificação chegarem em lotes distintos. Uma segunda gravação no mesmo arquivo precisa gerar uma nova revisão persistida sem marcar uma lacuna. A leitura da lista responde com a revisão anterior, que já não serve para ejetar. O ensaio usa uma pasta isolada em `.build`. O teste de cancelamento também verifica a espera assíncrona.
 
 Com `MOUNTLY_EDIT_SMOKE=1 MOUNTLY_AUTO_SMOKE=1 .build-fixtures/bin/python scripts/network_benchmark.py pt-BR`, o ensaio pede ejeção por Atalhos logo após salvar e chama a rotina de confirmação com respostas simuladas. Verifica cancelamento, cópias primária e secundária, envio, diário novo, troca de sessão e duas edições sucessivas do mesmo arquivo. A ação de Atalhos é invocada pelo gerenciador do app de teste.
 

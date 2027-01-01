@@ -122,7 +122,10 @@ unset MOUNTLY_PRELOAD_PORT MOUNTLY_PRELOAD_S3 MOUNTLY_PRELOAD_INCOMING
 unset MOUNTLY_BRIDGE_VERSION_TEST MOUNTLY_BRIDGE_TEST_ROOT
 unset MOUNTLY_EJECTION_EVENTS MOUNTLY_MOUNT_OUTCOMES MOUNTLY_EDIT_OUTCOME
 echo "Unit and recovery"
-MOUNTLY_EJECTION_EVENTS=1 swift test
+swift test
+# Exercise the real FSEvents barrier separately from the CPU-heavy suite.
+LIBDISPATCH_COOPERATIVE_POOL_STRICT=1 MOUNTLY_EJECTION_EVENTS=1 swift test --skip-build \
+  --filter 'ejectionCheckRefusesADraftDuringEventDelivery|draftPresentation'
 MOUNTLY_RESERVATION_SCALE=1 swift test --skip-build --filter finderReservationFullDirectoryMap
 MOUNTLY_DROPBOX_MOUNTED=1 "$python" scripts/dropbox_lab.py --skip-build
 "$python" scripts/dropbox_copy_lab.py --skip-build
