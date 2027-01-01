@@ -58,7 +58,11 @@ Após restaurar o SFTP, as duas novas cópias passaram na comparação de 16.711
 
 O ensaio passou em português na configuração de depuração e em inglês na compilação otimizada de teste. Passaram 1.024 testes Swift, incluindo 500 falhas sucessivas e o descarte simultâneo de avisos. O Thread Sanitizer acompanhou 14 testes focados.
 
-## RC34 · Em validação
+## RC34 · Publicada em 1º de janeiro de 2027
+
+[Baixar o pacote e o SHA-256](https://github.com/thiagomiranda3/Mountly/releases/tag/v1.0.0-rc.34). A revisão `d64d2fe` passou no [GitHub Actions](https://github.com/thiagomiranda3/Mountly/actions/runs/53131908594) e na validação local de 1 h 40 min e 20 s. A rodada incluiu 1.022 testes Swift, o Thread Sanitizer, 2.000 operações com conferência de versões e exclusões, 80 encerramentos forçados e 60 verificações da interface em português e inglês. A migração de disco de 32 GiB passou. A expansão que exige 129 GiB livres ficou de fora.
+
+O DMG baixado do GitHub tem 43.308.032 bytes e coincidiu byte a byte com a imagem verificada. O SHA-256 é `eb2553a6c5fdf5dc8e792a4e9740db7e51619f672ca4ea4b9c4080f1b2b4cdce`.
 
 ### Compilação 311
 
