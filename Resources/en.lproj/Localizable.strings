@@ -1990,3 +1990,4 @@
 "A cópia pode estar sem etiquetas ou outros atributos. Preserve o original." = "The copy may be missing tags or other attributes. Keep the original.";
 "Confira a versão dos atributos na origem e faça uma nova cópia com outro nome." = "Check the attributes at the source and copy again under a different name.";
 "Os atributos não foram encontrados na origem. Confira se há uma versão anterior." = "The attributes were missing at the source. Check for an earlier version.";
+"Este volume não permite salvar o pacote inteiro de uma vez." = "This volume cannot save the entire package in one operation.";

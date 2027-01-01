@@ -226,6 +226,7 @@
           Issue.record(error, "Read continuation on \(kind.rawValue)")
         }
       }
+    case "package": try await lab.exercisePackages()
     case "document": try await lab.exerciseDocuments()
     case "document-tag-conflict":
       for kind in fixtureProviders {

@@ -503,6 +503,17 @@ package final class Bridge: @unchecked Sendable {
             io, path: path, headers: h, native: webDAVFS, session: readSession,
             conditions: conditions, body: body, expectsContinue: expectsContinue, attempt: &upload)
         case "MKCOL":
+          // A nested directory in this mount's AppKit save folder is
+          // a multi-file save, including custom packages with no extension.
+          // Refuse before accepting the first attachment or moving an original.
+          if webDAVFS, let folder = writes.checkpoints.saveFolder(parent(path), session: readSession),
+            let document = FinderDocumentSave.destination(path)
+          {
+            folder.refusedPackage(at: path)
+            let refusal = FinderDocumentSave.packageRefused
+            writes.report(refusal, attempt: .init(path: document))
+            throw refusal
+          }
           var creation = conditions
           if webDAVFS { creation.finderSaveFolder = FinderSaveFolder(path) }
           try await storage.apply(.mkdir, to: path, conditions: creation, session: readSession)

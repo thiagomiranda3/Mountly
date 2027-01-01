@@ -85,12 +85,35 @@ final class FinderDocumentSave: Sendable {
     if let folder = directory.remoteName, FinderSaveFolder.recognizes(folder) {
       return parent(directory).appendingRemote(leaf)
     }
+    guard let name = atomicName(leaf) else { return nil }
+    return directory.appendingRemote(name)
+  }
+
+  private static func atomicName(_ leaf: String) -> String? {
     guard leaf.utf8.count > 19, leaf.contains(".sb-"),
       leaf.suffix(19).wholeMatch(of: /\.sb-[A-Fa-f0-9]{8}-[A-Za-z0-9]{6}/) != nil
     else { return nil }
     let name = String(leaf.dropLast(19))
     guard !name.isEmpty, name != ".", name != ".." else { return nil }
-    return directory.appendingRemote(name)
+    return name
+  }
+
+  // Report this refusal as a save, even when a client requests the
+  // displacement first and the backend normally tracks MOVE separately.
+  struct WouldDisplacePackage: Error {}
+
+  static var packageRefused: Failure {
+    Failure(L("Este volume não permite salvar o pacote inteiro de uma vez."), 403)
+  }
+
+  /// When replacing a directory, Foundation first tries to move the
+  /// live package to Name.sb-XXXXXXXX-XXXXXX. Do not let an unsupported
+  /// second MOVE strand the only copy under that disposable name.
+  static func displacesDirectory(_ source: String, to target: String) -> Bool {
+    guard parent(source) == parent(target), let name = target.remoteName,
+      let original = atomicName(name)
+    else { return false }
+    return original == source.remoteName
   }
 
   static func candidate(_ source: String, session: UInt64, folders: FinderCheckpoints) -> String? {

@@ -29,6 +29,12 @@ Em **Ver pendências**, procure o nome do documento. Quando o editor usa um arqu
 
 Se a edição consistia em apagar todo o texto, a cópia recuperada pode ter zero bytes. Se o aplicativo perdeu a conexão antes de enviar o conteúdo, verifique também a cópia que ainda está aberta no editor. O Mountly só pode exportar os bytes que recebeu e conseguiu registrar. Se o destino continuar bloqueado após um erro, salve com outro nome. A proteção contra limpeza automática pode permanecer por dez minutos após o fechamento do arquivo.
 
+### Pacote com anexos
+
+Se o editor indicar que não conseguiu salvar um documento como `.rtfd`, mantenha a janela aberta. Use **Salvar Como** ou **Duplicar** e escolha um nome novo numa pasta local do Mac. Abra a nova cópia e confira o texto e cada anexo antes de fechar o original. A recusa pode acontecer antes de o editor enviar o conteúdo. Nesse caso **Ver pendências** não tem a versão nova.
+
+Em versões anteriores, se o pacote tiver sumido depois da tentativa, confira a pasta no servidor. O original pode estar com um nome como `Relatório.rtfd.sb-b206767f-gi2QWX`. Pode haver outra versão dentro de uma pasta com nome iniciado por `(A Document Being Saved By `. Preserve as duas pastas completas em locais separados no Mac. Renomeie apenas as cópias locais para terminar em `.rtfd`, abra cada uma e confira todos os anexos. Evite combinar os arquivos internos ou apagar qualquer versão no servidor até recuperar o documento.
+
 ### Etiquetas após salvar
 
 Em um volume de rede, o macOS pode enviar o documento e as etiquetas em operações separadas. Se você vir **Não foi possível confirmar as etiquetas**, o texto pode ter sido salvo mesmo com os atributos pendentes. Mantenha o editor aberto e salve sua edição em uma pasta local com outro nome. Confira também a versão que chegou ao servidor.

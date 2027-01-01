@@ -12,7 +12,7 @@ from vault_fixture import check
 
 DOCUMENT_TESTS = (
     "document", "document-empty", "document-race", "document-interrupt",
-    "document-tags", "document-tag-conflict",
+    "document-tags", "document-tag-conflict", "package",
 )
 ROUNDTRIPS = (
     "occupied", "actions", "copy", "return", "race", "companions", "conflict",
@@ -88,6 +88,34 @@ def observed_server(root, store, kind):
         for row in page.get("Contents", []):
             name = row["Key"]
             yield name[len(prefix):], store.get_object(Bucket=BUCKET, Key=name)["Body"].read()
+
+
+def verify_packages(kind, target, entries):
+    # Inspect raw storage including hidden siblings. A wrapper or a .sb-
+    # replacement can be invisible to the original client's directory cache.
+    folder = "(A Document Being Saved By Example)"
+    expected = {"ready": b"ready", folder + "/Another client.txt": b"Keep me"}
+    original = dict(observed_disk(target / "Reference-1.rtfd"))
+    check(set(original) == {"TXT.rtf", "Nota 1.txt"}, "Missing local RTFD reference")
+    for name in ("Source", "Atomic", "Editor"):
+        expected.update({f"{name}.rtfd/{leaf}": data for leaf, data in original.items()})
+    rows = list(entries)
+    archives = []
+    for name, data in rows:
+        if name.startswith(".Mountly-save-") and name.endswith("/"):
+            archives.append(name)
+            suffix = name[:-1].removeprefix(".Mountly-save-")
+        elif kind == "S3" and name.startswith(folder + "/.Mountly-save-"):
+            archives.append(name)
+            suffix = name.removeprefix(folder + "/.Mountly-save-")
+        else:
+            continue
+        check(data == b"" and str(uuid.UUID(suffix)).upper() == suffix,
+              f"{kind} invalid retained marker {name}")
+        expected[name] = data
+    check(len(archives) == (1 if kind == "S3" else 4), f"{kind} package wrappers {archives}")
+    verify(kind, rows, expected, placeholders="package")
+    print("PASS RTFD original text, attachment and concurrent file", kind)
 
 
 def verify_document_race(kind, entries, protected):
@@ -339,6 +367,9 @@ def verify(scope, entries, expected, *, placeholders=False):
               f"{scope} unexpected retained copies {saved}, reservations {retained}")
     elif placeholders == "actions":
         check(retained == {"Trabalho": 2}, f"{scope} incorrect duplicate reservations {retained}")
+    elif placeholders == "package":
+        expected_counts = {} if scope == "S3" else {name + ".rtfd": 2 for name in ("Source", "Atomic", "Editor")}
+        check(retained == expected_counts, f"{scope} package reservations {retained}")
     elif placeholders == "return":
         check(retained == {"De volta": 3, "De volta/Dados São José": 1, "De volta/Rascunho.rtfd": 2},
               f"{scope} wrong server reservations {retained}")
@@ -416,7 +447,7 @@ def run(base, root, store, env):
         elif mode == "actions":
             body = ("A copy from " + kind + "\n").encode()
             seed = {"Trabalho/Relatório + #1.txt": body, "Arquivo/": b""}
-        elif mode in ("return", "document-tags", "race", "companions", "conflict", "flush", "move-failure", "metadata"):
+        elif mode in ("return", "package", "document-tags", "race", "companions", "conflict", "flush", "move-failure", "metadata"):
             seed = {"ready": b"ready"}
         else:
             seed = {LEAF: b"Finder fixture"}
@@ -536,6 +567,12 @@ def run(base, root, store, env):
                 verify("Mac return from " + kind, observed_disk(target / f"Returned-{kind}"), tree())
             except (RuntimeError, OSError) as exc:
                 errors.append(str(exc))
+        elif mode == "package":
+            try:
+                verify_packages(kind, target, observed_server(root, store, kind))
+            except (RuntimeError, OSError) as exc:
+                errors.append(str(exc))
+            continue
         elif mode == "continuation":
             expected = dict(continuation)
             original = expected["Changed"]

@@ -65,7 +65,9 @@ No volume de rede, o macOS pode interromper e reabrir a leitura de um arquivo ou
 
 Em volumes de rede graváveis, abra um arquivo de texto e use **Salvar** ou **Salvar Como** no editor. Alguns editores gravam em um arquivo temporário e só depois substituem o original. Nas sequências reconhecidas do macOS, o Mountly confere o conteúdo lido e o arquivo temporário antes da troca. Isso também vale se você apagar todo o texto e salvar.
 
-Se outro computador tiver alterado o documento ou se o editor perder o bloqueio, a troca pode ser recusada. Abra **Ver pendências** e [salve a edição em outro lugar](docs/RECOVERY.md#gravação-interrompida-no-editor) antes de continuar. Em FTP e FTPS mantenha [um único escritor](#escrita-em-ftp-e-ftps). Os ensaios cobrem documentos simples. Aplicativos com formatos próprios e pacotes podem usar outras sequências de gravação.
+Se outro computador tiver alterado o documento ou se o editor perder o bloqueio, a troca pode ser recusada. Abra **Ver pendências** e [salve a edição em outro lugar](docs/RECOVERY.md#gravação-interrompida-no-editor) antes de continuar. Em FTP e FTPS mantenha [um único escritor](#escrita-em-ftp-e-ftps). Os ensaios cobrem documentos simples. Aplicativos com formatos próprios podem usar outras sequências de gravação.
+
+**Pacotes com anexos.** Um documento `.rtfd` parece um único arquivo no Finder, mas contém o texto e os anexos em uma pasta. É possível copiar o pacote inteiro. Para editar, trabalhe em uma cópia no Mac. Nos volumes de rede, o Mountly recusa a troca do pacote nas sequências de salvamento reconhecidas. Se o editor ainda estiver aberto, [salve a edição no Mac antes de fechar](docs/RECOVERY.md#pacote-com-anexos).
 
 **Etiquetas e atributos.** Cada editor decide quais atributos manter ao salvar. Quando o Mac substitui o arquivo e pede a remoção dos atributos anteriores, o Mountly tenta guardar a versão anterior com os atributos dela. Se houver um aviso, [confira as duas versões](docs/RECOVERY.md#etiquetas-após-salvar) antes de voltar a editar.
 

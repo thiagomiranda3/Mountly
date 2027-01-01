@@ -10,6 +10,14 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC25 · Em desenvolvimento
 
+### Compilação 278
+
+**[M310 · Pacotes com anexos](RECOVERY.md#pacote-com-anexos).** No ensaio inicial, 10 das 12 substituições de pacotes RTFD deixaram o original sob um nome temporário `.sb-…`. O texto e o anexo continuavam lá, mas o caminho original tinha sumido. Agora o Mountly impede esse deslocamento e recusa a criação de um pacote na pasta temporária de salvamento antes de aceitar o primeiro anexo.
+
+Na repetição, com e sem proteção contra exclusão, o macOS recebeu 48 recusas de gravação nos seis servidores. Após ejetar e remontar, as 36 cópias originais abriram com os textos e anexos intactos. Outro cliente acrescentou um arquivo entre a recusa e a limpeza da pasta. O arquivo sobreviveu às tentativas de exclusão em todos os casos. O controle local com AppKit salvou normalmente.
+
+O Finder pode copiar um pacote completo. A edição de pacotes por substituição em volume de rede continua limitada. O aviso orienta salvar no Mac antes de fechar o editor. Em S3 a limpeza confere a versão do marcador. Nos outros serviços, o Mountly preserva a pasta vazia sob o nome `.Mountly-save-…`.
+
 ### Compilação 277
 
 **[M311 · Avisos de leitura no menu](RECOVERY.md#leitura-interrompida-pelo-finder).** O ícone na barra de menus indica a última falha de leitura de cada volume montado. Um clique no aviso da conexão mostra o motivo no início de Transferências. A atualização usa os eventos de falha e dispensa da própria leitura. Não há consultas periódicas ao volume.

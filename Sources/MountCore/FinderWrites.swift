@@ -362,8 +362,8 @@ struct FinderWrites: Sendable {
     if webDAVFS, file == nil, !conditions.needsCurrentEntry, h["if"] == nil,
       let folder = checkpoints.saveFolder(path, session: readSession)
     {
-      // This is cleanup of a completed document operation, not a
-      // general exception to the user's policy for Finder deletions.
+      // Only a proven document save or an empty, refused package wrapper
+      // may retire. A user's deletion policy still covers all children.
       guard folder.beginCleanup() else { throw Storage.deleteBlocked }
       conditions.finderSaveFolder = folder
       do {
@@ -501,6 +501,11 @@ struct FinderWrites: Sendable {
       }
     } catch {
       await locks.cancelMove(transfer, failed: true)
+      if error is FinderDocumentSave.WouldDisplacePackage {
+        let refusal = FinderDocumentSave.packageRefused
+        report(refusal, attempt: .init(id: requestID, path: path))
+        throw refusal
+      }
       if let save = transfer.save {
         var verified = false
         if let journal = save.journal, let digest = transfer.file?.digest {

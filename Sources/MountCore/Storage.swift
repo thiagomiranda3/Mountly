@@ -2078,6 +2078,11 @@ package final class Storage: @unchecked Sendable {
         let existing = try s.lookup(dest)
         guard let e = current, existing == nil || save != nil
         else { throw Failure(L("Destino indisponível."), 412) }
+        if e.directory, conditions?.finderMove != nil,
+          FinderDocumentSave.displacesDirectory(path, to: dest)
+        {
+          throw FinderDocumentSave.WouldDisplacePackage()
+        }
         let target = try s.canonical(dest)
         try s.remote.requireDAVWriteAccess(path, matching: e)
         try s.checkSession(token)

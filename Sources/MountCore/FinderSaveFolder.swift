@@ -2,8 +2,8 @@ import Foundation
 import Synchronization
 
 /// A directory created by this mount for one native document save. Its
-/// spelling alone is never proof of ownership. A completed move out and
-/// an exact, fresh inventory are required even for an empty directory.
+/// spelling alone is never proof of ownership. Only a completed move or a
+/// package refused before creation can qualify. Recheck the entire inventory.
 final class FinderSaveFolder: Sendable {
   let path: String
   let archive: String
@@ -20,6 +20,13 @@ final class FinderSaveFolder: Sendable {
     var paired: FinderAtomicCompanion?
     var invalid = false
     var attempted = false
+    var refusedPackage = false
+
+    var canRetire: Bool {
+      guard !invalid else { return false }
+      if refusedPackage { return published == nil && receipts.isEmpty }
+      return published != nil
+    }
   }
 
   private let state = Mutex(Record())
@@ -119,11 +126,19 @@ final class FinderSaveFolder: Sendable {
     }
   }
 
+  /// The nested MKCOL failed before it reached the server. AppKit may
+  /// now discard its wrapper. No reservation or file may travel with it,
+  /// even if another save starts before DELETE.
+  func refusedPackage(at child: String) {
+    guard parent(child).utf8.elementsEqual(path.utf8), child.remoteName != nil else { return }
+    state.withLock { $0.refusedPackage = true }
+  }
+
   /// The Mac can retry DELETE after losing the first reply. Do not
   /// reissue a mutation, even if the directory now looks empty again.
   func beginCleanup() -> Bool {
     state.withLock { record in
-      guard record.published != nil, !record.attempted else { return false }
+      guard record.canRetire, !record.attempted else { return false }
       record.attempted = true
       return true
     }
@@ -134,7 +149,7 @@ final class FinderSaveFolder: Sendable {
     digest: (Entry) throws -> Data = { _ in throw Storage.deleteBlocked }
   ) throws {
     let receipts = try state.withLock { record in
-      guard !record.invalid, record.published != nil, path.utf8.elementsEqual(original.utf8),
+      guard record.canRetire, path.utf8.elementsEqual(original.utf8),
         entries.count == record.receipts.count
       else { throw Storage.deleteBlocked }
       return record.receipts

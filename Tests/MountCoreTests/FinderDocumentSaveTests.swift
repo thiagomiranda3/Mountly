@@ -90,6 +90,44 @@ private let originalHash = Data(SHA256.hash(data: body))
   }
 }
 
+@Test func finderPackageDisplacementRequiresExactSiblingOfSameName() {
+  let suffix = ".sb-b206767f-gi2QWX"
+  for name in ["New", "D/Relatório.rtfd", directory + "/Demo.app"] {
+    #expect(FinderDocumentSave.displacesDirectory(name, to: name + suffix))
+    for target in [name + ".sb", name + suffix + "2", name + "2" + suffix, "D/" + name + suffix] {
+      #expect(!FinderDocumentSave.displacesDirectory(name, to: target))
+    }
+  }
+}
+
+@Test func finderRefusedPackageOnlyRetiresItsOwnEmptyWrapperOnce() throws {
+  let child = directory.appendingRemote("New.rtfd")
+  let folder = try #require(FinderSaveFolder(directory))
+  folder.refusedPackage(at: "New.rtfd")
+  folder.refusedPackage(at: child.appendingRemote("child"))
+  #expect(!folder.beginCleanup())
+  folder.refusedPackage(at: child)
+  #expect(folder.beginCleanup())
+  #expect(!folder.beginCleanup())
+  try folder.require([], at: directory)
+  #expect(throws: Failure.self) { try folder.require([], at: directory + "2") }
+  #expect(throws: Failure.self) { try folder.require([Entry(name: "peer")], at: directory) }
+  let reservation = FinderReservations.name(UUID(), proof: originalHash)
+  folder.displaced(directory.appendingRemote(reservation))
+  #expect(throws: Failure.self) {
+    try folder.require([Entry(name: reservation)], at: directory)
+  }
+  let busy = try #require(FinderSaveFolder(directory))
+  busy.moved(directory.appendingRemote("Relatório 1.txt"), to: documentPath)
+  busy.refusedPackage(at: child)
+  #expect(!busy.beginCleanup())
+  let s3 = try #require(FinderSaveFolder(directory))
+  s3.refusedPackage(at: child)
+  #expect(throws: Failure.self) { try s3.marker(at: directory) }
+  s3.created(version: "version-1")
+  #expect(try s3.marker(at: directory) == "version-1")
+}
+
 @Test func finderDocumentFolderRejectsNewChildrenAndChangedReservations() throws {
   let folder = try #require(FinderSaveFolder(directory))
   let name = FinderReservations.name(UUID(), proof: originalHash)

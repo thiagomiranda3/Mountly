@@ -872,6 +872,7 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
       }
       refreshPending(id)
     case .refused(let error):
+      uploads[id]?[event.id] = nil
       saveWarning(id, path: event.path, error: error, refused: true)
     case .failed(let error):
       uploads[id]?[event.id] = nil
