@@ -451,6 +451,7 @@ private func access(
     }
     let whole = try await network.call("GET", file, [:])
     #expect(whole.status == 200 && whole.data.elementsEqual(expected))
+    try await network.checkCloudContinuation(file, original: expected, offset: 131_071)
     print("PASS Dropbox Finder listener, conditional reads, range bytes and write refusal")
     guard ProcessInfo.processInfo.environment["MOUNTLY_DROPBOX_MOUNTED"] == "1" else { return }
     account.profile.localDisk = true

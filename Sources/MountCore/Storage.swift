@@ -367,7 +367,11 @@ package final class Storage: @unchecked Sendable {
     _ path: String, entry: Entry, range: Range<Int64>, browsing: Bool,
     session: UInt64, control: DownloadControl?, serverFile: OfflineServerCopy? = nil
   ) async throws -> StreamTicket {
-    guard profile.kind.web || profile.kind.usesRename else { throw FolderComparison.changed }
+    let cloudRead = profile.kind.cloudNetworkReader && !profile.usesLocalDisk
+      && browsing && control == nil && serverFile == nil
+    guard profile.kind.web || profile.kind.usesRename || cloudRead else {
+      throw FolderComparison.changed
+    }
     while true {
       try Task.checkCancellation()
       try control?.checkReading()

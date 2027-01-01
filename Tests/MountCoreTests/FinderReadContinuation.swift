@@ -55,7 +55,8 @@
       let first = try await client.call("GET", name, native)
       try #require(first.status == 200 && first.data == original)
       var resume = native
-      resume["If-Range"] = try #require(first["Last-Modified"])
+      let modified = try #require(first["Last-Modified"])
+      resume["If-Range"] = modified
       resume["Range"] = "bytes=228675-"
       var updated = original
       // A tail-only comparison would miss a change in the prefix.

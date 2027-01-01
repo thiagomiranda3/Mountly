@@ -13,6 +13,7 @@ import Testing
   try p.validate()
   #expect(p.usesLocalDisk && !p.writableDisk && !p.canWrite)
   let storage = try Storage(Account(p))
+  #expect(!p.kind.cloudNetworkReader)
   #expect(throws: Failure.self) { try Bridge(storage) }
   let entry = Entry(name: "file", size: 1, etag: "\"version\"")
   #expect(BlockCache.key(profile: p, path: entry.name, entry: entry, at: 0, count: 1) == nil)

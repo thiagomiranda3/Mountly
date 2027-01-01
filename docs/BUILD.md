@@ -384,6 +384,18 @@ Cada registro traz `D <caminho>` para uma pasta, inclusive vazia, ou `F <tamanho
 
 O [ensaio](../scripts/vault_collection.py) usa nomes repetidos em pastas diferentes, uma pasta vazia, um arquivo vazio, um oculto e um irmão fora da seleção. O cliente no Alpine recebe apenas o cofre e a senha de ensaio. O segundo contêiner recebe os dados sintéticos recuperados e o [verificador Python](../scripts/verify_vault.py). Ambos rodam sem rede e sem montar diretórios do host. A verificação também recusa troca de conteúdo com tamanho idêntico, remoção de uma pasta vazia, links e itens desconhecidos. O ensaio Swift cobre a colisão no destino durante a publicação em ambos os sentidos, alteração de origem com restauração de data, arquivos truncados, cancelamento, troca de temporário e quarentena herdada somente na subpasta marcada.
 
+### Retomar leituras da nuvem pelo Finder
+
+```sh
+swift test --filter nativeResumeOfUnversionedCloudReads
+MOUNTLY_DROPBOX_MOUNTED=1 .build-fixtures/bin/python scripts/dropbox_lab.py --skip-build
+MOUNTLY_RCLONE="$PWD/.build/tools/rclone" .build-fixtures/bin/python scripts/crypt_fixture.py --mount --method reader --mib 16 --skip-build
+```
+
+O primeiro teste simula a saída dos comandos do rclone para Google Drive, OneDrive e Dropbox. A montagem de rede atende um GET completo e um pedido de continuação por data. Um segundo escritor altera um byte antes do intervalo, sem mudar o tamanho ou a data da listagem. Verifique que a montagem recusa a continuação sem entregar bytes e que o PUT continua bloqueado.
+
+O segundo comando usa a API do Dropbox simulada por um servidor local e testa também o disco de leitura. O terceiro usa o próprio rclone com dados temporários e confere o arquivo copiado do disco crypt. Esse tipo de conexão só aceita disco local e não passa pela retomada HTTP do volume de rede.
+
 ### Cancelar pedidos do rclone no volume
 
 Execute `.build-fixtures/bin/python scripts/cloud_interrupt.py` com `MOUNTLY_RCLONE` apontando para o cliente de teste. O servidor WebDAV no próprio Mac atende um remoto crypt com dados descartáveis. Ele retém uma única resposta antes de enviar os cabeçalhos. Cada caso só libera essa resposta depois de receber e comparar outra leitura no mesmo volume. O limite de cinco segundos no servidor serve para encerrar um caso travado e conta como falha.

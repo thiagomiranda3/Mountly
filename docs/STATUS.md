@@ -10,6 +10,12 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC25 · Em desenvolvimento
 
+### Compilação 276
+
+**[M308 · Reabrir um arquivo da nuvem](BUILD.md#retomar-leituras-da-nuvem-pelo-finder).** As montagens de rede de Google Drive, OneDrive e Dropbox usam a mesma conferência integral da [compilação 275](#compilação-275) ao retomar por data. Os três simuladores do rclone reproduziram a recusa indevida antes do ajuste. Depois dele, devolveram os 16.378 bytes corretos. A alteração de um único byte antes do intervalo, sem mudança na listagem, impediu a entrega nos três casos. As três tentativas de gravar foram bloqueadas.
+
+Em separado, a API simulada do Dropbox retornou o intervalo de 5.111.826 bytes e uma cópia pelo disco local preservou os 5.242.897 bytes. Com o rclone real e um remoto crypt descartável, a cópia pelo disco local preservou os 16.777.353 bytes. O teste observou zero requisições em repouso e zero bytes nos caches de blocos da memória e do SSD. As oito interrupções com o servidor local também permitiram a leitura seguinte antes de liberar a resposta interrompida. Faltam medições em contas comerciais.
+
 ### Compilação 275
 
 **[M308 · Retomar uma leitura sem perder os atributos](BUILD.md#cópia-entre-volumes-e-conflitos-no-finder).** Antes da correção, os seis serviços recusavam todos os 18 pedidos legítimos de continuação por data reproduzidos a partir do tráfego da montagem. O macOS podia devolver a cópia do documento sem a etiqueta, o atributo personalizado e o arquivo de recursos. A [compilação 274](#compilação-274) descreve a falha observada.

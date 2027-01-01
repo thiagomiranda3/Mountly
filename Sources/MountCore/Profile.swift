@@ -18,6 +18,9 @@ package enum Provider: String, Codable, CaseIterable, Identifiable, Sendable {
   package var id: Self { self }
   package var native: Bool { self == .smb || self == .nfs }
   package var cloud: Bool { rcloneType != nil }
+  // Crypt is restricted to the read-only disk image. A native network
+  // read may use local temporary storage to stage a verified suffix.
+  var cloudNetworkReader: Bool { self == .drive || self == .onedrive || self == .dropbox }
   var rcloneType: String? {
     switch self {
     case .drive: "drive"

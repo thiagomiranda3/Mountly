@@ -363,6 +363,7 @@ final class NativeReadDelivery: Sendable {
           else { throw Failure(L("Destino modificado."), 412) }
         } else if !partial, range == 0..<entry.size,
           storage.profile.kind.web || storage.profile.kind.usesRename
+            || (storage.profile.kind.cloudNetworkReader && !storage.profile.usesLocalDisk)
         {
           // Bind the representation before revealing the first byte.
           // A disconnected 200 may already have populated a prefix.
