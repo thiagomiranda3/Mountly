@@ -21,6 +21,7 @@ final class FinderCheckpoints: Sendable {
     let session: UInt64
     var time: ContinuousClock.Instant
     var progress: ContinuousClock.Instant?
+    var extractedAttributes = false
     let save: FinderSaveFolder?
   }
   private let folders = Mutex<[String: Created]>([:])
@@ -178,6 +179,24 @@ final class FinderCheckpoints: Sendable {
         else { return false }
         return parent(marker).utf8.elementsEqual(folder.utf8)
       }
+    }
+  }
+
+  // Annotate only the exact folder this mount created and then
+  // populated with a verified empty archive record. A plain name or
+  // a folder created on another Mac is insufficient.
+  func archiveFolder(
+    _ path: String, session: UInt64, recording: Bool = false,
+    now: ContinuousClock.Instant = .now
+  ) -> Bool {
+    guard let name = path.remoteName else { return false }
+    let key = parent(path).appendingRemote("._" + name)
+    return folders.withLock { table in
+      guard let created = table[key], created.session == session, created.time <= now,
+        now - created.time < .seconds(60), created.save == nil
+      else { return false }
+      if recording { table[key]?.extractedAttributes = true }
+      return recording || created.extractedAttributes
     }
   }
 

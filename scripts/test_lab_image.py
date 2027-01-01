@@ -30,6 +30,15 @@ class ImageTests(unittest.TestCase):
         with patch("lab_image.subprocess.run", side_effect=lambda *a, **kw: self.path.touch()):
             return self.create()
 
+    def test_controls_cannot_change_the_capacity_fixture(self):
+        with patch("lab_image.subprocess.run") as run:
+            for kind, size in [("ExFAT", 48), ("HFSX", 192), ("custom", 256), (None, 256)]:
+                with self.assertRaises(RuntimeError):
+                    LabImage(self.path, size, "Test", catalog=kind)
+            with patch.dict(os.environ, MOUNTLY_LAB_FILESYSTEM="ExFAT"), self.assertRaises(RuntimeError):
+                self.create()
+            run.assert_not_called()
+
     def test_no_mount_no_ballast(self):
         with self.assertRaises(RuntimeError):
             fill_journal(self.root, self.point)

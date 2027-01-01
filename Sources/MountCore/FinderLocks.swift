@@ -30,6 +30,9 @@ actor FinderLocks {
     var emptyDocument: String?
     var transient = false
     var reservedAt: ContinuousClock.Instant?
+    // A native archive extraction renames a fresh temporary item, then
+    // reopens the published bytes to apply Finder metadata and chmod.
+    var extractedAt: ContinuousClock.Instant?
 
     func isDocument(for target: String) -> Bool {
       emptyDocument == target || document?.proposed == target
@@ -40,7 +43,7 @@ actor FinderLocks {
         path: path, entry: entry, digest: digest, session: session, initial: false,
         origin: origin, document: document, retirement: retirement == nil ? nil : .blocked,
         emptyDocument: emptyDocument, transient: transient,
-        reservedAt: reservedAt)
+        reservedAt: reservedAt, extractedAt: extractedAt)
     }
 
     static func open(
@@ -77,6 +80,7 @@ actor FinderLocks {
     let file: File
     let request: UUID
     var afterUnlock = false
+    var metadataOnly = false
   }
   /// A MOVE and its final receipt must refer to the same two names.
   /// An open native descriptor can be flushed or unlocked under its new
@@ -127,10 +131,12 @@ actor FinderLocks {
         // arrives between the first MOVE and an automatic DELETE.
         retirement = save.companion.map(File.Retirement.pending) ?? .blocked
       }
+      let extracted = file.origin == .created && !file.initial && file.digest != nil
+        && parent(source) == parent(target) && source.remoteName?.hasPrefix(".BC.T_") == true
       let moved = File(
         path: resolved, entry: entry, digest: file.digest, session: file.session, initial: false,
         origin: file.origin == .opened ? .opened : .written,
-        retirement: retirement)
+        retirement: retirement, extractedAt: extracted ? .now : nil)
       try result.withLock {
         guard $0 == nil else { throw Failure(L("Destino modificado."), 412) }
         $0 = moved
@@ -313,6 +319,7 @@ actor FinderLocks {
     var file: File?
     var request: UUID?
     var failed: Bool = false
+    var metadataOnly = false
   }
   private struct Recent {
     let file: File
@@ -524,6 +531,20 @@ actor FinderLocks {
     return (token, file)
   }
 
+  /// Make a metadata reopen incapable of modifying bytes, moving or
+  /// deleting the file. Keep the cleanup hold after UNLOCK so a late
+  /// tokenless flush cannot inherit a write permission it never held.
+  func restrictToMetadata(_ path: String, token: String, now: ContinuousClock.Instant = .now) throws {
+    guard var lock = items[path], lock.token == token, moving[path] == nil,
+      lock.expires > now, lock.request == nil, let file = lock.file,
+      let start = file.extractedAt, start <= now, now - start < .seconds(60),
+      file.origin == .written, file.digest != nil, !file.transient, !file.initial
+    else { throw changed }
+    lock.metadataOnly = true
+    lock.failed = true
+    items[path] = lock
+  }
+
   func pin(_ path: String, token: String, original: File) throws {
     guard moving[path] == nil, var lock = items[path], lock.token == token, lock.file == nil,
       lock.expires > .now, lock.request == nil, original.path == path, !original.initial
@@ -592,12 +613,13 @@ actor FinderLocks {
     guard lock.request == nil else { throw changed }
     lock.request = request
     items[path] = lock
-    return Update(token: lock.token, file: file, request: request)
+    return Update(token: lock.token, file: file, request: request, metadataOnly: lock.metadataOnly)
   }
 
   func confirm(_ path: String, update: Update, result: File) throws {
     guard var lock = items[path], lock.token == update.token, lock.request == update.request,
-      lock.expires > .now, !result.initial, result.session == update.file.session,
+      !lock.metadataOnly, !update.metadataOnly, lock.expires > .now, !result.initial,
+      result.session == update.file.session,
       result.path.utf8.elementsEqual(update.file.path.utf8)
     else { throw changed }
     var result = result

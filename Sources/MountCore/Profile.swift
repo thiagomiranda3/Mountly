@@ -53,6 +53,13 @@ package struct Failure: LocalizedError, Sendable {
   enum Interruption: Sendable { case transport, incompleteFTPList }
   let interruption: Interruption?
   var interrupted: Bool { interruption != nil }
+  // Some compatible services version regular objects but not folder
+  // markers. Only a missing version before DELETE has this meaning.
+  private(set) var missingMarkerVersion = false
+  init(unversionedS3Marker message: String) {
+    self.init(message, 409)
+    missingMarkerVersion = true
+  }
   // Only a lock reported before starting a DAV mutation permits the
   // journal to call this a paused edit. A late HTTP 423 is ambiguous.
   private(set) var lockedBeforeWriting = false

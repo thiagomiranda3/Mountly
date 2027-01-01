@@ -87,6 +87,11 @@ struct FinderReservations: Sendable {
       && entry.name.utf8.starts(with: Self.prefix.utf8)
   }
 
+  func visible(_ items: [Entry], in directory: String) -> [Entry] {
+    guard let offsets = offsets(items, in: directory) else { return items }
+    return offsets.map { items[$0] }
+  }
+
   /// A nil map means there are no verified placeholders. Do not allocate
   /// offsets for a user file that merely looks like one of our reservations.
   func offsets(_ items: [Entry], in directory: String) -> [Int]? {

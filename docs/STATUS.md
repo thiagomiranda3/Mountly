@@ -8,7 +8,28 @@
 
 Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-existing` retornaram sucesso e sobrescreveram uma criação concorrente confirmada pelo Linux. O ensaio do FTPS registrou respostas de sucesso do servidor com transferências incompletas. O rclone recusou dois desses envios em 12 tentativas na rodada com os seis protocolos. A frequência variou entre as rodadas. Isso reforça a importância da conferência de conteúdo. A causa das interrupções entre esses dois programas continua indeterminada.
 
-## RC27 · Em desenvolvimento
+## RC27 · Em validação
+
+### Compilação 289
+
+**[M312 · Listagens simultâneas em discos locais](BUILD.md#listagem-simultânea-em-discos-locais).** A RC26 apresentou erro de entrada e saída ao abrir a pasta de 100 mil itens do WebDAV. As requisições da imagem tinham terminado sem erro. Em um ensaio local sem servidor, uma listagem com 100 mil resultados repetiu 606 nomes e omitiu outros 606. A contagem sozinha não bastava.
+
+No controle sem código do Mountly, seis leitores alternaram entre Foundation, POSIX e os atributos em lote do Darwin. Em 480 leituras da mesma pasta de 100 mil nomes, houve 99 divergências no exFAT criado pelo macOS e nenhuma em HFS+ ou HFSX. O teste reproduz o sintoma neste Mac. Ele não identifica a causa interna do sistema e não permite prever a incidência em outro Mac.
+
+Os discos de leitura passam a usar HFSX quando uma pasta excede 48 KiB em registros de diretório exFAT. O limite conservador considera o comprimento dos nomes. A imagem continua virtual e usa os mesmos intervalos verificados de arquivo. Não há conversão de alterações locais, arquivos de recuperação ou discos com edição. O controle do cofre usa somente memória para conferir os nomes descriptografados, inclusive quando o sistema muda a ordem.
+
+**[M30 · Um milhão de objetos](BUILD.md#listagem-simultânea-em-discos-locais).** Em um M3 Max, o processo de teste otimizado listou e conferiu os nomes e leu dez amostras do serviço S3 local. A montagem é medida depois da preparação do índice e da busca. Os picos incluem o processo de teste. A memória em repouso usa o contador de memória física ao fim de 30 segundos. Os números não incluem o servidor, o Finder nem o serviço de imagens do Mac.
+
+| Ensaio | Preparar índice | Montar | Listar e conferir | Pico de RSS | Memória física no fim |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Uma pasta | 13,70 s | 2,12 s | 149 ms | 74,1 MiB | 16,1 MiB |
+| Grupos, datas distintas e cache SSD habilitado | 16,91 s | 315 ms | 1,40 s | 74,9 MiB | 27,1 MiB |
+
+Os dois ensaios registraram zero pedidos ao S3 e zero despertares no contador do processo durante o intervalo parado. Os parâmetros diferentes impedem atribuir a diferença de tempo só ao agrupamento.
+
+**[M308 · ZIP entre volumes](BUILD.md#zip-entre-volumes-do-finder).** A cópia em uma pasta local herda permissões que permitem editar. A origem permanece montada em leitura. O macOS pode interromper uma leitura ao aplicar os atributos do arquivo que acabou de extrair. Nesse caso, a reabertura para metadados não autoriza enviar, apagar ou mover os bytes. A proteção de exclusão mantém os auxiliares vazios do ZIP e registra a limpeza recusada em Atividade.
+
+O teste de ZIP conferiu CRC, nomes, bytes, pastas vazias e permissões locais em SFTP, FTP, FTPS explícito e implícito, WebDAV e S3, com e sem proteção. A suíte local completou 969 testes. O Thread Sanitizer não apontou corrida nos 76 testes selecionados nem nos ensaios de ZIP protegido e listagem simultânea. O cofre local `rclone crypt` retornou os 16.385 nomes esperados e terminou o intervalo ocioso sem requisições nem blocos armazenados no SSD.
 
 ### Compilação 288
 
@@ -20,7 +41,9 @@ O comando vale dentro da janela que recebe os arquivos. Ele não monitora o tecl
 
 **[M10 · Gravação concorrente sem resposta final](BUILD.md#interrupções-durante-uma-substituição-por-ftp).** Nos 18 ensaios de criação e substituição por FTP e FTPS, outro cliente ocupou o destino com um arquivo vazio, um trecho ou todo o conteúdo. O servidor omitiu a confirmação. O Mountly preservou os bytes presentes, deixou a edição disponível para exportação e manteve a cópia anterior nas substituições. A disputa ocorreu antes de conferir o nome pela última vez. A limitação de uma disputa durante a própria renomeação permanece.
 
-## RC26 · Em validação
+## RC26 · Substituída durante a validação
+
+A validação local encontrou uma falha de listagem em uma pasta grande. A RC26 não foi distribuída. A [compilação 289](#compilação-289) inclui o diagnóstico e a mudança do formato de leitura.
 
 ### Compilação 287
 

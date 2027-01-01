@@ -136,11 +136,12 @@ struct CheckedDirectory {
     return candidates
   }
 
-  /// Immutable exFAT images already have a manifest. Compare it directly
+  /// Immutable disk images already have a manifest. Compare it directly
   /// without retaining a second copy of the directory. In normal physical
   /// order this has constant overhead, even with one million names.
   static func confirm(
-    _ url: URL, device: dev_t, count: Int, expected: (Int) throws -> String
+    _ url: URL, device: dev_t, count: Int, memoryOnly: Bool = false,
+    expected: (Int) throws -> String
   ) throws {
     try Task.checkCancellation()
     var state = stat()
@@ -150,19 +151,32 @@ struct CheckedDirectory {
     let identity = try Identity(state)
     var index = 0
     var unordered: CatalogNames?
+    var privateNames: Set<String>?
     try scan(url, expecting: identity) { name in
       guard index < count else { throw incomplete }
-      if unordered == nil, try expected(index) != name {
-        // POSIX does not guarantee iteration order. Store the unmatched
-        // suffix temporarily only if the filesystem has changed the order.
-        let names = try CatalogNames()
+      if unordered == nil, privateNames == nil, try expected(index) != name {
+        // POSIX does not guarantee iteration order. Only materialize the
+        // unmatched suffix. Crypt must never hand names to a temporary DB.
+        if memoryOnly {
+          privateNames = Set(minimumCapacity: count - index)
+        } else {
+          unordered = try CatalogNames()
+        }
         for i in index..<count {
           if i.isMultiple(of: 256) { try Task.checkCancellation() }
-          try names.check(expected(i), folder: url.lastPathComponent)
+          let original = try expected(i)
+          if let unordered {
+            try unordered.check(original, folder: url.lastPathComponent)
+          } else {
+            guard privateNames?.insert(original).inserted == true else { throw incomplete }
+          }
         }
-        unordered = names
       }
-      try unordered?.consume(name)
+      if privateNames != nil {
+        guard privateNames?.remove(name) != nil else { throw incomplete }
+      } else {
+        try unordered?.consume(name)
+      }
       index += 1
     }
     guard index == count else { throw incomplete }

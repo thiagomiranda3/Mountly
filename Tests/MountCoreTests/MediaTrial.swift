@@ -200,11 +200,11 @@
         to: root.appendingPathComponent(key + ".json"))
       print("PASS video", key, "seconds", seconds, "tail bytes", quiet.bytes - stopped.bytes)
     } catch {
-      try await Mount.ejectImage(point)
+      try await Mount.ejectImage(point, owner: bridge)
       bridge.stop()
       throw error
     }
-    try await Mount.ejectImage(point)
+    try await Mount.ejectImage(point, owner: bridge)
     bridge.stop()
     rmdir(point.path)
   }

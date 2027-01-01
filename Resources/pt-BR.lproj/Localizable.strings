@@ -2013,3 +2013,5 @@
 "Colar do Finder" = "Colar do Finder";
 "Arraste ou cole arquivos e pastas do Finder" = "Arraste ou cole arquivos e pastas do Finder";
 "Arraste ou cole um arquivo do Finder" = "Arraste ou cole um arquivo do Finder";
+"O nome não cabe no catálogo do disco local após a normalização do macOS." = "O nome não cabe no catálogo do disco local após a normalização do macOS.";
+"Limpeza de metadados do ZIP bloqueada · __MACOSX" = "Limpeza de metadados do ZIP bloqueada · __MACOSX";

@@ -1691,6 +1691,43 @@ O último comando cria uma imagem local de leitura com nomes sintéticos, sem re
 
 A verificação considera o [intervalo HTTP](https://www.rfc-editor.org/rfc/rfc9110.html#section-14.4), os [resultados de PROPFIND](https://www.rfc-editor.org/rfc/rfc4918.html#section-9.1), os campos de [ListObjectsV2](https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListObjectsV2.html) e os [cabeçalhos e campos finais na libcurl](https://curl.se/libcurl/c/curl_easy_header.html).
 
+### Listagem simultânea em discos locais
+
+O ensaio com o Mountly alterna seis leitores entre `FileManager`, `readdir` e `getattrlistbulk`. Cada leitor abre seu próprio descritor. Ele verifica todos os nomes, inclusive repetições e omissões que não aparecem na contagem final. A consulta em lote confere também dispositivo, tipo e tamanho. A montagem deve terminar sem leitura de conteúdo no servidor.
+
+```sh
+MOUNTLY_COLD_NESTED=1 MOUNTLY_COLD_FOLDER=100000 MOUNTLY_COLD_API=mixed \
+  MOUNTLY_COLD_READERS=6 MOUNTLY_COLD_REPEATS=20 swift test --filter coldLocalDirectory
+.build-fixtures/bin/python scripts/crypt_fixture.py --mount --wide
+```
+
+O segundo comando usa um cofre local de teste e 16.385 nomes. Ele exige HFSX, confere o conjunto de nomes e verifica que o Mountly não criou páginas temporárias do catálogo em claro nem guardou conteúdo no cache persistente. A conferência de uma ordem diferente usa apenas memória nesse modo.
+
+O controle independente abaixo compila um leitor sem `MountCore`. Cria um arquivo de imagem novo de 256 MiB, escreve nomes com as ferramentas do sistema, ejeta e remonta em leitura. Confere o caminho, o dispositivo e o identificador do volume antes da ejeção. O controle não usa credenciais, a área de transferência ou volumes do usuário.
+
+```sh
+.build-fixtures/bin/python scripts/test_resources.py -- \
+  .build-fixtures/bin/python scripts/catalog_control.py --format HFSX --format ExFAT \
+  --count 100000 --rounds 80
+```
+
+Os dois formatos são opcionais para diagnóstico. Sem argumentos, o controle só testa HFSX. A opção `--format` aceita ainda `HFS+` e `APFS`. O comando termina com erro se uma única listagem divergir. O controle exFAT já reproduziu a falha do sistema neste Mac. Não repita até obter um resultado favorável. Registre a versão do macOS, o formato, a quantidade de itens e o total de erros de cada API.
+
+### ZIP entre volumes do Finder
+
+Com os mesmos pré-requisitos do teste de cópia, use os dois comandos abaixo.
+
+```sh
+MOUNTLY_MINIO="$PWD/.build/tools/minio" MOUNTLY_FINDER_ROUNDTRIP=archive \
+  .build-fixtures/bin/python scripts/fixtures.py
+MOUNTLY_MINIO="$PWD/.build/tools/minio" MOUNTLY_FINDER_ROUNDTRIP=archive MOUNTLY_FINDER_GUARD=1 \
+  MOUNTLY_FINDER_DAV_QUOTED=1 .build-fixtures/bin/python scripts/fixtures.py
+```
+
+O `ditto` lê uma pasta de um disco HFSX, escreve o ZIP no volume de rede e o extrai ali. Depois da ejeção, uma nova imagem abre o ZIP e copia a árvore extraída de volta ao Mac. Os ensaios com e sem proteção usam respectivamente o catálogo paginado e o comum no retorno. O verificador abre o ZIP diretamente no servidor, confere o CRC e compara cada arquivo, a pasta vazia, acentos, símbolos e o item oculto. Com proteção, a recusa de limpeza deve preservar os registros auxiliares de `__MACOSX` com os bytes exatos do arquivo compactado.
+
+O ensaio usa as chamadas normais de arquivo de outro processo. As janelas do Utilitário de Compressão e uma operação física de arrastar continuam no roteiro interativo.
+
 ### Busca no disco de edição
 
 ```sh
@@ -1741,9 +1778,9 @@ O simulador atende apenas em loopback. O ensaio lê as entradas do volume com `r
 .build-fixtures/bin/python scripts/large_catalog.py --skip-build --faults
 ```
 
-`--flat` conserva uma única pasta grande. `--ssd` configura o cache persistente de conteúdo para verificar a independência do índice. `--tree` monta um volume vazio e uma árvore com grupos, chaves Unicode e uma pasta vazia. Também lê diretamente da imagem os endereços exFAT e confere pedidos que abrangem dois arquivos, espaço de preenchimento e páginas distintas. `--faults` injeta corte de página, cursor repetido, colisão, contagem divergente, falta de versão, cancelamento, mudança de sessão e alterações do objeto durante o download. Os testes Swift também corrompem uma página local em Debug.
+`--flat` conserva uma única pasta grande. `--ssd` configura o cache persistente de conteúdo para verificar a independência do índice. `--tree` monta um volume vazio e uma árvore com grupos, chaves Unicode e uma pasta vazia. Também lê diretamente das imagens os endereços exFAT e HFSX e confere pedidos que abrangem dois arquivos, espaço de preenchimento e páginas distintas. `--faults` injeta corte de página, cursor repetido, colisão, contagem divergente, falta de versão, cancelamento, mudança de sessão e alterações do objeto durante o download. Os testes Swift também corrompem uma página local em Debug.
 
-O índice usa [ListObjectsV2](https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListObjectsV2.html). As operações sobre uma seleção conferem os arquivos com [HeadObject](https://docs.aws.amazon.com/AmazonS3/latest/API/API_HeadObject.html). Para verificar nomes, o Mountly limita o [cache da tabela temporária](https://www.sqlite.org/pragma.html#pragma_cache_spill). A geometria segue a [especificação do exFAT](https://learn.microsoft.com/en-us/windows/win32/fileio/exfat-specification).
+O índice usa [ListObjectsV2](https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListObjectsV2.html). As operações sobre uma seleção conferem os arquivos com [HeadObject](https://docs.aws.amazon.com/AmazonS3/latest/API/API_HeadObject.html). Para verificar nomes, o Mountly limita o [cache da tabela temporária](https://www.sqlite.org/pragma.html#pragma_cache_spill). Os formatos seguem a [especificação do exFAT](https://learn.microsoft.com/en-us/windows/win32/fileio/exfat-specification) e a [nota técnica TN1150 da Apple sobre HFS Plus e HFSX](https://developer.apple.com/library/archive/technotes/tn/tn1150.html).
 
 ### Catálogos grandes
 
@@ -2632,7 +2669,7 @@ Os ensaios do serviço verificam o arquivo produzido pelo Mountly. O laboratóri
 
 ### Miniaturas e navegação no Finder
 
-Com os mesmos pré-requisitos do ensaio de vídeo, execute o laboratório abaixo. Ele usa uma origem S3 local que exige intervalo e ETag, com um volume exFAT visível e outro oculto. Cada um tem 12 mil arquivos no catálogo, além de texto, PDF, PNG e vídeo sintéticos na raiz.
+Com os mesmos pré-requisitos do ensaio de vídeo, execute o laboratório abaixo. Ele usa uma origem S3 local que exige intervalo e ETag, com um disco local visível e outro oculto. Cada um tem 12 mil arquivos no catálogo, além de texto, PDF, PNG e vídeo sintéticos na raiz.
 
 ```sh
 python3 scripts/finder_gallery.py --seconds 2400 --json /tmp/mountly-gallery.json

@@ -81,7 +81,7 @@
     } catch { failure = error }
     for gallery in galleries.reversed() {
       do {
-        try await Mount.ejectImage(gallery.point)
+        try await Mount.ejectImage(gallery.point, owner: gallery.bridge)
         gallery.bridge.stop()
         rmdir(gallery.point.path)
         let stats = await gallery.bridge.storage.statistics()

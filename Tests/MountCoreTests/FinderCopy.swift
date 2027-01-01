@@ -100,7 +100,7 @@ func finderCopyTrial() async throws {
   for (mode, bridge, point) in mounted.reversed() {
     do {
       if bridge.isLocal {
-        try await Mount.ejectImage(point)
+        try await Mount.ejectImage(point, owner: bridge)
         try await bridge.edits?.sealAfterEjection(point)
       } else {
         try await Mount.detach(point)
@@ -375,12 +375,12 @@ func largeCopyTrial() async throws {
               "open", listed.duration(to: opened), "copy", opened.duration(to: .now))
       }
     } catch {
-      try await Mount.ejectImage(point)
+      try await Mount.ejectImage(point, owner: bridge)
       bridge.stop()
       rmdir(point.path)
       throw error
     }
-    try await Mount.ejectImage(point)
+    try await Mount.ejectImage(point, owner: bridge)
     bridge.stop()
     rmdir(point.path)
   } else {

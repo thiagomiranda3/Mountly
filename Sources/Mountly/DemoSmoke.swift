@@ -296,7 +296,7 @@
     guard model.bridges[ids[0]]?.isLocal == true,
       try url.resourceValues(forKeys: [.volumeIsLocalKey]).volumeIsLocal == true
     else { throw Failure("Expected a local disk") }
-    try await Mount.ejectImage(url)
+    try await Mount.ejectImage(url, owner: model.bridges[ids[0]])
     for _ in 0..<50 where model.mounts[ids[0]] != nil {
       try await Task.sleep(for: .milliseconds(100))
     }

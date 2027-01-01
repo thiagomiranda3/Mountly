@@ -83,7 +83,7 @@ func protocolCatalog() async throws {
         "Image sessions \(p.kind) opened=\(stats.accepted) requests=\(stats.requests) eligible=\(stats.eligible) peak=\(stats.peak) failed=\(stats.failed) status=\(stats.lastStatus ?? 0)"
       )
     }
-    try await Mount.ejectImage(disk)
+    try await Mount.ejectImage(disk, owner: bridge)
     rmdir(disk.path)
     defer { try? fm.removeItem(at: destination) }
     if copied { #expect(try Data(contentsOf: destination) == expected) }

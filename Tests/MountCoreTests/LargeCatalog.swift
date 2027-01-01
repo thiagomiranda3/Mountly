@@ -144,7 +144,7 @@ private func mixedCatalog(_ storage: Storage, scratch: URL) async throws {
       "PASS mixed catalog, virtual paths, canonical Unicode, empty directory, favorites, search and selected manifest"
     )
   } catch { Issue.record(error) }
-  try await Mount.ejectImage(point)
+  try await Mount.ejectImage(point, owner: bridge)
   rmdir(point.path)
 }
 
@@ -159,14 +159,14 @@ private func emptyCatalog(_ storage: Storage) async throws {
   do {
     #expect(try FileManager.default.contentsOfDirectory(atPath: point.path).isEmpty)
   } catch { Issue.record(error) }
-  try await Mount.ejectImage(point)
+  try await Mount.ejectImage(point, owner: bridge)
   rmdir(point.path)
   print("PASS empty catalog")
 }
 
-// Read the start cluster from the exFAT records served to DiskImages. Use
+// Read the start cluster from the raw filesystem records served to DiskImages. Use
 // neither the production offset table nor the image reader to derive the answer.
-private func catalogBoundaries(_ storage: Storage) async throws {
+private func catalogBoundaries(_ storage: Storage, hfs: Bool) async throws {
   let bridge = try await Bridge.local(storage)
   defer { bridge.stop() }
   let url = try await bridge.start().appendingPathComponent("Mountly.dmg")
@@ -188,24 +188,69 @@ private func catalogBoundaries(_ storage: Storage) async throws {
           $0.loadUnaligned(fromByteOffset: at, as: UInt32.self)
         }))
   }
-  let boot = try await part(0, 512)
-  let block = 1 << (Int(boot[108]) + Int(boot[109]))
-  let heap = number(boot, 88) << Int(boot[108])
-  guard block == 32 << 10 && heap > 0 else { throw Failure("Invalid cluster geometry") }
-  func position(_ cluster: Int) -> Int { heap + (cluster - 2) * block }
-  let base = position(number(boot, 96))
-  let directory = try await part(base, 96 + 262 * 96)
+  let block = 32 << 10
+  var records = [(offset: Int, bytes: Int)]()
+  if hfs {
+    func numberBE(_ data: Data, _ at: Int, _ width: Int = 4) throws -> Int {
+      guard at >= 0, at <= data.count - width else { throw Failure("Bad HFSX field") }
+      var n = 0
+      for byte in data[at..<(at + width)] {
+        guard n <= (Int.max >> 8) else { throw Failure("Bad HFSX number") }
+        n = n << 8 | Int(byte)
+      }
+      return n
+    }
+    let header = try await part(1024, 512)
+    try #require(try numberBE(header, 0) == 0x4858_0005)
+    try #require(try numberBE(header, 40) == block)
+    let catalog = try numberBE(header, 288) * block
+    let tree = try await part(catalog, block)
+    let length = try numberBE(tree, 32, 2)
+    try #require(length == block)
+    var node = try numberBE(tree, 24)
+    var visited = Set<Int>()
+    while node != 0 {
+      try #require(visited.insert(node).inserted && visited.count < 128)
+      let leaf = try await part(catalog + node * length, length)
+      try #require(leaf[8] == 0xff && leaf[9] == 1)
+      let rows = try numberBE(leaf, 10, 2)
+      for i in 0..<rows {
+        let offset = try numberBE(leaf, length - 2 * (i + 1), 2)
+        let body = try offset + 2 + numberBE(leaf, offset, 2)
+        guard try numberBE(leaf, body, 2) == 2 else { continue }
+        let name = String(format: "k-%07d.bin", records.count)
+        try #require(try numberBE(leaf, offset + 2) == 2)
+        try #require(try numberBE(leaf, offset + 6, 2) == name.utf16.count)
+        for (j, unit) in name.utf16.enumerated() {
+          try #require(try numberBE(leaf, offset + 8 + j * 2, 2) == Int(unit))
+        }
+        let n = try numberBE(leaf, body + 88, 8)
+        try #require(try numberBE(leaf, body + 100) == (n + block - 1) / block)
+        try records.append((numberBE(leaf, body + 104) * block, n))
+      }
+      node = try numberBE(leaf, 0)
+    }
+    try #require(records.count == 1024)
+  } else {
+    let boot = try await part(0, 512)
+    try #require(Int(boot[108]) + Int(boot[109]) == 15)
+    let heap = number(boot, 88) << Int(boot[108])
+    guard heap > 0 else { throw Failure("Invalid cluster geometry") }
+    func position(_ cluster: Int) -> Int { cluster == 0 ? 0 : heap + (cluster - 2) * block }
+    let base = position(number(boot, 96))
+    let directory = try await part(base, 96 + 262 * 96)
+    for i in 0..<262 {
+      let record = 96 + i * 96
+      try #require(directory[record] == 0x85 && directory[record + 32] == 0xc0)
+      records.append((position(number(directory, record + 52)), number(directory, record + 56)))
+    }
+  }
   for bounds in [0...4, 254...261] {
     var bytes = Data()
-    let start = position(number(directory, 96 + bounds.lowerBound * 96 + 52))
+    let start = records[bounds.lowerBound].offset
     for i in bounds {
-      let record = 96 + i * 96
       let n = i % 257 == 1 ? 131257 : i % 257 == 2 ? 0 : i % 500 + 1
-      let cluster = number(directory, record + 52)
-      guard directory[record] == 0x85 && directory[record + 32] == 0xc0,
-        number(directory, record + 56) == n,
-        n > 0 ? position(cluster) == start + bytes.count : cluster == 0
-      else {
+      guard records[i].bytes == n, records[i].offset == (n > 0 ? start + bytes.count : 0) else {
         throw Failure("Invalid stream entry \(i)")
       }
       bytes.append(Data(repeating: UInt8(i % 251), count: n))
@@ -323,8 +368,8 @@ func mountedLargeCatalog() async throws {
     try await emptyCatalog(storage)
     return
   }
-  if mode == "boundaries" {
-    try await catalogBoundaries(storage)
+  if mode == "boundaries" || mode == "boundaries-exfat" {
+    try await catalogBoundaries(storage, hfs: mode == "boundaries")
     return
   }
   if mode == "tree" {
@@ -453,7 +498,7 @@ func mountedLargeCatalog() async throws {
         )
       }
     } catch { Issue.record(error) }
-    try await Mount.ejectImage(point)
+    try await Mount.ejectImage(point, owner: bridge)
     rmdir(point.path)
   }
   let output = scratch.appending(path: "verified.bin")

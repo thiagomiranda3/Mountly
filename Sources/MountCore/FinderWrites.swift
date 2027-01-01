@@ -71,7 +71,11 @@ struct FinderWrites: Sendable {
       do {
         if let expected {
           try await expected.verify(on: storage)
-          try await requireRead(path, file: expected)
+          if expected.extractedAt != nil, versions?.interrupted(path, file: expected) == true {
+            try await locks.restrictToMetadata(path, token: token)
+          } else {
+            try await requireRead(path, file: expected)
+          }
         } else {
           let original = try await FinderLocks.File.open(
             path, on: storage, session: readSession, versions: versions)
@@ -145,7 +149,8 @@ struct FinderWrites: Sendable {
         else { throw FinderDocumentSave.packageRefused }
         let sidecar = parent(document).appendingRemote("._" + name)
         for target in [document, sidecar] {
-          let (resolved, item) = try await storage.resolvedItem(target, fresh: true, session: session)
+          let (resolved, item) = try await storage.resolvedItem(
+            target, fresh: true, session: session)
           guard item == nil, target.utf8.elementsEqual(resolved.utf8) else {
             throw FinderDocumentSave.packageRefused
           }
@@ -160,7 +165,9 @@ struct FinderWrites: Sendable {
         throw error
       }
     } else if native {
-      guard !checkpoints.protectsCleanup(parent(path)) else { throw FinderDocumentSave.packageRefused }
+      guard !checkpoints.protectsCleanup(parent(path)) else {
+        throw FinderDocumentSave.packageRefused
+      }
       creation.finderSaveFolder = FinderSaveFolder(path)
     }
     try await storage.apply(.mkdir, to: path, conditions: creation, session: session)
@@ -262,6 +269,9 @@ struct FinderWrites: Sendable {
     try file.finish()
     try journal.beginUpload(expected)
     do {
+      // Even an unexpected PUT under an attribute-only lock remains
+      // recoverable locally. Never offer these bytes to the remote.
+      guard update?.metadataOnly != true else { throw FinderVersions.documentChanged }
       if creating,
         let marker = try await checkpoints.reserve(
           path, session: token, journal: journal, digest: expected, storage: storage)
@@ -324,7 +334,8 @@ struct FinderWrites: Sendable {
         if let update {
           if let document {
             try journal.awaitDocument(document, digest: expected)
-            file.document = FinderDocumentSave.Stage(journal, proposed: document, folder: saveFolder)
+            file.document = FinderDocumentSave.Stage(
+              journal, proposed: document, folder: saveFolder)
             checkpoints.completedSave(saveFolder, session: token)
           }
           try await locks.confirm(lockPath, update: update, result: file)
@@ -451,9 +462,10 @@ struct FinderWrites: Sendable {
       try await io.respond(403)
       return
     }
+    let nativeCleanup = webDAVFS && h["if"] == nil && !conditions.needsCurrentEntry
     var conditions = conditions
     conditions.finderFile = file
-    if webDAVFS, file == nil, !conditions.needsCurrentEntry, h["if"] == nil,
+    if nativeCleanup, file == nil,
       let folder = checkpoints.saveFolder(path, session: readSession)
     {
       // Only a proven document save or an empty, refused package wrapper
@@ -478,6 +490,25 @@ struct FinderWrites: Sendable {
     // AppKit can enumerate the directory and DELETE each child,
     // including ones never uploaded by this client, then retry on wake.
     if checkpoints.protectsCleanup(path) { throw Storage.deleteBlocked }
+    let archiveRecord =
+      nativeCleanup
+      && file?.isEmptyArchiveRecord(at: path, session: readSession) == true
+    if protect, archiveRecord, let file, let digest = file.digest {
+      // Keep the record in place. A change since our MOVE or a lost
+      // connection must retain the normal, visible refusal.
+      let stage: UploadEvent.Stage
+      do {
+        try await file.verify(on: storage)
+        try await storage.requireFinderContent(file, matching: FinderDelivery(digest: digest))
+        stage =
+          checkpoints.archiveFolder(parent(path), session: readSession, recording: true)
+          ? .archiveMetadataKept : .deletionBlocked
+      } catch {
+        stage = .deletionBlocked
+      }
+      events(UploadEvent(id: requestID, path: path, stage: stage))
+      throw Storage.deleteBlocked
+    }
     // With the explicit deletion block no remote action is possible.
     // Don't report a failed recycle attempt or suggest a nonexistent trash.
     if protect && storage.profile.kind.usesRename {
@@ -498,11 +529,21 @@ struct FinderWrites: Sendable {
           UploadEvent(
             id: requestID, path: path, stage: .retentionFailed(error.localizedDescription)))
       } else if storage.profile.kind == .s3 {
-        events(
-          UploadEvent(
-            id: requestID, path: path, stage: .s3DeletionFailed(error.localizedDescription)))
+        // A compatible bucket can version the files but omit a version
+        // for an empty directory marker. Never delete without history.
+        let scratch =
+          nativeCleanup && file == nil
+          && (error as? Failure)?.missingMarkerVersion == true
+          && checkpoints.archiveFolder(path, session: readSession)
+        let stage: UploadEvent.Stage =
+          scratch
+          ? .archiveMetadataKept : .s3DeletionFailed(error.localizedDescription)
+        events(UploadEvent(id: requestID, path: path, stage: stage))
       }
       throw error
+    }
+    if archiveRecord {
+      _ = checkpoints.archiveFolder(parent(path), session: readSession, recording: true)
     }
     checkpoints.remove(path)
     checkpoints.forgetFolder(path)
@@ -582,7 +623,8 @@ struct FinderWrites: Sendable {
       // A reverse MOVE during cleanup can displace the original into a
       // temporary folder. Only a witnessed publication may leave one.
       if checkpoints.protectsCleanup(dest)
-        || (checkpoints.protectsCleanup(path) && (saveFolder == nil || (transfer.save == nil && conditions.packagePublication == nil)))
+        || (checkpoints.protectsCleanup(path)
+          && (saveFolder == nil || (transfer.save == nil && conditions.packagePublication == nil)))
       {
         throw Storage.deleteBlocked
       }

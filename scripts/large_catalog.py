@@ -22,7 +22,9 @@ def trial(args, mode):
     confirmations = []
     conflict = mode in ("changed", "wrong-etag", "wrong-size")
     count = args.count if mode in ("normal", "edit-search") else 16385 if mode == "tree" else 3057
-    if mode in ("empty", "boundaries"):
+    if mode == "boundaries-exfat":
+        count = 384
+    elif mode in ("empty", "boundaries"):
         count = 0 if mode == "empty" else 1024
     subtree = []
 
@@ -189,8 +191,8 @@ def trial(args, mode):
             assert requests == [(n, min(count, n + 1000)) for n in range(0, count, 1000)]
         elif mode == "empty":
             assert "PASS empty catalog" in result.stdout and not reads and requests == [(0, 0)]
-        elif mode == "boundaries":
-            assert "PASS mixed image ranges" in result.stdout and len(requests) == 2 and reads
+        elif mode in ("boundaries", "boundaries-exfat"):
+            assert "PASS mixed image ranges" in result.stdout and len(requests) == (count+999)//1000 and reads
             assert {n for n, *_ in reads} == {0, 1, 3, 4, 254, 255, 256, 257, 258, 260, 261}
         elif mode == "tree":
             assert "PASS mixed catalog" in result.stdout and len(requests) == 17
@@ -245,7 +247,7 @@ if __name__ == "__main__":
         for _ in range(options.repeat):
             trial(options, "edit-search")
     elif options.tree:
-        for mode in ("empty", "boundaries", "tree"):
+        for mode in ("empty", "boundaries-exfat", "boundaries", "tree"):
             trial(options, mode)
     elif options.faults:
         for fault in ["cut", "cycle", "collision", "duplicate", "wrong-count",

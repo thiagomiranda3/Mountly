@@ -103,7 +103,9 @@ package enum Mount {
       try opening?.check()
       let url = try await bridge.start()
       let source = bridge.isLocal ? url.appendingPathComponent("Mountly.dmg") : url
-      let claim = Attachment(directory: folder, source: source, shadow: bridge.edits?.shadow)
+      let claim = Attachment(
+        directory: folder, source: source, shadow: bridge.edits?.shadow,
+        fileSystem: bridge.image?.fileSystem ?? "exfat")
       bridge.attachment.withLock { $0 = claim }
       try Task.checkCancellation()
       if bridge.isLocal {
@@ -125,7 +127,8 @@ package enum Mount {
         do {
           try await launch("/usr/sbin/diskutil", args, opening: opening)
           attempted = true
-          guard let current = try MountTable.volume(at: point), current.kind == "exfat" else {
+          guard let current = try MountTable.volume(at: point), current.kind == claim.fileSystem
+          else {
             throw Failure(L("O macOS não confirmou o disco local."))
           }
           volume = current
@@ -210,7 +213,10 @@ package enum Mount {
       .volumeIsLocalKey, .volumeIsEjectableKey, .volumeIsReadOnlyKey, .volumeURLKey,
     ])
     guard props.volumeIsLocal == true, props.volumeIsEjectable == true,
-      isImage(point),
+      owner?.image?.isHFS == true
+        ? (props.volumeIsReadOnly == true && owner?.edits == nil
+          && (try? MountTable.volume(at: point))?.kind == "hfs")
+        : isImage(point),
       let actual = props.volume, samePoint(actual, point)
     else {
       throw Failure(L("O macOS não confirmou o disco local."))

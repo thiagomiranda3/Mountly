@@ -45,7 +45,7 @@ func localDisk() async throws {
       try Data("No".utf8).write(to: point.appendingPathComponent("No.txt"))
     }
   } catch { Issue.record(error) }
-  try await Mount.ejectImage(point)
+  try await Mount.ejectImage(point, owner: bridge)
   bridge.stop()
   rmdir(point.path)
 }
@@ -77,7 +77,7 @@ func verifyDisk(_ account: Account) async throws {
     }
     print("Verified local disk", account.profile.kind, large.count)
   } catch { Issue.record(error) }
-  try await Mount.ejectImage(point)
+  try await Mount.ejectImage(point, owner: bridge)
   bridge.stop()
   rmdir(point.path)
 }

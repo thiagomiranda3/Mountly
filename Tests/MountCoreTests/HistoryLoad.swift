@@ -40,12 +40,12 @@ func historyUnderLoad() async throws {
   do {
     try await exerciseHistory(storage, at: point, root: root, mode: mode, blocks: n)
   } catch {
-    try await Mount.ejectImage(point)
+    try await Mount.ejectImage(point, owner: bridge)
     bridge.stop()
     rmdir(point.path)
     throw error
   }
-  try await Mount.ejectImage(point)
+  try await Mount.ejectImage(point, owner: bridge)
   bridge.stop()
   rmdir(point.path)
 }

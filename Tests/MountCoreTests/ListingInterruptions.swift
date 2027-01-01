@@ -261,7 +261,8 @@ private func checkDuplicateAction(_ mode: String, profile: Profile, root: URL) a
     case "duplicate-put":
       try await target.apply(.put(journal.file, nil), to: absent, expected: hash, journal: journal)
     case "duplicate-delete": try await target.apply(.delete, to: source, ifMatch: "\"v1\"")
-    case "duplicate-move": try await target.apply(.move(absent), to: source, moveRoot: root.appending(path: "move-logs"))
+    case "duplicate-move":
+      try await target.apply(.move(absent), to: source, moveRoot: root.appending(path: "move-logs"))
     case "duplicate-copy":
       let entry = Entry(name: source, size: 5, etag: "\"v1\"")
       try await target.apply(.copyS3(absent, entry), to: source)
@@ -500,7 +501,7 @@ func interruptedCatalogRoundTrip() async throws {
           #expect(health.failed == 0 && health.lastStatus == nil)
           print("IMAGE \(plan.kind) opens=\(health.accepted) requests=\(health.requests)")
         } catch { Issue.record(error) }
-        try await Mount.ejectImage(point)
+        try await Mount.ejectImage(point, owner: bridge)
         rmdir(point.path)
         #expect(try Data(contentsOf: target) == expected)
       }
@@ -650,7 +651,7 @@ private func packedDirectory(_ storage: Storage, root: URL, count: Int, mount: B
           )
         }
       } catch { Issue.record(error) }
-      try await Mount.ejectImage(point)
+      try await Mount.ejectImage(point, owner: bridge)
       rmdir(point.path)
       #expect(try Data(contentsOf: copy) == expected)
     } else {

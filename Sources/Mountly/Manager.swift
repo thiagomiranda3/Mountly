@@ -832,6 +832,12 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
       issues[id] = error
       remember(L("Confira a exclusão no S3 · ") + name)
       notify("Mountly", L("Exclusão sem confirmação. Confira o arquivo e o histórico no S3."))
+    case .archiveMetadataKept:
+      let info = L("Limpeza de metadados do ZIP bloqueada · __MACOSX")
+      if !history.contains(where: { $0.text == info && $0.time.timeIntervalSinceNow > -30 }) {
+        remember(info)
+      }
+      return
     case .deletionBlocked:
       let message = L(
         "O Mountly bloqueou a exclusão pelo Finder. Se estiver copiando, use outro nome para manter os dois arquivos."

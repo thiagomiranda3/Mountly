@@ -226,7 +226,7 @@ final class LargeCatalog: Sendable {
   }
 
   @concurrent static func build(
-    _ storage: Storage, limit: Int = limit, session: UInt64? = nil,
+    _ storage: Storage, limit: Int = limit, session: UInt64? = nil, journalRoot: URL = Journal.root,
     progress: (@Sendable (Int) async -> Void)? = nil
   ) async throws -> LargeCatalog {
     guard storage.profile.usesLargeCatalog, (1...Self.limit).contains(limit) else {
@@ -241,6 +241,13 @@ final class LargeCatalog: Sendable {
     var bytes = 0
     var count = 0
     var metadata = 0
+    // Charge the original listing to the input limit, including any
+    // authenticated empty reservations omitted from the mounted snapshot.
+    let reservations =
+      storage.profile.kind == .s3
+      ? nil
+      : FinderReservations(profile: storage.profile, root: journalRoot)
+    var inspected = 0
     var requests = 0
     var lastReport = ContinuousClock.now
     while let path = pending.popLast() {
@@ -256,11 +263,13 @@ final class LargeCatalog: Sendable {
         pages.append(try Page.write(buffer, folder: path, to: scratch))
         buffer.removeAll(keepingCapacity: true)
       }
-      func collect(_ items: [Entry]) throws {
-        guard count + items.count <= limit else {
+      func collect(_ all: [Entry]) throws {
+        inspected += all.count
+        guard inspected <= limit else {
           throw Compatibility.failure(
             L("O catálogo excede o limite de um milhão de itens."), at: path, network: false)
         }
+        let items = reservations?.visible(all, in: path) ?? all
         if storage.profile.kind == .s3 {
           _ = try Listing.checked(items, in: path)
           try ExFAT.validate(items, in: path)
@@ -333,7 +342,7 @@ final class LargeCatalog: Sendable {
         let response = try await storage.catalogBody(path, generation: generation)
         listedAt = .now
         try response.pages(
-          in: path, limit: limit - count,
+          in: path, limit: limit - inspected,
           check: {
             try Task.checkCancellation()
             try storage.checkReadSession(generation)

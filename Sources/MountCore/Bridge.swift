@@ -19,6 +19,7 @@ package struct UploadEvent: Sendable {
     case saveFolderFailed(String)
     case saveAttributesFailed(String)
     case deletionBlocked
+    case archiveMetadataKept
   }
   package let id: UUID
   package let path: String
@@ -67,13 +68,17 @@ package final class Bridge: @unchecked Sendable {
   package let openedAt = Date()
   package var isLocal: Bool { image != nil }
   package static func local(
-    _ storage: Storage, session: UInt64? = nil, progress: (@Sendable (Int) async -> Void)? = nil
+    _ storage: Storage, session: UInt64? = nil, journalRoot: URL = Journal.root,
+    progress: (@Sendable (Int) async -> Void)? = nil
   )
     async throws -> Bridge
   {
     if storage.profile.writableDisk { return try await editing(storage, session: session) }
     return try await Bridge(
-      storage, image: LocalImage.build(storage, session: session, progress: progress))
+      storage,
+      image: LocalImage.build(
+        storage, session: session, journalRoot: journalRoot, progress: progress),
+      journalRoot: journalRoot)
   }
   private let listener: NWListener
   private let startup = ListenerStartup()

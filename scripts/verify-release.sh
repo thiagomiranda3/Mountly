@@ -19,6 +19,7 @@ fi
 xcrun swiftc -typecheck -swift-version 6 -warnings-as-errors scripts/observe_app.swift
 "$python" scripts/test_version_lab.py
 "$python" -O scripts/test_lab_image.py
+xcrun swiftc -typecheck -parse-as-library -swift-version 6 -warnings-as-errors scripts/catalog_control.swift
 xcrun swift -swift-version 6 -warnings-as-errors scripts/check_symbols.swift Sources/Mountly/*.swift Sources/FinderExtension/*.swift
 git cat-file -e 'd33cda4^{commit}'
 unset MOUNTLY_LAB_FILESYSTEM
@@ -60,7 +61,8 @@ unset MOUNTLY_UPDATE_LAB MOUNTLY_UPDATE_VERSION MOUNTLY_RELEASE_FEED
 unset MOUNTLY_EXPAND_TEST MOUNTLY_EXPAND_ROOT MOUNTLY_EXPAND_ID MOUNTLY_EXPAND_PHASE
 unset MOUNTLY_DRAG_ROOT MOUNTLY_DRAG_PORT
 unset MOUNTLY_MAC_FILE_TEST MOUNTLY_MAC_FILE_ROOT MOUNTLY_TRASH_TEST MOUNTLY_TRASH_POINTS MOUNTLY_TRASH_DAV
-unset MOUNTLY_COLD_FOLDER MOUNTLY_COLD_WAITS
+unset MOUNTLY_COLD_FOLDER MOUNTLY_COLD_WAITS MOUNTLY_COLD_READERS
+unset MOUNTLY_COLD_NESTED MOUNTLY_COLD_API MOUNTLY_COLD_REPEATS
 unset MOUNTLY_LIST_LAB MOUNTLY_LIST_COUNT MOUNTLY_LIST_MOUNT MOUNTLY_LIST_REPEAT
 unset MOUNTLY_LIST_CATALOG MOUNTLY_LIST_FAULTS MOUNTLY_LIST_FALLBACK MOUNTLY_LIST_COLD MOUNTLY_LIST_SCRATCH MOUNTLY_LIST_CHANGED MOUNTLY_LIST_IDLE
 unset MOUNTLY_PACKED_PORT MOUNTLY_PACKED_COUNT MOUNTLY_PACKED_MODE MOUNTLY_PACKED_MOUNT
@@ -71,7 +73,7 @@ unset MOUNTLY_CLOUD_ATTEMPT_PORT MOUNTLY_CLOUD_ATTEMPT_CONNECTION MOUNTLY_CLOUD_
 unset MOUNTLY_GOOGLE_COPY_FIXTURE MOUNTLY_GOOGLE_COPY_UI MOUNTLY_GOOGLE_COST_MIB MOUNTLY_GOOGLE_SIGNALS
 unset MOUNTLY_ONEDRIVE_COPY_FIXTURE MOUNTLY_ONEDRIVE_REVIEW MOUNTLY_ONEDRIVE_COST_MIB MOUNTLY_ONEDRIVE_SIGNALS MOUNTLY_ONEDRIVE_COPY_UI
 unset MOUNTLY_DROPBOX_FIXTURE MOUNTLY_DROPBOX_COPY_FIXTURE MOUNTLY_DROPBOX_COPY_UI MOUNTLY_DROPBOX_COPY_MIB MOUNTLY_DROPBOX_SESSIONS
-unset MOUNTLY_CLOUD_INTERRUPTS MOUNTLY_CRYPT_FIXTURE MOUNTLY_CRYPT_MOUNT MOUNTLY_CRYPT_WINDOW MOUNTLY_CRYPT_METHOD MOUNTLY_VAULT_FIXTURE MOUNTLY_VAULT_COLLECTION MOUNTLY_VAULT_COST MOUNTLY_LAB_FAULTS
+unset MOUNTLY_CLOUD_INTERRUPTS MOUNTLY_CRYPT_FIXTURE MOUNTLY_CRYPT_WIDE MOUNTLY_CRYPT_MOUNT MOUNTLY_CRYPT_WINDOW MOUNTLY_CRYPT_METHOD MOUNTLY_VAULT_FIXTURE MOUNTLY_VAULT_COLLECTION MOUNTLY_VAULT_COST MOUNTLY_LAB_FAULTS
 unset MOUNTLY_BATCH_LAB MOUNTLY_BATCH_ID MOUNTLY_BATCH_PORT MOUNTLY_BATCH_ACTION
 unset MOUNTLY_COPY_VOLUME MOUNTLY_COPY_VOLUME_PHASE MOUNTLY_COPY_VOLUME_ID
 unset MOUNTLY_COPY_RESTART MOUNTLY_COPY_PHASE
@@ -240,6 +242,10 @@ echo "Interrupted listings, partial responses and verified copies after reconnec
 "$python" scripts/listing_failures.py --skip-build --mount --catalog --changed --interrupt --cold --item-faults --count 20053 --delay-ms 40
 "$python" scripts/listing_failures.py --skip-build --mount --catalog --changed --cold --fallback --count 8065 --delay-ms 10
 MOUNTLY_COLD_FOLDER=100000 MOUNTLY_COLD_WAITS=0,500,0 swift test --skip-build --filter coldLocalDirectory
+for folder in 2048 100000; do
+  MOUNTLY_COLD_FOLDER="$folder" MOUNTLY_COLD_NESTED=1 MOUNTLY_COLD_READERS=6 \
+    MOUNTLY_COLD_API=mixed MOUNTLY_COLD_REPEATS=10 swift test --skip-build --filter coldLocalDirectory
+done
 echo "Optimized FTP and WebDAV catalogs with bounded local indexes"
 "$python" scripts/catalog_lab.py --mount --delay-ms 80 --repeat 3
 "$python" scripts/catalog_lab.py --short --delay-ms 80 --skip-build
@@ -301,6 +307,7 @@ echo "Read through hidden disks and release idle S3 and SFTP sessions"
 )
 echo "Read-only rclone crypt, mounted disk and independent export"
 "$python" scripts/crypt_fixture.py --mount
+"$python" scripts/crypt_fixture.py --mount --wide --skip-build
 "$python" scripts/crypt_fixture.py --mount --method reader --mib 16 --skip-build
 "$python" scripts/crypt_fixture.py --mount --method offline --skip-build
 echo "Local vault creation, conflict handling and independent restore"
@@ -325,12 +332,12 @@ echo "Reviewed S3 uploads with concurrent case-sensitive keys"
 MOUNTLY_MINIO="" MOUNTLY_S3_SERVER="" MOUNTLY_EXPLORER=1 "$python" scripts/fixtures.py
 echo "Protocols, disk images, Finder and Quick Look"
 for operation in visibility race companions conflict flush move-failure copy metadata return rename actions occupied interrupted-copy \
-    attachments editor editor-race document document-empty document-race document-interrupt document-tags document-tag-conflict continuation package package-race; do
+    archive attachments editor editor-race document document-empty document-race document-interrupt document-tags document-tag-conflict continuation package package-race; do
   echo "Finder $operation across the six direct providers"
   MOUNTLY_MINIO="$minio" MOUNTLY_FINDER_ROUNDTRIP="$operation" "$python" scripts/fixtures.py
 done
 MOUNTLY_MINIO="$minio" MOUNTLY_FINDER_ROUNDTRIP=race MOUNTLY_FINDER_GUARD=1 "$python" scripts/fixtures.py
-for operation in attachments editor editor-race document document-empty document-race document-interrupt document-tags document-tag-conflict continuation package package-race; do
+for operation in archive attachments editor editor-race document document-empty document-race document-interrupt document-tags document-tag-conflict continuation package package-race; do
     bulk=""
     if [[ "$operation" == document ]]; then bulk=all; fi
     paired=0

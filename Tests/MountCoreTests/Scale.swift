@@ -88,7 +88,7 @@ func scaleSFTP() async throws {
           after.requests - final.requests)
       }
     } catch { Issue.record(error) }
-    try await Mount.ejectImage(url)
+    try await Mount.ejectImage(url, owner: bridge)
     bridge.stop()
     rmdir(url.path)
     if env["MOUNTLY_MANY_MOUNT"] == "1" {
@@ -131,7 +131,7 @@ func scaleSFTP() async throws {
               == Data(repeating: 120, count: 42))
         }
       } catch { Issue.record(error) }
-      try await Mount.ejectImage(point)
+      try await Mount.ejectImage(point, owner: disk)
       disk.stop()
       rmdir(point.path)
     }

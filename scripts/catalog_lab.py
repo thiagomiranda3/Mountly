@@ -93,7 +93,7 @@ def measure(root, args):
             for iteration in range(args.repeat):
                 print(f"Catalog {kind} trial {iteration + 1}/{args.repeat}", flush=True)
                 env["MOUNTLY_CATALOG_TRIAL"] = str(iteration + 1)
-                command = ["swift", "test", "-c", "release", "--filter", "protocolCatalog"]
+                command = ["swift", "test", "-c", args.configuration, "--filter", "protocolCatalog"]
                 if args.skip_build:
                     command.append("--skip-build")
                 result = subprocess.run(command, env=env, timeout=480, stdout=subprocess.PIPE,
@@ -114,6 +114,7 @@ def measure(root, args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
+    parser.add_argument("--configuration", choices=("debug", "release"), default="release")
     parser.add_argument("--count", type=int, default=100000)
     parser.add_argument("--delay-ms", type=int, default=0)
     parser.add_argument("--kind", choices=["FTP", "WebDAV"])

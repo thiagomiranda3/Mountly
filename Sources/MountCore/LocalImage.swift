@@ -57,10 +57,14 @@ package struct LocalImage: Sendable, Codable {
   private let reads = DiskReads(forImage: true)
   let directories: [Directory]
   private(set) var catalog: LargeCatalog?
+  private var metadataFile: CatalogFile?
+  private(set) var isHFS = false
+  private var memoryOnly = false
+  var fileSystem: String { isHFS ? "hfs" : "exfat" }
   private var spilled = [CatalogFile.Slice]()
   package func encode(to encoder: Encoder) throws {
     // Temporary file offsets are valid only during this read-only mount.
-    guard catalog == nil else { throw Self.limitError }
+    guard catalog == nil, !isHFS else { throw Self.limitError }
     var values = encoder.container(keyedBy: CodingKeys.self)
     try values.encode(directories, forKey: .directories)
     try values.encode(extents, forKey: .extents)
@@ -73,7 +77,8 @@ package struct LocalImage: Sendable, Codable {
   private static let limitError = Failure(
     L("Índice local muito grande. Escolha uma subpasta ou use o modo de rede."))
   @concurrent static func build(
-    _ storage: Storage, session: UInt64? = nil, progress: (@Sendable (Int) async -> Void)? = nil
+    _ storage: Storage, session: UInt64? = nil, journalRoot: URL = Journal.root,
+    progress: (@Sendable (Int) async -> Void)? = nil
   ) async throws -> LocalImage {
     guard !storage.profile.canWrite || storage.profile.writableDisk else {
       throw Failure(L("Somente leitura."), 403)
@@ -83,7 +88,8 @@ package struct LocalImage: Sendable, Codable {
     let token = session ?? storage.sessionGeneration
     try storage.checkReadSession(token)
     if storage.profile.usesLargeCatalog {
-      let catalog = try await LargeCatalog.build(storage, session: token, progress: progress)
+      let catalog = try await LargeCatalog.build(
+        storage, session: token, journalRoot: journalRoot, progress: progress)
       var layout = [Directory]()
       var extra = 0
       for folder in catalog.folders {
@@ -99,12 +105,20 @@ package struct LocalImage: Sendable, Codable {
       }
       let image = try LocalImage(
         label: storage.profile.name, folders: layout, total: catalog.bytes,
-        entries: catalog.count + extra, editing: false, capacity: .standard, catalog: catalog)
+        entries: catalog.count + extra, editing: false, capacity: .standard, catalog: catalog,
+        reserve: storage.catalogReserve)
       try Task.checkCancellation()
       try await storage.useCatalog(catalog)
       try storage.checkReadSession(token)
       return image
     }
+    // Apply the same authenticated display hints as the network volume.
+    // A writable snapshot must still include every server entry for diffing.
+    let kind = storage.profile.kind
+    let reservations =
+      !storage.profile.writableDisk && (kind.usesRename || kind == .dav)
+      ? FinderReservations(profile: storage.profile, root: journalRoot) : nil
+    var inspected = 0
     var pending = [""]
     var folders = [Directory]()
     var entries = 0
@@ -113,7 +127,9 @@ package struct LocalImage: Sendable, Codable {
     var nextReport = ContinuousClock.now
     while let path = pending.popLast() {
       try Task.checkCancellation()
-      let items = try await storage.imageEntries(path, remaining: 200_000 - entries, session: token)
+      let all = try await storage.imageEntries(path, remaining: 200_000 - inspected, session: token)
+      inspected += all.count
+      let items = reservations?.visible(all, in: path) ?? all
       entries += items.count
       try ExFAT.validate(items, in: path)
       var bytes = path.isEmpty ? 96 : 0
@@ -151,16 +167,19 @@ package struct LocalImage: Sendable, Codable {
     }
     let image = try LocalImage(
       label: storage.profile.name, folders: folders, total: total, entries: entries,
-      editing: storage.profile.writableDisk, capacity: storage.profile.editCapacity ?? .standard)
+      editing: storage.profile.writableDisk, capacity: storage.profile.editCapacity ?? .standard,
+      reserve: storage.catalogReserve, memoryOnly: storage.profile.kind == .crypt)
     try Task.checkCancellation()
     try storage.checkReadSession(token)
     return image
   }
   private init(
     label: String, folders: [Directory], total: Int, entries: Int, editing: Bool,
-    capacity: EditCapacity, savedContainer: String? = nil, catalog: LargeCatalog? = nil
+    capacity: EditCapacity, savedContainer: String? = nil, catalog: LargeCatalog? = nil,
+    reserve: Int64 = 0, memoryOnly: Bool = false
   ) throws {
     self.catalog = catalog
+    self.memoryOnly = memoryOnly
     // The OS probes the root one sector per HTTP request. A large root
     // can exceed the attach timeout. Put it behind one contiguous directory.
     container = savedContainer ?? (folders[0].bytes > 256 << 10 ? L("Arquivos") : nil)
@@ -171,6 +190,21 @@ package struct LocalImage: Sendable, Codable {
         Directory(path: "/", items: [child], bytes: 96 + ExFAT.recordSize(child)), at: 0)
     }
     directories = layout
+    // Concurrent clients of a wide exFAT directory can receive duplicate
+    // or missing rows even when the image and the first listing are valid.
+    // Never reinterpret a persisted writable disk or its shadow.
+    if !editing && folders.contains(where: { $0.bytes > 48 << 10 }) {
+      let built = try Self.readOnlyLayout(
+        label: label, directories: layout,
+        entries: entries + (container == nil ? 0 : 1), catalog: catalog, reserve: reserve,
+        memoryOnly: memoryOnly)
+      size = built.size
+      extents = built.extents
+      spilled = built.pages
+      metadataFile = built.file
+      isHFS = true
+      return
+    }
     var block = editing ? 128 << 10 : 32 << 10
     while total / block > 262144 && block < 1 << 20 { block *= 2 }
     func blocks(_ bytes: Int) -> Int { (bytes + block - 1) / block }
@@ -289,6 +323,93 @@ package struct LocalImage: Sendable, Codable {
     add(heapByte, bitmap)
     extents = meta.sorted { $0.start < $1.start } + files
   }
+  private struct ReadOnlyLayout {
+    let size: Int
+    let extents: [Extent]
+    let pages: [CatalogFile.Slice]
+    let file: CatalogFile?
+  }
+
+  /// Use the same logical paths, cache and per-file proofs as the exFAT
+  /// image. Catalog sorting must never change the file-to-block mapping.
+  private static func readOnlyLayout(
+    label: String, directories: [Directory], entries: Int, catalog: LargeCatalog?,
+    reserve: Int64, memoryOnly: Bool
+  ) throws -> ReadOnlyLayout {
+    var hfs = try HFSBuilder(
+      label: label, directories: directories.count, reserve: reserve, memoryOnly: memoryOnly)
+    let block = HFSFormat.block
+    var files = [Extent]()
+    var offsets = [String: Int]()
+    for (i, folder) in directories.enumerated() {
+      guard offsets.updateValue(i, forKey: folder.path) == nil else { throw CatalogFile.damaged }
+    }
+    for (i, folder) in directories.enumerated() {
+      try Task.checkCancellation()
+      if let catalog, let range = catalog.pageRanges[folder.path] {
+        for page in range {
+          try Task.checkCancellation()
+          let first = hfs.nextBlock
+          let parent = catalog.pages[page].folder
+          for item in try catalog.entries(page) {
+            let child = item.directory ? offsets[parent.appendingRemote(item.name)] : nil
+            try hfs.add(item, to: i, child: child)
+          }
+          if hfs.nextBlock > first {
+            files.append(
+              Extent(
+                start: first * block, end: hfs.nextBlock * block, source: .filePage(page, block)))
+          }
+        }
+      } else {
+        for (j, item) in folder.items.enumerated() {
+          let start = hfs.nextBlock * block
+          let child: Int?
+          if item.directory {
+            let path =
+              catalog?.groups[folder.path]?[j].id
+              ?? (folder.path == "/" ? "" : folder.path.appendingRemote(item.name))
+            child = offsets[path]
+          } else {
+            child = nil
+          }
+          try hfs.add(item, to: i, child: child)
+          if !item.directory && item.size > 0 {
+            files.append(Extent(start: start, end: start + Int(item.size), source: .file(i, j)))
+          }
+        }
+      }
+    }
+    // A crypt mount must never spill decrypted filenames. Other disks
+    // use an unlinked, independently checked file for large indexes only.
+    let file = try !memoryOnly && entries > 8192 ? CatalogFile(keepFree: reserve) : nil
+    var pages = [CatalogFile.Slice]()
+    var meta = [Extent]()
+    let size = try hfs.finish(entries: entries) { offset, data in
+      let source: Source
+      if let file, data.count == HFSTree.bytes {
+        source = .indexPage(pages.count)
+        pages.append(try file.append(data))
+      } else {
+        source = .metadata(data)
+      }
+      meta.append(Extent(start: offset, end: offset + data.count, source: source))
+    }
+    // The file array is already in increasing physical order. Only
+    // metadata (including the backup header) needs to be reordered.
+    meta.sort { $0.start < $1.start }
+    let split = meta.firstIndex { $0.start >= (files.first?.start ?? size) } ?? meta.endIndex
+    let layout = Array(meta[..<split]) + files + meta[split...]
+    var end = 0
+    for extent in layout {
+      guard extent.start >= end, extent.start < extent.end, extent.end <= size else {
+        throw CatalogFile.damaged
+      }
+      end = extent.end
+    }
+    return ReadOnlyLayout(size: size, extents: layout, pages: pages, file: file)
+  }
+
   /// First access to a very large, cold exFAT directory can return an
   /// incomplete list even when all image requests succeeded. Check the
   /// mounted names against the immutable image before reporting readiness.
@@ -322,7 +443,9 @@ package struct LocalImage: Sendable, Codable {
       for folder in directories where folder.items.count > limit {
         let target =
           folder.path.isEmpty ? root : root.appendingPathComponent(folder.path, isDirectory: true)
-        try CheckedDirectory.confirm(target, device: info.st_dev, count: folder.items.count) { i in
+        try CheckedDirectory.confirm(
+          target, device: info.st_dev, count: folder.items.count, memoryOnly: memoryOnly
+        ) { i in
           folder.items[i].name
         }
       }
@@ -369,12 +492,15 @@ package struct LocalImage: Sendable, Codable {
     return items
   }
   #if DEBUG || MOUNTLY_BENCH
-    static func directoryTestImage(_ items: [Entry]) throws -> LocalImage {
+    var usesTemporaryIndex: Bool { metadataFile != nil || !spilled.isEmpty }
+
+    static func directoryTestImage(_ items: [Entry], child: Bool = false) throws -> LocalImage {
       let root = Directory(
         path: "", items: items, bytes: items.reduce(96) { $0 + ExFAT.recordSize($1) })
       return try LocalImage(
         label: "Fixture", folders: [root], total: items.reduce(0) { $0 + Int($1.size) },
-        entries: items.count, editing: false, capacity: .standard)
+        entries: items.count, editing: false, capacity: .standard,
+        savedContainer: child ? L("Arquivos") : nil)
     }
 
     var singleFileExtent: Range<Int>? {
@@ -494,8 +620,10 @@ package struct LocalImage: Sendable, Codable {
       case .metadata(let data):
         part = data.subdata(in: offset..<(end - extent.start))
       case .indexPage(let i):
-        guard let catalog, spilled.indices.contains(i) else { throw Self.limitError }
-        let data = try catalog.file.read(spilled[i])
+        guard let file = metadataFile ?? catalog?.file, spilled.indices.contains(i) else {
+          throw Self.limitError
+        }
+        let data = try file.read(spilled[i])
         guard data.count == extent.end - extent.start else { throw CatalogFile.damaged }
         part = data.subdata(in: offset..<(end - extent.start))
       case .filePage(let page, let block):

@@ -11,6 +11,7 @@ from uuid import UUID
 
 DISK = "/usr/sbin/diskutil"
 FORMATS = {"APFS": "apfs", "HFS+": "hfs"}
+CATALOG_FORMATS = {**FORMATS, "HFSX": "hfs", "ExFAT": "exfat"}
 
 
 def check(condition, message):
@@ -36,9 +37,13 @@ def attached_device(data, point):
 
 class LabImage:
     """A small, single-volume image inside a fresh private fixture directory."""
-    def __init__(self, path, mib, name):
-        self.kind = os.getenv("MOUNTLY_LAB_FILESYSTEM", "APFS")
-        check(self.kind in FORMATS and mib in (48, 192), "Invalid lab image kind or capacity")
+    def __init__(self, path, mib, name, *, catalog=None):
+        if catalog is None:
+            self.kind = os.getenv("MOUNTLY_LAB_FILESYSTEM", "APFS")
+            check(self.kind in FORMATS and mib in (48, 192), "Invalid lab image kind or capacity")
+        else:
+            check(catalog in CATALOG_FORMATS and mib == 256, "Invalid catalog control")
+            self.kind = catalog
         check(re.fullmatch(r"[A-Za-z0-9]{1,27}", name), "Invalid volume name")
         root = path.parent
         check(root.is_absolute() and root.resolve(strict=True) == root and not root.is_mount()
@@ -46,14 +51,15 @@ class LabImage:
               f"Expected a private fixture directory: {root}")
         check(path.suffix == ".dmg" and not os.path.lexists(path), f"Image path occupied: {path}")
         self.path, self.size, self.name = path, mib << 20, name
+        self.options = "nobrowse,noexec,nodev,nosuid" if catalog else "nobrowse"
         self.uuid = None
-        if self.kind == "APFS":
+        if self.kind in ("APFS", "ExFAT"):
             command = [DISK, "image", "create", "blank", "--volumeName", name,
-                       "--size", str(self.size), "--fs", "APFS", path]
+                       "--size", str(self.size), "--fs", self.kind, path]
         else:
             # diskutil image create blank does not offer HFS+ on macOS 27.
             command = ["/usr/bin/hdiutil", "create", "-size", f"{mib}m",
-                       "-volname", name, "-fs", "HFS+", path]
+                       "-volname", name, "-fs", self.kind, path]
         subprocess.run(command, check=True)
         self.file_id = identity(path)
 
@@ -64,21 +70,23 @@ class LabImage:
         info = plistlib.loads(subprocess.check_output([DISK, "info", "-plist", point]))
         uuid = UUID(info["VolumeUUID"])
         check(info["DeviceIdentifier"] == device and info["MountPoint"] == str(point)
-              and info["VolumeName"] == self.name and info["FilesystemType"] == FORMATS[self.kind]
+              and info["VolumeName"] == self.name and info["FilesystemType"] == CATALOG_FORMATS[self.kind]
               and self.size // 2 < info["TotalSize"] <= self.size and uuid.int
               and self.uuid in (None, uuid), f"Unexpected test volume: {point}")
         self.uuid = uuid
         return point.stat().st_dev
 
     @contextmanager
-    def attached(self, point):
+    def attached(self, point, *, read_only=False):
         check(identity(self.path) == self.file_id and self.path.resolve() == self.path
               and point.parent == self.path.parent, "Image or fixture directory changed")
         point.mkdir(mode=0o700, exist_ok=True)
         check(not point.is_symlink() and not point.is_mount() and not any(point.iterdir()),
               f"Occupied mount point: {point}")
+        flags = ["--readOnly"] if read_only else []
         data = subprocess.check_output([DISK, "image", "attach", "--plist", "--mountOptions",
-                                        "nobrowse", "--mountPoint", point, self.path])
+                                        self.options, "--mountPoint", point,
+                                        *flags, self.path])
         device = attached_device(plistlib.loads(data), point)
         number = self.verify(point, device)
         print("LAB", self.kind, self.size >> 20, "MiB", self.name, flush=True)

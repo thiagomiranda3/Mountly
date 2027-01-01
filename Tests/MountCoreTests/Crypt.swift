@@ -57,7 +57,7 @@ import Testing
     let client = try Rclone(profile: p, binary: binary, config: config)
     try client.verify()
     #expect(throws: Failure.self) { try client.list("", remaining: 1) }
-    let folder = try #require(try client.list("").first { $0.directory })
+    let folder = try #require(try client.list("").first { $0.directory && $0.name == "Café" })
     let file = try #require(try client.list(folder.name).first { $0.size > 0 })
     let path = folder.name + "/" + file.name
     #expect(path == "Café/Água.bin")
@@ -97,6 +97,16 @@ import Testing
       do {
         let info = try point.resourceValues(forKeys: [.volumeIsReadOnlyKey, .volumeIsLocalKey])
         #expect(info.volumeIsReadOnly == true && info.volumeIsLocal == true)
+        if let wide = env["MOUNTLY_CRYPT_WIDE"].flatMap(Int.init), wide > 0 {
+          try #require(wide == 16385)
+          let image = try #require(bridge.image)
+          try #require(image.isHFS && !image.usesTemporaryIndex && image.catalog == nil)
+          let names = try FileManager.default.contentsOfDirectory(
+            atPath: point.appending(path: "Wide").path)
+          let expected = (0..<wide).map { String(format: "índice-%05d", $0) }
+          try #require(names.count == wide && Set(names) == Set(expected))
+          print("CRYPT_INDEX", names.count, "in-memory")
+        }
         let initial = storage.transportHealth
         let snapshot = try ProcessSample()
         let copy = base.appending(path: "mounted-copy")
@@ -159,12 +169,13 @@ import Testing
         #expect(after.volumeBytes == 0 && after.diskHits == 0 && cache.byteCount == 0)
         #expect(storage.imageTransfers.usage.active == 0)
         let idle = try ProcessSample()
-        print("CRYPT_IDLE", "footprint", idle.memory, "reserved", storage.imageTransfers.usage.active)
+        print(
+          "CRYPT_IDLE", "footprint", idle.memory, "reserved", storage.imageTransfers.usage.active)
         print(
           "crypt idle requests \(after.requests - before.requests) block cache \(after.volumeBytes) SSD \(cache.byteCount)"
         )
       } catch { Issue.record(error) }
-      try await Mount.ejectImage(point)
+      try await Mount.ejectImage(point, owner: bridge)
       rmdir(point.path)
     }
   }

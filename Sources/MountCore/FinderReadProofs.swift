@@ -40,6 +40,7 @@ struct FinderReadProofs {
     case prefix(Int64, SHA256)
     case complete
     case incomplete
+    case interrupted
     case conflict
 
     var collecting: Bool {
@@ -248,7 +249,7 @@ struct FinderReadProofs {
     guard case .pending(let id, _) = read.state, id == reader.id else { return }
     read.touched = now
     guard success, reader.next == reader.end else {
-      read.state = .incomplete
+      read.state = !success && reader.end == read.size ? .interrupted : .incomplete
       return
     }
     if reader.next < read.size {
@@ -276,6 +277,17 @@ struct FinderReadProofs {
       read.checking.isEmpty, let digest = read.digest
     else { throw FinderVersions.missing }
     return delivery(of: read, digest: digest)
+  }
+
+  /// An interrupted full GET can explain a metadata reopen by ditto.
+  /// It is never a delivery proof for save, move or trash.
+  func interrupted(_ key: Key, entry: Entry, session: UInt64) -> Bool {
+    guard let read = reads[key], case .interrupted = read.state, read.session == session,
+      read.checking.isEmpty, !entry.directory, entry.size > 0, entry.size == read.size,
+      read.modified == entry.modified, read.name == SHA256.hash(data: Data(entry.name.utf8)),
+      read.version == SHA256.hash(data: Data(entry.etag.utf8))
+    else { return false }
+    return true
   }
 
   /// Only bytes delivered to this Mac can authorize replacing a document.

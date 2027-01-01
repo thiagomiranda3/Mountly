@@ -59,6 +59,8 @@ No volume de rede, o macOS pode interromper e reabrir a leitura de um arquivo ou
 
 No SFTP, FTP, FTPS e WebDAV, você pode renomear uma pasta e movê-la para outra pasta do volume. O Mountly acompanha as novas [reservas vazias](docs/RECOVERY.md#conflito-ao-copiar-ou-mover-pelo-finder) quando confirma a mudança pelo Finder neste Mac. No S3, o Mountly não move pastas inteiras.
 
+**Ao extrair um ZIP**, o Mac pode criar uma pasta `__MACOSX` para os atributos. A proteção de exclusão pode conservar esses auxiliares no servidor. O Mountly registra uma limpeza recusada de metadados vazios em Atividade e mantém os avisos de falha de gravação separados. Um marcador de pasta no S3 sem versão verificável também pode permanecer. [Como testamos a extração](docs/BUILD.md#zip-entre-volumes-do-finder).
+
 **Se o nome já existir**, o Finder pode tentar apagar o destino antes de substituir. No S3 com histórico e no WebDAV, a [proteção de exclusão](#proteger-exclusões-de-rede-pelo-finder) exige que a versão anterior seja preservada. Em FTP, FTPS e SFTP, essa proteção bloqueia o pedido de apagar. Escolha **Manter Ambos** quando disponível ou use outro nome para a cópia. Para duplicar na mesma pasta, selecione o arquivo e pressione ⌘D.
 
 **Se a barra de menus mostrar uma exclamação**, abra o Mountly e confira o aviso na conexão. Em caso de [leitura interrompida](docs/RECOVERY.md#leitura-interrompida-pelo-finder), clique no aviso para ver o motivo. Se o aviso mencionar atributos, a cópia pode ter chegado sem etiquetas ou outros dados do Mac.
@@ -871,7 +873,7 @@ Em uma conexão de **somente leitura**, marque **Montar como disco local** no ed
 
 | Modo | Como o Mac identifica | Quando usar |
 |---|---|---|
-| Disco local | Disco exFAT local, ejetável e somente leitura | Abrir arquivos em apps que verificam se o volume é local. A pasta é indexada durante a montagem. |
+| Disco local | Disco local ejetável de leitura, exFAT ou HFSX | Abrir arquivos em apps que verificam se o volume é local. A pasta é indexada durante a montagem. |
 | Disco local com edição | Disco exFAT local gravável | Editar no Finder e selecionar o que será publicado. |
 | Volume de rede | Compartilhamento de rede | Navegar sem indexação recursiva, acompanhar alterações externas ou ativar a escrita experimental. |
 
@@ -881,7 +883,9 @@ No disco de leitura, o ícone ⓘ abre **Remontar**. Feche os arquivos em uso an
 
 Quando os registros da raiz ultrapassam 256 KiB, o Finder mostra os itens dentro de uma pasta virtual **Arquivos**. Essa pasta evita que a verificação inicial do macOS expire. O navegador do painel usa os caminhos originais.
 
-Por padrão o índice fica na memória enquanto o volume está montado. Para coleções grandes, delimite a pasta ou o prefixo. No modo padrão os limites são 150 mil itens por pasta S3, 200 mil entradas no disco, 4.096 pastas incluindo a raiz, 48 MiB de registros de diretório e 16 TiB de conteúdo. Nomes incompatíveis com exFAT ou que diferem só por maiúsculas podem impedir a montagem. O rótulo exFAT comporta 11 unidades UTF-16. O caminho em `~/Volumes` mantém o nome do perfil. A capacidade e o espaço livre exibidos são virtuais.
+No disco de leitura, o Mountly escolhe o formato durante a montagem. Se uma pasta exigir mais de 48 KiB de registros de diretório, usa HFSX para evitar [falhas de listagem com leitores simultâneos](docs/STATUS.md#compilação-289). Os arquivos são lidos sob demanda. Uma cópia fora do volume pode ser editada normalmente. Os discos com edição continuam em exFAT. Se você trabalha com uma pasta muito grande em um disco de edição, confira o conjunto de nomes e os bytes antes de apagar originais ou usar uma cópia do Finder como único backup.
+
+O índice pode usar páginas temporárias em disco para reduzir o consumo de memória. O modo `rclone crypt` mantém os nomes descriptografados em memória no Mountly. Para coleções grandes, delimite a pasta ou o prefixo. No modo padrão os limites são 150 mil itens por pasta S3, 200 mil entradas no disco, 4.096 pastas incluindo a raiz, 48 MiB de registros de diretório e 16 TiB de conteúdo. Nomes incompatíveis com exFAT ou que diferem só por maiúsculas podem impedir a montagem. O rótulo exFAT comporta 11 unidades UTF-16. O caminho em `~/Volumes` mantém o nome do perfil. A capacidade e o espaço livre exibidos são virtuais.
 
 Em pastas de leitura com mais de 16.384 entradas, o Mountly confere os nomes visíveis no disco com o índice antes de sinalizar que a montagem terminou. Essa etapa pode aumentar o tempo de montagem. Ela lê apenas os nomes e os metadados. No modo de grupos, vale a quantidade de entradas em cada pasta visível.
 
@@ -1244,7 +1248,7 @@ A troca só acontece ao sair normalmente, sem montagens, transferências ou envi
 
 ## Como o volume funciona
 
-**Disco local** cria uma imagem virtual durante a sessão. O Mountly envia apenas os setores solicitados pelo serviço de imagens do macOS através de HTTP em `127.0.0.1`. Uma URL aleatória é gerada a cada montagem. Trate essa URL como privada. O processo mantém a estrutura exFAT e o índice de intervalos, sem gravar uma imagem do tamanho dos arquivos. A montagem usa `diskutil image attach` com `noexec,nodev,nosuid`. No modo de edição, o macOS grava as mudanças em uma camada local persistente com `--shadow`. A confirmação verifica o caminho, a classificação local, a capacidade de ejeção e a proteção de escrita. A disponibilidade do conteúdo depende do Mountly em execução.
+**Disco local** cria uma imagem virtual durante a sessão. O Mountly envia apenas os setores solicitados pelo serviço de imagens do macOS através de HTTP em `127.0.0.1`. Uma URL aleatória é gerada a cada montagem. Trate essa URL como privada. O processo mantém as estruturas de exFAT ou HFSX e o índice de intervalos, sem gravar uma imagem do tamanho dos arquivos. A montagem usa `diskutil image attach` com `noexec,nodev,nosuid`. No modo de edição, o macOS grava as mudanças em uma camada local persistente com `--shadow`. A confirmação verifica o caminho, a classificação local, a capacidade de ejeção e a proteção de escrita. A disponibilidade do conteúdo depende do Mountly em execução.
 
 **Volume de rede** usa o cliente WebDAV do macOS com uma ponte Swift em `127.0.0.1`, autenticada por sessão. Cada volume tem sua própria fila, conexão e cache. Os volumes aparecem em `~/Volumes/<nome>` e o sistema os identifica como **volumes de rede**. Apps que exigem armazenamento local podem recusá-los. O cliente do sistema pode materializar arquivos inteiros em cache, mesmo quando o adaptador sabe ler por intervalo.
 

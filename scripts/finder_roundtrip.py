@@ -2,6 +2,9 @@
 from collections import Counter
 from pathlib import Path
 import hashlib
+import io
+import random
+import zipfile
 import plistlib
 import re
 import subprocess
@@ -17,7 +20,7 @@ DOCUMENT_TESTS = (
     "document-tags", "document-tag-conflict", "package", "package-race",
 )
 ROUNDTRIPS = (
-    "attachments", "interrupted-copy", "occupied", "actions", "copy", "return", "rename", "race", "companions", "conflict",
+    "archive", "attachments", "interrupted-copy", "occupied", "actions", "copy", "return", "rename", "race", "companions", "conflict",
     "flush", "move-failure", "metadata", "continuation", *DOCUMENT_TESTS,
 )
 BUCKET = "mountly-test"
@@ -616,6 +619,12 @@ def verify(scope, entries, expected, *, placeholders=False):
     elif placeholders == "race":
         check(retained == {"": 2} and backups == {b"": 1, b"from here": 2, b"first edit": 1},
               f"{scope} lost an original or a creation record")
+    elif placeholders == "archive":
+        amounts = {} if scope == "S3" else {
+            "": 1, "Extract/Álbum": 2, "Extract/Álbum/Imagens 📸": 1,
+            "Extract/__MACOSX/Álbum": 4, "Extract/__MACOSX/Álbum/Imagens 📸": 2,
+        }
+        check(retained == amounts, f"{scope} archive reservations {retained}")
     elif placeholders == "attachments":
         check(retained == {"": 2}, f"{scope} unexpected attachment reservations {retained}")
     elif placeholders == "companions":
@@ -656,6 +665,81 @@ def previous_version(store, name, original):
     check(store.get_object(
         Bucket=BUCKET, Key=key, VersionId=earlier[0]["VersionId"]
     )["Body"].read() == original, f"S3 previous version of {name} has different bytes")
+
+
+def sources_for_archive():
+    # Keep the compressed file larger than a read block too.
+    album = {
+        "Álbum/Café + 50% #.txt": "Mac → volume → Mac\n".encode(),
+        "Álbum/Imagens 📸/Amostra.bin": random.Random(289).randbytes((2 << 20) + 23),
+        "Álbum/Imagens 📸/vazio.txt": b"",
+        "Álbum/.oculto": b"hidden",
+        "Álbum/Sem arquivos/": b"",
+    }
+    expected = {f"Index/sample-{i:04d}.txt": b"" for i in range(520)}
+    return album, {**expected, **album, "Extract/": b""}
+
+
+def verify_ditto_zip(kind, body, album):
+    contents = []
+    attributes = {}
+    seen = set()
+    members = {key.rstrip("/") for key in album}
+    members.update(str(Path(key).parent) for key in album)
+    with zipfile.ZipFile(io.BytesIO(body)) as archive:
+        check(archive.testzip() is None, f"{kind} archive CRC mismatch")
+        for item in archive.infolist():
+            # ditto can write decomposed UTF-8 without setting language bit 11.
+            # zipfile otherwise interprets the exact legacy bytes as CP437.
+            name = item.filename
+            if not item.flag_bits & 0x800:
+                name = name.encode("cp437").decode("utf-8")
+            name = unicodedata.normalize("NFC", name)
+            check(name not in seen, f"{kind} duplicate ZIP member {name!r}")
+            seen.add(name)
+            payload = archive.read(item)
+            if not name.startswith("__MACOSX/"):
+                contents.append((name, payload))
+                continue
+            relative = Path(name.removeprefix("__MACOSX/"))
+            if item.is_dir():
+                check(not payload and (relative == Path(".") or str(relative) in members),
+                      f"{kind} unexpected ZIP folder {name!r}")
+                continue
+            paired = (relative.parent / relative.name.removeprefix("._")).as_posix()
+            check(relative.name.startswith("._") and paired in members and paired not in attributes
+                  and payload.startswith(b"\x00\x05\x16\x07\x00\x02\0\0Mac OS X        ")
+                  and payload[84:88] == b"ATTR", f"{kind} unexpected ZIP companion {name!r}")
+            attributes[paired] = payload
+    verify("ZIP " + kind, contents, album)
+    return attributes
+
+
+def verify_archive(kind, target, entries, guarded):
+    raw = list(entries)
+    album, expected = sources_for_archive()
+    name = "Cópia + #1.zip"
+    packed = [body for path, body in raw if unicodedata.normalize("NFC", path) == name]
+    check(len(packed) == 1 and len(packed[0]) > 2 << 20, f"{kind} incomplete or missing archive")
+    expected[name] = packed[0]
+    expected.update({"Extract/" + key: data for key, data in album.items()})
+    attributes = verify_ditto_zip(kind, packed[0], album)
+    if guarded:
+        for paired, payload in attributes.items():
+            path = Path(paired)
+            scratch = path.parent / ("._" + path.name + "__")
+            expected["Extract/__MACOSX/" + scratch.as_posix()] = payload
+    expected["Extract/__MACOSX/Álbum/Imagens 📸/"] = b""
+    local = {**album, **{key.replace("Álbum/", "Returned/", 1): value for key, value in album.items()}}
+    extracted = target / ("Archive-" + kind)
+    verify("Archive from " + kind, observed_disk(extracted), local)
+    for folder in ("Álbum", "Returned"):
+        # Read-only is a property of the source mount. Ordinary copies
+        # and folders extracted by ditto must remain owner-writable.
+        for item in (folder, folder + "/Café + 50% #.txt"):
+            check((extracted / item).stat().st_mode & 0o200, f"{kind} read-only copy {item}")
+    verify(kind, raw, expected, placeholders="archive")
+    print("PASS CRC, re-extraction, original and returned folder", kind, flush=True)
 
 
 def prepare_editor(target):
@@ -703,6 +787,8 @@ def run(base, root, store, env):
             (target / f"Download-{kind}").mkdir()
             seed = {"Upload/": b"", "Between/": b""}
             seed.update({"Remote/" + k: v for k, v in selection(kind).items()})
+        elif mode == "archive":
+            _, seed = sources_for_archive()
         elif mode == "attachments":
             (target / f"Download-{kind}").mkdir()
             seed = {"Occupied.bin": b"Existing"}
@@ -771,6 +857,13 @@ def run(base, root, store, env):
                 verify("Mac from " + kind, observed_disk(target / f"Download-{kind}"), selection(kind))
             except RuntimeError as exc:
                 errors.append(str(exc))
+        elif mode == "archive":
+            try:
+                verify_archive(kind, target, observed_server(root, store, kind),
+                               env.get("MOUNTLY_FINDER_GUARD") == "1")
+            except (RuntimeError, OSError, zipfile.BadZipFile) as exc:
+                errors.append(str(exc))
+            continue
         elif mode == "attachments":
             expected = {**attachments, "Gráfico 📈.bin": "Exportação sob demanda\n".encode(),
                         "Occupied.bin": b"Existing"}

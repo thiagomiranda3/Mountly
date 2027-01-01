@@ -43,7 +43,9 @@ import Testing
   await #expect(throws: CancellationError.self) { try await task.value }
 }
 
-@Test func knownDirectoryRequiresEveryOriginalName() throws {
+@Test(arguments: [false, true]) func knownDirectoryRequiresEveryOriginalName(_ privateIndex: Bool)
+  throws
+{
   let fm = FileManager.default
   let root = fm.temporaryDirectory.appending(path: UUID().uuidString)
   try fm.createDirectory(at: root, withIntermediateDirectories: false)
@@ -53,7 +55,9 @@ import Testing
   var state = stat()
   try #require(lstat(root.path, &state) == 0)
   func confirm(_ expected: [String]) throws {
-    try CheckedDirectory.confirm(root, device: state.st_dev, count: expected.count) { expected[$0] }
+    try CheckedDirectory.confirm(
+      root, device: state.st_dev, count: expected.count, memoryOnly: privateIndex
+    ) { expected[$0] }
   }
   try confirm(names)
   try confirm(Array(names.reversed()))

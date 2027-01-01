@@ -69,7 +69,10 @@ extension Remote {
     requireVersion: Bool = false, check: () throws -> Void
   ) throws -> S3Removal? {
     guard requireVersion || p.requiresS3RemovalHistory else { return nil }
-    guard let version, !version.isEmpty, version != "null" else { throw S3Removal.unavailable }
+    guard let version, !version.isEmpty, version != "null" else {
+      if entry.directory { throw Failure(unversionedS3Marker: S3Removal.unavailable.message) }
+      throw S3Removal.unavailable
+    }
     try check()
     do {
       var bucket = p

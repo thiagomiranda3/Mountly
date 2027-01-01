@@ -2013,3 +2013,5 @@
 "Colar do Finder" = "Paste from Finder";
 "Arraste ou cole arquivos e pastas do Finder" = "Drag or paste files and folders from Finder";
 "Arraste ou cole um arquivo do Finder" = "Drag or paste a file from Finder";
+"O nome não cabe no catálogo do disco local após a normalização do macOS." = "The name is too long for the local disk catalog after macOS normalization.";
+"Limpeza de metadados do ZIP bloqueada · __MACOSX" = "ZIP metadata cleanup blocked · __MACOSX";
