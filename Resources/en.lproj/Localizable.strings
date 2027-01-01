@@ -2046,3 +2046,8 @@
 "Confira a versão · " = "Check the version · ";
 "Não foi possível confirmar a versão no servidor." = "Couldn’t verify the version on the server.";
 "Avisos de arquivos" = "File warnings";
+"A pendência mudou. Abra “Ver pendências” para conferir a versão disponível." = "The pending upload changed. Open “Pending files” to check the available version.";
+"O Mac guardou os dados recebidos. Salve uma cópia e confira o tamanho." = "This Mac kept the data it received. Save a copy and check its size.";
+"Escolha um nome novo no Mac. A pendência será mantida." = "Choose a new name on this Mac. The pending file will be kept.";
+" byte recebido" = " byte received";
+" bytes recebidos" = " bytes received";

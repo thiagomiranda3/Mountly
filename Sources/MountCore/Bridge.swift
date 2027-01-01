@@ -37,16 +37,22 @@ package struct UploadEvent: Sendable {
   /// file was unchanged at the time of the failure. Never infer this
   /// from a path or from the existence of a receiving journal alone.
   package let localCopyVerified: Bool
+  package let recovery: FinderRecovery?
 
   package init(
     id: UUID, path: String, stage: Stage, provisional: Bool = false,
-    localCopyVerified: Bool = false, confirmedBytes: Int64? = nil
+    localCopyVerified: Bool = false, confirmedBytes: Int64? = nil, recovery: FinderRecovery? = nil
   ) {
     self.id = id
     self.path = path
     self.stage = stage
     self.provisional = provisional
     self.localCopyVerified = localCopyVerified
+    if case .failed = stage, localCopyVerified, !provisional {
+      self.recovery = recovery
+    } else {
+      self.recovery = nil
+    }
     self.confirmedBytes = confirmedBytes
   }
 }

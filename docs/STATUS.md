@@ -10,6 +10,14 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC33 · Em desenvolvimento
 
+### Compilação 306
+
+**[M309 · Salvar uma cópia pelo aviso](RECOVERY.md#conflito-ao-copiar-ou-mover-pelo-finder).** Uma gravação individual com conteúdo verificado pode ser recuperada pelo botão **Salvar cópia…** no aviso do arquivo. O tamanho indicado é o que o Mac entregou ao Mountly. O arquivo original pode ser maior. O botão usa o registro daquela tentativa, mesmo que haja outras pendências com o mesmo nome.
+
+A exportação funciona depois da ejeção. O Mountly confere a escolha ao fechar a janela de salvar e verifica o registro, o tamanho e o conteúdo antes de publicar a cópia em um nome livre. O trabalho de disco fica fora da interface. Fechar o aviso ou salvar a cópia mantém as pendências.
+
+Na interface em português e inglês, simulamos uma nova gravação durante a escolha do destino, cancelamento, um nome ocupado e a recuperação da revisão mais recente. As duas pendências continuaram disponíveis. Após ejetar os volumes, a função usada pelo botão exportou os dois arquivos da compilação 305. Passaram 1.016 testes Swift. O Thread Sanitizer acompanhou 20 testes direcionados e os movimentos com falha nos dois volumes.
+
 ### Compilação 305
 
 **[M309 · Falha no fim de um movimento entre discos](BUILD.md#atalhos-em-uma-janela-do-finder).** Usamos ⌘C e ⌥⌘V no Finder com arquivos de teste. Ao mover do SFTP protegido para o Mac, o Finder avisou que copiou sem apagar o original. Os dois arquivos permaneceram íntegros.

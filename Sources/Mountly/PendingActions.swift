@@ -73,6 +73,34 @@ extension Manager {
   }
 
   @discardableResult
+  func exportWarning(
+    _ warning: UUID, id: UUID, choosing selection: (any MountFilePanel)? = nil
+  ) -> Task<Void, Never>? {
+    guard canReviewPending(id),
+      let item = saveWarnings[id]?.items.first(where: { $0.id == warning }),
+      let copy = item.recovery, copy.matches(id, path: item.path)
+    else { return nil }
+    return savePending(selection ?? warningPanel(copy), id: id) { [self] url, folder in
+      // A second failed save to the same path replaces the row while
+      // the save panel is open. Never switch to the new edit implicitly.
+      guard saveWarnings[id]?.items.contains(where: { $0.id == warning }) == true else {
+        throw FinderRecovery.changed
+      }
+      try await RecoveryIO.perform(for: id) {
+        try copy.export(to: url, in: folder)
+      }
+    }
+  }
+
+  func warningPanel(_ copy: FinderRecovery) -> NSSavePanel {
+    let panel = NSSavePanel()
+    panel.nameFieldStringValue = copy.suggestedName
+    panel.message =
+      copy.receivedSize + "\n" + L("Escolha um nome novo no Mac. A pendência será mantida.")
+    return panel
+  }
+
+  @discardableResult
   func exportPackage(
     _ record: PendingUpload, id: UUID, choosing selection: (any MountFilePanel)? = nil
   ) -> Task<Void, Never>? {

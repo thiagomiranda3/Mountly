@@ -26,6 +26,10 @@ O sinal aparece quando o Mountly identifica uma falha de leitura. O Finder decid
 
 Abra **Avisos de gravação** no menu da conexão para conferir a pasta, o arquivo e a orientação para cada falha. O Mountly mantém em memória até 32 caminhos por conexão e informa se houver mais. Se várias operações falharem em dois segundos, o Mac recebe uma notificação por tipo de orientação em cada conexão. Os avisos sobrevivem à remontagem na mesma sessão do aplicativo. Alterar a configuração ou encerrar o aplicativo limpa essa lista.
 
+A partir da compilação 306, se aparecer **Salvar cópia…** no aviso, use o botão para resgatar aquela gravação. Escolha um nome livre em uma pasta local. O tamanho indica quantos bytes o Mac entregou ao Mountly. Compare esse número com o original, pois o aplicativo pode ter enviado apenas parte do documento. A exportação confere o registro e os bytes antes de criar o arquivo final. Se chegar outro aviso para o mesmo caminho enquanto você escolhe o nome, confira as duas edições em **Ver pendências**.
+
+O botão é para um arquivo individual cuja gravação falhou após a recepção dos dados. Documentos com atributos, pacotes, tentativas recusadas antes da recepção e registros incompletos precisam de revisão em **Ver pendências**. A exportação não reenvia nem descarta dados.
+
 O **×** fecha só o aviso selecionado. A lista de pendências é independente. Confira **Ver pendências** mesmo que o aviso tenha sumido depois de um novo envio.
 
 1. Se o arquivo ainda estiver aberto, salve uma cópia no Mac com um nome novo. Mantenha o original quando ele ainda estiver disponível.

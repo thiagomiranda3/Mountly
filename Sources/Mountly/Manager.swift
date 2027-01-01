@@ -773,13 +773,18 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
     }
   }
   private func saveWarning(
-    _ id: UUID, path: String, error: String, refused: Bool, localCopyVerified: Bool = false
+    _ id: UUID, path: String, error: String, refused: Bool, localCopyVerified: Bool = false,
+    recovery: FinderRecovery? = nil
   ) {
     let advice: String
     let action: FinderSaveWarnings.Advice
+    let copy = recovery.flatMap { $0.matches(id, path: path) ? $0 : nil }
     if refused {
       action = .keepOriginal
       advice = L("Salve uma cópia local antes de fechar o arquivo.")
+    } else if copy != nil {
+      action = .exportCopy
+      advice = L("O Mac guardou os dados recebidos. Salve uma cópia e confira o tamanho.")
     } else if localCopyVerified {
       action = .exportCopy
       advice = L("O Mac guardou uma cópia verificada. Abra “Ver pendências” para salvá-la.")
@@ -793,7 +798,7 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
       history: path.remoteName.map { L("Falha ao enviar · ") + $0 } ?? issue,
       action: action,
       notice: (refused ? L("O envio não começou.") : L("O envio não foi confirmado.")) + " "
-        + advice)
+        + advice, recovery: copy)
   }
 
   /// Upload acknowledgements only resolve upload warnings. For moves
@@ -801,10 +806,11 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
   /// the other name, trash or history. Leave these for explicit review.
   private func fileWarning(
     _ id: UUID, path: String, operation: FinderSaveWarnings.Operation,
-    issue: String, history: String, action: FinderSaveWarnings.Advice, notice: String
+    issue: String, history: String, action: FinderSaveWarnings.Advice, notice: String,
+    recovery: FinderRecovery? = nil
   ) {
     var warnings = saveWarnings[id] ?? FinderSaveWarnings()
-    let record = warnings.record(path: path, issue: issue, operation: operation)
+    let record = warnings.record(path: path, issue: issue, operation: operation, recovery: recovery)
     let sendNotice = record && warnings.shouldNotify(action)
     saveWarnings[id] = warnings
     guard record else { return }
@@ -921,7 +927,7 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
       uploads[id]?[event.id] = nil
       saveWarning(
         id, path: event.path, error: error, refused: false,
-        localCopyVerified: event.localCopyVerified)
+        localCopyVerified: event.localCopyVerified, recovery: event.recovery)
       refreshPending(id)
     }
     indicators.changed(id)

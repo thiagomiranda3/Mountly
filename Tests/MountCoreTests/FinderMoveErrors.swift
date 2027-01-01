@@ -13,7 +13,8 @@
       let local = root.appending(path: "Volumes")
       let account = Account(bucket, secret: "test-only")
       let peers = root.appending(path: "Peers")
-      let state = Mutex((started: Set<String>(), failed: Set<String>(), blocked: Set<String>()))
+      let state = Mutex(
+        (started: Set<String>(), failed: [String: FinderRecovery](), blocked: Set<String>()))
       try await mounted(
         bucket,
         observe: { event in
@@ -27,7 +28,8 @@
             } catch { Issue.record(error, "Independent write failed for \(name)") }
           case .failed:
             #expect(event.localCopyVerified)
-            state.withLock { _ = $0.failed.insert(name) }
+            #expect(event.recovery?.matches(bucket.id, path: name) == true)
+            state.withLock { $0.failed[name] = event.recovery }
           case .confirmed where !event.provisional:
             Issue.record("Confirmed a failed move of \(name)")
           default: break
@@ -60,9 +62,9 @@
         }
       }
       let result = state.withLock { $0 }
-      print("MOVE blocked", result.blocked.sorted(), "warned", result.failed.sorted())
+      print("MOVE blocked", result.blocked.sorted(), "warned", result.failed.keys.sorted())
       #expect(result.started == names)
-      #expect(result.failed == names)
+      #expect(Set(result.failed.keys) == names)
       #expect(result.blocked.contains("Guard.bin"))
       // The second client and the source may no longer be available.
       // Export without fetching from either mounted volume.
@@ -70,11 +72,13 @@
       let jobs = try FileManager.default.contentsOfDirectory(
         at: folder, includingPropertiesForKeys: nil)
       try #require(jobs.count == names.count)
+      let output = try await LocalCopyFolder.inspect(root)
       for url in jobs {
         let job = try PendingUpload(folder: url)
         try #require(names.contains(job.path))
         try #require(try job.hasVerifiedPayload())
-        try #require(try job.export(to: root.appending(component: "Recovered-" + job.path)))
+        let copy = try #require(result.failed[job.path])
+        try copy.export(to: root.appending(component: "Recovered-" + job.path), in: output)
         try #require(try PendingUpload(folder: job.id) == job)
       }
     }

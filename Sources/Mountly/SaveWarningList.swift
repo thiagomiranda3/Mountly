@@ -1,6 +1,12 @@
 import MountCore
 import SwiftUI
 
+extension FinderRecovery {
+  var receivedSize: String {
+    bytes.formatted() + (bytes == 1 ? L(" byte recebido") : L(" bytes recebidos"))
+  }
+}
+
 extension FinderSaveWarnings {
   var title: String {
     let title =
@@ -28,31 +34,30 @@ struct SaveWarningList: View {
     ForEach(profiles) { profile in
       if let warnings = model.saveWarnings[profile.id] {
         ConnectionSaveWarnings(
-          name: profile.name, warnings: warnings, selected: profile.id == selected
-        ) { id in
-          model.dismissSaveWarning(profile.id, warning: id)
-        }
+          model: model, profile: profile, warnings: warnings, selected: profile.id == selected)
       }
     }
   }
 }
 
 private struct ConnectionSaveWarnings: View {
-  let name: String
+  let model: Manager
+  let profile: Summary
   let warnings: FinderSaveWarnings
-  let dismiss: (UUID) -> Void
   @State private var expanded: Bool
 
   init(
-    name: String, warnings: FinderSaveWarnings, selected: Bool, dismiss: @escaping (UUID) -> Void
+    model: Manager, profile: Summary, warnings: FinderSaveWarnings, selected: Bool
   ) {
-    self.name = name
+    self.model = model
+    self.profile = profile
     self.warnings = warnings
-    self.dismiss = dismiss
     _expanded = State(initialValue: selected)
   }
 
-  private func row(id: UUID, path: String?, message: String) -> some View {
+  private func row(
+    id: UUID, path: String?, message: String, recovery: FinderRecovery? = nil
+  ) -> some View {
     HStack(alignment: .top, spacing: 8) {
       VStack(alignment: .leading, spacing: 4) {
         if let path {
@@ -60,9 +65,20 @@ private struct ConnectionSaveWarnings: View {
             .truncationMode(.middle).help(path).textSelection(.enabled)
         }
         Text(verbatim: message).font(.caption).fixedSize(horizontal: false, vertical: true)
+        if let recovery {
+          Text(verbatim: recovery.receivedSize).font(.caption.monospacedDigit())
+          Button(L("Salvar cópia…")) {
+            model.exportWarning(id, id: profile.id)
+          }
+          .controlSize(.small).buttonStyle(.bordered)
+          .accessibilityLabel(L("Salvar cópia…") + " · " + (path ?? profile.name))
+          .disabled(!model.canReviewPending(profile.id))
+        }
       }
       Spacer(minLength: 0)
-      icon("xmark", L("Dispensar aviso de arquivo") + " · " + (path ?? name)) { dismiss(id) }
+      icon("xmark", L("Dispensar aviso de arquivo") + " · " + (path ?? profile.name)) {
+        model.dismissSaveWarning(profile.id, warning: id)
+      }
         .help(L("Fechar o aviso mantém os arquivos e as pendências."))
     }
     .padding(.vertical, 4)
@@ -73,14 +89,14 @@ private struct ConnectionSaveWarnings: View {
       ForEach(warnings.items) { warning in
         row(
           id: warning.id, path: warning.path.isEmpty ? L("Arquivo sem nome") : warning.path,
-          message: warning.issue)
+          message: warning.issue, recovery: warning.recovery)
       }
       if let overflow = warnings.overflow {
         row(id: overflow, path: nil, message: FinderSaveWarnings.overflowMessage)
       }
     } label: {
       HStack {
-        Text(verbatim: name).lineLimit(1).truncationMode(.middle)
+        Text(verbatim: profile.name).lineLimit(1).truncationMode(.middle)
         Spacer(minLength: 4)
         Text(warnings.title).foregroundStyle(.orange)
       }.font(.subheadline.weight(.medium))

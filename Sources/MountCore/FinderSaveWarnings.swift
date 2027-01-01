@@ -11,6 +11,7 @@ package struct FinderSaveWarnings: Sendable {
     package let id = UUID()
     package let path: String
     package let issue: String
+    package let recovery: FinderRecovery?
     fileprivate let observed: ContinuousClock.Instant
     fileprivate let announced: ContinuousClock.Instant
   }
@@ -55,7 +56,8 @@ package struct FinderSaveWarnings: Sendable {
   /// Return true when a new notice belongs in the history.
   /// Repeated failures still supersede a previous confirmation or click.
   package mutating func record(
-    path: String, issue: String, operation: Operation = .save, now: ContinuousClock.Instant = .now
+    path: String, issue: String, operation: Operation = .save, recovery: FinderRecovery? = nil,
+    now: ContinuousClock.Instant = .now
   ) -> Bool {
     if let index = position(path, operation) {
       let previous = items[index]
@@ -63,7 +65,7 @@ package struct FinderSaveWarnings: Sendable {
         now - previous.announced < .seconds(2)
       {
         items[index] = Item(
-          operation: operation, path: path, issue: issue, observed: now,
+          operation: operation, path: path, issue: issue, recovery: recovery, observed: now,
           announced: previous.announced)
         return false
       }
@@ -73,7 +75,9 @@ package struct FinderSaveWarnings: Sendable {
       overflow = UUID()
     }
     items.insert(
-      Item(operation: operation, path: path, issue: issue, observed: now, announced: now), at: 0)
+      Item(
+        operation: operation, path: path, issue: issue, recovery: recovery, observed: now,
+        announced: now), at: 0)
     return true
   }
 

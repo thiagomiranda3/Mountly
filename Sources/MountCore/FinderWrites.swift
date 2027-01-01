@@ -28,6 +28,7 @@ struct FinderWrites: Sendable {
     var unfinished: HTTP.Body?
     var pending = false
     var verified = false
+    var recovery: FinderRecovery?
   }
 
   func report(_ error: Error, attempt: Attempt) {
@@ -37,7 +38,7 @@ struct FinderWrites: Sendable {
     events(
       UploadEvent(
         id: attempt.id ?? UUID(), path: attempt.path, stage: stage,
-        localCopyVerified: attempt.verified))
+        localCopyVerified: attempt.verified, recovery: attempt.recovery))
   }
 
   private func requireRead(
@@ -355,7 +356,12 @@ struct FinderWrites: Sendable {
         versions?.advanced(lockPath, entry: entry, digest: expected, session: token)
       }
     } catch {
-      attempt.verified = retainFailure(journal, digest: expected, error: error)
+      if let record = retainFailure(journal, digest: expected, error: error) {
+        attempt.verified = true
+        if !provisional {
+          attempt.recovery = FinderRecovery(verified: record, bytes: file.count)
+        }
+      }
       throw error
     }
     if document == nil && package == nil { try journal.confirmed() }
@@ -371,31 +377,31 @@ struct FinderWrites: Sendable {
     _ journal: Journal?, file: FinderLocks.File?, target: String, error: Error
   ) async -> Bool {
     guard let journal, let file, let digest = file.digest,
-      retainFailure(journal, digest: digest, error: error)
+      retainFailure(journal, digest: digest, error: error) != nil
     else { return false }
     if let metadata = await locks.failedDocumentAttributes(file, target: target) {
       // A missing pair never turns a failed save into a success. The
       // independently sealed originals remain available for export.
       try? journal.pairDocument(with: metadata, for: storage.profile)
-      return verifyFailure(journal, digest: digest)
+      return verifyFailure(journal, digest: digest) != nil
     }
     return true
   }
 
-  private func retainFailure(_ journal: Journal, digest: Data, error: Error) -> Bool {
+  private func retainFailure(_ journal: Journal, digest: Data, error: Error) -> PendingUpload? {
     if (try? PendingUpload(folder: journal.folder).documentDestination) == nil {
       try? journal.recordFailure(error)
     }
     return verifyFailure(journal, digest: digest)
   }
 
-  private func verifyFailure(_ journal: Journal, digest: Data) -> Bool {
+  private func verifyFailure(_ journal: Journal, digest: Data) -> PendingUpload? {
     guard let job = try? PendingUpload(folder: journal.folder),
       job.canRecover || job.documentDestination != nil,
       job.sealedUpload == digest,
       (try? journal.files.requireVerified(journal.file, digest: digest)) != nil
-    else { return false }
-    return true
+    else { return nil }
+    return job
   }
 
   func delete(

@@ -416,6 +416,7 @@
       guard model.issues[p.id]?.contains(
         L("Não foi possível confirmar as etiquetas. Confira o documento e os atributos de cada versão.")) == true
       else { throw Failure("Missing attribute review after a conflict") }
+      try await exerciseWarningRecovery(model, profile: p)
       print(
         "PASS rejected before staging, deduplicated, saved locally, confirmed and pending states"
       )

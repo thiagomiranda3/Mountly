@@ -353,7 +353,8 @@ package struct PendingUpload: Sendable, Identifiable, Equatable {
   }
 
   static func copyPayload(
-    _ file: URL, to url: URL, in folder: LocalCopyFolder?
+    _ file: URL, to url: URL, in folder: LocalCopyFolder?,
+    validate: (EditSession.InspectedFile) throws -> Void = { _ in }
   ) throws -> EditSession.InspectedFile {
     let target = try ExportFile(url, in: folder)
     let parent = url.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL
@@ -364,8 +365,10 @@ package struct PendingUpload: Sendable, Identifiable, Equatable {
       throw Failure(L("Escolha um nome novo para a cópia."))
     }
     let initial = try EditSession.InspectedFile(file, metadata: true)
+    try validate(initial)
     try target.copy(from: file, digest: initial.digest, metadata: true, inspected: initial) {
       try initial.recheck(file)
+      try validate(initial)
     }
     return initial
   }
