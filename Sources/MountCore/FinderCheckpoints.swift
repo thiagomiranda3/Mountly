@@ -324,10 +324,10 @@ final class FinderCheckpoints: Sendable {
       else { return false }
       switch key {
       case "com.apple.finder.copy.source":
-        // Finder uses both lengths for the source attribute. The
-        // payload itself is opaque. Require the rest of the control
-        // record to match exactly, including a blank resource map.
-        guard size == 288 || size == 416 else { return false }
+        // The opaque source varies with the path in 16-byte increments.
+        // Only accept the observed range inside a complete control record
+        // for a directory created on this mount, never a real resource fork.
+        guard (240...1024).contains(size), size.isMultiple(of: 16) else { return false }
       case "com.apple.metadata:kMDItemResumableCopy":
         guard b[next..<(next + size)].elementsEqual(resumable) else { return false }
       case "com.apple.finder.copy.checkpoint#N":
@@ -336,7 +336,10 @@ final class FinderCheckpoints: Sendable {
         return false
       }
       next += size
+      // Finder does not zero the alignment padding between attribute
+      // names. Only skip the 0...3 bytes required by the next header.
       cursor = (limit + 3) & ~3
+      guard cursor <= start else { return false }
     }
     return next == end && cursor == start
       && (continuing || found.contains("com.apple.finder.copy.source"))

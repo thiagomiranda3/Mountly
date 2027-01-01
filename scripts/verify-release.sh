@@ -94,6 +94,7 @@ unset MOUNTLY_JOURNAL_PRESSURE MOUNTLY_JOURNAL_ROOT MOUNTLY_JOURNAL_MIB MOUNTLY_
 unset MOUNTLY_ORIGINAL_RESTART MOUNTLY_ORIGINAL_STEP MOUNTLY_LOCAL_ORIGINAL_FILES MOUNTLY_STORED_REPEAT
 unset MOUNTLY_ORIGINAL_MIB MOUNTLY_SNAPSHOT_MIB MOUNTLY_PARTIAL_MIB MOUNTLY_BLOCK_TRIAL MOUNTLY_CACHE_UI MOUNTLY_CACHE_LAB MOUNTLY_PREVIEW_UI
 unset MOUNTLY_ROUNDTRIP_ROOT MOUNTLY_FINDER_ROUNDTRIP MOUNTLY_FINDER_NATIVE
+unset MOUNTLY_GESTURE_BUSY MOUNTLY_GESTURE_CONTROL MOUNTLY_GESTURE_EXTRA MOUNTLY_GESTURE_SOURCE
 unset MOUNTLY_FINDER_TAGGED_READS MOUNTLY_FINDER_TAGGED_PAIR
 unset MOUNTLY_FINDER_BULK_READ MOUNTLY_FINDER_DELAY MOUNTLY_FINDER_GUARD MOUNTLY_FINDER_DAV_QUOTED MOUNTLY_FINDER_UNOPENED MOUNTLY_FINDER_S3_UNVERSIONED MOUNTLY_BRIDGE_READ_COST MOUNTLY_BRIDGE_PEER_COST MOUNTLY_BRIDGE_PEER_QUIET MOUNTLY_BRIDGE_PEER_REUSE
 unset MOUNTLY_ACCESS_LAB MOUNTLY_FINDER_LAB MOUNTLY_FINDER_DIRECTORY MOUNTLY_EXTENDED_DISK
@@ -344,6 +345,12 @@ echo "Reviewed S3 uploads with concurrent case-sensitive keys"
 MOUNTLY_MINIO="" MOUNTLY_S3_SERVER="" MOUNTLY_EXPLORER=1 "$python" scripts/fixtures.py
 echo "Finder spelling, directory search and page boundaries on SFTP"
 MOUNTLY_MINIO="$minio" MOUNTLY_FINDER_ROUNDTRIP=spellings "$python" scripts/fixtures.py
+echo "Finder gesture controls without keyboard, clipboard or visible windows"
+for scenario in selection duplicate conflicts; do
+    MOUNTLY_MINIO="$minio" MOUNTLY_FINDER_ROUNDTRIP=gestures MOUNTLY_FINDER_GUARD=1 \
+        MOUNTLY_GESTURE_CONTROL=1 MOUNTLY_GESTURE_BUSY=1 MOUNTLY_GESTURE_EXTRA="$scenario" \
+        "$python" scripts/fixtures.py
+done
 echo "Protocols, disk images, Finder and Quick Look"
 for operation in visibility race companions conflict flush move-failure copy metadata return rename actions occupied interrupted-copy \
     archive archive-suffix attachments editor editor-race document document-empty document-race document-interrupt document-tags document-tag-conflict continuation package package-race; do

@@ -85,6 +85,34 @@
       print("PASS Finder 5001 items, six page boundaries and original server entry")
     }
 
+    /// The same Finder operation can encode different copy controls
+    /// depending on the local folder from which it starts. Reuse one
+    /// hidden mount and check the complete server history after eject.
+    func copyFromDifferentDepths() async throws {
+      let sizes =
+        Array(stride(from: 0, through: 768, by: 16)) + [56]
+      var p = try profile(.s3, hidden: true, writable: true)
+      p.protectFinderDeletes = true
+      try await mounted(p) { destination, _ in
+        for size in sizes {
+          var parent = root.appending(path: "Input", directoryHint: .isDirectory)
+          for start in stride(from: 0, to: size, by: 96) {
+            parent.append(
+              component: String(repeating: "a", count: min(96, size - start)),
+              directoryHint: .isDirectory)
+          }
+          let item = parent.appending(component: "Caso-\(size)", directoryHint: .isDirectory)
+          try FileManager.default.createDirectory(
+            at: item.appending(component: "Vazia"), withIntermediateDirectories: true)
+          let data = Data("fixture \(size)".utf8)
+          let source = item.appending(component: "Nota.txt")
+          try data.write(to: source, options: .withoutOverwriting)
+          try await transferItem(item, into: destination)
+          try #require(try Data(contentsOf: source) == data)
+        }
+      }
+    }
+
     /// Copy a whole directory up and bring it back from a new, read-only
     /// mount. Include hidden user files as well as ordinary documents.
     func exerciseReturn(renaming: Bool = false) async throws {

@@ -2552,6 +2552,50 @@ Com `MOUNTLY_FINDER_ROUNDTRIP=copy`, `MOUNTLY_FINDER_NATIVE=1`, `MOUNTLY_FINDER_
 
 As contas FTP e FTPS são descartáveis e o ensaio força deliberadamente uma violação da regra de escritor exclusivo. Os resultados não garantem exclusão mútua contra clientes que desrespeitam essa regra. O laboratório testa os serviços em loopback e não substitui a validação em servidores reais.
 
+### Atalhos em uma janela do Finder
+
+O caso `gestures` usa arquivos sintéticos, S3 com histórico no MinIO e SFTP local. A validação de versão usa `MOUNTLY_GESTURE_CONTROL=1`. Nesse modo, `FileManager` opera com montagens ocultas e deixa a área de transferência e as janelas do usuário intactas. Com `MOUNTLY_GESTURE_BUSY=1`, o teste mantém um arquivo aberto, exige a recusa da ejeção e lê os mesmos bytes antes de fechar o arquivo e tentar de novo.
+
+```sh
+for caso in selection duplicate conflicts; do
+  MOUNTLY_MINIO="$PWD/.build/tools/minio" MOUNTLY_FINDER_ROUNDTRIP=gestures \
+    MOUNTLY_FINDER_GUARD=1 MOUNTLY_GESTURE_EXTRA="$caso" \
+    MOUNTLY_GESTURE_CONTROL=1 MOUNTLY_GESTURE_BUSY=1 \
+    .build-fixtures/bin/python scripts/test_resources.py -- .build-fixtures/bin/python scripts/fixtures.py || break
+done
+```
+
+Para testar o teclado, execute **um caso por vez** em uma sessão gráfica. O exercício usa a área de transferência do sistema. Mantenha a janela restrita à pasta do ensaio. Tudo dentro dela, inclusive os objetos no servidor de teste, é descartável.
+
+```sh
+MOUNTLY_MINIO="$PWD/.build/tools/minio" MOUNTLY_FINDER_ROUNDTRIP=gestures \
+  MOUNTLY_FINDER_GUARD=1 MOUNTLY_GESTURE_EXTRA=selection \
+  .build-fixtures/bin/python scripts/test_resources.py -- .build-fixtures/bin/python scripts/fixtures.py
+```
+
+Aguarde a criação de `ready` no caminho informado. Ele contém os nomes dos volumes desta rodada. No Finder, abra o caminho impresso após `FINDER STAGE` com ⇧⌘G. Use ⌘C e ⌘V para cada etapa.
+
+| Valor de `MOUNTLY_GESTURE_EXTRA` | Ações no Finder |
+| --- | --- |
+| `selection` | Selecione os três itens de `Origem` com ⌘A. Cole em `Entrada` no S3. Copie tudo dessa pasta para `Entrada` no SFTP. Copie a seleção do SFTP para `Volta`. Confira o documento vazio e a pasta vazia aninhada. |
+| `duplicate` | Copie `São + 50% #1.bin` para o S3, do S3 para o SFTP e do SFTP para `Volta`. No SFTP, duplique com ⌘D e renomeie a duplicata para `Revisado.bin`. |
+| `conflicts` | Copie o `Contrato.txt` local para cada pasta do S3. Interrompa em `Cancelar`, escolha **Manter Ambos** em `Ambos` e **Substituir** em `Substituir`. Copie `Mover.txt` local e use ⌥⌘V na raiz do S3. |
+| vazio | Faça o percurso do arquivo único, sem duplicar. |
+
+Feche só a aba de teste. Em outro terminal, crie o arquivo vazio `finish` ao lado de `ready` com `touch` no caminho indicado pelo ensaio. O prazo é de 15 minutos. A ejeção exige a identidade da montagem original. Se o Finder ainda estiver usando o volume, a rodada interativa aguarda e repete a solicitação sem forçar. O Python compara os originais, os destinos locais e os servidores após a ejeção. Em caso de erro interativo, o caminho preservado aparece no terminal. Verifique o conteúdo e as montagens antes de limpar o laboratório.
+
+O caso [de interrupção](#repetir-uma-cópia-interrompida) reproduz também a sequência de consultas da janela visível. A ponte recebe uma consulta direta entre duas aberturas e outra após o segundo fechamento. O cliente tenta excluir a reserva e preencher o mesmo destino. O teste exige a recusa da exclusão, uma gravação confirmada sem alarme indevido e a preservação da versão concorrente quando outro cliente chega antes da exclusão.
+
+### Caminhos de origem e controles de progresso
+
+```sh
+MOUNTLY_MINIO="$PWD/.build/tools/minio" MOUNTLY_FINDER_ROUNDTRIP=source-paths \
+  MOUNTLY_FINDER_NATIVE=1 .build-fixtures/bin/python scripts/test_resources.py -- \
+  .build-fixtures/bin/python scripts/fixtures.py
+```
+
+O comando usa a operação de cópia do Finder com uma montagem oculta de S3 e 50 pastas de origem. Cada uma contém um documento e uma pasta vazia. O ensaio confere os originais no Mac e, depois da ejeção, os nomes, os bytes, todas as versões e a ausência de exclusões no MinIO. A mesma rodada sem `MOUNTLY_FINDER_NATIVE` usa `FileManager`. O caso `companions` envia também registros quase idênticos ao controle, mas com FinderInfo, bytes no mapa de recursos ou tamanho de origem desconhecido. Eles precisam permanecer íntegros nos seis servidores.
+
 ### Edição em um processo AppKit
 
 O exemplo usa um editor descartável com `NSDocumentController`, `NSTextView` e `NSDocument`. Antes de montar, o teste faz as mesmas operações em uma pasta local. O painel de abertura recebe a pasta e o de salvamento recebe a pasta e o novo nome. As janelas ficam invisíveis, sem solicitar o foco, alterar os recentes ou usar a área de transferência. A navegação e os cliques em aplicativos de terceiros ainda exigem uma sessão interativa.

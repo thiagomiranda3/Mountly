@@ -6,6 +6,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 import os
 from pathlib import Path
+import shutil
 import signal
 import subprocess
 import sys
@@ -122,6 +123,34 @@ def fixture_scratch(parent=None):
                 print("[mountly-tests] Preserved relocated scratch directory", file=sys.stderr, flush=True)
         except OSError:
             print(f"[mountly-tests] Preserved scratch directory {directory}", file=sys.stderr, flush=True)
+
+
+@contextmanager
+def fixture_workspace(*, preserve_on_error=False):
+    """Only clean up the original workspace after its mounts have left."""
+    folder = Path(tempfile.mkdtemp())
+    original = folder.lstat()
+    completed = False
+    try:
+        yield str(folder)
+        completed = True
+    finally:
+        if preserve_on_error and not completed:
+            # A manual Finder action could have delivered unrelated user data.
+            print(f"[mountly-tests] Preserved unfinished Finder test at {folder}",
+                  file=sys.stderr, flush=True)
+        else:
+            if sys.platform == "darwin":
+                volumes = subprocess.check_output(["/sbin/mount"])
+                if not volumes.strip():
+                    raise RuntimeError(f"Preserved fixture without a mount table at {folder}")
+                # The file system and diskutil can use different /private spellings.
+                if any(os.fsencode(p) + b"/" in volumes or os.fsencode(p) + b" (" in volumes
+                       for p in {folder, folder.resolve()}):
+                    raise RuntimeError(f"Preserved fixture with an active volume at {folder}")
+            if not os.path.samestat(original, folder.lstat()):
+                raise RuntimeError(f"Preserved relocated fixture at {folder}")
+            shutil.rmtree(folder)
 
 
 @contextmanager

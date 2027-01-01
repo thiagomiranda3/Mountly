@@ -56,4 +56,61 @@
       name, file: current, checkpoints: progress, now: at)
     #expect(continued == (scenario != "after" && scenario != "rotated"))
   }
+
+  // In a visible Finder window, a single paste can inspect the new
+  // destination between opens *and* after the second close before DELETE.
+  @Test(arguments: [
+    "paste", "twice", "rotated", "after-only", "early", "stale", "different-session",
+    "different-entry", "different-spelling", "foreign-lock", "too-late", "third-open",
+  ])
+  func finderReopensInspectedCreationOnlyForTheNextNativeLock(_ scenario: String) async throws {
+    let locks = FinderLocks()
+    let start = ContinuousClock.now
+    let key = "Árvore/Cópia.bin"
+    let entry = Entry(name: "Cópia.bin")
+    let file = FinderLocks.File(
+      path: key, entry: entry, digest: Data(repeating: 5, count: 32), session: 8, initial: true)
+    try await locks.remember(key, creation: file, now: start)
+    let first = try await locks.acquire(key, nil, native: true, now: start)
+    let closed = start + .milliseconds(12)
+    if scenario == "early" {
+      await locks.inspectedEmpty(key, entry: entry, session: 8, since: start, now: closed)
+    }
+    try await locks.release(key, first.token, now: closed)
+    if scenario != "after-only" && scenario != "early" {
+      for _ in 0..<(scenario == "twice" ? 2 : 1) {
+        await locks.inspectedEmpty(
+          scenario == "different-spelling" ? key.decomposedStringWithCanonicalMapping : key,
+          entry: scenario == "different-entry" ? Entry(name: entry.name, size: 1) : entry,
+          session: scenario == "different-session" ? 7 : 8,
+          since: scenario == "stale" ? start : closed, now: closed + .milliseconds(1))
+      }
+    }
+    if scenario == "rotated" {
+      for i in 0..<260 {
+        let other = "other-\(i)"
+        try await locks.remember(
+          other,
+          creation: .init(
+            path: other, entry: Entry(name: other), digest: file.digest, session: 8, initial: true),
+          now: closed)
+      }
+    }
+    let reopened = closed + .milliseconds(4)
+    for _ in 0..<(scenario == "third-open" ? 2 : 1) {
+      let lock = try await locks.acquire(
+        key, nil, native: scenario != "foreign-lock", now: reopened)
+      try await locks.release(key, lock.token, now: reopened)
+    }
+    let end = start + .milliseconds(scenario == "too-late" ? 2000 : 50)
+    await locks.inspectedEmpty(key, entry: entry, session: 8, since: reopened, now: end)
+    let current = try #require(try await locks.mutation(key, nil, now: end))
+    let resumed = await locks.resumeAfterRefusal(key, file: current, now: end)
+    let paste = ["paste", "twice", "rotated"].contains(scenario)
+    #expect(resumed == paste)
+    let result = try await locks.acquire(key, nil, native: true, now: end)
+    #expect(result.expected?.entry == file.entry)
+    #expect(result.expected?.digest == file.digest)
+    #expect(result.expected?.initial == paste)
+  }
 #endif

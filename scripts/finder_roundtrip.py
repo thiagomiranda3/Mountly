@@ -20,7 +20,9 @@ DOCUMENT_TESTS = (
     "document-tags", "document-tag-conflict", "package", "package-race",
 )
 ROUNDTRIPS = (
-    "spellings", "archive", "archive-suffix", "attachments", "interrupted-copy", "occupied", "actions", "copy", "return", "rename", "race", "companions", "conflict",
+    "source-paths", "spellings", "gestures", "archive", "archive-suffix", "attachments",
+    "interrupted-copy", "occupied", "actions",
+    "copy", "return", "rename", "race", "companions", "conflict",
     "flush", "move-failure", "metadata", "continuation", *DOCUMENT_TESTS,
 )
 BUCKET = "mountly-test"
@@ -260,6 +262,7 @@ def verify_interrupted(kind, target, entries, native):
         check((target / name).read_bytes() == complete, f"{kind} local source changed in {name}")
     replacing = native and kind in ("WebDAV", "S3")
     expected = {"ready": b"ready", "Empty.bin": b"", "Peer.bin": b"another Mac"}
+    expected.update({"Paste.bin": b"one paste", "PastePeer.bin": b"another Mac"})
     expected.update({name: complete if replacing else data for name, data in previous.items()})
     raw = list(entries)
     found = set()
@@ -615,7 +618,9 @@ def verify(scope, entries, expected, *, placeholders=False):
         # The helper reopened an empty file before writing a prefix.
         # A non-S3 server retains that first unmodified empty file.
         prior = {} if scope == "S3" else {b"": 1}
-        markers = {"": 2} if scope == "WebDAV" and placeholders == "exit-replaced" else {}
+        # The visible paste has its own verified empty reservation.
+        count = 3 if scope == "WebDAV" and placeholders == "exit-replaced" else 1
+        markers = {} if scope == "S3" else {"": count}
         check(retained == markers and backups == prior,
               f"{scope} reservation or backup mismatch after interruption")
     elif placeholders == "race":
@@ -627,6 +632,11 @@ def verify(scope, entries, expected, *, placeholders=False):
             "Extract/__MACOSX/Álbum": 4, "Extract/__MACOSX/Álbum/Imagens 📸": 2,
         }
         check(retained == amounts, f"{scope} archive reservations {retained}")
+    elif placeholders == "gestures":
+        amounts = {"": 2 if "Revisado.bin" in expected else 1}
+        if "Entrada/" in expected:
+            amounts = {"Entrada": 1, "Entrada/Árvore (1)/Dados": 1}
+        check(retained == amounts, f"{scope} incorrect gesture reservations {retained}")
     elif placeholders == "attachments":
         check(retained == {"": 2}, f"{scope} unexpected attachment reservations {retained}")
     elif placeholders == "companions":
@@ -759,6 +769,26 @@ def run_finder(target, env, timeout=420):
     return subprocess.run(command, env=dict(env, MOUNTLY_ROUNDTRIP_ROOT=str(target)), timeout=timeout)
 
 
+def check_source_paths(target, root, store, env):
+    put_server(root, store, "S3", {"Control.txt": b"original"})
+    run_finder(target, env).check_returncode()
+    sizes = [*range(0, 769, 16), 56]
+    expected = {"Control.txt": b"original"}
+    for size in sizes:
+        folder = f"Caso-{size}/"
+        expected[folder + "Nota.txt"] = f"fixture {size}".encode()
+        expected[folder + "Vazia/"] = b""
+    verify("S3", observed_server(root, store, "S3"), expected)
+    pages = store.get_paginator("list_object_versions").paginate(Bucket=BUCKET, Prefix="Finder-S3/")
+    for page in pages:
+        check(not page.get("DeleteMarkers"), "Unexpected deletion during a fresh copy")
+        for row in page.get("Versions", []):
+            key = row["Key"].removeprefix("Finder-S3/")
+            check(key in expected or key.endswith("/") and any(name.startswith(key) for name in expected),
+                  "Unexpected version created during a fresh copy")
+    print("PASS", len(sizes), "source paths, empty folders, originals and S3 history")
+
+
 def check_spellings(target, root, env):
     folders = (("Páginas", 5001), (unicodedata.normalize("NFD", "Canções"), 1))
     for name, count in folders:
@@ -774,6 +804,116 @@ def check_spellings(target, root, env):
         check(originals <= names and len(names) == count + 2, "Unexpected spelling inventory")
         check(all(n.startswith(".Mountly-empty-") and (directory / n).stat().st_size == 0
                   for n in names - originals), "Missing or unexpected server reservations")
+
+
+def verify_gesture_local(folder, expected):
+    """Check the entire visible workspace without opening unrelated files."""
+    def items(path, prefix=""):
+        check(not path.is_symlink() and path.is_dir(), "Missing or replaced gesture folder")
+        for child in path.iterdir():
+            check(not child.is_symlink(), "Unexpected link in gesture lab")
+            name = prefix + unicodedata.normalize("NFC", child.name)
+            if child.is_dir():
+                name += "/"
+                check(any(key.startswith(name) for key in expected), "Unexpected local folder")
+                yield name, b""
+                yield from items(child, name)
+            else:
+                check(child.is_file(), "Unexpected special file")
+                if child.name == ".DS_Store":
+                    continue
+                check(name in expected, "Unexpected local file")
+                with child.open("rb") as stream:
+                    yield name, stream.read(len(expected[name]) + 1)
+
+    verify("Mac", items(folder), expected)
+
+
+def launch_gestures(target, env, instructions, name=""):
+    if env.get("MOUNTLY_GESTURE_CONTROL") != "1":
+        print("FINDER STAGE", target / "Volumes", flush=True)
+        print("Wait for", target / "ready", flush=True)
+        print(instructions, flush=True)
+        print("Close only the test window and create", target / "finish", flush=True)
+    run_finder(target, dict(env, MOUNTLY_GESTURE_SOURCE=name), timeout=1200).check_returncode()
+
+
+def gesture_conflicts(target, root, store, env):
+    local = target / "Volumes"
+    incoming = "Versão que chegou do Mac\n".encode()
+    move = b"Move this one synthetic file.\n"
+    put_disk(local, {"Contrato.txt": incoming, "Mover.txt": move})
+    existing = {folder + "/Contrato.txt": ("Original " + folder).encode()
+                for folder in ("Cancelar", "Ambos", "Substituir")}
+    seed = {"Controle-S3.txt": b"S3", **existing}
+    put_server(root, store, "S3", seed)
+    revisions = {name: store.head_object(Bucket=BUCKET, Key="Finder-S3/" + name)["VersionId"]
+                 for name in existing}
+    launch_gestures(target, env, "Paste Contrato.txt into each S3 folder. Stop in Cancelar, keep both "
+                    "in Ambos and replace in Substituir. Move Mover.txt to the S3 root.")
+    verify_gesture_local(local, {"Contrato.txt": incoming})
+    rows = list(observed_server(root, store, "S3"))
+    expected = {**seed, "Substituir/Contrato.txt": incoming, "Mover.txt": move}
+    copies = [key for key, _ in rows if re.fullmatch(r"Ambos/Contrato[^/]+\.txt", key)]
+    check(len(copies) == 1, "Expected one more copy in Ambos")
+    expected[copies[0]] = incoming
+    retained = [key for key, _ in rows if key.startswith("Substituir/Mountly-Trash-")]
+    check(len(retained) == 1, "Expected one retained original")
+    token = retained[0].removeprefix("Substituir/Mountly-Trash-")
+    check(token.endswith("-Contrato.txt") and str(uuid.UUID(token[:36])).upper() + "-Contrato.txt" == token,
+          "Invalid recovery name")
+    expected[retained[0]] = existing["Substituir/Contrato.txt"]
+    verify("S3 conflicts", rows, expected)
+    for name, revision in revisions.items():
+        key = "Finder-S3/" + name
+        current = store.head_object(Bucket=BUCKET, Key=key)["VersionId"]
+        check((revision != current) == name.startswith("Substituir/"), f"Unexpected revision for {name}")
+        original = store.get_object(Bucket=BUCKET, Key=key, VersionId=revision)["Body"].read()
+        check(original == existing[name], f"Missing original of {name}")
+    print("PASS Finder conflict choices, original revisions, retained copy and move")
+
+
+def run_gestures(target, root, store, env):
+    """Compare both server namespaces after a physical Finder interaction."""
+    control = env.get("MOUNTLY_GESTURE_CONTROL") == "1"
+    extra = env.get("MOUNTLY_GESTURE_EXTRA", "")
+    local = target / "Volumes"
+    local.mkdir(mode=0o700)
+    if extra == "conflicts":
+        return gesture_conflicts(target, root, store, env)
+    check(extra in ("", "duplicate", "selection"), "Unknown Finder gesture")
+    name = "São + 50% #1.bin"
+    data = bytes(range(256)) * 8192 + b"Mountly Finder!"
+    multiple = extra == "selection"
+    originals = selection("Mac") if multiple else {name: data}
+    origin = local / "Origem" if multiple else local
+    put_disk(origin, originals)
+    (local / "Volta").mkdir(mode=0o700)
+    seeds = {kind: {f"Controle-{kind}.txt": kind.encode()} for kind in ("S3", "SFTP")}
+    for kind, seed in seeds.items():
+        if multiple:
+            seed["Entrada/"] = b""
+        put_server(root, store, kind, seed)
+    instructions = "Copy Mac -> S3 -> SFTP -> Volta."
+    if multiple:
+        instructions += " Copy all items from Origem via both Entrada folders."
+    if extra == "duplicate":
+        instructions += " On SFTP duplicate the file and rename the duplicate to Revisado.bin."
+    launch_gestures(target, env, instructions, name)
+    sources = {("Origem/" if multiple else "") + key: body for key, body in originals.items()}
+    copies = {"Volta/" + key: body for key, body in originals.items()}
+    verify_gesture_local(local, {**sources, **copies})
+    for kind, seed in seeds.items():
+        prefix = "Entrada/" if multiple else ""
+        expected = {**seed, **{prefix + key: content for key, content in originals.items()}}
+        if kind == "SFTP" and extra == "duplicate":
+            expected["Revisado.bin"] = data
+        verify(kind, observed_server(root, store, kind), expected,
+               placeholders="gestures" if kind == "SFTP" else False)
+        print("PASS", kind, "after eject", len(expected), "files")
+    print("PASS Finder gestures", "control" if control else "interactive", extra,
+          sum(map(len, originals.values())),
+          "bytes, both servers and original intact")
 
 
 def run(base, root, store, env):
@@ -797,8 +937,12 @@ def run(base, root, store, env):
         check(mode in ("copy", "metadata", "return"), "Unversioned test requires a copy")
     elif mode in ROUNDTRIPS:
         store.put_bucket_versioning(Bucket=BUCKET, VersioningConfiguration={"Status": "Enabled"})
+    if mode == "source-paths":
+        return check_source_paths(target, root, store, env)
     if mode == "spellings":
         return check_spellings(target, root, env)
+    if mode == "gestures":
+        return run_gestures(target, root, store, env)
     if mode == "attachments":
         attachments = {"Áudio + 50% #1.bin": bytes(range(256)) * 8192 + b"!", "Vazio.bin": b""}
         put_disk(target / "Input", attachments)
@@ -1077,8 +1221,9 @@ def run(base, root, store, env):
         elif mode == "companions":
             expected = {"ready": b"ready", "._Peer": b"changes elsewhere", "._Empty": b"",
                         "Created.txt": b"copied"}
-            expected.update({x + "/": b"" for x in ("Progress", "Document", "Empty", "Mixed", "Peer")})
-            for name in ("Document", "Mixed"):
+            kept = ("Document", "Mixed", "WithInfo", "WithResource", "UnknownSize")
+            expected.update({x + "/": b"" for x in ("Progress", "Empty", "Peer", *kept)})
+            for name in kept:
                 path = target / f"{name}-{kind}.expected"
                 if path.is_file():
                     expected["._" + name] = path.read_bytes()

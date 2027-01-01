@@ -10,6 +10,16 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC30 · Em desenvolvimento
 
+### Compilação 300
+
+**[M308 e M309 · Atalhos em uma janela do Finder](BUILD.md#atalhos-em-uma-janela-do-finder).** A primeira colagem com ⌘C e ⌘V expôs cópias de recuperação desnecessárias. O Finder pode consultar a reserva de um arquivo vazio entre duas aberturas e de novo depois de fechar a segunda. O Mountly registra essa consulta apenas para a abertura nativa seguinte, no mesmo destino e sessão. Até dois segundos após a criação, essa sequência permite recusar a remoção da reserva e conferir seu estado antes de continuar. Um arquivo vazio pré-existente continua protegido. Se a cópia só voltar a consultar a reserva após o segundo fechamento, continuam valendo as regras de [repetição após interrupção](#compilação-283).
+
+No ensaio com a seleção inteira, o Finder copiou do Mac para o S3, do S3 para o SFTP e do SFTP para o Mac. Depois da ejeção, o laboratório confirmou 3.145.742 bytes, um arquivo vazio, uma subpasta vazia e os nomes com acentos, `+`, `%` e `#`. No SFTP, as duas reservas internas de zero bytes ficaram fora da pasta copiada. Em outra rodada, ⌘D e renomear preservaram a amostra e a duplicata de 2.097.167 bytes no SFTP. No S3 com histórico, cancelar preservou a revisão, manter ambos criou `Contrato 2.txt` e substituir manteve o original recuperável. O movimento com ⌥⌘V deixou os bytes esperados no S3 e retirou apenas a origem escolhida.
+
+O registro de progresso de pasta também variou com o caminho do Mac. Nos primeiros 20 caminhos, 15 deixaram registros extras no servidor. O caso `source-paths` com o Finder produziu os 50 tamanhos entre 240 e 1.024 bytes, em passos de 16. O verificador exige uma pasta recém-criada pela montagem, um AppleDouble de 4.096 bytes com estrutura de controle válida, FinderInfo vazio e mapa de recursos vazio. No novo ensaio dos 50 caminhos, todos os documentos e pastas vazias chegaram ao S3. A leitura das versões após ejetar confirmou que nenhum objeto de controle ou marcador de exclusão foi publicado.
+
+Passaram 999 testes Swift e os controles com o Thread Sanitizer para criação, interrupção, conflito e metadados. Os seis servidores preservaram integralmente um registro com FinderInfo, outro com um recurso modificado e outro com atributo de origem de tamanho desconhecido. A cópia de seleção múltipla com atraso de 11 segundos no FTPS implícito também passou. Os atalhos foram exercitados em janelas do Finder com controle da interface. As verificações automáticas de versão usam `FileManager` sem abrir essas janelas.
+
 ### Compilação 299
 
 **[M308 · Cópia de pastas com acentos](BUILD.md#reservas-em-pastas-com-acentos).** Uma seleção enviada do Mac ao S3 e depois ao SFTP trouxe um arquivo vazio interno ao voltar para o Mac. O SFTP listava `Árvore` com o acento junto da letra. A consulta do Mac separava o acento, e o Mountly deixava de reconhecer a própria reserva. Agora a listagem, a busca e a navegação pelas páginas usam a grafia remota que acompanha as entradas. Mostrar no Finder também exclui a reserva em pastas pequenas.

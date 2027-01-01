@@ -106,8 +106,63 @@
           }
           try #require(try remote.call(p.url("Empty.bin")).isEmpty)
         }
+        try await visiblePaste(p, peer: peer, observe: observe)
+        let paste = events.withLock {
+          $0.filter { $0.path == "Paste.bin" }.compactMap(Receipt.init)
+        }
+        #expect(paste == [.reserved, .received(9)])
+        #expect(take("PastePeer.bin") == [.reserved, .refused])
         #expect(try !Journal.hasPending(p.id, base: root.appending(path: "journal")))
         print("PASS exit before content, after prefix, peer change and retry", kind.rawValue)
+      }
+    }
+
+    /// Replay the two depth-zero Finder probes seen in a visible paste.
+    /// The first is between locks, unlike the interrupted child above.
+    private func visiblePaste(
+      _ profile: Profile, peer: URL, observe: @escaping @Sendable (UploadEvent) -> Void
+    ) async throws {
+      let account = Account(profile, secret: "test-only")
+      let server = Remote(account)
+      let client = try await NetworkVolume(
+        Storage(account), logs: root.appending(path: "journal"), events: observe)
+      defer { client.stop() }
+      var mac = ["User-Agent": "WebDAVFS/3.0.0"]
+      mac["Depth"] = "0"
+      let contents = Data("one paste".utf8)
+      for name in ["Paste.bin", "PastePeer.bin"] {
+        let create = try await client.call("PUT", name, mac, data: Data())
+        try #require(create.status == 201)
+        for _ in 0..<2 {
+          let opened = try await client.call("LOCK", name, mac)
+          let token = try #require(opened["Lock-Token"])
+          let closed = try await client.call("UNLOCK", name, ["Lock-Token": token])
+          try #require(closed.status == 204)
+          let probe = try await client.call("PROPFIND", name, mac)
+          try #require(probe.status == 207)
+        }
+        let url = try profile.url(name)
+        let stale = name == "PastePeer.bin"
+        if stale { try server.call(url, upload: peer) }
+        let deleted = try await client.call("DELETE", name, mac)
+        try #require(
+          deleted.status == (stale ? 412 : 403), "\(profile.kind.rawValue) \(deleted.status)")
+        if stale {
+          try #require(try server.call(url) == Data("another Mac".utf8))
+          continue
+        }
+        try #require(try server.call(url).isEmpty)
+        let opened = try await client.call("LOCK", name, mac)
+        let token = try #require(opened["Lock-Token"])
+        let read = try await client.call("GET", name, mac)
+        try #require(read.status == 200 && read.data.isEmpty)
+        var fields = mac
+        fields["If"] = "(" + token + ")"
+        let sent = try await client.call("PUT", name, fields, data: contents)
+        try #require(sent.status == 204)
+        let done = try await client.call("UNLOCK", name, ["Lock-Token": token])
+        try #require(done.status == 204)
+        try #require(try server.call(url) == contents)
       }
     }
 
@@ -115,7 +170,7 @@
       case reserved
       case received(Int64)
       case retained(String)
-      case blocked, changed, unexpected
+      case blocked, changed, refused, unexpected
 
       init?(_ event: UploadEvent) {
         switch event.stage {
@@ -127,6 +182,7 @@
           }
           self = .received(count)
         case .retained(let name): self = .retained(S3Trash.original(name) ?? "")
+        case .refused: self = .refused
         case .deletionBlocked: self = .blocked
         case .retentionFailed: self = .changed
         case .receiving, .progress, .retaining: return nil

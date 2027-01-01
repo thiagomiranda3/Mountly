@@ -12,13 +12,57 @@ import threading
 import unittest
 from unittest.mock import patch
 
-from test_resources import ACTIVE, Trend, parse_zprint, fixture_scratch, sample, watching
+from test_resources import ACTIVE, Trend, parse_zprint, fixture_scratch, fixture_workspace, sample, watching
 
 
 ROW = "Per-task.ledger             1568  0K   0K    0   0   17068   0K    0\n"
 
 
 class ResourceWatchTests(unittest.TestCase):
+    def test_successful_workspace_and_ordinary_errors_are_cleaned(self):
+        for failure in (True, False):
+            with self.subTest(failure=failure):
+                try:
+                    with fixture_workspace(preserve_on_error=not failure) as folder:
+                        path = Path(folder)
+                        (path / "probe").write_bytes(b"private")
+                        if failure:
+                            raise ValueError("expected")
+                except ValueError:
+                    self.assertTrue(failure)
+                self.assertFalse(path.exists())
+
+    def test_interactive_errors_preserve_the_entire_workspace(self):
+        with tempfile.TemporaryDirectory() as parent, redirect_stderr(StringIO()) as log:
+            with fixture_scratch(parent), self.assertRaises(KeyboardInterrupt):
+                with fixture_workspace(preserve_on_error=True) as folder:
+                    sample = Path(folder) / "incoming"
+                    sample.write_bytes(b"important")
+                    raise KeyboardInterrupt
+            self.assertEqual(sample.read_bytes(), b"important")
+            self.assertIn(str(sample.parent), log.getvalue())
+
+    def test_known_mount_empty_table_and_replaced_folder_prevent_cleanup(self):
+        with tempfile.TemporaryDirectory() as parent, redirect_stderr(StringIO()):
+            with fixture_scratch(parent), patch.object(sys, "platform", "darwin"):
+                for problem in ("root", "nested", "unknown", "replaced"):
+                    with self.subTest(problem=problem), patch.object(subprocess, "check_output") as listing:
+                        with self.assertRaisesRegex(RuntimeError, "Preserved"):
+                            with fixture_workspace() as folder:
+                                path = Path(folder)
+                                if problem == "replaced":
+                                    path.rename(path.with_suffix(".moved"))
+                                    path.mkdir()
+                                (path / "notes").write_bytes(b"original")
+                                suffix = "/volume" if problem == "nested" else ""
+                                if problem == "unknown":
+                                    listing.return_value = b""
+                                elif problem == "replaced":
+                                    listing.return_value = b"disk on / (apfs)"
+                                else:
+                                    listing.return_value = os.fsencode(f"test on {path.resolve()}{suffix} (webdav)")
+                        self.assertEqual((path / "notes").read_bytes(), b"original")
+
     def test_fixture_scratch_restores_python_and_preserves_swift_locks(self):
         with tempfile.TemporaryDirectory() as parent:
             previous = (os.environ.get("TMPDIR"), tempfile.tempdir)

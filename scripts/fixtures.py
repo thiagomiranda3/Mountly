@@ -12,6 +12,7 @@ from pyftpdlib.authorizers import DummyAuthorizer
 from pyftpdlib.handlers import FTPHandler, TLS_FTPHandler
 from pyftpdlib.servers import FTPServer
 from loopback_server import LoopbackBind
+from test_resources import fixture_workspace
 from moto.moto_server.werkzeug_app import (
     DomainDispatcherApplication, MotoRequestHandler, create_backend_app,
 )
@@ -286,25 +287,6 @@ def daemon(fn):
     threading.Thread(target=fn, daemon=True).start()
 
 
-@contextmanager
-def fixture_workspace():
-    # An unsuccessful eject must not turn cleanup into a recursive traversal
-    # of a mounted image or a WebDAV share. Also check the canonical /private
-    # spelling because diskutil and the temporary directory may use aliases.
-    import shutil
-    import sys
-    folder = Path(tempfile.mkdtemp())
-    try:
-        yield str(folder)
-    finally:
-        if sys.platform == "darwin":
-            volumes = subprocess.check_output(["/sbin/mount"])
-            if any(os.fsencode(p) + b"/" in volumes or os.fsencode(p) + b" (" in volumes
-                   for p in {folder, folder.resolve()}):
-                raise RuntimeError(f"Preserved fixture with an active volume at {folder}")
-        shutil.rmtree(folder)
-
-
 def configure_ftps(base, auth):
     cert = base / "cert.pem"
     private = base / "key.pem"
@@ -359,7 +341,9 @@ async def main():
 
     # Stop the servers before removing their backing files, including when
     # an assertion or subprocess fails and a request thread is still alive.
-    with fixture_workspace() as tmp, ExitStack() as services:
+    interactive = (os.getenv("MOUNTLY_FINDER_ROUNDTRIP") == "gestures"
+                   and os.getenv("MOUNTLY_GESTURE_CONTROL") != "1")
+    with fixture_workspace(preserve_on_error=interactive) as tmp, ExitStack() as services:
         base = Path(tmp)
         root = base / "root"
         root.mkdir()

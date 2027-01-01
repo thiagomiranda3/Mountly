@@ -90,13 +90,16 @@
       } catch {
         Issue.record(error, "\(p.kind.rawValue) hidden=\(p.hiddenInFinder)")
       }
-      try await Mount.detach(point, owner: bridge)
+      if ProcessInfo.processInfo.environment["MOUNTLY_FINDER_ROUNDTRIP"] == "gestures" {
+        try await Self.finishGestureVolume(point, bridge: bridge, kind: p.kind)
+      } else {
+        try await Mount.detach(point, owner: bridge)
+      }
       let counts = bridge.connections.statistics
       print(
         "LOOPBACK", p.kind.rawValue, "connections", counts.accepted,
         "requests", counts.requests, "eligible", counts.eligible, "peak", counts.peak)
-      bridge.stop()
-      rmdir(point.path)
+      bridge.finishUnmount()
       let warnings = failures.withLock { $0 }
       #expect(warnings.isEmpty, "Unexpected save warnings from \(p.kind.rawValue): \(warnings)")
     }
@@ -226,6 +229,8 @@
     let lab = try FinderRoundTrip(env)
     switch env["MOUNTLY_FINDER_ROUNDTRIP"] {
     case "spellings": try await lab.exerciseDirectorySpellings()
+    case "source-paths": try await lab.copyFromDifferentDepths()
+    case "gestures": try await lab.exerciseGestures()
     case "archive": try await lab.exerciseArchive()
     case "archive-suffix":
       for kind in fixtureProviders {

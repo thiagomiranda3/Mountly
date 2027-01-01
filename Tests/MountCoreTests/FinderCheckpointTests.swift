@@ -47,9 +47,16 @@ func checkpointSample(key: String = "com.apple.finder.copy.source", payload: Dat
 @Test func finderCheckpointOnlyAcceptsCopyControls() throws {
   let item = checkpointSample()
   #expect(FinderCheckpoints.isCopyProgress(item, continuing: false))
-  let single = checkpointSample(payload: Data(repeating: 7, count: 288))
-  #expect(FinderCheckpoints.isCopyProgress(single, continuing: false))
-  for length in [1, 287, 289, 415, 417] {
+  for length in stride(from: 240, through: 1024, by: 16) {
+    let source = checkpointSample(payload: Data(repeating: 7, count: length))
+    #expect(FinderCheckpoints.isCopyProgress(source, continuing: false))
+    var metadata = source
+    metadata[50] = 1
+    #expect(!FinderCheckpoints.isCopyProgress(metadata, continuing: true))
+  }
+  for length in [
+    1, 224, 239, 241, 255, 257, 287, 289, 351, 353, 367, 369, 415, 417, 1023, 1025, 1040,
+  ] {
     let unknown = checkpointSample(payload: Data(repeating: 7, count: length))
     #expect(!FinderCheckpoints.isCopyProgress(unknown, continuing: true))
   }
@@ -78,6 +85,17 @@ func checkpointSample(key: String = "com.apple.finder.copy.source", payload: Dat
   #expect(!FinderCheckpoints.isCopyProgress(checkpoint, continuing: false))
   #expect(!FinderCheckpoints.isCopyProgress(continuation, continuing: false))
   #expect(FinderCheckpoints.isCopyProgress(continuation, continuing: true))
+  var aligned = continuation
+  aligned[171] = 0x6a
+  #expect(FinderCheckpoints.isCopyProgress(aligned, continuing: true))
+  aligned[170] = 1
+  #expect(!FinderCheckpoints.isCopyProgress(aligned, continuing: true))
+  var padded = checkpoint
+  padded[166] = 0x91
+  padded[167] = 0x92
+  #expect(FinderCheckpoints.isCopyProgress(padded, continuing: true))
+  padded[168 + 8] = 1
+  #expect(!FinderCheckpoints.isCopyProgress(padded, continuing: true))
   for offset in [
     0, 7, 8, 25, 26, 39, 50, 60, 82, 84, 92, 96, 99, 100, 107, 116, 119, 120, 124, 128, 130, 131,
     158, 1024, 3810, 3850, 4037, 4095,

@@ -30,6 +30,9 @@ actor FinderLocks {
     var emptyDocument: String?
     var transient = false
     var reservedAt: ContinuousClock.Instant?
+    // Only the second native open inherits a probe of the first close.
+    // A later reopen or a successful PUT constructs a new File without it.
+    var inspectedCreation = false
     // A native archive extraction renames a fresh temporary item, then
     // reopens the published bytes to apply Finder metadata and chmod.
     var extractedAt: ContinuousClock.Instant?
@@ -131,7 +134,8 @@ actor FinderLocks {
         // arrives between the first MOVE and an automatic DELETE.
         retirement = save.companion.map(File.Retirement.pending) ?? .blocked
       }
-      let extracted = file.origin == .created && !file.initial && file.digest != nil
+      let extracted =
+        file.origin == .created && !file.initial && file.digest != nil
         && parent(source) == parent(target) && source.remoteName?.hasPrefix(".BC.T_") == true
       let moved = File(
         path: resolved, entry: entry, digest: file.digest, session: file.session, initial: false,
@@ -372,7 +376,8 @@ actor FinderLocks {
     now: ContinuousClock.Instant = .now
   ) throws {
     guard moving[package.source] === move, moving[package.target] === move,
-      movingMembers[ObjectIdentifier(move)] == nil else { throw changed }
+      movingMembers[ObjectIdentifier(move)] == nil
+    else { throw changed }
     var paths = [String]()
     for (name, member) in package.members {
       let path = member.path
@@ -447,15 +452,16 @@ actor FinderLocks {
     return record?.file
   }
 
-  /// Finder can ask about the destination again after both opens have
-  /// closed. This only withdraws the special re-create handling. A real
-  /// delete still needs its normal block or independently verified trash.
+  /// Record a native depth-zero probe of this exact closed reservation.
+  /// A probe between opens distinguishes a visible paste from a retry
+  /// that first inspects the destination after both opens have closed.
+  /// No probe authorizes deletion or skips remote verification.
   func inspectedEmpty(
     _ path: String, entry: Entry, session: UInt64, since start: ContinuousClock.Instant,
     now: ContinuousClock.Instant = .now
   ) {
     guard start <= now, let record = recent[path] ?? older[path],
-      !record.inspectedAfterClose, record.closed, !record.failed, !record.file.initial,
+      !record.inspectedAfterClose, record.closed, !record.failed, record.file.origin == .created,
       record.file.reservedAt != nil, record.file.session == session,
       record.expires > now, record.recorded <= start,
       entry.size == 0, record.file.entry == entry, record.file.path.utf8.elementsEqual(path.utf8),
@@ -484,6 +490,7 @@ actor FinderLocks {
       record.file.path.utf8.elementsEqual(file.path.utf8),
       record.recorded > now - .seconds(60),
       (now - start < .seconds(10) && !record.inspectedAfterClose)
+        || (now - start < .seconds(2) && record.file.inspectedCreation)
         || checkpoints?.copyingSibling(
           of: file.path, session: file.session, since: start, now: now) == true
     else { return false }
@@ -520,6 +527,11 @@ actor FinderLocks {
     let token = "opaquelocktoken:" + UUID().uuidString
     let record = try previous(path, now: now)
     var file = record?.closed == true ? record?.file.reopened : record?.file
+    if native, let record, record.closed, record.file.initial, record.inspectedAfterClose,
+      !record.failed, record.file.path.utf8.elementsEqual(path.utf8)
+    {
+      file?.inspectedCreation = true
+    }
     if native, let original = file, record?.failed == false, original.initial,
       !original.transient, original.origin == .created, original.entry.size == 0,
       original.reservedAt != nil, original.document == nil
@@ -534,7 +546,8 @@ actor FinderLocks {
   /// Make a metadata reopen incapable of modifying bytes, moving or
   /// deleting the file. Keep the cleanup hold after UNLOCK so a late
   /// tokenless flush cannot inherit a write permission it never held.
-  func restrictToMetadata(_ path: String, token: String, now: ContinuousClock.Instant = .now) throws {
+  func restrictToMetadata(_ path: String, token: String, now: ContinuousClock.Instant = .now) throws
+  {
     guard var lock = items[path], lock.token == token, moving[path] == nil,
       lock.expires > now, lock.request == nil, let file = lock.file,
       let start = file.extractedAt, start <= now, now - start < .seconds(60),

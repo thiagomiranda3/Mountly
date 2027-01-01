@@ -29,7 +29,9 @@
           response.status == 204, "Writing \(kind.rawValue) \(name) got \(response.status)")
       }
 
-      for base in ["Progress", "Document", "Empty", "Mixed", "Peer"] {
+      let stored = ["Document", "Mixed", "WithInfo", "WithResource", "UnknownSize"]
+      let sourceSizes = ["Progress": 352, "Mixed": 240, "Peer": 1024]
+      for base in stored + ["Progress", "Empty", "Peer"] {
         let name = "._" + base
         let directory = try await bridge.call("MKCOL", base, native)
         try #require(directory.status == 201)
@@ -38,8 +40,8 @@
         let opened = try await bridge.call("LOCK", name, native)
         let token = try #require(opened["Lock-Token"])
         try #require(try remote(name) == nil)
-        if base == "Progress" || base == "Mixed" || base == "Peer" {
-          let bytes = checkpointSample()
+        if let size = sourceSizes[base] {
+          let bytes = checkpointSample(payload: Data(repeating: 77, count: size))
           try await write(name, token: token, data: bytes)
           let pending = try await bridge.call("GET", name, native)
           try #require(pending.status == 200 && pending.data == bytes)
@@ -54,8 +56,19 @@
           let early = try await bridge.call("UNLOCK", name, ["Lock-Token": token])
           try #require(early.status == 204)
         }
-        if base == "Document" || base == "Mixed" {
-          let bytes = checkpointSample(key: "org.mountly.example")
+        if stored.contains(base) {
+          // Even one byte of actual FinderInfo or a nonempty resource
+          // must survive, including when the source has a recognized size.
+          var bytes: Data
+          switch base {
+          case "WithInfo", "WithResource":
+            bytes = checkpointSample(payload: Data(repeating: 77, count: 368))
+            bytes[base == "WithInfo" ? 50 : 4037] = 0x63
+          case "UnknownSize":
+            bytes = checkpointSample(payload: Data(repeating: 77, count: 1040))
+          default:
+            bytes = checkpointSample(key: "org.mountly.example")
+          }
           if base == "Mixed" {
             // A real attribute may also arrive after the last UNLOCK.
             let saved = try await bridge.call("PUT", name, native, data: bytes)
