@@ -614,7 +614,12 @@ func offlineBatchLargeSelection() async throws {
     if hold {
       let started = barrier.appendingPathExtension("started")
       for _ in 0..<600 where !manager.fileExists(atPath: started.path) {
+        if finished.withLock({ $0 }) { break }
         try await Task.sleep(for: .milliseconds(10))
+      }
+      if !manager.fileExists(atPath: started.path), finished.withLock({ $0 }) {
+        try await job.value  // Report the underlying transport failure.
+        throw Failure("Export completed before the server held its listing")
       }
       try #require(manager.fileExists(atPath: started.path))
       if kind == .file && scenario == "first" {
@@ -653,9 +658,9 @@ func offlineBatchLargeSelection() async throws {
     }
     switch scenario {
     case "first", "final": await #expect(throws: CancellationError.self) { try await job.value }
-    case "alias", "splice", "late", "resume", "quick":
+    case "splice", "late", "resume", "quick":
       await #expect(throws: Failure.self) { try await job.value }
-    case "reuse", "blink":
+    case "alias", "reuse", "blink":
       let issue = await #expect(throws: Failure.self) { try await job.value }
       #expect(issue?.status == 412)
     default:

@@ -1073,6 +1073,11 @@ async def main():
                     # within the real five-second socket deadline.
                     "loopbackRejectsAPutBeforeTheFirstByteAndClosesAfterward|"
                     "bufferedCopyWithdrawalKeepsAJoinedRangeAlive|davNativeCloseCancelsAnUncommittedRequest|"
+                    # An occupied WebDAV reader has a bounded lifetime too.
+                    # Exercise the pause/retirement races with the other
+                    # stalled connections, keeping the six-second deadline.
+                    "davWaitingRead|davBusyVerification|davCheckpointProgress|"
+                    "independentCopiesCanRetireASilentReader|"
                     "dropQueuedPanelReads|silentBatchVerification|"
                     "davCopyCanStopWhileTheOriginIsSilent|silentDownloadVerification|managedDownloadListing|managedFolderListing|"
                     "managedFolderRestart|heldOfflineVersionListing|pausedPairWithReusedVersion|"

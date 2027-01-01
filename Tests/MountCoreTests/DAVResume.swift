@@ -182,10 +182,17 @@ func davMixedRangesCannotBecomeOneSavedFile() async throws {
 }
 
 #if DEBUG
-  private func waitForCondition(_ matches: () async -> Bool) async throws {
-    let limit = ContinuousClock.now + .seconds(6)
+  private func waitForCondition(line: Int = #line, _ matches: () async -> Bool) async throws {
+    let start = ContinuousClock.now
+    var previous = start
+    var longest = Duration.zero
     while !(await matches()) {
-      try #require(ContinuousClock.now < limit)
+      let now = ContinuousClock.now
+      longest = max(longest, now - previous)
+      try #require(
+        now - start < .seconds(6),
+        "DAV check at line \(line) took \(now - start), longest gap \(longest)")
+      previous = now
       try await Task.sleep(for: .milliseconds(5))
     }
   }
@@ -344,6 +351,26 @@ func davMixedRangesCannotBecomeOneSavedFile() async throws {
         ) { _, _ in }
       }
     }
+    // Pause from the phase callback, after the busy slot is observed but
+    // before registerRead can install its cancellation callback.
+    let early = DownloadControl()
+    early.observePhases { [weak early] phase in
+      if phase == .waitingForReader, early?.pauseSequence == 0 { early?.pause() }
+    }
+    let first = start(early, "early")
+    defer {
+      early.cancel()
+      first.cancel()
+    }
+    try await waitForCondition { early.parkedCount == 1 }
+    #expect(storage.waitingDAVReaders == 0 && early.monitoredReadCount == 0)
+    #expect(try await storage.list("").contains { $0.name == "small" })
+    early.resume()
+    try await waitForCondition { storage.waitingDAVReaders == 1 && early.monitoredReadCount == 1 }
+    early.cancel()
+    await #expect(throws: CancellationError.self) { try await first.value }
+    #expect(early.parkedCount == 0 && early.monitoredReadCount == 0)
+    #expect(storage.waitingDAVReaders == 0)
     let control = DownloadControl()
     let paused = start(control, "paused")
     defer {
@@ -519,7 +546,13 @@ func davMixedRangesCannotBecomeOneSavedFile() async throws {
       control.cancel()
       task.cancel()
     }
-    try await waitForCondition { FileManager.default.fileExists(atPath: started.path) }
+    try await waitForCondition {
+      FileManager.default.fileExists(atPath: started.path) || done.withLock { $0 }
+    }
+    guard FileManager.default.fileExists(atPath: started.path) else {
+      try await task.value  // Surface a transport failure before the selected response.
+      throw Failure("Download completed before the server held the verification")
+    }
     let before = ContinuousClock.now
     if action == "cancel" { control.cancel() } else { control.pause() }
     while !done.withLock({ $0 }) && control.parkedCount == 0

@@ -73,9 +73,10 @@ SIZES = {
 
 
 class ReadServer(ThreadingHTTPServer):
-    # More than five independent test clients can open at the same time.
-    # Keep disconnects explicit in the handler, not in the listen queue.
-    request_queue_size = 64
+    # A burst from the held-response cases can exceed 150 loopback
+    # connections in 50 ms. Leave room for the accept thread to start
+    # handlers. Only the selected handlers should interrupt a transfer.
+    request_queue_size = 128
 
 
 class InterruptedReads(BaseHTTPRequestHandler):
